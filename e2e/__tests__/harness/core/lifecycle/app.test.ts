@@ -278,6 +278,7 @@ function installFixtureBrowser(
           finalPointerState: {
             position: null,
             pressedButtons: [],
+            pressedModifiers: [],
           },
         } as const;
       },
@@ -304,6 +305,7 @@ function installFixtureBrowser(
           finalPointerState: {
             position: move === undefined ? null : { x: move.x, y: move.y },
             pressedButtons: [],
+            pressedModifiers: [],
           },
           nativeDispatchLog: [],
         };

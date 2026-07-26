@@ -11,6 +11,7 @@ import {
   type InputTick,
   type WheelInputAction,
 } from "../program.ts";
+import { DOUBLE_CLICK_PAUSE_MS } from "../motionProfile.ts";
 
 type Mac2Modifier = "Shift" | "Control" | "Alt" | "Meta";
 
@@ -226,8 +227,12 @@ function isPointerButton(
   return action?.type === type && action.button === button;
 }
 
-function isWait(tick: InputTick | undefined): boolean {
-  return tick !== undefined && tick.actions.length === 0 && tick.durationMs > 0;
+function isWait(tick: InputTick | undefined, durationMs: number): boolean {
+  return (
+    tick !== undefined &&
+    tick.actions.length === 0 &&
+    tick.durationMs === durationMs
+  );
 }
 
 function pointParameters(
@@ -287,7 +292,7 @@ function pointerExtensionRoute(
     start !== undefined &&
     isPointerButton(body[1], "pointerDown", "left") &&
     isPointerButton(body[2], "pointerUp", "left") &&
-    isWait(body[3]) &&
+    isWait(body[3], DOUBLE_CLICK_PAUSE_MS) &&
     isPointerButton(body[4], "pointerDown", "left") &&
     isPointerButton(body[5], "pointerUp", "left")
   ) {

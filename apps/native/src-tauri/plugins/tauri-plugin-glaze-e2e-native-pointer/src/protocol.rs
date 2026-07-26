@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u8 = 1;
+pub const PROTOCOL_VERSION: u8 = 3;
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
@@ -13,12 +13,30 @@ pub enum PointerButton {
     Secondary,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Modifier {
+    Shift,
+    Control,
+    Alt,
+    Meta,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CoordinateSpace {
+    ViewportCssPixels,
+    ScreenPoints,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum PointerAction {
     PointerMove { x: u64, y: u64 },
     PointerDown { button: PointerButton },
     PointerUp { button: PointerButton },
+    ModifierDown { modifier: Modifier },
+    ModifierUp { modifier: Modifier },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -32,6 +50,7 @@ pub struct PointerTick {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PointerProgramRequest {
     pub protocol_version: u8,
+    pub coordinate_space: CoordinateSpace,
     pub program_id: String,
     pub ticks: Vec<PointerTick>,
 }
@@ -103,7 +122,9 @@ impl PointerProgramRequest {
         }
 
         let mut action_count = 0;
+        let mut pointer_action_count = 0;
         let mut pressed_buttons = HashSet::new();
+        let mut pressed_modifiers = HashSet::new();
         for (tick_index, tick) in self.ticks.iter().enumerate() {
             if !safe_non_negative(tick.duration_ms) {
                 return Err(RequestValidationError::tick(
@@ -128,6 +149,7 @@ impl PointerProgramRequest {
                 action_count += 1;
                 match action {
                     PointerAction::PointerMove { x, y } => {
+                        pointer_action_count += 1;
                         if !safe_non_negative(*x) || !safe_non_negative(*y) {
                             return Err(RequestValidationError::action(
                                 tick_index,
@@ -137,6 +159,7 @@ impl PointerProgramRequest {
                         }
                     }
                     PointerAction::PointerDown { button } => {
+                        pointer_action_count += 1;
                         if !pressed_buttons.insert(*button) {
                             return Err(RequestValidationError::action(
                                 tick_index,
@@ -146,11 +169,30 @@ impl PointerProgramRequest {
                         }
                     }
                     PointerAction::PointerUp { button } => {
+                        pointer_action_count += 1;
                         if !pressed_buttons.remove(button) {
                             return Err(RequestValidationError::action(
                                 tick_index,
                                 action_index,
                                 format!("{button:?} is not pressed"),
+                            ));
+                        }
+                    }
+                    PointerAction::ModifierDown { modifier } => {
+                        if !pressed_modifiers.insert(*modifier) {
+                            return Err(RequestValidationError::action(
+                                tick_index,
+                                action_index,
+                                format!("{modifier:?} is already pressed"),
+                            ));
+                        }
+                    }
+                    PointerAction::ModifierUp { modifier } => {
+                        if !pressed_modifiers.remove(modifier) {
+                            return Err(RequestValidationError::action(
+                                tick_index,
+                                action_index,
+                                format!("{modifier:?} is not pressed"),
                             ));
                         }
                     }
@@ -160,12 +202,22 @@ impl PointerProgramRequest {
 
         if action_count == 0 {
             return Err(RequestValidationError::request(
+                "ticks must contain at least one native input action",
+            ));
+        }
+        if pointer_action_count == 0 {
+            return Err(RequestValidationError::request(
                 "ticks must contain at least one pointer action",
             ));
         }
         if let Some(button) = pressed_buttons.iter().next() {
             return Err(RequestValidationError::request(format!(
                 "{button:?} remains pressed at program end"
+            )));
+        }
+        if let Some(modifier) = pressed_modifiers.iter().next() {
+            return Err(RequestValidationError::request(format!(
+                "{modifier:?} remains pressed at program end"
             )));
         }
         Ok(())
@@ -187,8 +239,8 @@ pub fn parse_request(
 pub struct InputCapabilities {
     pub protocol_version: u8,
     pub platform: &'static str,
-    pub coordinate_space: &'static str,
-    pub supported_devices: [&'static str; 1],
+    pub supported_coordinate_spaces: [&'static str; 2],
+    pub supported_devices: [&'static str; 2],
 }
 
 impl Default for InputCapabilities {
@@ -196,8 +248,8 @@ impl Default for InputCapabilities {
         Self {
             protocol_version: PROTOCOL_VERSION,
             platform: "macos",
-            coordinate_space: "viewport-css-pixels",
-            supported_devices: ["pointer"],
+            supported_coordinate_spaces: ["viewport-css-pixels", "screen-points"],
+            supported_devices: ["pointer", "modifier-state"],
         }
     }
 }
@@ -214,6 +266,7 @@ pub struct PointerPosition {
 pub struct PointerState {
     pub position: Option<PointerPosition>,
     pub pressed_buttons: Vec<PointerButton>,
+    pub pressed_modifiers: Vec<Modifier>,
 }
 
 impl PointerState {
@@ -221,6 +274,7 @@ impl PointerState {
         Self {
             position: None,
             pressed_buttons: Vec::new(),
+            pressed_modifiers: Vec::new(),
         }
     }
 }
@@ -230,6 +284,7 @@ impl PointerState {
 pub struct ClearedPointerState {
     pub position: (),
     pub pressed_buttons: [PointerButton; 0],
+    pub pressed_modifiers: [Modifier; 0],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -319,7 +374,8 @@ mod tests {
 
     fn valid_request() -> Value {
         json!({
-            "protocolVersion": 1,
+            "protocolVersion": 3,
+            "coordinateSpace": "viewport-css-pixels",
             "programId": "create-rectangle",
             "ticks": [
                 {
@@ -349,6 +405,32 @@ mod tests {
     }
 
     #[test]
+    fn accepts_exact_modifier_state_transitions_around_pointer_actions() {
+        let request = json!({
+            "protocolVersion": 3,
+            "coordinateSpace": "screen-points",
+            "programId": "shift-drag",
+            "ticks": [
+                {
+                    "durationMs": 0,
+                    "actions": [{ "type": "modifierDown", "modifier": "shift" }]
+                },
+                {
+                    "durationMs": 0,
+                    "actions": [{ "type": "pointerMove", "x": 10, "y": 20 }]
+                },
+                {
+                    "durationMs": 0,
+                    "actions": [{ "type": "modifierUp", "modifier": "shift" }]
+                }
+            ]
+        });
+
+        let parsed = parse_request(request.clone()).expect("valid modifier request");
+        assert_eq!(serde_json::to_value(parsed).unwrap(), request);
+    }
+
+    #[test]
     fn rejects_unknown_fields_at_every_request_boundary() {
         let mut root = valid_request();
         root["requiredCapabilities"] = json!(["pointer"]);
@@ -369,21 +451,34 @@ mod tests {
             json!(null),
             json!([]),
             json!({}),
-            json!({ "protocolVersion": 2, "programId": "program", "ticks": [] }),
-            json!({ "protocolVersion": 1, "programId": " ", "ticks": [] }),
-            json!({ "protocolVersion": 1, "programId": "program", "ticks": [] }),
+            json!({ "protocolVersion": 3, "programId": "program", "ticks": [] }),
             json!({
-                "protocolVersion": 1,
+                "protocolVersion": 3,
+                "coordinateSpace": "viewport-css-pixels",
+                "programId": " ",
+                "ticks": []
+            }),
+            json!({
+                "protocolVersion": 3,
+                "coordinateSpace": "viewport-css-pixels",
+                "programId": "program",
+                "ticks": []
+            }),
+            json!({
+                "protocolVersion": 3,
+                "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": [{ "durationMs": 0, "actions": [] }]
             }),
             json!({
-                "protocolVersion": 1,
+                "protocolVersion": 3,
+                "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": [{ "durationMs": 1, "actions": [] }]
             }),
             json!({
-                "protocolVersion": 1,
+                "protocolVersion": 3,
+                "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": [{
                     "durationMs": 0,
@@ -404,7 +499,8 @@ mod tests {
     fn rejects_values_outside_the_javascript_safe_integer_range() {
         for candidate in [
             json!({
-                "protocolVersion": 1,
+                "protocolVersion": 3,
+                "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": [{
                     "durationMs": 9_007_199_254_740_992_u64,
@@ -412,7 +508,8 @@ mod tests {
                 }]
             }),
             json!({
-                "protocolVersion": 1,
+                "protocolVersion": 3,
+                "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": [{
                     "durationMs": 0,
@@ -424,7 +521,8 @@ mod tests {
                 }]
             }),
             json!({
-                "protocolVersion": 1,
+                "protocolVersion": 3,
+                "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": [{
                     "durationMs": -1,
@@ -432,7 +530,8 @@ mod tests {
                 }]
             }),
             json!({
-                "protocolVersion": 1,
+                "protocolVersion": 3,
+                "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": [{
                     "durationMs": 1.5,
@@ -440,7 +539,8 @@ mod tests {
                 }]
             }),
             json!({
-                "protocolVersion": 1,
+                "protocolVersion": 3,
+                "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": [{
                     "durationMs": 0,
@@ -448,7 +548,8 @@ mod tests {
                 }]
             }),
             json!({
-                "protocolVersion": 1,
+                "protocolVersion": 3,
+                "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": [{
                     "durationMs": 0,
@@ -464,7 +565,8 @@ mod tests {
     fn rejects_non_pointer_actions_and_unknown_button_names() {
         for candidate in [
             json!({
-                "protocolVersion": 1,
+                "protocolVersion": 3,
+                "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": [{
                     "durationMs": 0,
@@ -472,7 +574,8 @@ mod tests {
                 }]
             }),
             json!({
-                "protocolVersion": 1,
+                "protocolVersion": 3,
+                "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": [{
                     "durationMs": 0,
@@ -488,7 +591,8 @@ mod tests {
     fn validates_balanced_pointer_transitions() {
         for candidate in [
             json!({
-                "protocolVersion": 1,
+                "protocolVersion": 3,
+                "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": [{
                     "durationMs": 0,
@@ -496,7 +600,8 @@ mod tests {
                 }]
             }),
             json!({
-                "protocolVersion": 1,
+                "protocolVersion": 3,
+                "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": [
                     {
@@ -510,7 +615,8 @@ mod tests {
                 ]
             }),
             json!({
-                "protocolVersion": 1,
+                "protocolVersion": 3,
+                "coordinateSpace": "viewport-css-pixels",
                 "programId": "program",
                 "ticks": [{
                     "durationMs": 0,
@@ -536,13 +642,14 @@ mod tests {
             serde_json::to_value(release).unwrap(),
             json!({
                 "status": "success",
-                "protocolVersion": 1,
+                "protocolVersion": 3,
                 "command": "release_all",
                 "executedEventCount": 0,
                 "elapsedDurationMs": 0,
                 "finalPointerState": {
                     "position": null,
-                    "pressedButtons": []
+                    "pressedButtons": [],
+                    "pressedModifiers": []
                 }
             })
         );
@@ -577,6 +684,7 @@ mod tests {
     fn distinguishes_version_mismatch_from_other_invalid_requests() {
         let mismatch = parse_request(json!({
             "protocolVersion": 2,
+            "coordinateSpace": "viewport-css-pixels",
             "programId": "program",
             "ticks": [{
                 "durationMs": 0,
@@ -587,7 +695,8 @@ mod tests {
         assert_eq!(mismatch.code, InputErrorCode::VersionMismatch);
 
         let invalid = parse_request(json!({
-            "protocolVersion": 1,
+            "protocolVersion": 3,
+            "coordinateSpace": "viewport-css-pixels",
             "programId": "program",
             "ticks": [{
                 "durationMs": 0,

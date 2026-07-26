@@ -4,10 +4,11 @@
  * Verifies the three discrete behaviours wired into SelectionHandler:
  *   - shift-click on a hit node defers the toggle to pointerup, and a no-move
  *     pointerup calls toggleSelect (NOT select).
- *   - shift-click + drag past MIN_DRAG_THRESHOLD cancels the toggle and hands
- *     off to MarqueeInteraction with the current selection preserved as the
- *     previousSelection snapshot (verified indirectly: the post-marquee
- *     selection union still contains the originally selected ids).
+ *   - shift-click + drag past MIN_DRAG_THRESHOLD on an unselected hit cancels
+ *     the toggle and hands off to MarqueeInteraction with the current selection
+ *     preserved as the previousSelection snapshot.
+ *   - shift-drag on an already-selected node hands off to NodeDragInteraction,
+ *     preserving selection and applying the dominant-axis lock.
  *   - shift-click + pointercancel (instead of pointerup) clears the pending
  *     state without firing the toggle.
  *   - alt-click on a hit node drills to rawHitId via select([rawHitId]), and
@@ -232,6 +233,30 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
     expect(state.select).toHaveBeenCalled();
     expect(selectedIds.has('b')).toBe(true);
     expect(selectedIds.has('a')).toBe(true);
+  });
+
+  it('shift-drag on an already-selected node → node drag with dominant-axis lock', () => {
+    const { graph, handler, state, canvas, selectedIds } = setup(['a']);
+
+    handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 50, clientY: 50, shiftKey: true }),
+      canvas,
+    );
+    handler.onPointerMove(
+      pointerEvent('pointermove', { clientX: 90, clientY: 80, shiftKey: true }),
+      canvas,
+    );
+    handler.onPointerUp(
+      pointerEvent('pointerup', { clientX: 90, clientY: 80, shiftKey: true }),
+      canvas,
+    );
+
+    expect(state.toggleSelect).not.toHaveBeenCalled();
+    expect(selectedIds).toEqual(new Set(['a']));
+    expect(graph.getNode('a')?.components.transform).toMatchObject({
+      x: 40,
+      y: 0,
+    });
   });
 
   it('shift-click + pointercancel → no toggle, no marquee', () => {

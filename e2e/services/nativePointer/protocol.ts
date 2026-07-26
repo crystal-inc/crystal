@@ -1,4 +1,4 @@
-export const NATIVE_POINTER_PROTOCOL_VERSION = 1;
+export const NATIVE_POINTER_PROTOCOL_VERSION = 3;
 
 export const NATIVE_POINTER_ERROR_CODES = [
   "version-mismatch",
@@ -14,6 +14,10 @@ export type NativePointerErrorCode =
   (typeof NATIVE_POINTER_ERROR_CODES)[number];
 export type NativePointerCommand = "capabilities" | "perform" | "release_all";
 export type NativePointerButton = "primary" | "auxiliary" | "secondary";
+export type NativePointerModifier = "shift" | "control" | "alt" | "meta";
+export type NativePointerCoordinateSpace =
+  | "viewport-css-pixels"
+  | "screen-points";
 
 export interface NativePointerMoveAction {
   readonly type: "pointerMove";
@@ -26,9 +30,15 @@ export interface NativePointerButtonAction {
   readonly button: NativePointerButton;
 }
 
+export interface NativePointerModifierAction {
+  readonly type: "modifierDown" | "modifierUp";
+  readonly modifier: NativePointerModifier;
+}
+
 export type NativePointerAction =
   | NativePointerMoveAction
-  | NativePointerButtonAction;
+  | NativePointerButtonAction
+  | NativePointerModifierAction;
 
 export interface NativePointerTick {
   readonly durationMs: number;
@@ -36,16 +46,20 @@ export interface NativePointerTick {
 }
 
 export interface NativePointerProgramRequest {
-  readonly protocolVersion: 1;
+  readonly protocolVersion: 3;
+  readonly coordinateSpace: NativePointerCoordinateSpace;
   readonly programId: string;
   readonly ticks: readonly NativePointerTick[];
 }
 
 export interface NativePointerCapabilities {
-  readonly protocolVersion: 1;
+  readonly protocolVersion: 3;
   readonly platform: "macos";
-  readonly coordinateSpace: "viewport-css-pixels";
-  readonly supportedDevices: readonly ["pointer"];
+  readonly supportedCoordinateSpaces: readonly [
+    "viewport-css-pixels",
+    "screen-points",
+  ];
+  readonly supportedDevices: readonly ["pointer", "modifier-state"];
 }
 
 export interface NativePointerPosition {
@@ -56,17 +70,19 @@ export interface NativePointerPosition {
 export interface NativePointerState {
   readonly position: NativePointerPosition | null;
   readonly pressedButtons: readonly NativePointerButton[];
+  readonly pressedModifiers: readonly NativePointerModifier[];
 }
 
 export interface NativeClearedPointerState {
   readonly position: null;
   readonly pressedButtons: readonly [];
+  readonly pressedModifiers: readonly [];
 }
 
 interface NativeCommandResult<
   FinalPointerState extends NativePointerState = NativePointerState,
 > {
-  readonly protocolVersion: 1;
+  readonly protocolVersion: 3;
   readonly executedEventCount: number;
   readonly elapsedDurationMs: number;
   readonly finalPointerState: FinalPointerState;
@@ -126,11 +142,21 @@ function exactKeys(
   }
 }
 
-function protocolVersion(value: unknown, path: string): 1 {
+function protocolVersion(value: unknown, path: string): 3 {
   if (value !== NATIVE_POINTER_PROTOCOL_VERSION) {
     fail(path, `expected protocol version ${NATIVE_POINTER_PROTOCOL_VERSION}`);
   }
   return NATIVE_POINTER_PROTOCOL_VERSION;
+}
+
+function coordinateSpace(
+  value: unknown,
+  path: string,
+): NativePointerCoordinateSpace {
+  if (value !== "viewport-css-pixels" && value !== "screen-points") {
+    fail(path, "expected viewport-css-pixels or screen-points");
+  }
+  return value;
 }
 
 function nonBlankString(value: unknown, path: string): string {
@@ -171,6 +197,18 @@ function nativeButton(value: unknown, path: string): NativePointerButton {
   return value;
 }
 
+function nativeModifier(value: unknown, path: string): NativePointerModifier {
+  if (
+    value !== "shift" &&
+    value !== "control" &&
+    value !== "alt" &&
+    value !== "meta"
+  ) {
+    fail(path, "expected shift, control, alt, or meta");
+  }
+  return value;
+}
+
 function nativeAction(value: unknown, path: string): NativePointerAction {
   const candidate = record(value, path);
   if (candidate.type === "pointerMove") {
@@ -188,7 +226,17 @@ function nativeAction(value: unknown, path: string): NativePointerAction {
       button: nativeButton(candidate.button, `${path}.button`),
     };
   }
-  fail(`${path}.type`, "expected pointerMove, pointerDown, or pointerUp");
+  if (candidate.type === "modifierDown" || candidate.type === "modifierUp") {
+    exactKeys(candidate, path, ["type", "modifier"]);
+    return {
+      type: candidate.type,
+      modifier: nativeModifier(candidate.modifier, `${path}.modifier`),
+    };
+  }
+  fail(
+    `${path}.type`,
+    "expected pointerMove, pointerDown, pointerUp, modifierDown, or modifierUp",
+  );
 }
 
 function nativeTick(value: unknown, path: string): NativePointerTick {
@@ -202,7 +250,7 @@ function nativeTick(value: unknown, path: string): NativePointerTick {
     fail(`${path}.actions`, "expected an array");
   }
   if (candidate.actions.length > 1) {
-    fail(`${path}.actions`, "expected at most one pointer action");
+    fail(`${path}.actions`, "expected at most one native input action");
   }
   if (candidate.actions.length === 0 && durationMs === 0) {
     fail(path, "an actionless tick requires a positive duration");
@@ -217,18 +265,41 @@ function nativeTick(value: unknown, path: string): NativePointerTick {
 
 function validatePointerTransitions(ticks: readonly NativePointerTick[]): void {
   const pressedButtons = new Set<NativePointerButton>();
+  const pressedModifiers = new Set<NativePointerModifier>();
+  let pointerActionCount = 0;
   let actionCount = 0;
   for (const [tickIndex, tick] of ticks.entries()) {
     for (const [actionIndex, action] of tick.actions.entries()) {
       actionCount += 1;
-      if (action.type === "pointerMove") continue;
+      if (action.type === "pointerMove") {
+        pointerActionCount += 1;
+        continue;
+      }
+      if (action.type === "modifierDown" || action.type === "modifierUp") {
+        const path = `request.ticks[${tickIndex}].actions[${actionIndex}].modifier`;
+        if (action.type === "modifierDown") {
+          if (pressedModifiers.has(action.modifier)) {
+            fail(path, `${action.modifier} is already pressed`);
+          }
+          pressedModifiers.add(action.modifier);
+        } else {
+          if (!pressedModifiers.has(action.modifier)) {
+            fail(path, `${action.modifier} is not pressed`);
+          }
+          pressedModifiers.delete(action.modifier);
+        }
+        continue;
+      }
+      pointerActionCount += 1;
       const path = `request.ticks[${tickIndex}].actions[${actionIndex}].button`;
       if (action.type === "pointerDown") {
         if (pressedButtons.has(action.button)) {
           fail(path, `${action.button} is already pressed`);
         }
         pressedButtons.add(action.button);
-      } else {
+        continue;
+      }
+      if (action.type === "pointerUp") {
         if (!pressedButtons.has(action.button)) {
           fail(path, `${action.button} is not pressed`);
         }
@@ -237,11 +308,18 @@ function validatePointerTransitions(ticks: readonly NativePointerTick[]): void {
     }
   }
   if (actionCount === 0) {
+    fail("request.ticks", "expected at least one native input action");
+  }
+  if (pointerActionCount === 0) {
     fail("request.ticks", "expected at least one pointer action");
   }
   const heldButton = pressedButtons.values().next().value;
   if (heldButton !== undefined) {
     fail("request.ticks", `${heldButton} remains pressed at program end`);
+  }
+  const heldModifier = pressedModifiers.values().next().value;
+  if (heldModifier !== undefined) {
+    fail("request.ticks", `${heldModifier} remains pressed at program end`);
   }
 }
 
@@ -249,8 +327,17 @@ export function parseNativePointerProgramRequest(
   value: unknown,
 ): NativePointerProgramRequest {
   const candidate = record(value, "request");
-  exactKeys(candidate, "request", ["protocolVersion", "programId", "ticks"]);
+  exactKeys(candidate, "request", [
+    "protocolVersion",
+    "coordinateSpace",
+    "programId",
+    "ticks",
+  ]);
   protocolVersion(candidate.protocolVersion, "request.protocolVersion");
+  const parsedCoordinateSpace = coordinateSpace(
+    candidate.coordinateSpace,
+    "request.coordinateSpace",
+  );
   const programId = nonBlankString(candidate.programId, "request.programId");
   if (!Array.isArray(candidate.ticks)) {
     fail("request.ticks", "expected an array");
@@ -264,6 +351,7 @@ export function parseNativePointerProgramRequest(
   validatePointerTransitions(ticks);
   return {
     protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
+    coordinateSpace: parsedCoordinateSpace,
     programId,
     ticks,
   };
@@ -276,28 +364,40 @@ export function parseNativePointerCapabilities(
   exactKeys(candidate, "capabilities", [
     "protocolVersion",
     "platform",
-    "coordinateSpace",
+    "supportedCoordinateSpaces",
     "supportedDevices",
   ]);
   protocolVersion(candidate.protocolVersion, "capabilities.protocolVersion");
   if (candidate.platform !== "macos") {
     fail("capabilities.platform", "expected macos");
   }
-  if (candidate.coordinateSpace !== "viewport-css-pixels") {
-    fail("capabilities.coordinateSpace", "expected viewport-css-pixels");
+  if (
+    !Array.isArray(candidate.supportedCoordinateSpaces) ||
+    candidate.supportedCoordinateSpaces.length !== 2 ||
+    candidate.supportedCoordinateSpaces[0] !== "viewport-css-pixels" ||
+    candidate.supportedCoordinateSpaces[1] !== "screen-points"
+  ) {
+    fail(
+      "capabilities.supportedCoordinateSpaces",
+      'expected exactly ["viewport-css-pixels", "screen-points"]',
+    );
   }
   if (
     !Array.isArray(candidate.supportedDevices) ||
-    candidate.supportedDevices.length !== 1 ||
-    candidate.supportedDevices[0] !== "pointer"
+    candidate.supportedDevices.length !== 2 ||
+    candidate.supportedDevices[0] !== "pointer" ||
+    candidate.supportedDevices[1] !== "modifier-state"
   ) {
-    fail("capabilities.supportedDevices", 'expected exactly ["pointer"]');
+    fail(
+      "capabilities.supportedDevices",
+      'expected exactly ["pointer", "modifier-state"]',
+    );
   }
   return {
     protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
     platform: "macos",
-    coordinateSpace: "viewport-css-pixels",
-    supportedDevices: ["pointer"],
+    supportedCoordinateSpaces: ["viewport-css-pixels", "screen-points"],
+    supportedDevices: ["pointer", "modifier-state"],
   };
 }
 
@@ -316,7 +416,11 @@ function pointerPosition(
 
 function pointerState(value: unknown, path: string): NativePointerState {
   const candidate = record(value, path);
-  exactKeys(candidate, path, ["position", "pressedButtons"]);
+  exactKeys(candidate, path, [
+    "position",
+    "pressedButtons",
+    "pressedModifiers",
+  ]);
   if (!Array.isArray(candidate.pressedButtons)) {
     fail(`${path}.pressedButtons`, "expected an array");
   }
@@ -326,9 +430,20 @@ function pointerState(value: unknown, path: string): NativePointerState {
   if (new Set(pressedButtons).size !== pressedButtons.length) {
     fail(`${path}.pressedButtons`, "expected unique buttons");
   }
+  if (!Array.isArray(candidate.pressedModifiers)) {
+    fail(`${path}.pressedModifiers`, "expected an array");
+  }
+  const pressedModifiers = candidate.pressedModifiers.map(
+    (modifier, modifierIndex) =>
+      nativeModifier(modifier, `${path}.pressedModifiers[${modifierIndex}]`),
+  );
+  if (new Set(pressedModifiers).size !== pressedModifiers.length) {
+    fail(`${path}.pressedModifiers`, "expected unique modifiers");
+  }
   return {
     position: pointerPosition(candidate.position, `${path}.position`),
     pressedButtons,
+    pressedModifiers,
   };
 }
 
@@ -409,11 +524,12 @@ export function parseNativeReleaseSuccess(
   const result = parseResultFields(candidate, "release");
   if (
     result.finalPointerState.position !== null ||
-    result.finalPointerState.pressedButtons.length !== 0
+    result.finalPointerState.pressedButtons.length !== 0 ||
+    result.finalPointerState.pressedModifiers.length !== 0
   ) {
     fail(
       "release.finalPointerState",
-      "expected cleared position and pressed buttons",
+      "expected cleared position, pressed buttons, and pressed modifiers",
     );
   }
   return {
@@ -425,6 +541,7 @@ export function parseNativeReleaseSuccess(
     finalPointerState: {
       position: null,
       pressedButtons: [],
+      pressedModifiers: [],
     },
   };
 }

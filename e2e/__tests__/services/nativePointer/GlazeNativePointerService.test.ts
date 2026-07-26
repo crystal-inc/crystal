@@ -31,12 +31,13 @@ type InvokeOutcome =
 const capabilities = {
   protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
   platform: "macos",
-  coordinateSpace: "viewport-css-pixels",
-  supportedDevices: ["pointer"],
+  supportedCoordinateSpaces: ["viewport-css-pixels", "screen-points"],
+  supportedDevices: ["pointer", "modifier-state"],
 };
 
 const request: NativePointerProgramRequest = {
   protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
+  coordinateSpace: "viewport-css-pixels",
   programId: "create-rectangle",
   ticks: [
     {
@@ -69,6 +70,7 @@ function performSuccess(programId = request.programId): unknown {
     finalPointerState: {
       position: { x: 220, y: 180 },
       pressedButtons: [],
+      pressedModifiers: [],
     },
     nativeDispatchLog: [],
   };
@@ -84,6 +86,7 @@ function releaseSuccess(): NativeReleaseSuccess {
     finalPointerState: {
       position: null,
       pressedButtons: [],
+      pressedModifiers: [],
     },
   };
 }
@@ -115,6 +118,7 @@ function nativeError(
     finalPointerState: {
       position: null,
       pressedButtons: [],
+      pressedModifiers: [],
     },
   };
 }
@@ -467,7 +471,7 @@ test("protocol-version mismatch rejects before perform and cleanup start", async
 
   await assert.rejects(
     browser.call("glazePerformNativePointer", request),
-    /expected protocol version 1/,
+    /expected protocol version 3/,
   );
   assert.deepEqual(
     browser.invokeCalls.map(({ command }) => command),
@@ -751,12 +755,13 @@ test("explicit release is idempotent and validates a fully cleared response", as
     finalPointerState: {
       position: { x: 1, y: 1 },
       pressedButtons: [],
+      pressedModifiers: [],
     },
   });
   await register(invalidBrowser);
   await assert.rejects(
     invalidBrowser.call("glazeReleaseNativePointer"),
-    /expected cleared position and pressed buttons/,
+    /expected cleared position, pressed buttons, and pressed modifiers/,
   );
 });
 

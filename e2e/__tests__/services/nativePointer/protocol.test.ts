@@ -15,10 +15,12 @@ import {
 const pointerState = {
   position: { x: 120, y: 80 },
   pressedButtons: [],
+  pressedModifiers: [],
 };
 
 const request = {
-  protocolVersion: 1,
+  protocolVersion: 3,
+  coordinateSpace: "viewport-css-pixels",
   programId: "create-rectangle",
   ticks: [
     {
@@ -41,7 +43,7 @@ const request = {
 };
 
 test("locks protocol version and the stable native error vocabulary", () => {
-  assert.equal(NATIVE_POINTER_PROTOCOL_VERSION, 1);
+  assert.equal(NATIVE_POINTER_PROTOCOL_VERSION, 3);
   assert.deepEqual(NATIVE_POINTER_ERROR_CODES, [
     "version-mismatch",
     "unsupported-capability",
@@ -71,6 +73,7 @@ test("rejects malformed native pointer requests at every nested boundary", () =>
     {},
     inheritedRequest,
     { ...request, protocolVersion: 2 },
+    { ...request, coordinateSpace: "screen-pixels" },
     { ...request, programId: " " },
     { ...request, requiredCapabilities: ["pointer"] },
     { ...request, ticks: null },
@@ -152,29 +155,77 @@ test("rejects malformed native pointer requests at every nested boundary", () =>
   }
 });
 
+test("parses exact modifier-state transitions without advertising keyboard input", () => {
+  const modifierRequest = {
+    protocolVersion: 3,
+    coordinateSpace: "screen-points",
+    programId: "shift-drag",
+    ticks: [
+      {
+        durationMs: 0,
+        actions: [{ type: "modifierDown", modifier: "shift" }],
+      },
+      ...request.ticks,
+      {
+        durationMs: 0,
+        actions: [{ type: "modifierUp", modifier: "shift" }],
+      },
+    ],
+  };
+
+  assert.deepEqual(
+    parseNativePointerProgramRequest(modifierRequest),
+    modifierRequest,
+  );
+  for (const invalid of [
+    {
+      ...modifierRequest,
+      ticks: [
+        {
+          durationMs: 0,
+          actions: [{ type: "modifierDown", modifier: "space" }],
+        },
+        ...request.ticks,
+      ],
+    },
+    {
+      ...modifierRequest,
+      ticks: [
+        {
+          durationMs: 0,
+          actions: [{ type: "modifierDown", modifier: "shift" }],
+        },
+        ...request.ticks,
+      ],
+    },
+  ]) {
+    assert.throws(() => parseNativePointerProgramRequest(invalid));
+  }
+});
+
 test("parses the exact native capability handshake", () => {
   assert.deepEqual(
     parseNativePointerCapabilities({
-      protocolVersion: 1,
+      protocolVersion: 3,
       platform: "macos",
-      coordinateSpace: "viewport-css-pixels",
-      supportedDevices: ["pointer"],
+      supportedCoordinateSpaces: ["viewport-css-pixels", "screen-points"],
+      supportedDevices: ["pointer", "modifier-state"],
     }),
     {
-      protocolVersion: 1,
+      protocolVersion: 3,
       platform: "macos",
-      coordinateSpace: "viewport-css-pixels",
-      supportedDevices: ["pointer"],
+      supportedCoordinateSpaces: ["viewport-css-pixels", "screen-points"],
+      supportedDevices: ["pointer", "modifier-state"],
     },
   );
 });
 
 test("rejects invalid capability handshake values and protocol versions", () => {
   const valid = {
-    protocolVersion: 1,
+    protocolVersion: 3,
     platform: "macos",
-    coordinateSpace: "viewport-css-pixels",
-    supportedDevices: ["pointer"],
+    supportedCoordinateSpaces: ["viewport-css-pixels", "screen-points"],
+    supportedDevices: ["pointer", "modifier-state"],
   };
   for (const candidate of [
     null,
@@ -182,9 +233,14 @@ test("rejects invalid capability handshake values and protocol versions", () => 
     {},
     { ...valid, protocolVersion: 2 },
     { ...valid, platform: "windows" },
-    { ...valid, coordinateSpace: "screen-pixels" },
+    { ...valid, supportedCoordinateSpaces: ["viewport-css-pixels"] },
+    {
+      ...valid,
+      supportedCoordinateSpaces: ["screen-points", "viewport-css-pixels"],
+    },
     { ...valid, supportedDevices: [] },
     { ...valid, supportedDevices: ["pointer", "keyboard"] },
+    { ...valid, supportedDevices: ["modifier-state", "pointer"] },
   ]) {
     assert.throws(() => parseNativePointerCapabilities(candidate));
   }
@@ -197,7 +253,7 @@ test("parses structured perform and release success responses", () => {
   assert.deepEqual(
     parseNativePerformSuccess({
       status: "success",
-      protocolVersion: 1,
+      protocolVersion: 3,
       command: "perform",
       programId: "create-rectangle",
       executedEventCount: 4,
@@ -207,7 +263,7 @@ test("parses structured perform and release success responses", () => {
     }),
     {
       status: "success",
-      protocolVersion: 1,
+      protocolVersion: 3,
       command: "perform",
       programId: "create-rectangle",
       executedEventCount: 4,
@@ -218,20 +274,21 @@ test("parses structured perform and release success responses", () => {
   );
   const release = parseNativeReleaseSuccess({
     status: "success",
-    protocolVersion: 1,
+    protocolVersion: 3,
     command: "release_all",
     executedEventCount: 1,
     elapsedDurationMs: 0,
     finalPointerState: {
       position: null,
       pressedButtons: [],
+      pressedModifiers: [],
     },
   });
   const clearedPointerState: NativeClearedPointerState =
     release.finalPointerState;
   assert.deepEqual(release, {
     status: "success",
-    protocolVersion: 1,
+    protocolVersion: 3,
     command: "release_all",
     executedEventCount: 1,
     elapsedDurationMs: 0,
@@ -242,13 +299,14 @@ test("parses structured perform and release success responses", () => {
 test("rejects release success responses that retain pointer state", () => {
   const release = {
     status: "success",
-    protocolVersion: 1,
+    protocolVersion: 3,
     command: "release_all",
     executedEventCount: 1,
     elapsedDurationMs: 0,
     finalPointerState: {
       position: null,
       pressedButtons: [],
+      pressedModifiers: [],
     },
   };
 
@@ -258,6 +316,7 @@ test("rejects release success responses that retain pointer state", () => {
       finalPointerState: {
         position: { x: 20, y: 30 },
         pressedButtons: [],
+        pressedModifiers: [],
       },
     }),
   );
@@ -267,6 +326,7 @@ test("rejects release success responses that retain pointer state", () => {
       finalPointerState: {
         position: null,
         pressedButtons: ["primary"],
+        pressedModifiers: [],
       },
     }),
   );
@@ -275,7 +335,7 @@ test("rejects release success responses that retain pointer state", () => {
 test("rejects unsafe success response counters and malformed pointer state", () => {
   const success = {
     status: "success",
-    protocolVersion: 1,
+    protocolVersion: 3,
     command: "perform",
     programId: "program",
     executedEventCount: 2,
@@ -296,13 +356,18 @@ test("rejects unsafe success response counters and malformed pointer state", () 
     { ...success, finalPointerState: null },
     {
       ...success,
-      finalPointerState: { position: { x: -1, y: 0 }, pressedButtons: [] },
+      finalPointerState: {
+        position: { x: -1, y: 0 },
+        pressedButtons: [],
+        pressedModifiers: [],
+      },
     },
     {
       ...success,
       finalPointerState: {
         position: { x: 0, y: 0 },
         pressedButtons: ["primary", "primary"],
+        pressedModifiers: [],
       },
     },
   ]) {
@@ -313,7 +378,7 @@ test("rejects unsafe success response counters and malformed pointer state", () 
 test("parses structured errors with stable nullable diagnostics", () => {
   const error = {
     status: "error",
-    protocolVersion: 1,
+    protocolVersion: 3,
     command: "perform",
     code: "native-dispatch-failed",
     message: "AppKit rejected the event",
@@ -326,6 +391,7 @@ test("parses structured errors with stable nullable diagnostics", () => {
     finalPointerState: {
       position: { x: 120, y: 80 },
       pressedButtons: ["primary"],
+      pressedModifiers: ["shift"],
     },
   };
 
@@ -344,6 +410,7 @@ test("parses structured errors with stable nullable diagnostics", () => {
       finalPointerState: {
         position: null,
         pressedButtons: [],
+        pressedModifiers: [],
       },
     }),
     {
@@ -359,6 +426,7 @@ test("parses structured errors with stable nullable diagnostics", () => {
       finalPointerState: {
         position: null,
         pressedButtons: [],
+        pressedModifiers: [],
       },
     },
   );
@@ -367,7 +435,7 @@ test("parses structured errors with stable nullable diagnostics", () => {
 test("rejects malformed error objects and extra enum values", () => {
   const error = {
     status: "error",
-    protocolVersion: 1,
+    protocolVersion: 3,
     command: "perform",
     code: "invalid-request",
     message: "invalid",
@@ -380,6 +448,7 @@ test("rejects malformed error objects and extra enum values", () => {
     finalPointerState: {
       position: null,
       pressedButtons: [],
+      pressedModifiers: [],
     },
   };
   for (const candidate of [

@@ -31,10 +31,7 @@ import {
   viewportPoint,
   type InputProgram,
 } from "../../../../harness/core/input/program.ts";
-import {
-  performInputProgram,
-  UnsupportedMixedInputTransportError,
-} from "../../../../harness/core/input/transport/transport.ts";
+import { performInputProgram } from "../../../../harness/core/input/transport/transport.ts";
 import {
   performAndReleaseInputActions,
   type InputReleaseFailureAttempt,
@@ -117,6 +114,7 @@ interface MacRecording {
   readonly performCalls: Array<readonly W3cInputSource[]>;
   readonly pauseCalls: number[];
   readonly releaseCalls: number[];
+  readonly nativeCalls: NativePointerProgramRequest[];
   readonly executeCalls: Array<{
     readonly command: string;
     readonly parameters: Readonly<Record<string, unknown>>;
@@ -126,6 +124,7 @@ interface MacRecording {
 
 function installMacBrowser(options?: {
   readonly performError?: Error;
+  readonly nativeError?: Error;
   readonly executeError?: Error;
   readonly releaseError?: Error;
   readonly releaseErrors?: readonly (Error | undefined)[];
@@ -133,6 +132,7 @@ function installMacBrowser(options?: {
   const performCalls: MacRecording["performCalls"] = [];
   const pauseCalls: number[] = [];
   const releaseCalls: number[] = [];
+  const nativeCalls: NativePointerProgramRequest[] = [];
   const executeCalls: MacRecording["executeCalls"] = [];
   const classicCalls: string[] = [];
   const releaseErrors = [...(options?.releaseErrors ?? [])];
@@ -155,6 +155,14 @@ function installMacBrowser(options?: {
         const releaseError = releaseErrors.shift() ?? options?.releaseError;
         if (releaseError !== undefined) throw releaseError;
       },
+      async glazePerformNativePointer(
+        request: NativePointerProgramRequest,
+      ): Promise<NativePerformSuccess> {
+        nativeCalls.push(request);
+        if (options?.nativeError !== undefined) throw options.nativeError;
+        return nativePerformSuccess(request);
+      },
+      async glazeReleaseNativePointer() {},
       async execute(
         command: string,
         parameters: Readonly<Record<string, unknown>>,
@@ -172,6 +180,7 @@ function installMacBrowser(options?: {
     performCalls,
     pauseCalls,
     releaseCalls,
+    nativeCalls,
     executeCalls,
     classicCalls,
   };
@@ -181,6 +190,31 @@ interface EmbeddedRecording {
   readonly nativeCalls: unknown[];
   readonly w3cPerformCalls: Array<readonly W3cInputSource[]>;
   readonly w3cReleaseCalls: number[];
+}
+
+function nativePerformSuccess(
+  request: NativePointerProgramRequest,
+): NativePerformSuccess {
+  return {
+    status: "success",
+    protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
+    command: "perform",
+    programId: request.programId,
+    executedEventCount: request.ticks.reduce(
+      (count, tick) => count + tick.actions.length,
+      0,
+    ),
+    elapsedDurationMs: request.ticks.reduce(
+      (duration, tick) => duration + tick.durationMs,
+      0,
+    ),
+    finalPointerState: {
+      position: null,
+      pressedButtons: [],
+      pressedModifiers: [],
+    },
+    nativeDispatchLog: [],
+  };
 }
 
 function installEmbeddedBrowser(): EmbeddedRecording {
@@ -194,25 +228,7 @@ function installEmbeddedBrowser(): EmbeddedRecording {
         request: NativePointerProgramRequest,
       ): Promise<NativePerformSuccess> {
         nativeCalls.push(request);
-        return {
-          status: "success",
-          protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
-          command: "perform",
-          programId: request.programId,
-          executedEventCount: request.ticks.reduce(
-            (count, tick) => count + tick.actions.length,
-            0,
-          ),
-          elapsedDurationMs: request.ticks.reduce(
-            (duration, tick) => duration + tick.durationMs,
-            0,
-          ),
-          finalPointerState: {
-            position: null,
-            pressedButtons: [],
-          },
-          nativeDispatchLog: [],
-        };
+        return nativePerformSuccess(request);
       },
       async glazeReleaseNativePointer() {},
       async performActions(sources: readonly W3cInputSource[]) {
@@ -509,7 +525,7 @@ test("web named gestures each submit exactly one complete compiled sequence", as
   assert.deepEqual(recording.executeCalls, []);
 });
 
-test("Mac2 public modifier gestures use atomic XCTest extensions while pointer-only gestures stay complete W3C programs", async () => {
+test("Mac2 public modifier-pointer gestures use native dispatch while scroll stays an atomic XCTest extension", async () => {
   const recording = installMacBrowser();
   const input = createInput(MACOS_TARGET, MACOS_MAC2_PROFILE);
 
@@ -522,10 +538,6 @@ test("Mac2 public modifier gestures use atomic XCTest extensions while pointer-o
 
   assert.deepEqual(recording.executeCalls, [
     {
-      command: "macos: click",
-      parameters: { x: 140, y: 220, keyModifierFlags: 2 },
-    },
-    {
       command: "macos: scroll",
       parameters: {
         x: 140,
@@ -535,6 +547,14 @@ test("Mac2 public modifier gestures use atomic XCTest extensions while pointer-o
         keyModifierFlags: 4,
       },
     },
+  ]);
+  assert.deepEqual(recording.nativeCalls, [
+    encodeNativePointerProgram(
+      clickGesture(viewportPoint(140, 220), {
+        whileHolding: ["Shift"],
+      }),
+      "screen-points",
+    ),
   ]);
   assert.equal(recording.performCalls.length, 1);
   assertCompleteSources(
@@ -604,20 +624,19 @@ test("embedded input uses native pointer and keeps standalone keyboard and wheel
   assert.deepEqual(recording.w3cReleaseCalls, [1, 2]);
 });
 
-test("embedded input rejects native pointer plus W3C keyboard before dispatching either channel", async () => {
+test("embedded input routes a matched modifier click through one native program", async () => {
   const recording = installEmbeddedBrowser();
 
-  await assert.rejects(
-    createInput(MACOS_TARGET, MACOS_EMBEDDED_PROFILE).clickBounds(BOUNDS, {
-      whileHolding: ["Shift"],
-    }),
-    (error: unknown) => {
-      assert.ok(error instanceof InputUnavailableError);
-      assert.ok(error.cause instanceof UnsupportedMixedInputTransportError);
-      return true;
-    },
-  );
-  assert.deepEqual(recording.nativeCalls, []);
+  await createInput(MACOS_TARGET, MACOS_EMBEDDED_PROFILE).clickBounds(BOUNDS, {
+    whileHolding: ["Shift"],
+  });
+  assert.deepEqual(recording.nativeCalls, [
+    encodeNativePointerProgram(
+      clickGesture(viewportPoint(140, 220), {
+        whileHolding: ["Shift"],
+      }),
+    ),
+  ]);
   assert.deepEqual(recording.w3cPerformCalls, []);
   assert.deepEqual(recording.w3cReleaseCalls, []);
 });
@@ -653,19 +672,8 @@ test("composer is public and preserves its whole multi-source sequence on web an
       const macRecording = recording as MacRecording;
       assert.deepEqual(macRecording.performCalls, []);
       assert.deepEqual(macRecording.releaseCalls, []);
-      assert.deepEqual(macRecording.executeCalls, [
-        {
-          command: "macos: clickAndDrag",
-          parameters: {
-            startX: 140,
-            startY: 220,
-            endX: 172,
-            endY: 236,
-            duration: 0.1,
-            keyModifierFlags: 2,
-          },
-        },
-      ]);
+      assert.equal(macRecording.nativeCalls.length, 1);
+      assert.deepEqual(macRecording.executeCalls, []);
     }
   }
 });
@@ -996,16 +1004,16 @@ test("canonical Mac2 W3C tracing preserves the primary perform error and separat
   } satisfies InputActionTraceEntry);
 });
 
-test("atomic Mac2 extension tracing keeps the unchanged canonical program and never invents cleanup evidence", async () => {
+test("native Mac2 modifier tracing keeps the canonical program and never invents cleanup evidence", async () => {
   clearActionTrace();
-  const executeFailure = new Error("XCTest click failed");
-  const recording = installMacBrowser({ executeError: executeFailure });
+  const nativeFailure = new Error("native click failed");
+  const recording = installMacBrowser({ nativeError: nativeFailure });
 
   await assert.rejects(
     createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).clickBounds(BOUNDS, {
       whileHolding: ["Shift"],
     }),
-    (error: unknown) => error === executeFailure,
+    (error: unknown) => error === nativeFailure,
   );
 
   const canonicalSources = encodeW3cInputProgram(
@@ -1015,13 +1023,13 @@ test("atomic Mac2 extension tracing keeps the unchanged canonical program and ne
   assert.deepEqual(entry, {
     id: "click",
     gesture: "click",
-    transport: "macos-w3c",
+    transport: "macos-native-pointer",
     sources: canonicalSources,
     geometry: [{ x: 140, y: 220 }],
     durationMs: 120,
     heldKeys: ["Shift"],
     outcome: "failed",
-    error: { name: "Error", message: "XCTest click failed" },
+    error: { name: "Error", message: "native click failed" },
   } satisfies InputActionTraceEntry);
   assert.deepEqual(recording.releaseCalls, []);
 });

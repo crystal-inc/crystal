@@ -3,9 +3,9 @@ use std::{future::Future, sync::Arc, time::Duration};
 use tauri::async_runtime::Mutex;
 
 use crate::protocol::{
-    ClearedPointerState, InputCommand, InputError, InputErrorCode, PerformSuccess, PointerAction,
-    PointerButton, PointerPosition, PointerProgramRequest, PointerState, PointerTick,
-    ReleaseSuccess, PROTOCOL_VERSION,
+    ClearedPointerState, CoordinateSpace, InputCommand, InputError, InputErrorCode, Modifier,
+    PerformSuccess, PointerAction, PointerButton, PointerPosition, PointerProgramRequest,
+    PointerState, PointerTick, ReleaseSuccess, PROTOCOL_VERSION,
 };
 
 const SAMPLE_CADENCE: Duration = Duration::from_millis(8);
@@ -60,10 +60,12 @@ pub(crate) struct NativePointerEvent {
     pub tick_index: Option<usize>,
     pub action_index: Option<usize>,
     pub dispatch_phase: NativeDispatchPhase,
+    pub coordinate_space: CoordinateSpace,
     pub phase: NativePointerPhase,
     pub position: PointerPosition,
     pub button: Option<PointerButton>,
     pub pressed_buttons: Vec<PointerButton>,
+    pub pressed_modifiers: Vec<Modifier>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,8 +77,10 @@ struct ExecutionCursor {
 
 #[derive(Debug, Default)]
 struct ExecutorState {
+    coordinate_space: Option<CoordinateSpace>,
     position: Option<PointerPosition>,
     pressed_buttons: Vec<PointerButton>,
+    pressed_modifiers: Vec<Modifier>,
     active: Option<ExecutionCursor>,
 }
 
@@ -85,6 +89,7 @@ impl ExecutorState {
         PointerState {
             position: self.position.clone(),
             pressed_buttons: self.pressed_buttons.clone(),
+            pressed_modifiers: self.pressed_modifiers.clone(),
         }
     }
 
@@ -104,10 +109,14 @@ impl ExecutorState {
             tick_index: Some(cursor.tick_index),
             action_index: cursor.action_index,
             dispatch_phase: NativeDispatchPhase::Program,
+            coordinate_space: self
+                .coordinate_space
+                .expect("program event requires a coordinate space"),
             phase,
             position,
             button,
             pressed_buttons,
+            pressed_modifiers: self.pressed_modifiers.clone(),
         }
     }
 }
@@ -152,6 +161,7 @@ where
 
         self.sink.reset_diagnostics();
         let mut state = self.state.lock().await;
+        state.coordinate_space = Some(request.coordinate_space);
         let started_at = self.clock.now();
         let mut executed_event_count = 0_u64;
 
@@ -316,6 +326,19 @@ where
                 state.pressed_buttons = released_state;
                 self.wait_if_needed(deadline).await;
             }
+            PointerAction::ModifierDown { modifier } => {
+                state.pressed_modifiers.push(*modifier);
+                self.wait_if_needed(deadline).await;
+            }
+            PointerAction::ModifierUp { modifier } => {
+                let held_index = state
+                    .pressed_modifiers
+                    .iter()
+                    .position(|held| held == modifier)
+                    .expect("validated modifier up has a matching modifier down");
+                state.pressed_modifiers.remove(held_index);
+                self.wait_if_needed(deadline).await;
+            }
         }
         Ok(())
     }
@@ -442,10 +465,14 @@ where
                         tick_index: None,
                         action_index: None,
                         dispatch_phase: NativeDispatchPhase::Cleanup,
+                        coordinate_space: state
+                            .coordinate_space
+                            .expect("cleanup event requires a coordinate space"),
                         phase: NativePointerPhase::Up,
                         position,
                         button: Some(button),
                         pressed_buttons: released_state.clone(),
+                        pressed_modifiers: state.pressed_modifiers.clone(),
                     };
                     self.sink.emit(event).await
                 }
@@ -465,7 +492,9 @@ where
         }
         if state.pressed_buttons.is_empty() {
             state.position = None;
+            state.coordinate_space = None;
         }
+        state.pressed_modifiers.clear();
         state.active = None;
         first_failure
     }
@@ -477,8 +506,12 @@ where
         pressed_buttons: Vec<PointerButton>,
     ) {
         let mut state = self.state.lock().await;
+        state.coordinate_space = position
+            .as_ref()
+            .map(|_| CoordinateSpace::ViewportCssPixels);
         state.position = position;
         state.pressed_buttons = pressed_buttons;
+        state.pressed_modifiers.clear();
         state.active = None;
     }
 }
@@ -727,6 +760,7 @@ mod tests {
     fn request(id: &str, ticks: Vec<PointerTick>) -> PointerProgramRequest {
         PointerProgramRequest {
             protocol_version: PROTOCOL_VERSION,
+            coordinate_space: CoordinateSpace::ViewportCssPixels,
             program_id: id.to_owned(),
             ticks,
         }
@@ -746,6 +780,14 @@ mod tests {
 
     fn up(button: PointerButton) -> PointerAction {
         PointerAction::PointerUp { button }
+    }
+
+    fn modifier_down(modifier: Modifier) -> PointerAction {
+        PointerAction::ModifierDown { modifier }
+    }
+
+    fn modifier_up(modifier: Modifier) -> PointerAction {
+        PointerAction::ModifierUp { modifier }
     }
 
     fn test_executor(
@@ -775,6 +817,58 @@ mod tests {
             assert_eq!(result.elapsed_duration_ms, 0);
             assert!(result.native_dispatch_log.is_empty());
             assert!(clock.waits().is_empty());
+        });
+    }
+
+    #[test]
+    fn modifier_state_is_attached_to_every_pointer_event_and_then_released() {
+        tauri::async_runtime::block_on(async {
+            let clock = Arc::new(FakeClock::default());
+            let sink = Arc::new(RecordingSink::new(Arc::clone(&clock)));
+            let executor = test_executor(Arc::clone(&clock), Arc::clone(&sink));
+
+            let result = executor
+                .perform(request(
+                    "shift-drag",
+                    vec![
+                        tick(0, Some(modifier_down(Modifier::Shift))),
+                        tick(0, Some(move_to(10, 20))),
+                        tick(0, Some(down(PointerButton::Primary))),
+                        tick(40, Some(move_to(80, 90))),
+                        tick(0, Some(up(PointerButton::Primary))),
+                        tick(0, Some(modifier_up(Modifier::Shift))),
+                    ],
+                ))
+                .await
+                .unwrap();
+
+            let attempts = sink.attempts();
+            assert!(!attempts.is_empty());
+            assert!(attempts
+                .iter()
+                .all(|attempt| attempt.event.pressed_modifiers == vec![Modifier::Shift]));
+            assert!(result.final_pointer_state.pressed_modifiers.is_empty());
+            assert!(result.final_pointer_state.pressed_buttons.is_empty());
+        });
+    }
+
+    #[test]
+    fn release_all_clears_modifier_state_even_when_no_pointer_button_is_held() {
+        tauri::async_runtime::block_on(async {
+            let clock = Arc::new(FakeClock::default());
+            let sink = Arc::new(RecordingSink::new(Arc::clone(&clock)));
+            let executor = test_executor(Arc::clone(&clock), Arc::clone(&sink));
+            {
+                let mut state = executor.state.lock().await;
+                state.position = Some(position(10, 20));
+                state.pressed_modifiers = vec![Modifier::Alt];
+            }
+
+            let result = executor.release_all().await.unwrap();
+
+            assert_eq!(result.executed_event_count, 0);
+            assert_eq!(result.final_pointer_state, ClearedPointerState::default());
+            assert!(sink.attempts().is_empty());
         });
     }
 
@@ -935,10 +1029,12 @@ mod tests {
                         tick_index: Some(0),
                         action_index: Some(0),
                         dispatch_phase: NativeDispatchPhase::Program,
+                        coordinate_space: CoordinateSpace::ViewportCssPixels,
                         phase: NativePointerPhase::Move,
                         position: position(80, 90),
                         button: None,
                         pressed_buttons: vec![],
+                        pressed_modifiers: vec![],
                     },
                 }]
             );
@@ -1082,6 +1178,7 @@ mod tests {
                 PointerState {
                     position: Some(position(10, 20)),
                     pressed_buttons: vec![PointerButton::Secondary],
+                    pressed_modifiers: vec![],
                 }
             );
             assert_eq!(error.executed_event_count, 4);
@@ -1189,6 +1286,7 @@ mod tests {
                 PointerState {
                     position: Some(position(7, 9)),
                     pressed_buttons: vec![PointerButton::Primary, PointerButton::Auxiliary],
+                    pressed_modifiers: vec![],
                 }
             );
             assert_eq!(second.executed_event_count, 2);
@@ -1235,6 +1333,7 @@ mod tests {
                 PointerState {
                     position: Some(position(0, 0)),
                     pressed_buttons: vec![PointerButton::Primary],
+                    pressed_modifiers: vec![],
                 }
             );
             let release = executor.release_all().await.unwrap();

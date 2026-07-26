@@ -22,6 +22,11 @@ import {
   resolveRemoteSession,
 } from "../remoteProvider.ts";
 import { parseProfileScope } from "../profileScope.ts";
+import { GlazeNativePointerService } from "../../services/nativePointer/GlazeNativePointerService.ts";
+import {
+  MAC2_NATIVE_POINTER_PORT,
+  mac2NativePointerBaseUrl,
+} from "../../services/nativePointer/directEval.ts";
 
 interface Mac2Capabilities extends WebdriverIO.Capabilities {
   "appium:appPath": string;
@@ -29,6 +34,9 @@ interface Mac2Capabilities extends WebdriverIO.Capabilities {
   "appium:bundleId": string;
   "appium:noReset": boolean;
   "appium:showServerLogs": boolean;
+  "appium:environment": {
+    readonly TAURI_WEBDRIVER_PORT: string;
+  };
 }
 
 const target = configureTarget(MACOS_TARGET);
@@ -37,6 +45,11 @@ const automationProfile = configureAutomationProfile(
   MACOS_MAC2_PROFILE,
 );
 const remote = resolveRemoteSession();
+if (remote !== null) {
+  throw new Error(
+    "Remote macos-mac2 execution is unavailable because the E2E native-pointer side-channel is loopback-only; configure an explicit remote side-channel before enabling this profile",
+  );
+}
 export const execution = configureExecution(
   createExecutionContext(
     createTargetExecutionProfile(target, automationProfile, {
@@ -68,6 +81,9 @@ const capabilities = {
   "appium:appPath": packagedAppPath(target, { mode: APP_BUILD_MODE }),
   "appium:noReset": false,
   "appium:showServerLogs": true,
+  "appium:environment": {
+    TAURI_WEBDRIVER_PORT: String(MAC2_NATIVE_POINTER_PORT),
+  },
 } satisfies Mac2Capabilities;
 export const session = composeSessionConfig({
   remote,
@@ -84,6 +100,13 @@ export const config: WebdriverIO.Config = {
   ...session.connection,
   ...(session.onPrepare === undefined ? {} : { onPrepare: session.onPrepare }),
   mochaOpts: { timeout: 60_000 },
-  services: [...(baseConfig.services ?? []), ...session.services],
+  services: [
+    ...(baseConfig.services ?? []),
+    ...session.services,
+    [
+      GlazeNativePointerService,
+      { directEval: { baseUrl: mac2NativePointerBaseUrl() } },
+    ],
+  ],
   capabilities: session.capabilities,
 };

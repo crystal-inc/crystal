@@ -42,6 +42,7 @@ import {
 } from "../../../../harness/core/input/gesture.ts";
 import { encodeW3cInputProgram } from "../../../../harness/core/input/encoding/w3c.ts";
 import { encodeNativePointerProgram } from "../../../../harness/core/input/encoding/nativePointer.ts";
+import { DOUBLE_CLICK_PAUSE_MS } from "../../../../harness/core/input/motionProfile.ts";
 import {
   createMac2InputTransport,
   UnsupportedMac2MixedInputError,
@@ -102,8 +103,11 @@ class NativeDualFailureServiceBrowser {
               value: {
                 protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
                 platform: "macos",
-                coordinateSpace: "viewport-css-pixels",
-                supportedDevices: ["pointer"],
+                supportedCoordinateSpaces: [
+                  "viewport-css-pixels",
+                  "screen-points",
+                ],
+                supportedDevices: ["pointer", "modifier-state"],
               },
             };
           }
@@ -237,7 +241,7 @@ test("resolves every web program capability once and selects one transport", asy
   assert.equal(calls.length, 2);
 });
 
-test("Mac2 routes a Shift click through one atomic XCTest extension", async () => {
+test("Mac2 routes a Shift click through the versioned native modifier transport", async () => {
   const program = clickGesture(viewportPoint(10, 20), {
     whileHolding: ["Shift"],
   });
@@ -247,22 +251,30 @@ test("Mac2 routes a Shift click through one atomic XCTest extension", async () =
     MACOS_MAC2_PROFILE,
     program,
     browserDriver({
-      async execute(command: string, parameters: unknown) {
-        calls.push(["execute", command, parameters]);
-      },
-      async performActions() {
-        calls.push(["perform"]);
-      },
-      async releaseActions() {
-        calls.push(["release"]);
+      async glazePerformNativePointer(request: unknown) {
+        calls.push(request);
+        return {
+          status: "success",
+          protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
+          command: "perform",
+          programId: program.id,
+          executedEventCount: 3,
+          elapsedDurationMs: 0,
+          finalPointerState: {
+            position: { x: 10, y: 20 },
+            pressedButtons: [],
+            pressedModifiers: [],
+          },
+          nativeDispatchLog: [],
+        } as const;
       },
     }),
   );
 
-  assert.equal(transport.key, "macos-w3c");
+  assert.equal(transport.key, "macos-native-pointer");
   await transport.perform(program);
   assert.deepEqual(calls, [
-    ["execute", "macos: click", { x: 10, y: 20, keyModifierFlags: 2 }],
+    encodeNativePointerProgram(program, "screen-points"),
   ]);
 });
 
@@ -403,6 +415,27 @@ test("Mac2 structurally maps modifier hover, right-click, and double-click exten
   }
 });
 
+test("Mac2 rejects a double-click-shaped modifier program whose pause is not canonical", async () => {
+  const canonical = doubleClickGesture(viewportPoint(50, 60), {
+    whileHolding: ["Alt"],
+  });
+  const program = createInputProgram(
+    "non-canonical-double-click",
+    canonical.ticks.map((tick) =>
+      tick.durationMs === DOUBLE_CLICK_PAUSE_MS
+        ? { ...tick, durationMs: DOUBLE_CLICK_PAUSE_MS + 1 }
+        : tick,
+    ),
+  );
+  const recording = inaccessibleDriver();
+
+  await assert.rejects(
+    createMac2InputTransport(recording.driver).perform(program),
+    UnsupportedMac2MixedInputError,
+  );
+  assert.deepEqual(recording.accesses, []);
+});
+
 test("Mac2 routes an unmodified wheel through one atomic scroll extension without modifier flags", async () => {
   const program = wheelGesture(viewportPoint(30, 40), {
     deltaX: -3,
@@ -466,6 +499,49 @@ test("selects native pointer transport for an embedded pointer-only program", ()
 
   assert.equal(transport.key, "macos-native-pointer");
   assert.deepEqual(recording.accesses, []);
+});
+
+test("selects native modifier transport for matched modifier drags on both macOS profiles", async () => {
+  const program = dragGesture(viewportPoint(10, 20), viewportPoint(80, 90), {
+    whileHolding: ["Shift"],
+  });
+
+  for (const profile of [MACOS_EMBEDDED_PROFILE, MACOS_MAC2_PROFILE]) {
+    const calls: unknown[] = [];
+    const transport = createInputProgramTransport(
+      MACOS_TARGET,
+      profile,
+      program,
+      browserDriver({
+        async glazePerformNativePointer(request: unknown) {
+          calls.push(request);
+          return {
+            status: "success",
+            protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
+            command: "perform",
+            programId: program.id,
+            executedEventCount: 4,
+            elapsedDurationMs: 180,
+            finalPointerState: {
+              position: { x: 80, y: 90 },
+              pressedButtons: [],
+              pressedModifiers: [],
+            },
+            nativeDispatchLog: [],
+          } as const;
+        },
+      }),
+    );
+
+    assert.equal(transport.key, "macos-native-pointer");
+    await transport.perform(program);
+    assert.deepEqual(calls, [
+      encodeNativePointerProgram(
+        program,
+        profile.id === "macos-mac2" ? "screen-points" : "viewport-css-pixels",
+      ),
+    ]);
+  }
 });
 
 test("keeps embedded keyboard-only programs on the macOS W3C transport", () => {
@@ -902,6 +978,7 @@ test("embedded macOS sends one encoded pointer program and leaves timing and cle
           finalPointerState: {
             position: { x: 30, y: 40 },
             pressedButtons: [],
+            pressedModifiers: [],
           },
           nativeDispatchLog,
         };
