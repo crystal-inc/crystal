@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { createInputProgramTransport } from "../../../../harness/core/input/transport/transport.ts";
+import {
+  clearActionTrace,
+  readActionTrace,
+} from "../../../../harness/core/input/actionTrace.ts";
+import {
+  createInputProgramTransport,
+  performInputProgram,
+} from "../../../../harness/core/input/transport/transport.ts";
 import {
   InputPerformAndReleaseError,
   createInputReleaseFailureAttempt,
@@ -20,6 +27,8 @@ import {
   type InputProgram,
 } from "../../../../harness/core/input/program.ts";
 import { encodeW3cInputProgram } from "../../../../harness/core/input/encoding/w3c.ts";
+import { encodeNativePointerProgram } from "../../../../harness/core/input/encoding/nativePointer.ts";
+import { createMacosEmbeddedInputTransport } from "../../../../harness/core/input/transport/macosEmbedded.ts";
 import { createMacosInputTransport } from "../../../../harness/core/input/transport/macos.ts";
 import {
   CapabilityUnavailableError,
@@ -35,6 +44,74 @@ import {
   WEB_CHROMIUM_PROFILE,
 } from "../../../../harness/core/runtime/automationProfile.ts";
 import { createWebInputTransport } from "../../../../harness/core/input/transport/web.ts";
+import { GlazeNativeInputService } from "../../../../services/nativeInput/GlazeNativeInputService.ts";
+import { NATIVE_INPUT_PROTOCOL_VERSION } from "../../../../services/nativeInput/protocol.ts";
+
+type NativeRegisteredCommand = (...args: never[]) => unknown;
+
+class NativeDualFailureServiceBrowser {
+  readonly invokeCalls: string[] = [];
+  readonly tauri: {
+    readonly execute: <ReturnValue, InnerArguments extends unknown[]>(
+      script: (
+        tauri: {
+          readonly core: {
+            readonly invoke: (
+              command: string,
+              payload?: unknown,
+            ) => Promise<unknown>;
+          };
+        },
+        ...args: InnerArguments
+      ) => ReturnValue,
+      ...args: InnerArguments
+    ) => Promise<ReturnValue>;
+  };
+
+  private readonly commands = new Map<string, NativeRegisteredCommand>();
+
+  constructor(
+    private readonly performFailure: Error,
+    private readonly cleanupFailure: Error,
+  ) {
+    this.tauri = {
+      execute: async (script, ...args) =>
+        await script(
+          {
+            core: {
+              invoke: async (command) => {
+                this.invokeCalls.push(command);
+                if (command.endsWith("|capabilities")) {
+                  return {
+                    protocolVersion: NATIVE_INPUT_PROTOCOL_VERSION,
+                    platform: "macos",
+                    coordinateSpace: "viewport-css-pixels",
+                    supportedDevices: ["pointer"],
+                  };
+                }
+                if (command.endsWith("|perform")) throw this.performFailure;
+                if (command.endsWith("|release_all")) throw this.cleanupFailure;
+                throw new Error(`Unexpected native input command ${command}`);
+              },
+            },
+          },
+          ...args,
+        ),
+    };
+  }
+
+  addCommand(name: string, command: NativeRegisteredCommand): void {
+    this.commands.set(name, command);
+  }
+
+  async perform(request: unknown): Promise<unknown> {
+    const command = this.commands.get("glazePerformNativeInput");
+    if (command === undefined) {
+      throw new Error("Missing glazePerformNativeInput command");
+    }
+    return await Promise.resolve(Reflect.apply(command, undefined, [request]));
+  }
+}
 
 function browserDriver(driver: object): WebdriverIO.Browser {
   return driver as unknown as WebdriverIO.Browser;
@@ -83,7 +160,7 @@ test("last-mile transports depend on a neutral lifecycle leaf, not the resolver"
     ),
     "utf8",
   );
-  for (const file of ["web.ts", "macos.ts"]) {
+  for (const file of ["web.ts", "macos.ts", "macosEmbedded.ts"]) {
     const source = readFileSync(
       new URL(
         `../../../../harness/core/input/transport/${file}`,
@@ -165,6 +242,58 @@ test("selects one macOS transport for a whole multi-source program", async () =>
   assert.deepEqual(calls, [encodeW3cInputProgram(program), "release"]);
 });
 
+test("selects native pointer transport for an embedded pointer-only program", () => {
+  const program = createInputProgram("embedded-pointer", [
+    inputTick([pointerMove(viewportPoint(10, 20))]),
+  ]);
+  const recording = inaccessibleDriver();
+
+  const transport = createInputProgramTransport(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    program,
+    recording.driver,
+  );
+
+  assert.equal(transport.key, "macos-native-pointer");
+  assert.deepEqual(recording.accesses, []);
+});
+
+test("keeps embedded keyboard-only programs on the macOS W3C transport", () => {
+  const program = createInputProgram("embedded-keyboard", [
+    inputTick([keyDown("A")]),
+    inputTick([keyUp("A")]),
+  ]);
+  const recording = inaccessibleDriver();
+
+  const transport = createInputProgramTransport(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    program,
+    recording.driver,
+  );
+
+  assert.equal(transport.key, "macos-w3c");
+  assert.deepEqual(recording.accesses, []);
+});
+
+test("keeps embedded wheel-only programs on the macOS W3C transport", () => {
+  const program = createInputProgram("embedded-wheel", [
+    inputTick([wheelScroll(viewportPoint(10, 20), 0, 120)]),
+  ]);
+  const recording = inaccessibleDriver();
+
+  const transport = createInputProgramTransport(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    program,
+    recording.driver,
+  );
+
+  assert.equal(transport.key, "macos-w3c");
+  assert.deepEqual(recording.accesses, []);
+});
+
 test("fails unsupported and unregistered capabilities before driver access", () => {
   const keyboard = createInputProgram("keyboard", [
     inputTick([keyDown("A")]),
@@ -202,7 +331,7 @@ test("fails unsupported and unregistered capabilities before driver access", () 
   }
 });
 
-test("rejects mixed adapter keys without splitting or accessing the driver", () => {
+test("explicitly rejects embedded native pointer plus W3C keyboard programs without driver access", () => {
   const program = createInputProgram("mixed", [
     inputTick([keyDown("Shift"), pointerMove(viewportPoint(1, 2))]),
     inputTick([keyUp("Shift")]),
@@ -217,7 +346,29 @@ test("rejects mixed adapter keys without splitting or accessing the driver", () 
         program,
         recording.driver,
       ),
-    /different input adapter|single program transport/i,
+    /unsupported mixed embedded input transport.*pointer.*keyboard/i,
+  );
+  assert.deepEqual(recording.accesses, []);
+});
+
+test("explicitly rejects embedded native pointer plus W3C wheel programs without driver access", () => {
+  const program = createInputProgram("mixed-pointer-wheel", [
+    inputTick([
+      pointerMove(viewportPoint(1, 2)),
+      wheelScroll(viewportPoint(1, 2), 0, 120),
+    ]),
+  ]);
+  const recording = inaccessibleDriver();
+
+  assert.throws(
+    () =>
+      createInputProgramTransport(
+        MACOS_TARGET,
+        MACOS_EMBEDDED_PROFILE,
+        program,
+        recording.driver,
+      ),
+    /unsupported mixed embedded input transport.*pointer.*wheel/i,
   );
   assert.deepEqual(recording.accesses, []);
 });
@@ -341,6 +492,76 @@ test("macOS encodes the whole program once then releases actions", async () => {
   assert.deepEqual(fixture.calls, [
     ["perform", encodeW3cInputProgram(program)],
     ["release"],
+  ]);
+});
+
+test("embedded macOS sends one encoded pointer program and leaves timing and cleanup to the native service", async () => {
+  const program = createInputProgram("embedded-native-pointer", [
+    inputTick([pointerMove(viewportPoint(10, 20))], 120),
+    inputTick([pointerMove(viewportPoint(30, 40))], 240),
+  ]);
+  const calls: unknown[] = [];
+  const transport = createMacosEmbeddedInputTransport(
+    browserDriver({
+      async glazePerformNativeInput(request: unknown) {
+        calls.push(request);
+      },
+      async glazeReleaseNativeInput() {
+        calls.push("unexpected-release");
+      },
+    }),
+  );
+
+  await transport.perform(program);
+
+  assert.equal(transport.key, "macos-native-pointer");
+  assert.deepEqual(calls, [encodeNativePointerProgram(program)]);
+});
+
+test("embedded native transport preserves primary failure identity and forwards service cleanup evidence to the action trace", async () => {
+  clearActionTrace();
+  const performFailure = Object.preventExtensions(
+    new Error("native perform failed", { cause: "existing cause" }),
+  );
+  const cleanupFailure = new Error("native cleanup failed");
+  const serviceBrowser = new NativeDualFailureServiceBrowser(
+    performFailure,
+    cleanupFailure,
+  );
+  new GlazeNativeInputService().before({}, [], serviceBrowser);
+  const transport = createMacosEmbeddedInputTransport(
+    browserDriver({
+      async glazePerformNativeInput(request: unknown) {
+        return await serviceBrowser.perform(request);
+      },
+    }),
+  );
+  const program = createInputProgram("native-dual-failure", [
+    inputTick([pointerMove(viewportPoint(10, 20))]),
+  ]);
+
+  await assert.rejects(
+    performInputProgram(transport, program),
+    (error: unknown) => error === performFailure,
+  );
+
+  assert.equal(performFailure.cause, "existing cause");
+  const [entry] = readActionTrace();
+  assert.deepEqual(entry?.error, {
+    name: "Error",
+    message: "native perform failed",
+  });
+  assert.deepEqual(
+    entry !== undefined && "sources" in entry ? entry.cleanupError : undefined,
+    {
+      name: "Error",
+      message: "native cleanup failed",
+    },
+  );
+  assert.deepEqual(serviceBrowser.invokeCalls, [
+    "plugin:glaze-e2e-input|capabilities",
+    "plugin:glaze-e2e-input|perform",
+    "plugin:glaze-e2e-input|release_all",
   ]);
 });
 

@@ -17,8 +17,12 @@ interface PreparedControlActivation {
   activate(): Promise<void>;
 }
 
+export interface ControlElement {
+  readonly elementId: string;
+}
+
 interface ControlActivation {
-  prepare(element: WebdriverIO.Element): Promise<PreparedControlActivation>;
+  prepare(element: ControlElement): Promise<PreparedControlActivation>;
 }
 
 interface ActivationRequest {
@@ -81,9 +85,7 @@ export function createControlActivation(
   const key = inputAdapterKey(target, automationProfile, "pointer");
   const activate = ACTIVATION_HANDLERS[key](options);
   return Object.freeze({
-    async prepare(
-      element: WebdriverIO.Element,
-    ): Promise<PreparedControlActivation> {
+    async prepare(element: ControlElement): Promise<PreparedControlActivation> {
       const point = pointInBounds(
         await options.driver.getElementRect(element.elementId),
       );
