@@ -52,6 +52,7 @@ function installFixtureBrowser(
   const clicked: string[] = [];
   const selectors: string[] = [];
   const visualCalls: string[] = [];
+  const resetStatusReads: string[] = [];
   const rects = new Map<
     string,
     { x: number; y: number; width: number; height: number }
@@ -103,7 +104,8 @@ function installFixtureBrowser(
   const resetStatus = element("reset-status", 600);
   Object.assign(resetStatus, {
     async getAttribute(name: string) {
-      if (name !== "aria-valuetext") return null;
+      resetStatusReads.push(name);
+      if (name !== "value") return null;
       return JSON.stringify({
         state: "idle",
         generation: 0,
@@ -276,7 +278,14 @@ function installFixtureBrowser(
     false,
   );
 
-  return { urls, relaunches, clicked, selectors, visualCalls };
+  return {
+    urls,
+    relaunches,
+    clicked,
+    selectors,
+    visualCalls,
+    resetStatusReads,
+  };
 }
 
 for (const [target, automationProfile] of [
@@ -293,11 +302,9 @@ for (const [target, automationProfile] of [
     ).openFixture("single-rectangle");
 
     assert.deepEqual(recording.urls, target.host === "web" ? ["/"] : []);
-    assert.deepEqual(
-      recording.relaunches,
-      target.host === "native" ? ["reloadSession"] : [],
-    );
+    assert.deepEqual(recording.relaunches, []);
     assert.deepEqual(recording.clicked, ["fixture", "preferences", "toggle"]);
+    assert.deepEqual(recording.resetStatusReads, ["value"]);
   });
 
   test(`fixture setup on ${target.id} leaves an already-enabled preference on`, async () => {

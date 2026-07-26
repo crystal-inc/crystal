@@ -1,22 +1,11 @@
-#![cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "Task 8 builds the scheduler in isolation; Task 10 wires it to AppKit commands"
-    )
-)]
-
 use std::{future::Future, sync::Arc, time::Duration};
 
 use tauri::async_runtime::Mutex;
 
-use crate::{
-    macos,
-    protocol::{
-        ClearedPointerState, InputCommand, InputError, InputErrorCode, PerformSuccess,
-        PointerAction, PointerButton, PointerPosition, PointerProgramRequest, PointerState,
-        PointerTick, ReleaseSuccess, PROTOCOL_VERSION,
-    },
+use crate::protocol::{
+    ClearedPointerState, InputCommand, InputError, InputErrorCode, PerformSuccess, PointerAction,
+    PointerButton, PointerPosition, PointerProgramRequest, PointerState, PointerTick,
+    ReleaseSuccess, PROTOCOL_VERSION,
 };
 
 const SAMPLE_CADENCE: Duration = Duration::from_millis(8);
@@ -32,6 +21,12 @@ pub(crate) trait EventSink: Send + Sync {
         &self,
         event: NativePointerEvent,
     ) -> impl Future<Output = Result<(), InputError>> + Send;
+
+    fn reset_diagnostics(&self) {}
+
+    fn take_diagnostics(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -155,6 +150,7 @@ where
             ));
         }
 
+        self.sink.reset_diagnostics();
         let mut state = self.state.lock().await;
         let started_at = self.clock.now();
         let mut executed_event_count = 0_u64;
@@ -198,6 +194,7 @@ where
             executed_event_count,
             elapsed_duration_ms: elapsed_ms(started_at, self.clock.now()),
             final_pointer_state: state.pointer_state(),
+            native_dispatch_log: self.sink.take_diagnostics(),
         })
     }
 
@@ -583,21 +580,6 @@ fn perform_error(
     }
 }
 
-pub(crate) fn perform(request: PointerProgramRequest) -> Result<PerformSuccess, Box<InputError>> {
-    Err(Box::new(macos::native_dispatch_not_implemented(&request)))
-}
-
-pub(crate) fn release_all() -> ReleaseSuccess {
-    ReleaseSuccess {
-        status: "success",
-        protocol_version: PROTOCOL_VERSION,
-        command: InputCommand::ReleaseAll,
-        executed_event_count: 0,
-        elapsed_duration_ms: 0,
-        final_pointer_state: ClearedPointerState::default(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::{
@@ -612,12 +594,9 @@ mod tests {
         time::Duration,
     };
 
-    use serde_json::json;
-
     use super::*;
     use crate::protocol::{
-        parse_request, InputErrorCode, PointerAction, PointerButton, PointerPosition, PointerState,
-        PointerTick,
+        InputErrorCode, PointerAction, PointerButton, PointerPosition, PointerState, PointerTick,
     };
 
     #[derive(Debug, Default)]
@@ -794,6 +773,7 @@ mod tests {
             assert_eq!(attempts[0].event.phase, NativePointerPhase::Move);
             assert_eq!(result.executed_event_count, 1);
             assert_eq!(result.elapsed_duration_ms, 0);
+            assert!(result.native_dispatch_log.is_empty());
             assert!(clock.waits().is_empty());
         });
     }
@@ -1412,33 +1392,5 @@ mod tests {
                 ["first", "first", "second"]
             );
         });
-    }
-
-    #[test]
-    fn shell_perform_returns_the_stable_not_implemented_error() {
-        let request = parse_request(json!({
-            "protocolVersion": 1,
-            "programId": "shell-program",
-            "ticks": [{
-                "durationMs": 0,
-                "actions": [{ "type": "pointerMove", "x": 10, "y": 20 }]
-            }]
-        }))
-        .unwrap();
-
-        let error = perform(request).unwrap_err();
-        assert_eq!(error.command, InputCommand::Perform);
-        assert_eq!(error.code, InputErrorCode::NativeDispatchFailed);
-        assert_eq!(error.program_id.as_deref(), Some("shell-program"));
-        assert!(error.platform_reason.is_some());
-        assert_eq!(error.final_pointer_state, PointerState::cleared());
-    }
-
-    #[test]
-    fn shell_release_is_exactly_cleared() {
-        assert_eq!(
-            release_all().final_pointer_state,
-            ClearedPointerState::default()
-        );
     }
 }

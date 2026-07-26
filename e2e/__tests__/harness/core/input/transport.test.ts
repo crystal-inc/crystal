@@ -45,27 +45,20 @@ import {
 } from "../../../../harness/core/runtime/automationProfile.ts";
 import { createWebInputTransport } from "../../../../harness/core/input/transport/web.ts";
 import { GlazeNativeInputService } from "../../../../services/nativeInput/GlazeNativeInputService.ts";
-import { NATIVE_INPUT_PROTOCOL_VERSION } from "../../../../services/nativeInput/protocol.ts";
+import {
+  NATIVE_INPUT_PROTOCOL_VERSION,
+  type NativePerformSuccess,
+} from "../../../../services/nativeInput/protocol.ts";
 
 type NativeRegisteredCommand = (...args: never[]) => unknown;
 
 class NativeDualFailureServiceBrowser {
   readonly invokeCalls: string[] = [];
   readonly tauri: {
-    readonly execute: <ReturnValue, InnerArguments extends unknown[]>(
-      script: (
-        tauri: {
-          readonly core: {
-            readonly invoke: (
-              command: string,
-              payload?: unknown,
-            ) => Promise<unknown>;
-          };
-        },
-        ...args: InnerArguments
-      ) => ReturnValue,
-      ...args: InnerArguments
-    ) => Promise<ReturnValue>;
+    readonly execute: (
+      script: string,
+      ...args: readonly unknown[]
+    ) => Promise<unknown>;
   };
 
   private readonly commands = new Map<string, NativeRegisteredCommand>();
@@ -75,28 +68,34 @@ class NativeDualFailureServiceBrowser {
     private readonly cleanupFailure: Error,
   ) {
     this.tauri = {
-      execute: async (script, ...args) =>
-        await script(
-          {
-            core: {
-              invoke: async (command) => {
-                this.invokeCalls.push(command);
-                if (command.endsWith("|capabilities")) {
-                  return {
-                    protocolVersion: NATIVE_INPUT_PROTOCOL_VERSION,
-                    platform: "macos",
-                    coordinateSpace: "viewport-css-pixels",
-                    supportedDevices: ["pointer"],
-                  };
-                }
-                if (command.endsWith("|perform")) throw this.performFailure;
-                if (command.endsWith("|release_all")) throw this.cleanupFailure;
-                throw new Error(`Unexpected native input command ${command}`);
+      execute: async (_script, ...args) => {
+        const command = args[0];
+        if (typeof command !== "string") {
+          throw new Error("Native input test execute requires a command");
+        }
+        const withPayload = args.length === 4;
+        const resolvedKind = args[withPayload ? 2 : 1];
+        const rejectedKind = args[withPayload ? 3 : 2];
+        this.invokeCalls.push(command);
+        try {
+          if (command.endsWith("|capabilities")) {
+            return {
+              kind: resolvedKind,
+              value: {
+                protocolVersion: NATIVE_INPUT_PROTOCOL_VERSION,
+                platform: "macos",
+                coordinateSpace: "viewport-css-pixels",
+                supportedDevices: ["pointer"],
               },
-            },
-          },
-          ...args,
-        ),
+            };
+          }
+          if (command.endsWith("|perform")) throw this.performFailure;
+          if (command.endsWith("|release_all")) throw this.cleanupFailure;
+          throw new Error(`Unexpected native input command ${command}`);
+        } catch (reason: unknown) {
+          return { kind: rejectedKind, reason };
+        }
+      },
     };
   }
 
@@ -496,15 +495,34 @@ test("macOS encodes the whole program once then releases actions", async () => {
 });
 
 test("embedded macOS sends one encoded pointer program and leaves timing and cleanup to the native service", async () => {
+  clearActionTrace();
   const program = createInputProgram("embedded-native-pointer", [
     inputTick([pointerMove(viewportPoint(10, 20))], 120),
     inputTick([pointerMove(viewportPoint(30, 40))], 240),
   ]);
   const calls: unknown[] = [];
+  const nativeDispatchLog = [
+    "delivery=window-send-event phase=Down responder=WKWebView eventDispatched=true",
+  ];
   const transport = createMacosEmbeddedInputTransport(
     browserDriver({
-      async glazePerformNativeInput(request: unknown) {
+      async glazePerformNativeInput(
+        request: unknown,
+      ): Promise<NativePerformSuccess> {
         calls.push(request);
+        return {
+          status: "success",
+          protocolVersion: NATIVE_INPUT_PROTOCOL_VERSION,
+          command: "perform",
+          programId: program.id,
+          executedEventCount: 2,
+          elapsedDurationMs: 360,
+          finalPointerState: {
+            position: { x: 30, y: 40 },
+            pressedButtons: [],
+          },
+          nativeDispatchLog,
+        };
       },
       async glazeReleaseNativeInput() {
         calls.push("unexpected-release");
@@ -512,10 +530,17 @@ test("embedded macOS sends one encoded pointer program and leaves timing and cle
     }),
   );
 
-  await transport.perform(program);
+  await performInputProgram(transport, program);
 
   assert.equal(transport.key, "macos-native-pointer");
   assert.deepEqual(calls, [encodeNativePointerProgram(program)]);
+  const [entry] = readActionTrace();
+  assert.deepEqual(
+    entry !== undefined && "sources" in entry
+      ? entry.nativeDispatchLog
+      : undefined,
+    nativeDispatchLog,
+  );
 });
 
 test("embedded native transport preserves primary failure identity and forwards service cleanup evidence to the action trace", async () => {

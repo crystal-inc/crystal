@@ -1,10 +1,10 @@
-import { useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from "react";
 import {
   getCurrentCanvasEngine,
   subscribeCurrentCanvasEngine,
-} from '@/features/editor/core/engine/currentCanvasEngine';
-import { FIXTURE_ENTRIES } from './fixtureCatalog';
-import { resetCoordinator } from './productionReset';
+} from "@/features/editor/core/engine/currentCanvasEngine";
+import { FIXTURE_ENTRIES } from "./fixtureCatalog";
+import { resetCoordinator } from "./productionReset";
 
 export function E2EResetControls() {
   const status = useSyncExternalStore(
@@ -16,7 +16,7 @@ export function E2EResetControls() {
     getCurrentCanvasEngine,
   );
   const reportedStatus =
-    status.state === 'idle'
+    status.state === "idle"
       ? { ...status, engineId: engine?.id ?? null }
       : status;
   const serializedStatus = JSON.stringify(reportedStatus);
@@ -42,14 +42,13 @@ export function E2EResetControls() {
           />
         ))}
       </div>
-      <output
-        role="status"
+      <input
+        type="text"
+        readOnly
         aria-label="E2E reset status"
-        aria-valuetext={serializedStatus}
+        value={serializedStatus}
         className="sr-only"
-      >
-        {serializedStatus}
-      </output>
+      />
     </>
   );
 }

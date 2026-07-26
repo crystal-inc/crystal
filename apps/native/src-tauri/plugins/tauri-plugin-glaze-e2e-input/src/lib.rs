@@ -1,6 +1,6 @@
 use tauri::{
     plugin::{Builder, TauriPlugin},
-    Runtime, Webview,
+    Manager, Runtime, State, Webview,
 };
 
 mod executor;
@@ -23,24 +23,32 @@ fn capabilities<R: Runtime>(_webview: Webview<R>) -> InputCapabilities {
 }
 
 #[tauri::command]
-fn perform<R: Runtime>(
-    _webview: Webview<R>,
+async fn perform<R: Runtime>(
+    webview: Webview<R>,
+    executors: State<'_, macos::ExecutorRegistry<R>>,
     request: serde_json::Value,
 ) -> Result<PerformSuccess, Box<InputError>> {
     let program_id = correlation_program_id(&request);
     let request = parse_request(request)
         .map_err(|error| Box::new(InputError::from_validation(program_id, error)))?;
-    executor::perform(request)
+    executors.perform(&webview, request).await.map_err(Box::new)
 }
 
 #[tauri::command]
-fn release_all<R: Runtime>(_webview: Webview<R>) -> Result<ReleaseSuccess, Box<InputError>> {
-    Ok(executor::release_all())
+async fn release_all<R: Runtime>(
+    webview: Webview<R>,
+    executors: State<'_, macos::ExecutorRegistry<R>>,
+) -> Result<ReleaseSuccess, Box<InputError>> {
+    executors.release_all(&webview).await.map_err(Box::new)
 }
 
 #[must_use]
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("glaze-e2e-input")
+        .setup(|app, _api| {
+            app.manage(macos::ExecutorRegistry::<R>::default());
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![capabilities, perform, release_all])
         .build()
 }

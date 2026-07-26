@@ -184,13 +184,20 @@ export async function performInputProgram(
 
   try {
     await transport.perform(program, attempt);
-    recordAction({ ...trace, outcome: "succeeded" });
+    const nativeDispatchLog = attempt.consumeNativeDispatchLog();
+    recordAction({
+      ...trace,
+      outcome: "succeeded",
+      ...(nativeDispatchLog === undefined ? {} : { nativeDispatchLog }),
+    });
   } catch (error: unknown) {
     try {
+      const nativeDispatchLog = attempt.consumeNativeDispatchLog();
       const releaseEvidence = attempt.consume(error);
       recordAction({
         ...trace,
         outcome: "failed",
+        ...(nativeDispatchLog === undefined ? {} : { nativeDispatchLog }),
         error: actionFailure(releaseEvidence?.performFailure ?? error),
         ...(releaseEvidence === undefined
           ? {}

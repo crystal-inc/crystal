@@ -12,6 +12,7 @@ import {
   retryableObservation,
   waitUntilValue,
 } from "../wait.ts";
+import { readSerializedValue } from "../accessibility/serializedValue.ts";
 import type { E2EFixtureId } from "./fixture.ts";
 
 export const RESET_STATUS_NAME = "E2E reset status";
@@ -97,8 +98,7 @@ export function parseResetStatus(serialized: string): E2EResetStatus {
   if (
     candidate.state === "idle" &&
     (typeof candidate.bootId !== "string" ||
-      (candidate.engineId !== null &&
-        typeof candidate.engineId !== "string"))
+      (candidate.engineId !== null && typeof candidate.engineId !== "string"))
   ) {
     throw new Error("Idle E2E reset status is missing boot or engine identity");
   }
@@ -129,32 +129,30 @@ async function readSerializedStatus(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
 ): Promise<string> {
+  if (automationProfile.id === "macos-embedded") {
+    return browser.execute((accessibleName: string) => {
+      const output = document.querySelector<HTMLInputElement>(
+        `input[aria-label="${accessibleName}"]`,
+      );
+      if (output === null) {
+        throw new Error(
+          `Embedded reset status ${JSON.stringify(accessibleName)} is not mounted`,
+        );
+      }
+      return output.value;
+    }, RESET_STATUS_NAME);
+  }
+
   const element = await waitForUniqueByAccessibleName(
     target,
     automationProfile,
     RESET_STATUS_NAME,
   );
-  const candidates: unknown[] = [];
-  for (const read of [
-    () => element.getAttribute("aria-valuetext"),
-    () => element.getAttribute("value"),
-    () => element.getText(),
-  ]) {
-    try {
-      candidates.push(await read());
-    } catch {
-      // Driver accessibility trees expose different subsets of attributes.
-    }
-  }
-  for (const candidate of candidates) {
-    if (typeof candidate !== "string" || candidate.length === 0) continue;
-    try {
-      parseResetStatus(candidate);
-      return candidate;
-    } catch {
-      // Try the next platform representation of the accessible value.
-    }
-  }
+  const result = await readSerializedValue(element, (candidate) => {
+    parseResetStatus(candidate);
+    return candidate;
+  });
+  if (result.parsed !== null) return result.parsed;
   throw new Error("E2E reset status has no readable JSON value");
 }
 

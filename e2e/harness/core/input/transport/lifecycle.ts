@@ -21,11 +21,16 @@ interface AttemptFailureState {
 
 export interface InputReleaseFailureAttempt {
   consume(thrown: unknown): InputReleaseFailureEvidence | undefined;
+  consumeNativeDispatchLog(): readonly string[] | undefined;
 }
 
 const ATTEMPT_FAILURES = new WeakMap<
   InputReleaseFailureAttempt,
   AttemptFailureState
+>();
+const ATTEMPT_NATIVE_DISPATCH_LOGS = new WeakMap<
+  InputReleaseFailureAttempt,
+  readonly string[]
 >();
 
 function releaseFailureEvidence(
@@ -59,8 +64,20 @@ export function createInputReleaseFailureAttempt(): InputReleaseFailureAttempt {
       ATTEMPT_FAILURES.delete(attempt);
       return state.evidence;
     },
+    consumeNativeDispatchLog(): readonly string[] | undefined {
+      const diagnostics = ATTEMPT_NATIVE_DISPATCH_LOGS.get(attempt);
+      ATTEMPT_NATIVE_DISPATCH_LOGS.delete(attempt);
+      return diagnostics;
+    },
   });
   return attempt;
+}
+
+export function recordNativeDispatchLog(
+  attempt: InputReleaseFailureAttempt,
+  diagnostics: readonly string[],
+): void {
+  ATTEMPT_NATIVE_DISPATCH_LOGS.set(attempt, [...diagnostics]);
 }
 
 function recordReleaseFailure(

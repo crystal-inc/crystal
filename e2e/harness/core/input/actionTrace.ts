@@ -26,6 +26,7 @@ export interface InputActionTraceEntry {
   readonly durationMs: number;
   readonly heldKeys: readonly string[];
   readonly outcome: "succeeded" | "failed";
+  readonly nativeDispatchLog?: readonly string[];
   readonly error?: ActionFailure;
   readonly cleanupError?: ActionFailure;
 }

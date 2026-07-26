@@ -13,6 +13,7 @@ import type {
 } from "../core/input/input.ts";
 import type { E2ETarget } from "../core/runtime/target.ts";
 import type { AutomationProfile } from "../core/runtime/automationProfile.ts";
+import { accessibilityAdapterKey } from "../core/runtime/adapters.ts";
 import type { CanvasHarness } from "./canvas.ts";
 
 export type CreationTool =
@@ -115,7 +116,7 @@ async function selectMenuTool(
     popup,
   );
   const controls =
-    target.host === "web"
+    accessibilityAdapterKey(target, automationProfile) === "web-aria"
       ? (
           await Promise.all(
             matches.map(async (match) => ({

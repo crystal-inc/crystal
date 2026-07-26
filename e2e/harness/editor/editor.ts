@@ -7,7 +7,7 @@ import {
 } from "../core/accessibility/element.ts";
 import type { E2ETarget } from "../core/runtime/target.ts";
 import type { AutomationProfile } from "../core/runtime/automationProfile.ts";
-import type { Point, PointerInput } from "../core/input/input.ts";
+import type { Input, Point } from "../core/input/input.ts";
 import {
   observedValue,
   retryableObservation,
@@ -113,7 +113,7 @@ async function readPosition(
 export function createEditor(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
-  input: PointerInput,
+  input: Input,
   execution: ExecutionContext,
 ): EditorHarness {
   const canvas = createEditorCanvas(
@@ -124,7 +124,7 @@ export function createEditor(
   );
   return Object.freeze({
     canvas,
-    probe: createEditorProbe(target, automationProfile, input),
+    probe: createEditorProbe(),
     creationSetup: createCreationSetup(target, automationProfile, input),
     ...createCreationActions(target, automationProfile, input, canvas),
     node: (name: string) =>

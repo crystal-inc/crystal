@@ -347,7 +347,7 @@ export const SHAPE_MATRIX_CASES = [
     pan: { kind: "origin" },
     click: {
       kind: "absolute",
-      point: { x: 800, y: 200, unit: "screen-css-pixels" },
+      point: { x: 800, y: 120, unit: "screen-css-pixels" },
     },
     centerTolerance: { centerScreenCssPx: 2 },
   },

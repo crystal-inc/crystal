@@ -7,6 +7,7 @@ import {
   e2eRoot,
   repoRoot,
 } from "../../../../config/createWdioConfig.ts";
+import { EXPLICIT_ONLY_SPECS } from "../../../../config/suites.ts";
 import {
   configureTarget,
   currentTarget,
@@ -115,6 +116,7 @@ test("base WDIO config pins serial execution, artifacts, and renderer baselines"
   assert.deepEqual(config.specs, [
     [
       resolve(e2eRoot, "specs/editor/**/*.e2e.ts"),
+      ...EXPLICIT_ONLY_SPECS.map((spec) => `!${resolve(e2eRoot, spec)}`),
       `!${resolve(e2eRoot, "specs/editor/persistence.e2e.ts")}`,
     ],
     resolve(e2eRoot, "specs/editor/persistence.e2e.ts"),
