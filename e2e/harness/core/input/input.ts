@@ -226,26 +226,22 @@ export function createInput(
     pointerAdapterKey === "appium-touch"
       ? createTouchInputBinding(browser)
       : undefined;
-  const transports = new Map<
-    string,
-    ReturnType<typeof createInputProgramTransport>
-  >();
 
+  // Resolve every program independently: Mac2 transport selection depends on
+  // the exact action shape (for example Shift+pointer versus Space+pointer),
+  // not only on its required capability set. The transport factories are
+  // stateless; native capability negotiation remains cached by the service.
   const executeProgram: InputProgramExecutor = async (program) => {
-    const capabilityKey = requiredCapabilities(program).join("\u0000");
-    let transport = transports.get(capabilityKey);
-    if (transport === undefined) {
-      try {
-        transport = createInputProgramTransport(
-          target,
-          automationProfile,
-          program,
-          browser,
-        );
-      } catch (error: unknown) {
-        throw new InputUnavailableError(pointerAdapterKey, program.id, error);
-      }
-      transports.set(capabilityKey, transport);
+    let transport: ReturnType<typeof createInputProgramTransport>;
+    try {
+      transport = createInputProgramTransport(
+        target,
+        automationProfile,
+        program,
+        browser,
+      );
+    } catch (error: unknown) {
+      throw new InputUnavailableError(pointerAdapterKey, program.id, error);
     }
     await performInputProgram(transport, program);
   };

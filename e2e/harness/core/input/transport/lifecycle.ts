@@ -176,24 +176,40 @@ async function releaseW3cInputActions(
   await driver.releaseActions();
 }
 
-async function releaseEmbeddedNativePointer(
+async function releaseNativePointer(
   driver: WebdriverIO.Browser,
 ): Promise<void> {
   if (typeof driver.glazeReleaseNativePointer !== "function") {
-    throw new Error(
-      "Embedded macOS input driver is missing glazeReleaseNativePointer",
-    );
+    throw new Error("macOS input driver is missing glazeReleaseNativePointer");
   }
   await driver.glazeReleaseNativePointer();
 }
 
+async function releaseMac2InputActions(
+  driver: WebdriverIO.Browser,
+  attempt?: InputReleaseFailureAttempt,
+): Promise<void> {
+  await performAndReleaseInputActions(
+    async () => {
+      await releaseW3cInputActions(driver);
+    },
+    async () => {
+      await releaseNativePointer(driver);
+    },
+    attempt,
+  );
+}
+
 const RELEASE_ALL_BY_PROFILE: Record<
   AutomationProfile["id"],
-  (driver: WebdriverIO.Browser) => Promise<void>
+  (
+    driver: WebdriverIO.Browser,
+    attempt?: InputReleaseFailureAttempt,
+  ) => Promise<void>
 > = {
   "web-chromium": releaseWebInputActions,
-  "macos-embedded": releaseEmbeddedNativePointer,
-  "macos-mac2": releaseW3cInputActions,
+  "macos-embedded": releaseNativePointer,
+  "macos-mac2": releaseMac2InputActions,
   "ios-appium": releaseW3cInputActions,
   "android-appium": releaseW3cInputActions,
 };
@@ -201,6 +217,7 @@ const RELEASE_ALL_BY_PROFILE: Record<
 export async function releaseAllInputActions(
   automationProfile: Readonly<AutomationProfile>,
   driver: WebdriverIO.Browser,
+  attempt?: InputReleaseFailureAttempt,
 ): Promise<void> {
-  await RELEASE_ALL_BY_PROFILE[automationProfile.id](driver);
+  await RELEASE_ALL_BY_PROFILE[automationProfile.id](driver, attempt);
 }
