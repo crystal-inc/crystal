@@ -2,10 +2,15 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 
 import {
+  supportsCapability,
   type E2ETarget,
   type HarnessCapability,
 } from "../harness/core/runtime/target.ts";
-import type { AutomationProfile } from "../harness/core/runtime/automationProfile.ts";
+import {
+  automationProfileTargets,
+  type AutomationProfile,
+  type AutomationProfileId,
+} from "../harness/core/runtime/automationProfile.ts";
 import { supportsAutomationCapability } from "../harness/core/runtime/adapters.ts";
 
 /**
@@ -53,9 +58,6 @@ import { supportsAutomationCapability } from "../harness/core/runtime/adapters.t
 
 /** Repo-absolute path to the e2e package root (…/e2e). */
 const e2eRoot = fileURLToPath(new URL("..", import.meta.url));
-
-/** Absolute path to the e2e `specs` directory. */
-export const E2E_SPECS_DIR = resolve(e2eRoot, "specs");
 
 /** Resolve an e2e-root-relative spec glob/file to an absolute WDIO pattern. */
 export function e2eSpec(relative: string): string {
@@ -168,6 +170,10 @@ export interface SpecEligibility {
   readonly platforms?: readonly E2ETarget["os"][];
   /** Capabilities required in addition to its owning primary suite. */
   readonly requires?: readonly HarnessCapability[];
+  /** Automation backends allowed to execute this spec. */
+  readonly automationProfiles?: readonly AutomationProfileId[];
+  /** Whether suites exclude this spec unless it is selected by path. */
+  readonly explicitOnly?: boolean;
 }
 
 /**
@@ -182,6 +188,14 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> =
     "specs/editor/create-delete-undo.e2e.ts": { requires: ["keyboard"] },
     "specs/editor/components-instances.e2e.ts": {
       requires: ["visualComparison"],
+    },
+    "specs/editor/creation/native-pointer.delivery.gate.e2e.ts": {
+      automationProfiles: ["macos-embedded"],
+      explicitOnly: true,
+    },
+    "specs/editor/creation/native-pointer.gate.e2e.ts": {
+      automationProfiles: ["macos-embedded"],
+      explicitOnly: true,
     },
     "specs/editor/handles.e2e.ts": { requires: ["visualComparison"] },
     "specs/editor/hierarchy.e2e.ts": { requires: ["keyboard"] },
@@ -239,9 +253,10 @@ export const QUARANTINE: readonly string[] = [];
  * backends.
  */
 export const EXPLICIT_ONLY_SPECS = [
-  "specs/editor/creation/native-pointer.delivery.gate.e2e.ts",
-  "specs/editor/creation/native-pointer.gate.e2e.ts",
-] as const satisfies readonly string[];
+  ...Object.entries(SPEC_ELIGIBILITY)
+    .filter(([, eligibility]) => eligibility.explicitOnly === true)
+    .map(([spec]) => spec),
+] as const;
 
 const SPEC_GLOB_SUFFIX = "**/*.e2e.ts";
 
@@ -250,14 +265,29 @@ function primarySuiteGlob(name: PrimarySuiteName): string {
   return e2eSpec(`${PRIMARY_SUITES[name].dir}/${SPEC_GLOB_SUFFIX}`);
 }
 
-function eligibilityAllows(
+function targetAllowsEligibility(
   target: Readonly<E2ETarget>,
-  automationProfile: Readonly<AutomationProfile>,
   eligibility: SpecEligibility,
 ): boolean {
   return (
     (eligibility.platforms === undefined ||
       eligibility.platforms.includes(target.os)) &&
+    (eligibility.requires ?? []).every((capability) =>
+      supportsCapability(target, capability),
+    )
+  );
+}
+
+function profileAllowsEligibility(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  eligibility: SpecEligibility,
+): boolean {
+  return (
+    automationProfileTargets(automationProfile, target) &&
+    targetAllowsEligibility(target, eligibility) &&
+    (eligibility.automationProfiles === undefined ||
+      eligibility.automationProfiles.includes(automationProfile.id)) &&
     (eligibility.requires ?? []).every((capability) =>
       supportsAutomationCapability(target, automationProfile, capability),
     )
@@ -277,23 +307,60 @@ export function primarySuitesForSpec(spec: string): PrimarySuiteName[] {
   });
 }
 
-/** Whether one concrete spec is runnable on `target`. */
-export function isSpecEligible(
+/** Capabilities a spec requires through its primary suite and narrow metadata. */
+export function requirementsForSpec(
+  spec: string,
+): readonly HarnessCapability[] {
+  const normalized = spec.split("\\").join("/");
+  const primary = primarySuitesForSpec(normalized)[0];
+  if (primary === undefined) return [];
+  return [
+    ...((PRIMARY_SUITES[primary] as PrimarySuiteDef).requires ?? []),
+    ...(SPEC_ELIGIBILITY[normalized]?.requires ?? []),
+  ];
+}
+
+/** Explicit automation-profile allowlist for a spec, when one is declared. */
+export function automationProfilesForSpec(
+  spec: string,
+): readonly AutomationProfileId[] | undefined {
+  return SPEC_ELIGIBILITY[spec.split("\\").join("/")]?.automationProfiles;
+}
+
+/** Whether one concrete spec is meaningful and supported by the product target. */
+export function isSpecTargetEligible(
   target: Readonly<E2ETarget>,
-  automationProfile: Readonly<AutomationProfile>,
   spec: string,
 ): boolean {
-  const primaries = primarySuitesForSpec(spec);
+  const normalized = spec.split("\\").join("/");
+  const primaries = primarySuitesForSpec(normalized);
   if (primaries.length !== 1) return false;
   const primary = primaries[0];
   if (primary === undefined) return false;
   return (
-    eligibilityAllows(
+    targetAllowsEligibility(
       target,
-      automationProfile,
       PRIMARY_SUITES[primary] as PrimarySuiteDef,
-    ) &&
-    eligibilityAllows(target, automationProfile, SPEC_ELIGIBILITY[spec] ?? {})
+    ) && targetAllowsEligibility(target, SPEC_ELIGIBILITY[normalized] ?? {})
+  );
+}
+
+/** Whether one concrete spec can run through a particular automation profile. */
+export function isSpecProfileEligible(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  spec: string,
+): boolean {
+  const normalized = spec.split("\\").join("/");
+  if (!isSpecTargetEligible(target, normalized)) return false;
+  if (!automationProfileTargets(automationProfile, target)) return false;
+  const profileAllowlist = automationProfilesForSpec(normalized);
+  return (
+    (profileAllowlist === undefined ||
+      profileAllowlist.includes(automationProfile.id)) &&
+    requirementsForSpec(normalized).every((capability) =>
+      supportsAutomationCapability(target, automationProfile, capability),
+    )
   );
 }
 
@@ -306,7 +373,7 @@ function primarySuitePatterns(
   automationProfile: Readonly<AutomationProfile>,
 ): WdioSuiteSpecs | undefined {
   if (
-    !eligibilityAllows(
+    !profileAllowsEligibility(
       target,
       automationProfile,
       PRIMARY_SUITES[name] as PrimarySuiteDef,
@@ -315,14 +382,15 @@ function primarySuitePatterns(
     return undefined;
   }
   const dir = PRIMARY_SUITES[name].dir;
-  const exclusions = [
+  const excludedSpecs = new Set([
     ...EXPLICIT_ONLY_SPECS.filter((spec) => spec.startsWith(`${dir}/`)),
     ...Object.keys(SPEC_ELIGIBILITY).filter(
       (spec) =>
         spec.startsWith(`${dir}/`) &&
-        !isSpecEligible(target, automationProfile, spec),
+        !isSpecProfileEligible(target, automationProfile, spec),
     ),
-  ].map((spec) => `!${e2eSpec(spec)}`);
+  ]);
+  const exclusions = [...excludedSpecs].map((spec) => `!${e2eSpec(spec)}`);
   if (PRIMARY_SUITES[name].execution === "isolated") {
     return [primarySuiteGlob(name), ...exclusions];
   }
@@ -330,7 +398,7 @@ function primarySuitePatterns(
   const isolated = ISOLATED_SPECS.filter(
     (spec) =>
       spec.startsWith(`${dir}/`) &&
-      isSpecEligible(target, automationProfile, spec),
+      isSpecProfileEligible(target, automationProfile, spec),
   );
   const resettableGroup = [
     primarySuiteGlob(name),
@@ -359,7 +427,7 @@ export function wdioSuitesForTarget(
   }
 
   const smoke = SMOKE_SPECS.filter((spec) =>
-    isSpecEligible(target, automationProfile, spec),
+    isSpecProfileEligible(target, automationProfile, spec),
   ).map((relative) => e2eSpec(relative));
   suites.smoke = smoke.length === 0 ? [] : [smoke];
 
@@ -376,7 +444,7 @@ export function wdioSuitesForTarget(
   suites.full =
     shared.length === 0 ? isolatedEntries : [shared, ...isolatedEntries];
   suites.quarantine = QUARANTINE.filter((spec) =>
-    isSpecEligible(target, automationProfile, spec),
+    isSpecProfileEligible(target, automationProfile, spec),
   ).map((relative) => e2eSpec(relative));
 
   return suites;

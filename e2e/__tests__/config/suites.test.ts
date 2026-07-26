@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { resolve, sep } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import test from "node:test";
 
+import { supportsAutomationCapability } from "../../harness/core/runtime/adapters.ts";
 import {
   ANDROID_TARGET,
   E2E_TARGETS,
@@ -21,7 +22,6 @@ import {
   type AutomationProfile,
 } from "../../harness/core/runtime/automationProfile.ts";
 import {
-  E2E_SPECS_DIR,
   FULL_SUITE_MEMBERS,
   ISOLATED_SPECS,
   PRIMARY_SUITES,
@@ -30,28 +30,20 @@ import {
   SPEC_ELIGIBILITY,
   SMOKE_SPECS,
   e2eSpec,
-  isSpecEligible,
+  isSpecProfileEligible,
+  isSpecTargetEligible,
   primarySuitesForSpec,
+  requirementsForSpec,
   wdioSuitesForTarget,
 } from "../../config/suites.ts";
+import { E2E_SPECS_DIR, discoverSpecs } from "../../config/specCatalog.ts";
 
 function flattenEntries(entries: readonly (string | string[])[]): string[] {
   return entries.flatMap((entry) => (Array.isArray(entry) ? entry : [entry]));
 }
 
-/**
- * Discover every `*.e2e.ts` spec on disk as an e2e-root-relative POSIX path
- * (e.g. `specs/editor/move-node.e2e.ts`). This readdir is used ONLY to CHECK
- * that the explicit registry in `suites.ts` covers the filesystem — suite
- * SELECTION is always registry-driven, never a readdir guess.
- */
 function discoverSpecFiles(): string[] {
-  const entries = readdirSync(E2E_SPECS_DIR, { recursive: true }) as string[];
-  return entries
-    .map((entry) => entry.split(sep).join("/"))
-    .filter((entry) => entry.endsWith(".e2e.ts"))
-    .map((entry) => `specs/${entry}`)
-    .sort();
+  return [...discoverSpecs()];
 }
 
 function discoverVisualConsumerSpecs(): string[] {
@@ -251,9 +243,21 @@ test("every selected spec requirement is declared by its product and automation 
           supportsCapability(target, capability),
         );
       assert.equal(
-        isSpecEligible(target, profile, spec),
+        isSpecTargetEligible(target, spec),
         expected,
-        `${target.id}: ${spec}`,
+        `${target.id} target: ${spec}`,
+      );
+      const profileExpected =
+        expected &&
+        (eligibility.automationProfiles === undefined ||
+          eligibility.automationProfiles.includes(profile.id)) &&
+        requirementsForSpec(spec).every((capability) =>
+          supportsAutomationCapability(target, profile, capability),
+        );
+      assert.equal(
+        isSpecProfileEligible(target, profile, spec),
+        profileExpected,
+        `${profile.id} profile: ${spec}`,
       );
     }
   }
@@ -368,11 +372,7 @@ test("every visual API consumer declares visualComparison through its suite or s
     const primary = primarySuitesForSpec(spec)[0];
     assert.notEqual(primary, undefined, `${spec} has no primary suite`);
     if (primary === undefined) continue;
-    const primarySuite = PRIMARY_SUITES[primary];
-    const requirements = [
-      ...("requires" in primarySuite ? primarySuite.requires : []),
-      ...(SPEC_ELIGIBILITY[spec]?.requires ?? []),
-    ];
+    const requirements = requirementsForSpec(spec);
     assert.ok(
       requirements.includes("visualComparison"),
       `${spec} consumes visual APIs without declaring visualComparison`,
