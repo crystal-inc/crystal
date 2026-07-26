@@ -1,6 +1,6 @@
 /// <reference path="../../types/wdio-native-pointer.d.ts" />
 
-import type { Capabilities, Services } from "@wdio/types";
+import type { Capabilities, Options, Services } from "@wdio/types";
 
 import {
   createInputReleaseFailureAttempt,
@@ -19,6 +19,10 @@ import {
   type NativePointerProgramRequest,
   type NativeReleaseSuccess,
 } from "./protocol.ts";
+import {
+  NativePointerDirectEvalClient,
+  type NativePointerDirectEvalClientOptions,
+} from "./directEval.ts";
 
 type RegisteredCommand = (...args: never[]) => unknown;
 
@@ -102,11 +106,106 @@ interface NativeTauriExecutor {
   execute(script: string, ...args: readonly unknown[]): Promise<unknown>;
 }
 
+interface NativePointerInvoker {
+  invoke(command: string, payload?: unknown): Promise<unknown>;
+}
+
 export interface NativePointerServiceBrowser {
   readonly tauri?: {
     readonly execute?: NativeTauriExecutor["execute"];
   };
   addCommand(name: string, command: RegisteredCommand): void;
+}
+
+export interface GlazeNativePointerServiceOptions {
+  readonly directEval?: NativePointerDirectEvalClientOptions;
+}
+
+function optionalNonNegativeInteger(
+  candidate: UnknownRecord,
+  key: keyof NativePointerDirectEvalClientOptions,
+): number | undefined {
+  const value = candidate[key];
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error(
+      `Invalid native pointer service options: directEval.${key} must be a non-negative safe integer`,
+    );
+  }
+  return value;
+}
+
+function parseDirectEvalOptions(
+  value: unknown,
+): NativePointerDirectEvalClientOptions {
+  if (!isUnknownRecord(value)) {
+    throw new Error(
+      "Invalid native pointer service options: directEval must be an object",
+    );
+  }
+  const allowedKeys = new Set([
+    "baseUrl",
+    "fetcher",
+    "commandTimeoutMs",
+    "readinessTimeoutMs",
+    "pollIntervalMs",
+  ]);
+  const unexpectedKey = Object.keys(value).find((key) => !allowedKeys.has(key));
+  if (unexpectedKey !== undefined) {
+    throw new Error(
+      `Invalid native pointer service options: unexpected directEval field ${unexpectedKey}`,
+    );
+  }
+
+  if (typeof value.baseUrl !== "string") {
+    throw new Error(
+      "Invalid native pointer service options: directEval.baseUrl must be a string",
+    );
+  }
+  if (value.fetcher !== undefined && typeof value.fetcher !== "function") {
+    throw new Error(
+      "Invalid native pointer service options: directEval.fetcher must be a function",
+    );
+  }
+
+  const commandTimeoutMs = optionalNonNegativeInteger(
+    value,
+    "commandTimeoutMs",
+  );
+  const readinessTimeoutMs = optionalNonNegativeInteger(
+    value,
+    "readinessTimeoutMs",
+  );
+  const pollIntervalMs = optionalNonNegativeInteger(value, "pollIntervalMs");
+  return {
+    baseUrl: value.baseUrl,
+    ...(value.fetcher === undefined
+      ? {}
+      : {
+          fetcher:
+            value.fetcher as NativePointerDirectEvalClientOptions["fetcher"],
+        }),
+    ...(commandTimeoutMs === undefined ? {} : { commandTimeoutMs }),
+    ...(readinessTimeoutMs === undefined ? {} : { readinessTimeoutMs }),
+    ...(pollIntervalMs === undefined ? {} : { pollIntervalMs }),
+  };
+}
+
+function parseServiceOptions(value: unknown): GlazeNativePointerServiceOptions {
+  if (!isUnknownRecord(value)) {
+    throw new Error(
+      "Invalid native pointer service options: expected an object",
+    );
+  }
+  const keys = Object.keys(value);
+  if (keys.some((key) => key !== "directEval")) {
+    throw new Error(
+      "Invalid native pointer service options: unexpected top-level field",
+    );
+  }
+  return value.directEval === undefined
+    ? {}
+    : { directEval: parseDirectEvalOptions(value.directEval) };
 }
 
 export interface NativePointerCleanupEvidence {
@@ -302,17 +401,55 @@ try {
 }
 `;
 
-async function invokeCapabilities(
+function createTauriInvoker(
   browser: NativePointerServiceBrowser,
+): NativePointerInvoker {
+  return {
+    async invoke(command: string, payload?: unknown): Promise<unknown> {
+      const tauri = requireTauriExecutor(browser);
+      if (payload === undefined) {
+        return await tauri.execute(
+          INVOKE_WITHOUT_PAYLOAD_SCRIPT,
+          command,
+          NATIVE_POINTER_INVOKE_RESOLVED,
+          NATIVE_POINTER_INVOKE_REJECTED,
+        );
+      }
+      return await tauri.execute(
+        INVOKE_WITH_PAYLOAD_SCRIPT,
+        command,
+        payload,
+        NATIVE_POINTER_INVOKE_RESOLVED,
+        NATIVE_POINTER_INVOKE_REJECTED,
+      );
+    },
+  };
+}
+
+async function createDirectEvalInvoker(
+  options: NativePointerDirectEvalClientOptions,
+): Promise<NativePointerInvoker> {
+  const client = new NativePointerDirectEvalClient(options);
+  await client.waitUntilReady();
+  return {
+    async invoke(command: string, payload: unknown = {}): Promise<unknown> {
+      return await client.invoke(
+        command,
+        payload,
+        NATIVE_POINTER_INVOKE_RESOLVED,
+        NATIVE_POINTER_INVOKE_REJECTED,
+      );
+    },
+  };
+}
+
+async function invokeCapabilities(
+  invoker: NativePointerInvoker,
 ): Promise<NativePointerCapabilities> {
-  const tauri = requireTauriExecutor(browser);
   let envelope: unknown;
   try {
-    envelope = await tauri.execute(
-      INVOKE_WITHOUT_PAYLOAD_SCRIPT,
+    envelope = await invoker.invoke(
       "plugin:glaze-e2e-native-pointer|capabilities",
-      NATIVE_POINTER_INVOKE_RESOLVED,
-      NATIVE_POINTER_INVOKE_REJECTED,
     );
   } catch (reason: unknown) {
     throwParsedRejection(reason, "capabilities", null);
@@ -322,19 +459,14 @@ async function invokeCapabilities(
 }
 
 async function invokePerform(
-  browser: NativePointerServiceBrowser,
+  invoker: NativePointerInvoker,
   request: NativePointerProgramRequest,
 ): Promise<NativePerformSuccess> {
-  const tauri = requireTauriExecutor(browser);
   let envelope: unknown;
   try {
-    envelope = await tauri.execute(
-      INVOKE_WITH_PAYLOAD_SCRIPT,
-      "plugin:glaze-e2e-native-pointer|perform",
-      { request },
-      NATIVE_POINTER_INVOKE_RESOLVED,
-      NATIVE_POINTER_INVOKE_REJECTED,
-    );
+    envelope = await invoker.invoke("plugin:glaze-e2e-native-pointer|perform", {
+      request,
+    });
   } catch (reason: unknown) {
     throwParsedRejection(reason, "perform", request.programId);
   }
@@ -343,16 +475,12 @@ async function invokePerform(
 }
 
 async function invokeRelease(
-  browser: NativePointerServiceBrowser,
+  invoker: NativePointerInvoker,
 ): Promise<NativeReleaseSuccess> {
-  const tauri = requireTauriExecutor(browser);
   let envelope: unknown;
   try {
-    envelope = await tauri.execute(
-      INVOKE_WITHOUT_PAYLOAD_SCRIPT,
+    envelope = await invoker.invoke(
       "plugin:glaze-e2e-native-pointer|release_all",
-      NATIVE_POINTER_INVOKE_RESOLVED,
-      NATIVE_POINTER_INVOKE_REJECTED,
     );
   } catch (reason: unknown) {
     throwParsedRejection(reason, "release_all", null);
@@ -363,32 +491,45 @@ async function invokeRelease(
 
 export class GlazeNativePointerService implements Services.ServiceInstance {
   private capabilitiesPromise: Promise<NativePointerCapabilities> | undefined;
+  private readonly serviceOptions: GlazeNativePointerServiceOptions;
 
-  before(
+  constructor(
+    options: WebdriverIO.ServiceOption = {},
+    _capabilities?: Capabilities.ResolvedTestrunnerCapabilities,
+    _config?: Options.WebdriverIO,
+  ) {
+    this.serviceOptions = parseServiceOptions(options);
+  }
+
+  async before(
     _capabilities:
       | Capabilities.RequestedStandaloneCapabilities
       | Capabilities.RequestedMultiremoteCapabilities,
     _specs: string[],
     browser: NativePointerServiceBrowser,
-  ): void {
+  ): Promise<void> {
+    const invoker =
+      this.serviceOptions.directEval === undefined
+        ? createTauriInvoker(browser)
+        : await createDirectEvalInvoker(this.serviceOptions.directEval);
     browser.addCommand(
       "glazePerformNativePointer",
       async (request: unknown): Promise<NativePerformSuccess> =>
-        await this.perform(browser, request),
+        await this.perform(invoker, request),
     );
     browser.addCommand(
       "glazeReleaseNativePointer",
-      async (): Promise<NativeReleaseSuccess> => await this.release(browser),
+      async (): Promise<NativeReleaseSuccess> => await this.release(invoker),
     );
   }
 
   private async negotiateCapabilities(
-    browser: NativePointerServiceBrowser,
+    invoker: NativePointerInvoker,
   ): Promise<NativePointerCapabilities> {
     const cached = this.capabilitiesPromise;
     if (cached !== undefined) return await cached;
 
-    const handshake = invokeCapabilities(browser);
+    const handshake = invokeCapabilities(invoker);
     this.capabilitiesPromise = handshake;
     try {
       return await handshake;
@@ -401,21 +542,21 @@ export class GlazeNativePointerService implements Services.ServiceInstance {
   }
 
   private async perform(
-    browser: NativePointerServiceBrowser,
+    invoker: NativePointerInvoker,
     rawRequest: unknown,
   ): Promise<NativePerformSuccess> {
     const request = parseNativePointerProgramRequest(rawRequest);
-    await this.negotiateCapabilities(browser);
+    await this.negotiateCapabilities(invoker);
 
     let result: NativePerformSuccess | undefined;
     const attempt = createInputReleaseFailureAttempt();
     try {
       await performAndReleaseInputActions(
         async () => {
-          result = await invokePerform(browser, request);
+          result = await invokePerform(invoker, request);
         },
         async () => {
-          await invokeRelease(browser);
+          await invokeRelease(invoker);
         },
         attempt,
       );
@@ -455,9 +596,9 @@ export class GlazeNativePointerService implements Services.ServiceInstance {
   }
 
   private async release(
-    browser: NativePointerServiceBrowser,
+    invoker: NativePointerInvoker,
   ): Promise<NativeReleaseSuccess> {
-    await this.negotiateCapabilities(browser);
-    return await invokeRelease(browser);
+    await this.negotiateCapabilities(invoker);
+    return await invokeRelease(invoker);
   }
 }

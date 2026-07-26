@@ -9,6 +9,7 @@ interface ObservedPointerEvent {
   readonly type: "click" | "pointerdown" | "pointermove" | "pointerup";
   readonly isTrusted: boolean;
   readonly buttons: number;
+  readonly shiftKey: boolean;
   readonly pointerId: number | null;
   readonly targetTagName: string | null;
   readonly targetControlName: string | null;
@@ -90,6 +91,7 @@ async function openFixtureAndInstallProbe(): Promise<Rect> {
               type: event.type as ObservedPointerEvent["type"],
               isTrusted: event.isTrusted,
               buttons: event.buttons,
+              shiftKey: event.shiftKey,
               pointerId: event instanceof PointerEvent ? event.pointerId : null,
               targetTagName: target?.tagName.toLowerCase() ?? null,
               targetControlName:
@@ -207,5 +209,37 @@ describe("macOS embedded native pointer delivery gate", function () {
       { tagName: "svg", controlName: "Shapes menu" },
     ]);
     expect(result.popupPresent).toBe(true);
+  });
+
+  it("delivers trusted captured drag events while Shift is held", async () => {
+    const harness = createHarness();
+    const canvas = await openFixtureAndInstallProbe();
+
+    await harness.input.dragBounds({
+      bounds: canvas,
+      from: { x: 0.35, y: 0.35 },
+      to: { x: 0.55, y: 0.5 },
+      whileHolding: ["Shift"],
+    });
+
+    const events = await browser.execute(
+      () =>
+        (window as NativePointerObservationWindow)
+          .__glazeNativeDeliveryEvents ?? [],
+    );
+    const downIndex = events.findIndex((event) => event.type === "pointerdown");
+    const upIndex = events.findIndex((event) => event.type === "pointerup");
+    const dragMoves = events.filter(
+      (event, index) =>
+        index > downIndex && index < upIndex && event.type === "pointermove",
+    );
+    expect(downIndex).toBeGreaterThanOrEqual(0);
+    expect(upIndex).toBeGreaterThan(downIndex);
+    expect(dragMoves.length).toBeGreaterThan(0);
+    expect(events.every((event) => event.isTrusted)).toBe(true);
+    expect(
+      events.slice(downIndex, upIndex + 1).every((event) => event.shiftKey),
+    ).toBe(true);
+    expect(dragMoves.every((event) => event.buttons === 1)).toBe(true);
   });
 });

@@ -7,6 +7,7 @@ import {
   type InputReleaseFailureAttempt,
 } from "./lifecycle.ts";
 import { getNativePointerCleanupEvidence } from "../../../../services/nativePointer/GlazeNativePointerService.ts";
+import type { NativePointerCoordinateSpace } from "../../../../services/nativePointer/protocol.ts";
 
 function requireNativePointerCommand(driver: WebdriverIO.Browser): void {
   if (typeof driver.glazePerformNativePointer !== "function") {
@@ -18,6 +19,7 @@ function requireNativePointerCommand(driver: WebdriverIO.Browser): void {
 
 export function createMacosEmbeddedInputTransport(
   driver: WebdriverIO.Browser,
+  coordinateSpace: NativePointerCoordinateSpace = "viewport-css-pixels",
 ): InputProgramTransport {
   return Object.freeze({
     key: "macos-native-pointer" as const,
@@ -28,7 +30,7 @@ export function createMacosEmbeddedInputTransport(
       requireNativePointerCommand(driver);
       try {
         const result = await driver.glazePerformNativePointer(
-          encodeNativePointerProgram(program),
+          encodeNativePointerProgram(program, coordinateSpace),
         );
         if (attempt !== undefined) {
           recordNativeDispatchLog(attempt, result.nativeDispatchLog);

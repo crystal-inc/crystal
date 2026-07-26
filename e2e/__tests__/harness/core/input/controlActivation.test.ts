@@ -43,6 +43,7 @@ test("embedded control activation resolves DOM bounds and performs an ordinary n
           finalPointerState: {
             position: { x: 50, y: 40 },
             pressedButtons: [],
+            pressedModifiers: [],
           },
           nativeDispatchLog: [],
         };

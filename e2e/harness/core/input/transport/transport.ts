@@ -9,6 +9,7 @@ import {
   type PhysicalGestureName,
 } from "../actionTrace.ts";
 import { encodeW3cInputProgram } from "../encoding/w3c.ts";
+import { isNativePointerModifierProgram } from "../encoding/nativePointer.ts";
 import {
   requiredCapabilities,
   type InputProgram,
@@ -71,6 +72,18 @@ export function createInputProgramTransport(
     );
   }
 
+  if (
+    (automationProfile.id === "macos-embedded" ||
+      automationProfile.id === "macos-mac2") &&
+    isNativePointerModifierProgram(program)
+  ) {
+    return createMacosEmbeddedInputTransport(
+      driver,
+      automationProfile.id === "macos-mac2"
+        ? "screen-points"
+        : "viewport-css-pixels",
+    );
+  }
   const adapterKeys = new Set<InputAdapterKey>();
   for (const capability of capabilities) {
     adapterKeys.add(

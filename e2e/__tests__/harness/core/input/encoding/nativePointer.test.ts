@@ -28,7 +28,8 @@ test("encodes pointer-only programs and preserves tick checkpoints and durations
   );
 
   assert.deepEqual(encoded, {
-    protocolVersion: 1,
+    protocolVersion: 3,
+    coordinateSpace: "viewport-css-pixels",
     programId: "drag-through-checkpoints",
     ticks: [
       {
@@ -57,6 +58,22 @@ test("encodes pointer-only programs and preserves tick checkpoints and durations
   assert.equal("requiredCapabilities" in encoded, false);
 });
 
+test("encodes Mac2 programs in explicit screen points without changing coordinates", () => {
+  const encoded = encodeNativePointerProgram(
+    createInputProgram("screen-click", [
+      inputTick([pointerMove(viewportPoint(730, 330))]),
+      inputTick([pointerDown("left")]),
+      inputTick([pointerUp("left")]),
+    ]),
+    "screen-points",
+  );
+
+  assert.equal(encoded.coordinateSpace, "screen-points");
+  assert.deepEqual(encoded.ticks[0]?.actions, [
+    { type: "pointerMove", x: 730, y: 330 },
+  ]);
+});
+
 test("maps left, middle, and right to stable semantic native buttons", () => {
   const encoded = encodeNativePointerProgram(
     createInputProgram("all-buttons", [
@@ -77,6 +94,61 @@ test("maps left, middle, and right to stable semantic native buttons", () => {
     ),
     ["primary", "primary", "auxiliary", "auxiliary", "secondary", "secondary"],
   );
+});
+
+test("encodes a matched physical modifier envelope as native modifier state actions", () => {
+  const encoded = encodeNativePointerProgram(
+    createInputProgram("shift-drag", [
+      inputTick([keyDown("Shift")]),
+      inputTick([pointerMove(viewportPoint(10, 20))], 40),
+      inputTick([pointerDown("left")]),
+      inputTick([pointerMove(viewportPoint(80, 90))], 120),
+      inputTick([pointerUp("left")]),
+      inputTick([keyUp("Shift")]),
+    ]),
+  );
+
+  assert.deepEqual(encoded.ticks, [
+    {
+      durationMs: 0,
+      actions: [{ type: "modifierDown", modifier: "shift" }],
+    },
+    {
+      durationMs: 40,
+      actions: [{ type: "pointerMove", x: 10, y: 20 }],
+    },
+    {
+      durationMs: 0,
+      actions: [{ type: "pointerDown", button: "primary" }],
+    },
+    {
+      durationMs: 120,
+      actions: [{ type: "pointerMove", x: 80, y: 90 }],
+    },
+    {
+      durationMs: 0,
+      actions: [{ type: "pointerUp", button: "primary" }],
+    },
+    {
+      durationMs: 0,
+      actions: [{ type: "modifierUp", modifier: "shift" }],
+    },
+  ]);
+});
+
+test("rejects Space and non-modifier keys instead of claiming native keyboard support", () => {
+  for (const key of ["Space", "A"]) {
+    const program = createInputProgram(`unsupported-${key}`, [
+      inputTick([keyDown(key)]),
+      inputTick([pointerMove(viewportPoint(10, 20))]),
+      inputTick([keyUp(key)]),
+    ]);
+
+    assert.throws(
+      () => encodeNativePointerProgram(program),
+      /native pointer.*unsupported capabilities: keyboard.*(?:Space|A).*modifier-state/i,
+    );
+  }
 });
 
 test("rejects keyboard-only programs with a deterministic capability diagnostic", () => {
@@ -102,7 +174,7 @@ test("rejects wheel-only programs with a deterministic capability diagnostic", (
   );
 });
 
-test("rejects mixed-device programs and lists every unsupported capability", () => {
+test("rejects mixed modifier-pointer-wheel programs and names the unsupported wheel", () => {
   const program = createInputProgram("mixed-devices", [
     inputTick([
       keyDown("Shift"),
@@ -114,6 +186,6 @@ test("rejects mixed-device programs and lists every unsupported capability", () 
 
   assert.throws(
     () => encodeNativePointerProgram(program),
-    /unsupported capabilities: keyboard, scrollWheel/i,
+    /unsupported capabilities: scrollWheel/i,
   );
 });

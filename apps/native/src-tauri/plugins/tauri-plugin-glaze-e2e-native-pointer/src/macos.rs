@@ -11,7 +11,10 @@ use objc2::{
     runtime::{AnyClass, Imp, NSObjectProtocol, Sel},
     sel, ClassType, MainThreadMarker,
 };
-use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSView, NSWindow};
+use objc2_app_kit::{
+    NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSScreen, NSView, NSWindow,
+};
+use objc2_core_graphics::{CGEvent, CGEventFlags};
 use objc2_foundation::{NSPoint, NSProcessInfo};
 use tauri::{
     async_runtime::{channel, Mutex as AsyncMutex},
@@ -21,8 +24,9 @@ use tauri::{
 use crate::{
     executor::{Clock, EventSink, NativePointerEvent, NativePointerPhase, SequenceExecutor},
     protocol::{
-        InputCommand, InputError, InputErrorCode, PerformSuccess, PointerButton, PointerPosition,
-        PointerProgramRequest, PointerState, ReleaseSuccess, PROTOCOL_VERSION,
+        CoordinateSpace, InputCommand, InputError, InputErrorCode, Modifier, PerformSuccess,
+        PointerButton, PointerPosition, PointerProgramRequest, PointerState, ReleaseSuccess,
+        PROTOCOL_VERSION,
     },
 };
 
@@ -345,6 +349,90 @@ fn viewport_to_view_point(
     })
 }
 
+fn screen_to_appkit_screen_point(main_screen_top: f64, position: &PointerPosition) -> ViewPoint {
+    ViewPoint {
+        x: position.x as f64,
+        y: main_screen_top - position.y as f64,
+    }
+}
+
+fn view_content_contains(bounds: &ViewBounds, point: &ViewPoint) -> bool {
+    let min_x = bounds.origin_x + bounds.safe_left;
+    let max_x = bounds.origin_x + bounds.width - bounds.safe_right;
+    let (min_y, max_y) = if bounds.flipped {
+        (
+            bounds.origin_y + bounds.safe_top,
+            bounds.origin_y + bounds.height - bounds.safe_bottom,
+        )
+    } else {
+        (
+            bounds.origin_y + bounds.safe_bottom,
+            bounds.origin_y + bounds.height - bounds.safe_top,
+        )
+    };
+    point.x >= min_x && point.x < max_x && point.y >= min_y && point.y < max_y
+}
+
+fn event_points(
+    coordinate_space: CoordinateSpace,
+    position: &PointerPosition,
+    bounds: &ViewBounds,
+    webview: &NSView,
+    window: &NSWindow,
+    main_screen_top: Option<f64>,
+) -> Result<(ViewPoint, NSPoint), Box<InputError>> {
+    match coordinate_space {
+        CoordinateSpace::ViewportCssPixels => {
+            let local = viewport_to_view_point(bounds, position)?;
+            let window_point = webview.convertPoint_toView(
+                NSPoint {
+                    x: local.x,
+                    y: local.y,
+                },
+                None,
+            );
+            Ok((local, window_point))
+        }
+        CoordinateSpace::ScreenPoints => {
+            let screen_top = main_screen_top.expect("screen coordinates require a live screen");
+            let appkit_screen = screen_to_appkit_screen_point(screen_top, position);
+            let window_point = window.convertPointFromScreen(NSPoint {
+                x: appkit_screen.x,
+                y: appkit_screen.y,
+            });
+            let local_point = webview.convertPoint_fromView(window_point, None);
+            let local = ViewPoint {
+                x: local_point.x,
+                y: local_point.y,
+            };
+            if !view_content_contains(bounds, &local) {
+                return Err(Box::new(dispatch_error(
+                    InputErrorCode::ViewportOutOfBounds,
+                    "screen target is outside the live WKWebView bounds",
+                    format!(
+                        "target=({}, {}); appkitScreen=({:.3}, {:.3}); viewPoint=({:.3}, {:.3}); webviewBounds=({:.3}, {:.3}, {:.3}, {:.3}); safeInsets=({:.3}, {:.3}, {:.3}, {:.3})",
+                        position.x,
+                        position.y,
+                        appkit_screen.x,
+                        appkit_screen.y,
+                        local.x,
+                        local.y,
+                        bounds.origin_x,
+                        bounds.origin_y,
+                        bounds.width,
+                        bounds.height,
+                        bounds.safe_top,
+                        bounds.safe_right,
+                        bounds.safe_bottom,
+                        bounds.safe_left,
+                    ),
+                )));
+            }
+            Ok((local, window_point))
+        }
+    }
+}
+
 fn event_type(event: &NativePointerEvent) -> Result<NSEventType, Box<InputError>> {
     match event.phase {
         NativePointerPhase::Move => Ok(NSEventType::MouseMoved),
@@ -437,6 +525,34 @@ fn request_appkit_activation(
     })
 }
 
+fn modifier_flags(modifiers: &[Modifier]) -> NSEventModifierFlags {
+    modifiers
+        .iter()
+        .fold(NSEventModifierFlags::empty(), |flags, modifier| {
+            flags
+                | match modifier {
+                    Modifier::Shift => NSEventModifierFlags::Shift,
+                    Modifier::Control => NSEventModifierFlags::Control,
+                    Modifier::Alt => NSEventModifierFlags::Option,
+                    Modifier::Meta => NSEventModifierFlags::Command,
+                }
+        })
+}
+
+fn cg_modifier_flags(modifiers: &[Modifier]) -> CGEventFlags {
+    modifiers
+        .iter()
+        .fold(CGEventFlags::empty(), |flags, modifier| {
+            flags
+                | match modifier {
+                    Modifier::Shift => CGEventFlags::MaskShift,
+                    Modifier::Control => CGEventFlags::MaskControl,
+                    Modifier::Alt => CGEventFlags::MaskAlternate,
+                    Modifier::Meta => CGEventFlags::MaskCommand,
+                }
+        })
+}
+
 fn dispatch_event(
     platform_webview: &tauri::webview::PlatformWebview,
     event: &NativePointerEvent,
@@ -470,15 +586,35 @@ fn dispatch_event(
         safe_left: safe_area.left,
         flipped: webview.isFlipped(),
     };
-    let local = viewport_to_view_point(&view_bounds, &event.position)?;
-    let responder_local = viewport_to_view_point(&view_bounds, responder_position)?;
-    let window_point = webview.convertPoint_toView(
-        NSPoint {
-            x: local.x,
-            y: local.y,
-        },
-        None,
-    );
+    let main_screen_top = if event.coordinate_space == CoordinateSpace::ScreenPoints {
+        let screen = NSScreen::mainScreen(main_thread).ok_or_else(|| {
+            Box::new(dispatch_error(
+                InputErrorCode::NativeDispatchFailed,
+                "AppKit main screen is unavailable",
+                "NSScreen.mainScreen returned nil".to_owned(),
+            ))
+        })?;
+        let frame = screen.frame();
+        Some(frame.origin.y + frame.size.height)
+    } else {
+        None
+    };
+    let (local, window_point) = event_points(
+        event.coordinate_space,
+        &event.position,
+        &view_bounds,
+        webview,
+        window,
+        main_screen_top,
+    )?;
+    let (responder_local, _) = event_points(
+        event.coordinate_space,
+        responder_position,
+        &view_bounds,
+        webview,
+        window,
+        main_screen_top,
+    )?;
     let native_type = event_type(event)?;
     let click_count = isize::from(matches!(
         event.phase,
@@ -493,11 +629,12 @@ fn dispatch_event(
         0.0
     };
     let timestamp = event_timestamp();
+    let modifiers = modifier_flags(&event.pressed_modifiers);
     let native_event =
         NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
             native_type,
             window_point,
-            NSEventModifierFlags::empty(),
+            modifiers,
             timestamp,
             window.windowNumber(),
             None,
@@ -512,6 +649,29 @@ fn dispatch_event(
                 format!("nativeType={:?}; window={}", native_type, window.windowNumber()),
             ))
         })?;
+    let cg_event = native_event.CGEvent().ok_or_else(|| {
+        Box::new(dispatch_error(
+            InputErrorCode::NativeDispatchFailed,
+            "AppKit pointer event has no Core Graphics backing event",
+            format!(
+                "nativeType={native_type:?}; window={}",
+                window.windowNumber()
+            ),
+        ))
+    })?;
+    let cg_modifiers = cg_modifier_flags(&event.pressed_modifiers);
+    CGEvent::set_flags(Some(&cg_event), cg_modifiers);
+    let native_event = NSEvent::eventWithCGEvent(&cg_event).ok_or_else(|| {
+        Box::new(dispatch_error(
+            InputErrorCode::NativeDispatchFailed,
+            "AppKit refused the modifier-synchronized Core Graphics event",
+            format!(
+                "nativeType={native_type:?}; window={}; cgModifierFlags={}",
+                window.windowNumber(),
+                cg_modifiers.0
+            ),
+        ))
+    })?;
 
     let responder = webview
         .hitTest(NSPoint {
@@ -545,7 +705,7 @@ fn dispatch_event(
         window.sendEvent(&native_event);
     }
     let diagnostic = format!(
-        "delivery=window-send-event phase={:?} eventType={:?} timestamp={timestamp:.6} systemUptime={:.6} activationRequested={activation_requested} activationPolicy={:?} appActive={} windowNumber={} eventWindowNumber={} windowCanBecomeKey={} windowKey={} windowMain={} firstResponderSet={first_responder_set} pressedButtonsMask={pressed_buttons_mask} mouseMoveViaWebview={used_mouse_move_delivery} webviewBounds=({:.3},{:.3},{:.3},{:.3}) safeAreaInsets=({:.3},{:.3},{:.3},{:.3}) viewport=({},{}) viewPoint=({:.3},{:.3}) windowPoint=({:.3},{:.3}) hitTestResponder={} responderTarget=({},{}) eventRefAvailable={} cgEventAvailable={} eventDispatched=true",
+        "delivery=window-send-event phase={:?} eventType={:?} timestamp={timestamp:.6} systemUptime={:.6} activationRequested={activation_requested} activationPolicy={:?} appActive={} windowNumber={} eventWindowNumber={} windowCanBecomeKey={} windowKey={} windowMain={} firstResponderSet={first_responder_set} pressedButtonsMask={pressed_buttons_mask} modifierFlags={} cgModifierFlags={} mouseMoveViaWebview={used_mouse_move_delivery} coordinateSpace={:?} mainScreenTop={:?} webviewBounds=({:.3},{:.3},{:.3},{:.3}) safeAreaInsets=({:.3},{:.3},{:.3},{:.3}) input=({},{}) viewPoint=({:.3},{:.3}) windowPoint=({:.3},{:.3}) hitTestResponder={} responderTarget=({},{}) eventRefAvailable={} cgEventAvailable={} eventDispatched=true",
         event.phase,
         native_type,
         event_timestamp(),
@@ -556,6 +716,10 @@ fn dispatch_event(
         window.canBecomeKeyWindow(),
         window.isKeyWindow(),
         window.isMainWindow(),
+        modifiers.0,
+        CGEvent::flags(Some(&cg_event)).0,
+        event.coordinate_space,
+        main_screen_top,
         view_bounds.origin_x,
         view_bounds.origin_y,
         view_bounds.width,
@@ -614,11 +778,43 @@ mod tests {
             tick_index: Some(0),
             action_index: Some(0),
             dispatch_phase: NativeDispatchPhase::Program,
+            coordinate_space: CoordinateSpace::ViewportCssPixels,
             phase,
             position,
             button: None,
             pressed_buttons,
+            pressed_modifiers: vec![],
         }
+    }
+
+    #[test]
+    fn maps_protocol_modifier_state_to_exact_appkit_flags() {
+        assert_eq!(
+            modifier_flags(&[
+                Modifier::Shift,
+                Modifier::Control,
+                Modifier::Alt,
+                Modifier::Meta,
+            ]),
+            NSEventModifierFlags::Shift
+                | NSEventModifierFlags::Control
+                | NSEventModifierFlags::Option
+                | NSEventModifierFlags::Command
+        );
+        assert_eq!(modifier_flags(&[]), NSEventModifierFlags::empty());
+        assert_eq!(
+            cg_modifier_flags(&[
+                Modifier::Shift,
+                Modifier::Control,
+                Modifier::Alt,
+                Modifier::Meta,
+            ]),
+            CGEventFlags::MaskShift
+                | CGEventFlags::MaskControl
+                | CGEventFlags::MaskAlternate
+                | CGEventFlags::MaskCommand
+        );
+        assert_eq!(cg_modifier_flags(&[]), CGEventFlags::empty());
     }
 
     #[test]
@@ -698,6 +894,43 @@ mod tests {
             ViewPoint { x: 10.0, y: 32.0 }
         );
         assert!(viewport_to_view_point(&bounds, &PointerPosition { x: 1190, y: 767 }).is_err());
+    }
+
+    #[test]
+    fn screen_points_flip_the_global_y_axis_at_the_live_main_screen_top() {
+        assert_eq!(
+            screen_to_appkit_screen_point(900.0, &PointerPosition { x: 730, y: 330 }),
+            ViewPoint { x: 730.0, y: 570.0 }
+        );
+    }
+
+    #[test]
+    fn content_bounds_accept_a_point_from_a_nonzero_window_origin() {
+        let bounds = ViewBounds {
+            origin_x: 0.0,
+            origin_y: 0.0,
+            width: 1200.0,
+            height: 800.0,
+            safe_top: 32.0,
+            safe_right: 0.0,
+            safe_bottom: 0.0,
+            safe_left: 0.0,
+            flipped: false,
+        };
+
+        // A screen point (730, 330) in a window whose live content starts at
+        // (120, 80) resolves to the same local point as viewport (610, 250).
+        assert!(view_content_contains(
+            &bounds,
+            &ViewPoint { x: 610.0, y: 282.0 }
+        ));
+        assert!(!view_content_contains(
+            &bounds,
+            &ViewPoint {
+                x: 1210.0,
+                y: 282.0
+            }
+        ));
     }
 
     #[test]

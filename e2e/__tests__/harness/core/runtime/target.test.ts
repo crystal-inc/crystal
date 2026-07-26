@@ -34,6 +34,11 @@ import {
   testAutomationProfile,
   testExecution,
 } from "../../../support/executionTestUtils.ts";
+import { GlazeNativePointerService } from "../../../../services/nativePointer/GlazeNativePointerService.ts";
+import {
+  MAC2_NATIVE_POINTER_PORT,
+  mac2NativePointerBaseUrl,
+} from "../../../../services/nativePointer/directEval.ts";
 
 function artifactStat(kind: "file" | "directory") {
   return {
@@ -519,6 +524,10 @@ test("macOS WDIO config binds Appium Mac2 to the packaged Metal app derived from
         ),
       },
     ],
+    [
+      GlazeNativePointerService,
+      { directEval: { baseUrl: mac2NativePointerBaseUrl() } },
+    ],
   ]);
   assert.deepEqual(config.capabilities, [
     {
@@ -531,6 +540,9 @@ test("macOS WDIO config binds Appium Mac2 to the packaged Metal app derived from
       ),
       "appium:noReset": false,
       "appium:showServerLogs": true,
+      "appium:environment": {
+        TAURI_WEBDRIVER_PORT: String(MAC2_NATIVE_POINTER_PORT),
+      },
     },
   ]);
   // The packaged-app fail-fast is a run-time hook, not a module-load side
