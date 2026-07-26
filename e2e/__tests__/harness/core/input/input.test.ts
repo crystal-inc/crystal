@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { _setGlobal } from "@wdio/globals";
+import { _setGlobal, browser } from "@wdio/globals";
 
 import {
   clearActionTrace,
@@ -33,9 +33,12 @@ import {
 } from "../../../../harness/core/input/program.ts";
 import { performInputProgram } from "../../../../harness/core/input/transport/transport.ts";
 import {
+  createInputReleaseFailureAttempt,
   performAndReleaseInputActions,
+  releaseAllInputActions,
   type InputReleaseFailureAttempt,
 } from "../../../../harness/core/input/transport/lifecycle.ts";
+import { UnsupportedMac2MixedInputError } from "../../../../harness/core/input/transport/mac2.ts";
 import {
   CapabilityUnavailableError,
   IOS_TARGET,
@@ -115,6 +118,7 @@ interface MacRecording {
   readonly pauseCalls: number[];
   readonly releaseCalls: number[];
   readonly nativeCalls: NativePointerProgramRequest[];
+  readonly nativeReleaseCalls: number[];
   readonly executeCalls: Array<{
     readonly command: string;
     readonly parameters: Readonly<Record<string, unknown>>;
@@ -125,6 +129,8 @@ interface MacRecording {
 function installMacBrowser(options?: {
   readonly performError?: Error;
   readonly nativeError?: Error;
+  readonly nativeReleaseError?: Error;
+  readonly nativeReleaseErrors?: readonly (Error | undefined)[];
   readonly executeError?: Error;
   readonly releaseError?: Error;
   readonly releaseErrors?: readonly (Error | undefined)[];
@@ -133,9 +139,11 @@ function installMacBrowser(options?: {
   const pauseCalls: number[] = [];
   const releaseCalls: number[] = [];
   const nativeCalls: NativePointerProgramRequest[] = [];
+  const nativeReleaseCalls: number[] = [];
   const executeCalls: MacRecording["executeCalls"] = [];
   const classicCalls: string[] = [];
   const releaseErrors = [...(options?.releaseErrors ?? [])];
+  const nativeReleaseErrors = [...(options?.nativeReleaseErrors ?? [])];
   _setGlobal(
     "browser",
     {
@@ -162,7 +170,12 @@ function installMacBrowser(options?: {
         if (options?.nativeError !== undefined) throw options.nativeError;
         return nativePerformSuccess(request);
       },
-      async glazeReleaseNativePointer() {},
+      async glazeReleaseNativePointer() {
+        nativeReleaseCalls.push(nativeReleaseCalls.length + 1);
+        const nativeReleaseError =
+          nativeReleaseErrors.shift() ?? options?.nativeReleaseError;
+        if (nativeReleaseError !== undefined) throw nativeReleaseError;
+      },
       async execute(
         command: string,
         parameters: Readonly<Record<string, unknown>>,
@@ -181,6 +194,7 @@ function installMacBrowser(options?: {
     pauseCalls,
     releaseCalls,
     nativeCalls,
+    nativeReleaseCalls,
     executeCalls,
     classicCalls,
   };
@@ -368,6 +382,7 @@ test("releaseAll routes cleanup through the active automation profile", async ()
   const macos = installMacBrowser();
   await createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).releaseAll();
   assert.deepEqual(macos.releaseCalls, [1]);
+  assert.deepEqual(macos.nativeReleaseCalls, [1]);
 
   const embeddedNativeReleases: number[] = [];
   const embeddedW3cReleases: number[] = [];
@@ -386,6 +401,32 @@ test("releaseAll routes cleanup through the active automation profile", async ()
   await createInput(MACOS_TARGET, MACOS_EMBEDDED_PROFILE).releaseAll();
   assert.deepEqual(embeddedNativeReleases, [1]);
   assert.deepEqual(embeddedW3cReleases, []);
+});
+
+test("Mac2 releaseAll preserves W3C failure as primary, records native cleanup failure, and retries both channels", async () => {
+  const w3cFailure = new Error("W3C release failed");
+  const nativeFailure = new Error("native release failed");
+  const recording = installMacBrowser({
+    releaseErrors: [w3cFailure, undefined],
+    nativeReleaseErrors: [nativeFailure, undefined],
+  });
+  const attempt = createInputReleaseFailureAttempt();
+
+  await assert.rejects(
+    releaseAllInputActions(MACOS_MAC2_PROFILE, browser, attempt),
+    (error: unknown) => {
+      assert.equal(error, w3cFailure);
+      assert.deepEqual(attempt.consume(error), {
+        performFailure: w3cFailure,
+        releaseFailure: nativeFailure,
+      });
+      return true;
+    },
+  );
+  await releaseAllInputActions(MACOS_MAC2_PROFILE, browser);
+
+  assert.deepEqual(recording.releaseCalls, [1, 2]);
+  assert.deepEqual(recording.nativeReleaseCalls, [1, 2]);
 });
 
 test("Appium binding accepts only encoded pointer sources as an ordinary object", () => {
@@ -564,6 +605,34 @@ test("Mac2 public modifier-pointer gestures use native dispatch while scroll sta
   );
   assert.deepEqual(recording.releaseCalls, [1]);
   assert.deepEqual(recording.classicCalls, []);
+});
+
+test("Mac2 resolves Space then Shift pointer programs independently on one Input instance", async () => {
+  const recording = installMacBrowser();
+  const input = createInput(MACOS_TARGET, MACOS_MAC2_PROFILE);
+
+  await assert.rejects(
+    input.clickBounds(BOUNDS, { whileHolding: ["Space"] }),
+    UnsupportedMac2MixedInputError,
+  );
+  await input.clickBounds(BOUNDS, { whileHolding: ["Shift"] });
+
+  assert.equal(recording.nativeCalls.length, 1);
+  assert.deepEqual(recording.executeCalls, []);
+});
+
+test("Mac2 resolves Shift then Space pointer programs independently on one Input instance", async () => {
+  const recording = installMacBrowser();
+  const input = createInput(MACOS_TARGET, MACOS_MAC2_PROFILE);
+
+  await input.clickBounds(BOUNDS, { whileHolding: ["Shift"] });
+  await assert.rejects(
+    input.clickBounds(BOUNDS, { whileHolding: ["Space"] }),
+    UnsupportedMac2MixedInputError,
+  );
+
+  assert.equal(recording.nativeCalls.length, 1);
+  assert.deepEqual(recording.executeCalls, []);
 });
 
 test("Mac2 ordinary pointer input is one complete canonical W3C request", async () => {
