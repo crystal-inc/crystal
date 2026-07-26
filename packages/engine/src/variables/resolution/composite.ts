@@ -36,6 +36,12 @@ import {
  *    source first (must be a reference to another composite of the same type),
  *    then use that variable's parts.
  * 2. `{ parts: { ... } }` — flat string parts, each part resolved independently.
+ *
+ * @param visited BORROWED, not copied. Each referenced path is added before
+ *   descending into it and removed again on every exit path (return, early
+ *   return, throw), so the set is observably unchanged when this function
+ *   returns — but it IS mutated in between. Do not pass a frozen set, and do
+ *   not pass a set another observer reads concurrently.
  */
 export function resolveCompositeVariableValue(
   compositeValue: AnyVariableValue,
