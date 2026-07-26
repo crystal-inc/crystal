@@ -7,6 +7,7 @@ import {
   IOS_APPIUM_PROFILE,
   MACOS_EMBEDDED_PROFILE,
   MACOS_MAC2_PROFILE,
+  TARGET_AUTOMATION_PROFILE_ORDER,
   WEB_CHROMIUM_PROFILE,
   assertAutomationProfileTargets,
 } from "../../../../harness/core/runtime/automationProfile.ts";
@@ -51,4 +52,28 @@ test("a target/profile mismatch fails before harness construction", () => {
     () => assertAutomationProfileTargets(MACOS_EMBEDDED_PROFILE, WEB_TARGET),
     /macos-embedded.*macos-metal.*web-chromium-wasm/,
   );
+});
+
+test("target profile order includes every registered automation profile exactly once", () => {
+  const orderedProfileIds = Object.values(
+    TARGET_AUTOMATION_PROFILE_ORDER,
+  ).flatMap((profiles) => profiles.map((profile) => profile.id));
+  const registeredProfileIds = Object.keys(AUTOMATION_PROFILES);
+
+  assert.deepEqual(
+    [...orderedProfileIds].sort(),
+    [...registeredProfileIds].sort(),
+  );
+  assert.equal(new Set(orderedProfileIds).size, registeredProfileIds.length);
+});
+
+test("every ordered automation profile targets its registry key", () => {
+  for (const [targetId, profiles] of Object.entries(
+    TARGET_AUTOMATION_PROFILE_ORDER,
+  )) {
+    assert.ok(profiles.length > 0, `${targetId} has no automation profiles`);
+    for (const profile of profiles) {
+      assert.equal(profile.targetId, targetId, profile.id);
+    }
+  }
 });

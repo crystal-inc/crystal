@@ -532,6 +532,21 @@ export function isSpecProfileEligible(
   );
 }
 
+/** Worker lifecycle shape for one concrete registry-owned spec. */
+export function executionForSpec(spec: string): PrimarySuiteDef["execution"] {
+  const normalized = spec.split("\\").join("/");
+  const primary = primarySuitesForSpec(normalized)[0];
+  if (primary === undefined) {
+    throw new Error(
+      `E2E spec ${JSON.stringify(spec)} does not belong to a primary suite`,
+    );
+  }
+  if ((ISOLATED_SPECS as readonly string[]).includes(normalized)) {
+    return "isolated";
+  }
+  return PRIMARY_SUITES[primary].execution;
+}
+
 export type { WdioSpecEntry, WdioSuiteSpecs } from "./suitePatterns.ts";
 
 function primarySuitePatterns(
