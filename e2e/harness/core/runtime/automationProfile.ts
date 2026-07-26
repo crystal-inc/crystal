@@ -46,6 +46,13 @@ export const ANDROID_APPIUM_PROFILE = defineAutomationProfile(
   "android-emulator",
 );
 
+export const TARGET_AUTOMATION_PROFILE_ORDER = {
+  "web-chromium-wasm": [WEB_CHROMIUM_PROFILE],
+  "macos-metal": [MACOS_EMBEDDED_PROFILE, MACOS_MAC2_PROFILE],
+  "ios-simulator": [IOS_APPIUM_PROFILE],
+  "android-emulator": [ANDROID_APPIUM_PROFILE],
+} as const satisfies Record<E2ETarget["id"], readonly AutomationProfile[]>;
+
 export const AUTOMATION_PROFILES = {
   [WEB_CHROMIUM_PROFILE.id]: WEB_CHROMIUM_PROFILE,
   [MACOS_EMBEDDED_PROFILE.id]: MACOS_EMBEDDED_PROFILE,
