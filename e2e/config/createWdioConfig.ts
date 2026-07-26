@@ -20,8 +20,22 @@ import {
   beginTestFile,
   endTestFile,
 } from "../harness/core/runtime/testFile.ts";
+import { createTargetExecutionPlan } from "./executionPlan.ts";
+import type { ProfileScope } from "./profileScope.ts";
 import { isVisualBaselineUpdate } from "./visualBaseline.ts";
-import { wdioSuitesForTarget } from "./suites.ts";
+import {
+  QUARANTINE,
+  SUITE_NAMES,
+  UnavailableSuiteError,
+  isSpecProfileEligible,
+  resolveSpecSelection,
+  type SuiteName,
+  type WdioSuiteSpecs,
+} from "./suites.ts";
+import {
+  filterWdioSuiteSelection,
+  parseExplicitWdioSpecSelection,
+} from "./wdioSelection.ts";
 
 export const e2eRoot = fileURLToPath(new URL("..", import.meta.url));
 export const repoRoot = resolve(e2eRoot, "..");
@@ -45,10 +59,89 @@ export function artifactPath(
   return resolve(executionArtifactRoot(e2eRoot, execution), ...segments);
 }
 
+function concreteSpecsForSuite(
+  name: SuiteName,
+  target: Readonly<E2ETarget>,
+): readonly string[] {
+  try {
+    return filterWdioSuiteSelection(
+      name,
+      resolveSpecSelection({ kind: "suite", name }, target),
+      QUARANTINE,
+    );
+  } catch (error) {
+    if (error instanceof UnavailableSuiteError) return [];
+    throw error;
+  }
+}
+
+function planSpecsForProfile(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  concreteSpecs: readonly string[],
+  profileScope: ProfileScope,
+  explicitSelection: boolean = false,
+): WdioSuiteSpecs {
+  const eligibleSpecs =
+    profileScope === "eligible" && !explicitSelection
+      ? concreteSpecs.filter((spec) =>
+          isSpecProfileEligible(target, automationProfile, spec),
+        )
+      : concreteSpecs;
+  const plan = createTargetExecutionPlan({
+    target,
+    concreteSpecs: eligibleSpecs,
+    profileSelection:
+      profileScope === "owned"
+        ? { mode: "auto" }
+        : { mode: "forced", profile: automationProfile },
+  });
+  const partition = plan.partitions.find(
+    (candidate) => candidate.profile.id === automationProfile.id,
+  );
+  if (partition === undefined) {
+    throw new Error(
+      `Execution plan for target ${JSON.stringify(target.id)} has no partition for automation profile ${JSON.stringify(automationProfile.id)}`,
+    );
+  }
+  if (
+    explicitSelection &&
+    partition.concreteSpecs.length !== concreteSpecs.length
+  ) {
+    const unownedSpec = concreteSpecs.find(
+      (spec) => !partition.concreteSpecs.includes(spec),
+    );
+    throw new Error(
+      `Explicit WDIO spec ${JSON.stringify(unownedSpec)} is not owned by automation profile ${JSON.stringify(automationProfile.id)} for target ${JSON.stringify(target.id)}`,
+    );
+  }
+  return partition.specs;
+}
+
+function planSuitesForProfile(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  profileScope: ProfileScope,
+): Record<SuiteName, WdioSuiteSpecs> {
+  return Object.fromEntries(
+    SUITE_NAMES.map((name) => [
+      name,
+      planSpecsForProfile(
+        target,
+        automationProfile,
+        concreteSpecsForSuite(name, target),
+        profileScope,
+      ),
+    ]),
+  ) as Record<SuiteName, WdioSuiteSpecs>;
+}
+
 export function createWdioConfig(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
   execution: ExecutionContext,
+  profileScope: ProfileScope = "eligible",
+  argv: readonly string[] = process.argv,
 ): Options.Testrunner {
   if (execution.profile.targetId !== target.id) {
     throw new Error(
@@ -60,7 +153,16 @@ export function createWdioConfig(
       `Execution profile ${JSON.stringify(execution.profile.key)} does not belong to automation profile ${JSON.stringify(automationProfile.id)}`,
     );
   }
-  const targetSuites = wdioSuitesForTarget(target, automationProfile);
+  const explicitSpecPath = parseExplicitWdioSpecSelection(argv);
+  const explicitConcreteSpecs =
+    explicitSpecPath === undefined
+      ? undefined
+      : resolveSpecSelection({ kind: "spec", path: explicitSpecPath }, target);
+  const targetSuites = planSuitesForProfile(
+    target,
+    automationProfile,
+    profileScope,
+  );
   const artifactHooks = createFailureArtifactHooks(
     target,
     automationProfile,
@@ -94,12 +196,21 @@ export function createWdioConfig(
     // tool, and any in-flight interaction while every `it(...)` remains isolated
     // and independently runnable.
     maxInstances: 1,
-    // The default (no `--suite`) run stays the cheap editor gate. Every other
-    // suite is reachable through `suites` below — WDIO's `--suite` REPLACES this
-    // glob, so suites need not be listed here to be discoverable. See suites.ts.
-    specs: targetSuites.editor ?? [],
-    // The explicit suite taxonomy (smoke / app / editor / renderer / performance
-    // / macos-shell / full / future / quarantine), capability-scoped to target.
+    // The default (no `--suite`) run stays the editor gate. Every other suite is
+    // reachable through `suites` below — WDIO's `--suite` REPLACES `specs`.
+    specs:
+      explicitConcreteSpecs === undefined
+        ? targetSuites.editor
+        : planSpecsForProfile(
+            target,
+            automationProfile,
+            explicitConcreteSpecs,
+            profileScope,
+            true,
+          ),
+    // Concrete resettable/isolated entries for this profile's execution-plan
+    // partition. Empty owned partitions stay empty so orchestration can skip
+    // launching a profile instead of widening the run back to a broad glob.
     suites: targetSuites,
     waitforTimeout: 10_000,
     // Per-test timeout floor. WDIO's Mocha default is 10s — SHORTER than the

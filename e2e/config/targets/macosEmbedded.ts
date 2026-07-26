@@ -15,7 +15,7 @@ import {
   createTargetExecutionProfile,
 } from "../executionProfile.ts";
 import { GlazeNativePointerService } from "../../services/nativePointer/GlazeNativePointerService.ts";
-import { e2eSpec } from "../suites.ts";
+import { parseProfileScope } from "../profileScope.ts";
 
 interface TauriEmbeddedCapabilities extends WebdriverIO.Capabilities {
   browserName: "tauri";
@@ -38,7 +38,13 @@ export const execution = configureExecution(
     }),
   ),
 );
-const baseConfig = createWdioConfig(target, automationProfile, execution);
+const profileScope = parseProfileScope(process.argv);
+const baseConfig = createWdioConfig(
+  target,
+  automationProfile,
+  execution,
+  profileScope,
+);
 const application = packagedMacosExecutablePath({ mode: "debug" });
 const capabilities = {
   browserName: "tauri",
@@ -47,7 +53,6 @@ const capabilities = {
 
 export const config: WebdriverIO.Config = {
   ...baseConfig,
-  specs: [e2eSpec("specs/editor/creation/create-shapes.e2e.ts")],
   maxInstances: 1,
   connectionRetryCount: 0,
   specFileRetries: 0,

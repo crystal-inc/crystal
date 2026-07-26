@@ -21,6 +21,7 @@ import {
   composeSessionConfig,
   resolveRemoteSession,
 } from "../remoteProvider.ts";
+import { parseProfileScope } from "../profileScope.ts";
 
 interface Mac2Capabilities extends WebdriverIO.Capabilities {
   "appium:appPath": string;
@@ -49,7 +50,13 @@ export const execution = configureExecution(
 // `cargo tauri build --debug`). A release variant is a new script that passes
 // `mode: "release"` here — the app path derives from it, no env involved.
 const APP_BUILD_MODE: BuildMode = "debug";
-const baseConfig = createWdioConfig(target, automationProfile, execution);
+const profileScope = parseProfileScope(process.argv);
+const baseConfig = createWdioConfig(
+  target,
+  automationProfile,
+  execution,
+  profileScope,
+);
 const appiumServiceConfig = {
   command: "appium",
   logPath: artifactPath(execution, "appium"),
