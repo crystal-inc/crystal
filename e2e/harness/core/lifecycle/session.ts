@@ -29,6 +29,7 @@ export interface Session {
 
 interface SessionLifecycleAdapter {
   prepareFixturePicker(): Promise<void>;
+  recoverFixturePicker(): Promise<void>;
   launch(): Promise<void>;
   reload(): Promise<void>;
   close(): Promise<void>;
@@ -38,6 +39,9 @@ interface SessionLifecycleAdapter {
 const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
   "web-navigation": {
     async prepareFixturePicker() {
+      await browser.url("/");
+    },
+    async recoverFixturePicker() {
       await browser.url("/");
     },
     async launch() {
@@ -58,6 +62,9 @@ const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
       // The embedded WebDriver session starts with the packaged app at the
       // picker and remains alive for all subsequent visible fixture resets.
     },
+    async recoverFixturePicker() {
+      await browser.reloadSession();
+    },
     async launch() {},
     async reload() {
       await browser.refresh();
@@ -74,6 +81,9 @@ const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
       // WDIO creates the Appium session and launches the packaged app at the
       // picker before the first spec command. Preserve that session so a spec
       // can bootstrap once, then use in-app fixture resets throughout.
+    },
+    async recoverFixturePicker() {
+      await browser.reloadSession();
     },
     async launch() {
       await browser.reloadSession();
@@ -97,6 +107,16 @@ export async function prepareFixturePicker(
   await SESSION_ADAPTERS[
     sessionAdapterKey(target, automationProfile)
   ].prepareFixturePicker();
+}
+
+/** Recover a poisoned or unknown app state by relaunching at the fixture picker. */
+export async function recoverFixturePicker(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): Promise<void> {
+  await SESSION_ADAPTERS[
+    sessionAdapterKey(target, automationProfile)
+  ].recoverFixturePicker();
 }
 
 export function createSession(

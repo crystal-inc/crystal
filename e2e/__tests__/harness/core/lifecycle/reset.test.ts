@@ -18,6 +18,9 @@ describe("fixture reset lifecycle", () => {
       cold: async () => {
         calls.push("cold");
       },
+      recover: async () => {
+        calls.push("unexpected recovery");
+      },
     });
     assert.equal(mode, "cold");
     assert.deepEqual(calls, ["cold"]);
@@ -30,13 +33,17 @@ describe("fixture reset lifecycle", () => {
       cold: async () => {
         coldCalls += 1;
       },
+      recover: async () => {
+        coldCalls += 100;
+      },
     });
     assert.equal(mode, "cheap");
     assert.equal(coldCalls, 0);
   });
 
-  it("performs exactly one cold recovery after cheap reset failure", async () => {
+  it("performs exactly one dedicated recovery after cheap reset failure", async () => {
     let coldCalls = 0;
+    let recoveryCalls = 0;
     let observedFailure: unknown;
     const mode = await openFixtureWithRecovery({
       tryCheap: async () => {
@@ -48,14 +55,19 @@ describe("fixture reset lifecycle", () => {
       cold: async () => {
         coldCalls += 1;
       },
+      recover: async () => {
+        recoveryCalls += 1;
+      },
     });
     assert.equal(mode, "recovery");
-    assert.equal(coldCalls, 1);
+    assert.equal(coldCalls, 0);
+    assert.equal(recoveryCalls, 1);
     assert.match(String(observedFailure), /reset failed/);
   });
 
-  it("does not retry a failed cold recovery", async () => {
+  it("does not fall back to cold after a failed dedicated recovery", async () => {
     let coldCalls = 0;
+    let recoveryCalls = 0;
     await assert.rejects(
       openFixtureWithRecovery({
         tryCheap: async () => {
@@ -63,12 +75,16 @@ describe("fixture reset lifecycle", () => {
         },
         cold: async () => {
           coldCalls += 1;
-          throw new Error("cold failed");
+        },
+        recover: async () => {
+          recoveryCalls += 1;
+          throw new Error("recovery failed");
         },
       }),
-      /cold failed/,
+      /recovery failed/,
     );
-    assert.equal(coldCalls, 1);
+    assert.equal(coldCalls, 0);
+    assert.equal(recoveryCalls, 1);
   });
 
   it("parses the accessible ready report and keeps stable labels", () => {

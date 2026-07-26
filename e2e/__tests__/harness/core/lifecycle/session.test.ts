@@ -8,6 +8,7 @@ import { createInput } from "../../../../harness/core/input/input.ts";
 import {
   createSession,
   prepareFixturePicker,
+  recoverFixturePicker,
 } from "../../../../harness/core/lifecycle/session.ts";
 import {
   MACOS_TARGET,
@@ -114,6 +115,16 @@ test("fixture preparation navigates web while preserving the native driver sessi
   await prepareFixturePicker(MACOS_TARGET, MACOS_MAC2_PROFILE);
 
   assert.deepEqual(log, ["url:/"]);
+});
+
+test("fixture recovery navigates web and relaunches both native profiles", async () => {
+  const { log } = installSessionBrowser();
+
+  await recoverFixturePicker(WEB_TARGET, WEB_CHROMIUM_PROFILE);
+  await recoverFixturePicker(MACOS_TARGET, MACOS_MAC2_PROFILE);
+  await recoverFixturePicker(MACOS_TARGET, MACOS_EMBEDDED_PROFILE);
+
+  assert.deepEqual(log, ["url:/", "reloadSession", "reloadSession"]);
 });
 
 test("web reset restarts to the picker then clears the fixture via its visible BiDi launcher", async () => {

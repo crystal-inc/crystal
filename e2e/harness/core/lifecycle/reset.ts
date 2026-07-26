@@ -229,13 +229,14 @@ export type FixtureLifecycleMode = "cold" | "cheap" | "recovery";
 export async function openFixtureWithRecovery(operations: {
   tryCheap(): Promise<boolean>;
   cold(): Promise<void>;
+  recover(): Promise<void>;
   onCheapFailure?(error: unknown): void;
 }): Promise<FixtureLifecycleMode> {
   try {
     if (await operations.tryCheap()) return "cheap";
   } catch (error) {
     operations.onCheapFailure?.(error);
-    await operations.cold();
+    await operations.recover();
     return "recovery";
   }
   await operations.cold();

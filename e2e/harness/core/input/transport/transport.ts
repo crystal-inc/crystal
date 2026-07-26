@@ -20,6 +20,7 @@ import {
 } from "./lifecycle.ts";
 import { createMacosEmbeddedInputTransport } from "./macosEmbedded.ts";
 import { createMacosInputTransport } from "./macos.ts";
+import { createMac2InputTransport } from "./mac2.ts";
 import type { E2ETarget } from "../../runtime/target.ts";
 import type { AutomationProfile } from "../../runtime/automationProfile.ts";
 import { createWebInputTransport } from "./web.ts";
@@ -102,6 +103,9 @@ export function createInputProgramTransport(
     );
   }
 
+  if (key === "macos-w3c" && automationProfile.id === "macos-mac2") {
+    return createMac2InputTransport(driver);
+  }
   return PROGRAM_TRANSPORTS[key](driver);
 }
 
