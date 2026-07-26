@@ -7,7 +7,15 @@ import {
   e2eRoot,
   repoRoot,
 } from "../../../../config/createWdioConfig.ts";
-import { EXPLICIT_ONLY_SPECS } from "../../../../config/suites.ts";
+import {
+  e2eSpec,
+  isSpecProfileEligible,
+  resolveSpecSelection,
+} from "../../../../config/suites.ts";
+import {
+  MACOS_EMBEDDED_PROFILE,
+  MACOS_MAC2_PROFILE,
+} from "../../../../harness/core/runtime/automationProfile.ts";
 import {
   configureTarget,
   currentTarget,
@@ -104,6 +112,10 @@ test("config and runtime share the same canonical frozen target", () => {
 
 test("base WDIO config pins serial execution, artifacts, and renderer baselines", () => {
   const execution = testExecution(WEB_TARGET);
+  const editorSpecs = resolveSpecSelection(
+    { kind: "suite", name: "editor" },
+    WEB_TARGET,
+  );
   const config = createWdioConfig(
     WEB_TARGET,
     testAutomationProfile(WEB_TARGET),
@@ -114,12 +126,10 @@ test("base WDIO config pins serial execution, artifacts, and renderer baselines"
   assert.equal(config.framework, "mocha");
   assert.equal(config.maxInstances, 1);
   assert.deepEqual(config.specs, [
-    [
-      resolve(e2eRoot, "specs/editor/**/*.e2e.ts"),
-      ...EXPLICIT_ONLY_SPECS.map((spec) => `!${resolve(e2eRoot, spec)}`),
-      `!${resolve(e2eRoot, "specs/editor/persistence.e2e.ts")}`,
-    ],
-    resolve(e2eRoot, "specs/editor/persistence.e2e.ts"),
+    editorSpecs
+      .filter((spec) => spec !== "specs/editor/persistence.e2e.ts")
+      .map((spec) => e2eSpec(spec)),
+    e2eSpec("specs/editor/persistence.e2e.ts"),
   ]);
   assert.equal(config.waitforTimeout, 10_000);
   // Web inherits a per-test timeout floor above every harness wait
@@ -146,6 +156,192 @@ test("base WDIO config pins serial execution, artifacts, and renderer baselines"
       },
     ],
   ]);
+});
+
+test("low-level WDIO config defaults to every profile-eligible selected spec", () => {
+  const creationSpecs = resolveSpecSelection(
+    { kind: "suite", name: "creation" },
+    MACOS_TARGET,
+  ).filter((spec) =>
+    isSpecProfileEligible(MACOS_TARGET, MACOS_MAC2_PROFILE, spec),
+  );
+  const config = createWdioConfig(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    testExecution(MACOS_TARGET, MACOS_MAC2_PROFILE),
+  );
+
+  assert.deepEqual(config.suites?.creation, [
+    creationSpecs.map((spec) => e2eSpec(spec)),
+  ]);
+});
+
+test("owned WDIO creation belongs to one resettable Embedded group", () => {
+  const creationSpecs = resolveSpecSelection(
+    { kind: "suite", name: "creation" },
+    MACOS_TARGET,
+  );
+  const config = createWdioConfig(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    testExecution(MACOS_TARGET, MACOS_EMBEDDED_PROFILE),
+    "owned",
+  );
+
+  assert.deepEqual(config.suites?.creation, [
+    creationSpecs.map((spec) => e2eSpec(spec)),
+  ]);
+});
+
+test("owned WDIO creation leaves Mac2 empty so orchestration can skip it", () => {
+  const config = createWdioConfig(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    testExecution(MACOS_TARGET, MACOS_MAC2_PROFILE),
+    "owned",
+  );
+
+  assert.deepEqual(config.suites?.creation, []);
+});
+
+test("owned Mac2 rejects an explicit spec assigned to Embedded before execution", () => {
+  assert.throws(
+    () =>
+      createWdioConfig(
+        MACOS_TARGET,
+        MACOS_MAC2_PROFILE,
+        testExecution(MACOS_TARGET, MACOS_MAC2_PROFILE),
+        "owned",
+        [
+          "node",
+          "wdio",
+          "--spec",
+          "specs/editor/creation/create-shapes.e2e.ts",
+        ],
+      ),
+    /create-shapes\.e2e\.ts.*not owned by automation profile "macos-mac2"/,
+  );
+});
+
+test("eligible Mac2 rejects an explicit Embedded-only native-pointer spec", () => {
+  assert.throws(
+    () =>
+      createWdioConfig(
+        MACOS_TARGET,
+        MACOS_MAC2_PROFILE,
+        testExecution(MACOS_TARGET, MACOS_MAC2_PROFILE),
+        "eligible",
+        [
+          "node",
+          "wdio",
+          "--spec",
+          "specs/editor/creation/native-pointer.gate.e2e.ts",
+        ],
+      ),
+    /native-pointer\.gate\.e2e\.ts.*unavailable.*"macos-mac2"/,
+  );
+});
+
+test("owned Embedded accepts its explicit spec as the exact planned WDIO selection", () => {
+  const spec = "specs/editor/creation/create-shapes.e2e.ts";
+  const config = createWdioConfig(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    testExecution(MACOS_TARGET, MACOS_EMBEDDED_PROFILE),
+    "owned",
+    ["node", "wdio", "--spec", spec],
+  );
+
+  assert.deepEqual(config.specs, [[e2eSpec(spec)]]);
+});
+
+test("config rejects mixed explicit spec and suite routes before WDIO can concatenate them", () => {
+  assert.throws(
+    () =>
+      createWdioConfig(
+        MACOS_TARGET,
+        MACOS_EMBEDDED_PROFILE,
+        testExecution(MACOS_TARGET, MACOS_EMBEDDED_PROFILE),
+        "owned",
+        [
+          "node",
+          "wdio",
+          "--spec",
+          "specs/editor/creation/create-shapes.e2e.ts",
+          "--suite",
+          "creation",
+        ],
+      ),
+    /WDIO --spec cannot be combined with WDIO --suite/,
+  );
+});
+
+test("explicit WDIO spec arguments cannot bypass config preflight", () => {
+  const invalidArgv = [
+    ["node", "wdio", "--spec"],
+    ["node", "wdio", "--spec=specs/editor/creation/create-shapes.e2e.ts"],
+    [
+      "node",
+      "wdio",
+      "--spec",
+      "specs/editor/creation/create-shapes.e2e.ts",
+      "--spec",
+      "specs/editor/creation/create-shapes.e2e.ts",
+    ],
+    ["node", "wdio", "--spec", "../package.json"],
+  ] as const;
+
+  for (const argv of invalidArgv) {
+    assert.throws(() =>
+      createWdioConfig(
+        MACOS_TARGET,
+        MACOS_EMBEDDED_PROFILE,
+        testExecution(MACOS_TARGET, MACOS_EMBEDDED_PROFILE),
+        "owned",
+        argv,
+      ),
+    );
+  }
+});
+
+test("owned explicit WDIO spec arrays cannot hide an unowned spec after an owned one", () => {
+  assert.throws(
+    () =>
+      createWdioConfig(
+        MACOS_TARGET,
+        MACOS_EMBEDDED_PROFILE,
+        testExecution(MACOS_TARGET, MACOS_EMBEDDED_PROFILE),
+        "owned",
+        [
+          "node",
+          "wdio",
+          "--spec",
+          "specs/editor/creation/create-shapes.e2e.ts",
+          "specs/editor/handles.e2e.ts",
+        ],
+      ),
+    /WDIO --spec requires exactly one path value/,
+  );
+});
+
+test("eligible explicit WDIO spec arrays cannot hide an ineligible spec after an eligible one", () => {
+  assert.throws(
+    () =>
+      createWdioConfig(
+        MACOS_TARGET,
+        MACOS_MAC2_PROFILE,
+        testExecution(MACOS_TARGET, MACOS_MAC2_PROFILE),
+        "eligible",
+        [
+          "node",
+          "wdio",
+          "--spec",
+          "specs/editor/creation/create-shapes.e2e.ts",
+          "specs/editor/creation/native-pointer.gate.e2e.ts",
+        ],
+      ),
+    /WDIO --spec requires exactly one path value/,
+  );
 });
 
 test("web WDIO config enables baseline writes only for the explicit update flag", () => {

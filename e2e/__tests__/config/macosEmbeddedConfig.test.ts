@@ -5,8 +5,17 @@ import test from "node:test";
 
 import { repoRoot } from "../../config/createWdioConfig.ts";
 import { config } from "../../config/targets/macosEmbedded.ts";
-import { e2eSpec } from "../../config/suites.ts";
-import { packagedMacosExecutablePath } from "../../harness/core/runtime/target.ts";
+import { createTargetExecutionPlan } from "../../config/executionPlan.ts";
+import {
+  e2eSpec,
+  isSpecProfileEligible,
+  resolveSpecSelection,
+} from "../../config/suites.ts";
+import { MACOS_EMBEDDED_PROFILE } from "../../harness/core/runtime/automationProfile.ts";
+import {
+  MACOS_TARGET,
+  packagedMacosExecutablePath,
+} from "../../harness/core/runtime/target.ts";
 
 const ORDINARY_CREATION_SPEC = "specs/editor/creation/create-shapes.e2e.ts";
 const DIAGNOSTIC_CREATION_SPECS = [
@@ -51,23 +60,31 @@ test("macOS embedded execution uses one retry-free session", () => {
   assert.equal(config.specFileRetries, 0);
 });
 
-test("macOS embedded execution selects the ordinary creation spec without diagnostics", () => {
-  const requiredDiagnosticExclusions = DIAGNOSTIC_CREATION_SPECS.map(
-    (relative) => `!${e2eSpec(relative)}`,
+test("macOS embedded execution uses its eligible plan instead of one hardcoded creation spec", () => {
+  const selectedConcreteSpecs = resolveSpecSelection(
+    { kind: "suite", name: "editor" },
+    MACOS_TARGET,
+  ).filter((spec) =>
+    isSpecProfileEligible(MACOS_TARGET, MACOS_EMBEDDED_PROFILE, spec),
   );
-  const embeddedEditorSuite = flattenSpecEntries(config.suites?.editor ?? []);
+  const expectedSpecs = createTargetExecutionPlan({
+    target: MACOS_TARGET,
+    concreteSpecs: selectedConcreteSpecs,
+    profileSelection: {
+      mode: "forced",
+      profile: MACOS_EMBEDDED_PROFILE,
+    },
+  }).partitions[0]?.specs;
+  const selectedSpecs = flattenSpecEntries(config.specs ?? []);
 
+  assert.deepEqual(config.specs, expectedSpecs);
+  assert.ok(selectedSpecs.includes(e2eSpec(ORDINARY_CREATION_SPEC)));
+  assert.ok(selectedSpecs.length > 1);
   assert.deepEqual(
-    {
-      selectedSpecs: flattenSpecEntries(config.specs ?? []),
-      diagnosticExclusions: requiredDiagnosticExclusions.filter((pattern) =>
-        embeddedEditorSuite.includes(pattern),
-      ),
-    },
-    {
-      selectedSpecs: [e2eSpec(ORDINARY_CREATION_SPEC)],
-      diagnosticExclusions: requiredDiagnosticExclusions,
-    },
+    DIAGNOSTIC_CREATION_SPECS.filter((spec) =>
+      selectedSpecs.includes(e2eSpec(spec)),
+    ),
+    [],
   );
 });
 

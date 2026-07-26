@@ -20,6 +20,7 @@ import {
   composeSessionConfig,
   resolveRemoteSession,
 } from "../remoteProvider.ts";
+import { parseProfileScope } from "../profileScope.ts";
 
 const target = configureTarget(WEB_TARGET);
 const automationProfile = configureAutomationProfile(
@@ -36,7 +37,13 @@ export const execution = configureExecution(
     }),
   ),
 );
-const baseConfig = createWdioConfig(target, automationProfile, execution);
+const profileScope = parseProfileScope(process.argv);
+const baseConfig = createWdioConfig(
+  target,
+  automationProfile,
+  execution,
+  profileScope,
+);
 const staticServerOptions = {
   folders: [
     {
