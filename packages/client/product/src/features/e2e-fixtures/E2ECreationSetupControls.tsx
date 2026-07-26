@@ -1,8 +1,8 @@
-import { useState } from 'react';
-import { useViewportStore } from '@/features/editor/core/stores/viewport';
+import { useRef, useState } from "react";
+import { useViewportStore } from "@/features/editor/core/stores/viewport";
 
 export interface E2EPendingClipboardPrecondition {
-  readonly kind: 'plain-text';
+  readonly kind: "plain-text";
   readonly text: string;
 }
 
@@ -23,10 +23,14 @@ export function clearPendingE2EClipboardPrecondition(): void {
 }
 
 export function E2ECreationSetupControls() {
-  const [viewportX, setViewportX] = useState('0');
-  const [viewportY, setViewportY] = useState('0');
-  const [viewportScale, setViewportScale] = useState('1');
-  const [clipboardText, setClipboardText] = useState('');
+  const viewportXRef = useRef<HTMLInputElement>(null);
+  const viewportYRef = useRef<HTMLInputElement>(null);
+  const viewportScaleRef = useRef<HTMLInputElement>(null);
+  const clipboardTextRef = useRef<HTMLInputElement>(null);
+  const [viewportX, setViewportX] = useState("0");
+  const [viewportY, setViewportY] = useState("0");
+  const [viewportScale, setViewportScale] = useState("1");
+  const [clipboardText, setClipboardText] = useState("");
 
   const applyViewport = () => {
     const x = Number(viewportX);
@@ -46,20 +50,35 @@ export function E2ECreationSetupControls() {
   return (
     <div className="fixed bottom-0 left-2 z-[2147483647] flex opacity-[0.01]">
       <input
+        ref={viewportXRef}
         type="number"
         aria-label="E2E viewport x"
         className="size-1"
         value={viewportX}
         onChange={(event) => setViewportX(event.currentTarget.value)}
       />
+      <button
+        type="button"
+        aria-label="Focus E2E viewport x"
+        className="size-1 border-0 p-0"
+        onClick={() => viewportXRef.current?.focus()}
+      />
       <input
+        ref={viewportYRef}
         type="number"
         aria-label="E2E viewport y"
         className="size-1"
         value={viewportY}
         onChange={(event) => setViewportY(event.currentTarget.value)}
       />
+      <button
+        type="button"
+        aria-label="Focus E2E viewport y"
+        className="size-1 border-0 p-0"
+        onClick={() => viewportYRef.current?.focus()}
+      />
       <input
+        ref={viewportScaleRef}
         type="number"
         min="0"
         step="any"
@@ -70,11 +89,18 @@ export function E2ECreationSetupControls() {
       />
       <button
         type="button"
+        aria-label="Focus E2E viewport scale"
+        className="size-1 border-0 p-0"
+        onClick={() => viewportScaleRef.current?.focus()}
+      />
+      <button
+        type="button"
         aria-label="Apply E2E viewport"
         className="size-1 border-0 p-0"
         onClick={applyViewport}
       />
       <input
+        ref={clipboardTextRef}
         type="text"
         aria-label="E2E pending clipboard text"
         className="size-1"
@@ -83,11 +109,17 @@ export function E2ECreationSetupControls() {
       />
       <button
         type="button"
+        aria-label="Focus E2E pending clipboard text"
+        className="size-1 border-0 p-0"
+        onClick={() => clipboardTextRef.current?.focus()}
+      />
+      <button
+        type="button"
         aria-label="Apply E2E pending clipboard precondition"
         className="size-1 border-0 p-0"
         onClick={() => {
           setPendingE2EClipboardPrecondition({
-            kind: 'plain-text',
+            kind: "plain-text",
             text: clipboardText,
           });
         }}

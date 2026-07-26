@@ -1,9 +1,5 @@
 import { browser } from "@wdio/globals";
 
-import { waitForUniqueByAccessibleName } from "../core/accessibility/element.ts";
-import type { PointerInput } from "../core/input/input.ts";
-import type { E2ETarget } from "../core/runtime/target.ts";
-import type { AutomationProfile } from "../core/runtime/automationProfile.ts";
 import {
   observedValue,
   retryableObservation,
@@ -111,7 +107,7 @@ export interface EditorProbe {
   refresh(): Promise<EditorProbeSnapshot>;
 }
 
-interface EditorProbeEnvelope {
+export interface EditorProbeEnvelope {
   readonly generation: number;
   readonly snapshot: EditorProbeSnapshot;
 }
@@ -449,7 +445,9 @@ export function parseEditorProbeSnapshot(
   };
 }
 
-function parseEditorProbeEnvelope(serialized: string): EditorProbeEnvelope {
+export function parseEditorProbeEnvelope(
+  serialized: string,
+): EditorProbeEnvelope {
   let parsed: unknown;
   try {
     parsed = JSON.parse(serialized) as unknown;
@@ -472,77 +470,39 @@ function parseEditorProbeEnvelope(serialized: string): EditorProbeEnvelope {
   };
 }
 
-async function readEditorProbeEnvelope(
-  target: Readonly<E2ETarget>,
-  automationProfile: Readonly<AutomationProfile>,
-): Promise<EditorProbeEnvelope> {
-  const output = await waitForUniqueByAccessibleName(
-    target,
-    automationProfile,
-    "E2E editor probe",
-  );
-  const candidates: unknown[] = [];
-  for (const read of [
-    () => output.getAttribute("aria-valuetext"),
-    () => output.getAttribute("value"),
-    () => output.getText(),
-  ]) {
-    try {
-      candidates.push(await read());
-    } catch {
-      // Driver accessibility trees expose different subsets of attributes.
-    }
-  }
-  let newestCandidate: EditorProbeEnvelope | null = null;
-  let malformedCandidate: Error | null = null;
-  for (const candidate of candidates) {
-    if (typeof candidate !== "string" || candidate.length === 0) continue;
-    try {
-      const parsed = parseEditorProbeEnvelope(candidate);
-      if (
-        newestCandidate === null ||
-        parsed.generation > newestCandidate.generation
-      ) {
-        newestCandidate = parsed;
-      }
-    } catch (error: unknown) {
-      malformedCandidate =
-        error instanceof Error ? error : new Error(String(error));
-    }
-  }
-  if (newestCandidate !== null) return newestCandidate;
-  if (malformedCandidate !== null) {
-    throw new Error(
-      `E2E editor probe has no valid serialized value: ${malformedCandidate.message}`,
-      { cause: malformedCandidate },
+async function readEditorProbeEnvelope(): Promise<EditorProbeEnvelope> {
+  const serialized = await browser.execute(() => {
+    const output = document.querySelector<HTMLInputElement>(
+      'input[aria-label="E2E editor probe"]',
     );
+    if (output === null) {
+      throw new Error("E2E editor probe control is not mounted");
+    }
+    return output.value;
+  });
+  if (serialized.trim().length === 0) {
+    throw new Error("E2E editor probe has no readable non-empty value");
   }
-  throw new Error(
-    "E2E editor probe has no readable non-empty serialized value",
-  );
+  return parseEditorProbeEnvelope(serialized);
 }
 
-export function createEditorProbe(
-  target: Readonly<E2ETarget>,
-  automationProfile: Readonly<AutomationProfile>,
-  input: PointerInput,
-): EditorProbe {
+export function createEditorProbe(): EditorProbe {
   return {
     async refresh(): Promise<EditorProbeSnapshot> {
-      const previous = await readEditorProbeEnvelope(target, automationProfile);
-      await input.clickControl(
-        await waitForUniqueByAccessibleName(
-          target,
-          automationProfile,
-          "Refresh E2E editor probe",
-        ),
-      );
+      const previous = await readEditorProbeEnvelope();
+      await browser.execute(() => {
+        const refresh = document.querySelector<HTMLButtonElement>(
+          'button[aria-label="Refresh E2E editor probe"]',
+        );
+        if (refresh === null) {
+          throw new Error("E2E editor probe refresh control is not mounted");
+        }
+        refresh.click();
+      });
       const refreshed = await waitUntilValue(
         async () => {
           try {
-            return observedValue(
-              await readEditorProbeEnvelope(target, automationProfile),
-            );
+            return observedValue(await readEditorProbeEnvelope());
           } catch (error: unknown) {
             return retryableObservation(error);
           }

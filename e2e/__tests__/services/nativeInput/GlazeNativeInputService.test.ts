@@ -70,6 +70,7 @@ function performSuccess(programId = request.programId): unknown {
       position: { x: 220, y: 180 },
       pressedButtons: [],
     },
+    nativeDispatchLog: [],
   };
 }
 
@@ -121,21 +122,24 @@ function nativeError(
 class FakeBrowser {
   readonly invokeCalls: InvokeCall[] = [];
   readonly registeredNames: string[] = [];
+  readonly executeScriptKinds: string[] = [];
   readonly tauri?: {
-    readonly execute: <ReturnValue, InnerArguments extends unknown[]>(
-      script: (
-        tauri: {
-          readonly core: {
-            readonly invoke: (
-              command: string,
-              payload?: unknown,
-            ) => Promise<unknown>;
-          };
-        },
-        ...args: InnerArguments
-      ) => ReturnValue,
-      ...args: InnerArguments
-    ) => Promise<ReturnValue>;
+    readonly execute: (
+      script:
+        | string
+        | ((
+            tauri: {
+              readonly core: {
+                readonly invoke: (
+                  command: string,
+                  payload?: unknown,
+                ) => Promise<unknown>;
+              };
+            },
+            ...args: unknown[]
+          ) => unknown),
+      ...args: unknown[]
+    ) => Promise<unknown>;
   };
 
   private readonly commands = new Map<string, RegisteredCommand>();
@@ -163,8 +167,30 @@ class FakeBrowser {
     this.tauri = {
       execute: async (script, ...args) => {
         this.executeCallCount += 1;
+        this.executeScriptKinds.push(typeof script);
         if (this.outerExecuteFailure?.atCall === this.executeCallCount) {
           throw this.outerExecuteFailure.reason;
+        }
+        if (typeof script === "string") {
+          const command = args[0];
+          if (typeof command !== "string") {
+            throw new Error("Fake string execute requires a command");
+          }
+          const withPayload = args.length === 4;
+          const payload = withPayload ? args[1] : undefined;
+          const resolvedKind = args[withPayload ? 2 : 1];
+          const rejectedKind = args[withPayload ? 3 : 2];
+          this.invokeCalls.push({ command, payload });
+          const outcome = this.outcomes.shift();
+          if (outcome === undefined) {
+            throw new Error(`No fake invoke outcome for ${command}`);
+          }
+          try {
+            if (outcome.kind === "reject") throw outcome.reason;
+            return { kind: resolvedKind, value: await outcome.value };
+          } catch (reason: unknown) {
+            return { kind: rejectedKind, reason };
+          }
         }
         try {
           return await script(
@@ -236,6 +262,17 @@ test("before registers exactly the two typed native-input commands without invok
     "glazeReleaseNativeInput",
   ]);
   assert.deepEqual(browser.invokeCalls, []);
+});
+
+test("embedded invokes use the official string execute path that reads window.__TAURI__", async () => {
+  const browser = new FakeBrowser();
+  browser.resolve(capabilities);
+  browser.resolve(releaseSuccess());
+  await register(browser);
+
+  await browser.call("glazeReleaseNativeInput");
+
+  assert.deepEqual(browser.executeScriptKinds, ["string", "string"]);
 });
 
 test("the official-style execute wrapper loses a directly rejected structured value", async () => {

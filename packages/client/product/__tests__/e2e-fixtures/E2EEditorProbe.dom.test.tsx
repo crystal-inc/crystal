@@ -1,8 +1,8 @@
-import { render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock('@/features/e2e-fixtures/editorProbe', () => ({
+vi.mock("@/features/e2e-fixtures/editorProbe", () => ({
   buildE2EEditorProbeSnapshot: vi.fn(() => ({
     nodeCount: 0,
     nodes: [],
@@ -14,22 +14,39 @@ vi.mock('@/features/e2e-fixtures/editorProbe', () => ({
   })),
 }));
 
-import { E2EEditorProbe } from '@/features/e2e-fixtures/E2EEditorProbe';
+import { E2EEditorProbe } from "@/features/e2e-fixtures/E2EEditorProbe";
+
+afterEach(cleanup);
 
 function generation(): number {
-  const output = screen.getByRole('status', { name: 'E2E editor probe' });
-  return (JSON.parse(output.textContent ?? '') as { generation: number })
-    .generation;
+  const output = screen.getByLabelText("E2E editor probe");
+  expect(output).toBeInstanceOf(HTMLInputElement);
+  expect((output as HTMLInputElement).readOnly).toBe(true);
+  return (
+    JSON.parse(output.getAttribute("value") ?? "") as { generation: number }
+  ).generation;
 }
 
-describe('E2EEditorProbe', () => {
-  it('keeps generations monotonic across component remounts', async () => {
+describe("E2EEditorProbe", () => {
+  it("anchors refresh to the stable top edge during application-height changes", () => {
+    render(<E2EEditorProbe />);
+
+    const refresh = screen.getByRole("button", {
+      name: "Refresh E2E editor probe",
+    });
+    expect(refresh.classList.contains("fixed")).toBe(true);
+    expect(refresh.classList.contains("top-0")).toBe(true);
+    expect(refresh.classList.contains("left-0")).toBe(true);
+    expect(refresh.classList.contains("bottom-0")).toBe(false);
+  });
+
+  it("keeps native-readable value generations monotonic across remounts", async () => {
     const user = userEvent.setup();
     const firstMount = render(<E2EEditorProbe />);
     const initial = generation();
 
     await user.click(
-      screen.getByRole('button', { name: 'Refresh E2E editor probe' }),
+      screen.getByRole("button", { name: "Refresh E2E editor probe" }),
     );
     const refreshed = generation();
     expect(refreshed).toBeGreaterThan(initial);
@@ -40,7 +57,7 @@ describe('E2EEditorProbe', () => {
     expect(remounted).toBeGreaterThan(refreshed);
 
     await user.click(
-      screen.getByRole('button', { name: 'Refresh E2E editor probe' }),
+      screen.getByRole("button", { name: "Refresh E2E editor probe" }),
     );
     expect(generation()).toBeGreaterThan(remounted);
   });

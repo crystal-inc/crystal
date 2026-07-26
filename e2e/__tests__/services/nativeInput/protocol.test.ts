@@ -191,6 +191,9 @@ test("rejects invalid capability handshake values and protocol versions", () => 
 });
 
 test("parses structured perform and release success responses", () => {
+  const nativeDispatchLog = [
+    "delivery=window-send-event phase=Down responder=WKWebView eventDispatched=true",
+  ];
   assert.deepEqual(
     parseNativePerformSuccess({
       status: "success",
@@ -200,6 +203,7 @@ test("parses structured perform and release success responses", () => {
       executedEventCount: 4,
       elapsedDurationMs: 160,
       finalPointerState: pointerState,
+      nativeDispatchLog,
     }),
     {
       status: "success",
@@ -209,6 +213,7 @@ test("parses structured perform and release success responses", () => {
       executedEventCount: 4,
       elapsedDurationMs: 160,
       finalPointerState: pointerState,
+      nativeDispatchLog,
     },
   );
   const release = parseNativeReleaseSuccess({
@@ -276,6 +281,7 @@ test("rejects unsafe success response counters and malformed pointer state", () 
     executedEventCount: 2,
     elapsedDurationMs: 20,
     finalPointerState: pointerState,
+    nativeDispatchLog: [],
   };
   for (const candidate of [
     null,

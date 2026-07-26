@@ -2,6 +2,7 @@ import { encodeNativePointerProgram } from "../encoding/nativePointer.ts";
 import type { InputProgram } from "../program.ts";
 import {
   forwardInputReleaseFailureEvidence,
+  recordNativeDispatchLog,
   type InputProgramTransport,
   type InputReleaseFailureAttempt,
 } from "./lifecycle.ts";
@@ -26,9 +27,12 @@ export function createMacosEmbeddedInputTransport(
     ): Promise<void> {
       requireNativePointerCommand(driver);
       try {
-        await driver.glazePerformNativeInput(
+        const result = await driver.glazePerformNativeInput(
           encodeNativePointerProgram(program),
         );
+        if (attempt !== undefined) {
+          recordNativeDispatchLog(attempt, result.nativeDispatchLog);
+        }
       } catch (error: unknown) {
         if (attempt !== undefined) {
           const evidence = getNativeInputCleanupEvidence(error);

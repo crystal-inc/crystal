@@ -96,20 +96,8 @@ export function parseNativeInputInvokeEnvelope(
   );
 }
 
-interface NativeTauriApis {
-  readonly core: {
-    readonly invoke: (command: string, payload?: unknown) => Promise<unknown>;
-  };
-}
-
 interface NativeTauriExecutor {
-  execute<ReturnValue, InnerArguments extends unknown[]>(
-    script: (
-      tauri: NativeTauriApis,
-      ...innerArguments: InnerArguments
-    ) => ReturnValue,
-    ...args: InnerArguments
-  ): Promise<ReturnValue>;
+  execute(script: string, ...args: readonly unknown[]): Promise<unknown>;
 }
 
 export interface NativeInputServiceBrowser {
@@ -283,6 +271,35 @@ function requireTauriExecutor(
   return { execute };
 }
 
+const INVOKE_WITHOUT_PAYLOAD_SCRIPT = `
+const command = arguments[0];
+const resolvedKind = arguments[1];
+const rejectedKind = arguments[2];
+try {
+  return {
+    kind: resolvedKind,
+    value: await window.__TAURI__.core.invoke(command),
+  };
+} catch (reason) {
+  return { kind: rejectedKind, reason };
+}
+`;
+
+const INVOKE_WITH_PAYLOAD_SCRIPT = `
+const command = arguments[0];
+const payload = arguments[1];
+const resolvedKind = arguments[2];
+const rejectedKind = arguments[3];
+try {
+  return {
+    kind: resolvedKind,
+    value: await window.__TAURI__.core.invoke(command, payload),
+  };
+} catch (reason) {
+  return { kind: rejectedKind, reason };
+}
+`;
+
 async function invokeCapabilities(
   browser: NativeInputServiceBrowser,
 ): Promise<NativeInputCapabilities> {
@@ -290,16 +307,8 @@ async function invokeCapabilities(
   let envelope: unknown;
   try {
     envelope = await tauri.execute(
-      async ({ core }, resolvedKind, rejectedKind) => {
-        try {
-          return {
-            kind: resolvedKind,
-            value: await core.invoke("plugin:glaze-e2e-input|capabilities"),
-          };
-        } catch (reason: unknown) {
-          return { kind: rejectedKind, reason };
-        }
-      },
+      INVOKE_WITHOUT_PAYLOAD_SCRIPT,
+      "plugin:glaze-e2e-input|capabilities",
       NATIVE_INPUT_INVOKE_RESOLVED,
       NATIVE_INPUT_INVOKE_REJECTED,
     );
@@ -318,19 +327,9 @@ async function invokePerform(
   let envelope: unknown;
   try {
     envelope = await tauri.execute(
-      async ({ core }, validatedRequest, resolvedKind, rejectedKind) => {
-        try {
-          return {
-            kind: resolvedKind,
-            value: await core.invoke("plugin:glaze-e2e-input|perform", {
-              request: validatedRequest,
-            }),
-          };
-        } catch (reason: unknown) {
-          return { kind: rejectedKind, reason };
-        }
-      },
-      request,
+      INVOKE_WITH_PAYLOAD_SCRIPT,
+      "plugin:glaze-e2e-input|perform",
+      { request },
       NATIVE_INPUT_INVOKE_RESOLVED,
       NATIVE_INPUT_INVOKE_REJECTED,
     );
@@ -348,16 +347,8 @@ async function invokeRelease(
   let envelope: unknown;
   try {
     envelope = await tauri.execute(
-      async ({ core }, resolvedKind, rejectedKind) => {
-        try {
-          return {
-            kind: resolvedKind,
-            value: await core.invoke("plugin:glaze-e2e-input|release_all"),
-          };
-        } catch (reason: unknown) {
-          return { kind: rejectedKind, reason };
-        }
-      },
+      INVOKE_WITHOUT_PAYLOAD_SCRIPT,
+      "plugin:glaze-e2e-input|release_all",
       NATIVE_INPUT_INVOKE_RESOLVED,
       NATIVE_INPUT_INVOKE_REJECTED,
     );

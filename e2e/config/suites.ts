@@ -232,6 +232,17 @@ export const SMOKE_SPECS = [
  */
 export const QUARANTINE: readonly string[] = [];
 
+/**
+ * Targeted integration gates that are runnable only through an explicit
+ * `--spec`. They live beside the shared editor specs so their domain remains
+ * obvious, but must not leak into generic editor/full runs on other automation
+ * backends.
+ */
+export const EXPLICIT_ONLY_SPECS = [
+  "specs/editor/creation/native-input.delivery.gate.e2e.ts",
+  "specs/editor/creation/native-input.gate.e2e.ts",
+] as const satisfies readonly string[];
+
 const SPEC_GLOB_SUFFIX = "**/*.e2e.ts";
 
 /** Absolute WDIO glob for a primary suite's directory. */
@@ -304,13 +315,14 @@ function primarySuitePatterns(
     return undefined;
   }
   const dir = PRIMARY_SUITES[name].dir;
-  const exclusions = Object.keys(SPEC_ELIGIBILITY)
-    .filter(
+  const exclusions = [
+    ...EXPLICIT_ONLY_SPECS.filter((spec) => spec.startsWith(`${dir}/`)),
+    ...Object.keys(SPEC_ELIGIBILITY).filter(
       (spec) =>
         spec.startsWith(`${dir}/`) &&
         !isSpecEligible(target, automationProfile, spec),
-    )
-    .map((spec) => `!${e2eSpec(spec)}`);
+    ),
+  ].map((spec) => `!${e2eSpec(spec)}`);
   if (PRIMARY_SUITES[name].execution === "isolated") {
     return [primarySuiteGlob(name), ...exclusions];
   }

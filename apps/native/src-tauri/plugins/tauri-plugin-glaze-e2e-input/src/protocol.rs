@@ -298,6 +298,7 @@ pub struct PerformSuccess {
     pub executed_event_count: u64,
     pub elapsed_duration_ms: u64,
     pub final_pointer_state: PointerState,
+    pub native_dispatch_log: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

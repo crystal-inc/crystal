@@ -51,6 +51,11 @@ import {
   MACOS_MAC2_PROFILE,
   WEB_CHROMIUM_PROFILE,
 } from "../../../../harness/core/runtime/automationProfile.ts";
+import {
+  NATIVE_INPUT_PROTOCOL_VERSION,
+  type NativePerformSuccess,
+  type NativePointerProgramRequest,
+} from "../../../../services/nativeInput/protocol.ts";
 
 const BOUNDS = { x: 100, y: 200, width: 80, height: 40 } as const;
 const TARGET = Object.freeze({
@@ -172,8 +177,29 @@ function installEmbeddedBrowser(): EmbeddedRecording {
   _setGlobal(
     "browser",
     {
-      async glazePerformNativeInput(request: unknown) {
+      async glazePerformNativeInput(
+        request: NativePointerProgramRequest,
+      ): Promise<NativePerformSuccess> {
         nativeCalls.push(request);
+        return {
+          status: "success",
+          protocolVersion: NATIVE_INPUT_PROTOCOL_VERSION,
+          command: "perform",
+          programId: request.programId,
+          executedEventCount: request.ticks.reduce(
+            (count, tick) => count + tick.actions.length,
+            0,
+          ),
+          elapsedDurationMs: request.ticks.reduce(
+            (duration, tick) => duration + tick.durationMs,
+            0,
+          ),
+          finalPointerState: {
+            position: null,
+            pressedButtons: [],
+          },
+          nativeDispatchLog: [],
+        };
       },
       async glazeReleaseNativeInput() {},
       async performActions(sources: readonly W3cInputSource[]) {

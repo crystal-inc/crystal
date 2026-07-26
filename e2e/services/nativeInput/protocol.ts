@@ -75,6 +75,7 @@ export interface NativePerformSuccess extends NativeCommandResult {
   readonly status: "success";
   readonly command: "perform";
   readonly programId: string;
+  readonly nativeDispatchLog: readonly string[];
 }
 
 export interface NativeReleaseSuccess extends NativeCommandResult<NativeClearedPointerState> {
@@ -139,6 +140,13 @@ function nonBlankString(value: unknown, path: string): string {
 function nullableString(value: unknown, path: string): string | null {
   if (value === null) return null;
   return nonBlankString(value, path);
+}
+
+function nonBlankStrings(value: unknown, path: string): readonly string[] {
+  if (!Array.isArray(value)) fail(path, "expected an array");
+  return value.map((entry, index) =>
+    nonBlankString(entry, `${path}[${index}]`),
+  );
 }
 
 function nonNegativeSafeInteger(value: unknown, path: string): number {
@@ -357,6 +365,7 @@ export function parseNativePerformSuccess(
     "executedEventCount",
     "elapsedDurationMs",
     "finalPointerState",
+    "nativeDispatchLog",
   ]);
   if (candidate.status !== "success") {
     fail("perform.status", "expected success");
@@ -368,6 +377,10 @@ export function parseNativePerformSuccess(
     status: "success",
     command: "perform",
     programId: nonBlankString(candidate.programId, "perform.programId"),
+    nativeDispatchLog: nonBlankStrings(
+      candidate.nativeDispatchLog,
+      "perform.nativeDispatchLog",
+    ),
     ...parseResultFields(candidate, "perform"),
   };
 }

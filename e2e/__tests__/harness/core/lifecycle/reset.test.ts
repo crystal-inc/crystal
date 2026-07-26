@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { _setGlobal } from "@wdio/globals";
 import {
   openFixtureWithRecovery,
   parseResetStatus,
+  readResetStatus,
   resetFixtureLabel,
 } from "../../../../harness/core/lifecycle/reset.ts";
+import { MACOS_EMBEDDED_PROFILE } from "../../../../harness/core/runtime/automationProfile.ts";
+import { MACOS_TARGET } from "../../../../harness/core/runtime/target.ts";
 
 describe("fixture reset lifecycle", () => {
   it("uses cold boot when no reset control exists", async () => {
@@ -102,5 +106,35 @@ describe("fixture reset lifecycle", () => {
     if (report.state !== "failed") assert.fail("expected failed report");
     assert.equal(report.reason, "renderer did not acknowledge");
     assert.deepEqual(report.timings, { freeze: 1, rebuild: 4 });
+  });
+
+  it("reads embedded reset status directly from the test-only DOM output", async () => {
+    let executeCalls = 0;
+    _setGlobal(
+      "browser",
+      {
+        async execute() {
+          executeCalls += 1;
+          return JSON.stringify({
+            state: "ready",
+            fixtureId: "empty-canvas",
+            generation: 1,
+            bootId: "boot-1",
+            engineId: "engine-1",
+            timings: { renderer: 2 },
+          });
+        },
+        async $$() {
+          throw new Error("embedded status read must not use a locator");
+        },
+      },
+      false,
+    );
+
+    const status = await readResetStatus(MACOS_TARGET, MACOS_EMBEDDED_PROFILE);
+
+    assert.equal(status.state, "ready");
+    assert.equal(status.generation, 1);
+    assert.equal(executeCalls, 1);
   });
 });

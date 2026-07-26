@@ -72,6 +72,33 @@ test("waitUntilValue returns the matching observable value through browser.waitU
   ]);
 });
 
+test("default wait options preserve the WDIO-configured timeout and interval", async () => {
+  const optionsSeen: unknown[] = [];
+  _setGlobal(
+    "browser",
+    {
+      async waitUntil(condition: () => Promise<boolean>, options: unknown) {
+        optionsSeen.push(options);
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+
+  await waitUntilValue(
+    async () => observedValue("ready"),
+    (candidate) => candidate === "ready",
+    { description: "default timing" },
+  );
+
+  assert.deepEqual(optionsSeen, [
+    {
+      timeoutMsg: "Timed out waiting for default timing",
+    },
+  ]);
+});
+
 test("timeout reports the last value and retryable error under WDIO callback wrapping", async () => {
   installWdioFaithfulWait(3);
   const observations = [

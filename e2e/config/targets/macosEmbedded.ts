@@ -47,16 +47,14 @@ const capabilities = {
 
 export const config: WebdriverIO.Config = {
   ...baseConfig,
-  specs: [
-    e2eSpec("specs/editor/creation/create-shapes.macos-embedded.spike.e2e.ts"),
-  ],
+  specs: [e2eSpec("specs/editor/creation/create-shapes.e2e.ts")],
   maxInstances: 1,
   connectionRetryCount: 0,
   specFileRetries: 0,
   mochaOpts: { timeout: 60_000, retries: 0 },
   services: [
     ["tauri", { driverProvider: "embedded" }],
-    GlazeNativeInputService,
+    [GlazeNativeInputService, {}],
   ],
   capabilities: [capabilities],
   onPrepare(): void {

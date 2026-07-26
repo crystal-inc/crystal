@@ -71,7 +71,9 @@ const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
   },
   "appium-relaunch": {
     async prepareFixturePicker() {
-      await browser.reloadSession();
+      // WDIO creates the Appium session and launches the packaged app at the
+      // picker before the first spec command. Preserve that session so a spec
+      // can bootstrap once, then use in-app fixture resets throughout.
     },
     async launch() {
       await browser.reloadSession();

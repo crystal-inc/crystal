@@ -107,13 +107,13 @@ test("native session launch/reload relaunch the app and close ends the session",
   assert.deepEqual(log, ["reloadSession", "reloadSession", "deleteSession"]);
 });
 
-test("fixture preparation navigates web and relaunches native at the picker", async () => {
+test("fixture preparation navigates web while preserving the native driver session", async () => {
   const { log } = installSessionBrowser();
 
   await prepareFixturePicker(WEB_TARGET, WEB_CHROMIUM_PROFILE);
   await prepareFixturePicker(MACOS_TARGET, MACOS_MAC2_PROFILE);
 
-  assert.deepEqual(log, ["url:/", "reloadSession"]);
+  assert.deepEqual(log, ["url:/"]);
 });
 
 test("web reset restarts to the picker then clears the fixture via its visible BiDi launcher", async () => {

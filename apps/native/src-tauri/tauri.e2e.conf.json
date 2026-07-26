@@ -1,13 +1,12 @@
 {
   "app": {
+    "withGlobalTauri": true,
     "security": {
       "capabilities": [
         {
           "identifier": "e2e-main",
           "description": "enables the E2E-only embedded WebDriver",
-          "windows": [
-            "main"
-          ],
+          "windows": ["main"],
           "permissions": [
             "core:default",
             "dialog:default",
