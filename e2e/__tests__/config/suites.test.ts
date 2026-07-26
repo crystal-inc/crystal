@@ -22,6 +22,7 @@ import {
   type AutomationProfile,
 } from "../../harness/core/runtime/automationProfile.ts";
 import {
+  COMPOSED_SUITE_NAMES,
   FULL_SUITE_MEMBERS,
   ISOLATED_SPECS,
   PRIMARY_SUITES,
@@ -37,6 +38,7 @@ import {
   wdioSuitesForTarget,
 } from "../../config/suites.ts";
 import { E2E_SPECS_DIR, discoverSpecs } from "../../config/specCatalog.ts";
+import { buildPrimarySuitePatterns } from "../../config/suitePatterns.ts";
 
 function flattenEntries(entries: readonly (string | string[])[]): string[] {
   return entries.flatMap((entry) => (Array.isArray(entry) ? entry : [entry]));
@@ -159,6 +161,24 @@ test("ordinary shape creation remains part of the editor suite", () => {
     primarySuitesForSpec("specs/editor/creation/create-shapes.e2e.ts"),
     ["editor"],
   );
+});
+
+test("creation is a canonical composed suite that overlaps editor", () => {
+  assert.deepEqual(COMPOSED_SUITE_NAMES, [
+    "smoke",
+    "full",
+    "creation",
+    "quarantine",
+  ]);
+
+  const suites = wdioSuitesForTarget(WEB_TARGET, WEB_CHROMIUM_PROFILE);
+  assert.deepEqual(suites.creation, [
+    [
+      e2eSpec("specs/editor/creation/**/*.e2e.ts"),
+      `!${e2eSpec("specs/editor/creation/native-pointer.delivery.gate.e2e.ts")}`,
+      `!${e2eSpec("specs/editor/creation/native-pointer.gate.e2e.ts")}`,
+    ],
+  ]);
 });
 
 test("the web target omits macOS shell suites; the macOS target includes them", () => {
@@ -346,6 +366,23 @@ test("resettable specs share nested WDIO groups while lifecycle mutations stay i
       `${relative} must not run in the shared worker`,
     );
   }
+});
+
+test("suite exclusions prevent isolated specs from being re-added standalone", () => {
+  const quarantined = "specs/editor/persistence.e2e.ts";
+  assert.ok((ISOLATED_SPECS as readonly string[]).includes(quarantined));
+
+  const suiteGlob = e2eSpec("specs/editor/**/*.e2e.ts");
+  assert.deepEqual(
+    buildPrimarySuitePatterns({
+      suiteGlob,
+      execution: "resettable",
+      excludedSpecs: new Set([quarantined]),
+      isolatedSpecs: [quarantined],
+      resolveSpec: e2eSpec,
+    }),
+    [[suiteGlob, `!${e2eSpec(quarantined)}`]],
+  );
 });
 
 test("embedded macOS excludes suites and specs whose adapter-backed capabilities are unavailable", () => {
