@@ -44,11 +44,11 @@ import {
   WEB_CHROMIUM_PROFILE,
 } from "../../../../harness/core/runtime/automationProfile.ts";
 import { createWebInputTransport } from "../../../../harness/core/input/transport/web.ts";
-import { GlazeNativeInputService } from "../../../../services/nativeInput/GlazeNativeInputService.ts";
+import { GlazeNativePointerService } from "../../../../services/nativePointer/GlazeNativePointerService.ts";
 import {
-  NATIVE_INPUT_PROTOCOL_VERSION,
+  NATIVE_POINTER_PROTOCOL_VERSION,
   type NativePerformSuccess,
-} from "../../../../services/nativeInput/protocol.ts";
+} from "../../../../services/nativePointer/protocol.ts";
 
 type NativeRegisteredCommand = (...args: never[]) => unknown;
 
@@ -71,7 +71,7 @@ class NativeDualFailureServiceBrowser {
       execute: async (_script, ...args) => {
         const command = args[0];
         if (typeof command !== "string") {
-          throw new Error("Native input test execute requires a command");
+          throw new Error("Native pointer test execute requires a command");
         }
         const withPayload = args.length === 4;
         const resolvedKind = args[withPayload ? 2 : 1];
@@ -82,7 +82,7 @@ class NativeDualFailureServiceBrowser {
             return {
               kind: resolvedKind,
               value: {
-                protocolVersion: NATIVE_INPUT_PROTOCOL_VERSION,
+                protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
                 platform: "macos",
                 coordinateSpace: "viewport-css-pixels",
                 supportedDevices: ["pointer"],
@@ -91,7 +91,7 @@ class NativeDualFailureServiceBrowser {
           }
           if (command.endsWith("|perform")) throw this.performFailure;
           if (command.endsWith("|release_all")) throw this.cleanupFailure;
-          throw new Error(`Unexpected native input command ${command}`);
+          throw new Error(`Unexpected native pointer command ${command}`);
         } catch (reason: unknown) {
           return { kind: rejectedKind, reason };
         }
@@ -104,9 +104,9 @@ class NativeDualFailureServiceBrowser {
   }
 
   async perform(request: unknown): Promise<unknown> {
-    const command = this.commands.get("glazePerformNativeInput");
+    const command = this.commands.get("glazePerformNativePointer");
     if (command === undefined) {
-      throw new Error("Missing glazePerformNativeInput command");
+      throw new Error("Missing glazePerformNativePointer command");
     }
     return await Promise.resolve(Reflect.apply(command, undefined, [request]));
   }
@@ -506,13 +506,13 @@ test("embedded macOS sends one encoded pointer program and leaves timing and cle
   ];
   const transport = createMacosEmbeddedInputTransport(
     browserDriver({
-      async glazePerformNativeInput(
+      async glazePerformNativePointer(
         request: unknown,
       ): Promise<NativePerformSuccess> {
         calls.push(request);
         return {
           status: "success",
-          protocolVersion: NATIVE_INPUT_PROTOCOL_VERSION,
+          protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
           command: "perform",
           programId: program.id,
           executedEventCount: 2,
@@ -524,7 +524,7 @@ test("embedded macOS sends one encoded pointer program and leaves timing and cle
           nativeDispatchLog,
         };
       },
-      async glazeReleaseNativeInput() {
+      async glazeReleaseNativePointer() {
         calls.push("unexpected-release");
       },
     }),
@@ -553,10 +553,10 @@ test("embedded native transport preserves primary failure identity and forwards 
     performFailure,
     cleanupFailure,
   );
-  new GlazeNativeInputService().before({}, [], serviceBrowser);
+  new GlazeNativePointerService().before({}, [], serviceBrowser);
   const transport = createMacosEmbeddedInputTransport(
     browserDriver({
-      async glazePerformNativeInput(request: unknown) {
+      async glazePerformNativePointer(request: unknown) {
         return await serviceBrowser.perform(request);
       },
     }),
@@ -584,9 +584,9 @@ test("embedded native transport preserves primary failure identity and forwards 
     },
   );
   assert.deepEqual(serviceBrowser.invokeCalls, [
-    "plugin:glaze-e2e-input|capabilities",
-    "plugin:glaze-e2e-input|perform",
-    "plugin:glaze-e2e-input|release_all",
+    "plugin:glaze-e2e-native-pointer|capabilities",
+    "plugin:glaze-e2e-native-pointer|perform",
+    "plugin:glaze-e2e-native-pointer|release_all",
   ]);
 });
 

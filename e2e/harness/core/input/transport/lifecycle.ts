@@ -176,15 +176,15 @@ async function releaseW3cInputActions(
   await driver.releaseActions();
 }
 
-async function releaseEmbeddedNativeInput(
+async function releaseEmbeddedNativePointer(
   driver: WebdriverIO.Browser,
 ): Promise<void> {
-  if (typeof driver.glazeReleaseNativeInput !== "function") {
+  if (typeof driver.glazeReleaseNativePointer !== "function") {
     throw new Error(
-      "Embedded macOS input driver is missing glazeReleaseNativeInput",
+      "Embedded macOS input driver is missing glazeReleaseNativePointer",
     );
   }
-  await driver.glazeReleaseNativeInput();
+  await driver.glazeReleaseNativePointer();
 }
 
 const RELEASE_ALL_BY_PROFILE: Record<
@@ -192,7 +192,7 @@ const RELEASE_ALL_BY_PROFILE: Record<
   (driver: WebdriverIO.Browser) => Promise<void>
 > = {
   "web-chromium": releaseWebInputActions,
-  "macos-embedded": releaseEmbeddedNativeInput,
+  "macos-embedded": releaseEmbeddedNativePointer,
   "macos-mac2": releaseW3cInputActions,
   "ios-appium": releaseW3cInputActions,
   "android-appium": releaseW3cInputActions,

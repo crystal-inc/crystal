@@ -2,15 +2,15 @@ import type {
   NativePerformSuccess,
   NativePointerProgramRequest,
   NativeReleaseSuccess,
-} from "../services/nativeInput/protocol.ts";
+} from "../services/nativePointer/protocol.ts";
 
 declare global {
   namespace WebdriverIO {
     interface Browser {
-      glazePerformNativeInput(
+      glazePerformNativePointer(
         request: NativePointerProgramRequest,
       ): Promise<NativePerformSuccess>;
-      glazeReleaseNativeInput(): Promise<NativeReleaseSuccess>;
+      glazeReleaseNativePointer(): Promise<NativeReleaseSuccess>;
     }
   }
 }

@@ -25,9 +25,9 @@ interface PointerObservation {
   readonly captureReleased: boolean;
 }
 
-type NativeInputObservationWindow = Window & {
-  __glazeNativeInputEvents?: ObservedPointerEvent[];
-  __glazeNativeInputPointerId?: number;
+type NativePointerObservationWindow = Window & {
+  __glazeNativePointerEvents?: ObservedPointerEvent[];
+  __glazeNativePointerPointerId?: number;
 };
 
 let initialBootId: string | undefined;
@@ -38,8 +38,7 @@ async function clickTestControlByAriaLabel(name: string): Promise<void> {
     const matches = Array.from(
       document.querySelectorAll<HTMLButtonElement>("button"),
     ).filter(
-      (candidate) =>
-        candidate.getAttribute("aria-label") === accessibleName,
+      (candidate) => candidate.getAttribute("aria-label") === accessibleName,
     );
     if (matches.length === 1) matches[0]?.click();
     return matches.length;
@@ -68,23 +67,25 @@ async function installCanvasObservation(): Promise<void> {
       return bounds.width > 0 && bounds.height > 0;
     });
     if (canvas === undefined) {
-      throw new Error("Native input gate could not resolve the visible canvas");
+      throw new Error(
+        "Native pointer gate could not resolve the visible canvas",
+      );
     }
 
-    const observationWindow = window as NativeInputObservationWindow;
-    observationWindow.__glazeNativeInputEvents = [];
-    observationWindow.__glazeNativeInputPointerId = undefined;
+    const observationWindow = window as NativePointerObservationWindow;
+    observationWindow.__glazeNativePointerEvents = [];
+    observationWindow.__glazeNativePointerPointerId = undefined;
 
     const observe = (event: PointerEvent): void => {
       let captureRequested = false;
       if (event.type === "pointerdown") {
         captureRequested = true;
         canvas.setPointerCapture(event.pointerId);
-        observationWindow.__glazeNativeInputPointerId = event.pointerId;
+        observationWindow.__glazeNativePointerPointerId = event.pointerId;
       }
-      const events = observationWindow.__glazeNativeInputEvents;
+      const events = observationWindow.__glazeNativePointerEvents;
       if (events === undefined) {
-        throw new Error("Native input observation state disappeared");
+        throw new Error("Native pointer observation state disappeared");
       }
       events.push({
         type: event.type as ObservedPointerEvent["type"],
@@ -105,9 +106,9 @@ async function installCanvasObservation(): Promise<void> {
 
 async function readCanvasObservation(): Promise<PointerObservation> {
   return browser.execute(() => {
-    const observationWindow = window as NativeInputObservationWindow;
-    const events = observationWindow.__glazeNativeInputEvents ?? [];
-    const pointerId = observationWindow.__glazeNativeInputPointerId;
+    const observationWindow = window as NativePointerObservationWindow;
+    const events = observationWindow.__glazeNativePointerEvents ?? [];
+    const pointerId = observationWindow.__glazeNativePointerPointerId;
     const candidates = Array.from(
       document.querySelectorAll<HTMLCanvasElement>("canvas"),
     );
@@ -116,7 +117,7 @@ async function readCanvasObservation(): Promise<PointerObservation> {
       return bounds.width > 0 && bounds.height > 0;
     });
     if (canvas === undefined) {
-      throw new Error("Native input gate lost the visible canvas");
+      throw new Error("Native pointer gate lost the visible canvas");
     }
     return {
       events,
@@ -137,12 +138,13 @@ async function openEmptyCanvas(harness: Harness): Promise<void> {
       () =>
         browser.execute(
           (label: string) =>
-            Array.from(document.querySelectorAll<HTMLButtonElement>("button"))
-              .some(
-                (candidate) =>
-                  candidate.getAttribute("aria-label") === label ||
-                  candidate.textContent?.trim() === label,
-              ),
+            Array.from(
+              document.querySelectorAll<HTMLButtonElement>("button"),
+            ).some(
+              (candidate) =>
+                candidate.getAttribute("aria-label") === label ||
+                candidate.textContent?.trim() === label,
+            ),
           coldFixtureLabel,
         ),
       {
@@ -212,8 +214,7 @@ async function openEmptyCanvas(harness: Harness): Promise<void> {
               document.querySelectorAll<HTMLLabelElement>("label"),
             ).some(
               (label) =>
-                label.textContent?.trim() === name &&
-                label.control !== null,
+                label.textContent?.trim() === name && label.control !== null,
             ),
           accessibilityControlName,
         ),
@@ -245,10 +246,7 @@ async function openEmptyCanvas(harness: Harness): Promise<void> {
         timeoutMsg: "Accessible canvas root did not materialize",
       },
     );
-    status = await readResetStatus(
-      harness.target,
-      harness.automationProfile,
-    );
+    status = await readResetStatus(harness.target, harness.automationProfile);
   } else {
     const previous = await readResetStatus(
       harness.target,
@@ -285,14 +283,14 @@ async function openEmptyCanvas(harness: Harness): Promise<void> {
   if (initialBootId === undefined) {
     if (status.state !== "idle" && status.state !== "ready") {
       throw new Error(
-        `Native input cold fixture requires idle or ready reset status, received ${status.state}`,
+        `Native pointer cold fixture requires idle or ready reset status, received ${status.state}`,
       );
     }
     initialBootId = status.bootId;
   } else {
     if (status.state !== "ready") {
       throw new Error(
-        `Native input cheap reset requires ready status, received ${status.state}`,
+        `Native pointer cheap reset requires ready status, received ${status.state}`,
       );
     }
     expect(status.bootId).toBe(initialBootId);
@@ -353,7 +351,7 @@ function expectSoleRectangle(
   expect(snapshot.selectedIds).toEqual(node === undefined ? [] : [node.id]);
 }
 
-describe("macOS embedded native input acceptance gate", function () {
+describe("macOS embedded native pointer acceptance gate", function () {
   this.timeout(180_000);
 
   it("creates one rectangle by trusted captured native click", async () => {

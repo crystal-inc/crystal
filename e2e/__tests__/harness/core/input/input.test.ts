@@ -52,10 +52,10 @@ import {
   WEB_CHROMIUM_PROFILE,
 } from "../../../../harness/core/runtime/automationProfile.ts";
 import {
-  NATIVE_INPUT_PROTOCOL_VERSION,
+  NATIVE_POINTER_PROTOCOL_VERSION,
   type NativePerformSuccess,
   type NativePointerProgramRequest,
-} from "../../../../services/nativeInput/protocol.ts";
+} from "../../../../services/nativePointer/protocol.ts";
 
 const BOUNDS = { x: 100, y: 200, width: 80, height: 40 } as const;
 const TARGET = Object.freeze({
@@ -177,13 +177,13 @@ function installEmbeddedBrowser(): EmbeddedRecording {
   _setGlobal(
     "browser",
     {
-      async glazePerformNativeInput(
+      async glazePerformNativePointer(
         request: NativePointerProgramRequest,
       ): Promise<NativePerformSuccess> {
         nativeCalls.push(request);
         return {
           status: "success",
-          protocolVersion: NATIVE_INPUT_PROTOCOL_VERSION,
+          protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
           command: "perform",
           programId: request.programId,
           executedEventCount: request.ticks.reduce(
@@ -201,7 +201,7 @@ function installEmbeddedBrowser(): EmbeddedRecording {
           nativeDispatchLog: [],
         };
       },
-      async glazeReleaseNativeInput() {},
+      async glazeReleaseNativePointer() {},
       async performActions(sources: readonly W3cInputSource[]) {
         w3cPerformCalls.push(sources);
       },
@@ -345,7 +345,7 @@ test("releaseAll routes cleanup through the active automation profile", async ()
   _setGlobal(
     "browser",
     {
-      async glazeReleaseNativeInput() {
+      async glazeReleaseNativePointer() {
         embeddedNativeReleases.push(embeddedNativeReleases.length + 1);
       },
       async releaseActions() {

@@ -1,4 +1,4 @@
-/// <reference path="../../types/wdio-native-input.d.ts" />
+/// <reference path="../../types/wdio-native-pointer.d.ts" />
 
 import type { Capabilities, Services } from "@wdio/types";
 
@@ -7,14 +7,14 @@ import {
   performAndReleaseInputActions,
 } from "../../harness/core/input/transport/lifecycle.ts";
 import {
-  parseNativeInputCapabilities,
-  parseNativeInputError,
+  parseNativePointerCapabilities,
+  parseNativePointerError,
   parseNativePerformSuccess,
   parseNativePointerProgramRequest,
   parseNativeReleaseSuccess,
-  type NativeInputCapabilities,
-  type NativeInputCommand,
-  type NativeInputError,
+  type NativePointerCapabilities,
+  type NativePointerCommand,
+  type NativePointerError,
   type NativePerformSuccess,
   type NativePointerProgramRequest,
   type NativeReleaseSuccess,
@@ -22,22 +22,22 @@ import {
 
 type RegisteredCommand = (...args: never[]) => unknown;
 
-export const NATIVE_INPUT_INVOKE_RESOLVED = "glaze-native-input:resolved";
-export const NATIVE_INPUT_INVOKE_REJECTED = "glaze-native-input:rejected";
+export const NATIVE_POINTER_INVOKE_RESOLVED = "glaze-native-pointer:resolved";
+export const NATIVE_POINTER_INVOKE_REJECTED = "glaze-native-pointer:rejected";
 
-export interface NativeInputResolvedInvokeEnvelope {
-  readonly kind: typeof NATIVE_INPUT_INVOKE_RESOLVED;
+export interface NativePointerResolvedInvokeEnvelope {
+  readonly kind: typeof NATIVE_POINTER_INVOKE_RESOLVED;
   readonly value: unknown;
 }
 
-export interface NativeInputRejectedInvokeEnvelope {
-  readonly kind: typeof NATIVE_INPUT_INVOKE_REJECTED;
+export interface NativePointerRejectedInvokeEnvelope {
+  readonly kind: typeof NATIVE_POINTER_INVOKE_REJECTED;
   readonly reason: unknown;
 }
 
-export type NativeInputInvokeEnvelope =
-  | NativeInputResolvedInvokeEnvelope
-  | NativeInputRejectedInvokeEnvelope;
+export type NativePointerInvokeEnvelope =
+  | NativePointerResolvedInvokeEnvelope
+  | NativePointerRejectedInvokeEnvelope;
 
 type UnknownRecord = Readonly<Record<string, unknown>>;
 
@@ -47,7 +47,9 @@ function isUnknownRecord(value: unknown): value is UnknownRecord {
 
 function invokeEnvelopeRecord(value: unknown): UnknownRecord {
   if (!isUnknownRecord(value)) {
-    throw new Error("Invalid native input invoke envelope: expected an object");
+    throw new Error(
+      "Invalid native pointer invoke envelope: expected an object",
+    );
   }
   return value;
 }
@@ -60,39 +62,39 @@ function exactInvokeEnvelopeKeys(
   for (const key of Object.keys(candidate)) {
     if (!expected.has(key)) {
       throw new Error(
-        `Invalid native input invoke envelope: unexpected field ${key}`,
+        `Invalid native pointer invoke envelope: unexpected field ${key}`,
       );
     }
   }
   for (const key of expectedKeys) {
     if (!Object.hasOwn(candidate, key)) {
       throw new Error(
-        `Invalid native input invoke envelope: missing field ${key}`,
+        `Invalid native pointer invoke envelope: missing field ${key}`,
       );
     }
   }
 }
 
-export function parseNativeInputInvokeEnvelope(
+export function parseNativePointerInvokeEnvelope(
   value: unknown,
-): NativeInputInvokeEnvelope {
+): NativePointerInvokeEnvelope {
   const candidate = invokeEnvelopeRecord(value);
-  if (candidate.kind === NATIVE_INPUT_INVOKE_RESOLVED) {
+  if (candidate.kind === NATIVE_POINTER_INVOKE_RESOLVED) {
     exactInvokeEnvelopeKeys(candidate, ["kind", "value"]);
     return {
-      kind: NATIVE_INPUT_INVOKE_RESOLVED,
+      kind: NATIVE_POINTER_INVOKE_RESOLVED,
       value: candidate.value,
     };
   }
-  if (candidate.kind === NATIVE_INPUT_INVOKE_REJECTED) {
+  if (candidate.kind === NATIVE_POINTER_INVOKE_REJECTED) {
     exactInvokeEnvelopeKeys(candidate, ["kind", "reason"]);
     return {
-      kind: NATIVE_INPUT_INVOKE_REJECTED,
+      kind: NATIVE_POINTER_INVOKE_REJECTED,
       reason: candidate.reason,
     };
   }
   throw new Error(
-    "Invalid native input invoke envelope: expected a stable kind",
+    "Invalid native pointer invoke envelope: expected a stable kind",
   );
 }
 
@@ -100,19 +102,19 @@ interface NativeTauriExecutor {
   execute(script: string, ...args: readonly unknown[]): Promise<unknown>;
 }
 
-export interface NativeInputServiceBrowser {
+export interface NativePointerServiceBrowser {
   readonly tauri?: {
     readonly execute?: NativeTauriExecutor["execute"];
   };
   addCommand(name: string, command: RegisteredCommand): void;
 }
 
-export interface NativeInputCleanupEvidence {
+export interface NativePointerCleanupEvidence {
   readonly performFailure: unknown;
   readonly cleanupFailure: unknown;
 }
 
-const CLEANUP_EVIDENCE = new WeakMap<object, NativeInputCleanupEvidence>();
+const CLEANUP_EVIDENCE = new WeakMap<object, NativePointerCleanupEvidence>();
 
 function hasReferenceIdentity(value: unknown): value is object {
   return (
@@ -120,76 +122,76 @@ function hasReferenceIdentity(value: unknown): value is object {
   );
 }
 
-export function getNativeInputCleanupEvidence(
+export function getNativePointerCleanupEvidence(
   thrown: unknown,
-): NativeInputCleanupEvidence | undefined {
+): NativePointerCleanupEvidence | undefined {
   return hasReferenceIdentity(thrown)
     ? CLEANUP_EVIDENCE.get(thrown)
     : undefined;
 }
 
-export class NativeInputPerformAndCleanupError extends Error {
+export class NativePointerPerformAndCleanupError extends Error {
   readonly performFailure: unknown;
   readonly cleanupFailure: unknown;
 
   constructor(performFailure: unknown, cleanupFailure: unknown) {
-    super("Native input perform and cleanup both failed", {
+    super("Native pointer perform and cleanup both failed", {
       cause: performFailure,
     });
-    this.name = "NativeInputPerformAndCleanupError";
+    this.name = "NativePointerPerformAndCleanupError";
     this.performFailure = performFailure;
     this.cleanupFailure = cleanupFailure;
   }
 }
 
-export class NativeInputCommandError extends Error {
-  readonly detail: NativeInputError;
+export class NativePointerCommandError extends Error {
+  readonly detail: NativePointerError;
 
-  constructor(detail: NativeInputError) {
-    super(`Native input ${detail.command} failed: ${detail.message}`, {
+  constructor(detail: NativePointerError) {
+    super(`Native pointer ${detail.command} failed: ${detail.message}`, {
       cause: detail,
     });
-    this.name = "NativeInputCommandError";
+    this.name = "NativePointerCommandError";
     this.detail = detail;
   }
 }
 
 function expectedCommand(
-  detail: NativeInputError,
-  command: NativeInputCommand,
+  detail: NativePointerError,
+  command: NativePointerCommand,
 ): void {
   if (detail.command !== command) {
     throw new Error(
-      `Invalid native input protocol value: expected native command ${command}, received ${detail.command}`,
+      `Invalid native pointer protocol value: expected native command ${command}, received ${detail.command}`,
     );
   }
 }
 
 function expectedProgramId(
-  detail: NativeInputError,
+  detail: NativePointerError,
   programId: string | null,
 ): void {
   if (detail.programId !== programId) {
     throw new Error(
-      `Invalid native input protocol value: expected programId ${String(programId)}, received ${String(detail.programId)}`,
+      `Invalid native pointer protocol value: expected programId ${String(programId)}, received ${String(detail.programId)}`,
     );
   }
 }
 
 function parsedNativeError(
   value: unknown,
-  command: NativeInputCommand,
+  command: NativePointerCommand,
   programId: string | null,
-): NativeInputCommandError {
-  const detail = parseNativeInputError(value);
+): NativePointerCommandError {
+  const detail = parseNativePointerError(value);
   expectedCommand(detail, command);
   expectedProgramId(detail, programId);
-  return new NativeInputCommandError(detail);
+  return new NativePointerCommandError(detail);
 }
 
-function tryParseNativeError(value: unknown): NativeInputError | undefined {
+function tryParseNativeError(value: unknown): NativePointerError | undefined {
   try {
-    return parseNativeInputError(value);
+    return parseNativePointerError(value);
   } catch {
     return undefined;
   }
@@ -201,7 +203,7 @@ function isStructuredRejection(value: unknown): boolean {
 
 function throwParsedRejection(
   reason: unknown,
-  command: NativeInputCommand,
+  command: NativePointerCommand,
   programId: string | null,
 ): never {
   if (reason instanceof Error || !isStructuredRejection(reason)) {
@@ -212,24 +214,24 @@ function throwParsedRejection(
 
 function unwrapInvokeEnvelope(
   value: unknown,
-  command: NativeInputCommand,
+  command: NativePointerCommand,
   programId: string | null,
 ): unknown {
-  const envelope = parseNativeInputInvokeEnvelope(value);
-  if (envelope.kind === NATIVE_INPUT_INVOKE_REJECTED) {
+  const envelope = parseNativePointerInvokeEnvelope(value);
+  if (envelope.kind === NATIVE_POINTER_INVOKE_REJECTED) {
     throwParsedRejection(envelope.reason, command, programId);
   }
   return envelope.value;
 }
 
-function parseResolvedCapabilities(value: unknown): NativeInputCapabilities {
+function parseResolvedCapabilities(value: unknown): NativePointerCapabilities {
   const detail = tryParseNativeError(value);
   if (detail !== undefined) {
     expectedCommand(detail, "capabilities");
     expectedProgramId(detail, null);
-    throw new NativeInputCommandError(detail);
+    throw new NativePointerCommandError(detail);
   }
-  return parseNativeInputCapabilities(value);
+  return parseNativePointerCapabilities(value);
 }
 
 function parseResolvedPerform(
@@ -240,12 +242,12 @@ function parseResolvedPerform(
   if (detail !== undefined) {
     expectedCommand(detail, "perform");
     expectedProgramId(detail, programId);
-    throw new NativeInputCommandError(detail);
+    throw new NativePointerCommandError(detail);
   }
   const result = parseNativePerformSuccess(value);
   if (result.programId !== programId) {
     throw new Error(
-      `Invalid native input protocol value at perform.programId: expected ${programId}, received ${result.programId}`,
+      `Invalid native pointer protocol value at perform.programId: expected ${programId}, received ${result.programId}`,
     );
   }
   return result;
@@ -256,13 +258,13 @@ function parseResolvedRelease(value: unknown): NativeReleaseSuccess {
   if (detail !== undefined) {
     expectedCommand(detail, "release_all");
     expectedProgramId(detail, null);
-    throw new NativeInputCommandError(detail);
+    throw new NativePointerCommandError(detail);
   }
   return parseNativeReleaseSuccess(value);
 }
 
 function requireTauriExecutor(
-  browser: NativeInputServiceBrowser,
+  browser: NativePointerServiceBrowser,
 ): NativeTauriExecutor {
   const execute = browser.tauri?.execute;
   if (typeof execute !== "function") {
@@ -301,16 +303,16 @@ try {
 `;
 
 async function invokeCapabilities(
-  browser: NativeInputServiceBrowser,
-): Promise<NativeInputCapabilities> {
+  browser: NativePointerServiceBrowser,
+): Promise<NativePointerCapabilities> {
   const tauri = requireTauriExecutor(browser);
   let envelope: unknown;
   try {
     envelope = await tauri.execute(
       INVOKE_WITHOUT_PAYLOAD_SCRIPT,
-      "plugin:glaze-e2e-input|capabilities",
-      NATIVE_INPUT_INVOKE_RESOLVED,
-      NATIVE_INPUT_INVOKE_REJECTED,
+      "plugin:glaze-e2e-native-pointer|capabilities",
+      NATIVE_POINTER_INVOKE_RESOLVED,
+      NATIVE_POINTER_INVOKE_REJECTED,
     );
   } catch (reason: unknown) {
     throwParsedRejection(reason, "capabilities", null);
@@ -320,7 +322,7 @@ async function invokeCapabilities(
 }
 
 async function invokePerform(
-  browser: NativeInputServiceBrowser,
+  browser: NativePointerServiceBrowser,
   request: NativePointerProgramRequest,
 ): Promise<NativePerformSuccess> {
   const tauri = requireTauriExecutor(browser);
@@ -328,10 +330,10 @@ async function invokePerform(
   try {
     envelope = await tauri.execute(
       INVOKE_WITH_PAYLOAD_SCRIPT,
-      "plugin:glaze-e2e-input|perform",
+      "plugin:glaze-e2e-native-pointer|perform",
       { request },
-      NATIVE_INPUT_INVOKE_RESOLVED,
-      NATIVE_INPUT_INVOKE_REJECTED,
+      NATIVE_POINTER_INVOKE_RESOLVED,
+      NATIVE_POINTER_INVOKE_REJECTED,
     );
   } catch (reason: unknown) {
     throwParsedRejection(reason, "perform", request.programId);
@@ -341,16 +343,16 @@ async function invokePerform(
 }
 
 async function invokeRelease(
-  browser: NativeInputServiceBrowser,
+  browser: NativePointerServiceBrowser,
 ): Promise<NativeReleaseSuccess> {
   const tauri = requireTauriExecutor(browser);
   let envelope: unknown;
   try {
     envelope = await tauri.execute(
       INVOKE_WITHOUT_PAYLOAD_SCRIPT,
-      "plugin:glaze-e2e-input|release_all",
-      NATIVE_INPUT_INVOKE_RESOLVED,
-      NATIVE_INPUT_INVOKE_REJECTED,
+      "plugin:glaze-e2e-native-pointer|release_all",
+      NATIVE_POINTER_INVOKE_RESOLVED,
+      NATIVE_POINTER_INVOKE_REJECTED,
     );
   } catch (reason: unknown) {
     throwParsedRejection(reason, "release_all", null);
@@ -359,30 +361,30 @@ async function invokeRelease(
   return parseResolvedRelease(value);
 }
 
-export class GlazeNativeInputService implements Services.ServiceInstance {
-  private capabilitiesPromise: Promise<NativeInputCapabilities> | undefined;
+export class GlazeNativePointerService implements Services.ServiceInstance {
+  private capabilitiesPromise: Promise<NativePointerCapabilities> | undefined;
 
   before(
     _capabilities:
       | Capabilities.RequestedStandaloneCapabilities
       | Capabilities.RequestedMultiremoteCapabilities,
     _specs: string[],
-    browser: NativeInputServiceBrowser,
+    browser: NativePointerServiceBrowser,
   ): void {
     browser.addCommand(
-      "glazePerformNativeInput",
+      "glazePerformNativePointer",
       async (request: unknown): Promise<NativePerformSuccess> =>
         await this.perform(browser, request),
     );
     browser.addCommand(
-      "glazeReleaseNativeInput",
+      "glazeReleaseNativePointer",
       async (): Promise<NativeReleaseSuccess> => await this.release(browser),
     );
   }
 
   private async negotiateCapabilities(
-    browser: NativeInputServiceBrowser,
-  ): Promise<NativeInputCapabilities> {
+    browser: NativePointerServiceBrowser,
+  ): Promise<NativePointerCapabilities> {
     const cached = this.capabilitiesPromise;
     if (cached !== undefined) return await cached;
 
@@ -399,7 +401,7 @@ export class GlazeNativeInputService implements Services.ServiceInstance {
   }
 
   private async perform(
-    browser: NativeInputServiceBrowser,
+    browser: NativePointerServiceBrowser,
     rawRequest: unknown,
   ): Promise<NativePerformSuccess> {
     const request = parseNativePointerProgramRequest(rawRequest);
@@ -425,20 +427,20 @@ export class GlazeNativeInputService implements Services.ServiceInstance {
         }
         throw error;
       }
-      const serviceEvidence: NativeInputCleanupEvidence = {
+      const serviceEvidence: NativePointerCleanupEvidence = {
         performFailure: evidence.performFailure,
         cleanupFailure: evidence.releaseFailure,
       };
       if (hasReferenceIdentity(evidence.performFailure)) {
         if (!hasReferenceIdentity(error)) {
           throw new Error(
-            "Native input lifecycle lost the perform failure identity",
+            "Native pointer lifecycle lost the perform failure identity",
           );
         }
         CLEANUP_EVIDENCE.set(error, serviceEvidence);
         throw error;
       }
-      const combined = new NativeInputPerformAndCleanupError(
+      const combined = new NativePointerPerformAndCleanupError(
         evidence.performFailure,
         evidence.releaseFailure,
       );
@@ -447,13 +449,13 @@ export class GlazeNativeInputService implements Services.ServiceInstance {
     }
 
     if (result === undefined) {
-      throw new Error("Native input perform completed without a result");
+      throw new Error("Native pointer perform completed without a result");
     }
     return result;
   }
 
   private async release(
-    browser: NativeInputServiceBrowser,
+    browser: NativePointerServiceBrowser,
   ): Promise<NativeReleaseSuccess> {
     await this.negotiateCapabilities(browser);
     return await invokeRelease(browser);

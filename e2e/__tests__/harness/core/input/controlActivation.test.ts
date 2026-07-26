@@ -10,10 +10,10 @@ import { viewportPoint } from "../../../../harness/core/input/program.ts";
 import { MACOS_EMBEDDED_PROFILE } from "../../../../harness/core/runtime/automationProfile.ts";
 import { MACOS_TARGET } from "../../../../harness/core/runtime/target.ts";
 import {
-  NATIVE_INPUT_PROTOCOL_VERSION,
+  NATIVE_POINTER_PROTOCOL_VERSION,
   type NativePerformSuccess,
   type NativePointerProgramRequest,
-} from "../../../../services/nativeInput/protocol.ts";
+} from "../../../../services/nativePointer/protocol.ts";
 
 test("embedded control activation resolves DOM bounds and performs an ordinary native click at the center", async () => {
   const rect = { x: 10, y: 20, width: 80, height: 40 } as const;
@@ -29,13 +29,13 @@ test("embedded control activation resolves DOM bounds and performs an ordinary n
         rectCalls.push(elementId);
         return rect;
       },
-      async glazePerformNativeInput(
+      async glazePerformNativePointer(
         request: NativePointerProgramRequest,
       ): Promise<NativePerformSuccess> {
         nativeRequests.push(request);
         return {
           status: "success",
-          protocolVersion: NATIVE_INPUT_PROTOCOL_VERSION,
+          protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
           command: "perform",
           programId: request.programId,
           executedEventCount: 3,
