@@ -22,6 +22,16 @@ import {
 type VariableValueResolveResult = ResolutionResult<ParsedLiteral>;
 
 /**
+ * Per-pass cache of successful resolutions, keyed by variable path.
+ *
+ * MUST be created by the caller and used for exactly one pass over exactly one
+ * `VariableResolutionContextInput` — a memo shared across contexts would hand
+ * back another context's answers. Never module-scoped, never a default
+ * parameter that survives between calls.
+ */
+export type VariableResolutionMemo = Map<string, ResolutionResult<ResolvedValue>>;
+
+/**
  * Resolve a primitive token's source string to a concrete ParsedLiteral.
  *
  * Handles references, expressions, and literals via parseSource + evalSource.
@@ -50,20 +60,42 @@ export function resolveFromContext(
   path: string,
   context: VariableResolutionContextInput,
   visited?: Set<string>,
+  memo?: VariableResolutionMemo,
 ): ResolutionResult<ResolvedValue> {
-  if (visited?.has(path)) {
-    return freezeResolutionResult({ kind: 'Cycle', path, cycle: [...visited, path] });
+  const cached = memo?.get(path);
+  if (cached) return cached;
+
+  // Mutable backtracking set — add before descending, delete on the way out.
+  // Copying it per level (`new Set(visited)`) made one resolution O(depth²).
+  const branch = visited ?? new Set<string>();
+  if (branch.has(path)) {
+    return freezeResolutionResult({ kind: 'Cycle', path, cycle: [...branch, path] });
   }
-  const branch = new Set(visited);
   branch.add(path);
+  try {
+    const lookup = asVariableResolutionContext(context).lookup(path);
+    if (lookup.kind !== 'Found') return freezeResolutionResult(lookup);
 
-  const lookup = asVariableResolutionContext(context).lookup(path);
-  if (lookup.kind !== 'Found') return freezeResolutionResult(lookup);
-
-  const result = resolveVariableValue(lookup.variable.value, lookup.variable.type, context, branch);
-  return freezeResolutionResult(
-    result.kind === 'Invalid' && result.path === undefined ? { ...result, path } : result,
-  );
+    const resolved = resolveVariableValue(
+      lookup.variable.value,
+      lookup.variable.type,
+      context,
+      branch,
+      memo,
+    );
+    const result = freezeResolutionResult(
+      resolved.kind === 'Invalid' && resolved.path === undefined
+        ? { ...resolved, path }
+        : resolved,
+    );
+    // Cache successes only. A Cycle or Missing result is a property of the
+    // traversal that produced it, not of the path, so caching it would leak
+    // one branch's failure into an unrelated branch.
+    if (result.kind === 'Resolved') memo?.set(path, result);
+    return result;
+  } finally {
+    branch.delete(path);
+  }
 }
 
 /**
@@ -77,17 +109,18 @@ export function resolveVariableValue(
   type: VariableType,
   context: VariableResolutionContextInput,
   visited?: Set<string>,
+  memo?: VariableResolutionMemo,
 ): ResolutionResult<ResolvedValue> {
   const branch = visited ?? new Set<string>();
 
   if (isCompositeType(type)) {
-    return resolveCompositeVariableValue(value, type, context, branch);
+    return resolveCompositeVariableValue(value, type, context, branch, memo);
   }
 
   // Primitive value
   const primitiveToken = value as { type: VariableType; source: string; modifier?: unknown };
 
-  const evalCtx = makeEvalContext(context, branch);
+  const evalCtx = makeEvalContext(context, branch, memo);
   const result = resolveTokenSource(primitiveToken.source, type, evalCtx);
   if (result.kind !== 'Resolved') return freezeResolutionResult(result);
 
@@ -96,7 +129,7 @@ export function resolveVariableValue(
   // Apply color modifier if present
   if (primitiveToken.modifier && type === 'color' && literal.type === 'color') {
     const colorMod = primitiveToken.modifier as ColorModifier;
-    const modCtx = makeEvalContext(context, branch);
+    const modCtx = makeEvalContext(context, branch, memo);
     const modified = applyColorModifier(literal.rgba, colorMod, modCtx);
     return freezeResolutionResult(
       modified === undefined

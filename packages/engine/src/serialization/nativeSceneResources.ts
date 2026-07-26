@@ -1,6 +1,10 @@
 import type { Variable } from '../variables/types';
 import { collectReferencedPaths } from '../variables/usage';
-import { isResolved, resolveFromContext } from '../variables/resolution';
+import {
+  isResolved,
+  resolveFromContext,
+  type VariableResolutionMemo,
+} from '../variables/resolution';
 import {
   assertCanonicalJsonValue,
   canonicalJsonByteLength,
@@ -668,11 +672,13 @@ export function decodeNativeSceneResourceBundle(
       }
     }
 
+    const memo: VariableResolutionMemo = new Map();
     for (const path of order) {
-      // `resolveFromContext` returns a tagged ResolutionResult on the current
-      // engine; the memo parameter this code was written against no longer
-      // exists. Anything other than `Resolved` means the bundle is not closed.
-      const result = resolveFromContext(path, context);
+      // One memo for the whole pass: `order` is topological, so each path finds
+      // its predecessor cached and costs a single hop. `resolveFromContext`
+      // returns a tagged ResolutionResult — anything other than `Resolved`
+      // means the bundle is not closed.
+      const result = resolveFromContext(path, context, undefined, memo);
       if (!isResolved(result))
         throw new Error(
           `${label} variable "${path}" has an unresolvable source`,
