@@ -126,6 +126,7 @@ interface MacRecording {
 
 function installMacBrowser(options?: {
   readonly performError?: Error;
+  readonly executeError?: Error;
   readonly releaseError?: Error;
   readonly releaseErrors?: readonly (Error | undefined)[];
 }): MacRecording {
@@ -159,6 +160,7 @@ function installMacBrowser(options?: {
         parameters: Readonly<Record<string, unknown>>,
       ) {
         executeCalls.push({ command, parameters });
+        if (options?.executeError !== undefined) throw options.executeError;
       },
       async getElementRect() {
         return BOUNDS;
@@ -487,42 +489,6 @@ function assertCompleteSources(
   );
 }
 
-function assertLoweredMac2Sources(
-  calls: readonly (readonly W3cInputSource[])[],
-  sourceTypes: readonly string[],
-  message: string,
-): void {
-  assert.ok(calls.length > 0, message);
-  const sources = calls.flat();
-  assert.deepEqual(
-    [...new Set(sources.map((source) => source.type))].toSorted(),
-    [...sourceTypes].toSorted(),
-    message,
-  );
-  assert.equal(
-    sources.every((source) => {
-      if (source.actions.some((action) => action.type === "pause")) {
-        return false;
-      }
-      const finalAction = source.actions.at(-1);
-      if (
-        source.type === "pointer" &&
-        (finalAction?.type === "pointerDown" ||
-          finalAction?.type === "pointerUp")
-      ) {
-        return (
-          source.actions.length === 2 &&
-          source.actions[0]?.type === "pointerMove" &&
-          source.actions[0].duration === 10
-        );
-      }
-      return source.actions.length === 1;
-    }),
-    true,
-    `${message}: Mac2 calls must contain real actions plus only required pointer priming`,
-  );
-}
-
 test("web named gestures each submit exactly one complete compiled sequence", async () => {
   const recording = installWebBrowser();
   const operations = namedGestureOperations(
@@ -543,45 +509,79 @@ test("web named gestures each submit exactly one complete compiled sequence", as
   assert.deepEqual(recording.executeCalls, []);
 });
 
-test("Mac2 named gestures submit ordered real-action ticks without macos: click", async () => {
+test("Mac2 public modifier gestures use atomic XCTest extensions while pointer-only gestures stay complete W3C programs", async () => {
   const recording = installMacBrowser();
-  const operations = namedGestureOperations(
-    createInput(MACOS_TARGET, MACOS_MAC2_PROFILE),
-  );
+  const input = createInput(MACOS_TARGET, MACOS_MAC2_PROFILE);
 
-  for (const [index, operation] of operations.entries()) {
-    const firstCall = recording.performCalls.length;
-    await operation.perform();
-    assertLoweredMac2Sources(
-      recording.performCalls.slice(firstCall),
-      operation.sourceTypes,
-      operation.name,
-    );
-    assert.equal(recording.releaseCalls.length, index + 1, operation.name);
-  }
-  assert.deepEqual(recording.executeCalls, []);
+  await input.clickBounds(BOUNDS, { whileHolding: ["Shift"] });
+  await input.wheel(BOUNDS, {
+    deltaY: 240,
+    whileHolding: ["Control"],
+  });
+  await input.movePointerTo(BOUNDS, { x: 0.25, y: 0.75 });
+
+  assert.deepEqual(recording.executeCalls, [
+    {
+      command: "macos: click",
+      parameters: { x: 140, y: 220, keyModifierFlags: 2 },
+    },
+    {
+      command: "macos: scroll",
+      parameters: {
+        x: 140,
+        y: 220,
+        deltaX: 0,
+        deltaY: 240,
+        keyModifierFlags: 4,
+      },
+    },
+  ]);
+  assert.equal(recording.performCalls.length, 1);
+  assertCompleteSources(
+    recording.performCalls[0],
+    ["pointer"],
+    "pointer-only hover",
+  );
+  assert.deepEqual(recording.releaseCalls, [1]);
   assert.deepEqual(recording.classicCalls, []);
 });
 
-test("Mac2 ordinary pointer input is three real W3C action ticks and never macos: click", async () => {
+test("Mac2 ordinary pointer input is one complete canonical W3C request", async () => {
   const recording = installMacBrowser();
 
   await createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).clickBounds(BOUNDS);
 
-  assert.equal(recording.performCalls.length, 3);
+  assert.equal(recording.performCalls.length, 1);
   assert.equal(recording.releaseCalls.length, 1);
   assert.deepEqual(
-    recording.performCalls.map((sources) =>
-      sources.flatMap((source) => source.actions.map((action) => action.type)),
-    ),
-    [
-      ["pointerMove"],
-      ["pointerMove", "pointerDown"],
-      ["pointerMove", "pointerUp"],
-    ],
+    recording.performCalls[0],
+    encodeW3cInputProgram(clickGesture(viewportPoint(140, 220))),
   );
   assert.deepEqual(recording.executeCalls, []);
   assert.deepEqual(recording.classicCalls, []);
+});
+
+test("Mac2 public Space drag and drag-and-cancel fail before driver access", async () => {
+  const recording = installMacBrowser();
+  const input = createInput(MACOS_TARGET, MACOS_MAC2_PROFILE);
+
+  await assert.rejects(
+    input.dragBounds({
+      bounds: BOUNDS,
+      from: { x: 0.2, y: 0.5 },
+      to: { x: 0.8, y: 0.5 },
+      whileHolding: ["Space"],
+    }),
+    /Space/,
+  );
+  await assert.rejects(
+    input.dragBoundsAndCancel(BOUNDS, { by: { x: 60, y: 30 } }),
+    /Escape/,
+  );
+  assert.deepEqual(recording.performCalls, []);
+  assert.deepEqual(recording.pauseCalls, []);
+  assert.deepEqual(recording.releaseCalls, []);
+  assert.deepEqual(recording.executeCalls, []);
 });
 
 test("embedded input uses native pointer and keeps standalone keyboard and wheel on W3C", async () => {
@@ -650,9 +650,22 @@ test("composer is public and preserves its whole multi-source sequence on web an
         ["key", "pointer"],
       );
     } else {
-      const macCalls = (recording as MacRecording).performCalls;
-      assert.equal(macCalls.length, 6, platform);
-      assertLoweredMac2Sources(macCalls, ["key", "pointer"], "Mac2 composer");
+      const macRecording = recording as MacRecording;
+      assert.deepEqual(macRecording.performCalls, []);
+      assert.deepEqual(macRecording.releaseCalls, []);
+      assert.deepEqual(macRecording.executeCalls, [
+        {
+          command: "macos: clickAndDrag",
+          parameters: {
+            startX: 140,
+            startY: 220,
+            endX: 172,
+            endY: 236,
+            duration: 0.1,
+            keyModifierFlags: 2,
+          },
+        },
+      ]);
     }
   }
 });
@@ -951,7 +964,7 @@ test("sequence tracing snapshots the exact synchronized multi-source request", a
   }
 });
 
-test("sequence tracing preserves the primary perform error and separate cleanup evidence", async () => {
+test("canonical Mac2 W3C tracing preserves the primary perform error and separate cleanup evidence", async () => {
   clearActionTrace();
   const performFailure = new Error("sequence failed");
   const cleanupFailure = new Error("release failed");
@@ -961,10 +974,38 @@ test("sequence tracing preserves the primary perform error and separate cleanup 
   });
 
   await assert.rejects(
+    createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).clickBounds(BOUNDS),
+    (error: unknown) => error === performFailure,
+  );
+
+  const canonicalSources = encodeW3cInputProgram(
+    clickGesture(viewportPoint(140, 220)),
+  );
+  const [entry] = readActionTrace();
+  assert.deepEqual(entry, {
+    id: "click",
+    gesture: "click",
+    transport: "macos-w3c",
+    sources: canonicalSources,
+    geometry: [{ x: 140, y: 220 }],
+    durationMs: 120,
+    heldKeys: [],
+    outcome: "failed",
+    error: { name: "Error", message: "sequence failed" },
+    cleanupError: { name: "Error", message: "release failed" },
+  } satisfies InputActionTraceEntry);
+});
+
+test("atomic Mac2 extension tracing keeps the unchanged canonical program and never invents cleanup evidence", async () => {
+  clearActionTrace();
+  const executeFailure = new Error("XCTest click failed");
+  const recording = installMacBrowser({ executeError: executeFailure });
+
+  await assert.rejects(
     createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).clickBounds(BOUNDS, {
       whileHolding: ["Shift"],
     }),
-    (error: unknown) => error === performFailure,
+    (error: unknown) => error === executeFailure,
   );
 
   const canonicalSources = encodeW3cInputProgram(
@@ -980,9 +1021,9 @@ test("sequence tracing preserves the primary perform error and separate cleanup 
     durationMs: 120,
     heldKeys: ["Shift"],
     outcome: "failed",
-    error: { name: "Error", message: "sequence failed" },
-    cleanupError: { name: "Error", message: "release failed" },
+    error: { name: "Error", message: "XCTest click failed" },
   } satisfies InputActionTraceEntry);
+  assert.deepEqual(recording.releaseCalls, []);
 });
 
 test("reusing a primary Error does not leak cleanup evidence into a later attempt", async () => {
