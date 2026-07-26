@@ -1,6 +1,6 @@
-export const NATIVE_INPUT_PROTOCOL_VERSION = 1;
+export const NATIVE_POINTER_PROTOCOL_VERSION = 1;
 
-export const NATIVE_INPUT_ERROR_CODES = [
+export const NATIVE_POINTER_ERROR_CODES = [
   "version-mismatch",
   "unsupported-capability",
   "invalid-request",
@@ -10,8 +10,9 @@ export const NATIVE_INPUT_ERROR_CODES = [
   "cleanup-failed",
 ] as const;
 
-export type NativeInputErrorCode = (typeof NATIVE_INPUT_ERROR_CODES)[number];
-export type NativeInputCommand = "capabilities" | "perform" | "release_all";
+export type NativePointerErrorCode =
+  (typeof NATIVE_POINTER_ERROR_CODES)[number];
+export type NativePointerCommand = "capabilities" | "perform" | "release_all";
 export type NativePointerButton = "primary" | "auxiliary" | "secondary";
 
 export interface NativePointerMoveAction {
@@ -40,7 +41,7 @@ export interface NativePointerProgramRequest {
   readonly ticks: readonly NativePointerTick[];
 }
 
-export interface NativeInputCapabilities {
+export interface NativePointerCapabilities {
   readonly protocolVersion: 1;
   readonly platform: "macos";
   readonly coordinateSpace: "viewport-css-pixels";
@@ -83,10 +84,10 @@ export interface NativeReleaseSuccess extends NativeCommandResult<NativeClearedP
   readonly command: "release_all";
 }
 
-export interface NativeInputError extends NativeCommandResult {
+export interface NativePointerError extends NativeCommandResult {
   readonly status: "error";
-  readonly command: NativeInputCommand;
-  readonly code: NativeInputErrorCode;
+  readonly command: NativePointerCommand;
+  readonly code: NativePointerErrorCode;
   readonly message: string;
   readonly programId: string | null;
   readonly tickIndex: number | null;
@@ -101,7 +102,9 @@ function isRecord(value: unknown): value is UnknownRecord {
 }
 
 function fail(path: string, message: string): never {
-  throw new Error(`Invalid native input protocol value at ${path}: ${message}`);
+  throw new Error(
+    `Invalid native pointer protocol value at ${path}: ${message}`,
+  );
 }
 
 function record(value: unknown, path: string): UnknownRecord {
@@ -124,10 +127,10 @@ function exactKeys(
 }
 
 function protocolVersion(value: unknown, path: string): 1 {
-  if (value !== NATIVE_INPUT_PROTOCOL_VERSION) {
-    fail(path, `expected protocol version ${NATIVE_INPUT_PROTOCOL_VERSION}`);
+  if (value !== NATIVE_POINTER_PROTOCOL_VERSION) {
+    fail(path, `expected protocol version ${NATIVE_POINTER_PROTOCOL_VERSION}`);
   }
-  return NATIVE_INPUT_PROTOCOL_VERSION;
+  return NATIVE_POINTER_PROTOCOL_VERSION;
 }
 
 function nonBlankString(value: unknown, path: string): string {
@@ -260,15 +263,15 @@ export function parseNativePointerProgramRequest(
   );
   validatePointerTransitions(ticks);
   return {
-    protocolVersion: NATIVE_INPUT_PROTOCOL_VERSION,
+    protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
     programId,
     ticks,
   };
 }
 
-export function parseNativeInputCapabilities(
+export function parseNativePointerCapabilities(
   value: unknown,
-): NativeInputCapabilities {
+): NativePointerCapabilities {
   const candidate = record(value, "capabilities");
   exactKeys(candidate, "capabilities", [
     "protocolVersion",
@@ -291,7 +294,7 @@ export function parseNativeInputCapabilities(
     fail("capabilities.supportedDevices", 'expected exactly ["pointer"]');
   }
   return {
-    protocolVersion: NATIVE_INPUT_PROTOCOL_VERSION,
+    protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
     platform: "macos",
     coordinateSpace: "viewport-css-pixels",
     supportedDevices: ["pointer"],
@@ -426,7 +429,7 @@ export function parseNativeReleaseSuccess(
   };
 }
 
-function nativeCommand(value: unknown, path: string): NativeInputCommand {
+function nativeCommand(value: unknown, path: string): NativePointerCommand {
   if (
     value !== "capabilities" &&
     value !== "perform" &&
@@ -437,14 +440,14 @@ function nativeCommand(value: unknown, path: string): NativeInputCommand {
   return value;
 }
 
-function nativeErrorCode(value: unknown, path: string): NativeInputErrorCode {
-  for (const code of NATIVE_INPUT_ERROR_CODES) {
+function nativeErrorCode(value: unknown, path: string): NativePointerErrorCode {
+  for (const code of NATIVE_POINTER_ERROR_CODES) {
     if (value === code) return code;
   }
-  fail(path, "expected a stable native input error code");
+  fail(path, "expected a stable native pointer error code");
 }
 
-export function parseNativeInputError(value: unknown): NativeInputError {
+export function parseNativePointerError(value: unknown): NativePointerError {
   const candidate = record(value, "error");
   exactKeys(candidate, "error", [
     "status",

@@ -60,8 +60,8 @@ pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(feature = "e2e-webdriver")]
     let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
-    #[cfg(feature = "e2e-native-input")]
-    let builder = builder.plugin(tauri_plugin_glaze_e2e_input::init());
+    #[cfg(feature = "e2e-native-pointer")]
+    let builder = builder.plugin(tauri_plugin_glaze_e2e_native_pointer::init());
 
     builder
         // Native file export (save dialog + fs write) for the native ClientHost.

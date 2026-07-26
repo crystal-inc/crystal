@@ -14,7 +14,7 @@ interface ObservedPointerEvent {
   readonly targetControlName: string | null;
 }
 
-type NativeInputObservationWindow = Window & {
+type NativePointerObservationWindow = Window & {
   __glazeNativeDeliveryEvents?: ObservedPointerEvent[];
   __glazeNativeDeliveryProbeInstalled?: boolean;
 };
@@ -44,26 +44,29 @@ async function openFixtureAndInstallProbe(): Promise<Rect> {
       timeoutMsg: `Missing fixture controls ${JSON.stringify([resetLabel, coldLabel])}`,
     },
   );
-  await browser.execute((candidateLabels: readonly string[]) => {
-    const controls = Array.from(
-      document.querySelectorAll<HTMLButtonElement>("button"),
-    );
-    const fixture = candidateLabels
-      .map((label) =>
-        controls.find(
-          (candidate) =>
-            candidate.getAttribute("aria-label") === label ||
-            candidate.textContent?.trim() === label,
-        ),
-      )
-      .find((candidate) => candidate !== undefined);
-    if (fixture === undefined) {
-      throw new Error(
-        `Missing fixture controls ${JSON.stringify(candidateLabels)}`,
+  await browser.execute(
+    (candidateLabels: readonly string[]) => {
+      const controls = Array.from(
+        document.querySelectorAll<HTMLButtonElement>("button"),
       );
-    }
-    fixture.click();
-  }, [resetLabel, coldLabel]);
+      const fixture = candidateLabels
+        .map((label) =>
+          controls.find(
+            (candidate) =>
+              candidate.getAttribute("aria-label") === label ||
+              candidate.textContent?.trim() === label,
+          ),
+        )
+        .find((candidate) => candidate !== undefined);
+      if (fixture === undefined) {
+        throw new Error(
+          `Missing fixture controls ${JSON.stringify(candidateLabels)}`,
+        );
+      }
+      fixture.click();
+    },
+    [resetLabel, coldLabel],
+  );
 
   let bounds: Rect | null | undefined;
   await browser.waitUntil(
@@ -77,7 +80,7 @@ async function openFixtureAndInstallProbe(): Promise<Rect> {
         });
         if (canvas === undefined) return null;
         const rect = canvas.getBoundingClientRect();
-        const observationWindow = window as NativeInputObservationWindow;
+        const observationWindow = window as NativePointerObservationWindow;
         observationWindow.__glazeNativeDeliveryEvents = [];
         if (observationWindow.__glazeNativeDeliveryProbeInstalled !== true) {
           const observe = (event: MouseEvent): void => {
@@ -87,8 +90,7 @@ async function openFixtureAndInstallProbe(): Promise<Rect> {
               type: event.type as ObservedPointerEvent["type"],
               isTrusted: event.isTrusted,
               buttons: event.buttons,
-              pointerId:
-                event instanceof PointerEvent ? event.pointerId : null,
+              pointerId: event instanceof PointerEvent ? event.pointerId : null,
               targetTagName: target?.tagName.toLowerCase() ?? null,
               targetControlName:
                 target
@@ -124,7 +126,7 @@ async function openFixtureAndInstallProbe(): Promise<Rect> {
   return bounds;
 }
 
-describe("macOS embedded native input delivery gate", function () {
+describe("macOS embedded native pointer delivery gate", function () {
   this.timeout(120_000);
 
   it("delivers a trusted primary pointer stream to WKWebView", async () => {
@@ -135,7 +137,7 @@ describe("macOS embedded native input delivery gate", function () {
 
     const events = await browser.execute(
       () =>
-        (window as NativeInputObservationWindow)
+        (window as NativePointerObservationWindow)
           .__glazeNativeDeliveryEvents ?? [],
     );
     expect(events.map((event) => event.type)).toEqual([
@@ -178,7 +180,7 @@ describe("macOS embedded native input delivery gate", function () {
 
     const result = await browser.execute(() => ({
       events:
-        (window as NativeInputObservationWindow)
+        (window as NativePointerObservationWindow)
           .__glazeNativeDeliveryEvents ?? [],
       popupPresent:
         document.querySelector('[aria-label="Shapes options"]') !== null,

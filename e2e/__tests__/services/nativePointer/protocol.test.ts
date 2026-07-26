@@ -2,15 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  NATIVE_INPUT_ERROR_CODES,
-  NATIVE_INPUT_PROTOCOL_VERSION,
-  parseNativeInputCapabilities,
-  parseNativeInputError,
+  NATIVE_POINTER_ERROR_CODES,
+  NATIVE_POINTER_PROTOCOL_VERSION,
+  parseNativePointerCapabilities,
+  parseNativePointerError,
   parseNativePerformSuccess,
   parseNativePointerProgramRequest,
   parseNativeReleaseSuccess,
   type NativeClearedPointerState,
-} from "../../../services/nativeInput/protocol.ts";
+} from "../../../services/nativePointer/protocol.ts";
 
 const pointerState = {
   position: { x: 120, y: 80 },
@@ -41,8 +41,8 @@ const request = {
 };
 
 test("locks protocol version and the stable native error vocabulary", () => {
-  assert.equal(NATIVE_INPUT_PROTOCOL_VERSION, 1);
-  assert.deepEqual(NATIVE_INPUT_ERROR_CODES, [
+  assert.equal(NATIVE_POINTER_PROTOCOL_VERSION, 1);
+  assert.deepEqual(NATIVE_POINTER_ERROR_CODES, [
     "version-mismatch",
     "unsupported-capability",
     "invalid-request",
@@ -154,7 +154,7 @@ test("rejects malformed native pointer requests at every nested boundary", () =>
 
 test("parses the exact native capability handshake", () => {
   assert.deepEqual(
-    parseNativeInputCapabilities({
+    parseNativePointerCapabilities({
       protocolVersion: 1,
       platform: "macos",
       coordinateSpace: "viewport-css-pixels",
@@ -186,7 +186,7 @@ test("rejects invalid capability handshake values and protocol versions", () => 
     { ...valid, supportedDevices: [] },
     { ...valid, supportedDevices: ["pointer", "keyboard"] },
   ]) {
-    assert.throws(() => parseNativeInputCapabilities(candidate));
+    assert.throws(() => parseNativePointerCapabilities(candidate));
   }
 });
 
@@ -329,9 +329,9 @@ test("parses structured errors with stable nullable diagnostics", () => {
     },
   };
 
-  assert.deepEqual(parseNativeInputError(error), error);
+  assert.deepEqual(parseNativePointerError(error), error);
   assert.deepEqual(
-    parseNativeInputError({
+    parseNativePointerError({
       ...error,
       command: "capabilities",
       code: "version-mismatch",
@@ -398,6 +398,6 @@ test("rejects malformed error objects and extra enum values", () => {
     { ...error, executedEventCount: -1 },
     { ...error, finalPointerState: [] },
   ]) {
-    assert.throws(() => parseNativeInputError(candidate));
+    assert.throws(() => parseNativePointerError(candidate));
   }
 });

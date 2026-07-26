@@ -12,9 +12,9 @@
             "dialog:default",
             "fs:allow-write-file",
             "wdio-webdriver:default",
-            "glaze-e2e-input:allow-capabilities",
-            "glaze-e2e-input:allow-perform",
-            "glaze-e2e-input:allow-release-all"
+            "glaze-e2e-native-pointer:allow-capabilities",
+            "glaze-e2e-native-pointer:allow-perform",
+            "glaze-e2e-native-pointer:allow-release-all"
           ]
         }
       ]

@@ -10,8 +10,8 @@ import { packagedMacosExecutablePath } from "../../harness/core/runtime/target.t
 
 const ORDINARY_CREATION_SPEC = "specs/editor/creation/create-shapes.e2e.ts";
 const DIAGNOSTIC_CREATION_SPECS = [
-  "specs/editor/creation/native-input.delivery.gate.e2e.ts",
-  "specs/editor/creation/native-input.gate.e2e.ts",
+  "specs/editor/creation/native-pointer.delivery.gate.e2e.ts",
+  "specs/editor/creation/native-pointer.gate.e2e.ts",
 ] as const;
 
 interface TauriConfig {
@@ -34,10 +34,12 @@ function flattenSpecEntries(
   );
 }
 
-function isNativeInputServiceImplementation(implementation: unknown): boolean {
+function isNativePointerServiceImplementation(
+  implementation: unknown,
+): boolean {
   return (
     typeof implementation === "function" &&
-    implementation.name === "GlazeNativeInputService"
+    implementation.name === "GlazeNativePointerService"
   );
 }
 
@@ -69,7 +71,7 @@ test("macOS embedded execution selects the ordinary creation spec without diagno
   );
 });
 
-test("macOS embedded execution composes Tauri with one local native-input worker service", () => {
+test("macOS embedded execution composes Tauri with one local native-pointer worker service", () => {
   const services = config.services ?? [];
   const serviceImplementations = services.map((service) =>
     Array.isArray(service) ? service[0] : service,
@@ -81,8 +83,8 @@ test("macOS embedded execution composes Tauri with one local native-input worker
       tauri: serviceImplementations.filter(
         (implementation) => implementation === "tauri",
       ).length,
-      nativeInput: serviceImplementations.filter(
-        isNativeInputServiceImplementation,
+      nativePointer: serviceImplementations.filter(
+        isNativePointerServiceImplementation,
       ).length,
       appium: serviceImplementations.filter(
         (implementation) => implementation === "appium",
@@ -91,7 +93,7 @@ test("macOS embedded execution composes Tauri with one local native-input worker
     {
       total: 2,
       tauri: 1,
-      nativeInput: 1,
+      nativePointer: 1,
       appium: 0,
     },
   );

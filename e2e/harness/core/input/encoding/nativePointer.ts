@@ -1,11 +1,11 @@
 import type { InputAction, InputProgram, PointerButton } from "../program.ts";
 import { createInputProgram, requiredCapabilities } from "../program.ts";
 import {
-  NATIVE_INPUT_PROTOCOL_VERSION,
+  NATIVE_POINTER_PROTOCOL_VERSION,
   type NativePointerAction,
   type NativePointerButton,
   type NativePointerProgramRequest,
-} from "../../../../services/nativeInput/protocol.ts";
+} from "../../../../services/nativePointer/protocol.ts";
 
 function encodeButton(button: PointerButton): NativePointerButton {
   switch (button) {
@@ -48,7 +48,7 @@ export function encodeNativePointerProgram(
   }
 
   return {
-    protocolVersion: NATIVE_INPUT_PROTOCOL_VERSION,
+    protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
     programId: validated.id,
     ticks: validated.ticks.map((tick) => ({
       durationMs: tick.durationMs,

@@ -6,12 +6,12 @@ import {
   type InputProgramTransport,
   type InputReleaseFailureAttempt,
 } from "./lifecycle.ts";
-import { getNativeInputCleanupEvidence } from "../../../../services/nativeInput/GlazeNativeInputService.ts";
+import { getNativePointerCleanupEvidence } from "../../../../services/nativePointer/GlazeNativePointerService.ts";
 
 function requireNativePointerCommand(driver: WebdriverIO.Browser): void {
-  if (typeof driver.glazePerformNativeInput !== "function") {
+  if (typeof driver.glazePerformNativePointer !== "function") {
     throw new Error(
-      "Embedded macOS input driver is missing glazePerformNativeInput",
+      "Embedded macOS input driver is missing glazePerformNativePointer",
     );
   }
 }
@@ -27,7 +27,7 @@ export function createMacosEmbeddedInputTransport(
     ): Promise<void> {
       requireNativePointerCommand(driver);
       try {
-        const result = await driver.glazePerformNativeInput(
+        const result = await driver.glazePerformNativePointer(
           encodeNativePointerProgram(program),
         );
         if (attempt !== undefined) {
@@ -35,7 +35,7 @@ export function createMacosEmbeddedInputTransport(
         }
       } catch (error: unknown) {
         if (attempt !== undefined) {
-          const evidence = getNativeInputCleanupEvidence(error);
+          const evidence = getNativePointerCleanupEvidence(error);
           if (evidence !== undefined) {
             forwardInputReleaseFailureEvidence(attempt, error, {
               performFailure: evidence.performFailure,

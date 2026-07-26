@@ -2,20 +2,20 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  GlazeNativeInputService,
-  NATIVE_INPUT_INVOKE_REJECTED,
-  NATIVE_INPUT_INVOKE_RESOLVED,
-  NativeInputCommandError,
-  NativeInputPerformAndCleanupError,
-  getNativeInputCleanupEvidence,
-  parseNativeInputInvokeEnvelope,
-} from "../../../services/nativeInput/GlazeNativeInputService.ts";
+  GlazeNativePointerService,
+  NATIVE_POINTER_INVOKE_REJECTED,
+  NATIVE_POINTER_INVOKE_RESOLVED,
+  NativePointerCommandError,
+  NativePointerPerformAndCleanupError,
+  getNativePointerCleanupEvidence,
+  parseNativePointerInvokeEnvelope,
+} from "../../../services/nativePointer/GlazeNativePointerService.ts";
 import {
-  NATIVE_INPUT_PROTOCOL_VERSION,
-  type NativeInputError,
+  NATIVE_POINTER_PROTOCOL_VERSION,
+  type NativePointerError,
   type NativePointerProgramRequest,
   type NativeReleaseSuccess,
-} from "../../../services/nativeInput/protocol.ts";
+} from "../../../services/nativePointer/protocol.ts";
 
 type RegisteredCommand = (...args: never[]) => unknown;
 
@@ -29,14 +29,14 @@ type InvokeOutcome =
   | { readonly kind: "reject"; readonly reason: unknown };
 
 const capabilities = {
-  protocolVersion: NATIVE_INPUT_PROTOCOL_VERSION,
+  protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
   platform: "macos",
   coordinateSpace: "viewport-css-pixels",
   supportedDevices: ["pointer"],
 };
 
 const request: NativePointerProgramRequest = {
-  protocolVersion: NATIVE_INPUT_PROTOCOL_VERSION,
+  protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
   programId: "create-rectangle",
   ticks: [
     {
@@ -61,7 +61,7 @@ const request: NativePointerProgramRequest = {
 function performSuccess(programId = request.programId): unknown {
   return {
     status: "success",
-    protocolVersion: NATIVE_INPUT_PROTOCOL_VERSION,
+    protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
     command: "perform",
     programId,
     executedEventCount: 4,
@@ -77,7 +77,7 @@ function performSuccess(programId = request.programId): unknown {
 function releaseSuccess(): NativeReleaseSuccess {
   return {
     status: "success",
-    protocolVersion: NATIVE_INPUT_PROTOCOL_VERSION,
+    protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
     command: "release_all",
     executedEventCount: 0,
     elapsedDurationMs: 0,
@@ -99,10 +99,10 @@ function nativeError(
     | "native-dispatch-failed"
     | "cleanup-failed",
   programId: string | null = null,
-): NativeInputError {
+): NativePointerError {
   return {
     status: "error",
-    protocolVersion: NATIVE_INPUT_PROTOCOL_VERSION,
+    protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
     command,
     code,
     message: `${command} failed`,
@@ -248,18 +248,18 @@ class FakeBrowser {
 }
 
 async function register(browser: FakeBrowser): Promise<void> {
-  const service = new GlazeNativeInputService();
+  const service = new GlazeNativePointerService();
   await service.before({}, [], browser);
 }
 
-test("before registers exactly the two typed native-input commands without invoking Tauri", async () => {
+test("before registers exactly the two typed native-pointer commands without invoking Tauri", async () => {
   const browser = new FakeBrowser();
 
   await register(browser);
 
   assert.deepEqual(browser.registeredNames, [
-    "glazePerformNativeInput",
-    "glazeReleaseNativeInput",
+    "glazePerformNativePointer",
+    "glazeReleaseNativePointer",
   ]);
   assert.deepEqual(browser.invokeCalls, []);
 });
@@ -270,7 +270,7 @@ test("embedded invokes use the official string execute path that reads window.__
   browser.resolve(releaseSuccess());
   await register(browser);
 
-  await browser.call("glazeReleaseNativeInput");
+  await browser.call("glazeReleaseNativePointer");
 
   assert.deepEqual(browser.executeScriptKinds, ["string", "string"]);
 });
@@ -280,7 +280,7 @@ test("the official-style execute wrapper loses a directly rejected structured va
   browser.reject(nativeError("capabilities", "version-mismatch"));
 
   await assert.rejects(
-    browser.directInvoke("plugin:glaze-e2e-input|capabilities"),
+    browser.directInvoke("plugin:glaze-e2e-native-pointer|capabilities"),
     (error: unknown) =>
       error instanceof Error &&
       error.message === "Promise error: [object Object]",
@@ -292,18 +292,18 @@ test("invoke envelopes use stable tags and reject every inexact boundary shape",
   const reason = { status: "error" };
 
   assert.deepEqual(
-    parseNativeInputInvokeEnvelope({
-      kind: NATIVE_INPUT_INVOKE_RESOLVED,
+    parseNativePointerInvokeEnvelope({
+      kind: NATIVE_POINTER_INVOKE_RESOLVED,
       value,
     }),
-    { kind: NATIVE_INPUT_INVOKE_RESOLVED, value },
+    { kind: NATIVE_POINTER_INVOKE_RESOLVED, value },
   );
   assert.deepEqual(
-    parseNativeInputInvokeEnvelope({
-      kind: NATIVE_INPUT_INVOKE_REJECTED,
+    parseNativePointerInvokeEnvelope({
+      kind: NATIVE_POINTER_INVOKE_REJECTED,
       reason,
     }),
-    { kind: NATIVE_INPUT_INVOKE_REJECTED, reason },
+    { kind: NATIVE_POINTER_INVOKE_REJECTED, reason },
   );
 
   for (const candidate of [
@@ -311,18 +311,18 @@ test("invoke envelopes use stable tags and reject every inexact boundary shape",
     [],
     {},
     { kind: "resolved", value },
-    { kind: NATIVE_INPUT_INVOKE_RESOLVED },
-    { kind: NATIVE_INPUT_INVOKE_REJECTED },
-    { kind: NATIVE_INPUT_INVOKE_RESOLVED, value, extra: true },
+    { kind: NATIVE_POINTER_INVOKE_RESOLVED },
+    { kind: NATIVE_POINTER_INVOKE_REJECTED },
+    { kind: NATIVE_POINTER_INVOKE_RESOLVED, value, extra: true },
     {
-      kind: NATIVE_INPUT_INVOKE_REJECTED,
+      kind: NATIVE_POINTER_INVOKE_REJECTED,
       reason,
       value,
     },
   ]) {
     assert.throws(
-      () => parseNativeInputInvokeEnvelope(candidate),
-      /Invalid native input invoke envelope/,
+      () => parseNativePointerInvokeEnvelope(candidate),
+      /Invalid native pointer invoke envelope/,
     );
   }
 });
@@ -336,20 +336,20 @@ test("the first custom command negotiates capabilities once and later commands r
   await register(browser);
 
   assert.deepEqual(
-    await browser.call("glazePerformNativeInput", request),
+    await browser.call("glazePerformNativePointer", request),
     performSuccess(),
   );
   assert.deepEqual(
-    await browser.call("glazeReleaseNativeInput"),
+    await browser.call("glazeReleaseNativePointer"),
     releaseSuccess(),
   );
   assert.deepEqual(
     browser.invokeCalls.map(({ command }) => command),
     [
-      "plugin:glaze-e2e-input|capabilities",
-      "plugin:glaze-e2e-input|perform",
-      "plugin:glaze-e2e-input|release_all",
-      "plugin:glaze-e2e-input|release_all",
+      "plugin:glaze-e2e-native-pointer|capabilities",
+      "plugin:glaze-e2e-native-pointer|perform",
+      "plugin:glaze-e2e-native-pointer|release_all",
+      "plugin:glaze-e2e-native-pointer|release_all",
     ],
   );
   assert.deepEqual(browser.invokeCalls[1]?.payload, { request });
@@ -367,15 +367,15 @@ test("concurrent first calls share one capability handshake", async () => {
   browser.resolve(releaseSuccess());
   await register(browser);
 
-  const first = browser.call("glazeReleaseNativeInput");
-  const second = browser.call("glazeReleaseNativeInput");
+  const first = browser.call("glazeReleaseNativePointer");
+  const second = browser.call("glazeReleaseNativePointer");
   await new Promise<void>((resolve) => {
     setImmediate(resolve);
   });
 
   assert.deepEqual(
     browser.invokeCalls.map(({ command }) => command),
-    ["plugin:glaze-e2e-input|capabilities"],
+    ["plugin:glaze-e2e-native-pointer|capabilities"],
   );
   assert.notEqual(resolveCapabilities, undefined);
   const completeHandshake = resolveCapabilities;
@@ -386,7 +386,8 @@ test("concurrent first calls share one capability handshake", async () => {
   await Promise.all([first, second]);
   assert.equal(
     browser.invokeCalls.filter(
-      ({ command }) => command === "plugin:glaze-e2e-input|capabilities",
+      ({ command }) =>
+        command === "plugin:glaze-e2e-native-pointer|capabilities",
     ).length,
     1,
   );
@@ -401,20 +402,21 @@ test("a failed capability handshake is shared, then a later call retries it", as
   await register(browser);
 
   await assert.rejects(
-    browser.call("glazeReleaseNativeInput"),
+    browser.call("glazeReleaseNativePointer"),
     (error: unknown) => {
-      assert.ok(error instanceof NativeInputCommandError);
+      assert.ok(error instanceof NativePointerCommandError);
       assert.deepEqual(error.detail, failure);
       return true;
     },
   );
   assert.deepEqual(
-    await browser.call("glazeReleaseNativeInput"),
+    await browser.call("glazeReleaseNativePointer"),
     releaseSuccess(),
   );
   assert.equal(
     browser.invokeCalls.filter(
-      ({ command }) => command === "plugin:glaze-e2e-input|capabilities",
+      ({ command }) =>
+        command === "plugin:glaze-e2e-native-pointer|capabilities",
     ).length,
     2,
   );
@@ -430,8 +432,8 @@ test("concurrent callers observe one failed handshake and the same parsed failur
   );
   await register(browser);
 
-  const first = browser.call("glazeReleaseNativeInput");
-  const second = browser.call("glazeReleaseNativeInput");
+  const first = browser.call("glazeReleaseNativePointer");
+  const second = browser.call("glazeReleaseNativePointer");
   await new Promise<void>((resolve) => {
     setImmediate(resolve);
   });
@@ -448,10 +450,11 @@ test("concurrent callers observe one failed handshake and the same parsed failur
     throw new Error("Expected both capability consumers to reject");
   }
   assert.equal(settled[0].reason, settled[1].reason);
-  assert.ok(settled[0].reason instanceof NativeInputCommandError);
+  assert.ok(settled[0].reason instanceof NativePointerCommandError);
   assert.equal(
     browser.invokeCalls.filter(
-      ({ command }) => command === "plugin:glaze-e2e-input|capabilities",
+      ({ command }) =>
+        command === "plugin:glaze-e2e-native-pointer|capabilities",
     ).length,
     1,
   );
@@ -463,12 +466,12 @@ test("protocol-version mismatch rejects before perform and cleanup start", async
   await register(browser);
 
   await assert.rejects(
-    browser.call("glazePerformNativeInput", request),
+    browser.call("glazePerformNativePointer", request),
     /expected protocol version 1/,
   );
   assert.deepEqual(
     browser.invokeCalls.map(({ command }) => command),
-    ["plugin:glaze-e2e-input|capabilities"],
+    ["plugin:glaze-e2e-native-pointer|capabilities"],
   );
 });
 
@@ -480,15 +483,15 @@ test("a successful perform is always followed by one release_all", async () => {
   await register(browser);
 
   assert.deepEqual(
-    await browser.call("glazePerformNativeInput", request),
+    await browser.call("glazePerformNativePointer", request),
     performSuccess(),
   );
   assert.deepEqual(
     browser.invokeCalls.map(({ command }) => command),
     [
-      "plugin:glaze-e2e-input|capabilities",
-      "plugin:glaze-e2e-input|perform",
-      "plugin:glaze-e2e-input|release_all",
+      "plugin:glaze-e2e-native-pointer|capabilities",
+      "plugin:glaze-e2e-native-pointer|perform",
+      "plugin:glaze-e2e-native-pointer|release_all",
     ],
   );
 });
@@ -502,15 +505,15 @@ test("a failed perform remains primary and is followed by one release_all", asyn
   await register(browser);
 
   await assert.rejects(
-    browser.call("glazePerformNativeInput", request),
+    browser.call("glazePerformNativePointer", request),
     (error: unknown) => error === failure,
   );
   assert.deepEqual(
     browser.invokeCalls.map(({ command }) => command),
     [
-      "plugin:glaze-e2e-input|capabilities",
-      "plugin:glaze-e2e-input|perform",
-      "plugin:glaze-e2e-input|release_all",
+      "plugin:glaze-e2e-native-pointer|capabilities",
+      "plugin:glaze-e2e-native-pointer|perform",
+      "plugin:glaze-e2e-native-pointer|release_all",
     ],
   );
 });
@@ -528,16 +531,16 @@ test("a matching native structured perform failure is parsed before cleanup", as
   await register(browser);
 
   await assert.rejects(
-    browser.call("glazePerformNativeInput", request),
+    browser.call("glazePerformNativePointer", request),
     (error: unknown) => {
-      assert.ok(error instanceof NativeInputCommandError);
+      assert.ok(error instanceof NativePointerCommandError);
       assert.deepEqual(error.detail, failure);
       return true;
     },
   );
   assert.equal(
     browser.invokeCalls.at(-1)?.command,
-    "plugin:glaze-e2e-input|release_all",
+    "plugin:glaze-e2e-native-pointer|release_all",
   );
 });
 
@@ -550,9 +553,9 @@ test("cleanup-only failure is surfaced", async () => {
   await register(browser);
 
   await assert.rejects(
-    browser.call("glazePerformNativeInput", request),
+    browser.call("glazePerformNativePointer", request),
     (error: unknown) => {
-      assert.ok(error instanceof NativeInputCommandError);
+      assert.ok(error instanceof NativePointerCommandError);
       assert.deepEqual(error.detail, cleanupFailure);
       return true;
     },
@@ -569,14 +572,14 @@ test("an outer execute failure remains primary and still triggers cleanup after 
   await register(browser);
 
   await assert.rejects(
-    browser.call("glazePerformNativeInput", request),
+    browser.call("glazePerformNativePointer", request),
     (error: unknown) => error === bridgeFailure,
   );
   assert.deepEqual(
     browser.invokeCalls.map(({ command }) => command),
     [
-      "plugin:glaze-e2e-input|capabilities",
-      "plugin:glaze-e2e-input|release_all",
+      "plugin:glaze-e2e-native-pointer|capabilities",
+      "plugin:glaze-e2e-native-pointer|release_all",
     ],
   );
 });
@@ -593,13 +596,13 @@ test("dual failure preserves a hostile perform Error and exposes separate cleanu
   await register(browser);
 
   await assert.rejects(
-    browser.call("glazePerformNativeInput", request),
+    browser.call("glazePerformNativePointer", request),
     (error: unknown) => {
       assert.equal(error, performFailure);
       assert.equal(performFailure.cause, "existing cause");
-      const evidence = getNativeInputCleanupEvidence(error);
+      const evidence = getNativePointerCleanupEvidence(error);
       assert.equal(evidence?.performFailure, performFailure);
-      assert.ok(evidence?.cleanupFailure instanceof NativeInputCommandError);
+      assert.ok(evidence?.cleanupFailure instanceof NativePointerCommandError);
       return true;
     },
   );
@@ -616,10 +619,10 @@ test("reusing a primary Error cannot leak cleanup evidence into a later attempt"
   await register(browser);
 
   await assert.rejects(
-    browser.call("glazePerformNativeInput", request),
+    browser.call("glazePerformNativePointer", request),
     (error: unknown) => {
       assert.equal(error, reusedFailure);
-      assert.deepEqual(getNativeInputCleanupEvidence(error), {
+      assert.deepEqual(getNativePointerCleanupEvidence(error), {
         performFailure: reusedFailure,
         cleanupFailure: "first cleanup",
       });
@@ -627,10 +630,10 @@ test("reusing a primary Error cannot leak cleanup evidence into a later attempt"
     },
   );
   await assert.rejects(
-    browser.call("glazePerformNativeInput", request),
+    browser.call("glazePerformNativePointer", request),
     (error: unknown) => error === reusedFailure,
   );
-  assert.equal(getNativeInputCleanupEvidence(reusedFailure), undefined);
+  assert.equal(getNativePointerCleanupEvidence(reusedFailure), undefined);
 });
 
 test("dual primitive failure uses a typed wrapper with both original values", async () => {
@@ -641,9 +644,9 @@ test("dual primitive failure uses a typed wrapper with both original values", as
   await register(browser);
 
   await assert.rejects(
-    browser.call("glazePerformNativeInput", request),
+    browser.call("glazePerformNativePointer", request),
     (error: unknown) => {
-      assert.ok(error instanceof NativeInputPerformAndCleanupError);
+      assert.ok(error instanceof NativePointerPerformAndCleanupError);
       assert.equal(error.performFailure, "perform primitive");
       assert.equal(error.cleanupFailure, "cleanup primitive");
       return true;
@@ -656,11 +659,11 @@ test("invalid request rejection happens before handshake and cleanup", async () 
   await register(browser);
 
   await assert.rejects(
-    browser.call("glazePerformNativeInput", {
+    browser.call("glazePerformNativePointer", {
       ...request,
       protocolVersion: 2,
     }),
-    /Invalid native input protocol value/,
+    /Invalid native pointer protocol value/,
   );
   assert.deepEqual(browser.invokeCalls, []);
 });
@@ -673,12 +676,12 @@ test("perform success must correlate its programId with the validated request", 
   await register(browser);
 
   await assert.rejects(
-    browser.call("glazePerformNativeInput", request),
+    browser.call("glazePerformNativePointer", request),
     /perform\.programId.*create-rectangle.*different-program/,
   );
   assert.equal(
     browser.invokeCalls.at(-1)?.command,
-    "plugin:glaze-e2e-input|release_all",
+    "plugin:glaze-e2e-native-pointer|release_all",
   );
 });
 
@@ -692,7 +695,7 @@ test("resolved and rejected native structured errors are parsed and command-corr
   await register(resolvedBrowser);
 
   await assert.rejects(
-    resolvedBrowser.call("glazePerformNativeInput", request),
+    resolvedBrowser.call("glazePerformNativePointer", request),
     /expected native command perform/,
   );
 
@@ -702,7 +705,7 @@ test("resolved and rejected native structured errors are parsed and command-corr
   );
   await register(rejectedBrowser);
   await assert.rejects(
-    rejectedBrowser.call("glazeReleaseNativeInput"),
+    rejectedBrowser.call("glazeReleaseNativePointer"),
     /expected native command capabilities/,
   );
 });
@@ -712,16 +715,16 @@ test("malformed resolved and rejected boundary values never pass through uncheck
   resolvedBrowser.resolve({ protocolVersion: 1 });
   await register(resolvedBrowser);
   await assert.rejects(
-    resolvedBrowser.call("glazeReleaseNativeInput"),
-    /Invalid native input protocol value/,
+    resolvedBrowser.call("glazeReleaseNativePointer"),
+    /Invalid native pointer protocol value/,
   );
 
   const rejectedBrowser = new FakeBrowser();
   rejectedBrowser.reject({ status: "error", command: "capabilities" });
   await register(rejectedBrowser);
   await assert.rejects(
-    rejectedBrowser.call("glazeReleaseNativeInput"),
-    /Invalid native input protocol value/,
+    rejectedBrowser.call("glazeReleaseNativePointer"),
+    /Invalid native pointer protocol value/,
   );
 });
 
@@ -733,11 +736,11 @@ test("explicit release is idempotent and validates a fully cleared response", as
   await register(browser);
 
   assert.deepEqual(
-    await browser.call("glazeReleaseNativeInput"),
+    await browser.call("glazeReleaseNativePointer"),
     releaseSuccess(),
   );
   assert.deepEqual(
-    await browser.call("glazeReleaseNativeInput"),
+    await browser.call("glazeReleaseNativePointer"),
     releaseSuccess(),
   );
 
@@ -752,7 +755,7 @@ test("explicit release is idempotent and validates a fully cleared response", as
   });
   await register(invalidBrowser);
   await assert.rejects(
-    invalidBrowser.call("glazeReleaseNativeInput"),
+    invalidBrowser.call("glazeReleaseNativePointer"),
     /expected cleared position and pressed buttons/,
   );
 });
@@ -762,7 +765,7 @@ test("unavailable tauri.execute rejects before a handshake or cleanup attempt", 
   await register(browser);
 
   await assert.rejects(
-    browser.call("glazePerformNativeInput", request),
+    browser.call("glazePerformNativePointer", request),
     /browser\.tauri\.execute is unavailable/,
   );
   assert.deepEqual(browser.invokeCalls, []);

@@ -239,8 +239,8 @@ export const QUARANTINE: readonly string[] = [];
  * backends.
  */
 export const EXPLICIT_ONLY_SPECS = [
-  "specs/editor/creation/native-input.delivery.gate.e2e.ts",
-  "specs/editor/creation/native-input.gate.e2e.ts",
+  "specs/editor/creation/native-pointer.delivery.gate.e2e.ts",
+  "specs/editor/creation/native-pointer.gate.e2e.ts",
 ] as const satisfies readonly string[];
 
 const SPEC_GLOB_SUFFIX = "**/*.e2e.ts";

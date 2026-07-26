@@ -44,7 +44,7 @@ async fn release_all<R: Runtime>(
 
 #[must_use]
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
-    Builder::new("glaze-e2e-input")
+    Builder::new("glaze-e2e-native-pointer")
         .setup(|app, _api| {
             app.manage(macos::ExecutorRegistry::<R>::default());
             Ok(())
