@@ -21,9 +21,12 @@ import {
   currentTarget,
   IOS_TARGET,
   MACOS_TARGET,
+  requireWebAppArtifact,
   setActiveTarget,
   supportsCapability,
   WEB_TARGET,
+  webAppArtifactPath,
+  webAppBuildOutputPath,
   targetById,
   type E2ETarget,
 } from "../../../../harness/core/runtime/target.ts";
@@ -31,6 +34,17 @@ import {
   testAutomationProfile,
   testExecution,
 } from "../../../support/executionTestUtils.ts";
+
+function artifactStat(kind: "file" | "directory") {
+  return {
+    isFile: () => kind === "file",
+    isDirectory: () => kind === "directory",
+  };
+}
+
+function fileSystemError(code: string): Error & { readonly code: string } {
+  return Object.assign(new Error(`filesystem ${code}`), { code });
+}
 
 // This MUST stay the first test in the file: no target has been configured yet
 // (importing the modules above does not register one), so currentTarget() is
@@ -100,6 +114,78 @@ test("setActiveTarget makes currentTarget resolve that exact frozen target", () 
 
   assert.equal(currentTarget(), MACOS_TARGET);
   assert.equal(Object.isFrozen(currentTarget()), true);
+});
+
+test("web build-output and entry-point paths have one canonical resolver", () => {
+  assert.equal(webAppBuildOutputPath(), resolve(repoRoot, "apps/web/dist"));
+  assert.equal(
+    webAppArtifactPath(),
+    resolve(webAppBuildOutputPath(), "index.html"),
+  );
+});
+
+test("requireWebAppArtifact accepts a regular index.html file", () => {
+  const expected = webAppArtifactPath();
+  const probed: string[] = [];
+
+  assert.equal(
+    requireWebAppArtifact({
+      stat: (candidate) => {
+        probed.push(candidate);
+        return artifactStat("file");
+      },
+    }),
+    expected,
+  );
+  assert.deepEqual(probed, [expected]);
+});
+
+test("requireWebAppArtifact rejects a directory named index.html with an actionable kind error", () => {
+  const expected = webAppArtifactPath();
+
+  assert.throws(
+    () =>
+      requireWebAppArtifact({
+        stat: () => artifactStat("directory"),
+      }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.match(error.message, new RegExp(expected.replaceAll(".", "\\.")));
+      assert.match(error.message, /regular file/);
+      assert.match(error.message, /pnpm e2e:build:web/);
+      return true;
+    },
+  );
+});
+
+test("requireWebAppArtifact translates only missing-path stat errors", () => {
+  const expected = webAppArtifactPath();
+  const denied = fileSystemError("EACCES");
+
+  assert.throws(
+    () =>
+      requireWebAppArtifact({
+        stat: () => {
+          throw fileSystemError("ENOENT");
+        },
+      }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.match(error.message, new RegExp(expected.replaceAll(".", "\\.")));
+      assert.match(error.message, /not found/);
+      assert.match(error.message, /pnpm e2e:build:web/);
+      return true;
+    },
+  );
+  assert.throws(
+    () =>
+      requireWebAppArtifact({
+        stat: () => {
+          throw denied;
+        },
+      }),
+    (error: unknown) => error === denied,
+  );
 });
 
 test("config and runtime share the same canonical frozen target", () => {
@@ -397,7 +483,7 @@ test("web WDIO config binds the built app to a fixed Chromium window", async () 
       folders: [
         {
           mount: "/",
-          path: resolve(repoRoot, "apps/web/dist"),
+          path: webAppBuildOutputPath(),
         },
       ],
       port: 4173,
