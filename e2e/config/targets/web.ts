@@ -1,17 +1,16 @@
-import { resolve } from "node:path";
-
 import type { StaticServerOptions } from "@wdio/static-server-service";
 
 import {
   configureTarget,
   WEB_TARGET,
+  webAppBuildOutputPath,
 } from "../../harness/core/runtime/target.ts";
 import { configureExecution } from "../../harness/core/runtime/execution.ts";
 import {
   configureAutomationProfile,
   WEB_CHROMIUM_PROFILE,
 } from "../../harness/core/runtime/automationProfile.ts";
-import { createWdioConfig, repoRoot } from "../createWdioConfig.ts";
+import { createWdioConfig } from "../createWdioConfig.ts";
 import {
   createExecutionContext,
   createTargetExecutionProfile,
@@ -48,7 +47,7 @@ const staticServerOptions = {
   folders: [
     {
       mount: "/",
-      path: resolve(repoRoot, "apps/web/dist"),
+      path: webAppBuildOutputPath(),
     },
   ],
   port: 4173,

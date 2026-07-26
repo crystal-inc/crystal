@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -245,6 +245,108 @@ export function currentTarget(): Readonly<E2ETarget> {
 const E2E_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const REPO_ROOT = resolve(E2E_ROOT, "..");
 
+const WEB_APP_BUILD_OUTPUT = "apps/web/dist";
+const WEB_APP_BUILD_SCRIPT = "pnpm e2e:build:web";
+
+export interface ArtifactStat {
+  readonly isFile: () => boolean;
+  readonly isDirectory: () => boolean;
+}
+
+export type ArtifactStatProbe = (path: string) => ArtifactStat;
+
+export interface ArtifactValidationOptions {
+  /** Stat probe; injected in tests. Defaults to the real filesystem. */
+  readonly stat?: ArtifactStatProbe;
+}
+
+type ExpectedArtifactKind = "file" | "directory";
+
+const DEFAULT_ARTIFACT_STAT: ArtifactStatProbe = (path) => statSync(path);
+
+function isMissingArtifactError(error: unknown): boolean {
+  if (!(error instanceof Error) || !("code" in error)) return false;
+  return error.code === "ENOENT" || error.code === "ENOTDIR";
+}
+
+function actualArtifactKind(stat: ArtifactStat): string {
+  if (stat.isFile()) return "regular file";
+  if (stat.isDirectory()) return "directory";
+  return "other filesystem entry";
+}
+
+interface RequireArtifactKindOptions {
+  readonly path: string;
+  readonly expectedKind: ExpectedArtifactKind;
+  readonly expectedKindLabel: string;
+  readonly artifactLabel: string;
+  readonly buildScript: string;
+  readonly runTargetId: string;
+  readonly stat: ArtifactStatProbe;
+}
+
+function requireArtifactKind({
+  path,
+  expectedKind,
+  expectedKindLabel,
+  artifactLabel,
+  buildScript,
+  runTargetId,
+  stat,
+}: RequireArtifactKindOptions): string {
+  let artifactStat: ArtifactStat;
+  try {
+    artifactStat = stat(path);
+  } catch (error) {
+    if (!isMissingArtifactError(error)) throw error;
+    throw new Error(
+      `${artifactLabel} was not found at ${path}. Build it first with \`${buildScript}\` before starting the ${runTargetId} e2e run.`,
+    );
+  }
+
+  const matchesExpectedKind =
+    expectedKind === "file"
+      ? artifactStat.isFile()
+      : artifactStat.isDirectory();
+  if (!matchesExpectedKind) {
+    throw new Error(
+      `${artifactLabel} at ${path} must be a ${expectedKindLabel}, but found a ${actualArtifactKind(artifactStat)}. Remove the invalid artifact and rebuild it with \`${buildScript}\` before starting the ${runTargetId} e2e run.`,
+    );
+  }
+  return path;
+}
+
+/** Resolve the canonical web build-output directory. */
+export function webAppBuildOutputPath(): string {
+  return resolve(REPO_ROOT, WEB_APP_BUILD_OUTPUT);
+}
+
+/** Resolve the canonical built web entry point without touching the filesystem. */
+export function webAppArtifactPath(): string {
+  return resolve(webAppBuildOutputPath(), "index.html");
+}
+
+export type RequireWebAppArtifactOptions = ArtifactValidationOptions;
+
+/**
+ * Resolve and validate the canonical built web entry point before WDIO starts
+ * its static server.
+ */
+export function requireWebAppArtifact({
+  stat = DEFAULT_ARTIFACT_STAT,
+}: RequireWebAppArtifactOptions = {}): string {
+  const path = webAppArtifactPath();
+  return requireArtifactKind({
+    path,
+    expectedKind: "file",
+    expectedKindLabel: "regular file",
+    artifactLabel: `Built web app for target ${JSON.stringify(WEB_TARGET.id)}`,
+    buildScript: WEB_APP_BUILD_SCRIPT,
+    runTargetId: WEB_TARGET.id,
+    stat,
+  });
+}
+
 /** Which build the app-path resolves — the config passes this deliberately. */
 export type BuildMode = "debug" | "release";
 
@@ -299,6 +401,15 @@ const PACKAGED_APP_BUILD_SCRIPT: Record<PackagedNativeTargetId, string> = {
   "android-emulator": "pnpm e2e:build:android",
 };
 
+const PACKAGED_APP_ARTIFACT_KIND: Record<
+  PackagedNativeTargetId,
+  ExpectedArtifactKind
+> = {
+  "macos-metal": "directory",
+  "ios-simulator": "directory",
+  "android-emulator": "file",
+};
+
 export function isPackagedNativeTarget(
   target: Readonly<E2ETarget>,
 ): target is Readonly<E2ETarget> & { id: PackagedNativeTargetId } {
@@ -343,10 +454,8 @@ export function packagedMacosExecutablePath(
   );
 }
 
-export interface RequirePackagedAppOptions extends PackagedAppPathOptions {
-  /** Existence probe; injected in tests. Defaults to a real filesystem check. */
-  readonly exists?: (path: string) => boolean;
-}
+export type RequirePackagedAppOptions = PackagedAppPathOptions &
+  ArtifactValidationOptions;
 
 /**
  * Resolve the packaged app path AND fail fast when the artifact is absent on
@@ -357,17 +466,22 @@ export interface RequirePackagedAppOptions extends PackagedAppPathOptions {
  */
 export function requirePackagedApp(
   target: Readonly<E2ETarget>,
-  { mode, exists = existsSync }: RequirePackagedAppOptions,
+  { mode, stat = DEFAULT_ARTIFACT_STAT }: RequirePackagedAppOptions,
 ): string {
   if (!isPackagedNativeTarget(target)) {
     // Delegates the canonical "no packaged bundle" throw (e.g. web).
     return packagedAppPath(target, { mode });
   }
   const path = packagedAppPath(target, { mode });
-  if (!exists(path)) {
-    throw new Error(
-      `Packaged ${target.os} app for target ${JSON.stringify(target.id)} was not found at ${path}. Build it first with \`${PACKAGED_APP_BUILD_SCRIPT[target.id]}\` before starting the ${target.id} e2e run.`,
-    );
-  }
-  return path;
+  const expectedKind = PACKAGED_APP_ARTIFACT_KIND[target.id];
+  return requireArtifactKind({
+    path,
+    expectedKind,
+    expectedKindLabel:
+      expectedKind === "file" ? "regular file" : "directory bundle",
+    artifactLabel: `Packaged ${target.os} app for target ${JSON.stringify(target.id)}`,
+    buildScript: PACKAGED_APP_BUILD_SCRIPT[target.id],
+    runTargetId: target.id,
+    stat,
+  });
 }

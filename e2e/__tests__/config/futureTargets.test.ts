@@ -206,7 +206,12 @@ test("packagedAppPath rejects a target that has no packaged bundle (web)", () =>
 test("requirePackagedApp fails fast naming the path and the build script when the binary is absent", () => {
   assert.throws(
     () =>
-      requirePackagedApp(MACOS_TARGET, { mode: "debug", exists: () => false }),
+      requirePackagedApp(MACOS_TARGET, {
+        mode: "debug",
+        stat: () => {
+          throw Object.assign(new Error("missing"), { code: "ENOENT" });
+        },
+      }),
     (error: unknown) => {
       assert.ok(error instanceof Error);
       assert.match(error.message, /glaze\.app/);
@@ -219,7 +224,9 @@ test("requirePackagedApp fails fast naming the path and the build script when th
     () =>
       requirePackagedApp(ANDROID_TARGET, {
         mode: "debug",
-        exists: () => false,
+        stat: () => {
+          throw Object.assign(new Error("missing"), { code: "ENOENT" });
+        },
       }),
     /e2e:build:android/,
   );
@@ -229,9 +236,12 @@ test("requirePackagedApp returns the resolved build-output path when the binary 
   const probed: string[] = [];
   const path = requirePackagedApp(IOS_TARGET, {
     mode: "debug",
-    exists: (candidate) => {
+    stat: (candidate) => {
       probed.push(candidate);
-      return true;
+      return {
+        isFile: () => false,
+        isDirectory: () => true,
+      };
     },
   });
   assert.equal(path, packagedAppPath(IOS_TARGET, { mode: "debug" }));
