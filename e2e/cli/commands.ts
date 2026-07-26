@@ -28,6 +28,20 @@ export interface E2ECommandPlan {
   readonly runners: readonly ChildCommand[];
 }
 
+export interface PlannedProfileCommand {
+  readonly profileId: AutomationProfileId;
+  readonly command?: ChildCommand;
+}
+
+/**
+ * Serializable orchestration metadata derived from the same execution
+ * partitions as `runners`. The Task 8 command-plan contract remains unchanged;
+ * callers that need empty-partition reporting opt into this richer view.
+ */
+export interface E2EOrchestrationPlan extends E2ECommandPlan {
+  readonly profiles: readonly PlannedProfileCommand[];
+}
+
 type CommandEnvironment = Readonly<Record<string, string | undefined>>;
 
 export interface CommandPlanRuntime {
@@ -99,10 +113,10 @@ function selectionArgs(
     : [...selection, "--mochaOpts.grep", options.grep];
 }
 
-export function compileE2ECommandPlan(
+export function compileE2EOrchestrationPlan(
   options: E2ECliOptions,
   { env = process.env, execPath = process.execPath }: CommandPlanRuntime = {},
-): E2ECommandPlan {
+): E2EOrchestrationPlan {
   const target = options.target === "web" ? WEB_TARGET : MACOS_TARGET;
   const concreteSpecs = resolveSpecSelection(options.selection, target);
   const executionPlan = createTargetExecutionPlan({
@@ -120,28 +134,37 @@ export function compileE2ECommandPlan(
   const scope = options.profile.mode === "auto" ? "owned" : "eligible";
   const wdioCli = resolve(e2eRoot, "node_modules/@wdio/cli/bin/wdio.js");
 
-  const runners = executionPlan.partitions
-    .filter(({ concreteSpecs: partitionSpecs }) => partitionSpecs.length > 0)
-    .map(({ profile }): ChildCommand => {
+  const profiles = executionPlan.partitions.map(
+    ({ profile, concreteSpecs: partitionSpecs }): PlannedProfileCommand => {
+      if (partitionSpecs.length === 0) {
+        return { profileId: profile.id };
+      }
       if (!isRunnableAutomationProfileId(profile.id)) {
         throw new Error(
           `No E2E runner configuration is registered for automation profile ${JSON.stringify(profile.id)}`,
         );
       }
       return {
-        label: `Run ${profile.id}`,
-        executable: execPath,
-        args: [
-          wdioCli,
-          "run",
-          RUNNER_CONFIG[profile.id],
-          ...selectedArgs,
-          "--glaze-profile-scope",
-          scope,
-        ],
-        cwd: e2eRoot,
+        profileId: profile.id,
+        command: {
+          label: `Run ${profile.id}`,
+          executable: execPath,
+          args: [
+            wdioCli,
+            "run",
+            RUNNER_CONFIG[profile.id],
+            ...selectedArgs,
+            "--glaze-profile-scope",
+            scope,
+          ],
+          cwd: e2eRoot,
+        },
       };
-    });
+    },
+  );
+  const runners = profiles.flatMap(({ command }) =>
+    command === undefined ? [] : [command],
+  );
 
   const build = options.build
     ? {
@@ -156,6 +179,18 @@ export function compileE2ECommandPlan(
       }
     : undefined;
 
+  return {
+    ...(build === undefined ? {} : { build }),
+    runners,
+    profiles,
+  };
+}
+
+export function compileE2ECommandPlan(
+  options: E2ECliOptions,
+  runtime: CommandPlanRuntime = {},
+): E2ECommandPlan {
+  const { build, runners } = compileE2EOrchestrationPlan(options, runtime);
   return {
     ...(build === undefined ? {} : { build }),
     runners,
