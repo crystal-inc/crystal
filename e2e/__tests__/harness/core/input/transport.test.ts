@@ -300,7 +300,16 @@ test("Mac2 lowers a modifier click into ordered real-action ticks without pointe
           {
             type: "pointer",
             id: "glaze-mouse",
-            actions: [{ type: "pointerDown", button: 0 }],
+            actions: [
+              {
+                type: "pointerMove",
+                origin: "viewport",
+                x: 10,
+                y: 20,
+                duration: 0,
+              },
+              { type: "pointerDown", button: 0 },
+            ],
           },
         ],
       ],
@@ -310,7 +319,16 @@ test("Mac2 lowers a modifier click into ordered real-action ticks without pointe
           {
             type: "pointer",
             id: "glaze-mouse",
-            actions: [{ type: "pointerUp", button: 0 }],
+            actions: [
+              {
+                type: "pointerMove",
+                origin: "viewport",
+                x: 10,
+                y: 20,
+                duration: 0,
+              },
+              { type: "pointerUp", button: 0 },
+            ],
           },
         ],
       ],
@@ -669,7 +687,16 @@ test("Mac2 keeps move durations in actions and lowers long-press waits plus imme
           duration: 120,
         },
       ],
-      [{ type: "pointerDown", button: 0 }],
+      [
+        {
+          type: "pointerMove",
+          origin: "viewport",
+          x: 10,
+          y: 20,
+          duration: 0,
+        },
+        { type: "pointerDown", button: 0 },
+      ],
       [
         {
           type: "pointerMove",
@@ -679,7 +706,16 @@ test("Mac2 keeps move durations in actions and lowers long-press waits plus imme
           duration: 240,
         },
       ],
-      [{ type: "pointerUp", button: 0 }],
+      [
+        {
+          type: "pointerMove",
+          origin: "viewport",
+          x: 30,
+          y: 40,
+          duration: 0,
+        },
+        { type: "pointerUp", button: 0 },
+      ],
     ],
   );
   assert.equal(
@@ -704,6 +740,71 @@ test("Mac2 keeps move durations in actions and lowers long-press waits plus imme
     calls.filter((call) => Array.isArray(call) && call[0] !== "perform"),
     [["pause", 400], ["pause", 50], ["release"]],
   );
+});
+
+test("Mac2 rejects a pointer button without a prior canonical pointer position before driver access", async () => {
+  const program = createInputProgram("button-without-position", [
+    inputTick([pointerDown("left")]),
+    inputTick([pointerUp("left")]),
+  ]);
+  const calls: string[] = [];
+  const transport = createInputProgramTransport(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    program,
+    browserDriver({
+      async performActions() {
+        calls.push("perform");
+      },
+      async pause() {
+        calls.push("pause");
+      },
+      async releaseActions() {
+        calls.push("release");
+      },
+    }),
+  );
+
+  await assert.rejects(
+    transport.perform(program),
+    /Mac2 pointer button.*prior pointerMove/i,
+  );
+  assert.deepEqual(calls, []);
+});
+
+test("Mac2 releases exactly once when a primed pointer button call fails", async () => {
+  const primary = new Error("primed pointerDown failed");
+  const program = createInputProgram("primed-button-failure", [
+    inputTick([pointerMove(viewportPoint(10, 20))]),
+    inputTick([pointerDown("left")]),
+    inputTick([pointerUp("left")]),
+  ]);
+  const calls: string[] = [];
+  let performCalls = 0;
+  const transport = createInputProgramTransport(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    program,
+    browserDriver({
+      async performActions() {
+        performCalls += 1;
+        calls.push(`perform:${performCalls}`);
+        if (performCalls === 2) throw primary;
+      },
+      async pause() {
+        calls.push("pause");
+      },
+      async releaseActions() {
+        calls.push("release");
+      },
+    }),
+  );
+
+  await assert.rejects(
+    transport.perform(program),
+    (error: unknown) => error === primary,
+  );
+  assert.deepEqual(calls, ["perform:1", "perform:2", "release"]);
 });
 
 test("embedded macOS sends one encoded pointer program and leaves timing and cleanup to the native service", async () => {

@@ -7,6 +7,7 @@ import {
   encodeW3cInputProgram,
   type W3cInputSource,
   type W3cPauseAction,
+  type W3cPointerInputSource,
 } from "../encoding/w3c.ts";
 import type { InputAction, InputProgram, InputTick } from "../program.ts";
 
@@ -18,6 +19,15 @@ interface SourceCursor {
 interface Mac2InputStep {
   readonly sources: readonly W3cInputSource[];
   readonly waitDurationMs: number;
+}
+
+interface Mac2PointerPosition {
+  readonly x: number;
+  readonly y: number;
+}
+
+interface Mac2PointerState {
+  position: Mac2PointerPosition | null;
 }
 
 function sourceDevice(source: W3cInputSource): InputAction["device"] {
@@ -103,6 +113,54 @@ function consumeCanonicalDurationPadding(
   }
 }
 
+function primePointerButtonSource(
+  source: W3cPointerInputSource,
+  pointerState: Mac2PointerState,
+): W3cPointerInputSource {
+  const [action] = source.actions;
+  if (action === undefined || source.actions.length !== 1) {
+    throw new Error("A lowered Mac2 pointer source must contain one action");
+  }
+  if (action.type === "pointerMove") {
+    pointerState.position = { x: action.x, y: action.y };
+    return source;
+  }
+  if (action.type === "pause") {
+    throw new Error("Mac2 pointer source cannot contain padding pause");
+  }
+
+  const position = pointerState.position;
+  if (position === null) {
+    throw new Error(
+      `Mac2 pointer button ${action.type} requires a prior pointerMove position`,
+    );
+  }
+  return {
+    ...source,
+    actions: [
+      {
+        type: "pointerMove",
+        origin: "viewport",
+        x: position.x,
+        y: position.y,
+        duration: 0,
+      },
+      action,
+    ],
+  };
+}
+
+function primePointerButtonActions(
+  sources: readonly W3cInputSource[],
+  pointerState: Mac2PointerState,
+): readonly W3cInputSource[] {
+  return sources.map((source) =>
+    source.type === "pointer"
+      ? primePointerButtonSource(source, pointerState)
+      : source,
+  );
+}
+
 /**
  * Mac2/WDA rejects pointer sources whose tick alignment starts with `pause`.
  * Keep the canonical encoding as the source of action values, then submit only
@@ -114,6 +172,7 @@ export function lowerMac2InputProgram(
   const cursors: SourceCursor[] = encodeW3cInputProgram(program).map(
     (source) => ({ source, index: 0 }),
   );
+  const pointerState: Mac2PointerState = { position: null };
   const steps: Mac2InputStep[] = [];
 
   for (const tick of program.ticks) {
@@ -129,7 +188,7 @@ export function lowerMac2InputProgram(
       consumeCanonicalDurationPadding(cursors, tick.durationMs);
     }
     steps.push({
-      sources,
+      sources: primePointerButtonActions(sources, pointerState),
       waitDurationMs:
         tick.actions.length === 0 || immediateDuration ? tick.durationMs : 0,
     });
