@@ -1,0 +1,1060 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildTextListDocFragment,
+  createNode,
+  textFragmentToPmJson,
+} from '../../src/nodes';
+import { createStandaloneSceneGraph } from '../../src/testing';
+import {
+  canonicalizeNativeSceneSnapshot,
+  decodeNativeSceneSnapshot,
+  encodeNativeSceneSnapshot,
+  hashNativeSceneSnapshot,
+} from '../../src/serialization';
+
+function node(
+  type: Parameters<typeof createNode>[0],
+  id: string,
+  init?: Parameters<typeof createNode>[1],
+) {
+  const value = createNode(type, init);
+  value.id = id;
+  value.name = id;
+  return value;
+}
+
+interface MutableMarkedTextDoc {
+  content: [
+    {
+      attrs: { textAlign?: string };
+      content: [
+        {
+          marks: Array<{
+            type: string;
+            attrs: Record<string, unknown>;
+          }>;
+        },
+      ];
+    },
+  ];
+}
+
+describe('NativeSceneSnapshotV1', () => {
+  it('encodes and decodes an empty graph', () => {
+    const graph = createStandaloneSceneGraph();
+    const snapshot = encodeNativeSceneSnapshot(graph, []);
+
+    expect(snapshot).toEqual({ schemaVersion: 1, nodes: [], rootIds: [] });
+    expect(hashNativeSceneSnapshot(snapshot)).toMatch(/^sha256:[a-f0-9]{64}$/);
+    expect([...decodeNativeSceneSnapshot(snapshot).getAllNodes()]).toEqual([]);
+  });
+
+  it('preserves explicit multi-root order and nested fractional-index order', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(node('frame', 'a'));
+    graph.addNode(node('frame', 'b'), null, 0);
+    graph.addNode(node('rect', 'late'), 'a');
+    graph.addNode(node('ellipse', 'early'), 'a', 0);
+
+    const snapshot = encodeNativeSceneSnapshot(graph, ['a', 'b']);
+
+    expect(snapshot.nodes.map(({ id }) => id)).toEqual([
+      'a',
+      'early',
+      'late',
+      'b',
+    ]);
+    const decoded = decodeNativeSceneSnapshot(snapshot);
+    expect(decoded.getRootIds()).toEqual(['a', 'b']);
+    expect(decoded.getChildIds('a')).toEqual(['early', 'late']);
+    expect(
+      decoded.getChildEntries('a').every(({ index }) => index.length > 0),
+    ).toBe(true);
+  });
+
+  it('round-trips every component used by the locked capability profile', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = node('frame', 'frame', {
+      transform: {
+        x: 10,
+        y: 20,
+        width: 640,
+        height: 480,
+        rotation: 15,
+        flipHorizontal: true,
+      },
+      appearance: { opacity: 0.75, blendMode: 'multiply' },
+      fills: {
+        fills: [
+          {
+            referenceId: 'fill-ref',
+            paint: {
+              type: 'linear-gradient',
+              stops: [
+                { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+                { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+              ],
+              angle: 45,
+              transform: [1, 0.1, 0.2, -0.1, 1, 0.3],
+            },
+            opacity: 0.8,
+            visible: true,
+            blendMode: 'screen',
+          },
+        ],
+      },
+      strokes: {
+        strokes: [
+          {
+            referenceId: 'stroke-ref',
+            paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+            width: 2,
+            opacity: 1,
+            position: 'inside',
+            visible: true,
+            blendMode: 'overlay',
+            dashPattern: [4, 2],
+            dashCap: 'round',
+            dashOffset: 1,
+          },
+        ],
+      },
+      effects: {
+        effects: [
+          {
+            referenceId: 'effect-ref',
+            type: 'dropShadow',
+            visible: true,
+            radius: 12,
+            spread: 2,
+            offset: { x: 2, y: 4 },
+            color: { r: 0, g: 0, b: 0, a: 0.25 },
+            blendMode: 'multiply',
+          },
+        ],
+      },
+      cornerRadius: { cornerRadius: [1, 2, 3, 4] },
+      cornerSmoothing: { cornerSmoothing: 0.4 },
+      children: {
+        clipContent: true,
+        layout: {
+          mode: 'horizontal',
+          primaryAxisAlign: 'space-between',
+          crossAxisAlign: 'center',
+          paddingTop: 8,
+          paddingRight: 9,
+          paddingBottom: 10,
+          paddingLeft: 11,
+          gap: 12,
+          itemReverseZIndex: false,
+          widthSizing: 'fixed',
+          heightSizing: 'hug',
+        },
+      },
+      constraints: { horizontal: 'stretch', vertical: 'center' },
+      layoutGrids: {
+        grids: [
+          {
+            pattern: 'columns',
+            visible: true,
+            color: { r: 1, g: 0, b: 0, a: 0.1 },
+            count: 12,
+            size: 48,
+            gutter: 16,
+            margin: 24,
+            alignment: 'stretch',
+          },
+        ],
+      },
+      component: { isComponent: true },
+      componentPropertyDefs: {
+        definitions: [
+          {
+            id: 'def-visible',
+            name: 'Visible',
+            type: 'boolean',
+            defaultValue: true,
+          },
+          {
+            id: 'def-text',
+            name: 'Text',
+            type: 'text',
+            defaultValue: 'Frame',
+          },
+        ],
+      },
+      componentPropertyRefs: { visible: 'def-visible' },
+      valueSources: {
+        sources: { 'fills.fill-ref.color': { source: '{brand.primary}' } },
+      },
+      variableModeOverrides: { overrides: { theme: 'dark' } },
+      exportSettings: {
+        settings: [
+          { format: 'png', scale: 2, suffix: '@2x', contentsOnly: true },
+        ],
+      },
+    });
+    graph.addNode(frame);
+    graph.addNode(
+      node('image', 'image', {
+        image: {
+          src: 'sha256:image-bytes',
+          fit: 'tile',
+          adjustments: {
+            exposure: 0.1,
+            contrast: -0.2,
+            saturation: 0.3,
+            temperature: -0.4,
+            tint: 0.5,
+            highlights: -0.6,
+            shadows: 0.7,
+          },
+          cropTransform: [1, 0, 0, 0, 1, 0],
+          tileScale: 1.5,
+        },
+        layoutChild: {
+          sizingAlongPrimary: 'fill',
+          sizingAlongCross: 'fixed',
+          isAbsolute: false,
+          primaryGrow: 1,
+          minWidth: 20,
+          maxWidth: 400,
+          minHeight: 10,
+          maxHeight: 300,
+        },
+      }),
+      'frame',
+    );
+    graph.addNode(
+      node('path', 'path', {
+        points: {
+          points: [
+            [0, 0],
+            [10, 20],
+          ],
+        },
+        arrowheads: {
+          startArrowhead: 'circle',
+          endArrowhead: 'arrow',
+        },
+        path: {
+          fillRule: 'evenodd',
+          subPaths: [
+            {
+              closed: true,
+              vertices: [
+                {
+                  x: 0,
+                  y: 0,
+                  handleIn: null,
+                  handleOut: { x: 5, y: 0 },
+                  vertexType: 'disconnected',
+                },
+                {
+                  x: 10,
+                  y: 10,
+                  handleIn: { x: 5, y: 10 },
+                  handleOut: null,
+                  vertexType: 'asymmetric',
+                },
+              ],
+            },
+          ],
+        },
+      }),
+      'frame',
+    );
+
+    const snapshot = encodeNativeSceneSnapshot(graph, ['frame']);
+    const decoded = decodeNativeSceneSnapshot(snapshot);
+
+    expect(encodeNativeSceneSnapshot(decoded, ['frame'])).toEqual(snapshot);
+    expect(decoded.getNode('image')?.components.image?.src).toBe(
+      'sha256:image-bytes',
+    );
+    expect(decoded.getNode('path')?.components.path?.fillRule).toBe('evenodd');
+  });
+
+  it.each([
+    ['variant', ['set', 'variant', 'bound-child']],
+    ['bound-child', ['bound-child', 'set', 'variant']],
+  ] as const)(
+    'includes only the component-property definition owner when selecting %s directly',
+    (selectedId, expectedIds) => {
+      const graph = createStandaloneSceneGraph();
+      graph.addNode(
+        node('frame', 'set', {
+          component: { isComponent: true },
+          componentSet: { defaultVariantId: 'variant' },
+          componentPropertyDefs: {
+            definitions: [
+              {
+                id: 'visible',
+                name: 'Visible',
+                type: 'boolean',
+                defaultValue: true,
+              },
+            ],
+          },
+        }),
+      );
+      graph.addNode(
+        node('frame', 'variant', { component: { isComponent: true } }),
+        'set',
+      );
+      graph.addNode(
+        node('rect', 'bound-child', {
+          componentPropertyRefs: { visible: 'visible' },
+        }),
+        'variant',
+      );
+      graph.addNode(node('frame', 'unrelated'));
+
+      const snapshot = encodeNativeSceneSnapshot(graph, [selectedId]);
+
+      expect(snapshot.nodes.map(({ id }) => id)).toEqual(expectedIds);
+      expect(
+        encodeNativeSceneSnapshot(
+          decodeNativeSceneSnapshot(snapshot),
+          snapshot.rootIds,
+        ),
+      ).toEqual(snapshot);
+    },
+  );
+
+  it('re-encodes every direct selected-root role after decoding', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(node('rect', 'ordinary'));
+    graph.addNode(
+      node('frame', 'set', {
+        component: { isComponent: true },
+        componentSet: { defaultVariantId: 'variant' },
+        componentPropertyDefs: {
+          definitions: [
+            {
+              id: 'set-visible',
+              name: 'Visible',
+              type: 'boolean',
+              defaultValue: true,
+            },
+          ],
+        },
+      }),
+    );
+    graph.addNode(
+      node('frame', 'variant', { component: { isComponent: true } }),
+      'set',
+    );
+    graph.addNode(
+      node('rect', 'variant-bound', {
+        componentPropertyRefs: { visible: 'set-visible' },
+      }),
+      'variant',
+    );
+    graph.addNode(
+      node('frame', 'standalone', {
+        component: { isComponent: true },
+        componentPropertyDefs: {
+          definitions: [
+            {
+              id: 'standalone-visible',
+              name: 'Visible',
+              type: 'boolean',
+              defaultValue: true,
+            },
+          ],
+        },
+      }),
+    );
+    graph.addNode(
+      node('rect', 'standalone-bound', {
+        componentPropertyRefs: { visible: 'standalone-visible' },
+      }),
+      'standalone',
+    );
+    graph.addNode(
+      node('frame', 'instance', {
+        instance: { mainComponentId: 'set', activeVariantId: 'variant' },
+      }),
+    );
+
+    for (const selectedId of [
+      'ordinary',
+      'set',
+      'variant',
+      'variant-bound',
+      'standalone',
+      'standalone-bound',
+      'instance',
+    ]) {
+      const snapshot = encodeNativeSceneSnapshot(graph, [selectedId]);
+      expect(
+        encodeNativeSceneSnapshot(
+          decodeNativeSceneSnapshot(snapshot),
+          snapshot.rootIds,
+        ),
+      ).toEqual(snapshot);
+    }
+  });
+
+  it('round-trips a selected variant together with an instance using it', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      node('frame', 'set', {
+        component: { isComponent: true },
+        componentSet: { defaultVariantId: 'variant' },
+      }),
+    );
+    graph.addNode(
+      node('frame', 'other-variant', { component: { isComponent: true } }),
+      'set',
+    );
+    graph.addNode(
+      node('frame', 'variant', { component: { isComponent: true } }),
+      'set',
+    );
+    graph.addNode(
+      node('frame', 'instance', {
+        instance: { mainComponentId: 'set', activeVariantId: 'variant' },
+      }),
+    );
+
+    const snapshot = encodeNativeSceneSnapshot(graph, ['variant', 'instance']);
+
+    expect(snapshot.rootIds).toEqual(['variant', 'instance']);
+    expect(snapshot.nodes.map(({ id }) => id)).toEqual([
+      'set',
+      'other-variant',
+      'variant',
+      'instance',
+    ]);
+    expect(snapshot.nodes.find(({ id }) => id === 'variant')?.parentId).toBe(
+      'set',
+    );
+    const decoded = decodeNativeSceneSnapshot(snapshot);
+    expect(decoded.getChildIds('set')).toEqual(['other-variant', 'variant']);
+    expect(encodeNativeSceneSnapshot(decoded, snapshot.rootIds)).toEqual(
+      snapshot,
+    );
+  });
+
+  it('preserves a selected variant nested inside an ancestor component dependency', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      node('frame', 'component', { component: { isComponent: true } }),
+    );
+    graph.addNode(
+      node('frame', 'set', {
+        component: { isComponent: true },
+        componentSet: { defaultVariantId: 'variant' },
+      }),
+      'component',
+    );
+    graph.addNode(
+      node('frame', 'other-variant', { component: { isComponent: true } }),
+      'set',
+    );
+    graph.addNode(
+      node('frame', 'variant', { component: { isComponent: true } }),
+      'set',
+    );
+    graph.addNode(
+      node('frame', 'component-instance', {
+        instance: {
+          mainComponentId: 'component',
+          activeVariantId: 'component',
+        },
+      }),
+    );
+    graph.addNode(
+      node('frame', 'set-instance', {
+        instance: { mainComponentId: 'set', activeVariantId: 'variant' },
+      }),
+    );
+    graph.addNode(node('frame', 'unrelated'));
+
+    const snapshot = encodeNativeSceneSnapshot(graph, [
+      'variant',
+      'component-instance',
+      'set-instance',
+    ]);
+
+    expect(snapshot.rootIds).toEqual([
+      'variant',
+      'component-instance',
+      'set-instance',
+    ]);
+    expect(snapshot.nodes.map(({ id }) => id)).toEqual([
+      'component',
+      'set',
+      'other-variant',
+      'variant',
+      'component-instance',
+      'set-instance',
+    ]);
+    expect(new Set(snapshot.nodes.map(({ id }) => id)).size).toBe(
+      snapshot.nodes.length,
+    );
+    expect(snapshot.nodes.some(({ id }) => id === 'unrelated')).toBe(false);
+    expect(snapshot.nodes.find(({ id }) => id === 'set')?.parentId).toBe(
+      'component',
+    );
+    expect(snapshot.nodes.find(({ id }) => id === 'variant')?.parentId).toBe(
+      'set',
+    );
+
+    const decoded = decodeNativeSceneSnapshot(snapshot);
+    expect(decoded.getParent('set')?.id).toBe('component');
+    expect(decoded.getParent('variant')?.id).toBe('set');
+    expect(decoded.getChildIds('set')).toEqual(['other-variant', 'variant']);
+    expect(encodeNativeSceneSnapshot(decoded, snapshot.rootIds)).toEqual(
+      snapshot,
+    );
+  });
+
+  it.each([
+    [
+      'variant before ordinary',
+      'ordinary before set',
+      ['variant', 'ordinary', 'component-instance'],
+      true,
+    ],
+    [
+      'variant before ordinary',
+      'ordinary after set',
+      ['variant', 'ordinary', 'component-instance'],
+      false,
+    ],
+    [
+      'ordinary before variant',
+      'ordinary before set',
+      ['ordinary', 'variant', 'component-instance'],
+      true,
+    ],
+    [
+      'ordinary before variant',
+      'ordinary after set',
+      ['ordinary', 'variant', 'component-instance'],
+      false,
+    ],
+  ] as const)(
+    'keeps selected roots detached with %s and %s',
+    (_rootOrder, _siblingPosition, rootIds, ordinaryBeforeSet) => {
+      const graph = createStandaloneSceneGraph();
+      graph.addNode(
+        node('frame', 'component', { component: { isComponent: true } }),
+      );
+      if (ordinaryBeforeSet)
+        graph.addNode(node('rect', 'ordinary'), 'component');
+      graph.addNode(
+        node('frame', 'set', {
+          component: { isComponent: true },
+          componentSet: { defaultVariantId: 'variant' },
+        }),
+        'component',
+      );
+      graph.addNode(
+        node('frame', 'other-variant', { component: { isComponent: true } }),
+        'set',
+      );
+      graph.addNode(
+        node('frame', 'variant', { component: { isComponent: true } }),
+        'set',
+      );
+      if (!ordinaryBeforeSet)
+        graph.addNode(node('rect', 'ordinary'), 'component');
+      graph.addNode(
+        node('frame', 'component-instance', {
+          instance: {
+            mainComponentId: 'component',
+            activeVariantId: 'component',
+          },
+        }),
+      );
+      graph.addNode(node('frame', 'unrelated'));
+
+      const snapshot = encodeNativeSceneSnapshot(graph, rootIds);
+
+      expect(snapshot.rootIds).toEqual(rootIds);
+      expect(snapshot.nodes.map(({ id }) => id)).toEqual(
+        rootIds[0] === 'variant'
+          ? [
+              'component',
+              'set',
+              'other-variant',
+              'variant',
+              'ordinary',
+              'component-instance',
+            ]
+          : [
+              'ordinary',
+              'component',
+              'set',
+              'other-variant',
+              'variant',
+              'component-instance',
+            ],
+      );
+      expect(new Set(snapshot.nodes.map(({ id }) => id)).size).toBe(
+        snapshot.nodes.length,
+      );
+      expect(snapshot.nodes.some(({ id }) => id === 'unrelated')).toBe(false);
+      expect(snapshot.nodes.find(({ id }) => id === 'ordinary')?.parentId).toBe(
+        null,
+      );
+      expect(snapshot.nodes.find(({ id }) => id === 'variant')?.parentId).toBe(
+        'set',
+      );
+
+      const decoded = decodeNativeSceneSnapshot(snapshot);
+      expect(decoded.getParent('ordinary')).toBeNull();
+      expect(decoded.getChildIds('component')).toEqual(['set']);
+      expect(decoded.getChildIds('set')).toEqual(['other-variant', 'variant']);
+      expect(encodeNativeSceneSnapshot(decoded, rootIds)).toEqual(snapshot);
+    },
+  );
+
+  it('rejects a selected component that falsely claims component-set membership', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      node('frame', 'set', {
+        component: { isComponent: true },
+        componentSet: { defaultVariantId: 'variant' },
+      }),
+    );
+    graph.addNode(
+      node('frame', 'variant', { component: { isComponent: true } }),
+      'set',
+    );
+    graph.addNode(
+      node('frame', 'instance', {
+        instance: { mainComponentId: 'set', activeVariantId: 'variant' },
+      }),
+    );
+    graph.addNode(
+      node('frame', 'impostor', { component: { isComponent: true } }),
+    );
+    const snapshot = JSON.parse(
+      JSON.stringify(
+        encodeNativeSceneSnapshot(graph, ['instance', 'impostor']),
+      ),
+    );
+    const byId = (id: string) =>
+      snapshot.nodes.find((candidate: { id: string }) => candidate.id === id);
+    byId('set').components.componentSet.defaultVariantId = 'impostor';
+    byId('instance').components.instance.activeVariantId = 'impostor';
+
+    expect(() => decodeNativeSceneSnapshot(snapshot)).toThrow(
+      /member|variant/i,
+    );
+  });
+
+  it('extracts and hydrates paragraphs, lists, and marks without aliasing text JSON', () => {
+    const graph = createStandaloneSceneGraph();
+    const text = node('text', 'text');
+    text.components.text!.doc = buildTextListDocFragment(
+      [
+        {
+          attrs: { textAlign: 'center' },
+          runs: [
+            {
+              text: 'Title',
+              marks: [{ type: 'fontWeight', attrs: { value: 700 } }],
+            },
+          ],
+        },
+        {
+          runs: [
+            {
+              text: 'Item',
+              marks: [{ type: 'color', attrs: { value: '#ff0000' } }],
+            },
+          ],
+        },
+      ],
+      [
+        { type: 'plain', level: 0 },
+        { type: 'unordered', level: 0 },
+      ],
+    );
+    graph.addNode(text);
+
+    const snapshot = encodeNativeSceneSnapshot(graph, ['text']);
+    const decoded = decodeNativeSceneSnapshot(snapshot);
+    const independentlyDecoded = decodeNativeSceneSnapshot(snapshot);
+    const decodedDoc = decoded.getNode('text')!.components.text!.doc;
+
+    expect(textFragmentToPmJson(decodedDoc)).toEqual(
+      snapshot.nodes[0]!.components.text!.doc,
+    );
+    expect(decodedDoc).not.toBe(text.components.text!.doc);
+    expect(decodedDoc).not.toBe(
+      independentlyDecoded.getNode('text')!.components.text!.doc,
+    );
+    decoded.getNode('text')!.components.transform.x = 999;
+    expect(canonicalizeNativeSceneSnapshot(snapshot)).not.toContain('999');
+  });
+
+  it.each([
+    [
+      'omitted default paragraph attrs',
+      (doc: MutableMarkedTextDoc) => {
+        delete doc.content[0].attrs.textAlign;
+      },
+    ],
+    [
+      'non-canonical mark order',
+      (doc: MutableMarkedTextDoc) => {
+        doc.content[0].content[0].marks.reverse();
+      },
+    ],
+    [
+      'duplicate marks',
+      (doc: MutableMarkedTextDoc) => {
+        const marks = doc.content[0].content[0].marks;
+        const firstMark = marks[0]!;
+        marks.push({ ...firstMark, attrs: { ...firstMark.attrs } });
+      },
+    ],
+  ])('rejects ProseMirror JSON with %s', (_label, mutate) => {
+    const graph = createStandaloneSceneGraph();
+    const text = node('text', 'text');
+    text.components.text!.doc = buildTextListDocFragment(
+      [
+        {
+          runs: [
+            {
+              text: 'Canonical',
+              marks: [
+                { type: 'color', attrs: { value: '#ff0000' } },
+                { type: 'fontWeight', attrs: { value: 700 } },
+              ],
+            },
+          ],
+        },
+      ],
+      [{ type: 'plain', level: 0 }],
+    );
+    graph.addNode(text);
+    const snapshot = JSON.parse(
+      JSON.stringify(encodeNativeSceneSnapshot(graph, ['text'])),
+    );
+    const doc = snapshot.nodes[0].components.text.doc;
+    expect(doc.content[0].content[0].marks).toHaveLength(2);
+    mutate(doc);
+
+    expect(() => decodeNativeSceneSnapshot(snapshot)).toThrow(/canonical/i);
+  });
+
+  it('includes child and referenced component-definition closure exactly once', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(node('frame', 'screen'));
+    graph.addNode(
+      node('frame', 'button-set', {
+        component: { isComponent: true },
+        componentSet: { defaultVariantId: 'button' },
+        componentPropertyDefs: {
+          definitions: [
+            {
+              id: 'icon-swap',
+              name: 'Icon',
+              type: 'instanceSwap',
+              defaultValue: 'default-icon-set',
+            },
+          ],
+        },
+      }),
+    );
+    graph.addNode(
+      node('frame', 'button', { component: { isComponent: true } }),
+      'button-set',
+    );
+    graph.addNode(node('rect', 'button-bg'), 'button');
+    graph.addNode(
+      node('frame', 'instance', {
+        instance: {
+          mainComponentId: 'button-set',
+          activeVariantId: 'button',
+        },
+        componentProperties: { values: { 'icon-swap': 'swapped-icon-set' } },
+      }),
+      'screen',
+    );
+    graph.addNode(
+      node('frame', 'default-icon-set', {
+        component: { isComponent: true },
+        componentSet: { defaultVariantId: 'default-icon' },
+      }),
+    );
+    graph.addNode(
+      node('frame', 'default-icon', { component: { isComponent: true } }),
+      'default-icon-set',
+    );
+    graph.addNode(
+      node('frame', 'swapped-icon-set', {
+        component: { isComponent: true },
+        componentSet: { defaultVariantId: 'swapped-icon' },
+      }),
+    );
+    graph.addNode(
+      node('frame', 'swapped-icon', { component: { isComponent: true } }),
+      'swapped-icon-set',
+    );
+
+    const snapshot = encodeNativeSceneSnapshot(graph, ['screen']);
+
+    expect(snapshot.rootIds).toEqual(['screen']);
+    expect(snapshot.nodes.map(({ id }) => id)).toEqual([
+      'screen',
+      'instance',
+      'button-set',
+      'button',
+      'button-bg',
+      'default-icon-set',
+      'default-icon',
+      'swapped-icon-set',
+      'swapped-icon',
+    ]);
+    expect(new Set(snapshot.nodes.map(({ id }) => id)).size).toBe(
+      snapshot.nodes.length,
+    );
+    expect(
+      snapshot.nodes.find(({ id }) => id === 'button-set')?.parentId,
+    ).toBeNull();
+  });
+
+  it('rejects detached ancestors and siblings outside the exact encoded dependency closure', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(node('frame', 'screen'));
+    graph.addNode(
+      node('frame', 'instance', {
+        instance: { mainComponentId: 'set', activeVariantId: 'variant' },
+      }),
+      'screen',
+    );
+    graph.addNode(
+      node('frame', 'set', {
+        component: { isComponent: true },
+        componentSet: { defaultVariantId: 'variant' },
+      }),
+    );
+    graph.addNode(
+      node('frame', 'variant', { component: { isComponent: true } }),
+      'set',
+    );
+
+    const snapshot = JSON.parse(
+      JSON.stringify(encodeNativeSceneSnapshot(graph, ['screen'])),
+    );
+    const setIndex = snapshot.nodes.findIndex(
+      ({ id }: { id: string }) => id === 'set',
+    );
+    snapshot.nodes[setIndex].parentId = 'extra-ancestor';
+    snapshot.nodes.splice(setIndex, 0, {
+      ...snapshot.nodes[0],
+      id: 'extra-ancestor',
+      name: 'extra-ancestor',
+      parentId: null,
+      components: node('frame', 'extra-ancestor').components,
+    });
+    snapshot.nodes.push({
+      ...snapshot.nodes[0],
+      id: 'extra-sibling',
+      name: 'extra-sibling',
+      parentId: 'extra-ancestor',
+      components: node('rect', 'extra-sibling').components,
+    });
+
+    expect(() => decodeNativeSceneSnapshot(snapshot)).toThrow(
+      /closure|unreferenced/i,
+    );
+  });
+
+  it('accepts instance values for variant axes derived from component child names', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      node('frame', 'set', {
+        component: { isComponent: true },
+        componentSet: { defaultVariantId: 'small' },
+      }),
+    );
+    graph.addNode(
+      node('frame', 'small', { component: { isComponent: true } }),
+      'set',
+    );
+    graph.getNode('small')!.name = 'Size=Small';
+    graph.addNode(
+      node('frame', 'large', { component: { isComponent: true } }),
+      'set',
+    );
+    graph.getNode('large')!.name = 'Size=Large';
+    graph.addNode(
+      node('frame', 'instance', {
+        instance: { mainComponentId: 'set', activeVariantId: 'large' },
+        componentProperties: { values: { 'variant:Size': 'Large' } },
+      }),
+    );
+
+    const snapshot = encodeNativeSceneSnapshot(graph, ['instance']);
+    expect(
+      encodeNativeSceneSnapshot(
+        decodeNativeSceneSnapshot(snapshot),
+        snapshot.rootIds,
+      ),
+    ).toEqual(snapshot);
+  });
+
+  it.each([
+    ['unknown version', { schemaVersion: 2, nodes: [], rootIds: [] }],
+    [
+      'duplicate id',
+      {
+        schemaVersion: 1,
+        rootIds: ['a'],
+        nodes: [
+          {
+            id: 'a',
+            type: 'rect',
+            name: 'a',
+            parentId: null,
+            components: node('rect', 'x').components,
+          },
+          {
+            id: 'a',
+            type: 'rect',
+            name: 'a',
+            parentId: null,
+            components: node('rect', 'y').components,
+          },
+        ],
+      },
+    ],
+    [
+      'missing parent',
+      {
+        schemaVersion: 1,
+        rootIds: [],
+        nodes: [
+          {
+            id: 'a',
+            type: 'rect',
+            name: 'a',
+            parentId: 'missing',
+            components: node('rect', 'x').components,
+          },
+        ],
+      },
+    ],
+  ])('rejects %s', (_label, malformed) => {
+    expect(() => decodeNativeSceneSnapshot(malformed as never)).toThrow();
+  });
+
+  it('rejects unrelated detached nodes and structurally malformed components', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(node('rect', 'root'));
+    const snapshot = JSON.parse(
+      JSON.stringify(encodeNativeSceneSnapshot(graph, ['root'])),
+    );
+    snapshot.nodes.push({
+      ...snapshot.nodes[0],
+      id: 'unrelated',
+      name: 'unrelated',
+    });
+    expect(() => decodeNativeSceneSnapshot(snapshot)).toThrow(/unreferenced/i);
+
+    const malformedFill = JSON.parse(
+      JSON.stringify(encodeNativeSceneSnapshot(graph, ['root'])),
+    );
+    malformedFill.nodes[0].components.fills = { fills: [{}] };
+    expect(() => decodeNativeSceneSnapshot(malformedFill)).toThrow(
+      /paint.*required/i,
+    );
+
+    const malformedGradient = JSON.parse(
+      JSON.stringify(encodeNativeSceneSnapshot(graph, ['root'])),
+    );
+    malformedGradient.nodes[0].components.fills = {
+      fills: [
+        {
+          paint: {
+            type: 'angular-gradient',
+            stops: [],
+            center: { x: 0.5, y: 0.5 },
+          },
+          opacity: 1,
+          visible: true,
+        },
+      ],
+    };
+    expect(() => decodeNativeSceneSnapshot(malformedGradient)).toThrow(
+      /angle.*required/i,
+    );
+
+    const outOfRangeColor = JSON.parse(
+      JSON.stringify(encodeNativeSceneSnapshot(graph, ['root'])),
+    );
+    outOfRangeColor.nodes[0].components.fills = {
+      fills: [
+        {
+          paint: {
+            type: 'solid',
+            color: { r: 1.01, g: 0, b: 0, a: 1 },
+          },
+          opacity: 1,
+          visible: true,
+        },
+      ],
+    };
+    expect(() => decodeNativeSceneSnapshot(outOfRangeColor)).toThrow(
+      /color|range|r/i,
+    );
+
+    const nonCanonicalStops = JSON.parse(
+      JSON.stringify(encodeNativeSceneSnapshot(graph, ['root'])),
+    );
+    nonCanonicalStops.nodes[0].components.fills = {
+      fills: [
+        {
+          paint: {
+            type: 'linear-gradient',
+            stops: [
+              { position: 0.75, color: { r: 1, g: 0, b: 0, a: 1 } },
+              { position: 0.25, color: { r: 0, g: 0, b: 1, a: 1 } },
+            ],
+            angle: 0,
+          },
+          opacity: 1,
+          visible: true,
+        },
+      ],
+    };
+    expect(() => decodeNativeSceneSnapshot(nonCanonicalStops)).toThrow(
+      /stop|position|order|ascending/i,
+    );
+
+    const textGraph = createStandaloneSceneGraph();
+    const text = node('text', 'text');
+    text.components.text!.doc = buildTextListDocFragment(
+      [
+        {
+          runs: [
+            {
+              text: 'Invalid style',
+              marks: [{ type: 'fontStyle', attrs: { value: 'italic' } }],
+            },
+          ],
+        },
+      ],
+      [],
+    );
+    textGraph.addNode(text);
+    const malformedMark = JSON.parse(
+      JSON.stringify(encodeNativeSceneSnapshot(textGraph, ['text'])),
+    );
+    malformedMark.nodes[0].components.text.doc.content[0].content[0].marks[0].attrs.value =
+      'oblique';
+    expect(() => decodeNativeSceneSnapshot(malformedMark)).toThrow(
+      /fontStyle|value/i,
+    );
+  });
+});
