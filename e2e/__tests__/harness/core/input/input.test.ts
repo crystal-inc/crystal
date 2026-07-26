@@ -500,12 +500,26 @@ function assertLoweredMac2Sources(
     message,
   );
   assert.equal(
-    sources.every(
-      (source) =>
-        source.actions.length === 1 && source.actions[0]?.type !== "pause",
-    ),
+    sources.every((source) => {
+      if (source.actions.some((action) => action.type === "pause")) {
+        return false;
+      }
+      const finalAction = source.actions.at(-1);
+      if (
+        source.type === "pointer" &&
+        (finalAction?.type === "pointerDown" ||
+          finalAction?.type === "pointerUp")
+      ) {
+        return (
+          source.actions.length === 2 &&
+          source.actions[0]?.type === "pointerMove" &&
+          source.actions[0].duration === 0
+        );
+      }
+      return source.actions.length === 1;
+    }),
     true,
-    `${message}: every Mac2 call must contain one real action per source`,
+    `${message}: Mac2 calls must contain real actions plus only required pointer priming`,
   );
 }
 
@@ -558,9 +572,13 @@ test("Mac2 ordinary pointer input is three real W3C action ticks and never macos
   assert.equal(recording.releaseCalls.length, 1);
   assert.deepEqual(
     recording.performCalls.map((sources) =>
-      sources.map((source) => source.actions[0]?.type),
+      sources.flatMap((source) => source.actions.map((action) => action.type)),
     ),
-    [["pointerMove"], ["pointerDown"], ["pointerUp"]],
+    [
+      ["pointerMove"],
+      ["pointerMove", "pointerDown"],
+      ["pointerMove", "pointerUp"],
+    ],
   );
   assert.deepEqual(recording.executeCalls, []);
   assert.deepEqual(recording.classicCalls, []);
