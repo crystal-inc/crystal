@@ -8,6 +8,7 @@ import { selectorForAccessibleName } from "../../../../harness/core/accessibilit
 import { configureExecution } from "../../../../harness/core/runtime/execution.ts";
 import {
   configureAutomationProfile,
+  MACOS_EMBEDDED_PROFILE,
   MACOS_MAC2_PROFILE,
   WEB_CHROMIUM_PROFILE,
   type AutomationProfile,
@@ -25,6 +26,11 @@ import {
 } from "../../../../harness/core/runtime/target.ts";
 import { createHarness } from "../../../../harness/index.ts";
 import { testExecution } from "../../../support/executionTestUtils.ts";
+import {
+  NATIVE_POINTER_PROTOCOL_VERSION,
+  type NativePerformSuccess,
+  type NativePointerProgramRequest,
+} from "../../../../services/nativePointer/protocol.ts";
 
 interface FakeElement {
   readonly name: string;
@@ -40,12 +46,17 @@ function installFixtureBrowser(
   automationProfile: Readonly<AutomationProfile>,
   options: Readonly<{
     initialAccessibilityEnabled?: boolean;
+    initialScreen?: "picker" | "editor";
+    cheapResetFails?: boolean;
     toggleWorks?: boolean;
   }> = {},
 ) {
-  let screen: "picker" | "editor" = "picker";
+  let screen: "picker" | "editor" = options.initialScreen ?? "picker";
   let preferencesOpen = false;
   let accessibilityEnabled = options.initialAccessibilityEnabled ?? false;
+  let resetGeneration = screen === "editor" ? 1 : 0;
+  let resetState: "idle" | "ready" | "failed" =
+    screen === "editor" ? "ready" : "idle";
   let pointerX = -1;
   const urls: string[] = [];
   const relaunches: string[] = [];
@@ -85,13 +96,13 @@ function installFixtureBrowser(
   const preferenceToggle = element("toggle", 200, () => accessibilityEnabled);
   Object.assign(preferenceToggle, {
     async getAttribute(name: string) {
-      if (target.os === "macos" && name === "value") {
+      if (automationProfile.id === "macos-mac2" && name === "value") {
         return accessibilityEnabled ? "1" : "0";
       }
       return null;
     },
     async getProperty(name: string) {
-      if (target.os !== "macos" && name === "checked") {
+      if (automationProfile.id !== "macos-mac2" && name === "checked") {
         return accessibilityEnabled;
       }
       return undefined;
@@ -106,14 +117,36 @@ function installFixtureBrowser(
     async getAttribute(name: string) {
       resetStatusReads.push(name);
       if (name !== "value") return null;
+      if (resetState === "idle") {
+        return JSON.stringify({
+          state: "idle",
+          generation: 0,
+          bootId: "boot-1",
+          engineId: null,
+        });
+      }
+      if (resetState === "failed") {
+        return JSON.stringify({
+          state: "failed",
+          fixtureId: "single-rectangle",
+          generation: resetGeneration,
+          bootId: "boot-1",
+          engineId: "engine-1",
+          reason: "simulated reset failure",
+          timings: {},
+        });
+      }
       return JSON.stringify({
-        state: "idle",
-        generation: 0,
+        state: "ready",
+        fixtureId: "single-rectangle",
+        generation: resetGeneration,
         bootId: "boot-1",
         engineId: "engine-1",
+        timings: {},
       });
     },
   });
+  const resetControl = element("reset-control", 700);
   const rectangle = element("rectangle", 500);
   const canvasBase = element("canvas", 400);
   const canvas: FakeElement = {
@@ -142,6 +175,7 @@ function installFixtureBrowser(
     if (screen !== "editor") return [];
     if (name === expectedDiagnostic) return [diagnostic];
     if (name === "E2E reset status") return [resetStatus];
+    if (name === "Reset E2E fixture: single-rectangle") return [resetControl];
     if (name === "Preferences") return [preferencesHeader];
     if (name === "Adapt canvas for screen readers" && preferencesOpen)
       return [preferenceToggle];
@@ -157,6 +191,7 @@ function installFixtureBrowser(
     "Adapt canvas for screen readers",
     "Canvas",
     "E2E reset status",
+    "Reset E2E fixture: single-rectangle",
   ];
   const selectorToName = new Map(
     names.map((name) => [
@@ -177,6 +212,10 @@ function installFixtureBrowser(
       if (options.toggleWorks !== false) {
         accessibilityEnabled = !accessibilityEnabled;
       }
+    } else if (x === 750) {
+      clicked.push("reset");
+      resetGeneration += 1;
+      resetState = options.cheapResetFails === true ? "failed" : "ready";
     }
   }
 
@@ -210,6 +249,9 @@ function installFixtureBrowser(
         relaunches.push("reloadSession");
         screen = "picker";
         preferencesOpen = false;
+        accessibilityEnabled = false;
+        resetGeneration = 0;
+        resetState = "idle";
       },
       async browsingContextGetTree() {
         return { contexts: [{ context: "fixture-context" }] };
@@ -225,6 +267,47 @@ function installFixtureBrowser(
         if (x !== undefined) performClickAt(x);
       },
       async inputReleaseActions() {},
+      async releaseActions() {},
+      async glazeReleaseNativePointer() {
+        return {
+          status: "success",
+          protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
+          command: "release_all",
+          executedEventCount: 0,
+          elapsedDurationMs: 0,
+          finalPointerState: {
+            position: null,
+            pressedButtons: [],
+          },
+        } as const;
+      },
+      async glazePerformNativePointer(
+        request: NativePointerProgramRequest,
+      ): Promise<NativePerformSuccess> {
+        const move = request.ticks
+          .flatMap((tick) => tick.actions)
+          .findLast((step) => step.type === "pointerMove");
+        if (move !== undefined) performClickAt(move.x);
+        return {
+          status: "success",
+          protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
+          command: "perform",
+          programId: request.programId,
+          executedEventCount: request.ticks.reduce(
+            (count, tick) => count + tick.actions.length,
+            0,
+          ),
+          elapsedDurationMs: request.ticks.reduce(
+            (duration, tick) => duration + tick.durationMs,
+            0,
+          ),
+          finalPointerState: {
+            position: move === undefined ? null : { x: move.x, y: move.y },
+            pressedButtons: [],
+          },
+          nativeDispatchLog: [],
+        };
+      },
       async $$(selector: string) {
         selectors.push(selector);
         const name = selectorToName.get(selector);
@@ -241,14 +324,23 @@ function installFixtureBrowser(
         return action;
       },
       async execute(
-        script: string,
-        commandArguments: Readonly<{
-          elementId?: string;
-          x?: number;
-          y?: number;
-        }>,
+        script: string | ((accessibleName: string) => string),
+        commandArguments:
+          | Readonly<{
+              elementId?: string;
+              x?: number;
+              y?: number;
+            }>
+          | string,
       ) {
+        if (typeof script === "function") {
+          assert.equal(commandArguments, "E2E reset status");
+          return await resetStatus.getAttribute?.("value");
+        }
         assert.equal(script, "macos: click");
+        if (typeof commandArguments === "string") {
+          throw new Error("Fake coordinate click requires arguments");
+        }
         if (commandArguments.elementId !== undefined) {
           const rect = rects.get(commandArguments.elementId);
           if (rect === undefined) {
@@ -286,6 +378,62 @@ function installFixtureBrowser(
     visualCalls,
     resetStatusReads,
   };
+}
+
+for (const automationProfile of [
+  MACOS_MAC2_PROFILE,
+  MACOS_EMBEDDED_PROFILE,
+] as const) {
+  test(`failed cheap reset on ${automationProfile.id} relaunches exactly once before reopening the fixture`, async () => {
+    const recording = installFixtureBrowser(MACOS_TARGET, automationProfile, {
+      initialAccessibilityEnabled: true,
+      initialScreen: "editor",
+      cheapResetFails: true,
+    });
+
+    await createApp(
+      MACOS_TARGET,
+      automationProfile,
+      createInput(MACOS_TARGET, automationProfile),
+    ).openFixture("single-rectangle");
+
+    assert.deepEqual(recording.relaunches, ["reloadSession"]);
+    assert.deepEqual(recording.clicked, [
+      "reset",
+      "fixture",
+      "preferences",
+      "toggle",
+    ]);
+  });
+
+  test(`initial cold and successful cheap setup on ${automationProfile.id} preserve the native session`, async () => {
+    const coldRecording = installFixtureBrowser(
+      MACOS_TARGET,
+      automationProfile,
+    );
+    await createApp(
+      MACOS_TARGET,
+      automationProfile,
+      createInput(MACOS_TARGET, automationProfile),
+    ).openFixture("single-rectangle");
+    assert.deepEqual(coldRecording.relaunches, []);
+
+    const cheapRecording = installFixtureBrowser(
+      MACOS_TARGET,
+      automationProfile,
+      {
+        initialAccessibilityEnabled: true,
+        initialScreen: "editor",
+      },
+    );
+    await createApp(
+      MACOS_TARGET,
+      automationProfile,
+      createInput(MACOS_TARGET, automationProfile),
+    ).openFixture("single-rectangle");
+    assert.deepEqual(cheapRecording.relaunches, []);
+    assert.deepEqual(cheapRecording.clicked, ["reset"]);
+  });
 }
 
 for (const [target, automationProfile] of [

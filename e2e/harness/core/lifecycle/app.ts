@@ -9,7 +9,7 @@ import {
 import { fixtureLabel, type E2EFixtureId } from "./fixture.ts";
 import type { Input } from "../input/input.ts";
 import type { Keyboard } from "../input/keyboard.ts";
-import { prepareFixturePicker } from "./session.ts";
+import { prepareFixturePicker, recoverFixturePicker } from "./session.ts";
 import {
   E2EResetFailedError,
   findResetControl,
@@ -185,6 +185,19 @@ export function createApp(
         reset: null,
       });
       try {
+        const openFromPicker = async (): Promise<void> => {
+          const fixtureButton = await waitForUniqueByAccessibleName(
+            target,
+            automationProfile,
+            fixtureLabel(fixture),
+          );
+          await input.clickControl(fixtureButton);
+          await waitForExpectedBackend(target, automationProfile);
+          await enableCanvasAccessibility(target, automationProfile, input);
+          // This is also the post-cold handshake for the lazily loaded reset
+          // controls, preventing the next test from racing their mount.
+          resetReport = await readResetStatus(target, automationProfile);
+        };
         const mode = await openFixtureWithRecovery({
           async tryCheap() {
             const control = await findResetControl(
@@ -216,17 +229,11 @@ export function createApp(
           },
           async cold() {
             await prepareFixturePicker(target, automationProfile);
-            const fixtureButton = await waitForUniqueByAccessibleName(
-              target,
-              automationProfile,
-              fixtureLabel(fixture),
-            );
-            await input.clickControl(fixtureButton);
-            await waitForExpectedBackend(target, automationProfile);
-            await enableCanvasAccessibility(target, automationProfile, input);
-            // This is also the post-cold handshake for the lazily loaded reset
-            // controls, preventing the next test from racing their mount.
-            resetReport = await readResetStatus(target, automationProfile);
+            await openFromPicker();
+          },
+          async recover() {
+            await recoverFixturePicker(target, automationProfile);
+            await openFromPicker();
           },
         });
         recordLifecycleReport({

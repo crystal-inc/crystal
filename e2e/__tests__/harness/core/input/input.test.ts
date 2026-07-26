@@ -115,6 +115,7 @@ function installWebBrowser(options?: {
 
 interface MacRecording {
   readonly performCalls: Array<readonly W3cInputSource[]>;
+  readonly pauseCalls: number[];
   readonly releaseCalls: number[];
   readonly executeCalls: Array<{
     readonly command: string;
@@ -129,6 +130,7 @@ function installMacBrowser(options?: {
   readonly releaseErrors?: readonly (Error | undefined)[];
 }): MacRecording {
   const performCalls: MacRecording["performCalls"] = [];
+  const pauseCalls: number[] = [];
   const releaseCalls: number[] = [];
   const executeCalls: MacRecording["executeCalls"] = [];
   const classicCalls: string[] = [];
@@ -143,6 +145,9 @@ function installMacBrowser(options?: {
       async performActions(sources: readonly W3cInputSource[]) {
         performCalls.push(sources);
         if (options?.performError !== undefined) throw options.performError;
+      },
+      async pause(duration: number) {
+        pauseCalls.push(duration);
       },
       async releaseActions() {
         releaseCalls.push(releaseCalls.length + 1);
@@ -161,7 +166,13 @@ function installMacBrowser(options?: {
     },
     false,
   );
-  return { performCalls, releaseCalls, executeCalls, classicCalls };
+  return {
+    performCalls,
+    pauseCalls,
+    releaseCalls,
+    executeCalls,
+    classicCalls,
+  };
 }
 
 interface EmbeddedRecording {
@@ -476,6 +487,28 @@ function assertCompleteSources(
   );
 }
 
+function assertLoweredMac2Sources(
+  calls: readonly (readonly W3cInputSource[])[],
+  sourceTypes: readonly string[],
+  message: string,
+): void {
+  assert.ok(calls.length > 0, message);
+  const sources = calls.flat();
+  assert.deepEqual(
+    [...new Set(sources.map((source) => source.type))].toSorted(),
+    [...sourceTypes].toSorted(),
+    message,
+  );
+  assert.equal(
+    sources.every(
+      (source) =>
+        source.actions.length === 1 && source.actions[0]?.type !== "pause",
+    ),
+    true,
+    `${message}: every Mac2 call must contain one real action per source`,
+  );
+}
+
 test("web named gestures each submit exactly one complete compiled sequence", async () => {
   const recording = installWebBrowser();
   const operations = namedGestureOperations(
@@ -496,36 +529,38 @@ test("web named gestures each submit exactly one complete compiled sequence", as
   assert.deepEqual(recording.executeCalls, []);
 });
 
-test("macOS named gestures each submit one raw complete sequence without splitting or macos: click", async () => {
+test("Mac2 named gestures submit ordered real-action ticks without macos: click", async () => {
   const recording = installMacBrowser();
   const operations = namedGestureOperations(
     createInput(MACOS_TARGET, MACOS_MAC2_PROFILE),
   );
 
   for (const [index, operation] of operations.entries()) {
+    const firstCall = recording.performCalls.length;
     await operation.perform();
-    assert.equal(recording.performCalls.length, index + 1, operation.name);
-    assert.equal(recording.releaseCalls.length, index + 1, operation.name);
-    assertCompleteSources(
-      recording.performCalls[index],
+    assertLoweredMac2Sources(
+      recording.performCalls.slice(firstCall),
       operation.sourceTypes,
       operation.name,
     );
+    assert.equal(recording.releaseCalls.length, index + 1, operation.name);
   }
   assert.deepEqual(recording.executeCalls, []);
   assert.deepEqual(recording.classicCalls, []);
 });
 
-test("macOS ordinary pointer input is one raw W3C sequence and never macos: click", async () => {
+test("Mac2 ordinary pointer input is three real W3C action ticks and never macos: click", async () => {
   const recording = installMacBrowser();
 
   await createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).clickBounds(BOUNDS);
 
-  assert.equal(recording.performCalls.length, 1);
+  assert.equal(recording.performCalls.length, 3);
   assert.equal(recording.releaseCalls.length, 1);
   assert.deepEqual(
-    recording.performCalls[0]?.map((source) => source.type),
-    ["pointer"],
+    recording.performCalls.map((sources) =>
+      sources.map((source) => source.actions[0]?.type),
+    ),
+    [["pointerMove"], ["pointerDown"], ["pointerUp"]],
   );
   assert.deepEqual(recording.executeCalls, []);
   assert.deepEqual(recording.classicCalls, []);
@@ -569,7 +604,7 @@ test("embedded input rejects native pointer plus W3C keyboard before dispatching
   assert.deepEqual(recording.w3cReleaseCalls, []);
 });
 
-test("composer is public and performs its whole multi-source sequence once on web and macOS", async () => {
+test("composer is public and preserves its whole multi-source sequence on web and Mac2", async () => {
   for (const platform of ["web", "mac"] as const) {
     const recording =
       platform === "web" ? installWebBrowser() : installMacBrowser();
@@ -588,15 +623,19 @@ test("composer is public and performs its whole multi-source sequence once on we
       .keyUp("Shift")
       .perform();
 
-    assert.equal(recording.performCalls.length, 1, platform);
-    const sources =
-      platform === "web"
-        ? (recording as WebRecording).performCalls[0]?.actions
-        : (recording as MacRecording).performCalls[0];
-    assert.deepEqual(
-      sources?.map((source) => source.type),
-      ["key", "pointer"],
-    );
+    if (platform === "web") {
+      assert.equal(recording.performCalls.length, 1, platform);
+      assert.deepEqual(
+        (recording as WebRecording).performCalls[0]?.actions.map(
+          (source) => source.type,
+        ),
+        ["key", "pointer"],
+      );
+    } else {
+      const macCalls = (recording as MacRecording).performCalls;
+      assert.equal(macCalls.length, 6, platform);
+      assertLoweredMac2Sources(macCalls, ["key", "pointer"], "Mac2 composer");
+    }
   }
 });
 
@@ -910,14 +949,15 @@ test("sequence tracing preserves the primary perform error and separate cleanup 
     (error: unknown) => error === performFailure,
   );
 
-  const sentSources = recording.performCalls[0];
-  assert.ok(sentSources !== undefined);
+  const canonicalSources = encodeW3cInputProgram(
+    clickGesture(viewportPoint(140, 220), { whileHolding: ["Shift"] }),
+  );
   const [entry] = readActionTrace();
   assert.deepEqual(entry, {
     id: "click",
     gesture: "click",
     transport: "macos-w3c",
-    sources: sentSources,
+    sources: canonicalSources,
     geometry: [{ x: 140, y: 220 }],
     durationMs: 120,
     heldKeys: ["Shift"],
