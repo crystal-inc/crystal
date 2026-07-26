@@ -159,31 +159,69 @@ describe('native scene snapshot — current paint model', () => {
         color: { r: 0, g: 0, b: 1, a: 1 },
       }),
     ];
-    const build = (nodeId: string, referenceId: string) => {
-      const { graph, id } = rectWith(
-        {
-          fills: {
-            fills: [
-              {
-                referenceId,
-                paint: { type: 'linear-gradient', stops, angle: 0 },
-                opacity: 1,
-                visible: true,
-              },
-            ],
-          },
+    // The gradient-bearing node is a CHILD of a fixed-id root, so the varied
+    // node id occurs ONLY inside `nodes[]`. Putting it at the root would repeat
+    // it in `rootIds`, which the projection never walks — the assertion would
+    // then hold even for a stripper widened to delete every `id` recursively,
+    // and would prove nothing about the projection's narrowness.
+    const build = (childId: string, referenceId: string) => {
+      const graph = createStandaloneSceneGraph();
+      const root = createNode('frame', {
+        transform: { x: 0, y: 0, width: 20, height: 20 },
+      } as never);
+      root.id = 'root';
+      graph.addNode(root, null);
+      const child = createNode('rect', {
+        transform: { x: 0, y: 0, width: 10, height: 10 },
+        fills: {
+          fills: [
+            {
+              referenceId,
+              paint: { type: 'linear-gradient', stops, angle: 0 },
+              opacity: 1,
+              visible: true,
+            },
+          ],
         },
-        nodeId,
-      );
-      return encodeNativeSceneSnapshot(graph, [id]);
+      } as never);
+      child.id = childId;
+      graph.addNode(child, root.id);
+      return encodeNativeSceneSnapshot(graph, [root.id]);
     };
 
     const base = build('rect-a', 'fill-a');
+    expect(base.rootIds).toEqual(['root']);
     expect(hashNativeSceneSnapshot(build('rect-b', 'fill-a'))).not.toBe(
       hashNativeSceneSnapshot(base),
     );
     expect(hashNativeSceneSnapshot(build('rect-a', 'fill-b'))).not.toBe(
       hashNativeSceneSnapshot(base),
+    );
+  });
+
+  it('leaves a component property definition id in the hash', () => {
+    const build = (definitionId: string) => {
+      const { graph, id } = rectWith(
+        {
+          component: { isComponent: true },
+          componentPropertyDefs: {
+            definitions: [
+              {
+                id: definitionId,
+                name: 'Visible',
+                type: 'boolean',
+                defaultValue: true,
+              },
+            ],
+          },
+        },
+        'component',
+      );
+      return encodeNativeSceneSnapshot(graph, [id]);
+    };
+
+    expect(hashNativeSceneSnapshot(build('def-b'))).not.toBe(
+      hashNativeSceneSnapshot(build('def-a')),
     );
   });
 

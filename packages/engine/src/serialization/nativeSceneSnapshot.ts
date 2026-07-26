@@ -492,18 +492,20 @@ export function decodeNativeSceneSnapshot(input: unknown): SceneGraph {
   return graph;
 }
 
+/** The two places a `Paint` can sit on a snapshot node. */
+type NativeScenePaintItem =
+  | NonNullable<NativeSceneNodeComponentsSnapshot['fills']>['fills'][number]
+  | NonNullable<NativeSceneNodeComponentsSnapshot['strokes']>['strokes'][number];
+
 /** Drop `id` from every gradient stop of one fill/stroke item. */
-function paintItemWithoutStopIdentity(item: unknown): unknown {
-  const record = item as Record<string, unknown>;
-  const paint = record.paint as Record<string, unknown> | undefined;
-  if (!paint || !Array.isArray(paint.stops)) return item;
+function paintItemWithoutStopIdentity(item: NativeScenePaintItem): unknown {
+  const { paint } = item;
+  if (!('stops' in paint)) return item;
   return {
-    ...record,
+    ...item,
     paint: {
       ...paint,
-      stops: (paint.stops as Record<string, unknown>[]).map(
-        ({ id: _id, ...rest }) => rest,
-      ),
+      stops: paint.stops.map(({ id: _id, ...rest }) => rest),
     },
   };
 }
@@ -555,14 +557,45 @@ function withoutGradientStopIdentity(snapshot: NativeSceneSnapshotV1): unknown {
   };
 }
 
+/**
+ * The value snapshot IDENTITY is computed over — the validated snapshot with
+ * every gradient stop id removed. Hash THIS (or call `hashNativeSceneSnapshot`)
+ * whenever you need a snapshot digest.
+ *
+ * Mirrors `payloadWithoutHash` in `nativeSceneResources.ts`: a projection the
+ * hash function is defined in terms of, exported so the projection and the
+ * digest can never drift apart.
+ */
+export function nativeSceneSnapshotIdentityValue(input: unknown): unknown {
+  return withoutGradientStopIdentity(validateAndCloneSnapshot(input));
+}
+
+/**
+ * The LOSSLESS canonical encoding of a snapshot. Every field survives,
+ * gradient stop ids included, so the string can reconstruct the snapshot.
+ *
+ * Deliberately NOT the hash pre-image: `hashNativeSceneSnapshot` hashes
+ * `nativeSceneSnapshotIdentityValue`, which drops stop ids, so
+ * `hashNativeSceneSnapshot(x) !== hashCanonicalJsonValue(canonicalize(x))`.
+ * Never derive a digest by hashing this string — hash the identity value.
+ * (The sibling resource-bundle pair IS symmetric; this one is not.)
+ */
 export function canonicalizeNativeSceneSnapshot(input: unknown): string {
   return canonicalJsonStringify(validateAndCloneSnapshot(input));
 }
 
+/**
+ * The snapshot's identity digest — `hashCanonicalJsonValue` of
+ * `nativeSceneSnapshotIdentityValue`, so gradient stop ids are EXCLUDED and two
+ * visually identical gradients hash the same.
+ *
+ * This is why it is not `sha256(canonicalizeNativeSceneSnapshot(x))`:
+ * canonicalization is lossless and keeps stop ids. Reach for this function (or
+ * hash `nativeSceneSnapshotIdentityValue`) rather than hashing the canonical
+ * string, or the two digests disagree.
+ */
 export function hashNativeSceneSnapshot(input: unknown): string {
-  return hashCanonicalJsonValue(
-    withoutGradientStopIdentity(validateAndCloneSnapshot(input)),
-  );
+  return hashCanonicalJsonValue(nativeSceneSnapshotIdentityValue(input));
 }
 
 export function parseNativeSceneSnapshot(
