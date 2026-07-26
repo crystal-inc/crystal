@@ -65,8 +65,8 @@ export function makeEvalContext(
  *    `VariableResolutionMemoEntry`), so they always fall back to the walk;
  *  - the literal must have been parsed under the requesting type. The memo runs
  *    under the referenced variable's DECLARED type, while a hop re-parses its
- *    source under the type the referrer asked for; `"12"` is `700`-shaped as a
- *    fontWeight and `12`-shaped as a number.
+ *    source under the type the referrer asked for; `"bold"` is `700`-shaped as a
+ *    fontWeight and not a number at all.
  *
  * Returning `undefined` simply falls back to the uncached walk, so a missed
  * opportunity costs time, never correctness.
