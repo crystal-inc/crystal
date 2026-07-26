@@ -4,6 +4,7 @@ export {
   literalToResolvedValue,
   resolvedValueToParsedLiteral,
 } from './references';
+export type { VariableResolutionMemo } from './references';
 export { resolveCompositeVariableValue } from './composite';
 export { evaluateExpression } from './expression';
 export { applyColorModifier, applyColorModifierDirect } from './modifier';
