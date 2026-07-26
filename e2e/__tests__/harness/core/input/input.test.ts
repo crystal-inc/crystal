@@ -513,7 +513,7 @@ function assertLoweredMac2Sources(
         return (
           source.actions.length === 2 &&
           source.actions[0]?.type === "pointerMove" &&
-          source.actions[0].duration === 1
+          source.actions[0].duration === 10
         );
       }
       return source.actions.length === 1;

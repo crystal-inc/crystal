@@ -11,7 +11,7 @@ import {
 } from "../encoding/w3c.ts";
 import type { InputAction, InputProgram, InputTick } from "../program.ts";
 
-const MAC2_WDA_POINTER_PRIMING_DURATION_MS = 1;
+const MAC2_WDA_POINTER_PRIMING_DURATION_MS = 10;
 
 interface SourceCursor {
   readonly source: W3cInputSource;
