@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   canonicalJsonByteLength,
   canonicalJsonStringify,
-} from '../../src/serialization';
+} from '../../../src/serialization';
 
 describe('canonicalJsonByteLength', () => {
   it('matches the UTF-8 byte length of canonical JSON', () => {
