@@ -5,7 +5,7 @@ import { observedValue, waitUntilValue } from "../../harness/core/wait.ts";
 import { createHarness } from "../../harness/index.ts";
 
 // Behavioral runs are HUMAN-GATED. This file only has to typecheck under
-// `e2e:check-types`.
+// `pnpm --dir e2e check-types`.
 //
 // A pan moves the VIEW, not the objects: a node's world position (the X/Y
 // property fields) is invariant across a pan, while its on-screen AX bounds

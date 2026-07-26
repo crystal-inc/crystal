@@ -7,7 +7,7 @@ import { applyVisualProfile } from "../../harness/editor/visual/profile.ts";
 // rotation chain plus clipping.
 //
 // Behavioral runs are HUMAN-GATED under the live WDIO stack; this file only has
-// to typecheck under `e2e:check-types`. The scene is always located through
+// to typecheck under `pnpm --dir e2e check-types`. The scene is always located through
 // ACCESSIBILITY (`editor.node(name)` / `editor.canvas`) — NEVER a pixel search.
 //
 // The baseline PNGs (`<spec>.e2e.snapshots/<visualBaselineKey>/<tag>.png`) and

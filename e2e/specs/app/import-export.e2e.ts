@@ -11,7 +11,7 @@ import { currentTarget } from "../../harness/core/runtime/target.ts";
 import { currentAutomationProfile } from "../../harness/core/runtime/automationProfile.ts";
 
 // App-level import/export coverage. Behavioral runs are HUMAN-GATED; this file
-// only has to typecheck under `e2e:check-types`. It uses the CORE harness only,
+// only has to typecheck under `pnpm --dir e2e check-types`. It uses the CORE harness only,
 // with the file transport hidden behind `files.ts`.
 //
 // STATUS: every test here is `it.skip` because the committed sample documents

@@ -15,7 +15,7 @@ import {
 import { createHarness } from "../../harness/index.ts";
 
 // LIVE + HUMAN-GATED. The scale perf gates run only in the manual browser pass
-// (`e2e:web`); this file has to typecheck under `e2e:check-types` and describes
+// (`e2e:web`); this file has to typecheck under `pnpm --dir e2e check-types` and describes
 // the intended measurement. It is NOT part of the autonomous suite.
 //
 // How a scale scene is opened: the deterministic 1k/10k/100k bench scenes ship

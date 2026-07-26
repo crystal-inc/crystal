@@ -11,7 +11,7 @@ import { currentTarget } from "../../harness/core/runtime/target.ts";
 import { currentAutomationProfile } from "../../harness/core/runtime/automationProfile.ts";
 
 // App-level preference persistence. Behavioral runs are HUMAN-GATED; this file
-// only has to typecheck under `e2e:check-types`. It uses the CORE harness only.
+// only has to typecheck under `pnpm --dir e2e check-types`. It uses the CORE harness only.
 //
 // `app.openFixture(...)` enables canvas accessibility as part of reaching the
 // editor, which materializes the "Canvas" AX root (role=main). That root's

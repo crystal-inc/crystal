@@ -11,7 +11,7 @@ import { currentAutomationProfile } from "../../harness/core/runtime/automationP
 
 // App-level (non-editor) coverage. Behavioral runs are HUMAN-GATED (live
 // web-BiDi / macOS-Mac2); this file only has to typecheck under
-// `e2e:check-types`. It uses the CORE harness only — no editor harness, no
+// `pnpm --dir e2e check-types`. It uses the CORE harness only — no editor harness, no
 // fixture builders — and drives the workspace picker entirely through visible
 // accessible controls.
 //

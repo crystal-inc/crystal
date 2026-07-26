@@ -14,7 +14,7 @@ const PREFERENCES_HEADER_NAME = "Preferences";
 const CANVAS_NAME = "Canvas";
 
 // Behavioral run is human-gated (needs the live web/macOS stack). This spec only
-// has to typecheck under `e2e:check-types`; it is driven with `--spec` in a live
+// has to typecheck under `pnpm --dir e2e check-types`; it is driven with `--spec` in a live
 // session, never headlessly.
 describe("cross-platform input primitives", () => {
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
