@@ -4,7 +4,7 @@ import { createHarness } from "../../harness/index.ts";
 import { applyVisualProfile } from "../../harness/editor/visual/profile.ts";
 
 // Behavioral runs are HUMAN-GATED (live web-BiDi / macOS-Mac2). This file only
-// has to typecheck under `e2e:check-types`; the assertions below describe the
+// has to typecheck under `pnpm --dir e2e check-types`; the assertions below describe the
 // intended black-box behavior to be verified during the Task 8 live web/macOS
 // passes.
 //

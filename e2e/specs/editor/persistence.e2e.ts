@@ -4,7 +4,7 @@ import { createSession } from "../../harness/core/lifecycle/session.ts";
 import { createHarness } from "../../harness/index.ts";
 
 // Behavioral runs are HUMAN-GATED. This file only has to typecheck under
-// `e2e:check-types`.
+// `pnpm --dir e2e check-types`.
 //
 // The E2E fixture launcher deterministically REBUILDS its workspace on every
 // open (it deletes the IndexedDB store, re-seeds, then rebuilds the scene), so a

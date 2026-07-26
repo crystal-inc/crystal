@@ -5,7 +5,7 @@ import { createHarness } from "../../harness/index.ts";
 import { applyVisualProfile } from "../../harness/editor/visual/profile.ts";
 
 // Behavioral runs are HUMAN-GATED. This file only has to typecheck under
-// `e2e:check-types`.
+// `pnpm --dir e2e check-types`.
 //
 // Both current targets run on macOS hardware, and the web app maps Cmd → primary
 // action modifier there, so Meta is correct for web and native alike (documented

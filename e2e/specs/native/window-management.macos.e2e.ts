@@ -6,7 +6,7 @@ import { currentAutomationProfile } from "../../harness/core/runtime/automationP
 
 // macOS-ONLY native window coverage. Behavioral runs are HUMAN-GATED and run
 // only on the packaged Metal app (Appium Mac2). This file only has to typecheck
-// under `e2e:check-types`. It drives the OS window through the typed `native.ts`
+// under `pnpm --dir e2e check-types`. It drives the OS window through the typed `native.ts`
 // extensions; every call is capability-guarded, so it throws
 // `CapabilityUnavailableError` if ever pointed at a non-macOS target.
 //

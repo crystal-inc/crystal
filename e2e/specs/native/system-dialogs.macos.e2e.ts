@@ -7,7 +7,7 @@ import { currentAutomationProfile } from "../../harness/core/runtime/automationP
 
 // macOS-ONLY native system-dialog coverage. Behavioral runs are HUMAN-GATED and
 // run only on the packaged Metal app (Appium Mac2). This file only has to
-// typecheck under `e2e:check-types`. It drives system panels/prompts through the
+// typecheck under `pnpm --dir e2e check-types`. It drives system panels/prompts through the
 // typed, capability-guarded `native.ts` extensions.
 //
 // Per the plan, native system-dialog scenarios are asserted ONLY where the

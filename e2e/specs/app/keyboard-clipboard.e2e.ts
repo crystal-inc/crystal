@@ -18,7 +18,7 @@ import {
 import { waitUntil } from "../../harness/core/wait.ts";
 
 // App-level keyboard + clipboard coverage. Behavioral runs are HUMAN-GATED; this
-// file only has to typecheck under `e2e:check-types`. It uses the CORE harness
+// file only has to typecheck under `pnpm --dir e2e check-types`. It uses the CORE harness
 // only — the canvas node count (elements with a given accessible name INSIDE the
 // "Canvas" root) is the black-box oracle, so no editor harness is imported.
 //

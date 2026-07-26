@@ -5,7 +5,7 @@ import { applyVisualProfile } from "../../harness/editor/visual/profile.ts";
 // of every NodeType) plus the selection chrome drawn over a selected node.
 //
 // Behavioral runs are HUMAN-GATED under the live WDIO stack; this file only has
-// to typecheck under `e2e:check-types`. The scene is always located through
+// to typecheck under `pnpm --dir e2e check-types`. The scene is always located through
 // ACCESSIBILITY (`editor.node(name)` resolves a canvas-scoped accessible name,
 // `editor.canvas` the AX canvas root) — NEVER a pixel search.
 //

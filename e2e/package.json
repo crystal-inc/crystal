@@ -6,23 +6,12 @@
     "node": ">=20.19.0"
   },
   "scripts": {
+    "check": "pnpm check-types && pnpm test:unit",
     "check-types": "tsc --noEmit",
-    "test:unit": "tsx --test '__tests__/**/*.test.ts'",
-    "test:web": "wdio run config/targets/web.ts",
-    "test:macos": "wdio run config/targets/macos.ts",
-    "test:macos:embedded": "wdio run config/targets/macosEmbedded.ts",
-    "test:macos:video": "wdio run config/targets/macos.ts --native-video",
-    "test:web:smoke": "wdio run config/targets/web.ts --suite smoke",
-    "test:web:full": "wdio run config/targets/web.ts --suite full",
-    "test:renderer:web": "wdio run config/targets/web.ts --suite renderer",
-    "test:performance:web": "wdio run config/targets/web.ts --suite performance",
-    "test:future:web": "wdio run config/targets/web.ts --suite future",
-    "test:macos:smoke": "wdio run config/targets/macos.ts --suite smoke",
-    "test:macos:full": "wdio run config/targets/macos.ts --suite full",
-    "test:renderer:macos": "wdio run config/targets/macos.ts --suite renderer",
-    "test:future:macos": "wdio run config/targets/macos.ts --suite future",
-    "test:repeat": "wdio run config/targets/web.ts",
-    "test:repeat:macos": "wdio run config/targets/macos.ts"
+    "test:unit": "tsx --test \"__tests__/**/*.test.ts\"",
+    "run:web": "wdio run config/targets/web.ts",
+    "run:macos:embedded": "wdio run config/targets/macosEmbedded.ts",
+    "run:macos:mac2": "wdio run config/targets/macos.ts"
   },
   "devDependencies": {
     "@types/mocha": "10.0.10",

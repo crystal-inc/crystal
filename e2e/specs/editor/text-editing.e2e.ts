@@ -4,7 +4,7 @@ import { createHarness } from "../../harness/index.ts";
 import { applyVisualProfile } from "../../harness/editor/visual/profile.ts";
 
 // Behavioral runs are HUMAN-GATED. This file only has to typecheck under
-// `e2e:check-types`. Meta is the primary action modifier on both targets (see
+// `pnpm --dir e2e check-types`. Meta is the primary action modifier on both targets (see
 // transforms.e2e.ts).
 //
 // A text node's CONTENT is not exposed as an accessible value (the mirror

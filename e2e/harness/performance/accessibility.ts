@@ -13,7 +13,7 @@ import { observedValue, waitUntilValue } from "../core/wait.ts";
  * an action: the DOM-count / long-task probes are measurement, never a locator.
  *
  * The scale/perf runs these back are LIVE and HUMAN-GATED; this file only has to
- * typecheck under `e2e:check-types`.
+ * typecheck under `pnpm --dir e2e check-types`.
  */
 
 declare global {

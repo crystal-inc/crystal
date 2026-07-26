@@ -4,7 +4,7 @@ import { createHarness } from "../../harness/index.ts";
 import { applyVisualProfile } from "../../harness/editor/visual/profile.ts";
 
 // Behavioral runs are HUMAN-GATED. This file only has to typecheck under
-// `e2e:check-types`.
+// `pnpm --dir e2e check-types`.
 //
 // The `components-and-instances` fixture holds a component set with one variant
 // plus a standalone instance of it. Selection resolves each by accessible name;

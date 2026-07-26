@@ -4,7 +4,7 @@ import { createHarness } from "../../harness/index.ts";
 import { applyVisualProfile } from "../../harness/editor/visual/profile.ts";
 
 // Behavioral runs are HUMAN-GATED. This file only has to typecheck under
-// `e2e:check-types`.
+// `pnpm --dir e2e check-types`.
 //
 // Task-16 contextual controls (resize / rotation / connector-endpoint /
 // path-vertex handles) are exposed as `role=button` mirror elements with
