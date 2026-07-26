@@ -2,7 +2,7 @@ import type { InputProgram } from "../program.ts";
 import type { AutomationProfile } from "../../runtime/automationProfile.ts";
 
 export interface InputProgramTransport {
-  readonly key: "web-bidi" | "macos-w3c";
+  readonly key: "web-bidi" | "macos-native-pointer" | "macos-w3c";
   perform(
     program: InputProgram,
     attempt?: InputReleaseFailureAttempt,
@@ -71,6 +71,19 @@ function recordReleaseFailure(
   if (attempt !== undefined) {
     ATTEMPT_FAILURES.set(attempt, { thrown, evidence });
   }
+}
+
+/** Forward cleanup evidence from an inner transport without running cleanup again. */
+export function forwardInputReleaseFailureEvidence(
+  attempt: InputReleaseFailureAttempt,
+  thrown: unknown,
+  evidence: InputReleaseFailureEvidence,
+): void {
+  recordReleaseFailure(
+    attempt,
+    thrown,
+    releaseFailureEvidence(evidence.performFailure, evidence.releaseFailure),
+  );
 }
 
 function hasReferenceIdentity(value: unknown): boolean {
@@ -146,12 +159,23 @@ async function releaseW3cInputActions(
   await driver.releaseActions();
 }
 
+async function releaseEmbeddedNativeInput(
+  driver: WebdriverIO.Browser,
+): Promise<void> {
+  if (typeof driver.glazeReleaseNativeInput !== "function") {
+    throw new Error(
+      "Embedded macOS input driver is missing glazeReleaseNativeInput",
+    );
+  }
+  await driver.glazeReleaseNativeInput();
+}
+
 const RELEASE_ALL_BY_PROFILE: Record<
   AutomationProfile["id"],
   (driver: WebdriverIO.Browser) => Promise<void>
 > = {
   "web-chromium": releaseWebInputActions,
-  "macos-embedded": releaseW3cInputActions,
+  "macos-embedded": releaseEmbeddedNativeInput,
   "macos-mac2": releaseW3cInputActions,
   "ios-appium": releaseW3cInputActions,
   "android-appium": releaseW3cInputActions,

@@ -18,6 +18,7 @@ import {
   createInputReleaseFailureAttempt,
   type InputProgramTransport,
 } from "./lifecycle.ts";
+import { createMacosEmbeddedInputTransport } from "./macosEmbedded.ts";
 import { createMacosInputTransport } from "./macos.ts";
 import type { E2ETarget } from "../../runtime/target.ts";
 import type { AutomationProfile } from "../../runtime/automationProfile.ts";
@@ -25,15 +26,28 @@ import { createWebInputTransport } from "./web.ts";
 
 type ProgramInputAdapterKey = Extract<
   InputAdapterKey,
-  "web-bidi" | "macos-w3c"
+  "web-bidi" | "macos-native-pointer" | "macos-w3c"
 >;
 
 type InputProgramTransportFactory = (
   driver: WebdriverIO.Browser,
 ) => InputProgramTransport;
 
+export class UnsupportedMixedInputTransportError extends Error {
+  readonly programId: string;
+
+  constructor(programId: string) {
+    super(
+      `Unsupported mixed embedded input transport for program ${JSON.stringify(programId)}: native pointer input cannot be combined with W3C keyboard or wheel actions`,
+    );
+    this.name = "UnsupportedMixedInputTransportError";
+    this.programId = programId;
+  }
+}
+
 const PROGRAM_TRANSPORTS = Object.freeze({
   "web-bidi": createWebInputTransport,
+  "macos-native-pointer": createMacosEmbeddedInputTransport,
   "macos-w3c": createMacosInputTransport,
 } satisfies Record<ProgramInputAdapterKey, InputProgramTransportFactory>);
 
@@ -68,6 +82,13 @@ export function createInputProgramTransport(
   }
 
   if (adapterKeys.size !== 1) {
+    if (
+      automationProfile.id === "macos-embedded" &&
+      adapterKeys.has("macos-native-pointer") &&
+      adapterKeys.has("macos-w3c")
+    ) {
+      throw new UnsupportedMixedInputTransportError(program.id);
+    }
     throw new Error(
       `Input program ${JSON.stringify(program.id)} requires a single program transport, but resolved ${adapterKeys.size} different input adapter keys`,
     );

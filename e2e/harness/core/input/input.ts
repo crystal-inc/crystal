@@ -2,7 +2,10 @@ import { browser } from "@wdio/globals";
 
 import { actionFailure, recordAction } from "./actionTrace.ts";
 import { inputAdapterKey, type InputAdapterKey } from "../runtime/adapters.ts";
-import { createControlActivation } from "./controlActivation.ts";
+import {
+  createControlActivation,
+  type ControlElement,
+} from "./controlActivation.ts";
 import {
   dragAndCancelGesture,
   dragByGesture,
@@ -141,7 +144,7 @@ async function performPinchWithTrace(
 }
 
 export interface PointerInput {
-  clickControl(element: WebdriverIO.Element): Promise<void>;
+  clickControl(element: ControlElement): Promise<void>;
   movePointerTo(bounds: Rect, at?: RelativePoint): Promise<void>;
   clickBounds(bounds: Rect, options?: ClickOptions): Promise<void>;
   doubleClick(bounds: Rect, options?: ClickOptions): Promise<void>;
@@ -263,7 +266,7 @@ export function createInput(
     async releaseAll(): Promise<void> {
       await releaseAllInputActions(automationProfile, browser);
     },
-    async clickControl(element: WebdriverIO.Element): Promise<void> {
+    async clickControl(element: ControlElement): Promise<void> {
       const activation = await controlActivation.prepare(element);
       await activation.activate();
     },

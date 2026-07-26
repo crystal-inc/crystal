@@ -26,11 +26,15 @@ import {
   type W3cInputSource,
   type W3cPointerInputSource,
 } from "../../../../harness/core/input/encoding/w3c.ts";
+import { encodeNativePointerProgram } from "../../../../harness/core/input/encoding/nativePointer.ts";
 import {
   viewportPoint,
   type InputProgram,
 } from "../../../../harness/core/input/program.ts";
-import { performInputProgram } from "../../../../harness/core/input/transport/transport.ts";
+import {
+  performInputProgram,
+  UnsupportedMixedInputTransportError,
+} from "../../../../harness/core/input/transport/transport.ts";
 import {
   performAndReleaseInputActions,
   type InputReleaseFailureAttempt,
@@ -43,6 +47,7 @@ import {
 } from "../../../../harness/core/runtime/target.ts";
 import {
   IOS_APPIUM_PROFILE,
+  MACOS_EMBEDDED_PROFILE,
   MACOS_MAC2_PROFILE,
   WEB_CHROMIUM_PROFILE,
 } from "../../../../harness/core/runtime/automationProfile.ts";
@@ -152,6 +157,38 @@ function installMacBrowser(options?: {
     false,
   );
   return { performCalls, releaseCalls, executeCalls, classicCalls };
+}
+
+interface EmbeddedRecording {
+  readonly nativeCalls: unknown[];
+  readonly w3cPerformCalls: Array<readonly W3cInputSource[]>;
+  readonly w3cReleaseCalls: number[];
+}
+
+function installEmbeddedBrowser(): EmbeddedRecording {
+  const nativeCalls: unknown[] = [];
+  const w3cPerformCalls: Array<readonly W3cInputSource[]> = [];
+  const w3cReleaseCalls: number[] = [];
+  _setGlobal(
+    "browser",
+    {
+      async glazePerformNativeInput(request: unknown) {
+        nativeCalls.push(request);
+      },
+      async glazeReleaseNativeInput() {},
+      async performActions(sources: readonly W3cInputSource[]) {
+        w3cPerformCalls.push(sources);
+      },
+      async releaseActions() {
+        w3cReleaseCalls.push(w3cReleaseCalls.length + 1);
+      },
+      async getElementRect() {
+        return BOUNDS;
+      },
+    },
+    false,
+  );
+  return { nativeCalls, w3cPerformCalls, w3cReleaseCalls };
 }
 
 interface TouchRecording {
@@ -276,6 +313,24 @@ test("releaseAll routes cleanup through the active automation profile", async ()
   const macos = installMacBrowser();
   await createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).releaseAll();
   assert.deepEqual(macos.releaseCalls, [1]);
+
+  const embeddedNativeReleases: number[] = [];
+  const embeddedW3cReleases: number[] = [];
+  _setGlobal(
+    "browser",
+    {
+      async glazeReleaseNativeInput() {
+        embeddedNativeReleases.push(embeddedNativeReleases.length + 1);
+      },
+      async releaseActions() {
+        embeddedW3cReleases.push(embeddedW3cReleases.length + 1);
+      },
+    },
+    false,
+  );
+  await createInput(MACOS_TARGET, MACOS_EMBEDDED_PROFILE).releaseAll();
+  assert.deepEqual(embeddedNativeReleases, [1]);
+  assert.deepEqual(embeddedW3cReleases, []);
 });
 
 test("Appium binding accepts only encoded pointer sources as an ordinary object", () => {
@@ -448,6 +503,44 @@ test("macOS ordinary pointer input is one raw W3C sequence and never macos: clic
   );
   assert.deepEqual(recording.executeCalls, []);
   assert.deepEqual(recording.classicCalls, []);
+});
+
+test("embedded input uses native pointer and keeps standalone keyboard and wheel on W3C", async () => {
+  const recording = installEmbeddedBrowser();
+  const input = createInput(MACOS_TARGET, MACOS_EMBEDDED_PROFILE);
+
+  await input.clickBounds(BOUNDS);
+  await input.keyboard.press("Enter");
+  await input.wheel(BOUNDS, { deltaY: 120 });
+
+  assert.deepEqual(recording.nativeCalls, [
+    encodeNativePointerProgram(clickGesture(viewportPoint(140, 220))),
+  ]);
+  assert.deepEqual(
+    recording.w3cPerformCalls.map((sources) =>
+      sources.map((source) => source.type),
+    ),
+    [["key"], ["wheel"]],
+  );
+  assert.deepEqual(recording.w3cReleaseCalls, [1, 2]);
+});
+
+test("embedded input rejects native pointer plus W3C keyboard before dispatching either channel", async () => {
+  const recording = installEmbeddedBrowser();
+
+  await assert.rejects(
+    createInput(MACOS_TARGET, MACOS_EMBEDDED_PROFILE).clickBounds(BOUNDS, {
+      whileHolding: ["Shift"],
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof InputUnavailableError);
+      assert.ok(error.cause instanceof UnsupportedMixedInputTransportError);
+      return true;
+    },
+  );
+  assert.deepEqual(recording.nativeCalls, []);
+  assert.deepEqual(recording.w3cPerformCalls, []);
+  assert.deepEqual(recording.w3cReleaseCalls, []);
 });
 
 test("composer is public and performs its whole multi-source sequence once on web and macOS", async () => {
