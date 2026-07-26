@@ -21,12 +21,21 @@ export type EvalLookupResult =
 
 export type EvalContext = {
   lookup: (path: string) => EvalLookupResult;
+  /**
+   * Cycle-detection set. BORROWED and mutated: `evalSource` adds each path it
+   * descends into and removes it again in a `finally`, so the set is observably
+   * unchanged once `evalSource` returns. Must not be frozen.
+   */
   visited: Set<string>;
   /**
    * Optional per-pass cache lookup. Returns the literal a reference hop to
    * `path` (requested at `type`) would have produced, or `undefined` to fall
    * back to walking the reference. Supplied by `makeEvalContext` when the
    * caller threads a `VariableResolutionMemo`.
+   *
+   * The literal is the earlier walk's own object, returned verbatim — never a
+   * value reconstructed from the resolved result — so a memo hit and a real hop
+   * are structurally indistinguishable, unit tag included.
    */
   resolveMemoized?: (path: string, type: VariableType) => ParsedLiteral | undefined;
 };

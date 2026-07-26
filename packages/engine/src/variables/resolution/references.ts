@@ -4,6 +4,7 @@ import { parseSource } from '../source/parseSource';
 import { evalSource, type EvalContext } from '../source/evalSource';
 import type { ParsedLiteral } from '../source/literalParsers';
 import { isRGBA } from '@repo/paint';
+import { deepFreeze } from '@repo/shared';
 import { resolveCompositeVariableValue } from './composite';
 import { applyColorModifier } from './modifier';
 import { makeEvalContext } from './context';
@@ -22,6 +23,39 @@ import {
 type VariableValueResolveResult = ResolutionResult<ParsedLiteral>;
 
 /**
+ * One memo entry: the resolution result, plus — when the resolved value came
+ * from a primitive source — the exact `ParsedLiteral` that walk produced, kept
+ * VERBATIM so a memo replay can hand it back untouched.
+ *
+ * Storing the literal is what makes a replay structurally identical to a real
+ * reference hop. Reconstructing it from `result` is not good enough:
+ * `resolvedValueToParsedLiteral(literalToResolvedValue(l))` is only
+ * *observationally* equal to `l` — a `2rem` dimension comes back as `32px`,
+ * losing its unit tag. Every consumer today either re-narrows (idempotent on
+ * `px`) or reads only `literal.type`, so the difference is currently
+ * invisible; the first one to read `literal.unit` would see `'rem'` on a cold
+ * pass and `'px'` on a warm one, non-deterministically with resolution order.
+ *
+ * `replay.type` is the type the literal was parsed under — the referenced
+ * variable's DECLARED type. A reference hop re-parses the source under the
+ * REQUESTING type, so a replay is only sound when the two agree.
+ *
+ * Entry invariant: `replay` is present exactly when `result` IS that literal
+ * put through `literalToResolvedValue`. Composite values have no single
+ * literal, and a colour whose own modifier was applied has a `result` that no
+ * longer corresponds to its literal — an entry whose two halves described
+ * different values would be a trap for any later reader. Both are therefore
+ * stored without a `replay` and fall back to the real walk.
+ */
+export type VariableResolutionMemoEntry = {
+  readonly result: ResolutionResult<ResolvedValue>;
+  readonly replay?: {
+    readonly literal: ParsedLiteral;
+    readonly type: VariableType;
+  };
+};
+
+/**
  * Per-pass cache of successful resolutions, keyed by variable path.
  *
  * MUST be created by the caller and used for exactly one pass over exactly one
@@ -29,7 +63,7 @@ type VariableValueResolveResult = ResolutionResult<ParsedLiteral>;
  * back another context's answers. Never module-scoped, never a default
  * parameter that survives between calls.
  */
-export type VariableResolutionMemo = Map<string, ResolutionResult<ResolvedValue>>;
+export type VariableResolutionMemo = Map<string, VariableResolutionMemoEntry>;
 
 /**
  * Resolve a primitive token's source string to a concrete ParsedLiteral.
@@ -55,6 +89,12 @@ export function resolveTokenSource(
  * a `source`, resolves the source first then delegates.
  *
  * Returns one closed tag for success, missing data, conflicts, cycles, or invalid input.
+ *
+ * @param visited BORROWED, not copied. `path` is added before descending and
+ *   removed again on every exit path (return, early return, throw), so the set
+ *   is observably unchanged when this function returns — but it IS mutated in
+ *   between. Do not pass a frozen set, and do not pass a set another observer
+ *   reads concurrently. Omit it to get a fresh one.
  */
 export function resolveFromContext(
   path: string,
@@ -63,7 +103,7 @@ export function resolveFromContext(
   memo?: VariableResolutionMemo,
 ): ResolutionResult<ResolvedValue> {
   const cached = memo?.get(path);
-  if (cached) return cached;
+  if (cached) return cached.result;
 
   // Mutable backtracking set — add before descending, delete on the way out.
   // Copying it per level (`new Set(visited)`) made one resolution O(depth²).
@@ -76,7 +116,7 @@ export function resolveFromContext(
     const lookup = asVariableResolutionContext(context).lookup(path);
     if (lookup.kind !== 'Found') return freezeResolutionResult(lookup);
 
-    const resolved = resolveVariableValue(
+    const { result: resolved, literal } = resolveVariableValueInternal(
       lookup.variable.value,
       lookup.variable.type,
       context,
@@ -91,7 +131,14 @@ export function resolveFromContext(
     // Cache successes only. A Cycle or Missing result is a property of the
     // traversal that produced it, not of the path, so caching it would leak
     // one branch's failure into an unrelated branch.
-    if (result.kind === 'Resolved') memo?.set(path, result);
+    if (result.kind === 'Resolved') {
+      memo?.set(
+        path,
+        literal === undefined
+          ? { result }
+          : { result, replay: { literal: deepFreeze(literal), type: lookup.variable.type } },
+      );
+    }
     return result;
   } finally {
     branch.delete(path);
@@ -103,6 +150,9 @@ export function resolveFromContext(
  *
  * For composite tokens: dispatch to resolveCompositeVariableValue.
  * For primitive tokens: use parseSource + evalSource, then apply modifier if present.
+ *
+ * @param visited BORROWED, not copied — see `resolveFromContext`. Mutated
+ *   while descending and restored on every exit path.
  */
 export function resolveVariableValue(
   value: AnyVariableValue,
@@ -111,10 +161,29 @@ export function resolveVariableValue(
   visited?: Set<string>,
   memo?: VariableResolutionMemo,
 ): ResolutionResult<ResolvedValue> {
+  return resolveVariableValueInternal(value, type, context, visited, memo).result;
+}
+
+/**
+ * `resolveVariableValue` plus the intermediate `ParsedLiteral`, which
+ * `resolveFromContext` stores in the memo so a replay can return it verbatim.
+ *
+ * `literal` is present only when the resolved value IS that literal converted
+ * by `literalToResolvedValue` — the primitive path with no colour modifier
+ * applied. Composites and modifier-applied colours report `undefined`, keeping
+ * the memo entry self-consistent (see `VariableResolutionMemoEntry`).
+ */
+function resolveVariableValueInternal(
+  value: AnyVariableValue,
+  type: VariableType,
+  context: VariableResolutionContextInput,
+  visited?: Set<string>,
+  memo?: VariableResolutionMemo,
+): { result: ResolutionResult<ResolvedValue>; literal?: ParsedLiteral } {
   const branch = visited ?? new Set<string>();
 
   if (isCompositeType(type)) {
-    return resolveCompositeVariableValue(value, type, context, branch, memo);
+    return { result: resolveCompositeVariableValue(value, type, context, branch, memo) };
   }
 
   // Primitive value
@@ -122,7 +191,7 @@ export function resolveVariableValue(
 
   const evalCtx = makeEvalContext(context, branch, memo);
   const result = resolveTokenSource(primitiveToken.source, type, evalCtx);
-  if (result.kind !== 'Resolved') return freezeResolutionResult(result);
+  if (result.kind !== 'Resolved') return { result: freezeResolutionResult(result) };
 
   const literal = result.value;
 
@@ -131,15 +200,23 @@ export function resolveVariableValue(
     const colorMod = primitiveToken.modifier as ColorModifier;
     const modCtx = makeEvalContext(context, branch, memo);
     const modified = applyColorModifier(literal.rgba, colorMod, modCtx);
-    return freezeResolutionResult(
-      modified === undefined
-        ? { kind: 'Invalid', reason: 'Color modifier could not be resolved' }
-        : { kind: 'Resolved', value: modified },
-    );
+    // No `literal`: the answer is the MODIFIED colour while `literal` still
+    // holds the unmodified one, so returning both would break the memo entry's
+    // "result is this literal resolved" invariant.
+    return {
+      result: freezeResolutionResult(
+        modified === undefined
+          ? { kind: 'Invalid', reason: 'Color modifier could not be resolved' }
+          : { kind: 'Resolved', value: modified },
+      ),
+    };
   }
 
   // Convert ParsedLiteral to ResolvedValue
-  return freezeResolutionResult({ kind: 'Resolved', value: literalToResolvedValue(literal) });
+  return {
+    result: freezeResolutionResult({ kind: 'Resolved', value: literalToResolvedValue(literal) }),
+    literal,
+  };
 }
 
 /**
