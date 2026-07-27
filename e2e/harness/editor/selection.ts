@@ -1,4 +1,5 @@
 import {
+  findAllElements,
   isRetryableElementLookupError,
   readAccessibleName,
   selectorForSelectedMarker,
@@ -22,26 +23,6 @@ import { resolveCanvasRoot } from "./canvas.ts";
  * native `aria-selected` state (mapped to `XCUIElement.selected` by WebKit).
  * This is real accessible state — never the diagnostic-only `data-node-id`.
  */
-
-interface WdioQuery {
-  getElements(): PromiseLike<{
-    readonly length: number;
-    readonly [index: number]: WebdriverIO.Element;
-  }>;
-}
-
-function isWdioQuery(query: unknown): query is WdioQuery {
-  return typeof query === "object" && query !== null && "getElements" in query;
-}
-
-async function queryAll(
-  root: WebdriverIO.Element,
-  selector: string,
-): Promise<readonly WebdriverIO.Element[]> {
-  const query = root.$$(selector);
-  const matches = isWdioQuery(query) ? await query.getElements() : await query;
-  return Array.from(matches);
-}
 
 async function readName(
   target: Readonly<E2ETarget>,
@@ -69,7 +50,7 @@ async function observeSelectedNames(
   let marked: readonly WebdriverIO.Element[];
   try {
     root = await resolveCanvasRoot(target, automationProfile);
-    marked = await queryAll(
+    marked = await findAllElements(
       root,
       selectorForSelectedMarker(target, automationProfile),
     );
@@ -106,6 +87,23 @@ export async function readSelectedNames(
     () => true,
     {
       description: "canvas selection",
+    },
+  );
+}
+
+export async function waitForSelectedNames(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  expected: readonly string[],
+): Promise<void> {
+  const expectedNames = [...expected].sort();
+  await waitUntilValue(
+    () => observeSelectedNames(target, automationProfile),
+    (actual) =>
+      actual.length === expectedNames.length &&
+      actual.every((name, index) => name === expectedNames[index]),
+    {
+      description: `canvas selection ${JSON.stringify(expectedNames)}`,
     },
   );
 }

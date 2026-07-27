@@ -6,9 +6,13 @@ const nativeRoot = resolve(import.meta.dirname, '..');
 const tauriRoot = resolve(nativeRoot, 'src-tauri');
 
 describe('test-only embedded WebDriver', () => {
-  it('keeps both E2E plugins optional, feature-gated, and absent by default', () => {
+  it('keeps the complete E2E plugin stack optional, feature-gated, and absent by default', () => {
     const cargo = readFileSync(resolve(tauriRoot, 'Cargo.toml'), 'utf8');
     const lib = readFileSync(resolve(tauriRoot, 'src/lib.rs'), 'utf8');
+    const main = readFileSync(resolve(nativeRoot, 'src/main.tsx'), 'utf8');
+    const packageJson: unknown = JSON.parse(
+      readFileSync(resolve(nativeRoot, 'package.json'), 'utf8'),
+    );
     const defaultConfig = readFileSync(
       resolve(tauriRoot, 'tauri.conf.json'),
       'utf8',
@@ -21,8 +25,11 @@ describe('test-only embedded WebDriver', () => {
       readFileSync(resolve(tauriRoot, 'tauri.e2e.conf.json'), 'utf8'),
     );
 
-    expect(cargo).toContain(
-      'e2e-webdriver = ["dep:tauri-plugin-wdio-webdriver"]',
+    expect(cargo).toMatch(
+      /e2e-webdriver\s*=\s*\[\s*"dep:tauri-plugin-wdio",\s*"dep:tauri-plugin-wdio-webdriver",?\s*\]/,
+    );
+    expect(cargo).toMatch(
+      /tauri-plugin-wdio\s*=\s*\{[^}]*version\s*=\s*"1"[^}]*optional\s*=\s*true[^}]*\}/,
     );
     expect(cargo).toMatch(
       /e2e-native-pointer\s*=\s*\[\s*"e2e-webdriver",\s*"dep:tauri-plugin-glaze-e2e-native-pointer",?\s*\]/,
@@ -39,15 +46,28 @@ describe('test-only embedded WebDriver', () => {
     expect(cargo).not.toMatch(/default\s*=\s*\[[^\]]*"e2e-webdriver"/);
     expect(cargo).not.toMatch(/default\s*=\s*\[[^\]]*"e2e-native-pointer"/);
     expect(lib).toMatch(
+      /#\[cfg\(feature = "e2e-webdriver"\)\][\s\S]*\.plugin\(tauri_plugin_wdio::init\(\)\)/,
+    );
+    expect(lib).toMatch(
       /#\[cfg\(feature = "e2e-webdriver"\)\][\s\S]*\.plugin\(tauri_plugin_wdio_webdriver::init\(\)\)/,
     );
     expect(lib).toMatch(
       /#\[cfg\(feature = "e2e-native-pointer"\)\][\s\S]*\.plugin\(tauri_plugin_glaze_e2e_native_pointer::init\(\)\)/,
     );
     for (const content of [defaultConfig, defaultCapability]) {
+      expect(content).not.toContain('"wdio:');
       expect(content).not.toContain('wdio-webdriver');
       expect(content).not.toContain('glaze-e2e-native-pointer');
     }
+    expect(packageJson).toMatchObject({
+      devDependencies: {
+        '@wdio/tauri-plugin': '1.2.0',
+      },
+    });
+    expect(main).toMatch(
+      /import\.meta\.env\.MODE\s*===\s*['"]e2e['"][\s\S]*import\(['"]@wdio\/tauri-plugin['"]\)/,
+    );
+    expect(main).not.toMatch(/^import\s+['"]@wdio\/tauri-plugin['"]/m);
     expect(e2eConfig).toEqual({
       app: {
         withGlobalTauri: true,
@@ -61,6 +81,7 @@ describe('test-only embedded WebDriver', () => {
                 'core:default',
                 'dialog:default',
                 'fs:allow-write-file',
+                'wdio:default',
                 'wdio-webdriver:default',
                 'glaze-e2e-native-pointer:allow-capabilities',
                 'glaze-e2e-native-pointer:allow-perform',

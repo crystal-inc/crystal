@@ -4,11 +4,7 @@ import test from "node:test";
 
 import { _setGlobal } from "@wdio/globals";
 
-import {
-  PRIMARY_SUITES,
-  e2eSpec,
-  wdioSuitesForTarget,
-} from "../../config/suites.ts";
+import { wdioSuitesForTarget } from "../../config/suites.ts";
 import { repoRoot } from "../../config/createWdioConfig.ts";
 import {
   composeSessionConfig,
@@ -348,29 +344,13 @@ test("a touch target resolves only shared specs whose capabilities it supports",
   const suites = wdioSuitesForTarget(IOS_TARGET, IOS_APPIUM_PROFILE);
 
   assert.ok(Array.isArray(suites.editor) && suites.editor.length > 0);
-  assert.ok(Array.isArray(suites.smoke) && suites.smoke.length > 0);
+  assert.ok(Array.isArray(suites.creation) && suites.creation.length > 0);
   assert.ok(Array.isArray(suites.full) && suites.full.length > 0);
-  assert.equal(suites.renderer, undefined);
-  assert.equal(suites.performance, undefined);
-  assert.equal(
-    Object.prototype.hasOwnProperty.call(suites, "macos-shell"),
-    false,
-    "a mobile target must not pick up the macOS shell suite",
-  );
+  assert.deepEqual(Object.keys(suites), ["full", "editor", "creation"]);
 
-  const shellGlob = e2eSpec(`${PRIMARY_SUITES["macos-shell"].dir}/**/*.e2e.ts`);
-  assert.ok(
-    !(suites.full ?? []).includes(shellGlob),
-    "a mobile target's full must not include the macOS shell glob",
-  );
-
-  // Android resolves the same way.
-  assert.equal(
-    Object.prototype.hasOwnProperty.call(
-      wdioSuitesForTarget(ANDROID_TARGET, ANDROID_APPIUM_PROFILE),
-      "macos-shell",
-    ),
-    false,
+  assert.deepEqual(
+    Object.keys(wdioSuitesForTarget(ANDROID_TARGET, ANDROID_APPIUM_PROFILE)),
+    ["full", "editor", "creation"],
   );
 });
 
@@ -550,7 +530,7 @@ test("a remote packaged-app target requires a server-visible app reference", () 
 
 // ── Non-regression: the current-product targets are untouched ────────────────
 
-test("the existing web/macOS targets and their suite taxonomy are unaffected", () => {
+test("the existing web/macOS targets share the current product taxonomy", () => {
   assert.deepEqual(WEB_TARGET, {
     id: "web-chromium-wasm",
     host: "web",
@@ -564,8 +544,6 @@ test("the existing web/macOS targets and their suite taxonomy are unaffected", (
 
   const web = wdioSuitesForTarget(WEB_TARGET, WEB_CHROMIUM_PROFILE);
   const macos = wdioSuitesForTarget(MACOS_TARGET, MACOS_MAC2_PROFILE);
-  assert.equal(Object.prototype.hasOwnProperty.call(web, "macos-shell"), false);
-  assert.ok(
-    Array.isArray(macos["macos-shell"]) && macos["macos-shell"].length > 0,
-  );
+  assert.deepEqual(Object.keys(web), ["full", "editor", "creation"]);
+  assert.deepEqual(Object.keys(macos), ["full", "editor", "creation"]);
 });

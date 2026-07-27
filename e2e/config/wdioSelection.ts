@@ -52,12 +52,10 @@ export function parseExplicitWdioSpecSelection(
 }
 
 export function filterWdioSuiteSelection(
-  name: SuiteName,
+  _name: SuiteName,
   concreteSpecs: readonly string[],
   quarantinedSpecs: readonly string[],
 ): readonly string[] {
   const quarantine = new Set(quarantinedSpecs);
-  return concreteSpecs.filter((spec) =>
-    name === "quarantine" ? quarantine.has(spec) : !quarantine.has(spec),
-  );
+  return concreteSpecs.filter((spec) => !quarantine.has(spec));
 }

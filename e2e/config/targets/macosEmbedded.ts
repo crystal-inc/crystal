@@ -1,6 +1,7 @@
 import {
   configureTarget,
   MACOS_TARGET,
+  packagedAppPath,
   packagedMacosExecutablePath,
   requirePackagedApp,
 } from "../../harness/core/runtime/target.ts";
@@ -46,6 +47,7 @@ const baseConfig = createWdioConfig(
   profileScope,
 );
 const application = packagedMacosExecutablePath({ mode: "debug" });
+const applicationBundle = packagedAppPath(target, { mode: "debug" });
 const capabilities = {
   browserName: "tauri",
   "tauri:options": { application },
@@ -59,7 +61,7 @@ export const config: WebdriverIO.Config = {
   mochaOpts: { timeout: 60_000, retries: 0 },
   services: [
     ["tauri", { driverProvider: "embedded" }],
-    [GlazeNativePointerService, {}],
+    [GlazeNativePointerService, { applicationPath: applicationBundle }],
   ],
   capabilities: [capabilities],
   onPrepare(): void {

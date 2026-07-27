@@ -1,122 +1,138 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from "vitest";
 import {
   E2EResetCoordinator,
   type E2EResetDependencies,
-} from '@/features/e2e-fixtures/resetCoordinator';
+} from "@/features/e2e-fixtures/resetCoordinator";
 
-function dependencies(
-  overrides: Partial<E2EResetDependencies> = {},
-): { deps: E2EResetDependencies; order: string[] } {
+const EMPTY_REQUEST = {
+  scenarioId: "empty",
+  viewport: { x: 0, y: 0, scale: 1 },
+} as const;
+
+function dependencies(overrides: Partial<E2EResetDependencies> = {}): {
+  deps: E2EResetDependencies;
+  order: string[];
+} {
   const order: string[] = [];
   let now = 0;
-  const phase = (name: string) => vi.fn(async () => {
-    order.push(name);
-    now += 1;
-  });
+  const phase = (name: string) =>
+    vi.fn(async () => {
+      order.push(name);
+      now += 1;
+    });
   return {
     order,
     deps: {
-      bootId: 'boot-1',
-      getEngineId: () => 'engine-1',
+      bootId: "boot-1",
+      getEngineId: () => "engine-1",
       now: () => now,
-      beginReset: phase('begin'),
-      waitForActionsIdle: phase('idle'),
-      cancelTransient: phase('cancel'),
-      rebuildFixture: vi.fn(async (fixtureId) => {
-        order.push(`rebuild:${fixtureId}`);
+      beginReset: phase("begin"),
+      waitForActionsIdle: phase("idle"),
+      cancelTransient: phase("cancel"),
+      rebuildScenario: vi.fn(async (request) => {
+        order.push(`rebuild:${request.scenarioId}`);
         now += 1;
       }),
-      resetTransient: phase('transient'),
-      clearSessionStorage: phase('session'),
+      resetTransient: phase("transient"),
+      clearSessionStorage: phase("session"),
       settleRenderer: vi.fn(async () => {
-        order.push('settle');
+        order.push("settle");
         now += 1;
         return true;
       }),
-      waitForAccessibility: phase('accessibility'),
-      validate: vi.fn(async (fixtureId) => {
-        order.push(`validate:${fixtureId}`);
+      waitForAccessibility: phase("accessibility"),
+      validate: vi.fn(async (request) => {
+        order.push(`validate:${request.scenarioId}`);
         now += 1;
       }),
-      endReset: vi.fn(() => order.push('end')),
+      endReset: vi.fn(() => order.push("end")),
       ...overrides,
     },
   };
 }
 
-describe('E2EResetCoordinator', () => {
-  it('runs the reset phases in order and publishes a validated ready report', async () => {
+describe("E2EResetCoordinator", () => {
+  it("runs the reset phases in order and publishes a validated ready report", async () => {
     const { deps, order } = dependencies();
     const coordinator = new E2EResetCoordinator(deps);
 
-    const report = await coordinator.request('single-rectangle');
+    const viewport = { x: 275, y: -140, scale: 0.125 };
+    const report = await coordinator.request({
+      scenarioId: "empty",
+      viewport,
+    });
 
     expect(order).toEqual([
-      'begin',
-      'idle',
-      'cancel',
-      'rebuild:single-rectangle',
-      'transient',
-      'session',
-      'idle',
-      'settle',
-      'accessibility',
-      'validate:single-rectangle',
-      'end',
+      "begin",
+      "idle",
+      "cancel",
+      "rebuild:empty",
+      "transient",
+      "session",
+      "idle",
+      "settle",
+      "accessibility",
+      "validate:empty",
+      "end",
     ]);
     expect(report).toMatchObject({
-      state: 'ready',
-      fixtureId: 'single-rectangle',
+      state: "ready",
+      scenarioId: "empty",
+      viewport,
       generation: 1,
-      bootId: 'boot-1',
-      engineId: 'engine-1',
+      bootId: "boot-1",
+      engineId: "engine-1",
     });
     expect(Object.keys(report.timings)).toEqual([
-      'freeze',
-      'preIdle',
-      'cancel',
-      'rebuild',
-      'transient',
-      'storage',
-      'postIdle',
-      'renderer',
-      'accessibility',
-      'validate',
+      "freeze",
+      "preIdle",
+      "cancel",
+      "rebuild",
+      "transient",
+      "storage",
+      "postIdle",
+      "renderer",
+      "accessibility",
+      "validate",
     ]);
     expect(coordinator.getSnapshot()).toEqual(report);
   });
 
-  it('serializes concurrent requests and only publishes the latest terminal generation', async () => {
+  it("serializes concurrent requests and only publishes the latest terminal generation", async () => {
     let releaseFirst!: () => void;
     const firstGate = new Promise<void>((resolve) => {
       releaseFirst = resolve;
     });
     const { deps, order } = dependencies({
-      rebuildFixture: vi.fn(async (fixtureId) => {
-        order.push(`rebuild:${fixtureId}`);
-        if (fixtureId === 'single-rectangle') await firstGate;
+      rebuildScenario: vi.fn(async () => {
+        order.push("rebuild:empty");
+        if (order.filter((entry) => entry === "rebuild:empty").length === 1) {
+          await firstGate;
+        }
       }),
     });
     const coordinator = new E2EResetCoordinator(deps);
 
-    const first = coordinator.request('single-rectangle');
+    const first = coordinator.request(EMPTY_REQUEST);
+    await vi.waitFor(() =>
+      expect(deps.rebuildScenario).toHaveBeenCalledTimes(1),
+    );
+    const second = coordinator.request(EMPTY_REQUEST);
     await Promise.resolve();
-    const second = coordinator.request('text-editing');
+    expect(deps.rebuildScenario).toHaveBeenCalledTimes(1);
     releaseFirst();
     await Promise.all([first, second]);
 
-    expect(order.indexOf('rebuild:text-editing')).toBeGreaterThan(
-      order.indexOf('end'),
-    );
+    expect(deps.rebuildScenario).toHaveBeenCalledTimes(2);
     expect(coordinator.getSnapshot()).toMatchObject({
-      state: 'ready',
-      fixtureId: 'text-editing',
+      state: "ready",
+      scenarioId: "empty",
       generation: 2,
     });
   });
 
-  it('publishes failure and always re-enables the engine', async () => {
-    const failure = new Error('invalid page topology');
+  it("publishes failure and always re-enables the engine", async () => {
+    const failure = new Error("invalid page topology");
     const { deps, order } = dependencies({
       validate: vi.fn(async () => {
         throw failure;
@@ -124,14 +140,14 @@ describe('E2EResetCoordinator', () => {
     });
     const coordinator = new E2EResetCoordinator(deps);
 
-    await expect(coordinator.request('single-rectangle')).rejects.toBe(failure);
+    await expect(coordinator.request(EMPTY_REQUEST)).rejects.toBe(failure);
 
-    expect(order.at(-1)).toBe('end');
+    expect(order.at(-1)).toBe("end");
     expect(coordinator.getSnapshot()).toMatchObject({
-      state: 'failed',
-      fixtureId: 'single-rectangle',
+      state: "failed",
+      scenarioId: "empty",
       generation: 1,
-      reason: 'invalid page topology',
+      reason: "invalid page topology",
       timings: {
         freeze: 1,
         preIdle: 1,
@@ -146,9 +162,9 @@ describe('E2EResetCoordinator', () => {
     });
   });
 
-  it('publishes terminal readiness only after input is re-enabled', async () => {
-    let stateAtEnd: ReturnType<E2EResetCoordinator['getSnapshot']>['state'] =
-      'idle';
+  it("publishes terminal readiness only after input is re-enabled", async () => {
+    let stateAtEnd: ReturnType<E2EResetCoordinator["getSnapshot"]>["state"] =
+      "idle";
     let coordinator!: E2EResetCoordinator;
     const { deps } = dependencies({
       endReset: vi.fn(() => {
@@ -157,9 +173,9 @@ describe('E2EResetCoordinator', () => {
     });
     coordinator = new E2EResetCoordinator(deps);
 
-    await coordinator.request('single-rectangle');
+    await coordinator.request(EMPTY_REQUEST);
 
-    expect(stateAtEnd).toBe('applying');
-    expect(coordinator.getSnapshot().state).toBe('ready');
+    expect(stateAtEnd).toBe("applying");
+    expect(coordinator.getSnapshot().state).toBe("ready");
   });
 });

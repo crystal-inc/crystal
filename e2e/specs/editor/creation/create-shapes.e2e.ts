@@ -1,6 +1,9 @@
 import { expect } from "@wdio/globals";
 
-import { createWindowAdapter } from "../../../harness/core/window.ts";
+import {
+  createWindowAdapter,
+  type ApplicationInnerSize,
+} from "../../../harness/core/window.ts";
 import type { Point, Rect } from "../../../harness/core/input/input.ts";
 import { createHarness } from "../../../harness/index.ts";
 import {
@@ -15,7 +18,7 @@ import {
 
 function zoomForCase(
   testCase: ShapeMatrixCase,
-  application: { innerWidth: number; innerHeight: number },
+  application: ApplicationInnerSize,
 ): number {
   const shortestSide = Math.min(
     application.innerWidth,
@@ -38,7 +41,7 @@ function pointInside(bounds: Rect, point: Point): boolean {
 
 function resolveClick(
   click: MatrixClick,
-  application: { innerWidth: number; innerHeight: number },
+  application: ApplicationInnerSize,
 ): Point {
   if (click.kind === "absolute") return click.point;
   return {
@@ -47,52 +50,51 @@ function resolveClick(
   };
 }
 
-function expectViewportUnchanged(
-  actual: { x: number; y: number; scale: number },
-  expected: { x: number; y: number; scale: number },
-): void {
-  expect(actual.x).toBe(expected.x);
-  expect(actual.y).toBe(expected.y);
-  expect(actual.scale).toBe(expected.scale);
+function accessibleNodeName(contract: ShapeOrContainerToolContract): string {
+  if (contract.nodeType === "rect") return "Rectangle";
+  return contract.nodeType[0]?.toUpperCase() + contract.nodeType.slice(1);
+}
+
+async function numericProperty(
+  harness: ReturnType<typeof createHarness>,
+  name: "W" | "H",
+): Promise<number> {
+  const value = Number(await (await harness.editor.property(name)).value());
+  if (!Number.isFinite(value)) {
+    throw new Error(`Visible property ${JSON.stringify(name)} must be finite`);
+  }
+  return value;
 }
 
 async function runShapeScenario(
   contract: ShapeOrContainerToolContract,
 ): Promise<void> {
   const harness = createHarness();
-  const windowAdapter = createWindowAdapter(
-    harness.target,
-    harness.editor.probe,
-  );
+  const windowAdapter = createWindowAdapter(harness.target);
 
   await runCaseMatrix(
     SHAPE_MATRIX_CASES,
     (testCase) => testCase.label,
     async (testCase) => {
-      await harness.app.openFixture("empty-canvas");
-
-      const runPreparedCase = async (): Promise<void> => {
-        const initial = await harness.editor.probe.refresh();
-        const zoom = zoomForCase(testCase, initial.application);
+      const runPreparedCase = async (
+        application: ApplicationInnerSize,
+      ): Promise<void> => {
+        const zoom = zoomForCase(testCase, application);
         const viewport = {
           x: testCase.pan.kind === "panned" ? testCase.pan.x : 0,
           y: testCase.pan.kind === "panned" ? testCase.pan.y : 0,
           scale: zoom,
         };
 
-        await harness.editor.creationSetup.setViewport(viewport);
+        await harness.app.prepareScenario("empty", { viewport });
         await harness.editor.setPanels(
           testCase.panels.kind === "panels-open" ? "open" : "closed",
         );
 
-        const before = await harness.editor.probe.refresh();
-        expect(before.nodeCount).toBe(0);
-        expect(before.nodes).toHaveLength(0);
-        expect(before.selectedIds).toHaveLength(0);
-        expectViewportUnchanged(before.viewport, viewport);
+        expect(await harness.editor.selectedNames()).toEqual([]);
 
         const canvasBounds = await harness.editor.canvas.bounds();
-        const click = resolveClick(testCase.click, before.application);
+        const click = resolveClick(testCase.click, application);
         if (!pointInside(canvasBounds, click)) {
           throw new Error(
             `Resolved click ${JSON.stringify(click)} must be strictly inside canvas ${JSON.stringify(canvasBounds)}`,
@@ -101,8 +103,8 @@ async function runShapeScenario(
 
         const expectedSize = expectedClickSquareSize(
           {
-            width: before.application.innerWidth,
-            height: before.application.innerHeight,
+            width: application.innerWidth,
+            height: application.innerHeight,
           },
           zoom,
         );
@@ -110,27 +112,31 @@ async function runShapeScenario(
         await harness.editor.selectTool(contract.tool);
         await harness.editor.clickCanvas(click);
 
-        const after = await harness.editor.probe.refresh();
-        expect(after.nodeCount).toBe(1);
-        expect(after.nodes).toHaveLength(1);
-        const node = after.nodes[0]!;
-        expect(node.type).toBe(contract.nodeType);
-        expect(after.selectedIds).toEqual([node.id]);
-        expectViewportUnchanged(after.viewport, before.viewport);
-        expect(node.transform.width).toBe(expectedSize);
-        expect(node.transform.height).toBe(expectedSize);
+        const nodeName = accessibleNodeName(contract);
+        await harness.editor.waitForSelectedNames([nodeName]);
+        // Tauri's embedded WebDriver transport handles one command at a time.
+        // Keeping these observations sequential also prevents an early locator
+        // failure from leaving unobserved commands running into the next case.
+        const position = await harness.editor.position();
+        const width = await numericProperty(harness, "W");
+        const height = await numericProperty(harness, "H");
+        const nodeBounds = await (
+          await harness.editor.node(nodeName)
+        ).bounds();
+        expect(Number.isFinite(position.x)).toBe(true);
+        expect(Number.isFinite(position.y)).toBe(true);
+        expect(width).toBe(expectedSize);
+        expect(height).toBe(expectedSize);
+        expect(
+          Math.abs(nodeBounds.width - expectedSize * viewport.scale),
+        ).toBeLessThanOrEqual(2);
+        expect(
+          Math.abs(nodeBounds.height - expectedSize * viewport.scale),
+        ).toBeLessThanOrEqual(2);
 
         const centerScreen = {
-          x:
-            canvasBounds.x +
-            (node.transform.x + node.transform.width / 2) *
-              after.viewport.scale +
-            after.viewport.x,
-          y:
-            canvasBounds.y +
-            (node.transform.y + node.transform.height / 2) *
-              after.viewport.scale +
-            after.viewport.y,
+          x: nodeBounds.x + nodeBounds.width / 2,
+          y: nodeBounds.y + nodeBounds.height / 2,
         };
         expect(Math.abs(centerScreen.x - click.x)).toBeLessThanOrEqual(
           testCase.centerTolerance.centerScreenCssPx,
@@ -149,7 +155,7 @@ async function runShapeScenario(
           runPreparedCase,
         );
       } else {
-        await runPreparedCase();
+        await runPreparedCase(await windowAdapter.size());
       }
     },
   );

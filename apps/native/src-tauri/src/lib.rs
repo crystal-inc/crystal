@@ -59,7 +59,9 @@ pub(crate) struct AppState {
 pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(feature = "e2e-webdriver")]
-    let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
+    let builder = builder
+        .plugin(tauri_plugin_wdio::init())
+        .plugin(tauri_plugin_wdio_webdriver::init());
     #[cfg(feature = "e2e-native-pointer")]
     let builder = builder.plugin(tauri_plugin_glaze_e2e_native_pointer::init());
 

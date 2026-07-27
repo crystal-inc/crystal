@@ -11,6 +11,7 @@
             "core:default",
             "dialog:default",
             "fs:allow-write-file",
+            "wdio:default",
             "wdio-webdriver:default",
             "glaze-e2e-native-pointer:allow-capabilities",
             "glaze-e2e-native-pointer:allow-perform",

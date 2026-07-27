@@ -27,13 +27,6 @@ test("target eligibility is independent of the automation profile", () => {
   assert.equal(
     isSpecTargetEligible(
       MACOS_TARGET,
-      "specs/performance/accessibility-scale.e2e.ts",
-    ),
-    false,
-  );
-  assert.equal(
-    isSpecTargetEligible(
-      MACOS_TARGET,
       "specs/editor/creation/create-shapes.e2e.ts",
     ),
     true,
@@ -60,20 +53,22 @@ test("native pointer gates declare their automation profile explicitly", () => {
 
 test("requirementsForSpec combines primary and spec eligibility metadata", () => {
   assert.deepEqual(
-    requirementsForSpec("specs/performance/accessibility-scale.e2e.ts"),
-    ["webPageExecution"],
+    requirementsForSpec("specs/editor/creation/create-shapes.e2e.ts"),
+    [],
   );
-  assert.deepEqual(requirementsForSpec("specs/editor/selection.e2e.ts"), [
-    "keyboard",
-    "visualComparison",
-  ]);
+  assert.deepEqual(
+    requirementsForSpec(
+      "specs/editor/creation/native-pointer.gate.e2e.ts",
+    ),
+    [],
+  );
 });
 
 test("discoverSpecs recursively discovers normalized specs paths under E2E_SPECS_DIR", () => {
   const editorSpecs = discoverSpecs(join(E2E_SPECS_DIR, "editor"));
 
   assert.ok(editorSpecs.includes("specs/editor/creation/create-shapes.e2e.ts"));
-  assert.ok(editorSpecs.includes("specs/editor/selection.e2e.ts"));
+  assert.equal(editorSpecs.length, 3);
   assert.ok(editorSpecs.every((spec) => spec.startsWith("specs/editor/")));
   assert.deepEqual(editorSpecs, [...editorSpecs].sort());
 });

@@ -151,6 +151,7 @@ export function compileE2EOrchestrationPlan(
           ],
           cwd: e2eRoot,
           env: {
+            WDIO_USE_NATIVE_FETCH: "1",
             [WDIO_SPEC_PLAN_ENV]: serializeWdioSpecPlan({
               target,
               automationProfile: profile,

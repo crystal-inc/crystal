@@ -7,15 +7,14 @@ use std::{
 };
 
 use objc2::{
-    msg_send,
-    runtime::{AnyClass, Imp, NSObjectProtocol, Sel},
+    runtime::{AnyClass, Imp, Sel},
     sel, ClassType, MainThreadMarker,
 };
 use objc2_app_kit::{
     NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSScreen, NSView, NSWindow,
 };
 use objc2_core_graphics::{CGEvent, CGEventFlags};
-use objc2_foundation::{NSPoint, NSProcessInfo};
+use objc2_foundation::{NSObjectNSDelayedPerforming, NSPoint, NSProcessInfo};
 use tauri::{
     async_runtime::{channel, Mutex as AsyncMutex},
     Runtime, Webview,
@@ -461,6 +460,22 @@ fn event_type(event: &NativePointerEvent) -> Result<NSEventType, Box<InputError>
     }
 }
 
+fn webview_responder_selector(native_type: NSEventType) -> Option<Sel> {
+    match native_type {
+        NSEventType::MouseMoved => Some(sel!(mouseMoved:)),
+        NSEventType::LeftMouseDragged => Some(sel!(mouseDragged:)),
+        NSEventType::RightMouseDragged => Some(sel!(rightMouseDragged:)),
+        NSEventType::OtherMouseDragged => Some(sel!(otherMouseDragged:)),
+        NSEventType::LeftMouseDown => Some(sel!(mouseDown:)),
+        NSEventType::RightMouseDown => Some(sel!(rightMouseDown:)),
+        NSEventType::OtherMouseDown => Some(sel!(otherMouseDown:)),
+        NSEventType::LeftMouseUp => Some(sel!(mouseUp:)),
+        NSEventType::RightMouseUp => Some(sel!(rightMouseUp:)),
+        NSEventType::OtherMouseUp => Some(sel!(otherMouseUp:)),
+        _ => None,
+    }
+}
+
 fn pressed_mouse_buttons_mask(pressed_buttons: &[PointerButton]) -> usize {
     pressed_buttons.iter().fold(0, |mask, button| {
         mask | match button {
@@ -691,21 +706,33 @@ fn dispatch_event(
     let first_responder_set = window.makeFirstResponder(Some(webview));
     let pressed_buttons_mask = pressed_mouse_buttons_mask(&event.pressed_buttons);
     set_pressed_mouse_buttons_override(pressed_buttons_mask)?;
-    let simulate_mouse_move_selector = sel!(_simulateMouseMove:);
-    let used_mouse_move_delivery = native_type == NSEventType::MouseMoved
-        && webview.respondsToSelector(simulate_mouse_move_selector);
-    if used_mouse_move_delivery {
-        unsafe {
-            let _: () = msg_send![
-                webview,
-                _simulateMouseMove: &*native_event
-            ];
+    let delivery = match event.coordinate_space {
+        CoordinateSpace::ViewportCssPixels => {
+            let selector = webview_responder_selector(native_type).ok_or_else(|| {
+                Box::new(dispatch_error(
+                    InputErrorCode::NativeDispatchFailed,
+                    "AppKit pointer event has no WKWebView responder selector",
+                    format!("nativeType={native_type:?}"),
+                ))
+            })?;
+            // The protocol explicitly targets WKWebView viewport coordinates.
+            // Schedule the native responder call for the next main-run-loop turn
+            // so it cannot re-enter the Tauri command currently producing it.
+            // Foundation retains the argument until the delayed perform runs.
+            unsafe {
+                webview.performSelector_withObject_afterDelay(selector, Some(&native_event), 0.0);
+            }
+            "webview-responder-run-loop"
         }
-    } else {
-        window.sendEvent(&native_event);
-    }
+        CoordinateSpace::ScreenPoints => {
+            // Screen-space input intentionally goes back through AppKit's normal
+            // application queue and window hit-testing.
+            application.postEvent_atStart(&native_event, false);
+            "application-event-queue"
+        }
+    };
     let diagnostic = format!(
-        "delivery=window-send-event phase={:?} eventType={:?} timestamp={timestamp:.6} systemUptime={:.6} activationRequested={activation_requested} activationPolicy={:?} appActive={} windowNumber={} eventWindowNumber={} windowCanBecomeKey={} windowKey={} windowMain={} firstResponderSet={first_responder_set} pressedButtonsMask={pressed_buttons_mask} modifierFlags={} cgModifierFlags={} mouseMoveViaWebview={used_mouse_move_delivery} coordinateSpace={:?} mainScreenTop={:?} webviewBounds=({:.3},{:.3},{:.3},{:.3}) safeAreaInsets=({:.3},{:.3},{:.3},{:.3}) input=({},{}) viewPoint=({:.3},{:.3}) windowPoint=({:.3},{:.3}) hitTestResponder={} responderTarget=({},{}) eventRefAvailable={} cgEventAvailable={} eventDispatched=true",
+        "delivery={delivery} phase={:?} eventType={:?} timestamp={timestamp:.6} systemUptime={:.6} activationRequested={activation_requested} activationPolicy={:?} appActive={} windowNumber={} eventWindowNumber={} windowCanBecomeKey={} windowKey={} windowMain={} firstResponderSet={first_responder_set} pressedButtonsMask={pressed_buttons_mask} modifierFlags={} cgModifierFlags={} coordinateSpace={:?} mainScreenTop={:?} webviewBounds=({:.3},{:.3},{:.3},{:.3}) safeAreaInsets=({:.3},{:.3},{:.3},{:.3}) input=({},{}) viewPoint=({:.3},{:.3}) windowPoint=({:.3},{:.3}) hitTestResponder={} responderTarget=({},{}) eventRefAvailable={} cgEventAvailable={}",
         event.phase,
         native_type,
         event_timestamp(),
@@ -815,6 +842,55 @@ mod tests {
                 | CGEventFlags::MaskCommand
         );
         assert_eq!(cg_modifier_flags(&[]), CGEventFlags::empty());
+    }
+
+    #[test]
+    fn maps_native_pointer_events_to_the_matching_webview_responder_selectors() {
+        assert_eq!(
+            webview_responder_selector(NSEventType::MouseMoved),
+            Some(sel!(mouseMoved:))
+        );
+        assert_eq!(
+            webview_responder_selector(NSEventType::LeftMouseDragged),
+            Some(sel!(mouseDragged:))
+        );
+        assert_eq!(
+            webview_responder_selector(NSEventType::RightMouseDragged),
+            Some(sel!(rightMouseDragged:))
+        );
+        assert_eq!(
+            webview_responder_selector(NSEventType::OtherMouseDragged),
+            Some(sel!(otherMouseDragged:))
+        );
+        assert_eq!(
+            webview_responder_selector(NSEventType::LeftMouseDown),
+            Some(sel!(mouseDown:))
+        );
+        assert_eq!(
+            webview_responder_selector(NSEventType::RightMouseDown),
+            Some(sel!(rightMouseDown:))
+        );
+        assert_eq!(
+            webview_responder_selector(NSEventType::OtherMouseDown),
+            Some(sel!(otherMouseDown:))
+        );
+        assert_eq!(
+            webview_responder_selector(NSEventType::LeftMouseUp),
+            Some(sel!(mouseUp:))
+        );
+        assert_eq!(
+            webview_responder_selector(NSEventType::RightMouseUp),
+            Some(sel!(rightMouseUp:))
+        );
+        assert_eq!(
+            webview_responder_selector(NSEventType::OtherMouseUp),
+            Some(sel!(otherMouseUp:))
+        );
+        assert_eq!(
+            webview_responder_selector(NSEventType::KeyDown),
+            None,
+            "non-pointer AppKit events must never be sent through the pointer responder path"
+        );
     }
 
     #[test]

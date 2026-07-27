@@ -760,7 +760,10 @@ test("control activation is adapter-keyed and keeps macos: click element-only", 
   const web = installWebBrowser();
   await createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE).clickControl({
     elementId: "web-control",
-  } as WebdriverIO.Element);
+    async execute() {
+      return JSON.stringify(BOUNDS);
+    },
+  } as unknown as WebdriverIO.Element);
   assert.equal(web.performCalls.length, 1);
   assert.deepEqual(
     web.performCalls[0]?.actions.map((source) => source.type),
@@ -769,9 +772,9 @@ test("control activation is adapter-keyed and keeps macos: click element-only", 
   assert.deepEqual(web.executeCalls, []);
 });
 
-test("control activation resolves element geometry only through its injected driver", async () => {
+test("web control activation resolves visual geometry only through its supplied DOM element", async () => {
   const elementId = "injected-driver-control";
-  const injectedRect = { x: 10, y: 20, width: 20, height: 10 } as const;
+  const visualRect = { x: 10, y: 20, width: 20, height: 10 } as const;
   _setGlobal(
     "browser",
     {
@@ -781,14 +784,20 @@ test("control activation resolves element geometry only through its injected dri
     },
     false,
   );
-  const injectedRectCalls: string[] = [];
+  const domRectCalls: string[] = [];
   const programs: InputProgram[] = [];
   const driver = {
-    async getElementRect(receivedElementId: string) {
-      injectedRectCalls.push(receivedElementId);
-      return injectedRect;
+    async getElementRect() {
+      throw new Error("injected driver geometry must not be read");
     },
-  } as WebdriverIO.Browser;
+  } as unknown as WebdriverIO.Browser;
+  const element = {
+    elementId,
+    async execute() {
+      domRectCalls.push(elementId);
+      return JSON.stringify(visualRect);
+    },
+  } as unknown as WebdriverIO.Element;
   const activation = await createControlActivation(
     WEB_TARGET,
     WEB_CHROMIUM_PROFILE,
@@ -798,11 +807,11 @@ test("control activation resolves element geometry only through its injected dri
         programs.push(program);
       },
     },
-  ).prepare({ elementId } as WebdriverIO.Element);
+  ).prepare(element);
 
   await activation.activate();
 
-  assert.deepEqual(injectedRectCalls, [elementId]);
+  assert.deepEqual(domRectCalls, [elementId]);
   assert.deepEqual(programs, [clickGesture(viewportPoint(20, 25))]);
 });
 

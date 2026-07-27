@@ -19,18 +19,18 @@ import { createCreationActions, type CreationActions } from "./creation.ts";
 import { createEditorHandle, type EditorHandle } from "./handles.ts";
 import { createEditorNode, type EditorNode } from "./node.ts";
 import { createPropertyControl, type PropertyControl } from "./properties.ts";
-import { readSelectedNames } from "./selection.ts";
-import { createEditorProbe, type EditorProbe } from "./editorProbe.ts";
-import { createCreationSetup, type CreationSetup } from "./creationSetup.ts";
+import {
+  readSelectedNames,
+  waitForSelectedNames,
+} from "./selection.ts";
 
 export interface EditorHarness extends CreationActions {
   readonly canvas: CanvasHarness;
-  readonly probe: EditorProbe;
-  readonly creationSetup: CreationSetup;
   node(name: string): Promise<EditorNode>;
   handle(name: string): Promise<EditorHandle>;
   property(name: string): Promise<PropertyControl>;
   selectedNames(): Promise<readonly string[]>;
+  waitForSelectedNames(expected: readonly string[]): Promise<void>;
   position(): Promise<Point>;
   waitForPosition(expected: Point): Promise<void>;
 }
@@ -124,8 +124,6 @@ export function createEditor(
   );
   return Object.freeze({
     canvas,
-    probe: createEditorProbe(),
-    creationSetup: createCreationSetup(target, automationProfile, input),
     ...createCreationActions(target, automationProfile, input, canvas),
     node: (name: string) =>
       createEditorNode(target, automationProfile, input, name),
@@ -134,6 +132,8 @@ export function createEditor(
     property: (name: string) =>
       createPropertyControl(target, automationProfile, name),
     selectedNames: () => readSelectedNames(target, automationProfile),
+    waitForSelectedNames: (expected: readonly string[]) =>
+      waitForSelectedNames(target, automationProfile, expected),
     position: () => readPosition(target, automationProfile),
     async waitForPosition(expected: Point): Promise<void> {
       if (!Number.isFinite(expected.x) || !Number.isFinite(expected.y)) {

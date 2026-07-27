@@ -15,7 +15,10 @@ import {
   MACOS_MAC2_PROFILE,
   WEB_CHROMIUM_PROFILE,
 } from "../../../harness/core/runtime/automationProfile.ts";
-import { readSelectedNames } from "../../../harness/editor/selection.ts";
+import {
+  readSelectedNames,
+  waitForSelectedNames,
+} from "../../../harness/editor/selection.ts";
 
 interface SelectedElement {
   getAttribute(name: string): Promise<string | null>;
@@ -79,6 +82,36 @@ test("an empty selection resolves to an empty name list", async () => {
   assert.deepEqual(
     await readSelectedNames(WEB_TARGET, WEB_CHROMIUM_PROFILE),
     [],
+  );
+});
+
+test("selection wait observes the expected accessible layer after reconciliation", async () => {
+  let attempt = 0;
+  const canvasRoot = {
+    async $$() {
+      return attempt === 0 ? [] : [labelled("aria-label", "Rectangle")];
+    },
+  };
+  _setGlobal(
+    "browser",
+    {
+      async $$() {
+        return [canvasRoot];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), false);
+        attempt += 1;
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+
+  await waitForSelectedNames(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    ["Rectangle"],
   );
 });
 

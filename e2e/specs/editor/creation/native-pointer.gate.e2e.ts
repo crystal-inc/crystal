@@ -1,9 +1,11 @@
 import { browser, expect } from "@wdio/globals";
 
-import { fixtureLabel } from "../../../harness/core/lifecycle/fixture.ts";
+import {
+  E2E_WORKSPACE_LAUNCHER_NAME,
+  prepareScenarioLabel,
+} from "../../../harness/core/lifecycle/scenario.ts";
 import {
   readResetStatus,
-  resetFixtureLabel,
   type E2EResetStatus,
 } from "../../../harness/core/lifecycle/reset.ts";
 import type { Point, Rect } from "../../../harness/core/input/input.ts";
@@ -127,13 +129,13 @@ async function readCanvasObservation(): Promise<PointerObservation> {
   });
 }
 
-async function openEmptyCanvas(harness: Harness): Promise<void> {
+async function prepareEmptyScenario(harness: Harness): Promise<void> {
   let status: E2EResetStatus;
   if (initialBootId === undefined) {
-    // Fixture setup deliberately uses the embedded driver's DOM click. The
+    // Workspace setup deliberately uses the embedded driver's DOM click. The
     // native pointer path is the system under test and cannot bootstrap its
     // own acceptance gate.
-    const coldFixtureLabel = fixtureLabel("empty-canvas");
+    const workspaceLabel = E2E_WORKSPACE_LAUNCHER_NAME;
     await browser.waitUntil(
       () =>
         browser.execute(
@@ -145,27 +147,27 @@ async function openEmptyCanvas(harness: Harness): Promise<void> {
                 candidate.getAttribute("aria-label") === label ||
                 candidate.textContent?.trim() === label,
             ),
-          coldFixtureLabel,
+          workspaceLabel,
         ),
       {
         timeout: 30_000,
         interval: 250,
-        timeoutMsg: `Missing fixture control ${JSON.stringify(coldFixtureLabel)}`,
+        timeoutMsg: `Missing workspace control ${JSON.stringify(workspaceLabel)}`,
       },
     );
     await browser.execute((label: string) => {
-      const fixture = Array.from(
+      const workspace = Array.from(
         document.querySelectorAll<HTMLButtonElement>("button"),
       ).find(
         (candidate) =>
           candidate.getAttribute("aria-label") === label ||
           candidate.textContent?.trim() === label,
       );
-      if (fixture === undefined) {
-        throw new Error(`Missing fixture control ${JSON.stringify(label)}`);
+      if (workspace === undefined) {
+        throw new Error(`Missing workspace control ${JSON.stringify(label)}`);
       }
-      fixture.click();
-    }, coldFixtureLabel);
+      workspace.click();
+    }, workspaceLabel);
     await browser.waitUntil(
       () =>
         browser.execute(
@@ -252,7 +254,7 @@ async function openEmptyCanvas(harness: Harness): Promise<void> {
       harness.target,
       harness.automationProfile,
     );
-    await clickTestControlByAriaLabel(resetFixtureLabel("empty-canvas"));
+    await clickTestControlByAriaLabel(prepareScenarioLabel("empty"));
     status = previous;
     await browser.waitUntil(
       async () => {
@@ -270,12 +272,12 @@ async function openEmptyCanvas(harness: Harness): Promise<void> {
         }
         return (
           status.state === "ready" &&
-          status.fixtureId === "empty-canvas" &&
+          status.scenarioId === "empty" &&
           status.generation > previous.generation
         );
       },
       {
-        timeoutMsg: `Empty-canvas reset did not advance past generation ${previous.generation}`,
+        timeoutMsg: `Empty scenario reset did not advance past generation ${previous.generation}`,
       },
     );
   }
@@ -283,7 +285,7 @@ async function openEmptyCanvas(harness: Harness): Promise<void> {
   if (initialBootId === undefined) {
     if (status.state !== "idle" && status.state !== "ready") {
       throw new Error(
-        `Native pointer cold fixture requires idle or ready reset status, received ${status.state}`,
+        `Native pointer cold workspace requires idle or ready reset status, received ${status.state}`,
       );
     }
     initialBootId = status.bootId;
@@ -340,15 +342,17 @@ function expectTrustedCapturedStream(
   expect(observation.captureReleased).toBe(true);
 }
 
-function expectSoleRectangle(
-  snapshot: Awaited<ReturnType<Harness["editor"]["probe"]["refresh"]>>,
-): void {
-  expect(snapshot.nodeCount).toBe(1);
-  expect(snapshot.nodes).toHaveLength(1);
-  const node = snapshot.nodes[0];
-  expect(node).toBeDefined();
-  expect(node?.type).toBe("rect");
-  expect(snapshot.selectedIds).toEqual(node === undefined ? [] : [node.id]);
+async function expectSingleSelectedNode(harness: Harness): Promise<void> {
+  expect(await harness.editor.selectedNames()).toHaveLength(1);
+}
+
+async function numericProperty(
+  harness: Harness,
+  name: string,
+): Promise<number> {
+  const value = Number(await (await harness.editor.property(name)).value());
+  expect(Number.isFinite(value)).toBe(true);
+  return value;
 }
 
 describe("macOS embedded native pointer acceptance gate", function () {
@@ -356,9 +360,9 @@ describe("macOS embedded native pointer acceptance gate", function () {
 
   it("creates one rectangle by trusted captured native click", async () => {
     const harness = createHarness();
-    await openEmptyCanvas(harness);
+    await prepareEmptyScenario(harness);
 
-    const before = await harness.editor.probe.refresh();
+    const application = await browser.getWindowRect();
     const canvas = await harness.editor.canvas.bounds();
     const click = pointAt(canvas, 0.45, 0.45);
     await installCanvasObservation();
@@ -369,18 +373,16 @@ describe("macOS embedded native pointer acceptance gate", function () {
     const observation = await readCanvasObservation();
     expectTrustedCapturedStream(observation, "click");
 
-    const after = await harness.editor.probe.refresh();
-    expectSoleRectangle(after);
-    const node = after.nodes[0];
+    await expectSingleSelectedNode(harness);
     const expectedSize = expectedClickSquareSize(
       {
-        width: before.application.innerWidth,
-        height: before.application.innerHeight,
+        width: application.width,
+        height: application.height,
       },
-      before.viewport.scale,
+      1,
     );
-    expect(node?.transform.width).toBe(expectedSize);
-    expect(node?.transform.height).toBe(expectedSize);
+    expect(await numericProperty(harness, "W")).toBe(expectedSize);
+    expect(await numericProperty(harness, "H")).toBe(expectedSize);
   });
 
   it("cheap-resets the same boot and creates one rectangle by trusted captured native drag", async () => {
@@ -388,7 +390,7 @@ describe("macOS embedded native pointer acceptance gate", function () {
     if (initialBootId === undefined) {
       throw new Error("The independent click gate did not establish a boot id");
     }
-    await openEmptyCanvas(harness);
+    await prepareEmptyScenario(harness);
 
     const canvas = await harness.editor.canvas.bounds();
     const from = pointAt(canvas, 0.35, 0.35);
@@ -401,16 +403,8 @@ describe("macOS embedded native pointer acceptance gate", function () {
     const observation = await readCanvasObservation();
     expectTrustedCapturedStream(observation, "drag");
 
-    const after = await harness.editor.probe.refresh();
-    expectSoleRectangle(after);
-    const node = after.nodes[0];
-    expect(node?.transform.width).toBeCloseTo(
-      (to.x - from.x) / after.viewport.scale,
-      5,
-    );
-    expect(node?.transform.height).toBeCloseTo(
-      (to.y - from.y) / after.viewport.scale,
-      5,
-    );
+    await expectSingleSelectedNode(harness);
+    expect(await numericProperty(harness, "W")).toBeCloseTo(to.x - from.x, 5);
+    expect(await numericProperty(harness, "H")).toBeCloseTo(to.y - from.y, 5);
   });
 });

@@ -7,8 +7,8 @@ import { clearActionTrace } from "../../../../harness/core/input/actionTrace.ts"
 import { createInput } from "../../../../harness/core/input/input.ts";
 import {
   createSession,
-  prepareFixturePicker,
-  recoverFixturePicker,
+  prepareWorkspacePicker,
+  recoverWorkspacePicker,
 } from "../../../../harness/core/lifecycle/session.ts";
 import {
   MACOS_TARGET,
@@ -21,7 +21,12 @@ import {
 } from "../../../../harness/core/runtime/automationProfile.ts";
 import { noopPointerInput } from "../input/_fakeInput.ts";
 
-const LAUNCHER = { elementId: "reset-launcher" } as const;
+const LAUNCHER = {
+  elementId: "reset-launcher",
+  async execute() {
+    return JSON.stringify({ x: 10, y: 20, width: 30, height: 40 });
+  },
+} as const;
 
 /**
  * A browser that records an ordered log of the driver operations a session
@@ -108,26 +113,26 @@ test("native session launch/reload relaunch the app and close ends the session",
   assert.deepEqual(log, ["reloadSession", "reloadSession", "deleteSession"]);
 });
 
-test("fixture preparation navigates web while preserving the native driver session", async () => {
+test("workspace preparation navigates web while preserving the native driver session", async () => {
   const { log } = installSessionBrowser();
 
-  await prepareFixturePicker(WEB_TARGET, WEB_CHROMIUM_PROFILE);
-  await prepareFixturePicker(MACOS_TARGET, MACOS_MAC2_PROFILE);
+  await prepareWorkspacePicker(WEB_TARGET, WEB_CHROMIUM_PROFILE);
+  await prepareWorkspacePicker(MACOS_TARGET, MACOS_MAC2_PROFILE);
 
   assert.deepEqual(log, ["url:/"]);
 });
 
-test("fixture recovery navigates web and relaunches both native profiles", async () => {
+test("workspace recovery navigates web and relaunches both native profiles", async () => {
   const { log } = installSessionBrowser();
 
-  await recoverFixturePicker(WEB_TARGET, WEB_CHROMIUM_PROFILE);
-  await recoverFixturePicker(MACOS_TARGET, MACOS_MAC2_PROFILE);
-  await recoverFixturePicker(MACOS_TARGET, MACOS_EMBEDDED_PROFILE);
+  await recoverWorkspacePicker(WEB_TARGET, WEB_CHROMIUM_PROFILE);
+  await recoverWorkspacePicker(MACOS_TARGET, MACOS_MAC2_PROFILE);
+  await recoverWorkspacePicker(MACOS_TARGET, MACOS_EMBEDDED_PROFILE);
 
   assert.deepEqual(log, ["url:/", "reloadSession", "reloadSession"]);
 });
 
-test("web reset restarts to the picker then clears the fixture via its visible BiDi launcher", async () => {
+test("web reset restarts to the picker then rebuilds the workspace through its visible BiDi launcher", async () => {
   clearActionTrace();
   const { log } = installSessionBrowser();
   const session = createSession(
@@ -141,8 +146,7 @@ test("web reset restarts to the picker then clears the fixture via its visible B
   assert.deepEqual(log, [
     "url:/",
     "waitUntil",
-    "$$:aria/Reset E2E fixture: single rectangle",
-    "getElementRect:reset-launcher",
+    "$$:aria/Open E2E workspace",
     "browsingContextGetTree",
     "inputPerformActions",
     "inputReleaseActions",
@@ -163,7 +167,7 @@ test("native reset relaunches then clicks the visible launcher via the Mac2 comm
   assert.deepEqual(log, [
     "reloadSession",
     "waitUntil",
-    "$$:-ios predicate string:title == 'Reset E2E fixture: single rectangle'",
+    "$$:-ios predicate string:title == 'Open E2E workspace'",
     "getElementRect:reset-launcher",
     "execute:macos: click",
   ]);
@@ -182,5 +186,5 @@ test("embedded reset preserves the running driver/app session and uses the visib
 
   assert.ok(!log.includes("reloadSession"));
   assert.ok(!log.some((entry) => entry.startsWith("url:")));
-  assert.ok(log.includes("$$:aria/Reset E2E fixture: single rectangle"));
+  assert.ok(log.includes("$$:aria/Open E2E workspace"));
 });
