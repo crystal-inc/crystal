@@ -1,4 +1,4 @@
-import { Eye, EyeOff, Minus } from 'lucide-react';
+import { Eye, EyeOff, Minus } from '@repo/ui-kit/icons';
 import type { Paint } from '@repo/paint';
 import type { BindingTarget } from '@repo/engine/variables';
 import { PropertyInput, ColorInput } from './index';

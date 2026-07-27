@@ -115,10 +115,11 @@ async function rebuildFixture(
 }
 
 function resetEditorStorageBaseline(): void {
-  editorStorage.remove(EDITOR_STORAGE_KEYS.leftView);
-  editorStorage.remove(EDITOR_STORAGE_KEYS.panelWidth('left'));
-  editorStorage.remove(EDITOR_STORAGE_KEYS.panelWidth('right'));
-  editorStorage.remove(EDITOR_STORAGE_KEYS.panelsCollapsed);
+  editorStorage.remove(EDITOR_STORAGE_KEYS.sidebarView);
+  editorStorage.remove(EDITOR_STORAGE_KEYS.sidebarWidth);
+  editorStorage.remove(EDITOR_STORAGE_KEYS.inspectorWidth);
+  editorStorage.remove(EDITOR_STORAGE_KEYS.inspectorCollapsed);
+  editorStorage.remove(EDITOR_STORAGE_KEYS.sidebarCollapsed);
   editorStorage.remove(EDITOR_STORAGE_KEYS.variablesSurface);
   editorStorage.set(
     EDITOR_STORAGE_KEYS.canvasPreferences,
@@ -172,7 +173,9 @@ function nextFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
 
-async function waitForAccessibilityProjection(doc: WorkspaceDoc): Promise<void> {
+async function waitForAccessibilityProjection(
+  doc: WorkspaceDoc,
+): Promise<void> {
   const graph = requireCanonicalPage(doc).sceneGraph;
   const expectedNames = new Set(
     [...graph.getAllNodes().values()].map((node) => node.name),
@@ -193,7 +196,9 @@ async function waitForAccessibilityProjection(doc: WorkspaceDoc): Promise<void> 
     if (complete) return;
     await nextFrame();
   }
-  throw new Error('Canvas accessibility projection did not reach fixture baseline');
+  throw new Error(
+    'Canvas accessibility projection did not reach fixture baseline',
+  );
 }
 
 function validateBaseline(

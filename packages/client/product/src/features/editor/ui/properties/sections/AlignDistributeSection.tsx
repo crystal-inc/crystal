@@ -8,7 +8,7 @@ import {
   AlignEndHorizontal,
   AlignHorizontalDistributeCenter,
   AlignVerticalDistributeCenter,
-} from 'lucide-react';
+} from '@repo/ui-kit/icons';
 import {
   alignFromSelection,
   distributeFromSelection,

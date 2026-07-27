@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Grid3X3, Square } from 'lucide-react';
+import { Grid3X3, Square } from '@repo/ui-kit/icons';
 import { rgbaToHex, hexToRgba, type Paint } from '@repo/paint';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 import { SegmentedControl } from '@repo/ui-kit/inputs/SegmentedControl';

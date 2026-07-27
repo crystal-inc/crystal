@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { ArrowUp } from 'lucide-react'
+import { ArrowUp } from '@repo/ui-kit/icons'
 import { Pill } from '@repo/ui-kit/containers/Pill'
+import type { ToolbarGlassRole } from '@/platform'
 
 /** AI chat input — single glass pill matching the rest of the toolbar. */
-export function AiChatInput() {
+export function AiChatInput({ nativeGlass }: { nativeGlass?: ToolbarGlassRole | 'content' }) {
   const [value, setValue] = useState('')
   const isEmpty = value.trim().length === 0
 
@@ -13,7 +14,7 @@ export function AiChatInput() {
   }
 
   return (
-    <Pill className="!pl-4 !pr-1 w-full">
+    <Pill nativeGlass={nativeGlass} className="!pl-4 !pr-1 w-full">
       <input
         type="text"
         value={value}

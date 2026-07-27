@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { X } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 
@@ -41,13 +41,8 @@ export function PageRow({
     <div
       className={cn(
         'group relative flex items-center w-full text-left h-7 rounded-md text-label text-foreground cursor-default transition-colors',
-        !isActive && 'hover:bg-foreground/4',
+        isActive ? 'bg-editor-control-hover' : 'hover:bg-editor-control',
       )}
-      style={
-        isActive
-          ? { background: 'var(--panel-input-bg)' }
-          : undefined
-      }
     >
       <button
         type="button"
@@ -102,7 +97,7 @@ function RenameInput({
       autoFocus
       onFocus={(e) => e.currentTarget.select()}
       {...bindings}
-      className="w-full h-7 pl-3 rounded-md text-label bg-foreground/8 text-foreground outline-none"
+      className="h-7 w-full rounded-md bg-editor-control-hover pl-3 text-label text-foreground outline-none"
     />
   );
 }

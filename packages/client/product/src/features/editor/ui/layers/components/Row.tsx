@@ -1,5 +1,12 @@
 import { useRef } from 'react'
-import { ChevronDown, Square, Component, Diamond, type LucideIcon, type LucideProps } from 'lucide-react';
+import {
+  ChevronDown,
+  Component,
+  Diamond,
+  Square,
+  type IconComponent,
+  type IconProps,
+} from '@repo/ui-kit/icons';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { useSceneActions } from '@/features/editor/core/hooks'
 import { focusNodes } from '@/features/editor/core/operations/interactive'
@@ -13,8 +20,8 @@ import { resolveChildrenIds } from '@repo/engine/scene'
 import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons'
 
 interface NodeIcon {
-  icon: LucideIcon
-  props?: Partial<LucideProps>
+  icon: IconComponent
+  props?: Partial<IconProps>
 }
 
 function getNodeIcon(node: BaseNode | undefined): NodeIcon {

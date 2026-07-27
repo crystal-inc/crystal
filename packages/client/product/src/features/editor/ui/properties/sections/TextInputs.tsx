@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { Settings2, Minus, Underline as UnderlineIcon, Strikethrough, List, ListOrdered } from 'lucide-react';
+import { Settings2, Minus, Underline as UnderlineIcon, Strikethrough, List, ListOrdered } from '@repo/ui-kit/icons';
 import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
 import { useText, type TextFieldValue } from '../hooks/useText';
 import { MIXED, isMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';

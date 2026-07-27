@@ -1,4 +1,4 @@
-import { Pen, Pencil } from 'lucide-react'
+import { Pen, Pencil } from '@repo/ui-kit/icons'
 import { useActiveTool } from '@/features/editor/core/hooks'
 
 /** Renders the active pen sub-tool icon (Pen or Pencil). */

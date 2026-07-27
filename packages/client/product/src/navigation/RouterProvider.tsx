@@ -6,6 +6,11 @@ import { parseRoute, routeToPath, type Route } from './routes';
 interface RouterContextValue {
   route: Route;
   navigate(route: Route): void;
+  /** Step back through the HOST's history stack (browser or webview). The
+   *  `popstate` subscription below feeds the resulting route back into state. */
+  back(): void;
+  /** Step forward through the host's history stack. */
+  forward(): void;
 }
 
 const RouterContext = createContext<RouterContextValue | null>(null);
@@ -22,11 +27,18 @@ export function RouterProvider({ children }: { children: ReactNode }) {
     [navigation],
   );
 
+  const back = useCallback(() => navigation.back(), [navigation]);
+  const forward = useCallback(() => navigation.forward(), [navigation]);
+
   useMountEffect(() =>
     navigation.subscribe(() => setRoute(parseRoute(navigation.currentPath()))),
   );
 
-  return <RouterContext value={{ route, navigate }}>{children}</RouterContext>;
+  return (
+    <RouterContext value={{ route, navigate, back, forward }}>
+      {children}
+    </RouterContext>
+  );
 }
 
 export function useNavigation(): RouterContextValue {

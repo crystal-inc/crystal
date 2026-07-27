@@ -1,4 +1,4 @@
-import { Plus } from 'lucide-react';
+import { Plus } from '@repo/ui-kit/icons';
 import type { MaterializedVariableSet, VariableId, VariableType } from '@repo/engine/variables';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { VariableList } from '../../shared/components/VariableList';

@@ -4,22 +4,24 @@ import { ToolbarContext, type ToolbarContextValue } from '../context/ToolbarCont
 interface ToolbarProviderProps {
   orientation: 'horizontal' | 'vertical'
   variant?: 'compact' | 'default'
+  selectionOwner?: 'tool' | 'ai'
   children: ReactNode
 }
 
-/** Provides toolbar orientation and variant context to compound children. */
+/** Provides toolbar layout and selection state to compound children. */
 export function ToolbarProvider({
   orientation,
   variant = 'default',
+  selectionOwner = 'tool',
   children,
 }: ToolbarProviderProps) {
   const value = useMemo<ToolbarContextValue>(
     () => ({
-      state: { orientation, variant },
+      state: { orientation, variant, selectionOwner },
       actions: {},
       meta: {},
     }),
-    [orientation, variant],
+    [orientation, variant, selectionOwner],
   )
 
   return (

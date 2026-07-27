@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { X } from 'lucide-react';
+import { X } from '@repo/ui-kit/icons';
 import type { VariableBatchRenameFailure } from '@repo/engine/variables';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { useVariableSet, useVariableActions } from '@/features/editor/core/variables';

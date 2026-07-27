@@ -4,7 +4,7 @@
 // `ContextMenu` carry. Disable it for this file.
 /* eslint-disable react-hooks/refs */
 import { useRef, useState, type JSX } from 'react';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown } from '../../icons';
 import { cn } from '../../utils/cn';
 import {
   useFloating,
@@ -101,6 +101,12 @@ export function Select({
       selectedIndex: selectedIndex < 0 ? null : selectedIndex,
       onNavigate: setActiveIndex,
       loop: true,
+      // Always highlight the current value on open, however the list was
+      // opened. The default ('auto') only does this for keyboard opens, so a
+      // mouse open left the highlight unset and the first arrow key was spent
+      // moving onto the FIRST option instead of past the selected one — a
+      // native <select> never behaves that way.
+      focusItemOnOpen: true,
     }),
     useTypeahead(context, {
       listRef: labelsRef,

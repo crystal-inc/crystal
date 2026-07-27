@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Eye, EyeOff, X } from 'lucide-react';
+import { Eye, EyeOff, X } from '@repo/ui-kit/icons';
 import type { LayoutGrid, LayoutGridAlignment, LayoutGridPattern } from '@repo/engine/nodes';
 import type { RGBA } from '@repo/paint';
 import { Select } from '@repo/ui-kit/inputs/Select';

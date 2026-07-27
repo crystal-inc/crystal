@@ -32,7 +32,7 @@ export function LayersPages() {
   );
 
   return (
-    <div className='flex flex-col gap-0.5 px-5'>
+    <div className='flex w-full flex-col gap-0.5'>
       <DragProvider onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
         {pageList.map((page) => (
           <DraggablePageRow

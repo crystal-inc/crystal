@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { RotateCw, FlipHorizontal2, FlipVertical2 } from 'lucide-react';
+import { RotateCw, FlipHorizontal2, FlipVertical2 } from '@repo/ui-kit/icons';
 import type { ContainerSizingMode } from '@repo/engine/layout';
 import { getAutoLayoutConfigByType } from '@repo/engine/nodes';
 import { useSceneStore } from '@/features/editor/core/stores/scene';

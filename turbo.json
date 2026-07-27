@@ -1,7 +1,14 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
   "ui": "tui",
-  "globalEnv": ["NODE_ENV", "PERF_GATE", "UPDATE_FIXTURES", "UPDATE_GOLDEN"],
+  "globalEnv": [
+    "NODE_ENV",
+    "PERF_GATE",
+    "UPDATE_FIXTURES",
+    "UPDATE_GOLDEN",
+    "VITE_AI_DEV_PANEL",
+    "VITE_QUERY_DEVTOOLS"
+  ],
   "tasks": {
     "//#ensure:links": {
       "cache": false

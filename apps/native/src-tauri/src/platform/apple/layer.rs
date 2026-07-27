@@ -20,6 +20,8 @@ use objc2::rc::Retained;
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_metal::MTLPixelFormat;
 use objc2_quartz_core::{CALayer, CAMetalLayer};
+#[cfg(target_os = "macos")]
+use objc2_quartz_core::CACornerMask;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use render_core::platform::metal::SendLayer;
@@ -47,6 +49,17 @@ fn make_metal_layer(drawable_size: (f64, f64)) -> Retained<CAMetalLayer> {
 fn configure_injected_layer(layer: &CAMetalLayer, scale: f64) {
     layer.setFrame(CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(0.0, 0.0)));
     layer.setContentsScale(scale);
+    #[cfg(target_os = "macos")]
+    {
+        layer.setCornerRadius(16.0);
+        layer.setMaskedCorners(
+            CACornerMask::LayerMinXMinYCorner
+                | CACornerMask::LayerMaxXMinYCorner
+                | CACornerMask::LayerMinXMaxYCorner
+                | CACornerMask::LayerMaxXMaxYCorner,
+        );
+        layer.setMasksToBounds(true);
+    }
 }
 
 /// Inject the Metal layer at sublayer index 0 of the window's content view (macOS).

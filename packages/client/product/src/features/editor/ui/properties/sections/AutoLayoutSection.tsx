@@ -2,8 +2,8 @@ import { useState, type ComponentType } from 'react';
 import {
   Rows3,
   Columns3,
-  type LucideProps,
-} from 'lucide-react';
+  type IconProps,
+} from '@repo/ui-kit/icons';
 import { PropertyInput } from '../inputs';
 import { PaddingShorthandInput } from '../inputs/PaddingShorthandInput';
 import { useAutoLayout } from '../hooks/useAutoLayout';
@@ -28,8 +28,8 @@ import { NoLayoutIcon } from './icons/NoLayoutIcon';
 
 type ModeOption = 'none' | 'vertical' | 'horizontal';
 
-/** Both Lucide icons and our custom SVGs accept `LucideProps` (size/color/…). */
-type ModeIcon = ComponentType<LucideProps>;
+/** Both Hugeicons and our custom SVGs accept `IconProps` (size/color/…). */
+type ModeIcon = ComponentType<IconProps>;
 
 const MODE_BUTTONS: {
   value: ModeOption;

@@ -1,5 +1,5 @@
 import { type ReactNode } from 'react';
-import { Braces } from 'lucide-react';
+import { Braces } from '@repo/ui-kit/icons';
 import { asPureReference, type BindingTarget } from '@repo/engine/variables';
 import type { ValueSource } from '@repo/engine/nodes';
 import { useVariablePicker } from '@/features/editor/core/values/hooks';

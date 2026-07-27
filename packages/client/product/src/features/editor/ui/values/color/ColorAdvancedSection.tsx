@@ -21,7 +21,7 @@
  */
 
 import { useState } from 'react';
-import { Settings2 } from 'lucide-react';
+import { Settings2 } from '@repo/ui-kit/icons';
 import { rgbaToHex8, type Paint } from '@repo/paint';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import type { BindingTarget, ColorModifier } from '@repo/engine/variables';

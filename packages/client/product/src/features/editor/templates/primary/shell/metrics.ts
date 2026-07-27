@@ -1,34 +1,60 @@
 /**
- * Geometry of the editor's left shell — the icon rail, the main side panel, and
- * the collapsed workspace pill. ONE source so the pieces (rail, glass tray, panel
- * offset, pill width) can't drift.
+ * Geometry of the editor's docked shell — the titlebar band, the side panels,
+ * and the canvas frame. ONE source so the pieces can't drift apart.
  */
 
-/** Inset of the whole left shell from the viewport edges (top/left/bottom), in
- *  px. The rail, the glass tray, and the pill all sit at this inset — keep them
- *  reading it from here so the shell never drifts off its corner. */
-export const EDGE_INSET = 8;
+/** Height of the desktop titlebar band, in px. The top bar, the left panel's
+ *  reserved titlebar inset, and the floating titlebar controls all sit on this
+ *  band. Mirrored in CSS as `--macos-titlebar-panel-inset` (`styles/index.css`)
+ *  because that inset only applies under `.native-macos`. */
+export const TITLEBAR_HEIGHT = 42;
 
-/** Width of the icon rail, in px. The main panel offsets past it. */
-export const RAIL_WIDTH = 72;
+/** Horizontal space reserved exclusively for the macOS traffic lights, in px.
+ *  Titlebar controls start after it. Must clear the window's
+ *  `trafficLightPosition` in `apps/native/src-tauri/tauri.conf.json`. */
+export const TRAFFIC_LIGHT_RESERVE = 112;
 
-/** Gap between the rail and the main panel, in px. Small because the rail's and
- *  panel's white cards add their own `m-1` margins on top. */
-export const RAIL_GAP = 2;
+/** Width of the floating titlebar controls cluster (sidebar toggle + back +
+ *  forward), in px — three 28 px buttons. Top-bar content shifts past it while
+ *  the left panel is collapsed. */
+export const TITLEBAR_CONTROLS_WIDTH = 84;
 
-/** Default width of a side panel, in px. */
-export const SIDE_PANEL_WIDTH = 240;
+/** Default width of the sidebar, in px. */
+export const SIDEBAR_WIDTH = 240;
 
-/** Default width of the RIGHT (properties) panel, in px. Wider than the left so
- *  a two-up input row (X / Y) has room for a trailing affordance — e.g. the
+/** Default width of the inspector column, in px. Wider than the sidebar so a
+ *  two-up input row (X / Y) has room for a trailing affordance — e.g. the
  *  constraints toggle sits beside Y instead of wrapping. Matches the mature-tool
- *  design panel being roomier than the layers panel. */
-export const PROPERTIES_PANEL_WIDTH = 264;
+ *  design panel being roomier than the document sidebar. */
+export const INSPECTOR_WIDTH = 264;
 
-/** Left inset of the main panel: rail at `left: EDGE_INSET` + its width + the rail↔panel gap. */
-export const LEFT_PANEL_OFFSET = EDGE_INSET + RAIL_WIDTH + RAIL_GAP;
+/** The sidebar is docked directly to the viewport edge. */
+export const SIDEBAR_OFFSET = 0;
 
-/** Width of the whole left cluster (rail + gap + panel), measured from the edge
- *  inset. The collapsed pill's own width is derived from this (see WorkspacePill),
- *  so collapsing reads as the rail + panel folding up into the pill. */
-export const LEFT_CLUSTER_WIDTH = RAIL_WIDTH + RAIL_GAP + SIDE_PANEL_WIDTH;
+/** Distance from the viewport edge to the floating inspector column, in px. */
+export const INSPECTOR_OFFSET = 12;
+
+/** Corner radius of a module inside the inspector stack, in px. Tighter than a
+ *  standalone floating card — the modules read as one column, not as separate
+ *  cards scattered over the canvas. */
+export const INSPECTOR_MODULE_RADIUS = 10;
+
+/** Corner radius of the canvas surface, in px. The native Metal layer rounds
+ *  itself to the same value (`apps/native/src-tauri/src/platform/apple/layer.rs`),
+ *  so the DOM mask and the native content agree on the silhouette. */
+export const CANVAS_CORNER_RADIUS = 16;
+
+/** Width of the shell background gutter left around the canvas, in px. */
+export const CANVAS_GUTTER = 6;
+
+/** Height of a chrome control tile — the zoom capsule, the inspector toggle,
+ *  the top-bar resource chips and page tabs all share it. */
+export const CONTROL_HEIGHT = 30;
+
+/** Top of the inspector control row, in px: the titlebar band plus the canvas
+ *  gutter, so the row lines up with the top of the canvas surface. */
+export const INSPECTOR_CONTROLS_TOP = TITLEBAR_HEIGHT + CANVAS_GUTTER;
+
+/** Top of the right inspector stack, in px — clears the control row above it. */
+export const INSPECTOR_TOP_OFFSET =
+  INSPECTOR_CONTROLS_TOP + CONTROL_HEIGHT + CANVAS_GUTTER;
