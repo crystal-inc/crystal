@@ -12,7 +12,10 @@ import {
   settleOnLedger,
 } from './ledger'
 import { assertAggregateTerminalAllowed, unresolvedBranchIds } from './terminal'
-import { assertRunTransitionAllowed } from './transitions'
+import {
+  assertRunTransitionAllowed,
+  isRunTransitionAllowed,
+} from './transitions'
 
 /**
  * Fold the append-only stream into the published projection (§10.8). This is the aggregate: no
@@ -137,14 +140,18 @@ export function reduceFrontierRun(
         )
 
       case 'branch-reserved':
-        projection = {
+        // Holding budget against a provider IS the start of paid work, which is §10.8:2206's
+        // `queued -> running` condition ("policy/preflight starts work"). Settling it here rather
+        // than at `branch-started` matters for cancellation: a run with money reserved has
+        // something to drain, so it must be able to reach `cancelling`.
+        projection = toRunning({
           ...projection,
           branches: [...projection.branches, event.branch],
           ledger: reserveOnLedger(
             projection.ledger,
             event.branch.reservedCostUsd,
           ),
-        }
+        })
         break
 
       case 'branch-started': {
@@ -286,17 +293,38 @@ export function reduceFrontierRun(
         }
         break
 
-      case 'cancellation-requested':
-        assertRunTransitionAllowed(projection.state.kind, 'cancelling')
+      case 'cancellation-requested': {
+        // `cancelling` means "live branches are draining", and §10.8:2204–2211 makes it reachable
+        // only from `running` and `outcome-unknown`. From `queued` / `needs-context` there is
+        // nothing to drain — "cancellation wins before a branch starts" (§10.8:2206) — so the
+        // request IS the terminal outcome and goes straight to `cancelled`.
+        //
+        // Driving this off the transition table rather than a hard-coded target keeps the two in
+        // lockstep: adding a state that may drain automatically gets the `cancelling` path.
+        if (projection.state.kind === 'cancelling') break
+        if (isRunTransitionAllowed(projection.state.kind, 'cancelling')) {
+          projection = {
+            ...projection,
+            state: {
+              kind: 'cancelling',
+              planRef: projection.state.planRef ?? null,
+              requestedAt: event.at,
+            },
+          }
+          break
+        }
+        assertRunTransitionAllowed(projection.state.kind, 'cancelled')
+        assertAggregateTerminalAllowed(projection, 'cancelled')
         projection = {
           ...projection,
           state: {
-            kind: 'cancelling',
+            kind: 'cancelled',
             planRef: projection.state.planRef ?? null,
-            requestedAt: event.at,
+            reason: 'cancel-requested',
           },
         }
         break
+      }
 
       case 'plan-durably-succeeded':
         projection = {

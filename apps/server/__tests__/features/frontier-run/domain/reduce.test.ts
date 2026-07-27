@@ -179,6 +179,45 @@ describe('reduceFrontierRun', () => {
     ).toThrow(TerminalStateNotAllowedError)
   })
 
+  it('terminates immediately when cancellation arrives before any branch', () => {
+    // §10.8:2206 — from `queued` "cancellation wins before a branch starts". There is nothing to
+    // drain, and `cancelling` is not reachable from `queued` in the §10.8:2204-2211 table, so the
+    // request IS the terminal outcome.
+    const cancel: FrontierRunEventV1 = {
+      type: 'cancellation-requested',
+      at: '2026-07-26T10:00:05.000Z',
+      runId: 'r1',
+    }
+    const p = reduceFrontierRun([started, cancel])
+    expect(p.state).toMatchObject({
+      kind: 'cancelled',
+      reason: 'cancel-requested',
+    })
+  })
+
+  it('drains through cancelling once money is reserved', () => {
+    const cancel: FrontierRunEventV1 = {
+      type: 'cancellation-requested',
+      at: '2026-07-26T10:00:05.000Z',
+      runId: 'r1',
+    }
+    const p = reduceFrontierRun([started, reserved, cancel])
+    expect(p.state.kind).toBe('cancelling')
+    // The reservation survives the request — only a branch outcome may release it.
+    expect(p.ledger.reservedCostUsd).toBe(2)
+  })
+
+  it('treats a repeated cancellation request as a no-op', () => {
+    const cancel: FrontierRunEventV1 = {
+      type: 'cancellation-requested',
+      at: '2026-07-26T10:00:05.000Z',
+      runId: 'r1',
+    }
+    const once = reduceFrontierRun([started, reserved, cancel])
+    const twice = reduceFrontierRun([started, reserved, cancel, cancel])
+    expect(twice.state).toEqual(once.state)
+  })
+
   it('advances the portfolio epoch without rewriting prior revisions', () => {
     const advance: FrontierRunEventV1 = {
       type: 'context-epoch-advanced',
