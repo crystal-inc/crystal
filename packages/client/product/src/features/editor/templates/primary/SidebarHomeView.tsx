@@ -32,65 +32,77 @@ export function SidebarHomeView() {
 
   return (
     <Layers.Provider>
-      <ScrollArea className='min-h-0 flex-1'>
-        <nav
-          aria-label='Workspace actions'
-          className='flex flex-col gap-0.5 px-1 pb-1'
-        >
-          <SidebarAction Icon={ChatAdd} label='New chat' onClick={createChat} />
-          <SidebarAction
-            Icon={Store}
-            label='Marketplace'
-            onClick={() => setView('assets')}
-          />
-        </nav>
+      {/* Only the layer tree scrolls. The actions and the task list are a fixed
+          header above it, so scrolling a deep tree never pushes them out of
+          reach — and the tree keeps the full remaining height to itself. */}
+      <div className='flex min-h-0 flex-1 flex-col'>
+        <div className='shrink-0'>
+          <nav
+            aria-label='Workspace actions'
+            className='flex flex-col gap-0.5 px-1 pb-1'
+          >
+            <SidebarAction
+              Icon={ChatAdd}
+              label='New chat'
+              onClick={createChat}
+            />
+            <SidebarAction
+              Icon={Store}
+              label='Marketplace'
+              onClick={() => setView('assets')}
+            />
+          </nav>
 
-        <SidebarSectionLabel>Tasks</SidebarSectionLabel>
-        <div className='flex flex-col gap-0.5 px-1'>
-          {visibleChats.length === 0 ? (
-            <p className='px-2 py-1 text-section-label font-normal leading-4 text-foreground-muted'>
-              No tasks yet
-            </p>
-          ) : (
-            visibleChats.map((chat) => {
-              const active = chat.id === selectedChatId;
+          <SidebarSectionLabel>Tasks</SidebarSectionLabel>
+          <div className='flex flex-col gap-0.5 px-1'>
+            {visibleChats.length === 0 ? (
+              <p className='px-2 py-1 text-section-label font-normal leading-4 text-foreground-muted'>
+                No tasks yet
+              </p>
+            ) : (
+              visibleChats.map((chat) => {
+                const active = chat.id === selectedChatId;
 
-              return (
-                <button
-                  key={chat.id}
-                  type='button'
-                  onClick={() => setSelectedChatId(chat.id)}
-                  className={`flex h-[30px] min-w-0 items-center rounded-[10px] px-2 text-left text-section-label font-normal leading-[1.3] transition-[color,background-color] ${
-                    active
-                      ? 'bg-editor-control-hover text-foreground'
-                      : 'text-foreground-secondary hover:bg-editor-row-hover hover:text-foreground'
-                  }`}
-                >
-                  <span className='truncate'>{chat.title}</span>
-                </button>
-              );
-            })
-          )}
+                return (
+                  <button
+                    key={chat.id}
+                    type='button'
+                    onClick={() => setSelectedChatId(chat.id)}
+                    className={`flex h-[30px] min-w-0 items-center rounded-[10px] px-2 text-left text-section-label font-normal leading-[1.3] transition-[color,background-color] ${
+                      active
+                        ? 'bg-editor-control-hover text-foreground'
+                        : 'text-foreground-secondary hover:bg-editor-row-hover hover:text-foreground'
+                    }`}
+                  >
+                    <span className='truncate'>{chat.title}</span>
+                  </button>
+                );
+              })
+            )}
 
-          {chats.length > COLLAPSED_TASK_COUNT && (
-            <button
-              type='button'
-              onClick={() => setShowAllChats((current) => !current)}
-              className='h-[30px] rounded-[10px] px-2 text-left text-section-label font-normal text-foreground-muted transition-colors hover:text-foreground-secondary'
-            >
-              {showAllChats ? 'Show less' : 'Show more'}
-            </button>
-          )}
+            {chats.length > COLLAPSED_TASK_COUNT && (
+              <button
+                type='button'
+                onClick={() => setShowAllChats((current) => !current)}
+                className='h-[30px] rounded-[10px] px-2 text-left text-section-label font-normal text-foreground-muted transition-colors hover:text-foreground-secondary'
+              >
+                {showAllChats ? 'Show less' : 'Show more'}
+              </button>
+            )}
+          </div>
+
+          <SidebarSectionLabel>Layers</SidebarSectionLabel>
         </div>
 
-        <SidebarSectionLabel>Layers</SidebarSectionLabel>
-        {/* The sidebar runs its rows one tier larger than the layers compound's
-            own default. TODO: replace this descendant override with a size prop
-            on `Layers.Tree` once a second caller needs it. */}
-        <div className='pb-4 [&_.text-label]:!text-section-label'>
-          <Layers.Tree />
-        </div>
-      </ScrollArea>
+        <ScrollArea className='min-h-0 flex-1'>
+          {/* The sidebar runs its rows one tier larger than the layers
+              compound's own default. TODO: replace this descendant override
+              with a size prop on `Layers.Tree` once a second caller needs it. */}
+          <div className='pb-4 [&_.text-label]:!text-section-label'>
+            <Layers.Tree />
+          </div>
+        </ScrollArea>
+      </div>
     </Layers.Provider>
   );
 }
