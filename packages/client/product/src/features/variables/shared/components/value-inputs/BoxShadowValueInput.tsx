@@ -8,7 +8,7 @@ import {
   hasSource,
   isMultiShadow,
 } from '@repo/engine/variables';
-import { ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, Plus, Trash2 } from '@repo/ui-kit/icons';
 import { useState } from 'react';
 import { TypedField } from './TypedField';
 import { VariableSelect } from '@/features/editor/ui/values/VariableInput';

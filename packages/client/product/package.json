@@ -40,7 +40,6 @@
     "fzstd": "^0.1.1",
     "jszip": "^3.10.1",
     "kiwi-schema": "^0.5.0",
-    "lucide-react": "catalog:",
     "pako": "^2.1.0",
     "parse5": "8.0.0",
     "prosemirror-commands": "catalog:prosemirror",

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowUp } from 'lucide-react'
+import { ArrowUp } from '@repo/ui-kit/icons'
 import { Pill } from '@repo/ui-kit/containers/Pill'
 import type { ToolbarGlassRole } from '@/platform'
 

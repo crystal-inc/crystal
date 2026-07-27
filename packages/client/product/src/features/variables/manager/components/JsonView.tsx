@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Copy } from 'lucide-react';
+import { Copy } from '@repo/ui-kit/icons';
 import { unflattenToJSON } from '@repo/engine/variables';
 import { useVariableSet } from '@/features/editor/core/variables';
 

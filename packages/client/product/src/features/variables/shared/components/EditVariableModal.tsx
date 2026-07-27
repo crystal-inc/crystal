@@ -1,5 +1,5 @@
 import { useId, useMemo, useRef, type ReactNode } from 'react';
-import { X } from 'lucide-react';
+import { X } from '@repo/ui-kit/icons';
 import { Glass } from '@repo/ui-kit/containers/Glass';
 import { FloatingFocusManager, FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import { GENERAL_TYPE_OPTIONS, type VariableId, type VariableType } from '@repo/engine/variables';

@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
+import { ChevronDown, ChevronRight, Plus } from '@repo/ui-kit/icons';
 
 interface VariableGroupHeaderProps {
   label: string;

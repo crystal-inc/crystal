@@ -1,4 +1,4 @@
-import { Download, X } from 'lucide-react';
+import { Download, X } from '@repo/ui-kit/icons';
 import type { ExportSetting } from '@repo/engine/nodes';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { Select } from '@repo/ui-kit/inputs/Select';
