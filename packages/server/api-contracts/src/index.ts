@@ -4,6 +4,7 @@ export * from './web-import/layer-tree'
 export * from './capture/diagnostics'
 export * from './capture/contract'
 export * from './plugin-network/contract'
+export * from './frontier-run'
 
 /**
  * The namespaced registry of every backend feature's contract — the ONE shape the server mounts
