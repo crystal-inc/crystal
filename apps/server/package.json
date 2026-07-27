@@ -22,6 +22,7 @@
     "@orpc/server": "catalog:orpc",
     "@orpc/zod": "catalog:orpc",
     "@repo/api-contracts": "workspace:*",
+    "@repo/engine": "workspace:*",
     "@t3-oss/env-core": "catalog:",
     "awilix": "^13.0.3",
     "fastify": "^5",
