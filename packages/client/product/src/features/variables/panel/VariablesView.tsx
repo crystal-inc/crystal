@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Maximize2, X } from 'lucide-react';
+import { Maximize2, X } from '@repo/ui-kit/icons';
 import { useOrderedSets } from '@/features/editor/core/variables';
 import { useVariableListActions } from '../shared/hooks';
 import { EditVariableModal } from '../shared/components/EditVariableModal';

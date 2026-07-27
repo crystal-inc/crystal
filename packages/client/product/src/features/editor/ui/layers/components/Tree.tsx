@@ -97,7 +97,7 @@ export function LayersTree() {
       onDragEnd={handleDragEnd}
     >
       <div className="overflow-x-auto scrollbar-themed">
-        <div className="flex flex-col gap-0.5 px-2 w-max min-w-full">
+        <div className="flex flex-col gap-0.5 px-5 w-max min-w-full">
         {flatItems.map(({ id, key, depth }, index) => {
           const node = allNodes.get(id)
           if (!node) return null

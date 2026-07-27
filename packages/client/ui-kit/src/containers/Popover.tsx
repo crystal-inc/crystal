@@ -1,7 +1,26 @@
 import { type CSSProperties, type JSX, type ReactNode } from 'react';
 import { cn } from '../utils/cn';
-import { FloatingFocusManager, FloatingPortal, useOverlay } from '../overlays';
+import {
+  FloatingFocusManager,
+  FloatingPortal,
+  useOverlay,
+  type Placement,
+} from '../overlays';
 import { Glass } from './Glass';
+
+/** The appearance-only slice of `CSSProperties` a caller may restyle. */
+type PopoverSurfaceStyle = Pick<
+  CSSProperties,
+  | 'background'
+  | 'backgroundColor'
+  | 'backdropFilter'
+  | 'border'
+  | 'borderColor'
+  | 'borderRadius'
+  | 'boxShadow'
+  | 'color'
+  | 'padding'
+>;
 
 interface PopoverProps {
   children: ReactNode;
@@ -10,6 +29,23 @@ interface PopoverProps {
   /** Called on outside click or Escape. */
   onClose: () => void;
   className?: string;
+  placement?: Placement;
+  gap?: number;
+  /** Appearance overrides for the popover surface (e.g. an inverted menu).
+   *  Deliberately NOT `CSSProperties`: the overlay engine owns position, and a
+   *  stray `top` / `transform` here would fight it. */
+  surfaceStyle?: PopoverSurfaceStyle;
+  /**
+   * `'glass'` (default) frosts the popover surface itself. `'bare'` positions
+   * ONLY — no glass, no padding, no rounding — for a child that brings its own
+   * surface (e.g. a `FloatingContainer`).
+   *
+   * Use `'bare'` rather than neutralising the glass through `surfaceStyle`:
+   * `Glass` also sets `-webkit-backdrop-filter`, which an override would have
+   * to remember to clear, and forgetting it leaves a blur halo around the
+   * child's corners on WebKit.
+   */
+  surface?: 'glass' | 'bare';
   /**
    * When true the popover is pointer-transparent and never grabs focus, so the
    * element behind it (typically the anchor input) keeps focus + interactivity.
@@ -31,39 +67,57 @@ export function Popover({
   anchor,
   onClose,
   className,
+  placement = 'bottom-start',
+  gap,
+  surfaceStyle,
+  surface = 'glass',
   focusTransparent,
 }: PopoverProps): JSX.Element {
-  const { setFloating, floatingStyles, context, getFloatingProps } = useOverlay({
-    open: true,
-    onOpenChange: (o) => {
-      if (!o) onClose();
+  const { setFloating, floatingStyles, context, getFloatingProps } = useOverlay(
+    {
+      open: true,
+      onOpenChange: (o) => {
+        if (!o) onClose();
+      },
+      anchor,
+      placement,
+      gap,
+      role: 'dialog',
+      dismiss: focusTransparent
+        ? { outsidePress: false }
+        : { outsidePress: true },
     },
-    anchor,
-    placement: 'bottom-start',
-    role: 'dialog',
-    dismiss: focusTransparent ? { outsidePress: false } : { outsidePress: true },
-  });
+  );
 
+  // `surfaceStyle` goes FIRST so the overlay engine's positioning always wins —
+  // its type already excludes layout properties, this is the belt to that brace.
   const style: CSSProperties = {
+    ...surfaceStyle,
     ...floatingStyles,
     zIndex: 50,
     ...(focusTransparent ? { pointerEvents: 'none' } : null),
   };
 
-  const content = (
-    <Glass>
-      <div
-        ref={setFloating}
-        data-popover-content
-        tabIndex={focusTransparent ? -1 : 0}
-        className={cn('relative flex flex-col gap-0.5 rounded-3xl p-1.5', className)}
-        style={style}
-        {...getFloatingProps()}
-      >
-        {children}
-      </div>
-    </Glass>
+  const surfaceElement = (
+    <div
+      ref={setFloating}
+      data-popover-content
+      data-popover-surface={surface}
+      tabIndex={focusTransparent ? -1 : 0}
+      className={cn(
+        'relative flex flex-col',
+        surface === 'glass' && 'gap-0.5 rounded-3xl p-1.5',
+        className,
+      )}
+      style={style}
+      {...getFloatingProps()}
+    >
+      {children}
+    </div>
   );
+
+  const content =
+    surface === 'glass' ? <Glass>{surfaceElement}</Glass> : surfaceElement;
 
   return (
     <FloatingPortal>

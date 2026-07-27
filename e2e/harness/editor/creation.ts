@@ -59,6 +59,40 @@ export interface CreationActions {
   dragCanvas(from: Point, to: Point): Promise<void>;
 }
 
+async function setNamedToggleState(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  input: PointerInput,
+  desiredControlName: string,
+  oppositeControlName: string,
+): Promise<void> {
+  const desired = await findAllByAccessibleName(
+    target,
+    automationProfile,
+    desiredControlName,
+    browser,
+  );
+  if (desired.length > 1) {
+    throw new Error(
+      `Expected at most one accessible name ${JSON.stringify(desiredControlName)}, found ${desired.length}`,
+    );
+  }
+  if (desired.length === 1) return;
+
+  await input.clickControl(
+    await waitForUniqueByAccessibleName(
+      target,
+      automationProfile,
+      oppositeControlName,
+    ),
+  );
+  await waitForUniqueByAccessibleName(
+    target,
+    automationProfile,
+    desiredControlName,
+  );
+}
+
 function relativeCanvasPoint(bounds: Rect, point: Point): RelativePoint {
   return {
     x: (point.x - bounds.x) / bounds.width,
@@ -164,35 +198,33 @@ export function createCreationActions(
       );
     },
     async setPanels(state: "open" | "closed"): Promise<void> {
-      const desiredControlName =
-        state === "open" ? "Hide panels" : "Show panels";
-      const oppositeControlName =
-        state === "open" ? "Show panels" : "Hide panels";
-      const desired = await findAllByAccessibleName(
+      // The redesigned editor controls the sidebar and inspector separately.
+      // Expand the sidebar first so the inspector toggle is always mounted,
+      // then establish both states explicitly before optionally hiding the
+      // sidebar again.
+      await setNamedToggleState(
         target,
         automationProfile,
-        desiredControlName,
-        browser,
+        input,
+        "Hide sidebar",
+        "Show sidebar",
       );
-      if (desired.length > 1) {
-        throw new Error(
-          `Expected at most one accessible name ${JSON.stringify(desiredControlName)}, found ${desired.length}`,
-        );
-      }
-      if (desired.length === 1) return;
-
-      await input.clickControl(
-        await waitForUniqueByAccessibleName(
+      await setNamedToggleState(
+        target,
+        automationProfile,
+        input,
+        state === "open" ? "Hide inspector" : "Show inspector",
+        state === "open" ? "Show inspector" : "Hide inspector",
+      );
+      if (state === "closed") {
+        await setNamedToggleState(
           target,
           automationProfile,
-          oppositeControlName,
-        ),
-      );
-      await waitForUniqueByAccessibleName(
-        target,
-        automationProfile,
-        desiredControlName,
-      );
+          input,
+          "Show sidebar",
+          "Hide sidebar",
+        );
+      }
     },
     async clickCanvas(point: Point): Promise<void> {
       const pointSnapshot = { x: point.x, y: point.y };

@@ -1,7 +1,7 @@
 import { useState, useRef, useMemo } from 'react';
 import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import { useVariableSets } from '@/features/editor/core/variables';
-import { Braces } from 'lucide-react';
+import { Braces } from '@repo/ui-kit/icons';
 import type { VariableType } from '@repo/engine/variables';
 import { MAX_AUTOCOMPLETE_SUGGESTIONS } from './ValueSourceInput';
 import { filterVariables } from '@/features/editor/core/values/autocomplete/filterTokens';

@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { X, Plus } from 'lucide-react';
+import { X, Plus } from '@repo/ui-kit/icons';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import type { ModeSetConfig, VariableCollection } from '@repo/engine/variables';
 import { useVariableSets } from '@/features/editor/core/variables';

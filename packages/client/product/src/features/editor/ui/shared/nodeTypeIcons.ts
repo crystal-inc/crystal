@@ -1,8 +1,8 @@
-import { Square, Circle, Type, Minus, ArrowRight, Frame, Group, Scissors, PenTool, ImageIcon, SquareDashedBottom, Pentagon, Star } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
+import { Square, Circle, Type, Minus, ArrowRight, Frame, Group, Scissors, PenTool, ImageIcon, SquareDashedBottom, Pentagon, Star } from '@repo/ui-kit/icons';
+import type { IconComponent } from '@repo/ui-kit/icons';
 import type { NodeType } from '@repo/engine/nodes';
 
-export const NODE_TYPE_ICONS: Record<NodeType, LucideIcon> = {
+export const NODE_TYPE_ICONS: Record<NodeType, IconComponent> = {
   rect: Square,
   ellipse: Circle,
   text: Type,

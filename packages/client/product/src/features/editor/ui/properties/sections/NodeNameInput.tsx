@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Component } from 'lucide-react';
+import { Component } from '@repo/ui-kit/icons';
 import type { NodeType } from '@repo/engine/nodes';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { useSceneStore } from '@/features/editor/core/stores/scene';

@@ -110,10 +110,11 @@ async function rebuildScenario(
 }
 
 function resetEditorStorageBaseline(): void {
-  editorStorage.remove(EDITOR_STORAGE_KEYS.leftView);
-  editorStorage.remove(EDITOR_STORAGE_KEYS.panelWidth("left"));
-  editorStorage.remove(EDITOR_STORAGE_KEYS.panelWidth("right"));
-  editorStorage.remove(EDITOR_STORAGE_KEYS.panelsCollapsed);
+  editorStorage.remove(EDITOR_STORAGE_KEYS.sidebarView);
+  editorStorage.remove(EDITOR_STORAGE_KEYS.sidebarWidth);
+  editorStorage.remove(EDITOR_STORAGE_KEYS.inspectorWidth);
+  editorStorage.remove(EDITOR_STORAGE_KEYS.inspectorCollapsed);
+  editorStorage.remove(EDITOR_STORAGE_KEYS.sidebarCollapsed);
   editorStorage.remove(EDITOR_STORAGE_KEYS.variablesSurface);
   editorStorage.set(
     EDITOR_STORAGE_KEYS.canvasPreferences,

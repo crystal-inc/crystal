@@ -7,6 +7,12 @@ function createBrowserNavigation(): NavigationHost {
     push(path) {
       window.history.pushState(null, '', path);
     },
+    back() {
+      window.history.back();
+    },
+    forward() {
+      window.history.forward();
+    },
     subscribe(listener) {
       window.addEventListener('popstate', listener);
       return () => window.removeEventListener('popstate', listener);

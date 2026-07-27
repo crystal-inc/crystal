@@ -1,37 +1,33 @@
-import { lazy, Suspense, useRef, useState } from "react";
-import { Plus, Trash2, FileUp } from "lucide-react";
-import { workspaceDbName } from "@repo/workspace";
-import { useWorkspaceIndex } from "@/features/editor/core/hooks";
-import { useNavigation } from "@/navigation/RouterProvider";
-import { importFigFile, type ImportWarning } from "@/features/figma-import";
-import { ImportFromWebButton } from "@/features/web-import/ui/ImportFromWebButton";
-import { ImportWarningsSummary } from "@/shared/components/ImportWarningsSummary";
-import { previewStyle } from "@/shared/utils/workspaceGradient";
-import blueLogo from "@/assets/icons/blue_logo.svg";
+import { lazy, Suspense, useRef, useState } from 'react';
+import { Plus, Trash2, FileUp } from '@repo/ui-kit/icons';
+import { workspaceDbName } from '@repo/workspace';
+import { useWorkspaceIndex } from '@/features/editor/core/hooks';
+import { useNavigation } from '@/navigation/RouterProvider';
+import { importFigFile, type ImportWarning } from '@/features/figma-import';
+import { ImportFromWebButton } from '@/features/web-import/ui/ImportFromWebButton';
+import { ImportWarningsSummary } from '@/shared/components/ImportWarningsSummary';
+import { previewStyle } from '@/shared/utils/workspaceGradient';
+import blueLogo from '@/assets/icons/blue_logo.svg';
 
 // Keep the build constant direct: the validated `env` object is runtime-created,
 // which prevents Rolldown from eliminating this lazy import from normal builds.
-const E2EWorkspaceLauncher =
-  import.meta.env.MODE === "e2e"
-    ? lazy(() =>
-        import("@/features/e2e-fixtures/E2EWorkspaceLauncher").then(
-          (module) => ({ default: module.E2EWorkspaceLauncher }),
-        ),
-      )
-    : null;
+const E2EFixtureLauncher = import.meta.env.MODE === 'e2e'
+  ? lazy(() => import('@/features/e2e-fixtures/E2EFixtureLauncher')
+      .then((module) => ({ default: module.E2EFixtureLauncher })))
+  : null;
 
 function relativeDate(ts: number): string {
   const diff = Date.now() - ts;
   const day = 86_400_000;
-  if (diff < day) return "Today";
-  if (diff < 2 * day) return "Yesterday";
+  if (diff < day) return 'Today';
+  if (diff < 2 * day) return 'Yesterday';
   const days = Math.floor(diff / day);
   if (days < 7) return `${days} days ago`;
   if (days < 30) return `${Math.floor(days / 7)} weeks ago`;
   return new Date(ts).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
   });
 }
 
@@ -42,18 +38,14 @@ export function WorkspacePicker() {
   // A completed-but-imperfect `.fig` import awaiting the user's acknowledgement.
   // The workspace already exists (persisted); navigation is gated so its fidelity
   // losses are seen first — the same "Open workspace" gate web-import uses.
-  const [pending, setPending] = useState<{
-    workspaceId: string;
-    warnings: ImportWarning[];
-  } | null>(null);
+  const [pending, setPending] = useState<{ workspaceId: string; warnings: ImportWarning[] } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { navigate } = useNavigation();
 
-  const openEditor = (id: string) =>
-    navigate({ screen: "editor", workspaceId: id });
+  const openEditor = (id: string) => navigate({ screen: 'editor', workspaceId: id });
 
   const handleCreate = async () => {
-    const id = await createWorkspace("Untitled");
+    const id = await createWorkspace('Untitled');
     openEditor(id);
   };
 
@@ -70,17 +62,16 @@ export function WorkspacePicker() {
       if (warnings.length > 0) setPending({ workspaceId, warnings });
       else openEditor(workspaceId);
     } catch (err) {
-      console.error(".fig import error:", err);
-      setImportError(err instanceof Error ? err.message : "Import failed");
+      console.error('.fig import error:', err);
+      setImportError(err instanceof Error ? err.message : 'Import failed');
     } finally {
       setImporting(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm("Delete this workspace? This cannot be undone."))
-      return;
+    if (!window.confirm('Delete this workspace? This cannot be undone.')) return;
     await removeWorkspace(id);
     try {
       indexedDB.deleteDatabase(workspaceDbName(id));
@@ -118,7 +109,7 @@ export function WorkspacePicker() {
               className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-title font-medium text-foreground-secondary transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50 cursor-pointer"
             >
               <FileUp size={15} />
-              {importing ? "Importing…" : "Import .fig"}
+              {importing ? 'Importing…' : 'Import .fig'}
             </button>
             <input
               ref={fileInputRef}
@@ -138,9 +129,7 @@ export function WorkspacePicker() {
 
         {pending && (
           <div className="mb-4 flex flex-col gap-2">
-            <ImportWarningsSummary
-              warnings={pending.warnings.map((w) => w.reason)}
-            />
+            <ImportWarningsSummary warnings={pending.warnings.map((w) => w.reason)} />
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
@@ -160,9 +149,9 @@ export function WorkspacePicker() {
           </div>
         )}
 
-        {E2EWorkspaceLauncher ? (
+        {E2EFixtureLauncher ? (
           <Suspense fallback={null}>
-            <E2EWorkspaceLauncher />
+            <E2EFixtureLauncher />
           </Suspense>
         ) : null}
 
@@ -176,31 +165,19 @@ export function WorkspacePicker() {
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-foreground/[0.06] transition-colors group-hover:bg-foreground/10">
               <Plus size={18} strokeWidth={2.25} />
             </span>
-            <span className="text-section-label font-medium">
-              New workspace
-            </span>
+            <span className="text-section-label font-medium">New workspace</span>
           </button>
 
           {loading
             ? Array.from({ length: 2 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="aspect-[16/10] animate-pulse rounded-2xl bg-foreground/[0.05]"
-                />
+                <div key={i} className="aspect-[16/10] animate-pulse rounded-2xl bg-foreground/[0.05]" />
               ))
             : workspaces.map((ws) => {
-                const initial = ws.name.trim().charAt(0).toUpperCase() || "U";
+                const initial = ws.name.trim().charAt(0).toUpperCase() || 'U';
                 return (
-                  <div
-                    key={ws.id}
-                    className="group cursor-pointer"
-                    onClick={() => openEditor(ws.id)}
-                  >
+                  <div key={ws.id} className="group cursor-pointer" onClick={() => openEditor(ws.id)}>
                     <div className="relative aspect-[16/10] overflow-hidden rounded-2xl ring-1 ring-foreground/[0.06] transition-all duration-200 group-hover:-translate-y-1 group-hover:ring-foreground/10 group-hover:shadow-[0_12px_32px_rgba(0,0,0,0.12)]">
-                      <div
-                        className="absolute inset-0"
-                        style={previewStyle(ws.id)}
-                      />
+                      <div className="absolute inset-0" style={previewStyle(ws.id)} />
                       <span className="absolute inset-0 flex select-none items-center justify-center font-display text-display-lg font-medium leading-none text-white/55">
                         {initial}
                       </span>

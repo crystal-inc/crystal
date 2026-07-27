@@ -1,39 +1,95 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { Glass } from '@repo/ui-kit/containers/Glass';
+import { cn } from '@repo/ui-kit/utils/cn';
 import { usePanelContext } from '../context/PanelContext';
+
+/**
+ * How the panel occupies space.
+ *
+ * - `floating` (default) — a fixed rounded card positioned by the provider's
+ *   width / top / side offsets, over a full-bleed canvas.
+ * - `docked` — fills its flex parent and runs flush to the viewport edge: no
+ *   rounding, no shadow, no own positioning.
+ *
+ * A module INSIDE a `Panel.Stack` is not a variant here — it's a
+ * `FloatingContainer` (`@repo/ui-kit`), the surface shared with the view menu.
+ */
+export type PanelVariant = 'floating' | 'docked';
+
+const VARIANT_CLASS: Record<PanelVariant, string> = {
+  floating: 'fixed z-40 flex flex-col overflow-hidden rounded-2xl',
+  docked: 'relative z-40 flex h-full shrink-0 flex-col overflow-hidden',
+};
+
+/** Opaque chrome surface — the editor shell never frosts these, so the glass
+ *  filters are explicitly off and the fill comes from the editor tokens. */
+const OPAQUE_SURFACE: CSSProperties = {
+  border: 'none',
+  backdropFilter: 'none',
+  WebkitBackdropFilter: 'none',
+};
+
+/** …and the same surface lifted off the shell. A docked panel is flush with the
+ *  shell and stays flat; anything floating over the canvas casts a shadow. */
+const ELEVATED_SURFACE: CSSProperties = {
+  ...OPAQUE_SURFACE,
+  boxShadow: 'var(--editor-surface-shadow)',
+};
 
 interface PanelRootProps {
   children: ReactNode;
+  variant?: PanelVariant;
+  /** Extra classes for the panel element — the template's escape hatch. */
+  className?: string;
+  /** Extra inline styles, merged last so a template can override the variant. */
+  style?: CSSProperties;
 }
 
-/** Floating rounded side panel over a full-bleed canvas. */
-export function PanelRoot({ children }: PanelRootProps) {
+export function PanelRoot({
+  children,
+  variant = 'floating',
+  className,
+  style,
+}: PanelRootProps) {
   const { state } = usePanelContext();
 
   if (state.collapsed) return null;
 
   const isLeft = state.side === 'left';
 
-  // 8px float top/bottom; the side inset is `state.offset` (default 8) so the
-  // left panel can be pushed right to clear the icon rail. macOS traffic-light
-  // clearance is deferred (web has no window chrome); a later pass handles desktop.
-  const style: React.CSSProperties = {
-    width: state.width,
-    top: 8,
-    bottom: 8,
-    [isLeft ? 'left' : 'right']: state.offset,
-  };
+  const geometry: CSSProperties =
+    variant === 'docked'
+      ? { width: state.width }
+      : {
+          width: state.width,
+          top: state.topOffset,
+          bottom: state.offset,
+          [isLeft ? 'left' : 'right']: state.offset,
+        };
+
+  // `ownGlass` picks the surface treatment, and it picks it ONCE: a glass panel
+  // gets its fill + blur from `<Glass>`, an opaque one from the editor tokens.
+  // Never both — overriding Glass's own filters here is what made the wrapper
+  // dead weight before.
+  const surface = state.ownGlass
+    ? undefined
+    : variant === 'docked'
+      ? OPAQUE_SURFACE
+      : ELEVATED_SURFACE;
+  const surfaceClass = state.ownGlass
+    ? undefined
+    : variant === 'docked'
+      ? 'bg-editor-shell'
+      : 'bg-editor-surface';
 
   const aside = (
     <aside
-      className='fixed flex flex-col z-40 overflow-hidden rounded-2xl'
-      style={style}
+      className={cn(VARIANT_CLASS[variant], surfaceClass, className)}
+      style={{ ...geometry, ...surface, ...style }}
     >
       {children}
     </aside>
   );
 
-  // `ownGlass: false` → a plain transparent shell; a shared glass tray sits
-  // behind it. Otherwise the panel is its own frosted glass card.
   return state.ownGlass ? <Glass>{aside}</Glass> : aside;
 }

@@ -29,6 +29,10 @@ export const env = createEnv({
     // Base URL of the `server` backend. The web-import capture client
     // points its oRPC RPCLink at `${VITE_API_URL}/rpc`.
     VITE_API_URL:           z.string().url().default('http://localhost:3001'),
+    // Opt-in dev surfaces. Both are OFF unless explicitly set to 'true', so a
+    // dev build stays clean until someone asks for the panel.
+    VITE_QUERY_DEVTOOLS:    z.enum(['true', 'false']).optional(),
+    VITE_AI_DEV_PANEL:      z.enum(['true', 'false']).optional(),
     VITE_MOONSHOT_API_KEY:  z.string().min(1).optional(),
     VITE_ANTHROPIC_API_KEY: z.string().min(1).optional(),
     VITE_OPENAI_API_KEY:    z.string().min(1).optional(),

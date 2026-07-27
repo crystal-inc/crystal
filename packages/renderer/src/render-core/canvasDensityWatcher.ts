@@ -1,35 +1,60 @@
 // packages/renderer/src/render-core/canvasDensityWatcher.ts
 //
 // The DISPLAY-DENSITY watcher for `RenderCoreCanvasEngine`: keeps the GL backing
-// store in step with the container's CSS size (ResizeObserver) AND with the
-// device pixel ratio (a `(resolution: …dppx)` media query, re-armed per change).
-// It owns only the DETECTION; the caller supplies the `apply` callback that does
-// the actual backing-store resize + repaint (engine work). ResizeObserver fires
-// on CSS-size changes; the media query catches a monitor move between displays
-// of different density (or a browser-zoom step) where the CSS size is UNCHANGED
-// — which ResizeObserver misses, leaving the canvas at the old density and the
-// browser upscaling the whole frame (uniform blur on every node kind).
+// store in step with live window resizing (`window.resize`, coalesced per frame),
+// settled container layout (`ResizeObserver`), AND the device pixel ratio (a
+// `(resolution: …dppx)` media query, re-armed per change). It owns only the
+// DETECTION; the caller supplies the `apply` callback that does the actual
+// backing-store resize + repaint (engine work). The media query catches a monitor
+// move between displays of different density (or a browser-zoom step) where the
+// CSS size is UNCHANGED — which ResizeObserver misses, leaving the canvas at the
+// old density and the browser upscaling the whole frame.
 
-/** A live density watcher. `destroy()` detaches the observer + media query. */
+/** A live density watcher. `destroy()` detaches every signal and pending frame. */
 export interface CanvasDensityWatcher {
   destroy(): void;
 }
 
 /**
- * Install a density watcher over `container`, calling `apply` whenever the CSS
- * size OR the device pixel ratio changes. `apply` is expected to re-read the dpr,
- * resize the backing store, and repaint (the engine's own density logic — it
- * guards its own teardown). Returns a handle whose `destroy()` detaches both the
- * ResizeObserver and the (re-armed) dpr media-query listener.
+ * Install a density watcher over `container`, calling `apply` whenever the window
+ * or observed CSS size changes, or the device pixel ratio changes. Live window
+ * events are coalesced to one application per animation frame; ResizeObserver
+ * remains the authoritative direct reconciliation. `apply` is expected to
+ * re-read the dpr, resize the backing store, and repaint. Returns a handle whose
+ * `destroy()` detaches every listener and cancels pending resize work.
  */
 export function installCanvasDensityWatcher(
   container: HTMLElement,
   apply: () => void,
 ): CanvasDensityWatcher {
   let disposed = false;
+  let resizeFrame: number | null = null;
 
-  const resizeObserver = new ResizeObserver(apply);
+  const cancelPendingResizeFrame = (): void => {
+    if (resizeFrame === null) return;
+    window.cancelAnimationFrame(resizeFrame);
+    resizeFrame = null;
+  };
+
+  const applyObservedSize = (): void => {
+    if (disposed) return;
+    cancelPendingResizeFrame();
+    apply();
+  };
+
+  const scheduleWindowResize = (): void => {
+    if (disposed || resizeFrame !== null) return;
+    const frameId = window.requestAnimationFrame(() => {
+      if (resizeFrame !== frameId) return;
+      resizeFrame = null;
+      if (!disposed) apply();
+    });
+    resizeFrame = frameId;
+  };
+
+  const resizeObserver = new ResizeObserver(applyObservedSize);
   resizeObserver.observe(container);
+  window.addEventListener('resize', scheduleWindowResize);
 
   // ResizeObserver fires only on CSS-size changes — a monitor move between
   // displays of different density (or a browser-zoom step) changes the dpr
@@ -60,6 +85,8 @@ export function installCanvasDensityWatcher(
     destroy(): void {
       disposed = true;
       resizeObserver.disconnect();
+      window.removeEventListener('resize', scheduleWindowResize);
+      cancelPendingResizeFrame();
       if (dprQuery && dprListener) {
         dprQuery.removeEventListener('change', dprListener);
         dprQuery = null;
