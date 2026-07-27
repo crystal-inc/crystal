@@ -12,7 +12,7 @@ export type {
   ImageScaleMode,
   Paint,
 } from './paint';
-export type { BlendMode } from './blend';
+export { BLEND_MODES, type BlendMode } from './blend';
 export type { ImageAdjustments } from './imageAdjustments';
 export {
   IMAGE_ADJUSTMENT_ORDER,
