@@ -14,6 +14,7 @@ import type {
   NodeComponents,
   PathComponent,
   PointsComponent,
+  RadialShapeComponent,
   TransformComponent,
 } from "@repo/engine/nodes";
 import {
@@ -55,6 +56,7 @@ type CandidateNodeComponents = Pick<
   | "effects"
   | "cornerRadius"
   | "cornerSmoothing"
+  | "radialShape"
   | "children"
   | "layoutChild"
   | "constraints"
@@ -98,6 +100,7 @@ export type CandidateComponentPatch =
   | FullComponentPatch<"layoutGrids", LayoutGridComponent>
   | FullComponentPatch<"cornerRadius", CornerRadiusComponent>
   | FullComponentPatch<"cornerSmoothing", CornerSmoothingComponent>
+  | FullComponentPatch<"radialShape", RadialShapeComponent>
   | FullComponentPatch<"points", PointsComponent>
   | FullComponentPatch<"arrowheads", ArrowheadComponent>
   | FullComponentPatch<"image", ImageComponent>
@@ -320,6 +323,7 @@ const NODE_COMPONENT_KEYS = new Set([
   "effects",
   "cornerRadius",
   "cornerSmoothing",
+  "radialShape",
   "children",
   "layoutChild",
   "constraints",
@@ -623,6 +627,7 @@ function parseComponentPatch(
       "layoutGrids",
       "cornerRadius",
       "cornerSmoothing",
+      "radialShape",
       "points",
       "arrowheads",
       "image",
