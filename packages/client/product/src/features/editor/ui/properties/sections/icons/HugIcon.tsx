@@ -1,10 +1,10 @@
-import type { LucideProps } from 'lucide-react';
+import type { IconProps } from '@repo/ui-kit/icons';
 
 /**
  * Square content with corner brackets pointing inward — represents
  * "container hugs its contents".
  */
-export function HugIcon({ size = 12, ...rest }: LucideProps) {
+export function HugIcon({ size = 12, ...rest }: IconProps) {
   return (
     <svg
       width={size}

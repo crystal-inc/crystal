@@ -8,6 +8,7 @@ export interface PanelContextValue {
     width: number
     side: 'left' | 'right'
     offset: number
+    topOffset: number
     ownGlass: boolean
   }
   actions: { toggle: () => void; resize: (width: number) => void }

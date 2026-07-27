@@ -1,19 +1,19 @@
-import type { ReactNode } from 'react'
-import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton'
-import { cn } from '@repo/ui-kit/utils/cn'
-import { useMenuContext } from './Menu'
-import { ToolbarShortcutBadge } from './ShortcutBadge'
-import { SelectionBubble } from './SelectionBubble'
-import { useToolbarContext } from '../context/ToolbarContext'
+import type { ReactNode } from "react";
+import { ToolIconButton } from "@repo/ui-kit/buttons/ToolIconButton";
+import { cn } from "@repo/ui-kit/utils/cn";
+import { useMenuContext } from "./Menu";
+import { ToolbarShortcutBadge } from "./ShortcutBadge";
+import { SelectionBubble } from "./SelectionBubble";
+import { useToolbarContext } from "../context/ToolbarContext";
 
 interface ToolbarButtonProps {
-  active?: boolean
-  onClick?: () => void
-  children: ReactNode
-  title?: string
-  label?: string
-  shortcut?: string[]
-  className?: string
+  active?: boolean;
+  onClick?: () => void;
+  children: ReactNode;
+  title?: string;
+  label?: string;
+  shortcut?: string[];
+  className?: string;
 }
 
 /** Toolbar button. Renders as dropdown item when inside Menu.Items context. */
@@ -28,11 +28,13 @@ export function ToolbarButton({
 }: ToolbarButtonProps) {
   // Hooks must run unconditionally and in the same order on every render —
   // call them up front, then branch the JSX below.
-  const menuCtx = useMenuContext()
-  const { state } = useToolbarContext()
-  const isCompact = state.variant === 'compact'
-  const isUnifiedHorizontal = state.orientation === 'horizontal' && state.variant === 'default'
-  const ownsSelection = isUnifiedHorizontal && active && state.selectionOwner === 'tool'
+  const menuCtx = useMenuContext();
+  const { state } = useToolbarContext();
+  const isCompact = state.variant === "compact";
+  const isUnifiedHorizontal =
+    state.orientation === "horizontal" && state.variant === "default";
+  const ownsSelection =
+    isUnifiedHorizontal && active && state.selectionOwner === "tool";
 
   // Inside Menu dropdown — render as item row
   if (menuCtx) {
@@ -40,14 +42,15 @@ export function ToolbarButton({
       <button
         type="button"
         onClick={() => {
-          onClick?.()
-          menuCtx.closeMenu()
+          onClick?.();
+          menuCtx.closeMenu();
         }}
         className={`
           flex items-center gap-3 px-4 py-1.5 rounded-full w-full transition-colors duration-200 cursor-pointer
-          ${active
-            ? 'text-primary [&_svg]:fill-current'
-            : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground'
+          ${
+            active
+              ? "text-primary [&_svg]:fill-current"
+              : "text-foreground-secondary hover:bg-surface-hover hover:text-foreground"
           }
         `}
       >
@@ -55,28 +58,34 @@ export function ToolbarButton({
         {label && <span className="text-title whitespace-nowrap">{label}</span>}
         {shortcut && <ToolbarShortcutBadge keys={shortcut} active={active} />}
       </button>
-    )
+    );
   }
 
-  // Standalone — unified horizontal toolbars use the shared selection bubble.
-  // Other variants keep the legacy lift + dot treatment.
+  // The default horizontal toolbar uses one shared white selection surface.
   return (
     <ToolIconButton
       active={active}
       showIndicator={!isCompact && !isUnifiedHorizontal}
+      activeClassName={
+        isUnifiedHorizontal
+          ? "text-foreground"
+          : "text-primary [&_svg]:fill-current"
+      }
       onClick={onClick}
       title={title}
-      icon={(
+      icon={
         <>
           {ownsSelection ? <SelectionBubble /> : null}
-          <span className="relative z-10 flex items-center justify-center">{children}</span>
+          <span className="relative z-10 flex items-center justify-center">
+            {children}
+          </span>
         </>
-      )}
+      }
       className={cn(
-        'rounded-full',
-        isCompact ? 'h-5 w-8 [&_svg]:!h-3.5 [&_svg]:!w-3.5' : 'h-8 w-8',
+        isUnifiedHorizontal ? "rounded-[10px]" : "rounded-full",
+        isCompact ? "h-5 w-8 [&_svg]:!h-3.5 [&_svg]:!w-3.5" : "h-8 w-8",
         className,
       )}
     />
-  )
+  );
 }

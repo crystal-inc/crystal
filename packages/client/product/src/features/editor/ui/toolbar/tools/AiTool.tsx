@@ -5,8 +5,8 @@ import { SelectionBubble } from '../components/SelectionBubble'
 function SparkleIcon() {
   return (
     <svg
-      width={15}
-      height={15}
+      width={18}
+      height={18}
       viewBox="0 0 24 24"
       stroke="currentColor"
       strokeWidth={2}
@@ -43,7 +43,7 @@ export function AiTool({ active = false, onClick }: AiToolProps) {
           <span className="relative z-10 flex items-center justify-center"><SparkleIcon /></span>
         </>
       )}
-      className="h-8 w-8 rounded-full"
+      className="h-9 w-9 rounded-full"
     />
   )
 }

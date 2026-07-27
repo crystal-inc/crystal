@@ -1,5 +1,5 @@
 import { useState, type JSX } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown } from '../icons';
 
 interface SectionProps {
   label: string;
@@ -11,6 +11,8 @@ interface SectionProps {
   onOpenChange?: (next: boolean) => void;
   /** Override body container classes (default: `px-3 pb-3`). */
   bodyClassName?: string;
+  /** Override the header's horizontal padding while preserving its height. */
+  headerClassName?: string;
   /**
    * Label typography tier. `'section'` (default) is a top-level section header;
    * `'label'` is a smaller sub-header for a section revealed under another (e.g.
@@ -27,6 +29,7 @@ export function Section({
   open: controlledOpen,
   onOpenChange,
   bodyClassName = 'px-3 pb-3',
+  headerClassName = 'pl-5 pr-3',
   labelSize = 'section',
 }: SectionProps): JSX.Element {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
@@ -48,7 +51,7 @@ export function Section({
     >
       {/* Header right inset (pr-3) matches the body's, so a header action (+, a
           toggle) lands in the SAME right column as the rows' gutter buttons. */}
-      <div className='flex items-center w-full pl-5 pr-3 py-3'>
+      <div className={`flex items-center w-full py-3 ${headerClassName}`}>
         <button
           type='button'
           onClick={handleToggle}
