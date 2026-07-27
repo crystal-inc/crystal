@@ -115,13 +115,14 @@ Structured pino, built for scale. The shape:
 
 The package is named `server` (an app, unscoped like `web` / `native` — not `@repo/*`), so run a package script directly with `pnpm --filter server <script>`, or use the root shortcut.
 
-| Direct (`pnpm --filter server …`) | Root shortcut                                 | What                                         |
-| --------------------------------- | --------------------------------------------- | -------------------------------------------- |
-| `dev`                             | `pnpm server:dev`                             | run the server with `tsx watch`              |
-| `build` / `start`                 | `pnpm server:build` / `pnpm server:start`     | compile with `tsc` / run the compiled output |
-| `test` / `test:watch`             | `pnpm server:test` / `pnpm server:test:watch` | Vitest (single run / watch)                  |
-| `lint`                            | `pnpm server:lint`                            | ESLint (fails on any warning)                |
-| `check-types`                     | `pnpm server:check-types`                     | `tsc --noEmit`                               |
-| `export:openapi`                  | `pnpm server:export:openapi`                  | emit `openapi.json` from the oRPC contracts  |
+| Direct (`pnpm --filter server …`) | Root shortcut                             | What                                         |
+| --------------------------------- | ----------------------------------------- | -------------------------------------------- |
+| `dev`                             | `pnpm server:dev`                         | run the server with `tsx watch`              |
+| `build` / `start`                 | `pnpm server:build` / `pnpm server:start` | compile with `tsc` / run the compiled output |
+| `test`                            | `pnpm server:test`                        | Vitest (single run)                          |
+| `test:watch`                      | —                                         | Vitest (watch mode)                          |
+| `lint`                            | `pnpm server:lint`                        | ESLint (fails on any warning)                |
+| `check-types`                     | `pnpm server:check-types`                 | `tsc --noEmit`                               |
+| `export:openapi`                  | `pnpm server:export:openapi`              | emit `openapi.json` from the oRPC contracts  |
 
 `pnpm web:dev` starts the server **alongside** the web app (both run in parallel). To run the app without the backend, use `pnpm web:dev:only`.
