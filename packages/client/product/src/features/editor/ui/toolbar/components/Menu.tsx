@@ -195,7 +195,7 @@ function ToolbarMenuRoot({
           <Glass>
             <div
               ref={setFloating}
-              className="flex flex-col gap-0.5 rounded-3xl p-1.5"
+              className="z-50 flex flex-col gap-0.5 rounded-3xl p-1.5"
               style={floatingStyles}
               {...getFloatingProps()}
               aria-label={label ? `${label} options` : undefined}

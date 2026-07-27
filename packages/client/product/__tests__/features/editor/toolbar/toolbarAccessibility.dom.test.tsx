@@ -44,6 +44,7 @@ describe('toolbar accessible names', () => {
     await user.click(menuButton)
     expect(menuButton.getAttribute('aria-expanded')).toBe('true')
     const menu = screen.getByRole('menu', { name: 'Shapes options' })
+    expect(menu.classList.contains('z-50')).toBe(true)
     expect(within(menu).getByRole('button', { name: 'Rectangle' })).toBeTruthy()
   })
 })
