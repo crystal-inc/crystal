@@ -23,7 +23,7 @@ import type {
   ValueSourcesComponent,
   VariableModeOverridesComponent,
 } from '../nodes/types';
-import type { RadialShapeComponent } from '../nodes/components/RadialShape';
+import type { RadialShapeComponent } from '../nodes/radialShape';
 import type { TextDocJson } from '../nodes/text/textDocFragment';
 
 export const NATIVE_SCENE_SNAPSHOT_LIMITS = Object.freeze({

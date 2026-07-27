@@ -26,7 +26,7 @@ import {
   hashNativeSceneResourceEntry,
   parseNativeSceneSnapshot,
 } from "@repo/engine/serialization";
-import { EDGE_KEYS } from "@repo/shared";
+import { CORNER_KEYS, SIDE_KEYS } from "@repo/shared";
 import type { LayoutChildConfig } from "@repo/engine/layout";
 import type {
   BindingTarget,
@@ -1263,17 +1263,26 @@ function validateCandidateComponentBounds(
     }
   });
   if (components.cornerRadius) {
-    const values = Array.isArray(components.cornerRadius.cornerRadius)
-      ? components.cornerRadius.cornerRadius
-      : [components.cornerRadius.cornerRadius];
-    values.forEach((value, index) =>
+    // A corner radius is uniform or per-corner; bound every corner it carries
+    // rather than a single scalar radius.
+    const radius = components.cornerRadius.cornerRadius;
+    if (radius.kind === "uniform") {
       bounded(
-        value,
-        `${label}.cornerRadius.cornerRadius[${index}]`,
+        radius.value,
+        `${label}.cornerRadius.cornerRadius.value`,
         0,
         MAX_GEOMETRY_VALUE,
-      ),
-    );
+      );
+    } else {
+      for (const corner of CORNER_KEYS) {
+        bounded(
+          radius.values[corner],
+          `${label}.cornerRadius.cornerRadius.values.${corner}`,
+          0,
+          MAX_GEOMETRY_VALUE,
+        );
+      }
+    }
   }
   if (components.cornerSmoothing) {
     bounded(
@@ -1344,14 +1353,30 @@ function validateCandidateComponentBounds(
       }
     }),
   );
-  components.exportSettings?.settings.forEach((setting, index) =>
+  components.exportSettings?.settings.forEach((setting, index) => {
+    const settingLabel = `${label}.exportSettings.settings[${index}]`;
     bounded(
       setting.scale,
-      `${label}.exportSettings.settings[${index}].scale`,
+      `${settingLabel}.scale`,
       Number.MIN_VALUE,
       MAX_GEOMETRY_VALUE,
-    ),
-  );
+    );
+    // Resource ceilings are counts (bytes / device pixels / milliseconds), not
+    // geometry, so they carry the safe-integer ceiling rather than the geometry
+    // one. An absurdly large ceiling is inert — equivalent to the default — so
+    // the constraint that matters is finite and non-negative.
+    for (const limit of ["maxBytes", "maxPixels", "maxMs"] as const) {
+      const value = setting.limits?.[limit];
+      if (value !== undefined) {
+        bounded(
+          value,
+          `${settingLabel}.limits.${limit}`,
+          0,
+          Number.MAX_SAFE_INTEGER,
+        );
+      }
+    }
+  });
 }
 
 function validateCollectionBounds(
@@ -1368,16 +1393,16 @@ function validateCollectionBounds(
   if (collection === "strokes") {
     const stroke = value as Stroke;
     bounded(stroke.opacity, `${label}.opacity`, 0, 1);
-    // A stroke weight is uniform or per-side; bound every edge it carries
+    // A stroke weight is uniform or per-side; bound every side it carries
     // rather than a single scalar width.
     const weight = stroke.weight;
     if (weight.kind === "uniform") {
       bounded(weight.value, `${label}.weight.value`, 0, MAX_GEOMETRY_VALUE);
     } else {
-      for (const edge of EDGE_KEYS) {
+      for (const side of SIDE_KEYS) {
         bounded(
-          weight.values[edge],
-          `${label}.weight.values.${edge}`,
+          weight.values[side],
+          `${label}.weight.values.${side}`,
           0,
           MAX_GEOMETRY_VALUE,
         );
@@ -1424,7 +1449,30 @@ function validateCollectionBounds(
 }
 
 function validatePaintBounds(paint: Fill["paint"], label: string): void {
-  if (paint.type === "solid" || paint.type === "image") return;
+  if (paint.type === "solid") return;
+  if (paint.type === "image") {
+    // The snapshot codec already pins the SHAPE and the knobs whose range the
+    // type states (`adjustments` ∈ [-1, 1], `tileScale` > 0). What it cannot
+    // state is a ceiling, so the geometry bound is applied here — the same
+    // treatment a gradient's transform gets below.
+    if (paint.tileScale !== undefined) {
+      bounded(
+        paint.tileScale,
+        `${label}.tileScale`,
+        Number.MIN_VALUE,
+        MAX_GEOMETRY_VALUE,
+      );
+    }
+    paint.cropTransform?.forEach((value, index) =>
+      bounded(
+        value,
+        `${label}.cropTransform[${index}]`,
+        -MAX_GEOMETRY_VALUE,
+        MAX_GEOMETRY_VALUE,
+      ),
+    );
+    return;
+  }
   if ("angle" in paint) bounded(paint.angle, `${label}.angle`, 0, 360);
   if ("center" in paint) {
     bounded(paint.center.x, `${label}.center.x`, 0, 1);

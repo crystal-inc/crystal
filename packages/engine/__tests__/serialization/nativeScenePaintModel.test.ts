@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createColorStop } from '@repo/paint';
+import { BLEND_MODES, createColorStop } from '@repo/paint';
 import { createNode } from '../../src/nodes';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import {
@@ -103,6 +103,86 @@ describe('native scene snapshot — current paint model', () => {
     expect(() => parseNativeSceneSnapshot(tampered)).toThrow(
       /values\.left is required/,
     );
+  });
+
+  it('carries an image fill together with its raster options', () => {
+    const paint = {
+      type: 'image',
+      imageHash: 'a'.repeat(40),
+      scaleMode: 'tile',
+      tileScale: 2,
+      cropTransform: [1, 0, 0, 0, 1, 0],
+      adjustments: {
+        exposure: 0.1,
+        contrast: -0.2,
+        saturation: 0.3,
+        temperature: -0.4,
+        tint: 0.5,
+        highlights: -0.6,
+        shadows: 0.7,
+      },
+    } as const;
+    const { graph, id } = rectWith({
+      fills: { fills: [{ paint, opacity: 1, visible: true }] },
+    });
+
+    const snapshot = encodeNativeSceneSnapshot(graph, [id]);
+    expect(
+      snapshot.nodes.find((candidate) => candidate.id === id)?.components.fills
+        ?.fills[0]!.paint,
+    ).toEqual(paint);
+    expect(() =>
+      parseNativeSceneSnapshot(JSON.parse(JSON.stringify(snapshot))),
+    ).not.toThrow();
+  });
+
+  it('rejects an image fill whose tone adjustment leaves the unit range', () => {
+    const { graph, id } = rectWith({
+      fills: {
+        fills: [
+          {
+            paint: {
+              type: 'image',
+              imageHash: 'b'.repeat(40),
+              scaleMode: 'fill',
+              adjustments: {
+                exposure: 0,
+                contrast: 0,
+                saturation: 0,
+                temperature: 0,
+                tint: 0,
+                highlights: 0,
+                shadows: 0,
+              },
+            },
+            opacity: 1,
+            visible: true,
+          },
+        ],
+      },
+    });
+    const tampered = JSON.parse(
+      JSON.stringify(encodeNativeSceneSnapshot(graph, [id])),
+    );
+    tampered.nodes.find(
+      (node: { id: string }) => node.id === id,
+    ).components.fills.fills[0].paint.adjustments.contrast = 1.5;
+    expect(() => parseNativeSceneSnapshot(tampered)).toThrow(
+      /adjustments\.contrast must be in the range \[-1, 1\]/,
+    );
+  });
+
+  it('admits every blend mode the paint model declares', () => {
+    for (const blendMode of BLEND_MODES) {
+      const { graph, id } = rectWith({
+        appearance: { opacity: 1, visible: true, locked: false, blendMode },
+      });
+      expect(() =>
+        parseNativeSceneSnapshot(
+          JSON.parse(JSON.stringify(encodeNativeSceneSnapshot(graph, [id]))),
+        ),
+      ).not.toThrow();
+    }
   });
 
   it('carries gradient stop ids through the snapshot', () => {
