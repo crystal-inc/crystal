@@ -46,12 +46,12 @@ test("a bare suite option resolves an injected multi-suite selection", async () 
     await parseE2ECliOptions("web", ["--suite", "--grep", "keyboard"], {
       selectSuites: async (target) => {
         selectedTargets.push(target);
-        return ["editor", "app"];
+        return ["editor", "creation"];
       },
     }),
     {
       target: "web",
-      selection: { kind: "suites", names: ["editor", "app"] },
+      selection: { kind: "suites", names: ["editor", "creation"] },
       grep: "keyboard",
       build: true,
       profile: { mode: "auto" },

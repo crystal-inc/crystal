@@ -1,3 +1,6 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
 import type { Capabilities, Options, Services } from "@wdio/types";
 
 import {
@@ -117,6 +120,7 @@ export interface NativePointerServiceBrowser {
 
 export interface GlazeNativePointerServiceOptions {
   readonly directEval?: NativePointerDirectEvalClientOptions;
+  readonly applicationPath?: string;
 }
 
 function optionalNonNegativeInteger(
@@ -196,14 +200,44 @@ function parseServiceOptions(value: unknown): GlazeNativePointerServiceOptions {
     );
   }
   const keys = Object.keys(value);
-  if (keys.some((key) => key !== "directEval")) {
+  if (
+    keys.some(
+      (key) => key !== "directEval" && key !== "applicationPath",
+    )
+  ) {
     throw new Error(
       "Invalid native pointer service options: unexpected top-level field",
     );
   }
-  return value.directEval === undefined
-    ? {}
-    : { directEval: parseDirectEvalOptions(value.directEval) };
+  if (
+    value.applicationPath !== undefined &&
+    (typeof value.applicationPath !== "string" ||
+      value.applicationPath.length === 0)
+  ) {
+    throw new Error(
+      "Invalid native pointer service options: applicationPath must be a non-empty string",
+    );
+  }
+  return {
+    ...(value.directEval === undefined
+      ? {}
+      : { directEval: parseDirectEvalOptions(value.directEval) }),
+    ...(value.applicationPath === undefined
+      ? {}
+      : { applicationPath: value.applicationPath }),
+  };
+}
+
+export type NativeApplicationActivator = (
+  applicationPath: string,
+) => Promise<void>;
+
+const execFileAsync = promisify(execFile);
+
+async function activatePackagedApplication(
+  applicationPath: string,
+): Promise<void> {
+  await execFileAsync("/usr/bin/open", ["-a", applicationPath]);
 }
 
 export interface NativePointerCleanupEvidence {
@@ -490,13 +524,17 @@ async function invokeRelease(
 export class GlazeNativePointerService implements Services.ServiceInstance {
   private capabilitiesPromise: Promise<NativePointerCapabilities> | undefined;
   private readonly serviceOptions: GlazeNativePointerServiceOptions;
+  private readonly activateApplication: NativeApplicationActivator;
 
   constructor(
     options: WebdriverIO.ServiceOption = {},
     _capabilities?: Capabilities.ResolvedTestrunnerCapabilities,
     _config?: Options.WebdriverIO,
+    activateApplication: NativeApplicationActivator =
+      activatePackagedApplication,
   ) {
     this.serviceOptions = parseServiceOptions(options);
+    this.activateApplication = activateApplication;
   }
 
   async before(
@@ -506,6 +544,9 @@ export class GlazeNativePointerService implements Services.ServiceInstance {
     _specs: string[],
     browser: NativePointerServiceBrowser,
   ): Promise<void> {
+    if (this.serviceOptions.applicationPath !== undefined) {
+      await this.activateApplication(this.serviceOptions.applicationPath);
+    }
     const invoker =
       this.serviceOptions.directEval === undefined
         ? createTauriInvoker(browser)

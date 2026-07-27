@@ -217,10 +217,7 @@ test("base WDIO config pins serial execution, artifacts, and renderer baselines"
   assert.equal(config.framework, "mocha");
   assert.equal(config.maxInstances, 1);
   assert.deepEqual(config.specs, [
-    editorSpecs
-      .filter((spec) => spec !== "specs/editor/persistence.e2e.ts")
-      .map((spec) => e2eSpec(spec)),
-    e2eSpec("specs/editor/persistence.e2e.ts"),
+    editorSpecs.map((spec) => e2eSpec(spec)),
   ]);
   assert.equal(config.waitforTimeout, 10_000);
   // Web inherits a per-test timeout floor above every harness wait

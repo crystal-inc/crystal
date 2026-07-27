@@ -42,7 +42,7 @@ test("the prompt selects a parent directly and renders available children as inc
   const streams = interactiveStreams();
   const selection = selectSuitesInteractively("web", streams);
 
-  streams.input.write("\u001b[B\u001b[B \r");
+  streams.input.write("\u001b[B \r");
 
   assert.deepEqual(await selection, ["editor"]);
   assert.match(streams.text(), /\[x\] editor/);
@@ -50,14 +50,15 @@ test("the prompt selects a parent directly and renders available children as inc
   assert.equal(streams.input.rawMode, false);
 });
 
-test("an unavailable child stays unchecked when its parent is selected", async () => {
+test("selecting full includes the complete current suite subtree", async () => {
   const streams = interactiveStreams();
   const selection = selectSuitesInteractively("web", streams);
 
   streams.input.write(" \r");
 
   assert.deepEqual(await selection, ["full"]);
-  assert.match(streams.text(), /\[ \] macos-shell.*unavailable/);
+  assert.match(streams.text(), /\[x\] editor.*included by full/);
+  assert.match(streams.text(), /\[x\] creation.*included by full/);
 });
 
 test("enter keeps the prompt open until at least one suite is selected", async () => {

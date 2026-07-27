@@ -23,26 +23,13 @@ export const SUITE_TREE = [
         kind: "suite",
         name: "full",
         children: [
-          { kind: "suite", name: "smoke" },
           {
             kind: "suite",
             name: "editor",
             children: [{ kind: "suite", name: "creation" }],
           },
-          { kind: "suite", name: "app" },
-          { kind: "suite", name: "renderer" },
-          { kind: "suite", name: "performance" },
-          { kind: "suite", name: "macos-shell" },
         ],
       },
-    ],
-  },
-  {
-    kind: "group",
-    label: "Other",
-    children: [
-      { kind: "suite", name: "quarantine" },
-      { kind: "suite", name: "future" },
     ],
   },
 ] as const satisfies readonly SuiteTreeNode[];

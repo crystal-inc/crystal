@@ -14,6 +14,7 @@ import {
 import { MACOS_EMBEDDED_PROFILE } from "../../harness/core/runtime/automationProfile.ts";
 import {
   MACOS_TARGET,
+  packagedAppPath,
   packagedMacosExecutablePath,
 } from "../../harness/core/runtime/target.ts";
 
@@ -52,6 +53,27 @@ function isNativePointerServiceImplementation(
   );
 }
 
+function isServiceTuple(
+  service: unknown,
+): service is readonly [unknown, unknown] {
+  return Array.isArray(service) && service.length >= 2;
+}
+
+function findNativePointerServiceOptions(
+  services: readonly unknown[],
+): unknown {
+  for (const service of services) {
+    if (
+      isServiceTuple(service) &&
+      isNativePointerServiceImplementation(service[0])
+    ) {
+      return service[1];
+    }
+  }
+
+  return undefined;
+}
+
 test("macOS embedded execution uses one retry-free session", () => {
   assert.equal(config.maxInstances, 1);
   assert.equal(config.connectionRetryCount, 0);
@@ -79,7 +101,7 @@ test("macOS embedded execution uses its eligible plan instead of one hardcoded c
 
   assert.deepEqual(config.specs, expectedSpecs);
   assert.ok(selectedSpecs.includes(e2eSpec(ORDINARY_CREATION_SPEC)));
-  assert.ok(selectedSpecs.length > 1);
+  assert.equal(selectedSpecs.length, 1);
   assert.deepEqual(
     DIAGNOSTIC_CREATION_SPECS.filter((spec) =>
       selectedSpecs.includes(e2eSpec(spec)),
@@ -118,6 +140,12 @@ test("macOS embedded execution composes Tauri with one local native-pointer work
 
 test("macOS embedded services use the WDIO runtime-compatible tuple form", () => {
   assert.equal((config.services ?? []).every(Array.isArray), true);
+});
+
+test("macOS embedded activates the same packaged app used by Tauri", () => {
+  assert.deepEqual(findNativePointerServiceOptions(config.services ?? []), {
+    applicationPath: packagedAppPath(MACOS_TARGET, { mode: "debug" }),
+  });
 });
 
 test("macOS embedded execution points Tauri at the packaged debug app", () => {

@@ -91,6 +91,12 @@ test("web default compiles one build and one full-suite WDIO runner", async () =
   });
 });
 
+test("WDIO runners use the Node-native fetch transport", async () => {
+  const plan = await compile("web");
+
+  assert.equal(plan.runners[0]?.env?.WDIO_USE_NATIVE_FETCH, "1");
+});
+
 test("macOS creation compiles one build and only the non-empty Embedded partition", async () => {
   assert.deepEqual(
     publicCommandSurface(await compile("macos", ["--suite", "creation"])),
@@ -137,13 +143,12 @@ test("orchestration metadata retains every ordered profile and pairs empty parti
   );
 });
 
-test("macOS full compiles Embedded before Mac2", async () => {
+test("macOS full launches only the non-empty Embedded partition", async () => {
   const plan = await compile("macos");
 
   assert.deepEqual(plan.build, expectedBuild("macos"));
   assert.deepEqual(plan.runners.map(withoutInternalEnvironment), [
     expectedRunner("macos-embedded", "macosEmbedded.ts", [], "owned"),
-    expectedRunner("macos-mac2", "macos.ts", [], "owned"),
   ]);
 });
 
@@ -160,7 +165,7 @@ test("a forced Mac2 selection compiles exactly one eligible-scope runner", async
 test("spec and grep selections become safe WDIO argv entries", async () => {
   const plan = await compile("web", [
     "--spec",
-    "specs/editor/selection.e2e.ts",
+    "specs/editor/creation/create-shapes.e2e.ts",
     "--grep",
     "selects with keyboard",
   ]);

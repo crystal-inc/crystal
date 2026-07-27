@@ -1,7 +1,9 @@
 import { browser, expect } from "@wdio/globals";
 
-import { fixtureLabel } from "../../../harness/core/lifecycle/fixture.ts";
-import { resetFixtureLabel } from "../../../harness/core/lifecycle/reset.ts";
+import {
+  E2E_WORKSPACE_LAUNCHER_NAME,
+  prepareScenarioLabel,
+} from "../../../harness/core/lifecycle/scenario.ts";
 import type { Rect } from "../../../harness/core/input/input.ts";
 import { createHarness } from "../../../harness/index.ts";
 
@@ -20,9 +22,9 @@ type NativePointerObservationWindow = Window & {
   __glazeNativeDeliveryProbeInstalled?: boolean;
 };
 
-async function openFixtureAndInstallProbe(): Promise<Rect> {
-  const coldLabel = fixtureLabel("empty-canvas");
-  const resetLabel = resetFixtureLabel("empty-canvas");
+async function prepareScenarioAndInstallProbe(): Promise<Rect> {
+  const coldLabel = E2E_WORKSPACE_LAUNCHER_NAME;
+  const resetLabel = prepareScenarioLabel("empty");
   await browser.waitUntil(
     async () =>
       await browser.execute(
@@ -42,7 +44,7 @@ async function openFixtureAndInstallProbe(): Promise<Rect> {
     {
       timeout: 30_000,
       interval: 250,
-      timeoutMsg: `Missing fixture controls ${JSON.stringify([resetLabel, coldLabel])}`,
+      timeoutMsg: `Missing scenario lifecycle controls ${JSON.stringify([resetLabel, coldLabel])}`,
     },
   );
   await browser.execute(
@@ -50,7 +52,7 @@ async function openFixtureAndInstallProbe(): Promise<Rect> {
       const controls = Array.from(
         document.querySelectorAll<HTMLButtonElement>("button"),
       );
-      const fixture = candidateLabels
+      const control = candidateLabels
         .map((label) =>
           controls.find(
             (candidate) =>
@@ -59,12 +61,12 @@ async function openFixtureAndInstallProbe(): Promise<Rect> {
           ),
         )
         .find((candidate) => candidate !== undefined);
-      if (fixture === undefined) {
+      if (control === undefined) {
         throw new Error(
-          `Missing fixture controls ${JSON.stringify(candidateLabels)}`,
+          `Missing scenario lifecycle controls ${JSON.stringify(candidateLabels)}`,
         );
       }
-      fixture.click();
+      control.click();
     },
     [resetLabel, coldLabel],
   );
@@ -133,7 +135,7 @@ describe("macOS embedded native pointer delivery gate", function () {
 
   it("delivers a trusted primary pointer stream to WKWebView", async () => {
     const harness = createHarness();
-    const canvas = await openFixtureAndInstallProbe();
+    const canvas = await prepareScenarioAndInstallProbe();
 
     await harness.input.clickBounds(canvas);
 
@@ -161,7 +163,7 @@ describe("macOS embedded native pointer delivery gate", function () {
 
   it("delivers a trusted click to the shapes toolbar control", async () => {
     const harness = createHarness();
-    await openFixtureAndInstallProbe();
+    await prepareScenarioAndInstallProbe();
     const shapesMenuBounds = await browser.execute(() => {
       const control = document.querySelector<HTMLElement>(
         '[aria-label="Shapes menu"]',
@@ -213,7 +215,7 @@ describe("macOS embedded native pointer delivery gate", function () {
 
   it("delivers trusted captured drag events while Shift is held", async () => {
     const harness = createHarness();
-    const canvas = await openFixtureAndInstallProbe();
+    const canvas = await prepareScenarioAndInstallProbe();
 
     await harness.input.dragBounds({
       bounds: canvas,

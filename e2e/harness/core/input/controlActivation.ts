@@ -2,6 +2,7 @@ import type { InputAdapterKey } from "../runtime/adapters.ts";
 import { inputAdapterKey } from "../runtime/adapters.ts";
 import type { AutomationProfile } from "../runtime/automationProfile.ts";
 import type { E2ETarget } from "../runtime/target.ts";
+import { domElementBounds } from "../accessibility/element.ts";
 import { clickGesture } from "./gesture.ts";
 import type { InputBinding } from "./binding.ts";
 import type { InputProgramExecutor } from "./composer.ts";
@@ -31,6 +32,10 @@ interface ActivationRequest {
 }
 
 type ActivationHandler = (request: ActivationRequest) => Promise<void>;
+type BoundsResolver = (
+  element: ControlElement,
+  driver: WebdriverIO.Browser,
+) => Promise<Readonly<{ x: number; y: number; width: number; height: number }>>;
 type ActivationHandlerFactory = (options: {
   readonly driver: WebdriverIO.Browser;
   readonly executeProgram: InputProgramExecutor;
@@ -77,6 +82,17 @@ const ACTIVATION_HANDLERS = Object.freeze({
   },
 } satisfies Record<InputAdapterKey, ActivationHandlerFactory>);
 
+const CONTROL_BOUNDS_RESOLVERS = {
+  "web-bidi": (element) =>
+    domElementBounds(element as WebdriverIO.Element),
+  "macos-native-pointer": (element) =>
+    domElementBounds(element as WebdriverIO.Element),
+  "macos-w3c": (element, driver) =>
+    driver.getElementRect(element.elementId),
+  "appium-touch": (element, driver) =>
+    driver.getElementRect(element.elementId),
+} satisfies Record<InputAdapterKey, BoundsResolver>;
+
 export function createControlActivation(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
@@ -84,11 +100,10 @@ export function createControlActivation(
 ): ControlActivation {
   const key = inputAdapterKey(target, automationProfile, "pointer");
   const activate = ACTIVATION_HANDLERS[key](options);
+  const resolveBounds = CONTROL_BOUNDS_RESOLVERS[key];
   return Object.freeze({
     async prepare(element: ControlElement): Promise<PreparedControlActivation> {
-      const point = pointInBounds(
-        await options.driver.getElementRect(element.elementId),
-      );
+      const point = pointInBounds(await resolveBounds(element, options.driver));
       const request = Object.freeze({
         elementId: element.elementId,
         program: clickGesture(point),

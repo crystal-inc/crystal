@@ -9,11 +9,20 @@ import { createNativeHost } from './host/createNativeHost';
 import { nativeProductComposition } from './productComposition';
 
 setIdGenerator(() => nanoid());
-const cleanupHost = installClientHost(createNativeHost());
-import.meta.hot?.dispose(cleanupHost);
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <ProductApp composition={nativeProductComposition} />
-  </StrictMode>,
-);
+async function startNativeApp(): Promise<void> {
+  if (import.meta.env.MODE === 'e2e') {
+    await import('@wdio/tauri-plugin');
+  }
+
+  const cleanupHost = installClientHost(createNativeHost());
+  import.meta.hot?.dispose(cleanupHost);
+
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <ProductApp composition={nativeProductComposition} />
+    </StrictMode>,
+  );
+}
+
+void startNativeApp();

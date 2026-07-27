@@ -2,20 +2,23 @@ import { browser } from "@wdio/globals";
 
 import {
   findAllByAccessibleName,
-  isCheckboxChecked,
   isRetryableElementLookupError,
   waitForUniqueByAccessibleName,
 } from "../accessibility/element.ts";
-import { fixtureLabel, type E2EFixtureId } from "./fixture.ts";
+import {
+  E2E_WORKSPACE_LAUNCHER_NAME,
+  prepareScenarioLabel,
+  type PrepareScenarioOptions,
+  type E2EScenarioId,
+} from "./scenario.ts";
 import type { Input } from "../input/input.ts";
 import type { Keyboard } from "../input/keyboard.ts";
-import { prepareFixturePicker, recoverFixturePicker } from "./session.ts";
+import { prepareWorkspacePicker, recoverWorkspacePicker } from "./session.ts";
 import {
   E2EResetFailedError,
-  findResetControl,
-  openFixtureWithRecovery,
-  readResetStatus,
-  runCheapFixtureReset,
+  findScenarioControl,
+  prepareScenarioWithRecovery,
+  runCheapScenarioReset,
   type E2EResetStatus,
 } from "./reset.ts";
 import { recordLifecycleReport } from "../../../reporting/failureArtifacts/state.ts";
@@ -24,16 +27,18 @@ import type { AutomationProfile } from "../runtime/automationProfile.ts";
 import {
   observedValue,
   retryableObservation,
-  waitUntil,
   waitUntilValue,
 } from "../wait.ts";
 
 export interface AppHarness {
   readonly keyboard: Keyboard;
-  openFixture(fixture: E2EFixtureId): Promise<void>;
+  prepareScenario(
+    scenario: E2EScenarioId,
+    options?: PrepareScenarioOptions,
+  ): Promise<void>;
 }
 
-const BACKEND_NAMES = Object.freeze({
+const BACKEND_NAMES = {
   wasm: "Canvas renderer: WASM",
   metal: "Canvas renderer: Metal",
   // PLACEHOLDER — the Android render-core backend does not exist yet
@@ -41,10 +46,8 @@ const BACKEND_NAMES = Object.freeze({
   // stays exhaustive over the renderer union; revise the label when the Android
   // product renderer ships.
   "skia-gl": "Canvas renderer: Skia",
-} satisfies Record<E2ETarget["renderer"], string>);
+} satisfies Record<E2ETarget["renderer"], string>;
 
-const PREFERENCES_HEADER_NAME = "Preferences";
-const ACCESSIBILITY_PREFERENCE_NAME = "Adapt canvas for screen readers";
 const CANVAS_NAME = "Canvas";
 
 function lifecycleError(error: unknown): Readonly<Record<string, unknown>> {
@@ -101,74 +104,6 @@ async function waitForExpectedBackend(
   );
 }
 
-async function enableCanvasAccessibility(
-  target: Readonly<E2ETarget>,
-  automationProfile: Readonly<AutomationProfile>,
-  input: Input,
-): Promise<void> {
-  let toggles = await findAllByAccessibleName(
-    target,
-    automationProfile,
-    ACCESSIBILITY_PREFERENCE_NAME,
-    browser,
-  );
-  if (toggles.length > 1) {
-    throw new Error(
-      `Expected one accessible name ${JSON.stringify(ACCESSIBILITY_PREFERENCE_NAME)}, found ${toggles.length}`,
-    );
-  }
-
-  if (toggles.length === 0) {
-    const header = await waitForUniqueByAccessibleName(
-      target,
-      automationProfile,
-      PREFERENCES_HEADER_NAME,
-    );
-    await input.clickControl(header);
-    toggles = [
-      await waitForUniqueByAccessibleName(
-        target,
-        automationProfile,
-        ACCESSIBILITY_PREFERENCE_NAME,
-      ),
-    ];
-  }
-
-  const toggle = toggles[0];
-  if (toggle === undefined) {
-    throw new Error(
-      `Missing accessibility preference ${JSON.stringify(ACCESSIBILITY_PREFERENCE_NAME)}`,
-    );
-  }
-  if (!(await isCheckboxChecked(target, automationProfile, toggle))) {
-    await input.clickControl(
-      await waitForUniqueByAccessibleName(
-        target,
-        automationProfile,
-        ACCESSIBILITY_PREFERENCE_NAME,
-      ),
-    );
-
-    // Re-resolve the unique toggle each poll (the click may re-render it) and
-    // wait until it reports checked.
-    await waitUntil(
-      async () =>
-        isCheckboxChecked(
-          target,
-          automationProfile,
-          await waitForUniqueByAccessibleName(
-            target,
-            automationProfile,
-            ACCESSIBILITY_PREFERENCE_NAME,
-          ),
-        ),
-      { description: "canvas accessibility preference to become enabled" },
-    );
-  }
-
-  await waitForUniqueByAccessibleName(target, automationProfile, CANVAS_NAME);
-}
-
 export function createApp(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
@@ -176,42 +111,60 @@ export function createApp(
 ): AppHarness {
   return Object.freeze({
     keyboard: input.keyboard,
-    async openFixture(fixture: E2EFixtureId): Promise<void> {
+    async prepareScenario(
+      scenario: E2EScenarioId,
+      options: PrepareScenarioOptions = {},
+    ): Promise<void> {
       let resetReport: E2EResetStatus | null = null;
       let cheapFailure: Readonly<Record<string, unknown>> | null = null;
       recordLifecycleReport({
         mode: "starting",
-        fixtureId: fixture,
+        scenarioId: scenario,
         reset: null,
       });
       try {
         const openFromPicker = async (): Promise<void> => {
-          const fixtureButton = await waitForUniqueByAccessibleName(
+          const workspaceButton = await waitForUniqueByAccessibleName(
             target,
             automationProfile,
-            fixtureLabel(fixture),
+            E2E_WORKSPACE_LAUNCHER_NAME,
           );
-          await input.clickControl(fixtureButton);
+          await input.clickControl(workspaceButton);
           await waitForExpectedBackend(target, automationProfile);
-          await enableCanvasAccessibility(target, automationProfile, input);
-          // This is also the post-cold handshake for the lazily loaded reset
-          // controls, preventing the next test from racing their mount.
-          resetReport = await readResetStatus(target, automationProfile);
+          const control = await waitForUniqueByAccessibleName(
+            target,
+            automationProfile,
+            prepareScenarioLabel(scenario),
+          );
+          resetReport = await runCheapScenarioReset(
+            target,
+            automationProfile,
+            input,
+            scenario,
+            control,
+            options.viewport,
+          );
+          await waitForUniqueByAccessibleName(
+            target,
+            automationProfile,
+            CANVAS_NAME,
+          );
         };
-        const mode = await openFixtureWithRecovery({
+        const mode = await prepareScenarioWithRecovery({
           async tryCheap() {
-            const control = await findResetControl(
+            const control = await findScenarioControl(
               target,
               automationProfile,
-              fixture,
+              scenario,
             );
             if (!control) return false;
-            resetReport = await runCheapFixtureReset(
+            resetReport = await runCheapScenarioReset(
               target,
               automationProfile,
               input,
-              fixture,
+              scenario,
               control,
+              options.viewport,
             );
             await waitForExpectedBackend(target, automationProfile);
             await waitForUniqueByAccessibleName(
@@ -228,24 +181,24 @@ export function createApp(
             }
           },
           async cold() {
-            await prepareFixturePicker(target, automationProfile);
+            await prepareWorkspacePicker(target, automationProfile);
             await openFromPicker();
           },
           async recover() {
-            await recoverFixturePicker(target, automationProfile);
+            await recoverWorkspacePicker(target, automationProfile);
             await openFromPicker();
           },
         });
         recordLifecycleReport({
           mode,
-          fixtureId: fixture,
+          scenarioId: scenario,
           reset: resetReport,
           cheapFailure,
         });
       } catch (error) {
         recordLifecycleReport({
           mode: "failed",
-          fixtureId: fixture,
+          scenarioId: scenario,
           reset: resetReport,
           cheapFailure,
           error: lifecycleError(error),

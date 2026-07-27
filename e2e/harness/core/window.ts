@@ -20,6 +20,7 @@ export interface SavedWindow {
 }
 
 export interface WindowAdapter {
+  size(): Promise<ApplicationInnerSize>;
   resize(size: WindowSize): Promise<ApplicationInnerSize>;
   save(): Promise<SavedWindow>;
   withSize<Result>(
@@ -28,15 +29,42 @@ export interface WindowAdapter {
   ): Promise<Result>;
 }
 
-export interface WindowProbe {
-  refresh(): Promise<Readonly<{ application: ApplicationInnerSize }>>;
-}
-
 interface DriverWindowRect {
   readonly x: number;
   readonly y: number;
   readonly width: number;
   readonly height: number;
+}
+
+function parseApplicationInnerSize(serialized: string): ApplicationInnerSize {
+  const parsed: unknown = JSON.parse(serialized);
+  if (parsed === null || typeof parsed !== "object") {
+    throw new Error("WebDriver browsing context returned a non-object size");
+  }
+  const candidate = parsed as Readonly<Record<string, unknown>>;
+  const { innerWidth, innerHeight } = candidate;
+  if (
+    typeof innerWidth !== "number" ||
+    typeof innerHeight !== "number"
+  ) {
+    throw new Error(
+      `WebDriver browsing context returned invalid application inner dimensions ${serialized}`,
+    );
+  }
+  return { innerWidth, innerHeight };
+}
+
+async function readApplicationInnerSize(): Promise<ApplicationInnerSize> {
+  const serialized = await browser.execute(() =>
+    JSON.stringify({
+      innerWidth: globalThis.innerWidth,
+      innerHeight: globalThis.innerHeight,
+    }),
+  );
+  if (typeof serialized !== "string") {
+    throw new Error("WebDriver browsing context did not serialize its size");
+  }
+  return parseApplicationInnerSize(serialized);
 }
 
 function validateRequestedSize(size: WindowSize): void {
@@ -52,6 +80,10 @@ function validateRequestedSize(size: WindowSize): void {
       `Window resize requires positive integer dimensions; received ${JSON.stringify(size)}`,
     );
   }
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function validateApplicationSize(
@@ -71,15 +103,20 @@ function validateApplicationSize(
 }
 
 function assertWithinDriverTolerance(
+  target: Readonly<E2ETarget>,
   requested: WindowSize,
   observed: ApplicationInnerSize,
   beforeRect: DriverWindowRect,
   beforeInner: ApplicationInnerSize,
 ): void {
   const widthTolerance =
-    Math.abs(beforeRect.width - beforeInner.innerWidth) + 2;
+    target.os === "macos"
+      ? 2
+      : Math.abs(beforeRect.width - beforeInner.innerWidth) + 2;
   const heightTolerance =
-    Math.abs(beforeRect.height - beforeInner.innerHeight) + 2;
+    target.os === "macos"
+      ? 2
+      : Math.abs(beforeRect.height - beforeInner.innerHeight) + 2;
   const widthDelta = Math.abs(requested.width - observed.innerWidth);
   const heightDelta = Math.abs(requested.height - observed.innerHeight);
   if (widthDelta > widthTolerance || heightDelta > heightTolerance) {
@@ -87,6 +124,31 @@ function assertWithinDriverTolerance(
       `Window driver could not honor requested ${requested.width}x${requested.height}: application observed ${observed.innerWidth}x${observed.innerHeight}, supported tolerance is ±${widthTolerance}x±${heightTolerance}`,
     );
   }
+}
+
+function requestedDriverSize(
+  target: Readonly<E2ETarget>,
+  requested: WindowSize,
+  beforeRect: DriverWindowRect,
+  beforeInner: ApplicationInnerSize,
+): WindowSize {
+  if (target.os !== "macos") return requested;
+
+  const physicalScale = beforeRect.width / beforeInner.innerWidth;
+  if (!Number.isFinite(physicalScale) || physicalScale <= 0) {
+    throw new Error(
+      `macOS window driver returned an invalid physical scale ${physicalScale}`,
+    );
+  }
+  const horizontalChrome =
+    beforeRect.width - beforeInner.innerWidth * physicalScale;
+  const verticalChrome =
+    beforeRect.height - beforeInner.innerHeight * physicalScale;
+
+  return {
+    width: Math.round(requested.width * physicalScale + horizontalChrome),
+    height: Math.round(requested.height * physicalScale + verticalChrome),
+  };
 }
 
 async function resizeDriverWindow(
@@ -107,10 +169,7 @@ async function resizeDriverWindow(
 
 export function createWindowAdapter(
   target: Readonly<E2ETarget>,
-  probe: WindowProbe,
 ): WindowAdapter {
-  const readApplicationInnerSize = async (): Promise<ApplicationInnerSize> =>
-    (await probe.refresh()).application;
   const resize = async (size: WindowSize): Promise<ApplicationInnerSize> => {
     validateRequestedSize(size);
     if (target.os === "ios" || target.os === "android") {
@@ -121,10 +180,20 @@ export function createWindowAdapter(
       readApplicationInnerSize(),
     ]);
     validateApplicationSize(beforeInner, "Window pre-resize probe");
-    await resizeDriverWindow(target, beforeRect, size);
+    await resizeDriverWindow(
+      target,
+      beforeRect,
+      requestedDriverSize(target, size, beforeRect, beforeInner),
+    );
     const observed = await readApplicationInnerSize();
     validateApplicationSize(observed, "Window post-resize probe");
-    assertWithinDriverTolerance(size, observed, beforeRect, beforeInner);
+    assertWithinDriverTolerance(
+      target,
+      size,
+      observed,
+      beforeRect,
+      beforeInner,
+    );
     return observed;
   };
 
@@ -158,6 +227,11 @@ export function createWindowAdapter(
   };
 
   return {
+    async size(): Promise<ApplicationInnerSize> {
+      const observed = await readApplicationInnerSize();
+      validateApplicationSize(observed, "Window observation");
+      return observed;
+    },
     resize,
     save,
     async withSize<Result>(
@@ -179,7 +253,7 @@ export function createWindowAdapter(
         if (outcome.kind === "failed") {
           throw new AggregateError(
             [outcome.error, restoreError],
-            "Window-sized callback and window restoration both failed",
+            `Window-sized callback failed: ${errorMessage(outcome.error)}; window restoration failed: ${errorMessage(restoreError)}`,
             { cause: outcome.error },
           );
         }

@@ -15,7 +15,10 @@ const harnessRoot = fileURLToPath(
 );
 const configRoot = fileURLToPath(new URL("../../../config/", import.meta.url));
 const sharedSpec = fileURLToPath(
-  new URL("../../../specs/editor/move-node.e2e.ts", import.meta.url),
+  new URL(
+    "../../../specs/editor/creation/create-shapes.e2e.ts",
+    import.meta.url,
+  ),
 );
 
 type AssertTrue<Value extends true> = Value;

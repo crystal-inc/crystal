@@ -16,8 +16,7 @@ import { WEB_TARGET } from "../../harness/core/runtime/target.ts";
 import { testExecution } from "../support/executionTestUtils.ts";
 
 const exactSpecs: WdioSuiteSpecs = [
-  [e2eSpec("specs/editor/auto-layout-constraints.e2e.ts")],
-  e2eSpec("specs/editor/persistence.e2e.ts"),
+  [e2eSpec("specs/editor/creation/create-shapes.e2e.ts")],
 ];
 
 function internalEnvironment(
@@ -50,8 +49,8 @@ test("an internal plan rejects every simultaneous public suite or spec route", (
   for (const argv of [
     ["node", "wdio", "--suite", "editor"],
     ["node", "wdio", "--suite=editor"],
-    ["node", "wdio", "--spec", "specs/editor/auto-layout-constraints.e2e.ts"],
-    ["node", "wdio", "--spec=specs/editor/auto-layout-constraints.e2e.ts"],
+    ["node", "wdio", "--spec", "specs/editor/creation/create-shapes.e2e.ts"],
+    ["node", "wdio", "--spec=specs/editor/creation/create-shapes.e2e.ts"],
   ]) {
     assert.throws(
       () =>
@@ -97,10 +96,5 @@ test("without an internal plan the low-level config retains its editor default",
     WEB_TARGET,
   );
 
-  assert.deepEqual(config.specs, [
-    editorSpecs
-      .filter((spec) => spec !== "specs/editor/persistence.e2e.ts")
-      .map(e2eSpec),
-    e2eSpec("specs/editor/persistence.e2e.ts"),
-  ]);
+  assert.deepEqual(config.specs, [editorSpecs.map(e2eSpec)]);
 });

@@ -141,28 +141,14 @@ test("explicit WDIO spec selection rejects joined, duplicate, missing, and multi
   }
 });
 
-test("ordinary and gating suite selections remove quarantined concrete specs non-vacuously", () => {
+test("public suite selections remove quarantined concrete specs non-vacuously", () => {
   const quarantined = "specs/editor/quarantined.e2e.ts";
   const ordinary = "specs/editor/ordinary.e2e.ts";
 
-  for (const name of ["editor", "smoke", "full"] as const) {
+  for (const name of ["full", "editor", "creation"] as const) {
     assert.deepEqual(
       filterWdioSuiteSelection(name, [quarantined, ordinary], [quarantined]),
       [ordinary],
     );
   }
-});
-
-test("the quarantine suite retains its quarantined concrete specs", () => {
-  const quarantined = "specs/editor/quarantined.e2e.ts";
-  const ordinary = "specs/editor/ordinary.e2e.ts";
-
-  assert.deepEqual(
-    filterWdioSuiteSelection(
-      "quarantine",
-      [quarantined, ordinary],
-      [quarantined],
-    ),
-    [quarantined],
-  );
 });

@@ -19,10 +19,10 @@ const runtime = {
   env: { npm_execpath: "/tools/corepack/pnpm.cjs" },
 } as const;
 
-test("a multi-suite web selection becomes one exact internal WDIO plan", () => {
+test("an overlapping multi-suite web selection becomes one exact internal WDIO plan", () => {
   const options: E2ECliOptions = {
     target: "web",
-    selection: { kind: "suites", names: ["editor", "app"] },
+    selection: { kind: "suites", names: ["editor", "creation"] },
     build: false,
     profile: { mode: "auto" },
   };
@@ -52,7 +52,7 @@ test("a multi-suite web selection becomes one exact internal WDIO plan", () => {
   );
 });
 
-test("each macOS runner receives only its own exact partition", () => {
+test("the non-empty macOS runner receives its exact partition", () => {
   const options: E2ECliOptions = {
     target: "macos",
     selection: { kind: "suites", names: ["full"] },
@@ -67,7 +67,7 @@ test("each macOS runner receives only its own exact partition", () => {
     profileSelection: { mode: "auto" },
   });
 
-  assert.equal(plan.runners.length, 2);
+  assert.equal(plan.runners.length, 1);
   for (const runner of plan.runners) {
     const partition = executionPlan.partitions.find(
       ({ profile }) => runner.label === `Run ${profile.id}`,
@@ -96,7 +96,7 @@ test("an explicit spec also travels only through the internal plan channel", () 
     target: "macos",
     selection: {
       kind: "spec",
-      path: "specs/editor/auto-layout-constraints.e2e.ts",
+      path: "specs/editor/creation/create-shapes.e2e.ts",
     },
     build: false,
     profile: { mode: "forced", id: "macos-embedded" },

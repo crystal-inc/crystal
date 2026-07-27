@@ -88,7 +88,7 @@ test("covered and unavailable descendants cannot be toggled", () => {
   });
 });
 
-test("groups preserve tree order but are never selectable", () => {
+test("the current-product group preserves tree order but is not selectable", () => {
   const state = createSuiteSelectionState();
   const entries = suiteSelectionEntries(state);
 
@@ -97,9 +97,5 @@ test("groups preserve tree order but are never selectable", () => {
     label: "Current product",
     depth: 0,
   });
-  assert.deepEqual(entries.at(-3), {
-    kind: "group",
-    label: "Other",
-    depth: 0,
-  });
+  assert.equal(entries.filter((entry) => entry.kind === "group").length, 1);
 });

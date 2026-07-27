@@ -207,6 +207,13 @@ export async function findAllByAccessibleName<Element>(
   root: AccessibleNameSearchRoot<Element>,
 ): Promise<readonly Element[]> {
   const selector = selectorForAccessibleName(target, automationProfile, name);
+  return findAllElements(root, selector);
+}
+
+export async function findAllElements<Element>(
+  root: AccessibleNameSearchRoot<Element>,
+  selector: string,
+): Promise<readonly Element[]> {
   const query = root.$$(selector);
   const matches = isWdioQuery(query) ? await query.getElements() : await query;
   return Array.from(matches);
@@ -344,6 +351,39 @@ export async function elementBounds(
     width: rect.width,
     height: rect.height,
   });
+}
+
+export async function domElementBounds(
+  element: WebdriverIO.Element,
+): Promise<Readonly<{ x: number; y: number; width: number; height: number }>> {
+  const serialized = await element.execute((domElement) => {
+    const rect = domElement.getBoundingClientRect();
+    return JSON.stringify({
+      x: rect.x,
+      y: rect.y,
+      width: rect.width,
+      height: rect.height,
+    });
+  });
+  const parsed: unknown = JSON.parse(serialized);
+  if (parsed === null || typeof parsed !== "object") {
+    throw new Error("DOM element returned a non-object bounding rect");
+  }
+  const candidate = parsed as Readonly<Record<string, unknown>>;
+  const { x, y, width, height } = candidate;
+  if (
+    typeof x !== "number" ||
+    typeof y !== "number" ||
+    typeof width !== "number" ||
+    typeof height !== "number" ||
+    !Number.isFinite(x) ||
+    !Number.isFinite(y) ||
+    !Number.isFinite(width) ||
+    !Number.isFinite(height)
+  ) {
+    throw new Error(`DOM element returned invalid bounding rect ${serialized}`);
+  }
+  return Object.freeze({ x, y, width, height });
 }
 
 export async function isCheckboxChecked(

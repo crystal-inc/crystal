@@ -268,6 +268,27 @@ test("before registers exactly the two typed native-pointer commands without inv
   assert.deepEqual(browser.invokeCalls, []);
 });
 
+test("embedded service activates the packaged application once before registering input commands", async () => {
+  const browser = new FakeBrowser();
+  const activated: string[] = [];
+  const service = new GlazeNativePointerService(
+    { applicationPath: "/tmp/glaze.app" },
+    undefined,
+    undefined,
+    async (applicationPath) => {
+      activated.push(applicationPath);
+    },
+  );
+
+  await service.before({}, [], browser);
+
+  assert.deepEqual(activated, ["/tmp/glaze.app"]);
+  assert.deepEqual(browser.registeredNames, [
+    "glazePerformNativePointer",
+    "glazeReleaseNativePointer",
+  ]);
+});
+
 test("embedded invokes use the official string execute path that reads window.__TAURI__", async () => {
   const browser = new FakeBrowser();
   browser.resolve(capabilities);

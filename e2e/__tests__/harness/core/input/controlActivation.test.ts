@@ -15,9 +15,11 @@ import {
   type NativePointerProgramRequest,
 } from "../../../../services/nativePointer/protocol.ts";
 
-test("embedded control activation resolves DOM bounds and performs an ordinary native click at the center", async () => {
-  const rect = { x: 10, y: 20, width: 80, height: 40 } as const;
+test("embedded control activation uses the transformed DOM rect for its ordinary native click", async () => {
+  const layoutRect = { x: 10, y: 20, width: 80, height: 40 } as const;
+  const visualRect = { x: 20, y: 30, width: 88, height: 44 } as const;
   const rectCalls: string[] = [];
+  const domRectCalls: string[] = [];
   const nativeRequests: unknown[] = [];
   const w3cCalls: unknown[] = [];
   const macosClickCalls: unknown[] = [];
@@ -27,7 +29,7 @@ test("embedded control activation resolves DOM bounds and performs an ordinary n
     {
       async getElementRect(elementId: string) {
         rectCalls.push(elementId);
-        return rect;
+        return layoutRect;
       },
       async glazePerformNativePointer(
         request: NativePointerProgramRequest,
@@ -62,6 +64,10 @@ test("embedded control activation resolves DOM bounds and performs an ordinary n
   );
   const element = {
     elementId: "embedded-toolbar-control",
+    async execute() {
+      domRectCalls.push("embedded-toolbar-control");
+      return JSON.stringify(visualRect);
+    },
     async click() {
       elementClickCalls.push(1);
     },
@@ -69,9 +75,10 @@ test("embedded control activation resolves DOM bounds and performs an ordinary n
 
   await createInput(MACOS_TARGET, MACOS_EMBEDDED_PROFILE).clickControl(element);
 
-  assert.deepEqual(rectCalls, ["embedded-toolbar-control"]);
+  assert.deepEqual(rectCalls, []);
+  assert.deepEqual(domRectCalls, ["embedded-toolbar-control"]);
   assert.deepEqual(nativeRequests, [
-    encodeNativePointerProgram(clickGesture(viewportPoint(50, 40))),
+    encodeNativePointerProgram(clickGesture(viewportPoint(64, 52))),
   ]);
   assert.deepEqual(w3cCalls, []);
   assert.deepEqual(macosClickCalls, []);

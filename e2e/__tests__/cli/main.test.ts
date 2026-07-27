@@ -245,7 +245,7 @@ test("a bare suite compiles exactly the suites returned by the injected picker",
       compiled.push(options);
       return plan;
     },
-    selectSuites: async () => ["editor", "app"],
+    selectSuites: async () => ["editor", "creation"],
   });
 
   assert.equal(
@@ -255,7 +255,7 @@ test("a bare suite compiles exactly the suites returned by the injected picker",
   assert.deepEqual(compiled, [
     {
       target: "web",
-      selection: { kind: "suites", names: ["editor", "app"] },
+      selection: { kind: "suites", names: ["editor", "creation"] },
       build: false,
       profile: { mode: "auto" },
     },
