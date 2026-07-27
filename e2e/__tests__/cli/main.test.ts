@@ -4,6 +4,8 @@ import test from "node:test";
 
 import type { ChildCommand, E2EOrchestrationPlan } from "../../cli/commands.ts";
 import { runMain, type MainRuntime } from "../../cli/main.ts";
+import type { E2ECliOptions } from "../../cli/options.ts";
+import { SuitePromptCancelledError } from "../../cli/suitePrompt.ts";
 import type {
   ProcessExecutor,
   ProcessResult,
@@ -195,5 +197,88 @@ test("parse and artifact errors are clear, non-zero, and do not launch children"
     artifactContext.errors.join(""),
     /canonical artifact is missing/,
   );
+  assert.deepEqual(executor.order, []);
+});
+
+for (const target of ["web", "macos"] as const) {
+  test(`${target} help is generated without compiling or launching a plan`, async () => {
+    const executor = new OrderedExecutor({});
+    const plan: E2EOrchestrationPlan = {
+      runners: [],
+      profiles: [
+        {
+          profileId: target === "web" ? "web-chromium" : "macos-embedded",
+        },
+      ],
+    };
+    const context = runtime(plan, executor, {
+      compilePlan: () => {
+        throw new Error("help must not compile a plan");
+      },
+    });
+
+    assert.equal(await runMain(target, ["--help"], context.runtime), 0);
+    assert.equal(context.processState.exitCode, 0);
+    assert.match(context.output.join(""), /USAGE/i);
+    assert.match(context.output.join(""), /--suite\s+\[</i);
+    assert.doesNotMatch(context.output.join(""), /--suite\s+</i);
+    assert.doesNotMatch(context.output.join(""), /--suite=/);
+    if (target === "web") {
+      assert.doesNotMatch(context.output.join(""), /--profile/);
+    } else {
+      assert.match(context.output.join(""), /--profile/);
+    }
+    assert.deepEqual(context.errors, []);
+    assert.deepEqual(executor.order, []);
+  });
+}
+
+test("a bare suite compiles exactly the suites returned by the injected picker", async () => {
+  const executor = new OrderedExecutor({});
+  const compiled: E2ECliOptions[] = [];
+  const plan: E2EOrchestrationPlan = {
+    runners: [],
+    profiles: [{ profileId: "web-chromium" }],
+  };
+  const context = runtime(plan, executor, {
+    compilePlan: (options) => {
+      compiled.push(options);
+      return plan;
+    },
+    selectSuites: async () => ["editor", "app"],
+  });
+
+  assert.equal(
+    await runMain("web", ["--suite", "--no-build"], context.runtime),
+    0,
+  );
+  assert.deepEqual(compiled, [
+    {
+      target: "web",
+      selection: { kind: "suites", names: ["editor", "app"] },
+      build: false,
+      profile: { mode: "auto" },
+    },
+  ]);
+});
+
+test("cancelling the suite picker exits with the conventional interrupt code", async () => {
+  const executor = new OrderedExecutor({});
+  const plan: E2EOrchestrationPlan = {
+    runners: [],
+    profiles: [{ profileId: "web-chromium" }],
+  };
+  const context = runtime(plan, executor, {
+    compilePlan: () => {
+      throw new Error("a cancelled selection must not compile a plan");
+    },
+    selectSuites: async () => {
+      throw new SuitePromptCancelledError();
+    },
+  });
+
+  assert.equal(await runMain("web", ["--suite"], context.runtime), 130);
+  assert.equal(context.processState.exitCode, 130);
+  assert.match(context.errors.join(""), /cancelled/i);
   assert.deepEqual(executor.order, []);
 });

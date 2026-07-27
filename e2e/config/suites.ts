@@ -281,7 +281,10 @@ export const EXPLICIT_ONLY_SPECS = [
 const CREATION_SPECS_DIR = "specs/editor/creation";
 
 export type SpecSelection =
-  | Readonly<{ kind: "suite"; name: SuiteName }>
+  | Readonly<{
+      kind: "suites";
+      names: readonly [SuiteName, ...SuiteName[]];
+    }>
   | Readonly<{ kind: "spec"; path: string }>;
 
 export class UnknownSuiteError extends Error {
@@ -416,14 +419,22 @@ export function resolveSpecSelection(
     return [spec];
   }
 
-  const explicitOnly = new Set<string>(EXPLICIT_ONLY_SPECS);
-  const candidates = resolveSuiteCandidates(selection.name)
-    .filter((spec) => !explicitOnly.has(spec))
-    .filter((spec) => isSpecTargetEligible(target, spec));
-  if (candidates.length === 0) {
-    throw new UnavailableSuiteError(selection.name, target.id);
+  if (selection.names.length === 0) {
+    throw new Error("E2E selection requires at least one suite");
   }
-  return candidates;
+
+  const explicitOnly = new Set<string>(EXPLICIT_ONLY_SPECS);
+  const selected = new Set<string>();
+  for (const name of selection.names) {
+    const candidates = resolveSuiteCandidates(name)
+      .filter((spec) => !explicitOnly.has(spec))
+      .filter((spec) => isSpecTargetEligible(target, spec));
+    if (candidates.length === 0) {
+      throw new UnavailableSuiteError(name, target.id);
+    }
+    for (const spec of candidates) selected.add(spec);
+  }
+  return discoverSpecs().filter((spec) => selected.has(spec));
 }
 
 const SPEC_GLOB_SUFFIX = "**/*.e2e.ts";

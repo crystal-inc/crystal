@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import test from "node:test";
 
-import { E2E_SPECS_DIR } from "../../config/specCatalog.ts";
+import { E2E_SPECS_DIR, discoverSpecs } from "../../config/specCatalog.ts";
 import {
   EXPLICIT_ONLY_SPECS,
   QUARANTINE,
@@ -11,6 +11,7 @@ import {
   UnknownSuiteError,
   resolveSpecSelection,
   resolveSuiteCandidates,
+  type SpecSelection,
 } from "../../config/suites.ts";
 import {
   IOS_TARGET,
@@ -32,9 +33,58 @@ test("creation resolves deterministic concrete registry candidates", () => {
   ]);
 });
 
+test("multi-suite selection unions overlapping suites exactly once", () => {
+  const editor = resolveSpecSelection(
+    { kind: "suites", names: ["editor"] },
+    WEB_TARGET,
+  );
+
+  assert.deepEqual(
+    resolveSpecSelection(
+      { kind: "suites", names: ["editor", "creation"] },
+      WEB_TARGET,
+    ),
+    editor,
+  );
+});
+
+test("multi-suite selection follows stable catalog order rather than picker order", () => {
+  const app = resolveSpecSelection(
+    { kind: "suites", names: ["app"] },
+    WEB_TARGET,
+  );
+  const editor = resolveSpecSelection(
+    { kind: "suites", names: ["editor"] },
+    WEB_TARGET,
+  );
+  const selected = new Set([...app, ...editor]);
+
+  assert.deepEqual(
+    resolveSpecSelection(
+      { kind: "suites", names: ["app", "editor"] },
+      WEB_TARGET,
+    ),
+    discoverSpecs().filter((spec) => selected.has(spec)),
+  );
+});
+
+test("multi-suite selection rejects an empty suite list defensively", () => {
+  assert.throws(
+    () =>
+      resolveSpecSelection(
+        { kind: "suites", names: [] } as unknown as SpecSelection,
+        WEB_TARGET,
+      ),
+    /at least one suite/i,
+  );
+});
+
 test("named suites exclude explicit-only gates", () => {
   for (const name of ["creation", "editor", "full"] as const) {
-    const selected = resolveSpecSelection({ kind: "suite", name }, WEB_TARGET);
+    const selected = resolveSpecSelection(
+      { kind: "suites", names: [name] },
+      WEB_TARGET,
+    );
     assert.deepEqual(
       selected.filter((spec) =>
         (EXPLICIT_ONLY_SPECS as readonly string[]).includes(spec),
@@ -86,7 +136,7 @@ test("full excludes future and quarantined specs", () => {
 
 test("macOS target filtering removes web-only performance specs", () => {
   const selected = resolveSpecSelection(
-    { kind: "suite", name: "full" },
+    { kind: "suites", names: ["full"] },
     MACOS_TARGET,
   );
 
@@ -98,7 +148,7 @@ test("macOS target filtering removes web-only performance specs", () => {
 
 test("a partially eligible suite retains its eligible candidates", () => {
   const selected = resolveSpecSelection(
-    { kind: "suite", name: "editor" },
+    { kind: "suites", names: ["editor"] },
     IOS_TARGET,
   );
 
@@ -111,7 +161,7 @@ test("a wholly unavailable suite throws a typed error", () => {
   assert.throws(
     () =>
       resolveSpecSelection(
-        { kind: "suite", name: "performance" },
+        { kind: "suites", names: ["performance"] },
         MACOS_TARGET,
       ),
     (error: unknown) => {

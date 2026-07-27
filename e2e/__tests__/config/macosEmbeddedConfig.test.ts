@@ -62,7 +62,7 @@ test("macOS embedded execution uses one retry-free session", () => {
 
 test("macOS embedded execution uses its eligible plan instead of one hardcoded creation spec", () => {
   const selectedConcreteSpecs = resolveSpecSelection(
-    { kind: "suite", name: "editor" },
+    { kind: "suites", names: ["editor"] },
     MACOS_TARGET,
   ).filter((spec) =>
     isSpecProfileEligible(MACOS_TARGET, MACOS_EMBEDDED_PROFILE, spec),

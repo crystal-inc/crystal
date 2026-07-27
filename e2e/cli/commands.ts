@@ -14,6 +14,10 @@ import {
 import { e2eRoot, repoRoot } from "../config/createWdioConfig.ts";
 import { createTargetExecutionPlan } from "../config/executionPlan.ts";
 import { resolveSpecSelection } from "../config/suites.ts";
+import {
+  serializeWdioSpecPlan,
+  WDIO_SPEC_PLAN_ENV,
+} from "../config/wdioSpecPlan.ts";
 import type { E2ECliOptions } from "./options.ts";
 
 export interface ChildCommand {
@@ -21,6 +25,7 @@ export interface ChildCommand {
   readonly executable: string;
   readonly args: readonly string[];
   readonly cwd: string;
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 export interface E2ECommandPlan {
@@ -92,25 +97,8 @@ export function requireE2EArtifact(
   });
 }
 
-function selectionArgs(
-  options: E2ECliOptions,
-  concreteSpecs: readonly string[],
-): readonly string[] {
-  let selection: readonly string[];
-  if (options.selection.kind === "suite") {
-    selection = ["--suite", options.selection.name];
-  } else {
-    const selectedSpec = concreteSpecs[0];
-    if (selectedSpec === undefined) {
-      throw new Error(
-        `Explicit E2E spec ${JSON.stringify(options.selection.path)} resolved to no concrete spec`,
-      );
-    }
-    selection = ["--spec", selectedSpec];
-  }
-  return options.grep === undefined
-    ? selection
-    : [...selection, "--mochaOpts.grep", options.grep];
+function runnerFilterArgs(options: E2ECliOptions): readonly string[] {
+  return options.grep === undefined ? [] : ["--mochaOpts.grep", options.grep];
 }
 
 export function compileE2EOrchestrationPlan(
@@ -130,12 +118,16 @@ export function compileE2EOrchestrationPlan(
             profile: AUTOMATION_PROFILES[options.profile.id],
           },
   });
-  const selectedArgs = selectionArgs(options, concreteSpecs);
+  const filterArgs = runnerFilterArgs(options);
   const scope = options.profile.mode === "auto" ? "owned" : "eligible";
   const wdioCli = resolve(e2eRoot, "node_modules/@wdio/cli/bin/wdio.js");
 
   const profiles = executionPlan.partitions.map(
-    ({ profile, concreteSpecs: partitionSpecs }): PlannedProfileCommand => {
+    ({
+      profile,
+      concreteSpecs: partitionSpecs,
+      specs,
+    }): PlannedProfileCommand => {
       if (partitionSpecs.length === 0) {
         return { profileId: profile.id };
       }
@@ -153,11 +145,18 @@ export function compileE2EOrchestrationPlan(
             wdioCli,
             "run",
             RUNNER_CONFIG[profile.id],
-            ...selectedArgs,
+            ...filterArgs,
             "--glaze-profile-scope",
             scope,
           ],
           cwd: e2eRoot,
+          env: {
+            [WDIO_SPEC_PLAN_ENV]: serializeWdioSpecPlan({
+              target,
+              automationProfile: profile,
+              specs,
+            }),
+          },
         },
       };
     },
