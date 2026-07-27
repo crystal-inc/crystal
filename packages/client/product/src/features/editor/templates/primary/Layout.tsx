@@ -1,9 +1,9 @@
 import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import { Editor } from '@/features/editor/ui/editor';
 import { Panel } from '@/features/editor/ui/panel';
-import { PrimaryLayersPanel } from './LayersPanel';
+import { Sidebar } from './Sidebar';
 import { PrimaryToolbar } from './Toolbar';
-import { PrimaryInspector } from './PrimaryInspector';
+import { Inspector } from './Inspector';
 import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBootstrapWorkspace';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/WorkspaceSurfaceProvider';
@@ -33,9 +33,10 @@ import {
 import { PanelsCollapsedProvider } from './shell/PanelsCollapsedProvider';
 import { usePanelsCollapsed } from './shell/PanelsCollapsedContext';
 import {
-  SIDE_PANEL_WIDTH,
-  PROPERTIES_PANEL_WIDTH,
-  LEFT_PANEL_OFFSET,
+  SIDEBAR_WIDTH,
+  SIDEBAR_OFFSET,
+  INSPECTOR_WIDTH,
+  INSPECTOR_OFFSET,
   INSPECTOR_TOP_OFFSET,
 } from './shell/metrics';
 
@@ -85,9 +86,9 @@ export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
 }
 
 /** Inner component — only mounts after the doc is ready. Wraps the editor
- *  with `VariableManagerVisibilityProvider` so BOTH panels (left + right)
- *  can trigger the manager open/close — without this lift, only the left
- *  panel could open it. `PanelsCollapsedProvider` shares the collapse flag
+ *  with `VariableManagerVisibilityProvider` so BOTH the sidebar and the
+ *  inspector can trigger the manager open/close — without this lift, only the
+ *  sidebar could open it. `PanelsCollapsedProvider` shares the collapse flag
  *  between the chrome's two states. The `<VariableManager />` renders here once
  *  (a portal-mounted dialog, position independent of its render parent). */
 function PrimaryEditor() {
@@ -110,12 +111,12 @@ function PrimaryEditor() {
 /** The editor shell + canvas + chrome. Split out of `PrimaryEditor` so it can
  *  READ the collapse flag (it's a child of `PanelsCollapsedProvider`).
  *
- *  - Expanded (default): the docked left panel, whose titlebar band carries the
- *    collapse toggle; the right panel is ALWAYS shown (page/preferences when
+ *  - Expanded (default): the docked sidebar, whose titlebar band carries the
+ *    collapse toggle; the inspector is ALWAYS shown (page/preferences when
  *    nothing is selected).
- *  - Collapsed: the left panel is hidden and the same titlebar controls float
- *    over the shell; the right panel appears only when there's something to
- *    inspect (`useInspectorVisible`). */
+ *  - Collapsed: the sidebar is hidden and the same titlebar controls float over
+ *    the shell; the inspector appears only when there's something to inspect
+ *    (`useInspectorVisible`). */
 function PrimaryEditorBody() {
   const { collapsed } = usePanelsCollapsed();
   const inspectorVisible = useInspectorVisible();
@@ -128,16 +129,16 @@ function PrimaryEditorBody() {
           {!collapsed && (
             <Panel.Provider
               side='left'
-              defaultWidth={SIDE_PANEL_WIDTH}
+              defaultWidth={SIDEBAR_WIDTH}
               minWidth={200}
               maxWidth={600}
-              offset={LEFT_PANEL_OFFSET}
+              offset={SIDEBAR_OFFSET}
               ownGlass={false}
-              storageKey={EDITOR_STORAGE_KEYS.panelWidth('left')}
+              storageKey={EDITOR_STORAGE_KEYS.sidebarWidth}
             >
               <Panel.Root variant='docked' style={TITLEBAR_INSET_STYLE}>
                 <TitlebarDragRegion />
-                <PrimaryLayersPanel />
+                <Sidebar />
                 <Panel.ResizeHandle />
               </Panel.Root>
             </Panel.Provider>
@@ -158,16 +159,16 @@ function PrimaryEditorBody() {
           {(!collapsed || inspectorVisible) && (
             <Panel.Provider
               side='right'
-              defaultWidth={PROPERTIES_PANEL_WIDTH}
+              defaultWidth={INSPECTOR_WIDTH}
               minWidth={200}
               maxWidth={600}
-              offset={12}
+              offset={INSPECTOR_OFFSET}
               topOffset={INSPECTOR_TOP_OFFSET}
               ownGlass={false}
-              collapseStorageKey={EDITOR_STORAGE_KEYS.panelCollapsed('right')}
-              storageKey={EDITOR_STORAGE_KEYS.panelWidth('right')}
+              collapseStorageKey={EDITOR_STORAGE_KEYS.inspectorCollapsed}
+              storageKey={EDITOR_STORAGE_KEYS.inspectorWidth}
             >
-              <PrimaryInspector />
+              <Inspector />
             </Panel.Provider>
           )}
         </Editor.Content>

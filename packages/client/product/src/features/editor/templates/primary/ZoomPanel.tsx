@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { useSelectedIds } from '@/features/editor/core/hooks';
 import {
   fitCanvas,
@@ -54,10 +55,12 @@ export function ZoomPanel() {
   const selectedIds = useSelectedIds();
 
   return (
-    <section
+    <FloatingContainer
+      as='section'
+      tone='inverted'
       id='zoom-panel'
       aria-label='View and zoom options'
-      className='w-[220px] overflow-hidden rounded-xl bg-editor-inverted p-1.5 text-editor-inverted-foreground'
+      className='w-[220px] p-1.5'
     >
       <ZoomActionButton
         label='Zoom in'
@@ -84,6 +87,6 @@ export function ZoomPanel() {
         onClick={fitSelection}
         disabled={selectedIds.size === 0}
       />
-    </section>
+    </FloatingContainer>
   );
 }

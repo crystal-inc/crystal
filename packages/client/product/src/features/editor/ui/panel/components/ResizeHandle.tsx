@@ -2,8 +2,8 @@ import { usePanelContext } from '../context/PanelContext'
 import { usePanelResizeDrag } from '../hooks/usePanelResizeDrag'
 
 /**
- * Drag handle on the panel's inner edge (right edge for a left panel, left
- * edge for a right panel). Thin hit-area with a subtle highlight line that
+ * Drag handle on the panel's inner edge (the right edge when the panel sits on
+ * the left, and vice versa). Thin hit-area with a subtle highlight line that
  * brightens on hover / active. Positioned absolutely against the fixed
  * `Panel.Root` aside.
  */

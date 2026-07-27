@@ -97,11 +97,12 @@ export function InspectorControls() {
           onClose={() => setZoomOpen(false)}
           placement='bottom-end'
           gap={6}
-          className='!rounded-xl !p-0'
+          className='!p-0'
           surfaceStyle={{
-            background: 'var(--editor-inverted-bg)',
+            background: 'transparent',
             border: 'none',
-            boxShadow: 'var(--editor-surface-shadow)',
+            boxShadow: 'none',
+            backdropFilter: 'none',
           }}
         >
           <ZoomPanel />

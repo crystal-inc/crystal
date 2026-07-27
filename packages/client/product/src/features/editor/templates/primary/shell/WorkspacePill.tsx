@@ -1,9 +1,9 @@
 import { TitlebarControls } from './TitlebarControls';
 
 /**
- * Compact titlebar controls shown while the left panel is collapsed. Floats
- * over the shell — the expanded left panel renders the same cluster inline, so
- * both states share one implementation.
+ * Compact titlebar controls shown while the sidebar is collapsed. Floats over
+ * the shell — the expanded sidebar renders the same cluster inline, so both
+ * states share one implementation.
  */
 export function WorkspacePill() {
   return (

@@ -54,12 +54,14 @@ describe('ZoomPanel', () => {
     expect(panel.id).toBe('zoom-panel');
     expect(panel.classList.contains('w-[220px]')).toBe(true);
     expect(panel.classList.contains('overflow-hidden')).toBe(true);
-    expect(panel.classList.contains('rounded-xl')).toBe(true);
-    expect(panel.classList.contains('bg-editor-inverted')).toBe(true);
     expect(panel.classList.contains('p-1.5')).toBe(true);
-    expect(panel.classList.contains('text-editor-inverted-foreground')).toBe(
-      true,
-    );
+    // The surface itself is the shared floating container, inverted tone — the
+    // same card the inspector's modules use, so the two can't drift apart.
+    expect(panel.dataset.floatingContainer).toBe('true');
+    expect(panel.dataset.tone).toBe('inverted');
+    expect(panel.style.background).toBe('var(--floating-inverted-bg)');
+    expect(panel.style.color).toBe('var(--floating-inverted-fg)');
+    expect(panel.style.borderRadius).toBe('12px');
 
     const buttons = screen.getAllByRole('button');
     expect(buttons).toHaveLength(5);
