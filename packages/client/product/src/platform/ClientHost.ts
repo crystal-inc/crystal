@@ -5,6 +5,10 @@ export type SaveResult = 'saved' | 'cancelled' | 'failed';
 export interface NavigationHost {
   currentPath(): string;
   push(path: string): void;
+  /** Step one entry back in the host's history stack. */
+  back(): void;
+  /** Step one entry forward in the host's history stack. */
+  forward(): void;
   subscribe(listener: () => void): () => void;
 }
 

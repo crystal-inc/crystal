@@ -524,11 +524,11 @@ pub async fn set_toolbar_glass_rects(
             let _ = tx.send(result);
         })
         .map_err(|error| error.to_string())?;
-        return tauri::async_runtime::spawn_blocking(move || {
+        tauri::async_runtime::spawn_blocking(move || {
             rx.recv().map_err(|error| error.to_string())?
         })
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.to_string())?
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -586,6 +586,22 @@ pub fn set_canvas_rect(
         // Rare, but meaningful: the layer frame won't update, leaving a stale
         // Metal rect. Surface it rather than swallow it.
         eprintln!("[glaze-native] set_canvas_rect: run_on_main_thread failed: {e}");
+    }
+}
+
+/// The OS this shell was BUILT for.
+///
+/// The frontend must never derive its own OS identity (no `navigator.platform`
+/// / user-agent sniffing — iPadOS reports itself as a Mac). Compile-time `cfg`
+/// is the only authority, so the webview asks for it instead of guessing.
+#[tauri::command]
+pub fn host_platform() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "macos"
+    } else if cfg!(target_os = "ios") {
+        "ios"
+    } else {
+        "other"
     }
 }
 
