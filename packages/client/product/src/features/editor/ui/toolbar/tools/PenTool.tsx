@@ -1,4 +1,4 @@
-import { Pen } from 'lucide-react'
+import { Pen } from '@repo/ui-kit/icons'
 import { useActiveTool } from '@/features/editor/core/hooks'
 import { SHORTCUT_KEYS } from '@/features/editor/core/constants'
 import { Toolbar } from '../index'

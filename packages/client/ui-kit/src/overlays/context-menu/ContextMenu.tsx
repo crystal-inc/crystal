@@ -17,7 +17,7 @@ import {
   type JSX,
   type ReactNode,
 } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight } from '../../icons';
 import { useMountEffect } from '@repo/shared/react';
 import {
   useFloating,

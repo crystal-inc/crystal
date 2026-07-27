@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { Braces } from 'lucide-react';
+import { Braces } from '@repo/ui-kit/icons';
 import { cssToRgba, rgbaToHex, rgbaToHex8, type Paint } from '@repo/paint';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 import { Input } from '@repo/ui-kit/inputs/Input';

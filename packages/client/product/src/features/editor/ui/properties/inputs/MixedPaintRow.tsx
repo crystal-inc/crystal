@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Minus } from 'lucide-react';
+import { Minus } from '@repo/ui-kit/icons';
 import type { Paint } from '@repo/paint';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';

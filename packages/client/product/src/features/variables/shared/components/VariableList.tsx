@@ -1,5 +1,5 @@
 import { useState, useMemo, useCallback } from 'react';
-import { Plus, ChevronDown, ChevronRight } from 'lucide-react';
+import { Plus, ChevronDown, ChevronRight } from '@repo/ui-kit/icons';
 import type { Variable, VariableId, VariableType } from '@repo/engine/variables';
 import type { ParseResult } from '@repo/ui-kit/hooks';
 import { Section } from '@repo/ui-kit/layout/Section';

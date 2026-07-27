@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Anchor, Ruler } from 'lucide-react';
+import { Anchor, Ruler } from '@repo/ui-kit/icons';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';

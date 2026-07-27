@@ -10,7 +10,7 @@
  * scheme are accepted (`stripe.com`) — `importWebPage` prepends `https://`.
  */
 import { useState } from 'react';
-import { Globe, Loader2, X } from 'lucide-react';
+import { Globe, Loader2, X } from '@repo/ui-kit/icons';
 import { useMutation } from '@tanstack/react-query';
 import { useMountEffect } from '@repo/shared/react';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';

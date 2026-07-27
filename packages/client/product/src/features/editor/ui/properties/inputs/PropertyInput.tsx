@@ -1,5 +1,5 @@
 import { type ReactNode } from 'react';
-import { Braces } from 'lucide-react';
+import { Braces } from '@repo/ui-kit/icons';
 import { Input } from '@repo/ui-kit/inputs/Input';
 import { asPureReference, type BindingTarget } from '@repo/engine/variables';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';

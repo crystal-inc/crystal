@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, Plus, Trash2 } from '@repo/ui-kit/icons';
 import type { VariableMode, VariableCollection } from '@repo/engine/variables';
 
 interface CollectionSectionProps {

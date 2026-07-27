@@ -1,4 +1,4 @@
-import { ChevronDown, GripVertical } from 'lucide-react';
+import { ChevronDown, GripVertical } from '@repo/ui-kit/icons';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import type { SetStatus } from '@/features/editor/core/variables';
 

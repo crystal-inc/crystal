@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Plus, Trash2, FileUp } from 'lucide-react';
+import { Plus, Trash2, FileUp } from '@repo/ui-kit/icons';
 import { workspaceDbName } from '@repo/workspace';
 import { useWorkspaceIndex } from '@/features/editor/core/hooks';
 import { useNavigation } from '@/navigation/RouterProvider';
