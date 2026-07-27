@@ -19,17 +19,25 @@ export const TRAFFIC_LIGHT_RESERVE = 112;
  *  the left panel is collapsed. */
 export const TITLEBAR_CONTROLS_WIDTH = 84;
 
-/** Default width of a side panel, in px. */
-export const SIDE_PANEL_WIDTH = 240;
+/** Default width of the sidebar, in px. */
+export const SIDEBAR_WIDTH = 240;
 
-/** Default width of the RIGHT (properties) panel, in px. Wider than the left so
- *  a two-up input row (X / Y) has room for a trailing affordance — e.g. the
+/** Default width of the inspector column, in px. Wider than the sidebar so a
+ *  two-up input row (X / Y) has room for a trailing affordance — e.g. the
  *  constraints toggle sits beside Y instead of wrapping. Matches the mature-tool
- *  design panel being roomier than the layers panel. */
-export const PROPERTIES_PANEL_WIDTH = 264;
+ *  design panel being roomier than the document sidebar. */
+export const INSPECTOR_WIDTH = 264;
 
-/** The expanded left panel is docked directly to the viewport edge. */
-export const LEFT_PANEL_OFFSET = 0;
+/** The sidebar is docked directly to the viewport edge. */
+export const SIDEBAR_OFFSET = 0;
+
+/** Distance from the viewport edge to the floating inspector column, in px. */
+export const INSPECTOR_OFFSET = 12;
+
+/** Corner radius of a module inside the inspector stack, in px. Tighter than a
+ *  standalone floating card — the modules read as one column, not as separate
+ *  cards scattered over the canvas. */
+export const INSPECTOR_MODULE_RADIUS = 10;
 
 /** Corner radius of the canvas surface, in px. The native Metal layer rounds
  *  itself to the same value (`apps/native/src-tauri/src/platform/apple/layer.rs`),

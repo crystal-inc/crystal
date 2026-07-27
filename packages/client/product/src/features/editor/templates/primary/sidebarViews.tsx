@@ -1,7 +1,7 @@
 /* eslint-disable react-refresh/only-export-components --
  * This is the left-panel view REGISTRY, not a hot-reloadable component module:
  * the view components are referenced from an exported data structure
- * (`LEFT_VIEWS`) alongside the `LeftView` type + id helpers, so Fast Refresh
+ * (`SIDEBAR_VIEWS`) alongside the `SidebarView` type + id helpers, so Fast Refresh
  * can't isolate them. Co-locating them is the single source of truth the rest
  * of the nav derives from. */
 import { useRef, type ComponentType } from 'react';
@@ -12,11 +12,11 @@ import { PluginsView } from '@/features/plugin-host/ui/PluginsView';
 import { useVariableManagerVisibility } from '@/features/variables/manager/hooks/useVariableManagerVisibility';
 import { useVariablesSurface } from '@/features/variables/shared/hooks';
 import { usePrimaryNav } from './PrimaryNavContext';
-import { LeftHomeView } from './LeftHomeView';
+import { SidebarHomeView } from './SidebarHomeView';
 
 /** File view — chats and layers share the persistent workspace sidebar. */
 function FileView() {
-  return <LeftHomeView />;
+  return <SidebarHomeView />;
 }
 
 /** Marketplace view — placeholder until the marketplace ships. */
@@ -59,11 +59,11 @@ function VariablesPanelView() {
 }
 
 /**
- * Single source of truth for the left panel's views. The rail's tablist, the
- * `LeftView` union, and the panel's active-view lookup all derive from this one
- * array — adding a view is a single entry here, no three-site drift.
+ * Single source of truth for the sidebar's views. The `SidebarView` union, the
+ * sidebar's active-view lookup and the top bar's resource chips all derive from
+ * this one array — adding a view is a single entry here, no three-site drift.
  */
-export const LEFT_VIEWS = [
+export const SIDEBAR_VIEWS = [
   { key: 'file', label: 'File', Icon: File, View: FileView },
   { key: 'assets', label: 'Assets', Icon: Component, View: MarketplaceView },
   {
@@ -81,22 +81,22 @@ export const LEFT_VIEWS = [
 }>;
 
 /** The set of left-panel views, derived from the registry. */
-export type LeftView = (typeof LEFT_VIEWS)[number]['key'];
+export type SidebarView = (typeof SIDEBAR_VIEWS)[number]['key'];
 
 /** Which views the top bar surfaces as resource chips, in display order.
  *  `file` is the panel's default view and has no chip. Labels and icons come
- *  from `LEFT_VIEWS` — this array only decides presence and order, so the two
+ *  from `SIDEBAR_VIEWS` — this array only decides presence and order, so the two
  *  surfaces can't drift apart. */
 const TOP_BAR_VIEW_ORDER = ['variables', 'assets', 'plugins'] as const;
 
 export const TOP_BAR_VIEWS = TOP_BAR_VIEW_ORDER.map((key) => {
-  const view = LEFT_VIEWS.find((candidate) => candidate.key === key);
+  const view = SIDEBAR_VIEWS.find((candidate) => candidate.key === key);
   if (!view) throw new Error(`Unknown top-bar view "${key}"`);
   return view;
 });
 
-/** DOM id of a rail tab button — links the tab to its panel via aria. */
-export const leftTabId = (key: LeftView) => `left-tab-${key}`;
+/** DOM id of a view's tab button — links the tab to its panel via aria. */
+export const sidebarTabId = (key: SidebarView) => `left-tab-${key}`;
 
 /** DOM id of the single shared tabpanel the active view renders into. */
-export const LEFT_TABPANEL_ID = 'left-view-panel';
+export const SIDEBAR_TABPANEL_ID = 'left-view-panel';

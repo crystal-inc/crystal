@@ -15,10 +15,12 @@
 /** Registry of editor storage keys — no magic strings at call sites. */
 export const EDITOR_STORAGE_KEYS = {
   canvasAccessibility: 'canvasAccessibility',
-  leftView: 'leftView',
-  panelWidth: (side: 'left' | 'right') => `panel:${side}:width`,
-  panelCollapsed: (side: 'left' | 'right') => `panel:${side}:collapsed`,
-  panelsCollapsed: 'panelsCollapsed',
+  sidebarView: 'sidebarView',
+  sidebarWidth: 'panel:sidebar:width',
+  /** Whether the whole sidebar cluster is folded away (the titlebar toggle). */
+  sidebarCollapsed: 'panelsCollapsed',
+  inspectorWidth: 'panel:inspector:width',
+  inspectorCollapsed: 'panel:inspector:collapsed',
   variablesSurface: 'variablesSurface',
   canvasPreferences: 'canvasPreferences',
 } as const;

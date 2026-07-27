@@ -215,6 +215,15 @@
     0 0 2px rgba(0, 0, 0, 0.05), 0 0 16px rgba(0, 0, 0, 0.045);
   --editor-toolbar-active-bg: #f1f1f1;
 
+  /* Floating containers (`@repo/ui-kit/containers/FloatingContainer`) — the
+     opaque cards that sit above the canvas. `inverted` is a contrast tone, not
+     a theme: it stays dark here and light under `.dark`. */
+  --floating-bg: var(--editor-surface-bg);
+  --floating-fg: var(--foreground);
+  --floating-inverted-bg: var(--editor-inverted-bg);
+  --floating-inverted-fg: var(--editor-inverted-fg);
+  --floating-shadow: var(--editor-surface-shadow);
+
   /* Editor chrome (light) — see the `--color-editor-*` block in @theme. */
   --editor-shell-bg: #f8f8f8;
   --editor-surface-bg: #ffffff;

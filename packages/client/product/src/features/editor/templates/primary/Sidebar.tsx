@@ -1,5 +1,9 @@
 import { usePrimaryNav } from './PrimaryNavContext';
-import { LEFT_VIEWS, LEFT_TABPANEL_ID, leftTabId } from './leftViews';
+import {
+  SIDEBAR_VIEWS,
+  SIDEBAR_TABPANEL_ID,
+  sidebarTabId,
+} from './sidebarViews';
 import { PanelCard } from './PanelCard';
 import { TitlebarControls } from './shell/TitlebarControls';
 
@@ -9,10 +13,10 @@ import { TitlebarControls } from './shell/TitlebarControls';
  * active view (File / Marketplace / Variables / Plugins). Collapsing hides this
  * whole cluster and floats the SAME controls over the shell instead.
  */
-export function PrimaryLayersPanel() {
+export function Sidebar() {
   const { view } = usePrimaryNav();
 
-  const active = LEFT_VIEWS.find((v) => v.key === view) ?? LEFT_VIEWS[0];
+  const active = SIDEBAR_VIEWS.find((v) => v.key === view) ?? SIDEBAR_VIEWS[0];
   const ActiveView = active.View;
 
   return (
@@ -21,8 +25,8 @@ export function PrimaryLayersPanel() {
 
       <div
         role='tabpanel'
-        id={LEFT_TABPANEL_ID}
-        aria-labelledby={leftTabId(active.key)}
+        id={SIDEBAR_TABPANEL_ID}
+        aria-labelledby={sidebarTabId(active.key)}
         tabIndex={0}
         className='flex flex-col flex-1 min-h-0'
       >

@@ -13,7 +13,7 @@ const COLLAPSED_TASK_COUNT = 5;
  * tree. The task list is local, in-memory placeholder state until chats get a
  * persistence seam of their own.
  */
-export function LeftHomeView() {
+export function SidebarHomeView() {
   const { setView } = usePrimaryNav();
   const [chats, setChats] = useState<
     ReadonlyArray<{ id: string; title: string }>

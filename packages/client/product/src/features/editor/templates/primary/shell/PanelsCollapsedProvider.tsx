@@ -17,13 +17,13 @@ import {
  */
 export function PanelsCollapsedProvider({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState<boolean>(() =>
-    editorStorage.get<boolean>(EDITOR_STORAGE_KEYS.panelsCollapsed, false),
+    editorStorage.get<boolean>(EDITOR_STORAGE_KEYS.sidebarCollapsed, false),
   );
 
   const toggle = useCallback(() => {
     setCollapsed((prev) => {
       const next = !prev;
-      editorStorage.set(EDITOR_STORAGE_KEYS.panelsCollapsed, next);
+      editorStorage.set(EDITOR_STORAGE_KEYS.sidebarCollapsed, next);
       return next;
     });
   }, []);

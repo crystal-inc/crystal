@@ -10,16 +10,15 @@ import { usePanelContext } from '../context/PanelContext';
  *   width / top / side offsets, over a full-bleed canvas.
  * - `docked` — fills its flex parent and runs flush to the viewport edge: no
  *   rounding, no shadow, no own positioning.
- * - `contained` — fills the remaining height inside a `Panel.Stack`, which owns
- *   the positioning for the whole column.
+ *
+ * A module INSIDE a `Panel.Stack` is not a variant here — it's a
+ * `FloatingContainer` (`@repo/ui-kit`), the surface shared with the view menu.
  */
-export type PanelVariant = 'floating' | 'docked' | 'contained';
+export type PanelVariant = 'floating' | 'docked';
 
 const VARIANT_CLASS: Record<PanelVariant, string> = {
   floating: 'fixed z-40 flex flex-col overflow-hidden rounded-2xl',
   docked: 'relative z-40 flex h-full shrink-0 flex-col overflow-hidden',
-  contained:
-    'relative z-40 flex min-h-0 flex-1 flex-col overflow-hidden rounded-[10px]',
 };
 
 /** Opaque chrome surface — the editor shell never frosts these, so the glass
@@ -61,14 +60,12 @@ export function PanelRoot({
   const geometry: CSSProperties =
     variant === 'docked'
       ? { width: state.width }
-      : variant === 'contained'
-        ? { width: '100%' }
-        : {
-            width: state.width,
-            top: state.topOffset,
-            bottom: state.offset,
-            [isLeft ? 'left' : 'right']: state.offset,
-          };
+      : {
+          width: state.width,
+          top: state.topOffset,
+          bottom: state.offset,
+          [isLeft ? 'left' : 'right']: state.offset,
+        };
 
   // `ownGlass` picks the surface treatment, and it picks it ONCE: a glass panel
   // gets its fill + blur from `<Glass>`, an opaque one from the editor tokens.
