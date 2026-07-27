@@ -182,5 +182,5 @@ draggable variant uses it.
 
 ```bash
 pnpm ui-kit:test
-pnpm ui-kit:test:watch
+pnpm --filter @repo/ui-kit test:watch
 ```
