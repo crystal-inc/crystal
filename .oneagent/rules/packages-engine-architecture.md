@@ -639,6 +639,6 @@ Gotcha: **never attach `observeDeep` on an ancestor of `yNodes`**. Yjs delivers 
 
 ```bash
 pnpm engine:test
-pnpm engine:test:watch
+pnpm --filter @repo/engine test:watch
 pnpm engine:check-types
 ```

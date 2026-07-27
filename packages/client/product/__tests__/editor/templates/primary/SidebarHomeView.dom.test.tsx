@@ -1,8 +1,9 @@
-import { cleanup, screen } from '@testing-library/react';
+import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
 import { renderWithDoc } from '../../../_test-utils';
 import { SidebarHomeView } from '@/features/editor/templates/primary/SidebarHomeView';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import {
   attachSceneGraph,
   useSceneStore,
@@ -14,7 +15,10 @@ vi.mock('@/features/editor/templates/primary/PrimaryNavContext', () => ({
 
 afterEach(() => {
   cleanup();
+  useSelectionStore.getState().clearSelection();
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
+  vi.restoreAllMocks();
+  delete HTMLElement.prototype.scrollIntoView;
 });
 
 /** Renders the view over a page holding a few layers, so the tree has content. */
@@ -66,5 +70,27 @@ describe('SidebarHomeView', () => {
     // The fixed header must not be squeezed by a tall tree.
     const header = scrollArea.previousElementSibling as HTMLElement;
     expect(header.classList.contains('shrink-0')).toBe(true);
+  });
+
+  it('centers a canvas selection in Layers without animation', async () => {
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    });
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      callback(performance.now());
+      return 1;
+    });
+
+    const { doc } = await renderView();
+    const selectedId = doc.getPages()[0]?.sceneGraph.getRootIds()[0];
+    expect(selectedId).toBeDefined();
+
+    act(() => {
+      useSelectionStore.getState().select(selectedId!);
+    });
+
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
   });
 });

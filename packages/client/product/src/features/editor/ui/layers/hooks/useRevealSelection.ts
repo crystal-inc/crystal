@@ -6,8 +6,9 @@ import { useLayersContext } from '../context/LayersContext';
 /**
  * On every selection change, reveal the (first) selected node's row in the
  * layers panel: expand collapsed ancestors so the row is in the tree, then
- * `scrollIntoView({ block: 'nearest' })` after one frame to land it in the
- * visible scroll area. No-op when the row is already visible.
+ * `scrollIntoView({ block: 'center' })` after one frame to place it near the
+ * middle of the visible scroll area. The browser naturally clamps the scroll
+ * position at the beginning and end of the list.
  *
  * Uses `useMountEffect` (project's documented escape hatch for subscribing
  * to a pub/sub on mount and unsubscribing on unmount) — `useEffect` is
@@ -40,9 +41,11 @@ export function useRevealSelection(): void {
         // as uncaught exceptions. Node ids in this codebase don't contain
         // CSS-significant chars, so the raw-id fallback is safe.
         const escaped = typeof CSS !== 'undefined' ? CSS.escape(targetId) : targetId;
-        const el = document.querySelector(`[data-layer-id="${escaped}"]`);
+        const el = document.querySelector<HTMLElement>(
+          `[data-layer-id="${escaped}"]`,
+        );
         if (el && typeof el.scrollIntoView === 'function') {
-          el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          el.scrollIntoView({ block: 'center' });
         }
       });
     });
