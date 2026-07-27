@@ -17,6 +17,7 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Vari
 @repo/engine/snapping    — snap targets + snap computation
 @repo/engine/layout      — auto-layout (LayoutConfig, LayoutChildConfig, resolveAutoLayout)
 @repo/engine/variables   — VariableStore + types + resolver + binding + DTCG import
+@repo/engine/serialization — canonical scene snapshot + resource bundle codecs, canonical JSON / hashing
 @repo/engine/testing     — factories for standalone scene graph / variable store (tests only)
 ```
 
@@ -82,6 +83,12 @@ src/
 │   ├── insertAtWorldPoint.ts  — insertAtWorldPoint (uses resolveDropPoint internally)
 │   ├── alignNodes.ts          — alignNodes (start / center / end on either axis)
 │   └── distributeNodes.ts     — distributeNodes (equal spacing on either axis)
+├── serialization/         — portable, content-hashed projections of a scene
+│   ├── nativeSceneSnapshot.ts      — encode / parse / decode NativeSceneSnapshotV1 (+ canonicalize + hash)
+│   ├── nativeSceneSnapshotTypes.ts — closed pure-data counterpart of NodeComponents + the locked limits
+│   ├── nativeSceneResources.ts     — NativeSceneResourceBundleV1 (fonts, images, variable sets/modes/collections)
+│   ├── nativeScene*Validation.ts   — total validators: components, text, variables, references, limits
+│   └── canonicalJson.ts            — canonicalJsonStringify + hashCanonicalJsonValue (the ONE canonicalizer)
 ├── geometry/, layout/, paths/, snapping/
 ├── utils/                 — deepClone, shallowEqual, assertNever, getOrCreateSet, env
 ├── testing.ts             — createStandaloneSceneGraph, createStandaloneVariableStore
