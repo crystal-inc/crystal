@@ -1,9 +1,9 @@
-const isMac = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent)
+import { ALT_KEY_SYMBOL, MOD_KEY_SYMBOL } from '@/shared/utils/keyboard'
 
 const KEY_SYMBOLS: Record<string, string> = {
-  ctrl: isMac ? '⌘' : 'Ctrl',
+  ctrl: MOD_KEY_SYMBOL,
   shift: '⇧',
-  alt: isMac ? '⌥' : 'Alt',
+  alt: ALT_KEY_SYMBOL,
 }
 
 function formatKey(key: string): string {
