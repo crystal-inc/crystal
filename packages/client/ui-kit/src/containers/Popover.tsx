@@ -1,7 +1,26 @@
 import { type CSSProperties, type JSX, type ReactNode } from 'react';
 import { cn } from '../utils/cn';
-import { FloatingFocusManager, FloatingPortal, useOverlay } from '../overlays';
+import {
+  FloatingFocusManager,
+  FloatingPortal,
+  useOverlay,
+  type Placement,
+} from '../overlays';
 import { Glass } from './Glass';
+
+/** The appearance-only slice of `CSSProperties` a caller may restyle. */
+type PopoverSurfaceStyle = Pick<
+  CSSProperties,
+  | 'background'
+  | 'backgroundColor'
+  | 'backdropFilter'
+  | 'border'
+  | 'borderColor'
+  | 'borderRadius'
+  | 'boxShadow'
+  | 'color'
+  | 'padding'
+>;
 
 interface PopoverProps {
   children: ReactNode;
@@ -10,6 +29,12 @@ interface PopoverProps {
   /** Called on outside click or Escape. */
   onClose: () => void;
   className?: string;
+  placement?: Placement;
+  gap?: number;
+  /** Appearance overrides for the popover surface (e.g. an inverted menu).
+   *  Deliberately NOT `CSSProperties`: the overlay engine owns position, and a
+   *  stray `top` / `transform` here would fight it. */
+  surfaceStyle?: PopoverSurfaceStyle;
   /**
    * When true the popover is pointer-transparent and never grabs focus, so the
    * element behind it (typically the anchor input) keeps focus + interactivity.
@@ -31,6 +56,9 @@ export function Popover({
   anchor,
   onClose,
   className,
+  placement = 'bottom-start',
+  gap,
+  surfaceStyle,
   focusTransparent,
 }: PopoverProps): JSX.Element {
   const { setFloating, floatingStyles, context, getFloatingProps } = useOverlay({
@@ -39,12 +67,16 @@ export function Popover({
       if (!o) onClose();
     },
     anchor,
-    placement: 'bottom-start',
+    placement,
+    gap,
     role: 'dialog',
     dismiss: focusTransparent ? { outsidePress: false } : { outsidePress: true },
   });
 
+  // `surfaceStyle` goes FIRST so the overlay engine's positioning always wins —
+  // its type already excludes layout properties, this is the belt to that brace.
   const style: CSSProperties = {
+    ...surfaceStyle,
     ...floatingStyles,
     zIndex: 50,
     ...(focusTransparent ? { pointerEvents: 'none' } : null),
