@@ -1,4 +1,5 @@
 import { buildCaptureRouter } from '../features/capture/adapters/inbound/capture.http'
+import { buildFrontierRunRouter } from '../features/frontier-run/adapters/inbound/frontier-run.http'
 
 /**
  * Assemble the root oRPC router from the feature routers, NAMESPACED by feature
@@ -12,5 +13,6 @@ import { buildCaptureRouter } from '../features/capture/adapters/inbound/capture
 export function buildRpcRouter() {
   return {
     capture: buildCaptureRouter(),
+    frontierRun: buildFrontierRunRouter(),
   }
 }

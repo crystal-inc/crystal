@@ -6,6 +6,7 @@ import { createLoggerRegistry } from '../shared/observability/loggerRegistry'
 import { MODULE_LOG_LEVELS } from '../shared/observability/moduleLogLevels'
 import { createEnvSecretsProvider } from '../shared/secrets/env-secrets-provider'
 import { registerCaptureModule } from '../features/capture/capture.module'
+import { registerFrontierRunModule } from '../features/frontier-run/frontier-run.module'
 
 /**
  * Build the root DI container: register `config`, the root `logger`, the `loggerRegistry`, and the
@@ -35,6 +36,7 @@ export function composeContainer(
     secretsProvider: asValue(createEnvSecretsProvider(config)),
   })
   registerCaptureModule(container)
+  registerFrontierRunModule(container)
 
   // ── Scaffolded-but-UNWIRED features ───────────────────────────────────────────────────────────
   // The following features have EXTENSIVE hexagonal skeletons (domain types + ports, application
