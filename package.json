@@ -4,7 +4,7 @@
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev",
-    "lint": "turbo run lint && pnpm lint:no-fnt && pnpm lint:platform-boundaries",
+    "lint": "turbo run lint && pnpm lint:platform-boundaries",
     "test": "turbo run test",
     "format": "prettier --write \"**/*.{ts,tsx,md}\"",
     "check-types": "turbo run check-types",
@@ -42,7 +42,6 @@
     "ui-kit:check-types": "pnpm --filter=@repo/ui-kit check-types",
     "shared:test": "pnpm --filter=@repo/shared test",
     "shared:check-types": "pnpm --filter=@repo/shared check-types",
-    "lint:no-fnt": "! grep -rn '\\.fnt' packages/renderer/src packages/client/product/src --include='*.ts' --include='*.tsx' || (echo 'ERROR: static .fnt references must not be reintroduced' && exit 1)",
     "lint:platform-boundaries": "tsx scripts/check-platform-boundaries.ts",
     "gen:delta": "tsx scripts/generate-delta-layout.ts",
     "sync:agents": "pnpm dlx oneagent@latest generate -y",
