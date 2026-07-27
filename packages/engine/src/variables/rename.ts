@@ -2,7 +2,7 @@
  * Pure helpers for renaming a variable and rewriting references to it. The
  * `VariableStore.renameVariable` method only moves the entry within its set —
  * rewriting references across other variables and node value sources lives in
- * the consumer layer (e.g. `apps/web/.../renameConsumers.ts`) because it needs
+ * the consumer layer (e.g. the product's `renameConsumers.ts`) because it needs
  * to wrap the whole rewrite in a single labeled undo transaction.
  */
 
@@ -14,7 +14,7 @@ import { mapSources } from './walk';
 /**
  * Report returned by a rename-with-consumers operation.
  */
-interface RemapReportBase {
+export interface RemapReportBase {
   readonly oldPath: string;
   readonly newPath: string;
   /** Dot-paths of variables whose Token was rewritten. */

@@ -1,0 +1,104 @@
+import assert from "node:assert/strict";
+import { readdir, readFile } from "node:fs/promises";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+import type { Rect } from "../../../harness/core/input/input.ts";
+import type { E2ETarget } from "../../../harness/core/runtime/target.ts";
+import type { ExecutionContext } from "../../../config/executionProfile.ts";
+import type { Harness } from "../../../harness/index.ts";
+import { parseVisiblePositionValue } from "../../../harness/editor/editor.ts";
+
+const harnessRoot = fileURLToPath(
+  new URL("../../../harness/", import.meta.url),
+);
+const configRoot = fileURLToPath(new URL("../../../config/", import.meta.url));
+const sharedSpec = fileURLToPath(
+  new URL("../../../specs/editor/move-node.e2e.ts", import.meta.url),
+);
+
+type AssertTrue<Value extends true> = Value;
+type Exact<Actual, Expected> =
+  (<Value>() => Value extends Actual ? 1 : 2) extends <
+    Value,
+  >() => Value extends Expected ? 1 : 2
+    ? true
+    : false;
+
+type AuthorSurface = AssertTrue<
+  Exact<keyof Harness, "app" | "editor" | "execution" | "input" | "target">
+>;
+type TargetSurface = AssertTrue<Exact<Harness["target"], Readonly<E2ETarget>>>;
+type ExecutionSurface = AssertTrue<
+  Exact<Harness["execution"], ExecutionContext>
+>;
+type BoundsSurface = AssertTrue<
+  Exact<
+    Awaited<ReturnType<Harness["editor"]["node"]>>["bounds"],
+    () => Promise<Rect>
+  >
+>;
+
+const AUTHOR_SURFACE_PROOF: readonly [
+  AuthorSurface,
+  TargetSurface,
+  ExecutionSurface,
+  BoundsSurface,
+] = [true, true, true, true];
+
+test("core source cannot depend on editor harness code", async () => {
+  const coreRoot = `${harnessRoot}core`;
+  const names = (await readdir(coreRoot)).filter((name) =>
+    name.endsWith(".ts"),
+  );
+  const sources = await Promise.all(
+    names.map(
+      async (name) =>
+        [name, await readFile(`${coreRoot}/${name}`, "utf8")] as const,
+    ),
+  );
+
+  for (const [name, source] of sources) {
+    assert.doesNotMatch(source, /(?:\/harness\/editor\/|\.\.\/editor)/, name);
+  }
+});
+
+test("general platform configuration cannot depend on editor harness code", async () => {
+  const names = (await readdir(configRoot)).filter((name) =>
+    name.endsWith(".ts"),
+  );
+  const sources = await Promise.all(
+    names.map(
+      async (name) =>
+        [name, await readFile(`${configRoot}${name}`, "utf8")] as const,
+    ),
+  );
+
+  for (const [name, source] of sources) {
+    assert.doesNotMatch(
+      source,
+      /(?:\/harness\/editor\/|\.\.\/harness\/editor)/,
+      name,
+    );
+  }
+});
+
+test("shared author spec contains no transport, raw selector, or product node id", async () => {
+  assert.deepEqual(AUTHOR_SURFACE_PROOF, [true, true, true, true]);
+  const source = await readFile(sharedSpec, "utf8");
+
+  assert.doesNotMatch(source, /\bbrowser\s*\./);
+  assert.doesNotMatch(source, /\bcapabilit(?:y|ies)\b/i);
+  assert.doesNotMatch(
+    source,
+    /(?:aria\/|-ios predicate|data-node-id|nodeId|\$\$?\s*\()/,
+  );
+});
+
+test("visible position values accept only non-empty finite numbers", () => {
+  assert.equal(parseVisiblePositionValue("X", "200"), 200);
+  assert.equal(parseVisiblePositionValue("Y", "-12.5"), -12.5);
+  assert.throws(() => parseVisiblePositionValue("X", ""), /X.*empty/i);
+  assert.throws(() => parseVisiblePositionValue("X", "Infinity"), /X.*finite/i);
+  assert.throws(() => parseVisiblePositionValue("Y", "mixed"), /Y.*finite/i);
+});

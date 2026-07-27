@@ -1,14 +1,15 @@
+import { uniformValue } from '@repo/shared';
 import * as Y from 'yjs';
-import { uniformStrokeWeight } from '@repo/paint';
 import type { NodeComponents, NodeType } from './types';
 import { DEFAULT_TEXT_PRESET } from './presets';
 import { createInitialTextDoc } from './text/createInitialTextDoc';
 import {
   DEFAULT_POLYGON_POINT_COUNT,
   DEFAULT_STAR_POINT_COUNT,
-} from './components/RadialShape';
+} from './radialShape';
 import { DEFAULT_STAR_INNER_RATIO } from '../geometry/radialShape';
 import { assertNever } from '../utils/assert';
+
 
 /** Human-readable default names shown in the layers panel + property header. */
 export const DEFAULT_NODE_NAMES: Record<NodeType, string> = {
@@ -48,7 +49,7 @@ function makeFill(color: { r: number; g: number; b: number; a: number }) {
 function makeStrokeLine() {
   return {
     paint: { type: 'solid' as const, color: { r: 0, g: 0, b: 0, a: 1 } },
-    weight: uniformStrokeWeight(1),
+    weight: uniformValue(1),
     opacity: 1,
     position: 'center' as const,
     visible: true,
@@ -56,7 +57,7 @@ function makeStrokeLine() {
 }
 
 const DEFAULT_CORNER_RADIUS = {
-  cornerRadius: 0 as number | [number, number, number, number],
+  cornerRadius: uniformValue(0),
 };
 const DEFAULT_CORNER_SMOOTHING = {
   cornerSmoothing: 0,
@@ -190,7 +191,7 @@ export function getNodeDefaults(type: NodeType): Partial<NodeComponents> {
         strokes: {
           strokes: [{
             paint: { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } },
-            weight: uniformStrokeWeight(1),
+            weight: uniformValue(1),
             opacity: 0.1,
             position: 'inside',
             visible: true,

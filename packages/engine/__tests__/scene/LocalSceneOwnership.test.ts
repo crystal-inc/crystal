@@ -84,4 +84,21 @@ describe('LocalScene ownership', () => {
 
     expect(() => owner.addGhost(createNode('rect'), null)).toThrowError(/released/i);
   });
+
+  it('allows cleanup after an owned capability was already released', () => {
+    const scene = new LocalScene(createStandaloneSceneGraph());
+    const ownerId = Symbol('released');
+    const owner = scene.forOwner(ownerId);
+
+    owner.clear();
+
+    expect(() => owner.clear()).not.toThrow();
+
+    const replacement = scene.forOwner(ownerId);
+    const ghost = createNode('rect');
+    replacement.addGhost(ghost, null);
+    owner.clear();
+
+    expect(scene.getEffectiveNode(ghost.id)).toBeDefined();
+  });
 });

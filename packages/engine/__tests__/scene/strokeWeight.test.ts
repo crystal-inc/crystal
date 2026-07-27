@@ -1,8 +1,7 @@
+import { uniformValue, perSideValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
 import type { Stroke } from '@repo/paint';
 import {
-  uniformStrokeWeight,
-  perSideStrokeWeight,
   strokeScalarWidth,
 } from '@repo/paint';
 import { createStandaloneSceneGraph } from '../../src/testing';
@@ -27,18 +26,18 @@ describe('StrokeWeight CRDT round-trip through SceneGraph', () => {
     const graph = createStandaloneSceneGraph();
     const node = rectWithStroke({
       paint: { type: 'solid', color: BLACK },
-      weight: uniformStrokeWeight(3),
+      weight: uniformValue(3),
       opacity: 1,
       position: 'center',
       visible: true,
     });
     graph.addNode(node);
-    expect(graph.getNode(node.id)?.components.strokes?.strokes[0]?.weight).toEqual(uniformStrokeWeight(3));
+    expect(graph.getNode(node.id)?.components.strokes?.strokes[0]?.weight).toEqual(uniformValue(3));
   });
 
   it('round-trips a PER-SIDE stroke weight (edge order preserved)', () => {
     const graph = createStandaloneSceneGraph();
-    const weight = perSideStrokeWeight({ top: 1, right: 2, bottom: 3, left: 4 });
+    const weight = perSideValue({ top: 1, right: 2, bottom: 3, left: 4 });
     const node = rectWithStroke({
       paint: { type: 'solid', color: BLACK },
       weight,
@@ -53,12 +52,12 @@ describe('StrokeWeight CRDT round-trip through SceneGraph', () => {
 
 describe('decodeStrokeWeight (fail-closed persisted decode)', () => {
   it('accepts a valid uniform weight', () => {
-    expect(decodeStrokeWeight({ kind: 'uniform', value: 2 })).toEqual(uniformStrokeWeight(2));
+    expect(decodeStrokeWeight({ kind: 'uniform', value: 2 })).toEqual(uniformValue(2));
   });
 
   it('accepts a valid per-side weight', () => {
     expect(decodeStrokeWeight({ kind: 'per-side', values: { top: 1, right: 2, bottom: 3, left: 4 } })).toEqual(
-      perSideStrokeWeight({ top: 1, right: 2, bottom: 3, left: 4 }),
+      perSideValue({ top: 1, right: 2, bottom: 3, left: 4 }),
     );
   });
 
@@ -87,7 +86,7 @@ describe('decodeStrokeWeight (fail-closed persisted decode)', () => {
 
 describe('cloneNode preserves stroke weight independently', () => {
   it('deep-copies a per-side weight so a clone edit cannot leak into the source', () => {
-    const weight = perSideStrokeWeight({ top: 1, right: 2, bottom: 3, left: 4 });
+    const weight = perSideValue({ top: 1, right: 2, bottom: 3, left: 4 });
     const node = rectWithStroke({
       paint: { type: 'solid', color: BLACK },
       weight,
@@ -110,14 +109,14 @@ describe('stroke outset reads through the scalar reducer', () => {
     const graph = createStandaloneSceneGraph();
     const node = rectWithStroke({
       paint: { type: 'solid', color: BLACK },
-      weight: perSideStrokeWeight({ top: 1, right: 8, bottom: 1, left: 1 }),
+      weight: perSideValue({ top: 1, right: 8, bottom: 1, left: 1 }),
       opacity: 1,
       position: 'outside',
       visible: true,
     });
     graph.addNode(node);
     // outside → outset === scalar width === max side (8)
-    expect(getNodeStrokeOutset(graph.getNode(node.id)!)).toBe(strokeScalarWidth(perSideStrokeWeight({ top: 1, right: 8, bottom: 1, left: 1 })));
+    expect(getNodeStrokeOutset(graph.getNode(node.id)!)).toBe(strokeScalarWidth(perSideValue({ top: 1, right: 8, bottom: 1, left: 1 })));
     expect(getNodeStrokeOutset(graph.getNode(node.id)!)).toBe(8);
   });
 });

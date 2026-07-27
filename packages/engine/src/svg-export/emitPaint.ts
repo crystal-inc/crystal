@@ -1,3 +1,4 @@
+import { expandCornerValue, uniformValue } from '@repo/shared';
 import {
   rgbaToHex,
   strokeScalarWidth,
@@ -149,14 +150,12 @@ export function strokeToAttrs(stroke: Stroke, ctx: SerializeContext): string | n
   return parts.join(' ');
 }
 
-/** The rect's own per-corner radii (scalar or `[tl, tr, br, bl]`) as `RectCornerRadii`. */
+/** The rect's own canonical radii as `RectCornerRadii`. */
 function rectCornerRadii(node: BaseNode): RectCornerRadii {
-  const r = hasComponent(node, 'cornerRadius') ? node.components.cornerRadius.cornerRadius : 0;
-  if (Array.isArray(r)) {
-    const [tl, tr, br, bl] = r;
-    return { tl, tr, br, bl };
-  }
-  return { tl: r, tr: r, br: r, bl: r };
+  const radius = hasComponent(node, 'cornerRadius')
+    ? node.components.cornerRadius.cornerRadius
+    : uniformValue(0);
+  return expandCornerValue(radius);
 }
 
 /**

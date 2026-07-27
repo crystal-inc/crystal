@@ -1,9 +1,9 @@
+import { perSideValue, uniformValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import { borderRegion } from '@repo/engine/geometry';
-import { perSideStrokeWeight, uniformStrokeWeight } from '@repo/paint';
 import type { SubPath } from '@repo/engine/nodes';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
 import {
@@ -103,10 +103,10 @@ function readStrokeBorder(view: DataView): {
 describe('DeltaSerializerV2 — per-side stroke border contour', () => {
   it('transports the borderRegion contour + a per-side flag for a per-side rect stroke', () => {
     const graph = createStandaloneSceneGraph();
-    const weight = perSideStrokeWeight({ top: 10, right: 2, bottom: 4, left: 6 });
+    const weight = perSideValue({ top: 10, right: 2, bottom: 4, left: 6 });
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 120, height: 80, rotation: 0 },
-      cornerRadius: { cornerRadius: 8 },
+      cornerRadius: { cornerRadius: uniformValue(8) },
       fills: { fills: [] },
       strokes: {
         strokes: [
@@ -132,7 +132,7 @@ describe('DeltaSerializerV2 — per-side stroke border contour', () => {
 
     const expected = borderRegion(
       { width: 120, height: 80 },
-      { tl: 8, tr: 8, br: 8, bl: 8 },
+      { topLeft: 8, topRight: 8, bottomRight: 8, bottomLeft: 8 },
       weight,
       'outside',
     ).map(subPathToDecoded);
@@ -150,7 +150,7 @@ describe('DeltaSerializerV2 — per-side stroke border contour', () => {
         strokes: [
           {
             paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-            weight: uniformStrokeWeight(4),
+            weight: uniformValue(4),
             opacity: 1,
             position: 'inside',
             visible: true,

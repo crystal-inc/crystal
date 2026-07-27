@@ -111,6 +111,11 @@ function cancel(owner?: LiveEditOwner): void {
   activeOwner = null;
 }
 
+/** Cancel the product-wide node live-edit session during an editor reset. */
+export function cancelCurrentLiveEditSession(): void {
+  cancel();
+}
+
 function end(owner?: LiveEditOwner): void {
   void commit(undefined, owner).catch((error: unknown) => {
     console.error('[useLiveEditSession] commit failed', error);

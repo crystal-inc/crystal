@@ -10,6 +10,10 @@
 LINKS=(
   # glaze's pnpm workspace sees @repo/ai through this link
   "packages/ai|../.private/glaze-ai/packages/ai"
+  # pnpm creates package-local dependency links relative to the logical
+  # packages/ai workspace path. Mirror the root node_modules into the physical
+  # submodule path so those links resolve after traversing the workspace symlink.
+  ".private/glaze-ai/node_modules|../../node_modules"
   # glaze-ai resolves @repo/{engine,workspace,shared,paint} back through the
   # superproject root (its committed @repo/* resolve via this back-link)
   ".private/glaze-ai/.private/glaze|../../.."

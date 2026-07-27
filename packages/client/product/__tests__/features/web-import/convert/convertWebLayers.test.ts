@@ -1,8 +1,8 @@
+import { uniformValue, perCornerValue } from '@repo/shared';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import type { WebImportLayerTree } from '@repo/api-contracts';
-import type { BaseNode } from '@repo/engine/nodes';
-import { uniformStrokeWeight } from '@repo/paint';
+import { type BaseNode } from '@repo/engine/nodes';
 import { convertWebLayers } from '@/features/web-import/convert/convertWebLayers';
 import { SAMPLE_ASSET_DATA_URL, SAMPLE_ASSET_ID, sampleTree } from './fixtures/sampleTree';
 
@@ -74,7 +74,7 @@ describe('convertWebLayers', () => {
     const { nodes } = await convertWebLayers(sampleTree);
     const image = byName(nodes, 'Hero photo');
     expect(image.components.transform).toMatchObject({ x: 16, y: 80, width: 200, height: 150, rotation: 0 });
-    expect(image.components.cornerRadius?.cornerRadius).toBe(8);
+    expect(image.components.cornerRadius?.cornerRadius).toEqual(uniformValue(8));
     expect(image.components.appearance.opacity).toBe(1);
   });
 
@@ -185,12 +185,13 @@ describe('convertWebLayers', () => {
     const root = nodes.find((n) => n.id === rootIds[0]);
     expect(root?.components.strokes?.strokes[0]).toMatchObject({
       paint: { type: 'solid', color: { r: 0, g: 0.6, b: 0, a: 1 } },
-      weight: uniformStrokeWeight(3),
+      weight: uniformValue(3),
       position: 'inside',
     });
     expect(root?.components.effects?.effects[0]).toMatchObject({ type: 'dropShadow', radius: 12, offset: { x: 0, y: 4 } });
-    // Per-corner radius tuple flows straight through to the engine component.
-    expect(root?.components.cornerRadius?.cornerRadius).toEqual([8, 16, 24, 32]);
+    expect(root?.components.cornerRadius?.cornerRadius).toEqual(
+      perCornerValue({ topLeft: 8, topRight: 16, bottomRight: 24, bottomLeft: 32 }),
+    );
   });
 
   it('adds no stroke/effect entries to a node with no border or shadow', async () => {

@@ -1,4 +1,5 @@
 import type { SceneGraph } from '@repo/engine/scene';
+import { cornersToTuple, expandCornerValue } from '@repo/shared';
 import {
   getGeometryConfig,
   hasComponent,
@@ -192,8 +193,13 @@ function borderContourFor(node: BaseNode, stroke: Stroke): SubPath[] | undefined
   if (stroke.weight.kind !== 'per-side') return undefined;
   if (getGeometryConfig(node).primitive !== 'rect') return undefined;
   const t = node.components.transform;
-  const [tl, tr, br, bl] = normalizeCornerRadius(node.components.cornerRadius);
-  const radii: RectCornerRadii = { tl, tr, br, bl };
+  const [tl, tr, br, bl] = cornerRadiusToWireTuple(node.components.cornerRadius);
+  const radii: RectCornerRadii = {
+    topLeft: tl,
+    topRight: tr,
+    bottomRight: br,
+    bottomLeft: bl,
+  };
   const contour = borderRegion({ width: t.width, height: t.height }, radii, stroke.weight, stroke.position);
   return contour.length > 0 ? contour : undefined;
 }
@@ -268,12 +274,10 @@ function swapTargetVariantRef(targetSetId: string, graph: SceneGraph, registry: 
   return 0;
 }
 
-/** Normalize the corner radius (scalar or 4-tuple) to a [tl, tr, br, bl] tuple. */
-export function normalizeCornerRadius(
+/** Normalize the canonical corner radius to the float4 wire order. */
+export function cornerRadiusToWireTuple(
   corner: NodeComponents['cornerRadius'],
 ): readonly [number, number, number, number] {
   if (corner === undefined) return [0, 0, 0, 0];
-  const cr = corner.cornerRadius;
-  if (typeof cr === 'number') return [cr, cr, cr, cr];
-  return cr;
+  return cornersToTuple(expandCornerValue(corner.cornerRadius));
 }

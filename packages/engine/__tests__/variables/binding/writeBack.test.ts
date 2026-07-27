@@ -1,3 +1,4 @@
+import { uniformValue, perCornerValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
 import * as Y from 'yjs';
 import { yXmlFragmentToProsemirrorJSON, prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
@@ -5,8 +6,9 @@ import { writeResolvedValue, resolveAndWriteSource } from '../../../src/variable
 import type { SceneGraph } from '../../../src/scene';
 import { createStandaloneSceneGraph, createStandaloneVariableStore } from '../../../src/testing';
 import { createNode } from '../../../src/nodes/factory';
+
 import { DEFAULT_LAYOUT_CONFIG } from '../../../src/layout/defaults';
-import { uniformStrokeWeight, type Fill, type Stroke, type Effect, type RGBA } from '@repo/paint';
+import { type Fill, type Stroke, type Effect, type RGBA } from '@repo/paint';
 import type { ParsedLiteral } from '../../../src/variables/source/literalParsers';
 import { textSchema } from '../../../src/nodes/text/schema';
 import { parseVariableId } from '../../../src/variables/identity';
@@ -125,7 +127,7 @@ describe('writeResolvedValue', () => {
     it('writes stroke paint by referenceId', () => {
       const graph = createStandaloneSceneGraph();
       const id = addRect(graph, {
-        strokes: [{ paint: { type: 'solid', color: BLACK }, weight: uniformStrokeWeight(1), opacity: 1, position: 'center', visible: true, referenceId: 's1' }],
+        strokes: [{ paint: { type: 'solid', color: BLACK }, weight: uniformValue(1), opacity: 1, position: 'center', visible: true, referenceId: 's1' }],
       });
 
       writeResolvedValue(graph, id, { kind: 'stroke', strokeKey: 's1', field: 'paint' }, color(RED));
@@ -137,18 +139,18 @@ describe('writeResolvedValue', () => {
     it('writes stroke width by referenceId', () => {
       const graph = createStandaloneSceneGraph();
       const id = addRect(graph, {
-        strokes: [{ paint: { type: 'solid', color: BLACK }, weight: uniformStrokeWeight(1), opacity: 1, position: 'center', visible: true, referenceId: 's1' }],
+        strokes: [{ paint: { type: 'solid', color: BLACK }, weight: uniformValue(1), opacity: 1, position: 'center', visible: true, referenceId: 's1' }],
       });
 
       writeResolvedValue(graph, id, { kind: 'stroke', strokeKey: 's1', field: 'width' }, dim(5));
 
-      expect(graph.getNode(id)?.components.strokes?.strokes[0]?.weight).toEqual(uniformStrokeWeight(5));
+      expect(graph.getNode(id)?.components.strokes?.strokes[0]?.weight).toEqual(uniformValue(5));
     });
 
     it('writes stroke opacity by referenceId', () => {
       const graph = createStandaloneSceneGraph();
       const id = addRect(graph, {
-        strokes: [{ paint: { type: 'solid', color: BLACK }, weight: uniformStrokeWeight(1), opacity: 1, position: 'center', visible: true, referenceId: 's1' }],
+        strokes: [{ paint: { type: 'solid', color: BLACK }, weight: uniformValue(1), opacity: 1, position: 'center', visible: true, referenceId: 's1' }],
       });
 
       writeResolvedValue(graph, id, { kind: 'stroke', strokeKey: 's1', field: 'opacity' }, dim(0.7));
@@ -162,13 +164,13 @@ describe('writeResolvedValue', () => {
       // is dropped (the reported "typed width reverts to 1" bug).
       const graph = createStandaloneSceneGraph();
       const id = addRect(graph, {
-        strokes: [{ paint: { type: 'solid', color: BLACK }, weight: uniformStrokeWeight(1), opacity: 1, position: 'center', visible: true }],
+        strokes: [{ paint: { type: 'solid', color: BLACK }, weight: uniformValue(1), opacity: 1, position: 'center', visible: true }],
       });
 
       writeResolvedValue(graph, id, { kind: 'stroke', strokeKey: 'fabricated', field: 'width' }, dim(8));
 
       const stroke = graph.getNode(id)?.components.strokes?.strokes[0];
-      expect(stroke?.weight).toEqual(uniformStrokeWeight(8));
+      expect(stroke?.weight).toEqual(uniformValue(8));
       // The item adopted the target key so subsequent lookups stay stable.
       expect(stroke?.referenceId).toBe('fabricated');
     });
@@ -259,8 +261,8 @@ describe('writeResolvedValue', () => {
       const graph = createStandaloneSceneGraph();
       const id = addRect(graph, {
         strokes: [
-          { paint: solid, weight: uniformStrokeWeight(1), opacity: 1, position: 'center', visible: true },
-          { paint: solid, weight: uniformStrokeWeight(2), opacity: 1, position: 'center', visible: true },
+          { paint: solid, weight: uniformValue(1), opacity: 1, position: 'center', visible: true },
+          { paint: solid, weight: uniformValue(2), opacity: 1, position: 'center', visible: true },
         ],
       });
 
@@ -268,8 +270,8 @@ describe('writeResolvedValue', () => {
       writeResolvedValue(graph, id, { kind: 'stroke', strokeKey: 'kB', field: 'width', itemIndex: 1 }, dim(999));
 
       const strokes = graph.getNode(id)!.components.strokes!.strokes;
-      expect(strokes[1]?.weight).toEqual(uniformStrokeWeight(999));            // addressed item got the value
-      expect(strokes[0]?.weight).toEqual(uniformStrokeWeight(1));              // sibling UNTOUCHED
+      expect(strokes[1]?.weight).toEqual(uniformValue(999));            // addressed item got the value
+      expect(strokes[0]?.weight).toEqual(uniformValue(1));              // sibling UNTOUCHED
       expect(strokes[1]?.referenceId).toBe('kB');     // addressed item adopted the key
       expect(strokes[0]?.referenceId).toBeUndefined(); // sibling NOT mis-stamped
     });
@@ -314,8 +316,8 @@ describe('writeResolvedValue', () => {
       const graph = createStandaloneSceneGraph();
       const id = addRect(graph, {
         strokes: [
-          { paint: solid, weight: uniformStrokeWeight(1), opacity: 1, position: 'center', visible: true },
-          { paint: solid, weight: uniformStrokeWeight(2), opacity: 1, position: 'center', visible: true },
+          { paint: solid, weight: uniformValue(1), opacity: 1, position: 'center', visible: true },
+          { paint: solid, weight: uniformValue(2), opacity: 1, position: 'center', visible: true },
         ],
       });
 
@@ -323,8 +325,8 @@ describe('writeResolvedValue', () => {
       writeResolvedValue(graph, id, { kind: 'stroke', strokeKey: 'kB', field: 'width', itemIndex: 1 }, dim(20));
 
       const strokes = graph.getNode(id)!.components.strokes!.strokes;
-      expect(strokes[0]?.weight).toEqual(uniformStrokeWeight(10));
-      expect(strokes[1]?.weight).toEqual(uniformStrokeWeight(20));
+      expect(strokes[0]?.weight).toEqual(uniformValue(10));
+      expect(strokes[1]?.weight).toEqual(uniformValue(20));
       expect(strokes[0]?.referenceId).toBe('kA');
       expect(strokes[1]?.referenceId).toBe('kB');
     });
@@ -334,13 +336,13 @@ describe('writeResolvedValue', () => {
       // no positional hint, the write still self-heals onto strokes[0].
       const graph = createStandaloneSceneGraph();
       const id = addRect(graph, {
-        strokes: [{ paint: solid, weight: uniformStrokeWeight(1), opacity: 1, position: 'center', visible: true }],
+        strokes: [{ paint: solid, weight: uniformValue(1), opacity: 1, position: 'center', visible: true }],
       });
 
       writeResolvedValue(graph, id, { kind: 'stroke', strokeKey: 'sole', field: 'width' }, dim(7));
 
       const strokes = graph.getNode(id)!.components.strokes!.strokes;
-      expect(strokes[0]?.weight).toEqual(uniformStrokeWeight(7));
+      expect(strokes[0]?.weight).toEqual(uniformValue(7));
       expect(strokes[0]?.referenceId).toBe('sole');
     });
   });
@@ -350,47 +352,66 @@ describe('writeResolvedValue', () => {
       const graph = createStandaloneSceneGraph();
       const id = addRect(graph);
       writeResolvedValue(graph, id, { kind: 'cornerRadius', field: 'all' }, dim(16));
-      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toBe(16);
+      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual(uniformValue(16));
     });
 
     it('converts number to tuple when writing individual corner', () => {
       const graph = createStandaloneSceneGraph();
       const id = addRect(graph);
-      graph.updateComponent(id, 'cornerRadius', { cornerRadius: 0 });
+      graph.updateComponent(id, 'cornerRadius', { cornerRadius: uniformValue(0) });
 
       writeResolvedValue(graph, id, { kind: 'cornerRadius', field: 'topLeft' }, dim(8));
 
-      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual([8, 0, 0, 0]);
+      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual(
+        perCornerValue({ topLeft: 8, topRight: 0, bottomRight: 0, bottomLeft: 0 }),
+      );
     });
 
     it('preserves existing tuple when writing individual corner', () => {
       const graph = createStandaloneSceneGraph();
       const id = addRect(graph);
-      graph.updateComponent(id, 'cornerRadius', { cornerRadius: [4, 8, 12, 16] });
+      graph.updateComponent(id, 'cornerRadius', {
+        cornerRadius: perCornerValue({ topLeft: 4, topRight: 8, bottomRight: 12, bottomLeft: 16 }),
+      });
 
       writeResolvedValue(graph, id, { kind: 'cornerRadius', field: 'bottomRight' }, dim(99));
 
-      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual([4, 8, 99, 16]);
+      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual(
+        perCornerValue({ topLeft: 4, topRight: 8, bottomRight: 99, bottomLeft: 16 }),
+      );
     });
 
     it('writes topRight corner', () => {
       const graph = createStandaloneSceneGraph();
       const id = addRect(graph);
-      graph.updateComponent(id, 'cornerRadius', { cornerRadius: 5 });
+      graph.updateComponent(id, 'cornerRadius', { cornerRadius: uniformValue(5) });
 
       writeResolvedValue(graph, id, { kind: 'cornerRadius', field: 'topRight' }, dim(20));
 
-      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual([5, 20, 5, 5]);
+      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual(
+        perCornerValue({ topLeft: 5, topRight: 20, bottomRight: 5, bottomLeft: 5 }),
+      );
     });
 
     it('writes bottomLeft corner', () => {
       const graph = createStandaloneSceneGraph();
       const id = addRect(graph);
-      graph.updateComponent(id, 'cornerRadius', { cornerRadius: 0 });
+      graph.updateComponent(id, 'cornerRadius', { cornerRadius: uniformValue(0) });
 
       writeResolvedValue(graph, id, { kind: 'cornerRadius', field: 'bottomLeft' }, dim(10));
 
-      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual([0, 0, 0, 10]);
+      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual(
+        perCornerValue({ topLeft: 0, topRight: 0, bottomRight: 0, bottomLeft: 10 }),
+      );
+    });
+
+    it('clamps negative resolved radii at the canonical model boundary', () => {
+      const graph = createStandaloneSceneGraph();
+      const id = addRect(graph);
+
+      writeResolvedValue(graph, id, { kind: 'cornerRadius', field: 'all' }, dim(-5));
+
+      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual(uniformValue(0));
     });
   });
 

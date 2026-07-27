@@ -12,7 +12,7 @@ Small shared utilities used by multiple packages. Zero-dependency TypeScript.
 ## Entry points
 
 ```
-@repo/shared          — framework-agnostic utilities (id generator, ref-counted pool)
+@repo/shared          — framework-agnostic utilities and distributed values
 @repo/shared/react    — React hooks (useDebouncedCallback, useKeyDown, useMountEffect, useWindowEvent, useHoverIntent)
 ```
 
@@ -39,6 +39,25 @@ pool.release(key, () => resource.teardown());  // teardown deferred ~100ms
 ```
 
 Used by `@repo/workspace` for `WorkspaceDoc` and `WorkspaceIndex`. Anything whose construction touches IDB / network / heavy computation is a candidate.
+
+**Distributed values** model a value that is uniform or independently assigned
+to named sides/corners:
+
+```ts
+import {
+  uniformValue,
+  perSideValue,
+  perCornerValue,
+  type SideValue,
+  type CornerValue,
+} from '@repo/shared';
+```
+
+`SideValues<T>` and `CornerValues<T>` are the canonical named structures.
+Tuples exist only at real external or wire boundaries through
+`cornersFromTuple` / `cornersToTuple`. Domain packages may define aliases such
+as `StrokeWeight`, but structural reads, writes, mapping, cloning, expansion,
+and equality stay here.
 
 **React hooks:**
 

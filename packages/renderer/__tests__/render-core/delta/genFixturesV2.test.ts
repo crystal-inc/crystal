@@ -21,6 +21,7 @@
  *                        (drift detection); a MISSING committed file FAILS.
  */
 
+import { perSideValue, uniformValue, perCornerValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -29,7 +30,7 @@ import { fileURLToPath } from 'node:url';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
-import { perSideStrokeWeight, solidFill, uniformStrokeWeight } from '@repo/paint';
+import { solidFill } from '@repo/paint';
 
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
 import { serializeChrome, type FlatChromeState } from '../../../src/render-core/chrome/encodeChrome';
@@ -173,7 +174,7 @@ function buildMixedKinds(): Fixture {
       strokes: [
         {
           paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-          weight: uniformStrokeWeight(2.5),
+          weight: uniformValue(2.5),
           opacity: 0.8,
           position: 'inside',
           visible: true,
@@ -192,7 +193,7 @@ function buildMixedKinds(): Fixture {
         },
       ],
     },
-    cornerRadius: { cornerRadius: [1, 2, 3, 4] },
+    cornerRadius: { cornerRadius: perCornerValue({ topLeft: 1, topRight: 2, bottomRight: 3, bottomLeft: 4 }) },
     cornerSmoothing: { cornerSmoothing: 0.6 },
   });
   g.addNode(rect, null);
@@ -224,7 +225,7 @@ function buildMixedKinds(): Fixture {
       strokes: [
         {
           paint: { type: 'solid', color: { r: 1, g: 0.5, b: 0, a: 1 } },
-          weight: uniformStrokeWeight(3),
+          weight: uniformValue(3),
           opacity: 1,
           position: 'outside',
           visible: true,
@@ -315,7 +316,7 @@ function buildMixedKinds(): Fixture {
       },
       cropTransform: [0.5, 0, 0.25, 0, 0.5, 0.1],
     },
-    cornerRadius: { cornerRadius: 7 },
+    cornerRadius: { cornerRadius: uniformValue(7) },
     effects: {
       effects: [
         {
@@ -449,7 +450,7 @@ function buildRemoveCascadeWithSections(): Fixture {
   const survivor = createNode('rect', {
     transform: { x: 400, y: 0, width: 60, height: 60 },
     fills: { fills: [solidFill({ r: 0.5, g: 0.5, b: 0.5, a: 1 }, { opacity: 1 })] },
-    cornerRadius: { cornerRadius: 5 },
+    cornerRadius: { cornerRadius: uniformValue(5) },
   });
   g.addNode(survivor, null);
 
@@ -609,7 +610,7 @@ function buildAdvancedSections(): Fixture {
       strokes: [
         {
           paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-          weight: uniformStrokeWeight(2),
+          weight: uniformValue(2),
           opacity: 1,
           position: 'center',
           visible: true,
@@ -723,14 +724,14 @@ function buildRadialShapes(): Fixture {
   const star = createNode('star', {
     transform: { x: 160, y: 0, width: 120, height: 120, rotation: 0 },
     radialShape: { pointCount: 6, innerRatio: 0.45 },
-    cornerRadius: { cornerRadius: 8 },
+    cornerRadius: { cornerRadius: uniformValue(8) },
     cornerSmoothing: { cornerSmoothing: 0.5 },
     fills: { fills: [solidFill({ r: 0, g: 0.4, b: 1, a: 1 }, { opacity: 1 })] },
     strokes: {
       strokes: [
         {
           paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-          weight: uniformStrokeWeight(2),
+          weight: uniformValue(2),
           opacity: 1,
           position: 'inside',
           visible: true,
@@ -763,12 +764,12 @@ function buildPerSideStroke(): Fixture {
 
   const rect = createNode('rect', {
     transform: { x: 0, y: 0, width: 120, height: 80 },
-    cornerRadius: { cornerRadius: 16 },
+    cornerRadius: { cornerRadius: uniformValue(16) },
     strokes: {
       strokes: [
         {
           paint: { type: 'solid', color: { r: 0.1, g: 0.4, b: 0.9, a: 1 } },
-          weight: perSideStrokeWeight({ top: 12, right: 4, bottom: 8, left: 6 }),
+          weight: perSideValue({ top: 12, right: 4, bottom: 8, left: 6 }),
           opacity: 1,
           position: 'inside',
           visible: true,

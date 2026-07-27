@@ -95,6 +95,7 @@ export { LodSystem } from './systems/LodSystem';
 export { NavigationHandler } from './interactions/handlers/NavigationHandler';
 export { CreationHandler } from './interactions/handlers/CreationHandler';
 export { ClipboardHandler } from './interactions/handlers/ClipboardHandler';
+export { setInternalClipboard } from './shortcuts/actions';
 export { SelectionHandler } from './interactions/handlers/SelectionHandler';
 export { KeyboardHandler } from './shortcuts/KeyboardHandler';
 export { EyedropperHandler } from './interactions/EyedropperHandler';
@@ -116,7 +117,7 @@ export type {
   OverlayBackend,
 } from './interactions/NodeLiveEditSession';
 // The gesture's commit write path — a WORLD-space override map → committed graph
-// (transform x/y world→local, collections item-wise). Reused by apps/web's
+// (transform x/y world→local, collections item-wise). Reused by the product's
 // `useLiveEditSession` for the discrete typed-edit path so preview and typed edits
 // share ONE write model.
 export { writeOverridesToGraph } from './interactions/writeOverrides';
@@ -131,7 +132,7 @@ export type { RegisteredFont } from './shapes/text/harfbuzzjs/fontRegistry';
 // renderer's canvas-side measurement and avoid metric drift when a font
 // hasn't loaded yet.
 export { fontFamilyWithFallback } from './shapes/text/fontString';
-// Narrowed export surface — only the font-registry symbols apps/web actually
+// Narrowed export surface — only the font-registry symbols the client product actually
 // uses are part of the public renderer API. Internal callers import from the
 // deep path directly, so nothing inside the package depends on the barrel
 // for these.

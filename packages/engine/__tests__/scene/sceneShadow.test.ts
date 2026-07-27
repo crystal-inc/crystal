@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as Y from 'yjs';
+import { uniformValue } from '@repo/shared';
 import { rebuildShadow } from '../../src/scene/shadow';
 import {
   APPEARANCE_BLEND_MODE,
@@ -82,12 +83,12 @@ describe('rebuildShadow', () => {
     const nodes = doc.getMap<Y.Map<unknown>>('nodes');
     doc.transact(() => {
       const n = makeNode();
-      n.set(CORNER_RADIUS, 8);
+      n.set(CORNER_RADIUS, uniformValue(8));
       nodes.set('n1', n);
     });
 
     const node = rebuildShadow(nodes.get('n1')!)!;
-    expect(node.components.cornerRadius).toEqual({ cornerRadius: 8 });
+    expect(node.components.cornerRadius).toEqual({ cornerRadius: uniformValue(8) });
   });
 
   it('omits cornerRadius when absent', () => {
@@ -104,7 +105,7 @@ describe('rebuildShadow', () => {
     const nodes = doc.getMap<Y.Map<unknown>>('nodes');
     doc.transact(() => {
       const n = makeNode();
-      n.set(CORNER_RADIUS, 8);
+      n.set(CORNER_RADIUS, uniformValue(8));
       // fills: empty Y.Array<Y.Map>
       const fillsArr = new Y.Array<Y.Map<unknown>>();
       n.set(FILLS, fillsArr);
@@ -129,7 +130,7 @@ describe('rebuildShadow', () => {
     const nodes = doc.getMap<Y.Map<unknown>>('nodes');
     doc.transact(() => {
       const n = makeNode();
-      n.set(CORNER_RADIUS, 8);
+      n.set(CORNER_RADIUS, uniformValue(8));
       nodes.set('n1', n);
     });
 

@@ -1,6 +1,7 @@
 import type { BaseNode } from '../nodes/types';
 import { getCleanupConfig } from '../nodes/typeConfig/accessors';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
+import { devTrace, devTraceObjectId } from '@repo/shared';
 
 /**
  * Two predicates:
@@ -47,17 +48,43 @@ export function shouldCleanupNode(node: BaseNode): boolean {
  * Caller is responsible for wrapping the call in `doc.atomic(...)` if a
  * labeled undo entry is required.
  */
-export function maybeCleanupNode(graph: SceneGraphLike, nodeId: string): boolean {
+export function maybeCleanupNode(
+  graph: SceneGraphLike,
+  nodeId: string,
+): boolean {
   const node = graph.getNode(nodeId);
-  if (!node) return false;
-  if (!shouldCleanupNode(node)) return false;
+  if (!node) {
+    devTrace('cleanup.skipped-missing-node', () => ({
+      graph: devTraceObjectId(graph as object, 'graph-capability'),
+      nodeId,
+    }));
+    return false;
+  }
+  const shouldCleanup = shouldCleanupNode(node);
+  devTrace('cleanup.evaluated', () => ({
+    graph: devTraceObjectId(graph as object, 'graph-capability'),
+    nodeId,
+    type: node.type,
+    transform: node.components.transform,
+    shouldCleanup,
+    childCount: graph.getChildIds(nodeId).length,
+  }));
+  if (!shouldCleanup) return false;
   // Never let a degeneracy sweep destroy real content. `removeNode` is recursive,
   // so a node that still has children is a (possibly zero-measured) CONTAINER, not
   // an empty leaf — cleaning it would take its whole subtree with it. Keep it; its
   // children stay nested. This is the guarantee an import relies on: the page's root
   // frame holds everything dropped into it, so even if it (or a wrapper) measured as
   // zero-size, the content it contains never disappears with it.
-  if (graph.getChildIds(nodeId).length > 0) return false;
+  if (graph.getChildIds(nodeId).length > 0) {
+    devTrace('cleanup.skipped-container', () => ({ nodeId }));
+    return false;
+  }
+  devTrace('cleanup.removing-node', () => ({ nodeId, type: node.type }));
   graph.removeNode(nodeId);
+  devTrace('cleanup.removed-node', () => ({
+    nodeId,
+    stillExists: graph.getNode(nodeId) !== undefined,
+  }));
   return true;
 }

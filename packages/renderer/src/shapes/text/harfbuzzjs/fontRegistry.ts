@@ -176,7 +176,7 @@ let currentDocFontCount = 0;
 
 /**
  * Set the active document's distinct font count so the registry cap can
- * grow to fit. Caller is `loadDocumentFonts` in apps/web's font
+ * grow to fit. Caller is `loadDocumentFonts` in the product font
  * bootstrap; it must be called BEFORE the parallel `registerFont` fan-out
  * so the cap is set when the first eviction check fires. Reset to 0 on
  * workspace dispose via the per-workspace `DocObserverHandle.dispose()`.
@@ -213,7 +213,7 @@ export function getCurrentCap(): number {
 }
 
 /**
- * Exported so callers (apps/web font bootstrap, tests) can read the
+ * Exported so callers (product font bootstrap, tests) can read the
  * ceiling without re-deriving it.
  */
 export const FONT_REGISTRY_HARD_CAP = HARD_CAP;

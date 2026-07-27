@@ -1,9 +1,20 @@
-import { useRef, useMemo, type ReactNode } from 'react';
+import { lazy, Suspense, useRef, useMemo, type ReactNode } from 'react';
 import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngine';
 import { CanvasContext, type CanvasContextValue } from '../canvas/CanvasContext';
 import { useImageDragDetection } from '../hooks/useImageDragDetection';
-import { RenderProfilerOverlay } from '@/features/editor/devtools/profiler/RenderProfilerOverlay';
+import { EditorDevtools } from '@/features/editor/devtools/EditorDevtools';
 import { RendererFatalOverlay } from './RendererFatalOverlay';
+
+// Keep the build constant direct: the validated `env` object is runtime-created,
+// which prevents Rolldown from eliminating this lazy import from normal builds.
+const CanvasBackendDiagnostic = import.meta.env.MODE === 'e2e'
+  ? lazy(() => import('@/features/e2e-fixtures/CanvasBackendDiagnostic')
+      .then((module) => ({ default: module.CanvasBackendDiagnostic })))
+  : null;
+const E2EResetControls = import.meta.env.MODE === 'e2e'
+  ? lazy(() => import('@/features/e2e-fixtures/E2EResetControls')
+      .then((module) => ({ default: module.E2EResetControls })))
+  : null;
 
 /** render-core canvas container — engine lifecycle, drag detection, provides CanvasContext. */
 export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
@@ -26,6 +37,16 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
 
   return (
     <CanvasContext value={value}>
+      {CanvasBackendDiagnostic ? (
+        <Suspense fallback={null}>
+          <CanvasBackendDiagnostic />
+        </Suspense>
+      ) : null}
+      {E2EResetControls ? (
+        <Suspense fallback={null}>
+          <E2EResetControls />
+        </Suspense>
+      ) : null}
       <div
         ref={containerRef}
         className="absolute inset-0"
@@ -36,9 +57,9 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
         {children}
         {/* Visible typed fatal state when render-core can't run (no fallback rung). */}
         <RendererFatalOverlay />
-        {/* DEV-only render-core perf overlay (Cmd/Ctrl+Shift+P). Stripped from
+        {/* DEV-only editor devtools (Cmd/Ctrl+Shift+P). Stripped from
             production by the build's import.meta.env.DEV dead-code elimination. */}
-        {import.meta.env.DEV && <RenderProfilerOverlay />}
+        {import.meta.env.DEV && <EditorDevtools />}
       </div>
     </CanvasContext>
   );

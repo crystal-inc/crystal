@@ -57,7 +57,10 @@ export class PenCreationHandler extends BaseInputHandler {
     return activeTool === 'pen' && activeSubTool === 'pen';
   }
 
-  onPointerDown(event: PointerEvent, canvas: HTMLCanvasElement): void {
+  onPointerDown(
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+  ): void | Promise<void> {
     const worldPoint = this.toWorld(event, canvas);
     if (!this.drawing) this.startDrawing(worldPoint);
 
@@ -71,8 +74,7 @@ export class PenCreationHandler extends BaseInputHandler {
       this.completedSubPaths.push({ vertices: [...this.currentVertices], closed: true });
       this.currentVertices = [];
       this.projectPath();
-      void this.finishPath();
-      return;
+      return this.finishPath();
     }
 
     this.currentVertices.push(straightVertex(localX, localY));
@@ -156,7 +158,11 @@ export class PenCreationHandler extends BaseInputHandler {
   private onKeyDown = (event: KeyboardEvent): void => {
     if (isKey(event, ['escape', 'enter'])) {
       event.stopPropagation();
-      void this.finishPath();
+      void this.context.interactionTasks
+        .track(this.finishPath())
+        .catch((error: unknown) => {
+          console.error('[PenCreationHandler] finishPath failed', error);
+        });
     } else if (isKey(event, 'backspace') || (isKey(event, 'z') && isKey(event, 'ctrl'))) {
       event.preventDefault();
       this.removeLastVertex();

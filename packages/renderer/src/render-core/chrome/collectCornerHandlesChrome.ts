@@ -1,3 +1,8 @@
+import {
+  cornersToTuple,
+  expandCornerValue,
+  uniformValue,
+} from '@repo/shared';
 /**
  * Walk the current selection + presence overrides into the WORLD-space
  * corner-radius drag handles the chrome pass consumes
@@ -64,8 +69,10 @@ export function collectCornerHandlesChrome(
   // Effective radii are presence-aware: an active corner-radius gesture overrides
   // the committed component value. Scalar broadens to all four corners.
   const presenceOverride = presence.getLocalPresence()?.overrides.get(id);
-  const cr = presenceOverride?.cornerRadius?.cornerRadius ?? node.components.cornerRadius?.cornerRadius ?? 0;
-  const stored: [number, number, number, number] = Array.isArray(cr) ? cr : [cr, cr, cr, cr];
+  const cr = presenceOverride?.cornerRadius?.cornerRadius
+    ?? node.components.cornerRadius?.cornerRadius
+    ?? uniformValue(0);
+  const stored = cornersToTuple(expandCornerValue(cr));
 
   // The Rust chrome pass places handle i at box-corner i (frac order, no flip),
   // matching `cornerHandleScreenPositions`. For a flipped node the radius painted

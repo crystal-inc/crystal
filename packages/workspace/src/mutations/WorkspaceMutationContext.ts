@@ -1,6 +1,7 @@
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { VariableStore } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '../doc/WorkspaceDoc';
+import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 
 const INACTIVE_CONTEXT_ERROR = 'WorkspaceMutationContext is no longer active';
 
@@ -15,7 +16,14 @@ interface WorkspaceMutationScope {
 }
 
 /** @internal WorkspaceActionRunner is the only lifecycle owner. */
-export function createWorkspaceMutationContext(doc: WorkspaceDoc): WorkspaceMutationScope {
+export function createWorkspaceMutationContext(
+  doc: WorkspaceDoc,
+): WorkspaceMutationScope {
+  const contextId = devTraceId('mutation-context');
+  devTrace('mutation-context.created', () => ({
+    contextId,
+    doc: devTraceObjectId(doc, 'doc'),
+  }));
   let active = true;
   const scenes = new Map<string, SceneGraphLike>();
   let variables: VariableStore | null = null;
@@ -59,12 +67,31 @@ export function createWorkspaceMutationContext(doc: WorkspaceDoc): WorkspaceMuta
     scene(pageId: string): SceneGraphLike {
       assertActive();
       const cached = scenes.get(pageId);
-      if (cached) return cached;
+      if (cached) {
+        devTrace('mutation-context.scene-cached', () => ({
+          contextId,
+          pageId,
+          scene: devTraceObjectId(cached as object, 'graph-capability'),
+        }));
+        return cached;
+      }
 
       const page = doc.getPage(pageId);
-      if (!page) throw new Error(`Workspace page not found: ${pageId}`);
+      if (!page) {
+        devTrace('mutation-context.scene-missing-page', () => ({
+          contextId,
+          pageId,
+        }));
+        throw new Error(`Workspace page not found: ${pageId}`);
+      }
       const scene = guardCapability(page.sceneGraph);
       scenes.set(pageId, scene);
+      devTrace('mutation-context.scene-created', () => ({
+        contextId,
+        pageId,
+        sourceGraph: devTraceObjectId(page.sceneGraph, 'graph'),
+        scene: devTraceObjectId(scene as object, 'graph-capability'),
+      }));
       return scene;
     },
     variables(): VariableStore {
@@ -77,6 +104,10 @@ export function createWorkspaceMutationContext(doc: WorkspaceDoc): WorkspaceMuta
   return {
     context,
     close(): void {
+      devTrace('mutation-context.closed', () => ({
+        contextId,
+        cachedSceneIds: [...scenes.keys()],
+      }));
       active = false;
       scenes.clear();
       variables = null;

@@ -3,6 +3,7 @@ import type { LocalOrigin } from '@repo/engine/scene';
 import { NetworkUpdateBuffer } from './NetworkUpdateBuffer';
 import type { OutboundUpdateBroadcaster } from './types';
 import type { AtomicRedoScope } from '../undo/Undo';
+import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 
 /**
  * Per-action state for one open atomic action. Created when `doc.atomic`
@@ -31,6 +32,7 @@ import type { AtomicRedoScope } from '../undo/Undo';
  * had no label).
  */
 export class AtomicContext {
+  private readonly debugId = devTraceId('atomic-context');
   readonly label: string;
   readonly localOrigin: LocalOrigin;
   baselineUndoStackLen = 0;
@@ -49,9 +51,20 @@ export class AtomicContext {
     this.doc = doc;
     this.localOrigin = origin;
     this.networkBuffer = new NetworkUpdateBuffer(doc.ydoc, broadcaster, doc);
+    devTrace('atomic-context.created', () => ({
+      contextId: this.debugId,
+      label,
+      doc: devTraceObjectId(doc, 'doc'),
+      originKind: origin.kind,
+    }));
   }
 
   open(): void {
+    devTrace('atomic-context.open.begin', () => ({
+      contextId: this.debugId,
+      label: this.label,
+      undoStackLength: this.doc.undo.undoStackLength,
+    }));
     // Track each state mutation so we can unwind cleanly on partial failure.
     // Without this, a throw from any step past addTrackedOrigin would leave
     // doc.undo with our LocalOrigin still tracked + the listener still
@@ -69,25 +82,39 @@ export class AtomicContext {
       // The built-in Undo listener runs first; we fill in the label only when
       // the item was left unlabeled (i.e. the write used the WorkspaceDoc
       // origin rather than a LocalOrigin with a label).
-      this.unsubscribeStackItem = this.doc.undo.on('stack-item-added', (event) => {
-        if (!event.stackItem.meta.has('label')) {
-          event.stackItem.meta.set('label', this.label);
-        }
-        if (!event.stackItem.meta.has('origin')) {
-          event.stackItem.meta.set('origin', this.localOrigin);
-        }
-      });
+      this.unsubscribeStackItem = this.doc.undo.on(
+        'stack-item-added',
+        (event) => {
+          if (!event.stackItem.meta.has('label')) {
+            event.stackItem.meta.set('label', this.label);
+          }
+          if (!event.stackItem.meta.has('origin')) {
+            event.stackItem.meta.set('origin', this.localOrigin);
+          }
+        },
+      );
       listenerAttached = true;
       this.networkBuffer.open();
       networkOpened = true;
+      devTrace('atomic-context.open.end', () => ({
+        contextId: this.debugId,
+        label: this.label,
+        baselineUndoStackLen: this.baselineUndoStackLen,
+      }));
     } catch (e) {
+      devTrace('atomic-context.open.failed', () => ({
+        contextId: this.debugId,
+        label: this.label,
+        error: e,
+      }));
       // Unwind in reverse order of mutation.
       if (networkOpened) this.networkBuffer.discard();
       if (listenerAttached && this.unsubscribeStackItem) {
         this.unsubscribeStackItem();
         this.unsubscribeStackItem = null;
       }
-      if (trackedOriginAdded) this.doc.undo.removeTrackedOrigin(this.localOrigin);
+      if (trackedOriginAdded)
+        this.doc.undo.removeTrackedOrigin(this.localOrigin);
       if (this.redoScope) {
         this.doc.undo.rollbackAtomicRedoScope(this.redoScope);
         this.redoScope = null;
@@ -97,12 +124,24 @@ export class AtomicContext {
   }
 
   commit(): void {
+    devTrace('atomic-context.commit.begin', () => ({
+      contextId: this.debugId,
+      label: this.label,
+      baselineUndoStackLen: this.baselineUndoStackLen,
+      undoStackLength: this.doc.undo.undoStackLength,
+    }));
     // Every cleanup step must run even if an earlier one throws, otherwise
     // the context leaves the doc with our origin still in trackedOrigins or
     // the listener still attached — poisoning subsequent atomic actions.
     // We collect errors and rethrow the first at the end.
     let firstError: unknown;
-    const step = (fn: () => void) => { try { fn(); } catch (e) { firstError ??= e; } };
+    const step = (fn: () => void) => {
+      try {
+        fn();
+      } catch (e) {
+        firstError ??= e;
+      }
+    };
     step(() => this.releaseListener());
     step(() => this.networkBuffer.commit());
     step(() => this.doc.undo.removeTrackedOrigin(this.localOrigin));
@@ -119,15 +158,32 @@ export class AtomicContext {
       this.doc.undo.commitAtomicRedoScope(this.redoScope);
       this.redoScope = null;
     }
+    devTrace('atomic-context.commit.end', () => ({
+      contextId: this.debugId,
+      label: this.label,
+      undoStackLength: this.doc.undo.undoStackLength,
+    }));
   }
 
   rollback(): void {
+    devTrace('atomic-context.rollback.begin', () => ({
+      contextId: this.debugId,
+      label: this.label,
+      baselineUndoStackLen: this.baselineUndoStackLen,
+      undoStackLength: this.doc.undo.undoStackLength,
+    }));
     // Network capture stays active during undo() so inverse Yjs updates are
     // captured alongside the originals, then discarded together. Same
     // collect-errors pattern as commit() — every cleanup step runs even on
     // partial failure.
     let firstError: unknown;
-    const step = (fn: () => void) => { try { fn(); } catch (e) { firstError ??= e; } };
+    const step = (fn: () => void) => {
+      try {
+        fn();
+      } catch (e) {
+        firstError ??= e;
+      }
+    };
     step(() => {
       while (this.doc.undo.undoStackLength > this.baselineUndoStackLen) {
         this.doc.undo.undoImmediately();
@@ -150,6 +206,11 @@ export class AtomicContext {
     // so the next write opens its own stack item.
     step(() => this.doc.undo.stopCapturing());
     if (firstError) throw firstError;
+    devTrace('atomic-context.rollback.end', () => ({
+      contextId: this.debugId,
+      label: this.label,
+      undoStackLength: this.doc.undo.undoStackLength,
+    }));
   }
 
   private releaseListener(): void {

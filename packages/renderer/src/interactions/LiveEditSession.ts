@@ -1,4 +1,5 @@
 import type { OverlayOwner } from '@repo/engine/scene';
+import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 
 export type LiveEditCancelReason =
   | 'cancel'
@@ -8,7 +9,13 @@ export type LiveEditCancelReason =
   | 'page-swap'
   | 'destroy';
 
-export interface LiveEditProjection<TIntent, TSnapshot, TRead, TPlan, TMutation> {
+export interface LiveEditProjection<
+  TIntent,
+  TSnapshot,
+  TRead,
+  TPlan,
+  TMutation,
+> {
   capture(read: TRead): TSnapshot;
   begin(owner: OverlayOwner, snapshot: TSnapshot): void;
   preview(owner: OverlayOwner, intent: TIntent): void;
@@ -17,9 +24,21 @@ export interface LiveEditProjection<TIntent, TSnapshot, TRead, TPlan, TMutation>
   release(owner: OverlayOwner): void;
 }
 
-export interface LiveEditSessionOptions<TIntent, TSnapshot, TRead, TPlan, TMutation> {
+export interface LiveEditSessionOptions<
+  TIntent,
+  TSnapshot,
+  TRead,
+  TPlan,
+  TMutation,
+> {
   readonly owner: OverlayOwner;
-  readonly projection: LiveEditProjection<TIntent, TSnapshot, TRead, TPlan, TMutation>;
+  readonly projection: LiveEditProjection<
+    TIntent,
+    TSnapshot,
+    TRead,
+    TPlan,
+    TMutation
+  >;
   readonly readLatest: () => TRead;
   /** Stable identity of the workspace/page target captured at begin. */
   readonly getCommitIdentity: () => unknown;
@@ -44,7 +63,14 @@ export class LiveEditCommitTargetChangedError extends Error {
  * the injected logical-action port.
  */
 export class LiveEditSession<TIntent, TSnapshot, TRead, TPlan, TMutation> {
-  private readonly options: LiveEditSessionOptions<TIntent, TSnapshot, TRead, TPlan, TMutation>;
+  private readonly debugId = devTraceId('live-edit');
+  private readonly options: LiveEditSessionOptions<
+    TIntent,
+    TSnapshot,
+    TRead,
+    TPlan,
+    TMutation
+  >;
   private state: SessionState = 'idle';
   private snapshot: TSnapshot | undefined;
   private latestIntent: TIntent | undefined;
@@ -53,36 +79,87 @@ export class LiveEditSession<TIntent, TSnapshot, TRead, TPlan, TMutation> {
   private released = false;
   private commitIdentity: unknown;
 
-  constructor(options: LiveEditSessionOptions<TIntent, TSnapshot, TRead, TPlan, TMutation>) {
+  constructor(
+    options: LiveEditSessionOptions<
+      TIntent,
+      TSnapshot,
+      TRead,
+      TPlan,
+      TMutation
+    >,
+  ) {
     this.options = options;
+    devTrace('live-edit.created', () => ({
+      sessionId: this.debugId,
+      owner: String(options.owner),
+      projection: devTraceObjectId(options.projection as object, 'projection'),
+    }));
   }
 
   begin(): void {
-    if (this.state !== 'idle') throw new Error('LiveEditSession can only begin once');
+    devTrace('live-edit.begin.requested', () => ({
+      sessionId: this.debugId,
+      state: this.state,
+    }));
+    if (this.state !== 'idle')
+      throw new Error('LiveEditSession can only begin once');
     const read = this.options.readLatest();
     const snapshot = this.options.projection.capture(read);
     this.commitIdentity = this.options.getCommitIdentity();
     this.snapshot = snapshot;
     this.state = 'active';
+    devTrace('live-edit.begin.captured', () => ({
+      sessionId: this.debugId,
+      read: devTraceObjectId(read as object, 'graph'),
+      commitIdentity: this.identityForDebug(this.commitIdentity),
+    }));
     try {
       this.options.projection.begin(this.options.owner, snapshot);
+      devTrace('live-edit.begin.resolved', () => ({ sessionId: this.debugId }));
     } catch (error) {
+      devTrace('live-edit.begin.rejected', () => ({
+        sessionId: this.debugId,
+        error,
+      }));
       this.finish();
       throw error;
     }
   }
 
   preview(intent: TIntent): void {
-    if (this.state !== 'active') return;
+    if (this.state !== 'active') {
+      devTrace('live-edit.preview-ignored', () => ({
+        sessionId: this.debugId,
+        state: this.state,
+      }));
+      return;
+    }
+    const wasFirstIntent = !this.hasIntent;
     this.latestIntent = intent;
     this.hasIntent = true;
     this.options.projection.preview(this.options.owner, intent);
+    if (wasFirstIntent) {
+      devTrace('live-edit.preview-first', () => ({ sessionId: this.debugId }));
+    }
   }
 
   commit(label: string): Promise<void> {
+    devTrace('live-edit.commit.requested', () => ({
+      sessionId: this.debugId,
+      label,
+      state: this.state,
+      hasIntent: this.hasIntent,
+      hasTerminalPromise: this.terminalPromise !== null,
+      capturedIdentity: this.identityForDebug(this.commitIdentity),
+      currentIdentity: this.identityForDebug(this.options.getCommitIdentity()),
+    }));
     if (this.terminalPromise) return this.terminalPromise;
     if (this.state !== 'active') return Promise.resolve();
     if (!this.hasIntent) {
+      devTrace('live-edit.commit-without-intent', () => ({
+        sessionId: this.debugId,
+        label,
+      }));
       this.finish();
       return Promise.resolve();
     }
@@ -97,34 +174,91 @@ export class LiveEditSession<TIntent, TSnapshot, TRead, TPlan, TMutation> {
         snapshot,
         this.options.readLatest(),
       );
+      devTrace('live-edit.plan-prepared', () => ({
+        sessionId: this.debugId,
+        label,
+      }));
       this.terminalPromise = this.options
         .runAction(label, (mutation) => {
+          devTrace('live-edit.action-entered', () => ({
+            sessionId: this.debugId,
+            label,
+            currentIdentity: this.identityForDebug(
+              this.options.getCommitIdentity(),
+            ),
+            mutation: devTraceObjectId(mutation as object, 'mutation'),
+          }));
           this.assertCurrentCommitIdentity();
           return this.options.projection.applyCommit(plan, mutation);
         })
+        .then(
+          () => {
+            devTrace('live-edit.action-resolved', () => ({
+              sessionId: this.debugId,
+              label,
+            }));
+          },
+          (error) => {
+            devTrace('live-edit.action-rejected', () => ({
+              sessionId: this.debugId,
+              label,
+              error,
+            }));
+            throw error;
+          },
+        )
         .finally(() => this.finish());
     } catch (error) {
+      devTrace('live-edit.commit-setup-rejected', () => ({
+        sessionId: this.debugId,
+        label,
+        error,
+      }));
       this.finish();
       throw error;
     }
     return this.terminalPromise;
   }
 
-  cancel(_reason: LiveEditCancelReason = 'cancel'): void {
+  cancel(reason: LiveEditCancelReason = 'cancel'): void {
+    devTrace('live-edit.cancel', () => ({
+      sessionId: this.debugId,
+      reason,
+      state: this.state,
+    }));
     if (this.state === 'idle' || this.state === 'finished') return;
     this.finish();
   }
 
   private finish(): void {
+    devTrace('live-edit.finish', () => ({
+      sessionId: this.debugId,
+      previousState: this.state,
+      alreadyReleased: this.released,
+    }));
     this.state = 'finished';
     if (this.released) return;
     this.released = true;
     this.options.projection.release(this.options.owner);
+    devTrace('live-edit.released', () => ({ sessionId: this.debugId }));
   }
 
   private assertCurrentCommitIdentity(): void {
-    if (this.options.getCommitIdentity() !== this.commitIdentity) {
+    const currentIdentity = this.options.getCommitIdentity();
+    if (currentIdentity !== this.commitIdentity) {
+      devTrace('live-edit.identity-mismatch', () => ({
+        sessionId: this.debugId,
+        capturedIdentity: this.identityForDebug(this.commitIdentity),
+        currentIdentity: this.identityForDebug(currentIdentity),
+      }));
       throw new LiveEditCommitTargetChangedError();
     }
+  }
+
+  private identityForDebug(value: unknown): unknown {
+    return value !== null &&
+      (typeof value === 'object' || typeof value === 'function')
+      ? devTraceObjectId(value as object, 'identity')
+      : value;
   }
 }

@@ -1,7 +1,7 @@
+import { uniformValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import { canAcceptChild, type TextComponent } from '@repo/engine/nodes';
-import { uniformStrokeWeight } from '@repo/paint';
 import { convertFigmaTree } from '@/features/figma-import/convertNode';
 import { createWarningCollector } from '@/features/figma-import/importWarnings';
 import { treeNode } from './_fixtures';
@@ -102,7 +102,7 @@ describe('convertFigmaTree — orphaned children on non-frame shapes', () => {
     const result = convertFigmaTree([tree], [], new Map());
     const text = result.nodes.find(n => n.type === 'text')!;
     expect(text.components.strokes?.strokes).toHaveLength(1);
-    expect(text.components.strokes!.strokes[0].weight).toEqual(uniformStrokeWeight(2));
+    expect(text.components.strokes!.strokes[0].weight).toEqual(uniformValue(2));
   });
 
   it('does not attach an empty strokes component to a text node without strokes', () => {
@@ -207,14 +207,14 @@ describe('convertFigmaTree — image-filled ellipse rounding', () => {
 
     const img = nodes.find((n) => n.type === 'image')!;
     expect(img, 'ellipse with image fill imports as an image node').toBeDefined();
-    expect(img.components.cornerRadius?.cornerRadius).toBe(23); // 46 / 2 → circle
+    expect(img.components.cornerRadius?.cornerRadius).toEqual(uniformValue(23)); // 46 / 2 → circle
   });
 
   it('uses half the SHORTER side for a non-square image-filled ellipse', () => {
     const oval = treeNode('ELLIPSE', 'Oval', { size: { x: 60, y: 40 }, fillPaints: imageFill });
     const { nodes } = convertFigmaTree([oval], [], new Map());
     const img = nodes.find((n) => n.type === 'image')!;
-    expect(img.components.cornerRadius?.cornerRadius).toBe(20); // min(60,40) / 2
+    expect(img.components.cornerRadius?.cornerRadius).toEqual(uniformValue(20)); // min(60,40) / 2
   });
 
   it('keeps a rectangle image\'s authored corner radius (not forced to a circle)', () => {
@@ -223,7 +223,7 @@ describe('convertFigmaTree — image-filled ellipse rounding', () => {
     });
     const { nodes } = convertFigmaTree([rect], [], new Map());
     const img = nodes.find((n) => n.type === 'image')!;
-    expect(img.components.cornerRadius?.cornerRadius).toBe(13);
+    expect(img.components.cornerRadius?.cornerRadius).toEqual(uniformValue(13));
   });
 });
 

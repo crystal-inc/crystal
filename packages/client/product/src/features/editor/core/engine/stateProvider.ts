@@ -1,5 +1,9 @@
 import type { CanvasStateProvider } from '@repo/renderer';
-import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
+import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
+import {
+  useSceneStore,
+  requireGraph,
+} from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { useToolStore } from '@/features/editor/core/stores/tools';
@@ -18,9 +22,22 @@ import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasP
 import { cssToRgb24, cssToRgba32 } from '@repo/paint';
 
 let cachedTheme: string | null = null;
-let cachedThemeResult: ReturnType<CanvasStateProvider['getTheme']> | null = null;
+let cachedThemeResult: ReturnType<CanvasStateProvider['getTheme']> | null =
+  null;
 
-export function createStateProvider(): CanvasStateProvider {
+/**
+ * The application owns an observable workspace SceneGraph even though the
+ * renderer only requires the narrower SceneGraphLike contract. Keep that
+ * stronger fact at the composition boundary so read-only product services such
+ * as the canvas accessibility mirror can subscribe without a type assertion.
+ */
+export type AppCanvasStateProvider = Omit<CanvasStateProvider, 'getGraph'> & {
+  getGraph(): ReturnType<typeof requireGraph>;
+};
+
+export function createStateProvider(): AppCanvasStateProvider {
+  const providerId = devTraceId('state-provider');
+  devTrace('state-provider.created', () => ({ providerId }));
   return {
     // Scene reads
     getScene: () => {
@@ -58,13 +75,17 @@ export function createStateProvider(): CanvasStateProvider {
       const { theme } = useAppThemeStore.getState();
       const canvasBg = useCanvasPreferencesStore.getState().background;
       const cacheKey = `${theme}|${canvasBg.pattern}|${canvasBg.color}`;
-      if (cachedTheme === cacheKey && cachedThemeResult) return cachedThemeResult;
+      if (cachedTheme === cacheKey && cachedThemeResult)
+        return cachedThemeResult;
 
       const style = getComputedStyle(document.documentElement);
-      const dotColorRaw = style.getPropertyValue('--canvas-dot').trim() || '#e0e0e0';
+      const dotColorRaw =
+        style.getPropertyValue('--canvas-dot').trim() || '#e0e0e0';
       const dotColor = cssToRgb24(dotColorRaw);
-      const primaryRaw = style.getPropertyValue('--primary').trim() || '#4f6ef7';
-      const selectionRaw = style.getPropertyValue('--selection').trim() || '#2196F3';
+      const primaryRaw =
+        style.getPropertyValue('--primary').trim() || '#4f6ef7';
+      const selectionRaw =
+        style.getPropertyValue('--selection').trim() || '#2196F3';
       const background = cssToRgb24(canvasBg.color);
       // Accent colors ride the render-core chrome wire, which is 0xRRGGBBAA
       // straight — so they carry alpha (a translucent `--selection` is honored);
@@ -74,7 +95,11 @@ export function createStateProvider(): CanvasStateProvider {
 
       cachedTheme = cacheKey;
       cachedThemeResult = {
-        theme, dotColor, background, primaryColor, selectionColor,
+        theme,
+        dotColor,
+        background,
+        primaryColor,
+        selectionColor,
         backgroundPattern: canvasBg.pattern,
         canvasColor: canvasBg.color,
       };
@@ -106,7 +131,8 @@ export function createStateProvider(): CanvasStateProvider {
       useSceneStore.getState().moveNode(id, newParentId, index),
     reorderChildren: (parentId, newOrder) =>
       useSceneStore.getState().reorderChildren(parentId, newOrder),
-    updateNode: (id, partial) => useSceneStore.getState().updateNode(id, partial),
+    updateNode: (id, partial) =>
+      useSceneStore.getState().updateNode(id, partial),
     updateComponent: (id, key, partial) =>
       useSceneStore.getState().updateComponent(id, key, partial as any),
     updateCollectionItem: (nodeId, collection, index, partial) =>
@@ -121,11 +147,65 @@ export function createStateProvider(): CanvasStateProvider {
     // entry carrying `label`.
     commit: async (label, fn) => {
       const doc = getCurrentDoc();
-      if (!doc) throw new Error('Cannot commit without an active workspace document');
       const graph = requireGraph();
-      const page = doc.getPages().find((candidate) => candidate.sceneGraph === graph);
-      if (!page) throw new Error('Active scene graph does not belong to the current workspace document');
-      await runWorkspaceAction(doc, label, (mutation) => fn(mutation.scene(page.id)));
+      devTrace('state-provider.commit.requested', () => ({
+        providerId,
+        label,
+        doc: devTraceObjectId(doc, 'doc'),
+        graph: devTraceObjectId(graph, 'graph'),
+        activePageId: useActivePageStore.getState().activePageId,
+      }));
+      if (!doc) {
+        devTrace('state-provider.commit.rejected-no-doc', () => ({
+          providerId,
+          label,
+        }));
+        throw new Error('Cannot commit without an active workspace document');
+      }
+      const page = doc
+        .getPages()
+        .find((candidate) => candidate.sceneGraph === graph);
+      if (!page) {
+        devTrace('state-provider.commit.rejected-foreign-graph', () => ({
+          providerId,
+          label,
+          doc: devTraceObjectId(doc, 'doc'),
+          graph: devTraceObjectId(graph, 'graph'),
+          docGraphs: doc.getPages().map((candidate) => ({
+            pageId: candidate.id,
+            graph: devTraceObjectId(candidate.sceneGraph, 'graph'),
+          })),
+        }));
+        throw new Error(
+          'Active scene graph does not belong to the current workspace document',
+        );
+      }
+      try {
+        await runWorkspaceAction(doc, label, (mutation) => {
+          const mutationScene = mutation.scene(page.id);
+          devTrace('state-provider.commit.callback', () => ({
+            providerId,
+            label,
+            pageId: page.id,
+            graph: devTraceObjectId(graph, 'graph'),
+            mutationScene: devTraceObjectId(mutationScene, 'graph-capability'),
+          }));
+          return fn(mutationScene);
+        });
+        devTrace('state-provider.commit.resolved', () => ({
+          providerId,
+          label,
+          pageId: page.id,
+        }));
+      } catch (error) {
+        devTrace('state-provider.commit.rejected', () => ({
+          providerId,
+          label,
+          pageId: page.id,
+          error,
+        }));
+        throw error;
+      }
     },
 
     // Ephemeral document writes used by operations that deliberately opt into
@@ -142,7 +222,8 @@ export function createStateProvider(): CanvasStateProvider {
     toggleSelect: (id) => useSelectionStore.getState().toggleSelect(id),
     clearSelection: () => useSelectionStore.getState().clearSelection(),
     setHovered: (id) => useSelectionStore.getState().setHovered(id),
-    setDropTargetFrame: (id) => useSelectionStore.getState().setDropTargetFrame(id),
+    setDropTargetFrame: (id) =>
+      useSelectionStore.getState().setDropTargetFrame(id),
 
     // Other mutations
     setViewport: (v) => useViewportStore.getState().setViewport(v),
@@ -172,15 +253,23 @@ export function createStateProvider(): CanvasStateProvider {
         selectionEnd: s.selectionEnd,
       };
     },
-    enterEditing: (nodeId: string) => useEditingStore.getState().enterEditing(nodeId),
+    enterEditing: (nodeId: string) =>
+      useEditingStore.getState().enterEditing(nodeId),
     exitEditing: () => useEditingStore.getState().exitEditing(),
-    updateEditingCursor: (pos: number, selStart: number | null, selEnd: number | null) =>
-      useEditingStore.getState().updateCursor(pos, selStart, selEnd),
+    updateEditingCursor: (
+      pos: number,
+      selStart: number | null,
+      selEnd: number | null,
+    ) => useEditingStore.getState().updateCursor(pos, selStart, selEnd),
 
     // Component operations
     createComponentFromSelection: () => createComponentFromSelection(),
     createInstance: (componentSetId, position, variantId) => {
-      const result = createInstanceSync({ componentSetId, position, variantId });
+      const result = createInstanceSync({
+        componentSetId,
+        position,
+        variantId,
+      });
       return result.ok ? result.data!.instanceId : null;
     },
     removeComponent: (nodeId, key) =>

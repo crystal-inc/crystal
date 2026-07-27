@@ -71,7 +71,7 @@ See the [macOS host packaging reference](plugin-runtime-native/macos/README.md) 
 
 ## Application adapters
 
-`apps/web/src/features/plugin-host/` composes runtime contracts with the current workspace surface and plugin UI:
+`packages/client/product/src/features/plugin-host/` composes runtime contracts with the current workspace surface and plugin UI:
 
 - browser/native backend selection;
 - installed-plugin registry and views;

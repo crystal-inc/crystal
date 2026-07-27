@@ -1,3 +1,4 @@
+import { uniformValue } from '@repo/shared';
 import {
   createNode,
   buildTextDocFragment,
@@ -6,7 +7,7 @@ import {
 } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { LayoutConfig } from '@repo/engine/layout';
-import { solidFill, uniformStrokeWeight, type Effect, type Fill, type GradientPaint, type Stroke } from '@repo/paint';
+import { solidFill, type Effect, type Fill, type GradientPaint, type Stroke } from '@repo/paint';
 
 /**
  * Deterministic benchmark scenes (S1–S5) for the renderer perf baseline.
@@ -83,7 +84,7 @@ function straightVertex(x: number, y: number): PathVertex {
 }
 
 function solidStroke(color: { r: number; g: number; b: number; a: number }, width: number): Stroke {
-  return { paint: { type: 'solid', color }, weight: uniformStrokeWeight(width), opacity: 1, position: 'center', visible: true };
+  return { paint: { type: 'solid', color }, weight: uniformValue(width), opacity: 1, position: 'center', visible: true };
 }
 
 /**
@@ -413,7 +414,7 @@ function appendRealCard(graph: SceneGraph, ox: number, oy: number, i: number, rn
   const chip = createNode('rect', {
     transform: { x: 0, y: 0, width: 96, height: 28 },
     fills: { fills: [solidFill({ r: rnd(), g: rnd(), b: rnd(), a: 1 })] },
-    cornerRadius: { cornerRadius: 6 },
+    cornerRadius: { cornerRadius: uniformValue(6) },
   });
   graph.addNode(chip, card.id);
 
@@ -751,7 +752,7 @@ function buildParitySurface(graph: SceneGraph, seed = 9): void {
         transform: { x: 420, y: Y, width: 100, height: 100 },
         fills: { fills: [solidFill({ r: 0.9, g: 0.9, b: 0.9, a: 1 })] },
         strokes: {
-          strokes: [{ paint: { type: 'solid', color: { r: 0.1, g: 0.1, b: 0.1, a: 1 } }, weight: uniformStrokeWeight(12), opacity: 1, position: 'inside', visible: true }],
+          strokes: [{ paint: { type: 'solid', color: { r: 0.1, g: 0.1, b: 0.1, a: 1 } }, weight: uniformValue(12), opacity: 1, position: 'inside', visible: true }],
         },
       }),
       null,
@@ -763,7 +764,7 @@ function buildParitySurface(graph: SceneGraph, seed = 9): void {
         transform: { x: 560, y: Y, width: 100, height: 100 },
         fills: { fills: [solidFill({ r: 0.9, g: 0.9, b: 0.9, a: 1 })] },
         strokes: {
-          strokes: [{ paint: { type: 'solid', color: { r: 0.1, g: 0.1, b: 0.1, a: 1 } }, weight: uniformStrokeWeight(12), opacity: 1, position: 'outside', visible: true }],
+          strokes: [{ paint: { type: 'solid', color: { r: 0.1, g: 0.1, b: 0.1, a: 1 } }, weight: uniformValue(12), opacity: 1, position: 'outside', visible: true }],
         },
       }),
       null,
@@ -774,7 +775,7 @@ function buildParitySurface(graph: SceneGraph, seed = 9): void {
       createNode('rect', {
         transform: { x: 0, y: Y + 160, width: 100, height: 100 },
         fills: { fills: [solidFill({ r: 0.2, g: 0.7, b: 0.4, a: 1 })] },
-        cornerRadius: { cornerRadius: 28 },
+        cornerRadius: { cornerRadius: uniformValue(28) },
         cornerSmoothing: { cornerSmoothing: 0.6 },
       }),
       null,

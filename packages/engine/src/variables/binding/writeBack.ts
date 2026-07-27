@@ -1,7 +1,7 @@
+import { uniformValue, withCornerValue, withSideValue } from '@repo/shared';
 import type { SceneGraphLike } from '../../scene/SceneGraphLike';
 import type { BindingTarget } from './targets';
 import type { ParsedLiteral } from '../source/literalParsers';
-import { uniformStrokeWeight, withStrokeWeightEdge } from '@repo/paint';
 import { hasComponent } from '../../nodes/guards';
 import {
   narrowNumber,
@@ -156,7 +156,7 @@ export function writeResolvedValue(
         // pre-per-side behaviour. Per-side edges bind through the `borderSide`
         // target below.
         graph.updateCollectionItem(nodeId, 'strokes', idx, {
-          weight: uniformStrokeWeight(narrowNumber(literal, baseFontSize)),
+          weight: uniformValue(narrowNumber(literal, baseFontSize)),
         });
       } else {
         graph.updateCollectionItem(nodeId, 'strokes', idx, { opacity: narrowNumber(literal, baseFontSize) });
@@ -199,15 +199,16 @@ export function writeResolvedValue(
     }
 
     case 'cornerRadius': {
+      const radius = Math.max(0, narrowNumber(literal, baseFontSize));
       if (target.field === 'all') {
-        graph.updateComponent(nodeId, 'cornerRadius', { cornerRadius: narrowNumber(literal, baseFontSize) });
+        graph.updateComponent(nodeId, 'cornerRadius', {
+          cornerRadius: uniformValue(radius),
+        });
       } else {
-        const existing = node.components.cornerRadius?.cornerRadius ?? 0;
-        const tuple: [number, number, number, number] =
-          typeof existing === 'number' ? [existing, existing, existing, existing] : [...existing];
-        const idx = { topLeft: 0, topRight: 1, bottomRight: 2, bottomLeft: 3 }[target.field];
-        tuple[idx] = narrowNumber(literal, baseFontSize);
-        graph.updateComponent(nodeId, 'cornerRadius', { cornerRadius: tuple });
+        const existing = node.components.cornerRadius?.cornerRadius ?? uniformValue(0);
+        graph.updateComponent(nodeId, 'cornerRadius', {
+          cornerRadius: withCornerValue(existing, target.field, radius),
+        });
       }
       break;
     }
@@ -302,7 +303,7 @@ export function writeResolvedValue(
       if (!hasComponent(node, 'strokes')) break;
       const first = graph.getCollectionItem(nodeId, 'strokes', 0);
       if (!first) break;
-      const next = withStrokeWeightEdge(first.weight, target.side, narrowNumber(literal, baseFontSize));
+      const next = withSideValue(first.weight, target.side, narrowNumber(literal, baseFontSize));
       graph.updateCollectionItem(nodeId, 'strokes', 0, { weight: next });
       break;
     }

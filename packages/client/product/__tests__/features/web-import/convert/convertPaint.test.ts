@@ -1,5 +1,5 @@
+import { uniformValue } from '@repo/shared';
 import { describe, expect, it } from 'vitest';
-import { uniformStrokeWeight } from '@repo/paint';
 import { convertFills, convertStrokes, hasImageFill } from '@/features/web-import/convert/convertPaint';
 
 describe('convertFills', () => {
@@ -38,7 +38,7 @@ describe('convertStrokes', () => {
     expect(strokes).toEqual([
       {
         paint: { type: 'solid', color: { r: 0, g: 0.6, b: 0, a: 1 } },
-        weight: uniformStrokeWeight(3),
+        weight: uniformValue(3),
         opacity: 1,
         position: 'inside',
         visible: true,
