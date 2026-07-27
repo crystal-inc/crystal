@@ -1,4 +1,5 @@
 import type { NodeType } from '../nodes/types';
+import type { ExportResourceLimits } from '../export/ExportPlan';
 import {
   RADIAL_MAX_POINT_COUNT,
   RADIAL_MIN_POINT_COUNT,
@@ -8,9 +9,9 @@ import {
   isValidRadialPointCount,
   RADIAL_MAX_INNER_RATIO,
   RADIAL_MIN_INNER_RATIO,
-} from '../nodes/components/RadialShape';
-import { IMAGE_ADJUSTMENT_ORDER } from '@repo/paint';
-import { EDGE_KEYS } from '@repo/shared';
+} from '../nodes/radialShape';
+import { BLEND_MODES, IMAGE_ADJUSTMENT_ORDER } from '@repo/paint';
+import { CORNER_KEYS, SIDE_KEYS } from '@repo/shared';
 import {
   NATIVE_SCENE_SNAPSHOT_LIMITS,
   type NativeSceneNodeComponentsSnapshot,
@@ -81,6 +82,24 @@ const COMPONENT_KEYS = new Set<keyof NativeSceneNodeComponentsSnapshot>([
   'variableModeOverrides',
 ]);
 
+/**
+ * Every field of `ExportResourceLimits`, keyed by the interface itself so
+ * adding a ceiling without extending the snapshot contract is a compile error
+ * rather than a document the codec silently rejects at runtime.
+ */
+const EXPORT_RESOURCE_LIMIT_FIELDS: Record<
+  keyof Required<ExportResourceLimits>,
+  true
+> = {
+  maxBytes: true,
+  maxPixels: true,
+  maxMs: true,
+};
+
+const EXPORT_RESOURCE_LIMIT_KEYS = Object.keys(
+  EXPORT_RESOURCE_LIMIT_FIELDS,
+) as readonly (keyof ExportResourceLimits)[];
+
 const COMPONENT_FIELD_KEYS: Record<
   Exclude<keyof NativeSceneNodeComponentsSnapshot, 'text'>,
   ReadonlySet<string>
@@ -128,29 +147,48 @@ const COMPONENT_FIELD_KEYS: Record<
   variableModeOverrides: new Set(['overrides']),
 };
 
-const BLEND_MODES = [
-  'normal',
-  'multiply',
-  'screen',
-  'overlay',
-  'darken',
-  'lighten',
-  'color-dodge',
-  'color-burn',
-  'hard-light',
-  'soft-light',
-  'difference',
-  'exclusion',
-  'hue',
-  'saturation',
-  'color',
-  'luminosity',
-  'linear-dodge',
-] as const;
+// Blend modes are enumerated from `@repo/paint`'s own runtime projection of the
+// `BlendMode` union, so a mode added to the paint model can never leave the
+// snapshot's closed enumeration behind. Re-listing them here is what let
+// `linear-burn` become a document the codec rejected at runtime.
 
 // Workspace image registries use the engine's five-lane FNV-1a handle:
 // exactly 40 lowercase hexadecimal characters.
 const IMAGE_CONTENT_HASH_PATTERN = /^[a-f0-9]{40}$/;
+
+/**
+ * The optional raster knobs an image carries. Identical on the `image` NODE
+ * component and on an image FILL, so both paths validate through here — the two
+ * differ only in their fit enum (`ImageFit` has `contain`/`cover`,
+ * `ImageScaleMode` does not).
+ */
+function validateImageRasterOptions(
+  value: Record<string, unknown>,
+  label: string,
+): void {
+  if (value.cropTransform !== undefined)
+    validateNumberTuple(value.cropTransform, 6, `${label}.cropTransform`);
+  if (value.tileScale !== undefined)
+    if (typeof value.tileScale !== 'number' || value.tileScale <= 0)
+      throw new Error(`${label}.tileScale must be positive`);
+  if (value.adjustments !== undefined) {
+    assertPlainObject(value.adjustments, `${label}.adjustments`);
+    const adjustments = value.adjustments;
+    assertExactKeys(
+      adjustments,
+      new Set(IMAGE_ADJUSTMENT_ORDER),
+      `${label}.adjustments`,
+    );
+    IMAGE_ADJUSTMENT_ORDER.forEach((field) => {
+      assertNumber(adjustments[field], `${label}.adjustments.${field}`);
+      const amount = adjustments[field] as number;
+      if (amount < -1 || amount > 1)
+        throw new Error(
+          `${label}.adjustments.${field} must be in the range [-1, 1]`,
+        );
+    });
+  }
+}
 
 function validatePaint(value: unknown, label: string): void {
   assertPlainObject(value, label);
@@ -161,7 +199,18 @@ function validatePaint(value: unknown, label: string): void {
     return;
   }
   if (value.type === 'image') {
-    assertExactKeys(value, new Set(['type', 'imageHash', 'scaleMode']), label);
+    assertExactKeys(
+      value,
+      new Set([
+        'type',
+        'imageHash',
+        'scaleMode',
+        'adjustments',
+        'cropTransform',
+        'tileScale',
+      ]),
+      label,
+    );
     assertNonEmptyString(value.imageHash, `${label}.imageHash`);
     if (!IMAGE_CONTENT_HASH_PATTERN.test(value.imageHash))
       throw new Error(`${label}.imageHash is not a valid content hash`);
@@ -170,6 +219,7 @@ function validatePaint(value: unknown, label: string): void {
       ['fill', 'fit', 'crop', 'tile'],
       `${label}.scaleMode`,
     );
+    validateImageRasterOptions(value, label);
     return;
   }
   assertEnum(
@@ -264,7 +314,7 @@ function validateFill(value: unknown, label: string): void {
     assertEnum(value.blendMode, BLEND_MODES, `${label}.blendMode`);
 }
 
-/** A single edge width: finite and non-negative. */
+/** A single side width: finite and non-negative. */
 function validateStrokeWidth(value: unknown, label: string): void {
   assertNumber(value, label);
   if (!Number.isFinite(value) || value < 0)
@@ -288,10 +338,35 @@ function validateStrokeWeight(value: unknown, label: string): void {
   assertExactKeys(value, new Set(['kind', 'values']), label);
   assertPlainObject(value.values, `${label}.values`);
   const values = value.values;
-  assertExactKeys(values, new Set(EDGE_KEYS), `${label}.values`);
-  assertRequiredKeys(values, EDGE_KEYS, `${label}.values`);
-  for (const edge of EDGE_KEYS)
-    validateStrokeWidth(values[edge], `${label}.values.${edge}`);
+  assertExactKeys(values, new Set(SIDE_KEYS), `${label}.values`);
+  assertRequiredKeys(values, SIDE_KEYS, `${label}.values`);
+  for (const side of SIDE_KEYS)
+    validateStrokeWidth(values[side], `${label}.values.${side}`);
+}
+
+/**
+ * `CornerRadius` — the `CornerValue<number>` union `@repo/shared` defines, the
+ * corner-axis sibling of `StrokeWeight`. Stored verbatim (never expanded to
+ * per-corner, never collapsed to a scalar) so the snapshot preserves what the
+ * author meant. There is no legacy 4-tuple or bare-number compatibility path:
+ * a snapshot carries the discriminated union or it is rejected.
+ */
+function validateCornerRadius(value: unknown, label: string): void {
+  assertPlainObject(value, label);
+  assertString(value.kind, `${label}.kind`);
+  if (value.kind === 'uniform') {
+    assertExactKeys(value, new Set(['kind', 'value']), label);
+    assertNumber(value.value, `${label}.value`);
+    return;
+  }
+  assertEnum(value.kind, ['uniform', 'per-corner'], `${label}.kind`);
+  assertExactKeys(value, new Set(['kind', 'values']), label);
+  assertPlainObject(value.values, `${label}.values`);
+  const values = value.values;
+  assertExactKeys(values, new Set(CORNER_KEYS), `${label}.values`);
+  assertRequiredKeys(values, CORNER_KEYS, `${label}.values`);
+  for (const corner of CORNER_KEYS)
+    assertNumber(values[corner], `${label}.values.${corner}`);
 }
 
 function validateStroke(value: unknown, label: string): void {
@@ -421,9 +496,7 @@ function validateComponentPayload(
       return;
     }
     case 'cornerRadius':
-      if (Array.isArray(value.cornerRadius))
-        validateNumberTuple(value.cornerRadius, 4, `${label}.cornerRadius`);
-      else assertNumber(value.cornerRadius, `${label}.cornerRadius`);
+      validateCornerRadius(value.cornerRadius, `${label}.cornerRadius`);
       return;
     case 'cornerSmoothing':
       assertNumber(value.cornerSmoothing, `${label}.cornerSmoothing`);
@@ -619,27 +692,7 @@ function validateComponentPayload(
         ['fill', 'contain', 'cover', 'crop', 'tile'],
         `${label}.fit`,
       );
-      if (value.cropTransform !== undefined)
-        validateNumberTuple(value.cropTransform, 6, `${label}.cropTransform`);
-      if (value.tileScale !== undefined)
-        if (typeof value.tileScale !== 'number' || value.tileScale <= 0)
-          throw new Error(`${label}.tileScale must be positive`);
-      if (value.adjustments !== undefined) {
-        assertPlainObject(value.adjustments, `${label}.adjustments`);
-        const adjustments = value.adjustments;
-        const fields = IMAGE_ADJUSTMENT_ORDER;
-        assertExactKeys(adjustments, new Set(fields), `${label}.adjustments`);
-        fields.forEach((field) => {
-          assertNumber(adjustments[field], `${label}.adjustments.${field}`);
-          if (
-            (adjustments[field] as number) < -1 ||
-            (adjustments[field] as number) > 1
-          )
-            throw new Error(
-              `${label}.adjustments.${field} must be in the range [-1, 1]`,
-            );
-        });
-      }
+      validateImageRasterOptions(value, label);
       return;
     case 'path': {
       assertEnum(value.fillRule, ['nonzero', 'evenodd'], `${label}.fillRule`);
@@ -688,7 +741,7 @@ function validateComponentPayload(
         assertPlainObject(setting, settingLabel);
         assertExactKeys(
           setting,
-          new Set(['format', 'scale', 'suffix', 'contentsOnly']),
+          new Set(['format', 'scale', 'suffix', 'contentsOnly', 'limits']),
           settingLabel,
         );
         assertEnum(
@@ -700,6 +753,22 @@ function validateComponentPayload(
         assertString(setting.suffix, `${settingLabel}.suffix`);
         if (setting.contentsOnly !== undefined)
           assertBoolean(setting.contentsOnly, `${settingLabel}.contentsOnly`);
+        // `ExportResourceLimits` — per-instruction resource ceilings. Every
+        // field is optional; an absent `limits` means the exporter's default
+        // policy applies, so an empty object is a valid (if inert) override.
+        if (setting.limits !== undefined) {
+          const limitsLabel = `${settingLabel}.limits`;
+          assertPlainObject(setting.limits, limitsLabel);
+          assertExactKeys(
+            setting.limits,
+            new Set(EXPORT_RESOURCE_LIMIT_KEYS),
+            limitsLabel,
+          );
+          for (const limit of EXPORT_RESOURCE_LIMIT_KEYS) {
+            if (setting.limits[limit] !== undefined)
+              assertNumber(setting.limits[limit], `${limitsLabel}.${limit}`);
+          }
+        }
       });
       return;
     case 'component':

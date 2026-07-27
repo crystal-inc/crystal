@@ -1,4 +1,5 @@
 import { parseSource } from '../variables/source/parseSource';
+import { isCompositeType, isVariableType } from '../variables/helpers';
 import type { VariableType } from '../variables/types';
 
 function object(
@@ -25,33 +26,10 @@ function string(value: unknown, label: string): asserts value is string {
     throw new Error(`${label} must be a non-empty string`);
 }
 
-const VARIABLE_TYPES = new Set([
-  'color',
-  'number',
-  'boolean',
-  'string',
-  'dimension',
-  'opacity',
-  'sizing',
-  'spacing',
-  'borderRadius',
-  'borderWidth',
-  'fontSize',
-  'lineHeight',
-  'letterSpacing',
-  'paragraphSpacing',
-  'paragraphIndent',
-  'fontFamily',
-  'fontWeight',
-  'textCase',
-  'textDecoration',
-  'asset',
-  'other',
-  'typography',
-  'boxShadow',
-  'border',
-]);
-const COMPOSITE_VARIABLE_TYPES = new Set(['typography', 'boxShadow', 'border']);
+// Both closed sets come from the variable model itself, so a type added to
+// `VariableType` (or promoted to composite) can never leave the snapshot's
+// enumeration behind. Re-listing them here is what made every new type a
+// variable the codec would reject at runtime while compiling clean.
 const VARIABLE_SCOPES = new Set([
   'CORNER_RADIUS',
   'WIDTH_HEIGHT',
@@ -101,7 +79,8 @@ export function validateVariable(value: unknown, label: string): void {
     if (!(key in value)) throw new Error(`${label}.${key} is required`);
   string(value.name, `${label}.name`);
   string(value.type, `${label}.type`);
-  if (!VARIABLE_TYPES.has(value.type))
+  const variableType = value.type;
+  if (!isVariableType(variableType))
     throw new Error(`${label}.type is invalid`);
   if (value.description !== undefined && typeof value.description !== 'string')
     throw new Error(`${label}.description is invalid`);
@@ -117,7 +96,7 @@ export function validateVariable(value: unknown, label: string): void {
   const variableValue = value.value;
   if (variableValue.type !== value.type)
     throw new Error(`${label}.value.type must match variable type`);
-  if (!COMPOSITE_VARIABLE_TYPES.has(value.type)) {
+  if (!isCompositeType(variableType)) {
     allowedKeys(
       variableValue,
       new Set(['type', 'source', 'modifier']),
@@ -125,7 +104,7 @@ export function validateVariable(value: unknown, label: string): void {
     );
     validateSource(
       variableValue.source,
-      value.type as VariableType,
+      variableType,
       `${label}.value.source`,
     );
     if (variableValue.modifier !== undefined) {
@@ -147,7 +126,7 @@ export function validateVariable(value: unknown, label: string): void {
   if (hasSource) {
     validateSource(
       variableValue.source,
-      value.type as VariableType,
+      variableType,
       `${label}.value.source`,
     );
     return;

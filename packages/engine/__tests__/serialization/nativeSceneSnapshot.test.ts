@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { perCornerValue, uniformValue } from '@repo/shared';
 import {
   buildTextListDocFragment,
   createNode,
@@ -133,7 +134,14 @@ describe('NativeSceneSnapshotV1', () => {
           },
         ],
       },
-      cornerRadius: { cornerRadius: [1, 2, 3, 4] },
+      cornerRadius: {
+        cornerRadius: perCornerValue({
+          topLeft: 1,
+          topRight: 2,
+          bottomRight: 3,
+          bottomLeft: 4,
+        }),
+      },
       cornerSmoothing: { cornerSmoothing: 0.4 },
       children: {
         clipContent: true,
@@ -190,7 +198,13 @@ describe('NativeSceneSnapshotV1', () => {
       variableModeOverrides: { overrides: { theme: 'dark' } },
       exportSettings: {
         settings: [
-          { format: 'png', scale: 2, suffix: '@2x', contentsOnly: true },
+          {
+            format: 'png',
+            scale: 2,
+            suffix: '@2x',
+            contentsOnly: true,
+            limits: { maxBytes: 1024, maxPixels: 4096, maxMs: 5000 },
+          },
         ],
       },
     });
@@ -947,6 +961,96 @@ describe('NativeSceneSnapshotV1', () => {
     ],
   ])('rejects %s', (_label, malformed) => {
     expect(() => decodeNativeSceneSnapshot(malformed as never)).toThrow();
+  });
+
+  it('carries a corner radius as the discriminated union and rejects the legacy tuple and scalar', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      node('rect', 'root', { cornerRadius: { cornerRadius: uniformValue(6) } }),
+    );
+
+    const decoded = decodeNativeSceneSnapshot(
+      JSON.parse(JSON.stringify(encodeNativeSceneSnapshot(graph, ['root']))),
+    );
+    expect(
+      decoded.getNode('root')?.components.cornerRadius?.cornerRadius,
+    ).toEqual(uniformValue(6));
+
+    const encode = () =>
+      JSON.parse(JSON.stringify(encodeNativeSceneSnapshot(graph, ['root'])));
+
+    // The pre-`CornerValue` document model stored a bare number or a
+    // `[topLeft, topRight, bottomRight, bottomLeft]` tuple. Neither is a
+    // compatibility path — a snapshot carries the union or it is rejected.
+    const legacyTuple = encode();
+    legacyTuple.nodes[0].components.cornerRadius = { cornerRadius: [1, 2, 3, 4] };
+    expect(() => decodeNativeSceneSnapshot(legacyTuple)).toThrow(
+      /cornerRadius must be an object/i,
+    );
+
+    const legacyScalar = encode();
+    legacyScalar.nodes[0].components.cornerRadius = { cornerRadius: 4 };
+    expect(() => decodeNativeSceneSnapshot(legacyScalar)).toThrow(
+      /cornerRadius must be an object/i,
+    );
+
+    const unknownCorner = encode();
+    unknownCorner.nodes[0].components.cornerRadius = {
+      cornerRadius: {
+        kind: 'per-corner',
+        values: { topLeft: 1, topRight: 2, bottomRight: 3, bottomLeft: 4, top: 5 },
+      },
+    };
+    expect(() => decodeNativeSceneSnapshot(unknownCorner)).toThrow(
+      /values contains unknown field "top"/i,
+    );
+
+    const missingCorner = encode();
+    missingCorner.nodes[0].components.cornerRadius = {
+      cornerRadius: {
+        kind: 'per-corner',
+        values: { topLeft: 1, topRight: 2, bottomRight: 3 },
+      },
+    };
+    expect(() => decodeNativeSceneSnapshot(missingCorner)).toThrow(
+      /values\.bottomLeft is required/i,
+    );
+  });
+
+  it('carries per-instruction export resource limits and rejects unknown ceilings', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      node('rect', 'root', {
+        exportSettings: {
+          settings: [
+            {
+              format: 'png',
+              scale: 1,
+              suffix: '',
+              limits: { maxPixels: 2048 },
+            },
+          ],
+        },
+      }),
+    );
+
+    const decoded = decodeNativeSceneSnapshot(
+      JSON.parse(JSON.stringify(encodeNativeSceneSnapshot(graph, ['root']))),
+    );
+    expect(
+      decoded.getNode('root')?.components.exportSettings?.settings[0]?.limits,
+    ).toEqual({ maxPixels: 2048 });
+
+    const unknownLimit = JSON.parse(
+      JSON.stringify(encodeNativeSceneSnapshot(graph, ['root'])),
+    );
+    unknownLimit.nodes[0].components.exportSettings.settings[0].limits = {
+      maxPixels: 2048,
+      maxFrames: 3,
+    };
+    expect(() => decodeNativeSceneSnapshot(unknownLimit)).toThrow(
+      /limits contains unknown field "maxFrames"/i,
+    );
   });
 
   it('rejects unrelated detached nodes and structurally malformed components', () => {
