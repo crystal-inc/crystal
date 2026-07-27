@@ -17,6 +17,11 @@ import { subscribePreviewActive } from '@/features/editor/core/preview/previewAc
 
 export const DEV_AI_BUNDLE_SENTINEL = 'GLAZE_DEV_AI_EXPERIMENTS';
 
+/** The AI dev panel + autocomplete harness are opt-in: they overlay the editor,
+ *  so they stay off in a plain dev build until `VITE_AI_DEV_PANEL=true`. */
+const SHOW_DEV_AI_CONTROLS =
+  import.meta.env.DEV && env.VITE_AI_DEV_PANEL === 'true';
+
 const defaultAutocompletePrefs = WorkspacePrefsSchema.parse({});
 
 interface DevAiPreviewState {
@@ -176,20 +181,28 @@ export function DevAi() {
   return (
     <>
       <span hidden data-dev-ai-bundle={DEV_AI_BUNDLE_SENTINEL} />
-      <AiDevPanel />
-      <AutocompleteExperiment
-        prefs={defaultAutocompletePrefs}
-        onPrefsChange={() => {}}
-        workspaceId="demo"
-        ghostVisible={ghostVisible}
-        canvasFocused
-        onAccept={() =>
-          commandRegistry.emit('accept', undefined, { experimentName: 'autocomplete' })
-        }
-        onDismiss={() =>
-          commandRegistry.emit('dismiss', undefined, { experimentName: 'autocomplete' })
-        }
-      />
+      {SHOW_DEV_AI_CONTROLS && (
+        <>
+          <AiDevPanel />
+          <AutocompleteExperiment
+            prefs={defaultAutocompletePrefs}
+            onPrefsChange={() => {}}
+            workspaceId="demo"
+            ghostVisible={ghostVisible}
+            canvasFocused
+            onAccept={() =>
+              commandRegistry.emit('accept', undefined, {
+                experimentName: 'autocomplete',
+              })
+            }
+            onDismiss={() =>
+              commandRegistry.emit('dismiss', undefined, {
+                experimentName: 'autocomplete',
+              })
+            }
+          />
+        </>
+      )}
     </>
   );
 }

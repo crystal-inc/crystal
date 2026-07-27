@@ -1,6 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import { useRef, useState, type FormEvent } from 'react';
-import { FileUp, Link, Play, ShieldOff, Trash2, X } from 'lucide-react';
+import { FileUp, Link, Play, ShieldOff, Trash2, X } from '@repo/ui-kit/icons';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { PluginPanelProvider, usePluginPanel } from './context/PluginPanelContext';
 import { PluginIframe } from './PluginIframe';

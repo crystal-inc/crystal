@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { SHORTCUTS, SHORTCUT_KEYS } from '@/features/editor/core/constants/shortcuts'
-import { matchesShortcut } from '@/shared/utils/keyboard'
+import { matchesShortcut, isApplePlatform } from '@/shared/utils/keyboard'
 
 describe('SHORTCUTS', () => {
   it('every shortcut has a tool', () => {
@@ -77,9 +77,9 @@ describe('matchesShortcut', () => {
 
   it('matches shortcut with modifiers', () => {
     const shortcut = SHORTCUTS.find((s) => s.key === 'k')!
-    const isMac = navigator.platform.startsWith('Mac')
-    // ctrl in shortcut definition means Cmd on Mac, Ctrl on others
-    const modifiers = isMac
+    // `ctrl` in a shortcut definition means Cmd on Apple, Ctrl elsewhere —
+    // read from the same helper the matcher uses, so the two can't disagree.
+    const modifiers = isApplePlatform
       ? { metaKey: true, shiftKey: true }
       : { ctrlKey: true, shiftKey: true }
     expect(matchesShortcut(fakeKeyEvent({ key: 'k', ...modifiers }), shortcut)).toBe(true)

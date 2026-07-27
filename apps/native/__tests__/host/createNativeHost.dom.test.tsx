@@ -1,13 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { invoke } from '@tauri-apps/api/core';
 import { save } from '@tauri-apps/plugin-dialog';
 import { writeFile } from '@tauri-apps/plugin-fs';
 import { createNativeHost } from '../../src/host/createNativeHost';
 
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ save: vi.fn() }));
 vi.mock('@tauri-apps/plugin-fs', () => ({ writeFile: vi.fn() }));
 
 describe('createNativeHost', () => {
   beforeEach(() => {
+    vi.mocked(invoke).mockReset();
     vi.mocked(save).mockReset();
     vi.mocked(writeFile).mockReset();
     window.history.replaceState(null, '', '/');
@@ -41,5 +44,42 @@ describe('createNativeHost', () => {
     expect(host.navigation.currentPath()).toBe('/editor/native');
     expect(listener).toHaveBeenCalledOnce();
     unsubscribe();
+  });
+
+  it('syncs native toolbar glass geometry through a dedicated capability', async () => {
+    vi.mocked(invoke).mockResolvedValue('liquid');
+    const host = createNativeHost();
+    const rects = [
+      { role: 'bar' as const, x: 12, y: 24, width: 80, height: 40, cornerRadius: 20 },
+      {
+        role: 'selection' as const,
+        x: 18,
+        y: 28,
+        width: 32,
+        height: 32,
+        cornerRadius: 16,
+      },
+      {
+        role: 'auxiliary' as const,
+        x: 100,
+        y: 24,
+        width: 40,
+        height: 40,
+        cornerRadius: 20,
+      },
+    ];
+
+    expect(host.toolbarGlass).toBeDefined();
+    await expect(host.toolbarGlass!.sync(rects, 900)).resolves.toBe('liquid');
+    expect(invoke).toHaveBeenCalledWith('set_toolbar_glass_rects', {
+      rects,
+      viewportH: 900,
+    });
+
+    await host.toolbarGlass!.clear();
+    expect(invoke).toHaveBeenLastCalledWith('set_toolbar_glass_rects', {
+      rects: [],
+      viewportH: 900,
+    });
   });
 });

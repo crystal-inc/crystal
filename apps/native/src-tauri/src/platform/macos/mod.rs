@@ -4,3 +4,4 @@
 //! macOS-only; iOS enables only the network broker, so the sandbox launcher
 //! lives here rather than under the shared `apple` folder.
 pub mod sandbox;
+pub mod toolbar_glass;

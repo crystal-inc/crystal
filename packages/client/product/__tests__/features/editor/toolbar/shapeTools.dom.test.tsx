@@ -28,12 +28,6 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('PolygonTool', () => {
-  it('renders the pentagon icon', () => {
-    const { container } = renderTool(<PolygonTool />);
-    const svg = container.querySelector('svg');
-    expect(svg?.getAttribute('class') ?? '').toContain('lucide-pentagon');
-  });
-
   it('selecting it sets the shapes sub-tool to "polygon"', async () => {
     const user = userEvent.setup();
     renderTool(<PolygonTool />);
@@ -44,12 +38,6 @@ describe('PolygonTool', () => {
 });
 
 describe('StarTool', () => {
-  it('renders the star icon', () => {
-    const { container } = renderTool(<StarTool />);
-    const svg = container.querySelector('svg');
-    expect(svg?.getAttribute('class') ?? '').toContain('lucide-star');
-  });
-
   it('selecting it sets the shapes sub-tool to "star"', async () => {
     const user = userEvent.setup();
     renderTool(<StarTool />);
@@ -60,15 +48,18 @@ describe('StarTool', () => {
 });
 
 describe('Polygon vs Star', () => {
+  // Icon identity is asserted structurally (the drawn paths differ) rather than
+  // by a vendor class name — the icon set is an implementation detail of
+  // `@repo/ui-kit/icons` and swapping it must not break tool tests.
   it('are distinct tools — different icons and different sub-tool ids', () => {
     const poly = renderTool(<PolygonTool />);
-    const polySvg = poly.container.querySelector('svg')?.getAttribute('class') ?? '';
+    const polySvg = poly.container.querySelector('svg')?.innerHTML ?? '';
     cleanup();
     const star = renderTool(<StarTool />);
-    const starSvg = star.container.querySelector('svg')?.getAttribute('class') ?? '';
+    const starSvg = star.container.querySelector('svg')?.innerHTML ?? '';
 
-    expect(polySvg).toContain('lucide-pentagon');
-    expect(starSvg).toContain('lucide-star');
+    expect(polySvg).not.toBe('');
+    expect(starSvg).not.toBe('');
     expect(polySvg).not.toBe(starSvg);
   });
 });

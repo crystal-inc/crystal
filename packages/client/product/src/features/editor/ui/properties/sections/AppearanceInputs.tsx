@@ -8,7 +8,7 @@ import { BLEND_OPTIONS } from '@/features/editor/core/constants';
 import { isMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
 import { useSceneNodes } from '@/features/editor/core/stores/scene';
 import { MixedValuesPopover, type MixedValueItem } from '../components/MixedValuesPopover';
-import { Blend } from 'lucide-react';
+import { Blend } from '@repo/ui-kit/icons';
 
 export function AppearanceInputs({ ids }: { ids: readonly string[] }) {
   const { exists, opacity, blendMode, setOpacity, setBlendMode } = useAppearance(ids);

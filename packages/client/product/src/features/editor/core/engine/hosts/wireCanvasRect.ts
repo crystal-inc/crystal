@@ -3,9 +3,9 @@ import type { NativeRenderCoreHost } from '@/platform';
 /**
  * Keep the native Metal layer aligned to the webview canvas: push the canvas
  * element's CSS-pixel bounding rect + `devicePixelRatio` to the host via
- * `set_canvas_rect` once immediately, then on every layout change (a
- * `ResizeObserver` on the canvas). The Rust side converts CSS px → device px
- * and applies the macOS layer-frame FLIP.
+ * `set_canvas_rect` once immediately, on every live `window.resize`, then on
+ * every settled layout change (a `ResizeObserver` on the canvas). The Rust side
+ * converts CSS px → device px and applies the macOS layer-frame FLIP.
  *
  * Coordinates are the raw `getBoundingClientRect()` (CSS px, viewport-relative)
  * — the same units the wasm sizing path reads from the element; conversion is a
@@ -19,8 +19,8 @@ import type { NativeRenderCoreHost } from '@/platform';
  * change (the query string encodes the CURRENT dpr, so each change needs a fresh
  * query).
  *
- * Returns a dispose function that disconnects the observer and tears down the
- * density watch when the native renderer unmounts.
+ * Returns a dispose function that removes the window listener, disconnects the
+ * observer, and tears down the density watch when the native renderer unmounts.
  */
 export function wireCanvasRect(
   host: NativeRenderCoreHost,
@@ -42,6 +42,7 @@ export function wireCanvasRect(
   };
   const observer = new ResizeObserver(push);
   observer.observe(canvas);
+  window.addEventListener('resize', push);
 
   let dprQuery: MediaQueryList | null = null;
   let dprListener: (() => void) | null = null;
@@ -62,6 +63,7 @@ export function wireCanvasRect(
 
   return () => {
     observer.disconnect();
+    window.removeEventListener('resize', push);
     if (dprQuery && dprListener) dprQuery.removeEventListener('change', dprListener);
     // Zero the native layer frame so it stops painting once the editor leaves
     // (e.g. navigating back to the workspace picker) — the layer only becomes

@@ -1,4 +1,4 @@
-import { Plus } from 'lucide-react';
+import { Plus } from '../icons';
 import { cn } from '../utils/cn';
 
 interface SectionAddButtonProps {

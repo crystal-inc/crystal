@@ -1,9 +1,7 @@
 import { hasMod } from '@repo/shared';
 import { useKeyDown } from '@repo/shared/react';
-import { nextZoomLevel, zoomViewportToPoint, type ViewportState } from '@repo/engine/geometry';
 import { isTypingInInput } from '@/shared/utils/keyboard';
-import { useViewportStore } from '@/features/editor/core/stores/viewport';
-import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
+import { zoomIn, zoomOut, zoomTo100 } from '@/features/editor/core/operations/viewport/zoomActions';
 
 /**
  * Keyboard zoom — the discrete ladder half of the canvas zoom (the continuous
@@ -19,25 +17,11 @@ import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvas
  * comments below.
  */
 
-/** Zoom to `targetScale`, anchored at the canvas centre (the keyboard convention;
- *  wheel/pinch anchor at the cursor instead). */
-function centeredZoom(targetScale: number): ViewportState {
-  const { scale, x, y } = useViewportStore.getState();
-  const { width, height } = useCanvasViewportSizeStore.getState();
-  return zoomViewportToPoint({ x, y, scale }, width / 2, height / 2, targetScale);
-}
-
-/**
- * Named zoom actions — each computes the NEXT viewport from the current one.
- * A bounds-framing action ('fit' / 'zoom to selection') would read the scene or
- * selection itself and return a full scale + pan, e.g.:
- *   fit: () => fitViewportToBounds(sceneBounds(), canvasSize()),
- */
 const ZOOM_ACTIONS = {
-  in: () => centeredZoom(nextZoomLevel(useViewportStore.getState().scale, 1)),
-  out: () => centeredZoom(nextZoomLevel(useViewportStore.getState().scale, -1)),
-  reset: () => centeredZoom(1),
-} satisfies Record<string, () => ViewportState>;
+  in: zoomIn,
+  out: zoomOut,
+  reset: zoomTo100,
+} as const;
 
 type ZoomAction = keyof typeof ZOOM_ACTIONS;
 
@@ -73,7 +57,7 @@ function onZoomKeyDown(e: KeyboardEvent): void {
   if (!shortcut) return;
   if (shortcut.guardTyping && isTypingInInput(e.target)) return;
   if (hasMod(e)) e.preventDefault(); // block the browser's native zoom
-  useViewportStore.getState().setViewport(ZOOM_ACTIONS[shortcut.action]());
+  ZOOM_ACTIONS[shortcut.action]();
 }
 
 export function useZoomKeyboard(): void {

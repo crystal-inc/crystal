@@ -13,7 +13,7 @@ import { EDITOR_STORAGE_KEYS } from '@/features/editor/core/storage/editorStorag
 
 // The production key the left panel persists under (registry-derived, never a
 // stale literal) and its `editor:`-namespaced localStorage form.
-const LEFT_WIDTH_KEY = EDITOR_STORAGE_KEYS.panelWidth('left')
+const LEFT_WIDTH_KEY = EDITOR_STORAGE_KEYS.sidebarWidth
 const NS_LEFT_WIDTH_KEY = `editor:${LEFT_WIDTH_KEY}`
 
 /**

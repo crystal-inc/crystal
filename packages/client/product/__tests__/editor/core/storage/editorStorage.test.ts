@@ -32,13 +32,13 @@ describe('editorStorage', () => {
   });
 
   it('round-trips a string value through set/get', () => {
-    editorStorage.set(EDITOR_STORAGE_KEYS.leftView, 'variables');
-    expect(editorStorage.get(EDITOR_STORAGE_KEYS.leftView, 'file')).toBe('variables');
+    editorStorage.set(EDITOR_STORAGE_KEYS.sidebarView, 'variables');
+    expect(editorStorage.get(EDITOR_STORAGE_KEYS.sidebarView, 'file')).toBe('variables');
   });
 
   it('round-trips structured values (numbers)', () => {
-    editorStorage.set(EDITOR_STORAGE_KEYS.panelWidth('left'), 320);
-    expect(editorStorage.get(EDITOR_STORAGE_KEYS.panelWidth('left'), 240)).toBe(320);
+    editorStorage.set(EDITOR_STORAGE_KEYS.sidebarWidth, 320);
+    expect(editorStorage.get(EDITOR_STORAGE_KEYS.sidebarWidth, 240)).toBe(320);
   });
 
   it('returns the fallback when the key is missing', () => {
@@ -46,8 +46,8 @@ describe('editorStorage', () => {
   });
 
   it('returns the fallback when the stored JSON is corrupt', () => {
-    mock.store.set('editor:leftView', '{not-valid-json');
-    expect(editorStorage.get(EDITOR_STORAGE_KEYS.leftView, 'file')).toBe('file');
+    mock.store.set('editor:sidebarView', '{not-valid-json');
+    expect(editorStorage.get(EDITOR_STORAGE_KEYS.sidebarView, 'file')).toBe('file');
   });
 
   it('namespaces every key under the `editor:` prefix', () => {
@@ -62,16 +62,16 @@ describe('editorStorage', () => {
   });
 
   it('removes a stored value', () => {
-    editorStorage.set(EDITOR_STORAGE_KEYS.leftView, 'assets');
-    editorStorage.remove(EDITOR_STORAGE_KEYS.leftView);
-    expect(editorStorage.get(EDITOR_STORAGE_KEYS.leftView, 'file')).toBe('file');
-    expect(mock.store.has('editor:leftView')).toBe(false);
+    editorStorage.set(EDITOR_STORAGE_KEYS.sidebarView, 'assets');
+    editorStorage.remove(EDITOR_STORAGE_KEYS.sidebarView);
+    expect(editorStorage.get(EDITOR_STORAGE_KEYS.sidebarView, 'file')).toBe('file');
+    expect(mock.store.has('editor:sidebarView')).toBe(false);
   });
 
   it('falls back without a window (SSR safe)', () => {
     vi.stubGlobal('window', undefined);
-    expect(editorStorage.get(EDITOR_STORAGE_KEYS.leftView, 'file')).toBe('file');
-    expect(() => editorStorage.set(EDITOR_STORAGE_KEYS.leftView, 'variables')).not.toThrow();
-    expect(() => editorStorage.remove(EDITOR_STORAGE_KEYS.leftView)).not.toThrow();
+    expect(editorStorage.get(EDITOR_STORAGE_KEYS.sidebarView, 'file')).toBe('file');
+    expect(() => editorStorage.set(EDITOR_STORAGE_KEYS.sidebarView, 'variables')).not.toThrow();
+    expect(() => editorStorage.remove(EDITOR_STORAGE_KEYS.sidebarView)).not.toThrow();
   });
 });

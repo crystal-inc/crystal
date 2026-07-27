@@ -1,6 +1,6 @@
 import { describe, expect, it, afterEach } from 'vitest';
 import { useState } from 'react';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Select, type SelectNode } from '../../src/inputs/Select';
 
@@ -43,6 +43,14 @@ describe('Select (custom dropdown)', () => {
     render(<Harness options={FLAT} initial="normal" />);
 
     await user.click(trigger());
+    // Opening highlights the CURRENT value, but Floating UI moves that focus
+    // asynchronously — wait for it, or the first arrow key races the open and
+    // is spent landing on the list instead of stepping through it.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('option', { name: 'Normal' }),
+      ),
+    );
     // active starts on the selected option (Normal); step down twice → Screen.
     await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
 

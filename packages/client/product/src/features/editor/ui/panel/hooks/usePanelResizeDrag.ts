@@ -16,7 +16,7 @@ interface PanelResizeDragBindings {
 /**
  * Pointer-drag logic for a panel resize handle. Tracks the horizontal delta
  * from pointerdown and feeds it to `actions.resize`, with the sign chosen by
- * the panel's side (left panel grows when dragged right, right panel grows
+ * the panel's side (a left-side panel grows when dragged right, a right-side one grows
  * when dragged left). Clamping lives in the provider's resize action.
  *
  * The handlers are rebound on every render, so they always close over the

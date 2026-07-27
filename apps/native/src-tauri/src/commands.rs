@@ -455,6 +455,88 @@ pub async fn export_node_pdf(
 
 // ── canvas geometry (layer frame only; main-thread hop) ──────────────────────
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum ToolbarGlassRole {
+    Bar,
+    Selection,
+    Auxiliary,
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ToolbarGlassRect {
+    pub(crate) role: ToolbarGlassRole,
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) width: f64,
+    pub(crate) height: f64,
+    pub(crate) corner_radius: f64,
+}
+
+fn normalize_toolbar_glass_rects(rects: Vec<ToolbarGlassRect>) -> Vec<ToolbarGlassRect> {
+    let mut bar = None;
+    let mut selection = None;
+    let mut auxiliary = None;
+
+    for rect in rects {
+        match rect.role {
+            ToolbarGlassRole::Bar => bar = Some(rect),
+            ToolbarGlassRole::Selection => selection = Some(rect),
+            ToolbarGlassRole::Auxiliary => auxiliary = Some(rect),
+        }
+    }
+
+    [bar, selection, auxiliary].into_iter().flatten().collect()
+}
+
+/// Keeps AppKit glass capsules aligned with their HTML controls. The response
+/// waits for the main-thread update so CSS is cleared only after native glass
+/// actually exists.
+#[tauri::command]
+pub async fn set_toolbar_glass_rects(
+    app: tauri::AppHandle,
+    rects: Vec<ToolbarGlassRect>,
+    viewport_h: f64,
+) -> Result<String, String> {
+    log_first_command("set_toolbar_glass_rects");
+    let rects = normalize_toolbar_glass_rects(rects);
+    #[cfg(target_os = "macos")]
+    {
+        let handle = app.clone();
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        app.run_on_main_thread(move || {
+            let result = (|| {
+                let window = handle
+                    .get_webview_window("main")
+                    .ok_or_else(|| "main window unavailable".to_string())?;
+                let app_state = handle.state::<AppState>();
+                let mut state = app_state
+                    .toolbar_glass
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                Ok(crate::platform::macos::toolbar_glass::update(
+                    &window, &mut state, &rects, viewport_h,
+                )
+                .as_str()
+                .to_string())
+            })();
+            let _ = tx.send(result);
+        })
+        .map_err(|error| error.to_string())?;
+        tauri::async_runtime::spawn_blocking(move || {
+            rx.recv().map_err(|error| error.to_string())?
+        })
+        .await
+        .map_err(|error| error.to_string())?
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, rects, viewport_h);
+        Ok("unavailable".to_string())
+    }
+}
+
 /// `set_canvas_rect` — align the `CAMetalLayer` under the webview canvas.
 ///
 /// This command owns ONLY the layer FRAME, in CSS-space points (`{ x, y, w, h }`;
@@ -507,9 +589,70 @@ pub fn set_canvas_rect(
     }
 }
 
+/// The OS this shell was BUILT for.
+///
+/// The frontend must never derive its own OS identity (no `navigator.platform`
+/// / user-agent sniffing — iPadOS reports itself as a Mac). Compile-time `cfg`
+/// is the only authority, so the webview asks for it instead of guessing.
+#[tauri::command]
+pub fn host_platform() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "macos"
+    } else if cfg!(target_os = "ios") {
+        "ios"
+    } else {
+        "other"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn toolbar_rect(role: ToolbarGlassRole, x: f64) -> ToolbarGlassRect {
+        ToolbarGlassRect {
+            role,
+            x,
+            y: 2.0,
+            width: 3.0,
+            height: 4.0,
+            corner_radius: 5.0,
+        }
+    }
+
+    #[test]
+    fn toolbar_glass_rect_deserializes_camel_case_role_and_corner_radius() {
+        let rect: ToolbarGlassRect = serde_json::from_str(
+            r#"{"role":"selection","x":1,"y":2,"width":3,"height":4,"cornerRadius":5}"#,
+        )
+        .expect("valid toolbar glass rect");
+
+        assert_eq!(rect.role, ToolbarGlassRole::Selection);
+        assert_eq!(rect.corner_radius, 5.0);
+    }
+
+    #[test]
+    fn normalize_toolbar_glass_rects_keeps_last_rect_per_role_in_stable_role_order() {
+        let rects = vec![
+            toolbar_rect(ToolbarGlassRole::Auxiliary, 10.0),
+            toolbar_rect(ToolbarGlassRole::Bar, 20.0),
+            toolbar_rect(ToolbarGlassRole::Selection, 30.0),
+            toolbar_rect(ToolbarGlassRole::Bar, 40.0),
+        ];
+
+        let normalized = normalize_toolbar_glass_rects(rects);
+        assert_eq!(
+            normalized
+                .iter()
+                .map(|rect| (rect.role, rect.x))
+                .collect::<Vec<_>>(),
+            vec![
+                (ToolbarGlassRole::Bar, 40.0),
+                (ToolbarGlassRole::Selection, 30.0),
+                (ToolbarGlassRole::Auxiliary, 10.0),
+            ]
+        );
+    }
 
     #[test]
     fn parse_font_header_reads_four_u32s_then_body() {
