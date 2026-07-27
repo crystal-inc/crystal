@@ -32,6 +32,10 @@ import { createRenderCoreEngine } from '@/features/editor/core/engine/setupEngin
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
+import {
+  publishCurrentCanvasEngine,
+  type CanvasEngineResetPort,
+} from '@/features/editor/core/engine/currentCanvasEngine';
 import { setActiveExportChannel } from '@/features/editor/core/engine/activeExportChannel';
 import { wireCanvasRect } from '@/features/editor/core/engine/hosts/wireCanvasRect';
 import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/engine/renderCore/loadRenderCore';
@@ -41,12 +45,13 @@ import { useRendererStatusStore } from '@/features/editor/core/stores/rendererSt
 import { installPreviewConsumer } from '@/features/editor/core/preview/installPreviewConsumer';
 import { publishPreviewActive } from '@/features/editor/core/preview/previewActiveChannel';
 import { setDevSamplePixel } from '@/features/editor/core/workspace/devDebug';
+import { attachCanvasAccessibility } from '@/features/editor/core/accessibility';
 import {
   publishFrameMetrics,
   setProfilerBackend,
   registerDebugTilesHandler,
   registerPhantomCheckHandler,
-} from '@/features/editor/devtools/profiler/frameMetricsBus';
+} from '@/features/editor/devtools/tabs/performance/frameMetricsBus';
 import { getClientHost, type NativeRenderCoreHost } from '@/platform';
 
 /**
@@ -56,8 +61,13 @@ import { getClientHost, type NativeRenderCoreHost } from '@/platform';
 interface LiveEngine {
   markDirty(): void;
   getLocalScene(): ReturnType<RenderCoreCanvasEngine['getLocalScene']>;
+  beginReset(): Promise<void>;
+  endReset(): void;
+  settleToFullApplied(): Promise<boolean>;
   destroy(): void;
 }
+
+let nextCanvasEngineId = 1;
 
 export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>): void {
   useMountEffect(() => {
@@ -82,6 +92,10 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
     // Production state/presence — the SAME instances the backend receives, so
     // committing gestures (drag/resize/create/…) route through `doc.atomic`.
     const provider = createStateProvider();
+    // Accessibility is a product service beside the renderer. It observes the
+    // same production provider and survives renderer failures until the canvas
+    // root itself unmounts.
+    const detachAccessibility = attachCanvasAccessibility(container, provider);
 
     // Track CSS size of the canvas mount for viewport-focus math.
     useCanvasViewportSizeStore.getState().setSize(container.clientWidth, container.clientHeight);
@@ -94,6 +108,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
 
     // The mounted engine + its post-init ancillary teardown.
     let engine: LiveEngine | null = null;
+    let resetPort: CanvasEngineResetPort | null = null;
     let ancillaryTeardown: (() => void) | null = null;
     // Render-core's loaded handle (GL context + WASM) — torn down on unmount /
     // fatal. Null on the native path.
@@ -197,6 +212,10 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
      * Each `?.` is a no-op for the backend that doesn't own that resource.
      */
     function teardownCurrentEngine(): void {
+      if (resetPort) {
+        publishCurrentCanvasEngine(null);
+        resetPort = null;
+      }
       ancillaryTeardown?.();
       ancillaryTeardown = null;
       // Clear the raster-export channel so PNG/JPG export reports never-silent
@@ -219,6 +238,17 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
     function markReady(): void {
       if (cancelled) return;
       useRendererStatusStore.getState().setRendererStatus({ kind: 'ready' });
+    }
+
+    function publishResetPort(live: LiveEngine): void {
+      const port: CanvasEngineResetPort = {
+        id: `canvas-engine-${nextCanvasEngineId++}`,
+        beginReset: () => live.beginReset(),
+        endReset: () => live.endReset(),
+        settleApplied: () => live.settleToFullApplied(),
+      };
+      resetPort = port;
+      publishCurrentCanvasEngine(port);
     }
 
     /**
@@ -267,6 +297,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
           // source internally (see RenderCoreCanvasEngine.init).
           renderEngine.init(container!, provider, presenceProvider);
           ancillaryTeardown = wireAncillary(renderEngine);
+          publishResetPort(renderEngine);
           // Register the render-core raster-export channel into the product export
           // seam so runExport's PNG/JPG path reaches a real channel. `null` when
           // the wasm build lacks the export exports → runExport stays never-silent
@@ -330,6 +361,9 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
 
       try {
         const host = renderer.createHost({
+          // Native IPC is asynchronous. Do not publish a ready renderer until
+          // Rust has acknowledged the first complete scene delta.
+          onReady: markReady,
           // Mid-session native death (IPC hard-failure) is fatal — there is no
           // lower rung. Surfaces the typed fatal state.
           onHostDead: (reason) => fatal(`native render host died (${reason})`),
@@ -341,6 +375,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
         // source internally (see RenderCoreCanvasEngine.init).
         renderEngine.init(container!, provider, presenceProvider);
         ancillaryTeardown = wireAncillary(renderEngine);
+        publishResetPort(renderEngine);
         // The native engine's getExportChannel() returns an
         // async ExportChannel over the Tauri `export_node` IPC, so PNG/JPG export
         // works on native too.
@@ -363,7 +398,6 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
           registerDebugTilesHandler((on) => renderEngine.setDebugTiles(on));
           registerPhantomCheckHandler((on) => renderEngine.setPhantomCheck(on));
         }
-        markReady();
       } catch (err) {
         fatal('native render host init threw', err);
       }
@@ -377,6 +411,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
 
     return () => {
       cancelled = true;
+      detachAccessibility();
       resizeObserver.disconnect();
       teardownCurrentEngine();
     };

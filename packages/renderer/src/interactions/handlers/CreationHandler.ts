@@ -1,4 +1,8 @@
-import { screenToWorld, getParentWorldOffset, type Point } from '@repo/engine/geometry';
+import {
+  screenToWorld,
+  getParentWorldOffset,
+  type Point,
+} from '@repo/engine/geometry';
 import { findFrameAtPoint, type OwnedLocalScene } from '@repo/engine/scene';
 import {
   canAcceptChildInGraph,
@@ -8,13 +12,17 @@ import {
   type BaseNode,
   type NodeType,
 } from '@repo/engine/nodes';
-import { maybeAbsorbAfterPlace, maybeCleanupNode } from '@repo/engine/operations';
+import {
+  maybeAbsorbAfterPlace,
+  maybeCleanupNode,
+} from '@repo/engine/operations';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import { NodeLiveEditSession } from '../NodeLiveEditSession';
 import { MIN_SIZE } from '../../config';
 import { isKey } from '../../shortcuts/matching';
 import { DragTracker } from '../helpers/DragTracker';
+import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 
 type CreationMode = 'drag' | 'point-to-point' | 'click';
 
@@ -23,7 +31,10 @@ interface ElementConfig {
   mode: CreationMode;
 }
 
-function getElementConfig(tool: string, subTool?: string): ElementConfig | null {
+function getElementConfig(
+  tool: string,
+  subTool?: string,
+): ElementConfig | null {
   const type = resolveNodeType(tool, subTool);
   if (!type) return null;
   return { type, mode: getCreationConfigByType(type).mode };
@@ -96,6 +107,8 @@ export class CreationHandler extends BaseInputHandler {
   private parentFrameId: string | null = null;
   private parentOffset = { x: 0, y: 0 };
   private unsubEscape?: () => void;
+  private interactionId: string | null = null;
+  private pointerMoveCount = 0;
 
   isActiveInMode(mode: InteractionMode): boolean {
     return mode === 'draw' || mode === 'select';
@@ -106,19 +119,42 @@ export class CreationHandler extends BaseInputHandler {
     return activeTool !== 'move';
   }
 
-  onPointerDown(event: PointerEvent, canvas: HTMLCanvasElement): void {
+  onPointerDown(
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+  ): void | Promise<void> {
     const { activeTool, activeSubTool } = this.context.state.getActiveTool();
     this.config = getElementConfig(activeTool, activeSubTool);
-    if (!this.config) return;
+    if (!this.config) {
+      devTrace('creation.pointer-down-no-config', () => ({
+        activeTool,
+        activeSubTool,
+      }));
+      return;
+    }
+    const config = this.config;
+    this.interactionId = devTraceId('create');
+    this.pointerMoveCount = 0;
 
     const worldPoint = this.toWorld(event, canvas);
     this.startX = worldPoint.x;
     this.startY = worldPoint.y;
+    devTrace('creation.pointer-down', () => ({
+      interactionId: this.interactionId,
+      pointerId: event.pointerId,
+      activeTool,
+      activeSubTool,
+      type: config.type,
+      mode: config.mode,
+      client: { x: event.clientX, y: event.clientY },
+      world: worldPoint,
+      graph: devTraceObjectId(this.context.state.getGraph() as object, 'graph'),
+      activePageId: this.context.state.getActivePageId?.() ?? null,
+    }));
 
-    if (this.config.mode === 'click') {
+    if (config.mode === 'click') {
       // Discrete create at a default size — no live preview.
-      void this.clickModeCreate(worldPoint);
-      return;
+      return this.clickModeCreate(worldPoint);
     }
 
     // Defer the ghost until the pointer actually crosses the drag threshold.
@@ -130,19 +166,58 @@ export class CreationHandler extends BaseInputHandler {
   onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void {
     if (!this.config || !this.tracker.isActive) return;
 
+    this.pointerMoveCount += 1;
     const worldPoint = this.toWorld(event, canvas);
     const drag = this.tracker.update(worldPoint);
-    if (!drag?.pastThreshold) return;
+    if (!drag?.pastThreshold) {
+      if (this.pointerMoveCount === 1) {
+        devTrace('creation.pointer-move-before-threshold', () => ({
+          interactionId: this.interactionId,
+          pointerId: event.pointerId,
+          world: worldPoint,
+        }));
+      }
+      return;
+    }
 
     // First time past threshold → stage the ghost + arm the gesture.
-    if (this.ghostId === null) this.stageGhost();
+    if (this.ghostId === null) {
+      devTrace('creation.threshold-crossed', () => ({
+        interactionId: this.interactionId,
+        pointerId: event.pointerId,
+        pointerMoveCount: this.pointerMoveCount,
+        world: worldPoint,
+      }));
+      this.stageGhost();
+    }
     if (this.ghostId === null || !this.gesture) return;
 
     this.previewGeometry(worldPoint);
+    if (this.pointerMoveCount === 1 || this.pointerMoveCount % 10 === 0) {
+      devTrace('creation.preview-progress', () => ({
+        interactionId: this.interactionId,
+        ghostId: this.ghostId,
+        pointerMoveCount: this.pointerMoveCount,
+        world: worldPoint,
+      }));
+    }
   }
 
-  async onPointerUp(event: PointerEvent, _canvas: HTMLCanvasElement): Promise<void> {
+  async onPointerUp(
+    event: PointerEvent,
+    _canvas: HTMLCanvasElement,
+  ): Promise<void> {
     const config = this.config;
+    devTrace('creation.pointer-up', () => ({
+      interactionId: this.interactionId,
+      eventType: event.type,
+      pointerId: event.pointerId,
+      hasConfig: config !== null,
+      trackerActive: this.tracker.isActive,
+      ghostId: this.ghostId,
+      hasGesture: this.gesture !== null,
+      pointerMoveCount: this.pointerMoveCount,
+    }));
     if (!config || !this.tracker.isActive) {
       this.reset();
       return;
@@ -155,6 +230,10 @@ export class CreationHandler extends BaseInputHandler {
 
     // pointercancel — abandon the gesture, drop the ghost, no commit.
     if (event.type === 'pointercancel') {
+      devTrace('creation.cancelled-by-pointer', () => ({
+        interactionId: this.interactionId,
+        ghostId,
+      }));
       gesture?.cancel();
       this.reset();
       return;
@@ -163,6 +242,11 @@ export class CreationHandler extends BaseInputHandler {
     // Threshold never crossed → plain click. Non-text tools create nothing.
     // The text tool click-creates an auto-width text node at the click point.
     if (ghostId === null || gesture === null) {
+      devTrace('creation.pointer-up-without-ghost', () => ({
+        interactionId: this.interactionId,
+        type: config.type,
+        textEditable: getEditingConfigByType(config.type).textEditable,
+      }));
       if (getEditingConfigByType(config.type).textEditable) {
         await this.clickCreateText();
       }
@@ -175,21 +259,78 @@ export class CreationHandler extends BaseInputHandler {
     const ghost = overlay?.getEffectiveNode(ghostId);
     const textEditable = getEditingConfigByType(config.type).textEditable;
     const label = `Create ${config.type}`;
+    const interactionId = this.interactionId;
+    devTrace('creation.ghost-snapshot', () => ({
+      interactionId,
+      ghostId,
+      overlay: devTraceObjectId(overlay as object | null, 'overlay'),
+      found: ghost !== undefined,
+      parentId,
+      transform: ghost?.components.transform,
+    }));
     // Idle the handler up front so a fresh gesture can begin cleanly while this
     // commit resolves; the captured locals drive the rest.
     this.reset();
 
     if (!ghost) {
+      devTrace('creation.commit-aborted-missing-ghost', () => ({
+        interactionId,
+        ghostId,
+      }));
       gesture.cancel();
       return;
     }
 
     const realNode = this.buildFinalNode(ghost, textEditable);
     const state = this.context.state;
-    await gesture.commit(label, (graph) => {
-      graph.addNode(realNode, parentId ?? undefined);
-      maybeAbsorbAfterPlace(graph, realNode.id);
-    });
+    devTrace('creation.commit-requested', () => ({
+      interactionId,
+      label,
+      nodeId: realNode.id,
+      type: realNode.type,
+      parentId,
+      transform: realNode.components.transform,
+      graphBeforeCommit: devTraceObjectId(state.getGraph() as object, 'graph'),
+    }));
+    try {
+      await gesture.commit(label, (graph) => {
+        devTrace('creation.finalize-entered', () => ({
+          interactionId,
+          nodeId: realNode.id,
+          graph: devTraceObjectId(graph as object, 'graph-capability'),
+          existedBeforeAdd: graph.getNode(realNode.id) !== undefined,
+        }));
+        graph.addNode(realNode, parentId ?? undefined);
+        devTrace('creation.finalize-after-add', () => ({
+          interactionId,
+          nodeId: realNode.id,
+          exists: graph.getNode(realNode.id) !== undefined,
+          transform: graph.getNode(realNode.id)?.components.transform,
+        }));
+        maybeAbsorbAfterPlace(graph, realNode.id);
+        devTrace('creation.finalize-after-absorb', () => ({
+          interactionId,
+          nodeId: realNode.id,
+          exists: graph.getNode(realNode.id) !== undefined,
+          parentId: graph.getNode(realNode.id)?.parentId ?? null,
+        }));
+      });
+    } catch (error) {
+      devTrace('creation.commit-rejected', () => ({
+        interactionId,
+        nodeId: realNode.id,
+        error,
+        currentGraph: devTraceObjectId(state.getGraph() as object, 'graph'),
+      }));
+      throw error;
+    }
+    devTrace('creation.commit-resolved', () => ({
+      interactionId,
+      nodeId: realNode.id,
+      currentGraph: devTraceObjectId(state.getGraph() as object, 'graph'),
+      exists: state.getGraph().getNode(realNode.id) !== undefined,
+      node: state.getGraph().getNode(realNode.id),
+    }));
     // Session-state (not graph writes) — after the commit resolves.
     state.select([realNode.id]);
     state.setActiveTool('move');
@@ -201,9 +342,18 @@ export class CreationHandler extends BaseInputHandler {
     const state = this.context.state;
     const graph = state.getGraph();
     const node = this.buildCreationNode();
+    devTrace('creation.stage-ghost.begin', () => ({
+      interactionId: this.interactionId,
+      nodeId: node.id,
+      type: node.type,
+      graph: devTraceObjectId(graph as object, 'graph'),
+      worldTransform: node.components.transform,
+    }));
 
     this.parentFrameId = this.resolveParent(node);
-    this.parentOffset = this.parentFrameId ? getParentWorldOffset(graph, this.parentFrameId) : { x: 0, y: 0 };
+    this.parentOffset = this.parentFrameId
+      ? getParentWorldOffset(graph, this.parentFrameId)
+      : { x: 0, y: 0 };
 
     // The ghost renders in LOCAL space — offset the initial world transform.
     const t = node.components.transform;
@@ -213,9 +363,19 @@ export class CreationHandler extends BaseInputHandler {
       y: t.y - this.parentOffset.y,
     };
 
-    this.overlay = this.context.localScene.forOwner(Symbol('shape-creation'));
-    this.overlay.addGhost(node, this.parentFrameId);
+    const overlay = this.context.localScene.forOwner(Symbol('shape-creation'));
+    this.overlay = overlay;
+    overlay.addGhost(node, this.parentFrameId);
     this.ghostId = node.id;
+    devTrace('creation.stage-ghost.added', () => ({
+      interactionId: this.interactionId,
+      ghostId: node.id,
+      parentId: this.parentFrameId,
+      parentOffset: this.parentOffset,
+      localTransform: node.components.transform,
+      overlay: devTraceObjectId(overlay, 'overlay'),
+      effectiveGhostExists: overlay.getEffectiveNode(node.id) !== undefined,
+    }));
 
     this.gesture = new NodeLiveEditSession({
       presence: this.context.presence,
@@ -224,6 +384,11 @@ export class CreationHandler extends BaseInputHandler {
       overlay: 'localScene',
     });
     this.gesture.begin();
+    devTrace('creation.gesture-begun', () => ({
+      interactionId: this.interactionId,
+      ghostId: node.id,
+      gesture: devTraceObjectId(this.gesture, 'node-live-edit'),
+    }));
   }
 
   /** Preview the current drag geometry onto the ghost (LOCAL coords). */
@@ -330,14 +495,22 @@ export class CreationHandler extends BaseInputHandler {
   private resolveParent(node: BaseNode): string | null {
     const graph = this.context.state.getGraph();
     const candidateParentId = findFrameAtPoint(graph, this.startX, this.startY);
-    const candidateParent = candidateParentId ? graph.getNode(candidateParentId) : null;
-    return candidateParent && canAcceptChildInGraph(graph, candidateParent, node) ? candidateParentId : null;
+    const candidateParent = candidateParentId
+      ? graph.getNode(candidateParentId)
+      : null;
+    return candidateParent &&
+      canAcceptChildInGraph(graph, candidateParent, node)
+      ? candidateParentId
+      : null;
   }
 
   /** Offset a WORLD-space node to LOCAL coords under `parentId`. */
   private toLocalNode(node: BaseNode, parentId: string | null): BaseNode {
     if (!parentId) return node;
-    const offset = getParentWorldOffset(this.context.state.getGraph(), parentId);
+    const offset = getParentWorldOffset(
+      this.context.state.getGraph(),
+      parentId,
+    );
     const t = node.components.transform;
     return {
       ...node,
@@ -350,6 +523,7 @@ export class CreationHandler extends BaseInputHandler {
 
   /** Discrete `click`-mode create: a default-sized node committed in one atomic. */
   private async clickModeCreate(worldPoint: Point): Promise<void> {
+    const interactionId = this.interactionId;
     const type = this.config!.type;
     const size = getCreationConfigByType(type).clickCreateSize;
     const node = engineCreateNode(type, {
@@ -364,7 +538,7 @@ export class CreationHandler extends BaseInputHandler {
     const localNode = this.toLocalNode(node, parentId);
     const textEditable = getEditingConfigByType(type).textEditable;
     this.reset();
-    await this.discreteCreate(localNode, parentId, textEditable);
+    await this.discreteCreate(localNode, parentId, textEditable, interactionId);
   }
 
   /** Text-tool click-to-create: an auto-width text node at the click point. */
@@ -394,17 +568,49 @@ export class CreationHandler extends BaseInputHandler {
    * Add a fully-built LOCAL node to the graph in one labeled atomic commit, then
    * run the post-create UX. A non-text node that lands degenerate is dropped.
    */
-  private async discreteCreate(localNode: BaseNode, parentId: string | null, textEditable: boolean): Promise<void> {
+  private async discreteCreate(
+    localNode: BaseNode,
+    parentId: string | null,
+    textEditable: boolean,
+    interactionId = this.interactionId,
+  ): Promise<void> {
     const state = this.context.state;
-    await state.commit(`Create ${localNode.type}`, () => {
+    const label = `Create ${localNode.type}`;
+    devTrace('creation.discrete-commit-requested', () => ({
+      interactionId,
+      label,
+      nodeId: localNode.id,
+      type: localNode.type,
+      parentId,
+      transform: localNode.components.transform,
+    }));
+    await state.commit(label, () => {
       const graph = state.getGraph();
+      devTrace('creation.discrete-finalize-entered', () => ({
+        interactionId,
+        nodeId: localNode.id,
+        graph: devTraceObjectId(graph as object, 'graph'),
+      }));
       graph.addNode(localNode, parentId ?? undefined);
       // Defensive cleanup for a degenerate (zero width/height) create; text is
       // legitimately auto-width so it's exempt.
-      if (!textEditable && maybeCleanupNode(graph, localNode.id)) return;
+      if (!textEditable && maybeCleanupNode(graph, localNode.id)) {
+        devTrace('creation.discrete-cleaned-up', () => ({
+          interactionId,
+          nodeId: localNode.id,
+        }));
+        return;
+      }
       maybeAbsorbAfterPlace(graph, localNode.id);
     });
-    if (!state.getGraph().getNode(localNode.id)) return; // cleaned up
+    const committedNode = state.getGraph().getNode(localNode.id);
+    devTrace('creation.discrete-commit-resolved', () => ({
+      interactionId,
+      nodeId: localNode.id,
+      exists: committedNode !== undefined,
+      node: committedNode,
+    }));
+    if (!committedNode) return; // cleaned up
     state.select([localNode.id]);
     state.setActiveTool('move');
     if (textEditable) this.context.textEditing?.enterEditing(localNode.id);
@@ -418,6 +624,10 @@ export class CreationHandler extends BaseInputHandler {
   };
 
   private cancelCreation(): void {
+    devTrace('creation.cancelled-by-escape', () => ({
+      interactionId: this.interactionId,
+      ghostId: this.ghostId,
+    }));
     this.gesture?.cancel();
     this.reset();
   }
@@ -425,10 +635,24 @@ export class CreationHandler extends BaseInputHandler {
   private toWorld(event: PointerEvent, canvas: HTMLCanvasElement): Point {
     const rect = canvas.getBoundingClientRect();
     const viewport = this.context.state.getViewport();
-    return screenToWorld(event.clientX - rect.left, event.clientY - rect.top, viewport);
+    return screenToWorld(
+      event.clientX - rect.left,
+      event.clientY - rect.top,
+      viewport,
+    );
   }
 
   private reset(): void {
+    if (this.interactionId !== null) {
+      devTrace('creation.reset', () => ({
+        interactionId: this.interactionId,
+        type: this.config?.type ?? null,
+        ghostId: this.ghostId,
+        hadGesture: this.gesture !== null,
+        hadOverlay: this.overlay !== null,
+        pointerMoveCount: this.pointerMoveCount,
+      }));
+    }
     this.unsubEscape?.();
     this.unsubEscape = undefined;
     this.tracker.end();
@@ -438,6 +662,8 @@ export class CreationHandler extends BaseInputHandler {
     this.ghostId = null;
     this.parentFrameId = null;
     this.parentOffset = { x: 0, y: 0 };
+    this.interactionId = null;
+    this.pointerMoveCount = 0;
   }
 
   destroy(): void {

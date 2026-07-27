@@ -1,8 +1,9 @@
+import { uniformValue, perCornerValue } from '@repo/shared';
 import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode, buildTextDocFragment } from '@repo/engine/nodes';
-import { solidFill, uniformStrokeWeight } from '@repo/paint';
+import { solidFill } from '@repo/paint';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
 import { fontAlias } from '../../../src/render-core/channels/registerFont';
 import { DecodedPoolV2, applyDeltaV2ToPool, dumpPoolJsonV2 } from './_deltaDecodeV2';
@@ -473,7 +474,7 @@ describe('DeltaSerializerV2', () => {
           strokes: [
             {
               paint: { type: 'solid', color: { r: 0, g: 1, b: 0, a: 1 } },
-              weight: uniformStrokeWeight(2.5),
+              weight: uniformValue(2.5),
               opacity: 0.75,
               position: 'outside',
               visible: true,
@@ -514,7 +515,7 @@ describe('DeltaSerializerV2', () => {
           strokes: [
             {
               paint: { type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } },
-              weight: uniformStrokeWeight(3),
+              weight: uniformValue(3),
               opacity: 1,
               position: 'center',
               visible: true,
@@ -627,7 +628,7 @@ describe('DeltaSerializerV2', () => {
           strokes: [
             {
               paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-              weight: uniformStrokeWeight(1),
+              weight: uniformValue(1),
               opacity: 1,
               position: 'inside',
               visible: true,
@@ -669,7 +670,7 @@ describe('DeltaSerializerV2', () => {
           strokes: [
             {
               paint: { type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } },
-              weight: uniformStrokeWeight(1),
+              weight: uniformValue(1),
               opacity: 1,
               position: 'inside',
               visible: false,
@@ -1075,7 +1076,7 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
       fills: {
         fills: [solidFill({ r: 1, g: 0, b: 0, a: 1 }, { opacity: 0.5 })],
       },
-      cornerRadius: { cornerRadius: [1, 2, 3, 4] },
+      cornerRadius: { cornerRadius: perCornerValue({ topLeft: 1, topRight: 2, bottomRight: 3, bottomLeft: 4 }) },
     });
     const ellipse = createNode('ellipse', {
       transform: { x: 60, y: 5, width: 30, height: 30 },
@@ -1087,7 +1088,7 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
         strokes: [
           {
             paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-            weight: uniformStrokeWeight(2),
+            weight: uniformValue(2),
             opacity: 1,
             position: 'outside',
             visible: true,

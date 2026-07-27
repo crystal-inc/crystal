@@ -8,6 +8,13 @@ export interface HitTestConfig {
   outlineOnly: boolean;
 }
 
+export type AccessibleSceneRole = 'group' | 'img';
+
+export interface AccessibilityConfig {
+  role: AccessibleSceneRole;
+  exposure: 'when-visible';
+}
+
 export interface ParentingConfig {
   /** Type accepts children (data model + drop-target detection). */
   acceptsChildren: boolean;
@@ -222,6 +229,7 @@ export interface DisplayConfig {
 }
 
 export interface NodeTypeConfig {
+  accessibility: AccessibilityConfig;
   hitTest: HitTestConfig;
   parenting: ParentingConfig;
   geometry: GeometryConfig;

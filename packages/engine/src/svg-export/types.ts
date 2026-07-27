@@ -9,7 +9,7 @@
 /**
  * One styled text run within a positioned line, in NODE-LOCAL paint coords.
  * `xOffset` is the run's inline offset within its line; the style fields are
- * resolved by the caller (apps/web) from the PM doc, matched to the geometry
+ * resolved by the caller (the client product) from the PM doc, matched to the geometry
  * run by PM span. `fill` is any CSS color string.
  */
 export interface PositionedTextRun {
@@ -36,7 +36,7 @@ export interface PositionedTextLine {
 }
 
 /**
- * Injected source of positioned text geometry. Implemented by apps/web against
+ * Injected source of positioned text geometry. Implemented by the client product against
  * render-core's `decodeLayoutSnapshot` read-back; absent in the headless path
  * (the serializer then falls back to a single unpositioned `<text>` block and a
  * `text-unpositioned` lossy entry). Returning `null` for a node means "no

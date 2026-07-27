@@ -1,3 +1,4 @@
+import { cornersFromTuple, perCornerValue, uniformValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
@@ -19,7 +20,11 @@ function makeRect(
     components: {
       transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0, ...over },
       appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-      cornerRadius: { cornerRadius },
+      cornerRadius: {
+        cornerRadius: typeof cornerRadius === 'number'
+          ? uniformValue(cornerRadius)
+          : perCornerValue(cornersFromTuple(cornerRadius)),
+      },
     },
   } as unknown as BaseNode;
 }

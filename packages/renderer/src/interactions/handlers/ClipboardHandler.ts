@@ -86,7 +86,9 @@ async function detectPaste(items: DataTransferItemList): Promise<Payload | null>
 }
 
 /** Detect a payload from a single dropped file. */
-function detectDrop(file: File): Payload | null {
+function detectDrop(
+  file: File,
+): Exclude<Payload, { kind: 'internal' }> | null {
   if (isSvgFile(file)) return { kind: 'svg-file', file };
   if (isImageFile(file)) return { kind: 'image-file', file };
   return null;
@@ -111,6 +113,7 @@ export class ClipboardHandler extends BaseInputHandler {
     super.init(context);
 
     this.onCopy = (e: ClipboardEvent): void => {
+      if (!context.interactionTasks.canStart()) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const { selectedIds } = context.state.getSelection();
       if (selectedIds.size === 0) return;
@@ -131,8 +134,11 @@ export class ClipboardHandler extends BaseInputHandler {
       e.clipboardData?.setData('text/plain', '');
     };
 
-    this.onPaste = async (e: ClipboardEvent): Promise<void> => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    this.onPaste = (e: ClipboardEvent): Promise<void> => {
+      if (!context.interactionTasks.canStart()) return Promise.resolve();
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+        return Promise.resolve();
+      }
       // `preventDefault()` must be called synchronously during event
       // dispatch — at the first `await` below the function yields to
       // the event loop and the browser proceeds with the default paste
@@ -142,28 +148,38 @@ export class ClipboardHandler extends BaseInputHandler {
       // payload turns out to be null and we end up not placing anything.
       e.preventDefault();
 
-      const items = e.clipboardData?.items;
-      const externalPayload = items ? await detectPaste(items) : null;
-      const payload: Payload | null = externalPayload ?? this.internalPayload();
-      if (!payload) return;
-      try {
-        await this.placePayload(payload, this.worldAt(null));
-      } catch (err) {
-        console.error('[clipboard] placePayload threw:', err);
-      }
+      const generation = context.interactionTasks.capture();
+      return context.interactionTasks.track((async () => {
+        const items = e.clipboardData?.items;
+        const externalPayload = items ? await detectPaste(items) : null;
+        if (!context.interactionTasks.isCurrent(generation)) return;
+        const payload: Payload | null = externalPayload ?? this.internalPayload();
+        if (!payload) return;
+        try {
+          await this.placePayload(payload, this.worldAt(null));
+        } catch (err) {
+          console.error('[clipboard] placePayload threw:', err);
+        }
+      })());
     };
 
-    this.onDrop = async (e: DragEvent): Promise<void> => {
+    this.onDrop = (e: DragEvent): Promise<void> => {
+      if (!context.interactionTasks.canStart()) return Promise.resolve();
       e.preventDefault();
       const file = e.dataTransfer?.files[0];
-      if (!file) return;
+      if (!file) return Promise.resolve();
       const payload = detectDrop(file);
-      if (!payload) return;
-      try {
-        await this.placePayload(payload, this.worldAt(e));
-      } catch (err) {
-        console.error('[clipboard] drop placePayload threw:', err);
-      }
+      if (!payload) return Promise.resolve();
+      const generation = context.interactionTasks.capture();
+      return context.interactionTasks.track((async () => {
+        try {
+          const node = await this.payloadToNode(payload);
+          if (!context.interactionTasks.isCurrent(generation)) return;
+          await this.commitExternalNode(payload, node, this.worldAt(e));
+        } catch (err) {
+          console.error('[clipboard] drop placePayload threw:', err);
+        }
+      })());
     };
 
     this.onDragOver = (e: DragEvent): void => {
@@ -228,6 +244,15 @@ export class ClipboardHandler extends BaseInputHandler {
       return;
     }
     const node = await this.payloadToNode(payload);
+    await this.commitExternalNode(payload, node, world);
+  }
+
+  private async commitExternalNode(
+    payload: Exclude<Payload, { kind: 'internal' }>,
+    node: BaseNode,
+    world: { x: number; y: number },
+  ): Promise<void> {
+    const state = this.context.state;
     await state.commit(COMMIT_LABEL[payload.kind], () => {
       insertAtWorldPoint(state.getGraph(), node, world.x, world.y);
       state.select([node.id]);

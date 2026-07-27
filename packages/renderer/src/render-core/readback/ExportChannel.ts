@@ -4,7 +4,7 @@
  * render-core's `export_node` wasm export (`wasm_api.rs`) renders a node's
  * subtree to an offscreen Skia surface at `scale`× its world visual bounds and
  * encodes it as PNG or JPEG. This channel is the typed TS seam over that FFI —
- * the thing apps/web's Export button + the SDK `exportNode` façade call to get
+ * the thing the product's Export button + the SDK `exportNode` façade call to get
  * the encoded bytes back.
  *
  * It mirrors {@link ReadbackChannel}'s wasm-boundary convention exactly:

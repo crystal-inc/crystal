@@ -2,7 +2,7 @@
 //
 // One-time ASSEMBLY of the `SharedEngineContext` for `RenderCoreCanvasEngine`,
 // factored OUT of the engine's `init()` so the shell keeps only its frame-loop
-// driver. Mirrors the "assemble the engine externally" precedent set by apps/web
+// driver. Mirrors the "assemble the engine externally" precedent set by the client product
 // `setupEngine.ts` (which assembles the engine's systems + interactions). This
 // builds the render-AGNOSTIC context every system + interaction handler reads:
 // it constructs the per-open sub-objects (keyboard, world-transform cache,
@@ -24,6 +24,7 @@ import { KeyboardEmitter } from '../core/KeyboardEmitter';
 import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import { LocalScene } from '@repo/engine/scene';
 import { FULL_DETAIL } from '../core/lod';
+import { InteractionTaskScope } from '../interactions/InteractionTaskScope';
 
 /**
  * What the engine hands the context builder. The two closures that must reach
@@ -66,13 +67,13 @@ export interface BuildEngineContextDeps {
 export function buildEngineContext(deps: BuildEngineContextDeps): SharedEngineContext {
   const { canvas, state, presence, dirtyTracker, plugins, requestRender } = deps;
 
-  const keyboard = new KeyboardEmitter();
+  const interactionTasks = new InteractionTaskScope();
+  const keyboard = new KeyboardEmitter(() => interactionTasks.canStart());
   keyboard.start();
 
   const worldTransformCache = new WorldTransformCache();
   const spatialIndex = new SpatialIndex();
   const localScene = new LocalScene(state.getGraph());
-
   const textEditing: TextEditingShim = {
     enterEditing: (nodeId: string) => state.enterEditing(nodeId),
     exitEditing: () => state.exitEditing(),
@@ -91,6 +92,7 @@ export function buildEngineContext(deps: BuildEngineContextDeps): SharedEngineCo
     worldTransformCache,
     spatialIndex,
     localScene,
+    interactionTasks,
     lodFlags: { ...FULL_DETAIL },
   };
 }

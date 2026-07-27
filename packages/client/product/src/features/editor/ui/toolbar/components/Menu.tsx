@@ -43,7 +43,7 @@ function MenuItems({ children }: { children: ReactNode }) {
 
 // --- Menu Component ---
 
-interface ToolbarMenuProps {
+export interface ToolbarMenuProps {
   active?: boolean;
   onPrimaryClick?: () => void;
   /** Accessible name of the tool this menu selects — e.g. `'Move'`. Also names

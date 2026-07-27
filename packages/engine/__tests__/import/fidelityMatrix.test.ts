@@ -1,3 +1,4 @@
+import { uniformValue, perSideValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
 import {
   FIDELITY_FEATURES,
@@ -9,9 +10,10 @@ import {
 } from '../../src/import/fidelityMatrix';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
+
 import { serializeNodeToSvg } from '../../src/svg-export/serialize';
 import { buildTextDocFragment } from '../../src/nodes/text/buildTextDocFragment';
-import { uniformStrokeWeight, perSideStrokeWeight, type Fill } from '@repo/paint';
+import { type Fill } from '@repo/paint';
 import type { ExportDegradationCode, ExportReport } from '../../src/export';
 import { parseSvg } from '../../src/svg-import';
 import {
@@ -129,7 +131,7 @@ describe('round-trip fidelity matrix — export-only supported cells are faithfu
       fills: { fills: [] },
       strokes: {
         strokes: [
-          { paint: { type: 'solid', color: black }, weight: perSideStrokeWeight({ top: 4, right: 2, bottom: 4, left: 2 }), opacity: 1, position: 'inside', visible: true },
+          { paint: { type: 'solid', color: black }, weight: perSideValue({ top: 4, right: 2, bottom: 4, left: 2 }), opacity: 1, position: 'inside', visible: true },
         ],
       },
     });
@@ -207,7 +209,7 @@ const EXPORT_LOSS: Partial<Record<FidelityFeature, LossScene>> = {
         transform: { x: 0, y: 0, width: 100, height: 0, rotation: 0 },
         points: { points: [[0, 0], [100, 0]] },
         arrowheads: { startArrowhead: 'none', endArrowhead: 'arrow' },
-        strokes: { strokes: [{ paint: { type: 'solid', color: black }, weight: uniformStrokeWeight(2), opacity: 1, position: 'center', visible: true }] },
+        strokes: { strokes: [{ paint: { type: 'solid', color: black }, weight: uniformValue(2), opacity: 1, position: 'center', visible: true }] },
       });
       graph.addNode(arrow);
       return { graph, id: arrow.id };
@@ -256,7 +258,7 @@ const EXPORT_LOSS: Partial<Record<FidelityFeature, LossScene>> = {
       const rect = createNode('rect', {
         transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
         fills: { fills: [] },
-        strokes: { strokes: [{ paint: { type: 'solid', color: black }, weight: uniformStrokeWeight(2), opacity: 1, position: 'inside', visible: true }] },
+        strokes: { strokes: [{ paint: { type: 'solid', color: black }, weight: uniformValue(2), opacity: 1, position: 'inside', visible: true }] },
       });
       graph.addNode(rect);
       return { graph, id: rect.id };
@@ -269,7 +271,7 @@ const EXPORT_LOSS: Partial<Record<FidelityFeature, LossScene>> = {
       const rect = createNode('rect', {
         transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
         fills: { fills: [redFill] },
-        cornerRadius: { cornerRadius: 8 },
+        cornerRadius: { cornerRadius: uniformValue(8) },
         cornerSmoothing: { cornerSmoothing: 0.6 },
       });
       graph.addNode(rect);

@@ -1,21 +1,22 @@
+import { perSideValue, uniformValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
-import { perSideStrokeWeight, uniformStrokeWeight } from '@repo/paint';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import { serializeNodeToSvg } from '../../src/svg-export/serialize';
+
 
 describe('serializeNodeToSvg — per-side stroke', () => {
   it('emits a filled even-odd border <path> for a per-side stroke, not a scalar stroke-width', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
-      cornerRadius: { cornerRadius: 8 },
+      cornerRadius: { cornerRadius: uniformValue(8) },
       fills: { fills: [] },
       strokes: {
         strokes: [
           {
             paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
-            weight: perSideStrokeWeight({ top: 10, right: 2, bottom: 4, left: 6 }),
+            weight: perSideValue({ top: 10, right: 2, bottom: 4, left: 6 }),
             opacity: 1,
             position: 'outside',
             visible: true,
@@ -43,7 +44,7 @@ describe('serializeNodeToSvg — per-side stroke', () => {
         strokes: [
           {
             paint: { type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } },
-            weight: uniformStrokeWeight(3),
+            weight: uniformValue(3),
             opacity: 1,
             position: 'center',
             visible: true,

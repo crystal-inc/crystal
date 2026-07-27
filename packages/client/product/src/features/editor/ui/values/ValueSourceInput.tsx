@@ -12,6 +12,8 @@ import { extractPartialRef } from '@/features/editor/core/values/autocomplete/ex
 export const MAX_AUTOCOMPLETE_SUGGESTIONS = 5;
 
 interface ValueSourceInputProps {
+  /** Native input id used by an external label. */
+  id?: string;
   /** Current text value of the input */
   text: string;
   /** Called on every keystroke */
@@ -52,6 +54,7 @@ interface ValueSourceInputProps {
  * When the value contains references or expressions, a hint shows the resolved result.
  */
 export function ValueSourceInput({
+  id,
   text,
   onTextChange,
   onCommit,
@@ -167,6 +170,7 @@ export function ValueSourceInput({
   return (
     <div className={cn('relative', containerClassName)}>
       <input
+        id={id}
         ref={(el) => {
           inputRef.current = el;
           setInputEl(el);

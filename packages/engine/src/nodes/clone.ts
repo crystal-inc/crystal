@@ -1,6 +1,6 @@
 import type { BaseNode, NodeComponents } from './types';
 import type { Paint } from '@repo/paint';
-import { cloneStrokeWeight } from '@repo/paint';
+import { cloneCornerValue, cloneSideValue } from '@repo/shared';
 import { cloneTextDocFragment } from './text/textDocFragment';
 
 export function clonePaint(paint: Paint): Paint {
@@ -42,7 +42,7 @@ export function cloneNode(node: BaseNode): BaseNode {
         paint: clonePaint(s.paint),
         // Deep-copy the weight — a shared per-side `values` reference would let a
         // clone's edge edit leak into the source stroke (and vice versa).
-        weight: cloneStrokeWeight(s.weight),
+        weight: cloneSideValue(s.weight),
         // Copy the dash array by value — a shared reference would let a clone's
         // edits leak into the source stroke (and vice versa).
         ...(s.dashPattern ? { dashPattern: [...s.dashPattern] } : {}),
@@ -50,9 +50,8 @@ export function cloneNode(node: BaseNode): BaseNode {
     };
   }
   if (c.cornerRadius) {
-    const cr = c.cornerRadius.cornerRadius;
     components.cornerRadius = {
-      cornerRadius: Array.isArray(cr) ? ([...cr] as [number, number, number, number]) : cr,
+      cornerRadius: cloneCornerValue(c.cornerRadius.cornerRadius),
     };
   }
   if (c.cornerSmoothing) {

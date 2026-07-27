@@ -1,17 +1,28 @@
 // packages/renderer/src/render-core/RenderCoreCanvasEngine.ts
 import type { CanvasStateProvider } from '../types';
-import type { SharedEngineContext, EnginePlugin, TextEditingShim } from '../core/EnginePlugin';
+import type {
+  SharedEngineContext,
+  EnginePlugin,
+  TextEditingShim,
+} from '../core/EnginePlugin';
 import type { PresenceProvider } from '../core/PresenceProvider';
 import { readCanvasBackgroundGesture } from '../core/canvasBackgroundGesture';
 import { cssToRgb24 } from '@repo/paint';
-import { DirtyTracker, ALL_SENTINEL as ALL_NODES_SENTINEL } from '../core/DirtyTracker';
+import {
+  DirtyTracker,
+  ALL_SENTINEL as ALL_NODES_SENTINEL,
+} from '../core/DirtyTracker';
 import type { DirtyFlags } from '../types';
 import { RenderScheduler } from '../core/RenderScheduler';
 import { SystemLayer } from '../systems/SystemLayer';
 import { InteractionLayer } from '../interactions/InteractionLayer';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
+import { devTrace } from '@repo/shared';
 import { DeltaSerializerV2 } from './delta/DeltaSerializerV2';
-import { createPresenceModifierBridge, type PresenceModifierBridge } from './preview/PresenceModifierBridge';
+import {
+  createPresenceModifierBridge,
+  type PresenceModifierBridge,
+} from './preview/PresenceModifierBridge';
 import { effectiveBodyParentOffset } from './preview/effectiveBodyParentOffset';
 import { ChromeProducer } from './chrome/ChromeProducer';
 import {
@@ -27,11 +38,23 @@ import {
   type TsEngineTiming,
   type FrameMetricsSink,
 } from './readback/renderCoreFrameMetrics';
-import { createFontPushChannel, type FontPushChannel } from './channels/fontPushChannel';
-import { createAssetPushChannel, type AssetPushChannel } from './channels/assetPushChannel';
-import { applyDeltaWithRecovery, type DeltaRecoveryHost } from './delta/deltaApplyRecovery';
+import {
+  createFontPushChannel,
+  type FontPushChannel,
+} from './channels/fontPushChannel';
+import {
+  createAssetPushChannel,
+  type AssetPushChannel,
+} from './channels/assetPushChannel';
+import {
+  applyDeltaWithRecovery,
+  type DeltaRecoveryHost,
+} from './delta/deltaApplyRecovery';
 import { installTextLayoutSource } from './readback/installTextLayoutSource';
-import { installCanvasDensityWatcher, type CanvasDensityWatcher } from './canvasDensityWatcher';
+import {
+  installCanvasDensityWatcher,
+  type CanvasDensityWatcher,
+} from './canvasDensityWatcher';
 import { buildEngineContext } from './buildEngineContext';
 import { wireInputAndWakeSources } from './wireInputAndWakeSources';
 // Re-exported so consumers importing these from `RenderCoreCanvasEngine` (its
@@ -206,6 +229,8 @@ export class RenderCoreCanvasEngine {
    * last-good frame instead of degrading silently.
    */
   private reloadRequired = false;
+  /** Native IPC delta acknowledgements not yet settled. Empty on sync WASM. */
+  private readonly pendingDeltaApplications = new Set<Promise<void>>();
   /**
    * The engine state the `deltaApplyRecovery` ladder reaches back into (live
    * getters + the sticky-flag owner). The DECISION logic lives in that module;
@@ -218,7 +243,14 @@ export class RenderCoreCanvasEngine {
       this.needsBulk = true;
     },
     wake: () => this.markDirty(),
-    signalReloadRequired: (code, reason) => this.signalReloadRequired(code, reason),
+    trackPending: (promise) => {
+      const tracked = promise.finally(() => {
+        this.pendingDeltaApplications.delete(tracked);
+      });
+      this.pendingDeltaApplications.add(tracked);
+    },
+    signalReloadRequired: (code, reason) =>
+      this.signalReloadRequired(code, reason),
   };
 
   readonly systems = new SystemLayer();
@@ -394,7 +426,13 @@ export class RenderCoreCanvasEngine {
         const node = graph.getNode(id);
         if (!node) return undefined;
         const t = node.components.transform;
-        return { x: t.x, y: t.y, width: t.width, height: t.height, rotation: t.rotation };
+        return {
+          x: t.x,
+          y: t.y,
+          width: t.width,
+          height: t.height,
+          rotation: t.rotation,
+        };
       },
       // The world offset of the parent render-core's MIRROR draws the node under —
       // its EFFECTIVE (preview/reparent) parent, matching DeltaSerializerV2's overlay
@@ -407,7 +445,21 @@ export class RenderCoreCanvasEngine {
   }
 
   private onPointerDown = (e: PointerEvent): void => {
+    devTrace('pointer.raw-down', () => ({
+      pointerId: e.pointerId,
+      pointerType: e.pointerType,
+      clientX: e.clientX,
+      clientY: e.clientY,
+      button: e.button,
+      buttons: e.buttons,
+      isPrimary: e.isPrimary,
+      hadCapture: this.canvas!.hasPointerCapture(e.pointerId),
+    }));
     this.canvas!.setPointerCapture(e.pointerId);
+    devTrace('pointer.capture-set', () => ({
+      pointerId: e.pointerId,
+      hasCapture: this.canvas!.hasPointerCapture(e.pointerId),
+    }));
     this.interactions.route(e, this.canvas!);
   };
 
@@ -416,10 +468,23 @@ export class RenderCoreCanvasEngine {
   };
 
   private onPointerUp = (e: PointerEvent): void => {
+    devTrace('pointer.raw-up', () => ({
+      eventType: e.type,
+      pointerId: e.pointerId,
+      clientX: e.clientX,
+      clientY: e.clientY,
+      button: e.button,
+      buttons: e.buttons,
+      hadCapture: this.canvas!.hasPointerCapture(e.pointerId),
+    }));
     this.interactions.route(e, this.canvas!);
     const canvas = this.canvas!;
     if (canvas.hasPointerCapture(e.pointerId)) {
       canvas.releasePointerCapture(e.pointerId);
+      devTrace('pointer.capture-released', () => ({
+        pointerId: e.pointerId,
+        hasCapture: canvas.hasPointerCapture(e.pointerId),
+      }));
     }
   };
 
@@ -438,7 +503,10 @@ export class RenderCoreCanvasEngine {
     }
     // Keep looping while the tracker has pending work OR the core's last render
     // was timesliced (Partial) and still needs draining.
-    if (this.scheduler.shouldKeepLooping(this.dirtyTracker.hasPending()) || this.corePartialPending) {
+    if (
+      this.scheduler.shouldKeepLooping(this.dirtyTracker.hasPending()) ||
+      this.corePartialPending
+    ) {
       this.rafId = requestAnimationFrame(this.tick);
     } else {
       this.rafId = null;
@@ -464,7 +532,8 @@ export class RenderCoreCanvasEngine {
    * chrome → presence → background → `core.render`.
    */
   private renderFrame(): void {
-    if (!this.dirtyTracker || !this.context || !this.core || !this.serializer) return;
+    if (!this.dirtyTracker || !this.context || !this.core || !this.serializer)
+      return;
     const core = this.core;
 
     // While the WebGL context is lost, render() is a silent no-op — skip the
@@ -501,7 +570,10 @@ export class RenderCoreCanvasEngine {
     }
     const dirty = this.dirtyTracker.flush();
 
-    const shouldRun = this.scheduler.shouldRun(dirty.isEmpty, this.dirtyTracker.hasPending());
+    const shouldRun = this.scheduler.shouldRun(
+      dirty.isEmpty,
+      this.dirtyTracker.hasPending(),
+    );
     this.scheduler.consumeRender();
 
     if (!shouldRun && !this.corePartialPending) return;
@@ -545,7 +617,7 @@ export class RenderCoreCanvasEngine {
    * Register (or clear with `null`) the DEV-tools per-frame metrics sink. While a
    * sink is set, each live `renderFrame` reads render-core's last-frame snapshot
    * and calls the sink with it plus the sample timestamp + rAF inter-frame delta.
-   * No-op / zero-cost when cleared. The host (apps/web) wires the profiler overlay
+   * No-op / zero-cost when cleared. The client product wires the profiler overlay
    * through this — the renderer package never imports the overlay.
    */
   public setFrameMetricsSink(sink: FrameMetricsSink | null): void {
@@ -561,7 +633,7 @@ export class RenderCoreCanvasEngine {
    * that field's doc), the moment the recovery ladder confirms a deployment
    * skew. The renderer package never triggers browser navigation itself
    * (`RenderCoreCanvasEngine` has no DOM-reload side effect anywhere in it) —
-   * the host (apps/web) decides how to act: show a "please reload" banner,
+   * the client product decides how to act: show a "please reload" banner,
    * auto-reload after a delay, whatever fits the product. If no sink is
    * registered when the skew is detected, the engine still stops pushing
    * deltas (the hard stop is unconditional); only the NOTIFICATION is optional.
@@ -582,7 +654,10 @@ export class RenderCoreCanvasEngine {
     if (!read || !this.core) return;
     const snapshot = read.call(this.core);
     const timestampMs = performance.now();
-    const deltaMs = this.lastMetricsTimestamp > 0 ? timestampMs - this.lastMetricsTimestamp : 0;
+    const deltaMs =
+      this.lastMetricsTimestamp > 0
+        ? timestampMs - this.lastMetricsTimestamp
+        : 0;
     this.lastMetricsTimestamp = timestampMs;
     sink({ snapshot, timestampMs, deltaMs, tsEngine: this.lastTsEngineTiming });
   }
@@ -647,7 +722,8 @@ export class RenderCoreCanvasEngine {
           serializer.serializeIncremental(changedNodeIds),
           false,
         );
-        if (status !== DELTA_APPLY_OK && !this.reloadRequired) this.needsBulk = true;
+        if (status !== DELTA_APPLY_OK && !this.reloadRequired)
+          this.needsBulk = true;
       }
     }
     const t1 = mark();
@@ -683,9 +759,17 @@ export class RenderCoreCanvasEngine {
     // previews use, so the background previews live and commits once on release.
     const theme = this.context.state.getTheme();
     const bgOverride = readCanvasBackgroundGesture(this.context.presence);
-    const background = bgOverride ? cssToRgb24(bgOverride.color) : theme.background;
-    const backgroundPattern = bgOverride ? bgOverride.pattern : theme.backgroundPattern;
-    core.setBackground(background, theme.dotColor, backgroundPattern === 'plain' ? 1 : 0);
+    const background = bgOverride
+      ? cssToRgb24(bgOverride.color)
+      : theme.background;
+    const backgroundPattern = bgOverride
+      ? bgOverride.pattern
+      : theme.backgroundPattern;
+    core.setBackground(
+      background,
+      theme.dotColor,
+      backgroundPattern === 'plain' ? 1 : 0,
+    );
     const t5 = mark();
 
     // Capture the per-stage TS-engine timing for the profiler's frame-budget
@@ -702,7 +786,8 @@ export class RenderCoreCanvasEngine {
         chromeMs,
         presenceMs,
         backgroundMs,
-        totalMs: serializeMs + viewportMs + chromeMs + presenceMs + backgroundMs,
+        totalMs:
+          serializeMs + viewportMs + chromeMs + presenceMs + backgroundMs,
       };
     }
 
@@ -767,6 +852,41 @@ export class RenderCoreCanvasEngine {
     return false;
   }
 
+  /**
+   * Drain the visible frame and wait for every native `applyDeltas` IPC
+   * acknowledgement produced by that drain. A late rejection arms a bulk;
+   * drive once more so success means the acknowledged host state matches the
+   * current scene rather than merely accepting the optimistic TS frame.
+   */
+  public async settleToFullApplied(
+    maxFrames: number = SETTLE_MAX_FRAMES,
+  ): Promise<boolean> {
+    for (let pass = 0; pass < 3; pass += 1) {
+      const drained = this.settleToFull(maxFrames);
+      await this.awaitPendingDeltaApplications();
+      if (this.destroyed || this.reloadRequired) return false;
+      if (this.needsBulk) continue;
+      return drained;
+    }
+    return false;
+  }
+
+  /** Freeze input and wait for all interaction work started before reset. */
+  public beginReset(): Promise<void> {
+    return this.interactions.beginReset();
+  }
+
+  /** Re-enable input after the app-side reset transaction has settled. */
+  public endReset(): void {
+    this.interactions.endReset();
+  }
+
+  private async awaitPendingDeltaApplications(): Promise<void> {
+    while (this.pendingDeltaApplications.size > 0) {
+      await Promise.allSettled([...this.pendingDeltaApplications]);
+    }
+  }
+
   /** Push the camera into render-core from the current viewport + canvas size. */
   pushViewport(): void {
     if (!this.core || !this.canvas || !this.context) return;
@@ -800,7 +920,14 @@ export class RenderCoreCanvasEngine {
     if (!this.core || !this.canvas) return;
     const worldTx = scale > 0 ? x / scale : 0;
     const worldTy = scale > 0 ? y / scale : 0;
-    this.core.setViewport(worldTx, worldTy, scale, this.canvas.width, this.canvas.height, this.dpr);
+    this.core.setViewport(
+      worldTx,
+      worldTy,
+      scale,
+      this.canvas.width,
+      this.canvas.height,
+      this.dpr,
+    );
   }
 
   public getLocalScene(): LocalScene | null {
@@ -816,10 +943,10 @@ export class RenderCoreCanvasEngine {
    * degrades to `null` after `destroy` (the serializer is cleared). A
    * user-initiated ONE-SHOT read (an Export click), never per-frame.
    *
-   * The host (apps/web) registers the returned channel into its module-level
+   * The client product registers the returned channel into its module-level
    * export seam (`setActiveExportChannel`) on init + clears it on destroy — the
    * same lifecycle as the text-layout read-back source, but pulled from OUTSIDE
-   * because that seam lives in apps/web (the renderer can't import it). REUSES
+   * because that seam lives in the product (the renderer can't import it). REUSES
    * {@link createRenderCoreExportChannel} verbatim — no re-implementation.
    *
    * Returns `null` when the handle didn't inject the export exports (an older
@@ -834,10 +961,12 @@ export class RenderCoreCanvasEngine {
     // identical on the wasm and native hosts.
     const idResolver = (id: string) => this.serializer?.internedId(id);
     const syncExports = this.core?.rasterExport;
-    if (syncExports) return createRenderCoreExportChannel(syncExports, idResolver);
+    if (syncExports)
+      return createRenderCoreExportChannel(syncExports, idResolver);
     // Native (Tauri/Metal) host: no shared heap → an async `export_node` IPC channel.
     const asyncExport = this.core?.asyncRasterExport;
-    if (asyncExport) return createAsyncRenderCoreExportChannel(asyncExport, idResolver);
+    if (asyncExport)
+      return createAsyncRenderCoreExportChannel(asyncExport, idResolver);
     return null;
   }
 

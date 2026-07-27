@@ -189,7 +189,7 @@ describe('mutation boundary architecture invariant', () => {
   });
 
   it('opens a labeled action via the stack-item-meta mechanism only from sanctioned callers', () => {
-    // `atomicWithStackItemMeta` / its apps/web wrapper `atomicWithPreSelectionSnapshot`
+    // `atomicWithStackItemMeta` / the product wrapper `atomicWithPreSelectionSnapshot`
     // are the ONE sanctioned labeled-action mechanism variant beside
     // `WorkspaceActionRunner`: the selection sidecar's editing-exit needs a
     // pre-write stack-item-meta stamp the runner does not expose. They open a
@@ -201,8 +201,8 @@ describe('mutation boundary architecture invariant', () => {
       (e) => /\b(atomicWithStackItemMeta|atomicWithPreSelectionSnapshot)\s*\(/.test(e.code),
       [
         'packages/workspace/src/atomic/',
-        'apps/web/src/features/editor/core/workspace/atomicWithPreSelectionSnapshot.ts',
-        'apps/web/src/features/editor/core/stores/editing.ts',
+        'packages/client/product/src/features/editor/core/workspace/atomicWithPreSelectionSnapshot.ts',
+        'packages/client/product/src/features/editor/core/stores/editing.ts',
       ],
     );
     expect(found).toEqual([]);

@@ -54,7 +54,10 @@ export type RendererHost =
   | { kind: 'wasm' }
   | {
       kind: 'native';
-      createHost(options: { onHostDead(reason: string): void }): NativeRenderCoreHost;
+      createHost(options: {
+        onReady(): void;
+        onHostDead(reason: string): void;
+      }): NativeRenderCoreHost;
     };
 
 export interface ClientHost {

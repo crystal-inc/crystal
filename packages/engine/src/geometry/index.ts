@@ -1,5 +1,12 @@
 export * from './types';
 export { DEFAULT_VIEWPORT } from './defaults';
+export {
+  IDENTITY_AFFINE,
+  nodeLocalAffine,
+  nodeWorldAffine,
+  mapAffinePoint,
+  type Affine2D,
+} from './affine';
 export { getWorldTransform, getParentWorldOffset } from './worldTransform';
 export { WorldTransformCache } from './WorldTransformCache';
 export {
@@ -15,7 +22,7 @@ export {
   getUnionWorldBounds,
   marqueeOverlapsOutline,
 } from './bounds';
-export { screenToWorld, screenDistanceToWorld } from './coordinates';
+export { screenToWorld, worldToScreen, screenDistanceToWorld } from './coordinates';
 export {
   computeCombinedBounds,
   boundsFromPoints,
@@ -45,6 +52,12 @@ export {
   zoomViewportToPoint,
 } from './zoom';
 export { SpatialIndex } from './SpatialIndex';
+export {
+  pathEditVerticesWorld,
+  type WorldPoint,
+  type PathEditVertexWorld,
+  type PathEditWorldFrame,
+} from './pathEditGeometry';
 export {
   roundedRectContour,
   borderRegion,

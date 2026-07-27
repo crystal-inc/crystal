@@ -1,8 +1,8 @@
+import { uniformValue } from '@repo/shared';
 import { describe, expect, it } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import type { BaseNode } from '@repo/engine/nodes';
 import { createNode } from '@repo/engine/nodes';
-import { uniformStrokeWeight } from '@repo/paint';
 import { planCompositeBindings } from '@/features/editor/core/operations/values/composite';
 
 /**
@@ -69,7 +69,7 @@ describe('planCompositeBindings — border', () => {
           {
             referenceId: 'stroke-A',
             paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-            weight: uniformStrokeWeight(1),
+            weight: uniformValue(1),
             opacity: 1,
             position: 'center',
             visible: true,
@@ -103,7 +103,7 @@ describe('planCompositeBindings — border', () => {
         strokes: [
           {
             paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-            weight: uniformStrokeWeight(1),
+            weight: uniformValue(1),
             opacity: 1,
             position: 'center',
             visible: true,

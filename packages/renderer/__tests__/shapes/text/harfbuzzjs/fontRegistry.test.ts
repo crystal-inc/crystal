@@ -13,13 +13,13 @@ let fontFaceCtor: ReturnType<typeof vi.fn>;
 let documentFontsAdd: ReturnType<typeof vi.fn>;
 let documentFontsDelete: ReturnType<typeof vi.fn>;
 
-// Inter Variable TTF — canonical copy lives in apps/web/src/assets/fonts/.
+// Inter Variable TTF — canonical copy lives with the shared product assets.
 // Loaded once for tests that need a valid OpenType buffer (e.g. asserting
 // hb.Face reports a sensible upem). For pure registry-bookkeeping tests we
 // use short synthetic buffers since HarfBuzz constructors don't validate.
 const INTER_TTF_PATH = join(
   __dirname,
-  '../../../../../../apps/web/src/assets/fonts/InterVariable.ttf',
+  '../../../../../../packages/client/product/src/assets/fonts/InterVariable.ttf',
 );
 let interTtfBuffer: ArrayBuffer | null = null;
 function loadInterTtf(): ArrayBuffer {

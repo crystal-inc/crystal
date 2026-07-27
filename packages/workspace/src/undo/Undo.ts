@@ -83,7 +83,7 @@ type HistoryActionScheduler = (action: () => void) => Promise<void>;
 export class Undo {
   /**
    * Direct handle to the wrapped Y.UndoManager. Exposed so per-surface
-   * plugins (e.g. apps/web's `yUndoBridge` ProseMirror plugin) can attach
+   * plugins (e.g. the product's `yUndoBridge` ProseMirror plugin) can attach
    * their own `stack-item-added` / `stack-item-popped` listeners to stamp
    * surface-specific meta (PM relative cursor positions) onto the shared
    * stack items — without having to route through the more opinionated
@@ -92,7 +92,7 @@ export class Undo {
    *
    * Callers must NOT call `.destroy()` on this instance — the lifecycle is
    * owned by `WorkspaceDoc`. The PM `yUndoPlugin`'s built-in destroy logic
-   * is the reason `apps/web` runs a forked-down `yUndoBridge` instead of
+   * is the reason the product runs a forked-down `yUndoBridge` instead of
    * the upstream plugin.
    */
   readonly manager: Y.UndoManager;
@@ -216,6 +216,11 @@ export class Undo {
     // Yjs UndoManager.clear(clearUndoStack=true, clearRedoStack=true).
     // We want to clear ONLY redo — explicitly pass false for undo.
     this.manager.clear(false, true);
+  }
+
+  /** Drop all undo and redo entries. */
+  clear(): void {
+    this.manager.clear(true, true);
   }
 
   canUndo(): boolean {

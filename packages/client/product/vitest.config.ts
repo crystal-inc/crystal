@@ -4,6 +4,11 @@ import react from '@vitejs/plugin-react';
 
 const include = ['__tests__/**/*.test.{ts,tsx}'];
 const typesInclude = ['__tests__/**/*.types.test.ts'];
+// Every project sets its own `exclude`, which REPLACES vitest's default rather
+// than extending it — so the node_modules skip has to be restated. Without it
+// the symlinked workspace deps (`@repo/ui-kit`, `@repo/ai`) get collected and
+// their suites run here, under this package's setup files.
+const excludeVendor = ['**/node_modules/**', '**/dist/**'];
 const aliasResolve = {
   alias: {
     '@': resolve(__dirname, 'src'),
@@ -24,7 +29,12 @@ export default defineConfig({
           environment: 'node',
           testTimeout: 15_000,
           include,
-          exclude: ['**/*.dom.test.tsx', '**/*.types.test.ts'],
+          exclude: [
+            ...excludeVendor,
+            '**/*.dom.test.tsx',
+            '**/*.browser.test.ts',
+            '**/*.types.test.ts',
+          ],
           setupFiles: ['fake-indexeddb/auto'],
           typecheck: {
             enabled: true,
@@ -38,12 +48,28 @@ export default defineConfig({
         test: {
           name: 'dom',
           environment: 'jsdom',
-          include: ['**/*.dom.test.tsx'],
+          include: ['__tests__/**/*.dom.test.tsx'],
+          exclude: [...excludeVendor, '**/*.browser.test.ts'],
           setupFiles: [
             'fake-indexeddb/auto',
             './__tests__/_setup/localStorage.ts',
             './__tests__/_setup/clientHost.ts',
           ],
+        },
+      },
+      {
+        resolve: aliasResolve,
+        plugins: [react()],
+        test: {
+          name: 'accessibility-browser',
+          include: ['__tests__/**/*.browser.test.ts'],
+          exclude: excludeVendor,
+          browser: {
+            enabled: true,
+            provider: 'playwright',
+            headless: true,
+            instances: [{ browser: 'chromium' }],
+          },
         },
       },
     ],

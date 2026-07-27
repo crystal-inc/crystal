@@ -58,10 +58,11 @@ export class EyedropperHandler extends BaseInputHandler {
     document.addEventListener('keydown', this.escapeHandler);
   }
 
-  onPointerDown(event: PointerEvent, _canvas: HTMLCanvasElement): void {
-    // The sampler may be async (an IPC host); resolve it off the sync pointer
-    // handler. Nothing consumes the return value, so fire-and-forget is safe.
-    void this.pickAndApply(event.clientX, event.clientY);
+  onPointerDown(
+    event: PointerEvent,
+    _canvas: HTMLCanvasElement,
+  ): Promise<void> {
+    return this.pickAndApply(event.clientX, event.clientY);
   }
 
   private async pickAndApply(clientX: number, clientY: number): Promise<void> {

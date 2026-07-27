@@ -67,6 +67,16 @@ class LocalPresenceProvider implements PresenceProvider {
     return () => this.keyedSubscribers.delete(sub);
   }
 
+  clearLocal(): void {
+    const localKeys = [...(this.keyedData.get(LOCAL_USER_ID)?.keys() ?? [])];
+    this.localPresence = null;
+    this.keyedData.delete(LOCAL_USER_ID);
+    this.notify();
+    for (const key of localKeys) {
+      this.notifyKeyedSubscribers(LOCAL_USER_ID, key, null);
+    }
+  }
+
   private notifyKeyedSubscribers(userId: string, key: string, value: unknown): void {
     for (const sub of this.keyedSubscribers) {
       if (matchesPattern(sub.pattern, key)) {
@@ -98,4 +108,11 @@ class LocalPresenceProvider implements PresenceProvider {
   }
 }
 
-export const presenceProvider: PresenceProvider = new LocalPresenceProvider();
+const localPresenceProvider = new LocalPresenceProvider();
+
+export const presenceProvider: PresenceProvider = localPresenceProvider;
+
+/** Clear product-owned transient presence without replacing the provider. */
+export function clearLocalPresence(): void {
+  localPresenceProvider.clearLocal();
+}

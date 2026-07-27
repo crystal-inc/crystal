@@ -1,13 +1,17 @@
 import type { WorkspaceSurface, WorkspaceActions } from '@repo/workspace/surface';
 import { AtomicError, type WorkspaceDoc } from '@repo/workspace';
-import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
+import type { BaseNode, CornerRadius, NodeComponents } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import { createVariableId } from '@repo/engine/variables';
-import { generateId } from '@repo/shared';
+import {
+  generateId,
+  isUniformValue,
+  perCornerValue,
+  uniformValue,
+} from '@repo/shared';
 import {
   createColorStop,
   strokeScalarWidth,
-  uniformStrokeWeight,
   type Fill,
   type Paint,
   type Stroke,
@@ -96,9 +100,8 @@ function baseNodeToScalar(node: BaseNode): NonNullable<GlazeScalar> {
 function toGlazeCorner(node: BaseNode): GlazeCornerRadius | undefined {
   if (!hasComponent(node, 'cornerRadius')) return undefined;
   const c = node.components.cornerRadius.cornerRadius;
-  return typeof c === 'number'
-    ? { radius: c }
-    : { topLeft: c[0], topRight: c[1], bottomRight: c[2], bottomLeft: c[3] };
+  if (isUniformValue(c)) return { radius: c.value };
+  return { ...c.values };
 }
 
 function toGlazePaint(paint: Paint): GlazePaint {
@@ -165,7 +168,12 @@ function fromGlazeFill(fill: GlazeFill): Fill {
 
 function fromGlazeStroke(stroke: GlazeStroke): Stroke {
   const { width, ...rest } = stroke;
-  return { ...rest, paint: fromGlazePaint(stroke.paint), weight: uniformStrokeWeight(width) };
+  return { ...rest, paint: fromGlazePaint(stroke.paint), weight: uniformValue(width) };
+}
+
+function fromGlazeCorner(cornerRadius: GlazeCornerRadius): CornerRadius {
+  if ('radius' in cornerRadius) return uniformValue(cornerRadius.radius);
+  return perCornerValue({ ...cornerRadius });
 }
 
 function fromGlazeNodeComponents(
@@ -180,6 +188,9 @@ function fromGlazeNodeComponents(
     result.strokes = { strokes: (result.strokes as GlazeStroke[]).map(fromGlazeStroke) };
   }
   if (Array.isArray(result.effects)) result.effects = { effects: result.effects };
+  if (result.cornerRadius) {
+    result.cornerRadius = { cornerRadius: fromGlazeCorner(result.cornerRadius as GlazeCornerRadius) };
+  }
   return result as Partial<NodeComponents>;
 }
 
@@ -321,7 +332,12 @@ function createGlazeSurface(
         index: input.index,
       });
     },
-    updateComponent: (input) => getActions().updateComponent(input as UpdateComponentInput),
+    updateComponent: (input) => getActions().updateComponent(input.key === 'cornerRadius'
+      ? {
+          ...input,
+          patch: { cornerRadius: fromGlazeCorner(input.patch as GlazeCornerRadius) },
+        } as UpdateComponentInput
+      : input as UpdateComponentInput),
     moveNode: (input) => getActions().moveNode(input),
     updateNode: (input) => getActions().updateNode(input),
     groupNodes: async (input) => {

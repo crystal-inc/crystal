@@ -28,6 +28,7 @@ import { ChromeProducer } from '../../../src/render-core/chrome/ChromeProducer';
 import { FULL_DETAIL } from '../../../src/core/lod';
 import { CONTAINER_LABEL_COLOR_LIGHT, CONTAINER_LABEL_GAP_PX } from '../../../src/config';
 import { computeContainerLabelLayout } from '../../../src/rendering/helpers/containerLabelLayout';
+import { InteractionTaskScope } from '../../../src/interactions/InteractionTaskScope';
 
 interface Plugins {
   marquee?: MarqueeState | null;
@@ -91,6 +92,7 @@ function makeContext(plugins: Plugins = {}, opts: ContextOptions = {}): SharedEn
     worldTransformCache: new WorldTransformCache(),
     spatialIndex: new SpatialIndex(),
     localScene: new LocalScene(graph),
+    interactionTasks: new InteractionTaskScope(),
     lodFlags: opts.lodFlags ?? { ...FULL_DETAIL },
   };
 }

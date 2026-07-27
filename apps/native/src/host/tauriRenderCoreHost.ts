@@ -109,6 +109,8 @@ export type TauriInvoke = (cmd: string, args?: unknown) => Promise<unknown>;
 
 export interface TauriHostOptions {
   invoke: TauriInvoke;
+  /** Fired exactly once after the first acknowledged non-negative delta apply. */
+  onReady?: () => void;
   /** Called once when IPC hard-fails so the product can surface a fatal renderer state. */
   onHostDead?: (reason: string) => void;
 }
@@ -160,10 +162,11 @@ const ZERO_FRAME_METRICS: FrameMetricsSnapshot = parseFrameMetrics(new ArrayBuff
 export function createTauriRenderCoreHost(
   opts: TauriHostOptions,
 ): NativeRenderCoreHost {
-  const { invoke, onHostDead } = opts;
+  const { invoke, onReady, onHostDead } = opts;
 
   let dead = false;
   let disposed = false;
+  let ready = false;
   const hostClosed = Symbol('host closed');
 
   // Tauri dispatches async commands independently; Rust blocking-pool scheduling
@@ -262,7 +265,15 @@ export function createTauriRenderCoreHost(
       if (dead) return 0;
       invalidateCaches();
       return orderedInvoke('apply_deltas', new Uint8Array(buf)).then(
-        (r) => (isHostAlive() ? Number(r) : 0),
+        (r) => {
+          if (!isHostAlive()) return 0;
+          const status = Number(r);
+          if (status >= 0 && !ready) {
+            ready = true;
+            onReady?.();
+          }
+          return status;
+        },
         (err) => {
           if (err === hostClosed) return 0;
           latchDead(`apply_deltas: ${errMessage(err)}`);

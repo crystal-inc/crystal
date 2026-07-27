@@ -13,13 +13,14 @@
  * `applyVariable`; this helper only describes the click-without-context
  * default.
  */
+import { uniformValue } from '@repo/shared';
 import { describe, expect, it } from 'vitest';
-import { uniformStrokeWeight } from '@repo/paint';
 import { defaultTargetsForVariable } from '../../src/variables/apply';
 import { createNode } from '../../src/nodes/factory';
 
+
 const FILL = { paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, opacity: 1, visible: true, blendMode: 'normal' } as const;
-const STROKE = { paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, weight: uniformStrokeWeight(1), opacity: 1, visible: true, blendMode: 'normal', position: 'center' } as const;
+const STROKE = { paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, weight: uniformValue(1), opacity: 1, visible: true, blendMode: 'normal', position: 'center' } as const;
 
 describe('defaultTargetsForVariable', () => {
   it('sizing fans out to width AND height', () => {
@@ -33,7 +34,7 @@ describe('defaultTargetsForVariable', () => {
 
   it('borderRadius defaults to a single "all" target', () => {
     const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
-    rect.components.cornerRadius = { cornerRadius: 0 };
+    rect.components.cornerRadius = { cornerRadius: uniformValue(0) };
     const targets = defaultTargetsForVariable(rect, 'borderRadius');
     expect(targets).toEqual([{ kind: 'cornerRadius', field: 'all' }]);
   });

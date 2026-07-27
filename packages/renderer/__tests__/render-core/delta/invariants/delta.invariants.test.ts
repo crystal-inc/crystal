@@ -19,6 +19,7 @@ import { describe, it, expect } from 'vitest';
 import fc from 'fast-check';
 
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
+import { cornersToTuple, expandCornerValue } from '@repo/shared';
 import { cropTransformIsIdentity } from '@repo/engine/nodes';
 import {
   IMAGE_ADJUSTMENT_ORDER,
@@ -324,12 +325,9 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
         : BLEND_MODES[a.blendMode];
 
     const corner = node.components.cornerRadius?.cornerRadius;
-    const cornerRadius: [number, number, number, number] =
-      corner === undefined
-        ? [0, 0, 0, 0]
-        : typeof corner === 'number'
-          ? [corner, corner, corner, corner]
-          : [corner[0], corner[1], corner[2], corner[3]];
+    const cornerRadius: [number, number, number, number] = corner === undefined
+      ? [0, 0, 0, 0]
+      : cornersToTuple(expandCornerValue(corner));
 
     const shape: DecodedShapeV2 = {
       id: internId,
