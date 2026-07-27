@@ -204,7 +204,7 @@ test("config and runtime share the same canonical frozen target", () => {
 test("base WDIO config pins serial execution, artifacts, and renderer baselines", () => {
   const execution = testExecution(WEB_TARGET);
   const editorSpecs = resolveSpecSelection(
-    { kind: "suite", name: "editor" },
+    { kind: "suites", names: ["editor"] },
     WEB_TARGET,
   );
   const config = createWdioConfig(
@@ -251,7 +251,7 @@ test("base WDIO config pins serial execution, artifacts, and renderer baselines"
 
 test("low-level WDIO config defaults to every profile-eligible selected spec", () => {
   const creationSpecs = resolveSpecSelection(
-    { kind: "suite", name: "creation" },
+    { kind: "suites", names: ["creation"] },
     MACOS_TARGET,
   ).filter((spec) =>
     isSpecProfileEligible(MACOS_TARGET, MACOS_MAC2_PROFILE, spec),
@@ -269,7 +269,7 @@ test("low-level WDIO config defaults to every profile-eligible selected spec", (
 
 test("owned WDIO creation belongs to one resettable Embedded group", () => {
   const creationSpecs = resolveSpecSelection(
-    { kind: "suite", name: "creation" },
+    { kind: "suites", names: ["creation"] },
     MACOS_TARGET,
   );
   const config = createWdioConfig(

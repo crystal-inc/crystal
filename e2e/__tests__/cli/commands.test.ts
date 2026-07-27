@@ -8,6 +8,7 @@ import {
   requireE2EArtifact,
   requireNpmExecPath,
   type ChildCommand,
+  type E2ECommandPlan,
 } from "../../cli/commands.ts";
 import { e2eRoot, repoRoot } from "../../config/createWdioConfig.ts";
 import {
@@ -31,10 +32,22 @@ function fileSystemError(code: "ENOENT" | "ENOTDIR") {
   return Object.assign(new Error(`filesystem ${code}`), { code });
 }
 
-function compile(target: "web" | "macos", args: readonly string[] = []) {
-  return compileE2ECommandPlan(parseE2ECliOptions(target, args), {
+async function compile(target: "web" | "macos", args: readonly string[] = []) {
+  return compileE2ECommandPlan(await parseE2ECliOptions(target, args), {
     env: { npm_execpath: NPM_EXEC_PATH },
   });
+}
+
+function withoutInternalEnvironment(command: ChildCommand): ChildCommand {
+  const { env: _env, ...publicCommand } = command;
+  return publicCommand;
+}
+
+function publicCommandSurface(plan: E2ECommandPlan): E2ECommandPlan {
+  return {
+    ...(plan.build === undefined ? {} : { build: plan.build }),
+    runners: plan.runners.map(withoutInternalEnvironment),
+  };
 }
 
 function expectedBuild(target: "web" | "macos"): ChildCommand {
@@ -71,47 +84,51 @@ function expectedRunner(
   };
 }
 
-test("web default compiles one build and one full-suite WDIO runner", () => {
-  assert.deepEqual(compile("web"), {
+test("web default compiles one build and one full-suite WDIO runner", async () => {
+  assert.deepEqual(publicCommandSurface(await compile("web")), {
     build: expectedBuild("web"),
-    runners: [
-      expectedRunner("web-chromium", "web.ts", ["--suite", "full"], "owned"),
-    ],
+    runners: [expectedRunner("web-chromium", "web.ts", [], "owned")],
   });
 });
 
-test("macOS creation compiles one build and only the non-empty Embedded partition", () => {
-  assert.deepEqual(compile("macos", ["--suite", "creation"]), {
-    build: expectedBuild("macos"),
-    runners: [
-      expectedRunner(
-        "macos-embedded",
-        "macosEmbedded.ts",
-        ["--suite", "creation"],
-        "owned",
-      ),
-    ],
-  });
+test("macOS creation compiles one build and only the non-empty Embedded partition", async () => {
+  assert.deepEqual(
+    publicCommandSurface(await compile("macos", ["--suite", "creation"])),
+    {
+      build: expectedBuild("macos"),
+      runners: [
+        expectedRunner("macos-embedded", "macosEmbedded.ts", [], "owned"),
+      ],
+    },
+  );
 });
 
-test("orchestration metadata retains every ordered profile and pairs empty partitions with no command", () => {
-  const options = parseE2ECliOptions("macos", ["--suite", "creation"]);
+test("orchestration metadata retains every ordered profile and pairs empty partitions with no command", async () => {
+  const options = await parseE2ECliOptions("macos", ["--suite", "creation"]);
   const plan = compileE2EOrchestrationPlan(options, {
     env: { npm_execpath: NPM_EXEC_PATH },
   });
 
-  assert.deepEqual(plan.profiles, [
-    {
-      profileId: "macos-embedded",
-      command: expectedRunner(
-        "macos-embedded",
-        "macosEmbedded.ts",
-        ["--suite", "creation"],
-        "owned",
-      ),
-    },
-    { profileId: "macos-mac2" },
-  ]);
+  assert.deepEqual(
+    plan.profiles.map(({ profileId, command }) => ({
+      profileId,
+      ...(command === undefined
+        ? {}
+        : { command: withoutInternalEnvironment(command) }),
+    })),
+    [
+      {
+        profileId: "macos-embedded",
+        command: expectedRunner(
+          "macos-embedded",
+          "macosEmbedded.ts",
+          [],
+          "owned",
+        ),
+      },
+      { profileId: "macos-mac2" },
+    ],
+  );
   assert.deepEqual(
     plan.runners,
     plan.profiles.flatMap(({ command }) =>
@@ -120,69 +137,65 @@ test("orchestration metadata retains every ordered profile and pairs empty parti
   );
 });
 
-test("macOS full compiles Embedded before Mac2", () => {
-  const plan = compile("macos");
+test("macOS full compiles Embedded before Mac2", async () => {
+  const plan = await compile("macos");
 
   assert.deepEqual(plan.build, expectedBuild("macos"));
-  assert.deepEqual(plan.runners, [
-    expectedRunner(
-      "macos-embedded",
-      "macosEmbedded.ts",
-      ["--suite", "full"],
-      "owned",
-    ),
-    expectedRunner("macos-mac2", "macos.ts", ["--suite", "full"], "owned"),
+  assert.deepEqual(plan.runners.map(withoutInternalEnvironment), [
+    expectedRunner("macos-embedded", "macosEmbedded.ts", [], "owned"),
+    expectedRunner("macos-mac2", "macos.ts", [], "owned"),
   ]);
 });
 
-test("a forced Mac2 selection compiles exactly one eligible-scope runner", () => {
-  assert.deepEqual(compile("macos", ["--profile", "mac2"]), {
-    build: expectedBuild("macos"),
-    runners: [
-      expectedRunner("macos-mac2", "macos.ts", ["--suite", "full"], "eligible"),
-    ],
-  });
+test("a forced Mac2 selection compiles exactly one eligible-scope runner", async () => {
+  assert.deepEqual(
+    publicCommandSurface(await compile("macos", ["--profile", "mac2"])),
+    {
+      build: expectedBuild("macos"),
+      runners: [expectedRunner("macos-mac2", "macos.ts", [], "eligible")],
+    },
+  );
 });
 
-test("spec and grep selections become safe WDIO argv entries", () => {
-  const plan = compile("web", [
+test("spec and grep selections become safe WDIO argv entries", async () => {
+  const plan = await compile("web", [
     "--spec",
     "specs/editor/selection.e2e.ts",
     "--grep",
     "selects with keyboard",
   ]);
 
-  assert.deepEqual(plan.runners, [
+  assert.deepEqual(plan.runners.map(withoutInternalEnvironment), [
     expectedRunner(
       "web-chromium",
       "web.ts",
-      [
-        "--spec",
-        "specs/editor/selection.e2e.ts",
-        "--mochaOpts.grep",
-        "selects with keyboard",
-      ],
+      ["--mochaOpts.grep", "selects with keyboard"],
       "owned",
     ),
   ]);
 });
 
-test("--no-build omits only the build command", () => {
-  const ordinary = compile("macos", ["--suite", "creation"]);
-  const withoutBuild = compile("macos", ["--suite", "creation", "--no-build"]);
+test("--no-build omits only the build command", async () => {
+  const ordinary = await compile("macos", ["--suite", "creation"]);
+  const withoutBuild = await compile("macos", [
+    "--suite",
+    "creation",
+    "--no-build",
+  ]);
 
   assert.equal(withoutBuild.build, undefined);
   assert.deepEqual(withoutBuild.runners, ordinary.runners);
 });
 
-test("builds invoke pnpm.cjs through Node and require npm_execpath", () => {
+test("builds invoke pnpm.cjs through Node and require npm_execpath", async () => {
   assert.equal(
     requireNpmExecPath({ npm_execpath: NPM_EXEC_PATH }),
     NPM_EXEC_PATH,
   );
+  const options = await parseE2ECliOptions("web", []);
   assert.throws(
     () =>
-      compileE2ECommandPlan(parseE2ECliOptions("web", []), {
+      compileE2ECommandPlan(options, {
         env: {},
       }),
     /npm_execpath.*pnpm/i,

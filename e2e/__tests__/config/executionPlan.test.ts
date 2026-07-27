@@ -12,6 +12,7 @@ import {
   e2eSpec,
   executionForSpec,
   resolveSpecSelection,
+  type SpecSelection,
 } from "../../config/suites.ts";
 import {
   MACOS_EMBEDDED_PROFILE,
@@ -20,14 +21,7 @@ import {
 } from "../../harness/core/runtime/automationProfile.ts";
 import { MACOS_TARGET } from "../../harness/core/runtime/target.ts";
 
-function automaticPlan(
-  selection:
-    | Readonly<{
-        kind: "suite";
-        name: "creation" | "full" | "macos-shell" | "renderer";
-      }>
-    | Readonly<{ kind: "spec"; path: string }>,
-): TargetExecutionPlan {
+function automaticPlan(selection: SpecSelection): TargetExecutionPlan {
   return createTargetExecutionPlan({
     target: MACOS_TARGET,
     concreteSpecs: resolveSpecSelection(selection, MACOS_TARGET),
@@ -59,10 +53,10 @@ test("automatic ownership prefers Embedded for shared editor specs", () => {
 test("renderer and macOS shell specs belong to Mac2", () => {
   for (const suite of ["renderer", "macos-shell"] as const) {
     const candidates = resolveSpecSelection(
-      { kind: "suite", name: suite },
+      { kind: "suites", names: [suite] },
       MACOS_TARGET,
     );
-    const plan = automaticPlan({ kind: "suite", name: suite });
+    const plan = automaticPlan({ kind: "suites", names: [suite] });
 
     assert.deepEqual(
       partition(plan, MACOS_EMBEDDED_PROFILE.id).concreteSpecs,
@@ -146,10 +140,10 @@ test("forcing native-pointer gates to Mac2 fails on the first unsupported spec",
 
 test("every full-suite candidate appears in exactly one automatic partition", () => {
   const candidates = resolveSpecSelection(
-    { kind: "suite", name: "full" },
+    { kind: "suites", names: ["full"] },
     MACOS_TARGET,
   );
-  const plan = automaticPlan({ kind: "suite", name: "full" });
+  const plan = automaticPlan({ kind: "suites", names: ["full"] });
   const assigned = plan.partitions.flatMap(
     (candidate) => candidate.concreteSpecs,
   );
@@ -160,10 +154,13 @@ test("every full-suite candidate appears in exactly one automatic partition", ()
 
 test("creation retains one nested resettable group under Embedded", () => {
   const candidates = resolveSpecSelection(
-    { kind: "suite", name: "creation" },
+    { kind: "suites", names: ["creation"] },
     MACOS_TARGET,
   );
-  const plan = automaticPlan({ kind: "suite", name: "creation" });
+  const plan = automaticPlan({
+    kind: "suites",
+    names: ["creation"],
+  });
 
   assert.deepEqual(partition(plan, MACOS_EMBEDDED_PROFILE.id).specs, [
     candidates.map((spec) => e2eSpec(spec)),
@@ -172,7 +169,7 @@ test("creation retains one nested resettable group under Embedded", () => {
 });
 
 test("isolated specs remain standalone WDIO entries", () => {
-  const plan = automaticPlan({ kind: "suite", name: "full" });
+  const plan = automaticPlan({ kind: "suites", names: ["full"] });
 
   for (const spec of ISOLATED_SPECS) {
     const owner = plan.partitions.find((candidate) =>
@@ -191,7 +188,7 @@ test("isolated specs remain standalone WDIO entries", () => {
 });
 
 test("a mixed full plan preserves every resettable group and isolated entry exactly once", () => {
-  const plan = automaticPlan({ kind: "suite", name: "full" });
+  const plan = automaticPlan({ kind: "suites", names: ["full"] });
 
   for (const candidate of plan.partitions) {
     assert.ok(

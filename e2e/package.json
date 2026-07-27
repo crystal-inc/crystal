@@ -14,6 +14,7 @@
     "run:macos:mac2": "wdio run config/targets/macos.ts"
   },
   "devDependencies": {
+    "@clack/core": "1.4.3",
     "@types/mocha": "10.0.10",
     "@types/node": "^24.12.0",
     "@wdio/appium-service": "9.29.1",
@@ -26,6 +27,7 @@
     "@wdio/tauri-service": "1.2.0",
     "@wdio/types": "9.29.1",
     "@wdio/visual-service": "10.0.1",
+    "citty": "0.2.2",
     "fast-png": "8.0.0",
     "pixelmatch": "7.2.0",
     "tsx": "catalog:",

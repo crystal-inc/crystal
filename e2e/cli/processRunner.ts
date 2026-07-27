@@ -42,6 +42,7 @@ export interface SpawnInvocationOptions {
   readonly cwd: string;
   readonly stdio: "inherit";
   readonly shell: false;
+  readonly env: NodeJS.ProcessEnv;
 }
 
 export interface SpawnChild {
@@ -75,6 +76,7 @@ class SpawnProcessExecutor implements ProcessExecutor {
       cwd: command.cwd,
       stdio: "inherit",
       shell: false,
+      env: { ...process.env, ...command.env },
     });
     this.activeChild = child;
 

@@ -5,7 +5,16 @@ import {
   requireE2EArtifact,
   type E2EOrchestrationPlan,
 } from "./commands.ts";
-import { parseE2ECliOptions, type E2ECliOptions } from "./options.ts";
+import { renderE2EHelp } from "./definition.ts";
+import {
+  parseE2ECliOptions,
+  type E2ECliOptions,
+  type SuiteSelector,
+} from "./options.ts";
+import {
+  selectSuitesInteractively,
+  SuitePromptCancelledError,
+} from "./suitePrompt.ts";
 import {
   createProcessExecutor,
   runE2EProcessPlan,
@@ -29,6 +38,7 @@ export interface MainRuntime {
   readonly stdout?: TextWriter;
   readonly stderr?: TextWriter;
   readonly processState?: ProcessState;
+  readonly selectSuites?: SuiteSelector;
 }
 
 function errorMessage(error: unknown): string {
@@ -61,10 +71,18 @@ export async function runMain(
     stdout = process.stdout,
     stderr = process.stderr,
     processState = process,
+    selectSuites = selectSuitesInteractively,
   }: MainRuntime = {},
 ): Promise<number> {
   try {
-    const options = parseE2ECliOptions(target, argv);
+    if (argv.includes("--help") || argv.includes("-h")) {
+      stdout.write(await renderE2EHelp(target));
+      processState.exitCode = 0;
+      return 0;
+    }
+    const options = await parseE2ECliOptions(target, argv, {
+      ...(selectSuites === undefined ? {} : { selectSuites }),
+    });
     const plan = compilePlan(options);
     const result = await runE2EProcessPlan(plan, {
       executor,
@@ -78,8 +96,9 @@ export async function runMain(
     return result.exitCode;
   } catch (error) {
     stderr.write(`${errorMessage(error)}\n`);
-    processState.exitCode = 1;
-    return 1;
+    const exitCode = error instanceof SuitePromptCancelledError ? 130 : 1;
+    processState.exitCode = exitCode;
+    return exitCode;
   }
 }
 

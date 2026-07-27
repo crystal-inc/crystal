@@ -338,26 +338,25 @@ test("production spawning uses argv, inherited streams, and an explicitly disabl
     return child;
   };
   const executor = createProcessExecutor(spawn);
-  const childCommand = command(
-    "safe",
+  const childCommand: ChildCommand = {
+    ...command("safe", exitFixture, "argument with spaces", "&&", ";"),
+    env: { GLAZE_E2E_TEST_PLAN: "exact" },
+  };
+
+  assert.deepEqual(await executor.run(childCommand), exited(0));
+  assert.equal(invocations.length, 1);
+  assert.equal(invocations[0]?.executable, process.execPath);
+  assert.deepEqual(invocations[0]?.args, [
     exitFixture,
     "argument with spaces",
     "&&",
     ";",
-  );
-
-  assert.deepEqual(await executor.run(childCommand), exited(0));
-  assert.deepEqual(invocations, [
-    {
-      executable: process.execPath,
-      args: [exitFixture, "argument with spaces", "&&", ";"],
-      options: {
-        cwd: fixturesRoot,
-        stdio: "inherit",
-        shell: false,
-      },
-    },
   ]);
+  assert.equal(invocations[0]?.options?.cwd, fixturesRoot);
+  assert.equal(invocations[0]?.options?.stdio, "inherit");
+  assert.equal(invocations[0]?.options?.shell, false);
+  assert.equal(invocations[0]?.options?.env?.GLAZE_E2E_TEST_PLAN, "exact");
+  assert.equal(invocations[0]?.options?.env?.PATH, process.env.PATH);
 });
 
 test("signal readiness survives repeated immediate production termination", async () => {

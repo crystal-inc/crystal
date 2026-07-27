@@ -36,6 +36,7 @@ import {
   filterWdioSuiteSelection,
   parseExplicitWdioSpecSelection,
 } from "./wdioSelection.ts";
+import { parseWdioSpecPlan, WDIO_SPEC_PLAN_ENV } from "./wdioSpecPlan.ts";
 
 export const e2eRoot = fileURLToPath(new URL("..", import.meta.url));
 export const repoRoot = resolve(e2eRoot, "..");
@@ -66,7 +67,7 @@ function concreteSpecsForSuite(
   try {
     return filterWdioSuiteSelection(
       name,
-      resolveSpecSelection({ kind: "suite", name }, target),
+      resolveSpecSelection({ kind: "suites", names: [name] }, target),
       QUARANTINE,
     );
   } catch (error) {
@@ -142,6 +143,7 @@ export function createWdioConfig(
   execution: ExecutionContext,
   profileScope: ProfileScope = "eligible",
   argv: readonly string[] = process.argv,
+  environment: Readonly<Record<string, string | undefined>> = process.env,
 ): Options.Testrunner {
   if (execution.profile.targetId !== target.id) {
     throw new Error(
@@ -153,7 +155,33 @@ export function createWdioConfig(
       `Execution profile ${JSON.stringify(execution.profile.key)} does not belong to automation profile ${JSON.stringify(automationProfile.id)}`,
     );
   }
-  const explicitSpecPath = parseExplicitWdioSpecSelection(argv);
+  const serializedSpecPlan = environment[WDIO_SPEC_PLAN_ENV];
+  const publicSelectionArgument = argv.find(
+    (argument) =>
+      argument === "--suite" ||
+      argument.startsWith("--suite=") ||
+      argument === "--spec" ||
+      argument.startsWith("--spec="),
+  );
+  if (
+    serializedSpecPlan !== undefined &&
+    publicSelectionArgument !== undefined
+  ) {
+    throw new Error(
+      `The internal WDIO spec plan cannot be combined with public ${JSON.stringify(publicSelectionArgument)} selection`,
+    );
+  }
+  const internalSpecs =
+    serializedSpecPlan === undefined
+      ? undefined
+      : parseWdioSpecPlan(serializedSpecPlan, {
+          target,
+          automationProfile,
+        });
+  const explicitSpecPath =
+    internalSpecs === undefined
+      ? parseExplicitWdioSpecSelection(argv)
+      : undefined;
   const explicitConcreteSpecs =
     explicitSpecPath === undefined
       ? undefined
@@ -196,7 +224,8 @@ export function createWdioConfig(
     // The default (no `--suite`) run stays the editor gate. Every other suite is
     // reachable through `suites` below — WDIO's `--suite` REPLACES `specs`.
     specs:
-      explicitConcreteSpecs === undefined
+      internalSpecs ??
+      (explicitConcreteSpecs === undefined
         ? targetSuites.editor
         : planSpecsForProfile(
             target,
@@ -204,7 +233,7 @@ export function createWdioConfig(
             explicitConcreteSpecs,
             profileScope,
             true,
-          ),
+          )),
     // Concrete resettable/isolated entries for this profile's execution-plan
     // partition. Empty owned partitions stay empty so orchestration can skip
     // launching a profile instead of widening the run back to a broad glob.
