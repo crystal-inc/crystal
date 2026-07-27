@@ -39,8 +39,8 @@ export function WorkspaceNameField({
         className={inputClassName}
         onCommit={(next) => {
           if (next && next !== name) onRename(next);
-          setIsEditing(false);
         }}
+        onFinish={() => setIsEditing(false)}
       />
     );
   }
@@ -69,16 +69,30 @@ function WorkspaceNameInput({
   name,
   className,
   onCommit,
+  onFinish,
 }: {
   inputRef: React.RefObject<HTMLInputElement | null>;
   name: string;
   className?: string;
   onCommit: (next: string) => void;
+  onFinish: () => void;
 }) {
   const { bindings } = useDraftEditor<string>({
     external: name,
     onCommit: (next) => onCommit(next.trim()),
   });
 
-  return <input ref={inputRef} type='text' aria-label='Workspace name' {...bindings} className={className} />;
+  return (
+    <input
+      ref={inputRef}
+      type='text'
+      aria-label='Workspace name'
+      {...bindings}
+      onBlur={() => {
+        bindings.onBlur();
+        onFinish();
+      }}
+      className={className}
+    />
+  );
 }

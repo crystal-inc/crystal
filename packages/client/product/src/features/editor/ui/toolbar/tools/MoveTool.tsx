@@ -1,4 +1,4 @@
-import { MousePointer2 } from 'lucide-react'
+import { Cursor } from '@repo/ui-kit/icons'
 import { useActiveTool } from '@/features/editor/core/hooks'
 import { SHORTCUT_KEYS } from '@/features/editor/core/constants'
 import { Toolbar } from '../index'
@@ -14,7 +14,7 @@ export function MoveTool() {
       label="Move"
       shortcut={SHORTCUT_KEYS['move']}
     >
-      <MousePointer2 size={16} />
+      <Cursor size={16} />
     </Toolbar.Button>
   )
 }

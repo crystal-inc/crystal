@@ -25,3 +25,16 @@ This avoids changing `CAMetalLayer` configuration. The mask must not affect poin
 - A focused canvas-shell DOM test asserts the 16 px top-left radius plus the mask's `#f8f8f8` fill, inverse-quarter-circle gradient, `aria-hidden`, and `pointer-events: none` contract.
 - Existing canvas geometry and editor layout tests remain green.
 - A macOS visual smoke check confirms that native Metal content is hidden outside the rounded corner after initial mount and after a window resize.
+
+## Implemented deviation (2026-07-27)
+
+The shipped shell rounds ALL FOUR canvas corners and insets the canvas by a 6 px
+shell gutter on the right/bottom (and on the left too, once the docked panel is
+collapsed) — not the single top-left corner described above. The masking
+technique is unchanged: four inverse quarter-circle gradients plus three gutter
+strips, all `aria-hidden` and pointer-transparent, painted above the renderer
+and below interactive overlays.
+
+All of it lives in one component, `templates/primary/shell/CanvasShellFrame.tsx`,
+with the radius and gutter sourced from `shell/metrics.ts`. The native Metal
+layer rounds itself to the same `CANVAS_CORNER_RADIUS`.

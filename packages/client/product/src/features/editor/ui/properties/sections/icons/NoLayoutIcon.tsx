@@ -1,12 +1,12 @@
-import type { LucideProps } from 'lucide-react';
+import type { IconProps } from '@repo/ui-kit/icons';
 
 /**
  * Frame with 4 floating dots — represents "frame without auto-layout".
  *
  * Accepts the Lucide-compatible prop shape so it slots into anywhere a
- * `LucideIcon` is expected (notably `<Icon size={…} />`).
+ * `IconComponent` is expected (notably `<Icon size={…} />`).
  */
-export function NoLayoutIcon({ size = 14, ...rest }: LucideProps) {
+export function NoLayoutIcon({ size = 14, ...rest }: IconProps) {
   return (
     <svg
       width={size}

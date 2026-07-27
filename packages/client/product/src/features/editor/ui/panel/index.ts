@@ -5,6 +5,7 @@ import { PanelBody } from './components/Body'
 import { PanelTabs } from './components/Tabs'
 import { PanelTab } from './components/Tab'
 import { PanelResizeHandle } from './components/ResizeHandle'
+import { PanelStack } from './components/Stack'
 
 export const Panel = {
   Provider: PanelProvider,
@@ -14,6 +15,7 @@ export const Panel = {
   Tabs: PanelTabs,
   Tab: PanelTab,
   ResizeHandle: PanelResizeHandle,
+  Stack: PanelStack,
 } as const
 
 export { usePanelResize } from './hooks/usePanelResize'

@@ -15,6 +15,12 @@ const NATIVE_SURFACE_SELECTOR = [
 
 const NATIVE_GLASS_ROLES: readonly ToolbarGlassRole[] = ['bar', 'selection', 'auxiliary'];
 
+/** Hard ceiling on how long one transition is tracked. `transitionend` /
+ *  `transitioncancel` clear entries on the normal path; this only bounds the
+ *  leak when an element is unmounted mid-transition and its cancel event never
+ *  reaches us. Generous on purpose — it must outlast any real chrome animation. */
+const TRANSITION_MAX_MS = 2000;
+
 interface ToolbarGlassHostState {
   generation: number;
   tail?: Promise<void>;
@@ -94,16 +100,31 @@ export function connectNativeToolbarGlass(root: HTMLElement, host: ToolbarGlassH
   const generation = ++hostState.generation;
   let frame = 0;
   let disposed = false;
-  let activeTransitions = 0;
   let dirty = false;
   let inFlight: Promise<void> | undefined;
   const isCurrent = () => !disposed && hostState.generation === generation;
+
+  // While a transition runs, the geometry changes every frame, so the sync
+  // follows it with rAF. A transition on a node that gets UNMOUNTED mid-flight
+  // fires `transitioncancel` on the DETACHED node, where it can't bubble up to
+  // `root` — a plain counter would never come back down and the follow-loop
+  // would resync forever. Entries therefore expire on their own.
+  // An array, not a Set: two transitions can start in the same coarsened
+  // `performance.now()` tick and must stay two entries.
+  let runningTransitions: number[] = [];
+  const pruneTransitions = () => {
+    const now = performance.now();
+    runningTransitions = runningTransitions.filter(
+      (expiresAt) => expiresAt > now,
+    );
+    return runningTransitions.length;
+  };
 
   const flush = () => {
     frame = 0;
     if (!isCurrent()) return;
     if (inFlight) {
-      if (activeTransitions > 0) frame = window.requestAnimationFrame(flush);
+      if (pruneTransitions() > 0) frame = window.requestAnimationFrame(flush);
       return;
     }
     dirty = false;
@@ -124,7 +145,7 @@ export function connectNativeToolbarGlass(root: HTMLElement, host: ToolbarGlassH
         inFlight = undefined;
         if (isCurrent() && dirty) flush();
       });
-    if (activeTransitions > 0) frame = window.requestAnimationFrame(flush);
+    if (pruneTransitions() > 0) frame = window.requestAnimationFrame(flush);
   };
   const schedule = () => {
     dirty = true;
@@ -144,11 +165,13 @@ export function connectNativeToolbarGlass(root: HTMLElement, host: ToolbarGlassH
     schedule();
   });
   const onTransitionRun = () => {
-    activeTransitions += 1;
+    runningTransitions.push(performance.now() + TRANSITION_MAX_MS);
     schedule();
   };
   const onTransitionDone = () => {
-    activeTransitions = Math.max(0, activeTransitions - 1);
+    // Entries are interchangeable tokens — which one ended doesn't matter, and
+    // any straggler expires on its own.
+    runningTransitions.shift();
     schedule();
   };
 

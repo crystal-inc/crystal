@@ -5,44 +5,26 @@
  * can't isolate them. Co-locating them is the single source of truth the rest
  * of the nav derives from. */
 import { useRef, type ComponentType } from 'react';
-import { Braces, Component, File, Puzzle } from 'lucide-react';
+import { Braces, Component, File, Puzzle } from '@repo/ui-kit/icons';
 import { useMountEffect } from '@repo/shared/react';
-import { Section } from '@repo/ui-kit/layout/Section';
-import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
-import { Layers } from '@/features/editor/ui/layers';
 import { VariablesView } from '@/features/variables/panel';
 import { PluginsView } from '@/features/plugin-host/ui/PluginsView';
 import { useVariableManagerVisibility } from '@/features/variables/manager/hooks/useVariableManagerVisibility';
 import { useVariablesSurface } from '@/features/variables/shared/hooks';
 import { usePrimaryNav } from './PrimaryNavContext';
+import { LeftHomeView } from './LeftHomeView';
 
-/** File view — Pages + Layers, the editor's default content. */
+/** File view — chats and layers share the persistent workspace sidebar. */
 function FileView() {
-  return (
-    <Layers.Provider>
-      <ScrollArea className='flex-1 min-h-0'>
-        <Section
-          label='Pages'
-          action={<Layers.AddPageButton />}
-          bodyClassName='pb-3'
-        >
-          <Layers.Pages />
-        </Section>
-
-        <Section label='Layers' bodyClassName='pb-3'>
-          <Layers.Tree />
-        </Section>
-      </ScrollArea>
-    </Layers.Provider>
-  );
+  return <LeftHomeView />;
 }
 
-/** Assets view — placeholder until the assets browser ships. */
-function AssetsView() {
+/** Marketplace view — placeholder until the marketplace ships. */
+function MarketplaceView() {
   return (
     <div className='flex flex-1 min-h-0 items-center justify-center p-6'>
       <span className='text-label text-foreground-muted'>
-        Assets — coming soon
+        Marketplace — coming soon
       </span>
     </div>
   );
@@ -83,8 +65,13 @@ function VariablesPanelView() {
  */
 export const LEFT_VIEWS = [
   { key: 'file', label: 'File', Icon: File, View: FileView },
-  { key: 'assets', label: 'Assets', Icon: Component, View: AssetsView },
-  { key: 'variables', label: 'Variables', Icon: Braces, View: VariablesPanelView },
+  { key: 'assets', label: 'Assets', Icon: Component, View: MarketplaceView },
+  {
+    key: 'variables',
+    label: 'Variables',
+    Icon: Braces,
+    View: VariablesPanelView,
+  },
   { key: 'plugins', label: 'Plugins', Icon: Puzzle, View: PluginsView },
 ] as const satisfies ReadonlyArray<{
   key: string;
@@ -95,6 +82,18 @@ export const LEFT_VIEWS = [
 
 /** The set of left-panel views, derived from the registry. */
 export type LeftView = (typeof LEFT_VIEWS)[number]['key'];
+
+/** Which views the top bar surfaces as resource chips, in display order.
+ *  `file` is the panel's default view and has no chip. Labels and icons come
+ *  from `LEFT_VIEWS` — this array only decides presence and order, so the two
+ *  surfaces can't drift apart. */
+const TOP_BAR_VIEW_ORDER = ['variables', 'assets', 'plugins'] as const;
+
+export const TOP_BAR_VIEWS = TOP_BAR_VIEW_ORDER.map((key) => {
+  const view = LEFT_VIEWS.find((candidate) => candidate.key === key);
+  if (!view) throw new Error(`Unknown top-bar view "${key}"`);
+  return view;
+});
 
 /** DOM id of a rail tab button — links the tab to its panel via aria. */
 export const leftTabId = (key: LeftView) => `left-tab-${key}`;

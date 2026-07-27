@@ -111,3 +111,16 @@ Focused tests should prove:
 - Fit selection frames selected nodes and is disabled without selection
 - the inspector visibility button remains independent
 - the 30 px control height and existing right/top positioning remain unchanged
+
+## Implemented deviation (2026-07-27)
+
+The zoom module ships as a POPOVER anchored to the capsule, not as a sibling
+card inside the inspector stack — opening it therefore overlays the canvas
+instead of shortening Properties. Everything else holds: the capsule is the
+trigger with `aria-expanded` / `aria-controls`, the module is a labelled region,
+actions route through the shared `core/operations/viewport/zoomActions` module,
+and the visibility toggle stays independent.
+
+`Panel.Stack` is still the seam described above and Properties still takes the
+remaining height through it, so moving the module into the stack later is a
+change of parent, not a rewrite.
