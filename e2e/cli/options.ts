@@ -35,9 +35,9 @@ export interface ParseE2ECliOptionsRuntime {
 
 export function e2eCliUsage(target: E2ECliOptions["target"]): string {
   if (target === "web") {
-    return "pnpm e2e:web [-- --suite [name] | --spec <path>] [--grep <pattern>] [--no-build]";
+    return "pnpm e2e:web [--suite [name] | --spec <path>] [--grep <pattern>] [--no-build]";
   }
-  return "pnpm e2e:macos [-- --suite [name] | --spec <path>] [--grep <pattern>] [--no-build] [--profile <embedded|mac2>]";
+  return "pnpm e2e:macos [--suite [name] | --spec <path>] [--grep <pattern>] [--no-build] [--profile <embedded|mac2>]";
 }
 
 export class E2ECliError extends Error {

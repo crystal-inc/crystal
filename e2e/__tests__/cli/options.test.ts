@@ -8,9 +8,9 @@ import {
 } from "../../cli/options.ts";
 
 const WEB_USAGE =
-  "pnpm e2e:web [-- --suite [name] | --spec <path>] [--grep <pattern>] [--no-build]";
+  "pnpm e2e:web [--suite [name] | --spec <path>] [--grep <pattern>] [--no-build]";
 const MACOS_USAGE =
-  "pnpm e2e:macos [-- --suite [name] | --spec <path>] [--grep <pattern>] [--no-build] [--profile <embedded|mac2>]";
+  "pnpm e2e:macos [--suite [name] | --spec <path>] [--grep <pattern>] [--no-build] [--profile <embedded|mac2>]";
 
 test("defaults to the full suite, a build, and automatic profile selection", async () => {
   assert.deepEqual(await parseE2ECliOptions("web", []), {

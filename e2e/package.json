@@ -9,6 +9,10 @@
     "check": "pnpm check-types && pnpm test:unit",
     "check-types": "tsc --noEmit",
     "test:unit": "tsx --test \"__tests__/**/*.test.ts\"",
+    "e2e:web": "tsx cli/main.ts web",
+    "e2e:web:suite": "tsx cli/main.ts web --suite",
+    "e2e:macos": "tsx cli/main.ts macos",
+    "e2e:macos:suite": "tsx cli/main.ts macos --suite",
     "run:web": "wdio run config/targets/web.ts",
     "run:macos:embedded": "wdio run config/targets/macosEmbedded.ts",
     "run:macos:mac2": "wdio run config/targets/macos.ts"
