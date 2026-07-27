@@ -23,6 +23,7 @@ import type {
   ValueSourcesComponent,
   VariableModeOverridesComponent,
 } from '../nodes/types';
+import type { RadialShapeComponent } from '../nodes/components/RadialShape';
 import type { TextDocJson } from '../nodes/text/textDocFragment';
 
 export const NATIVE_SCENE_SNAPSHOT_LIMITS = Object.freeze({
@@ -73,6 +74,7 @@ export interface NativeSceneNodeComponentsSnapshot {
   readonly effects?: NativeSceneReadonly<EffectsComponent>;
   readonly cornerRadius?: NativeSceneReadonly<CornerRadiusComponent>;
   readonly cornerSmoothing?: NativeSceneReadonly<CornerSmoothingComponent>;
+  readonly radialShape?: NativeSceneReadonly<RadialShapeComponent>;
   readonly children?: NativeSceneReadonly<ChildrenComponent>;
   readonly layoutChild?: NativeSceneReadonly<LayoutChildConfig>;
   readonly constraints?: NativeSceneReadonly<ConstraintsComponent>;

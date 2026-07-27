@@ -1,4 +1,14 @@
 import type { NodeType } from '../nodes/types';
+import {
+  RADIAL_MAX_POINT_COUNT,
+  RADIAL_MIN_POINT_COUNT,
+} from '../geometry/radialShape';
+import {
+  isPersistableInnerRatio,
+  isValidRadialPointCount,
+  RADIAL_MAX_INNER_RATIO,
+  RADIAL_MIN_INNER_RATIO,
+} from '../nodes/components/RadialShape';
 import { IMAGE_ADJUSTMENT_ORDER } from '@repo/paint';
 import { EDGE_KEYS } from '@repo/shared';
 import {
@@ -31,6 +41,8 @@ export const NODE_TYPES = new Set<NodeType>([
   'group',
   'rect',
   'ellipse',
+  'polygon',
+  'star',
   'text',
   'line',
   'arrow',
@@ -48,6 +60,7 @@ const COMPONENT_KEYS = new Set<keyof NativeSceneNodeComponentsSnapshot>([
   'effects',
   'cornerRadius',
   'cornerSmoothing',
+  'radialShape',
   'children',
   'layoutChild',
   'constraints',
@@ -86,6 +99,7 @@ const COMPONENT_FIELD_KEYS: Record<
   effects: new Set(['effects']),
   cornerRadius: new Set(['cornerRadius']),
   cornerSmoothing: new Set(['cornerSmoothing']),
+  radialShape: new Set(['pointCount', 'innerRatio']),
   children: new Set(['clipContent', 'layout']),
   layoutChild: new Set([
     'sizingAlongPrimary',
@@ -413,6 +427,23 @@ function validateComponentPayload(
       return;
     case 'cornerSmoothing':
       assertNumber(value.cornerSmoothing, `${label}.cornerSmoothing`);
+      return;
+    case 'radialShape':
+      assertRequiredKeys(value, ['pointCount'], label);
+      assertNumber(value.pointCount, `${label}.pointCount`);
+      if (!isValidRadialPointCount(value.pointCount)) {
+        throw new Error(
+          `${label}.pointCount must be a safe integer in the range [${RADIAL_MIN_POINT_COUNT}, ${RADIAL_MAX_POINT_COUNT}]`,
+        );
+      }
+      if (value.innerRatio !== undefined) {
+        assertNumber(value.innerRatio, `${label}.innerRatio`);
+        if (!isPersistableInnerRatio(value.innerRatio)) {
+          throw new Error(
+            `${label}.innerRatio must be in the range [${RADIAL_MIN_INNER_RATIO}, ${RADIAL_MAX_INNER_RATIO}]`,
+          );
+        }
+      }
       return;
     case 'children': {
       if (value.clipContent !== undefined)
