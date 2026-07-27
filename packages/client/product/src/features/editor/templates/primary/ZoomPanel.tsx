@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
+import { modKeySymbol } from '@/shared/utils/keyboard';
 import { useSelectedIds } from '@/features/editor/core/hooks';
 import {
   fitCanvas,
@@ -9,14 +10,11 @@ import {
   zoomTo100,
 } from '@/features/editor/core/operations/viewport/zoomActions';
 
-const APPLE_PLATFORM_PATTERN = /Mac|iPhone|iPad|iPod/;
-
 export function formatZoomShortcut(
   key: string,
   userAgent = navigator.userAgent,
 ): string {
-  const modifier = APPLE_PLATFORM_PATTERN.test(userAgent) ? '⌘' : 'Ctrl';
-  return `${modifier}${key}`;
+  return `${modKeySymbol(userAgent)}${key}`;
 }
 
 interface ZoomActionButtonProps {

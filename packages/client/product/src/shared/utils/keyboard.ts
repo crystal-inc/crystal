@@ -24,7 +24,29 @@ export interface KeyCombo {
   modifiers?: ModifierKey[];
 }
 
-const isMac = navigator.platform.startsWith('Mac');
+/**
+ * Whether the shortcut vocabulary is Apple's (⌘/⌥) rather than Ctrl/Alt.
+ *
+ * The ONE place this is decided. `navigator.platform` is deprecated, so this
+ * reads the user agent — good enough for picking a glyph, and deliberately NOT
+ * the same question as "which OS is this shell built for", which only the
+ * native host can answer (see `apps/native/src/host/nativePlatformClass.ts`).
+ */
+export function isApplePlatformUA(userAgent: string): boolean {
+  return /Mac|iPhone|iPad|iPod/.test(userAgent);
+}
+
+export const isApplePlatform = isApplePlatformUA(navigator.userAgent);
+
+/** Symbol for the "primary" modifier — Cmd on Apple, Ctrl elsewhere. */
+export function modKeySymbol(userAgent = navigator.userAgent): string {
+  return isApplePlatformUA(userAgent) ? '⌘' : 'Ctrl';
+}
+
+export const MOD_KEY_SYMBOL = modKeySymbol();
+
+/** Symbol for the Alt/Option modifier. */
+export const ALT_KEY_SYMBOL = isApplePlatform ? '⌥' : 'Alt';
 
 /**
  * Tag names where keystrokes should be treated as user typing (and global
@@ -32,14 +54,16 @@ const isMac = navigator.platform.startsWith('Mac');
  * compared against won't typecheck.
  */
 export const TYPING_TAGS = ['INPUT', 'TEXTAREA', 'SELECT'] as const;
-export type TypingTag = typeof TYPING_TAGS[number];
+export type TypingTag = (typeof TYPING_TAGS)[number];
 
 /**
  * Returns `true` when the active element is a text-entry field — used by
  * keyboard shortcut handlers to bail out so the user can type freely.
  * Detects `INPUT` / `TEXTAREA` / `SELECT` plus any `contentEditable` element.
  */
-export function isTypingInInput(target: EventTarget | null = document.activeElement): boolean {
+export function isTypingInInput(
+  target: EventTarget | null = document.activeElement,
+): boolean {
   const el = target as Element | null;
   if (!el || !('tagName' in el)) return false;
   if ((TYPING_TAGS as readonly string[]).includes(el.tagName)) return true;
@@ -51,9 +75,15 @@ export function isTypingInInput(target: EventTarget | null = document.activeElem
  * On macOS, Alt changes `e.key` to a special character (e.g. ⌥+K → 'ż'),
  * so we also expose `codeKey` derived from the physical key (`e.code`).
  */
-export function normalizeKey(e: KeyboardEvent): { pressedKey: string; codeKey: string } {
+export function normalizeKey(e: KeyboardEvent): {
+  pressedKey: string;
+  codeKey: string;
+} {
   const pressedKey = e.key.toLowerCase();
-  const codeKey = (e.code ?? '').replace(/^Key/, '').replace(/^Digit/, '').toLowerCase();
+  const codeKey = (e.code ?? '')
+    .replace(/^Key/, '')
+    .replace(/^Digit/, '')
+    .toLowerCase();
   return { pressedKey, codeKey };
 }
 
@@ -82,11 +112,10 @@ export function matchesShortcut(e: KeyboardEvent, combo: KeyCombo): boolean {
   const { pressedKey, codeKey } = normalizeKey(e);
   const isPlainAlphanumeric = /^[a-z0-9]$/.test(pressedKey);
   const keyMatches =
-    pressedKey === combo.key ||
-    (!isPlainAlphanumeric && codeKey === combo.key);
+    pressedKey === combo.key || (!isPlainAlphanumeric && codeKey === combo.key);
   if (!keyMatches) return false;
   const modifiers = combo.modifiers ?? [];
-  const ctrlPressed = isMac ? e.metaKey : e.ctrlKey;
+  const ctrlPressed = isApplePlatform ? e.metaKey : e.ctrlKey;
   if (ctrlPressed !== modifiers.includes('ctrl')) return false;
   if (e.shiftKey !== modifiers.includes('shift')) return false;
   if (e.altKey !== modifiers.includes('alt')) return false;

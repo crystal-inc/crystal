@@ -97,13 +97,7 @@ export function InspectorControls() {
           onClose={() => setZoomOpen(false)}
           placement='bottom-end'
           gap={6}
-          className='!p-0'
-          surfaceStyle={{
-            background: 'transparent',
-            border: 'none',
-            boxShadow: 'none',
-            backdropFilter: 'none',
-          }}
+          surface='bare'
         >
           <ZoomPanel />
         </Popover>
