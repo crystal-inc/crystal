@@ -124,24 +124,36 @@ describe("fixture reset lifecycle", () => {
     assert.deepEqual(report.timings, { freeze: 1, rebuild: 4 });
   });
 
-  it("reads embedded reset status directly from the test-only DOM output", async () => {
-    let executeCalls = 0;
+  it("reads embedded reset status through the shared accessible value contract", async () => {
+    const selectors: string[] = [];
+    const attributes: string[] = [];
     _setGlobal(
       "browser",
       {
-        async execute() {
-          executeCalls += 1;
-          return JSON.stringify({
-            state: "ready",
-            fixtureId: "empty-canvas",
-            generation: 1,
-            bootId: "boot-1",
-            engineId: "engine-1",
-            timings: { renderer: 2 },
-          });
+        async $$(selector: string) {
+          selectors.push(selector);
+          return [
+            {
+              async getAttribute(name: string) {
+                attributes.push(name);
+                return JSON.stringify({
+                  state: "ready",
+                  fixtureId: "empty-canvas",
+                  generation: 1,
+                  bootId: "boot-1",
+                  engineId: "engine-1",
+                  timings: { renderer: 2 },
+                });
+              },
+            },
+          ];
         },
-        async $$() {
-          throw new Error("embedded status read must not use a locator");
+        async execute() {
+          throw new Error("embedded status read must not bypass the locator");
+        },
+        async waitUntil(condition: () => Promise<boolean>) {
+          if (await condition()) return true;
+          throw new Error("fake timeout");
         },
       },
       false,
@@ -151,6 +163,7 @@ describe("fixture reset lifecycle", () => {
 
     assert.equal(status.state, "ready");
     assert.equal(status.generation, 1);
-    assert.equal(executeCalls, 1);
+    assert.deepEqual(selectors, ["aria/E2E reset status"]);
+    assert.deepEqual(attributes, ["value"]);
   });
 });

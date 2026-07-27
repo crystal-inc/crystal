@@ -11,64 +11,54 @@ function parseGeneration(serialized: string): number {
   return parsed.generation;
 }
 
-test("a valid standard value short-circuits legacy accessibility reads", async () => {
+test("reads and parses the serialized value attribute", async () => {
   const reads: string[] = [];
   const result = await readSerializedValue(
     {
       async getAttribute(name: string) {
         reads.push(name);
-        if (name === "value") return '{"generation":3}';
-        throw new Error(`Unexpected fallback attribute ${name}`);
-      },
-      async getText() {
-        reads.push("text");
-        throw new Error("Unexpected text fallback");
+        return '{"generation":3}';
       },
     },
     parseGeneration,
   );
 
-  assert.deepEqual(result, { parsed: 3, malformed: null });
+  assert.equal(result, 3);
   assert.deepEqual(reads, ["value"]);
 });
 
-test("a malformed value falls through to a valid legacy aria value", async () => {
+test("rejects a malformed value without trying another representation", async () => {
   const reads: string[] = [];
-  const result = await readSerializedValue(
-    {
-      async getAttribute(name: string) {
-        reads.push(name);
-        return name === "value" ? "not-json" : '{"generation":4}';
+  await assert.rejects(
+    readSerializedValue(
+      {
+        async getAttribute(name: string) {
+          reads.push(name);
+          return "not-json";
+        },
       },
-      async getText() {
-        reads.push("text");
-        throw new Error("Unexpected text fallback");
-      },
-    },
-    parseGeneration,
+      parseGeneration,
+    ),
+    SyntaxError,
   );
 
-  assert.deepEqual(result, { parsed: 4, malformed: null });
-  assert.deepEqual(reads, ["value", "aria-valuetext"]);
+  assert.deepEqual(reads, ["value"]);
 });
 
-test("unavailable attributes fall through to readable text", async () => {
+test("rejects a missing serialized value", async () => {
   const reads: string[] = [];
-  const result = await readSerializedValue(
-    {
-      async getAttribute(name: string) {
-        reads.push(name);
-        if (name === "value") return null;
-        throw new Error("Attribute unsupported");
+  await assert.rejects(
+    readSerializedValue(
+      {
+        async getAttribute(name: string) {
+          reads.push(name);
+          return null;
+        },
       },
-      async getText() {
-        reads.push("text");
-        return '{"generation":5}';
-      },
-    },
-    parseGeneration,
+      parseGeneration,
+    ),
+    /Serialized value attribute is missing/,
   );
 
-  assert.deepEqual(result, { parsed: 5, malformed: null });
-  assert.deepEqual(reads, ["value", "aria-valuetext", "text"]);
+  assert.deepEqual(reads, ["value"]);
 });
