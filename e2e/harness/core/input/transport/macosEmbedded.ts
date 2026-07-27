@@ -8,14 +8,7 @@ import {
 } from "./lifecycle.ts";
 import { getNativePointerCleanupEvidence } from "../../../../services/nativePointer/GlazeNativePointerService.ts";
 import type { NativePointerCoordinateSpace } from "../../../../services/nativePointer/protocol.ts";
-
-function requireNativePointerCommand(driver: WebdriverIO.Browser): void {
-  if (typeof driver.glazePerformNativePointer !== "function") {
-    throw new Error(
-      "Embedded macOS input driver is missing glazePerformNativePointer",
-    );
-  }
-}
+import { requireNativePointerCommand } from "../../../../services/nativePointer/webdriverCommands.ts";
 
 export function createMacosEmbeddedInputTransport(
   driver: WebdriverIO.Browser,
@@ -27,7 +20,7 @@ export function createMacosEmbeddedInputTransport(
       program: InputProgram,
       attempt?: InputReleaseFailureAttempt,
     ): Promise<void> {
-      requireNativePointerCommand(driver);
+      requireNativePointerCommand(driver, "glazePerformNativePointer");
       try {
         const result = await driver.glazePerformNativePointer(
           encodeNativePointerProgram(program, coordinateSpace),
