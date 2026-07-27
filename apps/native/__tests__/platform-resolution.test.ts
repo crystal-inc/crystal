@@ -26,6 +26,14 @@ describe('native platform resolution', () => {
     );
   });
 
+  it('allows the 48px webview titlebar to start native window dragging', () => {
+    const capability = JSON.parse(
+      readFileSync(join(process.cwd(), 'src-tauri/capabilities/default.json'), 'utf8'),
+    ) as { permissions: string[] };
+
+    expect(capability.permissions).toContain('core:window:allow-start-dragging');
+  });
+
   it('selects the target-specific probe from an extensionless platform import', () => {
     expect(resolvedPlatformProbe).toBe(__NATIVE_PLATFORM_PROBE__);
   });

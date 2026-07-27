@@ -1,4 +1,4 @@
-import { X, AlertTriangle, ArrowRight } from 'lucide-react';
+import { X, AlertTriangle, ArrowRight } from '@repo/ui-kit/icons';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import type { ImportReport } from '@repo/engine/variables';
 

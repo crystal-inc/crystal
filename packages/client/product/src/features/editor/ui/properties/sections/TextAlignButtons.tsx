@@ -1,4 +1,4 @@
-import { AlignLeft, AlignCenter, AlignRight } from 'lucide-react';
+import { AlignLeft, AlignCenter, AlignRight } from '@repo/ui-kit/icons';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import type { TextFieldValue } from '../hooks/useText';
 import { MIXED } from '@/features/editor/core/utils/mixed';

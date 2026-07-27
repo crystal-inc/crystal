@@ -40,10 +40,10 @@ import {
 } from '@/features/editor/ui/properties/sections';
 
 export function PrimaryPropertiesPanel() {
-  // Mirrors `PrimaryLayersPanel`: the panel OWNS its white card (view-in-view)
-  // inside the `Panel.Root` glass, so `Layout` composes both side panels the
-  // same way — `Panel.Root > <PrimaryXPanel /> > ResizeHandle`. `min-h-0` lets
-  // the scroll container shrink in the flex column (scrolls instead of clipping).
+  // Mirrors `Sidebar`: the panel OWNS its inner card, so the surface around it
+  // (the sidebar's docked `Panel.Root`, the inspector's `FloatingContainer`)
+  // only has to supply the silhouette. `min-h-0` lets the scroll container
+  // shrink in the flex column (scrolls instead of clipping).
   return (
     <PanelCard className="flex flex-col flex-1 min-h-0">
       <ScrollArea className="flex-1 min-h-0">

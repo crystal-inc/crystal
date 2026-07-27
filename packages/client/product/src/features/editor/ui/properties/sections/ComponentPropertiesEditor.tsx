@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { X } from 'lucide-react'
+import { X } from '@repo/ui-kit/icons'
 import { Select } from '@repo/ui-kit/inputs/Select'
 import { InputRow } from '@repo/ui-kit/inputs/InputRow'
 import { Toggle } from '@repo/ui-kit/inputs/Toggle'

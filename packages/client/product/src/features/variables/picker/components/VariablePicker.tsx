@@ -1,4 +1,4 @@
-import { Search } from 'lucide-react';
+import { Search } from '@repo/ui-kit/icons';
 import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import type { BindingTarget, VariableType } from '@repo/engine/variables';
 import { usePickerFilter } from '../hooks/usePickerFilter';

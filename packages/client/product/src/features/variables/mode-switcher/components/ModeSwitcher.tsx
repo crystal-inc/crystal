@@ -15,14 +15,7 @@ export function ModeSwitcher() {
   if (collections.size === 0) return null;
 
   return (
-    <div
-      className="flex items-center gap-3 px-3 py-1 border-b border-[var(--panel-separator)]"
-      style={{
-        background: 'var(--panel-bg)',
-        backdropFilter: 'blur(8px) saturate(150%)',
-        WebkitBackdropFilter: 'blur(8px) saturate(150%)',
-      }}
-    >
+    <div className="flex items-center gap-3 px-3 py-1">
       {[...collections.entries()].map(([collectionId, collection]) => {
         const activeModeId = activeModes.get(collectionId);
         const collectionModes = collection.modeIds

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown } from '@repo/ui-kit/icons'
 import { usePanelContext } from '../context/PanelContext'
 
 interface PanelHeaderProps {

@@ -1,10 +1,10 @@
-import type { LucideProps } from 'lucide-react';
+import type { IconProps } from '@repo/ui-kit/icons';
 
 /**
  * Plain outlined rectangle — represents a "fixed" container axis (size locked
  * to the user-set value). Counterpart to HugIcon.
  */
-export function FixedIcon({ size = 12, ...rest }: LucideProps) {
+export function FixedIcon({ size = 12, ...rest }: IconProps) {
   return (
     <svg
       width={size}

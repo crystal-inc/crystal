@@ -2,7 +2,7 @@
 
 Shared React component library for the editor. Purely presentational — data in through props, events out through callbacks. No state management, no domain logic, no imports from `@repo/engine` or `@repo/workspace`.
 
-**Dependencies:** `@repo/paint` (color types + conversions), `@repo/shared` (`useMountEffect`, `useDebouncedCallback`, `useWindowEvent`, …), `lucide-react` (icons), `clsx` (class names), React 19.
+**Dependencies:** `@repo/paint` (color types + conversions), `@repo/shared` (`useMountEffect`, `useDebouncedCallback`, `useWindowEvent`, …), `@hugeicons/react` + `@hugeicons/core-free-icons` (rounded icon system), `clsx` (class names), React 19.
 
 ## Folder layout
 
@@ -11,7 +11,7 @@ src/
 ├── utils/
 │   └── cn.ts                   — clsx wrapper
 ├── hooks/                      — useDraftEditor (draft + commit-on-Enter/blur + cancel-on-Escape + parse-error machinery)
-├── icons/                      — inline SVG icons (beyond lucide)
+├── icons/                      — the icon system: hugeicons re-exports + bespoke inline SVGs
 ├── buttons/
 │   ├── Button.tsx              — general button primitive
 │   ├── IconButton.tsx          — variant-aware icon button

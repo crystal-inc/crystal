@@ -1,4 +1,4 @@
-import { Hand } from 'lucide-react'
+import { Hand } from '@repo/ui-kit/icons'
 import { useActiveTool } from '@/features/editor/core/hooks'
 import { SHORTCUT_KEYS } from '@/features/editor/core/constants'
 import { Toolbar } from '../index'

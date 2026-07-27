@@ -8,7 +8,7 @@ import {
   MoveVertical,
   CircleDashed,
   Maximize2,
-} from 'lucide-react';
+} from '@repo/ui-kit/icons';
 import { BLACK, type Effect } from '@repo/paint';
 import type { BindingTarget } from '@repo/engine/variables';
 import { useStableTargetKey } from '@/features/editor/core/values/hooks';

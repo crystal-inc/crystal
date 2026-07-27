@@ -7,122 +7,154 @@ import {
   isValidElement,
   type ReactNode,
   type ReactElement,
-} from 'react'
-import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays'
-import { ChevronDown } from 'lucide-react'
-import { Glass } from '@repo/ui-kit/containers/Glass'
-import { cn } from '@repo/ui-kit/utils/cn'
-import { useToolbarContext } from '../context/ToolbarContext'
-import { useLongPress } from '../hooks/useLongPress'
+} from "react";
+import { FloatingPortal, useOverlay } from "@repo/ui-kit/overlays";
+import { ChevronDown } from "@repo/ui-kit/icons";
+import { Glass } from "@repo/ui-kit/containers/Glass";
+import { cn } from "@repo/ui-kit/utils/cn";
+import { useToolbarContext } from "../context/ToolbarContext";
+import { useLongPress } from "../hooks/useLongPress";
+import { SelectionBubble } from "./SelectionBubble";
 
 // --- Menu Context (for children in dropdown mode) ---
 
 interface MenuContextValue {
-  closeMenu: () => void
+  closeMenu: () => void;
 }
 
-const MenuContext = createContext<MenuContextValue | null>(null)
+const MenuContext = createContext<MenuContextValue | null>(null);
 
 /** Returns menu context when inside a ToolbarMenu dropdown, null otherwise. */
 export function useMenuContext(): MenuContextValue | null {
-  return use(MenuContext)
+  return use(MenuContext);
 }
 
 // --- Slot markers ---
 
 /** Slot marker for the menu trigger icon. */
 function MenuTrigger({ children }: { children: ReactNode }) {
-  return <>{children}</>
+  return <>{children}</>;
 }
 
 /** Slot marker for dropdown menu items. */
 function MenuItems({ children }: { children: ReactNode }) {
-  return <>{children}</>
+  return <>{children}</>;
 }
 
 // --- Menu Component ---
 
 export interface ToolbarMenuProps {
-  active?: boolean
-  onPrimaryClick?: () => void
-  label: string
-  children: ReactNode
-  className?: string
+  active?: boolean;
+  onPrimaryClick?: () => void;
+  /** Accessible name of the tool this menu selects — e.g. `'Move'`. It also
+   *  derives distinct names for the chevron (`'Move menu'`) and the opened
+   *  sub-tool list (`'Move options'`). */
+  label?: string;
+  children: ReactNode;
+  className?: string;
 }
 
 /** Extract Trigger and Items slots from children */
-function extractSlots(children: ReactNode): { trigger: ReactNode; items: ReactNode } {
-  let trigger: ReactNode = null
-  let items: ReactNode = null
+function extractSlots(children: ReactNode): {
+  trigger: ReactNode;
+  items: ReactNode;
+} {
+  let trigger: ReactNode = null;
+  let items: ReactNode = null;
 
   Children.forEach(children, (child) => {
     if (isValidElement(child)) {
       if (child.type === MenuTrigger) {
-        trigger = (child as ReactElement<{ children: ReactNode }>).props.children
+        trigger = (child as ReactElement<{ children: ReactNode }>).props
+          .children;
       } else if (child.type === MenuItems) {
-        items = (child as ReactElement<{ children: ReactNode }>).props.children
+        items = (child as ReactElement<{ children: ReactNode }>).props.children;
       }
     }
-  })
+  });
 
-  return { trigger, items }
+  return { trigger, items };
 }
 
 /** Split button with click action and long-press/chevron dropdown. */
-function ToolbarMenuRoot({ active = false, onPrimaryClick, label, children, className }: ToolbarMenuProps) {
-  const { state } = useToolbarContext()
-  const [open, setOpen] = useState(false)
-  const [triggerEl, setTriggerEl] = useState<HTMLDivElement | null>(null)
+function ToolbarMenuRoot({
+  active = false,
+  onPrimaryClick,
+  label,
+  children,
+  className,
+}: ToolbarMenuProps) {
+  const { state } = useToolbarContext();
+  const [open, setOpen] = useState(false);
+  const [triggerEl, setTriggerEl] = useState<HTMLDivElement | null>(null);
 
-  const closeMenu = useCallback(() => setOpen(false), [])
+  const closeMenu = useCallback(() => setOpen(false), []);
 
   const { handleMouseDown, handleMouseUp, didLongPress } = useLongPress(
     useCallback(() => setOpen((prev) => !prev), []),
-  )
+  );
 
   // Horizontal toolbar opens the menu above its trigger; vertical opens to the
   // right — matching the previous fixed-position behaviour.
-  const { setFloating, floatingStyles, getReferenceProps, getFloatingProps } = useOverlay({
+  const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
     open,
-    onOpenChange: (o) => { if (!o) setOpen(false) },
+    onOpenChange: (o) => {
+      if (!o) setOpen(false);
+    },
     anchor: triggerEl,
-    placement: state.orientation === 'horizontal' ? 'top-start' : 'right-start',
-    role: 'menu',
-  })
+    placement: state.orientation === "horizontal" ? "top-start" : "right-start",
+    role: "menu",
+  });
 
   const handleClick = useCallback(() => {
-    if (didLongPress.current) return
-    onPrimaryClick?.()
-  }, [onPrimaryClick, didLongPress])
+    if (didLongPress.current) return;
+    onPrimaryClick?.();
+  }, [onPrimaryClick, didLongPress]);
 
   const handleChevronClick = useCallback((e: React.MouseEvent) => {
-    e.stopPropagation()
-    setOpen((prev) => !prev)
-  }, [])
+    e.stopPropagation();
+    setOpen((prev) => !prev);
+  }, []);
 
-  const { trigger, items } = extractSlots(children)
-  const isCompact = state.variant === 'compact'
+  const { trigger, items } = extractSlots(children);
+  const isCompact = state.variant === "compact";
+  const isUnifiedHorizontal =
+    state.orientation === "horizontal" && state.variant === "default";
+  const ownsSelection =
+    isUnifiedHorizontal && active && state.selectionOwner === "tool";
 
   return (
     <div className="relative flex items-center">
-      {/* Trigger — icon+chevron lift on active + dot indicator below the group. */}
       <div
         ref={setTriggerEl}
-        className="relative flex items-center rounded-full"
+        className={cn(
+          "relative flex items-center",
+          isUnifiedHorizontal ? "rounded-[10px]" : "rounded-full",
+        )}
       >
+        {ownsSelection ? <SelectionBubble /> : null}
         <div
-          className={`flex items-center transition-transform duration-200 ${active && !isCompact ? '-translate-y-0.5' : ''}`}
+          className={cn(
+            "relative z-10 flex items-center transition-transform duration-200",
+            active && !isCompact && !isUnifiedHorizontal && "-translate-y-0.5",
+          )}
         >
           <button
             type="button"
             aria-label={label}
+            aria-pressed={label ? active : undefined}
             onMouseDown={handleMouseDown}
             onMouseUp={handleMouseUp}
             onClick={handleClick}
             className={cn(
-              'flex items-center justify-center rounded-full transition-[width,height,color,background-color] duration-300 cursor-pointer',
-              isCompact ? 'w-8 h-5 [&_svg]:!w-3.5 [&_svg]:!h-3.5' : 'w-8 h-8',
-              active ? 'text-primary [&_svg]:fill-current' : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground',
+              "flex items-center justify-center transition-[width,height,color,background-color] duration-300 cursor-pointer",
+              isUnifiedHorizontal ? "rounded-[10px]" : "rounded-full",
+              isCompact ? "w-8 h-5 [&_svg]:!w-3.5 [&_svg]:!h-3.5" : "w-8 h-8",
+              active
+                ? isUnifiedHorizontal
+                  ? "text-foreground"
+                  : "text-primary [&_svg]:fill-current"
+                : "text-foreground-secondary hover:bg-surface-hover hover:text-foreground",
               className,
             )}
           >
@@ -131,24 +163,27 @@ function ToolbarMenuRoot({ active = false, onPrimaryClick, label, children, clas
 
           <button
             type="button"
-            aria-label={`${label} menu`}
+            aria-label={label ? `${label} menu` : undefined}
             aria-haspopup="menu"
             aria-expanded={open}
             onClick={handleChevronClick}
-            {...getReferenceProps()}
             className={cn(
-              'flex items-center justify-center -ml-1 mr-1 cursor-pointer transition-[width,height,color] duration-300',
-              isCompact ? 'w-4 h-5' : 'w-4 h-8',
-              active ? 'text-primary/60' : 'text-foreground-muted hover:text-foreground',
+              "flex items-center justify-center -ml-1 mr-0.5 cursor-pointer transition-[width,height,color] duration-300",
+              isCompact ? "w-3.5 h-5" : "w-3.5 h-8",
+              active
+                ? isUnifiedHorizontal
+                  ? "text-foreground-muted"
+                  : "text-primary/60"
+                : "text-foreground-muted hover:text-foreground",
             )}
           >
             <ChevronDown size={isCompact ? 9 : 10} />
           </button>
         </div>
-        {!isCompact && (
+        {!isCompact && !isUnifiedHorizontal && (
           <span
             className={`absolute left-1/2 -translate-x-1/2 top-[calc(50%+10px)] w-1 h-1 rounded-full bg-primary pointer-events-none transition-all duration-150 ${
-              active ? 'opacity-100 scale-100' : 'opacity-0 scale-50'
+              active ? "opacity-100 scale-100" : "opacity-0 scale-50"
             }`}
           />
         )}
@@ -163,22 +198,19 @@ function ToolbarMenuRoot({ active = false, onPrimaryClick, label, children, clas
               className="flex flex-col gap-0.5 rounded-3xl p-1.5"
               style={floatingStyles}
               {...getFloatingProps()}
-              aria-label={`${label} options`}
-              aria-labelledby={undefined}
+              aria-label={label ? `${label} options` : undefined}
             >
-              <MenuContext value={{ closeMenu }}>
-                {items}
-              </MenuContext>
+              <MenuContext value={{ closeMenu }}>{items}</MenuContext>
             </div>
           </Glass>
         </FloatingPortal>
       )}
     </div>
-  )
+  );
 }
 
 // Export as compound
 export const ToolbarMenu = Object.assign(ToolbarMenuRoot, {
   Trigger: MenuTrigger,
   Items: MenuItems,
-})
+});

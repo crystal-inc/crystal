@@ -13,7 +13,6 @@ Shell layout for the entire editor viewport.
 | `Editor.Provider` | Wrap entire editor — manages panel visibility |
 | `Editor.Shell` | Root container — full viewport, flex column |
 | `Editor.TopBar` | Horizontal bar slot at top |
-| `Editor.LeftBar` | Vertical bar slot at left |
 | `Editor.Content` | Main area — flex row for panels + canvas |
 | `Editor.Canvas` | Render-core canvas mount point |
 
@@ -39,8 +38,8 @@ Generic collapsible/resizable panel container.
 
 | Component | Use when |
 |-----------|----------|
-| `Panel.Provider` | Wrap a panel — sets side (left/right) and default width |
-| `Panel.Root` | Glass morphism aside container — hides when collapsed |
+| `Panel.Provider` | Wrap a panel — owns width, collapse, persistence and resize |
+| `Panel.Root` | Docked aside container — hides when collapsed. A module floating over the canvas uses `FloatingContainer` (`@repo/ui-kit`) instead |
 | `Panel.Header` | Title + action slot + collapse toggle |
 | `Panel.Body` | Scrollable content area |
 | `Panel.Tabs` | Tab strip switching between `Panel.Tab` children |
