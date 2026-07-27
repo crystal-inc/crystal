@@ -158,6 +158,7 @@ pub fn run() {
             commands::export_node_pdf,
             commands::set_canvas_rect,
             commands::set_toolbar_glass_rects,
+            commands::host_platform,
             plugin_artifact_store::plugin_artifact_store_list,
             plugin_artifact_store::plugin_artifact_store_read,
             plugin_artifact_store::plugin_artifact_store_activate,

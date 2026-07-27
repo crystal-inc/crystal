@@ -8,6 +8,7 @@ import type {
   ToolbarGlassMode,
 } from '@repo/product/platform';
 import { createTauriRenderCoreHost } from './tauriRenderCoreHost';
+import { applyNativePlatformClass } from './nativePlatformClass';
 import { configureTauriViewport } from './tauriViewportLock';
 
 function createWebviewNavigation(): NavigationHost {
@@ -15,6 +16,12 @@ function createWebviewNavigation(): NavigationHost {
     currentPath: () => window.location.pathname,
     push(path) {
       window.history.pushState(null, '', path);
+    },
+    back() {
+      window.history.back();
+    },
+    forward() {
+      window.history.forward();
     },
     subscribe(listener) {
       window.addEventListener('popstate', listener);
@@ -71,6 +78,13 @@ export function createNativeHost(): ClientHost {
         }),
     },
     toolbarGlass: createToolbarGlassHost(),
-    configureViewport: configureTauriViewport,
+    configureViewport(document) {
+      const restoreViewport = configureTauriViewport(document);
+      const removePlatformClass = applyNativePlatformClass(document);
+      return () => {
+        removePlatformClass();
+        restoreViewport();
+      };
+    },
   };
 }
