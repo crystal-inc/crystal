@@ -1,5 +1,3 @@
-/// <reference path="../../types/wdio-native-pointer.d.ts" />
-
 import type { Capabilities, Options, Services } from "@wdio/types";
 
 import {

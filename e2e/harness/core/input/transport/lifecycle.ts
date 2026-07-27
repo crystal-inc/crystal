@@ -1,5 +1,6 @@
 import type { InputProgram } from "../program.ts";
 import type { AutomationProfile } from "../../runtime/automationProfile.ts";
+import { requireNativePointerCommand } from "../../../../services/nativePointer/webdriverCommands.ts";
 
 export interface InputProgramTransport {
   readonly key: "web-bidi" | "macos-native-pointer" | "macos-w3c";
@@ -179,9 +180,7 @@ async function releaseW3cInputActions(
 async function releaseNativePointer(
   driver: WebdriverIO.Browser,
 ): Promise<void> {
-  if (typeof driver.glazeReleaseNativePointer !== "function") {
-    throw new Error("macOS input driver is missing glazeReleaseNativePointer");
-  }
+  requireNativePointerCommand(driver, "glazeReleaseNativePointer");
   await driver.glazeReleaseNativePointer();
 }
 
