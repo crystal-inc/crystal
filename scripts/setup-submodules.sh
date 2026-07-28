@@ -9,6 +9,9 @@
 #                                                 #   but ONLY when the submodule is
 #                                                 #   clean + not on local work
 #   bash scripts/setup-submodules.sh --bootstrap # also `pnpm install` (fresh clone)
+#   bash scripts/setup-submodules.sh --non-interactive
+#                                                 # never let the network call prompt;
+#                                                 #   fail fast instead. For git hooks.
 #   bash scripts/setup-submodules.sh --help
 set -euo pipefail
 
@@ -20,14 +23,36 @@ source scripts/sub-git.sh
 
 DO_UPDATE=0
 DO_INSTALL=0
+NON_INTERACTIVE=0
 for arg in "$@"; do
   case "$arg" in
     --update) DO_UPDATE=1 ;;
     --bootstrap) DO_INSTALL=1 ;;
-    -h|--help) sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --non-interactive) NON_INTERACTIVE=1 ;;
+    -h|--help) sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Unknown argument: $arg" >&2; exit 1 ;;
   esac
 done
+
+# `git submodule update` is the ONLY network call in this script. Run from a git
+# hook it must never be able to block waiting for the user: an ssh key passphrase
+# with no loaded agent, an unknown host key, or an unreachable remote would each
+# hang the user's `git checkout` with no visible cause and no obvious way to tell
+# what is stuck. --non-interactive turns all three into a prompt-free fast
+# failure that the caller reports and recovers from.
+#
+# Applied as a per-command env prefix, deliberately: a human running this script
+# directly SHOULD still get the passphrase / host-key prompt, and nothing else in
+# this script (or in the caller's shell) has its environment changed.
+submodule_update() {
+  if [ "$NON_INTERACTIVE" = "1" ]; then
+    GIT_TERMINAL_PROMPT=0 \
+      GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh} -oBatchMode=yes -oConnectTimeout=10" \
+      git submodule update "$@"
+  else
+    git submodule update "$@"
+  fi
+}
 
 # Local config only — never edit the tracked .gitmodules. `ignore = dirty` lives
 # committed in .gitmodules; recurse=false stops recursive submodule ops from
@@ -59,7 +84,7 @@ if [ "${#SUBMODULES[@]}" -gt 0 ]; then
   for sub in "${SUBMODULES[@]}"; do
     if [ ! -e "$sub/.git" ]; then
       echo "[setup] initializing $sub"
-      git submodule update --init "$sub"
+      submodule_update --init "$sub"
     elif [ "$DO_UPDATE" = "1" ]; then
       if submodule_has_local_work "$sub"; then
         # --show-current is empty (exit 0) on a detached HEAD, so `||` won't fire.
@@ -67,7 +92,7 @@ if [ "${#SUBMODULES[@]}" -gt 0 ]; then
         echo "[setup] $sub has local work (${branch:-detached}) — NOT updating (refusing to detach)"
       else
         echo "[setup] $sub clean — updating to recorded pointer"
-        git submodule update "$sub"
+        submodule_update "$sub"
       fi
     else
       echo "[setup] $sub initialized — leaving HEAD/branch as-is (use --update to follow the pointer)"
