@@ -222,11 +222,15 @@ An existing specialized menu is reused only when its complete action contract ma
 
 - Displays Project cards in a grid.
 - Creates a Project through a name dialog; Projects are initially empty.
-- A Project card visually contains a compressed stack of its Workspaces.
-- Clicking the non-Workspace area opens the Project.
-- Clicking a Workspace preview opens that Workspace directly.
+- A Project card visually contains a static compressed stack derived from all of
+  its non-trashed Workspaces; the data is not arbitrarily limited to three.
+- Clicking anywhere on the current Project card opens the Project.
+- Individual Workspace previews are not interactive in this delivery. Direct
+  Workspace selection from the stack belongs to the separately designed
+  advanced interaction.
 
-The final stack interaction is deferred. Its accepted behavioral contract is:
+The advanced stack interaction is deferred to its own future design and
+implementation plan. Its current behavioral direction is:
 
 - no arbitrary limit on accessible Workspaces,
 - resting state is a compact overlapping stack,
@@ -235,7 +239,10 @@ The final stack interaction is deferred. Its accepted behavioral contract is:
 - keyboard focus provides equivalent access,
 - Reduced Motion keeps the state change readable without spatial animation.
 
-No carousel dependency is selected in this scope. The existing Motion dependency may later animate the coordinated layout once the interaction is separately designed.
+No carousel dependency is selected in this scope. The existing Motion dependency
+may later animate the coordinated layout once the interaction is separately
+designed. None of these advanced behaviors are acceptance criteria for the
+current dashboard delivery.
 
 ### Project
 
@@ -243,6 +250,43 @@ No carousel dependency is selected in this scope. The existing Motion dependency
 - Reuses WorkspaceGrid and WorkspaceCard.
 - Filters by `projectId`.
 - Create Workspace and both existing import paths target the open Project.
+
+### Workspace Card Actions
+
+Every WorkspaceCard has one primary action: opening the editor. Secondary
+actions are available from both an overflow button (visible on hover or focus)
+and the shared ContextMenu. Activating a secondary control must stop the card's
+open navigation.
+
+The menu contains:
+
+- **Rename** — opens a small dialog with the current name selected. Save trims
+  surrounding whitespace and requires a non-empty value. Duplicate names are
+  allowed. Success keeps the current route and updates every matching card and
+  editor title through the shared catalog query.
+- **Move to…** — opens a destination dialog listing the current user's Drafts
+  and every non-trashed Project in the current Team. The current location is
+  omitted. The action is disabled when no alternative destination exists.
+  Selecting a destination and confirming performs one placement mutation.
+- **Move to trash** — opens ConfirmDialog with the Workspace name and explains
+  that the item will disappear from normal collections. Confirming sets
+  `trashedAt`; it does not delete WorkspaceDoc or its IndexedDB database.
+- **Show in project** — appears only on Recent for a Project Workspace and
+  navigates to its Project page.
+
+Post-action behavior is deterministic:
+
+- Rename never changes the route.
+- Move keeps the current route. The card disappears when it no longer matches
+  Drafts or the open Project query; it remains in Recent with updated location
+  metadata.
+- Trash keeps the current route and removes the card from the current normal
+  collection.
+- If a mutation empties a collection, its empty state replaces the grid.
+- Success and failure use the existing toast host. Failed mutations leave the
+  previous visible query data in place.
+- These dashboard actions do not add Workspace trash controls to the editor in
+  this delivery.
 
 ## Domain Model
 
@@ -309,6 +353,9 @@ interface WorkspaceVisit {
 - Moving a Workspace to Drafts assigns the current user as owner.
 - Trashed entities are excluded from normal collection queries.
 - Recent timestamps belong to WorkspaceVisit, not Workspace.
+- WorkspaceVisit is uniquely identified by the composite key
+  `(userId, workspaceId)` and is updated through an upsert; it has no standalone
+  generated entity ID.
 - Project preview content is derived from its Workspaces; it is not persisted separately.
 - Workspace content and Pages remain in WorkspaceDoc, not the catalog.
 
@@ -334,7 +381,10 @@ Web and native already install Nano ID through:
 setIdGenerator(() => nanoid());
 ```
 
-All new Team, Project, Workspace, Visit-related mutation, and catalog IDs use the existing `generateId()` seam. Current direct `crypto.randomUUID()` calls in Workspace creation/import orchestration are refactored to use this seam.
+All new Team, Project, Workspace, queued-mutation, and catalog IDs use the
+existing `generateId()` seam. WorkspaceVisit uses its composite key rather than
+an entity ID. Current direct `crypto.randomUUID()` calls in Workspace
+creation/import orchestration are refactored to use this seam.
 
 Synchronization rules:
 
@@ -385,7 +435,8 @@ WorkspaceIndex is refactored into the new catalog model and uses a new catalog d
 
 The adapter initializes:
 
-- one local user identity,
+- one local user identity generated once and persisted in the catalog root so
+  Draft ownership and Recent history remain stable across app restarts,
 - one Team with stored name `Default`.
 
 ### Query Layer
@@ -491,7 +542,10 @@ The current import handoff remains intact:
 7. Add Projects and Project detail.
 8. Add create, rename, move, import, and trash flows.
 9. Verify web/native shell and renderer regressions.
-10. Design and implement the advanced Project card stack interaction separately.
+
+The advanced Project card stack interaction is a separate follow-up spec and
+plan after this dashboard delivery. It is not Task 10 of the current
+implementation plan.
 
 ## Acceptance Criteria
 
@@ -502,7 +556,11 @@ The current import handoff remains intact:
 - Recent shows only Workspaces from Drafts and Projects, ordered per user.
 - Drafts shows only the current user's private Draft Workspaces.
 - Projects can be created locally and contain Workspaces.
+- Project cards render a static compressed preview derived from all of their
+  non-trashed Workspaces, and clicking the card opens the Project.
 - New and imported Workspaces enter the correct placement and open in the existing editor.
+- Rename, Move to, Move to trash, and Show in project follow the specified
+  action surfaces, destination rules, confirmations, and post-action behavior.
 - Workspace IDs are generated through the Nano ID-backed `generateId()` seam.
 - Legacy local records are not migrated or deleted.
 - UI has no knowledge of IndexedDB/Yjs and does not branch on local versus future server storage.
