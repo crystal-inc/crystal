@@ -13,13 +13,22 @@ import {
 } from './defaults';
 import { normalizeTransformForWrite } from './normalizeTransformForWrite';
 import { generateId } from '@repo/shared';
+import type { TextCreationDefaults } from './text/textCreationDefaults';
 
 export type CreateNodeInit = Partial<Omit<NodeComponents, 'transform' | 'appearance'>> & {
   transform?: Partial<TransformComponent>;
   appearance?: Partial<AppearanceComponent>;
 };
 
-export function createNode(type: NodeType, init?: CreateNodeInit): BaseNode {
+export interface CreateNodeOptions {
+  textCreationDefaults?: TextCreationDefaults;
+}
+
+export function createNode(
+  type: NodeType,
+  init?: CreateNodeInit,
+  options: CreateNodeOptions = {},
+): BaseNode {
   const transform = { ...DEFAULT_TRANSFORM, ...init?.transform };
   return {
     id: generateId(),
@@ -27,7 +36,7 @@ export function createNode(type: NodeType, init?: CreateNodeInit): BaseNode {
     name: DEFAULT_NODE_NAMES[type],
     parentId: null,
     components: {
-      ...getNodeDefaults(type),
+      ...getNodeDefaults(type, options),
       ...init,
       transform: normalizeTransformForWrite(type, transform),
       appearance: { ...DEFAULT_APPEARANCE, ...init?.appearance },

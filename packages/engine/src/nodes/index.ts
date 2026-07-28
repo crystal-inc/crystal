@@ -6,6 +6,7 @@ export * from './defaults';
 export * from './presets';
 export * from './typeConfig';
 export { createNode, createImageNode } from './factory';
+export type { CreateNodeInit, CreateNodeOptions } from './factory';
 export { setIdGenerator, generateId } from '@repo/shared';
 export { roundTransform } from './roundTransform';
 export { normalizeTransformForWrite } from './normalizeTransformForWrite';
