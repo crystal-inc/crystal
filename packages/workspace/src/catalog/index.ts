@@ -1,5 +1,9 @@
 export type { WorkspaceCatalog } from './WorkspaceCatalog';
 export {
+  createLocalWorkspaceCatalog,
+  type LocalWorkspaceCatalogOptions,
+} from './LocalWorkspaceCatalog';
+export {
   CatalogCodecError,
   decodeProject,
   decodeTeam,
