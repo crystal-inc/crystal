@@ -230,6 +230,7 @@ describe('NativeSceneSnapshotV1', () => {
           sizingAlongPrimary: 'fill',
           sizingAlongCross: 'fixed',
           isAbsolute: false,
+          alignSelf: 'center',
           primaryGrow: 1,
           minWidth: 20,
           maxWidth: 400,
@@ -1051,6 +1052,37 @@ describe('NativeSceneSnapshotV1', () => {
     expect(() => decodeNativeSceneSnapshot(unknownLimit)).toThrow(
       /limits contains unknown field "maxFrames"/i,
     );
+  });
+
+  it('rejects a cross-axis alignSelf outside the narrowed member set', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      node('rect', 'root', {
+        layoutChild: {
+          sizingAlongPrimary: 'fixed',
+          sizingAlongCross: 'fixed',
+          isAbsolute: false,
+          alignSelf: 'max',
+        },
+      }),
+    );
+    expect(() =>
+      decodeNativeSceneSnapshot(
+        JSON.parse(JSON.stringify(encodeNativeSceneSnapshot(graph, ['root']))),
+      ),
+    ).not.toThrow();
+
+    // `stretch` is `sizingAlongCross: 'fill'` and `baseline` is a parent-level
+    // mode; neither is a member, so neither may sneak in over the wire.
+    for (const rejected of ['stretch', 'baseline', 'start']) {
+      const tampered = JSON.parse(
+        JSON.stringify(encodeNativeSceneSnapshot(graph, ['root'])),
+      );
+      tampered.nodes[0].components.layoutChild.alignSelf = rejected;
+      expect(() => decodeNativeSceneSnapshot(tampered)).toThrow(
+        /alignSelf is invalid/i,
+      );
+    }
   });
 
   it('rejects unrelated detached nodes and structurally malformed components', () => {
