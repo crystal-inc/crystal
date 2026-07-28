@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
+import { AgentPage } from '@/features/workspace-dashboard';
 import { createFakeWorkspaceCatalog } from '../../workspace-catalog/fakeCatalog';
 
 const editorScreen = vi.hoisted(() =>
@@ -47,6 +48,32 @@ afterEach(() => {
 });
 
 describe('AgentPage', () => {
+  it('shows the standard composer focus affordance for keyboard prompt focus', async () => {
+    const user = userEvent.setup();
+    render(<AgentPage />);
+
+    const prompt = screen.getByRole('textbox', {
+      name: 'Describe what you want to design',
+    });
+    const composer = prompt.parentElement as HTMLElement;
+
+    await user.tab();
+
+    expect(document.activeElement).toBe(prompt);
+    expect(composer.classList.contains('focus-within:ring-2')).toBe(true);
+    expect(composer.classList.contains('focus-within:ring-primary/30')).toBe(
+      true,
+    );
+  });
+
+  it('exposes example prompts as a named group of native buttons', () => {
+    render(<AgentPage />);
+
+    const examples = screen.getByRole('group', { name: 'Example prompts' });
+
+    expect(within(examples).getAllByRole('button')).toHaveLength(3);
+  });
+
   it('offers an accessible UI-only prompt without an executable submit action', async () => {
     renderAgent();
 
