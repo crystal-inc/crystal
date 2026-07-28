@@ -106,6 +106,29 @@ describe('useText', () => {
     expect(result.current!.fontSize).toBe(MIXED);
   });
 
+  it('treats an absent letterSpacing mark as the canonical explicit zero percent', async () => {
+    const { doc, graph, wrapper } = await setup();
+    graph.addNode({ ...createNode('text'), id: 't1' });
+    seedText(doc, graph, 't1', 'ab');
+    doc.ephemeralLive(() => {
+      const node = graph.getNode('t1');
+      if (!node?.components.text) throw new Error('no text on t1');
+      applyMarkToYFragment(
+        node.components.text.doc,
+        'letterSpacing',
+        { unit: 'percent', value: 0 },
+        { range: { from: 2, to: 3 } },
+      );
+    });
+
+    const { result } = renderHook(() => useText(['t1']), { wrapper });
+
+    expect(result.current!.letterSpacing).toEqual({
+      unit: 'percent',
+      value: 0,
+    });
+  });
+
   it('cross-node common: two text nodes with the same mark value give a common result', async () => {
     const { doc, graph, wrapper } = await setup();
     graph.addNode({ ...createNode('text'), id: 't1' });

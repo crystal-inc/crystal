@@ -1,0 +1,475 @@
+import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
+import type { Mark, Node as PMNode } from 'prosemirror-model';
+import {
+  DEFAULT_TEXT_CREATION_DEFAULTS,
+  textSchema,
+  type BaseNode,
+  type LetterSpacingValue,
+  type LineHeightValue,
+  type ListKind,
+} from '@repo/engine/nodes';
+import {
+  MIXED,
+  reduceToMixed,
+  type WithMixed,
+} from '@/features/editor/core/utils/mixed';
+
+export type TextFieldValue<T> = WithMixed<T>;
+
+type AutoResize = 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
+type VerticalAlign = 'top' | 'middle' | 'bottom';
+type HorizontalAlign = 'left' | 'center' | 'right';
+type LeadingTrim = 'none' | 'cap-height';
+type TextTruncation = 'none' | 'ending';
+type ListStyle = ListKind;
+
+export type TextNodeReadMode =
+  | { kind: 'whole' }
+  | { kind: 'range'; from: number; to: number }
+  | { kind: 'cursor'; pos: number };
+
+export interface TextValueRead {
+  exists: true;
+  autoResize: TextFieldValue<AutoResize>;
+  verticalAlign: TextFieldValue<VerticalAlign>;
+  maxLines: TextFieldValue<number | null>;
+  leadingTrim: TextFieldValue<LeadingTrim>;
+  textTruncation: TextFieldValue<TextTruncation>;
+  listStyle: TextFieldValue<ListStyle>;
+  textAlign: TextFieldValue<HorizontalAlign>;
+  paragraphSpacing: TextFieldValue<number>;
+  fontSize: TextFieldValue<number>;
+  fontFamily: TextFieldValue<string>;
+  fontWeight: TextFieldValue<number>;
+  color: TextFieldValue<string>;
+  lineHeight: TextFieldValue<LineHeightValue>;
+  letterSpacing: TextFieldValue<LetterSpacingValue>;
+  textDecoration: TextFieldValue<string>;
+  textCase: TextFieldValue<string>;
+}
+
+export interface TextMarkSource {
+  readonly value: unknown;
+  readonly variableRef: string | null;
+}
+
+const DEFAULT_LINE_HEIGHT = DEFAULT_TEXT_CREATION_DEFAULTS.lineHeight;
+const DEFAULT_LETTER_SPACING =
+  DEFAULT_TEXT_CREATION_DEFAULTS.letterSpacing;
+
+export function lineHeightValuesEqual(
+  left: LineHeightValue,
+  right: LineHeightValue,
+): boolean {
+  if (left.unit !== right.unit) return false;
+  if (left.unit === 'auto') return true;
+  return right.unit !== 'auto' && left.value === right.value;
+}
+
+export function letterSpacingValuesEqual(
+  left: LetterSpacingValue,
+  right: LetterSpacingValue,
+): boolean {
+  return left.unit === right.unit && left.value === right.value;
+}
+
+export function readTextMarkSources(
+  marks: readonly Mark[],
+): ReadonlyMap<string, TextMarkSource> {
+  const sources = new Map<string, TextMarkSource>();
+  for (const mark of marks) {
+    const variableRef =
+      typeof mark.attrs.variableRef === 'string'
+        ? mark.attrs.variableRef
+        : null;
+    sources.set(mark.type.name, {
+      value: mark.attrs.value,
+      variableRef,
+    });
+  }
+  return sources;
+}
+
+function sourceValue<T>(
+  sources: ReadonlyMap<string, TextMarkSource>,
+  key: string,
+  fallback: T,
+): T {
+  const source = sources.get(key);
+  return source === undefined ? fallback : (source.value as T);
+}
+
+function visitTextRun(
+  node: PMNode,
+  visit: (marks: readonly Mark[]) => void,
+): void {
+  if (node.type === textSchema.nodes.text) visit(node.marks);
+}
+
+export function walkTextRuns(
+  doc: PMNode,
+  mode: TextNodeReadMode,
+  visit: (marks: readonly Mark[]) => void,
+): void {
+  if (mode.kind === 'range') {
+    doc.nodesBetween(mode.from, mode.to, (node) => {
+      visitTextRun(node, visit);
+    });
+    return;
+  }
+  if (mode.kind === 'cursor') {
+    const marks = resolveTextMarksAt(doc, mode.pos);
+    if (marks !== null) visit(marks);
+    return;
+  }
+  doc.descendants((node) => visitTextRun(node, visit));
+}
+
+export function resolveTextMarksAt(
+  doc: PMNode,
+  pos: number,
+): readonly Mark[] | null {
+  const clamped = Math.max(0, Math.min(pos, doc.content.size));
+  try {
+    return doc.resolve(clamped).marks();
+  } catch {
+    return null;
+  }
+}
+
+function visitParagraph(
+  node: PMNode,
+  visit: (paragraph: PMNode) => void,
+): boolean {
+  if (node.type !== textSchema.nodes.paragraph) return true;
+  visit(node);
+  return false;
+}
+
+export function walkTextParagraphs(
+  doc: PMNode,
+  mode: TextNodeReadMode,
+  visit: (paragraph: PMNode) => void,
+): void {
+  if (mode.kind === 'range') {
+    doc.nodesBetween(mode.from, mode.to, (node) =>
+      visitParagraph(node, visit),
+    );
+    return;
+  }
+  if (mode.kind === 'cursor') {
+    const paragraph = resolveTextParagraphAt(doc, mode.pos);
+    if (paragraph) visit(paragraph);
+    return;
+  }
+  doc.descendants((node) => visitParagraph(node, visit));
+}
+
+export function resolveTextParagraphAt(
+  doc: PMNode,
+  pos: number,
+): PMNode | null {
+  const clamped = Math.max(0, Math.min(pos, doc.content.size));
+  let resolved;
+  try {
+    resolved = doc.resolve(clamped);
+  } catch {
+    return null;
+  }
+  for (let depth = resolved.depth; depth >= 0; depth -= 1) {
+    const node = resolved.node(depth);
+    if (node.type === textSchema.nodes.paragraph) return node;
+  }
+  return null;
+}
+
+function readListStyles(
+  doc: PMNode,
+  mode: TextNodeReadMode,
+): ListStyle[] {
+  const listStyles: ListStyle[] = [];
+  const pushAt = (pos: number) => {
+    let resolved;
+    try {
+      resolved = doc.resolve(pos);
+    } catch {
+      listStyles.push('none');
+      return;
+    }
+
+    if (
+      resolved.depth < 2 ||
+      resolved.node(resolved.depth - 1).type !== textSchema.nodes.list_item
+    ) {
+      listStyles.push('none');
+      return;
+    }
+
+    const listNode = resolved.node(resolved.depth - 2);
+    if (listNode.type === textSchema.nodes.bullet_list) {
+      listStyles.push('bullet');
+    } else if (listNode.type === textSchema.nodes.ordered_list) {
+      listStyles.push('ordered');
+    } else {
+      listStyles.push('none');
+    }
+  };
+
+  if (mode.kind === 'cursor') {
+    pushAt(Math.max(0, Math.min(mode.pos, doc.content.size)));
+    return listStyles;
+  }
+
+  const visit = (node: PMNode, pos: number) => {
+    if (node.type !== textSchema.nodes.paragraph) return;
+    pushAt(pos + 1);
+    return false;
+  };
+
+  if (mode.kind === 'range') {
+    doc.nodesBetween(mode.from, mode.to, visit);
+  } else {
+    doc.descendants(visit);
+  }
+  return listStyles;
+}
+
+function fallbackRead(
+  autoResize: AutoResize,
+  verticalAlign: VerticalAlign,
+  maxLines: number | null,
+  leadingTrim: LeadingTrim,
+  textTruncation: TextTruncation,
+): TextValueRead {
+  return {
+    exists: true,
+    autoResize,
+    verticalAlign,
+    maxLines,
+    leadingTrim,
+    textTruncation,
+    listStyle: 'none',
+    textAlign: DEFAULT_TEXT_CREATION_DEFAULTS.horizontalAlignment,
+    paragraphSpacing: 0,
+    fontSize: DEFAULT_TEXT_CREATION_DEFAULTS.fontSize,
+    fontFamily: DEFAULT_TEXT_CREATION_DEFAULTS.fontFamily,
+    fontWeight: DEFAULT_TEXT_CREATION_DEFAULTS.fontWeight,
+    color: '#000000',
+    lineHeight: DEFAULT_LINE_HEIGHT,
+    letterSpacing: DEFAULT_LETTER_SPACING,
+    textDecoration: 'none',
+    textCase: 'none',
+  };
+}
+
+export function readTextNodeValues(
+  node: BaseNode,
+  mode: TextNodeReadMode,
+): TextValueRead | null {
+  const text = node.components.text;
+  if (!text) return null;
+
+  const autoResize = text.autoResize ?? 'auto-width';
+  const verticalAlign = text.verticalAlign ?? 'top';
+  const maxLines = text.maxLines ?? null;
+  const leadingTrim = text.leadingTrim ?? 'none';
+  const textTruncation = text.textTruncation ?? 'none';
+  const fallback = fallbackRead(
+    autoResize,
+    verticalAlign,
+    maxLines,
+    leadingTrim,
+    textTruncation,
+  );
+
+  let doc: PMNode;
+  try {
+    doc = textSchema.nodeFromJSON(
+      yXmlFragmentToProsemirrorJSON(text.doc),
+    );
+  } catch {
+    return fallback;
+  }
+
+  const textAligns: HorizontalAlign[] = [];
+  const paragraphSpacings: number[] = [];
+  walkTextParagraphs(doc, mode, (paragraph) => {
+    if (
+      paragraph.attrs.textAlign === 'left' ||
+      paragraph.attrs.textAlign === 'center' ||
+      paragraph.attrs.textAlign === 'right'
+    ) {
+      textAligns.push(paragraph.attrs.textAlign);
+    }
+    if (typeof paragraph.attrs.paragraphSpacing === 'number') {
+      paragraphSpacings.push(paragraph.attrs.paragraphSpacing);
+    }
+  });
+
+  const fontSizes: number[] = [];
+  const fontFamilies: string[] = [];
+  const fontWeights: number[] = [];
+  const colors: string[] = [];
+  const lineHeights: LineHeightValue[] = [];
+  const letterSpacings: LetterSpacingValue[] = [];
+  const textDecorations: string[] = [];
+  const textCases: string[] = [];
+
+  walkTextRuns(doc, mode, (marks) => {
+    const sources = readTextMarkSources(marks);
+    fontSizes.push(
+      sourceValue(
+        sources,
+        'fontSize',
+        DEFAULT_TEXT_CREATION_DEFAULTS.fontSize,
+      ),
+    );
+    fontFamilies.push(
+      sourceValue(
+        sources,
+        'fontFamily',
+        DEFAULT_TEXT_CREATION_DEFAULTS.fontFamily,
+      ),
+    );
+    fontWeights.push(
+      sourceValue(
+        sources,
+        'fontWeight',
+        DEFAULT_TEXT_CREATION_DEFAULTS.fontWeight,
+      ),
+    );
+    colors.push(sourceValue(sources, 'color', '#000000'));
+    lineHeights.push(
+      sourceValue(sources, 'lineHeight', DEFAULT_LINE_HEIGHT),
+    );
+    letterSpacings.push(
+      sourceValue(sources, 'letterSpacing', DEFAULT_LETTER_SPACING),
+    );
+    textDecorations.push(
+      sourceValue(sources, 'textDecoration', 'none'),
+    );
+    textCases.push(sourceValue(sources, 'textCase', 'none'));
+  });
+
+  return {
+    exists: true,
+    autoResize,
+    verticalAlign,
+    maxLines,
+    leadingTrim,
+    textTruncation,
+    listStyle: reduceToMixed(readListStyles(doc, mode), 'none'),
+    textAlign: reduceToMixed(
+      textAligns,
+      DEFAULT_TEXT_CREATION_DEFAULTS.horizontalAlignment,
+    ),
+    paragraphSpacing: reduceToMixed(paragraphSpacings, 0),
+    fontSize: reduceToMixed(
+      fontSizes,
+      DEFAULT_TEXT_CREATION_DEFAULTS.fontSize,
+    ),
+    fontFamily: reduceToMixed(
+      fontFamilies,
+      DEFAULT_TEXT_CREATION_DEFAULTS.fontFamily,
+    ),
+    fontWeight: reduceToMixed(
+      fontWeights,
+      DEFAULT_TEXT_CREATION_DEFAULTS.fontWeight,
+    ),
+    color: reduceToMixed(colors, '#000000'),
+    lineHeight: reduceToMixed(
+      lineHeights,
+      DEFAULT_LINE_HEIGHT,
+      lineHeightValuesEqual,
+    ),
+    letterSpacing: reduceToMixed(
+      letterSpacings,
+      DEFAULT_LETTER_SPACING,
+      letterSpacingValuesEqual,
+    ),
+    textDecoration: reduceToMixed(textDecorations, 'none'),
+    textCase: reduceToMixed(textCases, 'none'),
+  };
+}
+
+function reduceField<T>(
+  reads: readonly TextValueRead[],
+  select: (read: TextValueRead) => TextFieldValue<T>,
+  fallback: T,
+  equal: (left: T, right: T) => boolean = Object.is,
+): TextFieldValue<T> {
+  if (reads.length === 0) return fallback;
+  const first = select(reads[0]);
+  if (first === MIXED) return MIXED;
+
+  for (let index = 1; index < reads.length; index += 1) {
+    const next = select(reads[index]);
+    if (next === MIXED || !equal(first, next)) return MIXED;
+  }
+  return first;
+}
+
+export function reduceTextNodeValues(
+  reads: readonly TextValueRead[],
+): TextValueRead | null {
+  if (reads.length === 0) return null;
+  if (reads.length === 1) return reads[0];
+
+  return {
+    exists: true,
+    autoResize: reduceField(reads, (read) => read.autoResize, 'auto-width'),
+    verticalAlign: reduceField(reads, (read) => read.verticalAlign, 'top'),
+    maxLines: reduceField(reads, (read) => read.maxLines, null),
+    leadingTrim: reduceField(reads, (read) => read.leadingTrim, 'none'),
+    textTruncation: reduceField(
+      reads,
+      (read) => read.textTruncation,
+      'none',
+    ),
+    listStyle: reduceField(reads, (read) => read.listStyle, 'none'),
+    textAlign: reduceField(
+      reads,
+      (read) => read.textAlign,
+      DEFAULT_TEXT_CREATION_DEFAULTS.horizontalAlignment,
+    ),
+    paragraphSpacing: reduceField(
+      reads,
+      (read) => read.paragraphSpacing,
+      0,
+    ),
+    fontSize: reduceField(
+      reads,
+      (read) => read.fontSize,
+      DEFAULT_TEXT_CREATION_DEFAULTS.fontSize,
+    ),
+    fontFamily: reduceField(
+      reads,
+      (read) => read.fontFamily,
+      DEFAULT_TEXT_CREATION_DEFAULTS.fontFamily,
+    ),
+    fontWeight: reduceField(
+      reads,
+      (read) => read.fontWeight,
+      DEFAULT_TEXT_CREATION_DEFAULTS.fontWeight,
+    ),
+    color: reduceField(reads, (read) => read.color, '#000000'),
+    lineHeight: reduceField(
+      reads,
+      (read) => read.lineHeight,
+      DEFAULT_LINE_HEIGHT,
+      lineHeightValuesEqual,
+    ),
+    letterSpacing: reduceField(
+      reads,
+      (read) => read.letterSpacing,
+      DEFAULT_LETTER_SPACING,
+      letterSpacingValuesEqual,
+    ),
+    textDecoration: reduceField(
+      reads,
+      (read) => read.textDecoration,
+      'none',
+    ),
+    textCase: reduceField(reads, (read) => read.textCase, 'none'),
+  };
+}
