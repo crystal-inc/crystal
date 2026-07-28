@@ -1,0 +1,255 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PrimaryLayout } from '@/features/editor/templates/primary/Layout';
+import { EDITOR_STORAGE_KEYS } from '@/features/editor/core/storage/editorStorage';
+import { APP_SHELL_STORAGE_KEYS } from '@/shared/app-shell';
+import { useViewportStore } from '@/features/editor/core/stores/viewport';
+
+vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', () => ({
+  useBootstrapWorkspace: () => ({
+    state: 'ready',
+    doc: {},
+    surface: {},
+  }),
+}));
+
+vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
+  WorkspaceDocProvider: ({ children }: { children: React.ReactNode }) =>
+    children,
+}));
+
+vi.mock('@/features/editor/core/workspace/WorkspaceSurfaceProvider', () => ({
+  WorkspaceSurfaceProvider: ({ children }: { children: React.ReactNode }) =>
+    children,
+}));
+
+const inspectorVisibility = vi.hoisted(() => ({ current: true }));
+
+vi.mock('@/features/editor/core/hooks', () => ({
+  useDisableBrowserZoom: () => undefined,
+  useZoomKeyboard: () => undefined,
+  useInspectorVisible: () => inspectorVisibility.current,
+}));
+
+vi.mock('@/navigation/RouterProvider', () => ({
+  useNavigation: () => ({
+    route: { screen: 'editor', workspaceId: 'workspace-1' },
+    navigate: vi.fn(),
+    back: vi.fn(),
+    forward: vi.fn(),
+  }),
+}));
+
+vi.mock('@/features/editor/ui/editor', async () => {
+  const { EditorContent } =
+    await import('@/features/editor/ui/editor/components/Content');
+  return {
+    Editor: {
+      Provider: ({ children }: { children: React.ReactNode }) => children,
+      Shell: ({ children }: { children: React.ReactNode }) => (
+        <div>{children}</div>
+      ),
+      TopBar: ({ children }: { children: React.ReactNode }) => (
+        <div>{children}</div>
+      ),
+      Content: EditorContent,
+      Canvas: () => <div data-testid='editor-canvas' />,
+    },
+  };
+});
+
+vi.mock('@/features/editor/templates/primary/Sidebar', async () => {
+  const { TitlebarControls } =
+    await import('@/features/editor/templates/primary/shell/TitlebarControls');
+
+  return {
+    Sidebar: () => (
+      <>
+        <TitlebarControls position='absolute' />
+        <div>Sidebar content</div>
+      </>
+    ),
+  };
+});
+
+vi.mock('@/features/editor/templates/primary/Toolbar', () => ({
+  PrimaryToolbar: () => <div>Editor toolbar</div>,
+}));
+
+vi.mock('@/features/editor/templates/primary/PropertiesPanel', () => ({
+  PrimaryPropertiesPanel: () => <div>Inspector content</div>,
+}));
+
+vi.mock('@/features/editor/templates/primary/TopBarPages', () => ({
+  TopBarPages: () => null,
+}));
+
+vi.mock('@/features/editor/templates/primary/TopBarResources', () => ({
+  TopBarResources: () => null,
+}));
+
+vi.mock('@/features/editor/templates/primary/TopBarWorkspace', () => ({
+  TopBarWorkspace: () => null,
+}));
+
+vi.mock('@/features/variables/mode-switcher/components/ModeSwitcher', () => ({
+  ModeSwitcher: () => null,
+}));
+
+vi.mock('@/features/variables/manager/components/VariableManager', () => ({
+  VariableManager: () => null,
+}));
+
+vi.mock(
+  '@/features/variables/manager/hooks/useVariableManagerVisibility',
+  () => ({
+    VariableManagerVisibilityProvider: ({
+      children,
+    }: {
+      children: React.ReactNode;
+    }) => children,
+    useVariableManagerVisibilityValue: () => ({}),
+  }),
+);
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  vi.clearAllMocks();
+  useViewportStore.getState().resetViewport();
+  inspectorVisibility.current = true;
+});
+
+describe('primary editor AppShell composition', () => {
+  it('keeps the canvas full-window beneath interactive pointer-transparent shell content', async () => {
+    const user = userEvent.setup();
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    const shell = screen.getByRole('region', { name: 'Editor shell' });
+    const main = screen.getByRole('main');
+    const canvas = screen.getByTestId('editor-canvas');
+    const canvasLayer = canvas.parentElement as HTMLElement;
+    const content = main.firstElementChild as HTMLElement;
+
+    expect(canvasLayer.parentElement).toBe(shell);
+    expect([...canvasLayer.classList]).toEqual(
+      expect.arrayContaining(['absolute', 'inset-0', 'z-0']),
+    );
+    expect(main.contains(canvas)).toBe(false);
+    expect(content.contains(canvas)).toBe(false);
+    expect(content.classList.contains('pointer-events-none')).toBe(true);
+    expect(main.style.gridColumn).toBe('1 / 4');
+    expect(main.style.gridRow).toBe('1 / 3');
+
+    const sidebar = screen.getByText('Sidebar content').closest('aside');
+    expect(sidebar).not.toBeNull();
+    expect(content.contains(sidebar)).toBe(true);
+
+    // The DOM project does not compile Tailwind, so exercise the nearest public
+    // contract: a real accessible control nested inside the pointer-transparent
+    // content boundary remains interactive and updates the rendered shell.
+    await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
+    expect(screen.getByRole('button', { name: 'Show sidebar' })).toBeTruthy();
+  });
+
+  it('overlays the inspector and keeps editor-only right controls available', () => {
+    useViewportStore.getState().setViewport({ scale: 1 });
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    const shell = screen.getByRole('region', { name: 'Editor shell' });
+    const inspector = screen.getByRole('complementary', {
+      name: 'Inspector',
+    });
+
+    expect(shell.style.gridTemplateColumns).toBe('auto minmax(0, 1fr) auto');
+    expect(inspector.style.position).toBe('absolute');
+    expect(inspector.style.gridColumn).toBe('');
+    expect(
+      screen.getByRole('button', { name: 'Open view options, 100%' }),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Hide inspector' })).toBeTruthy();
+  });
+
+  it('exposes exactly one intentional complementary landmark per side', () => {
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    const landmarks = screen.getAllByRole('complementary');
+    expect(landmarks).toHaveLength(2);
+    expect(
+      screen.getAllByRole('complementary', { name: 'Sidebar' }),
+    ).toHaveLength(1);
+    expect(
+      screen.getAllByRole('complementary', { name: 'Inspector' }),
+    ).toHaveLength(1);
+  });
+
+  it('keeps inspector collapse and resize state while its visual subtree is absent', async () => {
+    const user = userEvent.setup();
+    const view = render(<PrimaryLayout workspaceId='workspace-1' />);
+    const inspector = screen.getByRole('complementary', {
+      name: 'Inspector',
+    });
+    const resizeHandle = within(inspector).getByRole('separator', {
+      name: 'Resize panel',
+    });
+
+    fireEvent.pointerDown(resizeHandle, { clientX: 300, pointerId: 1 });
+    fireEvent.pointerMove(resizeHandle, { clientX: 240, pointerId: 1 });
+    fireEvent.pointerUp(resizeHandle, { clientX: 240, pointerId: 1 });
+    expect(inspector.style.width).toBe('324px');
+
+    await user.click(screen.getByRole('button', { name: 'Hide inspector' }));
+    await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
+
+    inspectorVisibility.current = false;
+    view.rerender(<PrimaryLayout workspaceId='workspace-1' />);
+
+    expect(
+      screen.queryByRole('complementary', { name: 'Inspector' }),
+    ).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Show inspector' })).toBeNull();
+
+    inspectorVisibility.current = true;
+    view.rerender(<PrimaryLayout workspaceId='workspace-1' />);
+
+    expect(
+      screen.queryByRole('complementary', { name: 'Inspector' }),
+    ).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Show inspector' }));
+    expect(
+      screen.getByRole('complementary', { name: 'Inspector' }).style.width,
+    ).toBe('324px');
+  });
+
+  it('persists editor collapse controls only through editor storage keys', async () => {
+    const user = userEvent.setup();
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
+    await user.click(screen.getByRole('button', { name: 'Hide inspector' }));
+
+    expect(
+      localStorage.getItem(`editor:${EDITOR_STORAGE_KEYS.sidebarCollapsed}`),
+    ).toBe('true');
+    expect(
+      localStorage.getItem(`editor:${EDITOR_STORAGE_KEYS.inspectorCollapsed}`),
+    ).toBe('true');
+    expect(
+      localStorage.getItem(
+        `app-shell:${APP_SHELL_STORAGE_KEYS.workspaceLeftCollapsed}`,
+      ),
+    ).toBeNull();
+    expect(
+      localStorage.getItem(
+        `app-shell:${APP_SHELL_STORAGE_KEYS.workspaceRightCollapsed}`,
+      ),
+    ).toBeNull();
+  });
+});

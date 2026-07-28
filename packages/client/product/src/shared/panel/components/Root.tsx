@@ -19,7 +19,8 @@ export type PanelVariant = 'floating' | 'docked';
 // `pointer-events-auto`: `Editor.Content` disables pointer events so clicks reach
 // the full-window canvas beneath the shell; panels take input, so they opt in.
 const VARIANT_CLASS: Record<PanelVariant, string> = {
-  floating: 'fixed z-40 flex flex-col overflow-hidden rounded-2xl pointer-events-auto',
+  floating:
+    'fixed z-40 flex flex-col overflow-hidden rounded-2xl pointer-events-auto',
   docked:
     'relative z-40 flex h-full shrink-0 flex-col overflow-hidden pointer-events-auto',
 };
@@ -41,6 +42,8 @@ const ELEVATED_SURFACE: CSSProperties = {
 
 interface PanelRootProps {
   children: ReactNode;
+  /** Render only the visual surface when a parent already owns the landmark. */
+  as?: 'aside' | 'div';
   variant?: PanelVariant;
   /** Extra classes for the panel element — the template's escape hatch. */
   className?: string;
@@ -50,6 +53,7 @@ interface PanelRootProps {
 
 export function PanelRoot({
   children,
+  as: Element = 'aside',
   variant = 'floating',
   className,
   style,
@@ -85,14 +89,14 @@ export function PanelRoot({
       ? 'bg-editor-shell'
       : 'bg-editor-surface';
 
-  const aside = (
-    <aside
+  const surfaceElement = (
+    <Element
       className={cn(VARIANT_CLASS[variant], surfaceClass, className)}
       style={{ ...geometry, ...surface, ...style }}
     >
       {children}
-    </aside>
+    </Element>
   );
 
-  return state.ownGlass ? <Glass>{aside}</Glass> : aside;
+  return state.ownGlass ? <Glass>{surfaceElement}</Glass> : surfaceElement;
 }

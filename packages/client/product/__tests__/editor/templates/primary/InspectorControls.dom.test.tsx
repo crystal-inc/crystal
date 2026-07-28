@@ -1,35 +1,46 @@
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-} from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { InspectorControls } from '@/features/editor/templates/primary/InspectorControls';
+import { EditorZoomControl } from '@/features/editor/templates/primary/InspectorControls';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
-import { Panel, usePanelController } from '@/shared/panel';
+import { AppShell } from '@/shared/app-shell';
 
 function renderControls() {
-  function TestPanelProvider({ children }: { children: React.ReactNode }) {
-    const value = usePanelController({
-      side: 'right',
-      defaultWidth: 264,
-      offset: 12,
-      topOffset: 84,
-    });
-    return <Panel.Provider {...value}>{children}</Panel.Provider>;
+  function TestEditorControls() {
+    const [collapsed, setCollapsed] = useState(false);
+
+    return (
+      <AppShell.Provider
+        state={{ leftCollapsed: false, rightCollapsed: collapsed }}
+        actions={{
+          toggleLeft: () => undefined,
+          toggleRight: () => setCollapsed((value) => !value),
+        }}
+        meta={{}}
+      >
+        <AppShell.RightControls data-testid='inspector-controls'>
+          <EditorZoomControl />
+          <AppShell.PanelToggle
+            side='right'
+            collapsedLabel='Show inspector'
+            expandedLabel='Hide inspector'
+            style={{
+              boxShadow: collapsed ? undefined : 'var(--editor-surface-shadow)',
+            }}
+          />
+        </AppShell.RightControls>
+        <AppShell.RightOverlay aria-label='Inspector'>
+          Inspector content
+        </AppShell.RightOverlay>
+      </AppShell.Provider>
+    );
   }
 
-  return render(
-    <TestPanelProvider>
-      <InspectorControls />
-      <Panel.Root>Inspector content</Panel.Root>
-    </TestPanelProvider>,
-  );
+  return render(<TestEditorControls />);
 }
 
-describe('InspectorControls', () => {
+describe('EditorZoomControl', () => {
   afterEach(() => {
     cleanup();
     useViewportStore.getState().resetViewport();
@@ -56,7 +67,8 @@ describe('InspectorControls', () => {
     ).toContain('125%');
   });
 
-  it('exposes and toggles the floating view menu', () => {
+  it('exposes and toggles the floating view menu', async () => {
+    const user = userEvent.setup();
     renderControls();
 
     const closedCapsule = screen.getByRole('button', {
@@ -65,7 +77,7 @@ describe('InspectorControls', () => {
     expect(closedCapsule.getAttribute('aria-expanded')).toBe('false');
     expect(closedCapsule.getAttribute('aria-controls')).toBe('zoom-panel');
 
-    fireEvent.click(closedCapsule);
+    await user.click(closedCapsule);
 
     expect(
       screen
@@ -78,7 +90,7 @@ describe('InspectorControls', () => {
       screen.getByRole('region', { name: 'View and zoom options' }),
     ).not.toBeNull();
 
-    fireEvent.click(
+    await user.click(
       screen.getByRole('button', {
         name: 'Close view options, 125%',
       }),
@@ -96,21 +108,31 @@ describe('InspectorControls', () => {
     ).toBeNull();
   });
 
-  it('hides and restores the inspector without hiding the controls', () => {
+  it('stays mounted while the shared panel toggle hides and restores the inspector', async () => {
+    const user = userEvent.setup();
     renderControls();
 
-    expect(screen.getByRole('complementary')).not.toBeNull();
+    expect(
+      screen.getByRole('complementary', { name: 'Inspector' }),
+    ).not.toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Hide inspector' }));
+    await user.click(screen.getByRole('button', { name: 'Hide inspector' }));
 
-    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(
+      screen.queryByRole('complementary', { name: 'Inspector' }),
+    ).toBeNull();
     expect(
       screen.getByRole('button', { name: 'Show inspector' }),
     ).not.toBeNull();
+    expect(
+      screen.getByRole('button', { name: /Open view options/ }),
+    ).not.toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Show inspector' }));
+    await user.click(screen.getByRole('button', { name: 'Show inspector' }));
 
-    expect(screen.getByRole('complementary')).not.toBeNull();
+    expect(
+      screen.getByRole('complementary', { name: 'Inspector' }),
+    ).not.toBeNull();
   });
 
   it('aligns the tiles with the inspector right offset', () => {

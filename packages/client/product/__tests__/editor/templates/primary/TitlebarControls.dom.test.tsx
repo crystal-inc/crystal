@@ -1,8 +1,9 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { TitlebarControls } from '@/features/editor/templates/primary/shell/TitlebarControls';
-import { PanelsCollapsedProvider } from '@/features/editor/templates/primary/shell/PanelsCollapsedProvider';
+import { AppShell } from '@/shared/app-shell';
 
 const back = vi.fn();
 const forward = vi.fn();
@@ -22,12 +23,25 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function renderControls(position: 'absolute' | 'fixed' = 'absolute') {
-  return render(
-    <PanelsCollapsedProvider>
+function ControlsHarness({ position }: { position: 'absolute' | 'fixed' }) {
+  const [collapsed, setCollapsed] = useState(false);
+
+  return (
+    <AppShell.Provider
+      state={{ leftCollapsed: collapsed, rightCollapsed: false }}
+      actions={{
+        toggleLeft: () => setCollapsed((value) => !value),
+        toggleRight: () => undefined,
+      }}
+      meta={{}}
+    >
       <TitlebarControls position={position} />
-    </PanelsCollapsedProvider>,
+    </AppShell.Provider>
   );
+}
+
+function renderControls(position: 'absolute' | 'fixed' = 'absolute') {
+  return render(<ControlsHarness position={position} />);
 }
 
 describe('TitlebarControls', () => {
@@ -62,14 +76,10 @@ describe('TitlebarControls', () => {
     const controls = () =>
       screen.getByRole('button', { name: 'Back' }).parentElement as HTMLElement;
 
-    expect(controls().classList.contains('absolute')).toBe(true);
+    expect(controls().style.position).toBe('absolute');
 
-    rerender(
-      <PanelsCollapsedProvider>
-        <TitlebarControls position='fixed' />
-      </PanelsCollapsedProvider>,
-    );
+    rerender(<ControlsHarness position='fixed' />);
 
-    expect(controls().classList.contains('fixed')).toBe(true);
+    expect(controls().style.position).toBe('fixed');
   });
 });
