@@ -20,6 +20,19 @@ export type PrimaryAxisAlign =
  *  here (a Penpot export degrades that value to `end`/`center`). */
 export type CrossAxisAlign = 'min' | 'center' | 'max' | 'baseline';
 
+/**
+ * Per-child cross-axis override (like CSS `align-self`). `undefined` on a child
+ * means "inherit the parent's `crossAxisAlign`" — the `auto` of both hosts.
+ *
+ * Deliberately NARROWER than `CrossAxisAlign`:
+ *   - no `stretch`: stretching is already `sizingAlongCross: 'fill'`, and a
+ *     second spelling of the same thing would let two fields disagree;
+ *   - no `baseline`: opting a single child INTO a shared baseline needs the
+ *     parent to define that baseline, so it is a parent-level mode. A child may
+ *     still opt OUT of a baseline row by choosing any value here.
+ */
+export type CrossAxisAlignSelf = 'min' | 'center' | 'max';
+
 /** Per-axis sizing mode */
 export type SizingMode = 'fixed' | 'hug' | 'fill';
 
@@ -65,6 +78,13 @@ export interface LayoutChildConfig {
    * a numeric weight is a glaze/CSS superset both hosts map onto (their fill ⇒ 1).
    */
   primaryGrow?: number;
+  /**
+   * Cross-axis alignment for THIS child, overriding the parent's
+   * `crossAxisAlign`. Absent ⇒ inherit. Both hosts expose the same override
+   * (`layoutAlign` / `align-self`), and §10.5 requires it for the V1 capability
+   * profile: without it an ordinary card row cannot bottom-pin one item.
+   */
+  alignSelf?: CrossAxisAlignSelf;
   /**
    * Per-child ABSOLUTE min/max clamps on the child's width/height (NOT
    * primary/cross — they follow the physical axis, mirroring both hosts'

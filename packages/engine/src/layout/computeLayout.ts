@@ -1,5 +1,9 @@
 import type { TransformComponent } from '../nodes/types';
-import type { LayoutConfig, LayoutChildConfig } from './types';
+import type {
+  CrossAxisAlignSelf,
+  LayoutConfig,
+  LayoutChildConfig,
+} from './types';
 
 export interface LayoutResult {
   x: number;
@@ -88,6 +92,8 @@ export function computeLayout(
     loPrimary: number | undefined; // primary-axis min clamp
     hiPrimary: number | undefined; // primary-axis max clamp
     baselineOffset: number | undefined;
+    /** Per-child cross override; `undefined` ⇒ inherit `layout.crossAxisAlign`. */
+    alignSelf: CrossAxisAlignSelf | undefined;
   }
   const resolved: Resolved[] = [];
   let totalFixedPrimary = 0;
@@ -124,6 +130,7 @@ export function computeLayout(
       loPrimary: minPrimary,
       hiPrimary: maxPrimary,
       baselineOffset: child.baselineOffset,
+      alignSelf: config.alignSelf,
     });
   }
 
@@ -222,10 +229,16 @@ export function computeLayout(
   // A child's effective baseline is its `baselineOffset` (from the renderer's
   // text layout) or, absent that, its cross size (bottom-align) — so non-text
   // children and FOUT-window text children hang from the bottom.
-  const useBaseline = isHorizontal && layout.crossAxisAlign === 'baseline';
+  // A child participates in the shared baseline only when the PARENT declares
+  // one and the child has not overridden it — an `alignSelf` child opts out, so
+  // it must not drag the shared baseline toward its own.
+  const parentBaseline = isHorizontal && layout.crossAxisAlign === 'baseline';
+  const onBaseline = (item: Resolved) =>
+    parentBaseline && item.alignSelf === undefined;
   let maxBaseline = 0;
-  if (useBaseline) {
+  if (parentBaseline) {
     for (const item of resolved) {
+      if (!onBaseline(item)) continue;
       const eff = item.baselineOffset ?? item.crossSize;
       if (eff > maxBaseline) maxBaseline = eff;
     }
@@ -234,13 +247,14 @@ export function computeLayout(
   // Position each child
   let cursor = primaryOffset;
   for (const item of resolved) {
+    const align = item.alignSelf ?? layout.crossAxisAlign;
     let crossOffset: number;
-    if (useBaseline) {
+    if (onBaseline(item)) {
       const eff = item.baselineOffset ?? item.crossSize;
       crossOffset = maxBaseline - eff;
-    } else if (layout.crossAxisAlign === 'center') {
+    } else if (align === 'center') {
       crossOffset = (crossAvailable - item.crossSize) / 2;
-    } else if (layout.crossAxisAlign === 'max') {
+    } else if (align === 'max') {
       crossOffset = crossAvailable - item.crossSize;
     } else {
       // 'min' — and 'baseline' in a (non-horizontal) vertical layout, which has
@@ -282,9 +296,12 @@ export function computeHugSize(
 
   // A hug frame respects each child's absolute min/max clamp (a min-width child
   // widens the hug; a max caps it), so measure from the CLAMPED sizes.
-  const useBaseline = isHorizontal && layout.crossAxisAlign === 'baseline';
+  const parentBaseline = isHorizontal && layout.crossAxisAlign === 'baseline';
   let primaryTotal = 0;
   let maxCross = 0;
+  // Cross extent needed by children that sit OUTSIDE the shared baseline (an
+  // `alignSelf` override, or every child when the parent is not baseline-aligned).
+  let maxAlignedCross = 0;
   // Baseline hug: the row height is `maxBaseline + maxDescent` (max ascent above
   // the shared baseline + max descent below it), which can exceed `maxCross`
   // because baseline-aligned children spread vertically.
@@ -303,15 +320,22 @@ export function computeHugSize(
     const cross = clampSize(isHorizontal ? t.height : t.width, minCross, maxCrossClamp);
     primaryTotal += primary;
     maxCross = Math.max(maxCross, cross);
-    if (useBaseline) {
+    if (parentBaseline && config.alignSelf === undefined) {
       const eff = child.baselineOffset ?? cross;
       maxBaseline = Math.max(maxBaseline, eff);
       maxDescent = Math.max(maxDescent, cross - eff);
+    } else {
+      maxAlignedCross = Math.max(maxAlignedCross, cross);
     }
   }
 
   primaryTotal += gap;
-  const crossExtent = useBaseline ? maxBaseline + maxDescent : maxCross;
+  // A baseline row is `maxAscent + maxDescent` tall, which can exceed the tallest
+  // child. Children that opted out still need to fit, so the extent is whichever
+  // demand is larger.
+  const crossExtent = parentBaseline
+    ? Math.max(maxBaseline + maxDescent, maxAlignedCross)
+    : maxCross;
 
   return {
     width: isHorizontal

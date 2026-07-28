@@ -121,6 +121,7 @@ const COMPONENT_FIELD_KEYS: Record<
   radialShape: new Set(['pointCount', 'innerRatio']),
   children: new Set(['clipContent', 'layout']),
   layoutChild: new Set([
+    'alignSelf',
     'sizingAlongPrimary',
     'sizingAlongCross',
     'isAbsolute',
@@ -605,6 +606,14 @@ function validateComponentPayload(
         `${label}.sizingAlongCross`,
       );
       assertBoolean(value.isAbsolute, `${label}.isAbsolute`);
+      // Absent ⇒ inherit the parent's `crossAxisAlign`. `stretch` and `baseline`
+      // are deliberately not members — see `CrossAxisAlignSelf`.
+      if (value.alignSelf !== undefined)
+        assertEnum(
+          value.alignSelf,
+          ['min', 'center', 'max'],
+          `${label}.alignSelf`,
+        );
       for (const field of [
         'primaryGrow',
         'minWidth',
