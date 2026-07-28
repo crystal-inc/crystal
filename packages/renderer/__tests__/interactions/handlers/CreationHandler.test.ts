@@ -7,6 +7,26 @@ import type { CanvasStateProvider } from '../../../src/types';
 import type { PresenceProvider } from '../../../src/core/PresenceProvider';
 
 type ActiveTool = ReturnType<CanvasStateProvider['getActiveTool']>;
+type TestGraph = ReturnType<typeof createStandaloneSceneGraph>;
+
+interface HarnessOptions {
+  commitImplementation?: (
+    label: string,
+    action: (scene: TestGraph) => void,
+    graph: TestGraph,
+  ) => Promise<void>;
+}
+
+function deferred(): {
+  promise: Promise<void>;
+  resolve: () => void;
+} {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
 
 /**
  * Harness: a real standalone SceneGraph + a real LocalScene bound to it, a fake
@@ -15,11 +35,19 @@ type ActiveTool = ReturnType<CanvasStateProvider['getActiveTool']>;
  * the GRAPH stays empty during a draw (only a LocalScene ghost exists) and the
  * real node lands in exactly ONE commit on release.
  */
-function makeHarness() {
+function makeHarness(options: HarnessOptions = {}) {
   const graph = createStandaloneSceneGraph();
   const localScene = new LocalScene(graph);
 
-  const commit = vi.fn(async (_label: string, fn: (scene: typeof graph) => void) => { fn(graph); });
+  const commit = vi.fn(
+    async (label: string, action: (scene: typeof graph) => void) => {
+      if (options.commitImplementation) {
+        await options.commitImplementation(label, action, graph);
+        return;
+      }
+      action(graph);
+    },
+  );
   const select = vi.fn();
   const setActiveTool = vi.fn();
   let active: ActiveTool = { activeTool: 'shapes', activeSubTool: 'rect' };
@@ -42,10 +70,15 @@ function makeHarness() {
   const textEditing = { enterEditing, exitEditing: vi.fn() };
 
   let keydownCb: ((e: KeyboardEvent) => void) | null = null;
+  const keydownUnsubscribes: ReturnType<typeof vi.fn>[] = [];
   const keyboard = {
     onKeydown: vi.fn((cb: (e: KeyboardEvent) => void) => {
       keydownCb = cb;
-      return vi.fn();
+      const unsubscribe = vi.fn(() => {
+        if (keydownCb === cb) keydownCb = null;
+      });
+      keydownUnsubscribes.push(unsubscribe);
+      return unsubscribe;
     }),
   };
 
@@ -68,6 +101,7 @@ function makeHarness() {
     select,
     setActiveTool,
     enterEditing,
+    keydownUnsubscribes,
     setTool: (t: string, sub?: string) => { active = { activeTool: t, activeSubTool: sub ?? '' }; },
     setViewport: (next: typeof viewport) => { viewport = next; },
     fireEscape: () => keydownCb?.(new KeyboardEvent('keydown', { key: 'Escape' })),
@@ -263,7 +297,7 @@ describe('CreationHandler — text tool', () => {
     expect(h.localScene.isEmpty()).toBe(true);
   });
 
-  it('click-create (no drag) makes an auto-width text node and enters editing', async () => {
+  it('click-create (no drag) makes an auto-both text node and enters editing', async () => {
     const h = makeHarness();
     h.setTool('text');
     const canvas = canvasWithRect();
@@ -280,9 +314,128 @@ describe('CreationHandler — text tool', () => {
     expect(nodes[0]!.components.text!.autoResize).toBe('auto-both');
     expect(h.enterEditing).toHaveBeenCalledWith(nodes[0]!.id);
   });
+
+  it('settling an earlier click commit does not tear down a newer drag gesture', async () => {
+    const firstCommit = deferred();
+    let commitCount = 0;
+    const h = makeHarness({
+      commitImplementation: async (_label, action, graph) => {
+        commitCount += 1;
+        if (commitCount === 1) await firstCommit.promise;
+        action(graph);
+      },
+    });
+    h.setTool('text');
+    const canvas = canvasWithRect();
+
+    h.handler.onPointerDown(down(40, 40), canvas);
+    const firstRelease = h.handler.onPointerUp(up(40, 40), canvas);
+    expect(h.commit).toHaveBeenCalledTimes(1);
+
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(110, 60), canvas);
+    expect([...h.localScene.ghostIds()]).toHaveLength(1);
+    expect(h.keydownUnsubscribes).toHaveLength(2);
+
+    firstCommit.resolve();
+    await firstRelease;
+
+    expect(h.keydownUnsubscribes[1]).not.toHaveBeenCalled();
+    expect(h.keydownUnsubscribes[0]).toHaveBeenCalledTimes(1);
+    h.handler.onPointerMove(move(130, 80), canvas);
+    const ghost = h.localScene.getNode([...h.localScene.ghostIds()][0]!)!;
+    expect(ghost.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+      width: 120,
+      height: 70,
+    });
+
+    await h.handler.onPointerUp(up(130, 80), canvas);
+
+    expect(h.commit).toHaveBeenCalledTimes(2);
+    expect(h.graph.getAllNodes().size).toBe(2);
+    expect(h.localScene.isEmpty()).toBe(true);
+    expect(h.keydownUnsubscribes[1]).toHaveBeenCalledTimes(1);
+  });
+
+  it('a rejected click commit cleans tracker and keyboard state before the next gesture', async () => {
+    const failure = new Error('text commit rejected');
+    let commitCount = 0;
+    const h = makeHarness({
+      commitImplementation: async (_label, action, graph) => {
+        commitCount += 1;
+        if (commitCount === 1) throw failure;
+        action(graph);
+      },
+    });
+    h.setTool('text');
+    const canvas = canvasWithRect();
+
+    h.handler.onPointerDown(down(40, 40), canvas);
+    await expect(
+      h.handler.onPointerUp(up(40, 40), canvas),
+    ).rejects.toBe(failure);
+
+    expect(h.commit).toHaveBeenCalledTimes(1);
+    expect(h.keydownUnsubscribes[0]).toHaveBeenCalledTimes(1);
+    h.handler.onPointerMove(move(100, 100), canvas);
+    expect(h.localScene.isEmpty()).toBe(true);
+
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(110, 60), canvas);
+    await h.handler.onPointerUp(up(110, 60), canvas);
+
+    expect(h.commit).toHaveBeenCalledTimes(2);
+    expect(h.graph.getAllNodes().size).toBe(1);
+    expect(h.localScene.isEmpty()).toBe(true);
+    expect(h.keydownUnsubscribes[1]).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('CreationHandler — shape click creation', () => {
+  it('clamps a section click to its configured 500x500 maximum and centers it', async () => {
+    const widthSpy = vi
+      .spyOn(window, 'innerWidth', 'get')
+      .mockReturnValue(1200);
+    const heightSpy = vi
+      .spyOn(window, 'innerHeight', 'get')
+      .mockReturnValue(1000);
+    try {
+      const h = makeHarness();
+      h.setTool('section');
+      h.setViewport({ x: 0, y: 0, scale: 1 });
+      const canvas = canvasWithRect();
+      const clickedWorldPoint = { x: 400, y: 300 };
+
+      h.handler.onPointerDown(
+        down(clickedWorldPoint.x, clickedWorldPoint.y),
+        canvas,
+      );
+      await h.handler.onPointerUp(
+        up(clickedWorldPoint.x, clickedWorldPoint.y),
+        canvas,
+      );
+
+      const nodes = [...h.graph.getAllNodes().values()];
+      expect(nodes).toHaveLength(1);
+      const transform = nodes[0]!.components.transform;
+      expect(transform).toMatchObject({
+        x: 150,
+        y: 50,
+        width: 500,
+        height: 500,
+      });
+      expect({
+        x: transform.x + transform.width / 2,
+        y: transform.y + transform.height / 2,
+      }).toEqual(clickedWorldPoint);
+    } finally {
+      widthSpy.mockRestore();
+      heightSpy.mockRestore();
+    }
+  });
+
   it('preserves the fractional world position needed to center the node on the click', async () => {
     const h = makeHarness();
     h.setTool('shapes', 'rect');
