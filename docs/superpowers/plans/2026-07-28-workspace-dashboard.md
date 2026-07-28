@@ -313,7 +313,7 @@ git commit -m "feat(product): add compound application shell"
 - Test: `packages/client/product/__tests__/editor/templates/primary/InspectorControls.dom.test.tsx`
 - Test: `packages/client/product/__tests__/editor/templates/primary/TitlebarControls.dom.test.tsx`
 
-- [ ] **Step 1: Add a failing editor-shell regression test**
+- [x] **Step 1: Add a failing editor-shell regression test**
 
 Assert:
 
@@ -324,7 +324,7 @@ Assert:
 - zoom and inspector toggle remain present,
 - editor collapse uses editor keys, not dashboard keys.
 
-- [ ] **Step 2: Run editor shell tests and capture the baseline**
+- [x] **Step 2: Run editor shell tests and capture the baseline**
 
 ```bash
 pnpm --filter @repo/product test -- --project dom \
@@ -336,11 +336,11 @@ pnpm --filter @repo/product test -- --project dom \
 
 Expected: new regression test FAIL; existing tests PASS.
 
-- [ ] **Step 3: Create editor panel controllers in `PrimaryEditorBody`**
+- [x] **Step 3: Create editor panel controllers in `PrimaryEditorBody`**
 
 Use `usePanelController` with `editorStorage` and existing editor keys. Keep controller hooks mounted even when visual panels are conditionally absent.
 
-- [ ] **Step 4: Compose the editor with AppShell primitives**
+- [x] **Step 4: Compose the editor with AppShell primitives**
 
 Keep these exact invariants:
 
@@ -352,7 +352,7 @@ Keep these exact invariants:
 
 CanvasShellFrame still reports the visible rect. Do not put Canvas back inside Main/Content.
 
-- [ ] **Step 5: Compose RightControls explicitly**
+- [x] **Step 5: Compose RightControls explicitly**
 
 ```tsx
 <AppShell.RightControls>
@@ -363,7 +363,7 @@ CanvasShellFrame still reports the visible rect. Do not put Canvas back inside M
 
 Do not make zoom part of shared default controls.
 
-- [ ] **Step 6: Run editor regression tests**
+- [x] **Step 6: Run editor regression tests**
 
 ```bash
 pnpm --filter @repo/product test -- --project dom __tests__/editor/templates/primary
@@ -373,7 +373,7 @@ pnpm --filter @repo/product check-types
 
 Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add packages/client/product/src/features/editor packages/client/product/__tests__/editor
@@ -565,6 +565,8 @@ Provide a fake catalog through ProductComposition. Assert:
 
 - hooks call only the port,
 - query keys distinguish Recent, Drafts, and Project queries,
+- local catalog queries execute with `networkMode: 'always'` while the browser reports offline,
+- cached catalog reads are reused until an explicit catalog event or mutation invalidates them,
 - a catalog subscription invalidates catalog queries,
 - Provider destroys only the catalog instance it created.
 
@@ -597,7 +599,7 @@ Use the project's existing mount/external-store utilities. Provider owns async r
 
 - [ ] **Step 5: Implement query hooks and mutation invalidation**
 
-UI receives domain summaries and mutation functions. It never imports Yjs, IndexedDB, LocalWorkspaceCatalog, or the old WorkspaceIndex.
+UI receives domain summaries and mutation functions. It never imports Yjs, IndexedDB, LocalWorkspaceCatalog, or the old WorkspaceIndex. For the local-only tier, catalog queries and mutations use `networkMode: 'always'`, event-driven invalidation, and a long/infinite `staleTime`; do not persist the TanStack cache because Y.Doc/IndexedDB remains the durable source of truth. Keep this policy scoped to workspace-catalog hooks so future network API queries retain normal offline behavior.
 
 - [ ] **Step 6: Run tests and typechecks**
 
