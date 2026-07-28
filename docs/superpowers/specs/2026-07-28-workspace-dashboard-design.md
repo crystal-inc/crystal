@@ -246,9 +246,11 @@ current dashboard delivery.
 
 ### Project
 
-- Shows a Projects / Project breadcrumb.
-- Reuses WorkspaceGrid and WorkspaceCard.
-- Filters by `projectId`.
+- Uses the same CollectionPage composition, WorkspaceGrid, WorkspaceCard,
+  toolbar structure, loading/error presentation, and empty-state layout as
+  Recent and Drafts. It is not a separately designed collection screen.
+- Its only collection-level differences are the Projects / Project breadcrumb,
+  the `projectId` query, and the available create/import actions.
 - Create Workspace and both existing import paths target the open Project.
 
 ### Workspace Card Actions
@@ -556,6 +558,8 @@ implementation plan.
 - Recent shows only Workspaces from Drafts and Projects, ordered per user.
 - Drafts shows only the current user's private Draft Workspaces.
 - Projects can be created locally and contain Workspaces.
+- Opening a Project renders the same collection UI as Recent and Drafts, with
+  only its breadcrumb, filtered data, and create/import actions changed.
 - Project cards render a static compressed preview derived from all of their
   non-trashed Workspaces, and clicking the card opens the Project.
 - New and imported Workspaces enter the correct placement and open in the existing editor.
