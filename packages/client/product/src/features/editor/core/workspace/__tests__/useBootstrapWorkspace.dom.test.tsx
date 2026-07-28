@@ -21,8 +21,18 @@ function deferred<T>(): Deferred<T> {
 
 const openCalls: Array<Deferred<{ workspaceId: string; doc: FakeDoc }>> = [];
 const recordVisit = vi.fn<
-  (workspaceId: string, userId: string, at: number) => Promise<void>
+  (
+    workspaceId: string,
+    userId: string,
+    at: number,
+    options?: { signal?: AbortSignal },
+  ) => Promise<void>
 >(async () => undefined);
+const persistedVisits: Array<{
+  workspaceId: string;
+  userId: string;
+  at: number;
+}> = [];
 const detachSceneGraph = vi.fn();
 
 class FakeDoc {
@@ -150,6 +160,7 @@ function flushMicrotasks(): Promise<void> {
 beforeEach(() => {
   setCurrentDoc(null);
   openCalls.length = 0;
+  persistedVisits.length = 0;
   activePageState.activePageId = null;
   vi.clearAllMocks();
 });
@@ -180,6 +191,7 @@ describe('useBootstrapWorkspace', () => {
       'ws-happy',
       'local-user',
       expect.any(Number),
+      { signal: expect.any(AbortSignal) },
     );
   });
 
@@ -200,6 +212,38 @@ describe('useBootstrapWorkspace', () => {
     });
 
     expect(recordVisit).not.toHaveBeenCalled();
+  });
+
+  it('does not persist a pending visit after the bootstrap is cancelled', async () => {
+    const visitStarted = deferred<void>();
+    const allowVisitCommit = deferred<void>();
+    recordVisit.mockImplementationOnce(
+      async (workspaceId, userId, at, options) => {
+        visitStarted.resolve(undefined);
+        await allowVisitCommit.promise;
+        options?.signal?.throwIfAborted();
+        persistedVisits.push({ workspaceId, userId, at });
+      },
+    );
+    const hook = renderHook(() =>
+      useBootstrapWorkspace('ws-cancelled-pending-visit'),
+    );
+
+    await act(async () => {
+      openCalls[0]!.resolve({
+        workspaceId: 'ws-cancelled-pending-visit',
+        doc: new FakeDoc('cancelled-pending-visit'),
+      });
+      await visitStarted.promise;
+    });
+    hook.unmount();
+
+    await act(async () => {
+      allowVisitCommit.resolve(undefined);
+      await flushMicrotasks();
+    });
+
+    expect(persistedVisits).toEqual([]);
   });
 
   it('tears down attached runtime state when visit persistence fails', async () => {

@@ -1,9 +1,10 @@
 import { lazy, Suspense, useRef, useState } from 'react';
+import { useMountEffect } from '@repo/shared/react';
 import { Plus, Trash2, FileUp } from '@repo/ui-kit/icons';
 import { workspaceDbName, type WorkspaceId } from '@repo/workspace';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigation } from '@/navigation/RouterProvider';
-import { importFigFile, type ImportWarning } from '@/features/figma-import';
+import { importFigFile, type FigmaImportResult } from '@/features/figma-import';
 import { ImportFromWebButton } from '@/features/web-import/ui/ImportFromWebButton';
 import { ImportWarningsSummary } from '@/shared/components/ImportWarningsSummary';
 import { previewStyle } from '@/shared/utils/workspaceGradient';
@@ -63,12 +64,23 @@ export function WorkspacePicker() {
   // A completed-but-imperfect `.fig` import awaiting the user's acknowledgement.
   // The workspace already exists (persisted); navigation is gated so its fidelity
   // losses are seen first — the same "Open workspace" gate web-import uses.
-  const [pending, setPending] = useState<{
-    workspaceId: string;
-    warnings: ImportWarning[];
-  } | null>(null);
+  const [pending, setPending] = useState<FigmaImportResult | null>(null);
+  const pendingRef = useRef<FigmaImportResult | null>(null);
+  const mountedRef = useRef(true);
+  const importGenerationRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { navigate } = useNavigation();
+
+  useMountEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      importGenerationRef.current += 1;
+      const abandoned = pendingRef.current;
+      pendingRef.current = null;
+      abandoned?.dispose();
+    };
+  });
 
   const openEditor = (id: string) =>
     navigate({ screen: 'editor', workspaceId: id });
@@ -78,24 +90,61 @@ export function WorkspacePicker() {
     openEditor(workspace.id);
   };
 
+  const discardPendingImport = () => {
+    const abandoned = pendingRef.current;
+    pendingRef.current = null;
+    setPending(null);
+    abandoned?.dispose();
+  };
+
+  const openPendingImport = () => {
+    const selected = pendingRef.current;
+    if (!selected) return;
+    pendingRef.current = null;
+    setPending(null);
+    openEditor(selected.workspaceId);
+  };
+
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const importGeneration = ++importGenerationRef.current;
+    discardPendingImport();
     setImporting(true);
     setImportError(null);
-    setPending(null);
     try {
-      const { workspaceId, warnings } = await importFigFile(file, { catalog });
+      const result = await importFigFile(file, { catalog });
+      if (
+        !mountedRef.current ||
+        importGeneration !== importGenerationRef.current
+      ) {
+        result.dispose();
+        return;
+      }
       // Clean import → open straight away (unchanged UX). Imperfect import →
       // hold on the picker with an amber summary until the user proceeds.
-      if (warnings.length > 0) setPending({ workspaceId, warnings });
-      else openEditor(workspaceId);
+      if (result.warnings.length > 0) {
+        pendingRef.current = result;
+        setPending(result);
+      } else {
+        openEditor(result.workspaceId);
+      }
     } catch (err) {
-      console.error('.fig import error:', err);
-      setImportError(err instanceof Error ? err.message : 'Import failed');
+      if (
+        mountedRef.current &&
+        importGeneration === importGenerationRef.current
+      ) {
+        console.error('.fig import error:', err);
+        setImportError(err instanceof Error ? err.message : 'Import failed');
+      }
     } finally {
-      setImporting(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
+      if (
+        mountedRef.current &&
+        importGeneration === importGenerationRef.current
+      ) {
+        setImporting(false);
+        if (fileInputRef.current) fileInputRef.current.value = '';
+      }
     }
   };
 
@@ -165,14 +214,14 @@ export function WorkspacePicker() {
             <div className='flex items-center justify-end gap-2'>
               <button
                 type='button'
-                onClick={() => setPending(null)}
+                onClick={discardPendingImport}
                 className='h-8 rounded-lg px-3 text-section-label text-foreground-muted transition-colors hover:bg-surface-hover'
               >
                 Dismiss
               </button>
               <button
                 type='button'
-                onClick={() => openEditor(pending.workspaceId)}
+                onClick={openPendingImport}
                 className='h-8 rounded-lg bg-primary px-4 text-section-label font-medium text-primary-foreground transition-colors hover:bg-primary/90'
               >
                 Open workspace

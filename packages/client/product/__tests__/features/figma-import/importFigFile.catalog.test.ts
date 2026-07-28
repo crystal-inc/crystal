@@ -73,6 +73,7 @@ describe('importFigFile catalog registration', () => {
       now: () => 50,
     });
     workspaceIds.add(result.workspaceId);
+    result.dispose();
 
     expect(result.workspaceId).toBe('figma-canonical-id');
     expect(fake.catalog.createWorkspace).toHaveBeenCalledWith({

@@ -290,7 +290,9 @@ async function bootstrapWorkspace(
     // cancelled bootstrap never produces a visit. The catalog owns max-upsert
     // semantics for repeated opens of this same (user, workspace) composite.
     signal.throwIfAborted();
-    await catalog.recordVisit(workspaceId as WorkspaceId, userId, Date.now());
+    await catalog.recordVisit(workspaceId as WorkspaceId, userId, Date.now(), {
+      signal,
+    });
 
     // Note: `setCurrentDoc` is intentionally NOT called here. Publication of
     // the doc to the global singleton is the hook caller's responsibility —

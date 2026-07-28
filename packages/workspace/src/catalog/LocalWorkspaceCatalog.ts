@@ -373,7 +373,8 @@ function buildCatalogFacade(
       });
     },
 
-    async recordVisit(workspaceId, userId, at) {
+    async recordVisit(workspaceId, userId, at, options) {
+      options?.signal?.throwIfAborted();
       assertActive(destroyed);
       readMutableWorkspace(roots.workspaces, workspaceId);
       const visit = { workspaceId, userId, lastOpenedAt: at };
@@ -383,6 +384,7 @@ function buildCatalogFacade(
       const yVisit = roots.visits.get(key);
       const existing = yVisit ? readVisitRegister(yVisit) : undefined;
       if (existing !== undefined && existing.lastOpenedAt >= at) return;
+      options?.signal?.throwIfAborted();
       resource.visitMaxima.set(key, visit);
 
       ydoc.transact(() => {
