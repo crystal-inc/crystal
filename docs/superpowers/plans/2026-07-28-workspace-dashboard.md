@@ -833,7 +833,7 @@ git commit -m "feat(product): add workspace dashboard shell and routes"
 - Test: `packages/client/product/__tests__/features/workspace-dashboard/AgentPage.dom.test.tsx`
 - Test: `packages/client/product/__tests__/features/workspace-dashboard/AiHistoryPanel.dom.test.tsx`
 
-- [ ] **Step 1: Write failing accessible UI tests**
+- [x] **Step 1: Write failing accessible UI tests**
 
 Assert:
 
@@ -843,7 +843,7 @@ Assert:
 - AI history appears on Agent and remains the same component for a second stub page,
 - collapsing history recenters Agent in available Main space.
 
-- [ ] **Step 2: Run tests and verify failure**
+- [x] **Step 2: Run tests and verify failure**
 
 ```bash
 pnpm --filter @repo/product test -- --project dom \
@@ -853,11 +853,11 @@ pnpm --filter @repo/product test -- --project dom \
 
 Expected: FAIL.
 
-- [ ] **Step 3: Implement UI using existing tokens and controls**
+- [x] **Step 3: Implement UI using existing tokens and controls**
 
 Do not add API calls, fake chat persistence, new spacing constants, or screenshot-specific restyling.
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
 ```bash
 pnpm --filter @repo/product test -- --project dom __tests__/features/workspace-dashboard
@@ -866,7 +866,7 @@ pnpm --filter @repo/product check-types
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add packages/client/product/src/features/workspace-dashboard packages/client/product/src/ProductApp.tsx packages/client/product/__tests__/features/workspace-dashboard
