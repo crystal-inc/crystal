@@ -1,19 +1,24 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
-import { Panel } from '@/features/editor/ui/panel';
+import { Panel, usePanelController } from '@/shared/panel';
+
+function TestPanelProvider({ children }: { children: React.ReactNode }) {
+  const value = usePanelController({
+    side: 'right',
+    defaultWidth: 264,
+    offset: 12,
+    topOffset: 84,
+    ownGlass: false,
+  });
+  return <Panel.Provider {...value}>{children}</Panel.Provider>;
+}
 
 function renderStack(children: React.ReactNode) {
   return render(
-    <Panel.Provider
-      side='right'
-      defaultWidth={264}
-      offset={12}
-      topOffset={84}
-      ownGlass={false}
-    >
+    <TestPanelProvider>
       <Panel.Stack>{children}</Panel.Stack>
-    </Panel.Provider>,
+    </TestPanelProvider>,
   );
 }
 

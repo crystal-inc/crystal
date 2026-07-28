@@ -1,20 +1,49 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ComponentProps } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { Panel } from '@/features/editor/ui/panel';
+import {
+  Panel,
+  usePanelContext,
+  usePanelController,
+  type PanelControllerOptions,
+} from '@/shared/panel';
+import { createPanelStorage } from './testStorage';
 
-type ProviderProps = ComponentProps<typeof Panel.Provider>;
+type ProviderProps = PanelControllerOptions;
 type RootProps = ComponentProps<typeof Panel.Root>;
+
+function TestPanelProvider({
+  children,
+  ...options
+}: ProviderProps & { children: ReactNode }) {
+  const value = usePanelController(options);
+  return <Panel.Provider {...value}>{children}</Panel.Provider>;
+}
+
+function ToggleTwiceButton() {
+  const { actions } = usePanelContext();
+  return (
+    <button
+      type='button'
+      onClick={() => {
+        actions.toggle();
+        actions.toggle();
+      }}
+    >
+      Toggle panel twice
+    </button>
+  );
+}
 
 function renderPanel(
   provider: Partial<ProviderProps> = {},
   root: Partial<RootProps> = {},
 ) {
   return render(
-    <Panel.Provider side='left' defaultWidth={240} {...provider}>
+    <TestPanelProvider side='left' defaultWidth={240} {...provider}>
       <Panel.Root {...root}>content</Panel.Root>
-    </Panel.Provider>,
+    </TestPanelProvider>,
   );
 }
 
@@ -25,7 +54,6 @@ function panel() {
 describe('Panel.Root', () => {
   afterEach(() => {
     cleanup();
-    localStorage.clear();
   });
 
   it('fills its flex parent and stays flat in the docked variant', () => {
@@ -81,37 +109,70 @@ describe('Panel.Root', () => {
 
   it('survives a provider remount when a collapse key is given', async () => {
     const user = userEvent.setup();
+    const collapsedKey = 'panel:right:collapsed';
+    const { storage } = createPanelStorage();
     // The right inspector's provider UNMOUNTS whenever there is nothing to
     // inspect. Without persistence, coming back silently re-expands a panel
     // the user had hidden.
     const { unmount } = render(
-      <Panel.Provider
+      <TestPanelProvider
         side='right'
         defaultWidth={264}
         ownGlass={false}
-        collapseStorageKey='panel:right:collapsed'
+        persistence={{ storage, collapsedKey }}
       >
         <Panel.Header title='Properties' />
         <Panel.Root>content</Panel.Root>
-      </Panel.Provider>,
+      </TestPanelProvider>,
     );
     await user.click(screen.getByRole('button', { name: 'Collapse panel' }));
     expect(screen.queryByRole('complementary')).toBeNull();
     unmount();
 
     render(
-      <Panel.Provider
+      <TestPanelProvider
         side='right'
         defaultWidth={264}
         ownGlass={false}
-        collapseStorageKey='panel:right:collapsed'
+        persistence={{ storage, collapsedKey }}
       >
         <Panel.Header title='Properties' />
         <Panel.Root>content</Panel.Root>
-      </Panel.Provider>,
+      </TestPanelProvider>,
     );
 
     expect(screen.queryByRole('complementary')).toBeNull();
+  });
+
+  it('keeps rendered and persisted collapse state aligned across batched toggles', async () => {
+    const user = userEvent.setup();
+    const collapsedKey = 'panel:right:collapsed';
+    const { storage } = createPanelStorage();
+    const renderPersistentPanel = () =>
+      render(
+        <TestPanelProvider
+          side='right'
+          defaultWidth={264}
+          ownGlass={false}
+          persistence={{ storage, collapsedKey }}
+        >
+          <ToggleTwiceButton />
+          <Panel.Root>content</Panel.Root>
+        </TestPanelProvider>,
+      );
+
+    const { unmount } = renderPersistentPanel();
+    await user.click(
+      screen.getByRole('button', { name: 'Toggle panel twice' }),
+    );
+
+    expect(screen.getByRole('complementary')).not.toBeNull();
+    expect(storage.get(collapsedKey, true)).toBe(false);
+    unmount();
+
+    renderPersistentPanel();
+
+    expect(screen.getByRole('complementary')).not.toBeNull();
   });
 
   it('accepts a template override for platform-specific insets', () => {

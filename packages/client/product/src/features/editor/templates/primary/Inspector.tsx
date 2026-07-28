@@ -1,6 +1,5 @@
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
-import { Panel } from '@/features/editor/ui/panel';
-import { usePanelContext } from '@/features/editor/ui/panel/context/PanelContext';
+import { Panel, usePanelContext } from '@/shared/panel';
 import { InspectorControls } from './InspectorControls';
 import { PrimaryPropertiesPanel } from './PropertiesPanel';
 import { INSPECTOR_MODULE_RADIUS } from './shell/metrics';

@@ -32,13 +32,14 @@ Tool button layout with orientation, grouping, and dropdown menus.
 | `Toolbar.Menu.Items` | Slot for dropdown items (Button children render as rows here) |
 | `Toolbar.ShortcutBadge` | Keyboard shortcut display (⌘, ⇧, etc.) |
 
-### Panel (`ui/panel/`)
+### Panel (`shared/panel/`)
 
 Generic collapsible/resizable panel container.
 
 | Component | Use when |
 |-----------|----------|
-| `Panel.Provider` | Wrap a panel — owns width, collapse, persistence and resize |
+| `Panel.Provider` | Inject a panel controller's state, actions, and metadata |
+| `usePanelController` | Own width, collapse, clamping, and optional persistence |
 | `Panel.Root` | Docked aside container — hides when collapsed. A module floating over the canvas uses `FloatingContainer` (`@repo/ui-kit`) instead |
 | `Panel.Header` | Title + action slot + collapse toggle |
 | `Panel.Body` | Scrollable content area |

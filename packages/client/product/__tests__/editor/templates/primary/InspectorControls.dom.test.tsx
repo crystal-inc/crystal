@@ -8,14 +8,24 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 import { InspectorControls } from '@/features/editor/templates/primary/InspectorControls';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
-import { Panel } from '@/features/editor/ui/panel';
+import { Panel, usePanelController } from '@/shared/panel';
 
 function renderControls() {
+  function TestPanelProvider({ children }: { children: React.ReactNode }) {
+    const value = usePanelController({
+      side: 'right',
+      defaultWidth: 264,
+      offset: 12,
+      topOffset: 84,
+    });
+    return <Panel.Provider {...value}>{children}</Panel.Provider>;
+  }
+
   return render(
-    <Panel.Provider side='right' defaultWidth={264} offset={12} topOffset={84}>
+    <TestPanelProvider>
       <InspectorControls />
       <Panel.Root>Inspector content</Panel.Root>
-    </Panel.Provider>,
+    </TestPanelProvider>,
   );
 }
 
