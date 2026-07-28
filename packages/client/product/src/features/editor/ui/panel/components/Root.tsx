@@ -16,9 +16,12 @@ import { usePanelContext } from '../context/PanelContext';
  */
 export type PanelVariant = 'floating' | 'docked';
 
+// `pointer-events-auto`: `Editor.Content` disables pointer events so clicks reach
+// the full-window canvas beneath the shell; panels take input, so they opt in.
 const VARIANT_CLASS: Record<PanelVariant, string> = {
-  floating: 'fixed z-40 flex flex-col overflow-hidden rounded-2xl',
-  docked: 'relative z-40 flex h-full shrink-0 flex-col overflow-hidden',
+  floating: 'fixed z-40 flex flex-col overflow-hidden rounded-2xl pointer-events-auto',
+  docked:
+    'relative z-40 flex h-full shrink-0 flex-col overflow-hidden pointer-events-auto',
 };
 
 /** Opaque chrome surface — the editor shell never frosts these, so the glass

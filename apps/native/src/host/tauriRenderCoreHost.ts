@@ -29,9 +29,9 @@
  *     self-refreshes on every call at the HUD's poll cadence. A refresh that
  *     straddles invalidation or teardown is discarded.
  *   - `samplePixel` returns the invoke promise directly (async eyedropper read).
- *   - `setCanvasRect` is EXEMPT from the dead-latch no-op: it touches only the
+ *   - `setCanvasActive` is EXEMPT from the dead-latch no-op: it touches only the
  *     injected `CAMetalLayer` on the main thread (never the RenderHost), so it
- *     stays valid after render-thread death — the dispose zero-rect must still
+ *     stays valid after render-thread death — the dispose `false` must still
  *     reach native or a stale Metal frame remains visible after renderer death.
  *   - `render` never invokes (the native side self-schedules its own frame loop);
  *     `isContextLost` is always false (no GL context to lose on the TS side).
@@ -88,13 +88,11 @@
  *   readFrameMetrics    | read_frame_metrics  | (none) → 308-byte metrics buffer
  *   samplePixel         | sample_pixels       | { x, y, w:1, h:1 } → 4 RGBA bytes
  *                       |                     |   x,y = DEVICE px, top-left origin
- *   setCanvasRect       | set_canvas_rect     | { x, y, w, h, dpr, viewportH }
- *                       |                     |   viewportH = window.innerHeight CSS px — the
- *                       |                     |   native FLIP anchors to the WEBVIEW bottom, not
- *                       |                     |   the window content view, which is taller by the
- *                       |                     |   macOS title-bar band)
- *                       |                     |   x,y,w,h = CSS px (getBoundingClientRect);
- *                       |                     |   dpr = devicePixelRatio (see wireCanvasRect.ts)
+ *   setCanvasActive     | set_canvas_active   | { active }
+ *                       |                     |   LIFECYCLE only — no geometry. The layer spans
+ *                       |                     |   the window and the OS keeps it sized, so the
+ *                       |                     |   webview never reports a rect (its layout trails
+ *                       |                     |   a live resize). See wireCanvasActive.ts
  * ═══════════════════════════════════════════════════════════════════════════
  */
 import type { RGBA } from '@repo/paint';
@@ -416,19 +414,19 @@ export function createTauriRenderCoreHost(
       },
     },
 
-    // ── native layer geometry ────────────────────────────────────────────────
-    setCanvasRect(x, y, w, h, dpr, viewportH): void {
+    // ── native layer lifecycle ───────────────────────────────────────────────
+    setCanvasActive(active): void {
       if (disposed) return;
       // EXEMPT from the dead-latch no-op (unlike every other void method):
-      // `set_canvas_rect` touches ONLY the injected `CAMetalLayer` on the main
+      // `set_canvas_active` touches ONLY the injected `CAMetalLayer` on the main
       // thread — it never reaches the RenderHost — so it stays VALID after
-      // render-thread death. The dispose zero-rect must still reach native, or a
+      // render-thread death. The dispose `false` must still reach native, or a
       // stale Metal frame remains visible after renderer death.
       // Rejections are caught + ignored so a fully-dead IPC can't throw; it never
-      // latches dead (the latch is already set on that path, and a layer-geometry
-      // failure isn't a render fault).
-      void invoke('set_canvas_rect', { x, y, w, h, dpr, viewportH }).catch(() => {
-        /* layer geometry is main-thread-only; a dead IPC just means no update */
+      // latches dead (the latch is already set on that path, and a layer
+      // visibility failure isn't a render fault).
+      void invoke('set_canvas_active', { active }).catch(() => {
+        /* layer visibility is main-thread-only; a dead IPC just means no update */
       });
     },
 
