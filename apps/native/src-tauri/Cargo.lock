@@ -1350,7 +1350,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-fs",
- "tauri-plugin-glaze-e2e-native-pointer",
+ "tauri-plugin-glaze-e2e-runtime",
  "tauri-plugin-wdio",
  "tauri-plugin-wdio-webdriver",
  "url",
@@ -4210,7 +4210,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "tauri-plugin-glaze-e2e-native-pointer"
+name = "tauri-plugin-glaze-e2e-runtime"
 version = "0.1.0"
 dependencies = [
  "objc2",

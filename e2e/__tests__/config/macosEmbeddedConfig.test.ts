@@ -54,12 +54,12 @@ function flattenSpecEntries(
   );
 }
 
-function isNativePointerServiceImplementation(
+function isNativeRuntimeServiceImplementation(
   implementation: unknown,
 ): boolean {
   return (
     typeof implementation === "function" &&
-    implementation.name === "GlazeNativePointerService"
+    implementation.name === "GlazeNativeRuntimeService"
   );
 }
 
@@ -69,13 +69,13 @@ function isServiceTuple(
   return Array.isArray(service) && service.length >= 2;
 }
 
-function findNativePointerServiceOptions(
+function findNativeRuntimeServiceOptions(
   services: readonly unknown[],
 ): unknown {
   for (const service of services) {
     if (
       isServiceTuple(service) &&
-      isNativePointerServiceImplementation(service[0])
+      isNativeRuntimeServiceImplementation(service[0])
     ) {
       return service[1];
     }
@@ -122,7 +122,7 @@ test("macOS embedded execution uses its eligible plan instead of one hardcoded c
   );
 });
 
-test("macOS embedded execution composes Tauri with one local native-pointer worker service", () => {
+test("macOS embedded execution composes Tauri with one local native E2E runtime service", () => {
   const services = config.services ?? [];
   const serviceImplementations = services.map((service) =>
     Array.isArray(service) ? service[0] : service,
@@ -134,8 +134,8 @@ test("macOS embedded execution composes Tauri with one local native-pointer work
       tauri: serviceImplementations.filter(
         (implementation) => implementation === "tauri",
       ).length,
-      nativePointer: serviceImplementations.filter(
-        isNativePointerServiceImplementation,
+      nativeRuntime: serviceImplementations.filter(
+        isNativeRuntimeServiceImplementation,
       ).length,
       appium: serviceImplementations.filter(
         (implementation) => implementation === "appium",
@@ -144,7 +144,7 @@ test("macOS embedded execution composes Tauri with one local native-pointer work
     {
       total: 2,
       tauri: 1,
-      nativePointer: 1,
+      nativeRuntime: 1,
       appium: 0,
     },
   );
@@ -155,7 +155,7 @@ test("macOS embedded services use the WDIO runtime-compatible tuple form", () =>
 });
 
 test("macOS embedded activates the same packaged app used by Tauri", () => {
-  assert.deepEqual(findNativePointerServiceOptions(config.services ?? []), {
+  assert.deepEqual(findNativeRuntimeServiceOptions(config.services ?? []), {
     applicationPath: packagedAppPath(MACOS_TARGET, { mode: "debug" }),
   });
 });

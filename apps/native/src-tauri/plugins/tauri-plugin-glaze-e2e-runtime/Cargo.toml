@@ -1,10 +1,10 @@
 [package]
-name = "tauri-plugin-glaze-e2e-native-pointer"
+name = "tauri-plugin-glaze-e2e-runtime"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.96.0"
 publish = false
-links = "tauri-plugin-glaze-e2e-native-pointer"
+links = "tauri-plugin-glaze-e2e-runtime"
 
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }

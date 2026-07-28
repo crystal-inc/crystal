@@ -22,11 +22,11 @@ import {
   resolveRemoteSession,
 } from "../remoteProvider.ts";
 import { parseProfileScope } from "../profileScope.ts";
-import { GlazeNativePointerService } from "../../services/nativePointer/GlazeNativePointerService.ts";
+import { GlazeNativeRuntimeService } from "../../services/nativeRuntime/GlazeNativeRuntimeService.ts";
 import {
-  MAC2_NATIVE_POINTER_PORT,
-  mac2NativePointerBaseUrl,
-} from "../../services/nativePointer/directEval.ts";
+  MAC2_NATIVE_RUNTIME_PORT,
+  mac2NativeRuntimeBaseUrl,
+} from "../../services/nativeRuntime/directEval.ts";
 
 interface Mac2Capabilities extends WebdriverIO.Capabilities {
   "appium:appPath": string;
@@ -47,7 +47,7 @@ const automationProfile = configureAutomationProfile(
 const remote = resolveRemoteSession();
 if (remote !== null) {
   throw new Error(
-    "Remote macos-mac2 execution is unavailable because the E2E native-pointer side-channel is loopback-only; configure an explicit remote side-channel before enabling this profile",
+    "Remote macos-mac2 execution is unavailable because the native E2E runtime side-channel is loopback-only; configure an explicit remote side-channel before enabling this profile",
   );
 }
 export const execution = configureExecution(
@@ -82,7 +82,7 @@ const capabilities = {
   "appium:noReset": false,
   "appium:showServerLogs": true,
   "appium:environment": {
-    TAURI_WEBDRIVER_PORT: String(MAC2_NATIVE_POINTER_PORT),
+    TAURI_WEBDRIVER_PORT: String(MAC2_NATIVE_RUNTIME_PORT),
   },
 } satisfies Mac2Capabilities;
 export const session = composeSessionConfig({
@@ -108,8 +108,8 @@ export const config: WebdriverIO.Config = {
     ...(baseConfig.services ?? []),
     ...session.services,
     [
-      GlazeNativePointerService,
-      { directEval: { baseUrl: mac2NativePointerBaseUrl() } },
+      GlazeNativeRuntimeService,
+      { directEval: { baseUrl: mac2NativeRuntimeBaseUrl() } },
     ],
   ],
   capabilities: session.capabilities,

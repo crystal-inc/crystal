@@ -1,4 +1,9 @@
-export const MAC2_NATIVE_POINTER_PORT = 4445;
+import {
+  directEvalPageRuntimeScript,
+  type NativePageRuntimeOperation,
+} from "./pageRuntime.ts";
+
+export const MAC2_NATIVE_RUNTIME_PORT = 4445;
 
 const STATUS_PATH = "/status";
 const DIRECT_EVAL_PATH = "/wdio/eval";
@@ -11,7 +16,7 @@ type Fetcher = (
   init?: RequestInit,
 ) => Promise<Response>;
 
-export interface NativePointerDirectEvalClientOptions {
+export interface NativeRuntimeDirectEvalClientOptions {
   readonly baseUrl: string;
   readonly fetcher?: Fetcher;
   readonly commandTimeoutMs?: number;
@@ -29,12 +34,12 @@ function normalizedBaseUrl(value: string): string {
   const url = new URL(value);
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new Error(
-      `Native-pointer side-channel requires an HTTP(S) URL; received ${JSON.stringify(value)}`,
+      `Native E2E runtime side-channel requires an HTTP(S) URL; received ${JSON.stringify(value)}`,
     );
   }
   if (url.pathname !== "/" || url.search !== "" || url.hash !== "") {
     throw new Error(
-      `Native-pointer side-channel base URL cannot contain a path, query, or fragment; received ${JSON.stringify(value)}`,
+      `Native E2E runtime side-channel base URL cannot contain a path, query, or fragment; received ${JSON.stringify(value)}`,
     );
   }
   return url.origin;
@@ -56,7 +61,7 @@ async function responseJson(
     value = await response.json();
   } catch (error: unknown) {
     throw new Error(
-      `Native-pointer side-channel ${operation} returned invalid JSON`,
+      `Native E2E runtime side-channel ${operation} returned invalid JSON`,
       { cause: error },
     );
   }
@@ -66,7 +71,7 @@ async function responseJson(
         ? value.error
         : `${response.status} ${response.statusText}`;
     throw new Error(
-      `Native-pointer side-channel ${operation} failed: ${detail}`,
+      `Native E2E runtime side-channel ${operation} failed: ${detail}`,
     );
   }
   return value;
@@ -80,18 +85,18 @@ function isReadyStatus(value: unknown): boolean {
 function directEvalResult(value: unknown): unknown {
   if (!isRecord(value)) {
     throw new Error(
-      "Native-pointer side-channel direct-eval returned an invalid response",
+      "Native E2E runtime side-channel direct-eval returned an invalid response",
     );
   }
   if (typeof value.error === "string") {
     throw new Error(
-      `Native-pointer side-channel direct-eval failed: ${value.error}`,
+      `Native E2E runtime side-channel direct-eval failed: ${value.error}`,
     );
   }
   if (value.undef === true) return undefined;
   if (!Object.hasOwn(value, "value")) {
     throw new Error(
-      "Native-pointer side-channel direct-eval response is missing value",
+      "Native E2E runtime side-channel direct-eval response is missing value",
     );
   }
   return value.value;
@@ -130,31 +135,31 @@ function wait(durationMs: number): Promise<void> {
   });
 }
 
-export function mac2NativePointerBaseUrl(): string {
-  return `http://127.0.0.1:${MAC2_NATIVE_POINTER_PORT}`;
+export function mac2NativeRuntimeBaseUrl(): string {
+  return `http://127.0.0.1:${MAC2_NATIVE_RUNTIME_PORT}`;
 }
 
-export class NativePointerDirectEvalClient {
+export class NativeRuntimeDirectEvalClient {
   private readonly baseUrl: string;
   private readonly fetcher: Fetcher;
   private readonly commandTimeoutMs: number;
   private readonly readinessTimeoutMs: number;
   private readonly pollIntervalMs: number;
 
-  constructor(options: NativePointerDirectEvalClientOptions) {
+  constructor(options: NativeRuntimeDirectEvalClientOptions) {
     this.baseUrl = normalizedBaseUrl(options.baseUrl);
     this.fetcher = options.fetcher ?? fetch;
     this.commandTimeoutMs = positiveInteger(
       options.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS,
-      "Native-pointer command timeout",
+      "Native runtime command timeout",
     );
     this.readinessTimeoutMs = positiveInteger(
       options.readinessTimeoutMs ?? DEFAULT_READINESS_TIMEOUT_MS,
-      "Native-pointer readiness timeout",
+      "Native runtime readiness timeout",
     );
     this.pollIntervalMs = positiveInteger(
       options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS,
-      "Native-pointer poll interval",
+      "Native runtime poll interval",
     );
   }
 
@@ -179,7 +184,7 @@ export class NativePointerDirectEvalClient {
     const detail =
       lastFailure instanceof Error ? lastFailure.message : String(lastFailure);
     throw new Error(
-      `Native-pointer side-channel at ${this.baseUrl} was not ready within ${this.readinessTimeoutMs}ms: ${detail}`,
+      `Native E2E runtime side-channel at ${this.baseUrl} was not ready within ${this.readinessTimeoutMs}ms: ${detail}`,
       { cause: lastFailure },
     );
   }
@@ -200,5 +205,23 @@ export class NativePointerDirectEvalClient {
       signal: AbortSignal.timeout(this.commandTimeoutMs + 5_000),
     });
     return directEvalResult(await responseJson(response, "direct-eval"));
+  }
+
+  async executePage(
+    operation: NativePageRuntimeOperation,
+    payload: unknown = {},
+  ): Promise<unknown> {
+    const response = await this.fetcher(`${this.baseUrl}${DIRECT_EVAL_PATH}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        script: directEvalPageRuntimeScript(operation, payload),
+        timeout_ms: this.commandTimeoutMs,
+      }),
+      signal: AbortSignal.timeout(this.commandTimeoutMs + 5_000),
+    });
+    return directEvalResult(
+      await responseJson(response, `page operation ${operation}`),
+    );
   }
 }

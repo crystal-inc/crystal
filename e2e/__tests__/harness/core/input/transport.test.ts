@@ -63,11 +63,11 @@ import {
   WEB_CHROMIUM_PROFILE,
 } from "../../../../harness/core/runtime/automationProfile.ts";
 import { createWebInputTransport } from "../../../../harness/core/input/transport/web.ts";
-import { GlazeNativePointerService } from "../../../../services/nativePointer/GlazeNativePointerService.ts";
+import { GlazeNativeRuntimeService } from "../../../../services/nativeRuntime/GlazeNativeRuntimeService.ts";
 import {
   NATIVE_POINTER_PROTOCOL_VERSION,
   type NativePerformSuccess,
-} from "../../../../services/nativePointer/protocol.ts";
+} from "../../../../services/nativeRuntime/pointerProtocol.ts";
 
 type NativeRegisteredCommand = (...args: never[]) => unknown;
 
@@ -1012,7 +1012,7 @@ test("embedded native transport preserves primary failure identity and forwards 
     performFailure,
     cleanupFailure,
   );
-  new GlazeNativePointerService().before({}, [], serviceBrowser);
+  new GlazeNativeRuntimeService().before({}, [], serviceBrowser);
   const transport = createMacosEmbeddedInputTransport(
     browserDriver({
       async glazePerformNativePointer(request: unknown) {
@@ -1043,9 +1043,9 @@ test("embedded native transport preserves primary failure identity and forwards 
     },
   );
   assert.deepEqual(serviceBrowser.invokeCalls, [
-    "plugin:glaze-e2e-native-pointer|capabilities",
-    "plugin:glaze-e2e-native-pointer|perform",
-    "plugin:glaze-e2e-native-pointer|release_all",
+    "plugin:glaze-e2e-runtime|capabilities",
+    "plugin:glaze-e2e-runtime|perform",
+    "plugin:glaze-e2e-runtime|release_all",
   ]);
 });
 

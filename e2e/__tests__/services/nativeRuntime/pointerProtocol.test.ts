@@ -10,7 +10,7 @@ import {
   parseNativePointerProgramRequest,
   parseNativeReleaseSuccess,
   type NativeClearedPointerState,
-} from "../../../services/nativePointer/protocol.ts";
+} from "../../../services/nativeRuntime/pointerProtocol.ts";
 
 const pointerState = {
   position: { x: 120, y: 80 },

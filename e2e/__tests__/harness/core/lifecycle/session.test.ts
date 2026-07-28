@@ -39,6 +39,7 @@ function installSessionBrowser(): { readonly log: string[] } {
     "browser",
     {
       isBidi: true,
+      sessionId: "webdriver-session-1",
       async url(path: string) {
         log.push(`url:${path}`);
       },
@@ -47,6 +48,23 @@ function installSessionBrowser(): { readonly log: string[] } {
       },
       async reloadSession() {
         log.push("reloadSession");
+      },
+      async glazeGetNativeRuntimeIdentity() {
+        log.push("runtimeIdentity");
+        return {
+          status: "success",
+          protocolVersion: 1,
+          command: "runtime_identity",
+          bootId: "boot-1",
+        };
+      },
+      async glazeReloadMainWebview() {
+        log.push("reloadMainWebview");
+        return {
+          status: "success",
+          protocolVersion: 1,
+          command: "reload_main_webview",
+        };
       },
       async deleteSession() {
         log.push("deleteSession");
@@ -92,13 +110,19 @@ test("web session launch/reload/close each emit their single navigation command"
   );
 
   await session.launch();
-  await session.reload();
+  await session.reloadCurrentSession();
   await session.close();
 
-  assert.deepEqual(log, ["url:/", "refresh", "deleteSession"]);
+  assert.deepEqual(log, [
+    "url:/",
+    "refresh",
+    "waitUntil",
+    "$$:aria/Canvas",
+    "deleteSession",
+  ]);
 });
 
-test("native session launch/reload relaunch the app and close ends the session", async () => {
+test("Mac2 launch relaunches, but current-session reload preserves driver and native boot", async () => {
   const { log } = installSessionBrowser();
   const session = createSession(
     MACOS_TARGET,
@@ -107,10 +131,37 @@ test("native session launch/reload relaunch the app and close ends the session",
   );
 
   await session.launch();
-  await session.reload();
+  await session.reloadCurrentSession();
   await session.close();
 
-  assert.deepEqual(log, ["reloadSession", "reloadSession", "deleteSession"]);
+  assert.deepEqual(log, [
+    "reloadSession",
+    "runtimeIdentity",
+    "reloadMainWebview",
+    "waitUntil",
+    "$$:-ios predicate string:title == 'Canvas'",
+    "runtimeIdentity",
+    "deleteSession",
+  ]);
+});
+
+test("embedded current-session reload also preserves driver and native boot", async () => {
+  const { log } = installSessionBrowser();
+  const session = createSession(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    noopPointerInput(),
+  );
+
+  await session.reloadCurrentSession();
+
+  assert.deepEqual(log, [
+    "runtimeIdentity",
+    "reloadMainWebview",
+    "waitUntil",
+    "$$:aria/Canvas",
+    "runtimeIdentity",
+  ]);
 });
 
 test("workspace preparation navigates web while preserving the native driver session", async () => {

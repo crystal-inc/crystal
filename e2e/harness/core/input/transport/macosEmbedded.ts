@@ -6,9 +6,9 @@ import {
   type InputProgramTransport,
   type InputReleaseFailureAttempt,
 } from "./lifecycle.ts";
-import { getNativePointerCleanupEvidence } from "../../../../services/nativePointer/GlazeNativePointerService.ts";
-import type { NativePointerCoordinateSpace } from "../../../../services/nativePointer/protocol.ts";
-import { requireNativePointerCommand } from "../../../../services/nativePointer/webdriverCommands.ts";
+import { getNativePointerCleanupEvidence } from "../../../../services/nativeRuntime/GlazeNativeRuntimeService.ts";
+import type { NativePointerCoordinateSpace } from "../../../../services/nativeRuntime/pointerProtocol.ts";
+import { requireNativePointerCommand } from "../../../../services/nativeRuntime/pointerCommands.ts";
 
 export function createMacosEmbeddedInputTransport(
   driver: WebdriverIO.Browser,

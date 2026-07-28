@@ -2,20 +2,25 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  GlazeNativePointerService,
-  NATIVE_POINTER_INVOKE_REJECTED,
-  NATIVE_POINTER_INVOKE_RESOLVED,
+  GlazeNativeRuntimeService,
+  NATIVE_RUNTIME_INVOKE_REJECTED,
+  NATIVE_RUNTIME_INVOKE_RESOLVED,
   NativePointerCommandError,
   NativePointerPerformAndCleanupError,
   getNativePointerCleanupEvidence,
-  parseNativePointerInvokeEnvelope,
-} from "../../../services/nativePointer/GlazeNativePointerService.ts";
+  parseNativeRuntimeInvokeEnvelope,
+} from "../../../services/nativeRuntime/GlazeNativeRuntimeService.ts";
 import {
   NATIVE_POINTER_PROTOCOL_VERSION,
   type NativePointerError,
   type NativePointerProgramRequest,
   type NativeReleaseSuccess,
-} from "../../../services/nativePointer/protocol.ts";
+} from "../../../services/nativeRuntime/pointerProtocol.ts";
+import {
+  NATIVE_RUNTIME_PROTOCOL_VERSION,
+  type NativeRuntimeAckCommand,
+  type NativeSessionStorageFaultCommand,
+} from "../../../services/nativeRuntime/runtimeProtocol.ts";
 
 type RegisteredCommand = (...args: never[]) => unknown;
 
@@ -34,6 +39,23 @@ const capabilities = {
   supportedCoordinateSpaces: ["viewport-css-pixels", "screen-points"],
   supportedDevices: ["pointer", "modifier-state"],
 };
+
+const runtimeBase = {
+  status: "success",
+  protocolVersion: NATIVE_RUNTIME_PROTOCOL_VERSION,
+} as const;
+
+function runtimeAck(command: NativeRuntimeAckCommand): unknown {
+  return { ...runtimeBase, command };
+}
+
+function storageFaults(
+  command: NativeSessionStorageFaultCommand,
+  read: boolean,
+  write: boolean,
+): unknown {
+  return { ...runtimeBase, command, read, write };
+}
 
 const request: NativePointerProgramRequest = {
   protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
@@ -180,6 +202,16 @@ class FakeBrowser {
           if (typeof command !== "string") {
             throw new Error("Fake string execute requires a command");
           }
+          if (args.length === 2 && !command.startsWith("plugin:")) {
+            const payload = args[1];
+            this.invokeCalls.push({ command: `page:${command}`, payload });
+            const outcome = this.outcomes.shift();
+            if (outcome === undefined) {
+              throw new Error(`No fake page outcome for ${command}`);
+            }
+            if (outcome.kind === "reject") throw outcome.reason;
+            return outcome.value;
+          }
           const withPayload = args.length === 4;
           const payload = withPayload ? args[1] : undefined;
           const resolvedKind = args[withPayload ? 2 : 1];
@@ -252,26 +284,35 @@ class FakeBrowser {
 }
 
 async function register(browser: FakeBrowser): Promise<void> {
-  const service = new GlazeNativePointerService();
+  const service = new GlazeNativeRuntimeService();
   await service.before({}, [], browser);
 }
 
-test("before registers exactly the two typed native-pointer commands without invoking Tauri", async () => {
+const RUNTIME_COMMAND_NAMES = [
+  "glazeGetNativeRuntimeIdentity",
+  "glazeReloadMainWebview",
+  "glazeGetSessionStorageItem",
+  "glazeSetSessionStorageItem",
+  "glazeRemoveSessionStorageItem",
+  "glazeEnableSessionStorageFaults",
+  "glazeRestoreSessionStorageFaults",
+  "glazePerformNativePointer",
+  "glazeReleaseNativePointer",
+] as const;
+
+test("before registers the exact typed native runtime without invoking Tauri", async () => {
   const browser = new FakeBrowser();
 
   await register(browser);
 
-  assert.deepEqual(browser.registeredNames, [
-    "glazePerformNativePointer",
-    "glazeReleaseNativePointer",
-  ]);
+  assert.deepEqual(browser.registeredNames, RUNTIME_COMMAND_NAMES);
   assert.deepEqual(browser.invokeCalls, []);
 });
 
 test("embedded service activates the packaged application once before registering input commands", async () => {
   const browser = new FakeBrowser();
   const activated: string[] = [];
-  const service = new GlazeNativePointerService(
+  const service = new GlazeNativeRuntimeService(
     { applicationPath: "/tmp/glaze.app" },
     undefined,
     undefined,
@@ -283,10 +324,134 @@ test("embedded service activates the packaged application once before registerin
   await service.before({}, [], browser);
 
   assert.deepEqual(activated, ["/tmp/glaze.app"]);
-  assert.deepEqual(browser.registeredNames, [
-    "glazePerformNativePointer",
-    "glazeReleaseNativePointer",
+  assert.deepEqual(browser.registeredNames, RUNTIME_COMMAND_NAMES);
+});
+
+test("runtime commands validate, invoke, and parse one exact native boundary", async () => {
+  const browser = new FakeBrowser();
+  browser.resolve({
+    ...runtimeBase,
+    command: "runtime_identity",
+    bootId: "boot-1",
+  });
+  browser.resolve({ kind: "document-identity", id: "document-1" });
+  browser.resolve({ kind: "reload-scheduled" });
+  browser.resolve({ kind: "document-identity", id: "document-2" });
+  browser.resolve({
+    kind: "session-storage-value",
+    key: "sticky-text",
+    value: "raw",
+  });
+  browser.resolve({ kind: "session-storage-mutated" });
+  browser.resolve({ kind: "session-storage-mutated" });
+  browser.resolve({
+    kind: "session-storage-faults",
+    read: true,
+    write: false,
+  });
+  browser.resolve({
+    kind: "session-storage-faults",
+    read: false,
+    write: false,
+  });
+  await register(browser);
+
+  assert.deepEqual(await browser.call("glazeGetNativeRuntimeIdentity"), {
+    ...runtimeBase,
+    command: "runtime_identity",
+    bootId: "boot-1",
+  });
+  assert.deepEqual(await browser.call("glazeReloadMainWebview"), {
+    ...runtimeBase,
+    command: "reload_main_webview",
+  });
+  assert.deepEqual(
+    await browser.call("glazeGetSessionStorageItem", "sticky-text"),
+    {
+      ...runtimeBase,
+      command: "get_session_storage_item",
+      key: "sticky-text",
+      value: "raw",
+    },
+  );
+  assert.deepEqual(
+    await browser.call("glazeSetSessionStorageItem", "sticky-text", "raw"),
+    runtimeAck("set_session_storage_item"),
+  );
+  assert.deepEqual(
+    await browser.call("glazeRemoveSessionStorageItem", "sticky-text"),
+    runtimeAck("remove_session_storage_item"),
+  );
+  assert.deepEqual(
+    await browser.call("glazeEnableSessionStorageFaults", {
+      read: true,
+      write: false,
+    }),
+    storageFaults("enable_session_storage_faults", true, false),
+  );
+  assert.deepEqual(await browser.call("glazeRestoreSessionStorageFaults"), {
+    ...runtimeBase,
+    command: "restore_session_storage_faults",
+    read: false,
+    write: false,
+  });
+
+  assert.deepEqual(browser.invokeCalls, [
+    {
+      command: "plugin:glaze-e2e-runtime|runtime_identity",
+      payload: undefined,
+    },
+    {
+      command: "page:document-identity",
+      payload: {},
+    },
+    {
+      command: "page:reload-main-webview",
+      payload: {},
+    },
+    {
+      command: "page:document-identity",
+      payload: {},
+    },
+    {
+      command: "page:get-session-storage-item",
+      payload: { key: "sticky-text" },
+    },
+    {
+      command: "page:set-session-storage-item",
+      payload: { key: "sticky-text", value: "raw" },
+    },
+    {
+      command: "page:remove-session-storage-item",
+      payload: { key: "sticky-text" },
+    },
+    {
+      command: "page:enable-session-storage-faults",
+      payload: { read: true, write: false },
+    },
+    {
+      command: "page:restore-session-storage-faults",
+      payload: {},
+    },
   ]);
+});
+
+test("invalid runtime storage input fails before native invocation", async () => {
+  const browser = new FakeBrowser();
+  await register(browser);
+
+  await assert.rejects(
+    browser.call("glazeSetSessionStorageItem", "", "raw"),
+    /native runtime protocol/i,
+  );
+  await assert.rejects(
+    browser.call("glazeEnableSessionStorageFaults", {
+      read: true,
+      write: "no",
+    }),
+    /native runtime protocol/i,
+  );
+  assert.deepEqual(browser.invokeCalls, []);
 });
 
 test("embedded invokes use the official string execute path that reads window.__TAURI__", async () => {
@@ -305,7 +470,7 @@ test("the official-style execute wrapper loses a directly rejected structured va
   browser.reject(nativeError("capabilities", "version-mismatch"));
 
   await assert.rejects(
-    browser.directInvoke("plugin:glaze-e2e-native-pointer|capabilities"),
+    browser.directInvoke("plugin:glaze-e2e-runtime|capabilities"),
     (error: unknown) =>
       error instanceof Error &&
       error.message === "Promise error: [object Object]",
@@ -317,18 +482,18 @@ test("invoke envelopes use stable tags and reject every inexact boundary shape",
   const reason = { status: "error" };
 
   assert.deepEqual(
-    parseNativePointerInvokeEnvelope({
-      kind: NATIVE_POINTER_INVOKE_RESOLVED,
+    parseNativeRuntimeInvokeEnvelope({
+      kind: NATIVE_RUNTIME_INVOKE_RESOLVED,
       value,
     }),
-    { kind: NATIVE_POINTER_INVOKE_RESOLVED, value },
+    { kind: NATIVE_RUNTIME_INVOKE_RESOLVED, value },
   );
   assert.deepEqual(
-    parseNativePointerInvokeEnvelope({
-      kind: NATIVE_POINTER_INVOKE_REJECTED,
+    parseNativeRuntimeInvokeEnvelope({
+      kind: NATIVE_RUNTIME_INVOKE_REJECTED,
       reason,
     }),
-    { kind: NATIVE_POINTER_INVOKE_REJECTED, reason },
+    { kind: NATIVE_RUNTIME_INVOKE_REJECTED, reason },
   );
 
   for (const candidate of [
@@ -336,18 +501,18 @@ test("invoke envelopes use stable tags and reject every inexact boundary shape",
     [],
     {},
     { kind: "resolved", value },
-    { kind: NATIVE_POINTER_INVOKE_RESOLVED },
-    { kind: NATIVE_POINTER_INVOKE_REJECTED },
-    { kind: NATIVE_POINTER_INVOKE_RESOLVED, value, extra: true },
+    { kind: NATIVE_RUNTIME_INVOKE_RESOLVED },
+    { kind: NATIVE_RUNTIME_INVOKE_REJECTED },
+    { kind: NATIVE_RUNTIME_INVOKE_RESOLVED, value, extra: true },
     {
-      kind: NATIVE_POINTER_INVOKE_REJECTED,
+      kind: NATIVE_RUNTIME_INVOKE_REJECTED,
       reason,
       value,
     },
   ]) {
     assert.throws(
-      () => parseNativePointerInvokeEnvelope(candidate),
-      /Invalid native pointer invoke envelope/,
+      () => parseNativeRuntimeInvokeEnvelope(candidate),
+      /Invalid native runtime invoke envelope/,
     );
   }
 });
@@ -371,10 +536,10 @@ test("the first custom command negotiates capabilities once and later commands r
   assert.deepEqual(
     browser.invokeCalls.map(({ command }) => command),
     [
-      "plugin:glaze-e2e-native-pointer|capabilities",
-      "plugin:glaze-e2e-native-pointer|perform",
-      "plugin:glaze-e2e-native-pointer|release_all",
-      "plugin:glaze-e2e-native-pointer|release_all",
+      "plugin:glaze-e2e-runtime|capabilities",
+      "plugin:glaze-e2e-runtime|perform",
+      "plugin:glaze-e2e-runtime|release_all",
+      "plugin:glaze-e2e-runtime|release_all",
     ],
   );
   assert.deepEqual(browser.invokeCalls[1]?.payload, { request });
@@ -400,7 +565,7 @@ test("concurrent first calls share one capability handshake", async () => {
 
   assert.deepEqual(
     browser.invokeCalls.map(({ command }) => command),
-    ["plugin:glaze-e2e-native-pointer|capabilities"],
+    ["plugin:glaze-e2e-runtime|capabilities"],
   );
   assert.notEqual(resolveCapabilities, undefined);
   const completeHandshake = resolveCapabilities;
@@ -412,7 +577,7 @@ test("concurrent first calls share one capability handshake", async () => {
   assert.equal(
     browser.invokeCalls.filter(
       ({ command }) =>
-        command === "plugin:glaze-e2e-native-pointer|capabilities",
+        command === "plugin:glaze-e2e-runtime|capabilities",
     ).length,
     1,
   );
@@ -441,7 +606,7 @@ test("a failed capability handshake is shared, then a later call retries it", as
   assert.equal(
     browser.invokeCalls.filter(
       ({ command }) =>
-        command === "plugin:glaze-e2e-native-pointer|capabilities",
+        command === "plugin:glaze-e2e-runtime|capabilities",
     ).length,
     2,
   );
@@ -479,7 +644,7 @@ test("concurrent callers observe one failed handshake and the same parsed failur
   assert.equal(
     browser.invokeCalls.filter(
       ({ command }) =>
-        command === "plugin:glaze-e2e-native-pointer|capabilities",
+        command === "plugin:glaze-e2e-runtime|capabilities",
     ).length,
     1,
   );
@@ -496,7 +661,7 @@ test("protocol-version mismatch rejects before perform and cleanup start", async
   );
   assert.deepEqual(
     browser.invokeCalls.map(({ command }) => command),
-    ["plugin:glaze-e2e-native-pointer|capabilities"],
+    ["plugin:glaze-e2e-runtime|capabilities"],
   );
 });
 
@@ -514,9 +679,9 @@ test("a successful perform is always followed by one release_all", async () => {
   assert.deepEqual(
     browser.invokeCalls.map(({ command }) => command),
     [
-      "plugin:glaze-e2e-native-pointer|capabilities",
-      "plugin:glaze-e2e-native-pointer|perform",
-      "plugin:glaze-e2e-native-pointer|release_all",
+      "plugin:glaze-e2e-runtime|capabilities",
+      "plugin:glaze-e2e-runtime|perform",
+      "plugin:glaze-e2e-runtime|release_all",
     ],
   );
 });
@@ -536,9 +701,9 @@ test("a failed perform remains primary and is followed by one release_all", asyn
   assert.deepEqual(
     browser.invokeCalls.map(({ command }) => command),
     [
-      "plugin:glaze-e2e-native-pointer|capabilities",
-      "plugin:glaze-e2e-native-pointer|perform",
-      "plugin:glaze-e2e-native-pointer|release_all",
+      "plugin:glaze-e2e-runtime|capabilities",
+      "plugin:glaze-e2e-runtime|perform",
+      "plugin:glaze-e2e-runtime|release_all",
     ],
   );
 });
@@ -565,7 +730,7 @@ test("a matching native structured perform failure is parsed before cleanup", as
   );
   assert.equal(
     browser.invokeCalls.at(-1)?.command,
-    "plugin:glaze-e2e-native-pointer|release_all",
+    "plugin:glaze-e2e-runtime|release_all",
   );
 });
 
@@ -603,8 +768,8 @@ test("an outer execute failure remains primary and still triggers cleanup after 
   assert.deepEqual(
     browser.invokeCalls.map(({ command }) => command),
     [
-      "plugin:glaze-e2e-native-pointer|capabilities",
-      "plugin:glaze-e2e-native-pointer|release_all",
+      "plugin:glaze-e2e-runtime|capabilities",
+      "plugin:glaze-e2e-runtime|release_all",
     ],
   );
 });
@@ -706,7 +871,7 @@ test("perform success must correlate its programId with the validated request", 
   );
   assert.equal(
     browser.invokeCalls.at(-1)?.command,
-    "plugin:glaze-e2e-native-pointer|release_all",
+    "plugin:glaze-e2e-runtime|release_all",
   );
 });
 

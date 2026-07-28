@@ -6,6 +6,7 @@ use tauri::{
 mod executor;
 mod macos;
 pub mod protocol;
+mod runtime;
 
 use protocol::{parse_request, InputCapabilities, InputError, PerformSuccess, ReleaseSuccess};
 
@@ -44,12 +45,18 @@ async fn release_all<R: Runtime>(
 
 #[must_use]
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
-    Builder::new("glaze-e2e-native-pointer")
+    Builder::new("glaze-e2e-runtime")
         .setup(|app, _api| {
             app.manage(macos::ExecutorRegistry::<R>::default());
+            app.manage(runtime::RuntimeState::new());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![capabilities, perform, release_all])
+        .invoke_handler(tauri::generate_handler![
+            runtime::runtime_identity,
+            capabilities,
+            perform,
+            release_all
+        ])
         .build()
 }
 
