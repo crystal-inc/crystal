@@ -538,6 +538,7 @@ function validateComponentPayload(
             'itemReverseZIndex',
             'widthSizing',
             'heightSizing',
+            'wrap',
           ]),
           `${label}.layout`,
         );
@@ -576,6 +577,9 @@ function validateComponentPayload(
           value.layout.itemReverseZIndex,
           `${label}.layout.itemReverseZIndex`,
         );
+        // Absent ⇒ no wrap, the historical single-line flow.
+        if (value.layout.wrap !== undefined)
+          assertBoolean(value.layout.wrap, `${label}.layout.wrap`);
         assertEnum(
           value.layout.widthSizing,
           ['fixed', 'hug'],

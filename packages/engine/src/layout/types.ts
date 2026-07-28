@@ -58,6 +58,18 @@ export interface LayoutConfig {
   widthSizing: ContainerSizingMode;
   /** Container sizing along Y. See widthSizing. */
   heightSizing: ContainerSizingMode;
+  /**
+   * Break the flow onto multiple lines when it exceeds the primary extent (CSS
+   * `flex-wrap`). Absent ⇒ `false`, the single-overflowing-line behaviour.
+   *
+   * Wrapping needs something to wrap AGAINST, so it only takes effect when the
+   * primary axis is constrained. A hug-primary container resolves to one line.
+   *
+   * Lines pack from the cross start and are separated by `gap`. There is no
+   * cross-axis content distribution (CSS `align-content`) because the §10.5 V1
+   * capability profile does not express one — see the C5 note in the F0 plan map.
+   */
+  wrap?: boolean;
 }
 
 /** Per-child layout properties stored on each child node */
