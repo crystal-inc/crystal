@@ -120,7 +120,9 @@ export type {
 // (transform x/y world→local, collections item-wise). Reused by the product's
 // `useLiveEditSession` for the discrete typed-edit path so preview and typed edits
 // share ONE write model.
-export { writeOverridesToGraph } from './interactions/writeOverrides';
+export {
+  writeOverridesToGraph,
+} from './interactions/writeOverrides';
 
 export { calculateActiveFontCap } from './shapes/text/harfbuzzjs/calculateActiveFontCap';
 export { onFontRegistered, getAllRegistered } from './shapes/text/harfbuzzjs/fontRegistry';

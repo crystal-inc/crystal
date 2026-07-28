@@ -1,7 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import {
+  canonicalLinearSegment,
+  mapAffinePoint,
+  nodeLocalAffine,
+  type Point,
+} from '@repo/engine/geometry';
 import { LocalScene } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { hasComponent } from '@repo/engine/nodes';
+import { hasComponent, type BaseNode } from '@repo/engine/nodes';
+import { uniformValue } from '@repo/shared';
 import { CreationHandler } from '../../../src/interactions/handlers/CreationHandler';
 import type { CanvasStateProvider } from '../../../src/types';
 import type { PresenceProvider } from '../../../src/core/PresenceProvider';
@@ -116,9 +123,38 @@ function canvasWithRect(): HTMLCanvasElement {
   return canvas;
 }
 
-/** Canonicalize signed zero (`-0 → 0`) so `toEqual` doesn't split hairs. */
-const canonPoints = (pts: readonly [number, number][]): [number, number][] =>
-  pts.map(([a, b]) => [a + 0, b + 0]);
+function expectCanonicalSegment(
+  node: BaseNode,
+  start: Point,
+  end: Point,
+): void {
+  const expected = canonicalLinearSegment(start, end);
+  const transform = node.components.transform;
+  expect(transform.x).toBeCloseTo(expected.transform.x, 12);
+  expect(transform.y).toBeCloseTo(expected.transform.y, 12);
+  expect(transform.width).toBeCloseTo(expected.transform.width, 12);
+  expect(transform.height).toBe(1);
+  expect(transform.rotation).toBeCloseTo(expected.transform.rotation, 12);
+  expect(hasComponent(node, 'points')).toBe(true);
+  const points = node.components.points!.points;
+  expect(points[0]).toEqual([0, 0.5]);
+  expect(points[1]![0]).toBeCloseTo(expected.transform.width, 12);
+  expect(points[1]![1]).toBe(0.5);
+
+  const affine = nodeLocalAffine(node);
+  const mappedStart = mapAffinePoint(affine, {
+    x: points[0]![0],
+    y: points[0]![1],
+  });
+  const mappedEnd = mapAffinePoint(affine, {
+    x: points[1]![0],
+    y: points[1]![1],
+  });
+  expect(mappedStart.x).toBeCloseTo(start.x, 12);
+  expect(mappedStart.y).toBeCloseTo(start.y, 12);
+  expect(mappedEnd.x).toBeCloseTo(end.x, 12);
+  expect(mappedEnd.y).toBeCloseTo(end.y, 12);
+}
 
 const down = (x: number, y: number) => new PointerEvent('pointerdown', { clientX: x, clientY: y });
 const move = (x: number, y: number) => new PointerEvent('pointermove', { clientX: x, clientY: y });
@@ -236,43 +272,116 @@ describe('CreationHandler — ghost preview, real node on release (drag)', () =>
 });
 
 describe('CreationHandler — point-to-point (line)', () => {
-  it.each(['line', 'arrow'] as const)('a plain %s click creates no node', async (subTool) => {
-    const h = makeHarness();
-    h.setTool('shapes', subTool);
-    const canvas = canvasWithRect();
+  it.each([
+    {
+      subTool: 'line' as const,
+      viewport: { x: 13, y: -17, scale: 2 },
+      screenPoint: { x: 213.5, y: 64.5 },
+      clickedWorldPoint: { x: 100.25, y: 40.75 },
+    },
+    {
+      subTool: 'arrow' as const,
+      viewport: { x: 20, y: 30, scale: 0.5 },
+      screenPoint: { x: 170.25, y: 110.125 },
+      clickedWorldPoint: { x: 300.5, y: 160.25 },
+    },
+  ])(
+    'a plain $subTool click commits one centered 100-unit horizontal segment at any zoom',
+    async ({ subTool, viewport, screenPoint, clickedWorldPoint }) => {
+      const h = makeHarness();
+      h.setTool('shapes', subTool);
+      h.setViewport(viewport);
+      const canvas = canvasWithRect();
 
-    h.handler.onPointerDown(down(10, 10), canvas);
-    await h.handler.onPointerUp(up(10, 10), canvas);
+      h.handler.onPointerDown(down(screenPoint.x, screenPoint.y), canvas);
+      await h.handler.onPointerUp(up(screenPoint.x, screenPoint.y), canvas);
 
-    expect(h.graph.getAllNodes().size).toBe(0);
-    expect(h.commit).not.toHaveBeenCalled();
-    expect(h.localScene.isEmpty()).toBe(true);
-  });
+      expect(h.commit).toHaveBeenCalledTimes(1);
+      expect(h.commit).toHaveBeenCalledWith(`Create ${subTool}`, expect.any(Function));
+      const nodes = [...h.graph.getAllNodes().values()];
+      expect(nodes).toHaveLength(1);
+      const node = nodes[0]!;
+      expect(node.type).toBe(subTool);
 
-  it('previews a line ghost with points, commits a line node on release', async () => {
-    const h = makeHarness();
-    h.setTool('shapes', 'line');
-    const canvas = canvasWithRect();
+      expectCanonicalSegment(
+        node,
+        { x: clickedWorldPoint.x - 50, y: clickedWorldPoint.y },
+        { x: clickedWorldPoint.x + 50, y: clickedWorldPoint.y },
+      );
+      expect(Number.isInteger(node.components.transform.x)).toBe(false);
+      expect(Number.isInteger(node.components.transform.y)).toBe(false);
+      expect(node.components.strokes?.strokes[0]?.weight).toEqual(
+        uniformValue(1),
+      );
 
-    h.handler.onPointerDown(down(10, 10), canvas);
-    h.handler.onPointerMove(move(50, 30), canvas);
+      expect(h.select).toHaveBeenCalledTimes(1);
+      expect(h.select).toHaveBeenCalledWith([node.id]);
+      expect(h.setActiveTool).toHaveBeenCalledTimes(1);
+      expect(h.setActiveTool).toHaveBeenCalledWith('move');
+      expect(h.localScene.isEmpty()).toBe(true);
+    },
+  );
 
-    // Ghost only — no graph node.
-    expect(h.graph.getAllNodes().size).toBe(0);
-    const ghost = h.localScene.getNode([...h.localScene.ghostIds()][0]!)!;
-    expect(ghost.type).toBe('line');
-    expect(hasComponent(ghost, 'points')).toBe(true);
-    expect(canonPoints(ghost.components.points!.points)).toEqual([[0, 0], [40, 20]]);
+  it.each([
+    {
+      name: 'vertical line',
+      subTool: 'line' as const,
+      start: { x: 10, y: 10 },
+      end: { x: 10, y: 70 },
+    },
+    {
+      name: 'diagonal line',
+      subTool: 'line' as const,
+      start: { x: 10, y: 10 },
+      end: { x: 50, y: 30 },
+    },
+    {
+      name: 'reverse-direction arrow',
+      subTool: 'arrow' as const,
+      start: { x: 80, y: 70 },
+      end: { x: 20, y: 10 },
+    },
+  ])(
+    'previews and atomically commits a canonical $name',
+    async ({ subTool, start, end }) => {
+      const h = makeHarness();
+      h.setTool('shapes', subTool);
+      const canvas = canvasWithRect();
 
-    await h.handler.onPointerUp(up(50, 30), canvas);
+      h.handler.onPointerDown(down(start.x, start.y), canvas);
+      h.handler.onPointerMove(move(end.x, end.y), canvas);
 
-    expect(h.commit).toHaveBeenCalledTimes(1);
-    const nodes = [...h.graph.getAllNodes().values()];
-    expect(nodes).toHaveLength(1);
-    expect(nodes[0]!.type).toBe('line');
-    expect(canonPoints(nodes[0]!.components.points!.points)).toEqual([[0, 0], [40, 20]]);
-    expect(h.localScene.isEmpty()).toBe(true);
-  });
+      expect(h.graph.getAllNodes().size).toBe(0);
+      expect(h.commit).not.toHaveBeenCalled();
+      const ghostIds = [...h.localScene.ghostIds()];
+      expect(ghostIds).toHaveLength(1);
+      const ghost = h.localScene.getNode(ghostIds[0]!)!;
+      expect(ghost.type).toBe(subTool);
+      expectCanonicalSegment(ghost, start, end);
+
+      await h.handler.onPointerUp(up(end.x, end.y), canvas);
+
+      expect(h.commit).toHaveBeenCalledTimes(1);
+      expect(h.commit).toHaveBeenCalledWith(
+        `Create ${subTool}`,
+        expect.any(Function),
+      );
+      const nodes = [...h.graph.getAllNodes().values()];
+      expect(nodes).toHaveLength(1);
+      const node = nodes[0]!;
+      expect(node.type).toBe(subTool);
+      expectCanonicalSegment(node, start, end);
+      if (subTool === 'arrow') {
+        expect(node.components.arrowheads).toEqual({
+          startArrowhead: 'none',
+          endArrowhead: 'arrow',
+        });
+      }
+      expect(h.select).toHaveBeenCalledWith([node.id]);
+      expect(h.setActiveTool).toHaveBeenCalledWith('move');
+      expect(h.localScene.isEmpty()).toBe(true);
+    },
+  );
 });
 
 describe('CreationHandler — text tool', () => {
@@ -335,6 +444,7 @@ describe('CreationHandler — text tool', () => {
     h.handler.onPointerDown(down(10, 10), canvas);
     h.handler.onPointerMove(move(110, 60), canvas);
     expect([...h.localScene.ghostIds()]).toHaveLength(1);
+    const newerNodeId = [...h.localScene.ghostIds()][0]!;
     expect(h.keydownUnsubscribes).toHaveLength(2);
 
     firstCommit.resolve();
@@ -342,6 +452,9 @@ describe('CreationHandler — text tool', () => {
 
     expect(h.keydownUnsubscribes[1]).not.toHaveBeenCalled();
     expect(h.keydownUnsubscribes[0]).toHaveBeenCalledTimes(1);
+    expect(h.select).not.toHaveBeenCalled();
+    expect(h.setActiveTool).not.toHaveBeenCalled();
+    expect(h.enterEditing).not.toHaveBeenCalled();
     h.handler.onPointerMove(move(130, 80), canvas);
     const ghost = h.localScene.getNode([...h.localScene.ghostIds()][0]!)!;
     expect(ghost.components.transform).toMatchObject({
@@ -357,6 +470,12 @@ describe('CreationHandler — text tool', () => {
     expect(h.graph.getAllNodes().size).toBe(2);
     expect(h.localScene.isEmpty()).toBe(true);
     expect(h.keydownUnsubscribes[1]).toHaveBeenCalledTimes(1);
+    expect(h.select).toHaveBeenCalledTimes(1);
+    expect(h.select).toHaveBeenCalledWith([newerNodeId]);
+    expect(h.setActiveTool).toHaveBeenCalledTimes(1);
+    expect(h.setActiveTool).toHaveBeenCalledWith('move');
+    expect(h.enterEditing).toHaveBeenCalledTimes(1);
+    expect(h.enterEditing).toHaveBeenCalledWith(newerNodeId);
   });
 
   it('a rejected click commit cleans tracker and keyboard state before the next gesture', async () => {

@@ -142,6 +142,9 @@ describe('NODE_TYPE_CONFIG', () => {
         drag: { geometry: 'endpoints' },
       });
       expect(NODE_TYPE_CONFIG[type].geometry.primitive).toBe('polyline');
+      expect(NODE_TYPE_CONFIG[type].geometry.transformWritePrecision).toBe(
+        'exact',
+      );
     }
   });
 
@@ -172,6 +175,9 @@ describe('NODE_TYPE_CONFIG', () => {
 
   it('rect inherits all defaults', () => {
     expect(NODE_TYPE_CONFIG.rect.geometry.primitive).toBe('rect');
+    expect(NODE_TYPE_CONFIG.rect.geometry.transformWritePrecision).toBe(
+      'rounded',
+    );
     expect(NODE_TYPE_CONFIG.rect.parenting.acceptsChildren).toBe(false);
   });
 

@@ -6,6 +6,8 @@ import type { SceneGraphLike } from "../../src/scene";
 import type { Bounds } from "../../src/geometry";
 import {
   IDENTITY_AFFINE,
+  invertAffine,
+  mapAffineVector,
   mapAffinePoint,
   nodeLocalAffine,
   nodeWorldAffine,
@@ -172,5 +174,34 @@ describe("canonical affine geometry", () => {
       tx: 0,
       ty: 0,
     });
+  });
+
+  it("maps a world translation vector back through a rotated parent affine", () => {
+    const parent = createNode("frame", {
+      transform: {
+        x: 125,
+        y: -40,
+        width: 200,
+        height: 120,
+        rotation: 37,
+        flipHorizontal: true,
+      },
+    });
+    const parentAffine = nodeLocalAffine(parent);
+    const worldDelta = { x: 91.25, y: -47.75 };
+
+    const localDelta = mapAffineVector(
+      invertAffine(parentAffine),
+      worldDelta,
+    );
+
+    expect(mapAffineVector(parentAffine, localDelta).x).toBeCloseTo(
+      worldDelta.x,
+      12,
+    );
+    expect(mapAffineVector(parentAffine, localDelta).y).toBeCloseTo(
+      worldDelta.y,
+      12,
+    );
   });
 });

@@ -8,6 +8,7 @@ export * from './typeConfig';
 export { createNode, createImageNode } from './factory';
 export { setIdGenerator, generateId } from '@repo/shared';
 export { roundTransform } from './roundTransform';
+export { normalizeTransformForWrite } from './normalizeTransformForWrite';
 export { cloneNode, clonePaint } from './clone';
 export {
   parseLineHeight,

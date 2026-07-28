@@ -44,6 +44,10 @@ export function getGeometryConfig(node: BaseNode): GeometryConfig {
   return NODE_TYPE_CONFIG[node.type].geometry;
 }
 
+export function getGeometryConfigByType(type: NodeType): GeometryConfig {
+  return NODE_TYPE_CONFIG[type].geometry;
+}
+
 export function getAutoLayoutConfig(node: BaseNode): AutoLayoutConfig {
   return NODE_TYPE_CONFIG[node.type].autoLayout;
 }
@@ -57,6 +61,14 @@ export function getAutoLayoutConfig(node: BaseNode): AutoLayoutConfig {
  */
 export function shouldAlwaysPixelSnap(node: BaseNode): boolean {
   return NODE_TYPE_CONFIG[node.type].geometry.alwaysPixelSnaps;
+}
+
+export function shouldWriteExactTransform(node: BaseNode): boolean {
+  return getGeometryConfig(node).transformWritePrecision === 'exact';
+}
+
+export function shouldWriteExactTransformByType(type: NodeType): boolean {
+  return getGeometryConfigByType(type).transformWritePrecision === 'exact';
 }
 
 export function getAutoLayoutConfigByType(type: NodeType): AutoLayoutConfig {

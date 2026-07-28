@@ -1,4 +1,5 @@
 import {
+  canonicalLinearSegment,
   screenToWorld,
   getParentWorldOffset,
   type Point,
@@ -32,6 +33,11 @@ type StandardDirectCreationBehavior = Exclude<
 interface ElementConfig {
   type: NodeType;
   behavior: StandardDirectCreationBehavior;
+}
+
+interface DiscreteCreateOptions {
+  interactionId?: string | null;
+  preserveFractionalPosition?: boolean;
 }
 
 function getElementConfig(
@@ -94,8 +100,8 @@ function resolveNodeType(tool: string, subTool?: string): NodeType | null {
  *   shape/container click never stages a ghost; pointer-up commits its dynamic,
  *   centered box directly.
  *
- * Viewport-box and text click fallbacks are discrete creates committed in one
- * atomic — not live-preview drags.
+ * Viewport-box, linear-segment, and text click fallbacks are discrete creates
+ * committed in one atomic — not live-preview drags.
  */
 export class CreationHandler extends BaseInputHandler {
   readonly name = 'creation';
@@ -113,6 +119,8 @@ export class CreationHandler extends BaseInputHandler {
   private parentOffset = { x: 0, y: 0 };
   private unsubEscape?: () => void;
   private interactionId: string | null = null;
+  /** Monotonic token used to suppress stale post-commit selection/tool UX. */
+  private interactionGeneration = 0;
   private pointerMoveCount = 0;
 
   isActiveInMode(mode: InteractionMode): boolean {
@@ -138,6 +146,7 @@ export class CreationHandler extends BaseInputHandler {
       return;
     }
     const config = this.config;
+    this.interactionGeneration += 1;
     this.interactionId = devTraceId('create');
     this.pointerMoveCount = 0;
 
@@ -239,9 +248,8 @@ export class CreationHandler extends BaseInputHandler {
       return;
     }
 
-    // Threshold never crossed → plain click. Shapes/containers use the dynamic
-    // centered box policy; text keeps its type-specific empty geometry; linear
-    // tools still create nothing until their point-to-point click policy lands.
+    // Threshold never crossed → plain click. Each behavior uses its configured
+    // discrete placement policy without staging a ghost.
     if (ghostId === null || gesture === null) {
       devTrace('creation.pointer-up-without-ghost', () => ({
         interactionId: this.interactionId,
@@ -259,7 +267,10 @@ export class CreationHandler extends BaseInputHandler {
           );
           return;
         case 'linear-segment':
-          this.reset();
+          await this.clickCreateLinearSegment(
+            { x: this.startX, y: this.startY },
+            config.behavior,
+          );
           return;
         default: {
           const exhaustiveCheck: never = config.behavior;
@@ -274,6 +285,7 @@ export class CreationHandler extends BaseInputHandler {
     const textEditable = config.behavior.kind === 'text';
     const label = `Create ${config.type}`;
     const interactionId = this.interactionId;
+    const interactionGeneration = this.interactionGeneration;
     devTrace('creation.ghost-snapshot', () => ({
       interactionId,
       ghostId,
@@ -345,6 +357,15 @@ export class CreationHandler extends BaseInputHandler {
       exists: state.getGraph().getNode(realNode.id) !== undefined,
       node: state.getGraph().getNode(realNode.id),
     }));
+    if (interactionGeneration !== this.interactionGeneration) {
+      devTrace('creation.post-commit-ux-skipped-stale', () => ({
+        interactionId,
+        interactionGeneration,
+        currentInteractionGeneration: this.interactionGeneration,
+        nodeId: realNode.id,
+      }));
+      return;
+    }
     // Session-state (not graph writes) — after the commit resolves.
     state.select([realNode.id]);
     state.setActiveTool('move');
@@ -438,27 +459,22 @@ export class CreationHandler extends BaseInputHandler {
         return;
       }
       case 'linear-segment': {
-        const dx = worldPoint.x - this.startX;
-        const dy = worldPoint.y - this.startY;
-        const minX = Math.min(0, dx);
-        const minY = Math.min(0, dy);
+        const geometry = canonicalLinearSegment(
+          { x: this.startX, y: this.startY },
+          worldPoint,
+        );
 
         gesture.preview({
           kind: 'node',
           id: ghostId,
           patch: {
             transform: {
-              x: this.startX + minX - this.parentOffset.x,
-              y: this.startY + minY - this.parentOffset.y,
-              width: Math.abs(dx),
-              height: Math.abs(dy),
-              rotation: 0,
+              ...geometry.transform,
+              x: geometry.transform.x - this.parentOffset.x,
+              y: geometry.transform.y - this.parentOffset.y,
             },
             points: {
-              points: [
-                [-minX, -minY],
-                [dx - minX, dy - minY],
-              ],
+              points: geometry.points,
             },
           },
         });
@@ -608,7 +624,40 @@ export class CreationHandler extends BaseInputHandler {
     const parentId = this.resolveParent(node);
     const localNode = this.toLocalNode(node, parentId);
     this.reset();
-    await this.discreteCreate(localNode, parentId, false, interactionId, true);
+    await this.discreteCreate(localNode, parentId, false, {
+      interactionId,
+      preserveFractionalPosition: true,
+    });
+  }
+
+  /** Linear-tool click placement: a fixed horizontal segment at the pointer. */
+  private async clickCreateLinearSegment(
+    worldPoint: Point,
+    behavior: Extract<
+      StandardDirectCreationBehavior,
+      { kind: 'linear-segment' }
+    >,
+  ): Promise<void> {
+    const interactionId = this.interactionId;
+    const type = this.config!.type;
+    const { width, height } = behavior.click.size;
+    const geometry = canonicalLinearSegment(
+      { x: worldPoint.x - width / 2, y: worldPoint.y },
+      { x: worldPoint.x + width / 2, y: worldPoint.y },
+      height,
+    );
+    const node = engineCreateNode(type, {
+      transform: geometry.transform,
+      points: {
+        points: geometry.points,
+      },
+    });
+    const parentId = this.resolveParent(node);
+    const localNode = this.toLocalNode(node, parentId);
+    this.reset();
+    await this.discreteCreate(localNode, parentId, false, {
+      interactionId,
+    });
   }
 
   /** Text-tool click-to-create: an auto-both text node at the click point. */
@@ -638,7 +687,7 @@ export class CreationHandler extends BaseInputHandler {
     const localNode = this.toLocalNode(node, parentId);
     const interactionId = this.interactionId;
     this.reset();
-    await this.discreteCreate(localNode, parentId, true, interactionId);
+    await this.discreteCreate(localNode, parentId, true, { interactionId });
   }
 
   /**
@@ -649,9 +698,10 @@ export class CreationHandler extends BaseInputHandler {
     localNode: BaseNode,
     parentId: string | null,
     textEditable: boolean,
-    interactionId = this.interactionId,
-    preserveFractionalPosition = false,
+    options: DiscreteCreateOptions = {},
   ): Promise<void> {
+    const interactionId = options.interactionId ?? this.interactionId;
+    const interactionGeneration = this.interactionGeneration;
     const state = this.context.state;
     const label = `Create ${localNode.type}`;
     devTrace('creation.discrete-commit-requested', () => ({
@@ -670,7 +720,7 @@ export class CreationHandler extends BaseInputHandler {
         graph: devTraceObjectId(graph as object, 'graph'),
       }));
       graph.addNode(localNode, parentId ?? undefined, undefined, {
-        preserveFractionalPosition,
+        preserveFractionalPosition: options.preserveFractionalPosition,
       });
       // Defensive cleanup for a degenerate (zero width/height) create; text is
       // legitimately content-driven so it's exempt.
@@ -691,6 +741,15 @@ export class CreationHandler extends BaseInputHandler {
       node: committedNode,
     }));
     if (!committedNode) return; // cleaned up
+    if (interactionGeneration !== this.interactionGeneration) {
+      devTrace('creation.discrete-post-commit-ux-skipped-stale', () => ({
+        interactionId,
+        interactionGeneration,
+        currentInteractionGeneration: this.interactionGeneration,
+        nodeId: localNode.id,
+      }));
+      return;
+    }
     state.select([localNode.id]);
     state.setActiveTool('move');
     if (textEditable) this.context.textEditing?.enterEditing(localNode.id);
