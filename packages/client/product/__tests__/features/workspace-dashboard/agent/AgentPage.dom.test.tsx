@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProductApp } from '@/ProductApp';
@@ -21,25 +21,29 @@ function renderAgent() {
   catalog.destroy = vi.fn(async () => undefined);
   const localServices = createLocalProductServices();
 
-  return render(
-    <ProductApp
-      composition={{
-        screens: { editor: editorScreen },
-        services: {
-          workspaceCatalog: {
-            ...localServices.workspaceCatalog,
-            createWorkspaceCatalog: async () => catalog,
+  return {
+    ...render(
+      <ProductApp
+        composition={{
+          screens: { editor: editorScreen },
+          services: {
+            workspaceCatalog: {
+              ...localServices.workspaceCatalog,
+              createWorkspaceCatalog: async () => catalog,
+            },
           },
-        },
-      }}
-    />,
-  );
+        }}
+      />,
+    ),
+    catalog,
+  };
 }
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   window.history.replaceState(null, '', '/');
-  vi.clearAllMocks();
+  localStorage.clear();
 });
 
 describe('AgentPage', () => {
@@ -63,19 +67,24 @@ describe('AgentPage', () => {
     ).toBe(true);
   });
 
-  it('lets keyboard users choose an example without submitting it', async () => {
+  it('keeps an example selection local to the prompt draft', async () => {
     const user = userEvent.setup();
-    renderAgent();
+    const { catalog } = renderAgent();
 
     const prompt = await screen.findByRole('textbox', {
       name: 'Describe what you want to design',
     });
+    const history = screen.getByRole('complementary', { name: 'AI history' });
+    const historyItemCount = within(history).getAllByRole('listitem').length;
     const example = screen.getByRole('button', {
       name: 'Design a personal finance dashboard',
     });
+    const storageSetItem = vi.spyOn(localStorage, 'setItem');
+    const fetchRequest = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response());
 
-    example.focus();
-    await user.keyboard('{Enter}');
+    await user.click(example);
 
     expect((prompt as HTMLTextAreaElement).value).toBe(
       'Design a personal finance dashboard',
@@ -87,5 +96,19 @@ describe('AgentPage', () => {
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
+    expect(within(history).getAllByRole('listitem')).toHaveLength(
+      historyItemCount,
+    );
+    expect(history.textContent).not.toContain(
+      'Design a personal finance dashboard',
+    );
+    expect(storageSetItem).not.toHaveBeenCalled();
+    expect(fetchRequest).not.toHaveBeenCalled();
+    expect(catalog.createProject).not.toHaveBeenCalled();
+    expect(catalog.createWorkspace).not.toHaveBeenCalled();
+    expect(catalog.renameWorkspace).not.toHaveBeenCalled();
+    expect(catalog.moveWorkspace).not.toHaveBeenCalled();
+    expect(catalog.trashWorkspace).not.toHaveBeenCalled();
+    expect(catalog.recordVisit).not.toHaveBeenCalled();
   });
 });

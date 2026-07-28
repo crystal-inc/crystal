@@ -84,10 +84,9 @@ export function WorkspaceAppShell({
 
         {titlebar}
 
-        <AppShell.Main data-layout='available-main'>
+        <AppShell.Main>
           <div
             className='flex h-full min-h-0 w-full min-w-0 flex-col'
-            data-alignment='center'
             style={{ alignItems: 'center', justifyContent: 'center' }}
           >
             {children}
