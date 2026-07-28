@@ -646,11 +646,11 @@ git commit -m "feat(product): inject workspace catalog service"
 - Test: `packages/client/product/__tests__/e2e-fixtures/E2EResetControls.dom.test.tsx`
 - Test: `packages/client/product/__tests__/e2e-fixtures/resetCoordinator.test.ts`
 
-- [ ] **Step 1: Write failing Nano ID seam tests**
+- [x] **Step 1: Write failing Nano ID seam tests**
 
 Inject an ID factory into the application use cases, default that factory to shared `generateId()`, create normal and imported Workspaces, and assert both receive the factory's canonical ID. Keep tests scoped through dependency injection instead of mutating global generator state.
 
-- [ ] **Step 2: Write failing import registration tests**
+- [x] **Step 2: Write failing import registration tests**
 
 Assert:
 
@@ -659,11 +659,11 @@ Assert:
 - the pooled document handoff still works,
 - Draft and Project imports pass distinct locations.
 
-- [ ] **Step 3: Write a failing visit test**
+- [x] **Step 3: Write a failing visit test**
 
 Successful editor bootstrap records a visit. Failed bootstrap records none. Reopening updates the same composite visit.
 
-- [ ] **Step 4: Run focused tests**
+- [x] **Step 4: Run focused tests**
 
 ```bash
 pnpm --filter @repo/workspace test -- __tests__/operations/createImportedWorkspace.test.ts
@@ -677,7 +677,7 @@ pnpm --filter @repo/product test -- --project dom \
 
 Expected: FAIL.
 
-- [ ] **Step 5: Make ID generation an application responsibility**
+- [x] **Step 5: Make ID generation an application responsibility**
 
 ```ts
 const workspaceId = generateId() as WorkspaceId;
@@ -692,15 +692,15 @@ await catalog.createWorkspace({
 
 Low-level WorkspaceDoc helpers receive the ID; they do not generate a second ID.
 
-- [ ] **Step 6: Make import registration injectable**
+- [x] **Step 6: Make import registration injectable**
 
 Refactor the low-level import helper to accept `workspaceId` and an async `register` callback executed only after successful population. Preserve handoff timing and cleanup.
 
-- [ ] **Step 7: Replace editor WorkspaceIndex reads**
+- [x] **Step 7: Replace editor WorkspaceIndex reads**
 
 Workspace title/rename uses catalog queries/mutations. Bootstrap calls `recordVisit`. Remove automatic creation of unknown index entries.
 
-- [ ] **Step 8: Migrate bootstrap and every E2E fixture consumer, then remove WorkspaceIndex**
+- [x] **Step 8: Migrate bootstrap and every E2E fixture consumer, then remove WorkspaceIndex**
 
 Update the colocated `useBootstrapWorkspace` test and all E2E fixture launcher/reset tests, mocks, setup, and cleanup to inject or reset WorkspaceCatalog rather than WorkspaceIndex. Preserve fixture document handoff, failure cleanup, and production-reset behavior. Move the old WorkspacePicker import assertions into catalog/import coverage and delete that picker-specific test before removing the picker route.
 
@@ -712,7 +712,7 @@ rg -n "WorkspaceIndex|createWorkspaceIndex|useWorkspaceIndex" packages apps
 
 Expected: no production matches. Test fixture type names must also be migrated or deliberately local to tests.
 
-- [ ] **Step 9: Run import, workspace, and type tests**
+- [x] **Step 9: Run import, workspace, and type tests**
 
 ```bash
 pnpm --filter @repo/workspace test
@@ -725,7 +725,7 @@ pnpm --filter @repo/product check-types
 
 Expected: PASS.
 
-- [ ] **Step 10: Commit**
+- [x] **Step 10: Commit**
 
 ```bash
 git add packages/workspace packages/client/product/src/features packages/client/product/__tests__
