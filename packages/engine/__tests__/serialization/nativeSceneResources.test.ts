@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { hashCanonicalJsonValue } from '@repo/shared';
 import {
   canonicalizeNativeSceneResourceBundle,
   createNativeSceneResourceBundle,
   decodeNativeSceneResourceBundle,
   hashNativeSceneResourceEntry,
   hashNativeSceneResourceBundle,
-  hashCanonicalJsonValue,
   NATIVE_SCENE_RESOURCE_LIMITS,
   type NativeSceneResourceEntryKind,
 } from '../../src/serialization';

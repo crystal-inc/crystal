@@ -5,7 +5,7 @@ import {
   type TextDocJson,
 } from '../nodes/text/textDocFragment';
 import type { NativeTextComponentSnapshot } from './nativeSceneSnapshotTypes';
-import { canonicalJsonStringify } from './canonicalJson';
+import { canonicalJsonStringify } from '@repo/shared';
 import {
   assertArray,
   assertBoolean,

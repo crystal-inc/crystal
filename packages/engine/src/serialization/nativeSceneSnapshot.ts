@@ -11,7 +11,7 @@ import {
   canonicalJsonStringify,
   cloneCanonicalJson,
   hashCanonicalJsonValue,
-} from './canonicalJson';
+} from '@repo/shared';
 import {
   assertExactKeys,
   assertNonEmptyString,
@@ -41,14 +41,6 @@ export {
   type NativeSceneSnapshotV1,
   type NativeTextComponentSnapshot,
 } from './nativeSceneSnapshotTypes';
-export {
-  assertCanonicalJsonValue,
-  canonicalJsonByteLength,
-  canonicalJsonStringify,
-  cloneCanonicalJson,
-  hashCanonicalJsonValue,
-  type CanonicalJsonValue,
-} from './canonicalJson';
 
 function deepFreeze<T>(value: T): T {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
