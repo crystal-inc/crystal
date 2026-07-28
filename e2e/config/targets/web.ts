@@ -54,6 +54,11 @@ const staticServerOptions = {
 } satisfies StaticServerOptions;
 const capabilities = {
   browserName: "chrome",
+  // BiDi is an intentional platform boundary: visual emulation and future
+  // event-driven diagnostics depend on it. Do not switch this target to
+  // `wdio:enforceWebDriverClassic` / Classic `performActions` just to avoid
+  // browser chrome. The harness pins the logical application viewport through
+  // BiDi, independently from changes to the surrounding Chrome window.
   webSocketUrl: true,
   "goog:chromeOptions": {
     args: ["--window-size=1200,800"],

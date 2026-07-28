@@ -1,9 +1,9 @@
 import { expect } from "@wdio/globals";
 
 import {
-  createWindowAdapter,
-  type ApplicationInnerSize,
-} from "../../../harness/core/window.ts";
+  createViewportAdapter,
+  type ApplicationViewportSize,
+} from "../../../harness/core/viewport.ts";
 import type { Point, Rect } from "../../../harness/core/input/input.ts";
 import { createHarness } from "../../../harness/index.ts";
 import {
@@ -18,7 +18,7 @@ import {
 
 function zoomForCase(
   testCase: ShapeMatrixCase,
-  application: ApplicationInnerSize,
+  application: ApplicationViewportSize,
 ): number {
   const shortestSide = Math.min(
     application.innerWidth,
@@ -41,7 +41,7 @@ function pointInside(bounds: Rect, point: Point): boolean {
 
 function resolveClick(
   click: MatrixClick,
-  application: ApplicationInnerSize,
+  application: ApplicationViewportSize,
 ): Point {
   if (click.kind === "absolute") return click.point;
   return {
@@ -70,14 +70,14 @@ async function runShapeScenario(
   contract: ShapeOrContainerToolContract,
 ): Promise<void> {
   const harness = createHarness();
-  const windowAdapter = createWindowAdapter(harness.target);
+  const viewportAdapter = createViewportAdapter(harness.target);
 
   await runCaseMatrix(
     SHAPE_MATRIX_CASES,
     (testCase) => testCase.label,
     async (testCase) => {
       const runPreparedCase = async (
-        application: ApplicationInnerSize,
+        application: ApplicationViewportSize,
       ): Promise<void> => {
         const zoom = zoomForCase(testCase, application);
         const viewport = {
@@ -114,15 +114,20 @@ async function runShapeScenario(
 
         const nodeName = accessibleNodeName(contract);
         await harness.editor.waitForSelectedNames([nodeName]);
+        const nodeBounds = await (
+          await harness.editor.node(nodeName)
+        ).bounds();
+        if (testCase.panels.kind === "panels-closed") {
+          // Creation is complete; reopen the real inspector only for the
+          // visible X/Y/W/H observations below.
+          await harness.editor.setPanels("open");
+        }
         // Tauri's embedded WebDriver transport handles one command at a time.
         // Keeping these observations sequential also prevents an early locator
         // failure from leaving unobserved commands running into the next case.
         const position = await harness.editor.position();
         const width = await numericProperty(harness, "W");
         const height = await numericProperty(harness, "H");
-        const nodeBounds = await (
-          await harness.editor.node(nodeName)
-        ).bounds();
         expect(Number.isFinite(position.x)).toBe(true);
         expect(Number.isFinite(position.y)).toBe(true);
         expect(width).toBe(expectedSize);
@@ -147,7 +152,7 @@ async function runShapeScenario(
       };
 
       if (testCase.window.kind === "resized-window") {
-        await windowAdapter.withSize(
+        await viewportAdapter.withSize(
           {
             width: testCase.window.width,
             height: testCase.window.height,
@@ -155,7 +160,7 @@ async function runShapeScenario(
           runPreparedCase,
         );
       } else {
-        await runPreparedCase(await windowAdapter.size());
+        await runPreparedCase(await viewportAdapter.size());
       }
     },
   );

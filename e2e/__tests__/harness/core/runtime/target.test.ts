@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import test from "node:test";
 
+import { _setGlobal } from "@wdio/globals";
+
 import {
   createWdioConfig,
   e2eRoot,
@@ -243,6 +245,51 @@ test("base WDIO config pins serial execution, artifacts, and renderer baselines"
         autoSaveBaseline: false,
       },
     ],
+  ]);
+});
+
+test("base WDIO config pins the initial web application viewport before specs run", async () => {
+  const application = {
+    innerWidth: 1180,
+    innerHeight: 760,
+    devicePixelRatio: 2,
+  };
+  const requestedViewports: Array<{
+    width: number;
+    height: number;
+    devicePixelRatio?: number;
+  }> = [];
+  _setGlobal(
+    "browser",
+    {
+      async setViewport(viewport: {
+        width: number;
+        height: number;
+        devicePixelRatio?: number;
+      }) {
+        requestedViewports.push(viewport);
+      },
+      async execute() {
+        return JSON.stringify(application);
+      },
+    },
+    false,
+  );
+
+  const config = createWdioConfig(
+    WEB_TARGET,
+    testAutomationProfile(WEB_TARGET),
+    testExecution(WEB_TARGET),
+  );
+  assert.equal(typeof config.before, "function");
+  await (config.before as unknown as () => Promise<void>)();
+
+  assert.deepEqual(requestedViewports, [
+    {
+      width: 1180,
+      height: 760,
+      devicePixelRatio: 2,
+    },
   ]);
 });
 

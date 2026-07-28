@@ -37,6 +37,7 @@ import {
   parseExplicitWdioSpecSelection,
 } from "./wdioSelection.ts";
 import { parseWdioSpecPlan, WDIO_SPEC_PLAN_ENV } from "./wdioSpecPlan.ts";
+import { initializeApplicationViewport } from "../harness/core/viewport.ts";
 
 export const e2eRoot = fileURLToPath(new URL("..", import.meta.url));
 export const repoRoot = resolve(e2eRoot, "..");
@@ -243,8 +244,8 @@ export function createWdioConfig(
     // harness's own longest single waits (performance.ts `READINESS_TIMEOUT_MS`
     // = 30s cold-build readiness; `SCALE_MATERIALIZATION_BUDGET_MS["100k"]` =
     // 10s), so a legitimate wait would abort the test before its own timeout.
-    // 60s sits above every harness wait. The native configs REPLACE this with
-    // their own higher floor (macOS 60s, iOS/Android 120s for device latency).
+    // 60s sits above every harness wait. Mobile configs replace this with a
+    // higher floor for device latency.
     mochaOpts: { timeout: 60_000 },
     reporters: ["spec"],
     outputDir: executionArtifactRoot(e2eRoot, execution),
@@ -255,6 +256,9 @@ export function createWdioConfig(
     )
       ? visualServices[visualAdapterKey(target, automationProfile)]
       : [],
+    async before(): Promise<void> {
+      await initializeApplicationViewport(target);
+    },
     beforeTest(test, context): void {
       beginTestFile(test);
       artifactHooks.beforeTest(test, context);

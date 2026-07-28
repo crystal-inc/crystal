@@ -317,18 +317,16 @@ fn viewport_to_view_point(
 ) -> Result<ViewPoint, Box<InputError>> {
     let x = position.x as f64;
     let y = position.y as f64;
-    let content_width = bounds.width - bounds.safe_left - bounds.safe_right;
-    let content_height = bounds.height - bounds.safe_top - bounds.safe_bottom;
-    if x >= content_width || y >= content_height {
+    if x >= bounds.width || y >= bounds.height {
         return Err(Box::new(dispatch_error(
             InputErrorCode::ViewportOutOfBounds,
             "viewport target is outside the live WKWebView bounds",
             format!(
-                "target=({}, {}); contentBounds=({}, {}); safeInsets=({}, {}, {}, {})",
+                "target=({}, {}); webviewBounds=({}, {}); safeInsets=({}, {}, {}, {})",
                 position.x,
                 position.y,
-                content_width,
-                content_height,
+                bounds.width,
+                bounds.height,
                 bounds.safe_top,
                 bounds.safe_right,
                 bounds.safe_bottom,
@@ -338,13 +336,8 @@ fn viewport_to_view_point(
     }
 
     Ok(ViewPoint {
-        x: bounds.origin_x + bounds.safe_left + x,
-        y: bounds.origin_y
-            + if bounds.flipped {
-                bounds.safe_top + y
-            } else {
-                bounds.height - bounds.safe_top - y
-            },
+        x: bounds.origin_x + x,
+        y: bounds.origin_y + if bounds.flipped { y } else { bounds.height - y },
     })
 }
 
@@ -356,19 +349,10 @@ fn screen_to_appkit_screen_point(main_screen_top: f64, position: &PointerPositio
 }
 
 fn view_content_contains(bounds: &ViewBounds, point: &ViewPoint) -> bool {
-    let min_x = bounds.origin_x + bounds.safe_left;
-    let max_x = bounds.origin_x + bounds.width - bounds.safe_right;
-    let (min_y, max_y) = if bounds.flipped {
-        (
-            bounds.origin_y + bounds.safe_top,
-            bounds.origin_y + bounds.height - bounds.safe_bottom,
-        )
-    } else {
-        (
-            bounds.origin_y + bounds.safe_bottom,
-            bounds.origin_y + bounds.height - bounds.safe_top,
-        )
-    };
+    let min_x = bounds.origin_x;
+    let max_x = bounds.origin_x + bounds.width;
+    let min_y = bounds.origin_y;
+    let max_y = bounds.origin_y + bounds.height;
     point.x >= min_x && point.x < max_x && point.y >= min_y && point.y < max_y
 }
 
@@ -952,7 +936,7 @@ mod tests {
     }
 
     #[test]
-    fn viewport_coordinates_include_live_webview_safe_area_insets() {
+    fn viewport_coordinates_span_the_full_webview_despite_safe_area_insets() {
         let bounds = ViewBounds {
             origin_x: 0.0,
             origin_y: 0.0,
@@ -967,9 +951,17 @@ mod tests {
 
         assert_eq!(
             viewport_to_view_point(&bounds, &PointerPosition { x: 0, y: 0 }).unwrap(),
-            ViewPoint { x: 10.0, y: 32.0 }
+            ViewPoint { x: 0.0, y: 0.0 }
         );
-        assert!(viewport_to_view_point(&bounds, &PointerPosition { x: 1190, y: 767 }).is_err());
+        assert_eq!(
+            viewport_to_view_point(&bounds, &PointerPosition { x: 1199, y: 799 }).unwrap(),
+            ViewPoint {
+                x: 1199.0,
+                y: 799.0
+            }
+        );
+        assert!(viewport_to_view_point(&bounds, &PointerPosition { x: 1200, y: 799 }).is_err());
+        assert!(viewport_to_view_point(&bounds, &PointerPosition { x: 1199, y: 800 }).is_err());
     }
 
     #[test]
@@ -999,6 +991,10 @@ mod tests {
         assert!(view_content_contains(
             &bounds,
             &ViewPoint { x: 610.0, y: 282.0 }
+        ));
+        assert!(view_content_contains(
+            &bounds,
+            &ViewPoint { x: 610.0, y: 799.0 }
         ));
         assert!(!view_content_contains(
             &bounds,
