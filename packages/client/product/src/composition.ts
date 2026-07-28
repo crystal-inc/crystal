@@ -22,6 +22,7 @@ export interface WorkspaceCatalogQueryOptions {
 
 export interface WorkspaceCatalogMutationOptions {
   networkMode: 'online' | 'always' | 'offlineFirst';
+  retry: boolean | number;
 }
 
 export interface WorkspaceCatalogService {

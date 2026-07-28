@@ -19,7 +19,7 @@ export function ImportFigButton({
   location,
   children = 'Import .fig',
 }: ImportFigButtonProps) {
-  const { catalog } = useWorkspaceCatalog();
+  const { catalog, mutationOptions } = useWorkspaceCatalog();
   const [pending, setPending] = useState<FigmaImportResult | null>(null);
   const pendingRef = useRef<FigmaImportResult | null>(null);
   const mountedRef = useRef(true);
@@ -27,6 +27,7 @@ export function ImportFigButton({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const importMutation = useMutation({
+    ...mutationOptions,
     mutationFn: (file: File) => importFigFile(file, { catalog, location }),
   });
 

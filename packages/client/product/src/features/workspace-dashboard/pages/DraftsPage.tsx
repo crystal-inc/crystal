@@ -46,7 +46,7 @@ function DraftFrame({ actions, children }: DraftFrameProps) {
 }
 
 function DraftWorkspaces({ teamId }: { teamId: TeamId }) {
-  const { catalog, identity } = useWorkspaceCatalog();
+  const { catalog, identity, mutationOptions } = useWorkspaceCatalog();
   const { navigate } = useNavigation();
   const location: WorkspaceLocation = {
     kind: 'draft',
@@ -55,6 +55,7 @@ function DraftWorkspaces({ teamId }: { teamId: TeamId }) {
   };
   const drafts = useDraftWorkspaces(teamId);
   const createMutation = useMutation({
+    ...mutationOptions,
     mutationFn: () => createWorkspace({ catalog, location }),
   });
 

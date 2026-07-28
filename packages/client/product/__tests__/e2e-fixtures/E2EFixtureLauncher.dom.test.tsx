@@ -61,7 +61,7 @@ describe('E2EFixtureLauncher', () => {
         refetchOnWindowFocus: false,
         retry: false,
       },
-      mutationOptions: { networkMode: 'always' },
+      mutationOptions: { networkMode: 'always', retry: false },
     };
   });
 

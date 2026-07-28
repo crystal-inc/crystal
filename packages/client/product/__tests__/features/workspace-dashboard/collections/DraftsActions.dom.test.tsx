@@ -1,5 +1,6 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { onlineManager, QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   Workspace,
@@ -18,6 +19,7 @@ import {
 const mocks = vi.hoisted(() => ({
   importFigFile: vi.fn(),
   importWebPage: vi.fn(),
+  queryClients: [] as QueryClient[],
 }));
 
 vi.mock('@/features/figma-import/importFigFile', async (importOriginal) => {
@@ -31,6 +33,22 @@ vi.mock('@/features/figma-import/importFigFile', async (importOriginal) => {
 vi.mock('@/features/web-import/core/importWebPage', () => ({
   importWebPage: mocks.importWebPage,
 }));
+
+vi.mock('@/shared/api/queryClient', async () => {
+  const { QueryClient } = await import('@tanstack/react-query');
+  return {
+    createQueryClient: () => {
+      const queryClient = new QueryClient({
+        defaultOptions: {
+          queries: { retry: false },
+          mutations: { retry: 3, retryDelay: 0 },
+        },
+      });
+      mocks.queryClients.push(queryClient);
+      return queryClient;
+    },
+  };
+});
 
 const editorScreen = vi.hoisted(() =>
   vi.fn(({ workspaceId }: { workspaceId: string }) => (
@@ -71,6 +89,14 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+function goOffline() {
+  onlineManager.setOnline(false);
+  Object.defineProperty(navigator, 'onLine', {
+    configurable: true,
+    value: false,
+  });
+}
+
 function renderDrafts(catalog: WorkspaceCatalog) {
   window.history.replaceState(null, '', '/drafts');
   catalog.destroy = vi.fn(async () => undefined);
@@ -98,15 +124,94 @@ async function uploadFig(container: HTMLElement, name = 'Landing.fig') {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  onlineManager.setOnline(true);
+  vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
 afterEach(() => {
   cleanup();
+  for (const queryClient of mocks.queryClients) queryClient.clear();
+  mocks.queryClients.length = 0;
+  onlineManager.setOnline(true);
+  Object.defineProperty(navigator, 'onLine', {
+    configurable: true,
+    value: true,
+  });
   window.history.replaceState(null, '', '/');
   vi.restoreAllMocks();
 });
 
 describe('Draft collection actions', () => {
+  it('runs Draft creation immediately while offline', async () => {
+    const user = userEvent.setup();
+    const fake = createFakeWorkspaceCatalog();
+    fake.catalog.createWorkspace = vi.fn(async (input) =>
+      workspace('offline-create-id', input.location),
+    );
+    goOffline();
+    renderDrafts(fake.catalog);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Create Workspace' }),
+    );
+
+    await waitFor(() =>
+      expect(fake.catalog.createWorkspace).toHaveBeenCalledOnce(),
+    );
+    expect(
+      await screen.findByRole('heading', { name: 'Editor offline-create-id' }),
+    ).toBeTruthy();
+  });
+
+  it('runs .fig import immediately while offline', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    mocks.importFigFile.mockResolvedValue({
+      workspaceId: 'offline-fig-id',
+      warnings: [],
+      dispose: vi.fn(),
+    });
+    goOffline();
+    const view = renderDrafts(fake.catalog);
+
+    await screen.findByRole('button', { name: 'Import .fig' });
+    await uploadFig(view.container, 'Offline.fig');
+
+    await waitFor(() => expect(mocks.importFigFile).toHaveBeenCalledOnce());
+    expect(
+      await screen.findByRole('heading', { name: 'Editor offline-fig-id' }),
+    ).toBeTruthy();
+  });
+
+  it('runs web capture while offline and settles to a dismissible visible error', async () => {
+    const user = userEvent.setup();
+    const fake = createFakeWorkspaceCatalog();
+    mocks.importWebPage.mockRejectedValue(new Error('capture unavailable'));
+    goOffline();
+    renderDrafts(fake.catalog);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Import from web' }),
+    );
+    await user.type(
+      screen.getByRole('textbox', { name: 'Website URL' }),
+      'glaze.dev',
+    );
+    await user.click(screen.getByRole('button', { name: 'Import' }));
+
+    await waitFor(() => expect(mocks.importWebPage).toHaveBeenCalledOnce());
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Import failed. Please try again.',
+    );
+    expect(
+      (screen.getByRole('button', { name: 'Close' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+    expect(
+      (screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+  });
+
   it('creates Untitled at the explicit Draft location and navigates with the catalog canonical ID', async () => {
     const user = userEvent.setup();
     const fake = createFakeWorkspaceCatalog();
@@ -150,11 +255,26 @@ describe('Draft collection actions', () => {
     expect((await screen.findByRole('alert')).textContent).toContain(
       "Couldn't create workspace",
     );
+    expect(fake.catalog.createWorkspace).toHaveBeenCalledOnce();
     expect(editorScreen).not.toHaveBeenCalled();
     expect(window.location.pathname).toBe('/drafts');
     expect(
       screen.getByRole('button', { name: 'Create Workspace' }),
     ).toBeTruthy();
+  });
+
+  it('does not retry a failed .fig import', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    mocks.importFigFile.mockRejectedValue(new Error('invalid fig'));
+    const view = renderDrafts(fake.catalog);
+
+    await screen.findByRole('button', { name: 'Import .fig' });
+    await uploadFig(view.container, 'Broken.fig');
+
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'invalid fig',
+    );
+    expect(mocks.importFigFile).toHaveBeenCalledOnce();
   });
 
   it('passes the exact Draft location to .fig import and opens a clean import', async () => {
