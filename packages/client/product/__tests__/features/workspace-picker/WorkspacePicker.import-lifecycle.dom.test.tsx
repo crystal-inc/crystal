@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   importFigFile: vi.fn(),
   navigate: vi.fn(),
   getCurrentTeam: vi.fn(async () => ({ id: 'team-1' })),
+  listProjects: vi.fn(async () => []),
   listWorkspaces: vi.fn(async () => []),
 }));
 
@@ -32,6 +33,7 @@ vi.mock('@/features/workspace-catalog', async (importOriginal) => {
     useWorkspaceCatalog: () => ({
       catalog: {
         getCurrentTeam: mocks.getCurrentTeam,
+        listProjects: mocks.listProjects,
         listWorkspaces: mocks.listWorkspaces,
       },
       identity: { userId: 'user-1' },
@@ -76,13 +78,48 @@ async function uploadFig(container: HTMLElement, name: string): Promise<void> {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.getCurrentTeam.mockResolvedValue({ id: 'team-1' });
+  mocks.listProjects.mockResolvedValue([]);
+  mocks.listWorkspaces.mockResolvedValue([]);
 });
 
 afterEach(() => {
   cleanup();
 });
 
-describe('WorkspacePicker Figma import handoff lifecycle', () => {
+describe('WorkspacePicker discovery and Figma import lifecycle', () => {
+  it('lists unvisited Draft and Project workspaces', async () => {
+    mocks.listProjects.mockResolvedValueOnce([{ id: 'project-1' }]);
+    mocks.listWorkspaces.mockImplementation(async (query) => {
+      if (query.kind === 'drafts') {
+        return [
+          {
+            id: 'unvisited-draft',
+            name: 'Unvisited draft',
+            updatedAt: 20,
+            lastOpenedAt: null,
+          },
+        ];
+      }
+      if (query.kind === 'project') {
+        return [
+          {
+            id: 'unvisited-project',
+            name: 'Unvisited project',
+            updatedAt: 10,
+            lastOpenedAt: null,
+          },
+        ];
+      }
+      return [];
+    });
+
+    render(<WorkspacePicker />, { wrapper: TestWrapper });
+
+    expect(await screen.findByText('Unvisited draft')).toBeTruthy();
+    expect(await screen.findByText('Unvisited project')).toBeTruthy();
+  });
+
   it('releases a warning import exactly once when Dismiss is clicked', async () => {
     const dispose = vi.fn();
     mocks.importFigFile.mockResolvedValueOnce(

@@ -11,6 +11,7 @@ import { previewStyle } from '@/shared/utils/workspaceGradient';
 import blueLogo from '@/assets/icons/blue_logo.svg';
 import {
   createWorkspace,
+  listWorkspacePickerWorkspaces,
   useWorkspaceCatalog,
   workspaceCatalogQueryKeys,
 } from '@/features/workspace-catalog';
@@ -44,19 +45,8 @@ function relativeDate(ts: number): string {
 export function WorkspacePicker() {
   const { catalog, identity, queryOptions } = useWorkspaceCatalog();
   const workspacesQuery = useQuery({
-    queryKey: [
-      ...workspaceCatalogQueryKeys.all,
-      'legacy-picker',
-      identity.userId,
-    ],
-    queryFn: async () => {
-      const team = await catalog.getCurrentTeam();
-      return catalog.listWorkspaces({
-        kind: 'recent',
-        teamId: team.id,
-        userId: identity.userId,
-      });
-    },
+    queryKey: workspaceCatalogQueryKeys.picker(identity.userId),
+    queryFn: () => listWorkspacePickerWorkspaces(catalog, identity.userId),
     ...queryOptions,
   });
   const [importing, setImporting] = useState(false);

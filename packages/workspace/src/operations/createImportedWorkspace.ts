@@ -25,8 +25,12 @@
  * REGISTRATION. The injected callback runs only after content population has
  * completed. If either phase fails, the half-built document is closed and its
  * persistence database is deleted so no unreachable content is left behind.
+ * Before opening, the helper atomically reserves a brand-new persistence
+ * database; an existing or concurrent owner is rejected without population.
+ * Cleanup therefore deletes only storage this import demonstrably created.
  */
 import { WorkspaceDoc } from '../doc/WorkspaceDoc';
+import { reserveNewWorkspaceDatabase } from '../persistence/Persistence';
 import { workspaceDbName } from '../persistence/types';
 
 /** workspaceId → releaser for the import's held pool handle (see lifecycle note). */
@@ -70,16 +74,19 @@ export async function createImportedWorkspace(
   populate: (doc: WorkspaceDoc) => Promise<void>,
 ): Promise<CreateImportedWorkspaceResult> {
   const { workspaceId } = opts;
-  const doc = await WorkspaceDoc.open({
-    workspaceId,
-    workspaceName: opts.workspaceName,
-  });
+  const dbName = workspaceDbName(workspaceId);
+  await reserveNewWorkspaceDatabase(dbName);
+  let doc: WorkspaceDoc | undefined;
 
   try {
+    doc = await WorkspaceDoc.open({
+      workspaceId,
+      workspaceName: opts.workspaceName,
+    });
     await populate(doc);
     await opts.register();
   } catch (err) {
-    await cleanFailedImport(doc, workspaceId, err);
+    await cleanFailedImport(doc, dbName, err);
     throw err;
   }
 
@@ -102,18 +109,18 @@ export async function createImportedWorkspace(
 }
 
 async function cleanFailedImport(
-  doc: WorkspaceDoc,
-  workspaceId: string,
+  doc: WorkspaceDoc | undefined,
+  dbName: string,
   primaryError: unknown,
 ): Promise<void> {
   const cleanupErrors: unknown[] = [];
   try {
-    await doc.destroy();
+    await doc?.destroy();
   } catch (error) {
     cleanupErrors.push(error);
   }
   try {
-    await deleteWorkspaceDatabase(workspaceId);
+    await deleteWorkspaceDatabase(dbName);
   } catch (error) {
     cleanupErrors.push(error);
   }
@@ -133,19 +140,19 @@ async function cleanFailedImport(
   }
 }
 
-function deleteWorkspaceDatabase(workspaceId: string): Promise<void> {
+function deleteWorkspaceDatabase(dbName: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.deleteDatabase(workspaceDbName(workspaceId));
+    const request = indexedDB.deleteDatabase(dbName);
     request.onsuccess = () => resolve();
     request.onerror = () =>
       reject(
         request.error ??
-          new Error(`Failed to delete imported workspace "${workspaceId}"`),
+          new Error(`Failed to delete imported workspace database "${dbName}"`),
       );
     request.onblocked = () =>
       reject(
         new Error(
-          `Deletion of imported workspace "${workspaceId}" was blocked`,
+          `Deletion of imported workspace database "${dbName}" was blocked`,
         ),
       );
   });

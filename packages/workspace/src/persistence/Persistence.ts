@@ -9,6 +9,45 @@
 import * as Y from 'yjs';
 import { IndexeddbPersistence } from 'y-indexeddb';
 
+export class WorkspaceDatabaseAlreadyExistsError extends Error {
+  readonly code = 'WorkspaceDatabaseAlreadyExists' as const;
+
+  constructor(dbName: string) {
+    super(`Workspace database "${dbName}" already exists`);
+    this.name = 'WorkspaceDatabaseAlreadyExistsError';
+  }
+}
+
+/**
+ * Atomically create and reserve a brand-new y-indexeddb database.
+ *
+ * IndexedDB serializes database creation across tabs. Exactly one caller sees
+ * `onupgradeneeded` and creates the schema; every existing/concurrent caller is
+ * rejected without opening or mutating the document.
+ */
+export function reserveNewWorkspaceDatabase(dbName: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let created = false;
+    const request = indexedDB.open(dbName);
+    request.onupgradeneeded = () => {
+      created = true;
+      const db = request.result;
+      db.createObjectStore('updates', { autoIncrement: true });
+      db.createObjectStore('custom');
+    };
+    request.onerror = () =>
+      reject(
+        request.error ??
+          new Error(`Failed to reserve workspace database "${dbName}"`),
+      );
+    request.onsuccess = () => {
+      request.result.close();
+      if (created) resolve();
+      else reject(new WorkspaceDatabaseAlreadyExistsError(dbName));
+    };
+  });
+}
+
 export class Persistence {
   private readonly provider: IndexeddbPersistence;
   private destroyed = false;

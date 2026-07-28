@@ -236,10 +236,9 @@ async function runFixtureOperation(operation: FixtureOperation): Promise<void> {
   } catch (primaryError) {
     const cancelled =
       primaryError === OPERATION_CANCELLED || !isActiveOwner(operation);
-    const cleanupErrors =
-      destructiveWorkStarted || cancelled
-        ? await compensate(operation, resources)
-        : [];
+    const cleanupErrors = destructiveWorkStarted
+      ? await compensate(operation, resources)
+      : [];
     if (cleanupErrors.length > 0) {
       console.error(
         '[E2EFixtureLauncher] cleanup failed after fixture preparation error',
