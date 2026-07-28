@@ -32,7 +32,7 @@ export const DEFAULT_NODE_TYPE_CONFIG: NodeTypeConfig = {
     hosts: false,
   },
   creation: {
-    mode: 'drag',
+    behavior: null,
     clearsFillsWhenUsedAsWrapper: false,
   },
   editing: {

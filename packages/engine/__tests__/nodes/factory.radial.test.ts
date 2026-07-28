@@ -25,7 +25,9 @@ describe('createNode — polygon / star', () => {
     const node = createNode('polygon');
     expect(hasComponent(node, 'radialShape')).toBe(true);
     if (hasComponent(node, 'radialShape')) {
-      expect(node.components.radialShape.pointCount).toBe(DEFAULT_POLYGON_POINT_COUNT);
+      expect(node.components.radialShape.pointCount).toBe(
+        DEFAULT_POLYGON_POINT_COUNT,
+      );
       expect(node.components.radialShape.innerRatio).toBeUndefined();
     }
   });
@@ -34,8 +36,12 @@ describe('createNode — polygon / star', () => {
     const node = createNode('star');
     expect(hasComponent(node, 'radialShape')).toBe(true);
     if (hasComponent(node, 'radialShape')) {
-      expect(node.components.radialShape.pointCount).toBe(DEFAULT_STAR_POINT_COUNT);
-      expect(node.components.radialShape.innerRatio).toBe(DEFAULT_STAR_INNER_RATIO);
+      expect(node.components.radialShape.pointCount).toBe(
+        DEFAULT_STAR_POINT_COUNT,
+      );
+      expect(node.components.radialShape.innerRatio).toBe(
+        DEFAULT_STAR_INNER_RATIO,
+      );
       expect(node.components.radialShape.innerRatio).toBe(0.382);
     }
   });
@@ -49,7 +55,9 @@ describe('createNode — polygon / star', () => {
       expect(hasComponent(node, 'cornerRadius')).toBe(true);
       expect(hasComponent(node, 'cornerSmoothing')).toBe(true);
       if (hasComponent(node, 'cornerRadius')) {
-        expect(node.components.cornerRadius.cornerRadius).toEqual(uniformValue(0));
+        expect(node.components.cornerRadius.cornerRadius).toEqual(
+          uniformValue(0),
+        );
       }
       // parametric leaf: never a container, never a path / text carrier
       expect(hasComponent(node, 'children')).toBe(false);
@@ -80,10 +88,17 @@ describe('NODE_TYPE_CONFIG — polygon / star', () => {
     expect(NODE_TYPE_CONFIG.star.geometry.primitive).toBe('radial');
   });
 
-  it('are drag-created, componentable, auto-layout participants, and NOT containers / root-only', () => {
+  it('share viewport-box creation behavior, are componentable, auto-layout participants, and NOT containers / root-only', () => {
     for (const type of ['polygon', 'star'] as const) {
       const cfg = NODE_TYPE_CONFIG[type];
-      expect(cfg.creation.mode).toBe('drag');
+      expect(cfg.creation.behavior).toEqual({
+        kind: 'viewport-box',
+        click: {
+          maxSize: { width: 100, height: 100 },
+          anchor: 'center',
+        },
+        drag: { geometry: 'bounds' },
+      });
       expect(cfg.componentSystem.componentable).toBe(true);
       expect(cfg.autoLayout.participates).toBe(true);
       expect(cfg.parenting.acceptsChildren).toBe(false);
