@@ -111,7 +111,16 @@ export interface CompletionResponse {
   /** Tool calls the model emitted, if any. */
   toolCalls: readonly ToolCall[]
   finishReason: FinishReason
-  usage: TokenUsage
+  /**
+   * ABSENT when the provider reported no usable token accounting.
+   *
+   * Optional rather than zeroed: a zero here is indistinguishable from a genuinely
+   * free call, and §23.6:3918 forbids reporting a cost that cannot be proven. The
+   * absence flows into `priceCompletion`, which classifies the call as
+   * `costState: 'unknown'` and lets P2's ledger hold the reservation until
+   * reconciliation.
+   */
+  usage?: TokenUsage
 }
 
 /** The parsed result of an {@link ObjectRequest}. `object` already satisfies the request `schema`. */

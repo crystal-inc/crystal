@@ -32,7 +32,13 @@ expectTypeOf<CompletionRequest>().toHaveProperty('model').toEqualTypeOf<ModelId>
 expectTypeOf<CompletionRequest>().toHaveProperty('requestId').toEqualTypeOf<RequestId>()
 
 // Responses carry token usage (fed to billing's usage meter) + structured tool calls.
-expectTypeOf<CompletionResponse>().toHaveProperty('usage').toEqualTypeOf<TokenUsage>()
+// `usage` is OPTIONAL: a provider that reports no usable accounting must be
+// distinguishable from one that reported a genuinely free call, because §23.6:3918
+// forbids reporting a cost that cannot be proven. Absence flows into
+// `priceCompletion`, which classifies the call as `costState: 'unknown'`.
+expectTypeOf<CompletionResponse>()
+  .toHaveProperty('usage')
+  .toEqualTypeOf<TokenUsage | undefined>()
 expectTypeOf<CompletionResponse>().toHaveProperty('toolCalls').toEqualTypeOf<readonly ToolCall[]>()
 expectTypeOf<ObjectResponse>().toHaveProperty('object').toEqualTypeOf<Readonly<Record<string, unknown>>>()
 
