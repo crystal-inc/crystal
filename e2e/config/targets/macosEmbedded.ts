@@ -15,7 +15,7 @@ import {
   createExecutionContext,
   createTargetExecutionProfile,
 } from "../executionProfile.ts";
-import { GlazeNativePointerService } from "../../services/nativePointer/GlazeNativePointerService.ts";
+import { GlazeNativeRuntimeService } from "../../services/nativeRuntime/GlazeNativeRuntimeService.ts";
 import { parseProfileScope } from "../profileScope.ts";
 
 interface TauriEmbeddedCapabilities extends WebdriverIO.Capabilities {
@@ -65,7 +65,7 @@ export const config: WebdriverIO.Config = {
   mochaOpts: { timeout: 120_000, retries: 0 },
   services: [
     ["tauri", { driverProvider: "embedded" }],
-    [GlazeNativePointerService, { applicationPath: applicationBundle }],
+    [GlazeNativeRuntimeService, { applicationPath: applicationBundle }],
   ],
   capabilities: [capabilities],
   onPrepare(): void {

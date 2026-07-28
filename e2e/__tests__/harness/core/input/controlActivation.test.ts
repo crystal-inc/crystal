@@ -13,7 +13,7 @@ import {
   NATIVE_POINTER_PROTOCOL_VERSION,
   type NativePerformSuccess,
   type NativePointerProgramRequest,
-} from "../../../../services/nativePointer/protocol.ts";
+} from "../../../../services/nativeRuntime/pointerProtocol.ts";
 
 test("embedded control activation uses the transformed DOM rect for its ordinary native click", async () => {
   const layoutRect = { x: 10, y: 20, width: 80, height: 40 } as const;

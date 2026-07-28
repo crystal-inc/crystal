@@ -19,30 +19,48 @@ import {
   type NativePerformSuccess,
   type NativePointerProgramRequest,
   type NativeReleaseSuccess,
-} from "./protocol.ts";
+} from "./pointerProtocol.ts";
 import {
-  NativePointerDirectEvalClient,
-  type NativePointerDirectEvalClientOptions,
+  NativeRuntimeDirectEvalClient,
+  type NativeRuntimeDirectEvalClientOptions,
 } from "./directEval.ts";
+import {
+  NATIVE_PAGE_RUNTIME_SCRIPT,
+  parseNativePageRuntimeResult,
+  type NativePageRuntimeOperation,
+} from "./pageRuntime.ts";
+import {
+  parseNativeRuntimeAck,
+  parseNativeRuntimeIdentity,
+  parseNativeSessionStorageFaultRequest,
+  parseNativeSessionStorageFaults,
+  parseNativeSessionStorageItemRequest,
+  parseNativeSessionStorageKeyRequest,
+  parseNativeSessionStorageValue,
+  type NativeRuntimeAck,
+  type NativeRuntimeIdentity,
+  type NativeSessionStorageFaults,
+  type NativeSessionStorageValue,
+} from "./runtimeProtocol.ts";
 
 type RegisteredCommand = (...args: never[]) => unknown;
 
-export const NATIVE_POINTER_INVOKE_RESOLVED = "glaze-native-pointer:resolved";
-export const NATIVE_POINTER_INVOKE_REJECTED = "glaze-native-pointer:rejected";
+export const NATIVE_RUNTIME_INVOKE_RESOLVED = "glaze-native-runtime:resolved";
+export const NATIVE_RUNTIME_INVOKE_REJECTED = "glaze-native-runtime:rejected";
 
-export interface NativePointerResolvedInvokeEnvelope {
-  readonly kind: typeof NATIVE_POINTER_INVOKE_RESOLVED;
+export interface NativeRuntimeResolvedInvokeEnvelope {
+  readonly kind: typeof NATIVE_RUNTIME_INVOKE_RESOLVED;
   readonly value: unknown;
 }
 
-export interface NativePointerRejectedInvokeEnvelope {
-  readonly kind: typeof NATIVE_POINTER_INVOKE_REJECTED;
+export interface NativeRuntimeRejectedInvokeEnvelope {
+  readonly kind: typeof NATIVE_RUNTIME_INVOKE_REJECTED;
   readonly reason: unknown;
 }
 
-export type NativePointerInvokeEnvelope =
-  | NativePointerResolvedInvokeEnvelope
-  | NativePointerRejectedInvokeEnvelope;
+export type NativeRuntimeInvokeEnvelope =
+  | NativeRuntimeResolvedInvokeEnvelope
+  | NativeRuntimeRejectedInvokeEnvelope;
 
 type UnknownRecord = Readonly<Record<string, unknown>>;
 
@@ -53,7 +71,7 @@ function isUnknownRecord(value: unknown): value is UnknownRecord {
 function invokeEnvelopeRecord(value: unknown): UnknownRecord {
   if (!isUnknownRecord(value)) {
     throw new Error(
-      "Invalid native pointer invoke envelope: expected an object",
+      "Invalid native runtime invoke envelope: expected an object",
     );
   }
   return value;
@@ -67,39 +85,39 @@ function exactInvokeEnvelopeKeys(
   for (const key of Object.keys(candidate)) {
     if (!expected.has(key)) {
       throw new Error(
-        `Invalid native pointer invoke envelope: unexpected field ${key}`,
+        `Invalid native runtime invoke envelope: unexpected field ${key}`,
       );
     }
   }
   for (const key of expectedKeys) {
     if (!Object.hasOwn(candidate, key)) {
       throw new Error(
-        `Invalid native pointer invoke envelope: missing field ${key}`,
+        `Invalid native runtime invoke envelope: missing field ${key}`,
       );
     }
   }
 }
 
-export function parseNativePointerInvokeEnvelope(
+export function parseNativeRuntimeInvokeEnvelope(
   value: unknown,
-): NativePointerInvokeEnvelope {
+): NativeRuntimeInvokeEnvelope {
   const candidate = invokeEnvelopeRecord(value);
-  if (candidate.kind === NATIVE_POINTER_INVOKE_RESOLVED) {
+  if (candidate.kind === NATIVE_RUNTIME_INVOKE_RESOLVED) {
     exactInvokeEnvelopeKeys(candidate, ["kind", "value"]);
     return {
-      kind: NATIVE_POINTER_INVOKE_RESOLVED,
+      kind: NATIVE_RUNTIME_INVOKE_RESOLVED,
       value: candidate.value,
     };
   }
-  if (candidate.kind === NATIVE_POINTER_INVOKE_REJECTED) {
+  if (candidate.kind === NATIVE_RUNTIME_INVOKE_REJECTED) {
     exactInvokeEnvelopeKeys(candidate, ["kind", "reason"]);
     return {
-      kind: NATIVE_POINTER_INVOKE_REJECTED,
+      kind: NATIVE_RUNTIME_INVOKE_REJECTED,
       reason: candidate.reason,
     };
   }
   throw new Error(
-    "Invalid native pointer invoke envelope: expected a stable kind",
+    "Invalid native runtime invoke envelope: expected a stable kind",
   );
 }
 
@@ -107,31 +125,35 @@ interface NativeTauriExecutor {
   execute(script: string, ...args: readonly unknown[]): Promise<unknown>;
 }
 
-interface NativePointerInvoker {
+interface NativeRuntimeInvoker {
   invoke(command: string, payload?: unknown): Promise<unknown>;
+  executePage(
+    operation: NativePageRuntimeOperation,
+    payload?: unknown,
+  ): Promise<unknown>;
 }
 
-export interface NativePointerServiceBrowser {
+export interface NativeRuntimeServiceBrowser {
   readonly tauri?: {
     readonly execute?: NativeTauriExecutor["execute"];
   };
   addCommand(name: string, command: RegisteredCommand): void;
 }
 
-export interface GlazeNativePointerServiceOptions {
-  readonly directEval?: NativePointerDirectEvalClientOptions;
+export interface GlazeNativeRuntimeServiceOptions {
+  readonly directEval?: NativeRuntimeDirectEvalClientOptions;
   readonly applicationPath?: string;
 }
 
 function optionalNonNegativeInteger(
   candidate: UnknownRecord,
-  key: keyof NativePointerDirectEvalClientOptions,
+  key: keyof NativeRuntimeDirectEvalClientOptions,
 ): number | undefined {
   const value = candidate[key];
   if (value === undefined) return undefined;
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
     throw new Error(
-      `Invalid native pointer service options: directEval.${key} must be a non-negative safe integer`,
+      `Invalid native runtime service options: directEval.${key} must be a non-negative safe integer`,
     );
   }
   return value;
@@ -139,10 +161,10 @@ function optionalNonNegativeInteger(
 
 function parseDirectEvalOptions(
   value: unknown,
-): NativePointerDirectEvalClientOptions {
+): NativeRuntimeDirectEvalClientOptions {
   if (!isUnknownRecord(value)) {
     throw new Error(
-      "Invalid native pointer service options: directEval must be an object",
+      "Invalid native runtime service options: directEval must be an object",
     );
   }
   const allowedKeys = new Set([
@@ -155,18 +177,18 @@ function parseDirectEvalOptions(
   const unexpectedKey = Object.keys(value).find((key) => !allowedKeys.has(key));
   if (unexpectedKey !== undefined) {
     throw new Error(
-      `Invalid native pointer service options: unexpected directEval field ${unexpectedKey}`,
+      `Invalid native runtime service options: unexpected directEval field ${unexpectedKey}`,
     );
   }
 
   if (typeof value.baseUrl !== "string") {
     throw new Error(
-      "Invalid native pointer service options: directEval.baseUrl must be a string",
+      "Invalid native runtime service options: directEval.baseUrl must be a string",
     );
   }
   if (value.fetcher !== undefined && typeof value.fetcher !== "function") {
     throw new Error(
-      "Invalid native pointer service options: directEval.fetcher must be a function",
+      "Invalid native runtime service options: directEval.fetcher must be a function",
     );
   }
 
@@ -185,7 +207,7 @@ function parseDirectEvalOptions(
       ? {}
       : {
           fetcher:
-            value.fetcher as NativePointerDirectEvalClientOptions["fetcher"],
+            value.fetcher as NativeRuntimeDirectEvalClientOptions["fetcher"],
         }),
     ...(commandTimeoutMs === undefined ? {} : { commandTimeoutMs }),
     ...(readinessTimeoutMs === undefined ? {} : { readinessTimeoutMs }),
@@ -193,10 +215,10 @@ function parseDirectEvalOptions(
   };
 }
 
-function parseServiceOptions(value: unknown): GlazeNativePointerServiceOptions {
+function parseServiceOptions(value: unknown): GlazeNativeRuntimeServiceOptions {
   if (!isUnknownRecord(value)) {
     throw new Error(
-      "Invalid native pointer service options: expected an object",
+      "Invalid native runtime service options: expected an object",
     );
   }
   const keys = Object.keys(value);
@@ -206,7 +228,7 @@ function parseServiceOptions(value: unknown): GlazeNativePointerServiceOptions {
     )
   ) {
     throw new Error(
-      "Invalid native pointer service options: unexpected top-level field",
+      "Invalid native runtime service options: unexpected top-level field",
     );
   }
   if (
@@ -215,7 +237,7 @@ function parseServiceOptions(value: unknown): GlazeNativePointerServiceOptions {
       value.applicationPath.length === 0)
   ) {
     throw new Error(
-      "Invalid native pointer service options: applicationPath must be a non-empty string",
+      "Invalid native runtime service options: applicationPath must be a non-empty string",
     );
   }
   return {
@@ -351,8 +373,8 @@ function unwrapInvokeEnvelope(
   command: NativePointerCommand,
   programId: string | null,
 ): unknown {
-  const envelope = parseNativePointerInvokeEnvelope(value);
-  if (envelope.kind === NATIVE_POINTER_INVOKE_REJECTED) {
+  const envelope = parseNativeRuntimeInvokeEnvelope(value);
+  if (envelope.kind === NATIVE_RUNTIME_INVOKE_REJECTED) {
     throwParsedRejection(envelope.reason, command, programId);
   }
   return envelope.value;
@@ -398,7 +420,7 @@ function parseResolvedRelease(value: unknown): NativeReleaseSuccess {
 }
 
 function requireTauriExecutor(
-  browser: NativePointerServiceBrowser,
+  browser: NativeRuntimeServiceBrowser,
 ): NativeTauriExecutor {
   const execute = browser.tauri?.execute;
   if (typeof execute !== "function") {
@@ -437,8 +459,8 @@ try {
 `;
 
 function createTauriInvoker(
-  browser: NativePointerServiceBrowser,
-): NativePointerInvoker {
+  browser: NativeRuntimeServiceBrowser,
+): NativeRuntimeInvoker {
   return {
     async invoke(command: string, payload?: unknown): Promise<unknown> {
       const tauri = requireTauriExecutor(browser);
@@ -446,45 +468,62 @@ function createTauriInvoker(
         return await tauri.execute(
           INVOKE_WITHOUT_PAYLOAD_SCRIPT,
           command,
-          NATIVE_POINTER_INVOKE_RESOLVED,
-          NATIVE_POINTER_INVOKE_REJECTED,
+          NATIVE_RUNTIME_INVOKE_RESOLVED,
+          NATIVE_RUNTIME_INVOKE_REJECTED,
         );
       }
       return await tauri.execute(
         INVOKE_WITH_PAYLOAD_SCRIPT,
         command,
         payload,
-        NATIVE_POINTER_INVOKE_RESOLVED,
-        NATIVE_POINTER_INVOKE_REJECTED,
+        NATIVE_RUNTIME_INVOKE_RESOLVED,
+        NATIVE_RUNTIME_INVOKE_REJECTED,
+      );
+    },
+    async executePage(
+      operation: NativePageRuntimeOperation,
+      payload: unknown = {},
+    ): Promise<unknown> {
+      const tauri = requireTauriExecutor(browser);
+      return await tauri.execute(
+        NATIVE_PAGE_RUNTIME_SCRIPT,
+        operation,
+        payload,
       );
     },
   };
 }
 
 async function createDirectEvalInvoker(
-  options: NativePointerDirectEvalClientOptions,
-): Promise<NativePointerInvoker> {
-  const client = new NativePointerDirectEvalClient(options);
+  options: NativeRuntimeDirectEvalClientOptions,
+): Promise<NativeRuntimeInvoker> {
+  const client = new NativeRuntimeDirectEvalClient(options);
   await client.waitUntilReady();
   return {
     async invoke(command: string, payload: unknown = {}): Promise<unknown> {
       return await client.invoke(
         command,
         payload,
-        NATIVE_POINTER_INVOKE_RESOLVED,
-        NATIVE_POINTER_INVOKE_REJECTED,
+        NATIVE_RUNTIME_INVOKE_RESOLVED,
+        NATIVE_RUNTIME_INVOKE_REJECTED,
       );
+    },
+    async executePage(
+      operation: NativePageRuntimeOperation,
+      payload: unknown = {},
+    ): Promise<unknown> {
+      return await client.executePage(operation, payload);
     },
   };
 }
 
 async function invokeCapabilities(
-  invoker: NativePointerInvoker,
+  invoker: NativeRuntimeInvoker,
 ): Promise<NativePointerCapabilities> {
   let envelope: unknown;
   try {
     envelope = await invoker.invoke(
-      "plugin:glaze-e2e-native-pointer|capabilities",
+      "plugin:glaze-e2e-runtime|capabilities",
     );
   } catch (reason: unknown) {
     throwParsedRejection(reason, "capabilities", null);
@@ -494,12 +533,12 @@ async function invokeCapabilities(
 }
 
 async function invokePerform(
-  invoker: NativePointerInvoker,
+  invoker: NativeRuntimeInvoker,
   request: NativePointerProgramRequest,
 ): Promise<NativePerformSuccess> {
   let envelope: unknown;
   try {
-    envelope = await invoker.invoke("plugin:glaze-e2e-native-pointer|perform", {
+    envelope = await invoker.invoke("plugin:glaze-e2e-runtime|perform", {
       request,
     });
   } catch (reason: unknown) {
@@ -510,12 +549,12 @@ async function invokePerform(
 }
 
 async function invokeRelease(
-  invoker: NativePointerInvoker,
+  invoker: NativeRuntimeInvoker,
 ): Promise<NativeReleaseSuccess> {
   let envelope: unknown;
   try {
     envelope = await invoker.invoke(
-      "plugin:glaze-e2e-native-pointer|release_all",
+      "plugin:glaze-e2e-runtime|release_all",
     );
   } catch (reason: unknown) {
     throwParsedRejection(reason, "release_all", null);
@@ -524,9 +563,61 @@ async function invokeRelease(
   return parseResolvedRelease(value);
 }
 
-export class GlazeNativePointerService implements Services.ServiceInstance {
+async function invokeRuntimeIdentity(
+  invoker: NativeRuntimeInvoker,
+): Promise<NativeRuntimeIdentity> {
+  const envelope = parseNativeRuntimeInvokeEnvelope(
+    await invoker.invoke("plugin:glaze-e2e-runtime|runtime_identity"),
+  );
+  if (envelope.kind === NATIVE_RUNTIME_INVOKE_REJECTED) {
+    throw envelope.reason;
+  }
+  return parseNativeRuntimeIdentity(envelope.value);
+}
+
+async function documentIdentity(
+  invoker: NativeRuntimeInvoker,
+): Promise<string> {
+  const result = parseNativePageRuntimeResult(
+    "document-identity",
+    await invoker.executePage("document-identity"),
+  );
+  if (result.kind !== "document-identity") {
+    throw new Error("Native page runtime lost the document identity result");
+  }
+  return result.id;
+}
+
+async function waitForReloadedDocument(
+  invoker: NativeRuntimeInvoker,
+  previousId: string,
+): Promise<void> {
+  const timeoutMs = 10_000;
+  const startedAt = Date.now();
+  let lastFailure: unknown;
+  do {
+    try {
+      const currentId = await documentIdentity(invoker);
+      if (currentId !== previousId) return;
+      lastFailure = new Error("document identity has not changed");
+    } catch (error: unknown) {
+      lastFailure = error;
+    }
+    if (Date.now() - startedAt >= timeoutMs) break;
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 50);
+    });
+  } while (true);
+
+  throw new Error(
+    `Native WebView did not reload within ${timeoutMs}ms`,
+    { cause: lastFailure },
+  );
+}
+
+export class GlazeNativeRuntimeService implements Services.ServiceInstance {
   private capabilitiesPromise: Promise<NativePointerCapabilities> | undefined;
-  private readonly serviceOptions: GlazeNativePointerServiceOptions;
+  private readonly serviceOptions: GlazeNativeRuntimeServiceOptions;
   private readonly activateApplication: NativeApplicationActivator;
 
   constructor(
@@ -545,7 +636,7 @@ export class GlazeNativePointerService implements Services.ServiceInstance {
       | Capabilities.RequestedStandaloneCapabilities
       | Capabilities.RequestedMultiremoteCapabilities,
     _specs: string[],
-    browser: NativePointerServiceBrowser,
+    browser: NativeRuntimeServiceBrowser,
   ): Promise<void> {
     if (this.serviceOptions.applicationPath !== undefined) {
       await this.activateApplication(this.serviceOptions.applicationPath);
@@ -554,6 +645,134 @@ export class GlazeNativePointerService implements Services.ServiceInstance {
       this.serviceOptions.directEval === undefined
         ? createTauriInvoker(browser)
         : await createDirectEvalInvoker(this.serviceOptions.directEval);
+    browser.addCommand(
+      "glazeGetNativeRuntimeIdentity",
+      async (): Promise<NativeRuntimeIdentity> =>
+        await invokeRuntimeIdentity(invoker),
+    );
+    browser.addCommand(
+      "glazeReloadMainWebview",
+      async (): Promise<NativeRuntimeAck> => {
+        const previousDocumentId = await documentIdentity(invoker);
+        parseNativePageRuntimeResult(
+          "reload-main-webview",
+          await invoker.executePage("reload-main-webview"),
+        );
+        await waitForReloadedDocument(invoker, previousDocumentId);
+        return parseNativeRuntimeAck(
+          {
+            status: "success",
+            protocolVersion: 1,
+            command: "reload_main_webview",
+          },
+          "reload_main_webview",
+        );
+      },
+    );
+    browser.addCommand(
+      "glazeGetSessionStorageItem",
+      async (rawKey: unknown): Promise<NativeSessionStorageValue> => {
+        const request = parseNativeSessionStorageKeyRequest({ key: rawKey });
+        const result = parseNativePageRuntimeResult(
+          "get-session-storage-item",
+          await invoker.executePage("get-session-storage-item", request),
+        );
+        if (result.kind !== "session-storage-value") {
+          throw new Error("Native page runtime lost the storage value result");
+        }
+        return parseNativeSessionStorageValue({
+          status: "success",
+          protocolVersion: 1,
+          command: "get_session_storage_item",
+          key: result.key,
+          value: result.value,
+        });
+      },
+    );
+    browser.addCommand(
+      "glazeSetSessionStorageItem",
+      async (
+        rawKey: unknown,
+        rawValue: unknown,
+      ): Promise<NativeRuntimeAck> => {
+        const request = parseNativeSessionStorageItemRequest({
+          key: rawKey,
+          value: rawValue,
+        });
+        parseNativePageRuntimeResult(
+          "set-session-storage-item",
+          await invoker.executePage("set-session-storage-item", request),
+        );
+        return parseNativeRuntimeAck(
+          {
+            status: "success",
+            protocolVersion: 1,
+            command: "set_session_storage_item",
+          },
+          "set_session_storage_item",
+        );
+      },
+    );
+    browser.addCommand(
+      "glazeRemoveSessionStorageItem",
+      async (rawKey: unknown): Promise<NativeRuntimeAck> => {
+        const request = parseNativeSessionStorageKeyRequest({ key: rawKey });
+        parseNativePageRuntimeResult(
+          "remove-session-storage-item",
+          await invoker.executePage("remove-session-storage-item", request),
+        );
+        return parseNativeRuntimeAck(
+          {
+            status: "success",
+            protocolVersion: 1,
+            command: "remove_session_storage_item",
+          },
+          "remove_session_storage_item",
+        );
+      },
+    );
+    browser.addCommand(
+      "glazeEnableSessionStorageFaults",
+      async (rawRequest: unknown): Promise<NativeSessionStorageFaults> => {
+        const request = parseNativeSessionStorageFaultRequest(rawRequest);
+        const result = parseNativePageRuntimeResult(
+          "enable-session-storage-faults",
+          await invoker.executePage(
+            "enable-session-storage-faults",
+            request,
+          ),
+        );
+        if (result.kind !== "session-storage-faults") {
+          throw new Error("Native page runtime lost the storage fault result");
+        }
+        return parseNativeSessionStorageFaults({
+          status: "success",
+          protocolVersion: 1,
+          command: "enable_session_storage_faults",
+          read: result.read,
+          write: result.write,
+        });
+      },
+    );
+    browser.addCommand(
+      "glazeRestoreSessionStorageFaults",
+      async (): Promise<NativeSessionStorageFaults> => {
+        const result = parseNativePageRuntimeResult(
+          "restore-session-storage-faults",
+          await invoker.executePage("restore-session-storage-faults"),
+        );
+        if (result.kind !== "session-storage-faults") {
+          throw new Error("Native page runtime lost the storage fault result");
+        }
+        return parseNativeSessionStorageFaults({
+          status: "success",
+          protocolVersion: 1,
+          command: "restore_session_storage_faults",
+          read: result.read,
+          write: result.write,
+        });
+      },
+    );
     browser.addCommand(
       "glazePerformNativePointer",
       async (request: unknown): Promise<NativePerformSuccess> =>
@@ -566,7 +785,7 @@ export class GlazeNativePointerService implements Services.ServiceInstance {
   }
 
   private async negotiateCapabilities(
-    invoker: NativePointerInvoker,
+    invoker: NativeRuntimeInvoker,
   ): Promise<NativePointerCapabilities> {
     const cached = this.capabilitiesPromise;
     if (cached !== undefined) return await cached;
@@ -584,7 +803,7 @@ export class GlazeNativePointerService implements Services.ServiceInstance {
   }
 
   private async perform(
-    invoker: NativePointerInvoker,
+    invoker: NativeRuntimeInvoker,
     rawRequest: unknown,
   ): Promise<NativePerformSuccess> {
     const request = parseNativePointerProgramRequest(rawRequest);
@@ -638,7 +857,7 @@ export class GlazeNativePointerService implements Services.ServiceInstance {
   }
 
   private async release(
-    invoker: NativePointerInvoker,
+    invoker: NativeRuntimeInvoker,
   ): Promise<NativeReleaseSuccess> {
     await this.negotiateCapabilities(invoker);
     return await invokeRelease(invoker);

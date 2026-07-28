@@ -10,7 +10,33 @@
 <tr>
 <td>
 
-`glaze-e2e-native-pointer:allow-capabilities`
+`glaze-e2e-runtime:allow-runtime-identity`
+
+</td>
+<td>
+
+Enables the runtime_identity command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`glaze-e2e-runtime:deny-runtime-identity`
+
+</td>
+<td>
+
+Denies the runtime_identity command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`glaze-e2e-runtime:allow-capabilities`
 
 </td>
 <td>
@@ -23,7 +49,7 @@ Enables the capabilities command without any pre-configured scope.
 <tr>
 <td>
 
-`glaze-e2e-native-pointer:deny-capabilities`
+`glaze-e2e-runtime:deny-capabilities`
 
 </td>
 <td>
@@ -36,7 +62,7 @@ Denies the capabilities command without any pre-configured scope.
 <tr>
 <td>
 
-`glaze-e2e-native-pointer:allow-perform`
+`glaze-e2e-runtime:allow-perform`
 
 </td>
 <td>
@@ -49,7 +75,7 @@ Enables the perform command without any pre-configured scope.
 <tr>
 <td>
 
-`glaze-e2e-native-pointer:deny-perform`
+`glaze-e2e-runtime:deny-perform`
 
 </td>
 <td>
@@ -62,7 +88,7 @@ Denies the perform command without any pre-configured scope.
 <tr>
 <td>
 
-`glaze-e2e-native-pointer:allow-release-all`
+`glaze-e2e-runtime:allow-release-all`
 
 </td>
 <td>
@@ -75,7 +101,7 @@ Enables the release_all command without any pre-configured scope.
 <tr>
 <td>
 
-`glaze-e2e-native-pointer:deny-release-all`
+`glaze-e2e-runtime:deny-release-all`
 
 </td>
 <td>

@@ -4,11 +4,25 @@ import {
   sessionAdapterKey,
   type SessionAdapterKey,
 } from "../runtime/adapters.ts";
-import { waitForUniqueByAccessibleName } from "../accessibility/element.ts";
+import {
+  observedValue,
+  retryableObservation,
+  waitUntilValue,
+} from "../wait.ts";
+import {
+  findAllByAccessibleName,
+  isRetryableElementLookupError,
+  waitForUniqueByAccessibleName,
+} from "../accessibility/element.ts";
 import type { PointerInput } from "../input/input.ts";
 import type { E2ETarget } from "../runtime/target.ts";
 import type { AutomationProfile } from "../runtime/automationProfile.ts";
+import { requireNativeRuntimeCommand } from "../../../services/nativeRuntime/runtimeCommands.ts";
 import { E2E_WORKSPACE_LAUNCHER_NAME } from "./scenario.ts";
+import {
+  createSessionStorage,
+  type SessionStorageHarness,
+} from "./sessionStorage.ts";
 
 /**
  * The visible launcher that rebuilds the canonical E2E workspace. Reset drives
@@ -16,10 +30,11 @@ import { E2E_WORKSPACE_LAUNCHER_NAME } from "./scenario.ts";
  * cleared state is exactly what a user would produce.
  */
 export interface Session {
+  readonly storage: SessionStorageHarness;
   /** Bring the target to a fresh picker (web navigation / native relaunch). */
   launch(): Promise<void>;
-  /** Reload the currently loaded application. */
-  reload(): Promise<void>;
+  /** Reload the current document/WebView without replacing its session. */
+  reloadCurrentSession(): Promise<void>;
   /** End the driver session for this target. */
   close(): Promise<void>;
   /** Restart to the picker, then rebuild the workspace through its launcher. */
@@ -30,7 +45,7 @@ interface SessionLifecycleAdapter {
   prepareWorkspacePicker(): Promise<void>;
   recoverWorkspacePicker(): Promise<void>;
   launch(): Promise<void>;
-  reload(): Promise<void>;
+  reloadCurrentSession(): Promise<void>;
   close(): Promise<void>;
   restartToPicker(): Promise<void>;
 }
@@ -46,7 +61,7 @@ const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
     async launch() {
       await browser.url("/");
     },
-    async reload() {
+    async reloadCurrentSession() {
       await browser.refresh();
     },
     async close() {
@@ -65,8 +80,9 @@ const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
       await browser.reloadSession();
     },
     async launch() {},
-    async reload() {
-      await browser.refresh();
+    async reloadCurrentSession() {
+      requireNativeRuntimeCommand(browser, "glazeReloadMainWebview");
+      await browser.glazeReloadMainWebview();
     },
     async close() {
       await browser.deleteSession();
@@ -87,8 +103,9 @@ const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
     async launch() {
       await browser.reloadSession();
     },
-    async reload() {
-      await browser.reloadSession();
+    async reloadCurrentSession() {
+      requireNativeRuntimeCommand(browser, "glazeReloadMainWebview");
+      await browser.glazeReloadMainWebview();
     },
     async close() {
       await browser.deleteSession();
@@ -98,6 +115,66 @@ const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
     },
   },
 };
+
+async function waitForApplicationSurface(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): Promise<void> {
+  await waitUntilValue(
+    async () => {
+      try {
+        const canvas = await findAllByAccessibleName(
+          target,
+          automationProfile,
+          "Canvas",
+          browser,
+        );
+        if (canvas.length > 1) {
+          throw new Error(
+            `Expected one accessible name "Canvas", found ${canvas.length}`,
+          );
+        }
+        if (canvas.length === 1) return observedValue("Canvas");
+
+        const launcher = await findAllByAccessibleName(
+          target,
+          automationProfile,
+          E2E_WORKSPACE_LAUNCHER_NAME,
+          browser,
+        );
+        if (launcher.length > 1) {
+          throw new Error(
+            `Expected one accessible name ${JSON.stringify(E2E_WORKSPACE_LAUNCHER_NAME)}, found ${launcher.length}`,
+          );
+        }
+        if (launcher.length === 1) return observedValue("workspace picker");
+        return retryableObservation(
+          new Error("Application surface is not materialized"),
+        );
+      } catch (error: unknown) {
+        if (isRetryableElementLookupError(error)) {
+          return retryableObservation(error);
+        }
+        throw error;
+      }
+    },
+    () => true,
+    { description: "application surface after current-session reload" },
+  );
+}
+
+function automationSessionId(): string {
+  const sessionId = browser.sessionId;
+  if (typeof sessionId !== "string" || sessionId.trim().length === 0) {
+    throw new Error("WebDriver automation session ID is unavailable");
+  }
+  return sessionId;
+}
+
+async function nativeBootId(): Promise<string> {
+  requireNativeRuntimeCommand(browser, "glazeGetNativeRuntimeIdentity");
+  return (await browser.glazeGetNativeRuntimeIdentity()).bootId;
+}
 
 export async function prepareWorkspacePicker(
   target: Readonly<E2ETarget>,
@@ -125,12 +202,31 @@ export function createSession(
 ): Session {
   const adapter =
     SESSION_ADAPTERS[sessionAdapterKey(target, automationProfile)];
-  return Object.freeze({
+  const hasNativeRuntime = target.os === "macos";
+  return {
+    storage: createSessionStorage(target, automationProfile),
     async launch(): Promise<void> {
       await adapter.launch();
     },
-    async reload(): Promise<void> {
-      await adapter.reload();
+    async reloadCurrentSession(): Promise<void> {
+      const driverBefore = automationSessionId();
+      const bootBefore = hasNativeRuntime ? await nativeBootId() : null;
+      await adapter.reloadCurrentSession();
+      await waitForApplicationSurface(target, automationProfile);
+      const driverAfter = automationSessionId();
+      if (driverAfter !== driverBefore) {
+        throw new Error(
+          `Current-session reload replaced WebDriver session ${JSON.stringify(driverBefore)} with ${JSON.stringify(driverAfter)}`,
+        );
+      }
+      if (bootBefore !== null) {
+        const bootAfter = await nativeBootId();
+        if (bootAfter !== bootBefore) {
+          throw new Error(
+            `Current-session reload replaced native boot ${JSON.stringify(bootBefore)} with ${JSON.stringify(bootAfter)}`,
+          );
+        }
+      }
     },
     async close(): Promise<void> {
       await adapter.close();
@@ -144,5 +240,5 @@ export function createSession(
       );
       await input.clickControl(launcher);
     },
-  });
+  };
 }

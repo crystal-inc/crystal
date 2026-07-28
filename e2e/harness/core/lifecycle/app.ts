@@ -24,6 +24,7 @@ import {
 import { recordLifecycleReport } from "../../../reporting/failureArtifacts/state.ts";
 import type { E2ETarget } from "../runtime/target.ts";
 import type { AutomationProfile } from "../runtime/automationProfile.ts";
+import { createSession, type Session } from "./session.ts";
 import {
   observedValue,
   retryableObservation,
@@ -32,6 +33,7 @@ import {
 
 export interface AppHarness {
   readonly keyboard: Keyboard;
+  readonly session: Session;
   prepareScenario(
     scenario: E2EScenarioId,
     options?: PrepareScenarioOptions,
@@ -109,8 +111,9 @@ export function createApp(
   automationProfile: Readonly<AutomationProfile>,
   input: Input,
 ): AppHarness {
-  return Object.freeze({
+  return {
     keyboard: input.keyboard,
+    session: createSession(target, automationProfile, input),
     async prepareScenario(
       scenario: E2EScenarioId,
       options: PrepareScenarioOptions = {},
@@ -210,5 +213,5 @@ export function createApp(
         throw error;
       }
     },
-  });
+  };
 }

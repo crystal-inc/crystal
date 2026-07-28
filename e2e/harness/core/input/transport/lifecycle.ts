@@ -1,6 +1,6 @@
 import type { InputProgram } from "../program.ts";
 import type { AutomationProfile } from "../../runtime/automationProfile.ts";
-import { requireNativePointerCommand } from "../../../../services/nativePointer/webdriverCommands.ts";
+import { requireNativePointerCommand } from "../../../../services/nativeRuntime/pointerCommands.ts";
 
 export interface InputProgramTransport {
   readonly key: "web-bidi" | "macos-native-pointer" | "macos-w3c";

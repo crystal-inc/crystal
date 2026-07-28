@@ -30,7 +30,7 @@ import {
   NATIVE_POINTER_PROTOCOL_VERSION,
   type NativePerformSuccess,
   type NativePointerProgramRequest,
-} from "../../../../services/nativePointer/protocol.ts";
+} from "../../../../services/nativeRuntime/pointerProtocol.ts";
 
 interface FakeElement {
   readonly name: string;

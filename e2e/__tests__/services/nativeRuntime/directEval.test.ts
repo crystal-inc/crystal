@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  MAC2_NATIVE_POINTER_PORT,
-  NativePointerDirectEvalClient,
-  mac2NativePointerBaseUrl,
-} from "../../../services/nativePointer/directEval.ts";
+  MAC2_NATIVE_RUNTIME_PORT,
+  NativeRuntimeDirectEvalClient,
+  mac2NativeRuntimeBaseUrl,
+} from "../../../services/nativeRuntime/directEval.ts";
 
 type FetchCall = Readonly<{
   input: string;
@@ -19,9 +19,9 @@ function jsonResponse(value: unknown, status = 200): Response {
   });
 }
 
-test("Mac2 native-pointer side-channel has one loopback endpoint contract", () => {
-  assert.equal(MAC2_NATIVE_POINTER_PORT, 4445);
-  assert.equal(mac2NativePointerBaseUrl(), "http://127.0.0.1:4445");
+test("Mac2 native E2E runtime side-channel has one loopback endpoint contract", () => {
+  assert.equal(MAC2_NATIVE_RUNTIME_PORT, 4445);
+  assert.equal(mac2NativeRuntimeBaseUrl(), "http://127.0.0.1:4445");
 });
 
 test("direct-eval waits for readiness before invoking the test-only plugin", async () => {
@@ -31,8 +31,8 @@ test("direct-eval waits for readiness before invoking the test-only plugin", asy
     jsonResponse({ value: { ready: true } }),
     jsonResponse({ value: { protocolVersion: 3 } }),
   ];
-  const client = new NativePointerDirectEvalClient({
-    baseUrl: mac2NativePointerBaseUrl(),
+  const client = new NativeRuntimeDirectEvalClient({
+    baseUrl: mac2NativeRuntimeBaseUrl(),
     fetcher: async (input, init) => {
       calls.push({ input: String(input), init });
       const response = responses.shift();
@@ -46,7 +46,7 @@ test("direct-eval waits for readiness before invoking the test-only plugin", asy
   await client.waitUntilReady();
   assert.deepEqual(
     await client.invoke(
-      "plugin:glaze-e2e-native-pointer|capabilities",
+      "plugin:glaze-e2e-runtime|capabilities",
       {},
       "resolved",
       "rejected",
@@ -68,15 +68,15 @@ test("direct-eval waits for readiness before invoking the test-only plugin", asy
   assert.equal(request.timeout_ms, 30_000);
   assert.match(
     String(request.script),
-    /glaze-e2e-native-pointer\|capabilities/,
+    /glaze-e2e-runtime\|capabilities/,
   );
   assert.doesNotMatch(String(request.script), /arguments\[0\]/);
 });
 
 test("direct-eval serializes perform payloads without executable interpolation", async () => {
   const calls: FetchCall[] = [];
-  const client = new NativePointerDirectEvalClient({
-    baseUrl: mac2NativePointerBaseUrl(),
+  const client = new NativeRuntimeDirectEvalClient({
+    baseUrl: mac2NativeRuntimeBaseUrl(),
     fetcher: async (input, init) => {
       calls.push({ input: String(input), init });
       return jsonResponse({ value: "ok" });
@@ -92,7 +92,7 @@ test("direct-eval serializes perform payloads without executable interpolation",
 
   assert.equal(
     await client.invoke(
-      "plugin:glaze-e2e-native-pointer|perform",
+      "plugin:glaze-e2e-runtime|perform",
       payload,
       "resolved",
       "rejected",
@@ -107,9 +107,36 @@ test("direct-eval serializes perform payloads without executable interpolation",
   assert.doesNotMatch(script, /drag-"quoted"/);
 });
 
+test("direct-eval executes only a typed page-runtime operation", async () => {
+  const calls: FetchCall[] = [];
+  const client = new NativeRuntimeDirectEvalClient({
+    baseUrl: mac2NativeRuntimeBaseUrl(),
+    fetcher: async (input, init) => {
+      calls.push({ input: String(input), init });
+      return jsonResponse({
+        value: { kind: "session-storage-mutated" },
+      });
+    },
+  });
+  const raw = '</script>"; window.__escaped = false; //';
+
+  assert.deepEqual(
+    await client.executePage("set-session-storage-item", {
+      key: "sticky-text",
+      value: raw,
+    }),
+    { kind: "session-storage-mutated" },
+  );
+  const body = JSON.parse(String(calls[0]?.init?.body)) as Readonly<
+    Record<string, unknown>
+  >;
+  assert.match(String(body.script), /set-session-storage-item/);
+  assert.doesNotMatch(String(body.script), /window\.__escaped/);
+});
+
 test("direct-eval readiness failure names the endpoint and timeout", async () => {
-  const client = new NativePointerDirectEvalClient({
-    baseUrl: mac2NativePointerBaseUrl(),
+  const client = new NativeRuntimeDirectEvalClient({
+    baseUrl: mac2NativeRuntimeBaseUrl(),
     fetcher: async () => {
       throw new Error("connection refused");
     },
@@ -119,6 +146,6 @@ test("direct-eval readiness failure names the endpoint and timeout", async () =>
 
   await assert.rejects(
     client.waitUntilReady(),
-    /native-pointer side-channel.*127\.0\.0\.1:4445.*0ms.*connection refused/i,
+    /native E2E runtime side-channel.*127\.0\.0\.1:4445.*0ms.*connection refused/i,
   );
 });

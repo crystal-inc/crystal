@@ -8,7 +8,7 @@ import {
   type NativePointerCoordinateSpace,
   type NativePointerModifier,
   type NativePointerProgramRequest,
-} from "../../../../services/nativePointer/protocol.ts";
+} from "../../../../services/nativeRuntime/pointerProtocol.ts";
 
 function encodeButton(button: PointerButton): NativePointerButton {
   switch (button) {

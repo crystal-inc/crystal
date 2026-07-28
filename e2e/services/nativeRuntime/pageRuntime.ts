@@ -1,0 +1,283 @@
+export type NativePageRuntimeOperation =
+  | "document-identity"
+  | "reload-main-webview"
+  | "get-session-storage-item"
+  | "set-session-storage-item"
+  | "remove-session-storage-item"
+  | "enable-session-storage-faults"
+  | "restore-session-storage-faults";
+
+export type NativePageRuntimeResult =
+  | Readonly<{ kind: "document-identity"; id: string }>
+  | Readonly<{ kind: "reload-scheduled" }>
+  | Readonly<{
+      kind: "session-storage-value";
+      key: string;
+      value: string | null;
+    }>
+  | Readonly<{ kind: "session-storage-mutated" }>
+  | Readonly<{
+      kind: "session-storage-faults";
+      read: boolean;
+      write: boolean;
+    }>;
+
+const PAGE_RUNTIME_BODY = `
+const __storage = window.sessionStorage;
+const __documentSymbol = Symbol.for("glaze.e2e.document-identity");
+if (!window[__documentSymbol]) {
+  const __random =
+    window.crypto && typeof window.crypto.randomUUID === "function"
+      ? window.crypto.randomUUID()
+      : String(Math.random());
+  Object.defineProperty(window, __documentSymbol, {
+    configurable: false,
+    value: String(window.performance.timeOrigin) + ":" + __random,
+  });
+}
+if (__operation === "document-identity") {
+  return { kind: "document-identity", id: window[__documentSymbol] };
+}
+
+const __requireKey = () => {
+  if (
+    !__payload ||
+    typeof __payload.key !== "string" ||
+    __payload.key.trim().length === 0
+  ) {
+    throw new Error("Native page runtime requires a non-empty storage key");
+  }
+  return __payload.key;
+};
+
+if (__operation === "reload-main-webview") {
+  window.setTimeout(() => window.location.reload(), 0);
+  return { kind: "reload-scheduled" };
+}
+
+if (__operation === "get-session-storage-item") {
+  const key = __requireKey();
+  return {
+    kind: "session-storage-value",
+    key,
+    value: __storage.getItem(key),
+  };
+}
+
+if (__operation === "set-session-storage-item") {
+  const key = __requireKey();
+  if (typeof __payload.value !== "string") {
+    throw new Error("Native page runtime requires a raw string storage value");
+  }
+  __storage.setItem(key, __payload.value);
+  return { kind: "session-storage-mutated" };
+}
+
+if (__operation === "remove-session-storage-item") {
+  __storage.removeItem(__requireKey());
+  return { kind: "session-storage-mutated" };
+}
+
+const __faultSymbol = Symbol.for("glaze.e2e.session-storage-faults");
+if (__operation === "enable-session-storage-faults") {
+  if (
+    !__payload ||
+    typeof __payload.read !== "boolean" ||
+    typeof __payload.write !== "boolean"
+  ) {
+    throw new Error("Native page runtime requires explicit read/write faults");
+  }
+  let __faultState = window[__faultSymbol];
+  if (!__faultState) {
+    const __prototype = Object.getPrototypeOf(__storage);
+    const __original = {
+      getItem: __prototype.getItem,
+      setItem: __prototype.setItem,
+      removeItem: __prototype.removeItem,
+      clear: __prototype.clear,
+    };
+    __faultState = {
+      read: false,
+      write: false,
+      prototype: __prototype,
+      original: __original,
+    };
+    Object.defineProperty(window, __faultSymbol, {
+      configurable: true,
+      value: __faultState,
+    });
+    __prototype.getItem = function (...args) {
+      if (this === __storage && __faultState.read) {
+        throw new Error("E2E sessionStorage read fault");
+      }
+      return Reflect.apply(__original.getItem, this, args);
+    };
+    __prototype.setItem = function (...args) {
+      if (this === __storage && __faultState.write) {
+        throw new Error("E2E sessionStorage write fault");
+      }
+      return Reflect.apply(__original.setItem, this, args);
+    };
+    __prototype.removeItem = function (...args) {
+      if (this === __storage && __faultState.write) {
+        throw new Error("E2E sessionStorage write fault");
+      }
+      return Reflect.apply(__original.removeItem, this, args);
+    };
+    __prototype.clear = function (...args) {
+      if (this === __storage && __faultState.write) {
+        throw new Error("E2E sessionStorage write fault");
+      }
+      return Reflect.apply(__original.clear, this, args);
+    };
+  }
+  __faultState.read = __payload.read;
+  __faultState.write = __payload.write;
+  return {
+    kind: "session-storage-faults",
+    read: __faultState.read,
+    write: __faultState.write,
+  };
+}
+
+if (__operation === "restore-session-storage-faults") {
+  const __faultState = window[__faultSymbol];
+  if (__faultState) {
+    __faultState.prototype.getItem = __faultState.original.getItem;
+    __faultState.prototype.setItem = __faultState.original.setItem;
+    __faultState.prototype.removeItem = __faultState.original.removeItem;
+    __faultState.prototype.clear = __faultState.original.clear;
+    delete window[__faultSymbol];
+  }
+  return { kind: "session-storage-faults", read: false, write: false };
+}
+
+throw new Error("Unknown native page runtime operation: " + __operation);
+`;
+
+export const NATIVE_PAGE_RUNTIME_SCRIPT = `
+const __operation = arguments[0];
+const __payload = arguments[1];
+${PAGE_RUNTIME_BODY}
+`;
+
+export function directEvalPageRuntimeScript(
+  operation: NativePageRuntimeOperation,
+  payload: unknown,
+): string {
+  const encodedPayload = Buffer.from(
+    JSON.stringify(payload ?? {}),
+    "utf8",
+  ).toString("base64");
+  return `
+var __cb = arguments[arguments.length - 1];
+(async () => {
+  try {
+    const __operation = ${JSON.stringify(operation)};
+    const __payload = JSON.parse(atob(${JSON.stringify(encodedPayload)}));
+    const __value = await (async () => {
+      ${PAGE_RUNTIME_BODY}
+    })();
+    __cb({ ok: true, value: __value, undef: false });
+  } catch (__error) {
+    __cb({
+      ok: false,
+      error: (__error && __error.message) || String(__error),
+    });
+  }
+})();
+`;
+}
+
+type UnknownRecord = Readonly<Record<string, unknown>>;
+
+function fail(path: string, message: string): never {
+  throw new Error(`Invalid native page runtime result at ${path}: ${message}`);
+}
+
+function record(value: unknown): UnknownRecord {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    fail("result", "expected an object");
+  }
+  return value as UnknownRecord;
+}
+
+function exactKeys(
+  candidate: UnknownRecord,
+  expected: readonly string[],
+): void {
+  const keys = new Set(expected);
+  for (const key of Object.keys(candidate)) {
+    if (!keys.has(key)) fail(`result.${key}`, "unexpected field");
+  }
+  for (const key of expected) {
+    if (!Object.hasOwn(candidate, key)) fail(`result.${key}`, "missing field");
+  }
+}
+
+export function parseNativePageRuntimeResult(
+  operation: NativePageRuntimeOperation,
+  value: unknown,
+): NativePageRuntimeResult {
+  const candidate = record(value);
+  if (operation === "document-identity") {
+    exactKeys(candidate, ["kind", "id"]);
+    if (candidate.kind !== "document-identity") {
+      fail("result.kind", "expected document-identity");
+    }
+    if (typeof candidate.id !== "string" || candidate.id.trim().length === 0) {
+      fail("result.id", "expected a non-empty string");
+    }
+    return { kind: "document-identity", id: candidate.id };
+  }
+  if (operation === "reload-main-webview") {
+    exactKeys(candidate, ["kind"]);
+    if (candidate.kind !== "reload-scheduled") {
+      fail("result.kind", "expected reload-scheduled");
+    }
+    return { kind: "reload-scheduled" };
+  }
+  if (operation === "get-session-storage-item") {
+    exactKeys(candidate, ["kind", "key", "value"]);
+    if (candidate.kind !== "session-storage-value") {
+      fail("result.kind", "expected session-storage-value");
+    }
+    if (typeof candidate.key !== "string" || candidate.key.trim().length === 0) {
+      fail("result.key", "expected a non-empty string");
+    }
+    if (candidate.value !== null && typeof candidate.value !== "string") {
+      fail("result.value", "expected a string or null");
+    }
+    return {
+      kind: "session-storage-value",
+      key: candidate.key,
+      value: candidate.value,
+    };
+  }
+  if (
+    operation === "set-session-storage-item" ||
+    operation === "remove-session-storage-item"
+  ) {
+    exactKeys(candidate, ["kind"]);
+    if (candidate.kind !== "session-storage-mutated") {
+      fail("result.kind", "expected session-storage-mutated");
+    }
+    return { kind: "session-storage-mutated" };
+  }
+
+  exactKeys(candidate, ["kind", "read", "write"]);
+  if (candidate.kind !== "session-storage-faults") {
+    fail("result.kind", "expected session-storage-faults");
+  }
+  if (typeof candidate.read !== "boolean") {
+    fail("result.read", "expected a boolean");
+  }
+  if (typeof candidate.write !== "boolean") {
+    fail("result.write", "expected a boolean");
+  }
+  return {
+    kind: "session-storage-faults",
+    read: candidate.read,
+    write: candidate.write,
+  };
+}

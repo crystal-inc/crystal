@@ -2,7 +2,7 @@ import type {
   NativePerformSuccess,
   NativePointerProgramRequest,
   NativeReleaseSuccess,
-} from "./protocol.ts";
+} from "./pointerProtocol.ts";
 
 export interface NativePointerCommands {
   glazePerformNativePointer(
