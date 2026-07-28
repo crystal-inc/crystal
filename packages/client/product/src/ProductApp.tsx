@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { RouterProvider, useNavigation } from './navigation/RouterProvider';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
 import {
+  AgentPage,
   WorkspaceAppShell,
   WorkspaceSidebar,
   WorkspaceTopBar,
@@ -121,7 +122,6 @@ function WorkspaceDashboard({ route }: { route: DashboardRoute }) {
     <WorkspaceAppShell
       sidebar={<WorkspaceSidebar />}
       titlebar={<WorkspaceTopBar />}
-      history={<span className='sr-only'>AI history</span>}
     >
       <DashboardRouteContent route={route} />
     </WorkspaceAppShell>
@@ -131,7 +131,7 @@ function WorkspaceDashboard({ route }: { route: DashboardRoute }) {
 function DashboardRouteContent({ route }: { route: DashboardRoute }) {
   switch (route.screen) {
     case 'agent':
-      return <h1 className='text-title text-foreground'>Agent</h1>;
+      return <AgentPage />;
     case 'recent':
       return <h1 className='text-title text-foreground'>Recent</h1>;
     case 'drafts':

@@ -12,11 +12,11 @@ import {
   useAppShellContext,
 } from '@/shared/app-shell';
 import { Panel, usePanelController } from '@/shared/panel';
+import { AiHistoryPanel } from '../ai-history/AiHistoryPanel';
 
 interface WorkspaceAppShellProps {
   sidebar: ReactNode;
   titlebar: ReactNode;
-  history: ReactNode;
   children: ReactNode;
 }
 
@@ -27,7 +27,6 @@ const DASHBOARD_PANEL_PERSISTENCE = {
 export function WorkspaceAppShell({
   sidebar,
   titlebar,
-  history,
   children,
 }: WorkspaceAppShellProps) {
   const leftPanel = usePanelController({
@@ -85,9 +84,10 @@ export function WorkspaceAppShell({
 
         {titlebar}
 
-        <AppShell.Main>
+        <AppShell.Main data-layout='available-main'>
           <div
             className='flex h-full min-h-0 w-full min-w-0 flex-col'
+            data-alignment='center'
             style={{ alignItems: 'center', justifyContent: 'center' }}
           >
             {children}
@@ -107,7 +107,7 @@ export function WorkspaceAppShell({
               style={{ height: TITLEBAR_HEIGHT }}
             />
             <Panel.Root as='div' style={{ position: 'absolute' }}>
-              {history}
+              <AiHistoryPanel />
               <Panel.ResizeHandle />
             </Panel.Root>
           </AppShell.RightTrack>
