@@ -9,7 +9,6 @@ import { createHarness } from "../../../harness/index.ts";
 import {
   expectedClickSquareSize,
   runCaseMatrix,
-  SHAPE_AND_CONTAINER_TOOL_CONTRACTS,
   SHAPE_MATRIX_CASES,
   type MatrixClick,
   type ShapeMatrixCase,
@@ -66,7 +65,7 @@ async function numericProperty(
   return value;
 }
 
-async function runShapeScenario(
+export async function runShapeCreationScenario(
   contract: ShapeOrContainerToolContract,
 ): Promise<void> {
   const harness = createHarness();
@@ -114,9 +113,7 @@ async function runShapeScenario(
 
         const nodeName = accessibleNodeName(contract);
         await harness.editor.waitForSelectedNames([nodeName]);
-        const nodeBounds = await (
-          await harness.editor.node(nodeName)
-        ).bounds();
+        const nodeBounds = await (await harness.editor.node(nodeName)).bounds();
         if (testCase.panels.kind === "panels-closed") {
           // Creation is complete; reopen the real inspector only for the
           // visible X/Y/W/H observations below.
@@ -165,33 +162,3 @@ async function runShapeScenario(
     },
   );
 }
-
-describe("editor shape and container click creation", () => {
-  it("CMN-CREATE-001 — Rectangle", async () => {
-    await runShapeScenario(SHAPE_AND_CONTAINER_TOOL_CONTRACTS[0]);
-  });
-
-  it("CMN-CREATE-002 — Ellipse", async () => {
-    await runShapeScenario(SHAPE_AND_CONTAINER_TOOL_CONTRACTS[1]);
-  });
-
-  it("CMN-CREATE-003 — Polygon", async () => {
-    await runShapeScenario(SHAPE_AND_CONTAINER_TOOL_CONTRACTS[2]);
-  });
-
-  it("CMN-CREATE-004 — Star", async () => {
-    await runShapeScenario(SHAPE_AND_CONTAINER_TOOL_CONTRACTS[3]);
-  });
-
-  it("CMN-CREATE-005 — Frame", async () => {
-    await runShapeScenario(SHAPE_AND_CONTAINER_TOOL_CONTRACTS[4]);
-  });
-
-  it("CMN-CREATE-006 — Section", async () => {
-    await runShapeScenario(SHAPE_AND_CONTAINER_TOOL_CONTRACTS[5]);
-  });
-
-  it("CMN-CREATE-007 — Slice", async () => {
-    await runShapeScenario(SHAPE_AND_CONTAINER_TOOL_CONTRACTS[6]);
-  });
-});

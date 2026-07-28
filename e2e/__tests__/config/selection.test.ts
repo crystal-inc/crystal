@@ -10,13 +10,18 @@ import {
   resolveSuiteCandidates,
   type SpecSelection,
 } from "../../config/suites.ts";
-import {
-  MACOS_TARGET,
-  WEB_TARGET,
-} from "../../harness/core/runtime/target.ts";
+import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/runtime/target.ts";
 
-const ORDINARY_CREATION_SPEC =
-  "specs/editor/creation/create-shapes.e2e.ts";
+const ORDINARY_CREATION_SPECS = [
+  "specs/editor/creation/create-ellipse.e2e.ts",
+  "specs/editor/creation/create-frame.e2e.ts",
+  "specs/editor/creation/create-polygon.e2e.ts",
+  "specs/editor/creation/create-rectangle.e2e.ts",
+  "specs/editor/creation/create-section.e2e.ts",
+  "specs/editor/creation/create-slice.e2e.ts",
+  "specs/editor/creation/create-star.e2e.ts",
+] as const;
+const FRAME_SPEC = "specs/editor/creation/create-frame.e2e.ts";
 const NATIVE_GATES = [
   "specs/editor/creation/native-pointer.delivery.gate.e2e.ts",
   "specs/editor/creation/native-pointer.gate.e2e.ts",
@@ -24,16 +29,24 @@ const NATIVE_GATES = [
 
 test("creation resolves deterministic concrete registry candidates", () => {
   assert.deepEqual(resolveSuiteCandidates("creation"), [
-    ORDINARY_CREATION_SPEC,
+    ...ORDINARY_CREATION_SPECS,
     ...NATIVE_GATES,
   ]);
 });
 
-test("full, editor, and creation resolve the same ordinary product contract", () => {
+test("smoke resolves exactly the complete Frame creation contract", () => {
+  assert.deepEqual(resolveSuiteCandidates("smoke"), [FRAME_SPEC]);
+  assert.deepEqual(
+    resolveSpecSelection({ kind: "suites", names: ["smoke"] }, WEB_TARGET),
+    [FRAME_SPEC],
+  );
+});
+
+test("full, editor, and creation resolve all ordinary creation contracts", () => {
   for (const name of ["full", "editor", "creation"] as const) {
     assert.deepEqual(
       resolveSpecSelection({ kind: "suites", names: [name] }, WEB_TARGET),
-      [ORDINARY_CREATION_SPEC],
+      ORDINARY_CREATION_SPECS,
       name,
     );
   }
@@ -42,10 +55,13 @@ test("full, editor, and creation resolve the same ordinary product contract", ()
 test("multi-suite selection unions overlapping suites exactly once", () => {
   assert.deepEqual(
     resolveSpecSelection(
-      { kind: "suites", names: ["full", "editor", "creation"] },
+      {
+        kind: "suites",
+        names: ["full", "editor", "creation", "smoke"],
+      },
       WEB_TARGET,
     ),
-    [ORDINARY_CREATION_SPEC],
+    ORDINARY_CREATION_SPECS,
   );
 });
 
@@ -62,7 +78,7 @@ test("multi-suite selection rejects an empty suite list defensively", () => {
 
 test("named suites exclude explicit-only gates", () => {
   assert.deepEqual(EXPLICIT_ONLY_SPECS, NATIVE_GATES);
-  for (const name of ["full", "editor", "creation"] as const) {
+  for (const name of ["full", "editor", "creation", "smoke"] as const) {
     const selected = resolveSpecSelection(
       { kind: "suites", names: [name] },
       MACOS_TARGET,
@@ -94,6 +110,7 @@ test("unknown suites list only current canonical names", () => {
         "full",
         "editor",
         "creation",
+        "smoke",
       ]);
       return true;
     },

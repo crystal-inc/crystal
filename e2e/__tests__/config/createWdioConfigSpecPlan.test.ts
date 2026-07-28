@@ -16,7 +16,7 @@ import { WEB_TARGET } from "../../harness/core/runtime/target.ts";
 import { testExecution } from "../support/executionTestUtils.ts";
 
 const exactSpecs: WdioSuiteSpecs = [
-  [e2eSpec("specs/editor/creation/create-shapes.e2e.ts")],
+  [e2eSpec("specs/editor/creation/create-frame.e2e.ts")],
 ];
 
 function internalEnvironment(
@@ -49,8 +49,8 @@ test("an internal plan rejects every simultaneous public suite or spec route", (
   for (const argv of [
     ["node", "wdio", "--suite", "editor"],
     ["node", "wdio", "--suite=editor"],
-    ["node", "wdio", "--spec", "specs/editor/creation/create-shapes.e2e.ts"],
-    ["node", "wdio", "--spec=specs/editor/creation/create-shapes.e2e.ts"],
+    ["node", "wdio", "--spec", "specs/editor/creation/create-frame.e2e.ts"],
+    ["node", "wdio", "--spec=specs/editor/creation/create-frame.e2e.ts"],
   ]) {
     assert.throws(
       () =>

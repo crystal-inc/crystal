@@ -40,6 +40,34 @@ test("selecting a parent checks and locks every available descendant", () => {
     locked: true,
     disabled: false,
   });
+  assert.deepEqual(suite(selected, "smoke"), {
+    kind: "suite",
+    name: "smoke",
+    depth: 4,
+    direct: false,
+    selected: true,
+    locked: true,
+    disabled: false,
+  });
+});
+
+test("a directly selected smoke suite returns after creation is removed", () => {
+  const child = toggleSuiteSelection(createSuiteSelectionState(), "smoke");
+  const withParent = toggleSuiteSelection(child, "creation");
+  const restored = toggleSuiteSelection(withParent, "creation");
+
+  assert.deepEqual(withParent.direct, ["creation", "smoke"]);
+  assert.equal(suite(withParent, "smoke").locked, true);
+  assert.deepEqual(restored.direct, ["smoke"]);
+  assert.deepEqual(suite(restored, "smoke"), {
+    kind: "suite",
+    name: "smoke",
+    depth: 4,
+    direct: true,
+    selected: true,
+    locked: false,
+    disabled: false,
+  });
 });
 
 test("a directly selected child returns after its parent is removed", () => {
@@ -81,6 +109,19 @@ test("covered and unavailable descendants cannot be toggled", () => {
     kind: "suite",
     name: "creation",
     depth: 3,
+    direct: false,
+    selected: false,
+    locked: true,
+    disabled: true,
+  });
+
+  const unavailableSmoke = createSuiteSelectionState({
+    unavailable: ["smoke"],
+  });
+  assert.deepEqual(suite(unavailableSmoke, "smoke"), {
+    kind: "suite",
+    name: "smoke",
+    depth: 4,
     direct: false,
     selected: false,
     locked: true,

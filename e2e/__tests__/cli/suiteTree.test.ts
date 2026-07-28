@@ -40,6 +40,19 @@ test("the recursive tree retains arbitrary-depth ancestry", () => {
   });
 });
 
+test("smoke is the leaf below the complete creation suite", () => {
+  const smoke = flattenSuiteTree(SUITE_TREE).find(
+    (entry) => entry.kind === "suite" && entry.name === "smoke",
+  );
+
+  assert.deepEqual(smoke, {
+    kind: "suite",
+    name: "smoke",
+    depth: 4,
+    ancestors: ["full", "editor", "creation"],
+  });
+});
+
 function availableSpecs(target: E2ETarget, name: SuiteName): readonly string[] {
   try {
     return resolveSpecSelection({ kind: "suites", names: [name] }, target);

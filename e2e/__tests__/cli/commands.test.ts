@@ -109,6 +109,25 @@ test("macOS creation compiles one build and only the non-empty Embedded partitio
   );
 });
 
+test("smoke compiles one runner on web and only Embedded on macOS", async () => {
+  assert.deepEqual(
+    publicCommandSurface(await compile("web", ["--suite", "smoke"])),
+    {
+      build: expectedBuild("web"),
+      runners: [expectedRunner("web-chromium", "web.ts", [], "owned")],
+    },
+  );
+  assert.deepEqual(
+    publicCommandSurface(await compile("macos", ["--suite", "smoke"])),
+    {
+      build: expectedBuild("macos"),
+      runners: [
+        expectedRunner("macos-embedded", "macosEmbedded.ts", [], "owned"),
+      ],
+    },
+  );
+});
+
 test("orchestration metadata retains every ordered profile and pairs empty partitions with no command", async () => {
   const options = await parseE2ECliOptions("macos", ["--suite", "creation"]);
   const plan = compileE2EOrchestrationPlan(options, {
@@ -165,7 +184,7 @@ test("a forced Mac2 selection compiles exactly one eligible-scope runner", async
 test("spec and grep selections become safe WDIO argv entries", async () => {
   const plan = await compile("web", [
     "--spec",
-    "specs/editor/creation/create-shapes.e2e.ts",
+    "specs/editor/creation/create-frame.e2e.ts",
     "--grep",
     "selects with keyboard",
   ]);

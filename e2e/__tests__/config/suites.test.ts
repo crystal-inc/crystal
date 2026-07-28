@@ -25,26 +25,32 @@ import {
   MACOS_MAC2_PROFILE,
   WEB_CHROMIUM_PROFILE,
 } from "../../harness/core/runtime/automationProfile.ts";
-import {
-  MACOS_TARGET,
-  WEB_TARGET,
-} from "../../harness/core/runtime/target.ts";
+import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/runtime/target.ts";
 
-const ORDINARY_SPEC = "specs/editor/creation/create-shapes.e2e.ts";
+const ORDINARY_SPECS = [
+  "specs/editor/creation/create-ellipse.e2e.ts",
+  "specs/editor/creation/create-frame.e2e.ts",
+  "specs/editor/creation/create-polygon.e2e.ts",
+  "specs/editor/creation/create-rectangle.e2e.ts",
+  "specs/editor/creation/create-section.e2e.ts",
+  "specs/editor/creation/create-slice.e2e.ts",
+  "specs/editor/creation/create-star.e2e.ts",
+] as const;
+const FRAME_SPEC = "specs/editor/creation/create-frame.e2e.ts";
 const NATIVE_GATES = [
   "specs/editor/creation/native-pointer.delivery.gate.e2e.ts",
   "specs/editor/creation/native-pointer.gate.e2e.ts",
 ] as const;
-const ALL_PRODUCT_SPECS = [ORDINARY_SPEC, ...NATIVE_GATES] as const;
+const ALL_PRODUCT_SPECS = [...ORDINARY_SPECS, ...NATIVE_GATES] as const;
 
 function flattenEntries(entries: readonly (string | string[])[]): string[] {
   return entries.flatMap((entry) => (Array.isArray(entry) ? entry : [entry]));
 }
 
-test("the public taxonomy is exactly full -> editor -> creation", () => {
+test("the public taxonomy is exactly full -> editor -> creation -> smoke", () => {
   assert.deepEqual(PRIMARY_SUITE_NAMES, ["editor"]);
-  assert.deepEqual(COMPOSED_SUITE_NAMES, ["full", "creation"]);
-  assert.deepEqual(SUITE_NAMES, ["full", "editor", "creation"]);
+  assert.deepEqual(COMPOSED_SUITE_NAMES, ["full", "creation", "smoke"]);
+  assert.deepEqual(SUITE_NAMES, ["full", "editor", "creation", "smoke"]);
   assert.deepEqual(FULL_SUITE_MEMBERS, ["editor"]);
   assert.deepEqual(PRIMARY_SUITES.editor, {
     dir: "specs/editor",
@@ -69,13 +75,14 @@ test("ordinary creation is shared while native gates are explicit-only", () => {
   assert.deepEqual(Object.keys(SPEC_ELIGIBILITY), NATIVE_GATES);
 
   const web = wdioSuitesForTarget(WEB_TARGET, WEB_CHROMIUM_PROFILE);
-  for (const name of SUITE_NAMES) {
+  for (const name of ["full", "editor", "creation"] as const) {
     const patterns = flattenEntries(web[name] ?? []);
     assert.ok(patterns.some((pattern) => pattern.includes("specs/editor")));
     for (const gate of NATIVE_GATES) {
       assert.ok(patterns.includes(`!${e2eSpec(gate)}`), `${name}: ${gate}`);
     }
   }
+  assert.deepEqual(web.smoke, [[e2eSpec(FRAME_SPEC)]]);
 });
 
 test("native gates are target-compatible but Embedded-profile-only", () => {
@@ -107,11 +114,7 @@ test("suite pattern builder preserves future isolated/excluded grouping support"
       resolveSpec: e2eSpec,
     }),
     [
-      [
-        suiteGlob,
-        `!${e2eSpec(excluded)}`,
-        `!${e2eSpec(isolated)}`,
-      ],
+      [suiteGlob, `!${e2eSpec(excluded)}`, `!${e2eSpec(isolated)}`],
       e2eSpec(isolated),
     ],
   );

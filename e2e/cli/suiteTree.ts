@@ -26,7 +26,13 @@ export const SUITE_TREE = [
           {
             kind: "suite",
             name: "editor",
-            children: [{ kind: "suite", name: "creation" }],
+            children: [
+              {
+                kind: "suite",
+                name: "creation",
+                children: [{ kind: "suite", name: "smoke" }],
+              },
+            ],
           },
         ],
       },

@@ -14,12 +14,19 @@ const harnessRoot = fileURLToPath(
   new URL("../../../harness/", import.meta.url),
 );
 const configRoot = fileURLToPath(new URL("../../../config/", import.meta.url));
-const sharedSpec = fileURLToPath(
-  new URL(
-    "../../../specs/editor/creation/create-shapes.e2e.ts",
-    import.meta.url,
-  ),
+const creationRoot = fileURLToPath(
+  new URL("../../../specs/editor/creation/", import.meta.url),
 );
+const ordinaryCreationSources = [
+  "_runShapeCreationScenario.ts",
+  "create-ellipse.e2e.ts",
+  "create-frame.e2e.ts",
+  "create-polygon.e2e.ts",
+  "create-rectangle.e2e.ts",
+  "create-section.e2e.ts",
+  "create-slice.e2e.ts",
+  "create-star.e2e.ts",
+] as const;
 
 type AssertTrue<Value extends true> = Value;
 type Exact<Actual, Expected> =
@@ -94,16 +101,19 @@ test("general platform configuration cannot depend on editor harness code", asyn
   }
 });
 
-test("shared author spec contains no transport, raw selector, or product node id", async () => {
+test("shared creation author sources contain no transport, raw selector, or product node id", async () => {
   assert.deepEqual(AUTHOR_SURFACE_PROOF, [true, true, true, true, true]);
-  const source = await readFile(sharedSpec, "utf8");
+  for (const name of ordinaryCreationSources) {
+    const source = await readFile(`${creationRoot}${name}`, "utf8");
 
-  assert.doesNotMatch(source, /\bbrowser\s*\./);
-  assert.doesNotMatch(source, /\bcapabilit(?:y|ies)\b/i);
-  assert.doesNotMatch(
-    source,
-    /(?:aria\/|-ios predicate|data-node-id|nodeId|\$\$?\s*\()/,
-  );
+    assert.doesNotMatch(source, /\bbrowser\s*\./, name);
+    assert.doesNotMatch(source, /\bcapabilit(?:y|ies)\b/i, name);
+    assert.doesNotMatch(
+      source,
+      /(?:aria\/|-ios predicate|data-node-id|nodeId|\$\$?\s*\()/,
+      name,
+    );
+  }
 });
 
 test("visible position values accept only non-empty finite numbers", () => {

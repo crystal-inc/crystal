@@ -18,7 +18,15 @@ import {
   packagedMacosExecutablePath,
 } from "../../harness/core/runtime/target.ts";
 
-const ORDINARY_CREATION_SPEC = "specs/editor/creation/create-shapes.e2e.ts";
+const ORDINARY_CREATION_SPECS = [
+  "specs/editor/creation/create-ellipse.e2e.ts",
+  "specs/editor/creation/create-frame.e2e.ts",
+  "specs/editor/creation/create-polygon.e2e.ts",
+  "specs/editor/creation/create-rectangle.e2e.ts",
+  "specs/editor/creation/create-section.e2e.ts",
+  "specs/editor/creation/create-slice.e2e.ts",
+  "specs/editor/creation/create-star.e2e.ts",
+] as const;
 const DIAGNOSTIC_CREATION_SPECS = [
   "specs/editor/creation/native-pointer.delivery.gate.e2e.ts",
   "specs/editor/creation/native-pointer.gate.e2e.ts",
@@ -100,8 +108,10 @@ test("macOS embedded execution uses its eligible plan instead of one hardcoded c
   const selectedSpecs = flattenSpecEntries(config.specs ?? []);
 
   assert.deepEqual(config.specs, expectedSpecs);
-  assert.ok(selectedSpecs.includes(e2eSpec(ORDINARY_CREATION_SPEC)));
-  assert.equal(selectedSpecs.length, 1);
+  assert.deepEqual(
+    selectedSpecs,
+    ORDINARY_CREATION_SPECS.map((spec) => e2eSpec(spec)),
+  );
   assert.deepEqual(
     DIAGNOSTIC_CREATION_SPECS.filter((spec) =>
       selectedSpecs.includes(e2eSpec(spec)),
