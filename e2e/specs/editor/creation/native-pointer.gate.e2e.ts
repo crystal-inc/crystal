@@ -10,7 +10,7 @@ import {
 } from "../../../harness/core/lifecycle/reset.ts";
 import type { Point, Rect } from "../../../harness/core/input/input.ts";
 import { createHarness, type Harness } from "../../../harness/index.ts";
-import { expectedClickSquareSize } from "./creation.contracts.ts";
+import { expectedClickBoxSize } from "./creation.contracts.ts";
 
 interface ObservedPointerEvent {
   readonly type: "pointerdown" | "pointermove" | "pointerup";
@@ -374,15 +374,16 @@ describe("macOS embedded native pointer acceptance gate", function () {
     expectTrustedCapturedStream(observation, "click");
 
     await expectSingleSelectedNode(harness);
-    const expectedSize = expectedClickSquareSize(
+    const expectedSize = expectedClickBoxSize(
       {
         width: application.width,
         height: application.height,
       },
       1,
+      { width: 100, height: 100 },
     );
-    expect(await numericProperty(harness, "W")).toBe(expectedSize);
-    expect(await numericProperty(harness, "H")).toBe(expectedSize);
+    expect(await numericProperty(harness, "W")).toBe(expectedSize.width);
+    expect(await numericProperty(harness, "H")).toBe(expectedSize.height);
   });
 
   it("cheap-resets the same boot and creates one rectangle by trusted captured native drag", async () => {
