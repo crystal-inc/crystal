@@ -32,7 +32,7 @@ Other filenames are ordinary source files. The composition root chooses the host
 | --- | --- |
 | [apps/web](apps/web/README.md) | Browser composition root and browser-only host adapters. |
 | [apps/native](apps/native/README.md) | Tauri composition root for macOS and iOS. |
-| [apps/server](apps/server/README.md) | Independently deployed Fastify/oRPC server. |
+| [apps/server](apps/server/README.md) | Independently deployed Fastify/oRPC server. Lives in the private `glaze-server` submodule; `apps/server` is a symlink into `.private/glaze-server`. |
 
 ## Development
 
