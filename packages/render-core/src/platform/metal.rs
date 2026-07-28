@@ -152,11 +152,15 @@ unsafe impl Send for SendLayer {}
 /// presents that drawable. This is the exact target the Tauri shell reuses in
 /// Phase 3.
 ///
-/// DRAWABLE SIZE is driven ENTIRELY on the render thread by the caller's `resize`
+/// DRAWABLE SIZE is normally driven on the render thread by the caller's `resize`
 /// closure (it calls `setDrawableSize` synchronously with rebuilding the screen
-/// surface to the same size). So `begin_frame`'s `swap_screen` always sees a
-/// drawable whose size matches the current screen — there is no cross-thread size
-/// race (the main thread never calls `setDrawableSize` while the loop runs).
+/// surface to the same size).
+///
+/// It is NOT render-thread-exclusive, though: `CAMetalLayer` re-derives
+/// `drawableSize` from its own `bounds`, so a main-thread geometry change (a host
+/// pinning the layer to a window being resized) resizes the drawable without
+/// going through `resize`. `begin_frame` therefore cannot assume the drawable
+/// matches the screen surface, and refuses to present one that does not.
 pub struct LayerTarget {
     layer: SendLayer,
     queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
@@ -227,6 +231,15 @@ impl crate::native_api::FrameTarget for LayerTarget {
             self.debug_assert_device_parity();
             let size = self.layer.0.drawableSize();
             let (w, h) = (size.width as i32, size.height as i32);
+            // Never present a drawable nothing will draw into. `swap_screen` is
+            // same-size only: on a mismatch it keeps the OLD screen surface, the
+            // frame renders into that, and `end_frame` would present this
+            // never-drawn one — a transparent frame, i.e. a see-through hole in
+            // the canvas. Dropping it takes the established skipped-frame path;
+            // the scene stays dirty and CA keeps showing the last drawable.
+            if state.screen_size() != (w, h) {
+                return false;
+            }
             let Some(surface) = wrap_drawable(ctx, &drawable, w, h) else {
                 return false; // wrap failed — drop the drawable, skip this frame.
             };

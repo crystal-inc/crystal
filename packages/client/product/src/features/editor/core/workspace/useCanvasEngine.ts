@@ -37,7 +37,7 @@ import {
   type CanvasEngineResetPort,
 } from '@/features/editor/core/engine/currentCanvasEngine';
 import { setActiveExportChannel } from '@/features/editor/core/engine/activeExportChannel';
-import { wireCanvasRect } from '@/features/editor/core/engine/hosts/wireCanvasRect';
+import { wireCanvasActive } from '@/features/editor/core/engine/hosts/wireCanvasActive';
 import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/engine/renderCore/loadRenderCore';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
@@ -116,9 +116,9 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
     // The native (Tauri IPC) render-core host — torn down on unmount / fatal.
     // Null on the WASM path.
     let nativeHost: NativeRenderCoreHost | null = null;
-    // Disconnects the native canvas-rect ResizeObserver (set_canvas_rect wiring).
+    // Hides the native canvas layer again (set_canvas_active wiring).
     // Null on the WASM path.
-    let nativeCanvasRectDispose: (() => void) | null = null;
+    let nativeCanvasActiveDispose: (() => void) | null = null;
     // The canvas render-core uses (the WASM path owns a WebGL surface on it; the
     // native path uses it only for input sizing / geometry — no GL). Removed on
     // unmount / fatal.
@@ -226,8 +226,8 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
       engine = null;
       renderCore?.teardown();
       renderCore = null;
-      nativeCanvasRectDispose?.();
-      nativeCanvasRectDispose = null;
+      nativeCanvasActiveDispose?.();
+      nativeCanvasActiveDispose = null;
       nativeHost?.teardown();
       nativeHost = null;
       glCanvas?.remove();
@@ -339,7 +339,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
      * `createRenderCoreEngine` still needs a DOM canvas for input sizing +
      * ResizeObserver geometry. So we create the SAME element the WASM path does,
      * MINUS `loadRenderCore`'s GL acquisition; it stays visually transparent, and
-     * the native layer geometry is wired through the host's `setCanvasRect`.
+     * the native layer spans the window; the host only marks it active.
      * If the Tauri host can't be constructed (IPC absent), its init throws, or the
      * host dies mid-session (`onHostDead`), we surface the typed fatal state —
      * there is no fallback rung to descend to.
@@ -380,9 +380,9 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
         // async ExportChannel over the Tauri `export_node` IPC, so PNG/JPG export
         // works on native too.
         setActiveExportChannel(renderEngine.getExportChannel());
-        // Align the native Metal layer to the webview canvas: push its CSS rect +
-        // dpr once now and on every layout change (set_canvas_rect).
-        nativeCanvasRectDispose = wireCanvasRect(host, canvas);
+        // The native Metal layer spans the window and the OS keeps it sized, so
+        // the product reports no geometry — only that a canvas is mounted.
+        nativeCanvasActiveDispose = wireCanvasActive(host);
         if (import.meta.env.DEV) {
           // No `setDevSamplePixel` on native: the eyedropper read-back is async
           // (IPC), while the dev sampler hook is synchronous.

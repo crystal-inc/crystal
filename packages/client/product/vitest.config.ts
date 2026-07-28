@@ -54,6 +54,7 @@ export default defineConfig({
             'fake-indexeddb/auto',
             './__tests__/_setup/localStorage.ts',
             './__tests__/_setup/clientHost.ts',
+            './__tests__/_setup/resizeObserver.ts',
           ],
         },
       },
