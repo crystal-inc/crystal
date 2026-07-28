@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
@@ -61,6 +61,14 @@ function workspace(id: string, location: WorkspaceLocation): Workspace {
     updatedAt: 10,
     trashedAt: null,
   };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((nextResolve) => {
+    resolve = nextResolve;
+  });
+  return { promise, resolve };
 }
 
 function renderDrafts(catalog: WorkspaceCatalog) {
@@ -267,5 +275,128 @@ describe('Draft collection actions', () => {
     view.unmount();
 
     expect(dispose).toHaveBeenCalledOnce();
+  });
+
+  it('disposes a web-import result that resolves after Drafts unmounts without navigating', async () => {
+    const user = userEvent.setup();
+    const fake = createFakeWorkspaceCatalog();
+    const dispose = vi.fn();
+    const importResult = deferred<{
+      workspaceId: string;
+      warnings: string[];
+      dispose: () => void;
+    }>();
+    mocks.importWebPage.mockReturnValue(importResult.promise);
+    const view = renderDrafts(fake.catalog);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Import from web' }),
+    );
+    await user.type(
+      screen.getByRole('textbox', { name: 'Website URL' }),
+      'glaze.dev',
+    );
+    await user.click(screen.getByRole('button', { name: 'Import' }));
+    await waitFor(() => expect(mocks.importWebPage).toHaveBeenCalledOnce());
+
+    view.unmount();
+    importResult.resolve({
+      workspaceId: 'deferred-web-id',
+      warnings: ['A fixed element was flattened.'],
+      dispose,
+    });
+
+    await waitFor(() => expect(dispose).toHaveBeenCalledOnce());
+    expect(editorScreen).not.toHaveBeenCalled();
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('disposes a dismissed web-import handoff once and does not dispose it again on unmount', async () => {
+    const user = userEvent.setup();
+    const fake = createFakeWorkspaceCatalog();
+    const dispose = vi.fn();
+    mocks.importWebPage.mockResolvedValue({
+      workspaceId: 'dismissed-web-id',
+      warnings: ['A fixed element was flattened.'],
+      dispose,
+    });
+    const view = renderDrafts(fake.catalog);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Import from web' }),
+    );
+    await user.type(
+      screen.getByRole('textbox', { name: 'Website URL' }),
+      'glaze.dev',
+    );
+    await user.click(screen.getByRole('button', { name: 'Import' }));
+    expect(await screen.findByRole('status')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(dispose).toHaveBeenCalledOnce();
+
+    view.unmount();
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(editorScreen).not.toHaveBeenCalled();
+  });
+
+  it('disposes a stale concurrent web-import result without replacing the latest handoff', async () => {
+    const user = userEvent.setup();
+    const fake = createFakeWorkspaceCatalog();
+    const firstDispose = vi.fn();
+    const secondDispose = vi.fn();
+    const firstImport = deferred<{
+      workspaceId: string;
+      warnings: string[];
+      dispose: () => void;
+    }>();
+    const secondImport = deferred<{
+      workspaceId: string;
+      warnings: string[];
+      dispose: () => void;
+    }>();
+    mocks.importWebPage
+      .mockReturnValueOnce(firstImport.promise)
+      .mockReturnValueOnce(secondImport.promise);
+    const view = renderDrafts(fake.catalog);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Import from web' }),
+    );
+    const input = screen.getByRole('textbox', { name: 'Website URL' });
+    await user.type(input, 'glaze.dev');
+    act(() => {
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+      );
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+      );
+    });
+    await waitFor(() => expect(mocks.importWebPage).toHaveBeenCalledTimes(2));
+
+    secondImport.resolve({
+      workspaceId: 'latest-web-id',
+      warnings: ['Latest import warning.'],
+      dispose: secondDispose,
+    });
+    expect((await screen.findByRole('status')).textContent).toContain(
+      'Latest import warning.',
+    );
+
+    firstImport.resolve({
+      workspaceId: 'stale-web-id',
+      warnings: ['Stale import warning.'],
+      dispose: firstDispose,
+    });
+    await waitFor(() => expect(firstDispose).toHaveBeenCalledOnce());
+    expect(screen.getByRole('status').textContent).not.toContain(
+      'Stale import warning.',
+    );
+
+    view.unmount();
+    expect(firstDispose).toHaveBeenCalledOnce();
+    expect(secondDispose).toHaveBeenCalledOnce();
+    expect(editorScreen).not.toHaveBeenCalled();
   });
 });
