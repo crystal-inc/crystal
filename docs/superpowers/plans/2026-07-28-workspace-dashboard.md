@@ -227,7 +227,7 @@ git commit -m "refactor(product): move panel primitives to shared"
 - Test: `packages/client/product/__tests__/shared/app-shell/AppShell.dom.test.tsx`
 - Test: `packages/client/product/__tests__/shared/app-shell/metrics.test.ts`
 
-- [ ] **Step 1: Write failing geometry and composition tests**
+- [x] **Step 1: Write failing geometry and composition tests**
 
 Cover:
 
@@ -238,7 +238,7 @@ Cover:
 - TitlebarControls calls `toggleLeft`, host `back`, and host `forward`.
 - Base metrics equal the existing editor metrics.
 
-- [ ] **Step 2: Run tests and verify failure**
+- [x] **Step 2: Run tests and verify failure**
 
 ```bash
 pnpm --filter @repo/product test -- --project dom __tests__/shared/app-shell
@@ -246,7 +246,7 @@ pnpm --filter @repo/product test -- --project dom __tests__/shared/app-shell
 
 Expected: FAIL because AppShell does not exist.
 
-- [ ] **Step 3: Define the injected context**
+- [x] **Step 3: Define the injected context**
 
 ```ts
 interface AppShellContextValue {
@@ -264,11 +264,11 @@ interface AppShellContextValue {
 
 Provider only provides the value. Controllers/compositions own persistence.
 
-- [ ] **Step 4: Implement explicit structural components**
+- [x] **Step 4: Implement explicit structural components**
 
 Do not add `overlay`, `pushContent`, `editor`, or `showZoom` booleans. `RightTrack` and `RightOverlay` are separate components. All content enters through `children`.
 
-- [ ] **Step 5: Add dashboard-scoped persistence**
+- [x] **Step 5: Add dashboard-scoped persistence**
 
 Keys:
 
@@ -282,7 +282,7 @@ export const APP_SHELL_STORAGE_KEYS = {
 
 Use prefix `app-shell:`. Do not reuse editor collapse keys.
 
-- [ ] **Step 6: Run focused tests and typecheck**
+- [x] **Step 6: Run focused tests and typecheck**
 
 ```bash
 pnpm --filter @repo/product test -- --project dom __tests__/shared/app-shell
@@ -291,7 +291,7 @@ pnpm --filter @repo/product check-types
 
 Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add packages/client/product/src/shared/app-shell packages/client/product/__tests__/shared/app-shell
