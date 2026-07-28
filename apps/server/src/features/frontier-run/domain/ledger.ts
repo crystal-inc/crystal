@@ -1,4 +1,4 @@
-import type { FrontierRunLedgerV1 } from '@repo/api-contracts'
+import type { FrontierRunLedgerV1 } from '../../../contracts/frontier-run'
 import { CostBudgetExceededError } from './frontier-run.errors'
 import { addMicros, microsToUsd, subMicros, usdToMicros } from './money'
 

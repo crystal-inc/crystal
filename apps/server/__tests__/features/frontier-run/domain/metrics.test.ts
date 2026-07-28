@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { FrontierRunProjectionV1 } from '@repo/api-contracts'
+import type { FrontierRunProjectionV1 } from '@/contracts/frontier-run'
 import {
   branchOutcomeDenominators,
   summarizeRunCost,

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type {
   FrontierPaidBranchV1,
   FrontierRunProjectionV1,
-} from '@repo/api-contracts'
+} from '@/contracts/frontier-run'
 import { TerminalStateNotAllowedError } from '@/features/frontier-run/domain/frontier-run.errors'
 import {
   assertAggregateTerminalAllowed,

@@ -1,4 +1,4 @@
-import type { FrontierRunProjectionV1 } from '@repo/api-contracts'
+import type { FrontierRunProjectionV1 } from '../../../../contracts/frontier-run'
 import type { FrontierRunEventV1 } from '../events'
 
 export interface AppendRunEventsInput {

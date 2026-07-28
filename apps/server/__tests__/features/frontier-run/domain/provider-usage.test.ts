@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CandidateUsageSchema } from '@repo/api-contracts'
+import { CandidateUsageSchema } from '@/contracts/frontier-run'
 import { toCandidateUsage } from '@/features/frontier-run/domain/provider-usage'
 
 describe('toCandidateUsage', () => {

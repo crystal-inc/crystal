@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { OwnerScopedArtifactRefV1 } from '@repo/api-contracts'
+import type { OwnerScopedArtifactRefV1 } from '@/contracts/frontier-run'
 import { ArtifactAccessDeniedError } from '@/features/frontier-run/domain/frontier-run.errors'
 import { assertArtifactReadable } from '@/features/frontier-run/domain/artifact-access'
 

@@ -1,7 +1,7 @@
 import { asValue, createContainer, type AwilixContainer } from 'awilix'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { FastifyInstance } from 'fastify'
-import type { FrontierRunProjectionV1 } from '@repo/api-contracts'
+import type { FrontierRunProjectionV1 } from '@/contracts/frontier-run'
 import { createServer } from '@/platform/http/server'
 import { buildRpcRouter } from '@/main/router'
 import { createLogger } from '@/shared/observability/logger'

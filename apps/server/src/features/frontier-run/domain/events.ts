@@ -4,7 +4,7 @@ import type {
   FrontierOutcomeReasonV1,
   FrontierPaidBranchV1,
   OwnerScopedArtifactRefV1,
-} from '@repo/api-contracts'
+} from '../../../contracts/frontier-run'
 
 /**
  * The append-only event stream behind a frontier run (§10.8:2025–2026). The projection is a pure

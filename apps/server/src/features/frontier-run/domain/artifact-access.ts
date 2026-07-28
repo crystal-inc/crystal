@@ -1,7 +1,7 @@
 import type {
   FrontierArtifactKindV1,
   OwnerScopedArtifactRefV1,
-} from '@repo/api-contracts'
+} from '../../../contracts/frontier-run'
 import { ArtifactAccessDeniedError } from './frontier-run.errors'
 
 export interface AuthenticatedPrincipal {

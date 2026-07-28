@@ -1,7 +1,7 @@
 import {
   isKnownTerminalBranchState,
   type FrontierRunProjectionV1,
-} from '@repo/api-contracts'
+} from '../../../contracts/frontier-run'
 import { usdToMicros } from './money'
 
 export interface RunCostSummary {

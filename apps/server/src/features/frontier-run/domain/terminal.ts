@@ -2,7 +2,7 @@ import {
   isKnownTerminalBranchState,
   type FrontierRunProjectionV1,
   type TerminalRunStateKindV1,
-} from '@repo/api-contracts'
+} from '../../../contracts/frontier-run'
 import { TerminalStateNotAllowedError } from './frontier-run.errors'
 import { isLedgerDrained } from './ledger'
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CandidateUsageSchema } from '../../src/frontier-run/usage'
+import { CandidateUsageSchema } from '@/contracts/frontier-run/usage'
 
 const base = {
   branchIds: ['b1'],

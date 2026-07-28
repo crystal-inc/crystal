@@ -3,7 +3,7 @@ import {
   FRONTIER_ARTIFACT_KINDS,
   OwnerScopedArtifactRefSchema,
   ownerScopedArtifactRefSchema,
-} from '../../src/frontier-run/artifact-ref'
+} from '@/contracts/frontier-run/artifact-ref'
 
 const validRef = {
   tenantId: 't1',

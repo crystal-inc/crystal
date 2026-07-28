@@ -1,4 +1,4 @@
-import type { CandidateUsageV1 } from '@repo/api-contracts'
+import type { CandidateUsageV1 } from '../../../contracts/frontier-run'
 import type { PricedUsage } from '../../../shared/provider/priced-usage'
 
 /**

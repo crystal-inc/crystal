@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   FRONTIER_OUTCOME_REASONS,
   FrontierRunStateSchema,
-} from '../../src/frontier-run/run-state'
+} from '@/contracts/frontier-run/run-state'
 
 const planRef = {
   tenantId: 't1',

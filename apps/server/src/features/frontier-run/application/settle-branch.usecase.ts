@@ -3,7 +3,7 @@ import type {
   FrontierOutcomeReasonV1,
   FrontierRunProjectionV1,
   OwnerScopedArtifactRefV1,
-} from '@repo/api-contracts'
+} from '../../../contracts/frontier-run'
 import {
   RunNotFoundError,
   UnknownOutcomeUnresolvedError,

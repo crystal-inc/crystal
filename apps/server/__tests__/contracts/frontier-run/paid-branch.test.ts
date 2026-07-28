@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { FrontierPaidBranchSchema } from '../../src/frontier-run/paid-branch'
-import { FrontierRunLedgerSchema } from '../../src/frontier-run/ledger'
+import { FrontierPaidBranchSchema } from '@/contracts/frontier-run/paid-branch'
+import { FrontierRunLedgerSchema } from '@/contracts/frontier-run/ledger'
 
 const contextRef = {
   tenantId: 't1',

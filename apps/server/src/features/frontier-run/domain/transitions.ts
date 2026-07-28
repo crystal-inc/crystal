@@ -1,4 +1,4 @@
-import type { FrontierRunStateKindV1 } from '@repo/api-contracts'
+import type { FrontierRunStateKindV1 } from '../../../contracts/frontier-run'
 import { InvalidRunTransitionError } from './frontier-run.errors'
 
 /**

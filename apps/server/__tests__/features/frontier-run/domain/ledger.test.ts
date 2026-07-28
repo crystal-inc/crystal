@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { FrontierRunLedgerV1 } from '@repo/api-contracts'
+import type { FrontierRunLedgerV1 } from '@/contracts/frontier-run'
 import { CostBudgetExceededError } from '@/features/frontier-run/domain/frontier-run.errors'
 import {
   isLedgerDrained,

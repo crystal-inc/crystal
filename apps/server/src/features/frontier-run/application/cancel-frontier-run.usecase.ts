@@ -2,7 +2,7 @@ import type { Logger } from 'pino'
 import {
   isTerminalRunStateKind,
   type FrontierRunProjectionV1,
-} from '@repo/api-contracts'
+} from '../../../contracts/frontier-run'
 import { RunNotFoundError } from '../domain/frontier-run.errors'
 import type { ClockPort } from '../domain/ports/clock.port'
 import type { RunEventStorePort } from '../domain/ports/run-event-store.port'

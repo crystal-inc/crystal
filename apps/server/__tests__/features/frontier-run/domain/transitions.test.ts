@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { FrontierRunStateKindV1 } from '@repo/api-contracts'
+import type { FrontierRunStateKindV1 } from '@/contracts/frontier-run'
 import { InvalidRunTransitionError } from '@/features/frontier-run/domain/frontier-run.errors'
 import {
   ALLOWED_RUN_TRANSITIONS,

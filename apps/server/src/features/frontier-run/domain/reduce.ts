@@ -1,7 +1,7 @@
 import type {
   FrontierPaidBranchV1,
   FrontierRunProjectionV1,
-} from '@repo/api-contracts'
+} from '../../../contracts/frontier-run'
 import type { FrontierRunEventV1 } from './events'
 import { hashEventChain } from './events'
 import { InvalidRunTransitionError } from './frontier-run.errors'

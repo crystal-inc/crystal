@@ -2,7 +2,7 @@ import type { Logger } from 'pino'
 import type {
   FrontierRunProjectionV1,
   OwnerScopedArtifactRefV1,
-} from '@repo/api-contracts'
+} from '../../../contracts/frontier-run'
 import type { ClockPort } from '../domain/ports/clock.port'
 import type { RunEventStorePort } from '../domain/ports/run-event-store.port'
 import { appendToRun } from './append-to-run'

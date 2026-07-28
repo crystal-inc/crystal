@@ -1,6 +1,6 @@
 import type { AwilixContainer } from 'awilix'
 import { implement } from '@orpc/server'
-import { apiContract } from '@repo/api-contracts'
+import { frontierRunContract } from '../../../../contracts/frontier-run'
 import { withOrpcErrorMapping } from '../../../../platform/http/orpcError'
 import type { CancelFrontierRunUseCase } from '../../application/cancel-frontier-run.usecase'
 import type { ReadArtifactUseCase } from '../../application/read-artifact.usecase'
@@ -18,7 +18,7 @@ export interface FrontierRunRouterContext {
   principal?: AuthenticatedPrincipal
 }
 
-const os = implement(apiContract.frontierRun).$context<FrontierRunRouterContext>()
+const os = implement(frontierRunContract).$context<FrontierRunRouterContext>()
 
 /**
  * Read the authenticated principal, or DENY.

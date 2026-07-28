@@ -1,4 +1,4 @@
-import type { FrontierRunProjectionV1 } from '@repo/api-contracts'
+import type { FrontierRunProjectionV1 } from '../../../contracts/frontier-run'
 import { RunNotFoundError } from '../domain/frontier-run.errors'
 import { appendToRun } from './append-to-run'
 import type { PaidBranchDeps } from './reserve-branch.usecase'

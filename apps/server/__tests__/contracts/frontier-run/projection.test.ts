@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FrontierRunProjectionSchema } from '../../src/frontier-run/projection'
+import { FrontierRunProjectionSchema } from '@/contracts/frontier-run/projection'
 
 const ref = (artifactId: string, kind: string) => ({
   tenantId: 't1',
