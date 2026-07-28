@@ -22,6 +22,39 @@ export class Persistence {
     await this.provider.whenSynced;
   }
 
+  /**
+   * Atomically reads or initializes a value in y-indexeddb's existing custom
+   * store. Readwrite transactions against the same key serialize across tabs,
+   * so only the transaction that observes an absent value invokes `create`.
+   */
+  async getOrCreateCustomValue<T>(key: string, create: () => T): Promise<T> {
+    const db = await this.provider._db;
+    return new Promise<T>((resolve, reject) => {
+      const transaction = db.transaction('custom', 'readwrite');
+      const store = transaction.objectStore('custom');
+      const request = store.get(key);
+      let value: T;
+
+      request.onsuccess = () => {
+        try {
+          if (request.result === undefined) {
+            value = create();
+            store.put(value, key);
+          } else {
+            value = request.result as T;
+          }
+        } catch (error) {
+          transaction.abort();
+          reject(error);
+        }
+      };
+      request.onerror = () => reject(request.error);
+      transaction.oncomplete = () => resolve(value);
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+    });
+  }
+
   async destroy(): Promise<void> {
     if (this.destroyed) return;
     this.destroyed = true;

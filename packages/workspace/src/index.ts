@@ -47,6 +47,11 @@ export type {
 } from './catalog';
 
 export {
+  createLocalWorkspaceCatalog,
+  type LocalWorkspaceCatalogOptions,
+} from './catalog';
+
+export {
   WorkspaceDoc,
   type WorkspaceDocOptions,
 } from './doc/WorkspaceDoc';
