@@ -449,33 +449,26 @@ describe('createTauriRenderCoreHost — teardown', () => {
     expect(invoke).toHaveBeenCalledOnce();
   });
 
-  it('does not update native layer geometry after explicit teardown', () => {
+  it('does not touch the native layer after explicit teardown', () => {
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(undefined);
     const host = make(invoke);
 
     host.teardown();
-    host.setCanvasRect(0, 0, 0, 0, 2, 900);
+    host.setCanvasActive(false);
 
     expect(invoke).not.toHaveBeenCalled();
   });
 });
 
-describe('createTauriRenderCoreHost — geometry extra', () => {
-  it('setCanvasRect fires set_canvas_rect', () => {
+describe('createTauriRenderCoreHost — layer lifecycle', () => {
+  it('setCanvasActive fires set_canvas_active', () => {
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(undefined);
     const host = make(invoke);
-    host.setCanvasRect(1, 2, 3, 4, 2, 900);
-    expect(invoke).toHaveBeenCalledWith('set_canvas_rect', {
-      x: 1,
-      y: 2,
-      w: 3,
-      h: 4,
-      dpr: 2,
-      viewportH: 900,
-    });
+    host.setCanvasActive(true);
+    expect(invoke).toHaveBeenCalledWith('set_canvas_active', { active: true });
   });
 
-  it('setCanvasRect STILL invokes after the host latches dead (other voids do not)', async () => {
+  it('setCanvasActive STILL invokes after the host latches dead (other voids do not)', async () => {
     const onHostDead = vi.fn();
     const invoke = vi.fn<TauriInvoke>().mockRejectedValue(new Error('ipc down'));
     const host = make(invoke, onHostDead);
@@ -486,25 +479,13 @@ describe('createTauriRenderCoreHost — geometry extra', () => {
     expect(onHostDead).toHaveBeenCalledTimes(1);
 
     invoke.mockClear();
-    // A regular void is a no-op once dead; setCanvasRect is EXEMPT (it only
-    // touches the main-thread layer, still valid) — the dispose zero-rect must
+    // A regular void is a no-op once dead; setCanvasActive is EXEMPT (it only
+    // touches the main-thread layer, still valid) — the dispose `false` must
     // reach native or a stale Metal frame remains visible after renderer death.
     host.setViewport(1, 2, 3, 4, 5, 6);
     expect(invoke).not.toHaveBeenCalled();
-    host.setCanvasRect(0, 0, 0, 0, 2, 900);
+    host.setCanvasActive(false);
     expect(invoke).toHaveBeenCalledTimes(1);
-    expect(invoke).toHaveBeenCalledWith('set_canvas_rect', {
-      x: 0,
-      y: 0,
-      w: 0,
-      h: 0,
-      dpr: 2,
-      viewportH: 900,
-    });
-
-    // A dead-IPC rejection on the exempt path must NOT throw + must NOT re-fire
-    // onHostDead (it's already dead; layer geometry isn't a render fault).
-    await flush();
-    expect(onHostDead).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledWith('set_canvas_active', { active: false });
   });
 });

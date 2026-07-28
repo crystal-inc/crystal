@@ -37,6 +37,40 @@ pub(crate) struct AppState {
     pub(crate) toolbar_glass: Mutex<platform::macos::toolbar_glass::ToolbarGlassState>,
 }
 
+/// Rebuild the render-core surface to the canvas layer's current size.
+///
+/// Runs on the MAIN thread. `resize_surface` is a request/reply that rebuilds the
+/// drawable plus the screen surface and renders; the blocking hop is deliberate,
+/// since a native app draws synchronously with its own resize.
+///
+/// Locks are taken one at a time so a resize never contends with a command
+/// holding the other.
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+fn sync_canvas_surface(app: &tauri::AppHandle, scale: Option<f64>) {
+    let state = app.state::<AppState>();
+
+    let size = {
+        let guard = state.main_layer.lock().unwrap_or_else(|e| e.into_inner());
+        guard.as_ref().and_then(|layer| {
+            // Keep density current: the device size below is `bounds ×
+            // contentsScale`, and the web side derives the same size from
+            // `devicePixelRatio`. A stale scale (window moved to a display of
+            // another density) makes the two disagree, and both push
+            // `resize_surface`.
+            if let Some(scale) = scale {
+                platform::apple::layer::set_layer_scale(&layer.0, scale);
+            }
+            platform::apple::layer::canvas_device_size(&layer.0)
+        })
+    };
+    let Some((width, height)) = size else { return };
+
+    let host = state.host.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(host) = host.as_ref() {
+        let _ = host.resize_surface(width, height);
+    }
+}
+
 /// Desktop / mobile entry point invoked by `main.rs`.
 ///
 /// ## iOS lifecycle (backgrounding)
@@ -135,6 +169,23 @@ pub fn run() {
             }
             Ok(())
         })
+        .on_window_event(|_window, _event| {
+            // Drive the surface from the OS resize, not the webview: WKWebView
+            // withholds `resize` from page JS until the gesture ends, so a
+            // JS-driven rebuild leaves the whole drag on a stale drawable.
+            // `windowDidResize:` fires DURING it, by which point the autoresizing
+            // mask has already grown the layer.
+            //
+            // `ScaleFactorChanged` rides along — a density change resizes the
+            // framebuffer without moving a single point coordinate.
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            if matches!(
+                _event,
+                tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. }
+            ) {
+                sync_canvas_surface(_window.app_handle(), _window.scale_factor().ok());
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             commands::apply_deltas,
             commands::set_chrome,
@@ -156,7 +207,7 @@ pub fn run() {
             commands::sample_pixels,
             commands::export_node,
             commands::export_node_pdf,
-            commands::set_canvas_rect,
+            commands::set_canvas_active,
             commands::set_toolbar_glass_rects,
             commands::host_platform,
             plugin_artifact_store::plugin_artifact_store_list,

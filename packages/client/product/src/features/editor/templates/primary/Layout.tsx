@@ -124,6 +124,17 @@ function PrimaryEditorBody() {
   return (
     <Editor.Provider>
       <Editor.Shell>
+        {/*
+          One full-window renderer layer under the whole shell, not a box sized to
+          the gap between the panels — the docked panels are opaque, so the inset
+          rounded canvas is `CanvasShellFrame`'s chrome painted over a full-bleed
+          surface. That keeps the surface origin at the window origin, which is
+          what lets the native Metal layer pin itself to the webview instead of
+          chasing a rect only the webview can measure (and only reports late).
+        */}
+        <div className='absolute inset-0 z-0'>
+          <Editor.Canvas />
+        </div>
         {collapsed && <WorkspacePill />}
         <Editor.Content>
           {!collapsed && (
@@ -152,9 +163,7 @@ function PrimaryEditorBody() {
               <ModeSwitcher />
               <TopBarResources />
             </Editor.TopBar>
-            <CanvasShellFrame insetLeft={collapsed}>
-              <Editor.Canvas />
-            </CanvasShellFrame>
+            <CanvasShellFrame insetLeft={collapsed} />
           </div>
           {(!collapsed || inspectorVisible) && (
             <Panel.Provider

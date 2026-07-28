@@ -141,6 +141,14 @@ impl RenderState {
     /// but release builds must NOT render into a mismatched target — the swap is
     /// SKIPPED (old surface kept) with a one-shot `eprintln`, so a stray same-frame
     /// resize can never silently blit into the wrong dimensions.
+    /// The on-screen surface's current pixel dimensions. On-screen drivers
+    /// compare this against the drawable they are about to wrap: one that no
+    /// longer matches must not be presented, since nothing will have drawn into
+    /// it (see `swap_screen`).
+    pub fn screen_size(&self) -> (i32, i32) {
+        (self.screen.width(), self.screen.height())
+    }
+
     pub fn swap_screen(&mut self, screen: Surface) {
         let old = (self.screen.width(), self.screen.height());
         let new = (screen.width(), screen.height());
