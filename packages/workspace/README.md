@@ -1,6 +1,6 @@
 # @repo/workspace
 
-Orchestration layer around `@repo/engine`. Composes the domain model into a concrete, openable workspace: a Y.Doc with pages, variables, undo history, IndexedDB persistence, cross-page indexes, and the workspace-picker's index of all workspaces.
+Orchestration layer around `@repo/engine`. Composes the domain model into concrete workspace documents and the product workspace catalog: Y.Docs with pages, variables, undo history, IndexedDB persistence, and cross-page indexes.
 
 **Dependencies:** `@repo/engine` (SceneGraph, VariableStore, CRDT plumbing), `@repo/shared` (ref-counted pool), `yjs`, `y-indexeddb`.
 
@@ -21,8 +21,7 @@ src/
 │
 ├── doc/                      — top-level composition (3 classes)
 │   ├── WorkspaceDoc.ts       — one open workspace (owns Y.Doc + everything below)
-│   ├── WorkspacePage.ts      — per-page wrapper (owns one SceneGraph)
-│   └── WorkspaceIndex.ts     — separate Y.Doc listing all workspaces
+│   └── WorkspacePage.ts      — per-page wrapper (owns one SceneGraph)
 │
 ├── indexes/                  — cross-page lookup indexes, kept in sync via NodeLifecycleHooks
 │   ├── ValueSourceIndex.ts   — referenced source path → BoundNodeRef[]
@@ -37,7 +36,7 @@ src/
 │   ├── types.ts              — Operation discriminated union, OperationResult<T>, 16 *Input shapes (InsertNodeInput, MoveNodeInput, WrapInContainerInput, …)
 │   ├── applyOpToLocalScene.ts — preview interpreter (Operation → LocalScene ghosts), consumed by apps/web preview consumer
 │   ├── insertNodeForest.ts   — insertNodeForest(doc, pageId, nodes, { label, parentId? }): one doc.atomic → batchUpdate → parents-first addNode → maybeCleanupNode sweep = a forest of pre-built nodes inserted as ONE undo. The shared "bulk import" insert step; both importers (web-import + .fig) route through it (callers sort to parents-first first).
-│   └── createImportedWorkspace.ts — createImportedWorkspace({ workspaceName }, populate): the shared "import → NEW workspace" orchestration. Owns the parts every bulk importer repeats — id generation, the pooled WorkspaceDoc.open, and the handle LIFECYCLE — and takes a `populate(doc)` callback for the feature-specific insert (web: one page; .fig: many pages, one outer atomic). Returns just `{ workspaceId }`. After populate it RELEASES the import's pool handle fire-and-forget (`void doc.destroy()`), so the editor's navigation re-open coalesces onto the warm instance (or reloads from IDB) instead of the import pinning the doc + its IDB provider for the session — NOT awaited, since awaiting would block on the teardown-defer and tear the doc down before the re-open could coalesce.
+│   └── createImportedWorkspace.ts — createImportedWorkspace({ workspaceId, workspaceName, register }, populate): the shared "import → NEW workspace" document orchestration. The product application supplies the canonical ID and metadata callback; this helper owns the pooled WorkspaceDoc open, populate-before-register transaction boundary, failure cleanup, and warm handoff lifecycle. Successful imports hold their document until editor bootstrap claims the handoff (or the safety net expires), so the pool refcount never drops to zero during navigation.
 │
 ├── undo/Undo.ts              — Y.UndoManager wrapper with labeled stack items
 └── persistence/Persistence.ts — y-indexeddb wrapper with StrictMode safety
@@ -66,18 +65,18 @@ A cold doc gets a default `Page 1` plus a default lowercase `global` variable se
 
 Barrel exports from `./src/index.ts`:
 
-| Export | Purpose |
-|--------|---------|
-| `WorkspaceDoc`, `WorkspaceDocOptions` | top-level composition |
-| `workspaceDbName(id)` | canonical IDB database name — `designer-workspace-${id}` |
-| `WorkspacePage` | per-page wrapper |
-| `ValueSourceIndex`, `BoundNodeRef` | reverse index: referenced source path → nodes |
-| `ComponentRegistry` | componentSet nodes per page |
-| `Undo`, `UNDO_STACK_LIMIT`, `UndoEvent`, `UndoEventHandler`, `UndoEventType`, `UndoStackItem` | undo manager |
-| `AtomicError` | thrown by `doc.atomic` on rollback |
-| `atomicWithStackItemMeta(doc, label, patchMeta, fn)` | atomic + caller-controlled stack-item meta patch (see Undo §) |
-| `Persistence` | y-indexeddb wrapper |
-| `createWorkspaceIndex`, `WorkspaceIndex`, `WorkspaceIndexEntry` | cross-workspace listing |
+| Export                                                                                        | Purpose                                                       |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `WorkspaceDoc`, `WorkspaceDocOptions`                                                         | top-level composition                                         |
+| `workspaceDbName(id)`                                                                         | canonical IDB database name — `designer-workspace-${id}`      |
+| `WorkspacePage`                                                                               | per-page wrapper                                              |
+| `ValueSourceIndex`, `BoundNodeRef`                                                            | reverse index: referenced source path → nodes                 |
+| `ComponentRegistry`                                                                           | componentSet nodes per page                                   |
+| `Undo`, `UNDO_STACK_LIMIT`, `UndoEvent`, `UndoEventHandler`, `UndoEventType`, `UndoStackItem` | undo manager                                                  |
+| `AtomicError`                                                                                 | thrown by `doc.atomic` on rollback                            |
+| `atomicWithStackItemMeta(doc, label, patchMeta, fn)`                                          | atomic + caller-controlled stack-item meta patch (see Undo §) |
+| `Persistence`                                                                                 | y-indexeddb wrapper                                           |
+| `createLocalWorkspaceCatalog`, `WorkspaceCatalog`                                             | product workspace metadata and visits                         |
 
 `SceneGraph`, `VariableStore`, `transact`, `NodeLifecycleHooks`, and the subscription listener types come from `@repo/engine/scene` / `@repo/engine/variables` directly — consumers import them from there, not from this barrel. The barrel currently also re-exports `SceneGraph` + `transact` + listener types for transitional compatibility; new code should import from engine.
 
@@ -191,14 +190,15 @@ await atomicWithStackItemMeta(
   doc,
   'Wrap in frame',
   (meta) => {
-    meta.set(SKIP_GLOBAL_SELECTION_KEY, true);    // tell the sidecar to skip
-    meta.set(SELECTION_KEY, preWrapSelection);    // pre-write snapshot
+    meta.set(SKIP_GLOBAL_SELECTION_KEY, true); // tell the sidecar to skip
+    meta.set(SELECTION_KEY, preWrapSelection); // pre-write snapshot
   },
   () => sceneGraph.wrapInContainer(ids, 'frame'),
 );
 ```
 
 Contract:
+
 - `patchMeta` fires synchronously while the stack item is on top of the undo stack. It can `meta.set(...)` any keys.
 - If the atomic body produces NO tracked Yjs writes, no stack item is created — `patchMeta` is never invoked. The internal one-shot listener self-unsubscribes; a `finally { off() }` safety belt cleans up regardless so stale listeners never stamp the NEXT atomic.
 - Data-driven, not order-dependent. Whether the global subscriber's listener fires before or after this helper's, the final stack-item meta is consistent because callers stamp explicit opt-out flags (e.g. `SKIP_GLOBAL_SELECTION_KEY`) instead of racing to write the same key last.

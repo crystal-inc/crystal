@@ -9,3 +9,11 @@ export { useCurrentTeam } from './queries/useCurrentTeam';
 export { useProjects } from './queries/useProjects';
 export { useWorkspaceCollection } from './queries/useWorkspaceCollection';
 export { useWorkspaceMutations } from './mutations/useWorkspaceMutations';
+export {
+  createWorkspace,
+  type CreateWorkspaceOptions,
+} from './application/createWorkspace';
+export {
+  registerImportedWorkspace,
+  type RegisterImportedWorkspaceOptions,
+} from './application/registerImportedWorkspace';

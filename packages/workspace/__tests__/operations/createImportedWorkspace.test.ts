@@ -1,10 +1,15 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BaseNode } from '@repo/engine/nodes';
 import { WorkspaceDoc } from '../../src/doc/WorkspaceDoc';
-import { createWorkspaceIndex } from '../../src/doc/WorkspaceIndex';
-import { createImportedWorkspace, claimImportHandoff } from '../../src/operations/createImportedWorkspace';
+import {
+  claimImportHandoff,
+  createImportedWorkspace,
+} from '../../src/operations/createImportedWorkspace';
 import { insertNodeForest } from '../../src/operations/insertNodeForest';
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
+import { workspaceDbName } from '../../src/persistence/types';
+
+const workspaceIds = new Set<string>();
 
 function makeRect(id: string, parentId: string | null = null): BaseNode {
   return {
@@ -13,32 +18,137 @@ function makeRect(id: string, parentId: string | null = null): BaseNode {
     name: 'Rect',
     parentId,
     components: {
-      transform: { x: 10, y: 10, width: 100, height: 50, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      transform: {
+        x: 10,
+        y: 10,
+        width: 100,
+        height: 50,
+        rotation: 0,
+      },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
     },
   };
 }
 
+function options(
+  workspaceId: string,
+  register: () => Promise<void> = async () => undefined,
+) {
+  workspaceIds.add(workspaceId);
+  return {
+    workspaceId,
+    workspaceName: 'example.com',
+    register,
+  };
+}
+
+async function deleteDatabase(name: string): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(name);
+    request.onsuccess = () => resolve();
+    request.onerror = () =>
+      reject(request.error ?? new Error(`Failed to delete ${name}`));
+  });
+}
+
+afterEach(async () => {
+  await Promise.all(
+    [...workspaceIds].map((workspaceId) =>
+      deleteDatabase(workspaceDbName(workspaceId)),
+    ),
+  );
+  workspaceIds.clear();
+});
+
 describe('createImportedWorkspace', () => {
-  it('returns a fresh non-empty workspace id', async () => {
-    const { workspaceId, dispose } = await createImportedWorkspace({ workspaceName: 'example.com' }, async () => {});
-    expect(typeof workspaceId).toBe('string');
-    expect(workspaceId.length).toBeGreaterThan(0);
-    dispose(); // no editor opens it in this test — release the held handle
+  it('uses the supplied canonical workspace id', async () => {
+    const { workspaceId, dispose } = await createImportedWorkspace(
+      options('canonical-import-id'),
+      async () => undefined,
+    );
+
+    expect(workspaceId).toBe('canonical-import-id');
+    dispose();
   });
 
-  it('holds the doc warm so the editor re-open sees the forest (no teardown gap)', async () => {
-    const { workspaceId } = await createImportedWorkspace({ workspaceName: 'example.com' }, async (doc) => {
-      const page = doc.getPages()[0]!;
-      await new WorkspaceActionRunner(doc).run('Import', (mutation) => {
-        insertNodeForest(mutation.scene(page.id), [makeRect('r1')]);
-      });
-    });
+  it('registers only after successful document population', async () => {
+    const order: string[] = [];
 
-    // Re-open exactly as the editor does after navigation: the pool coalesces
-    // onto the still-warm imported instance, then the editor CLAIMS the handoff
-    // (dropping the import's ref only now that the editor's ref is in).
-    const reopened = await WorkspaceDoc.open({ workspaceId, workspaceName: 'example.com' });
+    const result = await createImportedWorkspace(
+      options('registered-after-populate', async () => {
+        order.push('register');
+      }),
+      async () => {
+        order.push('populate');
+      },
+    );
+
+    expect(order).toEqual(['populate', 'register']);
+    result.dispose();
+  });
+
+  it('does not register when population fails', async () => {
+    const register = vi.fn(async () => undefined);
+
+    await expect(
+      createImportedWorkspace(
+        options('failed-population', register),
+        async () => {
+          throw new Error('populate boom');
+        },
+      ),
+    ).rejects.toThrow('populate boom');
+
+    expect(register).not.toHaveBeenCalled();
+  });
+
+  it('deletes populated document data when registration fails', async () => {
+    await expect(
+      createImportedWorkspace(
+        options('failed-registration', async () => {
+          throw new Error('register boom');
+        }),
+        async (doc) => {
+          const page = doc.getPages()[0]!;
+          await new WorkspaceActionRunner(doc).run('Import', (mutation) => {
+            insertNodeForest(mutation.scene(page.id), [makeRect('orphan')]);
+          });
+        },
+      ),
+    ).rejects.toThrow('register boom');
+
+    const reopened = await WorkspaceDoc.open({
+      workspaceId: 'failed-registration',
+    });
+    try {
+      expect(
+        reopened.getPages()[0]!.sceneGraph.getNode('orphan'),
+      ).toBeUndefined();
+    } finally {
+      await reopened.destroy();
+    }
+  });
+
+  it('holds the doc warm until the editor claims the handoff', async () => {
+    const { workspaceId } = await createImportedWorkspace(
+      options('warm-handoff'),
+      async (doc) => {
+        const page = doc.getPages()[0]!;
+        await new WorkspaceActionRunner(doc).run('Import', (mutation) => {
+          insertNodeForest(mutation.scene(page.id), [makeRect('r1')]);
+        });
+      },
+    );
+
+    const reopened = await WorkspaceDoc.open({
+      workspaceId,
+      workspaceName: 'example.com',
+    });
     claimImportHandoff(workspaceId);
     try {
       const page = reopened.getPages()[0]!;
@@ -47,26 +157,5 @@ describe('createImportedWorkspace', () => {
     } finally {
       await reopened.destroy();
     }
-  });
-
-  it('registers the new workspace in the index immediately, under its name', async () => {
-    const { workspaceId, dispose } = await createImportedWorkspace({ workspaceName: 'stripe.com' }, async () => {});
-    const index = await createWorkspaceIndex();
-    try {
-      const entry = index.listWorkspaces().find((w) => w.id === workspaceId);
-      expect(entry).toBeDefined();
-      expect(entry?.name).toBe('stripe.com');
-    } finally {
-      await index.destroy();
-      dispose();
-    }
-  });
-
-  it('propagates a populate error (releasing the half-built doc on the way out)', async () => {
-    await expect(
-      createImportedWorkspace({ workspaceName: 'broken' }, async () => {
-        throw new Error('populate boom');
-      }),
-    ).rejects.toThrow('populate boom');
   });
 });

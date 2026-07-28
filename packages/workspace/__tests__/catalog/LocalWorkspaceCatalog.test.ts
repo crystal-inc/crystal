@@ -9,7 +9,6 @@ import {
   type UserId,
   type WorkspaceId,
 } from '../../src/catalog';
-import { createWorkspaceIndex } from '../../src/doc/WorkspaceIndex';
 import { Persistence } from '../../src/persistence/Persistence';
 import { defineWorkspaceCatalogContract } from './WorkspaceCatalog.contract';
 
@@ -360,14 +359,17 @@ describe('LocalWorkspaceCatalog', () => {
   });
 
   it('does not read records from the legacy workspace-index database', async () => {
-    const legacy = await createWorkspaceIndex();
     const dbName = 'designer-workspace-catalog-v1:test:no-legacy-read';
-    legacy.addWorkspace({
+    const legacyDoc = new Y.Doc();
+    const legacyPersistence = new Persistence('workspace-index', legacyDoc);
+    await legacyPersistence.whenSynced();
+    legacyDoc.getMap('workspaces').set('legacy-workspace', {
       id: 'legacy-workspace',
       name: 'Legacy workspace',
       thumbnail: 'legacy-thumbnail',
     });
-    await legacy.destroy();
+    await legacyPersistence.destroy();
+    legacyDoc.destroy();
 
     const catalog = await createLocalWorkspaceCatalog({
       dbName,

@@ -1,25 +1,35 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { createNode } from '@repo/engine/nodes';
 import {
   WorkspaceDoc,
-  createWorkspaceIndex,
+  createLocalWorkspaceCatalog,
   workspaceDbName,
 } from '@repo/workspace';
+import type { WorkspaceCatalog } from '@repo/workspace';
 import { RouterProvider } from '@/navigation/RouterProvider';
 import { E2EFixtureLauncher } from '@/features/e2e-fixtures/E2EFixtureLauncher';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
+import {
+  WorkspaceCatalogContext,
+  type WorkspaceCatalogContextValue,
+} from '@/features/workspace-catalog';
 
 const WORKSPACE_ID = 'e2e-single-rectangle';
+const CATALOG_DB = 'e2e-fixture-launcher-catalog-test';
+let catalog: WorkspaceCatalog;
+let catalogContext: WorkspaceCatalogContextValue;
 
 function deleteFixtureDatabase(): Promise<void> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.deleteDatabase(workspaceDbName(WORKSPACE_ID));
     request.onsuccess = () => resolve();
-    request.onerror = () => reject(request.error ?? new Error('Failed to delete fixture database'));
-    request.onblocked = () => reject(new Error('Fixture database deletion was blocked'));
+    request.onerror = () =>
+      reject(request.error ?? new Error('Failed to delete fixture database'));
+    request.onblocked = () =>
+      reject(new Error('Fixture database deletion was blocked'));
   });
 }
 
@@ -27,10 +37,6 @@ async function clearFixture(): Promise<void> {
   const doc = await WorkspaceDoc.open({ workspaceId: WORKSPACE_ID });
   await doc.destroy();
   await deleteFixtureDatabase();
-
-  const index = await createWorkspaceIndex();
-  index.removeWorkspace(WORKSPACE_ID);
-  await index.destroy();
 }
 
 describe('E2EFixtureLauncher', () => {
@@ -38,10 +44,31 @@ describe('E2EFixtureLauncher', () => {
     window.history.replaceState({}, '', '/');
     useViewportStore.getState().resetViewport();
     await clearFixture();
+    catalog = await createLocalWorkspaceCatalog({
+      dbName: CATALOG_DB,
+      generateId: vi
+        .fn<() => string>()
+        .mockReturnValueOnce('fixture-user')
+        .mockReturnValueOnce('fixture-team'),
+    });
+    const identity = await catalog.getLocalIdentity();
+    catalogContext = {
+      catalog,
+      identity,
+      queryOptions: {
+        networkMode: 'always',
+        staleTime: Infinity,
+        refetchOnWindowFocus: false,
+        retry: false,
+      },
+      mutationOptions: { networkMode: 'always' },
+    };
   });
 
   afterEach(async () => {
     await clearFixture();
+    await catalog.destroy();
+    await deleteNamedDatabase(CATALOG_DB);
     window.history.replaceState({}, '', '/');
   });
 
@@ -55,21 +82,29 @@ describe('E2EFixtureLauncher', () => {
     await staleDoc.destroy();
 
     render(
-      <RouterProvider>
-        <E2EFixtureLauncher />
-      </RouterProvider>,
+      <WorkspaceCatalogContext value={catalogContext}>
+        <RouterProvider>
+          <E2EFixtureLauncher />
+        </RouterProvider>
+      </WorkspaceCatalogContext>,
     );
 
-    await userEvent.setup().click(
-      screen.getByRole('button', { name: 'Open E2E fixture: single rectangle' }),
-    );
+    await userEvent
+      .setup()
+      .click(
+        screen.getByRole('button', {
+          name: 'Open E2E fixture: single rectangle',
+        }),
+      );
 
     await waitFor(() => {
       expect(window.location.pathname).toBe(`/editor/${WORKSPACE_ID}`);
     });
 
     const fixtureDoc = await WorkspaceDoc.open({ workspaceId: WORKSPACE_ID });
-    const nodes = [...fixtureDoc.getPages()[0]!.sceneGraph.getAllNodes().values()];
+    const nodes = [
+      ...fixtureDoc.getPages()[0]!.sceneGraph.getAllNodes().values(),
+    ];
     expect(nodes).toHaveLength(1);
     expect(nodes[0]).toMatchObject({
       name: 'Movable rectangle',
@@ -101,8 +136,28 @@ describe('E2EFixtureLauncher', () => {
     }
     await fixtureDoc.destroy();
 
-    const index = await createWorkspaceIndex();
-    expect(index.listWorkspaces().filter((entry) => entry.id === WORKSPACE_ID)).toHaveLength(1);
-    await index.destroy();
+    const identity = await catalog.getLocalIdentity();
+    const team = await catalog.getCurrentTeam();
+    await expect(
+      catalog.listWorkspaces({
+        kind: 'drafts',
+        teamId: team.id,
+        userId: identity.userId,
+      }),
+    ).resolves.toEqual([
+      expect.objectContaining({
+        id: WORKSPACE_ID,
+        name: 'E2E single rectangle',
+      }),
+    ]);
   });
 });
+
+function deleteNamedDatabase(name: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(name);
+    request.onsuccess = () => resolve();
+    request.onerror = () =>
+      reject(request.error ?? new Error(`Failed to delete ${name}`));
+  });
+}

@@ -1,13 +1,14 @@
 /**
  * Open a brand-new `WorkspaceDoc` for an import, let `populate` fill it, register
- * it in the workspace index, and hand the live doc off to the editor's navigation
+ * it in the product catalog, and hand the live doc off to the editor's navigation
  * open — WITHOUT a teardown gap.
  *
  * The shared "import → new workspace" orchestration. Every bulk importer (web
  * capture, `.fig` archive, paste-as-new, …) creates a fresh workspace the same
  * way; only the INSERT differs (a single page vs many). This helper owns the
- * parts that never differ — id generation, the pooled open, index registration,
- * and the handle lifecycle — and takes a `populate` callback for the rest.
+ * parts that never differ — the pooled open, registration timing, and the
+ * handle lifecycle — and takes a `populate` callback for the rest. Canonical ID
+ * generation belongs to the product application layer and is passed in here.
  *
  * LIFECYCLE (why content never "flashes then vanishes"). `WorkspaceDoc.open`
  * acquires a REF-COUNTED pool handle. The import HOLDS that handle (it does NOT
@@ -21,12 +22,12 @@
  * opened (the user abandons it), `dispose()` — or a long safety-net timeout —
  * releases the handle so it can't pin the doc + IDB forever.
  *
- * INDEX. The new workspace is registered in `WorkspaceIndex` here, at import
- * time, so the picker (which subscribes to the index) lists it immediately under
- * its real name — instead of only after the editor opens it.
+ * REGISTRATION. The injected callback runs only after content population has
+ * completed. If either phase fails, the half-built document is closed and its
+ * persistence database is deleted so no unreachable content is left behind.
  */
 import { WorkspaceDoc } from '../doc/WorkspaceDoc';
-import { createWorkspaceIndex } from '../doc/WorkspaceIndex';
+import { workspaceDbName } from '../persistence/types';
 
 /** workspaceId → releaser for the import's held pool handle (see lifecycle note). */
 const importHandoffs = new Map<string, () => void>();
@@ -45,8 +46,12 @@ export function claimImportHandoff(workspaceId: string): void {
 }
 
 export interface CreateImportedWorkspaceOptions {
+  /** Canonical product WorkspaceId; this low-level helper never generates one. */
+  workspaceId: string;
   /** Display name for the new workspace (e.g. the URL host or `.fig` filename). */
   workspaceName: string;
+  /** Register metadata after, and only after, successful document population. */
+  register: () => Promise<void>;
 }
 
 export interface CreateImportedWorkspaceResult {
@@ -64,22 +69,19 @@ export async function createImportedWorkspace(
   opts: CreateImportedWorkspaceOptions,
   populate: (doc: WorkspaceDoc) => Promise<void>,
 ): Promise<CreateImportedWorkspaceResult> {
-  const workspaceId = crypto.randomUUID();
-  const doc = await WorkspaceDoc.open({ workspaceId, workspaceName: opts.workspaceName });
+  const { workspaceId } = opts;
+  const doc = await WorkspaceDoc.open({
+    workspaceId,
+    workspaceName: opts.workspaceName,
+  });
 
   try {
     await populate(doc);
+    await opts.register();
   } catch (err) {
-    // A failed import never leaks the half-built doc, and never registers an
-    // index entry or a handoff.
-    void doc.destroy();
+    await cleanFailedImport(doc, workspaceId, err);
     throw err;
   }
-
-  // Register in the index now → the picker lists it immediately under its name.
-  const index = await createWorkspaceIndex();
-  index.addWorkspace({ id: workspaceId, name: opts.workspaceName });
-  void index.destroy();
 
   // Hold the doc warm; hand it off to the editor's open (`claimImportHandoff`).
   let released = false;
@@ -97,4 +99,54 @@ export async function createImportedWorkspace(
   (safetyNet as unknown as { unref?: () => void }).unref?.();
 
   return { workspaceId, dispose: release };
+}
+
+async function cleanFailedImport(
+  doc: WorkspaceDoc,
+  workspaceId: string,
+  primaryError: unknown,
+): Promise<void> {
+  const cleanupErrors: unknown[] = [];
+  try {
+    await doc.destroy();
+  } catch (error) {
+    cleanupErrors.push(error);
+  }
+  try {
+    await deleteWorkspaceDatabase(workspaceId);
+  } catch (error) {
+    cleanupErrors.push(error);
+  }
+  if (
+    cleanupErrors.length > 0 &&
+    (typeof primaryError === 'object' || typeof primaryError === 'function') &&
+    primaryError !== null
+  ) {
+    try {
+      Object.defineProperty(primaryError, 'cleanupErrors', {
+        configurable: true,
+        value: cleanupErrors,
+      });
+    } catch {
+      // Preserve the primary import error when it is frozen/non-extensible.
+    }
+  }
+}
+
+function deleteWorkspaceDatabase(workspaceId: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(workspaceDbName(workspaceId));
+    request.onsuccess = () => resolve();
+    request.onerror = () =>
+      reject(
+        request.error ??
+          new Error(`Failed to delete imported workspace "${workspaceId}"`),
+      );
+    request.onblocked = () =>
+      reject(
+        new Error(
+          `Deletion of imported workspace "${workspaceId}" was blocked`,
+        ),
+      );
+  });
 }
