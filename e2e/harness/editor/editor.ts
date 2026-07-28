@@ -23,9 +23,11 @@ import {
   readSelectedNames,
   waitForSelectedNames,
 } from "./selection.ts";
+import { createTextEditor, type TextEditorHarness } from "./text.ts";
 
 export interface EditorHarness extends CreationActions {
   readonly canvas: CanvasHarness;
+  readonly text: TextEditorHarness;
   node(name: string): Promise<EditorNode>;
   handle(name: string): Promise<EditorHandle>;
   property(name: string): Promise<PropertyControl>;
@@ -124,6 +126,7 @@ export function createEditor(
   );
   return Object.freeze({
     canvas,
+    text: createTextEditor(target, automationProfile, input.keyboard),
     ...createCreationActions(target, automationProfile, input, canvas),
     node: (name: string) =>
       createEditorNode(target, automationProfile, input, name),
