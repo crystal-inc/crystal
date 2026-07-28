@@ -10,7 +10,6 @@ import {
   expectedClickBoxSize,
   resolveShapeMatrixZoom,
   runCaseMatrix,
-  SHAPE_MATRIX_CASES,
   type MatrixClick,
   type ShapeMatrixCase,
   type ShapeOrContainerToolContract,
@@ -69,12 +68,13 @@ async function numericProperty(
 
 export async function runShapeCreationScenario(
   contract: ShapeOrContainerToolContract,
+  cases: readonly ShapeMatrixCase[],
 ): Promise<void> {
   const harness = createHarness();
   const viewportAdapter = createViewportAdapter(harness.target);
 
   await runCaseMatrix(
-    SHAPE_MATRIX_CASES,
+    cases,
     (testCase) => testCase.label,
     async (testCase) => {
       const runPreparedCase = async (

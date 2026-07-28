@@ -279,9 +279,12 @@ export class NativePointerCommandError extends Error {
   readonly detail: NativePointerError;
 
   constructor(detail: NativePointerError) {
-    super(`Native pointer ${detail.command} failed: ${detail.message}`, {
-      cause: detail,
-    });
+    const platformContext =
+      detail.platformReason === null ? "" : ` (${detail.platformReason})`;
+    super(
+      `Native pointer ${detail.command} failed: ${detail.message}${platformContext}`,
+      { cause: detail },
+    );
     this.name = "NativePointerCommandError";
     this.detail = detail;
   }

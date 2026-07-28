@@ -227,6 +227,7 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
             <Properties.Grid>
               <PropertyInput
                 label={<RotateCw size={12} />}
+                ariaLabel='Rotation'
                 value={valueOrFallback<number>(rotation, 0)}
                 onChange={setRotation}
                 suffix='°'

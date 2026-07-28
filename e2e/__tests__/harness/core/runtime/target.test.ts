@@ -324,7 +324,7 @@ test("owned WDIO creation belongs to one resettable Embedded group", () => {
   assert.deepEqual(config.suites?.creation, [
     creationSpecs.map((spec) => e2eSpec(spec)),
   ]);
-  assert.equal(creationSpecs.length, 7);
+  assert.equal(creationSpecs.length, 9);
 });
 
 test("owned WDIO smoke runs only Frame on Embedded", () => {
@@ -560,7 +560,7 @@ test("macOS WDIO config binds Appium Mac2 to the packaged Metal app derived from
   const { config, execution } =
     await import("../../../../config/targets/macos.ts");
 
-  assert.deepEqual(config.mochaOpts, { timeout: 60_000 });
+  assert.deepEqual(config.mochaOpts, { timeout: 120_000 });
   assert.deepEqual(config.services, [
     [
       "appium",

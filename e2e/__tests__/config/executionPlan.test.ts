@@ -141,5 +141,5 @@ test("forced Embedded keeps resettable creation specs in one shared group", () =
   assert.deepEqual(plan.partitions[0]?.specs, [
     candidates.map((spec) => e2eSpec(spec)),
   ]);
-  assert.equal(candidates.length, 7);
+  assert.equal(candidates.length, 9);
 });

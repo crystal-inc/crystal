@@ -221,5 +221,8 @@ describe('TransformInputs — linear position display', () => {
     expect((screen.getByLabelText('Y') as HTMLInputElement).value).toBe(
       String(Math.round(Math.min(start.y, end.y))),
     );
+    expect((screen.getByLabelText('Rotation') as HTMLInputElement).value).toBe(
+      String(Math.round(geometry.transform.rotation)),
+    );
   });
 });

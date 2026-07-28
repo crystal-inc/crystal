@@ -13,8 +13,10 @@ import {
 import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/runtime/target.ts";
 
 const ORDINARY_CREATION_SPECS = [
+  "specs/editor/creation/create-arrow.e2e.ts",
   "specs/editor/creation/create-ellipse.e2e.ts",
   "specs/editor/creation/create-frame.e2e.ts",
+  "specs/editor/creation/create-line.e2e.ts",
   "specs/editor/creation/create-polygon.e2e.ts",
   "specs/editor/creation/create-rectangle.e2e.ts",
   "specs/editor/creation/create-section.e2e.ts",

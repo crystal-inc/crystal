@@ -99,7 +99,11 @@ export const config: WebdriverIO.Config = {
   ...baseConfig,
   ...session.connection,
   ...(session.onPrepare === undefined ? {} : { onPrepare: session.onPrepare }),
-  mochaOpts: { timeout: 60_000 },
+  // A creation spec intentionally runs its full matrix in one independently
+  // reported `it`. Mac2/XCTest commands are slower than Chromium, so keep the
+  // test-level ceiling above that matrix while individual harness waits retain
+  // the shared 10s failure budget.
+  mochaOpts: { timeout: 120_000 },
   services: [
     ...(baseConfig.services ?? []),
     ...session.services,
