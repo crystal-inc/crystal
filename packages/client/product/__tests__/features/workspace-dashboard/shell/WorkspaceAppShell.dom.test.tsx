@@ -1,0 +1,128 @@
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it } from 'vitest';
+import { WorkspaceAppShell } from '@/features/workspace-dashboard';
+import {
+  APP_SHELL_STORAGE_KEYS,
+  AppShell,
+  INSPECTOR_WIDTH,
+  SIDEBAR_WIDTH,
+  TRAFFIC_LIGHT_RESERVE,
+} from '@/shared/app-shell';
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
+
+function DashboardShell() {
+  return (
+    <WorkspaceAppShell
+      sidebar={
+        <>
+          <AppShell.PanelToggle side='left' />
+          <nav aria-label='Workspace'>Navigation</nav>
+        </>
+      }
+      titlebar={
+        <AppShell.TopBar aria-label='Workspace titlebar'>
+          Titlebar
+        </AppShell.TopBar>
+      }
+      history={<p>History slot</p>}
+    >
+      <h1>Agent</h1>
+    </WorkspaceAppShell>
+  );
+}
+
+describe('WorkspaceAppShell', () => {
+  it('centers dashboard content in the Main track while both panels consume width', () => {
+    render(<DashboardShell />);
+
+    const shell = screen.getByRole('region', { name: 'Workspace dashboard' });
+    const left = screen.getByRole('complementary', {
+      name: 'Workspace navigation',
+    });
+    const main = screen.getByRole('main');
+    const content = screen.getByRole('heading', {
+      name: 'Agent',
+    }).parentElement;
+    const right = screen.getByRole('complementary', { name: 'AI history' });
+
+    expect(shell.style.gridTemplateColumns).toBe('auto minmax(0, 1fr) auto');
+    expect(left.style.width).toBe(`${SIDEBAR_WIDTH}px`);
+    expect(left.style.gridColumn).toBe('1');
+    expect(main.style.gridColumn).toBe('2');
+    expect(right.style.width).toBe(`${INSPECTOR_WIDTH}px`);
+    expect(right.style.gridColumn).toBe('3');
+    expect(content?.style.alignItems).toBe('center');
+    expect(content?.style.justifyContent).toBe('center');
+  });
+
+  it('changes the available Main width without changing its centered content contract', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<DashboardShell />);
+
+    await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
+
+    const collapsedLeft = container.querySelector<HTMLElement>(
+      'aside[aria-label="Workspace navigation"]',
+    );
+    const main = screen.getByRole('main');
+    const content = screen.getByRole('heading', {
+      name: 'Agent',
+    }).parentElement;
+    expect(collapsedLeft?.style.width).toBe('0px');
+    expect(main.style.gridColumn).toBe('2');
+    expect(content?.style.alignItems).toBe('center');
+    expect(content?.style.justifyContent).toBe('center');
+    expect(
+      screen.getByRole('button', { name: 'Show sidebar' }).parentElement?.style
+        .left,
+    ).toBe(`${TRAFFIC_LIGHT_RESERVE}px`);
+
+    await user.click(screen.getByRole('button', { name: 'Hide AI history' }));
+
+    const collapsedRight = container.querySelector<HTMLElement>(
+      'aside[aria-label="AI history"]',
+    );
+    expect(collapsedRight?.style.width).toBe('0px');
+    expect(
+      screen.getByRole('button', { name: 'Show AI history' }),
+    ).toBeTruthy();
+    expect(screen.queryByText('History slot')).toBeNull();
+    expect(main.style.gridColumn).toBe('2');
+    expect(content?.style.alignItems).toBe('center');
+    expect(content?.style.justifyContent).toBe('center');
+  });
+
+  it('persists dashboard collapse state separately from editor panels', async () => {
+    const user = userEvent.setup();
+    render(<DashboardShell />);
+
+    await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
+    await user.click(screen.getByRole('button', { name: 'Hide AI history' }));
+
+    expect(
+      localStorage.getItem(
+        `app-shell:${APP_SHELL_STORAGE_KEYS.workspaceLeftCollapsed}`,
+      ),
+    ).toBe('true');
+    expect(
+      localStorage.getItem(
+        `app-shell:${APP_SHELL_STORAGE_KEYS.workspaceRightCollapsed}`,
+      ),
+    ).toBe('true');
+    expect(localStorage.getItem('editor:panel:sidebar:collapsed')).toBeNull();
+    expect(localStorage.getItem('editor:panel:inspector:collapsed')).toBeNull();
+  });
+
+  it('does not render editor-only zoom controls', () => {
+    render(<DashboardShell />);
+
+    expect(
+      screen.queryByRole('button', { name: /zoom|view options/i }),
+    ).toBeNull();
+  });
+});

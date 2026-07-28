@@ -1,0 +1,91 @@
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ProductApp } from '@/ProductApp';
+import { createLocalProductServices } from '@/createLocalProductServices';
+import { createFakeWorkspaceCatalog } from './features/workspace-catalog/fakeCatalog';
+
+const editorScreen = vi.hoisted(() =>
+  vi.fn(({ workspaceId }: { workspaceId: string }) => (
+    <h1>{`Editor ${workspaceId}`}</h1>
+  )),
+);
+
+vi.mock('@/features/editor/templates/primary', () => ({
+  PrimaryLayout: editorScreen,
+}));
+
+vi.mock('@/features/workspace-picker', () => ({
+  WorkspacePicker: () => <h1>Old workspace picker</h1>,
+}));
+
+function renderProduct(path: string) {
+  window.history.replaceState(null, '', path);
+  const { catalog } = createFakeWorkspaceCatalog();
+  catalog.destroy = vi.fn(async () => undefined);
+  const localServices = createLocalProductServices();
+
+  return render(
+    <ProductApp
+      composition={{
+        screens: { editor: editorScreen },
+        services: {
+          workspaceCatalog: {
+            ...localServices.workspaceCatalog,
+            createWorkspaceCatalog: async () => catalog,
+          },
+        },
+      }}
+    />,
+  );
+}
+
+afterEach(() => {
+  cleanup();
+  window.history.replaceState(null, '', '/');
+  vi.clearAllMocks();
+});
+
+describe('ProductApp dashboard routing', () => {
+  it.each([
+    ['/', 'Agent'],
+    ['/recent', 'Recent'],
+    ['/drafts', 'Drafts'],
+    ['/projects', 'Projects'],
+    ['/projects/project-1', 'Project'],
+  ])(
+    'renders %s through the workspace dashboard shell',
+    async (path, title) => {
+      renderProduct(path);
+
+      expect(
+        await screen.findByRole('region', { name: 'Workspace dashboard' }),
+      ).toBeTruthy();
+      expect(screen.getByRole('heading', { name: title })).toBeTruthy();
+      expect(
+        screen.getByRole('complementary', { name: 'AI history' }),
+      ).toBeTruthy();
+      expect(
+        screen.queryByRole('heading', { name: 'Old workspace picker' }),
+      ).toBeNull();
+      expect(
+        screen.queryByRole('button', { name: /zoom|view options/i }),
+      ).toBeNull();
+      expect(editorScreen).not.toHaveBeenCalled();
+    },
+  );
+
+  it('preserves the injected editor screen outside dashboard routes', async () => {
+    renderProduct('/editor/workspace-1');
+
+    expect(
+      await screen.findByRole('heading', { name: 'Editor workspace-1' }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('region', { name: 'Workspace dashboard' }),
+    ).toBeNull();
+    expect(editorScreen).toHaveBeenCalledWith(
+      { workspaceId: 'workspace-1' },
+      undefined,
+    );
+  });
+});

@@ -1,7 +1,11 @@
 import { lazy, Suspense } from 'react';
 import { RouterProvider, useNavigation } from './navigation/RouterProvider';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
-import { WorkspacePicker } from '@/features/workspace-picker';
+import {
+  WorkspaceAppShell,
+  WorkspaceSidebar,
+  WorkspaceTopBar,
+} from '@/features/workspace-dashboard';
 
 // Bench/spike screens are code-split out of the main chunk — they're dev
 // measurement tools that must still WORK in prod builds (the bench procedure
@@ -38,6 +42,7 @@ import { ApiProvider } from '@/shared/api/ApiProvider';
 import { WorkspaceCatalogProvider } from '@/features/workspace-catalog';
 import { getClientHost } from '@/platform';
 import type { ProductComposition, ProductScreens } from './composition';
+import type { Route } from './navigation/routes';
 
 // Keep the complete development-AI dependency graph out of production. Vite
 // statically replaces DEV; Rollup removes this branch and its dynamic import in
@@ -53,9 +58,14 @@ if (import.meta.env.DEV) installEditorDevtools();
 function AppRoutes({ screens }: { screens: ProductScreens }) {
   const { route } = useNavigation();
   const EditorScreen = screens.editor ?? PrimaryLayout;
-  const WorkspacePickerScreen = screens.workspacePicker ?? WorkspacePicker;
 
   switch (route.screen) {
+    case 'agent':
+    case 'recent':
+    case 'drafts':
+    case 'projects':
+    case 'project':
+      return <WorkspaceDashboard route={route} />;
     case 'editor':
       // `key` forces a clean remount when the user navigates to a
       // different workspace — `useBootstrapWorkspace` then runs its
@@ -94,8 +104,50 @@ function AppRoutes({ screens }: { screens: ProductScreens }) {
           <FlipGateSpikeScreen />
         </Suspense>
       );
-    case 'picker':
-      return <WorkspacePickerScreen />;
+  }
+}
+
+type DashboardRoute = Extract<
+  Route,
+  {
+    screen: 'agent' | 'recent' | 'drafts' | 'projects' | 'project';
+  }
+>;
+
+function WorkspaceDashboard({ route }: { route: DashboardRoute }) {
+  return (
+    <WorkspaceAppShell
+      sidebar={<WorkspaceSidebar />}
+      titlebar={<WorkspaceTopBar />}
+      history={<span className='sr-only'>AI history</span>}
+    >
+      <DashboardRouteContent route={route} />
+    </WorkspaceAppShell>
+  );
+}
+
+function DashboardRouteContent({ route }: { route: DashboardRoute }) {
+  switch (route.screen) {
+    case 'agent':
+      return <h1 className='text-title text-foreground'>Agent</h1>;
+    case 'recent':
+      return <h1 className='text-title text-foreground'>Recent</h1>;
+    case 'drafts':
+      return <h1 className='text-title text-foreground'>Drafts</h1>;
+    case 'projects':
+      return <h1 className='text-title text-foreground'>Projects</h1>;
+    case 'project':
+      return (
+        <section aria-labelledby='workspace-project-title'>
+          <h1
+            id='workspace-project-title'
+            className='text-title text-foreground'
+          >
+            Project
+          </h1>
+          <p className='sr-only'>{route.projectId}</p>
+        </section>
+      );
   }
 }
 

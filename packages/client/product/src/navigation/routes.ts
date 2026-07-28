@@ -1,5 +1,9 @@
 export type Route =
-  | { screen: 'picker' }
+  | { screen: 'agent' }
+  | { screen: 'recent' }
+  | { screen: 'drafts' }
+  | { screen: 'projects' }
+  | { screen: 'project'; projectId: string }
   | { screen: 'editor'; workspaceId: string }
   | { screen: 'bench'; sceneId: string }
   | { screen: 'spike-tiling'; sceneId: string }
@@ -34,7 +38,8 @@ const routePatterns: RoutePattern[] = [
       const match = path.match(/^\/bench\/(.+)$/);
       return match ? { screen: 'bench', sceneId: match[1]! } : null;
     },
-    toPath: (route) => (route.screen === 'bench' ? `/bench/${route.sceneId}` : null),
+    toPath: (route) =>
+      route.screen === 'bench' ? `/bench/${route.sceneId}` : null,
   },
   {
     match: (path) => {
@@ -45,8 +50,20 @@ const routePatterns: RoutePattern[] = [
       route.screen === 'editor' ? `/editor/${route.workspaceId}` : null,
   },
   {
-    match: () => ({ screen: 'picker' }),
-    toPath: (route) => (route.screen === 'picker' ? '/' : null),
+    match: (path) => {
+      const match = path.match(/^\/projects\/([^/]+)$/);
+      return match ? { screen: 'project', projectId: match[1]! } : null;
+    },
+    toPath: (route) =>
+      route.screen === 'project' ? `/projects/${route.projectId}` : null,
+  },
+  exact('/recent', { screen: 'recent' }),
+  exact('/drafts', { screen: 'drafts' }),
+  exact('/projects', { screen: 'projects' }),
+  exact('/', { screen: 'agent' }),
+  {
+    match: () => ({ screen: 'agent' }),
+    toPath: () => null,
   },
 ];
 
@@ -55,7 +72,7 @@ export function parseRoute(path: string): Route {
     const route = pattern.match(path);
     if (route) return route;
   }
-  return { screen: 'picker' };
+  return { screen: 'agent' };
 }
 
 export function routeToPath(route: Route): string {

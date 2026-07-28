@@ -12,12 +12,19 @@ import { EDITOR_STORAGE_KEYS } from '@/features/editor/core/storage/editorStorag
 import { APP_SHELL_STORAGE_KEYS } from '@/shared/app-shell';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 
-vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', () => ({
-  useBootstrapWorkspace: () => ({
+const bootstrap = vi.hoisted(() => ({
+  current: {
     state: 'ready',
     doc: {},
     surface: {},
-  }),
+  } as
+    | { state: 'ready'; doc: object; surface: object }
+    | { state: 'error'; error: string },
+}));
+const navigate = vi.hoisted(() => vi.fn());
+
+vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', () => ({
+  useBootstrapWorkspace: () => bootstrap.current,
 }));
 
 vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
@@ -41,7 +48,7 @@ vi.mock('@/features/editor/core/hooks', () => ({
 vi.mock('@/navigation/RouterProvider', () => ({
   useNavigation: () => ({
     route: { screen: 'editor', workspaceId: 'workspace-1' },
-    navigate: vi.fn(),
+    navigate,
     back: vi.fn(),
     forward: vi.fn(),
   }),
@@ -125,9 +132,26 @@ afterEach(() => {
   vi.clearAllMocks();
   useViewportStore.getState().resetViewport();
   inspectorVisibility.current = true;
+  bootstrap.current = {
+    state: 'ready',
+    doc: {},
+    surface: {},
+  };
 });
 
 describe('primary editor AppShell composition', () => {
+  it('returns a failed workspace load to the Agent dashboard', async () => {
+    const user = userEvent.setup();
+    bootstrap.current = { state: 'error', error: 'Unavailable' };
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    await user.click(
+      screen.getByRole('button', { name: 'Back to workspaces' }),
+    );
+
+    expect(navigate).toHaveBeenCalledWith({ screen: 'agent' });
+  });
+
   it('keeps the canvas full-window beneath interactive pointer-transparent shell content', async () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);

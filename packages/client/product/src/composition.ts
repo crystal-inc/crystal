@@ -11,7 +11,6 @@ export interface EditorScreenProps {
 
 export interface ProductScreens {
   editor?: ProductScreen<EditorScreenProps>;
-  workspacePicker?: ProductScreen<Record<string, never>>;
 }
 
 export interface WorkspaceCatalogQueryOptions {
