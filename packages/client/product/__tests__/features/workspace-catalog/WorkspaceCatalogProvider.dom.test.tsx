@@ -20,9 +20,6 @@ const { productAppQueryClients } = vi.hoisted(() => ({
 vi.mock('@/features/editor/templates/primary', () => ({
   PrimaryLayout: () => null,
 }));
-vi.mock('@/features/workspace-picker', () => ({
-  WorkspacePicker: () => null,
-}));
 vi.mock('@/features/editor/devtools/installEditorDevtools', () => ({
   installEditorDevtools: vi.fn(),
 }));
@@ -51,7 +48,6 @@ import { createLocalProductServices } from '@/createLocalProductServices';
 import {
   WorkspaceCatalogProvider,
   useWorkspaceCatalog,
-  useCurrentTeam,
 } from '@/features/workspace-catalog';
 
 const userId = 'user-1' as UserId;
@@ -143,13 +139,6 @@ function CatalogReady() {
   return <p role='status'>Catalog ready</p>;
 }
 
-function CurrentTeamName() {
-  const currentTeam = useCurrentTeam();
-  if (currentTeam.isPending) return <p>Reading team</p>;
-  if (currentTeam.isError) return <p role='alert'>Team failed</p>;
-  return <p>{currentTeam.data.name}</p>;
-}
-
 afterEach(() => {
   cleanup();
   for (const queryClient of queryClients) queryClient.clear();
@@ -166,7 +155,7 @@ describe('WorkspaceCatalogProvider', () => {
     render(
       <ProductApp
         composition={{
-          screens: { workspacePicker: CurrentTeamName },
+          screens: {},
           services: {
             workspaceCatalog: createService(createWorkspaceCatalog),
           },
@@ -174,7 +163,7 @@ describe('WorkspaceCatalogProvider', () => {
       />,
     );
 
-    expect(await screen.findByText('Default')).not.toBeNull();
+    expect(await screen.findByText("Default's Team")).not.toBeNull();
     expect(createWorkspaceCatalog).toHaveBeenCalledOnce();
     expect(fake.catalog.getLocalIdentity).toHaveBeenCalledOnce();
     expect(fake.catalog.getCurrentTeam).toHaveBeenCalledOnce();

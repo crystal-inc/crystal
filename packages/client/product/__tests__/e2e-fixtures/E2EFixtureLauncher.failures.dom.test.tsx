@@ -13,7 +13,7 @@ const buildFixture = vi.fn();
 vi.mock('@/navigation/RouterProvider', () => ({
   useNavigation: () => ({
     navigate,
-    route: { screen: 'picker' },
+    route: { screen: 'agent' },
   }),
 }));
 

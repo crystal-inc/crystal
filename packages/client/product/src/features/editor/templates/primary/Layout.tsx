@@ -63,7 +63,7 @@ export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
         <p className='text-foreground-muted text-section-label'>{boot.error}</p>
         <button
           type='button'
-          onClick={() => navigate({ screen: 'picker' })}
+          onClick={() => navigate({ screen: 'agent' })}
           className='px-4 py-2 rounded-lg bg-primary text-primary-foreground text-title font-medium hover:bg-primary/90 transition-colors cursor-pointer'
         >
           Back to workspaces

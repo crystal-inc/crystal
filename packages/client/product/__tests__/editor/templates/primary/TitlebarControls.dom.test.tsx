@@ -10,7 +10,7 @@ const forward = vi.fn();
 
 vi.mock('@/navigation/RouterProvider', () => ({
   useNavigation: () => ({
-    route: { screen: 'picker' },
+    route: { screen: 'agent' },
     navigate: vi.fn(),
     back,
     forward,
