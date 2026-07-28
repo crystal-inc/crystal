@@ -1,7 +1,15 @@
-export function CollectionLoading({ name }: { name: string }) {
+interface CollectionLoadingProps {
+  name: string;
+  label?: string;
+}
+
+export function CollectionLoading({
+  name,
+  label = `Loading ${name} workspaces`,
+}: CollectionLoadingProps) {
   return (
-    <div role='status' aria-label={`Loading ${name} workspaces`}>
-      <span className='sr-only'>{`Loading ${name} workspaces…`}</span>
+    <div role='status' aria-label={label}>
+      <span className='sr-only'>{`${label}…`}</span>
       <div
         aria-hidden='true'
         className='grid grid-cols-1 gap-x-4 gap-y-6 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4'

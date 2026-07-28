@@ -1,9 +1,11 @@
+import type { ProjectId } from '@repo/workspace';
+
 export type Route =
   | { screen: 'agent' }
   | { screen: 'recent' }
   | { screen: 'drafts' }
   | { screen: 'projects' }
-  | { screen: 'project'; projectId: string }
+  | { screen: 'project'; projectId: ProjectId }
   | { screen: 'editor'; workspaceId: string }
   | { screen: 'bench'; sceneId: string }
   | { screen: 'spike-tiling'; sceneId: string }
@@ -44,7 +46,9 @@ const routePatterns: RoutePattern[] = [
   {
     match: (path) => {
       const match = path.match(/^\/projects\/([^/]+)$/);
-      return match ? { screen: 'project', projectId: match[1]! } : null;
+      return match
+        ? { screen: 'project', projectId: match[1]! as ProjectId }
+        : null;
     },
   },
   exact('/recent', { screen: 'recent' }),

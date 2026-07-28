@@ -4,6 +4,8 @@ import { PrimaryLayout } from '@/features/editor/templates/primary';
 import {
   AgentPage,
   DraftsPage,
+  ProjectPage,
+  ProjectsPage,
   RecentPage,
   WorkspaceAppShell,
   WorkspaceSidebar,
@@ -139,19 +141,9 @@ function DashboardRouteContent({ route }: { route: DashboardRoute }) {
     case 'drafts':
       return <DraftsPage />;
     case 'projects':
-      return <h1 className='text-title text-foreground'>Projects</h1>;
+      return <ProjectsPage />;
     case 'project':
-      return (
-        <section aria-labelledby='workspace-project-title'>
-          <h1
-            id='workspace-project-title'
-            className='text-title text-foreground'
-          >
-            Project
-          </h1>
-          <p className='sr-only'>{route.projectId}</p>
-        </section>
-      );
+      return <ProjectPage projectId={route.projectId} />;
   }
 
   return assertNeverRoute(route);
