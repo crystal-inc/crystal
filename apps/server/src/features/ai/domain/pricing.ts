@@ -1,4 +1,4 @@
-import type { CandidateUsageV1 } from '@repo/api-contracts'
+import type { PricedUsage } from '../../../shared/provider/priced-usage'
 import type { ModelId, ProviderId, TokenUsage } from './ai.types'
 
 /**
@@ -69,13 +69,11 @@ export interface PriceCompletionInput {
   readonly model: ModelId
   /** Absent when the provider returned no usage block at all. */
   readonly usage: TokenUsage | undefined
-  readonly branchIds: readonly string[]
-  readonly latencyMs: number
   readonly prices?: ModelPriceTable
 }
 
 /**
- * Convert one completed provider call into the shared `CandidateUsageV1`.
+ * Convert one completed provider call into a provider-neutral `PricedUsage`.
  *
  * Returns `costState: 'unknown'` — never a zero — whenever the cost cannot be
  * PROVEN, which is any of:
@@ -87,12 +85,8 @@ export interface PriceCompletionInput {
  * the result feeds a pool that must reach exactly zero at a terminal state, and
  * float dollars do not reliably return to zero.
  */
-export function priceCompletion(
-  input: PriceCompletionInput,
-): CandidateUsageV1 {
+export function priceCompletion(input: PriceCompletionInput): PricedUsage {
   const { usage } = input
-  const branchIds = [...input.branchIds]
-  const latencyMs = input.latencyMs
 
   const countable = (value: number | undefined): number | null =>
     typeof value === 'number' && Number.isFinite(value) && value >= 0
@@ -102,13 +96,11 @@ export function priceCompletion(
   const inputTokens = countable(usage?.promptTokens)
   const outputTokens = countable(usage?.completionTokens)
 
-  const unknown = (): CandidateUsageV1 => ({
-    branchIds,
+  const unknown = (): PricedUsage => ({
     inputTokens,
     outputTokens,
-    latencyMs,
     costState: 'unknown',
-    settledCostUsd: null,
+    costUsd: null,
   })
 
   if (inputTokens === null || outputTokens === null) return unknown()
@@ -127,11 +119,9 @@ export function priceCompletion(
   )
 
   return {
-    branchIds,
     inputTokens,
     outputTokens,
-    latencyMs,
     costState: 'settled',
-    settledCostUsd: costMicros / MICROS_PER_USD,
+    costUsd: costMicros / MICROS_PER_USD,
   }
 }

@@ -164,12 +164,10 @@ describe('moonshot completion adapter', () => {
         provider: 'moonshot',
         model: request.model,
         usage: response.usage,
-        branchIds: ['b1'],
-        latencyMs: 1,
       })
       expect(priced).toMatchObject({
         costState: 'unknown',
-        settledCostUsd: null,
+        costUsd: null,
       })
     }
   })

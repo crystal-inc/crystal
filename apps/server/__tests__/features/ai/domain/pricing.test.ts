@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { CandidateUsageSchema } from '@repo/api-contracts'
 import type { ModelId, ProviderId } from '@/features/ai/domain/ai.types'
 import {
   PINNED_MODEL_PRICES,
@@ -17,8 +16,6 @@ const prices = createModelPriceTable([
 const base = {
   provider,
   model,
-  branchIds: ['b1'],
-  latencyMs: 1234,
 }
 
 describe('priceCompletion', () => {
@@ -29,7 +26,7 @@ describe('priceCompletion', () => {
       prices,
     })
     // 1M input @ $2/M + 0.5M output @ $10/M = $2 + $5 = $7
-    expect(usage).toMatchObject({ costState: 'settled', settledCostUsd: 7 })
+    expect(usage).toMatchObject({ costState: 'settled', costUsd: 7 })
   })
 
   it('stays exact for small token counts', () => {
@@ -39,7 +36,7 @@ describe('priceCompletion', () => {
       prices,
     })
     // 1500*2 + 700*10 = 10_000 micro-USD = $0.01
-    expect(usage).toMatchObject({ costState: 'settled', settledCostUsd: 0.01 })
+    expect(usage).toMatchObject({ costState: 'settled', costUsd: 0.01 })
   })
 
   it('reports unknown — not zero — when the model has no pinned rate', () => {
@@ -49,7 +46,7 @@ describe('priceCompletion', () => {
       usage: { promptTokens: 10, completionTokens: 10, totalTokens: 20 },
       prices,
     })
-    expect(usage).toMatchObject({ costState: 'unknown', settledCostUsd: null })
+    expect(usage).toMatchObject({ costState: 'unknown', costUsd: null })
     // The token counts are still reported — only the COST is unproven.
     expect(usage.inputTokens).toBe(10)
   })
@@ -58,7 +55,7 @@ describe('priceCompletion', () => {
     const usage = priceCompletion({ ...base, usage: undefined, prices })
     expect(usage).toMatchObject({
       costState: 'unknown',
-      settledCostUsd: null,
+      costUsd: null,
       inputTokens: null,
       outputTokens: null,
     })
@@ -81,17 +78,20 @@ describe('priceCompletion', () => {
       ...base,
       usage: { promptTokens: 1000, completionTokens: 1000, totalTokens: 2000 },
     })
-    expect(usage).toMatchObject({ costState: 'unknown', settledCostUsd: null })
+    expect(usage).toMatchObject({ costState: 'unknown', costUsd: null })
   })
 
-  it('always emits a value the shared contract accepts', () => {
+  it('never pairs an unknown cost with a number, nor a settled cost with null', () => {
     for (const input of [
       { ...base, usage: { promptTokens: 5, completionTokens: 5, totalTokens: 10 }, prices },
       { ...base, usage: undefined, prices },
     ]) {
-      expect(() =>
-        CandidateUsageSchema.parse(priceCompletion(input)),
-      ).not.toThrow()
+      const usage = priceCompletion(input)
+      if (usage.costState === 'settled') {
+        expect(typeof usage.costUsd).toBe('number')
+      } else {
+        expect(usage.costUsd).toBeNull()
+      }
     }
   })
 

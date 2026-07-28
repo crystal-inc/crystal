@@ -1,6 +1,5 @@
 import { fc, it } from '@fast-check/vitest'
 import { describe, expect } from 'vitest'
-import { CandidateUsageSchema } from '@repo/api-contracts'
 import type { ModelId, ProviderId } from '@/features/ai/domain/ai.types'
 import {
   createModelPriceTable,
@@ -29,32 +28,35 @@ describe('pricing invariants', () => {
     fc.option(fc.record({ promptTokens: maybeTokenArb, completionTokens: maybeTokenArb }), {
       nil: undefined,
     }),
-    fc.integer({ min: 0, max: 60_000 }),
   ])(
     'an unknown cost is never a number, and a settled cost is never null',
-    (model, usage, latencyMs) => {
+    (model, usage) => {
       const result = priceCompletion({
         provider,
         model,
         usage: usage
           ? { ...usage, totalTokens: 0 }
           : undefined,
-        branchIds: ['b1'],
-        latencyMs,
         prices,
       })
 
       // §23.6:3918 — the two states are exclusive by construction, at the source.
       if (result.costState === 'unknown') {
-        expect(result.settledCostUsd).toBeNull()
+        expect(result.costUsd).toBeNull()
       } else {
-        expect(typeof result.settledCostUsd).toBe('number')
-        expect(Number.isFinite(result.settledCostUsd)).toBe(true)
-        expect(result.settledCostUsd).toBeGreaterThanOrEqual(0)
+        expect(typeof result.costUsd).toBe('number')
+        expect(Number.isFinite(result.costUsd)).toBe(true)
+        expect(result.costUsd).toBeGreaterThanOrEqual(0)
       }
 
-      // Whatever the inputs, the output is a valid shared contract value.
-      expect(() => CandidateUsageSchema.parse(result)).not.toThrow()
+      // Token counts are reported independently of the cost state, and are either
+      // absent or a finite non-negative number — never NaN, never negative.
+      for (const tokens of [result.inputTokens, result.outputTokens]) {
+        if (tokens !== null) {
+          expect(Number.isFinite(tokens)).toBe(true)
+          expect(tokens).toBeGreaterThanOrEqual(0)
+        }
+      }
     },
   )
 
@@ -65,12 +67,10 @@ describe('pricing invariants', () => {
         provider,
         model: unpricedModel,
         usage: { promptTokens, completionTokens, totalTokens: promptTokens + completionTokens },
-        branchIds: [],
-        latencyMs: 0,
         prices,
       })
       expect(result.costState).toBe('unknown')
-      expect(result.settledCostUsd).toBeNull()
+      expect(result.costUsd).toBeNull()
     },
   )
 
@@ -82,10 +82,8 @@ describe('pricing invariants', () => {
           provider,
           model: pricedModel,
           usage: { promptTokens: p, completionTokens: c, totalTokens: p + c },
-          branchIds: [],
-          latencyMs: 0,
           prices,
-        }).settledCostUsd as number
+        }).costUsd as number
 
       expect(at(promptTokens, completionTokens)).toBeGreaterThanOrEqual(
         at(promptTokens, 0),
