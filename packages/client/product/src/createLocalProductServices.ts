@@ -13,6 +13,7 @@ export function createLocalProductServices(): ProductServices {
       },
       mutationOptions: {
         networkMode: 'always',
+        retry: false,
       },
     },
   };

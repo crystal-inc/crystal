@@ -1,6 +1,12 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, cleanup } from '@testing-library/react';
+import {
+  render,
+  screen,
+  waitFor,
+  cleanup,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ORPCError } from '@orpc/client';
@@ -72,7 +78,7 @@ function renderButton(ui: React.ReactElement) {
       refetchOnWindowFocus: false,
       retry: false,
     },
-    mutationOptions: { networkMode: 'always' },
+    mutationOptions: { networkMode: 'always', retry: false },
   };
   return render(
     <QueryClientProvider client={queryClient}>
@@ -156,5 +162,24 @@ describe('ImportFromWebButton', () => {
     await openModal();
     const button = screen.getByRole('button', { name: 'Import' });
     expect((button as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('keeps the modal and its dismissal controls within a narrow viewport gutter', async () => {
+    renderButton(<ImportFromWebButton onImported={vi.fn()} />);
+    await openModal();
+
+    const dialog = screen.getByRole('dialog', {
+      name: 'Import from website',
+    });
+    const title = within(dialog).getByText('Import from website', {
+      selector: 'span',
+    });
+    const surface = title.closest('.relative');
+    if (!surface) throw new Error('Import dialog did not render its surface');
+
+    expect(surface.classList.contains('w-[440px]')).toBe(true);
+    expect(surface.classList.contains('max-w-[calc(100vw-2rem)]')).toBe(true);
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeTruthy();
   });
 });

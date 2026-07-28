@@ -33,7 +33,7 @@ function wrapperFor(
       refetchOnWindowFocus: false,
       retry: false,
     },
-    mutationOptions: { networkMode: 'always' },
+    mutationOptions: { networkMode: 'always', retry: false },
   };
   function CatalogTestWrapper({ children }: { children: ReactNode }) {
     return (

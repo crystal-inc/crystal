@@ -56,11 +56,13 @@ export function WorkspaceCard({
         aria-label={`Open ${workspace.name}, ${locationLabel(workspace)}`}
         className='block min-w-0 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
       >
-        <div className='relative aspect-[16/10] overflow-hidden rounded-2xl bg-editor-control ring-1 ring-foreground/[0.06] transition-all duration-200 group-hover:-translate-y-1 group-hover:ring-foreground/10 group-hover:shadow-[0_12px_32px_rgba(0,0,0,0.12)]'>
+        <div className='relative aspect-[16/10] overflow-hidden rounded-2xl bg-editor-control ring-1 ring-foreground/[0.06] transition-[transform,box-shadow,--tw-ring-color] duration-200 group-hover:-translate-y-1 group-hover:ring-foreground/10 group-hover:shadow-[0_12px_32px_rgba(0,0,0,0.12)] motion-reduce:transition-none motion-reduce:group-hover:translate-y-0'>
           {workspace.thumbnail && !thumbnailFailed ? (
             <img
               src={workspace.thumbnail}
               alt=''
+              loading='lazy'
+              decoding='async'
               onError={() => setThumbnailFailed(true)}
               className='absolute inset-0 size-full object-cover'
             />

@@ -70,7 +70,7 @@ export function ImportFromWebButton({
   location,
   children = 'Import from website',
 }: ImportFromWebButtonProps) {
-  const { catalog } = useWorkspaceCatalog();
+  const { catalog, mutationOptions } = useWorkspaceCatalog();
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState('');
   const [pending, setPending] = useState<PendingResult | null>(null);
@@ -79,6 +79,7 @@ export function ImportFromWebButton({
   const importGenerationRef = useRef(0);
 
   const importMutation = useMutation({
+    ...mutationOptions,
     mutationFn: (target: string) =>
       importWebPage(target, { catalog, location }),
   });
@@ -170,7 +171,7 @@ export function ImportFromWebButton({
         ariaLabel='Import from website'
         closeOnOutsideClick
         glass={false}
-        className='w-[440px] p-0'
+        className='w-[440px] max-w-[calc(100vw-2rem)] p-0'
       >
         <div className='flex items-center justify-between px-5 py-4 border-b border-[var(--panel-separator)]'>
           <div className='flex flex-col gap-0.5'>
