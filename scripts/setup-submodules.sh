@@ -15,6 +15,8 @@ set -euo pipefail
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=scripts/links.manifest.sh
 source scripts/links.manifest.sh
+# shellcheck source=scripts/sub-git.sh
+source scripts/sub-git.sh
 
 DO_UPDATE=0
 DO_INSTALL=0
@@ -39,16 +41,16 @@ git config core.hooksPath .githooks
 # mismatch is filtered out so it never counts as "dirty".
 submodule_has_local_work() {
   local sub="$1" dirty recorded head
-  dirty="$(git -C "$sub" status --porcelain 2>/dev/null | grep -v ' \.private/glaze$' || true)"
+  dirty="$(sub_git "$sub" status --porcelain 2>/dev/null | grep -v ' \.private/glaze$' || true)"
   [ -n "$dirty" ] && return 0
-  git -C "$sub" symbolic-ref -q HEAD >/dev/null 2>&1 && return 0
+  sub_git "$sub" symbolic-ref -q HEAD >/dev/null 2>&1 && return 0
   # Detached HEAD: safe to update only when HEAD is an ancestor of the recorded
   # pointer (a clean fast-forward — nothing to lose). Ahead, diverged, or
   # unverifiable (pointer not fetched) → treat as local work and refuse.
   recorded="$(git ls-files -s "$sub" 2>/dev/null | awk '{print $2; exit}')"
-  head="$(git -C "$sub" rev-parse HEAD 2>/dev/null || true)"
+  head="$(sub_git "$sub" rev-parse HEAD 2>/dev/null || true)"
   if [ -n "$recorded" ] && [ -n "$head" ] && [ "$recorded" != "$head" ]; then
-    git -C "$sub" merge-base --is-ancestor "$head" "$recorded" 2>/dev/null || return 0
+    sub_git "$sub" merge-base --is-ancestor "$head" "$recorded" 2>/dev/null || return 0
   fi
   return 1
 }
@@ -61,7 +63,7 @@ if [ "${#SUBMODULES[@]}" -gt 0 ]; then
     elif [ "$DO_UPDATE" = "1" ]; then
       if submodule_has_local_work "$sub"; then
         # --show-current is empty (exit 0) on a detached HEAD, so `||` won't fire.
-        branch="$(git -C "$sub" branch --show-current 2>/dev/null || true)"
+        branch="$(sub_git "$sub" branch --show-current 2>/dev/null || true)"
         echo "[setup] $sub has local work (${branch:-detached}) — NOT updating (refusing to detach)"
       else
         echo "[setup] $sub clean — updating to recorded pointer"
@@ -74,7 +76,7 @@ if [ "${#SUBMODULES[@]}" -gt 0 ]; then
     # direct ops inside it (e.g. a merge run from within the submodule restoring
     # its own back-link). Skipped until the submodule actually ships .githooks.
     if [ -e "$sub/.git" ] && [ -d "$sub/.githooks" ]; then
-      git -C "$sub" config core.hooksPath .githooks
+      sub_git "$sub" config core.hooksPath .githooks
     fi
   done
 fi
