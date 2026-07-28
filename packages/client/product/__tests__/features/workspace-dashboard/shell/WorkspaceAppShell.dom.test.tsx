@@ -35,7 +35,6 @@ function DashboardShell() {
           Titlebar
         </AppShell.TopBar>
       }
-      history={<p>History slot</p>}
     >
       <h1>Agent</h1>
     </WorkspaceAppShell>
@@ -60,14 +59,14 @@ describe('WorkspaceAppShell', () => {
     expect(left.style.width).toBe(`${SIDEBAR_WIDTH}px`);
     expect(left.style.gridColumn).toBe('1');
     expect(main.style.gridColumn).toBe('2');
+    expect(main.getAttribute('data-layout')).toBe('available-main');
     const panel = within(right).getByRole('separator').parentElement;
     expect(panel?.style.width).toBe(`${INSPECTOR_WIDTH}px`);
     expect(right.style.width).toBe(
       `${Number.parseFloat(panel?.style.width ?? '0') + Number.parseFloat(panel?.style.right ?? '0')}px`,
     );
     expect(right.style.gridColumn).toBe('3');
-    expect(content?.style.alignItems).toBe('center');
-    expect(content?.style.justifyContent).toBe('center');
+    expect(content?.getAttribute('data-alignment')).toBe('center');
   });
 
   it('keeps the complete floating history footprint inside its resized track', () => {
@@ -121,8 +120,7 @@ describe('WorkspaceAppShell', () => {
     }).parentElement;
     expect(collapsedLeft?.style.width).toBe('0px');
     expect(main.style.gridColumn).toBe('2');
-    expect(content?.style.alignItems).toBe('center');
-    expect(content?.style.justifyContent).toBe('center');
+    expect(content?.getAttribute('data-alignment')).toBe('center');
     expect(
       screen.getByRole('button', { name: 'Show sidebar' }).parentElement?.style
         .left,
@@ -137,10 +135,10 @@ describe('WorkspaceAppShell', () => {
     expect(
       screen.getByRole('button', { name: 'Show AI history' }),
     ).toBeTruthy();
-    expect(screen.queryByText('History slot')).toBeNull();
+    expect(screen.queryByText('Landing page exploration')).toBeNull();
     expect(main.style.gridColumn).toBe('2');
-    expect(content?.style.alignItems).toBe('center');
-    expect(content?.style.justifyContent).toBe('center');
+    expect(main.getAttribute('data-layout')).toBe('available-main');
+    expect(content?.getAttribute('data-alignment')).toBe('center');
   });
 
   it('persists dashboard collapse state separately from editor panels', async () => {

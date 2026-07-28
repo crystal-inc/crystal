@@ -47,7 +47,7 @@ afterEach(() => {
 
 describe('ProductApp dashboard routing', () => {
   it.each([
-    ['/', 'Agent'],
+    ['/', 'What can I design for you?'],
     ['/recent', 'Recent'],
     ['/drafts', 'Drafts'],
     ['/projects', 'Projects'],
@@ -64,6 +64,7 @@ describe('ProductApp dashboard routing', () => {
       expect(
         screen.getByRole('complementary', { name: 'AI history' }),
       ).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'AI history' })).toBeTruthy();
       expect(
         screen.queryByRole('heading', { name: 'Old workspace picker' }),
       ).toBeNull();
