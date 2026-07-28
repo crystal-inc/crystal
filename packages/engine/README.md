@@ -17,7 +17,7 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Vari
 @repo/engine/snapping    — snap targets + snap computation
 @repo/engine/layout      — auto-layout (LayoutConfig, LayoutChildConfig, resolveAutoLayout)
 @repo/engine/variables   — VariableStore + types + resolver + binding + DTCG import
-@repo/engine/serialization — canonical scene snapshot + resource bundle codecs, canonical JSON / hashing
+@repo/engine/serialization — canonical scene snapshot + resource bundle codecs (canonical JSON / hashing comes from `@repo/shared`)
 @repo/engine/testing     — factories for standalone scene graph / variable store (tests only)
 ```
 
@@ -87,8 +87,9 @@ src/
 │   ├── nativeSceneSnapshot.ts      — encode / parse / decode NativeSceneSnapshotV1 (+ canonicalize + hash)
 │   ├── nativeSceneSnapshotTypes.ts — closed pure-data counterpart of NodeComponents + the locked limits
 │   ├── nativeSceneResources.ts     — NativeSceneResourceBundleV1 (fonts, images, variable sets/modes/collections)
-│   ├── nativeScene*Validation.ts   — total validators: components, text, variables, references, limits
-│   └── canonicalJson.ts            — canonicalJsonStringify + hashCanonicalJsonValue (the ONE canonicalizer)
+│   └── nativeScene*Validation.ts   — total validators: components, text, variables, references, limits
+│                                     (canonicalization / hashing: `canonicalJsonStringify` +
+│                                      `hashCanonicalJsonValue` from `@repo/shared`)
 ├── geometry/, layout/, paths/, snapping/
 ├── utils/                 — deepClone, shallowEqual, assertNever, getOrCreateSet, env
 ├── testing.ts             — createStandaloneSceneGraph, createStandaloneVariableStore

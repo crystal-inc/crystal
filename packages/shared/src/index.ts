@@ -69,6 +69,15 @@ export {
   type DevTraceOptions,
   type DevTraceStore,
 } from './utils/devTrace';
+export {
+  type CanonicalJsonValue,
+  assertCanonicalJsonValue,
+  canonicalJsonByteLength,
+  canonicalJsonStringify,
+  cloneCanonicalJson,
+  hashCanonicalJsonValue,
+  sha256,
+} from './canonicalJson';
 export { hasMod } from './utils/modifiers';
 export {
   SVG_MIME,

@@ -11,7 +11,7 @@ import {
   canonicalJsonStringify,
   cloneCanonicalJson,
   hashCanonicalJsonValue,
-} from './canonicalJson';
+} from '@repo/shared';
 import type { NativeSceneReadonly } from './nativeSceneSnapshotTypes';
 import { validateVariable } from './nativeSceneVariableValidation';
 import { assertNativeSceneLimit } from './nativeSceneLimitValidation';

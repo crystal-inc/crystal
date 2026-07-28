@@ -1,4 +1,4 @@
-import { hashCanonicalJsonValue } from '@repo/engine/serialization'
+import { hashCanonicalJsonValue } from '@repo/shared'
 import type {
   ContextDegradationV1,
   FrontierOutcomeReasonV1,
@@ -132,7 +132,7 @@ export const GENESIS_EVENT_HASH = hashCanonicalJsonValue({
 })
 
 /**
- * Chain one event onto a head. Canonicalization comes from `@repo/engine/serialization`, so key
+ * Chain one event onto a head. Canonicalization comes from `@repo/shared`, so key
  * insertion order cannot change a hash and the backend has exactly one canonicalizer.
  */
 export function hashEvent(
