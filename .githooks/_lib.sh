@@ -50,6 +50,13 @@ submodule_pointer_changed() {
 changed_submodules() {
   local sub
   [ "${#SUBMODULES[@]}" -gt 0 ] || return 0
+  # A ref that doesn't resolve carries no information — and with the ADD rule
+  # above, an unresolvable OLD would make every submodule look freshly added.
+  # post-merge / post-rewrite pass ORIG_HEAD, which `git commit --amend` does not
+  # set, so on a clone that never merged or rebased this is the common case; it
+  # must be silence, not a spurious full reconcile.
+  git rev-parse --verify --quiet "$1^{commit}" >/dev/null 2>&1 || return 0
+  git rev-parse --verify --quiet "$2^{commit}" >/dev/null 2>&1 || return 0
   for sub in "${SUBMODULES[@]}"; do
     submodule_pointer_changed "$sub" "$1" "$2" && echo "$sub"
   done
@@ -100,7 +107,9 @@ reconcile_changed_submodules() {
 
   echo "[submodules] pointer changed (${changed//$'\n'/, }) — reconciling"
 
-  if bash scripts/setup-submodules.sh --update; then
+  # --non-interactive: a hook must never leave `git checkout` blocked on an ssh
+  # passphrase, an unknown host key, or an unreachable remote.
+  if bash scripts/setup-submodules.sh --update --non-interactive; then
     pnpm sync:rules || echo "  ⚠  \`pnpm sync:rules\` failed — agent rules may be stale."
   else
     # Typically: no access to a private submodule, or the remote is unreachable.
