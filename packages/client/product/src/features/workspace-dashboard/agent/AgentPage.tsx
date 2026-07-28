@@ -23,7 +23,7 @@ export function AgentPage() {
         What can I design for you?
       </h1>
 
-      <div className='w-full rounded-2xl bg-editor-surface p-3 [box-shadow:var(--editor-surface-shadow)]'>
+      <div className='w-full rounded-2xl bg-editor-surface p-3 [box-shadow:var(--editor-surface-shadow)] focus-within:ring-2 focus-within:ring-primary/30'>
         <label htmlFor='agent-prompt' className='sr-only'>
           Describe what you want to design
         </label>
@@ -47,6 +47,7 @@ export function AgentPage() {
       </div>
 
       <div
+        role='group'
         className='grid w-full grid-cols-3 gap-2'
         aria-label='Example prompts'
       >
