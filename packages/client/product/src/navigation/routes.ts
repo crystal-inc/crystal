@@ -13,12 +13,10 @@ export type Route =
 
 interface RoutePattern {
   match(path: string): Route | null;
-  toPath(route: Route): string | null;
 }
 
 const exact = <T extends Route>(path: string, route: T): RoutePattern => ({
   match: (candidate) => (candidate === path ? route : null),
-  toPath: (candidate) => (candidate.screen === route.screen ? path : null),
 });
 
 const routePatterns: RoutePattern[] = [
@@ -30,41 +28,29 @@ const routePatterns: RoutePattern[] = [
       const match = path.match(/^\/spike-tiling\/(.+)$/);
       return match ? { screen: 'spike-tiling', sceneId: match[1]! } : null;
     },
-    toPath: (route) =>
-      route.screen === 'spike-tiling' ? `/spike-tiling/${route.sceneId}` : null,
   },
   {
     match: (path) => {
       const match = path.match(/^\/bench\/(.+)$/);
       return match ? { screen: 'bench', sceneId: match[1]! } : null;
     },
-    toPath: (route) =>
-      route.screen === 'bench' ? `/bench/${route.sceneId}` : null,
   },
   {
     match: (path) => {
       const match = path.match(/^\/editor\/(.+)$/);
       return match ? { screen: 'editor', workspaceId: match[1]! } : null;
     },
-    toPath: (route) =>
-      route.screen === 'editor' ? `/editor/${route.workspaceId}` : null,
   },
   {
     match: (path) => {
       const match = path.match(/^\/projects\/([^/]+)$/);
       return match ? { screen: 'project', projectId: match[1]! } : null;
     },
-    toPath: (route) =>
-      route.screen === 'project' ? `/projects/${route.projectId}` : null,
   },
   exact('/recent', { screen: 'recent' }),
   exact('/drafts', { screen: 'drafts' }),
   exact('/projects', { screen: 'projects' }),
   exact('/', { screen: 'agent' }),
-  {
-    match: () => ({ screen: 'agent' }),
-    toPath: () => null,
-  },
 ];
 
 export function parseRoute(path: string): Route {
@@ -76,9 +62,35 @@ export function parseRoute(path: string): Route {
 }
 
 export function routeToPath(route: Route): string {
-  for (const pattern of routePatterns) {
-    const path = pattern.toPath(route);
-    if (path !== null) return path;
+  switch (route.screen) {
+    case 'agent':
+      return '/';
+    case 'recent':
+      return '/recent';
+    case 'drafts':
+      return '/drafts';
+    case 'projects':
+      return '/projects';
+    case 'project':
+      return `/projects/${route.projectId}`;
+    case 'editor':
+      return `/editor/${route.workspaceId}`;
+    case 'bench':
+      return `/bench/${route.sceneId}`;
+    case 'spike-tiling':
+      return `/spike-tiling/${route.sceneId}`;
+    case 'spike-integration':
+      return '/spike-integration';
+    case 'spike-rendercore-engine':
+      return '/spike-rendercore-engine';
+    case 'spike-flip-gate':
+      return '/spike-flip-gate';
   }
-  return '/';
+
+  return assertNeverRoute(route);
+}
+
+export function assertNeverRoute(route: never): never {
+  const screen = (route as { screen?: unknown }).screen;
+  throw new Error(`Unknown product route: ${String(screen)}`);
 }

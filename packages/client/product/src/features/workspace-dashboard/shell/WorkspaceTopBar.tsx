@@ -1,9 +1,17 @@
 import { ArrowLeft, ArrowRight } from '@repo/ui-kit/icons';
 import { useNavigation } from '@/navigation/RouterProvider';
-import { AppShell } from '@/shared/app-shell';
+import {
+  AppShell,
+  CONTROL_HEIGHT,
+  TRAFFIC_LIGHT_RESERVE,
+  useAppShellContext,
+} from '@/shared/app-shell';
 
 export function WorkspaceTopBar() {
   const { back, forward } = useNavigation();
+  const {
+    state: { leftCollapsed },
+  } = useAppShellContext();
 
   return (
     <AppShell.TopBar aria-label='Workspace titlebar'>
@@ -11,6 +19,14 @@ export function WorkspaceTopBar() {
         role='toolbar'
         aria-label='Window navigation'
         className='pointer-events-auto flex items-center gap-0.5 px-3'
+        style={
+          leftCollapsed
+            ? {
+                left: TRAFFIC_LIGHT_RESERVE + CONTROL_HEIGHT,
+                position: 'absolute',
+              }
+            : undefined
+        }
       >
         <button
           type='button'

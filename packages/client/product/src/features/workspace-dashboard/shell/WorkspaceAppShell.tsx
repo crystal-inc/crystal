@@ -6,6 +6,7 @@ import {
   INSPECTOR_TOP_OFFSET,
   INSPECTOR_WIDTH,
   SIDEBAR_WIDTH,
+  TITLEBAR_HEIGHT,
   TRAFFIC_LIGHT_RESERVE,
   appShellStorage,
   useAppShellContext,
@@ -96,9 +97,16 @@ export function WorkspaceAppShell({
         <Panel.Provider {...rightPanel}>
           <AppShell.RightTrack
             aria-label='AI history'
-            width={rightPanel.state.width}
+            className='relative'
+            width={rightPanel.state.width + rightPanel.state.offset}
           >
-            <Panel.Root as='div'>
+            <div
+              aria-hidden='true'
+              className='absolute inset-x-0 top-0'
+              data-tauri-drag-region
+              style={{ height: TITLEBAR_HEIGHT }}
+            />
+            <Panel.Root as='div' style={{ position: 'absolute' }}>
               {history}
               <Panel.ResizeHandle />
             </Panel.Root>
