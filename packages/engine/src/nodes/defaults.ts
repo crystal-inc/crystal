@@ -9,6 +9,7 @@ import {
 } from './radialShape';
 import { DEFAULT_STAR_INNER_RATIO } from '../geometry/radialShape';
 import { assertNever } from '../utils/assert';
+import type { TextCreationDefaults } from './text/textCreationDefaults';
 
 
 /** Human-readable default names shown in the layers panel + property header. */
@@ -63,7 +64,14 @@ const DEFAULT_CORNER_SMOOTHING = {
   cornerSmoothing: 0,
 };
 
-export function getNodeDefaults(type: NodeType): Partial<NodeComponents> {
+export interface NodeDefaultsOptions {
+  textCreationDefaults?: TextCreationDefaults;
+}
+
+export function getNodeDefaults(
+  type: NodeType,
+  options: NodeDefaultsOptions = {},
+): Partial<NodeComponents> {
   switch (type) {
     case 'rect':
       return {
@@ -131,14 +139,16 @@ export function getNodeDefaults(type: NodeType): Partial<NodeComponents> {
       // addNode, so the caller never needs to keep this temp doc alive.
       const tempDoc = new Y.Doc();
       const fragment = tempDoc.get('text-doc', Y.XmlFragment);
-      createInitialTextDoc(preset, fragment);
+      createInitialTextDoc(preset, fragment, options.textCreationDefaults);
 
       return {
         fills: { fills: [] },
         effects: { effects: [] },
         text: {
           autoResize: preset.container.autoResize,
-          verticalAlign: preset.container.verticalAlign,
+          verticalAlign:
+            options.textCreationDefaults?.verticalAlignment ??
+            preset.container.verticalAlign,
           textTruncation: preset.container.textTruncation,
           maxLines: preset.container.maxLines,
           leadingTrim: preset.container.leadingTrim,

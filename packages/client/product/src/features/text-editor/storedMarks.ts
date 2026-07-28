@@ -3,23 +3,28 @@ import {
   canonicalizeTextFontSize,
   DEFAULT_TEXT_FONT_SIZE,
   textSchema,
+  type TextCreationDefaults,
   type TextPreset,
 } from '@repo/engine/nodes';
 
-export function buildPresetStoredMarks(preset: TextPreset): Mark[] {
+export function buildTextStoredMarks(
+  preset: TextPreset,
+  creationDefaults?: TextCreationDefaults,
+): Mark[] {
+  const runs = creationDefaults ?? preset.runs;
   const fontSize =
-    canonicalizeTextFontSize(preset.runs.fontSize) ?? DEFAULT_TEXT_FONT_SIZE;
+    canonicalizeTextFontSize(runs.fontSize) ?? DEFAULT_TEXT_FONT_SIZE;
   return [
     textSchema.marks.fontSize.create({ value: fontSize, variableRef: null }),
-    textSchema.marks.fontFamily.create({ value: preset.runs.fontFamily, variableRef: null }),
-    textSchema.marks.fontWeight.create({ value: preset.runs.fontWeight, variableRef: null }),
+    textSchema.marks.fontFamily.create({ value: runs.fontFamily, variableRef: null }),
+    textSchema.marks.fontWeight.create({ value: runs.fontWeight, variableRef: null }),
     textSchema.marks.color.create({ value: preset.runs.color, variableRef: null }),
     textSchema.marks.lineHeight.create({
-      value: preset.runs.lineHeight,
+      value: runs.lineHeight,
       variableRef: null,
     }),
     textSchema.marks.letterSpacing.create({
-      value: preset.runs.letterSpacing,
+      value: runs.letterSpacing,
       variableRef: null,
     }),
     textSchema.marks.textDecoration.create({ value: preset.runs.textDecoration, variableRef: null }),

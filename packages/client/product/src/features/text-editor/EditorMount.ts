@@ -7,7 +7,7 @@ import { textSchema, type TextPreset } from '@repo/engine/nodes';
 import { fontFamilyWithFallback } from '@repo/renderer';
 import { resolveLayoutSnapshotFromSource } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 import { buildNavigationKeymap, buildTextKeymap } from './keymap';
-import { buildPresetStoredMarks } from './storedMarks';
+import { buildTextStoredMarks } from './storedMarks';
 import {
   selectionDecorationPlugin,
   type EditingNodeSnapshot,
@@ -259,7 +259,7 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
 
   // Set initial stored marks immediately so the very first character inherits
   // preset attrs even before the focus event fires.
-  view.dispatch(view.state.tr.setStoredMarks(buildPresetStoredMarks(preset)));
+  view.dispatch(view.state.tr.setStoredMarks(buildTextStoredMarks(preset)));
 
   // User-driven entry: select the whole doc so the first keystroke replaces
   // existing content. Skipped for empty docs — there's nothing to select,

@@ -6,6 +6,7 @@ import { getNodeDefaults } from '../../src/nodes/defaults';
 import type { NodeType } from '../../src/nodes/types';
 import { setIdGenerator } from '@repo/shared';
 import { hasComponent } from '../../src/nodes/guards';
+import { DEFAULT_TEXT_CREATION_DEFAULTS } from '../../src/nodes/text/textCreationDefaults';
 
 // Enumerated via a `satisfies Record<NodeType, true>` so adding a NodeType
 // fails THIS list to compile until it's added here too — the test can never
@@ -91,6 +92,25 @@ describe('createNode', () => {
     expect(t.hangingPunctuation).toBe(false);
     expect(t.hangingList).toBe(false);
     expect(t.verticalAlign).toBe('top');
+  });
+
+  it('applies explicit text creation defaults without replacing non-sticky preset fields', () => {
+    const node = createNode('text', undefined, {
+      textCreationDefaults: {
+        ...DEFAULT_TEXT_CREATION_DEFAULTS,
+        horizontalAlignment: 'right',
+        verticalAlignment: 'bottom',
+      },
+    });
+    const text = node.components.text;
+    if (!text) throw new Error('text component missing');
+    const json = yXmlFragmentToProsemirrorJSON(text.doc);
+
+    expect(json.content[0].attrs?.textAlign).toBe('right');
+    expect(text.verticalAlign).toBe('bottom');
+    expect(text.autoResize).toBe('auto-both');
+    expect(text.textTruncation).toBe('none');
+    expect(text.leadingTrim).toBe('none');
   });
 
   it('creates a line with points and strokes', () => {
