@@ -133,20 +133,56 @@ export interface AutoLayoutConfig {
   hosts: boolean;
 }
 
+export interface CreationSize {
+  width: number;
+  height: number;
+}
+
+export type DirectCreationBehavior =
+  | {
+      kind: 'viewport-box';
+      click: {
+        maxSize: CreationSize;
+        anchor: 'center';
+      };
+      drag: {
+        geometry: 'bounds';
+      };
+    }
+  | {
+      kind: 'linear-segment';
+      click: {
+        size: CreationSize;
+        direction: 'horizontal';
+        anchor: 'center';
+      };
+      drag: {
+        geometry: 'endpoints';
+      };
+    }
+  | {
+      kind: 'text';
+      click: {
+        layout: 'content-driven';
+        autoResize: 'auto-both';
+      };
+      drag: {
+        geometry: 'bounds';
+        autoResize: 'fixed';
+      };
+    }
+  | {
+      kind: 'asset-placement';
+    }
+  | null;
+
 export interface CreationConfig {
-  mode: 'drag' | 'point-to-point' | 'click';
+  behavior: DirectCreationBehavior;
   /** When this type is used as a wrapper container (via `wrapInContainer`),
    *  clear the default fills so the wrapper is transparent around its
    *  contents. Frames default to a white fill that would obscure wrapped
    *  children; sections keep their subtle background. */
   clearsFillsWhenUsedAsWrapper: boolean;
-  /**
-   * Type-specific empty geometry for click creation. Only text needs this:
-   * `{ width: 0, height: 24 }` starts ready-to-type and lets autoresize grow
-   * width from content. Shape/container click geometry is a renderer policy
-   * derived from the application window and viewport zoom.
-   */
-  initialClickSize?: { width: number; height: number };
 }
 
 export interface EditingConfig {
