@@ -559,7 +559,7 @@ git commit -m "feat(workspace): add local workspace catalog adapter"
 - Test: `packages/client/product/__tests__/features/workspace-catalog/WorkspaceCatalogProvider.dom.test.tsx`
 - Test: `packages/client/product/__tests__/features/workspace-catalog/queries.dom.test.tsx`
 
-- [ ] **Step 1: Write failing provider and invalidation tests**
+- [x] **Step 1: Write failing provider and invalidation tests**
 
 Provide a fake catalog through ProductComposition. Assert:
 
@@ -570,7 +570,7 @@ Provide a fake catalog through ProductComposition. Assert:
 - a catalog subscription invalidates catalog queries,
 - Provider destroys only the catalog instance it created.
 
-- [ ] **Step 2: Run tests and verify failure**
+- [x] **Step 2: Run tests and verify failure**
 
 ```bash
 pnpm --filter @repo/product test -- --project dom __tests__/features/workspace-catalog
@@ -578,7 +578,7 @@ pnpm --filter @repo/product test -- --project dom __tests__/features/workspace-c
 
 Expected: FAIL.
 
-- [ ] **Step 3: Extend ProductComposition with a catalog factory and product-owned local composition**
+- [x] **Step 3: Extend ProductComposition with a catalog factory and product-owned local composition**
 
 ```ts
 interface ProductServices {
@@ -593,15 +593,15 @@ interface ProductComposition {
 
 Implement and export `createLocalProductServices()` inside `@repo/product`; add its explicit subpath to the product package exports. That factory may import `createLocalWorkspaceCatalog` because the product package already depends on `@repo/workspace`. Web and native import the product factory from `@repo/product/createLocalProductServices` and inject its result, so neither app adds a direct `@repo/workspace` dependency. A future paid web composition can replace only `services.createWorkspaceCatalog` with a remote implementation.
 
-- [ ] **Step 4: Implement Provider without raw `useEffect`**
+- [x] **Step 4: Implement Provider without raw `useEffect`**
 
 Use the project's existing mount/external-store utilities. Provider owns async readiness, subscription cleanup, and catalog teardown. Loading/error UI belongs to ProductApp's provider boundary.
 
-- [ ] **Step 5: Implement query hooks and mutation invalidation**
+- [x] **Step 5: Implement query hooks and mutation invalidation**
 
 UI receives domain summaries and mutation functions. It never imports Yjs, IndexedDB, LocalWorkspaceCatalog, or the old WorkspaceIndex. For the local-only tier, catalog queries and mutations use `networkMode: 'always'`, event-driven invalidation, and a long/infinite `staleTime`; do not persist the TanStack cache because Y.Doc/IndexedDB remains the durable source of truth. Keep this policy scoped to workspace-catalog hooks so future network API queries retain normal offline behavior.
 
-- [ ] **Step 6: Run tests and typechecks**
+- [x] **Step 6: Run tests and typechecks**
 
 ```bash
 pnpm --filter @repo/product test -- --project dom __tests__/features/workspace-catalog
@@ -612,7 +612,7 @@ pnpm --filter native check-types
 
 Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add packages/client/product/src/features/workspace-catalog packages/client/product/src/ProductApp.tsx packages/client/product/src/composition.ts packages/client/product/src/createLocalProductServices.ts packages/client/product/package.json apps/web/src/productComposition.ts apps/native/src/productComposition.ts packages/client/product/__tests__/features/workspace-catalog
