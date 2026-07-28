@@ -157,6 +157,7 @@ describe('NativeSceneSnapshotV1', () => {
           itemReverseZIndex: false,
           widthSizing: 'fixed',
           heightSizing: 'hug',
+          wrap: true,
         },
       },
       constraints: { horizontal: 'stretch', vertical: 'center' },
