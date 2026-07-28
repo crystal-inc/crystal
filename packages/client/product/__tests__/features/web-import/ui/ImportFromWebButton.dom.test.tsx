@@ -7,6 +7,14 @@ import { ORPCError } from '@orpc/client';
 import type { CaptureResult, WebImportLayerTree } from '@repo/api-contracts';
 import { ImportFromWebButton } from '@/features/web-import/ui/ImportFromWebButton';
 import { sampleTree } from '../convert/fixtures/sampleTree';
+import {
+  WorkspaceCatalogContext,
+  type WorkspaceCatalogContextValue,
+} from '@/features/workspace-catalog';
+import {
+  createFakeWorkspaceCatalog,
+  fakeUserId,
+} from '../../workspace-catalog/fakeCatalog';
 
 // Mock ONLY the network I/O boundary (`renderWebLayers`). The real
 // `importWebPage` orchestration (convert → open WorkspaceDoc via
@@ -14,10 +22,14 @@ import { sampleTree } from '../convert/fixtures/sampleTree';
 // keeps mapping coded errors to friendly text.
 const renderWebLayers = vi.fn();
 vi.mock('@/features/web-import/api/captureClient', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/features/web-import/api/captureClient')>();
+  const actual =
+    await importOriginal<
+      typeof import('@/features/web-import/api/captureClient')
+    >();
   return {
     ...actual,
-    renderWebLayers: (url: string, width?: number) => renderWebLayers(url, width),
+    renderWebLayers: (url: string, width?: number) =>
+      renderWebLayers(url, width),
   };
 });
 
@@ -25,7 +37,11 @@ function captureResult(
   layerTree: WebImportLayerTree,
   warnings: CaptureResult['warnings'] = [],
 ): CaptureResult {
-  return { layerTree, warnings, metrics: { captureMs: 10, viewportWidth: 1440 } };
+  return {
+    layerTree,
+    warnings,
+    metrics: { captureMs: 10, viewportWidth: 1440 },
+  };
 }
 
 async function openModal() {
@@ -43,8 +59,26 @@ async function typeAndImport(url: string) {
 
 /** Render the button inside a fresh QueryClient (mutations don't retry, so an error surfaces at once). */
 function renderButton(ui: React.ReactElement) {
-  const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
-  return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>);
+  const queryClient = new QueryClient({
+    defaultOptions: { mutations: { retry: false } },
+  });
+  const fake = createFakeWorkspaceCatalog();
+  const context: WorkspaceCatalogContextValue = {
+    catalog: fake.catalog,
+    identity: { userId: fakeUserId },
+    queryOptions: {
+      networkMode: 'always',
+      staleTime: Infinity,
+      refetchOnWindowFocus: false,
+      retry: false,
+    },
+    mutationOptions: { networkMode: 'always' },
+  };
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <WorkspaceCatalogContext value={context}>{ui}</WorkspaceCatalogContext>
+    </QueryClientProvider>,
+  );
 }
 
 describe('ImportFromWebButton', () => {
@@ -65,8 +99,13 @@ describe('ImportFromWebButton', () => {
     renderButton(<ImportFromWebButton onImported={onImported} />);
     await typeAndImport('https://example.com');
 
-    await waitFor(() => expect(onImported).toHaveBeenCalledWith(expect.any(String)));
-    expect(renderWebLayers).toHaveBeenCalledWith('https://example.com', undefined);
+    await waitFor(() =>
+      expect(onImported).toHaveBeenCalledWith(expect.any(String)),
+    );
+    expect(renderWebLayers).toHaveBeenCalledWith(
+      'https://example.com',
+      undefined,
+    );
     // No warning summary, no manual "Open workspace" gate.
     expect(screen.queryByRole('status')).toBeNull();
   });
@@ -74,7 +113,11 @@ describe('ImportFromWebButton', () => {
   it('shows a warning summary and waits for the user before navigating', async () => {
     renderWebLayers.mockResolvedValue(
       captureResult(sampleTree, [
-        { code: 'PAGE_TRUNCATED', severity: 'warning', message: 'Page was truncated.' },
+        {
+          code: 'PAGE_TRUNCATED',
+          severity: 'warning',
+          message: 'Page was truncated.',
+        },
       ]),
     );
     const onImported = vi.fn();
@@ -102,7 +145,9 @@ describe('ImportFromWebButton', () => {
     await typeAndImport('https://blocked.example');
 
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain("That URL can't be imported (blocked for safety).");
+    expect(alert.textContent).toContain(
+      "That URL can't be imported (blocked for safety).",
+    );
     expect(onImported).not.toHaveBeenCalled();
   });
 

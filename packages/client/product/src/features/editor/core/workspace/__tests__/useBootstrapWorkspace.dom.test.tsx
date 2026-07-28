@@ -20,6 +20,10 @@ function deferred<T>(): Deferred<T> {
 }
 
 const openCalls: Array<Deferred<{ workspaceId: string; doc: FakeDoc }>> = [];
+const recordVisit = vi.fn<
+  (workspaceId: string, userId: string, at: number) => Promise<void>
+>(async () => undefined);
+const detachSceneGraph = vi.fn();
 
 class FakeDoc {
   readonly id: string;
@@ -36,7 +40,14 @@ class FakeDoc {
     this.id = id;
   }
   getPages() {
-    return [{ id: `${this.id}/page1`, sceneGraph: { /* opaque */ } }];
+    return [
+      {
+        id: `${this.id}/page1`,
+        sceneGraph: {
+          /* opaque */
+        },
+      },
+    ];
   }
   subscribePages(_cb: () => void): () => void {
     return () => {};
@@ -63,11 +74,13 @@ vi.mock('@repo/workspace', () => ({
       return d.promise.then((r) => r.doc);
     }),
   },
-  createWorkspaceIndex: vi.fn(async () => ({
-    listWorkspaces: () => [],
-    addWorkspace: vi.fn(),
-    updateWorkspace: vi.fn(),
-  })),
+}));
+
+vi.mock('@/features/workspace-catalog', () => ({
+  useWorkspaceCatalog: () => ({
+    catalog: { recordVisit },
+    identity: { userId: 'local-user' },
+  }),
 }));
 
 vi.mock('@/features/workspace-surface', () => ({
@@ -84,7 +97,7 @@ vi.mock('../../engine/presenceProvider', () => ({
 }));
 
 vi.mock('../../stores/scene', () => ({
-  attachSceneGraph: vi.fn(() => () => {}),
+  attachSceneGraph: vi.fn(() => detachSceneGraph),
 }));
 
 const activePageState = { activePageId: null as string | null };
@@ -163,13 +176,101 @@ describe('useBootstrapWorkspace', () => {
     const published = getCurrentDoc();
     expect(published).not.toBeNull();
     expect((published as unknown as FakeDoc).id).toBe('A');
+    expect(recordVisit).toHaveBeenCalledWith(
+      'ws-happy',
+      'local-user',
+      expect.any(Number),
+    );
+  });
+
+  it('records no visit when bootstrap fails after opening the document', async () => {
+    vi.mocked(bootstrapBundledFonts).mockRejectedValueOnce(
+      new Error('font bootstrap failed'),
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    renderHook(() => useBootstrapWorkspace('ws-failed-visit'));
+    await act(async () => {
+      openCalls[0]!.resolve({
+        workspaceId: 'ws-failed-visit',
+        doc: new FakeDoc('failed'),
+      });
+      await flushMicrotasks();
+      await flushMicrotasks();
+    });
+
+    expect(recordVisit).not.toHaveBeenCalled();
+  });
+
+  it('tears down attached runtime state when visit persistence fails', async () => {
+    recordVisit.mockRejectedValueOnce(new Error('visit failed'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const doc = new FakeDoc('visit-failure');
+
+    const { result } = renderHook(() =>
+      useBootstrapWorkspace('ws-visit-failure'),
+    );
+    await act(async () => {
+      openCalls[0]!.resolve({
+        workspaceId: 'ws-visit-failure',
+        doc,
+      });
+      await flushMicrotasks();
+      await flushMicrotasks();
+    });
+
+    expect(result.current).toMatchObject({
+      state: 'error',
+      error: 'visit failed',
+    });
+    expect(detachSceneGraph).toHaveBeenCalledOnce();
+    expect(doc.destroyed).toBe(true);
+  });
+
+  it('records reopen visits against the same user/workspace composite', async () => {
+    const first = renderHook(() => useBootstrapWorkspace('ws-reopen'));
+    await act(async () => {
+      openCalls[0]!.resolve({
+        workspaceId: 'ws-reopen',
+        doc: new FakeDoc('first'),
+      });
+      await flushMicrotasks();
+      await flushMicrotasks();
+    });
+    first.unmount();
+
+    renderHook(() => useBootstrapWorkspace('ws-reopen'));
+    await act(async () => {
+      openCalls[1]!.resolve({
+        workspaceId: 'ws-reopen',
+        doc: new FakeDoc('second'),
+      });
+      await flushMicrotasks();
+      await flushMicrotasks();
+    });
+
+    expect(recordVisit).toHaveBeenCalledTimes(2);
+    expect(
+      recordVisit.mock.calls.map(([workspaceId, userId]) => [
+        workspaceId,
+        userId,
+      ]),
+    ).toEqual([
+      ['ws-reopen', 'local-user'],
+      ['ws-reopen', 'local-user'],
+    ]);
   });
 
   it('clears currentDoc back to null when the hook unmounts after a successful boot', async () => {
-    const { result, unmount } = renderHook(() => useBootstrapWorkspace('ws-unmount'));
+    const { result, unmount } = renderHook(() =>
+      useBootstrapWorkspace('ws-unmount'),
+    );
 
     await act(async () => {
-      openCalls[0]!.resolve({ workspaceId: 'ws-unmount', doc: new FakeDoc('A') });
+      openCalls[0]!.resolve({
+        workspaceId: 'ws-unmount',
+        doc: new FakeDoc('A'),
+      });
       await flushMicrotasks();
       await flushMicrotasks();
     });
@@ -306,7 +407,9 @@ describe('useBootstrapWorkspace', () => {
     expect(activePageState.activePageId).toBe('B/page1');
     // Sanity: loser never wrote null. (It only wrote 'A/page1' inside its own
     // bootstrapWorkspace which the winner immediately overwrote with 'B/page1'.)
-    const nullWrites = setActivePageIdMock.mock.calls.filter(([id]) => id === null);
+    const nullWrites = setActivePageIdMock.mock.calls.filter(
+      ([id]) => id === null,
+    );
     expect(nullWrites).toEqual([]);
   });
 
@@ -317,8 +420,12 @@ describe('useBootstrapWorkspace', () => {
       devAiSignal = signal;
     });
     vi.mocked(bootstrapBundledFonts).mockRejectedValueOnce(failure);
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { result } = renderHook(() => useBootstrapWorkspace('ws-post-ai-failure'));
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    const { result } = renderHook(() =>
+      useBootstrapWorkspace('ws-post-ai-failure'),
+    );
 
     await act(async () => {
       openCalls[0]!.resolve({
@@ -334,7 +441,11 @@ describe('useBootstrapWorkspace', () => {
       error: 'font bootstrap failed',
     });
     expect(devAiSignal?.aborted).toBe(true);
-    expect(consoleError).toHaveBeenCalledWith('[useBootstrapWorkspace] boot failed', failure);
+    expect(recordVisit).not.toHaveBeenCalled();
+    expect(consoleError).toHaveBeenCalledWith(
+      '[useBootstrapWorkspace] boot failed',
+      failure,
+    );
     consoleError.mockRestore();
   });
 });

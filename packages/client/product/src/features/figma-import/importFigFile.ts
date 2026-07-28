@@ -8,7 +8,9 @@
  * one step — though in practice undo is rarely used on a freshly-imported workspace.
  */
 
-import { createImportedWorkspace, finalizeSourceImport } from '@repo/workspace/operations';
+import type { WorkspaceCatalog, WorkspaceLocation } from '@repo/workspace';
+import { finalizeSourceImport } from '@repo/workspace/operations';
+import { registerImportedWorkspace } from '@/features/workspace-catalog';
 import { parseFigFile } from './parseFigFile';
 import { buildTree } from './buildTree';
 import { buildComponentLibrary } from './convertNode';
@@ -33,7 +35,17 @@ export interface FigmaImportResult {
   warnings: ImportWarning[];
 }
 
-export async function importFigFile(file: File): Promise<FigmaImportResult> {
+export interface ImportFigFileOptions {
+  catalog: WorkspaceCatalog;
+  location?: WorkspaceLocation;
+  generateId?: () => string;
+  now?: () => number;
+}
+
+export async function importFigFile(
+  file: File,
+  options: ImportFigFileOptions,
+): Promise<FigmaImportResult> {
   const { nodeChanges, blobs, zipImages } = await parseFigFile(file);
   const tree = buildTree(nodeChanges);
 
@@ -51,7 +63,12 @@ export async function importFigFile(file: File): Promise<FigmaImportResult> {
   // Lower the parsed canvases into the shared source-IR: one page per canvas,
   // content-addressed image assets (deduped by hash), parents-first node graphs,
   // and the unified warnings — the same normalization web import produces.
-  const ir = convertFigmaTreeToSourceIR(canvasNodes, blobs, zipImages, componentLibrary);
+  const ir = convertFigmaTreeToSourceIR(
+    canvasNodes,
+    blobs,
+    zipImages,
+    componentLibrary,
+  );
 
   const workspaceName = file.name.replace(/\.fig$/i, '');
 
@@ -60,8 +77,12 @@ export async function importFigFile(file: File): Promise<FigmaImportResult> {
   // off-document, stages every asset once, and inserts all pages as ONE atomic
   // (it maps IR pages to doc pages positionally, allocating surplus outside the
   // atomic so the page-registry observer can see them before the insert).
-  const { workspaceId } = await createImportedWorkspace({ workspaceName }, async (doc) => {
-    await finalizeSourceImport(doc, ir, { label: 'Import Figma file' });
+  const { workspaceId } = await registerImportedWorkspace({
+    ...options,
+    workspaceName,
+    populate: async (doc) => {
+      await finalizeSourceImport(doc, ir, { label: 'Import Figma file' });
+    },
   });
 
   // The `.fig` importer's `ImportWarning` is already the unified IR shape; copy

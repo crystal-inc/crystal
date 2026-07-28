@@ -1,2 +1,6 @@
-export { importFigFile, type FigmaImportResult } from './importFigFile';
+export {
+  importFigFile,
+  type FigmaImportResult,
+  type ImportFigFileOptions,
+} from './importFigFile';
 export type { ImportWarning } from './importWarnings';

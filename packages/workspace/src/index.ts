@@ -51,10 +51,7 @@ export {
   type LocalWorkspaceCatalogOptions,
 } from './catalog';
 
-export {
-  WorkspaceDoc,
-  type WorkspaceDocOptions,
-} from './doc/WorkspaceDoc';
+export { WorkspaceDoc, type WorkspaceDocOptions } from './doc/WorkspaceDoc';
 export {
   workspaceDbName,
   WorkspacePersistenceError,
@@ -66,7 +63,10 @@ export {
   WorkspaceSchemaVersionError,
 } from './doc/workspaceSchema';
 export { WorkspacePage } from './doc/WorkspacePage';
-export { ValueSourceIndex, type BoundNodeRef } from './indexes/ValueSourceIndex';
+export {
+  ValueSourceIndex,
+  type BoundNodeRef,
+} from './indexes/ValueSourceIndex';
 export { ComponentRegistry } from './indexes/ComponentRegistry';
 export {
   Undo,
@@ -77,11 +77,6 @@ export {
   type UndoStackItem,
 } from './undo/Undo';
 export { Persistence } from './persistence/Persistence';
-export {
-  createWorkspaceIndex,
-  type WorkspaceIndex,
-  type WorkspaceIndexEntry,
-} from './doc/WorkspaceIndex';
 export { AtomicError } from './atomic/AtomicError';
 export {
   WorkspaceActionRunner,

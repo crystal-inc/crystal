@@ -17,10 +17,13 @@ import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { importWebPage } from '@/features/web-import/core/importWebPage';
 import { captureErrorMessage } from '@/features/web-import/api/captureClient';
 import { ImportWarningsSummary } from '@/shared/components/ImportWarningsSummary';
+import type { WorkspaceLocation } from '@repo/workspace';
+import { useWorkspaceCatalog } from '@/features/workspace-catalog';
 
 interface ImportFromWebButtonProps {
   /** Called with the new workspace id once the user proceeds. */
   onImported: (workspaceId: string) => void;
+  location?: WorkspaceLocation;
 }
 
 /** A completed-but-imperfect import the user hasn't navigated away from yet. */
@@ -33,7 +36,11 @@ interface PendingResult {
 
 // Capture has no real progress events, so cycle a few reassuring messages while
 // it runs (it usually takes a few seconds).
-const CAPTURE_STATUS_MESSAGES = ['Loading the page…', 'Capturing layers…', 'Building your design…'];
+const CAPTURE_STATUS_MESSAGES = [
+  'Loading the page…',
+  'Capturing layers…',
+  'Building your design…',
+];
 
 /**
  * The in-progress capture status. Mounted ONLY while the import runs, so the
@@ -43,7 +50,10 @@ const CAPTURE_STATUS_MESSAGES = ['Loading the page…', 'Capturing layers…', '
 function CaptureStatus() {
   const [index, setIndex] = useState(0);
   useMountEffect(() => {
-    const id = setInterval(() => setIndex((i) => (i + 1) % CAPTURE_STATUS_MESSAGES.length), 1800);
+    const id = setInterval(
+      () => setIndex((i) => (i + 1) % CAPTURE_STATUS_MESSAGES.length),
+      1800,
+    );
     return () => clearInterval(id);
   });
   return (
@@ -54,14 +64,23 @@ function CaptureStatus() {
   );
 }
 
-export function ImportFromWebButton({ onImported }: ImportFromWebButtonProps) {
+export function ImportFromWebButton({
+  onImported,
+  location,
+}: ImportFromWebButtonProps) {
+  const { catalog } = useWorkspaceCatalog();
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState('');
   const [pending, setPending] = useState<PendingResult | null>(null);
 
-  const importMutation = useMutation({ mutationFn: (target: string) => importWebPage(target) });
+  const importMutation = useMutation({
+    mutationFn: (target: string) =>
+      importWebPage(target, { catalog, location }),
+  });
   const importing = importMutation.isPending;
-  const error = importMutation.error ? captureErrorMessage(importMutation.error) : null;
+  const error = importMutation.error
+    ? captureErrorMessage(importMutation.error)
+    : null;
 
   const handleClose = () => {
     if (importing) return; // never abandon a capture mid-flight
@@ -97,11 +116,22 @@ export function ImportFromWebButton({ onImported }: ImportFromWebButtonProps) {
         Import from website
       </button>
 
-      <Dialog open={open} onClose={handleClose} ariaLabel='Import from website' closeOnOutsideClick glass={false} className='w-[440px] p-0'>
+      <Dialog
+        open={open}
+        onClose={handleClose}
+        ariaLabel='Import from website'
+        closeOnOutsideClick
+        glass={false}
+        className='w-[440px] p-0'
+      >
         <div className='flex items-center justify-between px-5 py-4 border-b border-[var(--panel-separator)]'>
           <div className='flex flex-col gap-0.5'>
-            <span className='text-title font-semibold text-[var(--foreground)]'>Import from website</span>
-            <span className='text-label text-[var(--foreground-muted)]'>Turn any live page into an editable design.</span>
+            <span className='text-title font-semibold text-[var(--foreground)]'>
+              Import from website
+            </span>
+            <span className='text-label text-[var(--foreground-muted)]'>
+              Turn any live page into an editable design.
+            </span>
           </div>
           <button
             type='button'
@@ -140,7 +170,10 @@ export function ImportFromWebButton({ onImported }: ImportFromWebButtonProps) {
           {importing && <CaptureStatus />}
 
           {error && (
-            <div role='alert' className='p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-section-label text-red-400'>
+            <div
+              role='alert'
+              className='p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-section-label text-red-400'
+            >
               {error}
             </div>
           )}
