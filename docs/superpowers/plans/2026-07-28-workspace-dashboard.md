@@ -394,7 +394,7 @@ git commit -m "refactor(editor): compose editor from shared app shell"
 - Test: `packages/workspace/__tests__/catalog/WorkspaceCatalog.invariants.test.ts`
 - Test: `packages/workspace/__tests__/catalog/WorkspaceCatalog.serialization.invariants.test.ts`
 
-- [ ] **Step 1: Write compile-time type tests**
+- [x] **Step 1: Write compile-time type tests**
 
 Define branded:
 
@@ -406,7 +406,7 @@ type WorkspaceId = string & { readonly __brand: 'WorkspaceId' };
 
 Define the approved Team, Project, Workspace, WorkspaceLocation, WorkspaceVisit, WorkspaceSummary, and discriminated WorkspaceQuery types.
 
-- [ ] **Step 2: Write the adapter contract suite**
+- [x] **Step 2: Write the adapter contract suite**
 
 The reusable suite must verify:
 
@@ -422,11 +422,11 @@ The reusable suite must verify:
 - Recent order by descending visit time,
 - subscriber notification.
 
-- [ ] **Step 3: Write property tests for location transitions, ordering, and serialization**
+- [x] **Step 3: Write property tests for location transitions, ordering, and serialization**
 
 Use fast-check arrays of Workspaces, Projects, and visits. Assert no move can produce a cross-Team Project placement and Recent is strictly ordered by visit time with deterministic tie-breaking by `sortKey`. Define a pure catalog codec contract and property-test that valid Team, Project, Workspace, location, and visit records survive encode/decode round trips without losing branded IDs, discriminants, timestamps, nullable fields, or ordering keys.
 
-- [ ] **Step 4: Run and verify failure**
+- [x] **Step 4: Run and verify failure**
 
 ```bash
 pnpm --filter @repo/workspace test -- __tests__/catalog
@@ -435,7 +435,7 @@ pnpm --filter @repo/workspace check-types
 
 Expected: FAIL because catalog types and implementation do not exist.
 
-- [ ] **Step 5: Implement only types, pure codec, port, query union, and test contract helper**
+- [x] **Step 5: Implement only types, pure codec, port, query union, and test contract helper**
 
 Port methods:
 
@@ -458,7 +458,7 @@ interface WorkspaceCatalog {
 
 Require IDs in create inputs; generation belongs to application use cases.
 
-- [ ] **Step 6: Run typecheck**
+- [x] **Step 6: Run typecheck**
 
 ```bash
 pnpm --filter @repo/workspace check-types
@@ -466,7 +466,7 @@ pnpm --filter @repo/workspace check-types
 
 Expected: PASS. Runtime contract remains pending for Task 5.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add packages/workspace/src/catalog packages/workspace/src/index.ts packages/workspace/__tests__/catalog
