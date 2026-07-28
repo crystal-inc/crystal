@@ -19,6 +19,7 @@ import type { EditorHandle } from "../../../harness/editor/handles.ts";
 import type { EditorNode } from "../../../harness/editor/node.ts";
 import type { PointerTargetActions } from "../../../harness/editor/pointerTarget.ts";
 import type { PropertyControl } from "../../../harness/editor/properties.ts";
+import type { TextEditorHarness } from "../../../harness/editor/text.ts";
 import type { Harness } from "../../../harness/index.ts";
 
 type AssertTrue<Value extends true> = Value;
@@ -127,9 +128,13 @@ type EditorKeys = AssertTrue<
     | "setPanels"
     | "clickCanvas"
     | "dragCanvas"
+    | "text"
   >
 >;
 type CanvasSurface = AssertTrue<Exact<EditorHarness["canvas"], CanvasHarness>>;
+type TextSurface = AssertTrue<
+  Exact<EditorHarness["text"], TextEditorHarness>
+>;
 type NodeReturn = AssertTrue<
   Exact<ReturnType<EditorHarness["node"]>, Promise<EditorNode>>
 >;
@@ -217,6 +222,7 @@ const PUBLIC_SURFACE_PROOF: readonly [
   HarnessInput,
   EditorKeys,
   CanvasSurface,
+  TextSurface,
   NodeReturn,
   HandleReturn,
   PropertyReturn,
@@ -239,9 +245,9 @@ const PUBLIC_SURFACE_PROOF: readonly [
   CanvasActions,
   CanvasPoint,
   CanvasVisual,
-] = Array.from({ length: 35 }, () => true) as never;
+] = Array.from({ length: 38 }, () => true) as never;
 
 test("public editor API exposes one exact physical surface and typed actions", () => {
-  assert.equal(PUBLIC_SURFACE_PROOF.length, 35);
+  assert.equal(PUBLIC_SURFACE_PROOF.length, 38);
   assert.equal(PUBLIC_SURFACE_PROOF.every(Boolean), true);
 });
