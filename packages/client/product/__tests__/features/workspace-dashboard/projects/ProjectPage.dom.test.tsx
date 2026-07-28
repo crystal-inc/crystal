@@ -1,0 +1,380 @@
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type {
+  Project,
+  ProjectId,
+  Workspace,
+  WorkspaceCatalog,
+  WorkspaceId,
+  WorkspaceLocation,
+  WorkspaceSummary,
+} from '@repo/workspace';
+import { ProductApp } from '@/ProductApp';
+import { createLocalProductServices } from '@/createLocalProductServices';
+import {
+  createFakeWorkspaceCatalog,
+  fakeTeamId,
+  fakeUserId,
+} from '../../workspace-catalog/fakeCatalog';
+
+const mocks = vi.hoisted(() => ({
+  importFigFile: vi.fn(),
+  importWebPage: vi.fn(),
+}));
+
+vi.mock('@/features/figma-import/importFigFile', async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import('@/features/figma-import/importFigFile')
+    >();
+  return { ...actual, importFigFile: mocks.importFigFile };
+});
+
+vi.mock('@/features/web-import/core/importWebPage', () => ({
+  importWebPage: mocks.importWebPage,
+}));
+
+const editorScreen = vi.hoisted(() =>
+  vi.fn(({ workspaceId }: { workspaceId: string }) => (
+    <h1>{`Editor ${workspaceId}`}</h1>
+  )),
+);
+
+vi.mock('@/features/editor/templates/primary', () => ({
+  PrimaryLayout: editorScreen,
+}));
+
+const projectId = 'project-1' as ProjectId;
+const projectLocation: WorkspaceLocation = {
+  kind: 'project',
+  teamId: fakeTeamId,
+  projectId,
+};
+
+function project(
+  options: { id?: ProjectId; trashedAt?: number | null } = {},
+): Project {
+  return {
+    id: options.id ?? projectId,
+    teamId: fakeTeamId,
+    name: 'Launch',
+    sortKey: 'launch',
+    createdBy: fakeUserId,
+    updatedBy: fakeUserId,
+    createdAt: 1,
+    updatedAt: 2,
+    trashedAt: options.trashedAt ?? null,
+  };
+}
+
+function workspaceSummary(id: string, name: string): WorkspaceSummary {
+  return {
+    id: id as WorkspaceId,
+    name,
+    location: projectLocation,
+    sortKey: id,
+    thumbnail: null,
+    createdBy: fakeUserId,
+    updatedBy: fakeUserId,
+    createdAt: 1,
+    updatedAt: 2,
+    trashedAt: null,
+    lastOpenedAt: null,
+  };
+}
+
+function createdWorkspace(id: string, location: WorkspaceLocation): Workspace {
+  return {
+    ...workspaceSummary(id, 'Untitled'),
+    location,
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((nextResolve) => {
+    resolve = nextResolve;
+  });
+  return { promise, resolve };
+}
+
+function renderProject(catalog: WorkspaceCatalog, id = projectId) {
+  window.history.replaceState(null, '', `/projects/${id}`);
+  catalog.destroy = vi.fn(async () => undefined);
+  const localServices = createLocalProductServices();
+  return render(
+    <ProductApp
+      composition={{
+        screens: { editor: editorScreen },
+        services: {
+          workspaceCatalog: {
+            ...localServices.workspaceCatalog,
+            createWorkspaceCatalog: async () => catalog,
+          },
+        },
+      }}
+    />,
+  );
+}
+
+async function uploadFig(container: HTMLElement, name = 'Launch.fig') {
+  const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+  if (!input) throw new Error('Project page did not render its .fig input');
+  await userEvent.upload(input, new File([], name));
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  cleanup();
+  window.history.replaceState(null, '', '/');
+  vi.restoreAllMocks();
+});
+
+describe('Project page', () => {
+  it('validates the project in the current Team and renders its exact workspace collection with an accessible breadcrumb', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    fake.catalog.listProjects = vi.fn(async (teamId) => {
+      expect(teamId).toBe(fakeTeamId);
+      return [project()];
+    });
+    fake.catalog.listWorkspaces = vi.fn(async (query) => {
+      expect(query).toEqual({
+        kind: 'project',
+        teamId: fakeTeamId,
+        projectId,
+      });
+      return [
+        workspaceSummary('brief', 'Brief'),
+        workspaceSummary('landing', 'Landing'),
+      ];
+    });
+    renderProject(fake.catalog);
+
+    const collection = await screen.findByRole('region', {
+      name: 'Launch workspace collection',
+    });
+    const breadcrumb = within(collection).getByRole('navigation', {
+      name: 'Breadcrumb',
+    });
+    expect(
+      within(breadcrumb)
+        .getByRole('link', { name: 'Projects' })
+        .getAttribute('href'),
+    ).toBe('/projects');
+    expect(
+      within(collection).getByRole('heading', { name: 'Launch' }),
+    ).toBeTruthy();
+    const grid = await within(collection).findByRole('list', {
+      name: 'Launch workspaces',
+    });
+    expect(within(grid).getAllByRole('listitem')).toHaveLength(2);
+    expect(
+      within(grid).getByRole('link', {
+        name: 'Open Brief, Project workspace',
+      }),
+    ).toBeTruthy();
+    expect(fake.catalog.listWorkspaces).toHaveBeenCalledOnce();
+  });
+
+  it('creates Untitled at the exact Project placement and navigates only after canonical success', async () => {
+    const user = userEvent.setup();
+    const fake = createFakeWorkspaceCatalog();
+    fake.catalog.listProjects = vi.fn(async () => [project()]);
+    fake.catalog.createWorkspace = vi.fn(async (input) =>
+      createdWorkspace('canonical-workspace', input.location),
+    );
+    renderProject(fake.catalog);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Create Workspace' }),
+    );
+
+    await waitFor(() =>
+      expect(fake.catalog.createWorkspace).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Untitled',
+          location: projectLocation,
+          actorId: fakeUserId,
+        }),
+      ),
+    );
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Editor canonical-workspace',
+      }),
+    ).toBeTruthy();
+  });
+
+  it('keeps a failed workspace create visible on the project collection without navigation or retry', async () => {
+    const user = userEvent.setup();
+    const fake = createFakeWorkspaceCatalog();
+    fake.catalog.listProjects = vi.fn(async () => [project()]);
+    fake.catalog.createWorkspace = vi.fn(async () => {
+      throw new Error('disk full');
+    });
+    renderProject(fake.catalog);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Create Workspace' }),
+    );
+
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      "Couldn't create workspace",
+    );
+    expect(fake.catalog.createWorkspace).toHaveBeenCalledOnce();
+    expect(window.location.pathname).toBe('/projects/project-1');
+    expect(editorScreen).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole('button', { name: 'Create Workspace' }),
+    ).toBeTruthy();
+  });
+
+  it('passes the exact Project placement to .fig and web imports while preserving warning ownership', async () => {
+    const user = userEvent.setup();
+    const fake = createFakeWorkspaceCatalog();
+    fake.catalog.listProjects = vi.fn(async () => [project()]);
+    const figDispose = vi.fn();
+    const webDispose = vi.fn();
+    mocks.importFigFile.mockResolvedValue({
+      workspaceId: 'fig-workspace',
+      warnings: [
+        {
+          feature: 'Blend mode',
+          reason: 'Unsupported blend mode was replaced.',
+        },
+      ],
+      dispose: figDispose,
+    });
+    mocks.importWebPage.mockResolvedValue({
+      workspaceId: 'web-workspace',
+      warnings: ['A fixed element was flattened.'],
+      dispose: webDispose,
+    });
+    const view = renderProject(fake.catalog);
+
+    await screen.findByRole('button', { name: 'Import .fig' });
+    await uploadFig(view.container);
+    await waitFor(() =>
+      expect(mocks.importFigFile).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Launch.fig' }),
+        { catalog: fake.catalog, location: projectLocation },
+      ),
+    );
+    expect((await screen.findByRole('status')).textContent).toContain(
+      'Unsupported blend mode was replaced.',
+    );
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(figDispose).toHaveBeenCalledOnce();
+    expect(editorScreen).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Import from web' }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'Website URL' }),
+      'glaze.dev',
+    );
+    await user.click(screen.getByRole('button', { name: 'Import' }));
+    await waitFor(() =>
+      expect(mocks.importWebPage).toHaveBeenCalledWith('glaze.dev', {
+        catalog: fake.catalog,
+        location: projectLocation,
+      }),
+    );
+    expect((await screen.findByRole('status')).textContent).toContain(
+      'A fixed element was flattened.',
+    );
+    await user.click(screen.getByRole('button', { name: 'Open workspace' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Editor web-workspace' }),
+    ).toBeTruthy();
+    expect(webDispose).not.toHaveBeenCalled();
+  });
+
+  it('disposes a web import that resolves after the Project collection unmounts without navigating', async () => {
+    const user = userEvent.setup();
+    const fake = createFakeWorkspaceCatalog();
+    fake.catalog.listProjects = vi.fn(async () => [project()]);
+    const result = deferred<{
+      workspaceId: string;
+      warnings: string[];
+      dispose: () => void;
+    }>();
+    const dispose = vi.fn();
+    mocks.importWebPage.mockReturnValue(result.promise);
+    const view = renderProject(fake.catalog);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Import from web' }),
+    );
+    await user.type(
+      screen.getByRole('textbox', { name: 'Website URL' }),
+      'glaze.dev',
+    );
+    await user.click(screen.getByRole('button', { name: 'Import' }));
+    await waitFor(() => expect(mocks.importWebPage).toHaveBeenCalledOnce());
+
+    view.unmount();
+    result.resolve({
+      workspaceId: 'late-workspace',
+      warnings: [],
+      dispose,
+    });
+
+    await waitFor(() => expect(dispose).toHaveBeenCalledOnce());
+    expect(editorScreen).not.toHaveBeenCalled();
+  });
+
+  it('exposes project-workspace loading, retryable error, and empty states', async () => {
+    const user = userEvent.setup();
+    const fake = createFakeWorkspaceCatalog();
+    fake.catalog.listProjects = vi.fn(async () => [project()]);
+    fake.catalog.listWorkspaces = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('catalog unavailable'))
+      .mockResolvedValueOnce([]);
+    renderProject(fake.catalog);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain("Couldn't load Launch");
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByText('No workspaces yet')).toBeTruthy();
+    expect(fake.catalog.listWorkspaces).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['unknown', []],
+    ['trashed', [project({ trashedAt: 99 })]],
+    [
+      'other-team-result',
+      [{ ...project(), teamId: 'another-team' } as Project],
+    ],
+  ])(
+    'renders an accessible not-found state with a real Projects link for %s projects',
+    async (_case, projects) => {
+      const fake = createFakeWorkspaceCatalog();
+      fake.catalog.listProjects = vi.fn(async () => projects);
+      renderProject(fake.catalog);
+
+      const alert = await screen.findByRole('alert');
+      expect(
+        within(alert).getByRole('heading', { name: 'Project not found' }),
+      ).toBeTruthy();
+      const backLink = within(alert).getByRole('link', {
+        name: 'Back to Projects',
+      });
+      expect(backLink.getAttribute('href')).toBe('/projects');
+      expect(fake.catalog.listWorkspaces).not.toHaveBeenCalled();
+    },
+  );
+});

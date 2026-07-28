@@ -13,6 +13,10 @@ export { useRecentWorkspaces } from './queries/useRecentWorkspaces';
 export { useWorkspaceCollection } from './queries/useWorkspaceCollection';
 export { useWorkspaceMutations } from './mutations/useWorkspaceMutations';
 export {
+  createProject,
+  type CreateProjectOptions,
+} from './application/createProject';
+export {
   createWorkspace,
   type CreateWorkspaceOptions,
 } from './application/createWorkspace';
