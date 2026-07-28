@@ -1,6 +1,7 @@
 import { Schema, type Mark, type Node as PMNode, type NodeSpec } from 'prosemirror-model';
 import { bulletList, orderedList, listItem } from 'prosemirror-schema-list';
 import { DEFAULT_FONT_FAMILY, DEFAULT_FONT_WEIGHT, DEFAULT_FONT_STYLE } from './fontDefaults';
+import { DEFAULT_TEXT_CREATION_DEFAULTS } from './textCreationDefaults';
 
 /**
  * Build inline CSS for a paragraph from its attrs. It matches the deterministic
@@ -184,12 +185,14 @@ const styledSpan = (markName: string) => (mark: Mark): readonly [string, ...unkn
 // color/decoration. The editable stays metric-faithful but invisible.
 const SPAN_TODOM = (): readonly ['span', 0] => ['span', 0] as const;
 
-const DEFAULT_LINE_HEIGHT: LineHeightValue = { unit: 'auto' };
-const DEFAULT_LETTER_SPACING: LetterSpacingValue = { unit: 'px', value: 0 };
+const DEFAULT_LINE_HEIGHT: LineHeightValue =
+  DEFAULT_TEXT_CREATION_DEFAULTS.lineHeight;
+const DEFAULT_LETTER_SPACING: LetterSpacingValue =
+  DEFAULT_TEXT_CREATION_DEFAULTS.letterSpacing;
 
 const marks = {
   // Run-level typography — emit CSS so PM measurement matches canvas paint.
-  fontSize:       { attrs: markAttrs(16),                       toDOM: styledSpan('fontSize') },
+  fontSize:       { attrs: markAttrs(DEFAULT_TEXT_CREATION_DEFAULTS.fontSize), toDOM: styledSpan('fontSize') },
   fontFamily:     { attrs: markAttrs(DEFAULT_FONT_FAMILY),      toDOM: styledSpan('fontFamily') },
   fontWeight:     { attrs: markAttrs(DEFAULT_FONT_WEIGHT),      toDOM: styledSpan('fontWeight') },
   // 'normal' | 'italic'

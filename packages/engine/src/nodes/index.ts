@@ -56,6 +56,15 @@ export { scanTextStyles, type TextStyleSample } from './text/scanTextStyles';
 export { scanDocFonts, type UsedFont } from './text/scanDocFonts';
 export { fontTupleKey } from './text/fontTupleKey';
 export {
+  DEFAULT_TEXT_CREATION_DEFAULTS,
+  DEFAULT_TEXT_FONT_SIZE,
+  MIN_TEXT_FONT_SIZE,
+  MAX_TEXT_FONT_SIZE,
+  canonicalizeTextFontSize,
+  canonicalizeTextFontWeight,
+} from './text/textCreationDefaults';
+export type { TextCreationDefaults } from './text/textCreationDefaults';
+export {
   DEFAULT_FONT_FAMILY,
   DEFAULT_FONT_WEIGHT,
   DEFAULT_FONT_STYLE,

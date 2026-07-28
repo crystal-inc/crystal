@@ -1,3 +1,6 @@
+import type { LetterSpacingValue, LineHeightValue } from './text/schema';
+import { DEFAULT_TEXT_CREATION_DEFAULTS } from './text/textCreationDefaults';
+
 export interface FramePreset {
   name: string;
   width: number;
@@ -37,8 +40,8 @@ export interface TextPreset {
     fontFamily: string;
     fontWeight: number;
     color: string;
-    lineHeight: number | 'auto';
-    letterSpacing: number;
+    lineHeight: LineHeightValue;
+    letterSpacing: LetterSpacingValue;
     textDecoration: 'none' | 'underline' | 'strike' | 'underline-strike';
     textCase: 'none' | 'upper' | 'lower' | 'title' | 'small-caps';
   };
@@ -50,21 +53,25 @@ const BODY_PRESET: TextPreset = {
   icon: 'text',
   container: {
     autoResize: 'auto-both',
-    verticalAlign: 'top',
+    verticalAlign: DEFAULT_TEXT_CREATION_DEFAULTS.verticalAlignment,
     textTruncation: 'none',
     maxLines: null,
     leadingTrim: 'none',
     hangingPunctuation: false,
     hangingList: false,
   },
-  paragraph: { textAlign: 'left', paragraphSpacing: 0, paragraphIndent: 0 },
+  paragraph: {
+    textAlign: DEFAULT_TEXT_CREATION_DEFAULTS.horizontalAlignment,
+    paragraphSpacing: 0,
+    paragraphIndent: 0,
+  },
   runs: {
-    fontSize: 16,
-    fontFamily: 'Inter',
-    fontWeight: 400,
+    fontSize: DEFAULT_TEXT_CREATION_DEFAULTS.fontSize,
+    fontFamily: DEFAULT_TEXT_CREATION_DEFAULTS.fontFamily,
+    fontWeight: DEFAULT_TEXT_CREATION_DEFAULTS.fontWeight,
     color: '#000000',
-    lineHeight: 'auto',
-    letterSpacing: 0,
+    lineHeight: DEFAULT_TEXT_CREATION_DEFAULTS.lineHeight,
+    letterSpacing: DEFAULT_TEXT_CREATION_DEFAULTS.letterSpacing,
     textDecoration: 'none',
     textCase: 'none',
   },

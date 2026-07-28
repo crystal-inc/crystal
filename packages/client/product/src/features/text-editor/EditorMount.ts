@@ -247,8 +247,15 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
   editable.style.fontSize = `${runs.fontSize}px`;
   editable.style.fontWeight = String(runs.fontWeight);
   editable.style.lineHeight =
-    runs.lineHeight === 'auto' ? '1.2' : `${runs.lineHeight}px`;
-  editable.style.letterSpacing = `${runs.letterSpacing}px`;
+    runs.lineHeight.unit === 'auto'
+      ? '1.2'
+      : runs.lineHeight.unit === 'px'
+        ? `${runs.lineHeight.value}px`
+        : String(runs.lineHeight.value / 100);
+  editable.style.letterSpacing =
+    runs.letterSpacing.unit === 'px'
+      ? `${runs.letterSpacing.value}px`
+      : `${runs.letterSpacing.value / 100}em`;
 
   // Set initial stored marks immediately so the very first character inherits
   // preset attrs even before the focus event fires.

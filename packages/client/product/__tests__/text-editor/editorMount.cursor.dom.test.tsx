@@ -157,6 +157,19 @@ async function findProseMirror(): Promise<HTMLElement> {
 }
 
 describe('EditorMount — initial selection', () => {
+  it('mounts the canonical unit-aware baseline metrics', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedTextNode(doc);
+    useEditingStore.getState().enterEditing(nodeId);
+    const editable = await findProseMirror();
+
+    expect(editable.style.fontFamily).toContain('Inter');
+    expect(editable.style.fontSize).toBe('16px');
+    expect(editable.style.fontWeight).toBe('400');
+    expect(editable.style.lineHeight).toBe('1.2');
+    expect(editable.style.letterSpacing).toBe('0em');
+  });
+
   // Standard text-tool entry: double-click to edit selects the whole content so the next
   // keystroke replaces it. Asserting the selection is non-collapsed and
   // spans the entire document covers both the "replace on type" and "Cmd+A

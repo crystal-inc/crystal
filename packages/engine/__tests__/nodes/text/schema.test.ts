@@ -124,15 +124,15 @@ describe('textSchema marks', () => {
     expect(percentMark.attrs.value).toEqual({ unit: 'percent', value: 150 });
   });
 
-  it('letterSpacing defaults to { unit: "px", value: 0 } and accepts percent variant', () => {
+  it('letterSpacing defaults to the canonical 0% and accepts a px variant', () => {
     const defaultMark = textSchema.marks.letterSpacing.create();
-    expect(defaultMark.attrs.value).toEqual({ unit: 'px', value: 0 });
+    expect(defaultMark.attrs.value).toEqual({ unit: 'percent', value: 0 });
 
-    const pctMark = textSchema.marks.letterSpacing.create({
-      value: { unit: 'percent', value: 5 },
+    const pxMark = textSchema.marks.letterSpacing.create({
+      value: { unit: 'px', value: 5 },
       variableRef: null,
     });
-    expect(pctMark.attrs.value).toEqual({ unit: 'percent', value: 5 });
+    expect(pxMark.attrs.value).toEqual({ unit: 'px', value: 5 });
   });
 
   it('textTransform mark no longer exists (renamed to textCase)', () => {
