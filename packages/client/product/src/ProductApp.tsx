@@ -35,6 +35,7 @@ import { useMountEffect } from '@repo/shared/react';
 import { installEditorDevtools } from '@/features/editor/devtools/installEditorDevtools';
 import { maybeStartMetricsStream } from '@/features/editor/devtools/tabs/performance/metricsStream';
 import { ApiProvider } from '@/shared/api/ApiProvider';
+import { WorkspaceCatalogProvider } from '@/features/workspace-catalog';
 import { getClientHost } from '@/platform';
 import type { ProductComposition, ProductScreens } from './composition';
 
@@ -114,14 +115,16 @@ export function ProductApp({ composition }: ProductAppProps) {
 
   return (
     <ApiProvider>
-      <RouterProvider>
-        <AppRoutes screens={composition.screens} />
-        {DevAi && (
-          <Suspense fallback={null}>
-            <DevAi />
-          </Suspense>
-        )}
-      </RouterProvider>
+      <WorkspaceCatalogProvider service={composition.services.workspaceCatalog}>
+        <RouterProvider>
+          <AppRoutes screens={composition.screens} />
+          {DevAi && (
+            <Suspense fallback={null}>
+              <DevAi />
+            </Suspense>
+          )}
+        </RouterProvider>
+      </WorkspaceCatalogProvider>
     </ApiProvider>
   );
 }
