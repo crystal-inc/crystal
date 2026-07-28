@@ -4,12 +4,29 @@ import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { maybeCleanupNode } from '@repo/engine/operations';
 
 describe('CreationHandler click-create config plumbing', () => {
-  it('rect has no competing static click geometry', () => {
-    expect(getCreationConfigByType('rect').initialClickSize).toBeUndefined();
+  it('rect uses viewport-box creation behavior', () => {
+    expect(getCreationConfigByType('rect').behavior).toEqual({
+      kind: 'viewport-box',
+      click: {
+        maxSize: { width: 100, height: 100 },
+        anchor: 'center',
+      },
+      drag: { geometry: 'bounds' },
+    });
   });
 
-  it('text initialClickSize is 0x24 (regression guard)', () => {
-    expect(getCreationConfigByType('text').initialClickSize).toEqual({ width: 0, height: 24 });
+  it('text uses content-driven auto-both click and fixed bounds drag behavior', () => {
+    expect(getCreationConfigByType('text').behavior).toEqual({
+      kind: 'text',
+      click: {
+        layout: 'content-driven',
+        autoResize: 'auto-both',
+      },
+      drag: {
+        geometry: 'bounds',
+        autoResize: 'fixed',
+      },
+    });
   });
 });
 
