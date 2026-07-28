@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { zoomIn } from '@/features/editor/core/operations/viewport/zoomActions';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { Inspector } from '@/features/editor/templates/primary/Inspector';
-import { Panel } from '@/features/editor/ui/panel';
+import { Panel, usePanelController } from '@/shared/panel';
 
 vi.mock('@/features/editor/core/operations/viewport/zoomActions', () => ({
   fitCanvas: vi.fn(),
@@ -20,10 +20,20 @@ vi.mock('@/features/editor/templates/primary/PropertiesPanel', () => ({
 }));
 
 function renderInspector() {
+  function TestPanelProvider({ children }: { children: React.ReactNode }) {
+    const value = usePanelController({
+      side: 'right',
+      defaultWidth: 264,
+      offset: 12,
+      topOffset: 84,
+    });
+    return <Panel.Provider {...value}>{children}</Panel.Provider>;
+  }
+
   return render(
-    <Panel.Provider side='right' defaultWidth={264} offset={12} topOffset={84}>
+    <TestPanelProvider>
       <Inspector />
-    </Panel.Provider>,
+    </TestPanelProvider>,
   );
 }
 

@@ -7,7 +7,7 @@ import {
 import { Popover } from '@repo/ui-kit/containers/Popover';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
-import { usePanelContext } from '@/features/editor/ui/panel/context/PanelContext';
+import { usePanelContext } from '@/shared/panel';
 import { ZoomPanel } from './ZoomPanel';
 import { CONTROL_HEIGHT, INSPECTOR_CONTROLS_TOP } from './shell/metrics';
 

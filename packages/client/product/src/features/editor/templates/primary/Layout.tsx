@@ -1,9 +1,10 @@
 import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import { Editor } from '@/features/editor/ui/editor';
-import { Panel } from '@/features/editor/ui/panel';
+import { Panel } from '@/shared/panel';
 import { Sidebar } from './Sidebar';
 import { PrimaryToolbar } from './Toolbar';
 import { Inspector } from './Inspector';
+import { EditorPanelProvider } from './EditorPanelProvider';
 import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBootstrapWorkspace';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/WorkspaceSurfaceProvider';
@@ -138,21 +139,21 @@ function PrimaryEditorBody() {
         {collapsed && <WorkspacePill />}
         <Editor.Content>
           {!collapsed && (
-            <Panel.Provider
+            <EditorPanelProvider
               side='left'
               defaultWidth={SIDEBAR_WIDTH}
               minWidth={200}
               maxWidth={600}
               offset={SIDEBAR_OFFSET}
               ownGlass={false}
-              storageKey={EDITOR_STORAGE_KEYS.sidebarWidth}
+              widthKey={EDITOR_STORAGE_KEYS.sidebarWidth}
             >
               <Panel.Root variant='docked' style={TITLEBAR_INSET_STYLE}>
                 <TitlebarDragRegion />
                 <Sidebar />
                 <Panel.ResizeHandle />
               </Panel.Root>
-            </Panel.Provider>
+            </EditorPanelProvider>
           )}
           <div className='flex flex-col flex-1 min-w-0'>
             <Editor.TopBar>
@@ -166,7 +167,7 @@ function PrimaryEditorBody() {
             <CanvasShellFrame insetLeft={collapsed} />
           </div>
           {(!collapsed || inspectorVisible) && (
-            <Panel.Provider
+            <EditorPanelProvider
               side='right'
               defaultWidth={INSPECTOR_WIDTH}
               minWidth={200}
@@ -174,11 +175,11 @@ function PrimaryEditorBody() {
               offset={INSPECTOR_OFFSET}
               topOffset={INSPECTOR_TOP_OFFSET}
               ownGlass={false}
-              collapseStorageKey={EDITOR_STORAGE_KEYS.inspectorCollapsed}
-              storageKey={EDITOR_STORAGE_KEYS.inspectorWidth}
+              collapsedKey={EDITOR_STORAGE_KEYS.inspectorCollapsed}
+              widthKey={EDITOR_STORAGE_KEYS.inspectorWidth}
             >
               <Inspector />
-            </Panel.Provider>
+            </EditorPanelProvider>
           )}
         </Editor.Content>
         <div
