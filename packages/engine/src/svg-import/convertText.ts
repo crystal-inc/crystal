@@ -3,6 +3,10 @@ import { rgbaToHex } from '@repo/paint';
 import { createNode } from '../nodes/factory';
 import type { BaseNode, TextComponent } from '../nodes/types';
 import { buildTextDocFragment, type TextDocRun } from '../nodes/text/buildTextDocFragment';
+import {
+  DEFAULT_TEXT_FONT_SIZE,
+  canonicalizeTextFontSize,
+} from '../nodes/text/textCreationDefaults';
 import { resolveStyle, toInheritedStyle, type ResolvedStyle } from './styleResolver';
 import { resolvePaintValue } from './convertPaint';
 import { convertPathD } from './convertPath';
@@ -175,8 +179,11 @@ function marksFor(
   report: SkipReportBuilder,
   fontScale: number,
 ): TextDocRun['marks'] {
+  const fontSize =
+    canonicalizeTextFontSize(style.fontSize * fontScale) ??
+    DEFAULT_TEXT_FONT_SIZE;
   const marks: Array<{ type: string; attrs: { value: unknown; variableRef: null } }> = [
-    mark('fontSize', style.fontSize * fontScale),
+    mark('fontSize', fontSize),
     mark('fontFamily', style.fontFamily),
   ];
   const colorHex = resolveColorHex(style, defs, report);

@@ -7,6 +7,7 @@ import {
   prosemirrorJSONToYXmlFragment,
 } from 'y-prosemirror';
 import { textSchema } from './schema';
+import { canonicalizeTextFontSize } from './textCreationDefaults';
 
 /**
  * Read the active mark of `type` at the current PM selection.
@@ -106,11 +107,18 @@ export function applyMarkToYFragment(
     throw new Error(`applyMarkToYFragment: unknown mark "${markName}"`);
   }
 
+  let canonicalValue = value;
+  if (markName === 'fontSize') {
+    const fontSize = canonicalizeTextFontSize(value);
+    if (fontSize === null) return;
+    canonicalValue = fontSize;
+  }
+
   const json = yXmlFragmentToProsemirrorJSON(yFragment);
   const doc = textSchema.nodeFromJSON(json);
   const range = options.range ?? { from: 0, to: doc.content.size };
   const mark = markSpec.create({
-    value,
+    value: canonicalValue,
     variableRef: options.variableRef ?? null,
   });
   const tr = EditorState.create({ schema: textSchema, doc }).tr.addMark(

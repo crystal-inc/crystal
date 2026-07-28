@@ -1,4 +1,8 @@
 import type { FillRule } from '../nodes/types';
+import {
+  DEFAULT_TEXT_FONT_SIZE,
+  canonicalizeTextFontSize,
+} from '../nodes/text/textCreationDefaults';
 import { parseDeclarations } from './cssDeclarations';
 import { parseFontFamily } from './parseFontFamily';
 
@@ -73,7 +77,7 @@ const DEFAULTS: ResolvedStyle = {
   strokeOpacity: 1,
   currentColor: '#000',
   fontFamily: 'Inter',
-  fontSize: 16,
+  fontSize: DEFAULT_TEXT_FONT_SIZE,
   fontWeight: 400,
   fontStyle: 'normal',
   textAnchor: 'start',
@@ -193,10 +197,13 @@ export function resolveStyle(
       inline['font-family'] ?? attrs['font-family'] ?? stylesheet['font-family'],
       inherited.fontFamily ?? DEFAULTS.fontFamily,
     ),
-    fontSize: n(
-      inline['font-size'] ?? attrs['font-size'] ?? stylesheet['font-size'],
-      inherited.fontSize ?? DEFAULTS.fontSize,
-    ),
+    fontSize:
+      canonicalizeTextFontSize(
+        n(
+          inline['font-size'] ?? attrs['font-size'] ?? stylesheet['font-size'],
+          inherited.fontSize ?? DEFAULTS.fontSize,
+        ),
+      ) ?? DEFAULT_TEXT_FONT_SIZE,
     fontWeight: normalizeFontWeight(
       inline['font-weight'] ?? attrs['font-weight'] ?? stylesheet['font-weight'],
       inherited.fontWeight ?? DEFAULTS.fontWeight,

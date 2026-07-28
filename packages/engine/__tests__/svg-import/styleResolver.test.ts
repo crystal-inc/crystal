@@ -84,6 +84,12 @@ describe('resolveStyle', () => {
     expect(s.textAnchor).toBe('start');
   });
 
+  it('canonicalizes an imported font-size before text layout uses it', () => {
+    expect(resolveStyle({ 'font-size': '0' }, {}).fontSize).toBe(1);
+    expect(resolveStyle({ 'font-size': '200000' }, {}).fontSize).toBe(100_000);
+    expect(resolveStyle({ 'font-size': 'not-a-size' }, {}).fontSize).toBe(16);
+  });
+
   it('text-anchor inherits and rejects unknown values', () => {
     expect(resolveStyle({}, { textAnchor: 'middle' }).textAnchor).toBe('middle');
     expect(resolveStyle({ 'text-anchor': 'end' }, {}).textAnchor).toBe('end');

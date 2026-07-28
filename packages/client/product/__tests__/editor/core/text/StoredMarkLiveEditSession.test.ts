@@ -44,6 +44,42 @@ describe('StoredMarkLiveEditSession', () => {
     expect(Y.encodeStateVector(ydoc)).toEqual(before);
   });
 
+  it('clamps a fontSize preview to the canonical range', () => {
+    const { view } = setup();
+    const session = new StoredMarkLiveEditSession();
+
+    session.begin();
+    session.preview('fontSize', 200_000);
+    session.commit();
+
+    expect(storedValue(view, 'fontSize')).toBe(100_000);
+  });
+
+  it('preserves the existing stored fontSize when a preview receives an invalid value', () => {
+    const { view } = setup();
+    view.dispatch(
+      view.state.tr.setStoredMarks([
+        textSchema.marks.fontSize.create({
+          value: 18,
+          variableRef: 'var.body.size',
+        }),
+      ]),
+    );
+    const session = new StoredMarkLiveEditSession();
+
+    session.begin();
+    session.preview('fontSize', Number.NaN, 'var.invalid');
+    session.commit();
+
+    const fontSize = view.state.storedMarks?.find(
+      (mark) => mark.type.name === 'fontSize',
+    );
+    expect(fontSize?.attrs).toMatchObject({
+      value: 18,
+      variableRef: 'var.body.size',
+    });
+  });
+
   it('restores the exact prior stored marks on cancel', () => {
     const { view } = setup();
     view.dispatch(
