@@ -1,5 +1,11 @@
 import type { OperationResult } from '@repo/workspace/operations';
-import { textSchema, findParagraphRangeAt, type NodeId, type ListKind } from '@repo/engine/nodes';
+import {
+  canonicalizeTextFontSize,
+  textSchema,
+  findParagraphRangeAt,
+  type NodeId,
+  type ListKind,
+} from '@repo/engine/nodes';
 import { applyTextMark } from '@/features/editor/core/operations/text/applyTextMark';
 import { applyParagraphAttr } from '@/features/editor/core/operations/text/applyParagraphAttr';
 import { applyListKind } from '@/features/editor/core/operations/text/applyListKind';
@@ -136,8 +142,14 @@ function setStoredMark(markName: string, value: unknown, variableRef: string | n
 function setStoredMarkOnView(view: EditorView, markName: string, value: unknown, variableRef: string | null): void {
   const markType = textSchema.marks[markName];
   if (!markType) return;
+  let canonicalValue = value;
+  if (markName === 'fontSize') {
+    const fontSize = canonicalizeTextFontSize(value);
+    if (fontSize === null) return;
+    canonicalValue = fontSize;
+  }
   const current = view.state.storedMarks ?? view.state.selection.$from.marks();
-  const next = markType.create({ value, variableRef }).addToSet(current);
+  const next = markType.create({ value: canonicalValue, variableRef }).addToSet(current);
   view.dispatch(view.state.tr.setStoredMarks(next));
 }
 

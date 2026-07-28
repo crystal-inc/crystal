@@ -640,6 +640,31 @@ describe('writeResolvedValue — text targets', () => {
     expect(fontSizeMark?.attrs?.variableRef).toBe('var.headline.size');
   });
 
+  it('clamps an out-of-range bound fontSize and keeps its variableRef', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addTextNode(graph, true);
+
+    writeResolvedValue(
+      graph,
+      id,
+      { kind: 'text', field: 'fontSize' },
+      { type: 'dimension', value: 200_000, unit: 'px' } as ParsedLiteral,
+      16,
+      'var.display.size',
+    );
+
+    const node = graph.getNode(id);
+    if (!node || !node.components.text) throw new Error('text not present');
+    const json = yXmlFragmentToProsemirrorJSON(node.components.text.doc);
+    const fontSizeMark = json.content?.[0]?.content?.[0]?.marks?.find(
+      (mark: { type: string }) => mark.type === 'fontSize',
+    );
+    expect(fontSizeMark?.attrs).toMatchObject({
+      value: 100_000,
+      variableRef: 'var.display.size',
+    });
+  });
+
   it('writes textCase mark directly — no engineField translation after the rename', () => {
     const graph = createStandaloneSceneGraph();
     const id = addTextNode(graph, true);

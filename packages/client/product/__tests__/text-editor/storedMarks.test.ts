@@ -21,4 +21,17 @@ describe('buildPresetStoredMarks', () => {
       DEFAULT_TEXT_CREATION_DEFAULTS.letterSpacing,
     );
   });
+
+  it('canonicalizes fontSize when constructing stored marks', () => {
+    const valuesFor = (fontSize: number) =>
+      new Map(
+        buildPresetStoredMarks({
+          ...DEFAULT_TEXT_PRESET,
+          runs: { ...DEFAULT_TEXT_PRESET.runs, fontSize },
+        }).map((mark) => [mark.type.name, mark.attrs.value]),
+      );
+
+    expect(valuesFor(200_000).get('fontSize')).toBe(100_000);
+    expect(valuesFor(Number.NaN).get('fontSize')).toBe(16);
+  });
 });

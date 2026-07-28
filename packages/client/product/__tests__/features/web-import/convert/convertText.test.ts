@@ -85,6 +85,16 @@ describe('convertText', () => {
     expect(marks.textDecoration).toBeUndefined();
     expect(marks.textCase).toBeUndefined();
   });
+
+  it('canonicalizes captured fontSize before marks and layout consume it', () => {
+    expect(readDoc(textNode({ characters: 'small', fontSize: 0 })).marks.fontSize).toBe(1);
+    expect(
+      readDoc(textNode({ characters: 'large', fontSize: 200_000 })).marks.fontSize,
+    ).toBe(100_000);
+    expect(
+      readDoc(textNode({ characters: 'invalid', fontSize: Number.NaN })).marks.fontSize,
+    ).toBe(16);
+  });
 });
 
 describe('convertText autoResize (font-substitution sizing)', () => {

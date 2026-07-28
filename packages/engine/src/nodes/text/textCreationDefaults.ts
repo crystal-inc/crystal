@@ -25,8 +25,8 @@ export const DEFAULT_TEXT_CREATION_DEFAULTS = {
   verticalAlignment: 'top',
 } as const satisfies TextCreationDefaults;
 
-export function canonicalizeTextFontSize(value: number): number | null {
-  if (!Number.isFinite(value)) return null;
+export function canonicalizeTextFontSize(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
   return Math.min(MAX_TEXT_FONT_SIZE, Math.max(MIN_TEXT_FONT_SIZE, value));
 }
 

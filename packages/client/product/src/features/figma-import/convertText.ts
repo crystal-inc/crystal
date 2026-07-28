@@ -3,6 +3,8 @@ import type { FigmaFontName, FigmaNodeChange as NodeChange, FigmaNumberValue, Fi
 import {
   buildTextDocFragment,
   buildTextListDocFragment,
+  canonicalizeTextFontSize,
+  DEFAULT_TEXT_FONT_SIZE,
   type LineMeta,
   type TextComponent,
   type LineHeightValue,
@@ -258,8 +260,8 @@ export interface BuildRunMarksOptions {
 export function buildRunMarks(source: TextStyleSource, opts: BuildRunMarksOptions = {}): RunMark[] {
   const { push, seenFontSubs } = opts;
 
-  const fontSizeRaw = finiteOr(source.fontSize, 14);
-  const fontSize = fontSizeRaw > 0 ? fontSizeRaw : 14;
+  const fontSize =
+    canonicalizeTextFontSize(source.fontSize) ?? DEFAULT_TEXT_FONT_SIZE;
   // Resolve to a family we can actually load + render; a custom or unavailable
   // font (someone imported a file using a face we don't ship) maps to Inter.
   // Under the lossy-import contract we surface the substitution — once per
