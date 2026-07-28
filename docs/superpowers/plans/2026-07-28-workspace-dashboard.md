@@ -483,15 +483,15 @@ git commit -m "feat(workspace): define workspace catalog domain"
 - Test: `packages/workspace/__tests__/catalog/LocalWorkspaceCatalog.test.ts`
 - Test: `packages/workspace/__tests__/catalog/WorkspaceCatalog.invariants.test.ts`
 
-- [ ] **Step 1: Add a failing persistence/reopen test**
+- [x] **Step 1: Add a failing persistence/reopen test**
 
 Open the catalog with an injected deterministic ID generator, obtain local identity and Team, create Project/Draft/visits, destroy, reopen, and assert IDs and data are unchanged. Assert Team stores `name === 'Default'`, initialization consumed IDs only on first open, and reopening neither changes IDs nor generates replacement identity/Team IDs.
 
-- [ ] **Step 2: Add a failing no-legacy-read test**
+- [x] **Step 2: Add a failing no-legacy-read test**
 
 Seed the old `workspace-index` database, then open the new catalog and assert the legacy record is absent. This proves no accidental migration.
 
-- [ ] **Step 3: Run focused tests**
+- [x] **Step 3: Run focused tests**
 
 ```bash
 pnpm --filter @repo/workspace test -- __tests__/catalog/LocalWorkspaceCatalog.test.ts
@@ -499,7 +499,7 @@ pnpm --filter @repo/workspace test -- __tests__/catalog/LocalWorkspaceCatalog.te
 
 Expected: FAIL.
 
-- [ ] **Step 4: Implement the local adapter by extracting proven WorkspaceIndex mechanics**
+- [x] **Step 4: Implement the local adapter by extracting proven WorkspaceIndex mechanics**
 
 Reuse:
 
@@ -513,7 +513,7 @@ Use a new database name such as `designer-workspace-catalog-v1`. Store root maps
 
 Expose `createLocalWorkspaceCatalog({ generateId?: () => string })`; its default delegates to shared `generateId()`. Use that seam only when initializing the persisted local identity and default Team. Reopening must reuse their canonical stored IDs.
 
-- [ ] **Step 5: Enforce mutations before writing**
+- [x] **Step 5: Enforce mutations before writing**
 
 - Project must exist, be in the same Team, and not be trashed.
 - Rename uses a trimmed, non-empty name; duplicate names are valid.
@@ -521,7 +521,7 @@ Expose `createLocalWorkspaceCatalog({ generateId?: () => string })`; its default
 - Trash stamps `trashedAt`.
 - Visit key is `${userId}:${workspaceId}` and updates in place.
 
-- [ ] **Step 6: Run contract, invariant, and adapter tests**
+- [x] **Step 6: Run contract, invariant, and adapter tests**
 
 ```bash
 pnpm --filter @repo/workspace test -- __tests__/catalog
@@ -530,7 +530,7 @@ pnpm --filter @repo/workspace check-types
 
 Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 Do not delete WorkspaceIndex yet if a product consumer still imports it.
 
