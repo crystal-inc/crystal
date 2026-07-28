@@ -20,15 +20,28 @@ else
   sub_git() { return 1; }
 fi
 
-# 0 (true) if <sub>'s gitlink differs between two refs.
-# A ref that doesn't carry the gitlink at all (the submodule was added or
-# removed between the two revisions) reports UNCHANGED — same as before this
-# helper became manifest-generic. Materializing a submodule that only exists on
-# one side is `setup-submodules.sh`'s job, not the reconcile path's.
+# <sub>'s recorded gitlink at <ref>, or empty when that ref doesn't carry it.
+gitlink_at() {
+  git rev-parse --verify --quiet "$2:$1" 2>/dev/null || true
+}
+
+# 0 (true) if <sub> needs reconciling between two refs.
+#
+# ADD (absent on old, present on new) COUNTS AS A CHANGE. This is the case that
+# matters when a second submodule lands: without it, every teammate who pulls
+# the adding commit gets no pointer diff, so the hook never initializes the new
+# submodule and the checkout is silently incomplete.
+#
+# REMOVAL (present on old, absent on new) does NOT count. There is no pointer to
+# follow, and handing setup-submodules a path git no longer tracks makes
+# `git submodule update` fail on a pathspec that matches nothing. Cleaning up a
+# retired submodule's directory stays a manual step — stated here rather than in
+# a report so the next reader sees the limit at the code.
 submodule_pointer_changed() {
   local sub="$1" old new
-  old=$(git rev-parse "$2:$sub" 2>/dev/null) || return 1
-  new=$(git rev-parse "$3:$sub" 2>/dev/null) || return 1
+  old="$(gitlink_at "$sub" "$2")"
+  new="$(gitlink_at "$sub" "$3")"
+  [ -n "$new" ] || return 1
   [ "$old" != "$new" ]
 }
 
@@ -56,31 +69,56 @@ ensure_links() {
 # in which case its own HEAD~1..HEAD says nothing about the bump.
 warn_if_lockfile_changed() {
   local sub="$1" old="$2" new="$3"
-  # Either commit missing locally (never fetched) → say nothing rather than guess.
-  sub_git "$sub" cat-file -e "${old}^{commit}" 2>/dev/null || return 0
+  # New commit missing locally (never fetched, or the clone failed) → say
+  # nothing rather than guess.
   sub_git "$sub" cat-file -e "${new}^{commit}" 2>/dev/null || return 0
-  if ! sub_git "$sub" diff --quiet "$old" "$new" -- pnpm-lock.yaml 2>/dev/null; then
-    echo ""
-    echo "  ⚠  $sub/pnpm-lock.yaml changed — run \`pnpm install\` to sync deps."
+  if [ -z "$old" ]; then
+    # Freshly ADDED submodule: there is no "before" to diff. Every dependency it
+    # declares is new, so warn whenever it ships a lockfile at all.
+    sub_git "$sub" cat-file -e "${new}:pnpm-lock.yaml" 2>/dev/null || return 0
+  else
+    sub_git "$sub" cat-file -e "${old}^{commit}" 2>/dev/null || return 0
+    sub_git "$sub" diff --quiet "$old" "$new" -- pnpm-lock.yaml 2>/dev/null && return 0
   fi
+  echo ""
+  echo "  ⚠  $sub/pnpm-lock.yaml changed — run \`pnpm install\` to sync deps."
 }
 
-# Heavy, only when at least one submodule pointer actually moved: follow the
-# pointers (setup-submodules refuses to detach local work) and re-sync agent
-# rules. The global steps run ONCE regardless of how many submodules moved; the
-# lockfile warning is emitted per moved submodule.
+# Heavy, only when at least one submodule pointer actually moved (or a submodule
+# was added): follow the pointers (setup-submodules refuses to detach local
+# work) and re-sync agent rules. The global steps run ONCE regardless of how many
+# submodules changed; the lockfile warning is emitted per changed submodule.
+#
+# ALWAYS RETURNS 0. post-checkout's exit status IS `git checkout`'s, so a
+# contributor without access to one submodule must land on a usable checkout
+# with a clear message — never a failed checkout.
 reconcile_changed_submodules() {
   local old="$1" new="$2" changed sub
+
   changed="$(changed_submodules "$old" "$new")"
   [ -n "$changed" ] || return 0
 
   echo "[submodules] pointer changed (${changed//$'\n'/, }) — reconciling"
-  bash scripts/setup-submodules.sh --update
-  pnpm sync:rules
+
+  if bash scripts/setup-submodules.sh --update; then
+    pnpm sync:rules || echo "  ⚠  \`pnpm sync:rules\` failed — agent rules may be stale."
+  else
+    # Typically: no access to a private submodule, or the remote is unreachable.
+    echo ""
+    echo "  ⚠  could not reconcile submodule(s) — this checkout is incomplete:"
+    echo "$changed" | sed 's/^/       /'
+    echo "     Fix access, then run \`pnpm setup:submodules --bootstrap\`."
+    # setup-submodules aborts before its own ensure-links on failure; restore
+    # whatever links we still can so the rest of the workspace stays usable.
+    ensure_links
+    return 0
+  fi
 
   while IFS= read -r sub; do
     [ -n "$sub" ] || continue
     warn_if_lockfile_changed "$sub" \
-      "$(git rev-parse "$old:$sub")" "$(git rev-parse "$new:$sub")"
+      "$(gitlink_at "$sub" "$old")" "$(gitlink_at "$sub" "$new")"
   done <<< "$changed"
+
+  return 0
 }
