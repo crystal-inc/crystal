@@ -199,9 +199,9 @@ export function defineWorkspaceCatalogContract(
             updatedAt: 21,
           }),
         );
-        expect(projectWorkspaces.map((workspace) => workspace.id)).not.toContain(
-          trashed.id,
-        );
+        expect(
+          projectWorkspaces.map((workspace) => workspace.id),
+        ).not.toContain(trashed.id);
 
         await expect(
           reopened.listWorkspaces({
@@ -302,9 +302,9 @@ export function defineWorkspaceCatalogContract(
         expect(currentUserDrafts).toContainEqual(
           expect.objectContaining({ id: draft.id }),
         );
-        expect(currentUserDrafts.map((workspace) => workspace.id)).not.toContain(
-          otherOwnerDraft.id,
-        );
+        expect(
+          currentUserDrafts.map((workspace) => workspace.id),
+        ).not.toContain(otherOwnerDraft.id);
         await expect(
           catalog.listWorkspaces({
             kind: 'drafts',
@@ -744,6 +744,40 @@ export function defineWorkspaceCatalogContract(
           at: 801,
         });
         expect(listener).toHaveBeenCalledTimes(callsBeforeUnsubscribe);
+      });
+    });
+
+    it('does not persist a visit whose write is already cancelled', async () => {
+      await withHarness(factory, 'cancelled-visit', async ({ open }) => {
+        const catalog = await open();
+        const identity = await catalog.getLocalIdentity();
+        const team = await catalog.getCurrentTeam();
+        const workspace = await catalog.createWorkspace({
+          id: workspaceId('cancelled-visit-workspace'),
+          name: 'Cancelled visit',
+          location: {
+            kind: 'draft',
+            teamId: team.id,
+            ownerId: identity.userId,
+          },
+          actorId: identity.userId,
+          at: 800,
+        });
+        const controller = new AbortController();
+        controller.abort();
+
+        await expect(
+          catalog.recordVisit(workspace.id, identity.userId, 801, {
+            signal: controller.signal,
+          }),
+        ).rejects.toMatchObject({ name: 'AbortError' });
+        await expect(
+          catalog.listWorkspaces({
+            kind: 'recent',
+            teamId: team.id,
+            userId: identity.userId,
+          }),
+        ).resolves.toEqual([]);
       });
     });
   });

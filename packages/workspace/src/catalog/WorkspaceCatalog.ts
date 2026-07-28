@@ -30,10 +30,17 @@ export interface WorkspaceCatalog {
   renameWorkspace(input: RenameWorkspaceInput): Promise<void>;
   moveWorkspace(input: MoveWorkspaceInput): Promise<void>;
   trashWorkspace(id: WorkspaceId, actorId: UserId, at: number): Promise<void>;
+  /**
+   * Record the current user's last-opened timestamp.
+   *
+   * Implementations must observe `signal` at their persistence commit boundary,
+   * so aborting an in-flight call cannot leave a visit behind.
+   */
   recordVisit(
     workspaceId: WorkspaceId,
     userId: UserId,
     at: number,
+    options?: { signal?: AbortSignal },
   ): Promise<void>;
   subscribe(listener: () => void): () => void;
   destroy(): Promise<void>;
