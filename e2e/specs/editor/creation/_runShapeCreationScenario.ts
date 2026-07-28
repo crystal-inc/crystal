@@ -7,7 +7,8 @@ import {
 import type { Point, Rect } from "../../../harness/core/input/input.ts";
 import { createHarness } from "../../../harness/index.ts";
 import {
-  expectedClickSquareSize,
+  expectedClickBoxSize,
+  resolveShapeMatrixZoom,
   runCaseMatrix,
   SHAPE_MATRIX_CASES,
   type MatrixClick,
@@ -18,14 +19,15 @@ import {
 function zoomForCase(
   testCase: ShapeMatrixCase,
   application: ApplicationViewportSize,
+  contract: ShapeOrContainerToolContract,
 ): number {
-  const shortestSide = Math.min(
-    application.innerWidth,
-    application.innerHeight,
-  );
-  return (
-    (shortestSide * testCase.zoom.shortestSideNumerator) /
-    testCase.zoom.shortestSideDenominator
+  return resolveShapeMatrixZoom(
+    testCase.zoom,
+    {
+      width: application.innerWidth,
+      height: application.innerHeight,
+    },
+    contract.maxClickSize,
   );
 }
 
@@ -78,7 +80,7 @@ export async function runShapeCreationScenario(
       const runPreparedCase = async (
         application: ApplicationViewportSize,
       ): Promise<void> => {
-        const zoom = zoomForCase(testCase, application);
+        const zoom = zoomForCase(testCase, application, contract);
         const viewport = {
           x: testCase.pan.kind === "panned" ? testCase.pan.x : 0,
           y: testCase.pan.kind === "panned" ? testCase.pan.y : 0,
@@ -100,12 +102,13 @@ export async function runShapeCreationScenario(
           );
         }
 
-        const expectedSize = expectedClickSquareSize(
+        const expectedSize = expectedClickBoxSize(
           {
             width: application.innerWidth,
             height: application.innerHeight,
           },
           zoom,
+          contract.maxClickSize,
         );
 
         await harness.editor.selectTool(contract.tool);
@@ -127,13 +130,13 @@ export async function runShapeCreationScenario(
         const height = await numericProperty(harness, "H");
         expect(Number.isFinite(position.x)).toBe(true);
         expect(Number.isFinite(position.y)).toBe(true);
-        expect(width).toBe(expectedSize);
-        expect(height).toBe(expectedSize);
+        expect(width).toBe(expectedSize.width);
+        expect(height).toBe(expectedSize.height);
         expect(
-          Math.abs(nodeBounds.width - expectedSize * viewport.scale),
+          Math.abs(nodeBounds.width - expectedSize.width * viewport.scale),
         ).toBeLessThanOrEqual(2);
         expect(
-          Math.abs(nodeBounds.height - expectedSize * viewport.scale),
+          Math.abs(nodeBounds.height - expectedSize.height * viewport.scale),
         ).toBeLessThanOrEqual(2);
 
         const centerScreen = {

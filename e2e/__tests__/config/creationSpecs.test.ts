@@ -3,7 +3,13 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { e2eSpec } from "../../config/suites.ts";
-import { SHAPE_MATRIX_CASES } from "../../specs/editor/creation/creation.contracts.ts";
+import {
+  expectedClickBoxSize,
+  LINEAR_TOOL_CONTRACTS,
+  resolveShapeMatrixZoom,
+  SHAPE_AND_CONTAINER_TOOL_CONTRACTS,
+  SHAPE_MATRIX_CASES,
+} from "../../specs/editor/creation/creation.contracts.ts";
 
 const CREATION_SPECS = [
   ["create-rectangle.e2e.ts", "CMN-CREATE-001 — Rectangle", "rectangle"],
@@ -53,4 +59,93 @@ test("the shared runner executes the complete 12-case shape matrix", () => {
     "utf8",
   );
   assert.match(source, /runCaseMatrix\(\s*SHAPE_MATRIX_CASES,/);
+});
+
+test("shape contracts own independent click-size maximums", () => {
+  assert.deepEqual(SHAPE_AND_CONTAINER_TOOL_CONTRACTS, {
+    rectangle: {
+      tool: "rectangle",
+      nodeType: "rect",
+      maxClickSize: { width: 100, height: 100 },
+    },
+    ellipse: {
+      tool: "ellipse",
+      nodeType: "ellipse",
+      maxClickSize: { width: 100, height: 100 },
+    },
+    polygon: {
+      tool: "polygon",
+      nodeType: "polygon",
+      maxClickSize: { width: 100, height: 100 },
+    },
+    star: {
+      tool: "star",
+      nodeType: "star",
+      maxClickSize: { width: 100, height: 100 },
+    },
+    frame: {
+      tool: "frame",
+      nodeType: "frame",
+      maxClickSize: { width: 100, height: 100 },
+    },
+    section: {
+      tool: "section",
+      nodeType: "section",
+      maxClickSize: { width: 500, height: 500 },
+    },
+    slice: {
+      tool: "slice",
+      nodeType: "slice",
+      maxClickSize: { width: 100, height: 100 },
+    },
+  });
+});
+
+test("click-box oracle clamps width and height independently", () => {
+  assert.deepEqual(
+    expectedClickBoxSize({ width: 1_000, height: 800 }, 2, {
+      width: 100,
+      height: 500,
+    }),
+    { width: 100, height: 200 },
+  );
+  assert.deepEqual(
+    expectedClickBoxSize({ width: 1_000, height: 800 }, 200, {
+      width: 100,
+      height: 500,
+    }),
+    { width: 4, height: 4 },
+  );
+});
+
+test("upper-boundary zooms derive from each contract maximum", () => {
+  const windowSize = { width: 1_600, height: 1_000 };
+  const maxSize = { width: 500, height: 300 };
+
+  assert.equal(
+    resolveShapeMatrixZoom({ kind: "upper-clamp" }, windowSize, maxSize),
+    0.5,
+  );
+  assert.equal(
+    resolveShapeMatrixZoom({ kind: "upper-threshold" }, windowSize, maxSize),
+    1,
+  );
+  assert.equal(
+    resolveShapeMatrixZoom(
+      { kind: "immediately-above-upper-threshold" },
+      windowSize,
+      maxSize,
+    ),
+    1.01,
+  );
+});
+
+test("linear contracts describe canonical click placement independently", () => {
+  for (const contract of LINEAR_TOOL_CONTRACTS) {
+    assert.deepEqual(contract.click, {
+      size: { width: 100, height: 1 },
+      direction: "horizontal",
+      rotation: 0,
+    });
+  }
 });

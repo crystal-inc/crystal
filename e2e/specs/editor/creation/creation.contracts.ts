@@ -1,29 +1,29 @@
-export type ShapeOrContainerTool =
-  | "rectangle"
-  | "ellipse"
-  | "polygon"
-  | "star"
-  | "frame"
-  | "section"
-  | "slice";
+interface ShapeOrContainerNodeTypeByTool {
+  readonly rectangle: "rect";
+  readonly ellipse: "ellipse";
+  readonly polygon: "polygon";
+  readonly star: "star";
+  readonly frame: "frame";
+  readonly section: "section";
+  readonly slice: "slice";
+}
 
+export type ShapeOrContainerTool = keyof ShapeOrContainerNodeTypeByTool;
 export type ShapeOrContainerNodeType =
-  | "rect"
-  | "ellipse"
-  | "polygon"
-  | "star"
-  | "frame"
-  | "section"
-  | "slice";
+  ShapeOrContainerNodeTypeByTool[ShapeOrContainerTool];
 
-export type ShapeOrContainerToolContract =
-  | Readonly<{ tool: "rectangle"; nodeType: "rect" }>
-  | Readonly<{ tool: "ellipse"; nodeType: "ellipse" }>
-  | Readonly<{ tool: "polygon"; nodeType: "polygon" }>
-  | Readonly<{ tool: "star"; nodeType: "star" }>
-  | Readonly<{ tool: "frame"; nodeType: "frame" }>
-  | Readonly<{ tool: "section"; nodeType: "section" }>
-  | Readonly<{ tool: "slice"; nodeType: "slice" }>;
+export interface ClickBoxSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+export type ShapeOrContainerToolContract = {
+  readonly [Tool in ShapeOrContainerTool]: Readonly<{
+    tool: Tool;
+    nodeType: ShapeOrContainerNodeTypeByTool[Tool];
+    maxClickSize: ClickBoxSize;
+  }>;
+}[ShapeOrContainerTool];
 
 type ShapeOrContainerToolContracts = {
   readonly [Tool in ShapeOrContainerTool]: Extract<
@@ -33,27 +33,97 @@ type ShapeOrContainerToolContracts = {
 };
 
 export const SHAPE_AND_CONTAINER_TOOL_CONTRACTS = {
-  rectangle: { tool: "rectangle", nodeType: "rect" },
-  ellipse: { tool: "ellipse", nodeType: "ellipse" },
-  polygon: { tool: "polygon", nodeType: "polygon" },
-  star: { tool: "star", nodeType: "star" },
-  frame: { tool: "frame", nodeType: "frame" },
-  section: { tool: "section", nodeType: "section" },
-  slice: { tool: "slice", nodeType: "slice" },
+  rectangle: {
+    tool: "rectangle",
+    nodeType: "rect",
+    maxClickSize: { width: 100, height: 100 },
+  },
+  ellipse: {
+    tool: "ellipse",
+    nodeType: "ellipse",
+    maxClickSize: { width: 100, height: 100 },
+  },
+  polygon: {
+    tool: "polygon",
+    nodeType: "polygon",
+    maxClickSize: { width: 100, height: 100 },
+  },
+  star: {
+    tool: "star",
+    nodeType: "star",
+    maxClickSize: { width: 100, height: 100 },
+  },
+  frame: {
+    tool: "frame",
+    nodeType: "frame",
+    maxClickSize: { width: 100, height: 100 },
+  },
+  section: {
+    tool: "section",
+    nodeType: "section",
+    maxClickSize: { width: 500, height: 500 },
+  },
+  slice: {
+    tool: "slice",
+    nodeType: "slice",
+    maxClickSize: { width: 100, height: 100 },
+  },
 } as const satisfies ShapeOrContainerToolContracts;
 
-export type LinearTool = "line" | "arrow";
-export type LinearNodeType = LinearTool;
+interface LinearNodeTypeByTool {
+  readonly line: "line";
+  readonly arrow: "arrow";
+}
 
-export type LinearToolContract =
-  | Readonly<{ tool: "line"; nodeType: "line"; zoom: 0.5 | 2 }>
-  | Readonly<{ tool: "arrow"; nodeType: "arrow"; zoom: 0.5 | 2 }>;
+export type LinearTool = keyof LinearNodeTypeByTool;
+export type LinearNodeType = LinearNodeTypeByTool[LinearTool];
+
+export interface LinearClickContract {
+  readonly size: ClickBoxSize;
+  readonly direction: "horizontal";
+  readonly rotation: 0;
+}
+
+export type LinearToolContract = {
+  readonly [Tool in LinearTool]: Readonly<{
+    tool: Tool;
+    nodeType: LinearNodeTypeByTool[Tool];
+    zoom: 0.5 | 2;
+    click: LinearClickContract;
+  }>;
+}[LinearTool];
+
+const CANONICAL_LINEAR_CLICK = {
+  size: { width: 100, height: 1 },
+  direction: "horizontal",
+  rotation: 0,
+} as const satisfies LinearClickContract;
 
 export const LINEAR_TOOL_CONTRACTS = [
-  { tool: "line", nodeType: "line", zoom: 0.5 },
-  { tool: "line", nodeType: "line", zoom: 2 },
-  { tool: "arrow", nodeType: "arrow", zoom: 0.5 },
-  { tool: "arrow", nodeType: "arrow", zoom: 2 },
+  {
+    tool: "line",
+    nodeType: "line",
+    zoom: 0.5,
+    click: CANONICAL_LINEAR_CLICK,
+  },
+  {
+    tool: "line",
+    nodeType: "line",
+    zoom: 2,
+    click: CANONICAL_LINEAR_CLICK,
+  },
+  {
+    tool: "arrow",
+    nodeType: "arrow",
+    zoom: 0.5,
+    click: CANONICAL_LINEAR_CLICK,
+  },
+  {
+    tool: "arrow",
+    nodeType: "arrow",
+    zoom: 2,
+    click: CANONICAL_LINEAR_CLICK,
+  },
 ] as const satisfies readonly LinearToolContract[];
 
 export type ImageFixturePath =
@@ -139,30 +209,19 @@ export type MatrixPanState =
     }>;
 
 /**
- * The consumer derives zoom from the observed application inner size:
- *
- * `zoom = min(innerWidth, innerHeight) * numerator / denominator`
- *
- * Keeping the fraction in the contract avoids assuming that a requested outer
- * window size is the application inner size.
+ * Upper-boundary cases derive their zoom from the node contract. Remaining
+ * cases keep a fraction of the observed application inner size so a requested
+ * outer window size is never mistaken for the application inner size.
  */
 export type ShapeMatrixZoom =
   | Readonly<{
       kind: "upper-clamp";
-      shortestSideNumerator: 1;
-      shortestSideDenominator: 400;
     }>
   | Readonly<{
       kind: "upper-threshold";
-      shortestSideNumerator: 1;
-      shortestSideDenominator: 200;
     }>
   | Readonly<{
-      // A tiny epsilon still rounds to 100. One percent is the smallest clear,
-      // stable matrix point that yields 99 and observably leaves the clamp.
       kind: "immediately-above-upper-threshold";
-      shortestSideNumerator: 101;
-      shortestSideDenominator: 20_000;
     }>
   | Readonly<{
       kind: "middle-range";
@@ -192,12 +251,8 @@ export interface ShapeMatrixCase {
 
 export const SHAPE_MATRIX_CASES = [
   {
-    label: "low zoom uses the 100 world-unit upper clamp",
-    zoom: {
-      kind: "upper-clamp",
-      shortestSideNumerator: 1,
-      shortestSideDenominator: 400,
-    },
+    label: "low zoom uses the per-node upper clamp",
+    zoom: { kind: "upper-clamp" },
     panels: { kind: "panels-open" },
     window: { kind: "current-window" },
     pan: { kind: "origin" },
@@ -208,12 +263,8 @@ export const SHAPE_MATRIX_CASES = [
     centerTolerance: { centerScreenCssPx: 2 },
   },
   {
-    label: "zoom exactly S/200 is the upper-clamp threshold",
-    zoom: {
-      kind: "upper-threshold",
-      shortestSideNumerator: 1,
-      shortestSideDenominator: 200,
-    },
+    label: "zoom exactly at the per-node upper-clamp threshold",
+    zoom: { kind: "upper-threshold" },
     panels: { kind: "panels-open" },
     window: { kind: "current-window" },
     pan: { kind: "origin" },
@@ -224,12 +275,9 @@ export const SHAPE_MATRIX_CASES = [
     centerTolerance: { centerScreenCssPx: 2 },
   },
   {
-    label: "zoom immediately above S/200 leaves the upper clamp",
-    zoom: {
-      kind: "immediately-above-upper-threshold",
-      shortestSideNumerator: 101,
-      shortestSideDenominator: 20_000,
-    },
+    label:
+      "zoom immediately above the per-node upper-clamp threshold leaves the clamp",
+    zoom: { kind: "immediately-above-upper-threshold" },
     panels: { kind: "panels-open" },
     window: { kind: "current-window" },
     pan: { kind: "origin" },
@@ -392,13 +440,39 @@ export const SHAPE_MATRIX_CASES = [
   },
 ] as const satisfies readonly ShapeMatrixCase[];
 
-export function expectedClickSquareSize(
+export function expectedClickBoxSize(
   windowSize: { width: number; height: number },
   zoom: number,
+  maxSize: ClickBoxSize,
+): ClickBoxSize {
+  const shortestSide = Math.min(windowSize.width, windowSize.height);
+  const responsiveSize = Math.max(4, (0.5 * shortestSide) / zoom);
+  return {
+    width: Math.round(Math.min(maxSize.width, responsiveSize)),
+    height: Math.round(Math.min(maxSize.height, responsiveSize)),
+  };
+}
+
+export function resolveShapeMatrixZoom(
+  zoom: ShapeMatrixZoom,
+  windowSize: { width: number; height: number },
+  maxSize: ClickBoxSize,
 ): number {
   const shortestSide = Math.min(windowSize.width, windowSize.height);
-  const unclamped = (0.5 * shortestSide) / zoom;
-  return Math.round(Math.min(100, Math.max(4, unclamped)));
+  const upperClampSize = Math.max(maxSize.width, maxSize.height);
+
+  if (zoom.kind === "upper-clamp") {
+    return shortestSide / (4 * upperClampSize);
+  }
+  if (zoom.kind === "upper-threshold") {
+    return shortestSide / (2 * upperClampSize);
+  }
+  if (zoom.kind === "immediately-above-upper-threshold") {
+    return (1.01 * shortestSide) / (2 * upperClampSize);
+  }
+  return (
+    (shortestSide * zoom.shortestSideNumerator) / zoom.shortestSideDenominator
+  );
 }
 
 export async function runCaseMatrix<T>(
