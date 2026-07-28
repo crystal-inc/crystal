@@ -190,4 +190,14 @@ describe('Panel.Root', () => {
     );
     expect(panel().classList.contains('custom-shell')).toBe(true);
   });
+
+  it('can render a visual surface without adding a nested landmark', () => {
+    renderPanel(
+      { side: 'left', offset: 0, ownGlass: false },
+      { as: 'div', variant: 'docked' },
+    );
+
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(screen.getByText('content').parentElement?.tagName).toBe('DIV');
+  });
 });

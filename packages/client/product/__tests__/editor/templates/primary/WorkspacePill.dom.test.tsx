@@ -1,12 +1,18 @@
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import React from 'react';
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { renderWithDoc } from '../../../_test-utils';
 import { RouterProvider } from '@/navigation/RouterProvider';
 import { TRAFFIC_LIGHT_RESERVE } from '@/features/editor/templates/primary/shell/metrics';
 import { WorkspacePill } from '@/features/editor/templates/primary/shell/WorkspacePill';
 import { PanelsCollapsedProvider } from '@/features/editor/templates/primary/shell/PanelsCollapsedProvider';
 import { usePanelsCollapsed } from '@/features/editor/templates/primary/shell/PanelsCollapsedContext';
+import {
+  EDITOR_STORAGE_KEYS,
+  editorPanelPersistence,
+} from '@/features/editor/core/storage/editorStorage';
+import { AppShell } from '@/shared/app-shell';
+import { usePanelController } from '@/shared/panel';
 
 beforeEach(() => {
   // The pill only renders while the panels are collapsed — seed that state so
@@ -27,18 +33,60 @@ function CollapsedProbe() {
   return <span>{String(collapsed)}</span>;
 }
 
+function TestPanelsController({ children }: { children: React.ReactNode }) {
+  const sidebar = usePanelController({
+    side: 'left',
+    defaultWidth: 240,
+    persistence: editorPanelPersistence({
+      collapsedKey: EDITOR_STORAGE_KEYS.sidebarCollapsed,
+    }),
+  });
+
+  return (
+    <AppShell.Provider
+      state={{
+        leftCollapsed: sidebar.state.collapsed,
+        rightCollapsed: false,
+      }}
+      actions={{
+        toggleLeft: sidebar.actions.toggle,
+        toggleRight: () => undefined,
+      }}
+      meta={{}}
+    >
+      <PanelsCollapsedProvider
+        collapsed={sidebar.state.collapsed}
+        toggle={sidebar.actions.toggle}
+      >
+        {children}
+      </PanelsCollapsedProvider>
+    </AppShell.Provider>
+  );
+}
+
 function renderPill() {
   return renderWithDoc(
     <RouterProvider>
-      <PanelsCollapsedProvider>
+      <TestPanelsController>
         <WorkspacePill />
         <CollapsedProbe />
-      </PanelsCollapsedProvider>
+      </TestPanelsController>
     </RouterProvider>,
   );
 }
 
 describe('WorkspacePill', () => {
+  it('rejects missing controlled state instead of creating another controller', () => {
+    expect(() =>
+      render(
+        // @ts-expect-error The provider intentionally requires controller state.
+        <PanelsCollapsedProvider>
+          <span>Chrome</span>
+        </PanelsCollapsedProvider>,
+      ),
+    ).toThrow('PanelsCollapsedProvider requires collapsed and toggle');
+  });
+
   it('renders compact titlebar controls outside the traffic-lights safe area', async () => {
     await renderPill();
     const controls = screen.getByTestId('collapsed-titlebar-controls');

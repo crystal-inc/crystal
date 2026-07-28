@@ -1,10 +1,11 @@
 import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import { Editor } from '@/features/editor/ui/editor';
-import { Panel } from '@/shared/panel';
+import { Panel, usePanelController } from '@/shared/panel';
+import { AppShell } from '@/shared/app-shell';
 import { Sidebar } from './Sidebar';
 import { PrimaryToolbar } from './Toolbar';
-import { Inspector } from './Inspector';
-import { EditorPanelProvider } from './EditorPanelProvider';
+import { InspectorContent } from './Inspector';
+import { EditorZoomControl } from './InspectorControls';
 import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBootstrapWorkspace';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/WorkspaceSurfaceProvider';
@@ -13,7 +14,10 @@ import {
   useZoomKeyboard,
   useInspectorVisible,
 } from '@/features/editor/core/hooks';
-import { EDITOR_STORAGE_KEYS } from '@/features/editor/core/storage/editorStorage';
+import {
+  EDITOR_STORAGE_KEYS,
+  editorPanelPersistence,
+} from '@/features/editor/core/storage/editorStorage';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { ModeSwitcher } from '@/features/variables/mode-switcher/components/ModeSwitcher';
 import { VariableManager } from '@/features/variables/manager/components/VariableManager';
@@ -32,7 +36,6 @@ import {
   TITLEBAR_INSET_STYLE,
 } from './shell/TitlebarDragRegion';
 import { PanelsCollapsedProvider } from './shell/PanelsCollapsedProvider';
-import { usePanelsCollapsed } from './shell/PanelsCollapsedContext';
 import {
   SIDEBAR_WIDTH,
   SIDEBAR_OFFSET,
@@ -89,28 +92,24 @@ export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
 /** Inner component — only mounts after the doc is ready. Wraps the editor
  *  with `VariableManagerVisibilityProvider` so BOTH the sidebar and the
  *  inspector can trigger the manager open/close — without this lift, only the
- *  sidebar could open it. `PanelsCollapsedProvider` shares the collapse flag
- *  between the chrome's two states. The `<VariableManager />` renders here once
- *  (a portal-mounted dialog, position independent of its render parent). */
+ *  sidebar could open it. The `<VariableManager />` renders here once (a
+ *  portal-mounted dialog, position independent of its render parent). */
 function PrimaryEditor() {
   const visibility = useVariableManagerVisibilityValue();
   return (
     <VariableManagerVisibilityProvider value={visibility}>
       <PrimaryNavProvider>
-        <PanelsCollapsedProvider>
-          <PrimaryEditorBody />
-          <VariableManager />
-          {/* The one app-wide toast host — the plugin `notify` side-channel and
-              the variable-apply counts both surface here (mounted once). */}
-          <Toaster />
-        </PanelsCollapsedProvider>
+        <PrimaryEditorBody />
+        <VariableManager />
+        {/* The one app-wide toast host — the plugin `notify` side-channel and
+            the variable-apply counts both surface here (mounted once). */}
+        <Toaster />
       </PrimaryNavProvider>
     </VariableManagerVisibilityProvider>
   );
 }
 
-/** The editor shell + canvas + chrome. Split out of `PrimaryEditor` so it can
- *  READ the collapse flag (it's a child of `PanelsCollapsedProvider`).
+/** The editor shell + canvas + chrome.
  *
  *  - Expanded (default): the docked sidebar, whose titlebar band carries the
  *    collapse toggle; the inspector is ALWAYS shown (page/preferences when
@@ -119,76 +118,144 @@ function PrimaryEditor() {
  *    the shell; the inspector appears only when there's something to inspect
  *    (`useInspectorVisible`). */
 function PrimaryEditorBody() {
-  const { collapsed } = usePanelsCollapsed();
   const inspectorVisible = useInspectorVisible();
+  // Controllers stay mounted independently of whether their visual panel is
+  // currently composed. Collapse and resize state therefore survive the
+  // editor's selection-driven panel gates.
+  const sidebarPanel = usePanelController({
+    side: 'left',
+    defaultWidth: SIDEBAR_WIDTH,
+    minWidth: 200,
+    maxWidth: 600,
+    offset: SIDEBAR_OFFSET,
+    ownGlass: false,
+    persistence: editorPanelPersistence({
+      widthKey: EDITOR_STORAGE_KEYS.sidebarWidth,
+      collapsedKey: EDITOR_STORAGE_KEYS.sidebarCollapsed,
+    }),
+  });
+  const inspectorPanel = usePanelController({
+    side: 'right',
+    defaultWidth: INSPECTOR_WIDTH,
+    minWidth: 200,
+    maxWidth: 600,
+    offset: INSPECTOR_OFFSET,
+    topOffset: INSPECTOR_TOP_OFFSET,
+    ownGlass: false,
+    persistence: editorPanelPersistence({
+      widthKey: EDITOR_STORAGE_KEYS.inspectorWidth,
+      collapsedKey: EDITOR_STORAGE_KEYS.inspectorCollapsed,
+    }),
+  });
+  const sidebarCollapsed = sidebarPanel.state.collapsed;
+  const inspectorComposed = !sidebarCollapsed || inspectorVisible;
 
   return (
     <Editor.Provider>
-      <Editor.Shell>
-        {/*
-          One full-window renderer layer under the whole shell, not a box sized to
-          the gap between the panels — the docked panels are opaque, so the inset
-          rounded canvas is `CanvasShellFrame`'s chrome painted over a full-bleed
-          surface. That keeps the surface origin at the window origin, which is
-          what lets the native Metal layer pin itself to the webview instead of
-          chasing a rect only the webview can measure (and only reports late).
-        */}
-        <div className='absolute inset-0 z-0'>
-          <Editor.Canvas />
-        </div>
-        {collapsed && <WorkspacePill />}
-        <Editor.Content>
-          {!collapsed && (
-            <EditorPanelProvider
-              side='left'
-              defaultWidth={SIDEBAR_WIDTH}
-              minWidth={200}
-              maxWidth={600}
-              offset={SIDEBAR_OFFSET}
-              ownGlass={false}
-              widthKey={EDITOR_STORAGE_KEYS.sidebarWidth}
-            >
-              <Panel.Root variant='docked' style={TITLEBAR_INSET_STYLE}>
-                <TitlebarDragRegion />
-                <Sidebar />
-                <Panel.ResizeHandle />
-              </Panel.Root>
-            </EditorPanelProvider>
-          )}
-          <div className='flex flex-col flex-1 min-w-0'>
-            <Editor.TopBar>
-              <TopBarWorkspace collapsed={collapsed} />
-              <div className='absolute left-1/2 top-0 h-full max-w-[50vw] -translate-x-1/2'>
-                <TopBarPages />
-              </div>
-              <ModeSwitcher />
-              <TopBarResources />
-            </Editor.TopBar>
-            <CanvasShellFrame insetLeft={collapsed} />
-          </div>
-          {(!collapsed || inspectorVisible) && (
-            <EditorPanelProvider
-              side='right'
-              defaultWidth={INSPECTOR_WIDTH}
-              minWidth={200}
-              maxWidth={600}
-              offset={INSPECTOR_OFFSET}
-              topOffset={INSPECTOR_TOP_OFFSET}
-              ownGlass={false}
-              collapsedKey={EDITOR_STORAGE_KEYS.inspectorCollapsed}
-              widthKey={EDITOR_STORAGE_KEYS.inspectorWidth}
-            >
-              <Inspector />
-            </EditorPanelProvider>
-          )}
-        </Editor.Content>
-        <div
-          className='fixed left-1/2 z-50 -translate-x-1/2'
-          style={{ bottom: 'calc(12px + var(--safe-bottom))' }}
+      <AppShell.Provider
+        state={{
+          leftCollapsed: sidebarCollapsed,
+          rightCollapsed: inspectorPanel.state.collapsed,
+        }}
+        actions={{
+          toggleLeft: sidebarPanel.actions.toggle,
+          toggleRight: inspectorPanel.actions.toggle,
+        }}
+        meta={{}}
+      >
+        <PanelsCollapsedProvider
+          collapsed={sidebarCollapsed}
+          toggle={sidebarPanel.actions.toggle}
         >
-          <PrimaryToolbar />
-        </div>
-      </Editor.Shell>
+          <AppShell.Frame aria-label='Editor shell'>
+            {/*
+              One full-window renderer layer under the whole shell, never inside
+              AppShell.Main or Editor.Content. The native Metal surface stays
+              pinned to the window while CanvasShellFrame reports the visible
+              hole left by opaque chrome.
+            */}
+            <div className='absolute inset-0 z-0'>
+              <Editor.Canvas />
+            </div>
+
+            {sidebarCollapsed && <WorkspacePill />}
+
+            <AppShell.Main style={{ gridColumn: '1 / 4', gridRow: '1 / 3' }}>
+              <Editor.Content>
+                <Panel.Provider {...sidebarPanel}>
+                  <AppShell.LeftPanel
+                    aria-label='Sidebar'
+                    width={sidebarPanel.state.width}
+                  >
+                    <Panel.Root
+                      as='div'
+                      variant='docked'
+                      style={TITLEBAR_INSET_STYLE}
+                    >
+                      <TitlebarDragRegion />
+                      <Sidebar />
+                      <Panel.ResizeHandle />
+                    </Panel.Root>
+                  </AppShell.LeftPanel>
+                </Panel.Provider>
+
+                <div className='flex flex-col flex-1 min-w-0'>
+                  <AppShell.TopBar aria-label='Editor titlebar'>
+                    <TopBarWorkspace collapsed={sidebarCollapsed} />
+                    <div className='absolute left-1/2 top-0 h-full max-w-[50vw] -translate-x-1/2'>
+                      <TopBarPages />
+                    </div>
+                    <ModeSwitcher />
+                    <TopBarResources />
+                  </AppShell.TopBar>
+                  <CanvasShellFrame insetLeft={sidebarCollapsed} />
+                </div>
+              </Editor.Content>
+            </AppShell.Main>
+
+            {inspectorComposed && (
+              <>
+                <Panel.Provider {...inspectorPanel}>
+                  <AppShell.RightOverlay
+                    aria-label='Inspector'
+                    width={inspectorPanel.state.width}
+                    offset={INSPECTOR_OFFSET}
+                    topOffset={INSPECTOR_TOP_OFFSET}
+                  >
+                    <InspectorContent />
+                  </AppShell.RightOverlay>
+                </Panel.Provider>
+
+                <AppShell.RightControls>
+                  <EditorZoomControl />
+                  <AppShell.PanelToggle
+                    side='right'
+                    collapsedLabel='Show inspector'
+                    expandedLabel='Hide inspector'
+                    className={
+                      inspectorPanel.state.collapsed
+                        ? 'bg-editor-control hover:bg-editor-control-hover'
+                        : 'bg-editor-surface hover:bg-editor-surface'
+                    }
+                    style={{
+                      boxShadow: inspectorPanel.state.collapsed
+                        ? undefined
+                        : 'var(--editor-surface-shadow)',
+                    }}
+                  />
+                </AppShell.RightControls>
+              </>
+            )}
+
+            <div
+              className='fixed left-1/2 z-50 -translate-x-1/2'
+              style={{ bottom: 'calc(12px + var(--safe-bottom))' }}
+            >
+              <PrimaryToolbar />
+            </div>
+          </AppShell.Frame>
+        </PanelsCollapsedProvider>
+      </AppShell.Provider>
     </Editor.Provider>
   );
 }

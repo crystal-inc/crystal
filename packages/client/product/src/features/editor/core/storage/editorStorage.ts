@@ -64,3 +64,23 @@ function remove(key: string): void {
 }
 
 export const editorStorage = { get, set, remove };
+
+/**
+ * Connects shared panel controllers to the editor-owned storage namespace.
+ * Keeping this adapter here lets every editor panel share the same persistence
+ * seam without teaching the shared Panel or AppShell primitives about editor
+ * keys.
+ */
+export function editorPanelPersistence({
+  widthKey,
+  collapsedKey,
+}: {
+  widthKey?: string;
+  collapsedKey?: string;
+}) {
+  return {
+    storage: editorStorage,
+    widthKey,
+    collapsedKey,
+  };
+}
