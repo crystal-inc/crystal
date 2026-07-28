@@ -3,6 +3,8 @@ import { RouterProvider, useNavigation } from './navigation/RouterProvider';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
 import {
   AgentPage,
+  DraftsPage,
+  RecentPage,
   WorkspaceAppShell,
   WorkspaceSidebar,
   WorkspaceTopBar,
@@ -133,9 +135,9 @@ function DashboardRouteContent({ route }: { route: DashboardRoute }) {
     case 'agent':
       return <AgentPage />;
     case 'recent':
-      return <h1 className='text-title text-foreground'>Recent</h1>;
+      return <RecentPage />;
     case 'drafts':
-      return <h1 className='text-title text-foreground'>Drafts</h1>;
+      return <DraftsPage />;
     case 'projects':
       return <h1 className='text-title text-foreground'>Projects</h1>;
     case 'project':

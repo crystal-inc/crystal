@@ -177,7 +177,7 @@ describe('WorkspaceCatalogProvider', () => {
     );
 
     expect(await screen.findByText('Catalog ready')).not.toBeNull();
-    expect(fake.catalog.subscribe).toHaveBeenCalledOnce();
+    await waitFor(() => expect(fake.catalog.subscribe).toHaveBeenCalledOnce());
 
     view.unmount();
 
@@ -238,12 +238,14 @@ describe('WorkspaceCatalogProvider', () => {
     );
 
     expect(await screen.findByText('Catalog ready')).not.toBeNull();
-    expect(createWorkspaceCatalog).toHaveBeenCalledTimes(2);
-    expect(first.catalog.destroy).toHaveBeenCalledOnce();
-    expect(first.catalog.subscribe).not.toHaveBeenCalled();
-    expect(second.catalog.destroy).not.toHaveBeenCalled();
-    expect(second.catalog.subscribe).toHaveBeenCalledTimes(2);
-    expect(second.unsubscribe).toHaveBeenCalledOnce();
+    await waitFor(() => {
+      expect(createWorkspaceCatalog).toHaveBeenCalledTimes(2);
+      expect(first.catalog.destroy).toHaveBeenCalledOnce();
+      expect(first.catalog.subscribe).not.toHaveBeenCalled();
+      expect(second.catalog.destroy).not.toHaveBeenCalled();
+      expect(second.catalog.subscribe).toHaveBeenCalledTimes(2);
+      expect(second.unsubscribe).toHaveBeenCalledOnce();
+    });
 
     view.unmount();
 

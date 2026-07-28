@@ -9,7 +9,7 @@
  * the user SEES any fidelity losses before leaving the picker. URLs without a
  * scheme are accepted (`stripe.com`) — `importWebPage` prepends `https://`.
  */
-import { useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Globe, Loader2, X } from '@repo/ui-kit/icons';
 import { useMutation } from '@tanstack/react-query';
 import { useMountEffect } from '@repo/shared/react';
@@ -24,6 +24,7 @@ interface ImportFromWebButtonProps {
   /** Called with the new workspace id once the user proceeds. */
   onImported: (workspaceId: string) => void;
   location?: WorkspaceLocation;
+  children?: ReactNode;
 }
 
 /** A completed-but-imperfect import the user hasn't navigated away from yet. */
@@ -67,11 +68,13 @@ function CaptureStatus() {
 export function ImportFromWebButton({
   onImported,
   location,
+  children = 'Import from website',
 }: ImportFromWebButtonProps) {
   const { catalog } = useWorkspaceCatalog();
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState('');
   const [pending, setPending] = useState<PendingResult | null>(null);
+  const pendingRef = useRef<PendingResult | null>(null);
 
   const importMutation = useMutation({
     mutationFn: (target: string) =>
@@ -82,11 +85,19 @@ export function ImportFromWebButton({
     ? captureErrorMessage(importMutation.error)
     : null;
 
+  useMountEffect(() => () => {
+    const abandoned = pendingRef.current;
+    pendingRef.current = null;
+    abandoned?.dispose();
+  });
+
   const handleClose = () => {
     if (importing) return; // never abandon a capture mid-flight
     // Abandoning a completed-but-not-opened import → release its held warm doc
     // (navigating instead releases it via the editor's handoff claim).
-    pending?.dispose();
+    const abandoned = pendingRef.current;
+    pendingRef.current = null;
+    abandoned?.dispose();
     setOpen(false);
     setUrl('');
     setPending(null);
@@ -99,10 +110,23 @@ export function ImportFromWebButton({
     setPending(null);
     importMutation.mutate(trimmed, {
       onSuccess: ({ workspaceId, warnings, dispose }) => {
-        if (warnings.length > 0) setPending({ workspaceId, warnings, dispose });
-        else onImported(workspaceId);
+        if (warnings.length > 0) {
+          const result = { workspaceId, warnings, dispose };
+          pendingRef.current = result;
+          setPending(result);
+        } else {
+          onImported(workspaceId);
+        }
       },
     });
+  };
+
+  const openPendingImport = () => {
+    const selected = pendingRef.current;
+    if (!selected) return;
+    pendingRef.current = null;
+    setPending(null);
+    onImported(selected.workspaceId);
   };
 
   return (
@@ -113,7 +137,7 @@ export function ImportFromWebButton({
         className='flex items-center gap-1.5 px-4 py-2 rounded-lg border border-foreground/10 text-title font-medium text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer'
       >
         <Globe size={15} />
-        Import from website
+        {children}
       </button>
 
       <Dialog
@@ -193,7 +217,7 @@ export function ImportFromWebButton({
           {pending ? (
             <button
               type='button'
-              onClick={() => onImported(pending.workspaceId)}
+              onClick={openPendingImport}
               className='h-8 px-4 rounded-lg text-section-label font-medium bg-primary text-primary-foreground hover:bg-primary/90 transition-colors'
             >
               Open workspace

@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
   listWorkspaces: vi.fn(async () => []),
 }));
 
-vi.mock('@/features/figma-import', () => ({
+vi.mock('@/features/figma-import/importFigFile', () => ({
   importFigFile: mocks.importFigFile,
 }));
 
