@@ -245,6 +245,30 @@ describe('E2EFixtureLauncher failure lifecycle', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it('preserves untouched fixture content when unmounted during catalog preflight', async () => {
+    const preflight = deferred<unknown[]>();
+    listWorkspaces.mockReturnValueOnce(preflight.promise);
+    const view = render(<E2EFixtureLauncher />);
+    screen
+      .getByRole('button', {
+        name: 'Open E2E fixture: single rectangle',
+      })
+      .click();
+    await waitFor(() => expect(listWorkspaces).toHaveBeenCalledOnce());
+
+    view.unmount();
+    await act(async () => {
+      preflight.resolve([{ id: 'e2e-single-rectangle' }]);
+      await preflight.promise;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(openWorkspaceDoc).not.toHaveBeenCalled();
+    expect(deleteRequests).toHaveLength(0);
+    expect(databasePresent).toBe(true);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it('creates a missing durable fixture catalog slot before replacing content', async () => {
     catalogPresent = false;
     openWorkspaceDoc

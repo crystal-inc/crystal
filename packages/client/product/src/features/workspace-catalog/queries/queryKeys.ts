@@ -4,6 +4,8 @@ export const workspaceCatalogQueryKeys = {
   all: ['workspace-catalog'] as const,
   currentTeam: (userId: UserId) =>
     [...workspaceCatalogQueryKeys.all, 'current-team', userId] as const,
+  picker: (userId: UserId) =>
+    [...workspaceCatalogQueryKeys.all, 'workspace-picker', userId] as const,
   projects: (teamId: TeamId) =>
     [...workspaceCatalogQueryKeys.all, 'projects', teamId] as const,
   collections: () => [...workspaceCatalogQueryKeys.all, 'collections'] as const,

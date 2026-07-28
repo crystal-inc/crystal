@@ -17,9 +17,8 @@
  * full remount when the user navigates to a different workspace, so the
  * mount-effect runs once per id without dependency-array choreography.
  *
- * Workspace Index integration: stamps `lastOpened` on the index entry.
- * Creates an entry if none exists (matches the picker's "new workspace"
- * flow but works via URL deep-link too).
+ * Workspace Catalog integration: records a visit only after bootstrap succeeds.
+ * Unknown deep links never create catalog metadata as a side effect of opening.
  */
 
 import { useState } from 'react';
