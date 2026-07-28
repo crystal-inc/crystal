@@ -101,28 +101,31 @@ function sourceValue<T>(
 
 function visitTextRun(
   node: PMNode,
-  visit: (marks: readonly Mark[]) => void,
+  pos: number,
+  visit: (marks: readonly Mark[], pos: number) => void,
 ): void {
-  if (node.type === textSchema.nodes.text) visit(node.marks);
+  if (node.type === textSchema.nodes.text) visit(node.marks, pos);
 }
 
 export function walkTextRuns(
   doc: PMNode,
   mode: TextNodeReadMode,
-  visit: (marks: readonly Mark[]) => void,
+  visit: (marks: readonly Mark[], pos: number) => void,
 ): void {
   if (mode.kind === 'range') {
-    doc.nodesBetween(mode.from, mode.to, (node) => {
-      visitTextRun(node, visit);
+    doc.nodesBetween(mode.from, mode.to, (node, pos) => {
+      visitTextRun(node, pos, visit);
     });
     return;
   }
   if (mode.kind === 'cursor') {
     const marks = resolveTextMarksAt(doc, mode.pos);
-    if (marks !== null) visit(marks);
+    if (marks !== null) {
+      visit(marks, Math.max(0, Math.min(mode.pos, doc.content.size)));
+    }
     return;
   }
-  doc.descendants((node) => visitTextRun(node, visit));
+  doc.descendants((node, pos) => visitTextRun(node, pos, visit));
 }
 
 export function resolveTextMarksAt(
