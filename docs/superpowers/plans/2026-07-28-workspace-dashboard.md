@@ -748,11 +748,11 @@ git commit -m "refactor(workspace): route creation and visits through catalog"
 - Test: `packages/client/product/__tests__/features/workspace-dashboard/WorkspaceSidebar.dom.test.tsx`
 - Test: `packages/client/product/__tests__/features/workspace-dashboard/WorkspaceTopBar.dom.test.tsx`
 
-- [ ] **Step 1: Write failing route table tests**
+- [x] **Step 1: Write failing route table tests**
 
 Cover parse and serialization for `/`, `/recent`, `/drafts`, `/projects`, `/projects/:projectId`, and existing editor/bench/spike routes. Assert unknown routes return Agent rather than the old picker.
 
-- [ ] **Step 2: Write failing shell geometry tests**
+- [x] **Step 2: Write failing shell geometry tests**
 
 Render with AI history expanded/collapsed and assert:
 
@@ -762,7 +762,7 @@ Render with AI history expanded/collapsed and assert:
 - Main content remains centered within Main,
 - right toggle stays mounted while history is collapsed.
 
-- [ ] **Step 3: Write failing sidebar and top-bar behavior tests**
+- [x] **Step 3: Write failing sidebar and top-bar behavior tests**
 
 Assert WorkspaceSidebar:
 
@@ -776,7 +776,7 @@ Assert WorkspaceTopBar:
 - invokes the injected host/navigation back and forward actions,
 - preserves the existing titlebar/drag-region behavior and interactive exclusions.
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
 ```bash
 pnpm --filter @repo/product test -- --project unit __tests__/navigation/routes.test.ts
@@ -788,7 +788,7 @@ pnpm --filter @repo/product test -- --project dom \
 
 Expected: FAIL.
 
-- [ ] **Step 5: Extend the Route union and AppRoutes**
+- [x] **Step 5: Extend the Route union and AppRoutes**
 
 Use explicit screen variants:
 
@@ -802,11 +802,11 @@ Use explicit screen variants:
 
 Remove the picker route and picker screen substitution.
 
-- [ ] **Step 6: Build WorkspaceAppShell and its navigation surfaces as an explicit composition**
+- [x] **Step 6: Build WorkspaceAppShell and its navigation surfaces as an explicit composition**
 
 It owns dashboard collapse controllers and renders slots/pages through children. Implement WorkspaceSidebar against router state and the current-Team query, including the shared collapse control and `Default's Team` formatting. Implement WorkspaceTopBar by calling the existing injected `back()` and `forward()` host/navigation capabilities without inventing unavailable history-state APIs, while preserving titlebar drag behavior. The shell does not import editor components.
 
-- [ ] **Step 7: Run tests and typecheck**
+- [x] **Step 7: Run tests and typecheck**
 
 ```bash
 pnpm --filter @repo/product test -- --project unit __tests__/navigation/routes.test.ts
@@ -816,7 +816,7 @@ pnpm --filter @repo/product check-types
 
 Expected: PASS.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add packages/client/product/src/navigation packages/client/product/src/ProductApp.tsx packages/client/product/src/composition.ts packages/client/product/src/features/workspace-dashboard packages/client/product/__tests__/navigation packages/client/product/__tests__/features/workspace-dashboard
