@@ -134,7 +134,10 @@ export function createApp(
           const control = await waitForUniqueByAccessibleName(
             target,
             automationProfile,
-            prepareScenarioLabel(scenario),
+            prepareScenarioLabel(
+              scenario,
+              options.sessionStorage ?? "clear",
+            ),
           );
           resetReport = await runCheapScenarioReset(
             target,
@@ -142,7 +145,7 @@ export function createApp(
             input,
             scenario,
             control,
-            options.viewport,
+            options,
           );
           await waitForUniqueByAccessibleName(
             target,
@@ -156,6 +159,7 @@ export function createApp(
               target,
               automationProfile,
               scenario,
+              options.sessionStorage ?? "clear",
             );
             if (!control) return false;
             resetReport = await runCheapScenarioReset(
@@ -164,7 +168,7 @@ export function createApp(
               input,
               scenario,
               control,
-              options.viewport,
+              options,
             );
             await waitForExpectedBackend(target, automationProfile);
             await waitForUniqueByAccessibleName(

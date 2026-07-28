@@ -1,10 +1,6 @@
 import { setInternalClipboard } from "@repo/renderer";
 import type { WorkspaceDoc } from "@repo/workspace";
-import {
-  hasComponent,
-  textFragmentToPmJson,
-  type BaseNode,
-} from "@repo/engine/nodes";
+import type { BaseNode } from "@repo/engine/nodes";
 import type { SceneGraphLike } from "@repo/engine/scene";
 import { getCurrentCanvasEngine } from "@/features/editor/core/engine/currentCanvasEngine";
 import { getCurrentDoc } from "@/features/editor/core/engine/currentDoc";
@@ -41,6 +37,11 @@ import {
   type E2EResetDependencies,
 } from "./resetCoordinator";
 import { E2E_SCENARIOS, type E2EScenarioEntry } from "./scenarioCatalog";
+import {
+  rebuildE2EScenario,
+  sceneFingerprint,
+  type RebuiltE2EScenario,
+} from "./scenarioWorkspace";
 
 const CANONICAL_SUBTOOLS = {
   move: "move",
@@ -59,53 +60,12 @@ function requireDoc(): WorkspaceDoc {
   return doc;
 }
 
-function requireCanonicalPage(doc: WorkspaceDoc) {
-  const pages = doc.getPages();
-  if (pages.length !== 1) {
-    throw new Error(
-      `E2E cheap reset requires exactly one page; received ${pages.length}`,
-    );
-  }
-  return pages[0]!;
-}
-
-function serializeNode(node: BaseNode): unknown {
-  const components: Record<string, unknown> = { ...node.components };
-  if (hasComponent(node, "text")) {
-    components.text = {
-      ...node.components.text,
-      doc: textFragmentToPmJson(node.components.text.doc),
-    };
-  }
-  return {
-    id: node.id,
-    type: node.type,
-    name: node.name,
-    parentId: node.parentId,
-    components,
-  };
-}
-
-function sceneFingerprint(graph: SceneGraphLike): string {
-  return JSON.stringify(
-    [...graph.getAllNodes().values()]
-      .map(serializeNode)
-      .sort((left, right) =>
-        JSON.stringify(left).localeCompare(JSON.stringify(right)),
-      ),
-  );
-}
-
 async function rebuildScenario(
   doc: WorkspaceDoc,
   entry: E2EScenarioEntry,
-): Promise<string> {
-  const page = requireCanonicalPage(doc);
+): Promise<RebuiltE2EScenario> {
   return runWorkspaceAction(doc, "Prepare E2E scenario", (mutation) => {
-    const scene = mutation.scene(page.id);
-    for (const rootId of scene.getRootIds()) scene.removeNode(rootId);
-    entry.build(scene);
-    return sceneFingerprint(scene);
+    return rebuildE2EScenario(doc, mutation, entry);
   });
 }
 
@@ -134,6 +94,7 @@ function clearSessionStorage(): void {
 async function resetTransientState(
   doc: WorkspaceDoc,
   entry: E2EScenarioEntry,
+  rebuilt: RebuiltE2EScenario,
 ): Promise<void> {
   useSelectionStore.setState({
     selectedIds: new Set(),
@@ -148,7 +109,7 @@ async function resetTransientState(
   });
   useFrameLockStore.setState({ locks: new Map() });
   useAiModeStore.getState().setAiActive(false);
-  useActivePageStore.getState().setActivePageId(requireCanonicalPage(doc).id);
+  useActivePageStore.getState().setActivePageId(rebuilt.activePageId);
   useViewportStore.getState().cancelAnimation();
   useViewportStore.getState().setViewport(entry.viewport);
   getCurrentLocalScene()?.clearAll();
@@ -167,12 +128,29 @@ function nextFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
 
+function isProjectedNode(
+  graph: SceneGraphLike,
+  candidate: BaseNode,
+): boolean {
+  let node: BaseNode | undefined = candidate;
+  while (node) {
+    if (!node.components.appearance.visible) return false;
+    node = node.parentId ? graph.getNode(node.parentId) : undefined;
+  }
+  return true;
+}
+
 async function waitForAccessibilityProjection(
   doc: WorkspaceDoc,
+  activePageId: string,
 ): Promise<void> {
-  const graph = requireCanonicalPage(doc).sceneGraph;
+  const page = doc.getPage(activePageId);
+  if (!page) throw new Error("E2E active scenario page no longer exists");
+  const graph = page.sceneGraph;
   const expectedNames = new Set(
-    [...graph.getAllNodes().values()].map((node) => node.name),
+    [...graph.getAllNodes().values()]
+      .filter((node) => isProjectedNode(graph, node))
+      .map((node) => node.name),
   );
   for (let attempt = 0; attempt < 60; attempt += 1) {
     const scene = document.querySelector<HTMLElement>(
@@ -198,19 +176,38 @@ async function waitForAccessibilityProjection(
 function validateBaseline(
   doc: WorkspaceDoc,
   entry: E2EScenarioEntry,
-  expectedFingerprint: string | null,
+  rebuilt: RebuiltE2EScenario | null,
+  sessionStorage: "clear" | "preserve",
 ): void {
-  const page = requireCanonicalPage(doc);
-  if (useActivePageStore.getState().activePageId !== page.id) {
-    throw new Error("E2E reset left a non-canonical active page");
+  if (!rebuilt) {
+    throw new Error("E2E reset has no rebuilt scenario snapshot");
+  }
+  const pages = doc.getPages();
+  if (pages.length !== entry.pages.length) {
+    throw new Error(
+      `E2E scenario "${entry.id}" has ${pages.length} pages instead of ${entry.pages.length}`,
+    );
+  }
+  for (const [index, definition] of entry.pages.entries()) {
+    const page = pages[index];
+    const expectedId = rebuilt.pageIds.get(definition.key);
+    const expectedFingerprint = rebuilt.sceneFingerprints.get(definition.key);
+    if (
+      !page ||
+      page.id !== expectedId ||
+      page.name !== definition.name ||
+      expectedFingerprint === undefined ||
+      sceneFingerprint(page.sceneGraph) !== expectedFingerprint
+    ) {
+      throw new Error(
+        `E2E scenario "${entry.id}" differs from its rebuilt page ${JSON.stringify(definition.key)}`,
+      );
+    }
   }
   if (
-    expectedFingerprint === null ||
-    sceneFingerprint(page.sceneGraph) !== expectedFingerprint
+    useActivePageStore.getState().activePageId !== rebuilt.activePageId
   ) {
-    throw new Error(
-      `E2E scenario "${entry.id}" differs from its rebuilt scene`,
-    );
+    throw new Error("E2E reset left a non-canonical active page");
   }
   if (!getCurrentLocalScene()?.isEmpty()) {
     throw new Error("E2E reset left LocalScene overlay state");
@@ -273,7 +270,11 @@ function validateBaseline(
   if (!useCanvasAccessibilityStore.getState().enabled) {
     throw new Error("E2E reset disabled the accessibility projection");
   }
-  if (globalThis.sessionStorage && globalThis.sessionStorage.length !== 0) {
+  if (
+    sessionStorage === "clear" &&
+    globalThis.sessionStorage &&
+    globalThis.sessionStorage.length !== 0
+  ) {
     throw new Error("E2E reset left session storage entries");
   }
   if (doc.undo.canUndo() || doc.undo.canRedo()) {
@@ -285,7 +286,7 @@ function validateBaseline(
 }
 
 let activeEngine: ReturnType<typeof getCurrentCanvasEngine> = null;
-let expectedSceneFingerprint: string | null = null;
+let rebuiltScenario: RebuiltE2EScenario | null = null;
 const bootId = makeBootId();
 
 const dependencies: E2EResetDependencies = {
@@ -304,27 +305,43 @@ const dependencies: E2EResetDependencies = {
   },
   waitForActionsIdle: () => awaitWorkspaceActionsIdle(requireDoc()),
   cancelTransient: cancelTransientState,
-  async rebuildScenario(scenarioId) {
-    expectedSceneFingerprint = null;
-    expectedSceneFingerprint = await rebuildScenario(
+  async rebuildScenario(request) {
+    rebuiltScenario = null;
+    rebuiltScenario = await rebuildScenario(
       requireDoc(),
-      E2E_SCENARIOS[scenarioId.scenarioId],
+      E2E_SCENARIOS[request.scenarioId],
     );
   },
-  resetTransient: (request) =>
-    resetTransientState(requireDoc(), {
-      ...E2E_SCENARIOS[request.scenarioId],
-      viewport: request.viewport,
-    }),
-  clearSessionStorage() {
-    clearSessionStorage();
+  resetTransient(request) {
+    if (!rebuiltScenario) {
+      throw new Error("E2E reset did not rebuild a scenario");
+    }
+    return resetTransientState(
+      requireDoc(),
+      {
+        ...E2E_SCENARIOS[request.scenarioId],
+        viewport: request.viewport,
+      },
+      rebuiltScenario,
+    );
+  },
+  resetStorage(request) {
+    if (request.sessionStorage === "clear") clearSessionStorage();
     resetEditorStorageBaseline();
   },
   async settleRenderer() {
     if (!activeEngine) throw new Error("E2E reset engine was not frozen");
     return activeEngine.settleApplied();
   },
-  waitForAccessibility: () => waitForAccessibilityProjection(requireDoc()),
+  waitForAccessibility() {
+    if (!rebuiltScenario) {
+      throw new Error("E2E reset did not rebuild a scenario");
+    }
+    return waitForAccessibilityProjection(
+      requireDoc(),
+      rebuiltScenario.activePageId,
+    );
+  },
   validate(request) {
     validateBaseline(
       requireDoc(),
@@ -332,7 +349,8 @@ const dependencies: E2EResetDependencies = {
         ...E2E_SCENARIOS[request.scenarioId],
         viewport: request.viewport,
       },
-      expectedSceneFingerprint,
+      rebuiltScenario,
+      request.sessionStorage,
     );
   },
   endReset() {

@@ -61,6 +61,10 @@ function installScenarioBrowser(
   let resetState: "idle" | "ready" | "failed" =
     screen === "editor" ? "ready" : "idle";
   let resetViewport = { x: 0, y: 0, scale: 1 };
+  let resetSessionStorage: "clear" | "preserve" = "clear";
+  let pendingSessionStorage: "clear" | "preserve" = "clear";
+  let resetScenario: "empty" | "text-defaults" = "empty";
+  let pendingScenario: "empty" | "text-defaults" = "empty";
   let pendingViewport = resetViewport;
   let remainingCheapResetFailures = options.cheapResetFails === true ? 1 : 0;
   let pointerX = -1;
@@ -119,8 +123,9 @@ function installScenarioBrowser(
       if (resetState === "failed") {
         return JSON.stringify({
           state: "failed",
-          scenarioId: "empty",
+          scenarioId: resetScenario,
           viewport: resetViewport,
+          sessionStorage: resetSessionStorage,
           generation: resetGeneration,
           bootId: "boot-1",
           engineId: "engine-1",
@@ -130,8 +135,9 @@ function installScenarioBrowser(
       }
       return JSON.stringify({
         state: "ready",
-        scenarioId: "empty",
+        scenarioId: resetScenario,
         viewport: resetViewport,
+        sessionStorage: resetSessionStorage,
         generation: resetGeneration,
         bootId: "boot-1",
         engineId: "engine-1",
@@ -175,7 +181,24 @@ function installScenarioBrowser(
     if (name === "E2E reset status") return [resetStatus];
     if (name === "E2E viewport precondition") return [viewportInput];
     if (name === "Focus E2E viewport precondition") return [focusViewportInput];
-    if (name === "Prepare E2E scenario: empty") return [resetControl];
+    if (name === "Prepare E2E scenario: empty") {
+      pendingScenario = "empty";
+      pendingSessionStorage = "clear";
+      return [resetControl];
+    }
+    if (name === "Prepare E2E scenario: text-defaults") {
+      pendingScenario = "text-defaults";
+      pendingSessionStorage = "clear";
+      return [resetControl];
+    }
+    if (
+      name ===
+      "Prepare E2E scenario preserving session storage: text-defaults"
+    ) {
+      pendingSessionStorage = "preserve";
+      pendingScenario = "text-defaults";
+      return [resetControl];
+    }
     if (name === "Canvas" && accessibilityEnabled) return [canvas];
     return [];
   }
@@ -189,6 +212,8 @@ function installScenarioBrowser(
     "E2E viewport precondition",
     "Focus E2E viewport precondition",
     "Prepare E2E scenario: empty",
+    "Prepare E2E scenario: text-defaults",
+    "Prepare E2E scenario preserving session storage: text-defaults",
   ];
   const selectorToName = new Map(
     names.map((name) => [
@@ -208,6 +233,8 @@ function installScenarioBrowser(
       remainingCheapResetFailures -= Number(resetFails);
       resetState = resetFails ? "failed" : "ready";
       resetViewport = { ...pendingViewport };
+      resetSessionStorage = pendingSessionStorage;
+      resetScenario = pendingScenario;
       if (!resetFails) accessibilityEnabled = true;
     }
   }
@@ -525,6 +552,21 @@ test("web scenario preparation applies and acknowledges an exact viewport", asyn
   ).prepareScenario("empty", { viewport });
 
   assert.deepEqual(recording.viewportWrites, [viewport]);
+  assert.equal(recording.clicked.at(-1), "reset");
+});
+
+test("scenario preparation threads explicit session-storage preservation through the bridge", async () => {
+  const recording = installScenarioBrowser(WEB_TARGET, WEB_CHROMIUM_PROFILE, {
+    initialAccessibilityEnabled: true,
+    initialScreen: "editor",
+  });
+
+  await createApp(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE),
+  ).prepareScenario("text-defaults", { sessionStorage: "preserve" });
+
   assert.equal(recording.clicked.at(-1), "reset");
 });
 

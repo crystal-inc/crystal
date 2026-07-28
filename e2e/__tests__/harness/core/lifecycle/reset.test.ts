@@ -101,6 +101,7 @@ describe("scenario reset lifecycle", () => {
         state: "ready",
         scenarioId: "empty",
         viewport: { x: 275, y: -140, scale: 0.125 },
+        sessionStorage: "clear",
         generation: 4,
         bootId: "boot-1",
         engineId: "engine-1",
@@ -113,6 +114,10 @@ describe("scenario reset lifecycle", () => {
     assert.equal(
       prepareScenarioLabel("empty"),
       "Prepare E2E scenario: empty",
+    );
+    assert.equal(
+      prepareScenarioLabel("text-defaults", "preserve"),
+      "Prepare E2E scenario preserving session storage: text-defaults",
     );
   });
 
@@ -129,6 +134,7 @@ describe("scenario reset lifecycle", () => {
           viewport: generation === 1
             ? { x: 0, y: 0, scale: 1 }
             : viewport,
+          sessionStorage: "clear",
           generation,
           bootId: "boot-1",
           engineId: "engine-1",
@@ -185,7 +191,7 @@ describe("scenario reset lifecycle", () => {
       input,
       "empty",
       resetControl as unknown as WebdriverIO.Element,
-      viewport,
+      { viewport },
     );
 
     assert.deepEqual(JSON.parse(serializedViewport), viewport);
@@ -206,6 +212,7 @@ describe("scenario reset lifecycle", () => {
           scenarioId: "empty",
           viewport:
             generation === 1 ? { x: 0, y: 0, scale: 1 } : viewport,
+          sessionStorage: "clear",
           generation,
           bootId: "boot-1",
           engineId: "engine-1",
@@ -266,7 +273,7 @@ describe("scenario reset lifecycle", () => {
       input,
       "empty",
       resetControl as unknown as WebdriverIO.Element,
-      viewport,
+      { viewport },
     );
 
     assert.deepEqual(JSON.parse(serializedViewport), viewport);
@@ -284,6 +291,7 @@ describe("scenario reset lifecycle", () => {
         state: "failed",
         scenarioId: "empty",
         viewport: { x: 0, y: 0, scale: 1 },
+        sessionStorage: "clear",
         generation: 5,
         bootId: "boot-1",
         engineId: "engine-1",
@@ -314,6 +322,7 @@ describe("scenario reset lifecycle", () => {
                   state: "ready",
                   scenarioId: "empty",
                   viewport: { x: 0, y: 0, scale: 1 },
+                  sessionStorage: "clear",
                   generation: 1,
                   bootId: "boot-1",
                   engineId: "engine-1",

@@ -24,8 +24,15 @@ vi.mock("@/features/editor/core/workspace/workspaceActions", () => ({
     label: string,
     action: (mutation: {
       scene: () => typeof doc.sceneGraph;
+      variables: () => typeof doc.variables;
     }) => void | Promise<void>,
-  ) => doc.atomic(label, () => action({ scene: () => doc.sceneGraph })),
+  ) =>
+    doc.atomic(label, () =>
+      action({
+        scene: () => doc.sceneGraph,
+        variables: () => doc.variables,
+      }),
+    ),
 }));
 
 vi.mock("@/features/e2e-fixtures/scenarioCatalog", () => ({
@@ -35,6 +42,8 @@ vi.mock("@/features/e2e-fixtures/scenarioCatalog", () => ({
   },
   INITIAL_E2E_SCENARIO: {
     id: "empty",
+    pages: [{ key: "main", name: "Page 1" }],
+    activePageKey: "main",
     viewport: { x: 0, y: 0, scale: 1 },
     build: (...args: unknown[]) => buildScenario(...args),
   },
@@ -107,10 +116,22 @@ function makeDoc(options?: { atomicError?: Error }) {
   const sceneGraph = {
     getRootIds: vi.fn(() => ["stale-root"]),
     removeNode: vi.fn(),
+    getAllNodes: vi.fn(() => new Map()),
+  };
+  const page = { id: "page-1", name: "Page 1", sceneGraph };
+  const variables = {
+    getSets: vi.fn(() => new Map()),
+    removeSet: vi.fn(),
   };
   return {
     sceneGraph,
-    getPages: vi.fn(() => [{ sceneGraph }]),
+    variables,
+    getPages: vi.fn(() => [page]),
+    getPage: vi.fn((id: string) => (id === page.id ? page : undefined)),
+    addPage: vi.fn(),
+    removePage: vi.fn(),
+    renamePage: vi.fn(),
+    reorderPages: vi.fn(),
     atomic: vi.fn(async (_label: string, mutation: () => void) => {
       if (options?.atomicError) throw options.atomicError;
       mutation();
