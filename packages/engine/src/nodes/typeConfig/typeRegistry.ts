@@ -123,11 +123,17 @@ export const NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig> = {
     },
   }),
   line: defineNodeType({
-    geometry: { primitive: 'polyline' },
+    geometry: {
+      primitive: 'polyline',
+      transformWritePrecision: 'exact',
+    },
     creation: { behavior: linearSegmentCreation() },
   }),
   arrow: defineNodeType({
-    geometry: { primitive: 'polyline' },
+    geometry: {
+      primitive: 'polyline',
+      transformWritePrecision: 'exact',
+    },
     creation: { behavior: linearSegmentCreation() },
   }),
   image: defineNodeType({

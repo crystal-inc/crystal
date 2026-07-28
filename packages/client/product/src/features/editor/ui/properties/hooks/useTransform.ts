@@ -1,18 +1,37 @@
 import {
   flipTransform,
   computeCombinedBounds,
+  computeCombinedPositionBounds,
   computeResize,
   computeRotate,
   getParentWorldOffset,
+  invertAffine,
+  mapAffineVector,
+  nodeWorldAffine,
   type FlipAxis,
+  type Point,
   type TransformSnapshot,
 } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
+import type { BaseNode } from '@repo/engine/nodes';
 import type { NodeLiveEditIntent } from '@repo/renderer';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useSceneNodes, requireGraph } from '@/features/editor/core/stores/scene';
 import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
+import { getNodePanelPosition } from '@/features/editor/ui/properties/utils/nodePanelPosition';
+
+function worldDeltaToParentLocal(
+  graph: SceneGraphLike,
+  node: BaseNode,
+  delta: Point,
+): Point {
+  if (!node.parentId) return delta;
+  return mapAffineVector(
+    invertAffine(nodeWorldAffine(graph, node.parentId)),
+    delta,
+  );
+}
 
 /**
  * Reactive transform bindings for a selection.
@@ -26,12 +45,15 @@ import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeRead
  *
  * A transform patch's `x`/`y` are **WORLD-space** (the contract the presence
  * render path and `writeOverridesToGraph`'s world→local commit both assume). The
- * panel edits LOCAL `transform.x`, so each patch converts local→world by ADDING
- * the parent's world offset (`getParentWorldOffset` — the SAME primitive
+ * The panel edits LOCAL coordinates, so each patch converts local→world by
+ * ADDING the parent's world offset (`getParentWorldOffset` — the SAME primitive
  * `writeOverridesToGraph` subtracts on commit, so the round-trip lands the exact
- * local value the panel intended, at any nesting depth).
+ * local value the panel intended, at any nesting depth). For a line/arrow, X/Y
+ * are the minimum endpoint coordinates; changing either translates the stored
+ * canonical transform without changing its length or rotation.
  *
- * - Single-id X/Y/W/H/rotation → the typed value straight onto that node.
+ * - Single-id X/Y/W/H/rotation → the typed value straight onto that node,
+ *   except linear X/Y which translate from endpoint bounds.
  * - Multi-id uses bbox-delta math from `@repo/engine/geometry` so the UI matches
  *   the canvas's drag/resize gestures: X/Y translate by `Δ = target - bbox.{x,y}`,
  *   W/H `computeResize` from the east / south handle, rotation `computeRotate`
@@ -95,30 +117,68 @@ export function useTransform(ids: readonly string[]) {
 
   const setX = (v: number) => {
     if (ids.length === 1) {
-      emit(EDIT_LABEL.x, (g) => [transformTarget(g, ids[0], { x: v })]);
+      emit(EDIT_LABEL.x, (g) => {
+        const node = g.getNode(ids[0]);
+        if (!node) return [];
+        const panelPosition = getNodePanelPosition(node);
+        return [
+          transformTarget(
+            g,
+            ids[0],
+            {
+              x: node.components.transform.x + v - panelPosition.x,
+            },
+          ),
+        ];
+      });
       return;
     }
     emit(EDIT_LABEL.x, (g) => {
-      const bounds = computeCombinedBounds(g, new Set(ids));
+      const bounds = computeCombinedPositionBounds(g, new Set(ids));
       const dx = v - bounds.x;
       return ids.map((id) => {
-        const t = g.getNode(id)?.components.transform;
-        return t ? transformTarget(g, id, { x: t.x + dx }) : null;
+        const node = g.getNode(id);
+        if (!node) return null;
+        const t = node.components.transform;
+        const localDelta = worldDeltaToParentLocal(g, node, { x: dx, y: 0 });
+        return transformTarget(g, id, {
+          x: t.x + localDelta.x,
+          y: t.y + localDelta.y,
+        });
       });
     });
   };
 
   const setY = (v: number) => {
     if (ids.length === 1) {
-      emit(EDIT_LABEL.y, (g) => [transformTarget(g, ids[0], { y: v })]);
+      emit(EDIT_LABEL.y, (g) => {
+        const node = g.getNode(ids[0]);
+        if (!node) return [];
+        const panelPosition = getNodePanelPosition(node);
+        return [
+          transformTarget(
+            g,
+            ids[0],
+            {
+              y: node.components.transform.y + v - panelPosition.y,
+            },
+          ),
+        ];
+      });
       return;
     }
     emit(EDIT_LABEL.y, (g) => {
-      const bounds = computeCombinedBounds(g, new Set(ids));
+      const bounds = computeCombinedPositionBounds(g, new Set(ids));
       const dy = v - bounds.y;
       return ids.map((id) => {
-        const t = g.getNode(id)?.components.transform;
-        return t ? transformTarget(g, id, { y: t.y + dy }) : null;
+        const node = g.getNode(id);
+        if (!node) return null;
+        const t = node.components.transform;
+        const localDelta = worldDeltaToParentLocal(g, node, { x: 0, y: dy });
+        return transformTarget(g, id, {
+          x: t.x + localDelta.x,
+          y: t.y + localDelta.y,
+        });
       });
     });
   };
@@ -187,8 +247,8 @@ export function useTransform(ids: readonly string[]) {
     );
 
   return {
-    x: read((n) => n.components.transform.x),
-    y: read((n) => n.components.transform.y),
+    x: read((n) => getNodePanelPosition(n).x),
+    y: read((n) => getNodePanelPosition(n).y),
     width: read((n) => n.components.transform.width),
     height: read((n) => n.components.transform.height),
     rotation: read((n) => n.components.transform.rotation),

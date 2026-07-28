@@ -23,6 +23,7 @@ import type {
   ImageComponent,
   LayoutGridComponent,
   NodeComponents,
+  NodeType,
   OptionalComponentKey,
   PathComponent,
   PointsComponent,
@@ -32,7 +33,7 @@ import type {
 } from '../nodes/types';
 import type { AddNodeOptions } from './SceneGraphLike';
 import type { RadialShapeComponent } from '../nodes/radialShape';
-import { roundTransform } from '../nodes/roundTransform';
+import { normalizeTransformForWrite } from '../nodes/normalizeTransformForWrite';
 import { hydrateTextFragment, textFragmentToPmJson } from '../nodes/text/textDocFragment';
 import { deepClone } from '../utils/clone';
 import { shallowEqual } from '../utils/equality';
@@ -137,7 +138,7 @@ export function buildNodeYMap(
   yNode.set(SYS_PARENT_ID, parentId);
   yNode.set(SYS_INDEX, sysIndex);
   yNode.set(SYS_VERSION, 1);
-  writeTransform(yNode, node.components.transform, options);
+  writeTransform(yNode, node.type, node.components.transform, options);
   writeAppearance(yNode, node.components.appearance);
   if (node.components.cornerRadius) {
     yNode.set(CORNER_RADIUS, decodeCornerRadius(node.components.cornerRadius.cornerRadius));
@@ -223,14 +224,11 @@ export function populateNestedYTypes(yNode: Y.Map<unknown>, node: BaseNode): voi
 
 function writeTransform(
   yNode: Y.Map<unknown>,
+  type: NodeType,
   t: NodeComponents['transform'],
   options?: AddNodeOptions,
 ): void {
-  const r = roundTransform(t);
-  if (options?.preserveFractionalPosition) {
-    r.x = t.x;
-    r.y = t.y;
-  }
+  const r = transformForWrite(t, type, options);
   yNode.set(TRANSFORM_X, r.x);
   yNode.set(TRANSFORM_Y, r.y);
   yNode.set(TRANSFORM_WIDTH, r.width);
@@ -256,7 +254,10 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
 ): void {
   switch (key) {
     case 'transform':
-      writeTransformPartial(yNode, partial as Partial<NodeComponents['transform']>);
+      writeTransformPartial(
+        yNode,
+        partial as Partial<NodeComponents['transform']>,
+      );
       return;
     case 'appearance':
       writeAppearancePartial(yNode, partial as Partial<NodeComponents['appearance']>);
@@ -431,13 +432,27 @@ function writeTransformPartial(
   yNode: Y.Map<unknown>,
   p: Partial<NodeComponents['transform']>,
 ): void {
-  const r = roundTransform(p);
+  const type = yNode.get(SYS_TYPE) as NodeType;
+  const r = transformForWrite(p, type);
   if (r.x !== undefined) yNode.set(TRANSFORM_X, r.x);
   if (r.y !== undefined) yNode.set(TRANSFORM_Y, r.y);
   if (r.width !== undefined) yNode.set(TRANSFORM_WIDTH, r.width);
   if (r.height !== undefined) yNode.set(TRANSFORM_HEIGHT, r.height);
   if (r.rotation !== undefined) yNode.set(TRANSFORM_ROTATION, r.rotation);
   if (r.flipHorizontal !== undefined) yNode.set(TRANSFORM_FLIP_HORIZONTAL, r.flipHorizontal);
+}
+
+function transformForWrite<T extends Partial<NodeComponents['transform']>>(
+  transform: T,
+  type: NodeType,
+  options?: AddNodeOptions,
+): T {
+  const normalized = normalizeTransformForWrite(type, transform);
+  if (options?.preserveFractionalPosition) {
+    normalized.x = transform.x;
+    normalized.y = transform.y;
+  }
+  return normalized;
 }
 
 function writeAppearancePartial(

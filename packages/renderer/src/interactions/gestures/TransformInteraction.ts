@@ -11,7 +11,14 @@ import {
 } from '@repo/engine/geometry';
 import type { Point, HandlePosition, TransformSnapshot } from '@repo/engine/geometry';
 import { computeResizeSnap, getFreeEdges, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
-import { getParentingConfig, hasComponent, roundTransform, type TransformComponent } from '@repo/engine/nodes';
+import {
+  getGeometryConfig,
+  getParentingConfig,
+  hasComponent,
+  normalizeTransformForWrite,
+  type PointsComponent,
+  type TransformComponent,
+} from '@repo/engine/nodes';
 import {
   getNodeAutoLayout,
   hasAutoLayout,
@@ -54,6 +61,8 @@ interface TransformState {
   startAngle: number;
   /** Final updates map from the last pointermove — committed on pointerup. */
   lastUpdates: Map<string, Partial<TransformSnapshot>>;
+  /** Point geometry synchronized with the final transform size. */
+  lastPointUpdates: Map<string, PointsComponent>;
   /**
    * Constraint-reflow snapshot for a single constraining, non-auto-layout
    * container (frame/section) resize. Keyed by frame id: the root PLUS every
@@ -132,6 +141,31 @@ function firstEntry<K, V>(map: Map<K, V>): [K, V] {
   const entry = map.entries().next();
   if (entry.done) throw new Error('firstEntry called on empty map');
   return entry.value;
+}
+
+function pointUpdateForTransform(
+  node: NonNullable<ReturnType<SceneGraphLike['getNode']>>,
+  partial: Partial<TransformSnapshot>,
+): PointsComponent | undefined {
+  if (
+    getGeometryConfig(node).primitive !== 'polyline' ||
+    !hasComponent(node, 'points')
+  ) {
+    return undefined;
+  }
+  const current = node.components.transform;
+  const nextWidth = partial.width ?? current.width;
+  const nextHeight = partial.height ?? current.height;
+  if (nextWidth === current.width && nextHeight === current.height) {
+    return undefined;
+  }
+  const scaleX = current.width === 0 ? 1 : nextWidth / current.width;
+  const scaleY = current.height === 0 ? 1 : nextHeight / current.height;
+  return {
+    points: node.components.points.points.map(
+      ([x, y]) => [x * scaleX, y * scaleY] as [number, number],
+    ),
+  };
 }
 
 export class TransformInteraction implements CanvasInteraction {
@@ -301,6 +335,7 @@ export class TransformInteraction implements CanvasInteraction {
       startCenter,
       startAngle,
       lastUpdates: new Map(),
+      lastPointUpdates: new Map(),
       constraintFrames,
       lastConstraintPatches: new Map(),
       lastConstraintSizes: new Map(),
@@ -496,13 +531,17 @@ export class TransformInteraction implements CanvasInteraction {
       }
     }
 
-    // Round x/y/width/height in lastUpdates so the committed value matches what
-    // was displayed during the drag. Rotation is intentionally NOT rounded.
-    const roundedUpdates = new Map<string, Partial<TransformSnapshot>>();
+    // Normalize through the engine-owned per-type write policy so the preview
+    // and the persisted transform use the same precision.
+    const normalizedUpdates = new Map<string, Partial<TransformSnapshot>>();
     for (const [id, partial] of updates) {
-      roundedUpdates.set(id, roundTransform(partial));
+      const node = graph.getNode(id);
+      normalizedUpdates.set(
+        id,
+        node ? normalizeTransformForWrite(node.type, partial) : partial,
+      );
     }
-    this.state.lastUpdates = roundedUpdates;
+    this.state.lastUpdates = normalizedUpdates;
 
     // --- Frame constraint reflow (PREVIEW ONLY) ---
     // Resolve each constraining frame's children against its LIVE override size,
@@ -534,7 +573,7 @@ export class TransformInteraction implements CanvasInteraction {
           }
         }
       };
-      const rootUpdate = roundedUpdates.get(rootId);
+      const rootUpdate = normalizedUpdates.get(rootId);
       const rootSnap = frames.get(rootId);
       if (rootUpdate && rootSnap) {
         cascade(rootId, {
@@ -547,14 +586,14 @@ export class TransformInteraction implements CanvasInteraction {
     this.state.lastConstraintSizes = constraintSizes;
 
     // Presence source = the frame's own box + any group-scaled descendants
-    // (both already rounded, from `roundedUpdates`) PLUS the preview-only
+    // (both already normalized, from `normalizedUpdates`) PLUS the preview-only
     // constraint child patches. Child patches are LOCAL partials for ids not in
     // `startNodes`, so the world-lift below handles them identically to a scaled
     // group descendant. Constraint children are tracked separately
     // (`constraintChildIds`) because their patches arrive RAW — they still need
-    // the engine's write-time rounding applied so the preview equals the commit
+    // the engine's write-time precision policy applied so preview equals commit
     // (see the override loop).
-    const presenceSource = new Map<string, Partial<TransformSnapshot>>(roundedUpdates);
+    const presenceSource = new Map<string, Partial<TransformSnapshot>>(normalizedUpdates);
     const constraintChildIds = new Set<string>();
     for (const [id, patch] of constraintPatches) {
       if (!presenceSource.has(id)) {
@@ -562,6 +601,15 @@ export class TransformInteraction implements CanvasInteraction {
         constraintChildIds.add(id);
       }
     }
+
+    const pointUpdates = new Map<string, PointsComponent>();
+    for (const [id, partial] of presenceSource) {
+      const node = graph.getNode(id);
+      if (!node) continue;
+      const points = pointUpdateForTransform(node, partial);
+      if (points) pointUpdates.set(id, points);
+    }
+    this.state.lastPointUpdates = pointUpdates;
 
     // Write presence overrides. A transform override carries the FULL transform
     // component (replace-semantics — see NodeComponentOverride): its x/y are WORLD,
@@ -581,15 +629,14 @@ export class TransformInteraction implements CanvasInteraction {
       if (!node) continue;
 
       // A constraint child commits through `SceneGeometrySystem` →
-      // `SceneGraph.updateComponent('transform', …)`, which rounds x/y/width/height
-      // with the engine's `roundTransform` before storing. Its raw
-      // `resolveConstraints` patch must therefore go through the SAME rounding
-      // here, or a fractional resolved size (e.g. a `scale` child) would preview
-      // at the raw value and snap ≤0.5px to the rounded committed value on
-      // release. Rounding the LOCAL patch first, then lifting x/y by the (integer)
-      // parent offset, makes the preview WORLD position identical to the committed
-      // one by construction. The frame box + group descendants are already rounded.
-      const partial = constraintChildIds.has(id) ? roundTransform(rawPartial) : rawPartial;
+      // `SceneGraph.updateComponent('transform', …)`, which applies the node's
+      // transform precision policy. Its raw `resolveConstraints` patch must go
+      // through that same policy here, or a fractional resolved size could jump
+      // on release. Normalizing the LOCAL patch before lifting x/y makes preview
+      // and commit identical. The frame box + group descendants are normalized.
+      const partial = constraintChildIds.has(id)
+        ? normalizeTransformForWrite(node.type, rawPartial)
+        : rawPartial;
 
       const liftToWorld = !startNodes.has(id);
       const offset = liftToWorld ? getParentWorldOffset(graph, node.parentId) : { x: 0, y: 0 };
@@ -605,8 +652,8 @@ export class TransformInteraction implements CanvasInteraction {
         y: world.y,
         rotation: world.rotation,
       };
-      if (partial.x !== undefined) transform.x = Math.round(partial.x + offset.x);
-      if (partial.y !== undefined) transform.y = Math.round(partial.y + offset.y);
+      if (partial.x !== undefined) transform.x = partial.x + offset.x;
+      if (partial.y !== undefined) transform.y = partial.y + offset.y;
       if (partial.width !== undefined) transform.width = partial.width;
       if (partial.height !== undefined) transform.height = partial.height;
       if (partial.rotation !== undefined) transform.rotation = partial.rotation;
@@ -615,7 +662,14 @@ export class TransformInteraction implements CanvasInteraction {
       // The committed graph is NEVER touched mid-drag; constraint children ride
       // presence too but are excluded from the commit body (see onPointerUp), so
       // SceneGeometrySystem stays their sole post-commit writer — no double-apply.
-      gesture.preview({ kind: 'node', id, patch: { transform } });
+      gesture.preview({
+        kind: 'node',
+        id,
+        patch: {
+          transform,
+          ...(pointUpdates.has(id) && { points: pointUpdates.get(id)! }),
+        },
+      });
     }
   }
 
@@ -632,7 +686,15 @@ export class TransformInteraction implements CanvasInteraction {
       return;
     }
 
-    const { gesture, mode, startNodes, lastUpdates, lastConstraintPatches, lastConstraintSizes } = this.state;
+    const {
+      gesture,
+      mode,
+      startNodes,
+      lastUpdates,
+      lastPointUpdates,
+      lastConstraintPatches,
+      lastConstraintSizes,
+    } = this.state;
     const label = mode === 'resize' ? 'Resize' : mode === 'rotate' ? 'Rotate' : 'Scale';
 
     // Wrap commit + cleanup in try/finally: a thrown AtomicError from a failing
@@ -655,19 +717,16 @@ export class TransformInteraction implements CanvasInteraction {
 
           const offset = startNodes.has(id) ? getParentWorldOffset(graph, node.parentId) : { x: 0, y: 0 };
 
-          // Round x/y AFTER the offset subtraction so the persisted local
-          // coordinates match the preview overlay's `Math.round(partial.x -
-          // offset.x)` exactly. With a fractional parent world offset
-          // (e.g. rotated ancestor), the rounded-pre-offset world value
-          // minus an integer offset doesn't necessarily round to itself
-          // post-subtraction — without this second round the user sees
-          // integer x/y during the drag but the commit lands fractional.
-          graph.updateComponent(id, 'transform', {
+          // Normalize after offset subtraction too: rounded node types persist
+          // integer local values, while exact node types retain raw geometry.
+          // Applying the same policy before preview and after world→local
+          // conversion prevents a release-time precision jump.
+          const localPartial = normalizeTransformForWrite(node.type, {
             ...(partial.x !== undefined && {
-              x: Math.round(partial.x - offset.x),
+              x: partial.x - offset.x,
             }),
             ...(partial.y !== undefined && {
-              y: Math.round(partial.y - offset.y),
+              y: partial.y - offset.y,
             }),
             ...(partial.width !== undefined && { width: partial.width }),
             ...(partial.height !== undefined && { height: partial.height }),
@@ -675,6 +734,9 @@ export class TransformInteraction implements CanvasInteraction {
               rotation: partial.rotation,
             }),
           });
+          graph.updateComponent(id, 'transform', localPartial);
+          const points = lastPointUpdates.get(id);
+          if (points) graph.updateComponent(id, 'points', points);
 
           // Manual resize of an auto-layout frame switches the affected
           // axes to 'fixed' — otherwise the next auto-layout projection
@@ -713,7 +775,10 @@ export class TransformInteraction implements CanvasInteraction {
         // as the frame. This preserves one gesture = one undo item. The system
         // baseline marker prevents its next poll from resolving them twice.
         for (const [id, patch] of lastConstraintPatches) {
-          if (graph.getNode(id)) graph.updateComponent(id, 'transform', patch);
+          if (!graph.getNode(id)) continue;
+          graph.updateComponent(id, 'transform', patch);
+          const points = lastPointUpdates.get(id);
+          if (points) graph.updateComponent(id, 'points', points);
         }
       });
       // Publish coordination only AFTER the atomic succeeded. Publishing inside

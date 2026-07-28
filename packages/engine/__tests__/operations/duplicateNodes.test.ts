@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import { duplicateNodes } from '../../src/operations/duplicateNodes';
-import { getWorldTransform } from '../../src/geometry';
+import { canonicalLinearSegment, getWorldTransform } from '../../src/geometry';
 
 describe('duplicateNodes', () => {
   it('duplicates a single root node — new id, same parent, preserves children', () => {
@@ -39,6 +39,25 @@ describe('duplicateNodes', () => {
     expect(newIds[0]).not.toBe(a.id);
     expect(newIds[1]).not.toBe(b.id);
     expect(newIds[0]).not.toBe(newIds[1]);
+  });
+
+  it('preserves canonical line geometry when duplicating', () => {
+    const graph = createStandaloneSceneGraph();
+    const geometry = canonicalLinearSegment(
+      { x: 10.25, y: 20.75 },
+      { x: 94.6, y: 63.45 },
+    );
+    const source = createNode('line', {
+      transform: geometry.transform,
+      points: { points: geometry.points },
+    });
+    graph.addNode(source);
+
+    const [duplicateId] = duplicateNodes(graph, [source.id]);
+    const duplicate = graph.getNode(duplicateId!)!;
+
+    expect(duplicate.components.transform).toEqual(geometry.transform);
+    expect(duplicate.components.points).toEqual({ points: geometry.points });
   });
 
   it('variant of ComponentSet duplicates as an instance (frame with instance component)', () => {

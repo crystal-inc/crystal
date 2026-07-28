@@ -121,6 +121,13 @@ export interface GeometryConfig {
    *  section) set this so they stay pixel-aligned regardless of the toggle;
    *  leaf shapes leave it false and only snap when the preference is enabled. */
   alwaysPixelSnaps: boolean;
+  /**
+   * Persistence precision for authored transforms. Most node types retain the
+   * editor's whole-world-pixel write policy. Types whose canonical geometry
+   * is encoded by a fractional transform opt into exact writes here so every
+   * creation and mutation path gets the same behavior automatically.
+   */
+  transformWritePrecision: 'rounded' | 'exact';
 }
 
 export interface AutoLayoutConfig {

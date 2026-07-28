@@ -11,7 +11,7 @@ import {
   DEFAULT_APPEARANCE,
   DEFAULT_NODE_NAMES,
 } from './defaults';
-import { roundTransform } from './roundTransform';
+import { normalizeTransformForWrite } from './normalizeTransformForWrite';
 import { generateId } from '@repo/shared';
 
 export type CreateNodeInit = Partial<Omit<NodeComponents, 'transform' | 'appearance'>> & {
@@ -20,6 +20,7 @@ export type CreateNodeInit = Partial<Omit<NodeComponents, 'transform' | 'appeara
 };
 
 export function createNode(type: NodeType, init?: CreateNodeInit): BaseNode {
+  const transform = { ...DEFAULT_TRANSFORM, ...init?.transform };
   return {
     id: generateId(),
     type,
@@ -28,7 +29,7 @@ export function createNode(type: NodeType, init?: CreateNodeInit): BaseNode {
     components: {
       ...getNodeDefaults(type),
       ...init,
-      transform: roundTransform({ ...DEFAULT_TRANSFORM, ...init?.transform }),
+      transform: normalizeTransformForWrite(type, transform),
       appearance: { ...DEFAULT_APPEARANCE, ...init?.appearance },
     },
   };

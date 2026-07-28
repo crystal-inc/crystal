@@ -26,6 +26,7 @@ export const DEFAULT_NODE_TYPE_CONFIG: NodeTypeConfig = {
   geometry: {
     primitive: 'rect',
     alwaysPixelSnaps: false,
+    transformWritePrecision: 'rounded',
   },
   autoLayout: {
     participates: true,

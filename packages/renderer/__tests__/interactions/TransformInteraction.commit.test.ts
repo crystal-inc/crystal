@@ -23,7 +23,14 @@ import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
-import { WorldTransformCache } from '@repo/engine/geometry';
+import {
+  canonicalLinearSegment,
+  computeResizeSingle,
+  computeRotate,
+  mapAffinePoint,
+  nodeLocalAffine,
+  WorldTransformCache,
+} from '@repo/engine/geometry';
 import { DEFAULT_LAYOUT_CONFIG } from '@repo/engine/layout';
 import type { CanvasStateProvider } from '../../src/types';
 import type { DirtyFlags } from '../../src/types';
@@ -278,5 +285,253 @@ describe('TransformInteraction commit — one entry per gesture, cancel discards
       width: 100,
       height: 80,
     });
+  });
+});
+
+describe('TransformInteraction commit — transform write precision policy', () => {
+  it.each(['line', 'arrow'] as const)(
+    'preserves exact canonical %s geometry through a diagonal resize',
+    async (type) => {
+      const graph = createStandaloneSceneGraph();
+      const start = { x: 10.25, y: 20.75 };
+      const end = { x: 110.75, y: 80.25 };
+      const geometry = canonicalLinearSegment(start, end);
+      graph.addNode({
+        ...createNode(type, {
+          transform: geometry.transform,
+          points: { points: geometry.points },
+        }),
+        id: 'linear',
+      });
+
+      const { ctx, commits, getPresence } = makeCtx(
+        graph,
+        new Set(['linear']),
+      );
+      const interaction = new TransformInteraction(ctx);
+      const lengthDelta = 25.375;
+      const unit = {
+        x: (end.x - start.x) / geometry.transform.width,
+        y: (end.y - start.y) / geometry.transform.width,
+      };
+      const target = {
+        x: end.x + unit.x * lengthDelta,
+        y: end.y + unit.y * lengthDelta,
+      };
+      const delta = { x: target.x - end.x, y: target.y - end.y };
+      const expected = computeResizeSingle(
+        geometry.transform,
+        'e',
+        delta,
+        { shift: false, alt: false },
+      );
+
+      expect(
+        interaction.onPointerDown(
+          ptr('pointerdown', end.x, end.y),
+          end,
+          RECT,
+        ),
+      ).toBe(true);
+      interaction.onPointerMove(
+        ptr('pointermove', target.x, target.y),
+        target,
+        RECT,
+      );
+
+      const preview = (
+        getPresence() as {
+          overrides: Map<
+            string,
+            { transform?: typeof geometry.transform }
+          >;
+        }
+      ).overrides.get('linear')!.transform!;
+      expect(preview.x).toBeCloseTo(expected.x!, 12);
+      expect(preview.y).toBeCloseTo(expected.y!, 12);
+      expect(preview.width).toBeCloseTo(expected.width!, 12);
+      expect(preview.height).toBeCloseTo(expected.height!, 12);
+
+      await interaction.onPointerUp(
+        ptr('pointerup', target.x, target.y),
+      );
+
+      expect(commits).toEqual(['Resize']);
+      const updated = graph.getNode('linear')!;
+      expect(updated.components.transform.x).toBeCloseTo(expected.x!, 12);
+      expect(updated.components.transform.y).toBeCloseTo(expected.y!, 12);
+      expect(updated.components.transform.width).toBeCloseTo(
+        expected.width!,
+        12,
+      );
+      expect(updated.components.transform.height).toBeCloseTo(
+        expected.height!,
+        12,
+      );
+      const points = updated.components.points?.points;
+      if (!points || !points[0] || !points[1]) {
+        throw new Error('Canonical linear geometry must keep two endpoints');
+      }
+      expect(points[1][0]).toBeCloseTo(
+        expected.width!,
+        12,
+      );
+      const affine = nodeLocalAffine(updated);
+      const visibleStart = mapAffinePoint(affine, {
+        x: points[0][0],
+        y: points[0][1],
+      });
+      const visibleEnd = mapAffinePoint(affine, {
+        x: points[1][0],
+        y: points[1][1],
+      });
+      expect(visibleStart.x).toBeCloseTo(start.x, 10);
+      expect(visibleStart.y).toBeCloseTo(start.y, 10);
+      expect(visibleEnd.x).toBeCloseTo(target.x, 10);
+      expect(visibleEnd.y).toBeCloseTo(target.y, 10);
+    },
+  );
+
+  it.each(['line', 'arrow'] as const)(
+    'preserves exact canonical %s transforms through rotation',
+    async (type) => {
+      const graph = createStandaloneSceneGraph();
+      const geometry = canonicalLinearSegment(
+        { x: 18.25, y: 31.75 },
+        { x: 137.5, y: 92.125 },
+      );
+      graph.addNode({
+        ...createNode(type, {
+          transform: geometry.transform,
+          points: { points: geometry.points },
+        }),
+        id: 'linear',
+      });
+      const { ctx, commits, getPresence } = makeCtx(
+        graph,
+        new Set(['linear']),
+      );
+      const interaction = new TransformInteraction(ctx);
+      const affine = nodeLocalAffine(graph.getNode('linear')!);
+      const center = mapAffinePoint(affine, {
+        x: geometry.transform.width / 2,
+        y: geometry.transform.height / 2,
+      });
+      const nw = mapAffinePoint(affine, { x: 0, y: 0 });
+      const outward = { x: nw.x - center.x, y: nw.y - center.y };
+      const outwardLength = Math.hypot(outward.x, outward.y);
+      const startCursor = {
+        x: nw.x + (outward.x / outwardLength) * 8.5,
+        y: nw.y + (outward.y / outwardLength) * 8.5,
+      };
+      const startAngle = Math.atan2(
+        startCursor.y - center.y,
+        startCursor.x - center.x,
+      );
+      const targetAngle = startAngle + (17.35 * Math.PI) / 180;
+      const radius = Math.hypot(
+        startCursor.x - center.x,
+        startCursor.y - center.y,
+      );
+      const target = {
+        x: center.x + Math.cos(targetAngle) * radius,
+        y: center.y + Math.sin(targetAngle) * radius,
+      };
+      const expected = computeRotate(
+        new Map([['linear', geometry.transform]]),
+        center,
+        startAngle,
+        target,
+        false,
+      ).get('linear')!;
+
+      expect(
+        interaction.onPointerDown(
+          ptr('pointerdown', startCursor.x, startCursor.y),
+          startCursor,
+          RECT,
+        ),
+      ).toBe(true);
+      interaction.onPointerMove(
+        ptr('pointermove', target.x, target.y),
+        target,
+        RECT,
+      );
+
+      const preview = (
+        getPresence() as {
+          overrides: Map<
+            string,
+            { transform?: typeof geometry.transform }
+          >;
+        }
+      ).overrides.get('linear')!.transform!;
+      expect(preview.x).toBeCloseTo(expected.x!, 12);
+      expect(preview.y).toBeCloseTo(expected.y!, 12);
+      expect(preview.width).toBeCloseTo(geometry.transform.width, 12);
+      expect(preview.height).toBeCloseTo(geometry.transform.height, 12);
+      expect(preview.rotation).toBeCloseTo(expected.rotation!, 12);
+
+      await interaction.onPointerUp(
+        ptr('pointerup', target.x, target.y),
+      );
+
+      expect(commits).toEqual(['Rotate']);
+      const updated = graph.getNode('linear')!;
+      expect(updated.components.transform.x).toBeCloseTo(expected.x!, 12);
+      expect(updated.components.transform.y).toBeCloseTo(expected.y!, 12);
+      expect(updated.components.transform.width).toBeCloseTo(
+        geometry.transform.width,
+        12,
+      );
+      expect(updated.components.transform.height).toBeCloseTo(
+        geometry.transform.height,
+        12,
+      );
+      expect(updated.components.transform.rotation).toBeCloseTo(
+        expected.rotation!,
+        12,
+      );
+      expect(updated.components.points).toEqual({ points: geometry.points });
+      const [first, second] = updated.components.points!.points;
+      expect(
+        Math.hypot(second![0] - first![0], second![1] - first![1]),
+      ).toBeCloseTo(updated.components.transform.width, 12);
+    },
+  );
+
+  it('retains integer rounding for ordinary rectangle resize writes', async () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({
+      ...createNode('rect', {
+        transform: { x: 100, y: 50, width: 100, height: 80 },
+      }),
+      id: 'rect',
+    });
+    const { ctx, getPresence } = makeCtx(graph, new Set(['rect']));
+    const interaction = new TransformInteraction(ctx);
+    const target = { x: 225.4, y: 90 };
+
+    interaction.onPointerDown(
+      ptr('pointerdown', 200, 90),
+      { x: 200, y: 90 },
+      RECT,
+    );
+    interaction.onPointerMove(
+      ptr('pointermove', target.x, target.y),
+      target,
+      RECT,
+    );
+    const preview = (
+      getPresence() as {
+        overrides: Map<string, { transform?: { width: number } }>;
+      }
+    ).overrides.get('rect')!.transform!;
+    expect(preview.width).toBe(125);
+
+    await interaction.onPointerUp(
+      ptr('pointerup', target.x, target.y),
+    );
+    expect(graph.getNode('rect')!.components.transform.width).toBe(125);
   });
 });
