@@ -1,4 +1,8 @@
-import { createStandaloneSceneGraph } from "@repo/engine/testing";
+import {
+  createStandaloneSceneGraph,
+  createStandaloneVariableStore,
+} from "@repo/engine/testing";
+import { textFragmentToPmJson } from "@repo/engine/nodes";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   E2E_SCENARIOS,
@@ -9,16 +13,30 @@ import {
 } from "@/features/e2e-fixtures/scenarioCatalog";
 
 describe("scenarioCatalog", () => {
-  it("owns one canonical workspace and one initial empty scenario", () => {
+  it("owns one canonical workspace and the empty plus text-default scenarios", () => {
     expect(E2E_WORKSPACE).toEqual({
       id: "e2e-workspace",
       name: "E2E workspace",
     });
     expectTypeOf<keyof typeof E2E_SCENARIOS>().toEqualTypeOf<E2EScenarioId>();
-    expect(Object.keys(E2E_SCENARIOS)).toEqual(["empty"]);
-    expect(E2E_SCENARIO_ENTRIES).toEqual([INITIAL_E2E_SCENARIO]);
+    expect(Object.keys(E2E_SCENARIOS)).toEqual(["empty", "text-defaults"]);
+    expect(E2E_SCENARIO_ENTRIES).toEqual([
+      INITIAL_E2E_SCENARIO,
+      E2E_SCENARIOS["text-defaults"],
+    ]);
     expect(INITIAL_E2E_SCENARIO).toMatchObject({
       id: "empty",
+      activePageKey: "main",
+      pages: [{ key: "main", name: "Page 1" }],
+      viewport: { x: 0, y: 0, scale: 1 },
+    });
+    expect(E2E_SCENARIOS["text-defaults"]).toMatchObject({
+      id: "text-defaults",
+      activePageKey: "main",
+      pages: [
+        { key: "main", name: "Page 1" },
+        { key: "secondary", name: "Page 2" },
+      ],
       viewport: { x: 0, y: 0, scale: 1 },
     });
   });
@@ -26,8 +44,153 @@ describe("scenarioCatalog", () => {
   it("builds the empty scenario deterministically without product nodes", () => {
     for (let build = 0; build < 2; build += 1) {
       const graph = createStandaloneSceneGraph();
-      INITIAL_E2E_SCENARIO.build(graph);
+      const variables = createStandaloneVariableStore();
+      INITIAL_E2E_SCENARIO.build({
+        pages: new Map([["main", graph]]),
+        variables,
+      });
       expect([...graph.getAllNodes().values()]).toEqual([]);
+      expect([...variables.getSets().values()].map((set) => set.name)).toEqual([
+        "global",
+      ]);
     }
+  });
+
+  it("builds every approved text-default source as ordinary deterministic product data", () => {
+    const scenario = E2E_SCENARIOS["text-defaults"];
+    const main = createStandaloneSceneGraph();
+    const secondary = createStandaloneSceneGraph();
+    const variables = createStandaloneVariableStore();
+
+    scenario.build({
+      pages: new Map([
+        ["main", main],
+        ["secondary", secondary],
+      ]),
+      variables,
+    });
+
+    const approvedNames = [
+      "T-BASE16",
+      "T-BOLD30",
+      "T-REG12",
+      "T-MIX-INLINE",
+      "T-MIX-LINES",
+      "T-MIX-LINE-HEIGHT",
+      "T-SAME44-A",
+      "T-SAME44-B",
+      "T-HIDDEN",
+      "T-LOCKED",
+      "T-IN-INSTANCE",
+      "T-VARIABLE",
+      "T-DIFFERENT-VARIABLES-SAME50",
+      "T-VARIABLE-AND-LITERAL50",
+      "T-UNRESOLVABLE-VARIABLE",
+      "T-TYPOGRAPHY",
+      "T-EXCLUDED-PROPERTIES",
+      "NON-TEXT-RECT",
+    ];
+    const nodesByName = new Map(
+      [...main.getAllNodes().values()].map((node) => [node.name, node]),
+    );
+    for (const name of approvedNames) {
+      expect(nodesByName.has(name), `missing fixture ${name}`).toBe(true);
+    }
+    expect([...secondary.getAllNodes().values()]).toEqual([]);
+
+    const base = nodesByName.get("T-BASE16");
+    expect(base?.type).toBe("text");
+    expect(base?.components.text?.verticalAlign).toBe("top");
+    expect(textFragmentToPmJson(base!.components.text!.doc)).toMatchObject({
+      content: [
+        {
+          attrs: { textAlign: "left" },
+          content: [
+            {
+              marks: expect.arrayContaining([
+                {
+                  type: "fontFamily",
+                  attrs: { value: "Inter", variableRef: null },
+                },
+                {
+                  type: "fontWeight",
+                  attrs: { value: 400, variableRef: null },
+                },
+                {
+                  type: "fontSize",
+                  attrs: { value: 16, variableRef: null },
+                },
+                {
+                  type: "lineHeight",
+                  attrs: { value: { unit: "auto" }, variableRef: null },
+                },
+                {
+                  type: "letterSpacing",
+                  attrs: {
+                    value: { unit: "percent", value: 0 },
+                    variableRef: null,
+                  },
+                },
+              ]),
+            },
+          ],
+        },
+      ],
+    });
+
+    const bold = nodesByName.get("T-BOLD30");
+    expect(bold?.components.text?.verticalAlign).toBe("bottom");
+    expect(textFragmentToPmJson(bold!.components.text!.doc)).toMatchObject({
+      content: [
+        {
+          attrs: { textAlign: "right" },
+          content: [
+            {
+              marks: expect.arrayContaining([
+                {
+                  type: "fontWeight",
+                  attrs: { value: 700, variableRef: null },
+                },
+                {
+                  type: "fontSize",
+                  attrs: { value: 30, variableRef: null },
+                },
+                {
+                  type: "lineHeight",
+                  attrs: {
+                    value: { unit: "px", value: 24 },
+                    variableRef: null,
+                  },
+                },
+                {
+                  type: "letterSpacing",
+                  attrs: {
+                    value: { unit: "percent", value: 5 },
+                    variableRef: null,
+                  },
+                },
+              ]),
+            },
+          ],
+        },
+      ],
+    });
+
+    const hidden = nodesByName.get("T-HIDDEN");
+    const locked = nodesByName.get("T-LOCKED");
+    expect(hidden?.components.appearance.visible).toBe(false);
+    expect(locked?.components.appearance.locked).toBe(true);
+
+    expect(
+      [...variables.getSets().values()].flatMap((set) =>
+        [...set.variables.values()].map((variable) => variable.path),
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        "e2e.font-size-50-a",
+        "e2e.font-size-50-b",
+        "e2e.typography",
+      ]),
+    );
   });
 });

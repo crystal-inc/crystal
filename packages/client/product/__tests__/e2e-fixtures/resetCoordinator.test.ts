@@ -7,6 +7,7 @@ import {
 const EMPTY_REQUEST = {
   scenarioId: "empty",
   viewport: { x: 0, y: 0, scale: 1 },
+  sessionStorage: "clear",
 } as const;
 
 function dependencies(overrides: Partial<E2EResetDependencies> = {}): {
@@ -34,7 +35,10 @@ function dependencies(overrides: Partial<E2EResetDependencies> = {}): {
         now += 1;
       }),
       resetTransient: phase("transient"),
-      clearSessionStorage: phase("session"),
+      resetStorage: vi.fn(async (request) => {
+        order.push(`storage:${request.sessionStorage}`);
+        now += 1;
+      }),
       settleRenderer: vi.fn(async () => {
         order.push("settle");
         now += 1;
@@ -60,6 +64,7 @@ describe("E2EResetCoordinator", () => {
     const report = await coordinator.request({
       scenarioId: "empty",
       viewport,
+      sessionStorage: "clear",
     });
 
     expect(order).toEqual([
@@ -68,7 +73,7 @@ describe("E2EResetCoordinator", () => {
       "cancel",
       "rebuild:empty",
       "transient",
-      "session",
+      "storage:clear",
       "idle",
       "settle",
       "accessibility",
@@ -79,6 +84,7 @@ describe("E2EResetCoordinator", () => {
       state: "ready",
       scenarioId: "empty",
       viewport,
+      sessionStorage: "clear",
       generation: 1,
       bootId: "boot-1",
       engineId: "engine-1",
@@ -96,6 +102,24 @@ describe("E2EResetCoordinator", () => {
       "validate",
     ]);
     expect(coordinator.getSnapshot()).toEqual(report);
+  });
+
+  it("preserves session storage only when the request explicitly asks for it", async () => {
+    const { deps, order } = dependencies();
+    const coordinator = new E2EResetCoordinator(deps);
+
+    const report = await coordinator.request({
+      scenarioId: "text-defaults",
+      viewport: { x: 0, y: 0, scale: 1 },
+      sessionStorage: "preserve",
+    });
+
+    expect(order).toContain("storage:preserve");
+    expect(report).toMatchObject({
+      state: "ready",
+      scenarioId: "text-defaults",
+      sessionStorage: "preserve",
+    });
   });
 
   it("serializes concurrent requests and only publishes the latest terminal generation", async () => {
@@ -165,13 +189,12 @@ describe("E2EResetCoordinator", () => {
   it("publishes terminal readiness only after input is re-enabled", async () => {
     let stateAtEnd: ReturnType<E2EResetCoordinator["getSnapshot"]>["state"] =
       "idle";
-    let coordinator!: E2EResetCoordinator;
     const { deps } = dependencies({
       endReset: vi.fn(() => {
         stateAtEnd = coordinator.getSnapshot().state;
       }),
     });
-    coordinator = new E2EResetCoordinator(deps);
+    const coordinator = new E2EResetCoordinator(deps);
 
     await coordinator.request(EMPTY_REQUEST);
 

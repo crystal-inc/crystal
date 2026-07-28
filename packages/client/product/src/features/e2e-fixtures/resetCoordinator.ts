@@ -24,6 +24,7 @@ export type E2EResetPartialTimings = Readonly<
 interface E2EResetIdentity {
   readonly scenarioId: E2EScenarioId;
   readonly viewport: E2EViewportPrecondition;
+  readonly sessionStorage: E2EScenarioRequest["sessionStorage"];
   readonly generation: number;
   readonly bootId: string;
   readonly engineId: string;
@@ -58,7 +59,7 @@ export interface E2EResetDependencies {
   cancelTransient(): void | Promise<void>;
   rebuildScenario(request: E2EScenarioRequest): void | Promise<void>;
   resetTransient(request: E2EScenarioRequest): void | Promise<void>;
-  clearSessionStorage(): void | Promise<void>;
+  resetStorage(request: E2EScenarioRequest): void | Promise<void>;
   settleRenderer(): Promise<boolean>;
   waitForAccessibility(): void | Promise<void>;
   validate(request: E2EScenarioRequest): void | Promise<void>;
@@ -96,6 +97,7 @@ export class E2EResetCoordinator {
     const requestSnapshot = {
       scenarioId: request.scenarioId,
       viewport: { ...request.viewport },
+      sessionStorage: request.sessionStorage,
     };
     const job = this.tail.then(() => this.execute(requestSnapshot, generation));
     this.tail = job.then(
@@ -113,6 +115,7 @@ export class E2EResetCoordinator {
     const identity: E2EResetIdentity = {
       scenarioId: request.scenarioId,
       viewport: request.viewport,
+      sessionStorage: request.sessionStorage,
       generation,
       bootId: this.dependencies.bootId,
       engineId,
@@ -142,7 +145,7 @@ export class E2EResetCoordinator {
       await phase("cancel", () => this.dependencies.cancelTransient());
       await phase("rebuild", () => this.dependencies.rebuildScenario(request));
       await phase("transient", () => this.dependencies.resetTransient(request));
-      await phase("storage", () => this.dependencies.clearSessionStorage());
+      await phase("storage", () => this.dependencies.resetStorage(request));
       await phase("postIdle", () => this.dependencies.waitForActionsIdle());
       await phase("renderer", async () => {
         if (!(await this.dependencies.settleRenderer())) {

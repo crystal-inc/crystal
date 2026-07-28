@@ -17,7 +17,9 @@ import { readSerializedValue } from "../accessibility/serializedValue.ts";
 import {
   DEFAULT_E2E_VIEWPORT,
   prepareScenarioLabel,
+  type PrepareScenarioOptions,
   type E2EScenarioId,
+  type E2ESessionStorageMode,
   type E2EViewportPrecondition,
 } from "./scenario.ts";
 
@@ -28,6 +30,7 @@ export interface E2EResetReadyStatus {
   readonly state: "ready";
   readonly scenarioId: E2EScenarioId;
   readonly viewport: E2EViewportPrecondition;
+  readonly sessionStorage: E2ESessionStorageMode;
   readonly generation: number;
   readonly bootId: string;
   readonly engineId: string;
@@ -46,6 +49,7 @@ interface E2EResetApplyingStatus {
   readonly generation: number;
   readonly scenarioId: E2EScenarioId;
   readonly viewport: E2EViewportPrecondition;
+  readonly sessionStorage: E2ESessionStorageMode;
   readonly bootId: string;
   readonly engineId: string;
 }
@@ -55,6 +59,7 @@ export interface E2EResetFailedStatus {
   readonly generation: number;
   readonly scenarioId: E2EScenarioId;
   readonly viewport: E2EViewportPrecondition;
+  readonly sessionStorage: E2ESessionStorageMode;
   readonly bootId: string;
   readonly engineId: string;
   readonly reason: string;
@@ -120,6 +125,7 @@ export function parseResetStatus(serialized: string): E2EResetStatus {
       typeof candidate.scenarioId !== "string" ||
       typeof candidate.bootId !== "string" ||
       typeof candidate.engineId !== "string" ||
+      !["clear", "preserve"].includes(String(candidate.sessionStorage)) ||
       !candidate.timings ||
       typeof candidate.timings !== "object"
     ) {
@@ -138,7 +144,8 @@ export function parseResetStatus(serialized: string): E2EResetStatus {
     candidate.state === "applying" &&
     (typeof candidate.scenarioId !== "string" ||
       typeof candidate.bootId !== "string" ||
-      typeof candidate.engineId !== "string")
+      typeof candidate.engineId !== "string" ||
+      !["clear", "preserve"].includes(String(candidate.sessionStorage)))
   ) {
     throw new Error("Applying E2E reset status is missing identity");
   }
@@ -148,6 +155,7 @@ export function parseResetStatus(serialized: string): E2EResetStatus {
       typeof candidate.scenarioId !== "string" ||
       typeof candidate.bootId !== "string" ||
       typeof candidate.engineId !== "string" ||
+      !["clear", "preserve"].includes(String(candidate.sessionStorage)) ||
       typeof candidate.reason !== "string" ||
       !candidate.timings ||
       typeof candidate.timings !== "object"
@@ -175,8 +183,9 @@ export async function findScenarioControl(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
   scenario: E2EScenarioId,
+  sessionStorage: E2ESessionStorageMode = "clear",
 ): Promise<WebdriverIO.Element | null> {
-  const name = prepareScenarioLabel(scenario);
+  const name = prepareScenarioLabel(scenario, sessionStorage);
   const matches = await findAllByAccessibleName(
     target,
     automationProfile,
@@ -287,9 +296,10 @@ export async function runCheapScenarioReset(
   input: Input,
   scenario: E2EScenarioId,
   control: WebdriverIO.Element,
-  viewportOverride?: E2EViewportPrecondition,
+  options: PrepareScenarioOptions = {},
 ): Promise<E2EResetReadyStatus> {
-  const viewport = { ...(viewportOverride ?? DEFAULT_E2E_VIEWPORT) };
+  const viewport = { ...(options.viewport ?? DEFAULT_E2E_VIEWPORT) };
+  const sessionStorage = options.sessionStorage ?? "clear";
   const previous = await readResetStatus(target, automationProfile);
   await input.releaseAll();
   await applyScenarioRequest(
@@ -298,7 +308,7 @@ export async function runCheapScenarioReset(
     input,
     control,
     viewport,
-    viewportOverride !== undefined,
+    options.viewport !== undefined,
   );
   const status = await waitUntilValue(
     async () => {
@@ -318,6 +328,7 @@ export async function runCheapScenarioReset(
       return (
         status.state === "ready" &&
         status.scenarioId === scenario &&
+        status.sessionStorage === sessionStorage &&
         sameViewport(status.viewport, viewport) &&
         status.generation > previous.generation
       );

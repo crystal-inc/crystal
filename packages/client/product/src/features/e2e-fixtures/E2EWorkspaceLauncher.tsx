@@ -13,6 +13,7 @@ import {
   INITIAL_E2E_SCENARIO,
   type E2EScenarioEntry,
 } from "./scenarioCatalog";
+import { rebuildE2EScenario } from "./scenarioWorkspace";
 
 const OPERATION_CANCELLED = Symbol("E2E workspace operation cancelled");
 
@@ -209,18 +210,11 @@ async function runWorkspaceOperation(
       workspaceName: E2E_WORKSPACE.name,
     });
     assertActiveOwner(operation);
-    const page = resources.doc.getPages()[0];
-    if (!page) throw new Error("E2E workspace has no page");
-
     await runWorkspaceAction(
       resources.doc,
       "Prepare E2E scenario",
       (mutation) => {
-        const scene = mutation.scene(page.id);
-        for (const rootId of scene.getRootIds()) {
-          scene.removeNode(rootId);
-        }
-        scenario.build(scene);
+        rebuildE2EScenario(resources.doc!, mutation, scenario);
       },
     );
     assertActiveOwner(operation);

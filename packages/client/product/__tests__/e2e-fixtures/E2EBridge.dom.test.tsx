@@ -17,6 +17,7 @@ const reset = vi.hoisted(() => {
     state: "ready" as const,
     scenarioId: "empty" as const,
     viewport: { x: 275, y: -140, scale: 0.125 },
+    sessionStorage: "clear" as const,
     generation: 3,
     bootId: "boot-1",
     engineId: "engine-1",
@@ -84,6 +85,7 @@ describe("E2EBridge", () => {
     expect(reset.request).toHaveBeenCalledWith({
       scenarioId: "empty",
       viewport,
+      sessionStorage: "clear",
     });
 
     const status = screen.getByLabelText("E2E reset status");
@@ -116,6 +118,23 @@ describe("E2EBridge", () => {
     expect(reset.request).toHaveBeenCalledWith({
       scenarioId: "empty",
       viewport,
+      sessionStorage: "clear",
+    });
+  });
+
+  it("exposes preserve as an explicit scenario request instead of discarding it", async () => {
+    render(<E2EBridge />);
+
+    await userEvent.setup().click(
+      screen.getByRole("button", {
+        name: "Prepare E2E scenario preserving session storage: text-defaults",
+      }),
+    );
+
+    expect(reset.request).toHaveBeenCalledWith({
+      scenarioId: "text-defaults",
+      viewport: { x: 0, y: 0, scale: 1 },
+      sessionStorage: "preserve",
     });
   });
 
