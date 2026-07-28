@@ -58,7 +58,11 @@ export const config: WebdriverIO.Config = {
   maxInstances: 1,
   connectionRetryCount: 0,
   specFileRetries: 0,
-  mochaOpts: { timeout: 60_000, retries: 0 },
+  // A creation spec intentionally runs its full matrix in one independently
+  // reported `it`. Native WebKit commands are slower than Chromium, so keep the
+  // test-level ceiling above that matrix while individual harness waits retain
+  // the shared 10s failure budget.
+  mochaOpts: { timeout: 120_000, retries: 0 },
   services: [
     ["tauri", { driverProvider: "embedded" }],
     [GlazeNativePointerService, { applicationPath: applicationBundle }],

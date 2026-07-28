@@ -88,43 +88,86 @@ export type LinearToolContract = {
   readonly [Tool in LinearTool]: Readonly<{
     tool: Tool;
     nodeType: LinearNodeTypeByTool[Tool];
-    zoom: 0.5 | 2;
+    accessibleName: Tool extends "line" ? "Line" : "Arrow";
     click: LinearClickContract;
   }>;
 }[LinearTool];
 
-const CANONICAL_LINEAR_CLICK = {
+type LinearToolContracts = {
+  readonly [Tool in LinearTool]: Extract<
+    LinearToolContract,
+    { readonly tool: Tool }
+  >;
+};
+
+export const CANONICAL_LINEAR_CLICK = {
   size: { width: 100, height: 1 },
   direction: "horizontal",
   rotation: 0,
 } as const satisfies LinearClickContract;
 
-export const LINEAR_TOOL_CONTRACTS = [
-  {
+export const LINEAR_TOOL_CONTRACTS = {
+  line: {
     tool: "line",
     nodeType: "line",
-    zoom: 0.5,
+    accessibleName: "Line",
     click: CANONICAL_LINEAR_CLICK,
   },
-  {
-    tool: "line",
-    nodeType: "line",
-    zoom: 2,
-    click: CANONICAL_LINEAR_CLICK,
-  },
-  {
+  arrow: {
     tool: "arrow",
     nodeType: "arrow",
-    zoom: 0.5,
+    accessibleName: "Arrow",
     click: CANONICAL_LINEAR_CLICK,
+  },
+} as const satisfies LinearToolContracts;
+
+export interface LinearClickCase {
+  readonly label: string;
+  readonly viewport: Readonly<{
+    x: number;
+    y: number;
+    scale: number;
+  }>;
+  readonly panels: "open" | "closed";
+  /** Click point relative to the current canvas bounds, in CSS pixels. */
+  readonly canvasPoint: Readonly<{ x: number; y: number }>;
+  /** Expected clicked point in editor world coordinates. */
+  readonly expectedWorldClick: Readonly<{ x: number; y: number }>;
+  /** Expected whole-number values displayed by the X/Y inspector inputs. */
+  readonly expectedPosition: Readonly<{ x: number; y: number }>;
+  /** Expected rendered segment length in CSS pixels. */
+  readonly expectedScreenLength: number;
+}
+
+export const LINEAR_CLICK_CASES = [
+  {
+    label: "zoom 1 at origin with panels open",
+    viewport: { x: 0, y: 0, scale: 1 },
+    panels: "open",
+    canvasPoint: { x: 240, y: 180 },
+    expectedWorldClick: { x: 240, y: 180 },
+    expectedPosition: { x: 190, y: 180 },
+    expectedScreenLength: 100,
   },
   {
-    tool: "arrow",
-    nodeType: "arrow",
-    zoom: 2,
-    click: CANONICAL_LINEAR_CLICK,
+    label: "zoom 0.5 with a panned viewport and panels open",
+    viewport: { x: 40, y: 20, scale: 0.5 },
+    panels: "open",
+    canvasPoint: { x: 200, y: 160 },
+    expectedWorldClick: { x: 320, y: 280 },
+    expectedPosition: { x: 270, y: 280 },
+    expectedScreenLength: 50,
   },
-] as const satisfies readonly LinearToolContract[];
+  {
+    label: "zoom 2 at origin with panels closed during creation",
+    viewport: { x: 0, y: 0, scale: 2 },
+    panels: "closed",
+    canvasPoint: { x: 300, y: 200 },
+    expectedWorldClick: { x: 150, y: 100 },
+    expectedPosition: { x: 100, y: 100 },
+    expectedScreenLength: 200,
+  },
+] as const satisfies readonly LinearClickCase[];
 
 export type ImageFixturePath =
   | "e2e/fixtures/images/native-32x24.png"
@@ -249,8 +292,8 @@ export interface ShapeMatrixCase {
   readonly centerTolerance: CenterScreenCssTolerance;
 }
 
-export const SHAPE_MATRIX_CASES = [
-  {
+export const SHAPE_MATRIX_CASE = {
+  upperClamp: {
     label: "low zoom uses the per-node upper clamp",
     zoom: { kind: "upper-clamp" },
     panels: { kind: "panels-open" },
@@ -262,7 +305,7 @@ export const SHAPE_MATRIX_CASES = [
     },
     centerTolerance: { centerScreenCssPx: 2 },
   },
-  {
+  upperThreshold: {
     label: "zoom exactly at the per-node upper-clamp threshold",
     zoom: { kind: "upper-threshold" },
     panels: { kind: "panels-open" },
@@ -274,7 +317,7 @@ export const SHAPE_MATRIX_CASES = [
     },
     centerTolerance: { centerScreenCssPx: 2 },
   },
-  {
+  immediatelyAboveUpperThreshold: {
     label:
       "zoom immediately above the per-node upper-clamp threshold leaves the clamp",
     zoom: { kind: "immediately-above-upper-threshold" },
@@ -287,7 +330,7 @@ export const SHAPE_MATRIX_CASES = [
     },
     centerTolerance: { centerScreenCssPx: 2 },
   },
-  {
+  middleRangeS80: {
     label: "middle-range zoom S/80 scales without clamping",
     zoom: {
       kind: "middle-range",
@@ -303,7 +346,7 @@ export const SHAPE_MATRIX_CASES = [
     },
     centerTolerance: { centerScreenCssPx: 2 },
   },
-  {
+  middleRangeS16: {
     label: "middle-range zoom S/16 scales without clamping",
     zoom: {
       kind: "middle-range",
@@ -319,7 +362,7 @@ export const SHAPE_MATRIX_CASES = [
     },
     centerTolerance: { centerScreenCssPx: 2 },
   },
-  {
+  lowerThreshold: {
     label: "zoom exactly S/8 is the lower-clamp threshold",
     zoom: {
       kind: "lower-threshold",
@@ -335,7 +378,7 @@ export const SHAPE_MATRIX_CASES = [
     },
     centerTolerance: { centerScreenCssPx: 2 },
   },
-  {
+  lowerClamp: {
     label: "zoom above S/8 uses the 4 world-unit lower clamp",
     zoom: {
       kind: "lower-clamp",
@@ -351,7 +394,7 @@ export const SHAPE_MATRIX_CASES = [
     },
     centerTolerance: { centerScreenCssPx: 2 },
   },
-  {
+  pannedViewport: {
     label: "panned viewport preserves click-created screen size",
     zoom: {
       kind: "middle-range",
@@ -367,7 +410,7 @@ export const SHAPE_MATRIX_CASES = [
     },
     centerTolerance: { centerScreenCssPx: 2 },
   },
-  {
+  applicationEdge: {
     label: "click near the application-window edge preserves created size",
     zoom: {
       kind: "middle-range",
@@ -384,7 +427,7 @@ export const SHAPE_MATRIX_CASES = [
     },
     centerTolerance: { centerScreenCssPx: 2 },
   },
-  {
+  wideShortWindow: {
     label:
       "requested 1600×400 wide-short window uses the observed application short side",
     zoom: {
@@ -406,7 +449,7 @@ export const SHAPE_MATRIX_CASES = [
     },
     centerTolerance: { centerScreenCssPx: 2 },
   },
-  {
+  panelsOpen: {
     label: "open panels do not change click-created size",
     zoom: {
       kind: "middle-range",
@@ -422,7 +465,7 @@ export const SHAPE_MATRIX_CASES = [
     },
     centerTolerance: { centerScreenCssPx: 2 },
   },
-  {
+  panelsClosed: {
     label: "closed panels do not change click-created size",
     zoom: {
       kind: "middle-range",
@@ -438,7 +481,10 @@ export const SHAPE_MATRIX_CASES = [
     },
     centerTolerance: { centerScreenCssPx: 2 },
   },
-] as const satisfies readonly ShapeMatrixCase[];
+} as const satisfies Record<string, ShapeMatrixCase>;
+
+export const SHAPE_MATRIX_CASES: readonly ShapeMatrixCase[] =
+  Object.values(SHAPE_MATRIX_CASE);
 
 export function expectedClickBoxSize(
   windowSize: { width: number; height: number },

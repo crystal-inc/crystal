@@ -18,9 +18,12 @@ const creationRoot = fileURLToPath(
   new URL("../../../specs/editor/creation/", import.meta.url),
 );
 const ordinaryCreationSources = [
+  "_runLinearCreationScenario.ts",
   "_runShapeCreationScenario.ts",
+  "create-arrow.e2e.ts",
   "create-ellipse.e2e.ts",
   "create-frame.e2e.ts",
+  "create-line.e2e.ts",
   "create-polygon.e2e.ts",
   "create-rectangle.e2e.ts",
   "create-section.e2e.ts",
