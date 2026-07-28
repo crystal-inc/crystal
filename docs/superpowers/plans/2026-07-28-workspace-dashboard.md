@@ -890,11 +890,11 @@ git commit -m "feat(product): add agent and AI history UI"
 - Test: `packages/client/product/__tests__/features/workspace-dashboard/CollectionPages.dom.test.tsx`
 - Test: `packages/client/product/__tests__/features/workspace-dashboard/DraftsActions.dom.test.tsx`
 
-- [ ] **Step 1: Write a failing composition-parity test**
+- [x] **Step 1: Write a failing composition-parity test**
 
 Render Recent and Drafts with different fake query results. Assert both use the same CollectionPage landmarks, WorkspaceGrid semantics, WorkspaceCard markup, loading/error components, and empty-state layout.
 
-- [ ] **Step 2: Write failing data/action tests**
+- [x] **Step 2: Write failing data/action tests**
 
 Assert:
 
@@ -904,7 +904,7 @@ Assert:
 - Create Draft produces `Untitled` Draft placement and navigates to editor,
 - both import actions receive Draft placement.
 
-- [ ] **Step 3: Run tests**
+- [x] **Step 3: Run tests**
 
 ```bash
 pnpm --filter @repo/product test -- --project dom \
@@ -914,19 +914,19 @@ pnpm --filter @repo/product test -- --project dom \
 
 Expected: FAIL.
 
-- [ ] **Step 4: Implement CollectionPage as compound children composition**
+- [x] **Step 4: Implement CollectionPage as compound children composition**
 
 No `mode` prop. Pages explicitly compose Header, Toolbar, Content, and Empty.
 
-- [ ] **Step 5: Implement WorkspaceCard**
+- [x] **Step 5: Implement WorkspaceCard**
 
 Reuse `previewStyle`, persisted thumbnail reference, existing typography, focus styles, and navigation. Defer secondary actions to Task 12 but reserve an action slot through composition rather than boolean props.
 
-- [ ] **Step 6: Implement Recent and Drafts**
+- [x] **Step 6: Implement Recent and Drafts**
 
 Use the catalog query hooks and creation/import application services. Keep AI history supplied by WorkspaceAppShell.
 
-- [ ] **Step 7: Run tests and typecheck**
+- [x] **Step 7: Run tests and typecheck**
 
 ```bash
 pnpm --filter @repo/product test -- --project dom __tests__/features/workspace-dashboard
@@ -935,7 +935,7 @@ pnpm --filter @repo/product check-types
 
 Expected: PASS.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add packages/client/product/src/features/workspace-dashboard packages/client/product/src/ProductApp.tsx packages/client/product/src/features/figma-import packages/client/product/src/features/web-import packages/client/product/__tests__/features/workspace-dashboard
