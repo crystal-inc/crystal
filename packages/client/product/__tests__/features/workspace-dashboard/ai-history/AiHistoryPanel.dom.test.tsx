@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
+import { INSPECTOR_OFFSET, INSPECTOR_WIDTH } from '@/shared/app-shell/metrics';
 import { createFakeWorkspaceCatalog } from '../../workspace-catalog/fakeCatalog';
 
 const editorScreen = vi.hoisted(() =>
@@ -64,21 +65,30 @@ describe('AiHistoryPanel', () => {
     const { container } = renderDashboard('/');
 
     await screen.findByRole('heading', { name: 'What can I design for you?' });
-    await user.click(screen.getByRole('button', { name: 'Hide AI history' }));
 
     const history = container.querySelector<HTMLElement>(
       'aside[aria-label="AI history"]',
     );
     const main = screen.getByRole('main');
-    const agent = screen.getByRole('heading', {
-      name: 'What can I design for you?',
-    }).parentElement;
+    const centeredContent = main.firstElementChild as HTMLElement;
+
+    expect(history?.style.width).toBe(
+      `${INSPECTOR_WIDTH + INSPECTOR_OFFSET}px`,
+    );
+    expect(main.style.gridColumn).toBe('2');
+    expect(main.style.width).toBe('100%');
+    expect(centeredContent.style.alignItems).toBe('center');
+    expect(centeredContent.style.justifyContent).toBe('center');
+
+    await user.click(screen.getByRole('button', { name: 'Hide AI history' }));
 
     expect(history?.style.width).toBe('0px');
     expect(
       screen.getByRole('button', { name: 'Show AI history' }),
     ).toBeTruthy();
-    expect(main.getAttribute('data-layout')).toBe('available-main');
-    expect(agent?.getAttribute('data-alignment')).toBe('center');
+    expect(main.style.gridColumn).toBe('2');
+    expect(main.style.width).toBe('100%');
+    expect(centeredContent.style.alignItems).toBe('center');
+    expect(centeredContent.style.justifyContent).toBe('center');
   });
 });

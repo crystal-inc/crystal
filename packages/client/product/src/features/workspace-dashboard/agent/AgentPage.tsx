@@ -15,7 +15,6 @@ export function AgentPage() {
     <section
       aria-labelledby='agent-page-title'
       className='flex w-full max-w-2xl flex-col items-center gap-6 px-6'
-      data-alignment='center'
     >
       <h1
         id='agent-page-title'
