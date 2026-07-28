@@ -17,6 +17,8 @@ set -euo pipefail
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=scripts/links.manifest.sh
 source scripts/links.manifest.sh
+# shellcheck source=scripts/sub-git.sh
+source scripts/sub-git.sh
 
 restore_link() {
   local link="$1" target="$2"
@@ -66,10 +68,22 @@ if [ "${#LINKS[@]}" -gt 0 ]; then
   done
 fi
 
-# The nested back-link is a symlink locally but a gitlink in glaze-ai's index;
-# skip-worktree keeps `git status` inside glaze-ai from erroring on it.
-if [ -d ".private/glaze-ai" ]; then
-  (cd .private/glaze-ai && git update-index --skip-worktree .private/glaze 2>/dev/null) || true
+# A manifest link whose PATH lives inside a submodule (the nested back-link) is
+# a symlink locally but tracked — as a gitlink — in that submodule's own index;
+# skip-worktree keeps `git status` inside the submodule from erroring on it.
+# Derived from the manifest, so a new submodule's back-link is covered by its
+# data line alone. Untracked in-submodule links (node_modules) are skipped.
+if [ "${#SUBMODULES[@]}" -gt 0 ] && [ "${#LINKS[@]}" -gt 0 ]; then
+  for sub in "${SUBMODULES[@]}"; do
+    [ -e "$sub/.git" ] || continue
+    for entry in "${LINKS[@]}"; do
+      link="${entry%%|*}"
+      case "$link" in "$sub"/*) ;; *) continue ;; esac
+      rel="${link#"$sub"/}"
+      sub_git "$sub" ls-files --error-unmatch -- "$rel" >/dev/null 2>&1 || continue
+      sub_git "$sub" update-index --skip-worktree -- "$rel" 2>/dev/null || true
+    done
+  done
 fi
 
 exit "$status"

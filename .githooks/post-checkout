@@ -15,4 +15,4 @@ if [ "$1" = "$ZERO" ]; then
 fi
 
 ensure_links
-submodule_pointer_changed "$1" "$2" && reconcile_submodule || true
+reconcile_changed_submodules "$1" "$2"
