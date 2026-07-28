@@ -73,15 +73,39 @@ export function WorkspaceSidebar() {
     <div className='flex h-full min-h-0 flex-col'>
       <div
         className='flex shrink-0 items-center pr-3'
+        data-tauri-drag-region
         style={{ height: TITLEBAR_HEIGHT, paddingLeft: TRAFFIC_LIGHT_RESERVE }}
       >
         <AppShell.PanelToggle side='left' />
       </div>
 
       <div className='px-3 py-2'>
-        <p className='text-section-label font-medium text-foreground'>
-          {teamName ? `${teamName}'s Team` : 'Team'}
-        </p>
+        {currentTeam.isPending ? (
+          <p
+            role='status'
+            className='text-section-label font-medium text-foreground-muted'
+          >
+            Loading team…
+          </p>
+        ) : currentTeam.isError || !teamName ? (
+          <div
+            role='alert'
+            className='flex items-center gap-2 text-section-label text-foreground-muted'
+          >
+            <span>Couldn’t load team.</span>
+            <button
+              type='button'
+              onClick={() => void currentTeam.refetch()}
+              className='font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+            >
+              Try again
+            </button>
+          </div>
+        ) : (
+          <p className='text-section-label font-medium text-foreground'>
+            {`${teamName}'s Team`}
+          </p>
+        )}
       </div>
 
       <nav

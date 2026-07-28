@@ -2,7 +2,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceTopBar } from '@/features/workspace-dashboard';
-import { AppShell } from '@/shared/app-shell';
+import { AppShell, TRAFFIC_LIGHT_RESERVE } from '@/shared/app-shell';
 
 const back = vi.hoisted(() => vi.fn());
 const forward = vi.hoisted(() => vi.fn());
@@ -21,10 +21,10 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function renderTopBar() {
+function renderTopBar(leftCollapsed = false) {
   return render(
     <AppShell.Provider
-      state={{ leftCollapsed: false, rightCollapsed: false }}
+      state={{ leftCollapsed, rightCollapsed: false }}
       actions={{ toggleLeft: vi.fn(), toggleRight: vi.fn() }}
       meta={{}}
     >
@@ -62,5 +62,21 @@ describe('WorkspaceTopBar', () => {
     expect(dragRegion?.contains(forwardButton)).toBe(false);
     expect(backButton.hasAttribute('data-tauri-drag-region')).toBe(false);
     expect(forwardButton.hasAttribute('data-tauri-drag-region')).toBe(false);
+  });
+
+  it('keeps collapsed history controls beyond the sidebar toggle', () => {
+    renderTopBar(true);
+
+    const toolbar = screen.getByRole('toolbar', {
+      name: 'Window navigation',
+    });
+    const backButton = screen.getByRole('button', { name: 'Back' });
+    const forwardButton = screen.getByRole('button', { name: 'Forward' });
+
+    expect(Number.parseInt(toolbar.style.left, 10)).toBeGreaterThan(
+      TRAFFIC_LIGHT_RESERVE,
+    );
+    expect(toolbar.children[0]).toBe(backButton);
+    expect(toolbar.children[1]).toBe(forwardButton);
   });
 });

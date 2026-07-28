@@ -1,4 +1,10 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WorkspaceAppShell } from '@/features/workspace-dashboard';
@@ -54,10 +60,50 @@ describe('WorkspaceAppShell', () => {
     expect(left.style.width).toBe(`${SIDEBAR_WIDTH}px`);
     expect(left.style.gridColumn).toBe('1');
     expect(main.style.gridColumn).toBe('2');
-    expect(right.style.width).toBe(`${INSPECTOR_WIDTH}px`);
+    const panel = within(right).getByRole('separator').parentElement;
+    expect(panel?.style.width).toBe(`${INSPECTOR_WIDTH}px`);
+    expect(right.style.width).toBe(
+      `${Number.parseFloat(panel?.style.width ?? '0') + Number.parseFloat(panel?.style.right ?? '0')}px`,
+    );
     expect(right.style.gridColumn).toBe('3');
     expect(content?.style.alignItems).toBe('center');
     expect(content?.style.justifyContent).toBe('center');
+  });
+
+  it('keeps the complete floating history footprint inside its resized track', () => {
+    render(<DashboardShell />);
+
+    const right = screen.getByRole('complementary', { name: 'AI history' });
+    const resizeHandle = within(right).getByRole('separator', {
+      name: 'Resize panel',
+    });
+    const panel = resizeHandle.parentElement as HTMLElement;
+
+    fireEvent.pointerDown(resizeHandle, { clientX: 300, pointerId: 1 });
+    fireEvent.pointerMove(resizeHandle, { clientX: 240, pointerId: 1 });
+    fireEvent.pointerUp(resizeHandle, { clientX: 240, pointerId: 1 });
+
+    expect(panel.style.width).toBe('324px');
+    expect(panel.style.right).toBe('12px');
+    expect(right.style.width).toBe('336px');
+  });
+
+  it('keeps the complete history footprint in sync with keyboard resizing', async () => {
+    const user = userEvent.setup();
+    render(<DashboardShell />);
+
+    const right = screen.getByRole('complementary', { name: 'AI history' });
+    const resizeHandle = within(right).getByRole('separator', {
+      name: 'Resize panel',
+    });
+    const panel = resizeHandle.parentElement as HTMLElement;
+    resizeHandle.focus();
+
+    await user.keyboard('{ArrowLeft}');
+
+    expect(resizeHandle.getAttribute('aria-valuenow')).toBe('272');
+    expect(panel.style.width).toBe('272px');
+    expect(right.style.width).toBe('284px');
   });
 
   it('changes the available Main width without changing its centered content contract', async () => {

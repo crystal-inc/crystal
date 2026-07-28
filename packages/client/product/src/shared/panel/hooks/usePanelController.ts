@@ -109,7 +109,7 @@ export function usePanelController({
           schedulePersist();
         },
       },
-      meta: {},
+      meta: { minWidth, maxWidth },
     }),
     [
       state,

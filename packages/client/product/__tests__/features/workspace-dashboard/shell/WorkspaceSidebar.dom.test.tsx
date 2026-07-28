@@ -10,6 +10,14 @@ const navigation = vi.hoisted(() => ({
   navigate: vi.fn(),
 }));
 const toggleLeft = vi.hoisted(() => vi.fn());
+const currentTeam = vi.hoisted(() => ({
+  result: {
+    data: { name: 'Default' } as { name: string } | undefined,
+    isPending: false,
+    isError: false,
+    refetch: vi.fn(),
+  },
+}));
 
 vi.mock('@/navigation/RouterProvider', () => ({
   useNavigation: () => ({
@@ -21,11 +29,7 @@ vi.mock('@/navigation/RouterProvider', () => ({
 }));
 
 vi.mock('@/features/workspace-catalog', () => ({
-  useCurrentTeam: () => ({
-    data: { name: 'Default' },
-    isPending: false,
-    isError: false,
-  }),
+  useCurrentTeam: () => currentTeam.result,
 }));
 
 function renderSidebar(route: Route) {
@@ -45,6 +49,12 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   navigation.route = { screen: 'agent' };
+  currentTeam.result = {
+    data: { name: 'Default' },
+    isPending: false,
+    isError: false,
+    refetch: vi.fn(),
+  };
 });
 
 describe('WorkspaceSidebar', () => {
@@ -96,6 +106,42 @@ describe('WorkspaceSidebar', () => {
 
     expect(screen.getByText("Default's Team")).toBeTruthy();
     expect(screen.queryByText("Default's Team's Team")).toBeNull();
+  });
+
+  it('announces the pending team state', () => {
+    currentTeam.result = {
+      data: undefined,
+      isPending: true,
+      isError: false,
+      refetch: vi.fn(),
+    };
+
+    renderSidebar({ screen: 'agent' });
+
+    expect(screen.getByRole('status').textContent).toBe('Loading team…');
+    expect(screen.queryByText('Team')).toBeNull();
+  });
+
+  it.each([
+    ['failed query', true],
+    ['missing team', false],
+  ])('offers a retry when the team is unavailable: %s', async (_, isError) => {
+    const user = userEvent.setup();
+    const refetch = vi.fn();
+    currentTeam.result = {
+      data: undefined,
+      isPending: false,
+      isError,
+      refetch,
+    };
+
+    renderSidebar({ screen: 'agent' });
+
+    expect(screen.getByRole('alert').textContent).toContain(
+      'Couldn’t load team.',
+    );
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalledOnce();
   });
 
   it('exposes the shared left-panel collapse control', async () => {

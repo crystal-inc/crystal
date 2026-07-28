@@ -14,6 +14,7 @@ import {
   fireEvent,
   cleanup,
 } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import {
   Panel,
   usePanelController,
@@ -74,6 +75,49 @@ describe('Panel.ResizeHandle', () => {
     renderPanel();
     const handle = screen.getByRole('separator');
     expect(handle.getAttribute('aria-orientation')).toBe('vertical');
+  });
+
+  it('exposes its current width and constraints to assistive technology', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+
+    await user.tab();
+
+    const handle = screen.getByRole('separator');
+    expect(document.activeElement).toBe(handle);
+    expect(handle.getAttribute('aria-valuemin')).toBe('200');
+    expect(handle.getAttribute('aria-valuemax')).toBe('600');
+    expect(handle.getAttribute('aria-valuenow')).toBe('240');
+  });
+
+  it('resizes a left panel with arrows, Home, and End', async () => {
+    const user = userEvent.setup();
+    renderPanel({ side: 'left', defaultWidth: 240 });
+    const handle = screen.getByRole('separator');
+    handle.focus();
+
+    await user.keyboard('{ArrowRight}');
+    expect(aside().style.width).toBe('248px');
+    expect(handle.getAttribute('aria-valuenow')).toBe('248');
+
+    await user.keyboard('{Home}');
+    expect(aside().style.width).toBe('200px');
+
+    await user.keyboard('{End}');
+    expect(aside().style.width).toBe('600px');
+  });
+
+  it('maps arrow direction to the inner edge of a right panel', async () => {
+    const user = userEvent.setup();
+    renderPanel({ side: 'right', defaultWidth: 240 });
+    const handle = screen.getByRole('separator');
+    handle.focus();
+
+    await user.keyboard('{ArrowLeft}');
+    expect(aside().style.width).toBe('248px');
+
+    await user.keyboard('{ArrowRight}');
+    expect(aside().style.width).toBe('240px');
   });
 
   it('grows a left panel when dragged right', () => {

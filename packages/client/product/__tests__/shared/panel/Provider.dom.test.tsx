@@ -24,7 +24,7 @@ describe('Panel.Provider', () => {
         toggle,
         resize: vi.fn(),
       },
-      meta: {},
+      meta: { minWidth: 200, maxWidth: 600 },
     };
 
     render(

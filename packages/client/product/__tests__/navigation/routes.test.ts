@@ -25,4 +25,10 @@ describe('product routes', () => {
   it('falls back to Agent for an unknown path', () => {
     expect(parseRoute('/not-a-real-screen')).toEqual({ screen: 'agent' });
   });
+
+  it('rejects an unknown typed route instead of silently navigating to Agent', () => {
+    expect(() => routeToPath({ screen: 'unknown' } as never)).toThrow(
+      'Unknown product route: unknown',
+    );
+  });
 });

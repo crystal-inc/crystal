@@ -88,4 +88,20 @@ describe('ProductApp dashboard routing', () => {
       undefined,
     );
   });
+
+  it('covers every expanded titlebar track with a native drag region', async () => {
+    renderProduct('/');
+
+    const left = await screen.findByRole('complementary', {
+      name: 'Workspace navigation',
+    });
+    const titlebar = screen.getByRole('banner', {
+      name: 'Workspace titlebar',
+    });
+    const right = screen.getByRole('complementary', { name: 'AI history' });
+
+    expect(left.querySelector('[data-tauri-drag-region]')).not.toBeNull();
+    expect(titlebar.querySelector('[data-tauri-drag-region]')).not.toBeNull();
+    expect(right.querySelector('[data-tauri-drag-region]')).not.toBeNull();
+  });
 });
