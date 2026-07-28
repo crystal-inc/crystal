@@ -20,6 +20,7 @@ import {
 
 const e2eRoot = fileURLToPath(new URL("..", import.meta.url));
 const CREATION_SPECS_DIR = "specs/editor/creation";
+const FRAME_CREATION_SPEC = "specs/editor/creation/create-frame.e2e.ts";
 const SPEC_GLOB_SUFFIX = "**/*.e2e.ts";
 
 export function e2eSpec(relativePath: string): string {
@@ -27,7 +28,7 @@ export function e2eSpec(relativePath: string): string {
 }
 
 export type PrimarySuiteName = "editor";
-export type ComposedSuiteName = "full" | "creation";
+export type ComposedSuiteName = "full" | "creation" | "smoke";
 export type SuiteName = PrimarySuiteName | ComposedSuiteName;
 export type SuiteCost = "cheap" | "expensive";
 
@@ -60,13 +61,15 @@ export const PRIMARY_SUITE_NAMES = [
 export const COMPOSED_SUITE_NAMES = [
   "full",
   "creation",
+  "smoke",
 ] as const satisfies readonly ComposedSuiteName[];
 
-/** Stable CLI order follows the public `full -> editor -> creation` tree. */
+/** Stable CLI order follows the public `full -> editor -> creation -> smoke` tree. */
 export const SUITE_NAMES = [
   "full",
   "editor",
   "creation",
+  "smoke",
 ] as const satisfies readonly SuiteName[];
 
 export const FULL_SUITE_MEMBERS = [
@@ -171,6 +174,9 @@ export function resolveSuiteCandidates(name: string): readonly string[] {
     return discovered.filter((spec) =>
       primarySuitesForSpec(spec).includes(name),
     );
+  }
+  if (name === "smoke") {
+    return discovered.filter((spec) => spec === FRAME_CREATION_SPEC);
   }
   if (name === "creation") {
     return discovered.filter((spec) =>
@@ -370,6 +376,7 @@ export function wdioSuitesForTarget(
         ...EXPLICIT_ONLY_SPECS.map((spec) => `!${e2eSpec(spec)}`),
       ],
     ],
+    smoke: [[e2eSpec(FRAME_CREATION_SPEC)]],
   };
 }
 

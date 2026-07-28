@@ -174,8 +174,7 @@ function installScenarioBrowser(
     if (name === expectedDiagnostic) return [diagnostic];
     if (name === "E2E reset status") return [resetStatus];
     if (name === "E2E viewport precondition") return [viewportInput];
-    if (name === "Focus E2E viewport precondition")
-      return [focusViewportInput];
+    if (name === "Focus E2E viewport precondition") return [focusViewportInput];
     if (name === "Prepare E2E scenario: empty") return [resetControl];
     if (name === "Canvas" && accessibilityEnabled) return [canvas];
     return [];
@@ -376,9 +375,7 @@ function installScenarioBrowser(
         ) {
           const rect = rects.get(firstArgument.elementId);
           if (rect === undefined) {
-            throw new Error(
-              `Unknown fake element ${firstArgument.elementId}`,
-            );
+            throw new Error(`Unknown fake element ${firstArgument.elementId}`);
           }
           performClickAt(rect.x + rect.width / 2);
           return;
@@ -435,11 +432,7 @@ for (const automationProfile of [
     ).prepareScenario("empty");
 
     assert.deepEqual(recording.relaunches, ["reloadSession"]);
-    assert.deepEqual(recording.clicked, [
-      "reset",
-      "workspace",
-      "reset",
-    ]);
+    assert.deepEqual(recording.clicked, ["reset", "workspace", "reset"]);
   });
 
   test(`initial cold and successful cheap setup on ${automationProfile.id} preserve the native session`, async () => {
@@ -522,10 +515,7 @@ test("cold scenario preparation does not depend on the product panels being open
 });
 
 test("web scenario preparation applies and acknowledges an exact viewport", async () => {
-  const recording = installScenarioBrowser(
-    WEB_TARGET,
-    WEB_CHROMIUM_PROFILE,
-  );
+  const recording = installScenarioBrowser(WEB_TARGET, WEB_CHROMIUM_PROFILE);
   const viewport = { x: 275, y: -140, scale: 0.125 };
 
   await createApp(
@@ -552,7 +542,7 @@ test("one canonical target survives active-target mutation across app, editor, l
   assert.equal(harness.app.keyboard, harness.input.keyboard);
   await harness.app.prepareScenario("empty");
   beginTestFile({
-    file: "/repo/e2e/specs/editor/creation/create-shapes.e2e.ts",
+    file: "/repo/e2e/specs/editor/creation/create-frame.e2e.ts",
   });
   try {
     await harness.editor.canvas.matchVisual("rectangle-moved");

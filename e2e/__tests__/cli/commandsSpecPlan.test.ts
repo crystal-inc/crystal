@@ -7,7 +7,7 @@ import {
   WDIO_SPEC_PLAN_ENV,
   parseWdioSpecPlan,
 } from "../../config/wdioSpecPlan.ts";
-import { resolveSpecSelection } from "../../config/suites.ts";
+import { e2eSpec, resolveSpecSelection } from "../../config/suites.ts";
 import { createTargetExecutionPlan } from "../../config/executionPlan.ts";
 import {
   MACOS_EMBEDDED_PROFILE,
@@ -49,6 +49,27 @@ test("an overlapping multi-suite web selection becomes one exact internal WDIO p
       automationProfile: WEB_CHROMIUM_PROFILE,
     }),
     expected,
+  );
+});
+
+test("web smoke becomes one exact Frame-only internal plan", () => {
+  const options: E2ECliOptions = {
+    target: "web",
+    selection: { kind: "suites", names: ["smoke"] },
+    build: false,
+    profile: { mode: "auto" },
+  };
+  const runner = compileE2EOrchestrationPlan(options, runtime).runners[0];
+  assert.ok(runner);
+
+  const serialized = runner.env?.[WDIO_SPEC_PLAN_ENV];
+  assert.ok(serialized);
+  assert.deepEqual(
+    parseWdioSpecPlan(serialized, {
+      target: WEB_TARGET,
+      automationProfile: WEB_CHROMIUM_PROFILE,
+    }),
+    [[e2eSpec("specs/editor/creation/create-frame.e2e.ts")]],
   );
 });
 
@@ -96,7 +117,7 @@ test("an explicit spec also travels only through the internal plan channel", () 
     target: "macos",
     selection: {
       kind: "spec",
-      path: "specs/editor/creation/create-shapes.e2e.ts",
+      path: "specs/editor/creation/create-frame.e2e.ts",
     },
     build: false,
     profile: { mode: "forced", id: "macos-embedded" },

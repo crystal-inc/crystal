@@ -218,9 +218,7 @@ test("base WDIO config pins serial execution, artifacts, and renderer baselines"
   assert.equal(config.runner, "local");
   assert.equal(config.framework, "mocha");
   assert.equal(config.maxInstances, 1);
-  assert.deepEqual(config.specs, [
-    editorSpecs.map((spec) => e2eSpec(spec)),
-  ]);
+  assert.deepEqual(config.specs, [editorSpecs.map((spec) => e2eSpec(spec))]);
   assert.equal(config.waitforTimeout, 10_000);
   // Web inherits a per-test timeout floor above every harness wait
   // (READINESS_TIMEOUT_MS = 30s); native configs replace it with a higher one.
@@ -326,6 +324,19 @@ test("owned WDIO creation belongs to one resettable Embedded group", () => {
   assert.deepEqual(config.suites?.creation, [
     creationSpecs.map((spec) => e2eSpec(spec)),
   ]);
+  assert.equal(creationSpecs.length, 7);
+});
+
+test("owned WDIO smoke runs only Frame on Embedded", () => {
+  const frameSpec = "specs/editor/creation/create-frame.e2e.ts";
+  const config = createWdioConfig(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    testExecution(MACOS_TARGET, MACOS_EMBEDDED_PROFILE),
+    "owned",
+  );
+
+  assert.deepEqual(config.suites?.smoke, [[e2eSpec(frameSpec)]]);
 });
 
 test("owned WDIO creation leaves Mac2 empty so orchestration can skip it", () => {
@@ -337,6 +348,7 @@ test("owned WDIO creation leaves Mac2 empty so orchestration can skip it", () =>
   );
 
   assert.deepEqual(config.suites?.creation, []);
+  assert.deepEqual(config.suites?.smoke, []);
 });
 
 test("owned Mac2 rejects an explicit spec assigned to Embedded before execution", () => {
@@ -347,14 +359,9 @@ test("owned Mac2 rejects an explicit spec assigned to Embedded before execution"
         MACOS_MAC2_PROFILE,
         testExecution(MACOS_TARGET, MACOS_MAC2_PROFILE),
         "owned",
-        [
-          "node",
-          "wdio",
-          "--spec",
-          "specs/editor/creation/create-shapes.e2e.ts",
-        ],
+        ["node", "wdio", "--spec", "specs/editor/creation/create-frame.e2e.ts"],
       ),
-    /create-shapes\.e2e\.ts.*not owned by automation profile "macos-mac2"/,
+    /create-frame\.e2e\.ts.*not owned by automation profile "macos-mac2"/,
   );
 });
 
@@ -378,7 +385,7 @@ test("eligible Mac2 rejects an explicit Embedded-only native-pointer spec", () =
 });
 
 test("owned Embedded accepts its explicit spec as the exact planned WDIO selection", () => {
-  const spec = "specs/editor/creation/create-shapes.e2e.ts";
+  const spec = "specs/editor/creation/create-frame.e2e.ts";
   const config = createWdioConfig(
     MACOS_TARGET,
     MACOS_EMBEDDED_PROFILE,
@@ -402,7 +409,7 @@ test("config rejects mixed explicit spec and suite routes before WDIO can concat
           "node",
           "wdio",
           "--spec",
-          "specs/editor/creation/create-shapes.e2e.ts",
+          "specs/editor/creation/create-frame.e2e.ts",
           "--suite",
           "creation",
         ],
@@ -414,14 +421,14 @@ test("config rejects mixed explicit spec and suite routes before WDIO can concat
 test("explicit WDIO spec arguments cannot bypass config preflight", () => {
   const invalidArgv = [
     ["node", "wdio", "--spec"],
-    ["node", "wdio", "--spec=specs/editor/creation/create-shapes.e2e.ts"],
+    ["node", "wdio", "--spec=specs/editor/creation/create-frame.e2e.ts"],
     [
       "node",
       "wdio",
       "--spec",
-      "specs/editor/creation/create-shapes.e2e.ts",
+      "specs/editor/creation/create-frame.e2e.ts",
       "--spec",
-      "specs/editor/creation/create-shapes.e2e.ts",
+      "specs/editor/creation/create-frame.e2e.ts",
     ],
     ["node", "wdio", "--spec", "../package.json"],
   ] as const;
@@ -451,7 +458,7 @@ test("owned explicit WDIO spec arrays cannot hide an unowned spec after an owned
           "node",
           "wdio",
           "--spec",
-          "specs/editor/creation/create-shapes.e2e.ts",
+          "specs/editor/creation/create-frame.e2e.ts",
           "specs/editor/handles.e2e.ts",
         ],
       ),
@@ -471,7 +478,7 @@ test("eligible explicit WDIO spec arrays cannot hide an ineligible spec after an
           "node",
           "wdio",
           "--spec",
-          "specs/editor/creation/create-shapes.e2e.ts",
+          "specs/editor/creation/create-frame.e2e.ts",
           "specs/editor/creation/native-pointer.gate.e2e.ts",
         ],
       ),

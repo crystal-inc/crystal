@@ -25,15 +25,22 @@ export type ShapeOrContainerToolContract =
   | Readonly<{ tool: "section"; nodeType: "section" }>
   | Readonly<{ tool: "slice"; nodeType: "slice" }>;
 
-export const SHAPE_AND_CONTAINER_TOOL_CONTRACTS = [
-  { tool: "rectangle", nodeType: "rect" },
-  { tool: "ellipse", nodeType: "ellipse" },
-  { tool: "polygon", nodeType: "polygon" },
-  { tool: "star", nodeType: "star" },
-  { tool: "frame", nodeType: "frame" },
-  { tool: "section", nodeType: "section" },
-  { tool: "slice", nodeType: "slice" },
-] as const satisfies readonly ShapeOrContainerToolContract[];
+type ShapeOrContainerToolContracts = {
+  readonly [Tool in ShapeOrContainerTool]: Extract<
+    ShapeOrContainerToolContract,
+    { readonly tool: Tool }
+  >;
+};
+
+export const SHAPE_AND_CONTAINER_TOOL_CONTRACTS = {
+  rectangle: { tool: "rectangle", nodeType: "rect" },
+  ellipse: { tool: "ellipse", nodeType: "ellipse" },
+  polygon: { tool: "polygon", nodeType: "polygon" },
+  star: { tool: "star", nodeType: "star" },
+  frame: { tool: "frame", nodeType: "frame" },
+  section: { tool: "section", nodeType: "section" },
+  slice: { tool: "slice", nodeType: "slice" },
+} as const satisfies ShapeOrContainerToolContracts;
 
 export type LinearTool = "line" | "arrow";
 export type LinearNodeType = LinearTool;

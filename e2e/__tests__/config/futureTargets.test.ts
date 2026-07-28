@@ -345,12 +345,18 @@ test("a touch target resolves only shared specs whose capabilities it supports",
 
   assert.ok(Array.isArray(suites.editor) && suites.editor.length > 0);
   assert.ok(Array.isArray(suites.creation) && suites.creation.length > 0);
+  assert.ok(Array.isArray(suites.smoke) && suites.smoke.length > 0);
   assert.ok(Array.isArray(suites.full) && suites.full.length > 0);
-  assert.deepEqual(Object.keys(suites), ["full", "editor", "creation"]);
+  assert.deepEqual(Object.keys(suites), [
+    "full",
+    "editor",
+    "creation",
+    "smoke",
+  ]);
 
   assert.deepEqual(
     Object.keys(wdioSuitesForTarget(ANDROID_TARGET, ANDROID_APPIUM_PROFILE)),
-    ["full", "editor", "creation"],
+    ["full", "editor", "creation", "smoke"],
   );
 });
 
@@ -544,6 +550,6 @@ test("the existing web/macOS targets share the current product taxonomy", () => 
 
   const web = wdioSuitesForTarget(WEB_TARGET, WEB_CHROMIUM_PROFILE);
   const macos = wdioSuitesForTarget(MACOS_TARGET, MACOS_MAC2_PROFILE);
-  assert.deepEqual(Object.keys(web), ["full", "editor", "creation"]);
-  assert.deepEqual(Object.keys(macos), ["full", "editor", "creation"]);
+  assert.deepEqual(Object.keys(web), ["full", "editor", "creation", "smoke"]);
+  assert.deepEqual(Object.keys(macos), ["full", "editor", "creation", "smoke"]);
 });

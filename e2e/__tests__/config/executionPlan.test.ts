@@ -39,13 +39,27 @@ function partition(
 }
 
 test("automatic ownership prefers Embedded for ordinary creation", () => {
-  const spec = "specs/editor/creation/create-shapes.e2e.ts";
+  const spec = "specs/editor/creation/create-frame.e2e.ts";
   const plan = automaticPlan({ kind: "spec", path: spec });
 
   assert.deepEqual(partition(plan, MACOS_EMBEDDED_PROFILE.id).concreteSpecs, [
     spec,
   ]);
   assert.deepEqual(partition(plan, MACOS_MAC2_PROFILE.id).concreteSpecs, []);
+});
+
+test("automatic smoke ownership runs only Frame on Embedded", () => {
+  const plan = automaticPlan({ kind: "suites", names: ["smoke"] });
+  const frameSpec = "specs/editor/creation/create-frame.e2e.ts";
+
+  assert.deepEqual(partition(plan, MACOS_EMBEDDED_PROFILE.id).concreteSpecs, [
+    frameSpec,
+  ]);
+  assert.deepEqual(partition(plan, MACOS_EMBEDDED_PROFILE.id).specs, [
+    [e2eSpec(frameSpec)],
+  ]);
+  assert.deepEqual(partition(plan, MACOS_MAC2_PROFILE.id).concreteSpecs, []);
+  assert.deepEqual(partition(plan, MACOS_MAC2_PROFILE.id).specs, []);
 });
 
 test("both native-pointer gates belong only to Embedded", () => {
@@ -127,4 +141,5 @@ test("forced Embedded keeps resettable creation specs in one shared group", () =
   assert.deepEqual(plan.partitions[0]?.specs, [
     candidates.map((spec) => e2eSpec(spec)),
   ]);
+  assert.equal(candidates.length, 7);
 });

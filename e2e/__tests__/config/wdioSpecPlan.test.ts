@@ -13,12 +13,8 @@ import {
 } from "../../harness/core/runtime/automationProfile.ts";
 import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/runtime/target.ts";
 
-const ordinarySpec = e2eSpec(
-  "specs/editor/creation/create-shapes.e2e.ts",
-);
-const nativeGate = e2eSpec(
-  "specs/editor/creation/native-pointer.gate.e2e.ts",
-);
+const ordinarySpec = e2eSpec("specs/editor/creation/create-frame.e2e.ts");
+const nativeGate = e2eSpec("specs/editor/creation/native-pointer.gate.e2e.ts");
 const validSpecs: WdioSuiteSpecs = [[ordinarySpec]];
 
 test("an exact WDIO spec plan round-trips without changing grouping", () => {
