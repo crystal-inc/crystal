@@ -238,7 +238,7 @@ describe('workspace collection pages', () => {
     expect(screen.queryByText('Newest project workspace')).toBeNull();
   });
 
-  it('gives Recent and Drafts the same public collection semantics', async () => {
+  it('gives populated Recent and Drafts the same public collection semantics while keeping actions in the Drafts toolbar', async () => {
     const recentFake = createFakeWorkspaceCatalog();
     recentFake.catalog.listWorkspaces = vi.fn(async () => [
       workspace('recent-card', 'Recent card', { lastOpenedAt: 20 }),
@@ -253,13 +253,20 @@ describe('workspace collection pages', () => {
     const settledRecentPage = screen.getByRole('region', {
       name: 'Recent workspace collection',
     });
-    const recentShape = {
-      pageTag: settledRecentPage.tagName,
-      headingTag: within(settledRecentPage).getByRole('heading').tagName,
-      toolbarTag: within(settledRecentPage).getByRole('toolbar').tagName,
-      gridTag: recentGrid.tagName,
-      cardTag: within(recentGrid).getByRole('listitem').tagName,
-    };
+    expect(
+      within(settledRecentPage).getByRole('heading', { name: 'Recent' }),
+    ).toBeTruthy();
+    const recentToolbar = within(settledRecentPage).getByRole('toolbar', {
+      name: 'Recent actions',
+    });
+    expect(recentToolbar.children).toHaveLength(0);
+    expect(within(settledRecentPage).getByRole('list')).toBe(recentGrid);
+    const recentCard = within(recentGrid).getByRole('listitem');
+    expect(
+      within(recentCard).getByRole('link', {
+        name: 'Open Recent card, Draft',
+      }),
+    ).toBeTruthy();
     recentView.unmount();
 
     const draftsFake = createFakeWorkspaceCatalog();
@@ -270,20 +277,37 @@ describe('workspace collection pages', () => {
     await screen.findByRole('region', {
       name: 'Drafts workspace collection',
     });
-
     const draftsGrid = await screen.findByRole('list', {
       name: 'Draft workspaces',
     });
+
     const settledDraftsPage = screen.getByRole('region', {
       name: 'Drafts workspace collection',
     });
-    expect({
-      pageTag: settledDraftsPage.tagName,
-      headingTag: within(settledDraftsPage).getByRole('heading').tagName,
-      toolbarTag: within(settledDraftsPage).getByRole('toolbar').tagName,
-      gridTag: draftsGrid.tagName,
-      cardTag: within(draftsGrid).getByRole('listitem').tagName,
-    }).toEqual(recentShape);
+    expect(
+      within(settledDraftsPage).getByRole('heading', { name: 'Drafts' }),
+    ).toBeTruthy();
+    const draftsToolbar = within(settledDraftsPage).getByRole('toolbar', {
+      name: 'Drafts actions',
+    });
+    expect(
+      within(draftsToolbar).getByRole('button', {
+        name: 'Create Workspace',
+      }),
+    ).toBeTruthy();
+    expect(
+      within(draftsToolbar).getByRole('button', { name: 'Import .fig' }),
+    ).toBeTruthy();
+    expect(
+      within(draftsToolbar).getByRole('button', { name: 'Import from web' }),
+    ).toBeTruthy();
+    expect(within(settledDraftsPage).getByRole('list')).toBe(draftsGrid);
+    const draftsCard = within(draftsGrid).getByRole('listitem');
+    expect(
+      within(draftsCard).getByRole('link', {
+        name: 'Open Draft card, Draft',
+      }),
+    ).toBeTruthy();
   });
 
   it.each([['/recent', 'Recent'] as const, ['/drafts', 'Drafts'] as const])(
@@ -296,41 +320,71 @@ describe('workspace collection pages', () => {
 
       renderCollection(path, fake.catalog);
 
+      const loading = await screen.findByRole('status', {
+        name: `Loading ${title} workspaces`,
+      });
+      const collection = screen.getByRole('region', {
+        name: `${title} workspace collection`,
+      });
       expect(
-        await screen.findByRole('status', {
+        within(collection).getByRole('heading', { name: title }),
+      ).toBeTruthy();
+      expect(
+        within(collection).getByRole('status', {
           name: `Loading ${title} workspaces`,
         }),
-      ).toBeTruthy();
+      ).toBe(loading);
     },
   );
 
-  it('surfaces a collection error and retries the real catalog query', async () => {
-    const user = userEvent.setup();
-    const fake = createFakeWorkspaceCatalog();
-    fake.catalog.listWorkspaces = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('catalog unavailable'))
-      .mockResolvedValueOnce([
-        workspace('recovered-workspace', 'Recovered workspace'),
-      ]);
+  it.each([['/recent', 'Recent'] as const, ['/drafts', 'Drafts'] as const])(
+    'surfaces a collection error for %s and retries the real catalog query',
+    async (path, title) => {
+      const user = userEvent.setup();
+      const fake = createFakeWorkspaceCatalog();
+      fake.catalog.listWorkspaces = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('catalog unavailable'))
+        .mockResolvedValueOnce([
+          workspace('recovered-workspace', 'Recovered workspace'),
+        ]);
 
-    renderCollection('/recent', fake.catalog);
+      renderCollection(path, fake.catalog);
 
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain("Couldn't load Recent");
-    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+      const alert = await screen.findByRole('alert');
+      const collection = screen.getByRole('region', {
+        name: `${title} workspace collection`,
+      });
+      expect(
+        within(collection).getByRole('heading', { name: title }),
+      ).toBeTruthy();
+      expect(within(collection).getByRole('alert')).toBe(alert);
+      expect(alert.textContent).toContain(`Couldn't load ${title}`);
+      await user.click(
+        within(alert).getByRole('button', { name: 'Try again' }),
+      );
 
-    expect(await screen.findByText('Recovered workspace')).toBeTruthy();
-    await waitFor(() =>
-      expect(fake.catalog.listWorkspaces).toHaveBeenCalledTimes(2),
-    );
-  });
+      expect(await screen.findByText('Recovered workspace')).toBeTruthy();
+      await waitFor(() =>
+        expect(fake.catalog.listWorkspaces).toHaveBeenCalledTimes(2),
+      );
+    },
+  );
 
   it('uses distinct empty copy and keeps Draft creation available', async () => {
     const recentFake = createFakeWorkspaceCatalog();
     renderCollection('/recent', recentFake.catalog);
     expect(
       await screen.findByText('No recently opened workspaces'),
+    ).toBeTruthy();
+    const recentCollection = screen.getByRole('region', {
+      name: 'Recent workspace collection',
+    });
+    expect(
+      within(recentCollection).getByRole('heading', { name: 'Recent' }),
+    ).toBeTruthy();
+    expect(
+      within(recentCollection).getByText('No recently opened workspaces'),
     ).toBeTruthy();
     expect(
       screen.queryByRole('button', { name: /create your first workspace/i }),
@@ -340,6 +394,13 @@ describe('workspace collection pages', () => {
     const draftsFake = createFakeWorkspaceCatalog();
     renderCollection('/drafts', draftsFake.catalog);
     expect(await screen.findByText('No drafts yet')).toBeTruthy();
+    const draftsCollection = screen.getByRole('region', {
+      name: 'Drafts workspace collection',
+    });
+    expect(
+      within(draftsCollection).getByRole('heading', { name: 'Drafts' }),
+    ).toBeTruthy();
+    expect(within(draftsCollection).getByText('No drafts yet')).toBeTruthy();
     expect(
       screen.getByRole('button', { name: 'Create your first workspace' }),
     ).toBeTruthy();

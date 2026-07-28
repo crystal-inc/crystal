@@ -75,6 +75,8 @@ export function ImportFromWebButton({
   const [url, setUrl] = useState('');
   const [pending, setPending] = useState<PendingResult | null>(null);
   const pendingRef = useRef<PendingResult | null>(null);
+  const mountedRef = useRef(true);
+  const importGenerationRef = useRef(0);
 
   const importMutation = useMutation({
     mutationFn: (target: string) =>
@@ -85,16 +87,22 @@ export function ImportFromWebButton({
     ? captureErrorMessage(importMutation.error)
     : null;
 
-  useMountEffect(() => () => {
-    const abandoned = pendingRef.current;
-    pendingRef.current = null;
-    abandoned?.dispose();
+  useMountEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      importGenerationRef.current += 1;
+      const abandoned = pendingRef.current;
+      pendingRef.current = null;
+      abandoned?.dispose();
+    };
   });
 
   const handleClose = () => {
     if (importing) return; // never abandon a capture mid-flight
     // Abandoning a completed-but-not-opened import → release its held warm doc
     // (navigating instead releases it via the editor's handoff claim).
+    importGenerationRef.current += 1;
     const abandoned = pendingRef.current;
     pendingRef.current = null;
     abandoned?.dispose();
@@ -104,21 +112,37 @@ export function ImportFromWebButton({
     importMutation.reset();
   };
 
-  const handleImport = () => {
+  const handleImport = async () => {
     const trimmed = url.trim();
     if (!trimmed || importing) return;
+    const importGeneration = ++importGenerationRef.current;
+    const replaced = pendingRef.current;
+    pendingRef.current = null;
+    replaced?.dispose();
     setPending(null);
-    importMutation.mutate(trimmed, {
-      onSuccess: ({ workspaceId, warnings, dispose }) => {
-        if (warnings.length > 0) {
-          const result = { workspaceId, warnings, dispose };
-          pendingRef.current = result;
-          setPending(result);
-        } else {
-          onImported(workspaceId);
-        }
-      },
-    });
+    importMutation.reset();
+
+    try {
+      const { workspaceId, warnings, dispose } =
+        await importMutation.mutateAsync(trimmed);
+      if (
+        !mountedRef.current ||
+        importGeneration !== importGenerationRef.current
+      ) {
+        dispose();
+        return;
+      }
+      if (warnings.length > 0) {
+        const result = { workspaceId, warnings, dispose };
+        pendingRef.current = result;
+        setPending(result);
+      } else {
+        onImported(workspaceId);
+      }
+    } catch {
+      // TanStack owns the visible mutation error while mounted. After unmount,
+      // the rejected result has no component state or warm handoff to release.
+    }
   };
 
   const openPendingImport = () => {
@@ -182,7 +206,7 @@ export function ImportFromWebButton({
                 disabled={importing}
                 onChange={(e) => setUrl(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleImport();
+                  if (e.key === 'Enter') void handleImport();
                 }}
                 placeholder='stripe.com'
                 aria-label='Website URL'
@@ -225,7 +249,7 @@ export function ImportFromWebButton({
           ) : (
             <button
               type='button'
-              onClick={handleImport}
+              onClick={() => void handleImport()}
               disabled={importing || url.trim().length === 0}
               className='flex items-center gap-1.5 h-8 px-4 rounded-lg text-section-label font-medium bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40 transition-colors'
             >
