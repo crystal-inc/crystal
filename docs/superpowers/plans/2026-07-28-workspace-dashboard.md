@@ -19,6 +19,19 @@
 - Use `@verification-before-completion` before claiming the branch is complete.
 - Do not use the deferred Project-card animation as a reason to add a carousel package.
 
+## Test Quality Gate
+
+DOM tests must protect user-visible behavior or an intentional public component contract; they must not mirror implementation merely to make the suite green. Follow the official Testing Library principles:
+
+- Prefer accessible queries such as `getByRole` with an accessible name.
+- Use `userEvent.setup()` for real user interactions; reserve `fireEvent` for low-level interactions such as resize/pointer mechanics that `user-event` cannot express.
+- Assert outcomes a user can perceive or a consumer can rely on. Do not assert private state, reducer internals, child-component mocks, exact component trees, or wholesale class strings copied from the implementation.
+- CSS/geometry assertions are valid only when geometry itself is the product contract.
+- A behavior-preserving refactor should leave behavioral assertions unchanged apart from imports or an intentionally changed public API.
+- Every RED run must fail for the missing behavior being introduced, not because of a broken test fixture or typo.
+
+References: [Testing Library introduction](https://testing-library.com/docs/), [query priority](https://testing-library.com/docs/queries/about/), [user-event introduction](https://testing-library.com/docs/user-event/intro/).
+
 ## Locked File Structure
 
 ### Shared shell and panels
@@ -90,11 +103,11 @@ packages/client/product/src/features/workspace-dashboard/
 - Test: `packages/client/product/__tests__/shared/panel/ResizeHandle.dom.test.tsx`
 - Test: `packages/client/product/__tests__/shared/panel/Stack.dom.test.tsx`
 
-- [ ] **Step 1: Move the existing Panel tests to the shared test namespace and update imports only**
+- [x] **Step 1: Move the existing Panel tests to the shared test namespace and update imports only**
 
 Use `@/shared/panel`. Do not change assertions yet.
 
-- [ ] **Step 2: Add a failing provider-injection test**
+- [x] **Step 2: Add a failing provider-injection test**
 
 ```tsx
 const value: PanelContextValue = {
@@ -119,7 +132,7 @@ render(
 
 Assert Root uses the injected geometry and the header/toggle calls the injected action.
 
-- [ ] **Step 3: Run the focused tests and verify failure**
+- [x] **Step 3: Run the focused tests and verify failure**
 
 Run:
 
@@ -129,7 +142,7 @@ pnpm --filter @repo/product test -- --project dom __tests__/shared/panel
 
 Expected: FAIL because `@/shared/panel` and the injected Provider API do not exist.
 
-- [ ] **Step 4: Move the Panel files and make Provider context-only**
+- [x] **Step 4: Move the Panel files and make Provider context-only**
 
 Provider signature:
 
@@ -141,7 +154,7 @@ interface PanelProviderProps extends PanelContextValue {
 
 It must not import `editorStorage`.
 
-- [ ] **Step 5: Extract the current reducer and persistence behavior to `usePanelController`**
+- [x] **Step 5: Extract the current reducer and persistence behavior to `usePanelController`**
 
 ```ts
 interface PanelPersistence {
@@ -167,7 +180,7 @@ function usePanelController(options: {
 
 Preserve eager collapse writes, debounced width writes, clamping, and remount behavior.
 
-- [ ] **Step 6: Update all product and test imports from editor Panel to shared Panel**
+- [x] **Step 6: Update all product and test imports from editor Panel to shared Panel**
 
 Run:
 
@@ -177,7 +190,7 @@ rg -n "@/features/editor/ui/panel" packages/client/product
 
 Expected after edits: no matches.
 
-- [ ] **Step 7: Run Panel tests and product typecheck**
+- [x] **Step 7: Run Panel tests and product typecheck**
 
 ```bash
 pnpm --filter @repo/product test -- --project dom __tests__/shared/panel
@@ -186,7 +199,7 @@ pnpm --filter @repo/product check-types
 
 Expected: PASS.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add packages/client/product/src/shared/panel packages/client/product/src packages/client/product/__tests__
