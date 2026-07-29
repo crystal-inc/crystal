@@ -37,7 +37,6 @@
 
   --color-danger: var(--danger);
 
-  --color-canvas-bg: var(--canvas-bg);
   --color-canvas-dot: var(--canvas-dot);
   --color-white: var(--white);
 
@@ -200,7 +199,6 @@
   --danger: #ef4444;
 
   /* Canvas */
-  --canvas-bg: #e8e9ee;
   --canvas-dot: #d3d3d3;
   --selection: #4f6ef7;
 
@@ -394,7 +392,6 @@
   --danger: #f87171;
 
   /* Canvas */
-  --canvas-bg: #0f0f14;
   --canvas-dot: rgba(255, 255, 255, 0.22);
   --selection: #6b8aff;
 
