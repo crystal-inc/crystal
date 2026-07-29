@@ -94,6 +94,12 @@ export function shouldCaptureTextCreationDefaultsForTransaction(
   );
 }
 
+export function shouldClaimTextEditingOwnershipForTransaction(
+  transaction: Transaction,
+): boolean {
+  return !isPassiveYjsTransaction(transaction) && transaction.docChanged;
+}
+
 function uniformSelectedMarks(state: EditorState): readonly Mark[] | null {
   if (state.selection.empty) return null;
   let accepted: readonly Mark[] | null = null;
@@ -427,6 +433,9 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
         from === to ? null : to,
       );
       notifyActiveTextEditingContextChanged();
+      if (shouldClaimTextEditingOwnershipForTransaction(tr)) {
+        useEditingStore.getState().claimEditingOwnership(options.nodeId);
+      }
       // y-prosemirror marks document replays originating in Yjs. Those
       // include remote peers and future AI writes, so they update the live
       // editor without becoming this user's sticky creation defaults. Local

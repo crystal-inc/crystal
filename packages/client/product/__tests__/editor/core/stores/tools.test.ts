@@ -24,6 +24,7 @@ describe('useToolStore tool change clears hover', () => {
         shapes: 'rect',
         pen: 'pen',
       },
+      pendingDrop: null,
     });
   });
 
@@ -130,5 +131,59 @@ describe('useToolStore tool change clears hover', () => {
 
     expect(exitEditing).not.toHaveBeenCalled();
     expect(useEditingStore.getState().nodeId).toBe('text-a');
+  });
+
+  it('clears a pending drop without exiting editing when the tool is unchanged', () => {
+    useEditingStore.setState({
+      nodeId: 'text-a',
+      lastEntrySource: 'user',
+    });
+    useToolStore.setState({
+      activeTool: 'text',
+      pendingDrop: {
+        kind: 'image',
+        payload: {
+          src: 'data:image/png;base64,AA==',
+          naturalWidth: 1,
+          naturalHeight: 1,
+        },
+      },
+    });
+    const exitEditing = vi.spyOn(useEditingStore.getState(), 'exitEditing');
+
+    useToolStore.getState().setTool('text');
+
+    expect(exitEditing).not.toHaveBeenCalled();
+    expect(useEditingStore.getState().nodeId).toBe('text-a');
+    expect(useToolStore.getState().pendingDrop).toBeNull();
+  });
+
+  it('clears a pending drop without exiting editing when the sub-tool is unchanged', () => {
+    useEditingStore.setState({
+      nodeId: 'text-a',
+      lastEntrySource: 'user',
+    });
+    useToolStore.setState({
+      activeTool: 'shapes',
+      activeSubTools: {
+        ...useToolStore.getState().activeSubTools,
+        shapes: 'rect',
+      },
+      pendingDrop: {
+        kind: 'image',
+        payload: {
+          src: 'data:image/png;base64,AA==',
+          naturalWidth: 1,
+          naturalHeight: 1,
+        },
+      },
+    });
+    const exitEditing = vi.spyOn(useEditingStore.getState(), 'exitEditing');
+
+    useToolStore.getState().setSubTool('shapes', 'rect');
+
+    expect(exitEditing).not.toHaveBeenCalled();
+    expect(useEditingStore.getState().nodeId).toBe('text-a');
+    expect(useToolStore.getState().pendingDrop).toBeNull();
   });
 });

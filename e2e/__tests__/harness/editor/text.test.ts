@@ -124,6 +124,125 @@ test("active text access waits for the editor to own keyboard focus", async () =
   assert.equal(focusReads, 2);
 });
 
+test("inactive text access retries until the editor is absent", async () => {
+  let lookups = 0;
+  _setGlobal(
+    "browser",
+    {
+      async $$() {
+        lookups += 1;
+        return lookups === 1 ? [{ elementId: "text-editor" }] : [];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          if (await condition()) return true;
+        }
+        throw new Error("fake timeout");
+      },
+    },
+    false,
+  );
+  const { keyboard } = recordingKeyboard();
+  const text = createTextEditor(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    textInput(keyboard),
+  );
+
+  await text.waitForInactive();
+
+  assert.equal(lookups, 2);
+});
+
+test("inactive text access hard-fails when duplicate editors are present", async () => {
+  _setGlobal(
+    "browser",
+    {
+      async $$() {
+        return [
+          { elementId: "text-editor-a" },
+          { elementId: "text-editor-b" },
+        ];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+  const { keyboard } = recordingKeyboard();
+  const text = createTextEditor(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    textInput(keyboard),
+  );
+
+  await assert.rejects(
+    text.waitForInactive(),
+    /Expected at most one active text editor, found 2/,
+  );
+});
+
+test("inactive text access retries a retryable lookup error", async () => {
+  let lookups = 0;
+  _setGlobal(
+    "browser",
+    {
+      async $$() {
+        lookups += 1;
+        if (lookups === 1) throw new Error("stale element reference");
+        return [];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          if (await condition()) return true;
+        }
+        throw new Error("fake timeout");
+      },
+    },
+    false,
+  );
+  const { keyboard } = recordingKeyboard();
+  const text = createTextEditor(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    textInput(keyboard),
+  );
+
+  await text.waitForInactive();
+
+  assert.equal(lookups, 2);
+});
+
+test("inactive text access propagates a non-retryable lookup error", async () => {
+  const failure = new Error("lookup transport failed");
+  _setGlobal(
+    "browser",
+    {
+      async $$() {
+        throw failure;
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+  const { keyboard } = recordingKeyboard();
+  const text = createTextEditor(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    textInput(keyboard),
+  );
+
+  await assert.rejects(
+    text.waitForInactive(),
+    (error: unknown) => error === failure,
+  );
+});
+
 test("text typing rejects an empty payload before touching the driver", async () => {
   _setGlobal(
     "browser",
