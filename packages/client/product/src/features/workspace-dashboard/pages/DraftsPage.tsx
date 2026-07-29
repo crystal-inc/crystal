@@ -12,12 +12,12 @@ import {
 } from '@/features/workspace-catalog';
 import { ImportFromWebButton } from '@/features/web-import';
 import { useNavigation } from '@/navigation/RouterProvider';
-import { CollectionEmpty } from '../collections/CollectionEmpty';
-import { CollectionError } from '../collections/CollectionError';
-import { CollectionLoading } from '../collections/CollectionLoading';
-import { CollectionPage } from '../collections/CollectionPage';
-import { WorkspaceCard } from '../collections/WorkspaceCard';
-import { WorkspaceGrid } from '../collections/WorkspaceGrid';
+import { CollectionEmpty } from '../workspace-collection/CollectionEmpty';
+import { CollectionError } from '../workspace-collection/CollectionError';
+import { CollectionLoading } from '../workspace-collection/CollectionLoading';
+import { CollectionPage } from '../workspace-collection/CollectionPage';
+import { WorkspaceCard } from '../workspace-collection/WorkspaceCard';
+import { WorkspaceGrid } from '../workspace-collection/WorkspaceGrid';
 
 const TITLE_ID = 'drafts-collection-title';
 
