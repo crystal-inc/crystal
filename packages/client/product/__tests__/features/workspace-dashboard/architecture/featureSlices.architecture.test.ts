@@ -210,7 +210,7 @@ function dashboardDependencyGraph(
       if (specifier === aliasRoot) {
         target = DASHBOARD_SRC;
       } else if (specifier.startsWith(`${aliasRoot}/`)) {
-        target = resolve(DASHBOARD_SRC, specifier.slice(aliasRoot.length + 1));
+        target = resolve(DASHBOARD_SRC, `.${specifier.slice(aliasRoot.length)}`);
       } else if (specifier.startsWith('.')) {
         target = resolve(dirname(sourceFile), specifier);
       } else {
@@ -466,6 +466,42 @@ describe('dashboard dependency graph helpers', () => {
 
     expect(() => assertAllowedDependencies(graph.edges)).toThrowError(
       /workspace-actions\/AliasReverseFixture\.ts.*workspace-actions -> workspace-collection/,
+    );
+  });
+
+  it('normalizes repeated alias separators to a forbidden edge with provenance', () => {
+    const sourceFile = join(DASHBOARD_SRC, 'recent', 'RepeatedSeparatorFixture.ts');
+    const graph = dashboardDependencyGraph([
+      {
+        sourceFile,
+        source:
+          "import '@/features/workspace-dashboard//drafts/DraftsPage';",
+      },
+    ]);
+
+    expect(() => assertAllowedDependencies(graph.edges)).toThrowError(
+      /recent\/RepeatedSeparatorFixture\.ts.*recent -> drafts/,
+    );
+  });
+
+  it('normalizes repeated alias separators to the dashboard root barrel', () => {
+    const sourceFile = join(
+      DASHBOARD_SRC,
+      'recent',
+      'RepeatedSeparatorRootFixture.ts',
+    );
+    const graph = dashboardDependencyGraph([
+      {
+        sourceFile,
+        source:
+          "import type { WorkspaceActionSurface } from '@/features/workspace-dashboard//index';",
+      },
+    ]);
+
+    expect(() =>
+      assertNoInternalRootBarrelImports(graph.internalRootBarrelImports),
+    ).toThrowError(
+      /recent\/RepeatedSeparatorRootFixture\.ts.*workspace-dashboard\/\/index/,
     );
   });
 
