@@ -28,4 +28,5 @@ export { AppShellContext, useAppShellContext } from './context/AppShellContext';
 export type { AppShellContextValue } from './context/AppShellContext';
 export { appShellStorage } from './storage/appShellStorage';
 export { APP_SHELL_STORAGE_KEYS } from './storage/keys';
+export { useAppShellLeftPanelController } from './hooks/useAppShellLeftPanelController';
 export * from './metrics';

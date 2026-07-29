@@ -1,7 +1,10 @@
 import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import { Editor } from '@/features/editor/ui/editor';
 import { Panel, usePanelController } from '@/shared/panel';
-import { AppShell } from '@/shared/app-shell';
+import {
+  AppShell,
+  useAppShellLeftPanelController,
+} from '@/shared/app-shell';
 import { Sidebar } from './Sidebar';
 import { PrimaryToolbar } from './Toolbar';
 import { InspectorContent } from './Inspector';
@@ -37,10 +40,6 @@ import {
 } from './shell/TitlebarDragRegion';
 import { PanelsCollapsedProvider } from './shell/PanelsCollapsedProvider';
 import {
-  SIDEBAR_WIDTH,
-  SIDEBAR_MIN_WIDTH,
-  SIDEBAR_MAX_WIDTH,
-  SIDEBAR_OFFSET,
   INSPECTOR_WIDTH,
   INSPECTOR_OFFSET,
   INSPECTOR_TOP_OFFSET,
@@ -124,13 +123,7 @@ function PrimaryEditorBody() {
   // Controllers stay mounted independently of whether their visual panel is
   // currently composed. Collapse and resize state therefore survive the
   // editor's selection-driven panel gates.
-  const sidebarPanel = usePanelController({
-    side: 'left',
-    defaultWidth: SIDEBAR_WIDTH,
-    minWidth: SIDEBAR_MIN_WIDTH,
-    maxWidth: SIDEBAR_MAX_WIDTH,
-    offset: SIDEBAR_OFFSET,
-    ownGlass: false,
+  const sidebarPanel = useAppShellLeftPanelController({
     persistence: editorPanelPersistence({
       widthKey: EDITOR_STORAGE_KEYS.sidebarWidth,
       collapsedKey: EDITOR_STORAGE_KEYS.sidebarCollapsed,
