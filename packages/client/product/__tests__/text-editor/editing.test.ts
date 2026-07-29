@@ -11,7 +11,11 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import * as Y from 'yjs';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import { textSchema } from '@repo/engine/nodes';
+import {
+  DEFAULT_TEXT_CREATION_DEFAULTS,
+  textSchema,
+  type TextCreationDefaults,
+} from '@repo/engine/nodes';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
@@ -48,9 +52,57 @@ function makeNonEmptyFragment(): { fragment: Y.XmlFragment; tempDoc: Y.Doc } {
 
 beforeEach(() => {
   // Reset editing store
-  useEditingStore.setState({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null });
+  useEditingStore.setState({
+    nodeId: null,
+    cursorPos: 0,
+    selectionStart: null,
+    selectionEnd: null,
+    pendingTextCreationDefaults: null,
+  });
   // Reset scene store
   useSceneStore.setState({ graph: null } as never);
+});
+
+describe('text creation defaults handoff', () => {
+  const creationDefaults: TextCreationDefaults = {
+    ...DEFAULT_TEXT_CREATION_DEFAULTS,
+    fontWeight: 700,
+    fontSize: 30,
+    lineHeight: { unit: 'px', value: 24 },
+    letterSpacing: { unit: 'percent', value: 5 },
+    horizontalAlignment: 'right',
+    verticalAlignment: 'bottom',
+  };
+
+  it('keys a creation snapshot to the new node and consumes it exactly once', () => {
+    useEditingStore
+      .getState()
+      .enterEditing('new-text', creationDefaults);
+
+    expect(
+      useEditingStore.getState().consumeTextCreationDefaults('other-text'),
+    ).toBeUndefined();
+    expect(
+      useEditingStore.getState().consumeTextCreationDefaults('new-text'),
+    ).toEqual(creationDefaults);
+    expect(
+      useEditingStore.getState().consumeTextCreationDefaults('new-text'),
+    ).toBeUndefined();
+  });
+
+  it('entering existing text clears a stale creation handoff', () => {
+    useEditingStore
+      .getState()
+      .enterEditing('new-text', creationDefaults);
+    useEditingStore.getState().enterEditing('existing-text');
+
+    expect(
+      useEditingStore.getState().consumeTextCreationDefaults('new-text'),
+    ).toBeUndefined();
+    expect(
+      useEditingStore.getState().consumeTextCreationDefaults('existing-text'),
+    ).toBeUndefined();
+  });
 });
 
 // ---------------------------------------------------------------------------

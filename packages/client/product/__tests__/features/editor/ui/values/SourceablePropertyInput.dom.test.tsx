@@ -91,6 +91,29 @@ describe('SourceablePropertyInput', () => {
     expect(input.value).toBe('100');
   });
 
+  it('precision preserves meaningful decimals without trailing zeroes', async () => {
+    const { doc } = await renderWithDoc(<div />);
+    const { rect } = seedRect(doc, 16.5);
+    cleanup();
+    render(
+      <WorkspaceDocProvider value={doc}>
+        <SourceablePropertyInput
+          nodeId={rect.id}
+          target={WIDTH_TARGET}
+          value={16.5}
+          onChange={() => {}}
+          label="W"
+          ariaLabel="Width"
+          precision={2}
+        />
+      </WorkspaceDocProvider>,
+    );
+
+    expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe(
+      '16.5',
+    );
+  });
+
   it('typing `25+3` then blur → shows 28, retains source on refocus, node width is 28', async () => {
     const user = userEvent.setup();
     const { doc } = await renderWithDoc(<div />);

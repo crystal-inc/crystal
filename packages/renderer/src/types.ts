@@ -1,5 +1,10 @@
 // packages/renderer/src/types.ts
-import type { BaseNode, NodeComponents, OptionalComponentKey } from '@repo/engine/nodes';
+import type {
+  BaseNode,
+  NodeComponents,
+  OptionalComponentKey,
+  TextCreationDefaults,
+} from '@repo/engine/nodes';
 import type { ViewportState } from '@repo/engine/geometry';
 import type { SceneGraphLike, CollectionKey, CollectionItem } from '@repo/engine/scene';
 
@@ -37,6 +42,7 @@ export interface CanvasStateProvider {
   // Other reads
   getViewport(): ViewportState;
   getActiveTool(): { activeTool: string; activeSubTool: string };
+  getTextCreationDefaults(): TextCreationDefaults;
   getTheme(): {
     theme: 'light' | 'dark';
     /** Dot-grid color, 0xRRGGBB (the background pass is opaque). */
@@ -147,7 +153,10 @@ export interface CanvasStateProvider {
 
   // Editing
   getEditingState(): EditingState;
-  enterEditing(nodeId: string): void;
+  enterEditing(
+    nodeId: string,
+    initialTextCreationDefaults?: TextCreationDefaults,
+  ): void;
   exitEditing(): void;
   updateEditingCursor(cursorPos: number, selectionStart: number | null, selectionEnd: number | null): void;
 

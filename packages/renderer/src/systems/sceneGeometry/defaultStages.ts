@@ -18,7 +18,10 @@ import {
 import type { NodeComponentOverride } from "../../core/PresenceProvider";
 import { layoutTextDoc } from "../../shapes/text/layout";
 import { logicalToPhysical } from "../../shapes/text/logicalToPhysical";
-import type { LayoutResult } from "../../shapes/text/types";
+import type {
+  LayoutResult,
+  LineHeightValue,
+} from "../../shapes/text/types";
 import { resolveAutoLayoutBaselineOffset } from "../autoLayoutBaseline";
 import {
   geometryDepth,
@@ -43,6 +46,10 @@ function setDesiredTransform(
 function physicalTextSize(
   text: TextComponent,
   transform: TransformComponent,
+  emptyDocumentStyle?: {
+    readonly fontSize: number;
+    readonly lineHeight: LineHeightValue;
+  },
 ): { width: number; height: number; singleLineHeight: number } {
   const layout = layoutTextDoc(text.doc, {
     boxWidth: transform.width,
@@ -51,6 +58,7 @@ function physicalTextSize(
     verticalAlign: text.verticalAlign,
     textTruncation: text.textTruncation,
     maxLines: text.maxLines,
+    emptyDocumentStyle,
   });
   const toPhysical = (
     inlineSize: number,
@@ -83,7 +91,7 @@ function physicalTextSize(
 
 const textIntrinsicStage: GeometryStage = {
   name: "text-intrinsic",
-  project({ read, affectedIds }) {
+  project({ read, affectedIds, activeTextCreationDefaults }) {
     const plan = new Map<string, NodeComponentOverride>();
     for (const id of orderedGeometryIds(read, affectedIds, "bottom-up")) {
       const node = read.getNode(id);
@@ -94,7 +102,20 @@ const textIntrinsicStage: GeometryStage = {
       )
         continue;
       const transform = node.components.transform;
-      const measured = physicalTextSize(node.components.text, transform);
+      const activeDefaults =
+        activeTextCreationDefaults?.nodeId === id
+          ? activeTextCreationDefaults.value
+          : undefined;
+      const measured = physicalTextSize(
+        node.components.text,
+        transform,
+        activeDefaults
+          ? {
+              fontSize: activeDefaults.fontSize,
+              lineHeight: activeDefaults.lineHeight,
+            }
+          : undefined,
+      );
       let width = transform.width;
       let height = transform.height;
       if (node.components.text.autoResize === "auto-both") {
@@ -106,8 +127,19 @@ const textIntrinsicStage: GeometryStage = {
         width = measured.width;
         height = measured.singleLineHeight;
       }
-      width = Math.round(width);
-      height = Math.round(height);
+      const ownsIntrinsicWidth =
+        node.components.text.autoResize === "auto-both" ||
+        node.components.text.autoResize === "auto-width";
+      if (ownsIntrinsicWidth) {
+        // The measured advance is a lower bound. Ceil fractional widths so
+        // the content-driven box can never end up narrower than its glyphs.
+        width = Math.ceil(width);
+      } else {
+        width = Math.round(width);
+      }
+      // Every non-fixed text mode owns its measured height. Ceil it for the
+      // same reason: the integer box must contain the complete line block.
+      height = Math.ceil(height);
       if (width !== transform.width || height !== transform.height) {
         setDesiredTransform(plan, id, { ...transform, width, height });
       }

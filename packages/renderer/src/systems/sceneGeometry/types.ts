@@ -1,4 +1,4 @@
-import type { BaseNode } from "@repo/engine/nodes";
+import type { BaseNode, TextCreationDefaults } from "@repo/engine/nodes";
 import type { NodeComponentOverride } from "../../core/PresenceProvider";
 
 export interface GeometryReadView {
@@ -17,6 +17,14 @@ export interface GeometrySize {
 export interface GeometryProjectionOptions {
   readonly invalidatedIds?: readonly string[];
   readonly previousContainerSizes?: ReadonlyMap<string, GeometrySize>;
+  /**
+   * The current stored typing style for the one locally edited text node.
+   * A completely empty PM document has no run marks of its own.
+   */
+  readonly activeTextCreationDefaults?: {
+    readonly nodeId: string;
+    readonly value: TextCreationDefaults;
+  };
 }
 
 export interface GeometryProjectionDiagnostic {
@@ -37,6 +45,9 @@ export interface GeometryStageContext {
   readonly read: GeometryReadView;
   readonly affectedIds: ReadonlySet<string>;
   readonly previousContainerSizes: ReadonlyMap<string, GeometrySize>;
+  readonly activeTextCreationDefaults:
+    | GeometryProjectionOptions["activeTextCreationDefaults"]
+    | undefined;
 }
 
 /** Pure extension point. A stage returns desired component values and never writes. */

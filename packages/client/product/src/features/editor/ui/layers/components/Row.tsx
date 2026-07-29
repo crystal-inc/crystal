@@ -103,6 +103,10 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
   return (
     <button
       type="button"
+      role="treeitem"
+      aria-label={nodeName}
+      aria-selected={isSelected}
+      aria-level={depth + 1}
       onPointerDown={handlePointerDown}
       onClick={handleClick}
       onDoubleClick={handleDoubleClick}

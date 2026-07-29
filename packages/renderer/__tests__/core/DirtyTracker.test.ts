@@ -1,5 +1,6 @@
 // packages/renderer/__tests__/core/DirtyTracker.test.ts
 import { describe, it, expect, vi } from 'vitest';
+import { DEFAULT_TEXT_CREATION_DEFAULTS } from '@repo/engine/nodes';
 import { DirtyTracker } from '../../src/core/DirtyTracker';
 import type { CanvasStateProvider } from '../../src/types';
 import type { GesturePresence, KeyedPresence, PresenceProvider } from '../../src/core/PresenceProvider';
@@ -47,6 +48,7 @@ function mockProvider(overrides: Partial<CanvasStateProvider> = {}): CanvasState
     getEditingPathId: () => null,
     setEditingPathId: vi.fn(),
     getEditingState: () => ({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null }),
+    getTextCreationDefaults: () => DEFAULT_TEXT_CREATION_DEFAULTS,
     enterEditing: vi.fn(), exitEditing: vi.fn(), updateEditingCursor: vi.fn(),
     createComponentFromSelection: vi.fn(),
     createInstance: vi.fn().mockReturnValue(null),

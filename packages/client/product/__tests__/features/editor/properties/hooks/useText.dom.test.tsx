@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { renderHook } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
+import { EditorState } from 'prosemirror-state';
+import type { EditorView } from 'prosemirror-view';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -16,6 +18,21 @@ import {
   textSchema,
 } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/workspace';
+import {
+  clearActiveTextEditingContext,
+  notifyActiveTextEditingContextChanged,
+  setActiveTextEditingContext,
+} from '@/features/text-editor/activeContext';
+
+afterEach(() => {
+  clearActiveTextEditingContext();
+  useEditingStore.setState({
+    nodeId: null,
+    cursorPos: 0,
+    selectionStart: null,
+    selectionEnd: null,
+  });
+});
 
 async function setup(): Promise<{
   doc: WorkspaceDoc;
@@ -94,6 +111,52 @@ describe('useText', () => {
     expect(result.current).not.toBeNull();
     expect(result.current!.fontSize).toBe(16);
     expect(result.current!.textAlign).toBe('left');
+  });
+
+  it('re-reads live cursor marks when the active ProseMirror context changes', async () => {
+    const { graph, wrapper } = await setup();
+    graph.addNode({ ...createNode('text'), id: 't1' });
+    const node = graph.getNode('t1');
+    if (!node?.components.text) throw new Error('no text on t1');
+
+    const pmDoc = textSchema.nodes.doc!.create(null, [
+      textSchema.nodes.paragraph!.create(),
+    ]);
+    let editorState = EditorState.create({ schema: textSchema, doc: pmDoc });
+    const view = {
+      get state() {
+        return editorState;
+      },
+    } as unknown as EditorView;
+
+    useEditingStore.setState({
+      nodeId: 't1',
+      cursorPos: 1,
+      selectionStart: null,
+      selectionEnd: null,
+    });
+    setActiveTextEditingContext({
+      nodeId: 't1',
+      view,
+      fragment: node.components.text.doc,
+    });
+
+    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    expect(result.current!.fontSize).toBe(16);
+
+    act(() => {
+      editorState = editorState.apply(
+        editorState.tr.setStoredMarks([
+          textSchema.marks.fontSize.create({
+            value: 30,
+            variableRef: null,
+          }),
+        ]),
+      );
+      notifyActiveTextEditingContextChanged();
+    });
+
+    expect(result.current!.fontSize).toBe(30);
   });
 
   it('within-node MIXED: differing marks across runs of one node surface MIXED', async () => {

@@ -6,6 +6,8 @@ import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { captureSelectionSnapshot } from '@/features/editor/core/workspace/captureSelection';
 import { atomicWithPreSelectionSnapshot } from '@/features/editor/core/workspace/atomicWithPreSelectionSnapshot';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import type { TextCreationDefaults } from '@repo/engine/nodes';
+import { captureActiveTextCreationDefaults } from '@/features/editor/core/text-creation-defaults/captureCurrentTextCreationDefaults';
 
 /** Reset fields used by the live PM session — cursor + selection range. */
 const CLEAR_CURSOR = { cursorPos: 0, selectionStart: null, selectionEnd: null };
@@ -42,6 +44,11 @@ const CLEAR_CURSOR = { cursorPos: 0, selectionStart: null, selectionEnd: null };
  */
 let pendingCleanup: { nodeId: string; graph: SceneGraph; doc: WorkspaceDoc } | null = null;
 
+interface PendingTextCreationDefaults {
+  readonly nodeId: string;
+  readonly value: TextCreationDefaults;
+}
+
 // ---------------------------------------------------------------------------
 // Store
 // ---------------------------------------------------------------------------
@@ -65,6 +72,7 @@ interface EditingStoreState {
    * `null` when not editing.
    */
   lastEntrySource: 'user' | 'yjs' | null;
+  pendingTextCreationDefaults: PendingTextCreationDefaults | null;
 
   /**
    * User-driven entry into text editing for `nodeId`. Sync-flips Zustand
@@ -76,7 +84,13 @@ interface EditingStoreState {
    * `select([nodeId])` BEFORE entering editing — so pre and post
    * `selectedIds` are identical.
    */
-  enterEditing: (nodeId: string) => void;
+  enterEditing: (
+    nodeId: string,
+    initialTextCreationDefaults?: TextCreationDefaults,
+  ) => void;
+  consumeTextCreationDefaults: (
+    nodeId: string,
+  ) => TextCreationDefaults | undefined;
   /**
    * User-driven exit of text editing. Sync flips Zustand (so React unmounts
    * the PM EditorView and its observer detaches BEFORE we touch the Y.Doc
@@ -121,22 +135,36 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
   selectionStart: null,
   selectionEnd: null,
   lastEntrySource: null,
+  pendingTextCreationDefaults: null,
 
-  enterEditing: (nodeId) => {
+  enterEditing: (nodeId, initialTextCreationDefaults) => {
     const graph = useSceneStore.getState().graph;
     const doc = getCurrentDoc();
+    const pendingTextCreationDefaults = initialTextCreationDefaults
+      ? { nodeId, value: initialTextCreationDefaults }
+      : null;
     // Bootstrap / disconnected edge case — no doc means no atomic-tracked
     // edit history available. Fall back to a plain Zustand flip so the
     // canvas can still enter editing; the missing undo coverage is the
     // cost of editing pre-bootstrap.
     if (!doc || !graph) {
       pendingCleanup = null;
-      set({ nodeId, lastEntrySource: 'user', ...CLEAR_CURSOR });
+      set({
+        nodeId,
+        lastEntrySource: 'user',
+        pendingTextCreationDefaults,
+        ...CLEAR_CURSOR,
+      });
       return;
     }
 
     pendingCleanup = { nodeId, graph, doc };
-    set({ nodeId, lastEntrySource: 'user', ...CLEAR_CURSOR });
+    set({
+      nodeId,
+      lastEntrySource: 'user',
+      pendingTextCreationDefaults,
+      ...CLEAR_CURSOR,
+    });
 
     // Plain workspace action — the global selection sidecar's POST-write
     // snapshot is correct here (see contract above). No pre-state override
@@ -159,14 +187,30 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     });
   },
 
+  consumeTextCreationDefaults: (nodeId) => {
+    const pending = get().pendingTextCreationDefaults;
+    if (!pending || pending.nodeId !== nodeId) return undefined;
+    set({ pendingTextCreationDefaults: null });
+    return pending.value;
+  },
+
   exitEditing: () => {
+    // Sample while the PM view, cursor/range, and original page graph are
+    // still available. Exit is only a lifecycle boundary; resolution remains
+    // owned by the same central capture service as every live edit.
+    captureActiveTextCreationDefaults();
     const ctx = pendingCleanup;
     pendingCleanup = null;
 
     const doc = getCurrentDoc();
     // No active editing session OR no doc — just clear local state.
     if (!ctx || !doc) {
-      set({ nodeId: null, lastEntrySource: null, ...CLEAR_CURSOR });
+      set({
+        nodeId: null,
+        lastEntrySource: null,
+        pendingTextCreationDefaults: null,
+        ...CLEAR_CURSOR,
+      });
       return;
     }
 
@@ -182,7 +226,12 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     // y-prosemirror observer detaches before we mutate the fragment in
     // the microtask atomic below. Without this gap, the observer would
     // briefly see a half-removed fragment.
-    set({ nodeId: null, lastEntrySource: null, ...CLEAR_CURSOR });
+    set({
+      nodeId: null,
+      lastEntrySource: null,
+      pendingTextCreationDefaults: null,
+      ...CLEAR_CURSOR,
+    });
 
     queueMicrotask(() => {
       atomicWithPreSelectionSnapshot(doc, 'Exit editing', preState, () => {
@@ -195,14 +244,24 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
   },
 
   exitEditingSilently: () => {
+    captureActiveTextCreationDefaults();
     pendingCleanup = null;
     const doc = getCurrentDoc();
     doc?.setLocalEditingNodeIdSilently(null);
-    set({ nodeId: null, lastEntrySource: null, ...CLEAR_CURSOR });
+    set({
+      nodeId: null,
+      lastEntrySource: null,
+      pendingTextCreationDefaults: null,
+      ...CLEAR_CURSOR,
+    });
   },
 
   updateCursor: (cursorPos, selectionStart, selectionEnd) =>
-    set({ cursorPos, selectionStart, selectionEnd }),
+    set({
+      cursorPos,
+      selectionStart,
+      selectionEnd,
+    }),
 
   _setNodeIdFromYjs: (nodeId) => {
     // Short-circuit when state is already consistent — avoids spurious
@@ -217,12 +276,22 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     // forever.
     if (nodeId === null) {
       pendingCleanup = null;
-      set({ nodeId: null, lastEntrySource: null, ...CLEAR_CURSOR });
+      set({
+        nodeId: null,
+        lastEntrySource: null,
+        pendingTextCreationDefaults: null,
+        ...CLEAR_CURSOR,
+      });
     } else {
       const graph = useSceneStore.getState().graph;
       const doc = getCurrentDoc();
       pendingCleanup = graph && doc ? { nodeId, graph, doc } : null;
-      set({ nodeId, lastEntrySource: 'yjs', ...CLEAR_CURSOR });
+      set({
+        nodeId,
+        lastEntrySource: 'yjs',
+        pendingTextCreationDefaults: null,
+        ...CLEAR_CURSOR,
+      });
     }
   },
 }));

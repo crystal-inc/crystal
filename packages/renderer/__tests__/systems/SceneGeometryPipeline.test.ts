@@ -269,10 +269,7 @@ describe("SceneGeometryProjection pipeline", () => {
     });
     expect(result.patches.get(height.id)!.transform!.height).toBeGreaterThan(1);
     expect(result.patches.get(width.id)!.transform!.width).toBeGreaterThan(1);
-    expect(result.patches.get(width.id)?.transform?.height).toBeCloseTo(
-      19.2,
-      0,
-    );
+    expect(result.patches.get(width.id)?.transform?.height).toBe(20);
     expect(result.patches.has(fixed.id)).toBe(false);
   });
 

@@ -22,6 +22,7 @@ export type CreateNodeInit = Partial<Omit<NodeComponents, 'transform' | 'appeara
 
 export interface CreateNodeOptions {
   textCreationDefaults?: TextCreationDefaults;
+  textContent?: string;
 }
 
 export function createNode(
@@ -29,6 +30,9 @@ export function createNode(
   init?: CreateNodeInit,
   options: CreateNodeOptions = {},
 ): BaseNode {
+  if (options.textContent !== undefined && type !== 'text') {
+    throw new Error('Initial text content is only valid for text nodes');
+  }
   const transform = { ...DEFAULT_TRANSFORM, ...init?.transform };
   return {
     id: generateId(),

@@ -10,17 +10,28 @@
  */
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { cleanup } from '@testing-library/react';
 import * as Y from 'yjs';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
-import { TextSelection } from 'prosemirror-state';
+import {
+  AllSelection,
+  EditorState,
+  TextSelection,
+} from 'prosemirror-state';
 import { renderWithDoc } from '../_test-utils';
-import { textSchema } from '@repo/engine/nodes';
+import {
+  DEFAULT_TEXT_CREATION_DEFAULTS,
+  textSchema,
+  type TextCreationDefaults,
+} from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { useTextEditMode } from '@/features/text-editor/editMode';
 import { TextEditorOverlay } from '@/features/text-editor/TextEditorOverlay';
+import { shouldCaptureTextCreationDefaultsForTransaction } from '@/features/text-editor/EditorMount';
+import { TEXT_POINTER_SELECTION_CAPTURE_META } from '@/features/text-editor/selectionDecoration';
 
 function makeEmptyFragment(): Y.XmlFragment {
   const tempDoc = new Y.Doc();
@@ -130,6 +141,7 @@ beforeEach(() => {
     selectionStart: null,
     selectionEnd: null,
     lastEntrySource: null,
+    pendingTextCreationDefaults: null,
   });
   useSceneStore.setState({ graph: null } as never);
   // jsdom does not implement document.elementFromPoint, which PM's mousedown
@@ -141,6 +153,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  cleanup();
   useSceneStore.setState({ graph: null } as never);
   setCurrentLocalScene(null);
 });
@@ -168,6 +181,53 @@ describe('EditorMount — initial selection', () => {
     expect(editable.style.fontWeight).toBe('400');
     expect(editable.style.lineHeight).toBe('1.2');
     expect(editable.style.letterSpacing).toBe('0em');
+  });
+
+  it('mounts a newly created text editor from its one-shot creation snapshot', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedTextNode(doc);
+    const creationDefaults: TextCreationDefaults = {
+      ...DEFAULT_TEXT_CREATION_DEFAULTS,
+      fontFamily: 'Roboto',
+      fontWeight: 700,
+      fontSize: 30,
+      lineHeight: { unit: 'px', value: 24 },
+      letterSpacing: { unit: 'percent', value: 5 },
+      horizontalAlignment: 'right',
+      verticalAlignment: 'bottom',
+    };
+
+    useEditingStore
+      .getState()
+      .enterEditing(nodeId, creationDefaults);
+    const editable = await findProseMirror();
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    const storedMarks = new Map(
+      (view.state.storedMarks ?? []).map((mark) => [
+        mark.type.name,
+        mark.attrs.value,
+      ]),
+    );
+
+    expect(editable.style.fontFamily).toContain('Roboto');
+    expect(editable.style.fontSize).toBe('30px');
+    expect(editable.style.fontWeight).toBe('700');
+    expect(editable.style.lineHeight).toBe('24px');
+    expect(editable.style.letterSpacing).toBe('0.05em');
+    expect(storedMarks.get('fontFamily')).toBe('Roboto');
+    expect(storedMarks.get('fontWeight')).toBe(700);
+    expect(storedMarks.get('fontSize')).toBe(30);
+    expect(storedMarks.get('lineHeight')).toEqual({
+      unit: 'px',
+      value: 24,
+    });
+    expect(storedMarks.get('letterSpacing')).toEqual({
+      unit: 'percent',
+      value: 5,
+    });
+    expect(
+      useEditingStore.getState().pendingTextCreationDefaults,
+    ).toBeNull();
   });
 
   // Standard text-tool entry: double-click to edit selects the whole content so the next
@@ -206,7 +266,7 @@ describe('EditorMount — initial selection', () => {
   // empty-paragraph marker instead of a caret.
   //
   // The fix routes Yjs-driven re-mounts (undo restoring editing via the
-  // `_setNodeIdFromYjs` bridge) through `initialSelection: 'preserve'`,
+  // `_setNodeIdFromYjs` bridge) through `entrySource: 'yjs'`,
   // leaving PM's default selection in place so yUndoBridge can run.
   it('yjs-driven entry on non-empty doc → selection NOT clobbered to AllSelection', async () => {
     const { doc } = await renderWithDoc(<TextEditorOverlay />);
@@ -226,6 +286,23 @@ describe('EditorMount — initial selection', () => {
     expect(view.state.selection.empty).toBe(true);
     expect(from).toBe(to);
     expect(to).toBeLessThan(view.state.doc.content.size);
+  });
+
+  it('deferred editor focus does not steal focus claimed after mount', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedTextNode(doc, 'hello');
+    const externalInput = document.createElement('input');
+    document.body.appendChild(externalInput);
+
+    useEditingStore.getState().enterEditing(nodeId);
+    await findProseMirror();
+    externalInput.focus();
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+
+    expect(document.activeElement).toBe(externalInput);
+    externalInput.remove();
   });
 });
 
@@ -276,6 +353,103 @@ describe('EditorMount — whitespace mode matches canvas wrap behavior', () => {
 });
 
 describe('EditorMount — cursor + selection propagation', () => {
+  it('captures local transitions except transient phases of one pointer gesture', () => {
+    const state = EditorState.create({
+      schema: textSchema,
+      doc: textSchema.nodes.doc!.create(null, [
+        textSchema.nodes.paragraph!.create(
+          null,
+          textSchema.text('hello'),
+        ),
+      ]),
+    });
+
+    const selectionOnly = state.tr.setSelection(
+      TextSelection.create(state.doc, 1, 3),
+    );
+    const transientPointerSelection = state.tr
+      .setSelection(TextSelection.create(state.doc, 1, 3))
+      .setMeta(TEXT_POINTER_SELECTION_CAPTURE_META, 'transient');
+    const typing = state.tr.insertText('X');
+    const typingStyle = state.tr.setStoredMarks([
+      textSchema.marks.fontSize.create({
+        value: 30,
+        variableRef: null,
+      }),
+    ]);
+
+    expect(
+      shouldCaptureTextCreationDefaultsForTransaction(selectionOnly),
+    ).toBe(true);
+    expect(
+      shouldCaptureTextCreationDefaultsForTransaction(
+        transientPointerSelection,
+      ),
+    ).toBe(false);
+    expect(shouldCaptureTextCreationDefaultsForTransaction(typing)).toBe(
+      true,
+    );
+    expect(
+      shouldCaptureTextCreationDefaultsForTransaction(typingStyle),
+    ).toBe(true);
+  });
+
+  it('replacing a uniformly styled selection inherits that selection style', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedTextNode(doc, 'hello');
+    useEditingStore.getState().enterEditing(nodeId);
+    await findProseMirror();
+
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    const fontSize = textSchema.marks.fontSize.create({
+      value: 30,
+      variableRef: null,
+    });
+    view.dispatch(
+      view.state.tr.addMark(
+        view.state.selection.from,
+        view.state.selection.to,
+        fontSize,
+      ),
+    );
+    view.dispatch(view.state.tr.insertText('X'));
+
+    expect(view.state.doc.textContent).toBe('X');
+    expect(
+      view.state.doc.firstChild?.firstChild?.marks.find(
+        (mark) => mark.type.name === 'fontSize',
+      )?.attrs.value,
+    ).toBe(30);
+  });
+
+  it('deleting a uniformly styled full selection keeps its typing style', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedTextNode(doc, 'hello');
+    useEditingStore.getState().enterEditing(nodeId);
+    await findProseMirror();
+
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    const fontSize = textSchema.marks.fontSize.create({
+      value: 30,
+      variableRef: null,
+    });
+    view.dispatch(
+      view.state.tr.addMark(
+        view.state.selection.from,
+        view.state.selection.to,
+        fontSize,
+      ),
+    );
+    view.dispatch(view.state.tr.deleteSelection());
+
+    expect(view.state.doc.textContent).toBe('');
+    expect(
+      view.state.storedMarks?.find(
+        (mark) => mark.type.name === 'fontSize',
+      )?.attrs.value,
+    ).toBe(30);
+  });
+
   it('typing updates useEditingStore.cursorPos', async () => {
     const { doc, user } = await renderWithDoc(<TextEditorOverlay />);
     const nodeId = await seedTextNode(doc);
@@ -348,6 +522,30 @@ describe('EditorMount — engine-driven arrow navigation', () => {
     });
     target.dispatchEvent(event);
   }
+
+  it('ArrowLeft synchronously collapses a full selection at the first text position', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedTextNode(doc, 'hello');
+    useEditingStore.getState().enterEditing(nodeId);
+    const editable = await findProseMirror();
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    view.dispatch(
+      view.state.tr
+        .setSelection(new AllSelection(view.state.doc))
+        .setStoredMarks([
+          textSchema.marks.fontSize.create({
+            value: 16,
+            variableRef: null,
+          }),
+        ]),
+    );
+
+    dispatchKey(editable, 'ArrowLeft');
+
+    expect(view.state.selection.empty).toBe(true);
+    expect(view.state.selection.from).toBe(1);
+    expect(view.state.storedMarks).toBeNull();
+  });
 
   it('ArrowDown moves to next visible line at same inline position', async () => {
     const { doc } = await renderWithDoc(<TextEditorOverlay />);

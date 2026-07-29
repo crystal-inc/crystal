@@ -1,5 +1,6 @@
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import type { Mark, Node as PMNode } from 'prosemirror-model';
+import type { EditorState } from 'prosemirror-state';
 import {
   DEFAULT_TEXT_CREATION_DEFAULTS,
   textSchema,
@@ -51,6 +52,11 @@ export interface TextValueRead {
 export interface TextMarkSource {
   readonly value: unknown;
   readonly variableRef: string | null;
+}
+
+export interface ActiveTextValueSource {
+  readonly doc: PMNode;
+  readonly cursorMarks?: readonly Mark[];
 }
 
 const DEFAULT_LINE_HEIGHT = DEFAULT_TEXT_CREATION_DEFAULTS.lineHeight;
@@ -138,6 +144,24 @@ export function resolveTextMarksAt(
   } catch {
     return null;
   }
+}
+
+/**
+ * Effective run marks at a live PM cursor. The ordinary left-hand character
+ * wins, except at the beginning of a text block where the first character to
+ * the right wins. An empty document has no neighbouring run, so its explicit
+ * stored marks are the only meaningful typing style.
+ */
+export function resolveActiveTextEditorMarks(
+  state: EditorState,
+): readonly Mark[] {
+  const resolved = state.selection.$from;
+  if (state.storedMarks !== null) return state.storedMarks;
+  if (state.doc.textContent.length > 0) {
+    if (resolved.nodeBefore?.isText) return resolved.nodeBefore.marks;
+    if (resolved.nodeAfter?.isText) return resolved.nodeAfter.marks;
+  }
+  return resolved.marks();
 }
 
 function visitParagraph(
@@ -268,6 +292,7 @@ function fallbackRead(
 export function readTextNodeValues(
   node: BaseNode,
   mode: TextNodeReadMode,
+  activeSource?: ActiveTextValueSource,
 ): TextValueRead | null {
   const text = node.components.text;
   if (!text) return null;
@@ -286,12 +311,16 @@ export function readTextNodeValues(
   );
 
   let doc: PMNode;
-  try {
-    doc = textSchema.nodeFromJSON(
-      yXmlFragmentToProsemirrorJSON(text.doc),
-    );
-  } catch {
-    return fallback;
+  if (activeSource) {
+    doc = activeSource.doc;
+  } else {
+    try {
+      doc = textSchema.nodeFromJSON(
+        yXmlFragmentToProsemirrorJSON(text.doc),
+      );
+    } catch {
+      return fallback;
+    }
   }
 
   const textAligns: HorizontalAlign[] = [];
@@ -318,7 +347,7 @@ export function readTextNodeValues(
   const textDecorations: string[] = [];
   const textCases: string[] = [];
 
-  walkTextRuns(doc, mode, (marks) => {
+  const readMarks = (marks: readonly Mark[]) => {
     const sources = readTextMarkSources(marks);
     fontSizes.push(
       sourceValue(
@@ -352,7 +381,12 @@ export function readTextNodeValues(
       sourceValue(sources, 'textDecoration', 'none'),
     );
     textCases.push(sourceValue(sources, 'textCase', 'none'));
-  });
+  };
+  if (mode.kind === 'cursor' && activeSource?.cursorMarks) {
+    readMarks(activeSource.cursorMarks);
+  } else {
+    walkTextRuns(doc, mode, readMarks);
+  }
 
   return {
     exists: true,

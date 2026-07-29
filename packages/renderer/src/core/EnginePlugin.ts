@@ -6,6 +6,7 @@ import type { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import type { LocalScene } from '@repo/engine/scene';
 import type { LodFlags } from './lod';
 import type { InteractionTaskScope } from '../interactions/InteractionTaskScope';
+import type { TextCreationDefaults } from '@repo/engine/nodes';
 
 export interface Disposable {
   destroy(): void;
@@ -30,7 +31,10 @@ export interface EnginePlugin extends Disposable {
  * to a specific editing implementation.
  */
 export interface TextEditingShim {
-  enterEditing(nodeId: string): void;
+  enterEditing(
+    nodeId: string,
+    initialTextCreationDefaults?: TextCreationDefaults,
+  ): void;
   exitEditing(): void;
   destroy(): void;
 }

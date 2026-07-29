@@ -66,6 +66,7 @@ const DEFAULT_CORNER_SMOOTHING = {
 
 export interface NodeDefaultsOptions {
   textCreationDefaults?: TextCreationDefaults;
+  textContent?: string;
 }
 
 export function getNodeDefaults(
@@ -139,7 +140,12 @@ export function getNodeDefaults(
       // addNode, so the caller never needs to keep this temp doc alive.
       const tempDoc = new Y.Doc();
       const fragment = tempDoc.get('text-doc', Y.XmlFragment);
-      createInitialTextDoc(preset, fragment, options.textCreationDefaults);
+      createInitialTextDoc(
+        preset,
+        fragment,
+        options.textCreationDefaults,
+        options.textContent,
+      );
 
       return {
         fills: { fills: [] },

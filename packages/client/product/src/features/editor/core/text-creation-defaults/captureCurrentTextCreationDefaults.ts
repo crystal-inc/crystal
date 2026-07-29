@@ -1,0 +1,81 @@
+import type { BaseNode } from '@repo/engine/nodes';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { getActiveTextEditingContext } from '@/features/text-editor/activeContext';
+import {
+  captureTextCreationDefaults,
+} from './captureTextCreationDefaults';
+import type { TextCreationDefaultsResolution } from './resolveTextCreationDefaults';
+
+function isCurrentVariableResolvable(reference: string): boolean {
+  const store = getCurrentDoc()?.variableStore;
+  if (!store) return false;
+  try {
+    return store.resolve(reference).kind === 'Resolved';
+  } catch {
+    return false;
+  }
+}
+
+function currentNodes(nodeIds: Iterable<string>): readonly BaseNode[] {
+  const graph = useSceneStore.getState().graph;
+  if (!graph) return [];
+
+  const nodes: BaseNode[] = [];
+  for (const nodeId of nodeIds) {
+    const node = graph.getNode(nodeId);
+    if (node) nodes.push(node);
+  }
+  return nodes;
+}
+
+/**
+ * Capture a local canvas selection. Non-text nodes are ignored by the
+ * resolver; a selection with no text, mixed values, or an invalid variable
+ * binding therefore preserves the previous sticky snapshot.
+ */
+export function captureCanvasTextCreationDefaults(
+  nodeIds: Iterable<string>,
+): TextCreationDefaultsResolution {
+  return captureTextCreationDefaults({
+    nodes: currentNodes(nodeIds),
+    isVariableResolvable: isCurrentVariableResolvable,
+  });
+}
+
+/**
+ * Capture the live ProseMirror cursor/range. The active node id travels with
+ * the view so a page transition can sample the old source before the scene
+ * graph is repointed.
+ */
+export function captureActiveTextCreationDefaults(): TextCreationDefaultsResolution {
+  const context = getActiveTextEditingContext();
+  if (!context) return { status: 'not-text' };
+
+  return captureTextCreationDefaults({
+    nodes: currentNodes([context.nodeId]),
+    activeEditor: {
+      nodeId: context.nodeId,
+      state: context.view.state,
+    },
+    isVariableResolvable: isCurrentVariableResolvable,
+  });
+}
+
+/**
+ * Capture a product-owned text edit at the same atomic boundary that writes it.
+ * Range operations prefer the active ProseMirror selection; whole-node
+ * operations resolve the edited canvas nodes directly.
+ */
+export function captureEditedTextCreationDefaults(
+  nodeIds: readonly string[],
+  source: 'active-editor' | 'canvas',
+): TextCreationDefaultsResolution {
+  if (source === 'active-editor') {
+    const context = getActiveTextEditingContext();
+    if (context && nodeIds.includes(context.nodeId)) {
+      return captureActiveTextCreationDefaults();
+    }
+  }
+  return captureCanvasTextCreationDefaults(nodeIds);
+}

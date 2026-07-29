@@ -89,6 +89,7 @@ export class SceneGeometryProjection {
           read: patchedGeometryRead(read, patches),
           affectedIds,
           previousContainerSizes,
+          activeTextCreationDefaults: options.activeTextCreationDefaults,
         });
         patches = mergeDesiredGeometry(read, patches, desired);
         if (!geometryPlansEqual(beforeStage, patches))
@@ -154,9 +155,18 @@ export class SceneGeometrySystem implements EngineSystem {
     }
     const invalidatedIds =
       !dirty || dirty.nodes.has(ALL_SENTINEL) ? undefined : [...dirty.nodes];
+    const editingNodeId = this.context.state.getEditingState().nodeId;
     const result = this.projection.project(graphGeometryRead(graph), {
       invalidatedIds,
       previousContainerSizes: previousSizes,
+      ...(editingNodeId
+        ? {
+            activeTextCreationDefaults: {
+              nodeId: editingNodeId,
+              value: this.context.state.getTextCreationDefaults(),
+            },
+          }
+        : {}),
     });
     this.diagnostics = result.diagnostics;
 

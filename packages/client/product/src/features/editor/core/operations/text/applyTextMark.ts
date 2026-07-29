@@ -4,6 +4,7 @@ import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { editLabelFor } from '@/features/editor/core/constants/editLabels';
+import { captureEditedTextCreationDefaults } from '@/features/editor/core/text-creation-defaults/captureCurrentTextCreationDefaults';
 
 /**
  * Internal logic for applyTextMark — pure work, no atomic boundary.
@@ -39,5 +40,14 @@ export function _applyTextMark(input: ApplyTextMarkInput): OperationResult {
 export async function applyTextMark(input: ApplyTextMarkInput): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
-  return runWorkspaceAction(doc, editLabelFor(input.markName), () => _applyTextMark(input));
+  return runWorkspaceAction(doc, editLabelFor(input.markName), () => {
+    const result = _applyTextMark(input);
+    if (result.ok) {
+      captureEditedTextCreationDefaults(
+        input.nodeIds,
+        input.range === undefined ? 'canvas' : 'active-editor',
+      );
+    }
+    return result;
+  });
 }

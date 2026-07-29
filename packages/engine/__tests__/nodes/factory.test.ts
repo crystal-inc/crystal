@@ -113,6 +113,41 @@ describe('createNode', () => {
     expect(text.leadingTrim).toBe('none');
   });
 
+  it('creates initial plain text with explicit creation defaults', () => {
+    const node = createNode('text', undefined, {
+      textContent: 'Pasted',
+      textCreationDefaults: {
+        ...DEFAULT_TEXT_CREATION_DEFAULTS,
+        fontSize: 30,
+        fontWeight: 700,
+        horizontalAlignment: 'right',
+      },
+    });
+    const text = node.components.text;
+    if (!text) throw new Error('text component missing');
+    const paragraph = yXmlFragmentToProsemirrorJSON(text.doc).content[0];
+    expect(paragraph.attrs?.textAlign).toBe('right');
+    expect(paragraph.content[0].text).toBe('Pasted');
+    expect(paragraph.content[0].marks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'fontSize',
+          attrs: expect.objectContaining({ value: 30 }),
+        }),
+        expect.objectContaining({
+          type: 'fontWeight',
+          attrs: expect.objectContaining({ value: 700 }),
+        }),
+      ]),
+    );
+  });
+
+  it('rejects initial text content for non-text nodes', () => {
+    expect(() =>
+      createNode('rect', undefined, { textContent: 'invalid' }),
+    ).toThrow(/only valid for text nodes/);
+  });
+
   it('creates a line with points and strokes', () => {
     const node = createNode('line');
     expect(hasComponent(node, 'points')).toBe(true);

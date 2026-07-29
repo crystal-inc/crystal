@@ -47,7 +47,7 @@ async function setupLastInteracted(
   name: string,
   selectedIds: ReadonlyArray<string>,
 ): Promise<void> {
-  const row = screen.getByRole('button', { name });
+  const row = screen.getByRole('treeitem', { name });
   await user.click(row);
   act(() => {
     useSelectionStore.setState({ selectedIds: new Set(selectedIds) });

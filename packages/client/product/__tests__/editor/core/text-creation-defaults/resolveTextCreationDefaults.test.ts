@@ -169,6 +169,28 @@ describe('resolveTextCreationDefaults — active editor', () => {
     expect(expectResolved(result).fontSize).toBe(30);
   });
 
+  it('uses explicit stored typing marks before the neighbouring character', () => {
+    const node = textNode('text', [
+      {
+        runs: [styledRun('existing', { fontSize: 16 })],
+      },
+    ]);
+    const explicitTypingSize = textSchema.marks.fontSize.create({
+      value: 30,
+      variableRef: null,
+    });
+
+    const result = resolve({
+      nodes: [node],
+      activeEditor: {
+        nodeId: node.id,
+        state: editorState(node, 5, 5, [explicitTypingSize]),
+      },
+    });
+
+    expect(expectResolved(result).fontSize).toBe(30);
+  });
+
   it('uses the first character to the right at the first valid text position', () => {
     const node = textNode('text', [
       {

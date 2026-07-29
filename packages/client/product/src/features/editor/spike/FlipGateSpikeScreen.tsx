@@ -68,6 +68,7 @@ import {
   buildTextDocFragment,
   textFragmentToPmJson,
   hydrateTextFragment,
+  DEFAULT_TEXT_CREATION_DEFAULTS,
 } from '@repo/engine/nodes';
 import type { TextComponent } from '@repo/engine/nodes';
 import {
@@ -250,6 +251,7 @@ export function FlipGateSpikeScreen() {
       tryReleaseLock: () => {},
       setEditingPathId: () => {},
       getEditingState: () => ({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null }),
+      getTextCreationDefaults: () => DEFAULT_TEXT_CREATION_DEFAULTS,
       enterEditing: () => {},
       exitEditing: () => {},
       updateEditingCursor: () => {},

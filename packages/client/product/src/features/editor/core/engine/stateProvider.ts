@@ -18,6 +18,7 @@ import { getCurrentDoc } from './currentDoc';
 import { toggleAutoLayoutFromSelection } from '@/features/editor/core/operations/interactive/toggleAutoLayoutFromSelection';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
+import { textCreationDefaultsStore } from '@/features/editor/core/text-creation-defaults/textCreationDefaultsStore';
 
 import { cssToRgb24, cssToRgba32 } from '@repo/paint';
 
@@ -70,6 +71,7 @@ export function createStateProvider(): AppCanvasStateProvider {
         activeSubTool,
       };
     },
+    getTextCreationDefaults: () => textCreationDefaultsStore.getCurrent(),
 
     getTheme: () => {
       const { theme } = useAppThemeStore.getState();
@@ -253,8 +255,10 @@ export function createStateProvider(): AppCanvasStateProvider {
         selectionEnd: s.selectionEnd,
       };
     },
-    enterEditing: (nodeId: string) =>
-      useEditingStore.getState().enterEditing(nodeId),
+    enterEditing: (nodeId, initialTextCreationDefaults) =>
+      useEditingStore
+        .getState()
+        .enterEditing(nodeId, initialTextCreationDefaults),
     exitEditing: () => useEditingStore.getState().exitEditing(),
     updateEditingCursor: (
       pos: number,

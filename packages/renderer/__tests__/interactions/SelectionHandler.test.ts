@@ -16,7 +16,10 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { createNode } from '@repo/engine/nodes';
+import {
+  createNode,
+  DEFAULT_TEXT_CREATION_DEFAULTS,
+} from '@repo/engine/nodes';
 import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../../src/types';
@@ -42,6 +45,7 @@ function makeProvider(graph: SceneGraph, selectedIds: Set<string>) {
       canvasColor: '#fff',
     }),
     getEditingPathId: () => null,
+    getTextCreationDefaults: () => DEFAULT_TEXT_CREATION_DEFAULTS,
     getPages: () => [{ id: 'page-1', name: 'Page 1' }],
     getActivePageId: () => 'page-1',
     getLocks: () => ({ isEscapeLocked: () => false, isEnterLocked: () => false }),

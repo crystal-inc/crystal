@@ -144,36 +144,53 @@ function resolveEditingLayout(
  * map a screen-space pointer position back to node-local coordinates we
  * need:
  *
- *   1. The screen-space position of the node's local (0, 0) — that's
- *      `worldToScreen(worldTransform.{x,y}, viewport)`.
+ *   1. The screen-space position of the node's local (0, 0), recovered from
+ *      the transformed host AABB plus the known scale/rotation.
  *   2. The inverse rotation matrix (engine rotation is degrees, CW).
  *   3. The inverse viewport scale (uniform).
  *
- * Replaces the previous AABB-based inversion that read
- * `host.getBoundingClientRect()` — `getBoundingClientRect` returns the
- * AABB of the *rotated* element, so its `.left/.top/.width` don't
- * correspond to the rotated rect's local-origin screen position or width
- * once rotation is non-zero. Clicking on a 45°-rotated text node landed
- * the caret at the wrong PM position because the helper inverted using
- * AABB geometry instead of the actual transform.
- *
- * Reads viewport + scene graph imperatively. Safe to call from pointer
- * handlers (runs outside React render — no subscription concern).
+ * PointerEvent.clientX/Y are window-relative, while viewport x/y are relative
+ * to the canvas wrapper. Reading the real host AABB includes the editor-shell
+ * offset introduced by side panels. For rotated nodes the AABB's minimum
+ * transformed corner is subtracted analytically, so `.left/.top` are never
+ * mistaken for the rotated node's local origin.
  *
  * Throws when the scene graph isn't bootstrapped yet (`requireGraph`)
  * or when the node has been removed from under us — callers wrap in
  * try/catch and fall back to `return false` so PM defaults run.
  */
-function buildScreenToLocal(nodeId: string): ScreenToLocal {
+function buildScreenToLocal(
+  nodeId: string,
+  host: HTMLElement,
+): ScreenToLocal {
   const viewport = useViewportStore.getState();
-  const worldTransform = getWorldTransform(requireGraph(), nodeId);
-  const originX = worldTransform.x * viewport.scale + viewport.x;
-  const originY = worldTransform.y * viewport.scale + viewport.y;
+  const graph = requireGraph();
+  const node = graph.getNode(nodeId);
+  if (!node) throw new Error(`Missing text node ${nodeId}`);
+  const worldTransform = getWorldTransform(graph, nodeId);
   const rad = -((worldTransform.rotation || 0) * Math.PI) / 180;
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
   const safeScale =
     viewport.scale > 0 && Number.isFinite(viewport.scale) ? viewport.scale : 1;
+  const forwardRad = -rad;
+  const forwardCos = Math.cos(forwardRad);
+  const forwardSin = Math.sin(forwardRad);
+  const { width, height } = node.components.transform;
+  const transformedCorners = [
+    { x: 0, y: 0 },
+    { x: width, y: 0 },
+    { x: 0, y: height },
+    { x: width, y: height },
+  ].map(({ x, y }) => ({
+    x: safeScale * (forwardCos * x - forwardSin * y),
+    y: safeScale * (forwardSin * x + forwardCos * y),
+  }));
+  const minX = Math.min(...transformedCorners.map((corner) => corner.x));
+  const minY = Math.min(...transformedCorners.map((corner) => corner.y));
+  const hostRect = host.getBoundingClientRect();
+  const originX = hostRect.left - minX;
+  const originY = hostRect.top - minY;
   return (screenX: number, screenY: number) => {
     const dx = (screenX - originX) / safeScale;
     const dy = (screenY - originY) / safeScale;
@@ -198,6 +215,9 @@ const key = new PluginKey('glaze-selection-overlay');
  * view. We stash the instance through a per-EditorView WeakMap.
  */
 const VIEW_INSTANCES = new WeakMap<EditorView, SelectionDecorationView>();
+export const TEXT_POINTER_SELECTION_CAPTURE_META =
+  'glazeTextPointerSelectionCapture';
+type TextPointerSelectionCapturePhase = 'transient' | 'final';
 
 export function selectionDecorationPlugin(
   ctx: SelectionDecorationPluginContext,
@@ -217,22 +237,6 @@ export function selectionDecorationPlugin(
           if (event.button !== 0 || !event.isPrimary) return false;
           // Never interrupt an IME composition.
           if (view.composing) return false;
-          // On Chromium, `pointerdown` fires BEFORE the compatibility
-          // `mousedown`, so PM's click-counter (`view.input.lastClick.type`)
-          // still holds the PREVIOUS click's classification when our handler
-          // runs. PM updates it to `'doubleClick'` / `'tripleClick'` on the
-          // NEXT mousedown, and `handleDoubleClick` / `handleTripleClick`
-          // (registered below) own those gestures. Our pointerdown's
-          // single-position dispatch is intentionally a no-op when the prior
-          // click was a doubleClick (i.e. this is the third click in a
-          // triple-click sequence) — letting it through would collapse the
-          // expansion PM is about to compute on the upcoming mousedown.
-          const lastClickType = (
-            view as unknown as { input?: { lastClick?: { type?: string } } }
-          ).input?.lastClick?.type;
-          if (lastClickType === 'doubleClick') {
-            return false;
-          }
 
           const node = ctx.getNode();
           const nodeId = ctx.getNodeId();
@@ -244,9 +248,39 @@ export function selectionDecorationPlugin(
           const instance = VIEW_INSTANCES.get(view);
           if (instance === undefined) return false;
 
+          // This plugin owns pointer selection end-to-end. Preventing the
+          // compatibility mouse sequence keeps ProseMirror's DOM geometry
+          // from replacing the engine-derived result on mouseup. PointerEvent
+          // inherits UIEvent.detail, so double/triple-click expansion can use
+          // the browser's click count without reaching into PM's private
+          // click-tracker state.
+          event.preventDefault();
+          if (event.detail === 2) {
+            const handled = expandAndDispatch(
+              view,
+              ctx,
+              event,
+              expandSelectionToWord,
+              'final',
+            );
+            if (handled) view.focus();
+            return handled;
+          }
+          if (event.detail >= 3) {
+            const handled = expandAndDispatch(
+              view,
+              ctx,
+              event,
+              expandSelectionToParagraph,
+              'final',
+            );
+            if (handled) view.focus();
+            return handled;
+          }
+
           let screenToLocal: ScreenToLocal;
           try {
-            screenToLocal = buildScreenToLocal(nodeId);
+            screenToLocal = buildScreenToLocal(nodeId, host);
           } catch {
             // Scene graph not yet bootstrapped, or node removed during a
             // teardown race. Bail out — PM's defaults will run.
@@ -267,11 +301,16 @@ export function selectionDecorationPlugin(
           view.dispatch(
             view.state.tr.setSelection(
               TextSelection.create(view.state.doc, anchor),
-            ),
+            ).setMeta(TEXT_POINTER_SELECTION_CAPTURE_META, 'transient'),
           );
+          view.focus();
 
           const pointerId = event.pointerId;
-          const onMove = (ev: PointerEvent): void => {
+          let head = anchor;
+          const updateHead = (
+            ev: PointerEvent,
+            phase: TextPointerSelectionCapturePhase,
+          ): void => {
             if (ev.pointerId !== pointerId) return;
             if (view.composing) return;
             const liveNode = ctx.getNode();
@@ -282,7 +321,7 @@ export function selectionDecorationPlugin(
             // mid-drag, so a cached callback would drift.
             let liveScreenToLocal: ScreenToLocal;
             try {
-              liveScreenToLocal = buildScreenToLocal(liveNodeId);
+              liveScreenToLocal = buildScreenToLocal(liveNodeId, host);
             } catch {
               return;
             }
@@ -292,7 +331,7 @@ export function selectionDecorationPlugin(
               liveNode.components.text,
               liveNode.components.transform,
             );
-            const head = screenPosToPMPos({
+            head = screenPosToPMPos({
               screenX: ev.clientX,
               screenY: ev.clientY,
               layout: liveLayout,
@@ -302,10 +341,18 @@ export function selectionDecorationPlugin(
             view.dispatch(
               view.state.tr.setSelection(
                 TextSelection.create(view.state.doc, anchor, head),
-              ),
+              ).setMeta(TEXT_POINTER_SELECTION_CAPTURE_META, phase),
             );
           };
+          const onMove = (ev: PointerEvent): void => {
+            updateHead(ev, 'transient');
+          };
           const onUp = (ev: PointerEvent): void => {
+            if (ev.pointerId !== pointerId) return;
+            updateHead(ev, 'final');
+            cleanup();
+          };
+          const onCancel = (ev: PointerEvent): void => {
             if (ev.pointerId !== pointerId) return;
             cleanup();
           };
@@ -317,7 +364,7 @@ export function selectionDecorationPlugin(
             }
             host.removeEventListener('pointermove', onMove);
             host.removeEventListener('pointerup', onUp);
-            host.removeEventListener('pointercancel', onUp);
+            host.removeEventListener('pointercancel', onCancel);
             instance.unregisterPointer(pointerId);
           };
           try {
@@ -327,22 +374,9 @@ export function selectionDecorationPlugin(
           }
           host.addEventListener('pointermove', onMove);
           host.addEventListener('pointerup', onUp);
-          host.addEventListener('pointercancel', onUp);
+          host.addEventListener('pointercancel', onCancel);
           instance.registerPointer(pointerId, cleanup);
 
-          // NOTE: we intentionally do NOT call `event.preventDefault()` here.
-          // On Chromium, preventDefault on a `pointerdown` suppresses the
-          // compatibility `mousedown` event — which is what PM listens to for
-          // its click-counter (single → double → triple). Suppressing it
-          // breaks `handleDoubleClick` / `handleTripleClick`.
-          //
-          // Instead we let mousedown propagate to PM's handler. PM dispatches
-          // its own selection on mouseup, but our engine-derived selection
-          // dispatched two lines above wins because we update again from
-          // `pointermove` if any, and because PM's MouseDown only finalizes
-          // on the up-event when the click was a singleClick. The race is
-          // benign: in pure-click cases the two selections agree (engine
-          // helper and PM both round to the same glyph boundary).
           return true;
         },
       },
@@ -370,6 +404,7 @@ function expandAndDispatch(
   ctx: SelectionDecorationPluginContext,
   event: MouseEvent,
   expand: (opts: { pmPos: number; layout: LayoutResult }) => { from: number; to: number },
+  capturePhase?: TextPointerSelectionCapturePhase,
 ): boolean {
   const node = ctx.getNode();
   const nodeId = ctx.getNodeId();
@@ -379,7 +414,7 @@ function expandAndDispatch(
 
   let screenToLocal: ScreenToLocal;
   try {
-    screenToLocal = buildScreenToLocal(nodeId);
+    screenToLocal = buildScreenToLocal(nodeId, host);
   } catch {
     return false;
   }
@@ -395,9 +430,13 @@ function expandAndDispatch(
     containerInlineSize: transform.width,
   });
   const range = expand({ pmPos, layout });
-  view.dispatch(
-    view.state.tr.setSelection(TextSelection.create(view.state.doc, range.from, range.to)),
+  const transaction = view.state.tr.setSelection(
+    TextSelection.create(view.state.doc, range.from, range.to),
   );
+  if (capturePhase !== undefined) {
+    transaction.setMeta(TEXT_POINTER_SELECTION_CAPTURE_META, capturePhase);
+  }
+  view.dispatch(transaction);
   return true;
 }
 

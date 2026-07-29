@@ -75,7 +75,8 @@ export function buildEngineContext(deps: BuildEngineContextDeps): SharedEngineCo
   const spatialIndex = new SpatialIndex();
   const localScene = new LocalScene(state.getGraph());
   const textEditing: TextEditingShim = {
-    enterEditing: (nodeId: string) => state.enterEditing(nodeId),
+    enterEditing: (nodeId, initialTextCreationDefaults) =>
+      state.enterEditing(nodeId, initialTextCreationDefaults),
     exitEditing: () => state.exitEditing(),
     destroy: () => {},
   };
