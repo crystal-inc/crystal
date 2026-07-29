@@ -2,6 +2,7 @@ export const NATIVE_RUNTIME_PROTOCOL_VERSION = 1;
 
 export type NativeRuntimeAckCommand =
   | "reload_main_webview"
+  | "activate_accessible_control"
   | "set_session_storage_item"
   | "remove_session_storage_item";
 
@@ -47,6 +48,26 @@ export interface NativeSessionStorageItemRequest
 export interface NativeSessionStorageFaultRequest {
   readonly read: boolean;
   readonly write: boolean;
+}
+
+export interface NativeAccessibleTextInputMutation {
+  readonly name: string;
+  readonly value: string;
+}
+
+export interface NativeAccessibleControlNameRequest {
+  readonly controlName: string;
+}
+
+export interface NativeAccessibleControlActivationRequest {
+  readonly controlName: string;
+  readonly textInput: NativeAccessibleTextInputMutation | null;
+}
+
+export interface NativeAccessibleControlValue
+  extends NativeRuntimeSuccess<"read_accessible_control_value"> {
+  readonly controlName: string;
+  readonly value: string;
 }
 
 type UnknownRecord = Readonly<Record<string, unknown>>;
@@ -228,5 +249,65 @@ export function parseNativeSessionStorageFaultRequest(
   return {
     read: boolean(candidate.read, `${path}.read`),
     write: boolean(candidate.write, `${path}.write`),
+  };
+}
+
+export function parseNativeAccessibleControlActivationRequest(
+  value: unknown,
+): NativeAccessibleControlActivationRequest {
+  const path = "accessible_control_activation_request";
+  const candidate = record(value, path);
+  exactKeys(candidate, path, ["controlName", "textInput"]);
+  const controlName = nonBlankString(
+    candidate.controlName,
+    `${path}.controlName`,
+  );
+  if (candidate.textInput === null) {
+    return { controlName, textInput: null };
+  }
+  const textInput = record(candidate.textInput, `${path}.textInput`);
+  exactKeys(textInput, `${path}.textInput`, ["name", "value"]);
+  return {
+    controlName,
+    textInput: {
+      name: nonBlankString(textInput.name, `${path}.textInput.name`),
+      value: rawString(textInput.value, `${path}.textInput.value`),
+    },
+  };
+}
+
+export function parseNativeAccessibleControlNameRequest(
+  value: unknown,
+): NativeAccessibleControlNameRequest {
+  const path = "accessible_control_name_request";
+  const candidate = record(value, path);
+  exactKeys(candidate, path, ["controlName"]);
+  return {
+    controlName: nonBlankString(
+      candidate.controlName,
+      `${path}.controlName`,
+    ),
+  };
+}
+
+export function parseNativeAccessibleControlValue(
+  value: unknown,
+): NativeAccessibleControlValue {
+  const path = "read_accessible_control_value";
+  const candidate = record(value, path);
+  exactKeys(candidate, path, [
+    "status",
+    "protocolVersion",
+    "command",
+    "controlName",
+    "value",
+  ]);
+  return {
+    ...successBase(candidate, path, "read_accessible_control_value"),
+    controlName: nonBlankString(
+      candidate.controlName,
+      `${path}.controlName`,
+    ),
+    value: rawString(candidate.value, `${path}.value`),
   };
 }

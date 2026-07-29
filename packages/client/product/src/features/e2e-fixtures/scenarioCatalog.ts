@@ -190,13 +190,17 @@ function fixtureId(name: string): string {
 }
 
 function fixtureTransform(index: number) {
-  const column = index % 4;
-  const row = Math.floor(index / 4);
+  // Keep every ordinary source inside the unobscured canvas at the default
+  // E2E viewport. Three compact columns avoid placing the fourth source under
+  // the inspector, while compact rows keep the final sources above the
+  // floating toolbar and reachable by the same real canvas pointer path.
+  const column = index % 3;
+  const row = Math.floor(index / 3);
   return {
-    x: 80 + column * 280,
-    y: 80 + row * 140,
-    width: 220,
-    height: 72,
+    x: 40 + column * 230,
+    y: 40 + row * 80,
+    width: 190,
+    height: 64,
   };
 }
 
@@ -225,6 +229,7 @@ function addTextFixture(
       },
       text: {
         ...baseText,
+        autoResize: "fixed",
         ...fixture.textComponent,
         verticalAlign: defaults.verticalAlignment,
         doc: buildTextDocFragment(
@@ -437,7 +442,10 @@ function buildTextDefaultsScenario(context: E2EScenarioBuildContext): void {
   const componentVariantId = "e2e-text-component-variant";
   const componentSet = {
     ...createNode("frame", {
-      transform: { x: 80, y: 820, width: 220, height: 100 },
+      // Component sets continuously fit their variants with 20 world units of
+      // padding. Seed the already-canonical geometry so fixture validation
+      // observes the same scene before and after renderer settlement.
+      transform: { x: 60, y: 800, width: 260, height: 140 },
       component: { isComponent: true },
       componentSet: { defaultVariantId: componentVariantId },
     }),
@@ -447,7 +455,7 @@ function buildTextDefaultsScenario(context: E2EScenarioBuildContext): void {
   graph.addNode(componentSet);
   const componentVariant = {
     ...createNode("frame", {
-      transform: { x: 0, y: 0, width: 220, height: 100 },
+      transform: { x: 20, y: 20, width: 220, height: 100 },
       component: { isComponent: true },
     }),
     id: componentVariantId,

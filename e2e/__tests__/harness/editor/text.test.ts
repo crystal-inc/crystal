@@ -4,9 +4,16 @@ import test from "node:test";
 import { _setGlobal } from "@wdio/globals";
 
 import { createTextEditor } from "../../../harness/editor/text.ts";
+import type { BoundsDragOptions } from "../../../harness/core/input/input.ts";
 import type { Keyboard } from "../../../harness/core/input/keyboard.ts";
-import { WEB_CHROMIUM_PROFILE } from "../../../harness/core/runtime/automationProfile.ts";
-import { WEB_TARGET } from "../../../harness/core/runtime/target.ts";
+import {
+  MACOS_MAC2_PROFILE,
+  WEB_CHROMIUM_PROFILE,
+} from "../../../harness/core/runtime/automationProfile.ts";
+import {
+  MACOS_TARGET,
+  WEB_TARGET,
+} from "../../../harness/core/runtime/target.ts";
 
 function recordingKeyboard(): {
   readonly keyboard: Keyboard;
@@ -26,6 +33,13 @@ function recordingKeyboard(): {
   };
 }
 
+function textInput(keyboard: Keyboard) {
+  return {
+    keyboard,
+    async dragBounds() {},
+  };
+}
+
 test("active text access waits for the real editor before typing", async () => {
   let lookup = 0;
   const selectors: string[] = [];
@@ -35,7 +49,16 @@ test("active text access waits for the real editor before typing", async () => {
       async $$(selector: string) {
         selectors.push(selector);
         lookup += 1;
-        return lookup === 1 ? [] : [{ elementId: "text-editor" }];
+        return lookup === 1
+          ? []
+          : [
+              {
+                elementId: "text-editor",
+                async isFocused() {
+                  return true;
+                },
+              },
+            ];
       },
       async waitUntil(condition: () => Promise<boolean>) {
         for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -50,7 +73,7 @@ test("active text access waits for the real editor before typing", async () => {
   const text = createTextEditor(
     WEB_TARGET,
     WEB_CHROMIUM_PROFILE,
-    keyboard,
+    textInput(keyboard),
   );
 
   await text.waitForActive();
@@ -62,6 +85,43 @@ test("active text access waits for the real editor before typing", async () => {
     "aria/Text editor",
     "aria/Text editor",
   ]);
+});
+
+test("active text access waits for the editor to own keyboard focus", async () => {
+  let focusReads = 0;
+  _setGlobal(
+    "browser",
+    {
+      async $$() {
+        return [
+          {
+            elementId: "text-editor",
+            async isFocused() {
+              focusReads += 1;
+              return focusReads >= 2;
+            },
+          },
+        ];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          if (await condition()) return true;
+        }
+        throw new Error("fake timeout");
+      },
+    },
+    false,
+  );
+  const { keyboard } = recordingKeyboard();
+  const text = createTextEditor(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    textInput(keyboard),
+  );
+
+  await text.waitForActive();
+
+  assert.equal(focusReads, 2);
 });
 
 test("text typing rejects an empty payload before touching the driver", async () => {
@@ -78,8 +138,162 @@ test("text typing rejects an empty payload before touching the driver", async ()
   const text = createTextEditor(
     WEB_TARGET,
     WEB_CHROMIUM_PROFILE,
-    keyboard,
+    textInput(keyboard),
   );
 
   await assert.rejects(text.type(""), /non-empty/i);
+});
+
+test("text cursor and range operations compile to deterministic keyboard movement", async () => {
+  _setGlobal(
+    "browser",
+    {
+      async $$() {
+        return [
+          {
+            elementId: "text-editor",
+            async isFocused() {
+              return true;
+            },
+          },
+        ];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+  const { calls, keyboard } = recordingKeyboard();
+  const text = createTextEditor(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    textInput(keyboard),
+  );
+
+  await text.placeCursor(3);
+  await text.selectRange(3, 0);
+  await text.moveCursor("down", 2);
+  await text.selectAll();
+  await text.deleteSelection();
+
+  assert.deepEqual(calls, [
+    "press:Meta+a",
+    "press:ArrowLeft",
+    "press:ArrowRight",
+    "press:ArrowRight",
+    "press:ArrowRight",
+    "press:Meta+a",
+    "press:ArrowLeft",
+    "press:ArrowRight",
+    "press:ArrowRight",
+    "press:ArrowRight",
+    "press:Shift+ArrowLeft",
+    "press:Shift+ArrowLeft",
+    "press:Shift+ArrowLeft",
+    "press:ArrowDown",
+    "press:ArrowDown",
+    "press:Meta+a",
+    "press:Backspace",
+  ]);
+});
+
+test("text pointer selection uses the active editor's rendered bounds", async () => {
+  const element = {
+    elementId: "text-editor",
+    async isFocused() {
+      return true;
+    },
+    async execute() {
+      return JSON.stringify({ x: 10, y: 20, width: 300, height: 40 });
+    },
+  };
+  _setGlobal(
+    "browser",
+    {
+      async $$() {
+        return [element];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+  const { keyboard } = recordingKeyboard();
+  const drags: BoundsDragOptions[] = [];
+  const text = createTextEditor(WEB_TARGET, WEB_CHROMIUM_PROFILE, {
+    keyboard,
+    async dragBounds(options) {
+      drags.push(options);
+    },
+  });
+
+  await text.dragSelect({ x: 0.9, y: 0.5 }, { x: 0.1, y: 0.5 });
+
+  assert.deepEqual(drags, [
+    {
+      bounds: { x: 10, y: 20, width: 300, height: 40 },
+      from: { x: 0.9, y: 0.5 },
+      to: { x: 0.1, y: 0.5 },
+    },
+  ]);
+});
+
+test("text cursor operations reject invalid counts before touching the driver", async () => {
+  _setGlobal(
+    "browser",
+    {
+      async $$() {
+        throw new Error("driver must not be touched");
+      },
+    },
+    false,
+  );
+  const { keyboard } = recordingKeyboard();
+  const text = createTextEditor(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    textInput(keyboard),
+  );
+
+  await assert.rejects(text.placeCursor(-1), /non-negative integer/i);
+  await assert.rejects(text.selectRange(0, 1.5), /non-negative integer/i);
+  await assert.rejects(text.moveCursor("left", 0), /positive integer/i);
+});
+
+test("Mac2 strips exactly one structural trailing newline from active editor values", async () => {
+  let value = "PASTED\n";
+  _setGlobal(
+    "browser",
+    {
+      async $$() {
+        return [
+          {
+            async getAttribute(name: string) {
+              assert.equal(name, "value");
+              return value;
+            },
+          },
+        ];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+  const { keyboard } = recordingKeyboard();
+  const text = createTextEditor(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    textInput(keyboard),
+  );
+
+  assert.equal(await text.content(), "PASTED");
+  value = "PASTED\n\n";
+  assert.equal(await text.content(), "PASTED\n");
 });

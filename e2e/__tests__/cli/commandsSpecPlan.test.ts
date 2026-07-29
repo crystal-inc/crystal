@@ -73,7 +73,7 @@ test("web smoke becomes one exact Frame-only internal plan", () => {
   );
 });
 
-test("the non-empty macOS runner receives its exact partition", () => {
+test("each non-empty macOS runner receives its exact owned partition", () => {
   const options: E2ECliOptions = {
     target: "macos",
     selection: { kind: "suites", names: ["full"] },
@@ -88,7 +88,7 @@ test("the non-empty macOS runner receives its exact partition", () => {
     profileSelection: { mode: "auto" },
   });
 
-  assert.equal(plan.runners.length, 1);
+  assert.equal(plan.runners.length, 2);
   for (const runner of plan.runners) {
     const partition = executionPlan.partitions.find(
       ({ profile }) => runner.label === `Run ${profile.id}`,

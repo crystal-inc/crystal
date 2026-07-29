@@ -35,6 +35,7 @@ import {
 interface FakeElement {
   readonly name: string;
   readonly elementId: string;
+  scrollIntoView(options: unknown): Promise<void>;
   execute?(script: unknown): Promise<string>;
   getAttribute?(name: string): Promise<string | null>;
   getProperty?(name: string): Promise<unknown>;
@@ -89,6 +90,7 @@ function installScenarioBrowser(
     return {
       name,
       elementId: name,
+      async scrollIntoView() {},
       async execute() {
         return JSON.stringify(rects.get(name));
       },
@@ -328,6 +330,38 @@ function installScenarioBrowser(
           },
           nativeDispatchLog: [],
         };
+      },
+      async glazeActivateAccessibleControl(request: {
+        readonly controlName: string;
+        readonly textInput: Readonly<{
+          name: string;
+          value: string;
+        }> | null;
+      }) {
+        const expectedControlName =
+          pendingSessionStorage === "preserve"
+            ? "Prepare E2E scenario preserving session storage: text-defaults"
+            : `Prepare E2E scenario: ${pendingScenario}`;
+        assert.equal(request.controlName, expectedControlName);
+        if (request.textInput !== null) {
+          assert.equal(
+            request.textInput.name,
+            "E2E viewport precondition",
+          );
+          const parsed = JSON.parse(request.textInput.value) as {
+            x: number;
+            y: number;
+            scale: number;
+          };
+          pendingViewport = { ...parsed };
+          viewportWrites.push({ ...parsed });
+        }
+        performClickAt(750);
+        return {
+          status: "success",
+          protocolVersion: 1,
+          command: "activate_accessible_control",
+        } as const;
       },
       async $$(selector: string) {
         selectors.push(selector);

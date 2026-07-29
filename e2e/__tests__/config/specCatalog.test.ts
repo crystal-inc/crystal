@@ -51,6 +51,22 @@ test("native pointer gates declare their automation profile explicitly", () => {
   );
 });
 
+test("the text creation domain uses Chromium on web and Mac2 on macOS", () => {
+  const spec = "specs/editor/creation/text/text-creation.e2e.ts";
+  assert.deepEqual(automationProfilesForSpec(spec), [
+    "web-chromium",
+    "macos-mac2",
+  ]);
+  assert.equal(
+    isSpecProfileEligible(MACOS_TARGET, MACOS_EMBEDDED_PROFILE, spec),
+    false,
+  );
+  assert.equal(
+    isSpecProfileEligible(MACOS_TARGET, MACOS_MAC2_PROFILE, spec),
+    true,
+  );
+});
+
 test("requirementsForSpec combines primary and spec eligibility metadata", () => {
   assert.deepEqual(
     requirementsForSpec("specs/editor/creation/create-frame.e2e.ts"),
@@ -66,7 +82,7 @@ test("discoverSpecs recursively discovers normalized specs paths under E2E_SPECS
   const editorSpecs = discoverSpecs(join(E2E_SPECS_DIR, "editor"));
 
   assert.ok(editorSpecs.includes("specs/editor/creation/create-frame.e2e.ts"));
-  assert.equal(editorSpecs.length, 11);
+  assert.equal(editorSpecs.length, 23);
   assert.ok(editorSpecs.every((spec) => spec.startsWith("specs/editor/")));
   assert.deepEqual(editorSpecs, [...editorSpecs].sort());
 });

@@ -52,6 +52,8 @@ const TOOL_SELECTIONS = {
   image: { menu: "Shapes", item: "Image" },
 } satisfies Record<CreationTool, ToolSelection>;
 
+const EDITOR_TOOLBAR_NAME = "Editor tools";
+
 export interface CreationActions {
   selectTool(tool: CreationTool): Promise<void>;
   setPanels(state: "open" | "closed"): Promise<void>;
@@ -189,11 +191,17 @@ export function createCreationActions(
         await selectMenuTool(target, automationProfile, input, selection);
         return;
       }
+      const toolbar = await waitForUniqueByAccessibleName(
+        target,
+        automationProfile,
+        EDITOR_TOOLBAR_NAME,
+      );
       await input.clickControl(
-        await waitForUniqueByAccessibleName(
+        await findUniqueByAccessibleName(
           target,
           automationProfile,
           selection.control,
+          toolbar,
         ),
       );
     },

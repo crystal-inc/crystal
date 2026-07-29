@@ -22,6 +22,7 @@ import {
   type E2ESessionStorageMode,
   type E2EViewportPrecondition,
 } from "./scenario.ts";
+import { requireNativeRuntimeCommand } from "../../../services/nativeRuntime/runtimeCommands.ts";
 
 export const RESET_STATUS_NAME = "E2E reset status";
 export const VIEWPORT_PRECONDITION_NAME = "E2E viewport precondition";
@@ -232,9 +233,26 @@ async function applyScenarioRequest(
   automationProfile: Readonly<AutomationProfile>,
   input: Input,
   control: WebdriverIO.Element,
+  controlName: string,
   viewport: E2EViewportPrecondition,
   hasViewportOverride: boolean,
 ): Promise<void> {
+  if (automationProfile.id === "macos-mac2") {
+    requireNativeRuntimeCommand(
+      browser,
+      "glazeActivateAccessibleControl",
+    );
+    await browser.glazeActivateAccessibleControl({
+      controlName,
+      textInput: hasViewportOverride
+        ? {
+            name: VIEWPORT_PRECONDITION_NAME,
+            value: JSON.stringify(viewport),
+          }
+        : null,
+    });
+    return;
+  }
   if (accessibilityAdapterKey(target, automationProfile) === "web-aria") {
     if (hasViewportOverride) {
       const viewportControl = await waitForUniqueByAccessibleName(
@@ -307,6 +325,7 @@ export async function runCheapScenarioReset(
     automationProfile,
     input,
     control,
+    prepareScenarioLabel(scenario, sessionStorage),
     viewport,
     options.viewport !== undefined,
   );

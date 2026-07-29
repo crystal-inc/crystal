@@ -109,7 +109,13 @@ type CommonWheel = AssertTrue<
 type HarnessKeys = AssertTrue<
   Exact<
     keyof Harness,
-    "app" | "automationProfile" | "editor" | "input" | "target" | "execution"
+    | "app"
+    | "automationProfile"
+    | "clipboard"
+    | "editor"
+    | "input"
+    | "target"
+    | "execution"
   >
 >;
 type HarnessInput = AssertTrue<Exact<Harness["input"], Input>>;
@@ -120,6 +126,8 @@ type EditorKeys = AssertTrue<
     | "node"
     | "handle"
     | "property"
+    | "selectLayerPath"
+    | "selectPage"
     | "selectedNames"
     | "waitForSelectedNames"
     | "position"
@@ -135,6 +143,21 @@ type CanvasSurface = AssertTrue<Exact<EditorHarness["canvas"], CanvasHarness>>;
 type TextSurface = AssertTrue<
   Exact<EditorHarness["text"], TextEditorHarness>
 >;
+type TextKeys = AssertTrue<
+  Exact<
+    keyof TextEditorHarness,
+    | "waitForActive"
+    | "content"
+    | "waitForContent"
+    | "type"
+    | "placeCursor"
+    | "selectRange"
+    | "dragSelect"
+    | "moveCursor"
+    | "selectAll"
+    | "deleteSelection"
+  >
+>;
 type NodeReturn = AssertTrue<
   Exact<ReturnType<EditorHarness["node"]>, Promise<EditorNode>>
 >;
@@ -143,6 +166,9 @@ type HandleReturn = AssertTrue<
 >;
 type PropertyReturn = AssertTrue<
   Exact<ReturnType<EditorHarness["property"]>, Promise<PropertyControl>>
+>;
+type SelectPage = AssertTrue<
+  Exact<EditorHarness["selectPage"], (name: string) => Promise<void>>
 >;
 type SelectedReturn = AssertTrue<
   Exact<ReturnType<EditorHarness["selectedNames"]>, Promise<readonly string[]>>
@@ -223,9 +249,11 @@ const PUBLIC_SURFACE_PROOF: readonly [
   EditorKeys,
   CanvasSurface,
   TextSurface,
+  TextKeys,
   NodeReturn,
   HandleReturn,
   PropertyReturn,
+  SelectPage,
   SelectedReturn,
   WaitForSelectedReturn,
   PositionReturn,
@@ -245,9 +273,9 @@ const PUBLIC_SURFACE_PROOF: readonly [
   CanvasActions,
   CanvasPoint,
   CanvasVisual,
-] = Array.from({ length: 38 }, () => true) as never;
+] = Array.from({ length: 40 }, () => true) as never;
 
 test("public editor API exposes one exact physical surface and typed actions", () => {
-  assert.equal(PUBLIC_SURFACE_PROOF.length, 38);
+  assert.equal(PUBLIC_SURFACE_PROOF.length, 40);
   assert.equal(PUBLIC_SURFACE_PROOF.every(Boolean), true);
 });

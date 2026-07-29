@@ -100,6 +100,7 @@ describe("scenarioCatalog", () => {
 
     const base = nodesByName.get("T-BASE16");
     expect(base?.type).toBe("text");
+    expect(base?.components.text?.autoResize).toBe("fixed");
     expect(base?.components.text?.verticalAlign).toBe("top");
     expect(textFragmentToPmJson(base!.components.text!.doc)).toMatchObject({
       content: [
@@ -180,6 +181,13 @@ describe("scenarioCatalog", () => {
     const locked = nodesByName.get("T-LOCKED");
     expect(hidden?.components.appearance.visible).toBe(false);
     expect(locked?.components.appearance.locked).toBe(true);
+
+    expect(
+      nodesByName.get("E2E text component set")?.components.transform,
+    ).toMatchObject({ x: 60, y: 800, width: 260, height: 140 });
+    expect(
+      nodesByName.get("E2E text component variant")?.components.transform,
+    ).toMatchObject({ x: 20, y: 20, width: 220, height: 100 });
 
     expect(
       [...variables.getSets().values()].flatMap((set) =>

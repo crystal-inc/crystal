@@ -8,10 +8,15 @@ import {
 } from "./core/runtime/automationProfile.ts";
 import { createInput, type Input } from "./core/input/input.ts";
 import { createEditor, type EditorHarness } from "./editor/editor.ts";
+import {
+  createClipboard,
+  type ClipboardHarness,
+} from "./core/clipboard.ts";
 
 export interface Harness {
   readonly app: AppHarness;
   readonly editor: EditorHarness;
+  readonly clipboard: ClipboardHarness;
   readonly input: Input;
   readonly target: Readonly<E2ETarget>;
   readonly automationProfile: Readonly<AutomationProfile>;
@@ -36,6 +41,7 @@ export function createHarness(): Harness {
   return Object.freeze({
     app: createApp(target, automationProfile, input),
     editor: createEditor(target, automationProfile, input, execution),
+    clipboard: createClipboard(target, automationProfile, input),
     input,
     target,
     automationProfile,

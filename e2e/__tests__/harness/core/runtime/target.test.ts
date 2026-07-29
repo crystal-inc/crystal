@@ -9,6 +9,7 @@ import {
   e2eRoot,
   repoRoot,
 } from "../../../../config/createWdioConfig.ts";
+import { createTargetExecutionPlan } from "../../../../config/executionPlan.ts";
 import {
   e2eSpec,
   isSpecProfileEligible,
@@ -205,20 +206,29 @@ test("config and runtime share the same canonical frozen target", () => {
 
 test("base WDIO config pins serial execution, artifacts, and renderer baselines", () => {
   const execution = testExecution(WEB_TARGET);
+  const automationProfile = testAutomationProfile(WEB_TARGET);
   const editorSpecs = resolveSpecSelection(
     { kind: "suites", names: ["editor"] },
     WEB_TARGET,
   );
+  const expectedSpecs = createTargetExecutionPlan({
+    target: WEB_TARGET,
+    concreteSpecs: editorSpecs,
+    profileSelection: {
+      mode: "forced",
+      profile: automationProfile,
+    },
+  }).partitions[0]?.specs;
   const config = createWdioConfig(
     WEB_TARGET,
-    testAutomationProfile(WEB_TARGET),
+    automationProfile,
     execution,
   );
 
   assert.equal(config.runner, "local");
   assert.equal(config.framework, "mocha");
   assert.equal(config.maxInstances, 1);
-  assert.deepEqual(config.specs, [editorSpecs.map((spec) => e2eSpec(spec))]);
+  assert.deepEqual(config.specs, expectedSpecs);
   assert.equal(config.waitforTimeout, 10_000);
   // Web inherits a per-test timeout floor above every harness wait
   // (READINESS_TIMEOUT_MS = 30s); native configs replace it with a higher one.
@@ -303,10 +313,16 @@ test("low-level WDIO config defaults to every profile-eligible selected spec", (
     MACOS_MAC2_PROFILE,
     testExecution(MACOS_TARGET, MACOS_MAC2_PROFILE),
   );
+  const expectedSpecs = createTargetExecutionPlan({
+    target: MACOS_TARGET,
+    concreteSpecs: creationSpecs,
+    profileSelection: {
+      mode: "forced",
+      profile: MACOS_MAC2_PROFILE,
+    },
+  }).partitions[0]?.specs;
 
-  assert.deepEqual(config.suites?.creation, [
-    creationSpecs.map((spec) => e2eSpec(spec)),
-  ]);
+  assert.deepEqual(config.suites?.creation, expectedSpecs);
 });
 
 test("owned WDIO creation belongs to one resettable Embedded group", () => {
@@ -320,11 +336,16 @@ test("owned WDIO creation belongs to one resettable Embedded group", () => {
     testExecution(MACOS_TARGET, MACOS_EMBEDDED_PROFILE),
     "owned",
   );
+  const expectedSpecs = createTargetExecutionPlan({
+    target: MACOS_TARGET,
+    concreteSpecs: creationSpecs,
+    profileSelection: { mode: "auto" },
+  }).partitions.find(
+    ({ profile }) => profile.id === MACOS_EMBEDDED_PROFILE.id,
+  )?.specs;
 
-  assert.deepEqual(config.suites?.creation, [
-    creationSpecs.map((spec) => e2eSpec(spec)),
-  ]);
-  assert.equal(creationSpecs.length, 9);
+  assert.deepEqual(config.suites?.creation, expectedSpecs);
+  assert.equal(creationSpecs.length, 20);
 });
 
 test("owned WDIO smoke runs only Frame on Embedded", () => {
@@ -339,15 +360,31 @@ test("owned WDIO smoke runs only Frame on Embedded", () => {
   assert.deepEqual(config.suites?.smoke, [[e2eSpec(frameSpec)]]);
 });
 
-test("owned WDIO creation leaves Mac2 empty so orchestration can skip it", () => {
+test("owned WDIO creation assigns the text domain to Mac2 while smoke stays Embedded-only", () => {
+  const creationSpecs = resolveSpecSelection(
+    { kind: "suites", names: ["creation"] },
+    MACOS_TARGET,
+  );
   const config = createWdioConfig(
     MACOS_TARGET,
     MACOS_MAC2_PROFILE,
     testExecution(MACOS_TARGET, MACOS_MAC2_PROFILE),
     "owned",
   );
+  const expectedSpecs = createTargetExecutionPlan({
+    target: MACOS_TARGET,
+    concreteSpecs: creationSpecs,
+    profileSelection: { mode: "auto" },
+  }).partitions.find(
+    ({ profile }) => profile.id === MACOS_MAC2_PROFILE.id,
+  )?.specs;
 
-  assert.deepEqual(config.suites?.creation, []);
+  assert.deepEqual(config.suites?.creation, expectedSpecs);
+  assert.ok(
+    (config.suites?.creation ?? [])
+      .flat()
+      .every((spec) => spec.includes("/creation/text/")),
+  );
   assert.deepEqual(config.suites?.smoke, []);
 });
 

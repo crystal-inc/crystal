@@ -291,6 +291,8 @@ async function register(browser: FakeBrowser): Promise<void> {
 const RUNTIME_COMMAND_NAMES = [
   "glazeGetNativeRuntimeIdentity",
   "glazeReloadMainWebview",
+  "glazeActivateAccessibleControl",
+  "glazeReadAccessibleControlValue",
   "glazeGetSessionStorageItem",
   "glazeSetSessionStorageItem",
   "glazeRemoveSessionStorageItem",
@@ -338,6 +340,15 @@ test("runtime commands validate, invoke, and parse one exact native boundary", a
   browser.resolve({ kind: "reload-scheduled" });
   browser.resolve({ kind: "document-identity", id: "document-2" });
   browser.resolve({
+    kind: "accessible-control-activated",
+    controlName: "Prepare E2E scenario: empty",
+  });
+  browser.resolve({
+    kind: "accessible-control-value",
+    controlName: "Font family",
+    value: "Inter",
+  });
+  browser.resolve({
     kind: "session-storage-value",
     key: "sticky-text",
     value: "raw",
@@ -365,6 +376,25 @@ test("runtime commands validate, invoke, and parse one exact native boundary", a
     ...runtimeBase,
     command: "reload_main_webview",
   });
+  assert.deepEqual(
+    await browser.call("glazeActivateAccessibleControl", {
+      controlName: "Prepare E2E scenario: empty",
+      textInput: null,
+    }),
+    runtimeAck("activate_accessible_control"),
+  );
+  assert.deepEqual(
+    await browser.call(
+      "glazeReadAccessibleControlValue",
+      "Font family",
+    ),
+    {
+      ...runtimeBase,
+      command: "read_accessible_control_value",
+      controlName: "Font family",
+      value: "Inter",
+    },
+  );
   assert.deepEqual(
     await browser.call("glazeGetSessionStorageItem", "sticky-text"),
     {
@@ -412,6 +442,17 @@ test("runtime commands validate, invoke, and parse one exact native boundary", a
     {
       command: "page:document-identity",
       payload: {},
+    },
+    {
+      command: "page:activate-accessible-control",
+      payload: {
+        controlName: "Prepare E2E scenario: empty",
+        textInput: null,
+      },
+    },
+    {
+      command: "page:read-accessible-control-value",
+      payload: { controlName: "Font family" },
     },
     {
       command: "page:get-session-storage-item",

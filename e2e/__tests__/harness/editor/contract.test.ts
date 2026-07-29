@@ -29,6 +29,19 @@ const ordinaryCreationSources = [
   "create-section.e2e.ts",
   "create-slice.e2e.ts",
   "create-star.e2e.ts",
+  "text/_textDefaultsTestKit.ts",
+  "text/text-creation.e2e.ts",
+  "text/text-defaults.bindings.e2e.ts",
+  "text/text-defaults.capture.e2e.ts",
+  "text/text-defaults.contexts.e2e.ts",
+  "text/text-defaults.lifecycle.e2e.ts",
+  "text/text-defaults.selection.e2e.ts",
+  "text/text-defaults.session-fresh.e2e.ts",
+  "text/text-defaults.session-parallel.e2e.ts",
+  "text/text-defaults.session-reload.e2e.ts",
+  "text/text-defaults.session-storage.e2e.ts",
+  "text/text-defaults.transfer.e2e.ts",
+  "text/text-defaults.values.e2e.ts",
 ] as const;
 
 type AssertTrue<Value extends true> = Value;
@@ -42,7 +55,13 @@ type Exact<Actual, Expected> =
 type AuthorSurface = AssertTrue<
   Exact<
     keyof Harness,
-    "app" | "automationProfile" | "editor" | "execution" | "input" | "target"
+    | "app"
+    | "automationProfile"
+    | "clipboard"
+    | "editor"
+    | "execution"
+    | "input"
+    | "target"
   >
 >;
 type TargetSurface = AssertTrue<Exact<Harness["target"], Readonly<E2ETarget>>>;

@@ -12,6 +12,10 @@ test("embedded page runtime is one fixed operation switch with no caller interpo
   assert.match(NATIVE_PAGE_RUNTIME_SCRIPT, /window\.sessionStorage/);
   assert.match(NATIVE_PAGE_RUNTIME_SCRIPT, /window\.location\.reload/);
   assert.match(NATIVE_PAGE_RUNTIME_SCRIPT, /enable-session-storage-faults/);
+  assert.match(
+    NATIVE_PAGE_RUNTIME_SCRIPT,
+    /\[aria-label\],\[aria-labelledby\],\[title\],input,select,textarea,button/,
+  );
 });
 
 test("direct eval encodes raw storage data instead of interpolating executable text", () => {
@@ -24,6 +28,18 @@ test("direct eval encodes raw storage data instead of interpolating executable t
   assert.match(script, /JSON\.parse\(atob\(/);
   assert.doesNotMatch(script, /window\.__escaped/);
   assert.match(script, /set-session-storage-item/);
+});
+
+test("direct eval keeps accessible control activation data-only", () => {
+  const unsafeName = 'Prepare "scenario"; window.__escaped = false';
+  const script = directEvalPageRuntimeScript("activate-accessible-control", {
+    controlName: unsafeName,
+    textInput: null,
+  });
+
+  assert.match(script, /JSON\.parse\(atob\(/);
+  assert.doesNotMatch(script, /window\.__escaped/);
+  assert.match(script, /activate-accessible-control/);
 });
 
 test("page runtime parses exact results per operation", () => {
@@ -58,6 +74,28 @@ test("page runtime parses exact results per operation", () => {
       kind: "session-storage-faults",
       read: true,
       write: false,
+    },
+  );
+  assert.deepEqual(
+    parseNativePageRuntimeResult("activate-accessible-control", {
+      kind: "accessible-control-activated",
+      controlName: "Prepare E2E scenario: empty",
+    }),
+    {
+      kind: "accessible-control-activated",
+      controlName: "Prepare E2E scenario: empty",
+    },
+  );
+  assert.deepEqual(
+    parseNativePageRuntimeResult("read-accessible-control-value", {
+      kind: "accessible-control-value",
+      controlName: "Font family",
+      value: "Inter",
+    }),
+    {
+      kind: "accessible-control-value",
+      controlName: "Font family",
+      value: "Inter",
     },
   );
 });

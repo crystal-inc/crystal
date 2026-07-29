@@ -1,0 +1,244 @@
+import { expect } from '@wdio/globals';
+
+import type { Point } from '../../../../harness/core/input/input.ts';
+import {
+  observedValue,
+  waitUntilValue,
+} from '../../../../harness/core/wait.ts';
+import { createHarness, type Harness } from '../../../../harness/index.ts';
+
+type LineHeight =
+  | Readonly<{ unit: 'auto' }>
+  | Readonly<{ unit: 'px' | 'percent'; value: number }>;
+
+type LetterSpacing = Readonly<{
+  unit: 'px' | 'percent';
+  value: number;
+}>;
+
+export interface TextDefaultsExpectation {
+  readonly fontFamily: string;
+  readonly fontWeight: number;
+  readonly fontSize: number;
+  readonly lineHeight: LineHeight;
+  readonly letterSpacing: LetterSpacing;
+  readonly horizontalAlignment: 'left' | 'center' | 'right';
+  readonly verticalAlignment: 'top' | 'middle' | 'bottom';
+}
+
+export const BASELINE_TEXT_DEFAULTS = {
+  fontFamily: 'Inter',
+  fontWeight: 400,
+  fontSize: 16,
+  lineHeight: { unit: 'auto' },
+  letterSpacing: { unit: 'percent', value: 0 },
+  horizontalAlignment: 'left',
+  verticalAlignment: 'top',
+} as const satisfies TextDefaultsExpectation;
+
+export const BOLD_30_TEXT_DEFAULTS = {
+  fontFamily: 'Inter',
+  fontWeight: 700,
+  fontSize: 30,
+  lineHeight: { unit: 'px', value: 24 },
+  letterSpacing: { unit: 'percent', value: 5 },
+  horizontalAlignment: 'right',
+  verticalAlignment: 'bottom',
+} as const satisfies TextDefaultsExpectation;
+
+export const TEXT_FIXTURE = {
+  baseline: 'T-BASE16',
+  bold30: 'T-BOLD30',
+  regular12: 'T-REG12',
+  mixedInline: 'T-MIX-INLINE',
+  mixedLines: 'T-MIX-LINES',
+  mixedLineHeight: 'T-MIX-LINE-HEIGHT',
+  same44A: 'T-SAME44-A',
+  same44B: 'T-SAME44-B',
+  hidden: 'T-HIDDEN',
+  locked: 'T-LOCKED',
+  inInstance: 'T-IN-INSTANCE',
+  variable: 'T-VARIABLE',
+  differentVariablesSame50: 'T-DIFFERENT-VARIABLES-SAME50',
+  variableAndLiteral50: 'T-VARIABLE-AND-LITERAL50',
+  unresolvableVariable: 'T-UNRESOLVABLE-VARIABLE',
+  typography: 'T-TYPOGRAPHY',
+  excludedProperties: 'T-EXCLUDED-PROPERTIES',
+  nonTextRectangle: 'NON-TEXT-RECT',
+} as const;
+
+export function withFontSize(
+  fontSize: number,
+): TextDefaultsExpectation {
+  return { ...BASELINE_TEXT_DEFAULTS, fontSize };
+}
+
+export const REGULAR_12_TEXT_DEFAULTS = withFontSize(12);
+export const SIZE_18_TEXT_DEFAULTS = withFontSize(18);
+export const SIZE_30_TEXT_DEFAULTS = withFontSize(30);
+export const SIZE_40_TEXT_DEFAULTS = withFontSize(40);
+export const SIZE_44_TEXT_DEFAULTS = withFontSize(44);
+
+export const TEXT_PROBE = {
+  click: { x: 220, y: 180 },
+  stickyClick: { x: 180, y: 180 },
+  stickyDragFrom: { x: 500, y: 300 },
+  stickyDragTo: { x: 680, y: 380 },
+  capture: { x: 260, y: 220 },
+  emptyExit: { x: 20, y: 600 },
+} as const;
+
+function formattedUnit(value: LineHeight | LetterSpacing): string {
+  if (value.unit === 'auto') return 'Auto';
+  return value.unit === 'percent' ? `${value.value}%` : String(value.value);
+}
+
+export function resolvedLineHeight(defaults: TextDefaultsExpectation): number {
+  if (defaults.lineHeight.unit === 'auto') {
+    return defaults.fontSize * 1.2;
+  }
+  if (defaults.lineHeight.unit === 'percent') {
+    return defaults.fontSize * (defaults.lineHeight.value / 100);
+  }
+  return defaults.lineHeight.value;
+}
+
+async function numericProperty(
+  harness: Harness,
+  name: 'X' | 'Y' | 'W' | 'H',
+): Promise<number> {
+  const value =
+    name === 'X' || name === 'Y'
+      ? (await harness.editor.position())[name.toLowerCase() as 'x' | 'y']
+      : Number(await (await harness.editor.property(name)).value());
+  if (!Number.isFinite(value)) {
+    throw new Error(`Visible property ${JSON.stringify(name)} must be finite`);
+  }
+  return value;
+}
+
+export async function waitForNumericProperty(
+  harness: Harness,
+  name: 'X' | 'Y' | 'W' | 'H',
+  matches: (value: number) => boolean,
+  description: string,
+): Promise<number> {
+  return waitUntilValue(
+    async () => observedValue(await numericProperty(harness, name)),
+    matches,
+    { description },
+  );
+}
+
+export async function canvasScreenPoint(
+  harness: Harness,
+  canvasPoint: Point,
+): Promise<Point> {
+  const bounds = await harness.editor.canvas.bounds();
+  if (
+    canvasPoint.x <= 0 ||
+    canvasPoint.y <= 0 ||
+    canvasPoint.x >= bounds.width ||
+    canvasPoint.y >= bounds.height
+  ) {
+    throw new Error(
+      `Canvas-relative point ${JSON.stringify(canvasPoint)} must be strictly inside ${JSON.stringify(bounds)}`,
+    );
+  }
+  return {
+    x: bounds.x + canvasPoint.x,
+    y: bounds.y + canvasPoint.y,
+  };
+}
+
+export async function expectTextDefaults(
+  harness: Harness,
+  expected: TextDefaultsExpectation,
+): Promise<void> {
+  const fontFamily = await harness.editor.property('Font family');
+  const fontWeight = await harness.editor.property('Font weight');
+  const fontSize = await harness.editor.property('Size');
+  const lineHeight = await harness.editor.property('Line height');
+  const letterSpacing = await harness.editor.property('Letter spacing');
+  const horizontalAlignment = await harness.editor.property(
+    `Horizontal alignment: ${expected.horizontalAlignment}`,
+  );
+  const verticalAlignment = await harness.editor.property(
+    `Vertical alignment: ${expected.verticalAlignment}`,
+  );
+
+  expect(await fontFamily.value()).toBe(expected.fontFamily);
+  expect(Number(await fontWeight.value())).toBe(expected.fontWeight);
+  expect(Number(await fontSize.value())).toBe(expected.fontSize);
+  expect(await lineHeight.value()).toBe(formattedUnit(expected.lineHeight));
+  expect(await letterSpacing.value()).toBe(
+    formattedUnit(expected.letterSpacing),
+  );
+  expect(await horizontalAlignment.value()).toBe('selected');
+  expect(await verticalAlignment.value()).toBe('selected');
+}
+
+export async function prepareBaselineTextSession(
+  harness: Harness,
+): Promise<void> {
+  await harness.app.prepareScenario('empty');
+  await harness.app.session.reloadCurrentSession();
+  await harness.app.prepareScenario('empty', {
+    sessionStorage: 'preserve',
+  });
+  await harness.editor.setPanels('open');
+}
+
+export async function prepareIndependentTextCase(
+  harness: Harness,
+): Promise<void> {
+  await harness.app.prepareScenario('text-defaults');
+  await harness.app.session.reloadCurrentSession();
+  await harness.app.prepareScenario('text-defaults', {
+    sessionStorage: 'preserve',
+  });
+  await harness.editor.setPanels('open');
+}
+
+export async function enterTextFixture(
+  harness: Harness,
+  name: string,
+): Promise<void> {
+  const source = await harness.editor.node(name);
+  await source.doubleClick();
+  await harness.editor.text.waitForActive();
+  await harness.editor.waitForSelectedNames([name]);
+}
+
+export async function createTextAndExpectDefaults(
+  harness: Harness,
+  expected: TextDefaultsExpectation,
+): Promise<void> {
+  await harness.app.prepareScenario('empty', {
+    sessionStorage: 'preserve',
+  });
+  await harness.editor.setPanels('open');
+  const click = await canvasScreenPoint(harness, TEXT_PROBE.capture);
+  await harness.editor.selectTool('text');
+  await harness.editor.clickCanvas(click);
+  await harness.editor.text.waitForActive();
+  await expectTextDefaults(harness, expected);
+}
+
+export async function runTextCreationCase(
+  action: (harness: Harness) => Promise<void>,
+): Promise<void> {
+  const harness = createHarness();
+  try {
+    await action(harness);
+  } finally {
+    try {
+      await harness.input.releaseAll();
+    } catch {
+      // Preserve the primary test failure if the driver is already unavailable.
+    }
+  }
+}
+
+// TODO(E2E): add resolver-performance coverage for extremely large text
+// documents after the ordinary text-defaults behavior is fully green.

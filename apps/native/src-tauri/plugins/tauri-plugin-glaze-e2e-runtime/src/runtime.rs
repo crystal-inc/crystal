@@ -4,7 +4,7 @@ use std::{
 };
 
 use serde::Serialize;
-use tauri::{Runtime, State};
+use tauri::State;
 
 pub const RUNTIME_PROTOCOL_VERSION: u8 = 1;
 
@@ -43,7 +43,7 @@ pub struct RuntimeIdentity {
 }
 
 #[tauri::command]
-pub fn runtime_identity<R: Runtime>(state: State<'_, RuntimeState>) -> RuntimeIdentity {
+pub fn runtime_identity(state: State<'_, RuntimeState>) -> RuntimeIdentity {
     state.identity()
 }
 

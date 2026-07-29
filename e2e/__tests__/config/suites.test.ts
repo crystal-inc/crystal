@@ -37,13 +37,25 @@ const ORDINARY_SPECS = [
   "specs/editor/creation/create-section.e2e.ts",
   "specs/editor/creation/create-slice.e2e.ts",
   "specs/editor/creation/create-star.e2e.ts",
+  "specs/editor/creation/text/text-creation.e2e.ts",
+  "specs/editor/creation/text/text-defaults.bindings.e2e.ts",
+  "specs/editor/creation/text/text-defaults.capture.e2e.ts",
+  "specs/editor/creation/text/text-defaults.contexts.e2e.ts",
+  "specs/editor/creation/text/text-defaults.lifecycle.e2e.ts",
+  "specs/editor/creation/text/text-defaults.selection.e2e.ts",
+  "specs/editor/creation/text/text-defaults.session-fresh.e2e.ts",
+  "specs/editor/creation/text/text-defaults.session-parallel.e2e.ts",
+  "specs/editor/creation/text/text-defaults.session-reload.e2e.ts",
+  "specs/editor/creation/text/text-defaults.session-storage.e2e.ts",
+  "specs/editor/creation/text/text-defaults.transfer.e2e.ts",
+  "specs/editor/creation/text/text-defaults.values.e2e.ts",
 ] as const;
 const FRAME_SPEC = "specs/editor/creation/create-frame.e2e.ts";
 const NATIVE_GATES = [
   "specs/editor/creation/native-pointer.delivery.gate.e2e.ts",
   "specs/editor/creation/native-pointer.gate.e2e.ts",
 ] as const;
-const ALL_PRODUCT_SPECS = [...ORDINARY_SPECS, ...NATIVE_GATES] as const;
+const ALL_PRODUCT_SPECS = [...ORDINARY_SPECS, ...NATIVE_GATES].toSorted();
 
 function flattenEntries(entries: readonly (string | string[])[]): string[] {
   return entries.flatMap((entry) => (Array.isArray(entry) ? entry : [entry]));
@@ -74,7 +86,10 @@ test("every discovered spec belongs to exactly one real primary suite", () => {
 
 test("ordinary creation is shared while native gates are explicit-only", () => {
   assert.deepEqual(EXPLICIT_ONLY_SPECS, NATIVE_GATES);
-  assert.deepEqual(Object.keys(SPEC_ELIGIBILITY), NATIVE_GATES);
+  assert.deepEqual(Object.keys(SPEC_ELIGIBILITY), [
+    ...NATIVE_GATES,
+    "specs/editor/creation/text/text-defaults.session-parallel.e2e.ts",
+  ]);
 
   const web = wdioSuitesForTarget(WEB_TARGET, WEB_CHROMIUM_PROFILE);
   for (const name of ["full", "editor", "creation"] as const) {

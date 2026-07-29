@@ -30,6 +30,9 @@ import {
   type NativePageRuntimeOperation,
 } from "./pageRuntime.ts";
 import {
+  parseNativeAccessibleControlActivationRequest,
+  parseNativeAccessibleControlNameRequest,
+  parseNativeAccessibleControlValue,
   parseNativeRuntimeAck,
   parseNativeRuntimeIdentity,
   parseNativeSessionStorageFaultRequest,
@@ -38,6 +41,7 @@ import {
   parseNativeSessionStorageKeyRequest,
   parseNativeSessionStorageValue,
   type NativeRuntimeAck,
+  type NativeAccessibleControlValue,
   type NativeRuntimeIdentity,
   type NativeSessionStorageFaults,
   type NativeSessionStorageValue,
@@ -667,6 +671,66 @@ export class GlazeNativeRuntimeService implements Services.ServiceInstance {
           },
           "reload_main_webview",
         );
+      },
+    );
+    browser.addCommand(
+      "glazeActivateAccessibleControl",
+      async (rawRequest: unknown): Promise<NativeRuntimeAck> => {
+        const request =
+          parseNativeAccessibleControlActivationRequest(rawRequest);
+        const result = parseNativePageRuntimeResult(
+          "activate-accessible-control",
+          await invoker.executePage(
+            "activate-accessible-control",
+            request,
+          ),
+        );
+        if (
+          result.kind !== "accessible-control-activated" ||
+          result.controlName !== request.controlName
+        ) {
+          throw new Error(
+            "Native page runtime lost accessible control activation identity",
+          );
+        }
+        return parseNativeRuntimeAck(
+          {
+            status: "success",
+            protocolVersion: 1,
+            command: "activate_accessible_control",
+          },
+          "activate_accessible_control",
+        );
+      },
+    );
+    browser.addCommand(
+      "glazeReadAccessibleControlValue",
+      async (rawName: unknown): Promise<NativeAccessibleControlValue> => {
+        const request = parseNativeAccessibleControlNameRequest({
+          controlName: rawName,
+        });
+        const result = parseNativePageRuntimeResult(
+          "read-accessible-control-value",
+          await invoker.executePage(
+            "read-accessible-control-value",
+            request,
+          ),
+        );
+        if (
+          result.kind !== "accessible-control-value" ||
+          result.controlName !== request.controlName
+        ) {
+          throw new Error(
+            "Native page runtime lost accessible control value identity",
+          );
+        }
+        return parseNativeAccessibleControlValue({
+          status: "success",
+          protocolVersion: 1,
+          command: "read_accessible_control_value",
+          controlName: result.controlName,
+          value: result.value,
+        });
       },
     );
     browser.addCommand(

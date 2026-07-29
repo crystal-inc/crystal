@@ -1,5 +1,7 @@
 import type {
   NativeRuntimeAck,
+  NativeAccessibleControlActivationRequest,
+  NativeAccessibleControlValue,
   NativeRuntimeIdentity,
   NativeSessionStorageFaultRequest,
   NativeSessionStorageFaults,
@@ -9,6 +11,12 @@ import type {
 export interface NativeRuntimeCommands {
   glazeGetNativeRuntimeIdentity(): Promise<NativeRuntimeIdentity>;
   glazeReloadMainWebview(): Promise<NativeRuntimeAck>;
+  glazeActivateAccessibleControl(
+    request: NativeAccessibleControlActivationRequest,
+  ): Promise<NativeRuntimeAck>;
+  glazeReadAccessibleControlValue(
+    name: string,
+  ): Promise<NativeAccessibleControlValue>;
   glazeGetSessionStorageItem(key: string): Promise<NativeSessionStorageValue>;
   glazeSetSessionStorageItem(
     key: string,
