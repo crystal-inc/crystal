@@ -16,6 +16,12 @@
 
 - Modify `packages/client/product/src/shared/app-shell/metrics.ts`
   - Replace titlebar/canvas/inspector vocabulary with global AppShell names and formulas.
+- Modify `packages/client/product/src/shared/app-shell/components/Frame.tsx`
+  - Publish `--app-shell-bar-height` from the single TypeScript metric for CSS consumers.
+- Modify `packages/client/product/src/features/editor/ui/editor/components/TopBar.tsx`
+  - Remove the feature-local `h-[42px]` duplicate and consume the shared metric.
+- Modify `packages/client/product/src/features/editor/templates/primary/shell/TitlebarDragRegion.tsx`
+  - Replace the hardcoded macOS inset with a class consuming the frame-owned height.
 - Delete `packages/client/product/src/features/editor/templates/primary/shell/metrics.ts`
   - Remove the editor compatibility re-export layer.
 - Modify `packages/client/product/src/styles/index.css`
@@ -125,15 +131,28 @@ const retired = [
   ['editor', 'shell'].join('-'),
   ['editor', 'surface'].join('-'),
   ['editor', 'control'].join('-'),
+  ['editor', 'control-hover'].join('-'),
+  ['editor', 'row-hover'].join('-'),
+  ['editor', 'inverted'].join('-'),
+  ['editor', 'ink'].join('-'),
+  ['editor', 'label-muted'].join('-'),
+  ['editor', 'toolbar-active'].join('-'),
+  ['TITLEBAR', 'HEIGHT'].join('_'),
   ['CANVAS', 'GUTTER'].join('_'),
   ['CANVAS', 'CORNER_RADIUS'].join('_'),
+  ['INSPECTOR', 'WIDTH'].join('_'),
+  ['INSPECTOR', 'OFFSET'].join('_'),
+  ['INSPECTOR', 'MODULE_RADIUS'].join('_'),
+  ['INSPECTOR', 'CONTROLS_TOP'].join('_'),
   ['INSPECTOR', 'TOP_OFFSET'].join('_'),
-  ['Canvas', 'ShellFrame'].join(''),
+  ['macos', 'titlebar-panel-inset'].join('-'),
 ];
 ```
 
 Report the exact file and retired token for every match. Explicitly assert that
-`src/features/editor/templates/primary/shell/metrics.ts` does not exist.
+the editor `shell/metrics.ts` legacy file does not exist. Separately inspect
+`src/features/editor/ui/editor/components/TopBar.tsx` and reject `h-[42px]`, so
+feature-local copies of the global bar height cannot return.
 
 - [ ] **Step 3: Run the focused tests and verify RED**
 
@@ -171,6 +190,32 @@ export const RIGHT_PANEL_TOP = APP_SHELL_BAR_HEIGHT * 2;
 Keep global sidebar and traffic-light metrics unchanged. Delete the editor
 metrics re-export module and import directly from `@/shared/app-shell`.
 
+In `AppShell.Frame`, publish the only CSS-facing value from that constant:
+
+```tsx
+style={{
+  '--app-shell-bar-height': `${APP_SHELL_BAR_HEIGHT}px`,
+  gridTemplateRows: `${APP_SHELL_BAR_HEIGHT}px minmax(0, 1fr)`,
+  ...style,
+} as CSSProperties}
+```
+
+Replace the old macOS custom property with a descendant class:
+
+```css
+.app-shell-titlebar-inset {
+  padding-top: 0;
+}
+
+.native-macos .app-shell-titlebar-inset {
+  padding-top: var(--app-shell-bar-height);
+}
+```
+
+Apply that class to the docked editor panel. Remove
+`--macos-titlebar-panel-inset: 42px`. Change the legacy editor TopBar component
+to use `style={{ height: APP_SHELL_BAR_HEIGHT }}` rather than `h-[42px]`.
+
 - [ ] **Step 5: Replace the opaque chrome token family**
 
 In `styles/index.css`, rename every source token and Tailwind theme mapping:
@@ -205,7 +250,7 @@ style={{ boxShadow: 'var(--app-surface-shadow)' }}
 Update metric imports to global names. Do not keep transitional re-exports or
 dual token values.
 
-- [ ] **Step 7: Run focused and affected tests and verify GREEN**
+- [ ] **Step 7: Run all affected product tests and verify GREEN**
 
 Run:
 
@@ -214,10 +259,14 @@ corepack pnpm --filter @repo/product test -- --project unit \
   __tests__/shared/app-shell/metrics.test.ts \
   __tests__/shared/app-shell/AppShellVocabulary.test.ts \
   --maxWorkers=1
+corepack pnpm --filter @repo/product test -- --project unit --project dom \
+  --maxWorkers=1
 corepack pnpm --filter @repo/product check-types
 ```
 
-Expected: tests PASS and TypeScript reports no errors.
+Expected: the complete product unit/DOM suite passes and TypeScript reports no
+errors. This broad checkpoint is required because the token rename touches many
+otherwise unrelated chrome consumers.
 
 - [ ] **Step 8: Commit the complete vocabulary**
 
@@ -255,6 +304,8 @@ Assert:
 - four distinct inverse corner masks and the expected gutter strips exist;
 - every decoration and frame boundary is pointer-transparent;
 - a child with `pointer-events-auto` remains interactive;
+- the inner box is a min-zero flex host and its `AppShell.WorkSurface` child
+  fills the available framed height;
 - `leftInset={0}` removes the left gutter strip.
 
 - [ ] **Step 2: Run the shared-frame test and verify RED**
@@ -283,9 +334,13 @@ interface WorkSurfaceFrameProps extends ComponentPropsWithoutRef<'div'> {
 
 The root is relative/flexing/pointer-transparent. The inner box is absolute,
 transparent by default, rounded, overflow-hidden, shadowed, and receives
-`surfaceRef` and `children`. Shell-colored gutter strips and inverse masks are
-private helpers in the same file. Use only `WORK_SURFACE_*` metrics and
-`var(--app-shell-bg)` / `bg-app-shell`.
+`surfaceRef` and `children`. It is also `display:flex`, `min-width:0`, and
+`min-height:0`, so `AppShell.WorkSurface` fills the absolute box through its
+existing `flex-1` contract. It remains `pointer-events-none`; dashboard content
+opts back in explicitly while the editor surface stays pointer-transparent.
+Shell-colored gutter strips and inverse masks are private helpers in the same
+file. Use only `WORK_SURFACE_*` metrics and `var(--app-shell-bg)` /
+`bg-app-shell`.
 
 - [ ] **Step 4: Export and verify GREEN**
 
@@ -294,7 +349,17 @@ export, then rerun Step 2.
 
 Expected: all shared-frame tests PASS.
 
-- [ ] **Step 5: Commit the shared frame**
+- [ ] **Step 5: Typecheck before commit**
+
+Run:
+
+```bash
+corepack pnpm --filter @repo/product check-types
+```
+
+Expected: no TypeScript errors.
+
+- [ ] **Step 6: Commit the shared frame**
 
 ```bash
 git add packages/client/product/src/shared/app-shell \
@@ -309,6 +374,7 @@ git commit -m "feat(product): add shared work surface frame"
 - Create: `packages/client/product/__tests__/editor/templates/primary/usePublishCanvasViewportRect.dom.test.tsx`
 - Modify: `packages/client/product/src/features/editor/templates/primary/Layout.tsx`
 - Modify: `packages/client/product/__tests__/editor/templates/primary/EditorAppShell.dom.test.tsx`
+- Modify: `packages/client/product/__tests__/shared/app-shell/AppShellVocabulary.test.ts`
 - Delete: `packages/client/product/src/features/editor/templates/primary/shell/CanvasShellFrame.tsx`
 - Delete: `packages/client/product/__tests__/editor/templates/primary/CanvasShellFrame.dom.test.tsx`
 
@@ -377,11 +443,21 @@ const canvasViewportRef = usePublishCanvasViewportRect();
 Keep `Editor.Canvas` full-window. Delete `CanvasShellFrame.tsx` and its obsolete
 test. No adapter component replaces it.
 
-- [ ] **Step 7: Run editor and shared tests**
+- [ ] **Step 7: Complete the permanent legacy guard**
+
+Add `['Canvas', 'ShellFrame'].join('')` to the vocabulary guard and assert
+`src/features/editor/templates/primary/shell/CanvasShellFrame.tsx` does not
+exist. This happens only after the replacement is implemented, so earlier tasks
+can remain green without a temporary exclusion or compatibility wrapper.
+
+- [ ] **Step 8: Run editor and shared tests**
 
 Run:
 
 ```bash
+corepack pnpm --filter @repo/product test -- --project unit \
+  __tests__/shared/app-shell/AppShellVocabulary.test.ts \
+  --maxWorkers=1
 corepack pnpm --filter @repo/product test -- --project dom \
   __tests__/editor/templates/primary/usePublishCanvasViewportRect.dom.test.tsx \
   __tests__/editor/templates/primary/EditorAppShell.dom.test.tsx \
@@ -391,7 +467,17 @@ corepack pnpm --filter @repo/product test -- --project dom \
 
 Expected: all files PASS.
 
-- [ ] **Step 8: Commit editor integration**
+- [ ] **Step 9: Typecheck before commit**
+
+Run:
+
+```bash
+corepack pnpm --filter @repo/product check-types
+```
+
+Expected: no TypeScript errors.
+
+- [ ] **Step 10: Commit editor integration**
 
 ```bash
 git add packages/client/product/src/features/editor/templates/primary \
@@ -428,8 +514,18 @@ Add route-page assertions for exactly one `h1`. On Agent, assert `Agent` is the
 
 - [ ] **Step 2: Run focused page tests and verify RED**
 
-Run the new header test plus existing Agent/Recent/Drafts/Projects/Project DOM
-tests with `--project dom --maxWorkers=1`.
+Run:
+
+```bash
+corepack pnpm --filter @repo/product test -- --project dom \
+  __tests__/features/workspace-dashboard/shell/WorkspacePageHeader.dom.test.tsx \
+  __tests__/features/workspace-dashboard/agent/AgentPage.dom.test.tsx \
+  __tests__/features/workspace-dashboard/recent/RecentPage.dom.test.tsx \
+  __tests__/features/workspace-dashboard/drafts/DraftsPage.dom.test.tsx \
+  __tests__/features/workspace-dashboard/projects/ProjectsPage.dom.test.tsx \
+  __tests__/features/workspace-dashboard/projects/ProjectPage.dom.test.tsx \
+  --maxWorkers=1
+```
 
 Expected: FAIL because the header does not exist and Agent has the prompt as its
 only `h1`.
@@ -455,11 +551,22 @@ Wrap Agent in the same dashboard page frame, add the `Agent` page title, and
 leave the prompt form centered in the remaining area with its prompt heading as
 `h2`.
 
+In `ProjectPage.dom.test.tsx`, render the loaded dynamic project route with a
+spied `fake.catalog.listProjects`, assert the breadcrumb link still targets
+Projects, the project name is the only `h1`, and `listProjects` is called
+exactly once. Loading/error/not-found cases continue to render `Project`
+without a shell/router query.
+
 - [ ] **Step 5: Run dashboard page tests and verify GREEN**
 
-Rerun Step 2.
+Rerun the exact command from Step 2, then run:
 
-Expected: page/header tests PASS with one `h1` per route.
+```bash
+corepack pnpm --filter @repo/product check-types
+```
+
+Expected: page/header tests PASS with one `h1` per route, one project query, and
+TypeScript reports no errors.
 
 - [ ] **Step 6: Commit page headers**
 
@@ -522,6 +629,9 @@ Use:
 ```
 
 Remove every local radius, gutter, and shadow style from dashboard shell code.
+The shared frame's inner box is flex, and the `WorkSurface` remains `flex-1`;
+the shell test must assert the child is present inside the inner box and carries
+the fill/interactive contract rather than relying on incidental content height.
 
 - [ ] **Step 4: Align the right-side second bar**
 
@@ -532,9 +642,14 @@ work-surface color and keep the toggle outside the floating panel.
 
 - [ ] **Step 5: Run shell tests and verify GREEN**
 
-Rerun Step 2.
+Rerun Step 2, then run:
 
-Expected: all dashboard shell/history tests PASS.
+```bash
+corepack pnpm --filter @repo/product check-types
+```
+
+Expected: all dashboard shell/history tests PASS and TypeScript reports no
+errors.
 
 - [ ] **Step 6: Commit dashboard geometry**
 
@@ -557,7 +672,7 @@ Run:
 ```bash
 test ! -e packages/client/product/src/features/editor/templates/primary/shell/CanvasShellFrame.tsx
 test ! -e packages/client/product/src/features/editor/templates/primary/shell/metrics.ts
-! rg -n "CanvasShellFrame|editor-(shell|surface|control|control-hover|row-hover|inverted|ink|label-muted|toolbar-active)|CANVAS_(CORNER_RADIUS|GUTTER)|INSPECTOR_(WIDTH|OFFSET|MODULE_RADIUS|CONTROLS_TOP|TOP_OFFSET)|TITLEBAR_HEIGHT" \
+! rg -n "CanvasShellFrame|macos-titlebar-panel-inset|editor-(shell|surface|control|control-hover|row-hover|inverted|ink|label-muted|toolbar-active)|CANVAS_(CORNER_RADIUS|GUTTER)|INSPECTOR_(WIDTH|OFFSET|MODULE_RADIUS|CONTROLS_TOP|TOP_OFFSET)|TITLEBAR_HEIGHT" \
   packages/client/product/src packages/client/product/__tests__
 ```
 
@@ -586,7 +701,18 @@ corepack pnpm --filter @repo/product test -- --project dom \
 
 Expected: all focused tests PASS.
 
-- [ ] **Step 3: Run static verification**
+- [ ] **Step 3: Run the complete product suite**
+
+Run:
+
+```bash
+corepack pnpm --filter @repo/product test -- --maxWorkers=1
+```
+
+Expected: the complete `@repo/product` Vitest suite, including configured
+projects, passes.
+
+- [ ] **Step 4: Run static verification**
 
 Run:
 
@@ -600,7 +726,7 @@ git diff --check
 
 Expected: type checks and lint exit zero; no whitespace errors.
 
-- [ ] **Step 4: Verify dashboard with Playwright MCP**
+- [ ] **Step 5: Verify dashboard with Playwright MCP**
 
 Use the Browser plugin and local dev server. On Agent, Recent, Drafts, Projects,
 and one Project route, measure:
@@ -614,7 +740,7 @@ and one Project route, measure:
 - main content reflows around both side panels;
 - no editor zoom control appears.
 
-- [ ] **Step 5: Verify editor with Playwright MCP**
+- [ ] **Step 6: Verify editor with Playwright MCP**
 
 Measure:
 
@@ -626,20 +752,20 @@ Measure:
 - canvas remains interactive beneath the right-only second bar;
 - sidebar resize/collapse still updates the visible rect and left inset.
 
-- [ ] **Step 6: Request code review**
+- [ ] **Step 7: Request code review**
 
 Use `requesting-code-review` with the spec, plan, commit range, and fresh
 verification evidence. Fix every critical/important issue and rerun affected
 checks.
 
-- [ ] **Step 7: Commit final verification fixes**
+- [ ] **Step 8: Commit final verification fixes**
 
 ```bash
 git add packages/client/product apps/web
 git commit -m "test(product): enforce global shell architecture"
 ```
 
-- [ ] **Step 8: Push the existing draft PR branch**
+- [ ] **Step 9: Push the existing draft PR branch**
 
 ```bash
 git push origin codex/workspace-dashboard-plan
