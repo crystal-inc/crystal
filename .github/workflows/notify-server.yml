@@ -8,10 +8,11 @@ name: Notify server repo of new commit
 # carries no information the sibling repos don't already have, and dispatching
 # it would cause an infinite ping-pong. We detect this by net-diffing
 # before..after and skipping when every changed path is one of glaze's
-# submodule pointers. glaze has TWO submodules, so a push that moves EITHER
-# pointer (or both) is equally information-free and equally skipped. Any push
-# that also touches other files (real work, even bundled with a bump) still
-# fires.
+# submodule pointers. The pointer set is DERIVED from .gitmodules, so it can
+# never go stale: a push moving ANY pointer (or several) is equally
+# information-free and equally skipped, and adding a submodule needs no edit
+# here. Any push that also touches other files (real work, even bundled with a
+# bump) still fires.
 
 on:
   push:
@@ -41,9 +42,20 @@ jobs:
           changed=$(git diff --name-only "$BEFORE" "$AFTER")
           echo "Files changed in push:"
           printf '%s\n' "$changed"
+          # Submodule pointer paths are DERIVED from .gitmodules — the repo's own
+          # source of truth — so adding a submodule needs no edit here.
+          paths_file="${RUNNER_TEMP:-/tmp}/submodule-paths"
+          git config -f .gitmodules --get-regexp '\.path$' 2>/dev/null \
+            | cut -d' ' -f2- > "$paths_file" || true
+          echo "Submodule pointer paths (from .gitmodules):"
+          cat "$paths_file"
+          if [ ! -s "$paths_file" ]; then
+            echo "→ No submodule paths resolved; dispatching (fail open)."
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # Strip every submodule pointer path; whatever survives is real work.
-          remainder=$(printf '%s\n' "$changed" \
-            | grep -vxF -e '.private/glaze-ai' -e '.private/glaze-server' || true)
+          remainder=$(printf '%s\n' "$changed" | grep -vxF -f "$paths_file" || true)
           if [ -n "$changed" ] && [ -z "$remainder" ]; then
             echo "→ Only submodule pointers changed; skipping dispatch to break ping-pong."
             echo "skip=true" >> "$GITHUB_OUTPUT"
