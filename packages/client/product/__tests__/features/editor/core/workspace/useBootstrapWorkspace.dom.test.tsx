@@ -102,11 +102,11 @@ vi.mock('@/dev/DevAi', () => ({
   DevAi: () => null,
 }));
 
-vi.mock('../../engine/presenceProvider', () => ({
+vi.mock('@/features/editor/core/engine/presenceProvider', () => ({
   presenceProvider: {},
 }));
 
-vi.mock('../../stores/scene', () => ({
+vi.mock('@/features/editor/core/stores/scene', () => ({
   attachSceneGraph: vi.fn(() => detachSceneGraph),
 }));
 
@@ -114,7 +114,7 @@ const activePageState = { activePageId: null as string | null };
 const setActivePageIdMock = vi.fn((id: string | null) => {
   activePageState.activePageId = id;
 });
-vi.mock('../../stores/activePage', () => ({
+vi.mock('@/features/editor/core/stores/activePage', () => ({
   useActivePageStore: {
     getState: vi.fn(() => ({
       activePageId: activePageState.activePageId,
@@ -124,7 +124,7 @@ vi.mock('../../stores/activePage', () => ({
   },
 }));
 
-vi.mock('../selectionPruning', () => ({
+vi.mock('@/features/editor/core/workspace/selectionPruning', () => ({
   attachSelectionPruning: vi.fn(() => () => {}),
 }));
 
@@ -134,7 +134,7 @@ vi.mock('../selectionPruning', () => ({
 // it to a resolved no-op so the bootstrap completes synchronously.
 // `loadDocumentFonts` also has to resolve (the bootstrap fires it
 // fire-and-forget), and the observer attach + dispose are no-ops here.
-vi.mock('../../fonts/bootstrapWebFonts', () => ({
+vi.mock('@/features/editor/core/fonts/bootstrapWebFonts', () => ({
   bootstrapBundledFonts: vi.fn(() => Promise.resolve()),
   loadDocumentFonts: vi.fn(() => Promise.resolve({ scanned: [], failed: [] })),
   createDocObserverHandle: vi.fn(() => ({
@@ -148,10 +148,13 @@ vi.mock('../../fonts/bootstrapWebFonts', () => ({
 // don't need mocking. (If a future refactor moves them to a separate module,
 // add corresponding mocks here.)
 
-import { useBootstrapWorkspace } from '../useBootstrapWorkspace';
-import { getCurrentDoc, setCurrentDoc } from '../../engine/currentDoc';
+import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBootstrapWorkspace';
+import {
+  getCurrentDoc,
+  setCurrentDoc,
+} from '@/features/editor/core/engine/currentDoc';
 import { startDevAi } from '@/dev/DevAi';
-import { bootstrapBundledFonts } from '../../fonts/bootstrapWebFonts';
+import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapWebFonts';
 
 function flushMicrotasks(): Promise<void> {
   return new Promise((res) => setTimeout(res, 0));
