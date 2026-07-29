@@ -10,17 +10,18 @@ central work area. The editor currently gives that area a distinct default
 background through `DEFAULT_CANVAS_PREFERENCES`, while the dashboard leaves its
 Main track on the shell background.
 
-The actual editor default is `#f6f7f8`. A separate `--canvas-bg` CSS variable
-also exists, but the renderer does not consume it. Keeping that dead,
-canvas-specific name would make the new shared visual role misleading and
-would leave more than one apparent source of truth.
+The editor default was `#f6f7f8`. The approved shared default for both the
+editor canvas and dashboard work surface is now `#fcfcfc`. A separate
+`--canvas-bg` CSS variable also exists, but the renderer does not consume it.
+Keeping that dead, canvas-specific name would make the new shared visual role
+misleading and would leave more than one apparent source of truth.
 
 ## Goal
 
 Give dashboard routes the same default work-area background as the editor
 canvas while:
 
-- preserving the editor's current default color,
+- setting the editor and dashboard default work surface to `#fcfcfc`,
 - keeping sidebar, titlebar, and right-panel chrome unchanged,
 - storing the default color in one neutral shared location,
 - preserving editor-specific canvas preferences, dots, zoom, rendering, and
@@ -32,7 +33,7 @@ canvas while:
 Add a shared semantic constant:
 
 ```ts
-export const DEFAULT_WORK_SURFACE_COLOR = '#f6f7f8';
+export const DEFAULT_WORK_SURFACE_COLOR = '#fcfcfc';
 ```
 
 The constant lives in a neutral `src/shared` module. It is the only literal
@@ -84,8 +85,8 @@ instead.
 
 ## Theme and Customization
 
-The first version deliberately preserves the current editor default exactly,
-including its behavior across themes. No new dark-mode value is introduced.
+The first version deliberately uses the approved `#fcfcfc` default across
+themes. No separate dark-mode work-surface value is introduced.
 
 `AppShell.WorkSurface` therefore establishes a coherent light content scope
 even when an ancestor has `.dark`. At minimum this covers the semantic
@@ -120,12 +121,12 @@ Use test-first coverage for:
 - `WorkspaceAppShell` placing the work surface inside Main rather than on the
   whole shell,
 - editor `DEFAULT_CANVAS_PREFERENCES` consuming the shared color,
-- the shared default remaining exactly `#f6f7f8`,
+- the shared default remaining exactly `#fcfcfc`,
 - representative foreground and card content remaining a light semantic scope
   under a `.dark` application ancestor, using computed-style browser coverage
   or an equivalent visual contrast regression,
 - an architecture/style contract rejecting the obsolete `canvas-bg` name and
-  duplicate `#f6f7f8` literals in product source.
+  duplicate `#fcfcfc` literals in product source.
 
 Then run the shared AppShell, dashboard shell, canvas-preferences, editor shell,
 and product typecheck/lint suites. Finish with platform-boundary,
@@ -133,7 +134,7 @@ production-bundle, and `git diff --check` verification.
 
 ## Non-goals
 
-- changing the current color,
+- adding another work-surface color or theme-specific default,
 - changing canvas dot/grid rendering,
 - changing persisted custom canvas colors,
 - changing AppShell panel geometry,
