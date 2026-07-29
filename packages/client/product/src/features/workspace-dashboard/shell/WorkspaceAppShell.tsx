@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react';
 import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import {
+  APP_SHELL_BAR_HEIGHT,
   APP_SHELL_STORAGE_KEYS,
   AppShell,
-  WORK_SURFACE_CORNER_RADIUS,
   RIGHT_PANEL_OFFSET,
   RIGHT_PANEL_WIDTH,
   TRAFFIC_LIGHT_RESERVE,
+  WORK_SURFACE_GUTTER,
   appShellStorage,
   useAppShellContext,
   useAppShellLeftPanelController,
@@ -42,7 +43,7 @@ export function WorkspaceAppShell({
     minWidth: 200,
     maxWidth: 600,
     offset: RIGHT_PANEL_OFFSET,
-    topOffset: RIGHT_PANEL_OFFSET,
+    topOffset: APP_SHELL_BAR_HEIGHT,
     persistence: {
       ...DASHBOARD_PANEL_PERSISTENCE,
       widthKey: APP_SHELL_STORAGE_KEYS.workspaceRightWidth,
@@ -62,14 +63,9 @@ export function WorkspaceAppShell({
       }}
       meta={{}}
     >
-      <AppShell.Frame
-        aria-label='Workspace dashboard'
-        className='bg-app-shell'
-      >
+      <AppShell.Frame aria-label='Workspace dashboard' className='bg-app-shell'>
         <Panel.Provider {...leftPanel}>
-          <AppShell.LeftPanel
-            aria-label='Workspace navigation'
-          >
+          <AppShell.LeftPanel aria-label='Workspace navigation'>
             <Panel.Root as='div' variant='docked'>
               {sidebar}
             </Panel.Root>
@@ -79,17 +75,16 @@ export function WorkspaceAppShell({
         {titlebar}
 
         <AppShell.Main>
-          <AppShell.WorkSurface
-            className='overflow-hidden'
-            style={{ borderTopLeftRadius: WORK_SURFACE_CORNER_RADIUS }}
+          <AppShell.WorkSurfaceFrame
+            leftInset={leftPanel.state.collapsed ? WORK_SURFACE_GUTTER : 0}
           >
-            <div
-              className='flex h-full min-h-0 w-full min-w-0 flex-col'
-              style={{ alignItems: 'center', justifyContent: 'center' }}
+            <AppShell.WorkSurface
+              className='pointer-events-auto'
+              style={{ pointerEvents: 'auto' }}
             >
               {children}
-            </div>
-          </AppShell.WorkSurface>
+            </AppShell.WorkSurface>
+          </AppShell.WorkSurfaceFrame>
         </AppShell.Main>
 
         <Panel.Provider {...rightPanel}>
