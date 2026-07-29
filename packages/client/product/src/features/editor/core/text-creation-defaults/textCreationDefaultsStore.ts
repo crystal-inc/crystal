@@ -3,6 +3,8 @@ import {
   DEFAULT_TEXT_CREATION_DEFAULTS,
   MAX_TEXT_FONT_SIZE,
   MIN_TEXT_FONT_SIZE,
+  TEXT_CREATION_DEFAULT_FIELDS,
+  type TextCreationDefaultField,
   type LetterSpacingValue,
   type LineHeightValue,
   type TextCreationDefaults,
@@ -74,18 +76,26 @@ function unitValuesEqual(left: UnitValue, right: UnitValue): boolean {
   return right.unit !== 'auto' && left.value === right.value;
 }
 
+function fieldValuesEqual(
+  field: TextCreationDefaultField,
+  left: TextCreationDefaults,
+  right: TextCreationDefaults,
+): boolean {
+  if (field === 'lineHeight') {
+    return unitValuesEqual(left.lineHeight, right.lineHeight);
+  }
+  if (field === 'letterSpacing') {
+    return unitValuesEqual(left.letterSpacing, right.letterSpacing);
+  }
+  return Object.is(left[field], right[field]);
+}
+
 function defaultsEqual(
   left: TextCreationDefaults,
   right: TextCreationDefaults,
 ): boolean {
-  return (
-    left.fontFamily === right.fontFamily &&
-    left.fontWeight === right.fontWeight &&
-    left.fontSize === right.fontSize &&
-    unitValuesEqual(left.lineHeight, right.lineHeight) &&
-    unitValuesEqual(left.letterSpacing, right.letterSpacing) &&
-    left.horizontalAlignment === right.horizontalAlignment &&
-    left.verticalAlignment === right.verticalAlignment
+  return TEXT_CREATION_DEFAULT_FIELDS.every((field) =>
+    fieldValuesEqual(field, left, right),
   );
 }
 

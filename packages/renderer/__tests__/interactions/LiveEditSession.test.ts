@@ -75,6 +75,61 @@ describe('LiveEditSession', () => {
     expect(preview.value).toBeNull();
   });
 
+  it('runs the post-commit projection only after the action resolves', async () => {
+    const {
+      canonical,
+      projection,
+      runAction,
+      session,
+    } = harness();
+    const afterCommit = vi.fn();
+    Object.assign(projection, { afterCommit });
+    let resolveAction: (() => void) | undefined;
+    runAction.mockImplementation(
+      async (
+        _label: string,
+        action: (mutation: Mutation) => void | Promise<void>,
+      ) => {
+        await action({
+          setValue(value) {
+            canonical.value = value;
+            canonical.writes += 1;
+          },
+        });
+        await new Promise<void>((resolve) => {
+          resolveAction = resolve;
+        });
+      },
+    );
+    session.begin();
+    session.preview(20);
+
+    const pending = session.commit('Adjust value');
+
+    await vi.waitFor(() => {
+      expect(resolveAction).toBeTypeOf('function');
+    });
+    expect(afterCommit).not.toHaveBeenCalled();
+    resolveAction?.();
+    await pending;
+    expect(afterCommit).toHaveBeenCalledOnce();
+    expect(afterCommit).toHaveBeenCalledWith({ value: 20 });
+  });
+
+  it('does not run the post-commit projection when the action rejects', async () => {
+    const { projection, runAction, session } = harness();
+    const afterCommit = vi.fn();
+    Object.assign(projection, { afterCommit });
+    runAction.mockRejectedValue(new Error('commit failed'));
+    session.begin();
+    session.preview(20);
+
+    await expect(session.commit('Adjust value')).rejects.toThrow(
+      'commit failed',
+    );
+    expect(afterCommit).not.toHaveBeenCalled();
+  });
+
   it('cancels back to the exact canonical view without opening an action', () => {
     const { canonical, preview, release, runAction, session } = harness();
     session.begin();

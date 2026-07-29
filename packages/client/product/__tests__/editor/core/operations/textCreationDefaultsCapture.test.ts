@@ -1,0 +1,109 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { OperationResult } from '@repo/workspace/operations';
+
+const mocks = vi.hoisted(() => ({
+  applyMarkToYFragment: vi.fn(),
+  applyParagraphAttrToYFragment: vi.fn(),
+  captureEditedTextCreationDefaults: vi.fn(),
+  getCurrentDoc: vi.fn(() => ({})),
+  graph: {
+    getNode: vi.fn(() => ({
+      id: 'text',
+      type: 'text',
+      components: { text: { doc: {} } },
+    })),
+    updateComponent: vi.fn(),
+  },
+  runWorkspaceAction: vi.fn(),
+}));
+
+vi.mock('@repo/engine/nodes', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@repo/engine/nodes')>();
+  return {
+    ...original,
+    applyMarkToYFragment: mocks.applyMarkToYFragment,
+    applyParagraphAttrToYFragment: mocks.applyParagraphAttrToYFragment,
+  };
+});
+
+vi.mock('@/features/editor/core/engine/currentDoc', () => ({
+  getCurrentDoc: mocks.getCurrentDoc,
+}));
+
+vi.mock('@/features/editor/core/stores/scene', () => ({
+  requireGraph: () => mocks.graph,
+}));
+
+vi.mock('@/features/editor/core/workspace/workspaceActions', () => ({
+  runWorkspaceAction: mocks.runWorkspaceAction,
+}));
+
+vi.mock('@/features/editor/core/text-creation-defaults/captureCurrentTextCreationDefaults', () => ({
+  captureEditedTextCreationDefaults: mocks.captureEditedTextCreationDefaults,
+}));
+
+import { applyParagraphAttr } from '@/features/editor/core/operations/text/applyParagraphAttr';
+import { applyTextMark } from '@/features/editor/core/operations/text/applyTextMark';
+import { applyTextVerticalAlign } from '@/features/editor/core/text/applyTextEdit';
+
+type Action = () => Promise<OperationResult>;
+
+const cases: ReadonlyArray<readonly [name: string, action: Action]> = [
+  [
+    'text mark',
+    () =>
+      applyTextMark({
+        nodeIds: ['text'],
+        markName: 'fontSize',
+        value: 24,
+      }),
+  ],
+  [
+    'paragraph attribute',
+    () =>
+      applyParagraphAttr({
+        nodeIds: ['text'],
+        attrName: 'textAlign',
+        value: 'center',
+      }),
+  ],
+  ['vertical alignment', () => applyTextVerticalAlign(['text'], 'middle')],
+];
+
+describe('text creation defaults capture ordering', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each(cases)('captures %s only after the workspace action resolves', async (_name, action) => {
+    let resolveCommit: (() => void) | undefined;
+    mocks.runWorkspaceAction.mockImplementation(
+      async (_doc: unknown, _label: string, run: (mutation: unknown) => OperationResult) => {
+        const result = run({});
+        await new Promise<void>((resolve) => {
+          resolveCommit = resolve;
+        });
+        return result;
+      },
+    );
+
+    const pending = action();
+
+    expect(mocks.captureEditedTextCreationDefaults).not.toHaveBeenCalled();
+    resolveCommit?.();
+    await pending;
+    expect(mocks.captureEditedTextCreationDefaults).toHaveBeenCalledOnce();
+  });
+
+  it.each(cases)('does not capture %s when the workspace action rejects after its body', async (_name, action) => {
+    mocks.runWorkspaceAction.mockImplementation(
+      async (_doc: unknown, _label: string, run: (mutation: unknown) => OperationResult) => {
+        run({});
+        throw new Error('commit failed');
+      },
+    );
+
+    await expect(action()).rejects.toThrow('commit failed');
+    expect(mocks.captureEditedTextCreationDefaults).not.toHaveBeenCalled();
+  });
+});

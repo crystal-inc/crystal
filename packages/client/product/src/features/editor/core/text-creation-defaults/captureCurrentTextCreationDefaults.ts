@@ -63,9 +63,11 @@ export function captureActiveTextCreationDefaults(): TextCreationDefaultsResolut
 }
 
 /**
- * Capture a product-owned text edit at the same atomic boundary that writes it.
- * Range operations prefer the active ProseMirror selection; whole-node
- * operations resolve the edited canvas nodes directly.
+ * Capture a successfully committed product-owned text edit. Callers invoke
+ * this only after their workspace action resolves so a rolled-back graph write
+ * can never leak into the session-scoped creation snapshot. Range operations
+ * prefer the active ProseMirror selection; whole-node operations resolve the
+ * edited canvas nodes directly.
  */
 export function captureEditedTextCreationDefaults(
   nodeIds: readonly string[],

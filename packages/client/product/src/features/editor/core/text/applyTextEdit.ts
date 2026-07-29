@@ -133,15 +133,18 @@ export async function applyTextVerticalAlign(
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
   }
-  return runWorkspaceAction(doc, EDIT_LABEL.verticalAlign, () => {
+  const result = await runWorkspaceAction(doc, EDIT_LABEL.verticalAlign, () => {
     const graph = requireGraph();
     for (const nodeId of nodeIds) {
       if (!graph.getNode(nodeId)?.components.text) continue;
       graph.updateComponent(nodeId, 'text', { verticalAlign: value });
     }
-    captureEditedTextCreationDefaults(nodeIds, 'active-editor');
     return ok;
   });
+  if (result.ok) {
+    captureEditedTextCreationDefaults(nodeIds, 'active-editor');
+  }
+  return result;
 }
 
 // ---------------------------------------------------------------------------

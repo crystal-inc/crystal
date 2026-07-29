@@ -15,6 +15,38 @@ export interface TextCreationDefaults {
   readonly verticalAlignment: 'top' | 'middle' | 'bottom';
 }
 
+export type TextCreationDefaultField = keyof TextCreationDefaults;
+export type TextCreationDefaultValueSource =
+  | 'mark'
+  | 'paragraph-attr'
+  | 'container';
+
+/**
+ * Canonical location of every value inherited by newly created text.
+ *
+ * The exhaustive `Record` is intentional: adding a field to
+ * `TextCreationDefaults` cannot compile until its source is classified here.
+ * Product-owned resolvers may then iterate the exported field list without
+ * maintaining an independent list of sticky properties.
+ */
+export const TEXT_CREATION_DEFAULT_FIELD_CONFIG = {
+  fontFamily: { source: 'mark' },
+  fontWeight: { source: 'mark' },
+  fontSize: { source: 'mark' },
+  lineHeight: { source: 'mark' },
+  letterSpacing: { source: 'mark' },
+  horizontalAlignment: { source: 'paragraph-attr' },
+  verticalAlignment: { source: 'container' },
+} as const satisfies Record<
+  TextCreationDefaultField,
+  { readonly source: TextCreationDefaultValueSource }
+>;
+
+export const TEXT_CREATION_DEFAULT_FIELDS: readonly TextCreationDefaultField[] =
+  Object.keys(
+    TEXT_CREATION_DEFAULT_FIELD_CONFIG,
+  ) as TextCreationDefaultField[];
+
 export const DEFAULT_TEXT_CREATION_DEFAULTS = {
   fontFamily: DEFAULT_FONT_FAMILY,
   fontWeight: DEFAULT_FONT_WEIGHT,
