@@ -11,7 +11,9 @@ export {
   shouldAlwaysPixelSnap,
   shouldWriteExactTransform,
   shouldWriteExactTransformByType,
-  getCreationConfigByType,
+  getNodeDefaultsDefinition,
+  getCreationDefinitionByType,
+  getWrappingDefinitionByType,
   getEditingConfig,
   getEditingConfigByType,
   getComponentSystemConfig,
@@ -27,7 +29,7 @@ export {
   canAcceptChildInGraph,
 } from './accessors';
 
-export { NODE_TYPES } from './typeRegistry';
+export { NODE_TYPES } from './nodeDefinitions';
 
 export type {
   AccessibilityConfig,
@@ -36,4 +38,22 @@ export type {
   DisplayConfig,
   SelectionConfig,
   SelectionVisualState,
+  CreationDefinition,
+  CreationPropertyFieldDefinition,
+  CreationPropertyFieldDefinitions,
+  DirectCreationInteraction,
+  NodeTypeDefinition,
+  NodeTypeDefinitionMap,
 } from './types';
+
+export type {
+  CreationPropertiesByNodeType,
+  CreationPropertiesFor,
+  CreationPropertyMemoryByNodeType,
+  CreationPropertyMemoryFor,
+  NodeCreationContentByType,
+  NodeDefaultsContext,
+  NodeDefaultsDefinition,
+  SessionStickyPropertyMemory,
+  WrappingDefinition,
+} from './creationPropertyTypes';

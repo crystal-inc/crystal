@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { createNode } from '../../src/nodes/factory';
 import { setIdGenerator, uniformValue } from '@repo/shared';
 import { hasComponent } from '../../src/nodes/guards';
-import { NODE_TYPE_CONFIG } from '../../src/nodes/typeConfig/typeRegistry';
+import { NODE_TYPE_DEFINITIONS } from '../../src/nodes/typeConfig/nodeDefinitions';
 import { DEFAULT_STAR_INNER_RATIO } from '../../src/geometry/radialShape';
 import {
   DEFAULT_POLYGON_POINT_COUNT,
@@ -82,16 +82,16 @@ describe('createNode — polygon / star', () => {
   });
 });
 
-describe('NODE_TYPE_CONFIG — polygon / star', () => {
+describe('NODE_TYPE_DEFINITIONS — polygon / star', () => {
   it('use the radial geometry primitive', () => {
-    expect(NODE_TYPE_CONFIG.polygon.geometry.primitive).toBe('radial');
-    expect(NODE_TYPE_CONFIG.star.geometry.primitive).toBe('radial');
+    expect(NODE_TYPE_DEFINITIONS.polygon.geometry.primitive).toBe('radial');
+    expect(NODE_TYPE_DEFINITIONS.star.geometry.primitive).toBe('radial');
   });
 
   it('share viewport-box creation behavior, are componentable, auto-layout participants, and NOT containers / root-only', () => {
     for (const type of ['polygon', 'star'] as const) {
-      const cfg = NODE_TYPE_CONFIG[type];
-      expect(cfg.creation.behavior).toEqual({
+      const cfg = NODE_TYPE_DEFINITIONS[type];
+      expect(cfg.creation.interaction).toEqual({
         kind: 'viewport-box',
         click: {
           maxSize: { width: 100, height: 100 },

@@ -1,6 +1,6 @@
 import { hasComponent } from '../guards';
 import type { NodeComponents } from '../types';
-import { DEFAULT_COMPONENT_CONFIG } from './defaults';
+import { DEFAULT_COMPONENT_CONFIG } from './baseDefinition';
 import type { ComponentConfig } from './types';
 
 const DEFAULT = DEFAULT_COMPONENT_CONFIG;

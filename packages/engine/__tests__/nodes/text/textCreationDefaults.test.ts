@@ -47,15 +47,94 @@ describe('text creation defaults', () => {
     expect(Object.keys(TEXT_CREATION_DEFAULT_FIELD_CONFIG)).toEqual(
       Object.keys(DEFAULT_TEXT_CREATION_DEFAULTS),
     );
-    expect(TEXT_CREATION_DEFAULT_FIELD_CONFIG).toEqual({
-      fontFamily: { source: 'mark' },
-      fontWeight: { source: 'mark' },
-      fontSize: { source: 'mark' },
-      lineHeight: { source: 'mark' },
-      letterSpacing: { source: 'mark' },
-      horizontalAlignment: { source: 'paragraph-attr' },
-      verticalAlignment: { source: 'container' },
+    expect(
+      Object.fromEntries(
+        Object.entries(TEXT_CREATION_DEFAULT_FIELD_CONFIG).map(
+          ([key, definition]) => [key, definition.source],
+        ),
+      ),
+    ).toEqual({
+      fontFamily: 'mark',
+      fontWeight: 'mark',
+      fontSize: 'mark',
+      lineHeight: 'mark',
+      letterSpacing: 'mark',
+      horizontalAlignment: 'paragraph-attr',
+      verticalAlignment: 'container',
     });
+  });
+
+  it('parses every persisted field with canonical bounds and unit semantics', () => {
+    expect(TEXT_CREATION_DEFAULT_FIELD_CONFIG.fontFamily.parse('Inter')).toBe(
+      'Inter',
+    );
+    expect(TEXT_CREATION_DEFAULT_FIELD_CONFIG.fontWeight.parse('Bold')).toBe(
+      700,
+    );
+    expect(TEXT_CREATION_DEFAULT_FIELD_CONFIG.fontSize.parse(0)).toBe(1);
+    expect(TEXT_CREATION_DEFAULT_FIELD_CONFIG.fontSize.parse(200_000)).toBe(
+      100_000,
+    );
+    expect(TEXT_CREATION_DEFAULT_FIELD_CONFIG.lineHeight.parse({
+      unit: 'auto',
+    })).toEqual({ unit: 'auto' });
+    expect(TEXT_CREATION_DEFAULT_FIELD_CONFIG.lineHeight.parse({
+      unit: 'px',
+      value: 24,
+    })).toEqual({ unit: 'px', value: 24 });
+    expect(TEXT_CREATION_DEFAULT_FIELD_CONFIG.lineHeight.parse({
+      unit: 'percent',
+      value: 150,
+    })).toEqual({ unit: 'percent', value: 150 });
+    expect(TEXT_CREATION_DEFAULT_FIELD_CONFIG.letterSpacing.parse({
+      unit: 'px',
+      value: -2,
+    })).toEqual({ unit: 'px', value: -2 });
+    expect(TEXT_CREATION_DEFAULT_FIELD_CONFIG.letterSpacing.parse({
+      unit: 'percent',
+      value: 5,
+    })).toEqual({ unit: 'percent', value: 5 });
+    expect(
+      TEXT_CREATION_DEFAULT_FIELD_CONFIG.horizontalAlignment.parse('center'),
+    ).toBe('center');
+    expect(
+      TEXT_CREATION_DEFAULT_FIELD_CONFIG.verticalAlignment.parse('bottom'),
+    ).toBe('bottom');
+  });
+
+  it.each([
+    ['fontFamily', ''],
+    ['fontWeight', {}],
+    ['fontSize', Number.NaN],
+    ['lineHeight', { unit: 'auto', extra: true }],
+    ['lineHeight', { unit: 'px', value: -1 }],
+    ['lineHeight', { unit: 'px', value: 24, extra: true }],
+    ['lineHeight', { unit: 'percent', value: 150, extra: true }],
+    ['lineHeight', { unit: 'em', value: 1 }],
+    ['letterSpacing', { unit: 'auto' }],
+    ['letterSpacing', { unit: 'px', value: -2, extra: true }],
+    ['letterSpacing', { unit: 'percent', value: 5, extra: true }],
+    ['letterSpacing', { unit: 'px', value: Number.POSITIVE_INFINITY }],
+    ['horizontalAlignment', 'justify'],
+    ['verticalAlignment', 'baseline'],
+  ] as const)('rejects invalid %s persisted values', (field, value) => {
+    const definition = TEXT_CREATION_DEFAULT_FIELD_CONFIG[field];
+    expect(definition.parse(value)).toBeNull();
+  });
+
+  it('compares semantic unit values structurally', () => {
+    expect(
+      TEXT_CREATION_DEFAULT_FIELD_CONFIG.lineHeight.equals(
+        { unit: 'percent', value: 150 },
+        { unit: 'percent', value: 150 },
+      ),
+    ).toBe(true);
+    expect(
+      TEXT_CREATION_DEFAULT_FIELD_CONFIG.lineHeight.equals(
+        { unit: 'percent', value: 150 },
+        { unit: 'px', value: 150 },
+      ),
+    ).toBe(false);
   });
 });
 

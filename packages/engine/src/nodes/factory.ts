@@ -6,14 +6,16 @@ import type {
   TransformComponent,
 } from './types';
 import {
-  getNodeDefaults,
   DEFAULT_TRANSFORM,
   DEFAULT_APPEARANCE,
-  DEFAULT_NODE_NAMES,
 } from './defaults';
 import { normalizeTransformForWrite } from './normalizeTransformForWrite';
 import { generateId } from '@repo/shared';
-import type { TextCreationDefaults } from './text/textCreationDefaults';
+import {
+  DEFAULT_TEXT_CREATION_DEFAULTS,
+  type TextCreationDefaults,
+} from './text/textCreationDefaults';
+import { getNodeDefaultsDefinition } from './typeConfig/accessors';
 
 export type CreateNodeInit = Partial<Omit<NodeComponents, 'transform' | 'appearance'>> & {
   transform?: Partial<TransformComponent>;
@@ -25,6 +27,19 @@ export interface CreateNodeOptions {
   textContent?: string;
 }
 
+type NonTextNodeType = Exclude<NodeType, 'text'>;
+
+function createNonTextDefaultComponents<Type extends NonTextNodeType>(
+  type: Type,
+  transform: TransformComponent,
+): Partial<Omit<NodeComponents, 'transform' | 'appearance'>> {
+  return getNodeDefaultsDefinition(type).createComponents({
+    transform,
+    creationProperties: null,
+    content: undefined,
+  });
+}
+
 export function createNode(
   type: NodeType,
   init?: CreateNodeInit,
@@ -34,15 +49,27 @@ export function createNode(
     throw new Error('Initial text content is only valid for text nodes');
   }
   const transform = { ...DEFAULT_TRANSFORM, ...init?.transform };
+  const normalizedTransform = normalizeTransformForWrite(type, transform);
+  const defaultsDefinition = getNodeDefaultsDefinition(type);
+  const defaultComponents =
+    type === 'text'
+      ? getNodeDefaultsDefinition('text').createComponents({
+          transform: normalizedTransform,
+          creationProperties:
+            options.textCreationDefaults ?? DEFAULT_TEXT_CREATION_DEFAULTS,
+          content: { textContent: options.textContent },
+        })
+      : createNonTextDefaultComponents(type, normalizedTransform);
+
   return {
     id: generateId(),
     type,
-    name: DEFAULT_NODE_NAMES[type],
+    name: defaultsDefinition.name,
     parentId: null,
     components: {
-      ...getNodeDefaults(type, options),
+      ...defaultComponents,
       ...init,
-      transform: normalizeTransformForWrite(type, transform),
+      transform: normalizedTransform,
       appearance: { ...DEFAULT_APPEARANCE, ...init?.appearance },
     },
   };

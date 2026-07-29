@@ -1,0 +1,217 @@
+import { hasComponent } from '../guards';
+import { isFragmentEmpty } from '../text/predicates';
+import {
+  DEFAULT_TEXT_CREATION_DEFAULTS,
+  TEXT_CREATION_DEFAULT_FIELD_CONFIG,
+} from '../text/textCreationDefaults';
+import type { NodeType } from '../types';
+import {
+  defineNodeType,
+  defineNodeTypeWithoutCreationProperties,
+} from './baseDefinition';
+import {
+  ARROW_DEFAULTS,
+  ELLIPSE_DEFAULTS,
+  FRAME_DEFAULTS,
+  GROUP_DEFAULTS,
+  IMAGE_DEFAULTS,
+  LINE_DEFAULTS,
+  PATH_DEFAULTS,
+  POLYGON_DEFAULTS,
+  RECT_DEFAULTS,
+  SECTION_DEFAULTS,
+  SLICE_DEFAULTS,
+  STAR_DEFAULTS,
+  TEXT_DEFAULTS,
+} from './defaultComponents';
+import type {
+  CreationSize,
+  DirectCreationInteraction,
+  NodeTypeDefinitionMap,
+} from './types';
+
+function viewportBoxCreation(
+  maxSize: CreationSize = { width: 100, height: 100 },
+): DirectCreationInteraction {
+  return {
+    kind: 'viewport-box',
+    click: {
+      maxSize,
+      anchor: 'center',
+    },
+    drag: { geometry: 'bounds' },
+  };
+}
+
+function linearSegmentCreation(): DirectCreationInteraction {
+  return {
+    kind: 'linear-segment',
+    click: {
+      size: { width: 100, height: 1 },
+      direction: 'horizontal',
+      anchor: 'center',
+    },
+    drag: { geometry: 'endpoints' },
+  };
+}
+
+const textBoxCreation: DirectCreationInteraction = {
+  kind: 'text-box',
+  click: {
+    layout: 'content-driven',
+    autoResize: 'auto-both',
+  },
+  drag: {
+    geometry: 'bounds',
+    autoResize: 'fixed',
+  },
+};
+
+export const NODE_TYPE_DEFINITIONS = {
+  frame: defineNodeTypeWithoutCreationProperties(
+    FRAME_DEFAULTS,
+    viewportBoxCreation(),
+    {
+      accessibility: { role: 'group' },
+      parenting: {
+        acceptsChildren: true,
+        unwrappable: true,
+        hoverBehavior: 'body-when-empty',
+      },
+      geometry: { alwaysPixelSnaps: true },
+      autoLayout: { hosts: true },
+      wrapping: {
+        removesDefaultFillsWhenWrappingExistingNodes: true,
+      },
+      display: { hidesChildContainerLabels: true },
+    },
+  ),
+  group: defineNodeTypeWithoutCreationProperties(GROUP_DEFAULTS, null, {
+    accessibility: { role: 'group' },
+    parenting: {
+      acceptsChildren: true,
+      unwrappable: true,
+      removeWhenEmpty: true,
+      constrainsChildren: false,
+      boxless: true,
+      autoFitsToChildren: true,
+      selectsAsUnit: true,
+    },
+    geometry: { primitive: 'none' },
+    display: { showsContainerLabel: false, hidesChildContainerLabels: true },
+  }),
+  rect: defineNodeTypeWithoutCreationProperties(
+    RECT_DEFAULTS,
+    viewportBoxCreation(),
+  ),
+  ellipse: defineNodeTypeWithoutCreationProperties(
+    ELLIPSE_DEFAULTS,
+    viewportBoxCreation(),
+    {
+      geometry: { primitive: 'ellipse' },
+    },
+  ),
+  polygon: defineNodeTypeWithoutCreationProperties(
+    POLYGON_DEFAULTS,
+    viewportBoxCreation(),
+    {
+      geometry: { primitive: 'radial' },
+    },
+  ),
+  star: defineNodeTypeWithoutCreationProperties(
+    STAR_DEFAULTS,
+    viewportBoxCreation(),
+    {
+      geometry: { primitive: 'radial' },
+    },
+  ),
+  text: defineNodeType(
+    TEXT_DEFAULTS,
+    {
+      interaction: textBoxCreation,
+      propertyMemory: {
+        kind: 'session-sticky',
+        baseline: DEFAULT_TEXT_CREATION_DEFAULTS,
+        fields: TEXT_CREATION_DEFAULT_FIELD_CONFIG,
+      },
+    },
+    {
+      geometry: { primitive: 'none' },
+      editing: { textEditable: true },
+      selection: {
+        hideHandles: (state) => state.isEditing,
+      },
+      cleanup: {
+        validate: (node) =>
+          hasComponent(node, 'text') &&
+          isFragmentEmpty(node.components.text.doc),
+      },
+    },
+  ),
+  line: defineNodeTypeWithoutCreationProperties(
+    LINE_DEFAULTS,
+    linearSegmentCreation(),
+    {
+      geometry: {
+        primitive: 'polyline',
+        transformWritePrecision: 'exact',
+      },
+    },
+  ),
+  arrow: defineNodeTypeWithoutCreationProperties(
+    ARROW_DEFAULTS,
+    linearSegmentCreation(),
+    {
+      geometry: {
+        primitive: 'polyline',
+        transformWritePrecision: 'exact',
+      },
+    },
+  ),
+  image: defineNodeTypeWithoutCreationProperties(IMAGE_DEFAULTS, {
+    kind: 'asset-placement',
+  }),
+  path: defineNodeTypeWithoutCreationProperties(PATH_DEFAULTS, null, {
+    geometry: { primitive: 'path' },
+  }),
+  slice: defineNodeTypeWithoutCreationProperties(
+    SLICE_DEFAULTS,
+    viewportBoxCreation(),
+    {
+      hitTest: { outlineOnly: true },
+      parenting: { rootOnly: true },
+      geometry: { primitive: 'none' },
+      autoLayout: { participates: false },
+    },
+  ),
+  section: defineNodeTypeWithoutCreationProperties(
+    SECTION_DEFAULTS,
+    viewportBoxCreation({ width: 500, height: 500 }),
+    {
+      accessibility: {
+        role: 'group',
+      },
+      parenting: {
+        acceptsChildren: true,
+        allowedParentTypes: ['section'],
+        scalesDescendants: false,
+        absorbsSiblingsOnPlace: true,
+        unwrappable: true,
+        hoverBehavior: 'label-only',
+      },
+      geometry: {
+        alwaysPixelSnaps: true,
+      },
+      componentSystem: {
+        componentable: false,
+      },
+      display: {
+        containerLabelFontSizePx: 12,
+      },
+    },
+  ),
+} satisfies NodeTypeDefinitionMap;
+
+export const NODE_TYPES = Object.keys(
+  NODE_TYPE_DEFINITIONS,
+) as readonly NodeType[];
