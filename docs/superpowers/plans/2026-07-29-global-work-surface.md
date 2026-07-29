@@ -590,19 +590,19 @@ git commit -m "feat(product): add dashboard page header bar"
 
 - [ ] **Step 1: Write failing dashboard geometry tests**
 
-Assert:
+Keep the DOM tests behavioral and structural. Assert:
 
-- main content is inside one `AppShell.WorkSurfaceFrame`;
-- expanded sidebar gives frame `left=0`, collapsed gives the shared gutter;
-- main `WorkSurface` is interactive and owns `#fcfcfc`;
-- right controls are at
-  `APP_SHELL_BAR_HEIGHT + (APP_SHELL_BAR_HEIGHT - CONTROL_HEIGHT) / 2`;
-- the history `Panel.Root`, inside a right track that starts at viewport `H`,
-  uses local top `H`, producing viewport `2H`;
-- the second bar contains the page title and only the history toggle;
+- main content and AI history are inside one
+  `AppShell.WorkSurfaceFrame` / `AppShell.WorkSurface`;
+- AI history is not wrapped in a separately painted work surface;
+- the page title, history landmark, history heading, and toggle render;
 - `AI history` remains inside the floating panel;
-- collapse keeps the toggle/header bar mounted and reopen restores `2H`;
+- collapse keeps the page mounted, removes history from the accessibility tree,
+  and reopen restores its resized state;
 - no zoom/view-options button exists.
+
+Do not assert CSS classes, inline styles, or pixel geometry in DOM tests.
+Runtime geometry belongs to Playwright MCP.
 
 - [ ] **Step 2: Run the shell test and verify RED**
 
@@ -615,34 +615,39 @@ corepack pnpm --filter @repo/product test -- --project dom \
   --maxWorkers=1
 ```
 
-Expected: FAIL because dashboard still owns radius directly and AI history starts
-12px into the right track.
+Expected: FAIL because AI history is still a sibling of the framed main work
+surface.
 
-- [ ] **Step 3: Compose the shared frame in dashboard Main**
+- [ ] **Step 3: Compose the page and right track inside one shared surface**
 
 Use:
 
 ```tsx
-<AppShell.WorkSurfaceFrame
-  leftInset={leftPanel.state.collapsed ? WORK_SURFACE_GUTTER : 0}
->
-  <AppShell.WorkSurface className='pointer-events-auto'>
-    {children}
-  </AppShell.WorkSurface>
-</AppShell.WorkSurfaceFrame>
+<AppShell.Main style={{ gridColumn: '2 / 4' }}>
+  <AppShell.WorkSurfaceFrame
+    leftInset={leftPanel.state.collapsed ? WORK_SURFACE_GUTTER : 0}
+  >
+    <AppShell.WorkSurface className='flex-row pointer-events-auto'>
+      <div className='flex min-h-0 min-w-0 flex-1 flex-col'>
+        {children}
+      </div>
+      <AppShell.RightTrack>{/* floating AI-history card */}</AppShell.RightTrack>
+    </AppShell.WorkSurface>
+  </AppShell.WorkSurfaceFrame>
+</AppShell.Main>
 ```
 
-Remove every local radius, gutter, and shadow style from dashboard shell code.
-The shared frame's inner box is flex, and the `WorkSurface` remains `flex-1`;
-the shell test must assert the child is present inside the inner box and carries
-the fill/interactive contract rather than relying on incidental content height.
+The right track reserves width inside the shared surface. Opening and resizing
+it therefore reflows the page column; it never overlays dashboard content.
+Remove the separate right-side `WorkSurface` and keep radius, gutter, background
+and shadow ownership in the one shared surface/frame composition.
 
 - [ ] **Step 4: Align the right-side second bar**
 
-Keep `RightControls` frame-absolute at `RIGHT_CONTROLS_TOP`. Configure dashboard
-`Panel.Root` with local top `APP_SHELL_BAR_HEIGHT` because `RightTrack` already
-starts at viewport `H`. Keep the right track's full background as the global
-work-surface color and keep the toggle outside the floating panel.
+Compose `RightControls` inside the dashboard work surface and use the
+second-bar-local control offset. Configure dashboard `Panel.Root` with local
+top `APP_SHELL_BAR_HEIGHT` because the work surface begins at viewport `H`.
+Keep the toggle outside the floating card.
 
 - [ ] **Step 5: Run shell tests and verify GREEN**
 
@@ -741,7 +746,8 @@ and one Project route, measure:
 - equal global work-surface right/bottom gutters;
 - computed work-surface shadow equals `var(--app-surface-shadow)`;
 - collapse/expand preserves bar geometry;
-- main content reflows around both side panels;
+- main content reflows around both side panels and AI history shares one
+  continuous `#fcfcfc` surface with the page;
 - no editor zoom control appears.
 
 - [ ] **Step 6: Verify editor with Playwright MCP**
@@ -753,6 +759,8 @@ Measure:
 - inspector top `y=84`;
 - work-surface/canvas frame begins at `y=42`, retains the shared bottom/right
   gutters and computed shadow;
+- the inspector remains an overlay and opening/resizing it does not reduce the
+  canvas layout width;
 - canvas remains interactive beneath the right-only second bar;
 - sidebar resize/collapse still updates the visible rect and left inset.
 

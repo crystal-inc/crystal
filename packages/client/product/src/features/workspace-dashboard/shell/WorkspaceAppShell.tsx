@@ -4,6 +4,7 @@ import {
   APP_SHELL_BAR_HEIGHT,
   APP_SHELL_STORAGE_KEYS,
   AppShell,
+  CONTROL_HEIGHT,
   RIGHT_PANEL_OFFSET,
   RIGHT_PANEL_WIDTH,
   TRAFFIC_LIGHT_RESERVE,
@@ -74,41 +75,44 @@ export function WorkspaceAppShell({
 
         {titlebar}
 
-        <AppShell.Main>
+        <AppShell.Main style={{ gridColumn: '2 / 4' }}>
           <AppShell.WorkSurfaceFrame
             leftInset={leftPanel.state.collapsed ? WORK_SURFACE_GUTTER : 0}
           >
-            <AppShell.WorkSurface className='pointer-events-auto'>
-              {children}
+            <AppShell.WorkSurface className='flex-row pointer-events-auto'>
+              <div className='flex min-h-0 min-w-0 flex-1 flex-col'>
+                {children}
+              </div>
+
+              <Panel.Provider {...rightPanel}>
+                <AppShell.RightTrack
+                  aria-label='AI history'
+                  className='relative pointer-events-auto'
+                  width={rightPanel.state.width + rightPanel.state.offset}
+                >
+                  <Panel.Root as='div' style={{ position: 'absolute' }}>
+                    <AiHistoryPanel />
+                    <Panel.ResizeHandle />
+                  </Panel.Root>
+                </AppShell.RightTrack>
+              </Panel.Provider>
+
+              <AppShell.RightControls
+                topOffset={(APP_SHELL_BAR_HEIGHT - CONTROL_HEIGHT) / 2}
+              >
+                <AppShell.PanelToggle
+                  side='right'
+                  collapsedLabel='Show AI history'
+                  expandedLabel='Hide AI history'
+                  className='bg-app-control hover:bg-app-control-hover'
+                />
+              </AppShell.RightControls>
             </AppShell.WorkSurface>
           </AppShell.WorkSurfaceFrame>
         </AppShell.Main>
 
-        <Panel.Provider {...rightPanel}>
-          <AppShell.RightTrack
-            aria-label='AI history'
-            className='relative'
-            width={rightPanel.state.width + rightPanel.state.offset}
-          >
-            <AppShell.WorkSurface className='h-full'>
-              <Panel.Root as='div' style={{ position: 'absolute' }}>
-                <AiHistoryPanel />
-                <Panel.ResizeHandle />
-              </Panel.Root>
-            </AppShell.WorkSurface>
-          </AppShell.RightTrack>
-        </Panel.Provider>
-
         <CollapsedSidebarControl />
         <Toaster />
-        <AppShell.RightControls>
-          <AppShell.PanelToggle
-            side='right'
-            collapsedLabel='Show AI history'
-            expandedLabel='Hide AI history'
-            className='bg-app-control hover:bg-app-control-hover'
-          />
-        </AppShell.RightControls>
       </AppShell.Frame>
     </AppShell.Provider>
   );

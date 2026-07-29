@@ -31,8 +31,6 @@ export function AppShellRightTrack({
       className={cn('min-h-0 shrink-0 overflow-hidden', className)}
       style={{
         ...style,
-        gridColumn: 3,
-        gridRow: 2,
         width: rightCollapsed ? 0 : width,
       }}
     >

@@ -1,11 +1,10 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AppShell,
   APP_SHELL_STORAGE_KEYS,
-  APP_SHELL_BAR_HEIGHT,
   appShellStorage,
   type AppShellContextValue,
   useAppShellLeftPanelController,
@@ -71,26 +70,19 @@ afterEach(() => {
 });
 
 describe('AppShell geometry', () => {
-  it('reserves the right track width only while the right panel is expanded', () => {
+  it('renders right-track content only while the panel is expanded', () => {
     const shell = (rightCollapsed: boolean) => (
       <ShellProvider rightCollapsed={rightCollapsed}>
-        <AppShell.Frame
-          aria-label='Workspace shell'
-          style={{
-            gridTemplateRows: '1px',
-            '--app-shell-bar-height': '1px',
-          } as CSSProperties}
-        >
-          <AppShell.Main>Workspace</AppShell.Main>
+        <AppShell.Main>
           <AppShell.RightTrack width={312}>AI history</AppShell.RightTrack>
-        </AppShell.Frame>
+        </AppShell.Main>
       </ShellProvider>
     );
-    const { container, rerender } = render(shell(false));
+    const { rerender } = render(shell(false));
 
     expect(
-      screen.getByRole('complementary', { name: 'Right panel' }).style.width,
-    ).toBe('312px');
+      screen.getByRole('complementary', { name: 'Right panel' }),
+    ).toBeTruthy();
     expect(screen.getByText('AI history')).toBeTruthy();
 
     rerender(shell(true));
@@ -98,14 +90,10 @@ describe('AppShell geometry', () => {
     expect(
       screen.queryByRole('complementary', { name: 'Right panel' }),
     ).toBeNull();
-    const collapsedTrack = container.querySelector<HTMLElement>(
-      'aside[aria-label="Right panel"]',
-    );
-    expect(collapsedTrack?.style.width).toBe('0px');
     expect(screen.queryByText('AI history')).toBeNull();
   });
 
-  it('places the complete sibling composition in explicit titlebar and content tracks', () => {
+  it('renders shared shell landmarks and lets Main compose a right track', () => {
     render(
       <ShellProvider>
         <AppShell.Frame aria-label='Workspace shell'>
@@ -113,37 +101,33 @@ describe('AppShell geometry', () => {
           <AppShell.TopBar aria-label='Workspace titlebar'>
             Workspace controls
           </AppShell.TopBar>
-          <AppShell.Main>Workspace</AppShell.Main>
-          <AppShell.RightTrack>AI history</AppShell.RightTrack>
+          <AppShell.Main>
+            <span>Workspace</span>
+            <AppShell.RightTrack>AI history</AppShell.RightTrack>
+          </AppShell.Main>
         </AppShell.Frame>
       </ShellProvider>,
     );
 
-    const frame = screen.getByRole('region', { name: 'Workspace shell' });
-    const left = screen.getByRole('complementary', { name: 'Left panel' });
-    const topBar = screen.getByRole('banner', {
-      name: 'Workspace titlebar',
-    });
+    expect(
+      screen.getByRole('region', { name: 'Workspace shell' }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('complementary', { name: 'Left panel' }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('banner', {
+        name: 'Workspace titlebar',
+      }),
+    ).toBeTruthy();
     const main = screen.getByRole('main');
-    const right = screen.getByRole('complementary', { name: 'Right panel' });
+    const right = screen.getByRole('complementary', {
+      name: 'Right panel',
+    });
 
-    expect(frame.style.gridTemplateColumns).toBe('auto minmax(0, 1fr) auto');
-    expect(frame.style.gridTemplateRows).toBe(
-      `${APP_SHELL_BAR_HEIGHT}px minmax(0, 1fr)`,
-    );
-    expect(frame.style.getPropertyValue('--app-shell-bar-height')).toBe(
-      `${APP_SHELL_BAR_HEIGHT}px`,
-    );
-    expect(left.style.gridColumn).toBe('1');
-    expect(left.style.gridRow).toBe('1 / 3');
-    expect(topBar.style.gridColumn).toBe('2');
-    expect(topBar.style.gridRow).toBe('1');
-    expect(main.style.gridColumn).toBe('2');
-    expect(main.style.gridRow).toBe('2');
-    expect(main.style.minWidth).toBe('0px');
-    expect(main.style.width).toBe('100%');
-    expect(right.style.gridColumn).toBe('3');
-    expect(right.style.gridRow).toBe('2');
+    expect(main.contains(screen.getByText('Workspace'))).toBe(true);
+    expect(main.contains(right)).toBe(true);
+    expect(right.textContent).toBe('AI history');
   });
 
   it('makes the shared left panel keyboard-resizable within app limits', async () => {

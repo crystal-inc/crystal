@@ -171,13 +171,22 @@ children so the project page retains its existing Projects/project breadcrumb,
 including its link behavior. Loading, error, and not-found project states keep
 their existing `Project` title.
 
-The right-side collapse control remains outside the floating panel and is
-vertically centered in the same second bar. No editor zoom control appears in
-this dashboard bar. The right track begins at viewport `y = H`; it uses the same
-work surface background as the main area. Its floating `Panel.Root` uses local
-`top = H`, producing viewport `y = 2H`, while its `AI history` heading stays
-inside the floating panel. This local coordinate is intentional because the
-dashboard panel is absolutely positioned inside the row-two right track.
+The dashboard has one `AppShell.WorkSurface` inside one
+`AppShell.WorkSurfaceFrame`. That surface is a flex composition of the
+route-owned page column and the AI-history track. The track is therefore a
+child of the same background and framed boundary, not a third outer AppShell
+grid column and not a separately painted surface. Opening or resizing the track
+reduces the page column's available width; collapsing it returns that width.
+The page grid and centered content consequently reflow around AI history
+instead of being covered by it.
+
+The right-side collapse control remains outside the floating card but inside
+the shared dashboard work surface. It is vertically centered in the second bar.
+No editor zoom control appears in this dashboard bar. The shared work surface
+begins at viewport `y = H`; the floating `Panel.Root` uses local `top = H`,
+producing viewport `y = 2H`, while its `AI history` heading stays inside the
+floating card. The track reserves the card width and its internal offset, so
+the card remains floating without becoming an overlay over page content.
 
 When AI history is collapsed, the second bar and its toggle remain mounted and
 the main page header keeps the same height. Expanding it restores the panel at
@@ -191,12 +200,18 @@ shadow.
 
 ### Editor
 
-The editor keeps its current composition:
+The editor deliberately keeps a different composition:
 
 - full-width titlebar in the first bar;
 - zoom and collapse controls in a right-only second bar;
 - floating inspector below those controls;
 - canvas visible behind the right-only second bar.
+
+Its inspector remains `AppShell.RightOverlay`, positioned against the outer
+shell rather than nested in the canvas work surface. Opening, resizing, or
+closing it does not change the canvas layout width. Dashboard and editor share
+surface primitives and metrics, but their explicit compositions preserve these
+different layout semantics without a boolean mode prop.
 
 The shared AppShell constant is the only bar-height metric. Other AppShell
 metrics may participate in formulas for control and horizontal offsets.
@@ -236,35 +251,33 @@ its centered prompt heading and prompt content in the remaining work surface.
 
 ## Testing
 
-DOM tests verify:
+Unit tests verify the metric formulas and global vocabulary. DOM tests verify
+semantic output, ownership boundaries, and user-visible behavior:
 
-- one shared AppShell bar-height metric controls the titlebar and secondary bar;
 - no shared AppShell metric or chrome token retains an editor/canvas-specific
   name;
 - repository searches confirm that legacy components, exports, aliases, CSS
   tokens, and utilities are absent from production and test code;
-- one `AppShell.WorkSurfaceFrame` supplies gutter, corner masks, radius, and
-  `app-surface-shadow`;
 - dashboard and editor both compose that shared frame;
+- dashboard page content and AI history belong to the same work surface;
+- the editor inspector remains an overlay outside the canvas work surface;
 - the editor hook publishes and clears the measured visible rect without
   rendering or owning visual styles;
-- the dashboard page header uses that height;
-- the dashboard second bar contains the page title on the left and only the
-  AI-history toggle on the right;
+- the dashboard renders its page title, AI-history toggle, history landmark,
+  and history content;
+- collapse/expand preserves the page and resized panel state;
 - no editor zoom control appears in the dashboard;
-- the floating AI-history panel begins at viewport `y = 2H` in expanded state
-  and returns to that boundary after collapse/expand;
 - the AI-history heading remains inside the floating panel;
 - every dashboard route has exactly one `h1`; the Agent prompt uses `h2`;
 - project headers preserve the breadcrumb and do not introduce additional
-  project-query calls;
-- the editor's titlebar, right controls, and inspector offsets derive from the
-  same bar metric while the canvas frame remains visible from `y = H`.
+  project-query calls.
 
 Playwright MCP verifies the rendered dashboard and editor geometries at runtime,
 including the vertical positions of both bars, the collapse control, and the
-floating panel. It also verifies equal work-surface right/bottom gutters and the
-same computed shadow at the dashboard and editor boundaries.
+floating panel. It verifies the continuous dashboard background, page reflow
+when AI history opens/resizes, equal work-surface right/bottom gutters, the same
+computed shadow at the dashboard and editor boundaries, and that the editor
+inspector remains an overlay which does not resize the canvas layout.
 
 Structural verification also asserts that `CanvasShellFrame.tsx` and the editor
 `shell/metrics.ts` module no longer exist. Searches across production and test
