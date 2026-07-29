@@ -171,7 +171,7 @@ describe('import specifier extraction', () => {
 });
 
 describe('dashboard web-import path classification', () => {
-  const sourceFile = join(DASHBOARD_SRC, 'pages', 'ArchitectureFixture.ts');
+  const sourceFile = join(DASHBOARD_SRC, 'recent', 'ArchitectureFixture.ts');
 
   it.each([
     {
@@ -198,7 +198,7 @@ describe('dashboard web-import path classification', () => {
       name: 'unrelated relative path',
       specifier: relative(
         dirname(sourceFile),
-        join(DASHBOARD_SRC, 'collections', 'CollectionPage'),
+        join(DASHBOARD_SRC, 'workspace-collection', 'CollectionPage'),
       ),
       expected: false,
     },
@@ -208,6 +208,18 @@ describe('dashboard web-import path classification', () => {
 });
 
 describe('workspace dashboard feature-slice architecture', () => {
+  it('owns route entrypoints in their feature slices', () => {
+    expect(directDirectories(DASHBOARD_SRC)).not.toContain('pages');
+    const testDirectories = directDirectories(DASHBOARD_TESTS_PATH);
+    expect(testDirectories).not.toContain('pages');
+    expect(testDirectories).not.toContain('collections');
+    expect(testDirectories).not.toContain('actions');
+    expect(testDirectories).not.toContain('dialogs');
+    expect(readdirSync(DASHBOARD_TESTS_PATH)).not.toContain(
+      'legacyWorkspacePicker.architecture.test.ts',
+    );
+  });
+
   it('preserves the complete dashboard public API throughout the refactor', () => {
     expect(Object.keys(dashboard).sort()).toEqual([...EXPECTED_PUBLIC_EXPORTS].sort());
 
