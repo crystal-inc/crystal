@@ -3,6 +3,7 @@ import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import {
   APP_SHELL_STORAGE_KEYS,
   AppShell,
+  CANVAS_CORNER_RADIUS,
   INSPECTOR_OFFSET,
   INSPECTOR_TOP_OFFSET,
   INSPECTOR_WIDTH,
@@ -86,7 +87,10 @@ export function WorkspaceAppShell({
         {titlebar}
 
         <AppShell.Main>
-          <AppShell.WorkSurface>
+          <AppShell.WorkSurface
+            className='overflow-hidden'
+            style={{ borderTopLeftRadius: CANVAS_CORNER_RADIUS }}
+          >
             <div
               className='flex h-full min-h-0 w-full min-w-0 flex-col'
               style={{ alignItems: 'center', justifyContent: 'center' }}
@@ -102,16 +106,18 @@ export function WorkspaceAppShell({
             className='relative'
             width={rightPanel.state.width + rightPanel.state.offset}
           >
-            <div
-              aria-hidden='true'
-              className='absolute inset-x-0 top-0'
-              data-tauri-drag-region
-              style={{ height: TITLEBAR_HEIGHT }}
-            />
-            <Panel.Root as='div' style={{ position: 'absolute' }}>
-              <AiHistoryPanel />
-              <Panel.ResizeHandle />
-            </Panel.Root>
+            <AppShell.WorkSurface className='h-full'>
+              <div
+                aria-hidden='true'
+                className='absolute inset-x-0 top-0'
+                data-tauri-drag-region
+                style={{ height: TITLEBAR_HEIGHT }}
+              />
+              <Panel.Root as='div' style={{ position: 'absolute' }}>
+                <AiHistoryPanel />
+                <Panel.ResizeHandle />
+              </Panel.Root>
+            </AppShell.WorkSurface>
           </AppShell.RightTrack>
         </Panel.Provider>
 
