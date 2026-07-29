@@ -11,6 +11,7 @@ import { WorkspaceAppShell } from '@/features/workspace-dashboard';
 import {
   APP_SHELL_STORAGE_KEYS,
   AppShell,
+  CANVAS_CORNER_RADIUS,
   INSPECTOR_WIDTH,
   SIDEBAR_WIDTH,
   TRAFFIC_LIGHT_RESERVE,
@@ -42,22 +43,36 @@ function DashboardShell() {
 }
 
 describe('WorkspaceAppShell', () => {
-  it('limits the shared work surface to Main below the titlebar', () => {
+  it('composes one shared-color work surface in Main and behind AI history', () => {
     render(<DashboardShell />);
 
     const shell = screen.getByRole('region', { name: 'Workspace dashboard' });
     const main = screen.getByRole('main');
-    const surface = main.querySelector<HTMLElement>('[data-work-surface]');
+    const mainSurface =
+      main.querySelector<HTMLElement>('[data-work-surface]');
     const left = screen.getByRole('complementary', {
       name: 'Workspace navigation',
     });
     const right = screen.getByRole('complementary', { name: 'AI history' });
+    const rightSurface =
+      right.querySelector<HTMLElement>('[data-work-surface]');
 
-    expect(surface).not.toBeNull();
-    expect(surface?.parentElement).toBe(main);
-    expect(surface && getComputedStyle(surface).backgroundColor).toBe(
+    expect(mainSurface).not.toBeNull();
+    expect(mainSurface?.parentElement).toBe(main);
+    expect(mainSurface && getComputedStyle(mainSurface).backgroundColor).toBe(
       'rgb(252, 252, 252)',
     );
+    expect(mainSurface?.style.borderTopLeftRadius).toBe(
+      `${CANVAS_CORNER_RADIUS}px`,
+    );
+    expect(mainSurface?.classList.contains('overflow-hidden')).toBe(true);
+
+    expect(rightSurface).not.toBeNull();
+    expect(rightSurface?.parentElement).toBe(right);
+    expect(rightSurface && getComputedStyle(rightSurface).backgroundColor).toBe(
+      'rgb(252, 252, 252)',
+    );
+
     expect(shell.matches('[data-work-surface]')).toBe(false);
     expect(left.matches('[data-work-surface]')).toBe(false);
     expect(right.matches('[data-work-surface]')).toBe(false);
