@@ -18,6 +18,13 @@ on:
   push:
     branches: [main]
 
+# Least privilege. The only GITHUB_TOKEN use here is `actions/checkout` reading
+# this repo; the cross-repo dispatch is authenticated with a scoped App token,
+# not GITHUB_TOKEN. Without this block the job inherits the repository default,
+# which may be read/write on every scope.
+permissions:
+  contents: read
+
 jobs:
   notify:
     runs-on: ubuntu-latest

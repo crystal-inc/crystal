@@ -30,7 +30,7 @@ Without access to a private repository its slot stays an empty gitlink stub, and
 **Editing a file under one of these paths writes into the private repository, so it is a two-repo change — but only the first commit is yours to make:**
 
 1. Commit and push inside the submodule (use `sub_git`, below).
-2. Do NOT stage the pointer. `.githooks/pre-commit` unstages any staged submodule pointer and, if it was the only staged change, aborts with `nothing else was staged — aborting`. `BUMP_SUBMODULE=1 git commit …` is the deliberate override.
+2. Do NOT stage the pointer. `.githooks/pre-commit` unstages any staged submodule pointer BUMP and, if it was the only staged change, aborts with `nothing else was staged — aborting`. `BUMP_SUBMODULE=1 git commit …` is the deliberate override. Registering a NEW submodule is the one exception the hook keeps staged — a `.gitmodules` entry without its gitlink would leave every teammate with an uninitializable stub.
 3. The bump arrives on its own: pushing the private repo's `main` dispatches `.github/workflows/bump-{server,ai}-submodule.yml`, which advances the pointer on a `submodule-bump/…` branch and opens a PR to merge.
 
 Run git inside a submodule through the `sub_git` helper — it strips git's exported `GIT_DIR` and friends, so a hook context cannot make git operate on the superproject by mistake:
@@ -40,7 +40,7 @@ source scripts/sub-git.sh
 sub_git .private/glaze-server status
 ```
 
-`.githooks/post-checkout`, `post-merge` and `post-rewrite` restore the symlinks on every such event, and when a git event moves a recorded pointer between two refs they re-run `setup-submodules.sh --update`, re-run `pnpm sync:rules`, and warn if that submodule's `pnpm-lock.yaml` moved. They never fail the checkout, and `setup-submodules.sh` refuses to detach a submodule carrying local work. They do NOT detect drift on their own — a submodule sitting on stale contents with no git event triggers nothing.
+`.githooks/post-checkout`, `post-merge` and `post-rewrite` restore the symlinks on every such event, and when a git event moves a recorded pointer between two refs they re-run `setup-submodules.sh --update`, re-run `pnpm sync:rules`, and warn if that submodule's `pnpm-lock.yaml` moved. A fresh clone or `git worktree add` (all-zero previous HEAD, so there is no pointer diff to gate on) runs the same setup unconditionally; it prompts for an ssh passphrase / host key only when stdin is a TTY and forces `--non-interactive` otherwise, so a scripted or IDE-driven checkout fails fast instead of hanging invisibly. Whether setup succeeds or fails, the workspace symlinks are restored and the checkout is never failed — a failure prints `this checkout is incomplete` and tells you to run `pnpm setup:submodules --bootstrap`. `setup-submodules.sh` refuses to detach a submodule carrying local work. The hooks do NOT detect drift on their own — a submodule sitting on stale contents with no git event triggers nothing.
 
 ## Agent config sync
 
@@ -56,7 +56,7 @@ Two scripts keep AI-agent integrations (`.claude/`, `.cursor/`, `.windsurf/`, et
 
 `pnpm sync:rules` chains into `sync:agents`, so you never need to call both manually. `postinstall` runs `sync:rules` automatically after `pnpm install`.
 
-A README that lives in a private submodule (`apps/server`, `packages/ai`) is edited in that repository, but `pnpm sync:rules` still resolves it through the symlink and regenerates its rule here — so the README change and the regenerated `.oneagent/rules/*-architecture.md` land in two different repos. Commit both. Without the submodule the generator simply skips that README and produces no diff, so a contributor lacking access cannot accidentally delete the rule.
+**A README that lives in a private submodule (`apps/server`, `packages/ai`) is NEVER published as a rule here.** `glaze` is public and `scripts/sync-readme-rules.ts` runs automatically from `postinstall` and from the git hooks, so generating a rule from a private README would republish a private design into the public tree with nobody deciding to. The generator resolves each package directory and skips any that lands inside a submodule listed in `scripts/links.manifest.sh` (and deletes such a rule if an older run left one behind). The exclusion is derived, so a third submodule is covered by its manifest data line alone. When editing one of those READMEs, that repository is the only place the change lands — agents working in `apps/server` / `packages/ai` read the README directly.
 
 For deeper context on how rules, skills, and instructions are authored and propagated across agent integrations, see the `oneagent` skill in `.oneagent/skills/oneagent/`.
 
@@ -70,8 +70,8 @@ Each package has a dedicated architecture rule (auto-generated from READMEs via 
 - `@repo/ui-kit architecture` (`packages-ui-kit-architecture.md`) — shared React component library, glass morphism containers, ScrubInput, color picker system (solid + gradients), framework-agnostic drag-and-drop, CSS variable theming
 - `web architecture` (`apps-web-architecture.md`) — Three-layer compound component architecture (hooks → compounds → templates), Zustand stores wrapped by core hooks, CanvasStateProvider bridge, swappable layout templates
 - `native architecture` (`apps-native-architecture.md`) — Tauri v2 shell (macOS + iOS) compositing the web editor over a native Metal `RenderHost` behind a transparent webview
-- `server architecture` (`apps-server-architecture.md`) — Fastify/oRPC modular monolith: hexagonal vertical slices, awilix DI, the contract split between `@repo/api-contracts` and server-private `src/contracts/`. Generated from `apps/server/README.md`, which lives in the private `glaze-server` submodule
-- `@repo/ai architecture` (`packages-ai-architecture.md`) — AI experiment runtime, bridge contract, dev panel and LLM adapters. Generated from `packages/ai/README.md`, which lives in the private `glaze-ai` submodule
+
+`apps/server` and `packages/ai` have NO rule here by design (see Agent config sync above) — their READMEs live in private submodules and are read in place.
 
 ## Stack
 
