@@ -32,7 +32,7 @@ export function AppShellRightTrack({
       style={{
         ...style,
         gridColumn: 3,
-        gridRow: '1 / 3',
+        gridRow: 2,
         width: rightCollapsed ? 0 : width,
       }}
     >
