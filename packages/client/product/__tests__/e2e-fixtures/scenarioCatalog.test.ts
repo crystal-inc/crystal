@@ -3,12 +3,17 @@ import {
   createStandaloneVariableStore,
 } from "@repo/engine/testing";
 import { textFragmentToPmJson } from "@repo/engine/nodes";
+import {
+  getIntersectionArea,
+  getNodeRotatedVisualBounds,
+} from "@repo/engine/geometry";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   E2E_SCENARIOS,
   E2E_SCENARIO_ENTRIES,
   E2E_WORKSPACE,
   INITIAL_E2E_SCENARIO,
+  TEXT_DEFAULTS_PROBE_REGION,
   type E2EScenarioId,
 } from "@/features/e2e-fixtures/scenarioCatalog";
 
@@ -200,5 +205,42 @@ describe("scenarioCatalog", () => {
         "e2e.typography",
       ]),
     );
+  });
+
+  it("keeps fixture geometry outside the reserved text-defaults probe region", () => {
+    expect(TEXT_DEFAULTS_PROBE_REGION).toEqual({
+      x: 40,
+      y: 520,
+      width: 540,
+      height: 90,
+    });
+
+    const scenario = E2E_SCENARIOS["text-defaults"];
+    const main = createStandaloneSceneGraph();
+    const secondary = createStandaloneSceneGraph();
+    scenario.build({
+      pages: new Map([
+        ["main", main],
+        ["secondary", secondary],
+      ]),
+      variables: createStandaloneVariableStore(),
+    });
+
+    for (const node of main.getAllNodes().values()) {
+      const bounds = getNodeRotatedVisualBounds(main, node.id);
+      const conservativeHitBounds = {
+        x: bounds.x - 16,
+        y: bounds.y - 16,
+        width: bounds.width + 32,
+        height: bounds.height + 32,
+      };
+      expect(
+        getIntersectionArea(
+          conservativeHitBounds,
+          TEXT_DEFAULTS_PROBE_REGION,
+        ),
+        `${node.name} overlaps the reserved text-defaults probe region`,
+      ).toBe(0);
+    }
   });
 });
