@@ -170,7 +170,7 @@ The catalog query suite must render the public hook inside a real
 `WorkspaceCatalogContext` and `QueryClientProvider`. Cover:
 
 ```ts
-it('keys workspace summaries by identity and workspace id');
+it('uses a Team, identity, and workspace-discriminated key in QueryClient');
 it('does not query when workspace id is null');
 it('finds a known workspace in the current user Recent collection');
 it('returns null without creating metadata for an unknown id');
@@ -181,7 +181,11 @@ Use query-cache inspection for the key assertion:
 ```ts
 expect(
   queryClient.getQueryState(
-    workspaceCatalogQueryKeys.workspaceSummary(fakeUserId, workspaceId),
+    workspaceCatalogQueryKeys.workspaceSummary(
+      fakeTeamId,
+      fakeUserId,
+      workspaceId,
+    ),
   ),
 ).toBeDefined();
 ```
@@ -203,6 +207,9 @@ Extend the architecture suite to reject:
   inline rename mutation until Task 3;
 - `workspaceCatalogQueryKeys` consumption outside
   `features/workspace-catalog/queries/` (the root barrel re-export is allowed);
+  keep one exact transitional key-consumer allowlist for
+  `features/workspace-catalog/context/WorkspaceCatalogProvider.tsx` until
+  Task 6 moves invalidation behind the queries boundary;
 - a workspace-catalog query-key file outside `queries/`.
 
 - [ ] **Step 2: Run and verify RED**
@@ -225,10 +232,15 @@ behavior suite fails because the public query hook/key factory does not exist.
 Add the key:
 
 ```ts
-workspaceSummary: (userId: UserId, workspaceId: WorkspaceId | null) =>
+workspaceSummary: (
+  teamId: TeamId | null,
+  userId: UserId,
+  workspaceId: WorkspaceId | null,
+) =>
   [
     ...workspaceCatalogQueryKeys.all,
     'workspace-summary',
+    teamId,
     userId,
     workspaceId,
   ] as const,
@@ -240,21 +252,26 @@ Implement:
 export function useWorkspaceSummary(workspaceId: string | null) {
   const { catalog, identity, queryOptions } = useWorkspaceCatalog();
   const id = workspaceId as WorkspaceId | null;
+  const currentTeam = useCurrentTeam({ enabled: id !== null });
+  const teamId = currentTeam.data?.id ?? null;
 
   return useQuery({
-    queryKey: workspaceCatalogQueryKeys.workspaceSummary(identity.userId, id),
+    queryKey: workspaceCatalogQueryKeys.workspaceSummary(
+      teamId,
+      identity.userId,
+      id,
+    ),
     queryFn: async () => {
-      if (!id) return null;
-      const team = await catalog.getCurrentTeam();
+      if (!id || !teamId) return null;
       const recent = await catalog.listWorkspaces({
         kind: 'recent',
-        teamId: team.id,
+        teamId,
         userId: identity.userId,
       });
       return recent.find((entry) => entry.id === id) ?? null;
     },
-    enabled: id !== null,
     ...queryOptions,
+    enabled: id !== null && teamId !== null,
   });
 }
 ```
@@ -724,7 +741,7 @@ Expected: no generated store/build artifacts or lockfile changes.
 Review against this design/plan. Require explicit confirmation of:
 
 - direct TanStack location and target-relative public feature boundaries;
-- identity/null query-key semantics;
+- Team/identity/null query-key semantics and real QueryClient usage;
 - mutation policy and catalog-event invalidation behavior;
 - no source-colocated tests;
 - unchanged dashboard/editor/import UI behavior.

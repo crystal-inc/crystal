@@ -1,11 +1,14 @@
 import { useState, type FormEvent } from 'react';
-import { useMutation } from '@tanstack/react-query';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { X } from '@repo/ui-kit/icons';
 import type { WorkspaceLocation, WorkspaceSummary } from '@repo/workspace';
-import { useProjects, useWorkspaceCatalog } from '@/features/workspace-catalog';
+import {
+  useMoveWorkspaceMutation,
+  useProjects,
+  useWorkspaceCatalog,
+} from '@/features/workspace-catalog';
 
 interface MoveWorkspaceDialogProps {
   workspace: WorkspaceSummary;
@@ -39,7 +42,7 @@ export function MoveWorkspaceDialog({
   onClose,
 }: MoveWorkspaceDialogProps) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const { catalog, identity, mutationOptions } = useWorkspaceCatalog();
+  const { identity } = useWorkspaceCatalog();
   const projects = useProjects(workspace.location.teamId);
   const draftLocation: WorkspaceLocation = {
     kind: 'draft',
@@ -86,16 +89,7 @@ export function MoveWorkspaceDialog({
   const selected = destinations.find(
     (destination) => destination.key === selectedKey,
   );
-  const moveMutation = useMutation({
-    ...mutationOptions,
-    mutationFn: (location: WorkspaceLocation) =>
-      catalog.moveWorkspace({
-        id: workspace.id,
-        location,
-        actorId: identity.userId,
-        at: Date.now(),
-      }),
-  });
+  const moveMutation = useMoveWorkspaceMutation();
   const handleClose = () => {
     if (!moveMutation.isPending) onClose();
   };
@@ -103,13 +97,15 @@ export function MoveWorkspaceDialog({
     event.preventDefault();
     if (!selected || moveMutation.isPending) return;
 
-    void moveMutation.mutateAsync(selected.location).then(
-      () => {
-        notify(`Moved ${workspace.name}.`);
-        onClose();
-      },
-      () => undefined,
-    );
+    void moveMutation
+      .mutateAsync({ id: workspace.id, location: selected.location })
+      .then(
+        () => {
+          notify(`Moved ${workspace.name}.`);
+          onClose();
+        },
+        () => undefined,
+      );
   };
 
   return (

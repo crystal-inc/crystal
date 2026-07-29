@@ -86,7 +86,8 @@ packages/client/product/__tests__/features/workspace-dashboard/
 ├── workspace-actions/
 │   └── WorkspaceActions.dom.test.tsx
 └── workspace-collection/
-    └── WorkspaceCard.dom.test.tsx
+    ├── WorkspaceCard.dom.test.tsx
+    └── collectionPageTestUtils.tsx
 ```
 
 The old test directories `collections`, `dialogs`, `actions`, and `pages`, plus the root `WorkspaceActions.dom.test.tsx`, must not remain.
@@ -101,7 +102,7 @@ The old test directories `collections`, `dialogs`, `actions`, and `pages`, plus 
 - Modify: `packages/client/product/src/features/workspace-dashboard/pages/ProjectPage.tsx`
 - Create: `packages/client/product/__tests__/features/workspace-dashboard/architecture/featureSlices.architecture.test.ts`
 
-- [ ] **Step 1: Write the failing public-boundary test**
+- [x] **Step 1: Write the failing public-boundary test**
 
 Create the architecture test with filesystem helpers and the first invariant:
 
@@ -184,7 +185,7 @@ describe('workspace dashboard feature-slice architecture', () => {
 Do not test by searching for the architecture-test's own token outside `DASHBOARD_SRC`.
 The public API test is intentionally added before the first dashboard export-path move. Every later architecture run therefore proves that no runtime export or the type-only `WorkspaceActionSurface` contract was lost.
 
-- [ ] **Step 2: Run the test and verify RED**
+- [x] **Step 2: Run the test and verify RED**
 
 Run:
 
@@ -195,7 +196,7 @@ corepack pnpm --filter @repo/product test -- --project unit \
 
 Expected: FAIL listing `pages/DraftsPage.tsx` and `pages/ProjectPage.tsx`.
 
-- [ ] **Step 3: Add the public web-import entrypoint**
+- [x] **Step 3: Add the public web-import entrypoint**
 
 Create:
 
@@ -211,7 +212,7 @@ import { ImportFromWebButton } from '@/features/web-import';
 
 Do not export internal conversion, capture, or mutation implementation from this entrypoint.
 
-- [ ] **Step 4: Run focused tests and verify GREEN**
+- [x] **Step 4: Run focused tests and verify GREEN**
 
 Run:
 
@@ -226,7 +227,7 @@ corepack pnpm --filter @repo/product check-types
 
 Expected: architecture test PASS, Draft/Project import behavior unchanged, typecheck PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add \
@@ -252,7 +253,7 @@ git commit -m "refactor(product): expose web import capability"
 - Modify: `packages/client/product/src/features/workspace-dashboard/index.ts`
 - Modify: `packages/client/product/__tests__/features/workspace-dashboard/architecture/featureSlices.architecture.test.ts`
 
-- [ ] **Step 1: Extend the architecture test for action ownership**
+- [x] **Step 1: Extend the architecture test for action ownership**
 
 Add source-folder and test-folder helpers:
 
@@ -294,13 +295,13 @@ function exists(path: string): boolean {
 }
 ```
 
-- [ ] **Step 2: Run the test and verify RED**
+- [x] **Step 2: Run the test and verify RED**
 
 Run the Task 1 architecture command.
 
 Expected: FAIL because `actions`, `dialogs`, and root `WorkspaceActions.dom.test.tsx` still exist.
 
-- [ ] **Step 3: Move the production files with ownership-preserving paths**
+- [x] **Step 3: Move the production files with ownership-preserving paths**
 
 Use `apply_patch` move operations. Update private imports:
 
@@ -316,7 +317,7 @@ import { CreateProjectDialog } from '../projects/CreateProjectDialog';
 
 Update `workspace-dashboard/index.ts` to export the same symbols from their new paths. No export may be removed.
 
-- [ ] **Step 4: Move the action test and repair only path-relative imports**
+- [x] **Step 4: Move the action test and repair only path-relative imports**
 
 Move the test with `apply_patch`. Change:
 
@@ -326,7 +327,7 @@ import { fakeTeamId, fakeUserId } from '../../workspace-catalog/fakeCatalog';
 
 Preserve all existing test names and assertions. Do not rewrite behavior while moving ownership.
 
-- [ ] **Step 5: Run focused tests and verify GREEN**
+- [x] **Step 5: Run focused tests and verify GREEN**
 
 Run:
 
@@ -341,7 +342,7 @@ corepack pnpm --filter @repo/product check-types
 
 Expected: architecture PASS, Workspace actions 11/11 PASS, Projects tests PASS, typecheck PASS.
 
-- [ ] **Step 6: Prove old paths are gone**
+- [x] **Step 6: Prove old paths are gone**
 
 Run:
 
@@ -351,7 +352,7 @@ rg -n "workspace-dashboard/(actions|dialogs)" packages/client/product
 
 Expected: no results.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add -A packages/client/product/src/features/workspace-dashboard \
@@ -380,7 +381,7 @@ git commit -m "refactor(product): group workspace actions by capability"
 - Modify: `packages/client/product/src/features/workspace-dashboard/index.ts`
 - Modify: `packages/client/product/__tests__/features/workspace-dashboard/architecture/featureSlices.architecture.test.ts`
 
-- [ ] **Step 1: Extend the architecture test for collection ownership**
+- [x] **Step 1: Extend the architecture test for collection ownership**
 
 Add:
 
@@ -391,11 +392,11 @@ it('keeps Workspace collections in workspace-collection and Project cards in pro
 });
 ```
 
-- [ ] **Step 2: Run the architecture test and verify RED**
+- [x] **Step 2: Run the architecture test and verify RED**
 
 Expected: FAIL because both source and test `collections` directories exist.
 
-- [ ] **Step 3: Split the mixed collection test without changing behavior**
+- [x] **Step 3: Split the mixed collection test without changing behavior**
 
 Move the existing tests by responsibility:
 
@@ -424,7 +425,7 @@ Keep the public import here to preserve the public export contract. A separate a
 
 Preserve fixtures, fake catalog behavior, and assertions exactly. Share test-only helpers only if duplication would otherwise be substantial; prefer a focused local helper over a new production abstraction.
 
-- [ ] **Step 4: Move the collection and project entity components**
+- [x] **Step 4: Move the collection and project entity components**
 
 Use `apply_patch` move operations. Update dependencies:
 
@@ -444,7 +445,7 @@ projects/ProjectsPage
 
 Do not merge WorkspaceCard and ProjectCard. Do not change props, accessible names, grid semantics, previews, or lazy-loading behavior.
 
-- [ ] **Step 5: Update the public index without changing its keys**
+- [x] **Step 5: Update the public index without changing its keys**
 
 Change only export paths for:
 
@@ -459,7 +460,7 @@ WorkspaceCard
 WorkspaceGrid
 ```
 
-- [ ] **Step 6: Run focused tests and verify GREEN**
+- [x] **Step 6: Run focused tests and verify GREEN**
 
 Run:
 
@@ -477,7 +478,7 @@ corepack pnpm --filter @repo/product check-types
 
 Expected: all moved behavior tests PASS, parity PASS, typecheck PASS.
 
-- [ ] **Step 7: Prove old paths are gone**
+- [x] **Step 7: Prove old paths are gone**
 
 Run:
 
@@ -487,7 +488,7 @@ rg -n "workspace-dashboard/collections" packages/client/product
 
 Expected: no results.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add -A packages/client/product/src/features/workspace-dashboard \
@@ -510,7 +511,7 @@ git commit -m "refactor(product): extract workspace collection capability"
 - Modify: imports inside moved route files
 - Modify: `packages/client/product/__tests__/features/workspace-dashboard/architecture/featureSlices.architecture.test.ts`
 
-- [ ] **Step 1: Extend the architecture test for route ownership**
+- [x] **Step 1: Extend the architecture test for route ownership**
 
 Add:
 
@@ -528,11 +529,11 @@ it('owns route entrypoints in their feature slices', () => {
 });
 ```
 
-- [ ] **Step 2: Run the architecture test and verify RED**
+- [x] **Step 2: Run the architecture test and verify RED**
 
 Expected: FAIL because source `pages`, test `collections`, and the root legacy architecture test remain.
 
-- [ ] **Step 3: Move the route entrypoints and repair relative imports**
+- [x] **Step 3: Move the route entrypoints and repair relative imports**
 
 Use `apply_patch` move operations.
 
@@ -556,7 +557,7 @@ import { WorkspaceCard } from '../workspace-collection/WorkspaceCard';
 
 Route slices may import shared dashboard capabilities, catalog, figma-import, and the public web-import entrypoint. They must not import another route slice.
 
-- [ ] **Step 4: Move the Draft action and legacy boundary tests**
+- [x] **Step 4: Move the Draft action and legacy boundary tests**
 
 Move with `apply_patch`. `DraftsActions.dom.test.tsx` stays one level below `workspace-dashboard`, so preserve or minimally repair its relative fake-catalog imports.
 
@@ -568,7 +569,7 @@ const PRODUCT_SRC = new URL('../../../../src/', import.meta.url);
 
 The previous `../../../src/` path becomes invalid after the move. Do not change the legacy boundary's behavior.
 
-- [ ] **Step 5: Update public export paths**
+- [x] **Step 5: Update public export paths**
 
 Preserve the keys:
 
@@ -579,7 +580,7 @@ export { ProjectsPage } from './projects/ProjectsPage';
 export { RecentPage } from './recent/RecentPage';
 ```
 
-- [ ] **Step 6: Run route and composition tests**
+- [x] **Step 6: Run route and composition tests**
 
 Run:
 
@@ -596,7 +597,7 @@ corepack pnpm --filter @repo/product check-types
 
 Expected: architecture PASS, all route tests PASS, ProductApp routing PASS, typecheck PASS.
 
-- [ ] **Step 7: Prove the generic route/test buckets are gone**
+- [x] **Step 7: Prove the generic route/test buckets are gone**
 
 Run:
 
@@ -608,7 +609,7 @@ find packages/client/product/src/features/workspace-dashboard \
 
 Expected: no `pages`, `collections`, `actions`, or `dialogs`.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add -A packages/client/product/src/features/workspace-dashboard \
@@ -624,13 +625,13 @@ git commit -m "refactor(product): organize dashboard routes by feature"
 - Modify: `packages/client/product/__tests__/features/workspace-dashboard/architecture/featureSlices.architecture.test.ts`
 - Modify if required: `packages/client/product/src/features/workspace-dashboard/index.ts`
 
-- [ ] **Step 1: Confirm the early public API contract stayed green**
+- [x] **Step 1: Confirm the early public API contract stayed green**
 
 Run the architecture test before adding graph parsing.
 
 Expected: the complete runtime export list and `{ kind: 'recent' } satisfies WorkspaceActionSurface` contract from Task 1 remain green after every file move. If not, repair only `workspace-dashboard/index.ts` export paths before continuing.
 
-- [ ] **Step 2: Add dependency parsing and synthetic RED cases**
+- [x] **Step 2: Add dependency parsing and synthetic RED cases**
 
 Reuse the `importSpecifiers` parser introduced in Task 1. It must continue to recognize:
 
@@ -689,7 +690,7 @@ it('rejects reverse capability imports and cycles', () => {
 
 Expected before the helpers exist: test/typecheck FAIL.
 
-- [ ] **Step 3: Implement the minimal graph helpers in the architecture test**
+- [x] **Step 3: Implement the minimal graph helpers in the architecture test**
 
 Keep these test-only. They must:
 
@@ -761,7 +762,7 @@ it('keeps production dependencies one-way and cycle-free', () => {
 });
 ```
 
-- [ ] **Step 4: Run architecture, type, and dashboard tests**
+- [x] **Step 4: Run architecture, type, and dashboard tests**
 
 Run:
 
@@ -775,7 +776,7 @@ corepack pnpm --filter @repo/product check-types
 
 Expected: architecture contracts PASS, dashboard behavior remains fully green, typecheck PASS.
 
-- [ ] **Step 5: Mutation-check the architecture rules**
+- [x] **Step 5: Mutation-check the architecture rules**
 
 Temporarily introduce, one at a time, and then revert:
 
@@ -788,7 +789,7 @@ Run the focused architecture test after each mutation.
 
 Expected: each mutation fails for its intended reason. Restore the clean source before continuing.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add \
@@ -804,7 +805,7 @@ git commit -m "test(product): enforce dashboard feature boundaries"
 **Files:**
 - Modify only if a verified issue is found: files already moved in Tasks 1–5
 
-- [ ] **Step 1: Format touched files**
+- [x] **Step 1: Format touched files**
 
 Run:
 
@@ -815,7 +816,7 @@ corepack pnpm exec prettier --write \
   packages/client/product/__tests__/features/workspace-dashboard
 ```
 
-- [ ] **Step 2: Verify the target source and test structure**
+- [x] **Step 2: Verify the target source and test structure**
 
 Run:
 
@@ -845,7 +846,7 @@ rg -n "web-import/(api|convert|core|ui)" \
 
 Expected: no results. Dedicated tests inside `__tests__/features/web-import` may still import their owning feature internals.
 
-- [ ] **Step 3: Run product behavior and type verification**
+- [x] **Step 3: Run product behavior and type verification**
 
 Run:
 
@@ -865,7 +866,7 @@ corepack pnpm --filter @repo/product check-types
 
 Expected: all focused dashboard, editor-shell, and workspace-catalog tests PASS with no type errors.
 
-- [ ] **Step 4: Run lint and platform boundaries**
+- [x] **Step 4: Run lint and platform boundaries**
 
 Run:
 
@@ -877,7 +878,7 @@ corepack pnpm --filter @repo/product test:production-bundles
 
 Expected: zero lint errors, platform boundaries PASS, production bundles report `web: clean` and `native: clean`. Existing unrelated warnings may remain unchanged.
 
-- [ ] **Step 5: Run app boundary verification**
+- [x] **Step 5: Run app boundary verification**
 
 Run:
 
@@ -890,7 +891,7 @@ corepack pnpm --filter web build
 
 Expected: web tests/typecheck/build PASS; native typecheck PASS. If a pnpm wrapper attempts an unrelated modules purge, use the repository-pinned `corepack pnpm` and report the exact environment issue without changing the lockfile.
 
-- [ ] **Step 6: Run final tree and diff checks**
+- [x] **Step 6: Run final tree and diff checks**
 
 Run:
 
@@ -902,7 +903,7 @@ git diff --stat HEAD~5..HEAD
 
 Expected: only intentional refactor changes, no whitespace errors, no `.pnpm-store`, build artifacts, or lock/config changes.
 
-- [ ] **Step 7: Request final review**
+- [x] **Step 7: Request final review**
 
 Use `@requesting-code-review` against the refactor base commit. Require:
 
@@ -913,7 +914,7 @@ Use `@requesting-code-review` against the refactor base commit. Require:
 
 Address verified findings and rerun affected checks.
 
-- [ ] **Step 8: Final checkpoint commit if verification changed files**
+- [x] **Step 8: Final checkpoint commit if verification changed files**
 
 If formatting or verified review fixes changed files:
 

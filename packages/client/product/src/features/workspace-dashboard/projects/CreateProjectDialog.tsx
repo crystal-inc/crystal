@@ -1,13 +1,9 @@
 import { useState, type FormEvent } from 'react';
-import { useMutation } from '@tanstack/react-query';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { X } from '@repo/ui-kit/icons';
 import type { ProjectId } from '@repo/workspace';
-import {
-  createProject,
-  useWorkspaceCatalog,
-} from '@/features/workspace-catalog';
+import { useCreateProjectMutation } from '@/features/workspace-catalog';
 
 interface CreateProjectDialogProps {
   onClose: () => void;
@@ -19,12 +15,7 @@ export function CreateProjectDialog({
   onCreated,
 }: CreateProjectDialogProps) {
   const [name, setName] = useState('');
-  const { catalog, mutationOptions } = useWorkspaceCatalog();
-  const createMutation = useMutation({
-    ...mutationOptions,
-    mutationFn: (projectName: string) =>
-      createProject({ catalog, name: projectName }),
-  });
+  const createMutation = useCreateProjectMutation();
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

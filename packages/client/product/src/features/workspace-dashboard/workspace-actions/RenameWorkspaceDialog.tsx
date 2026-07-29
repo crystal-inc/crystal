@@ -1,11 +1,10 @@
 import { useCallback, useState, type FormEvent } from 'react';
-import { useMutation } from '@tanstack/react-query';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { X } from '@repo/ui-kit/icons';
 import type { WorkspaceSummary } from '@repo/workspace';
-import { useWorkspaceCatalog } from '@/features/workspace-catalog';
+import { useRenameWorkspaceMutation } from '@/features/workspace-catalog';
 
 interface RenameWorkspaceDialogProps {
   workspace: WorkspaceSummary;
@@ -18,17 +17,7 @@ export function RenameWorkspaceDialog({
 }: RenameWorkspaceDialogProps) {
   const [name, setName] = useState(workspace.name);
   const [validationError, setValidationError] = useState<string | null>(null);
-  const { catalog, identity, mutationOptions } = useWorkspaceCatalog();
-  const renameMutation = useMutation({
-    ...mutationOptions,
-    mutationFn: (nextName: string) =>
-      catalog.renameWorkspace({
-        id: workspace.id,
-        name: nextName,
-        actorId: identity.userId,
-        at: Date.now(),
-      }),
-  });
+  const renameMutation = useRenameWorkspaceMutation();
   const selectName = useCallback((input: HTMLInputElement | null) => {
     input?.select();
   }, []);
@@ -45,13 +34,15 @@ export function RenameWorkspaceDialog({
     }
 
     setValidationError(null);
-    void renameMutation.mutateAsync(trimmedName).then(
-      () => {
-        notify('Workspace renamed.');
-        onClose();
-      },
-      () => undefined,
-    );
+    void renameMutation
+      .mutateAsync({ id: workspace.id, name: trimmedName })
+      .then(
+        () => {
+          notify('Workspace renamed.');
+          onClose();
+        },
+        () => undefined,
+      );
   };
   const error =
     validationError ??

@@ -76,8 +76,10 @@ remains `string | null`; the query is enabled only when
 `workspaceId !== null`. It retains the current behavior: resolve the current
 Team, search the current user's Recent workspaces, and return `null` for an
 unknown deep link without creating metadata. Its key factory is added to
-`workspaceCatalogQueryKeys` and contains both `identity.userId` and the nullable
-workspace ID, preventing cache reuse across identities.
+`workspaceCatalogQueryKeys` and contains the current Team ID,
+`identity.userId`, and the nullable workspace ID, preventing cache reuse across
+Teams or identities. The owned current-Team query is disabled together with the
+summary query when the workspace ID is `null`.
 
 Mutation hooks fill shared catalog metadata at one boundary:
 
@@ -181,9 +183,9 @@ __tests__/features/workspace-catalog/useWorkspaceName.dom.test.tsx
   +  __tests__/features/editor/core/hooks/useWorkspace.dom.test.tsx
 ```
 
-The catalog suite proves nullable-input, identity-discriminated query-key,
-lookup, unknown-ID, and mutation behavior against a real fake catalog. The
-editor suite proves only the adapter contract.
+The catalog suite proves nullable-input, Team/identity-discriminated query-key
+usage in the real QueryClient, lookup, unknown-ID, and mutation behavior against
+a real fake catalog. The editor suite proves only the adapter contract.
 
 Architecture tests add repository contracts:
 

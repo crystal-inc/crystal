@@ -1,11 +1,10 @@
 import type { ReactNode } from 'react';
-import { useMutation } from '@tanstack/react-query';
 import { Plus } from '@repo/ui-kit/icons';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import type { TeamId, WorkspaceLocation } from '@repo/workspace';
 import { ImportFigButton } from '@/features/figma-import';
 import {
-  createWorkspace,
+  useCreateWorkspaceMutation,
   useCurrentTeam,
   useDraftWorkspaces,
   useWorkspaceCatalog,
@@ -46,7 +45,7 @@ function DraftFrame({ actions, children }: DraftFrameProps) {
 }
 
 function DraftWorkspaces({ teamId }: { teamId: TeamId }) {
-  const { catalog, identity, mutationOptions } = useWorkspaceCatalog();
+  const { identity } = useWorkspaceCatalog();
   const { navigate } = useNavigation();
   const location: WorkspaceLocation = {
     kind: 'draft',
@@ -54,10 +53,7 @@ function DraftWorkspaces({ teamId }: { teamId: TeamId }) {
     ownerId: identity.userId,
   };
   const drafts = useDraftWorkspaces(teamId);
-  const createMutation = useMutation({
-    ...mutationOptions,
-    mutationFn: () => createWorkspace({ catalog, location }),
-  });
+  const createMutation = useCreateWorkspaceMutation(location);
 
   const openEditor = (workspaceId: string) =>
     navigate({ screen: 'editor', workspaceId });
