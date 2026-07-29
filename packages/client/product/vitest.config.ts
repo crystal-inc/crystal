@@ -48,7 +48,7 @@ export default defineConfig({
         test: {
           name: 'dom',
           environment: 'jsdom',
-          include: ['__tests__/**/*.dom.test.tsx', 'src/**/*.dom.test.tsx'],
+          include: ['__tests__/**/*.dom.test.tsx'],
           exclude: [...excludeVendor, '**/*.browser.test.ts'],
           setupFiles: [
             'fake-indexeddb/auto',

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PluginBridge } from './bridge';
-import { createUiHost } from './uiHost';
-import { usePluginHostStore } from './pluginHostStore';
+import type { PluginBridge } from '@/features/plugin-host/core/bridge';
+import { createUiHost } from '@/features/plugin-host/core/uiHost';
+import { usePluginHostStore } from '@/features/plugin-host/core/pluginHostStore';
 
 describe('createUiHost ownership', () => {
   beforeEach(() => {
@@ -42,7 +42,11 @@ describe('createUiHost ownership', () => {
     oldHost.resize(10, 10);
     oldHost.close();
 
-    expect(usePluginHostStore.getState().ui).toMatchObject({ source: 'new', width: 300, height: 200 });
+    expect(usePluginHostStore.getState().ui).toMatchObject({
+      source: 'new',
+      width: 300,
+      height: 200,
+    });
     expect(registerIframe).not.toHaveBeenCalledWith(null);
   });
 });
