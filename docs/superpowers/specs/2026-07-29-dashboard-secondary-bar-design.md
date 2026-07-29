@@ -65,6 +65,23 @@ old `editor-*`, `CANVAS_*`, and shared `INSPECTOR_*` names are replaced rather
 than retained as aliases. Canvas-specific names remain valid only inside the
 editor adapter that integrates with the renderer.
 
+### Migration Rule
+
+This is a complete migration, not a compatibility transition. The final tree
+must look as though the global architecture existed from day zero:
+
+- no deprecated exports or aliases preserve the old metric/token names;
+- no wrapper component preserves `CanvasShellFrame`;
+- no old CSS custom properties or Tailwind utilities remain;
+- every production callsite and test moves to the new global vocabulary in the
+  same change;
+- old tests are rewritten around the new ownership boundaries instead of being
+  duplicated beside new tests.
+
+Repository searches for the retired shared names must return no results after
+the migration, except historical design documents that intentionally discuss
+the migration.
+
 ## Composition
 
 ### Shared AppShell
@@ -172,6 +189,8 @@ DOM tests verify:
 - one shared AppShell bar-height metric controls the titlebar and secondary bar;
 - no shared AppShell metric or chrome token retains an editor/canvas-specific
   name;
+- repository searches confirm that legacy components, exports, aliases, CSS
+  tokens, and utilities are absent from production and test code;
 - one `AppShell.WorkSurfaceFrame` supplies gutter, corner masks, radius, and
   `app-surface-shadow`;
 - dashboard and editor both compose that shared frame;
