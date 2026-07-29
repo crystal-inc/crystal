@@ -167,6 +167,27 @@ describe('textCreationDefaultsStore', () => {
     expect(baselineMemory.reads()).toBe(0);
   });
 
+  it('keeps the reset baseline authoritative when persistence removal throws', () => {
+    const removed: string[] = [];
+    const storage: EditorSessionStorage = {
+      read: () => null,
+      write: () => undefined,
+      remove: (key) => {
+        removed.push(key);
+        throw new Error('remove blocked');
+      },
+    };
+    const store = createTextCreationDefaultsStore(storage);
+    const changed = changedDefaults();
+    store.capture(changed);
+    expect(store.getCurrent()).toEqual(changed);
+
+    expect(() => store.resetToBaseline()).not.toThrow();
+
+    expect(store.getCurrent()).toEqual(DEFAULT_TEXT_CREATION_DEFAULTS);
+    expect(removed).toEqual([TEXT_CREATION_DEFAULTS_KEY]);
+  });
+
   it('writes the domain payload under its exact key', () => {
     const calls: Array<{ key: string; value: unknown }> = [];
     const storage: EditorSessionStorage = {
