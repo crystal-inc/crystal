@@ -35,11 +35,11 @@ function ZoomActionButton({
       type='button'
       disabled={disabled}
       onClick={onClick}
-      className='flex h-8 w-full items-center justify-between rounded-lg px-2.5 text-left text-section-label font-medium text-editor-inverted-foreground transition-colors hover:bg-editor-inverted-foreground/10 focus-visible:ring-2 focus-visible:ring-editor-inverted-foreground/30 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:active:bg-transparent'
+      className='flex h-8 w-full items-center justify-between rounded-lg px-2.5 text-left text-section-label font-medium text-app-inverted-foreground transition-colors hover:bg-app-inverted-foreground/10 focus-visible:ring-2 focus-visible:ring-app-inverted-foreground/30 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:active:bg-transparent'
     >
       <span>{label}</span>
       {shortcut !== undefined && (
-        <span aria-hidden='true' className='text-editor-inverted-foreground/50'>
+        <span aria-hidden='true' className='text-app-inverted-foreground/50'>
           {shortcut}
         </span>
       )}
@@ -77,7 +77,7 @@ export function ZoomPanel() {
       />
       <div
         aria-hidden='true'
-        className='mx-2 my-1 h-px bg-editor-inverted-foreground/10'
+        className='mx-2 my-1 h-px bg-app-inverted-foreground/10'
       />
       <ZoomActionButton label='Fit canvas' onClick={fitCanvas} />
       <ZoomActionButton

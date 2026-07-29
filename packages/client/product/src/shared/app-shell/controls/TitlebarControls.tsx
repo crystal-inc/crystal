@@ -2,7 +2,7 @@ import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, PanelLeft } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useAppShellContext } from '../context/AppShellContext';
-import { TITLEBAR_HEIGHT, TRAFFIC_LIGHT_RESERVE } from '../metrics';
+import { APP_SHELL_BAR_HEIGHT, TRAFFIC_LIGHT_RESERVE } from '../metrics';
 
 interface TitlebarControlsProps extends Omit<
   ComponentPropsWithoutRef<'div'>,
@@ -34,7 +34,7 @@ export function TitlebarControls({
       )}
       style={{
         left: TRAFFIC_LIGHT_RESERVE,
-        height: TITLEBAR_HEIGHT,
+        height: APP_SHELL_BAR_HEIGHT,
         ...style,
       }}
       {...props}
@@ -69,7 +69,7 @@ function TitlebarButton({
       type='button'
       aria-label={label}
       onClick={onClick}
-      className='flex size-7 items-center justify-center rounded-[9px] text-foreground-muted transition-[color,background-color] hover:bg-editor-control-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+      className='flex size-7 items-center justify-center rounded-[9px] text-foreground-muted transition-[color,background-color] hover:bg-app-control-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
     >
       {children}
     </button>

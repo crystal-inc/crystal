@@ -1,6 +1,6 @@
 import { useEffect, useRef, type CSSProperties, type RefObject } from 'react';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
-import { CANVAS_CORNER_RADIUS, CANVAS_GUTTER } from './metrics';
+import { WORK_SURFACE_CORNER_RADIUS, WORK_SURFACE_GUTTER } from '@/shared/app-shell';
 
 /**
  * Publish this box as the canvas's visible rect (see `canvasViewportSize`).
@@ -75,14 +75,14 @@ export function CanvasShellFrame({ insetLeft }: CanvasShellFrameProps) {
   const visibleRef = useRef<HTMLDivElement>(null);
   useReportVisibleRect(visibleRef);
 
-  const left = insetLeft ? CANVAS_GUTTER : 0;
+  const left = insetLeft ? WORK_SURFACE_GUTTER : 0;
   const canvasBox: CSSProperties = {
     position: 'absolute',
     top: 0,
     left,
-    right: CANVAS_GUTTER,
-    bottom: CANVAS_GUTTER,
-    borderRadius: CANVAS_CORNER_RADIUS,
+    right: WORK_SURFACE_GUTTER,
+    bottom: WORK_SURFACE_GUTTER,
+    borderRadius: WORK_SURFACE_CORNER_RADIUS,
   };
 
   return (
@@ -91,28 +91,28 @@ export function CanvasShellFrame({ insetLeft }: CanvasShellFrameProps) {
         ref={visibleRef}
         aria-hidden='true'
         className='pointer-events-none z-50'
-        style={{ ...canvasBox, boxShadow: 'var(--editor-surface-shadow)' }}
+        style={{ ...canvasBox, boxShadow: 'var(--app-surface-shadow)' }}
       />
 
       {insetLeft && (
         <GutterStrip
-          style={{ top: 0, bottom: 0, left: 0, width: CANVAS_GUTTER }}
+          style={{ top: 0, bottom: 0, left: 0, width: WORK_SURFACE_GUTTER }}
         />
       )}
       <GutterStrip
-        style={{ top: 0, bottom: 0, right: 0, width: CANVAS_GUTTER }}
+        style={{ top: 0, bottom: 0, right: 0, width: WORK_SURFACE_GUTTER }}
       />
       <GutterStrip
-        style={{ left: 0, right: 0, bottom: 0, height: CANVAS_GUTTER }}
+        style={{ left: 0, right: 0, bottom: 0, height: WORK_SURFACE_GUTTER }}
       />
 
       <CornerMask corner='tl' style={{ top: 0, left }} />
-      <CornerMask corner='tr' style={{ top: 0, right: CANVAS_GUTTER }} />
+      <CornerMask corner='tr' style={{ top: 0, right: WORK_SURFACE_GUTTER }} />
       <CornerMask
         corner='br'
-        style={{ bottom: CANVAS_GUTTER, right: CANVAS_GUTTER }}
+        style={{ bottom: WORK_SURFACE_GUTTER, right: WORK_SURFACE_GUTTER }}
       />
-      <CornerMask corner='bl' style={{ bottom: CANVAS_GUTTER, left }} />
+      <CornerMask corner='bl' style={{ bottom: WORK_SURFACE_GUTTER, left }} />
     </div>
   );
 }
@@ -121,7 +121,7 @@ function GutterStrip({ style }: { style: CSSProperties }) {
   return (
     <div
       aria-hidden='true'
-      className='pointer-events-none absolute z-20 bg-editor-shell'
+      className='pointer-events-none absolute z-20 bg-app-shell'
       style={style}
     />
   );
@@ -140,9 +140,9 @@ function CornerMask({
       className='pointer-events-none absolute z-20'
       style={{
         ...style,
-        width: CANVAS_CORNER_RADIUS,
-        height: CANVAS_CORNER_RADIUS,
-        background: `radial-gradient(circle at ${CORNER_CIRCLE_ORIGIN[corner]}, transparent 0 ${CANVAS_CORNER_RADIUS}px, var(--editor-shell-bg) ${CANVAS_CORNER_RADIUS}px)`,
+        width: WORK_SURFACE_CORNER_RADIUS,
+        height: WORK_SURFACE_CORNER_RADIUS,
+        background: `radial-gradient(circle at ${CORNER_CIRCLE_ORIGIN[corner]}, transparent 0 ${WORK_SURFACE_CORNER_RADIUS}px, var(--app-shell-bg) ${WORK_SURFACE_CORNER_RADIUS}px)`,
       }}
     />
   );

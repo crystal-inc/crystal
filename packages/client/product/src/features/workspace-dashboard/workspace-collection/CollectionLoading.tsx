@@ -16,8 +16,8 @@ export function CollectionLoading({
       >
         {[0, 1, 2].map((item) => (
           <div key={item}>
-            <div className='aspect-[16/10] animate-pulse rounded-2xl bg-editor-control' />
-            <div className='mt-2.5 h-4 w-2/3 animate-pulse rounded-md bg-editor-control' />
+            <div className='aspect-[16/10] animate-pulse rounded-2xl bg-app-control' />
+            <div className='mt-2.5 h-4 w-2/3 animate-pulse rounded-md bg-app-control' />
           </div>
         ))}
       </div>

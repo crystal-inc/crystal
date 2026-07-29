@@ -12,9 +12,9 @@ import { WorkspaceAppShell } from '@/features/workspace-dashboard';
 import {
   APP_SHELL_STORAGE_KEYS,
   AppShell,
-  CANVAS_CORNER_RADIUS,
-  INSPECTOR_OFFSET,
-  INSPECTOR_WIDTH,
+  WORK_SURFACE_CORNER_RADIUS,
+  RIGHT_PANEL_OFFSET,
+  RIGHT_PANEL_WIDTH,
   SIDEBAR_WIDTH,
   TRAFFIC_LIGHT_RESERVE,
 } from '@/shared/app-shell';
@@ -65,7 +65,7 @@ describe('WorkspaceAppShell', () => {
       'rgb(252, 252, 252)',
     );
     expect(mainSurface?.style.borderTopLeftRadius).toBe(
-      `${CANVAS_CORNER_RADIUS}px`,
+      `${WORK_SURFACE_CORNER_RADIUS}px`,
     );
     expect(mainSurface?.classList.contains('overflow-hidden')).toBe(true);
 
@@ -100,13 +100,13 @@ describe('WorkspaceAppShell', () => {
     expect(left.style.gridColumn).toBe('1');
     expect(main.style.gridColumn).toBe('2');
     const panel = within(right).getByRole('separator').parentElement;
-    expect(panel?.style.width).toBe(`${INSPECTOR_WIDTH}px`);
+    expect(panel?.style.width).toBe(`${RIGHT_PANEL_WIDTH}px`);
     expect(right.style.width).toBe(
       `${Number.parseFloat(panel?.style.width ?? '0') + Number.parseFloat(panel?.style.right ?? '0')}px`,
     );
     expect(right.style.gridColumn).toBe('3');
     expect(right.style.gridRow).toBe('2');
-    expect(panel?.style.top).toBe(`${INSPECTOR_OFFSET}px`);
+    expect(panel?.style.top).toBe(`${RIGHT_PANEL_OFFSET}px`);
     expect(content?.style.alignItems).toBe('center');
     expect(content?.style.justifyContent).toBe('center');
   });

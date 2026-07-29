@@ -1,7 +1,7 @@
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { Panel, usePanelContext } from '@/shared/panel';
 import { PrimaryPropertiesPanel } from './PropertiesPanel';
-import { INSPECTOR_MODULE_RADIUS } from './shell/metrics';
+import { RIGHT_PANEL_MODULE_RADIUS } from '@/shared/app-shell';
 
 /**
  * The right-hand inspector's vertical module stack. AppShell composes the
@@ -17,7 +17,7 @@ export function InspectorContent() {
       {!state.collapsed && (
         <FloatingContainer
           as='div'
-          radius={INSPECTOR_MODULE_RADIUS}
+          radius={RIGHT_PANEL_MODULE_RADIUS}
           className='relative z-40 flex min-h-0 flex-1 flex-col'
         >
           <PrimaryPropertiesPanel />

@@ -11,7 +11,7 @@ import { useNavigation } from '@/navigation/RouterProvider';
 import { routeToPath, type Route } from '@/navigation/routes';
 import {
   AppShell,
-  TITLEBAR_HEIGHT,
+  APP_SHELL_BAR_HEIGHT,
   TRAFFIC_LIGHT_RESERVE,
 } from '@/shared/app-shell';
 
@@ -74,7 +74,7 @@ export function WorkspaceSidebar() {
       <div
         className='flex shrink-0 items-center pr-3'
         data-tauri-drag-region
-        style={{ height: TITLEBAR_HEIGHT, paddingLeft: TRAFFIC_LIGHT_RESERVE }}
+        style={{ height: APP_SHELL_BAR_HEIGHT, paddingLeft: TRAFFIC_LIGHT_RESERVE }}
       >
         <AppShell.PanelToggle side='left' />
       </div>
@@ -122,7 +122,7 @@ export function WorkspaceSidebar() {
               href={routeToPath(item.route)}
               aria-current={active ? 'page' : undefined}
               onClick={navigateTo(item.route)}
-              className='flex h-8 items-center gap-2 rounded-lg px-2 text-title text-foreground-secondary transition-colors hover:bg-editor-control-hover hover:text-foreground'
+              className='flex h-8 items-center gap-2 rounded-lg px-2 text-title text-foreground-secondary transition-colors hover:bg-app-control-hover hover:text-foreground'
             >
               <Icon aria-hidden='true' size={16} strokeWidth={1.5} />
               <span>{item.label}</span>

@@ -4,7 +4,7 @@ import { Popover } from '@repo/ui-kit/containers/Popover';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { ZoomPanel } from './ZoomPanel';
-import { CONTROL_HEIGHT } from './shell/metrics';
+import { CONTROL_HEIGHT } from '@/shared/app-shell';
 
 /** Shared shape of both control tiles. */
 const TILE_CLASS =
@@ -37,15 +37,15 @@ export function EditorZoomControl() {
           TILE_CLASS,
           'gap-2 px-2.5',
           zoomOpen
-            ? 'bg-editor-inverted text-editor-inverted-foreground hover:bg-editor-inverted'
-            : 'bg-editor-control text-foreground-secondary hover:bg-editor-control-hover',
+            ? 'bg-app-inverted text-app-inverted-foreground hover:bg-app-inverted'
+            : 'bg-app-control text-foreground-secondary hover:bg-app-control-hover',
         )}
       >
         <span
           className={cn(
             'min-w-8 text-section-label font-medium tabular-nums',
             zoomOpen
-              ? 'text-editor-inverted-foreground'
+              ? 'text-app-inverted-foreground'
               : 'text-foreground-subtle',
           )}
         >

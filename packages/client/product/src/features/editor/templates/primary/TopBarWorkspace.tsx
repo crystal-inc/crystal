@@ -6,7 +6,7 @@ import { WorkspaceNameField } from './shell/WorkspaceNameField';
 import {
   TITLEBAR_CONTROLS_WIDTH,
   TRAFFIC_LIGHT_RESERVE,
-} from './shell/metrics';
+} from '@/shared/app-shell';
 
 /** Left cluster of the top bar: the workspace name (inline-renameable) and the
  *  preview action. While the left panel is collapsed it shifts right to clear
@@ -31,7 +31,7 @@ export function TopBarWorkspace({ collapsed }: { collapsed: boolean }) {
       >
         <Folder
           aria-hidden='true'
-          className='shrink-0 text-editor-ink'
+          className='shrink-0 text-app-ink'
           size={18}
           strokeWidth={1.8}
         />
@@ -40,13 +40,13 @@ export function TopBarWorkspace({ collapsed }: { collapsed: boolean }) {
           name={name}
           onRename={rename}
           displayClassName='block min-w-0 flex-1 truncate text-section-label font-medium leading-[1.25] text-foreground-secondary hover:text-foreground'
-          inputClassName='h-[30px] min-w-[120px] max-w-40 appearance-none rounded-xl border-0 bg-editor-surface px-2.5 text-section-label font-medium leading-[1.25] text-foreground outline-none [box-shadow:var(--editor-surface-shadow)] [field-sizing:content]'
+          inputClassName='h-[30px] min-w-[120px] max-w-40 appearance-none rounded-xl border-0 bg-app-surface px-2.5 text-section-label font-medium leading-[1.25] text-foreground outline-none [box-shadow:var(--app-surface-shadow)] [field-sizing:content]'
         />
       </div>
       <button
         type='button'
         aria-label='Play preview'
-        className='pointer-events-auto ml-8 flex size-[30px] shrink-0 items-center justify-center rounded-xl text-foreground-secondary transition-[color,background-color,transform] hover:bg-editor-control-hover hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+        className='pointer-events-auto ml-8 flex size-[30px] shrink-0 items-center justify-center rounded-xl text-foreground-secondary transition-[color,background-color,transform] hover:bg-app-control-hover hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
       >
         <Play
           aria-hidden='true'

@@ -30,7 +30,7 @@ import {
 const TOOLBAR_SURFACE_STYLE: CSSProperties = {
   background: "#ffffff",
   border: "none",
-  boxShadow: "var(--editor-surface-shadow)",
+  boxShadow: "var(--app-surface-shadow)",
   backdropFilter: "none",
   WebkitBackdropFilter: "none",
 };

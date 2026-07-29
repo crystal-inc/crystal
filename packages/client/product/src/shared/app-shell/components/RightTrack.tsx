@@ -1,7 +1,7 @@
 import type { ComponentPropsWithoutRef } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useAppShellContext } from '../context/AppShellContext';
-import { INSPECTOR_WIDTH } from '../metrics';
+import { RIGHT_PANEL_WIDTH } from '../metrics';
 
 interface AppShellRightTrackProps extends Omit<
   ComponentPropsWithoutRef<'aside'>,
@@ -13,7 +13,7 @@ interface AppShellRightTrackProps extends Omit<
 
 export function AppShellRightTrack({
   children,
-  width = INSPECTOR_WIDTH,
+  width = RIGHT_PANEL_WIDTH,
   className,
   style,
   'aria-label': ariaLabel = 'Right panel',

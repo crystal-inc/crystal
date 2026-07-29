@@ -3,9 +3,9 @@ import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import {
   APP_SHELL_STORAGE_KEYS,
   AppShell,
-  CANVAS_CORNER_RADIUS,
-  INSPECTOR_OFFSET,
-  INSPECTOR_WIDTH,
+  WORK_SURFACE_CORNER_RADIUS,
+  RIGHT_PANEL_OFFSET,
+  RIGHT_PANEL_WIDTH,
   TRAFFIC_LIGHT_RESERVE,
   appShellStorage,
   useAppShellContext,
@@ -38,11 +38,11 @@ export function WorkspaceAppShell({
   });
   const rightPanel = usePanelController({
     side: 'right',
-    defaultWidth: INSPECTOR_WIDTH,
+    defaultWidth: RIGHT_PANEL_WIDTH,
     minWidth: 200,
     maxWidth: 600,
-    offset: INSPECTOR_OFFSET,
-    topOffset: INSPECTOR_OFFSET,
+    offset: RIGHT_PANEL_OFFSET,
+    topOffset: RIGHT_PANEL_OFFSET,
     persistence: {
       ...DASHBOARD_PANEL_PERSISTENCE,
       widthKey: APP_SHELL_STORAGE_KEYS.workspaceRightWidth,
@@ -64,7 +64,7 @@ export function WorkspaceAppShell({
     >
       <AppShell.Frame
         aria-label='Workspace dashboard'
-        className='bg-editor-shell'
+        className='bg-app-shell'
       >
         <Panel.Provider {...leftPanel}>
           <AppShell.LeftPanel
@@ -81,7 +81,7 @@ export function WorkspaceAppShell({
         <AppShell.Main>
           <AppShell.WorkSurface
             className='overflow-hidden'
-            style={{ borderTopLeftRadius: CANVAS_CORNER_RADIUS }}
+            style={{ borderTopLeftRadius: WORK_SURFACE_CORNER_RADIUS }}
           >
             <div
               className='flex h-full min-h-0 w-full min-w-0 flex-col'
@@ -114,7 +114,7 @@ export function WorkspaceAppShell({
             side='right'
             collapsedLabel='Show AI history'
             expandedLabel='Hide AI history'
-            className='bg-editor-control hover:bg-editor-control-hover'
+            className='bg-app-control hover:bg-app-control-hover'
           />
         </AppShell.RightControls>
       </AppShell.Frame>
@@ -136,7 +136,7 @@ function CollapsedSidebarControl() {
     >
       <AppShell.PanelToggle
         side='left'
-        className='bg-editor-control hover:bg-editor-control-hover'
+        className='bg-app-control hover:bg-app-control-hover'
       />
     </div>
   );

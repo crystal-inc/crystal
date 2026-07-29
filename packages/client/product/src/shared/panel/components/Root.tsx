@@ -37,7 +37,7 @@ const OPAQUE_SURFACE: CSSProperties = {
  *  shell and stays flat; anything floating over the canvas casts a shadow. */
 const ELEVATED_SURFACE: CSSProperties = {
   ...OPAQUE_SURFACE,
-  boxShadow: 'var(--editor-surface-shadow)',
+  boxShadow: 'var(--app-surface-shadow)',
 };
 
 interface PanelRootProps {
@@ -86,8 +86,8 @@ export function PanelRoot({
   const surfaceClass = state.ownGlass
     ? undefined
     : variant === 'docked'
-      ? 'bg-editor-shell'
-      : 'bg-editor-surface';
+      ? 'bg-app-shell'
+      : 'bg-app-surface';
 
   const surfaceElement = (
     <Element

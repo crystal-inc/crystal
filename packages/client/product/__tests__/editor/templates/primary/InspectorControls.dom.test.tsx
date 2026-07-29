@@ -26,7 +26,7 @@ function renderControls() {
             collapsedLabel='Show inspector'
             expandedLabel='Hide inspector'
             style={{
-              boxShadow: collapsed ? undefined : 'var(--editor-surface-shadow)',
+              boxShadow: collapsed ? undefined : 'var(--app-surface-shadow)',
             }}
           />
         </AppShell.RightControls>
@@ -150,7 +150,7 @@ describe('EditorZoomControl', () => {
     expect(zoom.style.height).toBe('30px');
     expect(zoom.classList.contains('gap-2')).toBe(true);
     expect(zoom.classList.contains('rounded-xl')).toBe(true);
-    expect(zoom.classList.contains('bg-editor-control')).toBe(true);
+    expect(zoom.classList.contains('bg-app-control')).toBe(true);
     expect(zoom.classList.contains('motion-reduce:active:scale-100')).toBe(
       true,
     );
@@ -159,6 +159,6 @@ describe('EditorZoomControl', () => {
     expect(settingsIcon).not.toBeNull();
     expect(toggle.style.height).toBe('30px');
     expect(toggle.style.width).toBe('30px');
-    expect(toggle.style.boxShadow).toBe('var(--editor-surface-shadow)');
+    expect(toggle.style.boxShadow).toBe('var(--app-surface-shadow)');
   });
 });

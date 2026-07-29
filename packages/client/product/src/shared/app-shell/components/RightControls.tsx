@@ -1,6 +1,6 @@
 import type { ComponentPropsWithoutRef } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { INSPECTOR_CONTROLS_TOP, INSPECTOR_OFFSET } from '../metrics';
+import { RIGHT_CONTROLS_TOP, RIGHT_PANEL_OFFSET } from '../metrics';
 
 interface AppShellRightControlsProps extends Omit<
   ComponentPropsWithoutRef<'div'>,
@@ -13,8 +13,8 @@ interface AppShellRightControlsProps extends Omit<
 
 export function AppShellRightControls({
   children,
-  offset = INSPECTOR_OFFSET,
-  topOffset = INSPECTOR_CONTROLS_TOP,
+  offset = RIGHT_PANEL_OFFSET,
+  topOffset = RIGHT_CONTROLS_TOP,
   className,
   style,
   ...props

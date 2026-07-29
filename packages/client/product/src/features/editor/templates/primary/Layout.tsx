@@ -3,6 +3,9 @@ import { Editor } from '@/features/editor/ui/editor';
 import { Panel, usePanelController } from '@/shared/panel';
 import {
   AppShell,
+  RIGHT_PANEL_OFFSET,
+  RIGHT_PANEL_TOP,
+  RIGHT_PANEL_WIDTH,
   useAppShellLeftPanelController,
 } from '@/shared/app-shell';
 import { Sidebar } from './Sidebar';
@@ -34,16 +37,8 @@ import { TopBarPages } from './TopBarPages';
 import { TopBarResources } from './TopBarResources';
 import { TopBarWorkspace } from './TopBarWorkspace';
 import { CanvasShellFrame } from './shell/CanvasShellFrame';
-import {
-  TitlebarDragRegion,
-  TITLEBAR_INSET_STYLE,
-} from './shell/TitlebarDragRegion';
+import { TitlebarDragRegion } from './shell/TitlebarDragRegion';
 import { PanelsCollapsedProvider } from './shell/PanelsCollapsedProvider';
-import {
-  INSPECTOR_WIDTH,
-  INSPECTOR_OFFSET,
-  INSPECTOR_TOP_OFFSET,
-} from './shell/metrics';
 
 interface PrimaryLayoutProps {
   workspaceId: string;
@@ -131,11 +126,11 @@ function PrimaryEditorBody() {
   });
   const inspectorPanel = usePanelController({
     side: 'right',
-    defaultWidth: INSPECTOR_WIDTH,
+    defaultWidth: RIGHT_PANEL_WIDTH,
     minWidth: 200,
     maxWidth: 600,
-    offset: INSPECTOR_OFFSET,
-    topOffset: INSPECTOR_TOP_OFFSET,
+    offset: RIGHT_PANEL_OFFSET,
+    topOffset: RIGHT_PANEL_TOP,
     ownGlass: false,
     persistence: editorPanelPersistence({
       widthKey: EDITOR_STORAGE_KEYS.inspectorWidth,
@@ -187,7 +182,7 @@ function PrimaryEditorBody() {
                     <Panel.Root
                       as='div'
                       variant='docked'
-                      style={TITLEBAR_INSET_STYLE}
+                      className='app-shell-titlebar-inset'
                     >
                       <TitlebarDragRegion />
                       <Sidebar />
@@ -215,8 +210,8 @@ function PrimaryEditorBody() {
                   <AppShell.RightOverlay
                     aria-label='Inspector'
                     width={inspectorPanel.state.width}
-                    offset={INSPECTOR_OFFSET}
-                    topOffset={INSPECTOR_TOP_OFFSET}
+                    offset={RIGHT_PANEL_OFFSET}
+                    topOffset={RIGHT_PANEL_TOP}
                   >
                     <InspectorContent />
                   </AppShell.RightOverlay>
@@ -230,13 +225,13 @@ function PrimaryEditorBody() {
                     expandedLabel='Hide inspector'
                     className={
                       inspectorPanel.state.collapsed
-                        ? 'bg-editor-control hover:bg-editor-control-hover'
-                        : 'bg-editor-surface hover:bg-editor-surface'
+                        ? 'bg-app-control hover:bg-app-control-hover'
+                        : 'bg-app-surface hover:bg-app-surface'
                     }
                     style={{
                       boxShadow: inspectorPanel.state.collapsed
                         ? undefined
-                        : 'var(--editor-surface-shadow)',
+                        : 'var(--app-surface-shadow)',
                     }}
                   />
                 </AppShell.RightControls>

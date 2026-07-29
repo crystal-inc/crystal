@@ -3,9 +3,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { CanvasShellFrame } from '@/features/editor/templates/primary/shell/CanvasShellFrame';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import {
-  CANVAS_CORNER_RADIUS,
-  CANVAS_GUTTER,
-} from '@/features/editor/templates/primary/shell/metrics';
+  WORK_SURFACE_CORNER_RADIUS,
+  WORK_SURFACE_GUTTER,
+} from '@/shared/app-shell';
 
 afterEach(() => cleanup());
 
@@ -23,10 +23,10 @@ describe('CanvasShellFrame', () => {
     expect(root.classList.contains('pointer-events-none')).toBe(true);
 
     const box = decorations(container).find((node) => node.style.boxShadow)!;
-    expect(box.style.borderRadius).toBe(`${CANVAS_CORNER_RADIUS}px`);
-    expect(box.style.left).toBe(`${CANVAS_GUTTER}px`);
-    expect(box.style.right).toBe(`${CANVAS_GUTTER}px`);
-    expect(box.style.bottom).toBe(`${CANVAS_GUTTER}px`);
+    expect(box.style.borderRadius).toBe(`${WORK_SURFACE_CORNER_RADIUS}px`);
+    expect(box.style.left).toBe(`${WORK_SURFACE_GUTTER}px`);
+    expect(box.style.right).toBe(`${WORK_SURFACE_GUTTER}px`);
+    expect(box.style.bottom).toBe(`${WORK_SURFACE_GUTTER}px`);
     expect(box.style.top).toBe('0px');
   });
 
@@ -52,13 +52,13 @@ describe('CanvasShellFrame', () => {
 
     for (const mask of masks) {
       expect(mask.classList.contains('pointer-events-none')).toBe(true);
-      expect(mask.style.width).toBe(`${CANVAS_CORNER_RADIUS}px`);
+      expect(mask.style.width).toBe(`${WORK_SURFACE_CORNER_RADIUS}px`);
       // Transparent inside the radius, shell fill outside — an inverse quarter
       // circle, not a rounded square.
       expect(mask.style.background).toContain(
-        `transparent 0 ${CANVAS_CORNER_RADIUS}px`,
+        `transparent 0 ${WORK_SURFACE_CORNER_RADIUS}px`,
       );
-      expect(mask.style.background).toContain('var(--editor-shell-bg)');
+      expect(mask.style.background).toContain('var(--app-shell-bg)');
     }
 
     // One mask per corner, so all four gradient origins are distinct.

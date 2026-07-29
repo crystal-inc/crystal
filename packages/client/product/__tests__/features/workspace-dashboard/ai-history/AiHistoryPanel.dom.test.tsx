@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
-import { INSPECTOR_OFFSET, INSPECTOR_WIDTH } from '@/shared/app-shell/metrics';
+import { RIGHT_PANEL_OFFSET, RIGHT_PANEL_WIDTH } from '@/shared/app-shell';
 import { createFakeWorkspaceCatalog } from '../../workspace-catalog/fakeCatalog';
 
 const editorScreen = vi.hoisted(() =>
@@ -73,7 +73,7 @@ describe('AiHistoryPanel', () => {
     const centeredContent = main.firstElementChild as HTMLElement;
 
     expect(history?.style.width).toBe(
-      `${INSPECTOR_WIDTH + INSPECTOR_OFFSET}px`,
+      `${RIGHT_PANEL_WIDTH + RIGHT_PANEL_OFFSET}px`,
     );
     expect(main.style.gridColumn).toBe('2');
     expect(main.style.width).toBe('100%');
