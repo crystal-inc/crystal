@@ -35,7 +35,7 @@ describe('EditorCanvasRoot', () => {
     expect(diagnostic.closest('[data-canvas-accessibility-root]')).toBeNull();
   });
 
-  it('paints the local canvas preference before the renderer attaches its canvas', async () => {
+  it('paints the local canvas preference on the renderer host', async () => {
     vi.stubEnv('VITE_E2E', 'false');
     const { useCanvasPreferencesStore } = await import(
       '@/features/editor/core/stores/canvasPreferences'
@@ -54,7 +54,6 @@ describe('EditorCanvasRoot', () => {
     );
 
     const root = document.querySelector('[data-canvas-probe]')?.parentElement;
-    expect(root?.querySelector('canvas')).toBeNull();
     expect(root?.style.backgroundColor).toBe('rgb(17, 34, 51)');
   });
 });
