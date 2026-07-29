@@ -62,10 +62,10 @@ Pages do not register their title through effects, portals, or mutable context.
 
 The existing explicit compositions remain:
 
-- dashboard: `AppShell.RightTrack`, nested in the shared work surface, consumes
-  width and causes page content to reflow;
-- editor: `AppShell.RightOverlay`, positioned above the canvas, does not consume
-  canvas layout width.
+- dashboard: `AppShell.RightPanel.Track`, nested in the shared work surface,
+  consumes width and causes page content to reflow;
+- editor: `AppShell.RightPanel.Overlay`, positioned above the canvas, does not
+  consume canvas layout width.
 
 The difference is expressed by these separate composition primitives, not a
 boolean mode prop.
@@ -108,6 +108,46 @@ controller or equivalent AppShell primitive supplies:
 The reserved track width is the panel width plus the same local offset. The
 panel's bottom and right inset both use the derived local value. Top geometry
 continues to use the shared bar metrics.
+
+The dashboard collapse control is nested in that same work-surface coordinate
+space. `AppShell.RightPanel.TrackControls` applies the same derived local right
+inset, while the editor's viewport-positioned
+`AppShell.RightPanel.Controls` continues to use `RIGHT_PANEL_OFFSET` directly.
+Consequently the control and panel edges align at the same viewport coordinate
+in both compositions. Dashboard feature code does not pass either raw right
+inset.
+
+Both editor and dashboard compose the same
+`AppShell.RightPanel.Surface`. The surface is the AppShell-owned adapter around
+the UI kit's opaque `FloatingContainer` and is the sole owner of:
+
+- the floating background;
+- `RIGHT_PANEL_MODULE_RADIUS`;
+- clipping;
+- the default `var(--floating-shadow)` elevation.
+
+`--floating-shadow` continues to resolve to the global
+`--app-surface-shadow`; feature code does not name either token.
+
+Neither feature supplies a shadow value, adds an extra elevation wrapper, or
+overrides the shared surface treatment. The layout primitive differs
+(`AppShell.RightPanel.Overlay` versus `AppShell.RightPanel.Track`), but the
+visible panel surface, radius, and shadow contract do not.
+
+The migration removes the competing surface implementations:
+
+- editor `InspectorContent` no longer wraps itself in `Panel.Stack` plus a
+  feature-owned `FloatingContainer`;
+- dashboard no longer uses floating `Panel.Root`;
+- `Panel.Stack` is deleted;
+- `Panel.Root` is replaced by a focused `Panel.Docked` primitive for the left
+  panels, so it no longer carries unused floating/glass variants;
+- the unused `ownGlass` controller/context field is deleted.
+
+No compatibility aliases preserve `Panel.Root`, `Panel.Stack`, or the
+`ownGlass` option. The final shared panel model contains state/resize mechanics
+and a docked panel; AppShell owns right-panel positioning and surface
+composition.
 
 DOM tests verify the metric relationship and structural ownership. Exact
 viewport geometry is verified with Playwright MCP.
@@ -274,7 +314,11 @@ DOM tests cover:
 - project data reaching AI history plus static conversation rendering;
 - Agent selector options, local selections, suggestion-to-input behavior, and
   lack of persistence/network/catalog mutations;
-- shared right-panel offset derivation and correct AppShell controller defaults.
+- shared right-panel offset derivation, correct AppShell controller defaults,
+  normalized nested control placement, and one shared right-panel surface
+  owner with no feature-local shadow;
+- removal of `Panel.Root`, `Panel.Stack`, and `ownGlass`, with both real right
+  panels composing `AppShell.RightPanel.Surface`.
 
 DOM tests do not assert Tailwind class names, shadows, radii, individual pixel
 positions, or screenshot-specific layout.
@@ -289,4 +333,3 @@ Playwright MCP verifies:
 - dashboard and editor panels have equal visible right and bottom gaps;
 - the Agent composer and history panel match the approved composition at
   desktop and narrow widths.
-
