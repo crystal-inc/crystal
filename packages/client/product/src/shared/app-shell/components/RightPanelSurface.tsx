@@ -16,6 +16,7 @@ export function AppShellRightPanelSurface({
     <FloatingContainer
       as='div'
       radius={RIGHT_PANEL_MODULE_RADIUS}
+      data-app-shell-right-panel-surface=''
       className={cn(
         'flex h-full min-h-0 w-full flex-col pointer-events-auto',
         className,

@@ -4,7 +4,7 @@ import { RIGHT_TRACK_PANEL_OFFSET } from '../metrics';
 
 type RightTrackControlsProps = Omit<
   ComponentPropsWithoutRef<typeof AppShellRightControls>,
-  'offset'
+  'offset' | 'style'
 >;
 
 export function AppShellRightTrackControls(props: RightTrackControlsProps) {

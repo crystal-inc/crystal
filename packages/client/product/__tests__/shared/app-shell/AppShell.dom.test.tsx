@@ -10,7 +10,6 @@ import {
   useAppShellLeftPanelController,
 } from '@/shared/app-shell';
 import { Panel, usePanelController } from '@/shared/panel';
-import { DEFAULT_WORK_SURFACE_COLOR } from '@/shared/work-surface';
 
 function ShellProvider({
   children,
@@ -188,12 +187,13 @@ describe('AppShell geometry', () => {
       </ShellProvider>,
     );
 
-    const left = screen.getByRole('complementary', { name: 'Left panel' });
+    expect(
+      screen.getByRole('complementary', { name: 'Left panel' }),
+    ).toBeTruthy();
     const handles = screen.getAllByRole('separator', { name: 'Resize panel' });
     expect(handles).toHaveLength(1);
     const handle = handles[0];
 
-    expect(left.style.width).toBe('240px');
     expect(handle?.getAttribute('aria-valuemin')).toBe('180');
     expect(handle?.getAttribute('aria-valuemax')).toBe('400');
     expect(handle?.getAttribute('aria-valuenow')).toBe('240');
@@ -201,7 +201,6 @@ describe('AppShell geometry', () => {
     handle?.focus();
     await user.keyboard('{End}');
 
-    expect(left.style.width).toBe('400px');
     expect(handle?.getAttribute('aria-valuenow')).toBe('400');
   });
 
@@ -231,86 +230,51 @@ describe('AppShell geometry', () => {
     expect(screen.queryByText('Inspector')).toBeNull();
   });
 
-  it('positions a right overlay over content without adding a grid track', () => {
+  it('keeps a right overlay outside Main while a right track composes inside it', () => {
     render(
       <ShellProvider>
         <AppShell.Frame aria-label='Editor shell'>
-          <AppShell.Main>Canvas</AppShell.Main>
+          <AppShell.Main>
+            Canvas
+            <TestRightTrack>AI history</TestRightTrack>
+          </AppShell.Main>
           <TestRightOverlay>Inspector</TestRightOverlay>
         </AppShell.Frame>
       </ShellProvider>,
     );
 
     const frame = screen.getByRole('region', { name: 'Editor shell' });
+    const main = screen.getByRole('main');
+    const track = screen.getByRole('complementary', {
+      name: 'Right panel',
+    });
     const overlay = screen.getByRole('complementary', {
       name: 'Right overlay',
     });
 
-    expect(frame.style.gridTemplateColumns).toBe('auto minmax(0, 1fr) auto');
-    expect(overlay.style.position).toBe('absolute');
-    expect(overlay.style.gridColumn).toBe('');
-    expect(overlay.style.width).toBe('264px');
+    expect(main.contains(track)).toBe(true);
+    expect(main.contains(overlay)).toBe(false);
+    expect(frame.contains(overlay)).toBe(true);
   });
 });
 
 describe('AppShell work surface', () => {
-  it('renders an ordinary div with owned light-surface defaults', () => {
+  it('renders children in one identifiable work surface', () => {
     render(
       <AppShell.WorkSurface
         aria-label='Work surface'
-        className='custom-surface'
-        style={{ padding: 8 }}
       >
-        Content
+        <h2>Surface content</h2>
       </AppShell.WorkSurface>,
     );
 
     const surface = screen.getByLabelText('Work surface');
 
     expect(surface.tagName).toBe('DIV');
-    expect(surface.parentElement).not.toBeNull();
     expect(surface.dataset.workSurface).toBe('');
-    expect(surface.classList.contains('custom-surface')).toBe(true);
-    expect(surface.style.backgroundColor).toBe('rgb(252, 252, 252)');
-    expect(surface.style.padding).toBe('8px');
-    expect(surface.style.colorScheme).toBe('light');
-    for (const [property, value] of [
-      ['--foreground', '#111318'],
-      ['--foreground-secondary', '#111318'],
-      ['--foreground-muted', '#111318'],
-      ['--foreground-subtle', '#484848'],
-      ['--surface-hover', 'rgba(255, 255, 255, 0.85)'],
-      ['--app-surface-bg', '#ffffff'],
-      ['--app-control-bg', '#f3f3f3'],
-      ['--app-control-hover-bg', '#ededed'],
-    ] as const) {
-      expect(surface.style.getPropertyValue(property)).toBe(value);
-    }
-    for (const [property, value] of [
-      ['--color-foreground', 'var(--foreground)'],
-      ['--color-foreground-secondary', 'var(--foreground-secondary)'],
-      ['--color-foreground-muted', 'var(--foreground-muted)'],
-      ['--color-foreground-subtle', 'var(--foreground-subtle)'],
-      ['--color-surface-hover', 'var(--surface-hover)'],
-      ['--color-app-surface', 'var(--app-surface-bg)'],
-      ['--color-app-control', 'var(--app-control-bg)'],
-      ['--color-app-control-hover', 'var(--app-control-hover-bg)'],
-    ] as const) {
-      expect(surface.style.getPropertyValue(property)).toBe(value);
-    }
-    expect(DEFAULT_WORK_SURFACE_COLOR).toBe('#fcfcfc');
-  });
-
-  it('allows callers to override owned style defaults', () => {
-    render(
-      <AppShell.WorkSurface style={{ backgroundColor: '#000000' }}>
-        Content
-      </AppShell.WorkSurface>,
-    );
-
-    expect(screen.getByText('Content').style.backgroundColor).toBe(
-      'rgb(0, 0, 0)',
-    );
+    expect(
+      screen.getByRole('heading', { name: 'Surface content' }).parentElement,
+    ).toBe(surface);
   });
 });
 

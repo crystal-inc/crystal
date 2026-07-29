@@ -1,7 +1,11 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Project, ProjectId } from '@repo/workspace';
+import type {
+  Project,
+  ProjectId,
+  WorkspaceCatalog,
+} from '@repo/workspace';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
 import {
@@ -37,10 +41,12 @@ function project(id: string, name: string): Project {
 function renderDashboard(
   path: string,
   projects: readonly Project[] = [],
+  configureCatalog?: (catalog: WorkspaceCatalog) => void,
 ) {
   window.history.replaceState(null, '', path);
   const { catalog } = createFakeWorkspaceCatalog();
   catalog.listProjects = vi.fn(async () => projects);
+  configureCatalog?.(catalog);
   catalog.destroy = vi.fn(async () => undefined);
   const localServices = createLocalProductServices();
 
@@ -177,6 +183,15 @@ describe('AiHistoryPanel', () => {
     ).toBeTruthy();
     expect(history.textContent).toContain('Refactor button tokens');
     expect(history.textContent).toContain('Audit tab bar spacing');
+    expect(
+      within(history).getByRole('list', { name: 'Trace Core chats' }),
+    ).toBeTruthy();
+    expect(
+      within(history).getByRole('list', { name: 'Mobile Kit chats' }),
+    ).toBeTruthy();
+    expect(
+      within(history).getByRole('list', { name: 'Standalone chats' }),
+    ).toBeTruthy();
     expect(within(history).queryByLabelText(/pull request|branch/i)).toBeNull();
   });
 
@@ -190,4 +205,49 @@ describe('AiHistoryPanel', () => {
     expect(await within(history).findByText('No project chats yet')).toBeTruthy();
     expect(history.textContent).toContain('Which fonts are unused?');
   });
+
+  it.each([
+    [
+      'team',
+      (catalog: WorkspaceCatalog) => {
+        catalog.getCurrentTeam = vi
+          .fn()
+          .mockRejectedValueOnce(new Error('team unavailable'))
+          .mockResolvedValueOnce({
+            id: fakeTeamId,
+            name: 'Default',
+            createdBy: fakeUserId,
+            createdAt: 1,
+            updatedAt: 1,
+          });
+      },
+    ],
+    [
+      'projects',
+      (catalog: WorkspaceCatalog) => {
+        catalog.listProjects = vi
+          .fn()
+          .mockRejectedValueOnce(new Error('projects unavailable'))
+          .mockResolvedValueOnce([]);
+      },
+    ],
+  ] as const)(
+    'exposes and retries a failed %s history query',
+    async (_, configureCatalog) => {
+      const user = userEvent.setup();
+      renderDashboard('/recent', [], configureCatalog);
+
+      const history = await screen.findByRole('complementary', {
+        name: 'AI history',
+      });
+      const alert = await within(history).findByRole('alert');
+
+      expect(alert.textContent).toContain("Couldn't load AI history");
+      await user.click(
+        within(alert).getByRole('button', { name: 'Try again' }),
+      );
+
+      expect(await within(history).findByText('No project chats yet')).toBeTruthy();
+    },
+  );
 });
