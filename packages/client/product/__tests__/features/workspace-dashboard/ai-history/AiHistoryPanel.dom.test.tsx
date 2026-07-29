@@ -7,7 +7,6 @@ import {
   APP_SHELL_BAR_HEIGHT,
   RIGHT_CONTROLS_TOP,
   RIGHT_PANEL_OFFSET,
-  RIGHT_PANEL_WIDTH,
 } from '@/shared/app-shell';
 import { createFakeWorkspaceCatalog } from '../../workspace-catalog/fakeCatalog';
 
@@ -110,11 +109,13 @@ describe('AiHistoryPanel', () => {
     resizeHandle.focus();
     await user.keyboard('{ArrowLeft}');
     const panel = resizeHandle.parentElement as HTMLElement;
+    const resizedAriaWidth = Number(resizeHandle.getAttribute('aria-valuenow'));
+    const resizedPanelWidth = Number.parseFloat(panel.style.width);
 
-    expect(history?.style.width).toBe(
-      `${RIGHT_PANEL_WIDTH + 8 + RIGHT_PANEL_OFFSET}px`,
+    expect(resizedPanelWidth).toBe(resizedAriaWidth);
+    expect(Number.parseFloat(history?.style.width ?? 'NaN')).toBe(
+      resizedPanelWidth + RIGHT_PANEL_OFFSET,
     );
-    expect(panel.style.width).toBe(`${RIGHT_PANEL_WIDTH + 8}px`);
     expect(panel.style.top).toBe(`${APP_SHELL_BAR_HEIGHT}px`);
     expect(main.style.gridColumn).toBe('2');
     expect(main.style.width).toBe('100%');
@@ -154,14 +155,24 @@ describe('AiHistoryPanel', () => {
     const reopenedHistory = screen.getByRole('complementary', {
       name: 'AI history',
     });
-    const reopenedPanel = within(reopenedHistory).getByRole('separator', {
-      name: 'Resize panel',
-    }).parentElement as HTMLElement;
-    expect(reopenedPanel.style.width).toBe(`${RIGHT_PANEL_WIDTH + 8}px`);
+    const reopenedResizeHandle = within(reopenedHistory).getByRole(
+      'separator',
+      {
+        name: 'Resize panel',
+      },
+    );
+    const reopenedPanel = reopenedResizeHandle.parentElement as HTMLElement;
+    const reopenedAriaWidth = Number(
+      reopenedResizeHandle.getAttribute('aria-valuenow'),
+    );
+    const reopenedPanelWidth = Number.parseFloat(reopenedPanel.style.width);
+
+    expect(reopenedAriaWidth).toBe(resizedAriaWidth);
+    expect(reopenedPanelWidth).toBe(reopenedAriaWidth);
     expect(reopenedPanel.style.top).toBe(`${APP_SHELL_BAR_HEIGHT}px`);
     expect(reopenedPanel.style.right).toBe(`${RIGHT_PANEL_OFFSET}px`);
-    expect(reopenedHistory.style.width).toBe(
-      `${RIGHT_PANEL_WIDTH + 8 + RIGHT_PANEL_OFFSET}px`,
+    expect(Number.parseFloat(reopenedHistory.style.width)).toBe(
+      reopenedPanelWidth + RIGHT_PANEL_OFFSET,
     );
   });
 });

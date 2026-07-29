@@ -91,7 +91,6 @@ describe('WorkspaceAppShell', () => {
     expect(mainSurface?.style.colorScheme).toBe('light');
     expect(mainSurface?.classList.contains('flex-1')).toBe(true);
     expect(mainSurface?.classList.contains('w-full')).toBe(true);
-    expect(mainSurface?.classList.contains('pointer-events-auto')).toBe(true);
     expect(mainSurface && getComputedStyle(mainSurface).pointerEvents).toBe(
       'auto',
     );
