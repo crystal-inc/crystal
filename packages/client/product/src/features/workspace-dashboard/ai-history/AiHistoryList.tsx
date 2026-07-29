@@ -1,17 +1,20 @@
-import type { Project } from '@repo/workspace';
 import { Comment, Folder } from '@repo/ui-kit/icons';
-import {
-  PROJECT_CHAT_TITLES,
-  STANDALONE_CHAT_TITLES,
-} from './historyFixtures';
 
-interface AiHistoryListProps {
-  projects: readonly Project[];
+export interface AiHistoryProjectGroup {
+  id: string;
+  name: string;
+  chats: readonly string[];
 }
 
-export function AiHistoryList({ projects }: AiHistoryListProps) {
-  const visibleProjects = projects.filter((project) => project.trashedAt === null);
+interface AiHistoryListProps {
+  projectGroups: readonly AiHistoryProjectGroup[];
+  standaloneChats: readonly string[];
+}
 
+export function AiHistoryList({
+  projectGroups,
+  standaloneChats,
+}: AiHistoryListProps) {
   return (
     <nav aria-label='AI history navigation' className='space-y-5 px-2 py-3'>
       <section aria-labelledby='project-history-heading'>
@@ -22,13 +25,13 @@ export function AiHistoryList({ projects }: AiHistoryListProps) {
           Projects
         </h3>
 
-        {visibleProjects.length === 0 ? (
+        {projectGroups.length === 0 ? (
           <p className='px-2 py-3 text-section-label text-foreground-muted'>
             No project chats yet
           </p>
         ) : (
           <div className='mt-1 space-y-2'>
-            {visibleProjects.map((project, projectIndex) => (
+            {projectGroups.map((project, projectIndex) => (
               <section
                 key={project.id}
                 aria-labelledby={`project-history-${project.id}`}
@@ -44,14 +47,11 @@ export function AiHistoryList({ projects }: AiHistoryListProps) {
                   />
                   <span className='truncate'>{project.name}</span>
                 </h4>
-                <ol className='space-y-0.5'>
-                  {PROJECT_CHAT_TITLES.slice(
-                    projectIndex % PROJECT_CHAT_TITLES.length,
-                    Math.min(
-                      PROJECT_CHAT_TITLES.length,
-                      (projectIndex % PROJECT_CHAT_TITLES.length) + 2,
-                    ),
-                  ).map((title, chatIndex) => (
+                <ol
+                  aria-label={`${project.name} chats`}
+                  className='space-y-0.5'
+                >
+                  {project.chats.map((title, chatIndex) => (
                     <li key={title}>
                       <HistoryRow
                         title={title}
@@ -74,8 +74,8 @@ export function AiHistoryList({ projects }: AiHistoryListProps) {
         >
           Chats
         </h3>
-        <ol className='mt-1 space-y-0.5'>
-          {STANDALONE_CHAT_TITLES.map((title) => (
+        <ol aria-label='Standalone chats' className='mt-1 space-y-0.5'>
+          {standaloneChats.map((title) => (
             <li key={title}>
               <HistoryRow title={title} />
             </li>

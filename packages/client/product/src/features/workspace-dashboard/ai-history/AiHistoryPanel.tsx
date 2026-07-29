@@ -3,7 +3,12 @@ import {
   useCurrentTeam,
   useProjects,
 } from '@/features/workspace-catalog';
+import { CollectionError } from '../workspace-collection/CollectionError';
 import { AiHistoryList } from './AiHistoryList';
+import {
+  PROJECT_CHAT_TITLES,
+  STANDALONE_CHAT_TITLES,
+} from './historyFixtures';
 
 export function AiHistoryPanel() {
   return (
@@ -35,7 +40,9 @@ function AiHistoryContent() {
   }
 
   if (currentTeam.isError || !currentTeam.data) {
-    return <AiHistoryList projects={[]} />;
+    return (
+      <HistoryError onRetry={() => void currentTeam.refetch()} />
+    );
   }
 
   return <TeamAiHistory teamId={currentTeam.data.id} />;
@@ -52,11 +59,39 @@ function TeamAiHistory({ teamId }: { teamId: TeamId }) {
     );
   }
 
+  if (projects.isError) {
+    return <HistoryError onRetry={() => void projects.refetch()} />;
+  }
+
+  const projectGroups = (projects.data ?? [])
+    .filter(
+      (project) => project.teamId === teamId && project.trashedAt === null,
+    )
+    .map((project, projectIndex) => {
+      const chatStart = projectIndex % PROJECT_CHAT_TITLES.length;
+
+      return {
+        id: project.id,
+        name: project.name,
+        chats: PROJECT_CHAT_TITLES.slice(
+          chatStart,
+          Math.min(PROJECT_CHAT_TITLES.length, chatStart + 2),
+        ),
+      };
+    });
+
   return (
     <AiHistoryList
-      projects={(projects.data ?? []).filter(
-        (project) => project.teamId === teamId,
-      )}
+      projectGroups={projectGroups}
+      standaloneChats={STANDALONE_CHAT_TITLES}
     />
+  );
+}
+
+function HistoryError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div className='p-2'>
+      <CollectionError title='AI history' onRetry={onRetry} />
+    </div>
   );
 }
