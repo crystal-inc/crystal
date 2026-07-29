@@ -5,10 +5,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AppShell,
   APP_SHELL_STORAGE_KEYS,
+  SIDEBAR_MAX_WIDTH,
+  SIDEBAR_MIN_WIDTH,
+  SIDEBAR_WIDTH,
   TITLEBAR_HEIGHT,
   appShellStorage,
   type AppShellContextValue,
 } from '@/shared/app-shell';
+import { Panel, usePanelController } from '@/shared/panel';
 import { DEFAULT_WORK_SURFACE_COLOR } from '@/shared/work-surface';
 
 function ShellProvider({
@@ -52,6 +56,23 @@ function StatefulRightPanel() {
   );
 }
 
+function ResizableLeftPanel({ children }: { children: ReactNode }) {
+  const panel = usePanelController({
+    side: 'left',
+    defaultWidth: SIDEBAR_WIDTH,
+    minWidth: SIDEBAR_MIN_WIDTH,
+    maxWidth: SIDEBAR_MAX_WIDTH,
+    offset: 0,
+    ownGlass: false,
+  });
+
+  return (
+    <Panel.Provider {...panel}>
+      <AppShell.LeftPanel>{children}</AppShell.LeftPanel>
+    </Panel.Provider>
+  );
+}
+
 afterEach(() => {
   cleanup();
   localStorage.clear();
@@ -91,7 +112,7 @@ describe('AppShell geometry', () => {
     render(
       <ShellProvider>
         <AppShell.Frame aria-label='Workspace shell'>
-          <AppShell.LeftPanel>Navigation</AppShell.LeftPanel>
+          <ResizableLeftPanel>Navigation</ResizableLeftPanel>
           <AppShell.TopBar aria-label='Workspace titlebar'>
             Workspace controls
           </AppShell.TopBar>
@@ -122,14 +143,39 @@ describe('AppShell geometry', () => {
     expect(main.style.minWidth).toBe('0px');
     expect(main.style.width).toBe('100%');
     expect(right.style.gridColumn).toBe('3');
-    expect(right.style.gridRow).toBe('1 / 3');
+    expect(right.style.gridRow).toBe('2');
+  });
+
+  it('makes the shared left panel keyboard-resizable within app limits', async () => {
+    const user = userEvent.setup();
+    render(
+      <ShellProvider>
+        <ResizableLeftPanel>Navigation</ResizableLeftPanel>
+      </ShellProvider>,
+    );
+
+    const left = screen.getByRole('complementary', { name: 'Left panel' });
+    const handles = screen.getAllByRole('separator', { name: 'Resize panel' });
+    expect(handles).toHaveLength(1);
+    const handle = handles[0];
+
+    expect(left.style.width).toBe('240px');
+    expect(handle?.getAttribute('aria-valuemin')).toBe('180');
+    expect(handle?.getAttribute('aria-valuemax')).toBe('400');
+    expect(handle?.getAttribute('aria-valuenow')).toBe('240');
+
+    handle?.focus();
+    await user.keyboard('{End}');
+
+    expect(left.style.width).toBe('400px');
+    expect(handle?.getAttribute('aria-valuenow')).toBe('400');
   });
 
   it('removes collapsed panel content and landmarks from the accessibility tree', () => {
     render(
       <ShellProvider leftCollapsed rightCollapsed>
         <AppShell.Frame aria-label='Collapsed shell'>
-          <AppShell.LeftPanel>Navigation</AppShell.LeftPanel>
+          <ResizableLeftPanel>Navigation</ResizableLeftPanel>
           <AppShell.Main>Workspace</AppShell.Main>
           <AppShell.RightTrack>AI history</AppShell.RightTrack>
           <AppShell.RightOverlay>Inspector</AppShell.RightOverlay>

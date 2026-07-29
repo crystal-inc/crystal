@@ -3,6 +3,8 @@ export const TRAFFIC_LIGHT_RESERVE = 112;
 export const TITLEBAR_CONTROLS_WIDTH = 84;
 
 export const SIDEBAR_WIDTH = 240;
+export const SIDEBAR_MIN_WIDTH = 180;
+export const SIDEBAR_MAX_WIDTH = 400;
 export const INSPECTOR_WIDTH = 264;
 export const SIDEBAR_OFFSET = 0;
 export const INSPECTOR_OFFSET = 12;

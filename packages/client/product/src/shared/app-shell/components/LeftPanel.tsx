@@ -1,19 +1,17 @@
 import type { ComponentPropsWithoutRef } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { Panel, usePanelContext } from '@/shared/panel';
 import { useAppShellContext } from '../context/AppShellContext';
-import { SIDEBAR_WIDTH } from '../metrics';
 
 interface AppShellLeftPanelProps extends Omit<
   ComponentPropsWithoutRef<'aside'>,
   'children'
 > {
   children: React.ReactNode;
-  width?: number;
 }
 
 export function AppShellLeftPanel({
   children,
-  width = SIDEBAR_WIDTH,
   className,
   style,
   'aria-label': ariaLabel = 'Left panel',
@@ -22,13 +20,19 @@ export function AppShellLeftPanel({
   const {
     state: { leftCollapsed },
   } = useAppShellContext();
+  const {
+    state: { width },
+  } = usePanelContext();
 
   return (
     <aside
       {...props}
       aria-label={ariaLabel}
       aria-hidden={leftCollapsed}
-      className={cn('min-h-0 shrink-0 overflow-hidden', className)}
+      className={cn(
+        'relative min-h-0 shrink-0 overflow-hidden pointer-events-auto',
+        className,
+      )}
       style={{
         ...style,
         gridColumn: 1,
@@ -36,7 +40,12 @@ export function AppShellLeftPanel({
         width: leftCollapsed ? 0 : width,
       }}
     >
-      {leftCollapsed ? null : children}
+      {leftCollapsed ? null : (
+        <>
+          {children}
+          <Panel.ResizeHandle />
+        </>
+      )}
     </aside>
   );
 }
