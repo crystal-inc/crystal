@@ -78,10 +78,7 @@ export function WorkspaceAppShell({
           <AppShell.WorkSurfaceFrame
             leftInset={leftPanel.state.collapsed ? WORK_SURFACE_GUTTER : 0}
           >
-            <AppShell.WorkSurface
-              className='pointer-events-auto'
-              style={{ pointerEvents: 'auto' }}
-            >
+            <AppShell.WorkSurface className='pointer-events-auto'>
               {children}
             </AppShell.WorkSurface>
           </AppShell.WorkSurfaceFrame>
