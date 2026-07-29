@@ -14,6 +14,34 @@ apps/web          — React UI + Zustand stores (orchestrator)
 
 `@repo/engine` has zero framework dependencies. `@repo/renderer` never imports Zustand — all state flows through the `CanvasStateProvider` interface. `apps/web` provides the adapter bridging its stores to this interface.
 
+## Private submodules
+
+Two workspaces live in separate private repositories, mounted as git submodules under `.private/` and exposed at their normal workspace paths by tracked symlinks. `scripts/links.manifest.sh` is the single source of truth for those links; `scripts/ensure-links.sh` creates and repairs them.
+
+| Workspace path | Private repository | Submodule path |
+|---|---|---|
+| `apps/server` | `glaze-design/glaze-server` | `.private/glaze-server` |
+| `packages/ai` | `glaze-design/glaze-ai` | `.private/glaze-ai` |
+
+`apps/server` and `packages/ai` are ordinary working paths — everything resolves through the symlink, so `pnpm --filter server test`, `pnpm server:dev` and `pnpm --filter @repo/ai test` are unchanged. `pnpm setup:submodules --bootstrap` initializes both.
+
+Without access to a private repository its slot stays an empty gitlink stub, and the blast radius is wider than that one workspace: `scripts/ensure-links.sh` exits non-zero when ANY submodule is uninitialized, and `apps/web` wires it as `predev` / `prebuild` / `pretest` / `precheck-types`. A missing `glaze-server` alone therefore fails `pnpm --filter web dev|build|test|check-types` at the `pre*` step. `pnpm install` is not an exception: its `postinstall` runs `pnpm setup:submodules`, which aborts when a submodule cannot be cloned, and that failure is swallowed only when `packages/ai` is unavailable too — so no access to either private repo still installs, `glaze-ai` without `glaze-server` does not. There is no supported skip flag. Never work around a missing submodule by recreating its files in `glaze` — say the submodule is missing and stop.
+
+**Editing a file under one of these paths writes into the private repository, so it is a two-repo change — but only the first commit is yours to make:**
+
+1. Commit and push inside the submodule (use `sub_git`, below).
+2. Do NOT stage the pointer. `.githooks/pre-commit` unstages any staged submodule pointer and, if it was the only staged change, aborts with `nothing else was staged — aborting`. `BUMP_SUBMODULE=1 git commit …` is the deliberate override.
+3. The bump arrives on its own: pushing the private repo's `main` dispatches `.github/workflows/bump-{server,ai}-submodule.yml`, which advances the pointer on a `submodule-bump/…` branch and opens a PR to merge.
+
+Run git inside a submodule through the `sub_git` helper — it strips git's exported `GIT_DIR` and friends, so a hook context cannot make git operate on the superproject by mistake:
+
+```bash
+source scripts/sub-git.sh
+sub_git .private/glaze-server status
+```
+
+`.githooks/post-checkout`, `post-merge` and `post-rewrite` restore the symlinks on every such event, and when a git event moves a recorded pointer between two refs they re-run `setup-submodules.sh --update`, re-run `pnpm sync:rules`, and warn if that submodule's `pnpm-lock.yaml` moved. They never fail the checkout, and `setup-submodules.sh` refuses to detach a submodule carrying local work. They do NOT detect drift on their own — a submodule sitting on stale contents with no git event triggers nothing.
+
 ## Agent config sync
 
 Two scripts keep AI-agent integrations (`.claude/`, `.cursor/`, `.windsurf/`, etc.) in sync with the single source of truth in `.oneagent/`:
@@ -28,6 +56,8 @@ Two scripts keep AI-agent integrations (`.claude/`, `.cursor/`, `.windsurf/`, et
 
 `pnpm sync:rules` chains into `sync:agents`, so you never need to call both manually. `postinstall` runs `sync:rules` automatically after `pnpm install`.
 
+A README that lives in a private submodule (`apps/server`, `packages/ai`) is edited in that repository, but `pnpm sync:rules` still resolves it through the symlink and regenerates its rule here — so the README change and the regenerated `.oneagent/rules/*-architecture.md` land in two different repos. Commit both. Without the submodule the generator simply skips that README and produces no diff, so a contributor lacking access cannot accidentally delete the rule.
+
 For deeper context on how rules, skills, and instructions are authored and propagated across agent integrations, see the `oneagent` skill in `.oneagent/skills/oneagent/`.
 
 ## Package Documentation
@@ -40,6 +70,8 @@ Each package has a dedicated architecture rule (auto-generated from READMEs via 
 - `@repo/ui-kit architecture` (`packages-ui-kit-architecture.md`) — shared React component library, glass morphism containers, ScrubInput, color picker system (solid + gradients), framework-agnostic drag-and-drop, CSS variable theming
 - `web architecture` (`apps-web-architecture.md`) — Three-layer compound component architecture (hooks → compounds → templates), Zustand stores wrapped by core hooks, CanvasStateProvider bridge, swappable layout templates
 - `native architecture` (`apps-native-architecture.md`) — Tauri v2 shell (macOS + iOS) compositing the web editor over a native Metal `RenderHost` behind a transparent webview
+- `server architecture` (`apps-server-architecture.md`) — Fastify/oRPC modular monolith: hexagonal vertical slices, awilix DI, the contract split between `@repo/api-contracts` and server-private `src/contracts/`. Generated from `apps/server/README.md`, which lives in the private `glaze-server` submodule
+- `@repo/ai architecture` (`packages-ai-architecture.md`) — AI experiment runtime, bridge contract, dev panel and LLM adapters. Generated from `packages/ai/README.md`, which lives in the private `glaze-ai` submodule
 
 ## Stack
 
