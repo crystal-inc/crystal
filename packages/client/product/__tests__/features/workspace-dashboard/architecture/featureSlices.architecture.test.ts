@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
@@ -32,6 +32,60 @@ const EXPECTED_PUBLIC_EXPORTS = [
   'WorkspaceSidebar',
   'WorkspaceTopBar',
 ] as const;
+const ALLOWED_DEPENDENCIES = {
+  agent: [],
+  'ai-history': [],
+  drafts: ['workspace-actions', 'workspace-collection'],
+  projects: ['workspace-actions', 'workspace-collection'],
+  recent: ['workspace-actions', 'workspace-collection'],
+  shell: ['ai-history'],
+  'workspace-actions': [],
+  'workspace-collection': ['workspace-actions'],
+} as const;
+const EXPECTED_SOURCE_DIRECTORIES = [
+  'agent',
+  'ai-history',
+  'drafts',
+  'projects',
+  'recent',
+  'shell',
+  'workspace-actions',
+  'workspace-collection',
+] as const;
+const EXPECTED_TEST_DIRECTORIES = [
+  'agent',
+  'ai-history',
+  'architecture',
+  'drafts',
+  'projects',
+  'recent',
+  'shell',
+  'workspace-actions',
+  'workspace-collection',
+] as const;
+
+type DashboardSlice = keyof typeof ALLOWED_DEPENDENCIES;
+
+interface DashboardSource {
+  readonly sourceFile: string;
+  readonly source: string;
+}
+
+interface InternalDependencyEdge {
+  readonly sourceFile: string;
+  readonly fromSlice: DashboardSlice;
+  readonly toSlice: DashboardSlice;
+}
+
+interface InternalRootBarrelImport {
+  readonly sourceFile: string;
+  readonly specifier: string;
+}
+
+interface DashboardDependencyGraph {
+  readonly edges: readonly InternalDependencyEdge[];
+  readonly internalRootBarrelImports: readonly InternalRootBarrelImport[];
+}
 
 function typeScriptSources(directory: string): readonly string[] {
   return readdirSync(directory).flatMap((entry) => {
@@ -45,6 +99,13 @@ function directDirectories(directory: string): readonly string[] {
   return readdirSync(directory)
     .filter((entry) => statSync(join(directory, entry)).isDirectory())
     .sort();
+}
+
+function assertAllowedDirectories(
+  actual: readonly string[],
+  expected: readonly string[],
+): void {
+  expect([...actual].sort()).toEqual([...expected].sort());
 }
 
 function importSpecifiers(source: string, sourceFileName: string): readonly string[] {
@@ -84,6 +145,170 @@ function importSpecifiers(source: string, sourceFileName: string): readonly stri
 
   visit(sourceFile);
   return specifiers;
+}
+
+function isDashboardSlice(value: string): value is DashboardSlice {
+  return value in ALLOWED_DEPENDENCIES;
+}
+
+function pathWithinDashboard(path: string): string | undefined {
+  const fromDashboardRoot = relative(DASHBOARD_SRC, path);
+  if (
+    fromDashboardRoot === '' ||
+    isAbsolute(fromDashboardRoot) ||
+    fromDashboardRoot === '..' ||
+    fromDashboardRoot.startsWith('../') ||
+    fromDashboardRoot.startsWith('..\\')
+  ) {
+    return undefined;
+  }
+  return fromDashboardRoot;
+}
+
+function topLevelSegment(path: string): string {
+  return path.split(/[\\/]/, 1)[0] ?? '';
+}
+
+function dashboardDependencyGraph(
+  sources: readonly DashboardSource[],
+): DashboardDependencyGraph {
+  const edges: InternalDependencyEdge[] = [];
+  const internalRootBarrelImports: InternalRootBarrelImport[] = [];
+  const publicIndex = join(DASHBOARD_SRC, 'index.ts');
+  const aliasRoot = '@/features/workspace-dashboard';
+
+  for (const { sourceFile, source } of sources) {
+    if (resolve(sourceFile) === resolve(publicIndex)) continue;
+
+    const sourcePath = pathWithinDashboard(sourceFile);
+    if (sourcePath === undefined) {
+      throw new Error(`Dashboard graph source is outside a feature slice: ${sourceFile}`);
+    }
+
+    const fromSliceName = topLevelSegment(sourcePath);
+    if (!isDashboardSlice(fromSliceName)) {
+      throw new Error(
+        `Unknown dashboard source slice "${fromSliceName}" in ${relative(
+          DASHBOARD_SRC,
+          sourceFile,
+        )}`,
+      );
+    }
+
+    for (const specifier of importSpecifiers(source, sourceFile)) {
+      let toSliceName: string | undefined;
+
+      if (specifier === aliasRoot) {
+        internalRootBarrelImports.push({ sourceFile, specifier });
+        continue;
+      }
+
+      if (specifier.startsWith(`${aliasRoot}/`)) {
+        toSliceName = topLevelSegment(specifier.slice(aliasRoot.length + 1));
+      } else if (specifier.startsWith('.')) {
+        const target = resolve(dirname(sourceFile), specifier);
+        if (resolve(target) === resolve(DASHBOARD_SRC)) {
+          internalRootBarrelImports.push({ sourceFile, specifier });
+          continue;
+        }
+
+        const targetPath = pathWithinDashboard(target);
+        if (targetPath === undefined) continue;
+        toSliceName = topLevelSegment(targetPath);
+      } else {
+        continue;
+      }
+
+      if (!isDashboardSlice(toSliceName)) {
+        throw new Error(
+          `Unknown dashboard dependency "${toSliceName}" in ${relative(
+            DASHBOARD_SRC,
+            sourceFile,
+          )}: ${specifier}`,
+        );
+      }
+      if (fromSliceName === toSliceName) continue;
+
+      edges.push({
+        sourceFile,
+        fromSlice: fromSliceName,
+        toSlice: toSliceName,
+      });
+    }
+  }
+
+  return { edges, internalRootBarrelImports };
+}
+
+function assertAllowedDependencies(edges: readonly InternalDependencyEdge[]): void {
+  for (const edge of edges) {
+    const allowed: readonly DashboardSlice[] = ALLOWED_DEPENDENCIES[edge.fromSlice];
+    if (!allowed.includes(edge.toSlice)) {
+      throw new Error(
+        `Forbidden dashboard dependency in ${relative(DASHBOARD_SRC, edge.sourceFile)}: ${
+          edge.fromSlice
+        } -> ${edge.toSlice}`,
+      );
+    }
+  }
+}
+
+function assertAcyclicDependencies(edges: readonly InternalDependencyEdge[]): void {
+  const dependencies = new Map<DashboardSlice, Set<DashboardSlice>>();
+  for (const edge of edges) {
+    const targets = dependencies.get(edge.fromSlice) ?? new Set<DashboardSlice>();
+    targets.add(edge.toSlice);
+    dependencies.set(edge.fromSlice, targets);
+  }
+
+  const visiting = new Set<DashboardSlice>();
+  const visited = new Set<DashboardSlice>();
+  const path: DashboardSlice[] = [];
+
+  function visit(slice: DashboardSlice): void {
+    if (visited.has(slice)) return;
+    if (visiting.has(slice)) {
+      const cycleStart = path.indexOf(slice);
+      const cycle = [...path.slice(cycleStart), slice];
+      throw new Error(`Dashboard dependency cycle: ${cycle.join(' -> ')}`);
+    }
+
+    visiting.add(slice);
+    path.push(slice);
+    for (const dependency of dependencies.get(slice) ?? []) {
+      visit(dependency);
+    }
+    path.pop();
+    visiting.delete(slice);
+    visited.add(slice);
+  }
+
+  for (const slice of Object.keys(ALLOWED_DEPENDENCIES) as DashboardSlice[]) {
+    visit(slice);
+  }
+}
+
+function assertNoInternalRootBarrelImports(
+  imports: readonly InternalRootBarrelImport[],
+): void {
+  if (imports.length === 0) return;
+  const entry = imports[0];
+  if (!entry) return;
+  throw new Error(
+    `Internal dashboard root-barrel import in ${relative(
+      DASHBOARD_SRC,
+      entry.sourceFile,
+    )}: ${entry.specifier}`,
+  );
+}
+
+function productionDashboardGraph(): DashboardDependencyGraph {
+  return dashboardDependencyGraph(
+    typeScriptSources(DASHBOARD_SRC).map((sourceFile) => ({
+      sourceFile,
+      source: readFileSync(sourceFile, 'utf8'),
+    })),
+  );
 }
 
 function isDashboardWebImportDeepPath(sourceFile: string, specifier: string): boolean {
@@ -207,7 +432,104 @@ describe('dashboard web-import path classification', () => {
   });
 });
 
+describe('dashboard dependency graph helpers', () => {
+  it('rejects a workspace-actions to workspace-collection reverse edge with provenance', () => {
+    const sourceFile = join(DASHBOARD_SRC, 'workspace-actions', 'ReverseFixture.ts');
+    const graph = dashboardDependencyGraph([
+      {
+        sourceFile,
+        source: "import '../workspace-collection/CollectionPage';",
+      },
+    ]);
+
+    expect(() => assertAllowedDependencies(graph.edges)).toThrowError(
+      /workspace-actions\/ReverseFixture\.ts.*workspace-actions -> workspace-collection/,
+    );
+  });
+
+  it('rejects a shell and ai-history cycle with the cycle path', () => {
+    const graph = dashboardDependencyGraph([
+      {
+        sourceFile: join(DASHBOARD_SRC, 'shell', 'ShellFixture.ts'),
+        source: "import '../ai-history/AiHistoryPanel';",
+      },
+      {
+        sourceFile: join(DASHBOARD_SRC, 'ai-history', 'HistoryFixture.ts'),
+        source: "import '../shell/WorkspaceAppShell';",
+      },
+    ]);
+
+    expect(() => assertAcyclicDependencies(graph.edges)).toThrowError(
+      /shell -> ai-history -> shell|ai-history -> shell -> ai-history/,
+    );
+  });
+
+  it('rejects route-slice to route-slice dependencies', () => {
+    const sourceFile = join(DASHBOARD_SRC, 'recent', 'RecentFixture.ts');
+    const graph = dashboardDependencyGraph([
+      {
+        sourceFile,
+        source: "import '../drafts/DraftsPage';",
+      },
+    ]);
+
+    expect(() => assertAllowedDependencies(graph.edges)).toThrowError(
+      /recent\/RecentFixture\.ts.*recent -> drafts/,
+    );
+  });
+
+  it('rejects production-internal imports from the dashboard root barrel', () => {
+    const sourceFile = join(DASHBOARD_SRC, 'recent', 'RootBarrelFixture.ts');
+    const graph = dashboardDependencyGraph([
+      {
+        sourceFile,
+        source: "import type { WorkspaceActionSurface } from '@/features/workspace-dashboard';",
+      },
+    ]);
+
+    expect(() => assertNoInternalRootBarrelImports(graph.internalRootBarrelImports)).toThrowError(
+      /recent\/RootBarrelFixture\.ts.*@\/features\/workspace-dashboard/,
+    );
+  });
+
+  it('rejects an unexpected generic directory through the exact-directory helper', () => {
+    assertAllowedDirectories(EXPECTED_SOURCE_DIRECTORIES, EXPECTED_SOURCE_DIRECTORIES);
+
+    expect(() =>
+      assertAllowedDirectories(
+        [...EXPECTED_SOURCE_DIRECTORIES, 'pages'],
+        EXPECTED_SOURCE_DIRECTORIES,
+      ),
+    ).toThrowError();
+  });
+});
+
 describe('workspace dashboard feature-slice architecture', () => {
+  it('contains exactly the approved source and test feature directories', () => {
+    assertAllowedDirectories(
+      directDirectories(DASHBOARD_SRC),
+      EXPECTED_SOURCE_DIRECTORIES,
+    );
+    assertAllowedDirectories(
+      directDirectories(DASHBOARD_TESTS_PATH),
+      EXPECTED_TEST_DIRECTORIES,
+    );
+  });
+
+  it('keeps the production dependency graph one-way and cycle-free', () => {
+    const graph = productionDashboardGraph();
+
+    assertAllowedDependencies(graph.edges);
+    assertAcyclicDependencies(graph.edges);
+  });
+
+  it('has no production-internal dashboard root-barrel imports', () => {
+    const { internalRootBarrelImports } = productionDashboardGraph();
+
+    assertNoInternalRootBarrelImports(internalRootBarrelImports);
+    expect(internalRootBarrelImports).toEqual([]);
+  });
+
   it('owns route entrypoints in their feature slices', () => {
     expect(directDirectories(DASHBOARD_SRC)).not.toContain('pages');
     const testDirectories = directDirectories(DASHBOARD_TESTS_PATH);
