@@ -15,6 +15,7 @@ describe('useToolStore tool change clears hover', () => {
       nodeId: null,
       lastEntrySource: null,
       pendingTextCreationDefaults: null,
+      pendingTextEntrySelection: null,
     });
     useToolStore.setState({
       activeTool: 'move',

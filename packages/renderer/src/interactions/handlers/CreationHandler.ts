@@ -1,5 +1,6 @@
 import {
   canonicalLinearSegment,
+  getNodeVisualBounds,
   screenToWorld,
   getParentWorldOffset,
   type Point,
@@ -9,6 +10,7 @@ import {
   canAcceptChildInGraph,
   createNode as engineCreateNode,
   getCreationConfigByType,
+  isTextEditable,
   type BaseNode,
   type NodeType,
   type TextCreationDefaults,
@@ -17,7 +19,10 @@ import {
   maybeAbsorbAfterPlace,
   maybeCleanupNode,
 } from '@repo/engine/operations';
-import type { InteractionMode } from '../../types';
+import type {
+  InteractionMode,
+  TextEditingEntrySelection,
+} from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import { NodeLiveEditSession } from '../NodeLiveEditSession';
 import { MIN_SIZE } from '../../config';
@@ -26,6 +31,7 @@ import { DragTracker } from '../helpers/DragTracker';
 import { calculateViewportBoxClickSize } from '../helpers/viewportBoxSize';
 import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 import { resolveLineHeight } from '../../shapes/text/measure';
+import { hitTestGrab } from '../helpers/hitTestGrab';
 
 type StandardDirectCreationBehavior = Exclude<
   NonNullable<ReturnType<typeof getCreationConfigByType>['behavior']>,
@@ -41,6 +47,11 @@ interface DiscreteCreateOptions {
   interactionId?: string | null;
   preserveFractionalPosition?: boolean;
   initialTextCreationDefaults?: TextCreationDefaults;
+}
+
+interface ExistingTextEntry {
+  readonly nodeId: string;
+  readonly selection: TextEditingEntrySelection;
 }
 
 function getElementConfig(
@@ -126,6 +137,7 @@ export class CreationHandler extends BaseInputHandler {
   private interactionGeneration = 0;
   private pointerMoveCount = 0;
   private textCreationDefaults: TextCreationDefaults | null = null;
+  private existingTextEntry: ExistingTextEntry | null = null;
 
   isActiveInMode(mode: InteractionMode): boolean {
     return mode === 'draw' || mode === 'select';
@@ -150,6 +162,11 @@ export class CreationHandler extends BaseInputHandler {
       return;
     }
     const config = this.config;
+    const worldPoint = this.toWorld(event, canvas);
+    this.existingTextEntry =
+      config.behavior.kind === 'text'
+        ? this.resolveExistingTextEntry(worldPoint, event)
+        : null;
     this.textCreationDefaults =
       config.behavior.kind === 'text'
         ? this.context.state.getTextCreationDefaults()
@@ -158,7 +175,6 @@ export class CreationHandler extends BaseInputHandler {
     this.interactionId = devTraceId('create');
     this.pointerMoveCount = 0;
 
-    const worldPoint = this.toWorld(event, canvas);
     this.startX = worldPoint.x;
     this.startY = worldPoint.y;
     devTrace('creation.pointer-down', () => ({
@@ -267,9 +283,23 @@ export class CreationHandler extends BaseInputHandler {
         behavior: config.behavior.kind,
       }));
       switch (config.behavior.kind) {
-        case 'text':
+        case 'text': {
+          const existingTextEntry = this.existingTextEntry;
+          if (existingTextEntry) {
+            this.reset();
+            const state = this.context.state;
+            state.select([existingTextEntry.nodeId]);
+            state.setActiveTool('move');
+            this.context.textEditing?.enterEditing(
+              existingTextEntry.nodeId,
+              undefined,
+              existingTextEntry.selection,
+            );
+            return;
+          }
           await this.clickCreateText();
           return;
+        }
         case 'viewport-box':
           await this.clickCreateViewportBox(
             { x: this.startX, y: this.startY },
@@ -828,6 +858,44 @@ export class CreationHandler extends BaseInputHandler {
     );
   }
 
+  private resolveExistingTextEntry(
+    worldPoint: Point,
+    event: PointerEvent,
+  ): ExistingTextEntry | null {
+    const state = this.context.state;
+    const graph = state.getGraph();
+    const hitNodeId = hitTestGrab(
+      graph,
+      worldPoint,
+      state.getViewport(),
+      this.context.spatialIndex,
+      state.getSelection().selectedIds,
+    );
+    if (!hitNodeId || !isTextEditable(graph.getNode(hitNodeId))) return null;
+
+    // Creation-tool entry is intentional only over the node's real bounds.
+    // The shared grab resolver also has a small accessibility padding halo;
+    // that halo must not turn an empty-canvas creation click into editing.
+    const bounds = getNodeVisualBounds(graph, hitNodeId);
+    if (
+      worldPoint.x < bounds.x ||
+      worldPoint.x > bounds.x + bounds.width ||
+      worldPoint.y < bounds.y ||
+      worldPoint.y > bounds.y + bounds.height
+    ) {
+      return null;
+    }
+
+    return {
+      nodeId: hitNodeId,
+      selection: {
+        kind: 'screen-point',
+        x: event.clientX,
+        y: event.clientY,
+      },
+    };
+  }
+
   private reset(): void {
     if (this.interactionId !== null) {
       devTrace('creation.reset', () => ({
@@ -851,6 +919,7 @@ export class CreationHandler extends BaseInputHandler {
     this.interactionId = null;
     this.pointerMoveCount = 0;
     this.textCreationDefaults = null;
+    this.existingTextEntry = null;
   }
 
   destroy(): void {

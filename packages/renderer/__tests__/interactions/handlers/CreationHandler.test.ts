@@ -3,12 +3,14 @@ import {
   canonicalLinearSegment,
   mapAffinePoint,
   nodeLocalAffine,
+  SpatialIndex,
   type Point,
 } from '@repo/engine/geometry';
 import { LocalScene } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import {
   DEFAULT_TEXT_CREATION_DEFAULTS,
+  createNode,
   hasComponent,
   textFragmentToPmJson,
   type BaseNode,
@@ -16,6 +18,7 @@ import {
 } from '@repo/engine/nodes';
 import { uniformValue } from '@repo/shared';
 import { CreationHandler } from '../../../src/interactions/handlers/CreationHandler';
+import { reconcileSpatialIndex } from '../../../src/systems/SpatialIndexSystem';
 import type { CanvasStateProvider } from '../../../src/types';
 import type { PresenceProvider } from '../../../src/core/PresenceProvider';
 
@@ -51,6 +54,8 @@ function deferred(): {
 function makeHarness(options: HarnessOptions = {}) {
   const graph = createStandaloneSceneGraph();
   const localScene = new LocalScene(graph);
+  const spatialIndex = new SpatialIndex();
+  const selectedIds = new Set<string>();
 
   const commit = vi.fn(
     async (label: string, action: (scene: typeof graph) => void) => {
@@ -73,6 +78,7 @@ function makeHarness(options: HarnessOptions = {}) {
     getActiveTool: () => active,
     getViewport: () => viewport,
     getGraph: () => graph,
+    getSelection: () => ({ selectedIds }),
     getTextCreationDefaults,
     commit,
     select,
@@ -104,6 +110,7 @@ function makeHarness(options: HarnessOptions = {}) {
     state,
     presence,
     localScene,
+    spatialIndex,
     keyboard,
     textEditing,
   };
@@ -124,6 +131,17 @@ function makeHarness(options: HarnessOptions = {}) {
     setViewport: (next: typeof viewport) => { viewport = next; },
     setTextCreationDefaults: (next: TextCreationDefaults) => {
       textCreationDefaults = next;
+    },
+    seedText: () => {
+      const node = {
+        ...createNode('text', {
+          transform: { x: 20, y: 20, width: 160, height: 60 },
+        }),
+        id: 'existing-text',
+      };
+      graph.addNode(node);
+      reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
+      return node;
     },
     fireEscape: () => keydownCb?.(new KeyboardEvent('keydown', { key: 'Escape' })),
   };
@@ -399,6 +417,47 @@ describe('CreationHandler — point-to-point (line)', () => {
 });
 
 describe('CreationHandler — text tool', () => {
+  it('a click on existing text enters it at the clicked point and returns to Move', async () => {
+    const h = makeHarness();
+    h.setTool('text');
+    const existing = h.seedText();
+    const canvas = canvasWithRect();
+
+    h.handler.onPointerDown(down(70, 45), canvas);
+    await h.handler.onPointerUp(up(70, 45), canvas);
+
+    expect(h.graph.getAllNodes().size).toBe(1);
+    expect(h.commit).not.toHaveBeenCalled();
+    expect(h.select).toHaveBeenCalledWith([existing.id]);
+    expect(h.setActiveTool).toHaveBeenCalledWith('move');
+    expect(h.enterEditing).toHaveBeenCalledWith(
+      existing.id,
+      undefined,
+      { kind: 'screen-point', x: 70, y: 45 },
+    );
+  });
+
+  it('a drag beginning on existing text still creates a new fixed text frame', async () => {
+    const h = makeHarness();
+    h.setTool('text');
+    h.seedText();
+    const canvas = canvasWithRect();
+
+    h.handler.onPointerDown(down(70, 45), canvas);
+    h.handler.onPointerMove(move(220, 145), canvas);
+    await h.handler.onPointerUp(up(220, 145), canvas);
+
+    expect(h.graph.getAllNodes().size).toBe(2);
+    const created = [...h.graph.getAllNodes().values()].find(
+      (node) => node.id !== 'existing-text',
+    );
+    expect(created?.components.text?.autoResize).toBe('fixed');
+    expect(h.enterEditing).toHaveBeenCalledWith(
+      created?.id,
+      DEFAULT_TEXT_CREATION_DEFAULTS,
+    );
+  });
+
   it('drag-create commits a fixed-size text node and enters editing', async () => {
     const h = makeHarness();
     h.setTool('text');

@@ -8,7 +8,7 @@ import { createInput } from "../../../../harness/core/input/input.ts";
 import {
   createSession,
   prepareWorkspacePicker,
-  recoverWorkspacePicker,
+  recoverApplicationSurface,
 } from "../../../../harness/core/lifecycle/session.ts";
 import {
   MACOS_TARGET,
@@ -197,14 +197,24 @@ test("workspace preparation navigates web while preserving the native driver ses
   assert.deepEqual(log, ["url:/"]);
 });
 
-test("workspace recovery navigates web and relaunches both native profiles", async () => {
+test("application recovery navigates web and relaunches both native profiles", async () => {
   const { log } = installSessionBrowser();
 
-  await recoverWorkspacePicker(WEB_TARGET, WEB_CHROMIUM_PROFILE);
-  await recoverWorkspacePicker(MACOS_TARGET, MACOS_MAC2_PROFILE);
-  await recoverWorkspacePicker(MACOS_TARGET, MACOS_EMBEDDED_PROFILE);
+  await recoverApplicationSurface(WEB_TARGET, WEB_CHROMIUM_PROFILE);
+  await recoverApplicationSurface(MACOS_TARGET, MACOS_MAC2_PROFILE);
+  await recoverApplicationSurface(MACOS_TARGET, MACOS_EMBEDDED_PROFILE);
 
-  assert.deepEqual(log, ["url:/", "reloadSession", "reloadSession"]);
+  assert.deepEqual(log, [
+    "url:/",
+    "waitUntil",
+    "$$:aria/E2E reset status",
+    "reloadSession",
+    "waitUntil",
+    "$$:-ios predicate string:title == 'E2E reset status'",
+    "reloadSession",
+    "waitUntil",
+    "$$:aria/E2E reset status",
+  ]);
 });
 
 test("web fresh session replaces the old tab with a new sessionStorage context", async () => {

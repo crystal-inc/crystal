@@ -6,16 +6,20 @@ import { useLayersContext } from '../context/LayersContext';
 /**
  * On every selection change, reveal the (first) selected node's row in the
  * layers panel: expand collapsed ancestors so the row is in the tree, then
- * `scrollIntoView({ block: 'center' })` after one frame to place it near the
- * middle of the visible scroll area. The browser naturally clamps the scroll
- * position at the beginning and end of the list.
+ * adjust only the Layers scroll container after one frame to place the row
+ * near the middle of its visible area. Assigning that container's `scrollTop`
+ * directly avoids `scrollIntoView`, which can also scroll the application
+ * document while walking the target's full ancestor chain.
  *
  * Uses `useMountEffect` (project's documented escape hatch for subscribing
  * to a pub/sub on mount and unsubscribing on unmount) — `useEffect` is
  * forbidden outside this hook.
  */
 export function useRevealSelection(): void {
-  const { actions: { setCollapsedIds } } = useLayersContext();
+  const {
+    actions: { setCollapsedIds },
+    meta: { scrollContainerRef },
+  } = useLayersContext();
 
   useMountEffect(() => {
     return useSelectionStore.subscribe((state, prev) => {
@@ -44,9 +48,20 @@ export function useRevealSelection(): void {
         const el = document.querySelector<HTMLElement>(
           `[data-layer-id="${escaped}"]`,
         );
-        if (el && typeof el.scrollIntoView === 'function') {
-          el.scrollIntoView({ block: 'center' });
-        }
+        const scrollContainer = scrollContainerRef?.current;
+        if (!el || !scrollContainer) return;
+
+        const containerRect = scrollContainer.getBoundingClientRect();
+        const elementRect = el.getBoundingClientRect();
+        const elementCenterInContent =
+          elementRect.top -
+          containerRect.top +
+          scrollContainer.scrollTop +
+          elementRect.height / 2;
+        scrollContainer.scrollTop = Math.max(
+          0,
+          elementCenterInContent - scrollContainer.clientHeight / 2,
+        );
       });
     });
   });

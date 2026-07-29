@@ -116,6 +116,8 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
       initialTextCreationDefaultsRef.current ??
       useEditingStore.getState().consumeTextCreationDefaults(nodeId);
     initialTextCreationDefaultsRef.current = initialTextCreationDefaults;
+    const entrySelection =
+      useEditingStore.getState().consumeTextEntrySelection(nodeId);
 
     const onExit = () => {
       useEditingStore.getState().exitEditing();
@@ -145,6 +147,7 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
       fragment,
       preset,
       initialTextCreationDefaults,
+      entrySelection,
       autoResize,
       onExit,
       onUndo,
@@ -179,7 +182,7 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
   // scroll/pinch fires `pointercancel` mid-drag and kills the selection.
   const style: React.CSSProperties = rect
     ? {
-        position: 'absolute',
+        position: 'fixed',
         left: rect.left,
         top: rect.top,
         width: rect.width,
@@ -192,7 +195,7 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
         transformOrigin: '0 0',
       }
     : {
-        position: 'absolute',
+        position: 'fixed',
         left: 0,
         top: 0,
         width: 0,

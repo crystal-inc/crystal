@@ -287,6 +287,7 @@ function pointerExtensionRoute(
     };
   }
 
+  const end = body[2] === undefined ? undefined : pointerMove(body[2]);
   if (
     body.length === 6 &&
     start !== undefined &&
@@ -303,7 +304,6 @@ function pointerExtensionRoute(
     };
   }
 
-  const end = body[2] === undefined ? undefined : pointerMove(body[2]);
   if (
     body.length === 4 &&
     start !== undefined &&

@@ -19,6 +19,12 @@ import {
 import { testExecution } from "../../support/executionTestUtils.ts";
 
 const CANVAS_BOUNDS: Rect = { x: 0, y: 0, width: 1000, height: 800 };
+const VISIBLE_CANVAS_BOUNDS: Rect = {
+  x: 240,
+  y: 42,
+  width: 748,
+  height: 752,
+};
 
 function deferredPointerTarget(
   input: ReturnType<typeof recordingPointerInput>["input"],
@@ -95,12 +101,31 @@ test("canvas re-resolves bounds once for every shared physical action", async ()
     "browser",
     {
       async $$(selector: string) {
-        assert.equal(selector, "aria/Canvas");
-        return [{ elementId: `canvas-${rootResolutions++}` }];
+        if (selector === "aria/Canvas") {
+          return [{ elementId: `canvas-${rootResolutions++}` }];
+        }
+        assert.equal(selector, "aria/E2E canvas visible rect");
+        return [
+          {
+            async getAttribute(name: string) {
+              assert.equal(name, "value");
+              return JSON.stringify({
+                x: VISIBLE_CANVAS_BOUNDS.x,
+                y: VISIBLE_CANVAS_BOUNDS.y,
+                width: VISIBLE_CANVAS_BOUNDS.width,
+                height: VISIBLE_CANVAS_BOUNDS.height,
+              });
+            },
+          },
+        ];
       },
       async getElementRect(elementId: string) {
         const index = Number(elementId.replace("canvas-", ""));
         return expectedBounds[index];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
       },
     },
     false,
@@ -116,7 +141,17 @@ test("canvas re-resolves bounds once for every shared physical action", async ()
   await exercisePointerTarget(canvas);
 
   assert.equal(rootResolutions, POINTER_TARGET_ACTION_COUNT);
-  assert.deepEqual(calls, expectedPointerTargetCalls(expectedBounds));
+  assert.deepEqual(
+    calls,
+    expectedPointerTargetCalls(
+      expectedBounds.map((surface) => ({
+        x: surface.x + VISIBLE_CANVAS_BOUNDS.x,
+        y: surface.y + VISIBLE_CANVAS_BOUNDS.y,
+        width: VISIBLE_CANVAS_BOUNDS.width,
+        height: VISIBLE_CANVAS_BOUNDS.height,
+      })),
+    ),
+  );
 });
 
 test("pointer target snapshots nested click options before awaiting bounds", async () => {

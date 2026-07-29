@@ -17,6 +17,12 @@ export interface EditingState {
   selectionEnd: number | null;
 }
 
+export type TextEditingEntrySelection = {
+  readonly kind: 'screen-point';
+  readonly x: number;
+  readonly y: number;
+};
+
 /**
  * Renderer-owned structural view of the local canvas-background preference.
  * The web host stores it per user and projects it through `getTheme()` plus the
@@ -156,6 +162,7 @@ export interface CanvasStateProvider {
   enterEditing(
     nodeId: string,
     initialTextCreationDefaults?: TextCreationDefaults,
+    entrySelection?: TextEditingEntrySelection,
   ): void;
   exitEditing(): void;
   updateEditingCursor(cursorPos: number, selectionStart: number | null, selectionEnd: number | null): void;

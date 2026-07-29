@@ -54,6 +54,13 @@ export async function runLinearCreationScenario(
     viewport: testCase.viewport,
   });
   await harness.editor.setPanels(testCase.panels);
+  if (testCase.panels === "closed") {
+    // The viewport precondition is canvas-local. Reapply it through the cheap
+    // in-app reset after the visible canvas origin changes with the panels.
+    await harness.app.prepareScenario("empty", {
+      viewport: testCase.viewport,
+    });
+  }
   expect(await harness.editor.selectedNames()).toEqual([]);
 
   const canvasBounds = await harness.editor.canvas.bounds();

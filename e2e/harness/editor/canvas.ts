@@ -2,10 +2,14 @@ import { browser } from "@wdio/globals";
 
 import type { ExecutionContext } from "../../config/executionProfile.ts";
 import {
+  elementBounds,
   findAllElements,
   findUniqueByAccessibleName,
   readAccessibleName,
+  waitForUniqueByAccessibleName,
 } from "../core/accessibility/element.ts";
+import { readSerializedValue } from "../core/accessibility/serializedValue.ts";
+import type { Rect } from "../core/input/input.ts";
 import type { PointerInput } from "../core/input/input.ts";
 import type { E2ETarget } from "../core/runtime/target.ts";
 import type { AutomationProfile } from "../core/runtime/automationProfile.ts";
@@ -18,8 +22,61 @@ import { createCanvasViewport, type CanvasViewport } from "./viewport.ts";
 import { matchCanvasVisual } from "./visual/matchCanvasVisual.ts";
 
 const CANVAS_NAME = "Canvas";
+const CANVAS_VISIBLE_RECT_NAME = "E2E canvas visible rect";
 
-export async function resolveCanvasRoot(
+export function parseCanvasVisibleRect(serialized: string): Rect {
+  const parsed: unknown = JSON.parse(serialized);
+  if (parsed === null || typeof parsed !== "object") {
+    throw new Error("E2E canvas visible rect must be an object");
+  }
+  const candidate = parsed as Readonly<Record<string, unknown>>;
+  const { x, y, width, height } = candidate;
+  if (
+    typeof x !== "number" ||
+    typeof y !== "number" ||
+    typeof width !== "number" ||
+    typeof height !== "number" ||
+    !Number.isFinite(x) ||
+    !Number.isFinite(y) ||
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    x < 0 ||
+    y < 0 ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    throw new Error("E2E canvas visible rect must be a positive finite rectangle");
+  }
+  return Object.freeze({ x, y, width, height });
+}
+
+async function resolveCanvasVisibleBounds(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): Promise<Rect> {
+  const surface = await elementBounds(
+    await resolveCanvasRoot(target, automationProfile),
+  );
+  const reported = await readSerializedValue(
+    await waitForUniqueByAccessibleName(
+      target,
+      automationProfile,
+      CANVAS_VISIBLE_RECT_NAME,
+    ),
+    parseCanvasVisibleRect,
+  );
+  return Object.freeze({
+    x: surface.x + reported.x,
+    y: surface.y + reported.y,
+    width: reported.width,
+    height: reported.height,
+  });
+}
+
+/**
+ * One immediate Canvas lookup for callers that already own an observable wait.
+ */
+export async function findCanvasRoot(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
 ): Promise<WebdriverIO.Element> {
@@ -28,6 +85,21 @@ export async function resolveCanvasRoot(
     automationProfile,
     CANVAS_NAME,
     browser,
+  );
+}
+
+/**
+ * Resolve the Canvas as a stable action prerequisite, tolerating a transient
+ * empty accessibility snapshot after an editor transition.
+ */
+export async function resolveCanvasRoot(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): Promise<WebdriverIO.Element> {
+  return waitForUniqueByAccessibleName(
+    target,
+    automationProfile,
+    CANVAS_NAME,
   );
 }
 
@@ -98,8 +170,9 @@ export function createEditorCanvas(
   input: PointerInput,
   execution: ExecutionContext,
 ): CanvasHarness {
-  const viewport = createCanvasViewport(() =>
-    resolveCanvasRoot(target, automationProfile),
+  const viewport = createCanvasViewport(
+    () => resolveCanvasRoot(target, automationProfile),
+    () => resolveCanvasVisibleBounds(target, automationProfile),
   );
   return Object.freeze({
     ...viewport,

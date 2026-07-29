@@ -35,6 +35,10 @@ function installBrowser(matches: readonly unknown[]): void {
         assert.equal(elementId, "handle-1");
         return HANDLE_BOUNDS;
       },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
     },
     false,
   );
@@ -94,6 +98,10 @@ test("a handle re-resolves bounds once for every shared physical action", async 
       async getElementRect(elementId: string) {
         const index = Number(elementId.replace("handle-", "")) - 1;
         return expectedBounds[index];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
       },
     },
     false,

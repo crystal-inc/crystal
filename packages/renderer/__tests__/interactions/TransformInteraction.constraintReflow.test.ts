@@ -427,6 +427,7 @@ describe('TransformInteraction — constraint reflow preview matches commit exac
     system.init({
       state: {
         getGraph: () => commitGraph,
+        getEditingState: () => ({ nodeId: null }),
         commitEphemeral: (write: () => void) => write(),
       },
     } as never);

@@ -690,31 +690,26 @@ fn dispatch_event(
     let first_responder_set = window.makeFirstResponder(Some(webview));
     let pressed_buttons_mask = pressed_mouse_buttons_mask(&event.pressed_buttons);
     set_pressed_mouse_buttons_override(pressed_buttons_mask)?;
-    let delivery = match event.coordinate_space {
-        CoordinateSpace::ViewportCssPixels => {
-            let selector = webview_responder_selector(native_type).ok_or_else(|| {
-                Box::new(dispatch_error(
-                    InputErrorCode::NativeDispatchFailed,
-                    "AppKit pointer event has no WKWebView responder selector",
-                    format!("nativeType={native_type:?}"),
-                ))
-            })?;
-            // The protocol explicitly targets WKWebView viewport coordinates.
-            // Schedule the native responder call for the next main-run-loop turn
-            // so it cannot re-enter the Tauri command currently producing it.
-            // Foundation retains the argument until the delayed perform runs.
-            unsafe {
-                webview.performSelector_withObject_afterDelay(selector, Some(&native_event), 0.0);
-            }
-            "webview-responder-run-loop"
-        }
-        CoordinateSpace::ScreenPoints => {
-            // Screen-space input intentionally goes back through AppKit's normal
-            // application queue and window hit-testing.
-            application.postEvent_atStart(&native_event, false);
-            "application-event-queue"
-        }
-    };
+    let selector = webview_responder_selector(native_type).ok_or_else(|| {
+        Box::new(dispatch_error(
+            InputErrorCode::NativeDispatchFailed,
+            "AppKit pointer event has no WKWebView responder selector",
+            format!("nativeType={native_type:?}"),
+        ))
+    })?;
+    // Both coordinate spaces target the same WKWebView. Screen-space programs
+    // are converted to view/window points above; delivery must then use the
+    // same responder path as viewport-space programs. Posting the synthetic
+    // event back to NSApplication only proved queue acceptance and could stop
+    // before WebKit projected a trusted DOM pointer stream.
+    //
+    // Schedule the responder call for the next main-run-loop turn so it cannot
+    // re-enter the Tauri command currently producing it. Foundation retains
+    // the argument until the delayed perform runs.
+    unsafe {
+        webview.performSelector_withObject_afterDelay(selector, Some(&native_event), 0.0);
+    }
+    let delivery = "webview-responder-run-loop";
     let diagnostic = format!(
         "delivery={delivery} phase={:?} eventType={:?} timestamp={timestamp:.6} systemUptime={:.6} activationRequested={activation_requested} activationPolicy={:?} appActive={} windowNumber={} eventWindowNumber={} windowCanBecomeKey={} windowKey={} windowMain={} firstResponderSet={first_responder_set} pressedButtonsMask={pressed_buttons_mask} modifierFlags={} cgModifierFlags={} coordinateSpace={:?} mainScreenTop={:?} webviewBounds=({:.3},{:.3},{:.3},{:.3}) safeAreaInsets=({:.3},{:.3},{:.3},{:.3}) input=({},{}) viewPoint=({:.3},{:.3}) windowPoint=({:.3},{:.3}) hitTestResponder={} responderTarget=({},{}) eventRefAvailable={} cgEventAvailable={}",
         event.phase,

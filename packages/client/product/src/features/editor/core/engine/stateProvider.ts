@@ -255,10 +255,10 @@ export function createStateProvider(): AppCanvasStateProvider {
         selectionEnd: s.selectionEnd,
       };
     },
-    enterEditing: (nodeId, initialTextCreationDefaults) =>
+    enterEditing: (nodeId, initialTextCreationDefaults, entrySelection) =>
       useEditingStore
         .getState()
-        .enterEditing(nodeId, initialTextCreationDefaults),
+        .enterEditing(nodeId, initialTextCreationDefaults, entrySelection),
     exitEditing: () => useEditingStore.getState().exitEditing(),
     updateEditingCursor: (
       pos: number,

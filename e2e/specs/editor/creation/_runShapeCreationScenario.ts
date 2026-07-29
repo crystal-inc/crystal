@@ -91,6 +91,11 @@ export async function runShapeCreationScenario(
         await harness.editor.setPanels(
           testCase.panels.kind === "panels-open" ? "open" : "closed",
         );
+        if (testCase.panels.kind === "panels-closed") {
+          // Reapply the canvas-local viewport through the in-app reset after
+          // closing the panels changes the visible canvas origin.
+          await harness.app.prepareScenario("empty", { viewport });
+        }
 
         expect(await harness.editor.selectedNames()).toEqual([]);
 

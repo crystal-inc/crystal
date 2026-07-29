@@ -10,32 +10,6 @@
 <tr>
 <td>
 
-`glaze-e2e-runtime:allow-runtime-identity`
-
-</td>
-<td>
-
-Enables the runtime_identity command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`glaze-e2e-runtime:deny-runtime-identity`
-
-</td>
-<td>
-
-Denies the runtime_identity command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
 `glaze-e2e-runtime:allow-capabilities`
 
 </td>
@@ -107,6 +81,32 @@ Enables the release_all command without any pre-configured scope.
 <td>
 
 Denies the release_all command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`glaze-e2e-runtime:allow-runtime-identity`
+
+</td>
+<td>
+
+Enables the runtime_identity command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`glaze-e2e-runtime:deny-runtime-identity`
+
+</td>
+<td>
+
+Denies the runtime_identity command without any pre-configured scope.
 
 </td>
 </tr>

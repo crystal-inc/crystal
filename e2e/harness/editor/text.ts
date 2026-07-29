@@ -1,4 +1,4 @@
-import { browser } from "@wdio/globals";
+import { browser } from '@wdio/globals';
 
 import {
   domElementBounds,
@@ -7,20 +7,22 @@ import {
   isRetryableElementLookupError,
   readElementFocused,
   waitForUniqueByAccessibleName,
-} from "../core/accessibility/element.ts";
+} from '../core/accessibility/element.ts';
+import { readSerializedValue } from '../core/accessibility/serializedValue.ts';
 import type {
   BoundsDragOptions,
   Input,
   RelativePoint,
-} from "../core/input/input.ts";
-import { accessibilityAdapterKey } from "../core/runtime/adapters.ts";
-import type { AutomationProfile } from "../core/runtime/automationProfile.ts";
-import type { E2ETarget } from "../core/runtime/target.ts";
+} from '../core/input/input.ts';
+import { KEYBOARD_SEQUENCE_INTERVAL_MS } from '../core/input/motionProfile.ts';
+import { accessibilityAdapterKey } from '../core/runtime/adapters.ts';
+import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
+import type { E2ETarget } from '../core/runtime/target.ts';
 import {
   observedValue,
   retryableObservation,
   waitUntilValue,
-} from "../core/wait.ts";
+} from '../core/wait.ts';
 
 export interface TextEditorHarness {
   waitForActive(): Promise<void>;
@@ -32,17 +34,61 @@ export interface TextEditorHarness {
   selectRange(anchorOffset: number, focusOffset: number): Promise<void>;
   dragSelect(from: RelativePoint, to: RelativePoint): Promise<void>;
   moveCursor(
-    direction: "left" | "right" | "up" | "down",
+    direction: 'left' | 'right' | 'up' | 'down',
     count?: number,
   ): Promise<void>;
   selectAll(): Promise<void>;
   deleteSelection(): Promise<void>;
 }
 
+interface TextEditingState {
+  readonly nodeId: string | null;
+  readonly cursorPos: number;
+  readonly selectionStart: number | null;
+  readonly selectionEnd: number | null;
+}
+
+const TEXT_EDITING_STATE_NAME = 'E2E text editing state';
+
+function parseNullablePosition(value: unknown, label: string): number | null {
+  if (value === null) return null;
+  if (Number.isSafeInteger(value) && typeof value === 'number' && value >= 0) {
+    return value;
+  }
+  throw new Error(`${label} must be null or a non-negative safe integer`);
+}
+
+function parseTextEditingState(serialized: string): TextEditingState {
+  const value: unknown = JSON.parse(serialized);
+  if (value === null || typeof value !== 'object') {
+    throw new Error('E2E text editing state must be an object');
+  }
+  const candidate = value as Readonly<Record<string, unknown>>;
+  if (candidate.nodeId !== null && typeof candidate.nodeId !== 'string') {
+    throw new Error('E2E text editing state has an invalid node id');
+  }
+  const cursorPos = parseNullablePosition(candidate.cursorPos, 'Cursor');
+  if (cursorPos === null) {
+    throw new Error('E2E text editing cursor cannot be null');
+  }
+  return {
+    nodeId: candidate.nodeId,
+    cursorPos,
+    selectionStart: parseNullablePosition(
+      candidate.selectionStart,
+      'Selection start',
+    ),
+    selectionEnd: parseNullablePosition(
+      candidate.selectionEnd,
+      'Selection end',
+    ),
+  };
+}
+
 export function createTextEditor(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
-  input: Pick<Input, "keyboard" | "dragBounds">,
+  input: Pick<Input, 'keyboard' | 'dragBounds'>,
 ): TextEditorHarness {
   async function waitForActive(): Promise<void> {
     await waitUntilValue(
@@ -52,7 +98,7 @@ export function createTextEditor(
           matches = await findAllByAccessibleName(
             target,
             automationProfile,
-            "Text editor",
+            'Text editor',
             browser,
           );
         } catch (error: unknown) {
@@ -70,7 +116,7 @@ export function createTextEditor(
         const editor = matches[0];
         if (editor === undefined) {
           return retryableObservation(
-            new Error("Text editor is not materialized"),
+            new Error('Text editor is not materialized'),
           );
         }
 
@@ -86,7 +132,7 @@ export function createTextEditor(
         }
       },
       (focused) => focused,
-      { description: "active text editor to own keyboard focus" },
+      { description: 'active text editor to own keyboard focus' },
     );
   }
 
@@ -98,7 +144,7 @@ export function createTextEditor(
           matches = await findAllByAccessibleName(
             target,
             automationProfile,
-            "Text editor",
+            'Text editor',
             browser,
           );
         } catch (error: unknown) {
@@ -116,7 +162,7 @@ export function createTextEditor(
         return observedValue(matches.length === 0);
       },
       (inactive) => inactive,
-      { description: "text editor to become inactive" },
+      { description: 'text editor to become inactive' },
     );
   }
 
@@ -124,9 +170,9 @@ export function createTextEditor(
     const element = await waitForUniqueByAccessibleName(
       target,
       automationProfile,
-      "Text editor",
+      'Text editor',
     );
-    return accessibilityAdapterKey(target, automationProfile) === "web-aria"
+    return accessibilityAdapterKey(target, automationProfile) === 'web-aria'
       ? domElementBounds(element)
       : elementBounds(element);
   }
@@ -135,17 +181,26 @@ export function createTextEditor(
     const editor = await waitForUniqueByAccessibleName(
       target,
       automationProfile,
-      "Text editor",
+      'Text editor',
     );
-    if (accessibilityAdapterKey(target, automationProfile) === "web-aria") {
+    if (accessibilityAdapterKey(target, automationProfile) === 'web-aria') {
       return editor.getText();
     }
-    const value = await editor.getAttribute("value");
-    if (value === null) return "";
+    const value = await editor.getAttribute('value');
+    if (value === null) return '';
     // XCTest serializes the contenteditable document boundary as one trailing
     // line feed. Remove only that structural sentinel; an intentional final
     // blank paragraph remains represented by the preceding line feed.
-    return value.endsWith("\n") ? value.slice(0, -1) : value;
+    return value.endsWith('\n') ? value.slice(0, -1) : value;
+  }
+
+  async function readEditingState(): Promise<TextEditingState> {
+    const element = await waitForUniqueByAccessibleName(
+      target,
+      automationProfile,
+      TEXT_EDITING_STATE_NAME,
+    );
+    return readSerializedValue(element, parseTextEditingState);
   }
 
   function requireNonNegativeInteger(value: number, label: string): void {
@@ -155,21 +210,43 @@ export function createTextEditor(
   }
 
   async function pressRepeatedly(chord: string, count: number): Promise<void> {
-    for (let index = 0; index < count; index += 1) {
-      await input.keyboard.press(chord);
-    }
+    if (count === 0) return;
+    if (count === 1) return input.keyboard.press(chord);
+    await input.keyboard.pressSequence(
+      Array.from({ length: count }, () => chord),
+      {
+        intervalMs: KEYBOARD_SEQUENCE_INTERVAL_MS,
+      },
+    );
   }
 
   async function placeCursor(offset: number): Promise<void> {
-    requireNonNegativeInteger(offset, "Text cursor offset");
+    requireNonNegativeInteger(offset, 'Text cursor offset');
     await waitForActive();
     // Start from a deterministic document boundary. Meta+ArrowUp is handled
     // inconsistently when ProseMirror currently owns an AllSelection (it can
     // collapse at the end); select-all followed by ArrowLeft always collapses
     // to the first valid text position on both web and the native WebView.
-    await input.keyboard.press("Meta+a");
-    await input.keyboard.press("ArrowLeft");
-    await pressRepeatedly("ArrowRight", offset);
+    await input.keyboard.pressSequence(
+      [
+        'Meta+a',
+        'ArrowLeft',
+        ...Array.from({ length: offset }, () => 'ArrowRight'),
+      ],
+      { intervalMs: KEYBOARD_SEQUENCE_INTERVAL_MS },
+    );
+    const expectedCursorPos = offset + 1;
+    await waitUntilValue(
+      async () => observedValue(await readEditingState()),
+      (state) =>
+        state.nodeId !== null &&
+        state.cursorPos === expectedCursorPos &&
+        state.selectionStart === null &&
+        state.selectionEnd === null,
+      {
+        description: `collapsed text cursor at offset ${offset} (ProseMirror position ${expectedCursorPos})`,
+      },
+    );
   }
 
   return {
@@ -185,16 +262,13 @@ export function createTextEditor(
     },
     async type(text: string): Promise<void> {
       if (text.length === 0) {
-        throw new Error("Text typing requires non-empty text");
+        throw new Error('Text typing requires non-empty text');
       }
       await waitForActive();
       await input.keyboard.type(text);
     },
     placeCursor,
-    async dragSelect(
-      from: RelativePoint,
-      to: RelativePoint,
-    ): Promise<void> {
+    async dragSelect(from: RelativePoint, to: RelativePoint): Promise<void> {
       const options: BoundsDragOptions = {
         bounds: await activeEditorBounds(),
         from,
@@ -202,11 +276,14 @@ export function createTextEditor(
       };
       await input.dragBounds(options);
     },
-    async selectRange(anchorOffset: number, focusOffset: number): Promise<void> {
-      requireNonNegativeInteger(anchorOffset, "Text range anchor");
-      requireNonNegativeInteger(focusOffset, "Text range focus");
+    async selectRange(
+      anchorOffset: number,
+      focusOffset: number,
+    ): Promise<void> {
+      requireNonNegativeInteger(anchorOffset, 'Text range anchor');
+      requireNonNegativeInteger(focusOffset, 'Text range focus');
       await placeCursor(anchorOffset);
-      const direction = focusOffset < anchorOffset ? "Left" : "Right";
+      const direction = focusOffset < anchorOffset ? 'Left' : 'Right';
       await pressRepeatedly(
         `Shift+Arrow${direction}`,
         Math.abs(focusOffset - anchorOffset),
@@ -214,7 +291,9 @@ export function createTextEditor(
     },
     async moveCursor(direction, count = 1): Promise<void> {
       if (!Number.isInteger(count) || count <= 0) {
-        throw new Error("Text cursor movement count must be a positive integer");
+        throw new Error(
+          'Text cursor movement count must be a positive integer',
+        );
       }
       await waitForActive();
       const key = `${direction[0]!.toUpperCase()}${direction.slice(1)}`;
@@ -222,11 +301,11 @@ export function createTextEditor(
     },
     async selectAll(): Promise<void> {
       await waitForActive();
-      await input.keyboard.press("Meta+a");
+      await input.keyboard.press('Meta+a');
     },
     async deleteSelection(): Promise<void> {
       await waitForActive();
-      await input.keyboard.press("Backspace");
+      await input.keyboard.press('Backspace');
     },
   };
 }

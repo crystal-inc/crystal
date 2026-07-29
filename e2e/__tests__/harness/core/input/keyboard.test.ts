@@ -1,9 +1,9 @@
-import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import test from "node:test";
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
 
-import { createKeyboard } from "../../../../harness/core/input/keyboard.ts";
-import type { InputProgram } from "../../../../harness/core/input/program.ts";
+import { createKeyboard } from '../../../../harness/core/input/keyboard.ts';
+import type { InputProgram } from '../../../../harness/core/input/program.ts';
 
 function recordingKeyboard(): {
   readonly keyboard: ReturnType<typeof createKeyboard>;
@@ -18,10 +18,10 @@ function recordingKeyboard(): {
   };
 }
 
-test("keyboard delegates chord parsing to the pure physical-key compiler", async () => {
+test('keyboard delegates chord parsing to the pure physical-key compiler', async () => {
   const source = readFileSync(
-    new URL("../../../../harness/core/input/keyboard.ts", import.meta.url),
-    "utf8",
+    new URL('../../../../harness/core/input/keyboard.ts', import.meta.url),
+    'utf8',
   );
 
   assert.match(source, /\bencodeKey\b|\bkeyDown\b/);
@@ -29,19 +29,19 @@ test("keyboard delegates chord parsing to the pure physical-key compiler", async
   assert.doesNotMatch(source, /\bNAMED_KEYS\b/);
 
   const { keyboard, programs } = recordingKeyboard();
-  await keyboard.press("Meta+Shift+Z");
+  await keyboard.press('Meta+Shift+Z');
 
   assert.equal(programs.length, 1);
   assert.deepEqual(programs[0], {
-    id: "keyboard-chord",
+    id: 'keyboard-chord',
     ticks: [
       {
         actions: [
           {
-            device: "key",
-            kind: "physicalKey",
-            type: "keyDown",
-            key: "Meta",
+            device: 'key',
+            kind: 'physicalKey',
+            type: 'keyDown',
+            key: 'Meta',
           },
         ],
         durationMs: 0,
@@ -49,10 +49,10 @@ test("keyboard delegates chord parsing to the pure physical-key compiler", async
       {
         actions: [
           {
-            device: "key",
-            kind: "physicalKey",
-            type: "keyDown",
-            key: "Shift",
+            device: 'key',
+            kind: 'physicalKey',
+            type: 'keyDown',
+            key: 'Shift',
           },
         ],
         durationMs: 0,
@@ -60,10 +60,10 @@ test("keyboard delegates chord parsing to the pure physical-key compiler", async
       {
         actions: [
           {
-            device: "key",
-            kind: "physicalKey",
-            type: "keyDown",
-            key: "Z",
+            device: 'key',
+            kind: 'physicalKey',
+            type: 'keyDown',
+            key: 'Z',
           },
         ],
         durationMs: 0,
@@ -71,10 +71,10 @@ test("keyboard delegates chord parsing to the pure physical-key compiler", async
       {
         actions: [
           {
-            device: "key",
-            kind: "physicalKey",
-            type: "keyUp",
-            key: "Z",
+            device: 'key',
+            kind: 'physicalKey',
+            type: 'keyUp',
+            key: 'Z',
           },
         ],
         durationMs: 0,
@@ -82,10 +82,10 @@ test("keyboard delegates chord parsing to the pure physical-key compiler", async
       {
         actions: [
           {
-            device: "key",
-            kind: "physicalKey",
-            type: "keyUp",
-            key: "Shift",
+            device: 'key',
+            kind: 'physicalKey',
+            type: 'keyUp',
+            key: 'Shift',
           },
         ],
         durationMs: 0,
@@ -93,10 +93,10 @@ test("keyboard delegates chord parsing to the pure physical-key compiler", async
       {
         actions: [
           {
-            device: "key",
-            kind: "physicalKey",
-            type: "keyUp",
-            key: "Meta",
+            device: 'key',
+            kind: 'physicalKey',
+            type: 'keyUp',
+            key: 'Meta',
           },
         ],
         durationMs: 0,
@@ -105,22 +105,22 @@ test("keyboard delegates chord parsing to the pure physical-key compiler", async
   });
 });
 
-test("keyboard type preserves Unicode code points and executes one whole program", async () => {
+test('keyboard type preserves Unicode code points and executes one whole program', async () => {
   const { keyboard, programs } = recordingKeyboard();
 
-  await keyboard.type("Hi /tmp/😀");
+  await keyboard.type('Hi /tmp/😀');
 
   assert.equal(programs.length, 1);
-  const characters = [..."Hi /tmp/😀"];
+  const characters = [...'Hi /tmp/😀'];
   assert.deepEqual(programs[0], {
-    id: "keyboard-type",
+    id: 'keyboard-type',
     ticks: characters.flatMap((character) => [
       {
         actions: [
           {
-            device: "key",
-            kind: "typedCharacter",
-            type: "keyDown",
+            device: 'key',
+            kind: 'typedCharacter',
+            type: 'keyDown',
             character,
           },
         ],
@@ -129,9 +129,9 @@ test("keyboard type preserves Unicode code points and executes one whole program
       {
         actions: [
           {
-            device: "key",
-            kind: "typedCharacter",
-            type: "keyUp",
+            device: 'key',
+            kind: 'typedCharacter',
+            type: 'keyUp',
             character,
           },
         ],
@@ -141,31 +141,160 @@ test("keyboard type preserves Unicode code points and executes one whole program
   });
 });
 
-test("keyboard leaves W3C-specific typed-character validation to the transport encoder", async () => {
+test('keyboard sequence keeps chords in one program with an exact interval', async () => {
   const { keyboard, programs } = recordingKeyboard();
 
-  await assert.rejects(keyboard.type(""), /non-empty text/i);
-  await keyboard.type("\uE00D");
+  await keyboard.pressSequence(
+    ['Meta+a', 'ArrowLeft', 'ArrowRight', 'ArrowRight'],
+    { intervalMs: 24 },
+  );
+
+  assert.equal(programs.length, 1);
+  assert.deepEqual(programs[0], {
+    id: 'keyboard-sequence',
+    ticks: [
+      {
+        actions: [
+          {
+            device: 'key',
+            kind: 'physicalKey',
+            type: 'keyDown',
+            key: 'Meta',
+          },
+        ],
+        durationMs: 0,
+      },
+      {
+        actions: [
+          {
+            device: 'key',
+            kind: 'physicalKey',
+            type: 'keyDown',
+            key: 'a',
+          },
+        ],
+        durationMs: 0,
+      },
+      {
+        actions: [
+          {
+            device: 'key',
+            kind: 'physicalKey',
+            type: 'keyUp',
+            key: 'a',
+          },
+        ],
+        durationMs: 0,
+      },
+      {
+        actions: [
+          {
+            device: 'key',
+            kind: 'physicalKey',
+            type: 'keyUp',
+            key: 'Meta',
+          },
+        ],
+        durationMs: 0,
+      },
+      { actions: [], durationMs: 24 },
+      {
+        actions: [
+          {
+            device: 'key',
+            kind: 'physicalKey',
+            type: 'keyDown',
+            key: 'ArrowLeft',
+          },
+        ],
+        durationMs: 0,
+      },
+      {
+        actions: [
+          {
+            device: 'key',
+            kind: 'physicalKey',
+            type: 'keyUp',
+            key: 'ArrowLeft',
+          },
+        ],
+        durationMs: 0,
+      },
+      { actions: [], durationMs: 24 },
+      {
+        actions: [
+          {
+            device: 'key',
+            kind: 'physicalKey',
+            type: 'keyDown',
+            key: 'ArrowRight',
+          },
+        ],
+        durationMs: 0,
+      },
+      {
+        actions: [
+          {
+            device: 'key',
+            kind: 'physicalKey',
+            type: 'keyUp',
+            key: 'ArrowRight',
+          },
+        ],
+        durationMs: 0,
+      },
+      { actions: [], durationMs: 24 },
+      {
+        actions: [
+          {
+            device: 'key',
+            kind: 'physicalKey',
+            type: 'keyDown',
+            key: 'ArrowRight',
+          },
+        ],
+        durationMs: 0,
+      },
+      {
+        actions: [
+          {
+            device: 'key',
+            kind: 'physicalKey',
+            type: 'keyUp',
+            key: 'ArrowRight',
+          },
+        ],
+        durationMs: 0,
+      },
+    ],
+  });
+});
+
+test('keyboard leaves W3C-specific typed-character validation to the transport encoder', async () => {
+  const { keyboard, programs } = recordingKeyboard();
+
+  await assert.rejects(keyboard.type(''), /non-empty text/i);
+  await keyboard.type('\uE00D');
   assert.equal(programs.length, 1);
   assert.equal(
-    programs[0]?.ticks[0]?.actions[0]?.device === "key"
+    programs[0]?.ticks[0]?.actions[0]?.device === 'key'
       ? programs[0].ticks[0]?.actions[0]?.kind
       : undefined,
-    "typedCharacter",
+    'typedCharacter',
   );
 });
 
-test("keyboard rejects malformed chords but keeps non-W3C physical keys canonical", async () => {
+test('keyboard rejects malformed chords but keeps non-W3C physical keys canonical', async () => {
   const { keyboard, programs } = recordingKeyboard();
 
-  await assert.rejects(keyboard.press("Meta++Z"), /empty key/i);
-  await keyboard.press("Hyper+Z");
+  await assert.rejects(keyboard.press('Meta++Z'), /empty key/i);
+  await keyboard.press('Hyper+Z');
   assert.equal(programs.length, 1);
   assert.equal(
-    programs[0]?.ticks[0]?.actions[0]?.device === "key" &&
-      programs[0].ticks[0]?.actions[0]?.kind === "physicalKey"
+    programs[0]?.ticks[0]?.actions[0]?.device === 'key' &&
+      programs[0].ticks[0]?.actions[0]?.kind === 'physicalKey'
       ? programs[0].ticks[0]?.actions[0].key
       : undefined,
-    "Hyper",
+    'Hyper',
   );
 });

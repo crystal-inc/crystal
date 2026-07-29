@@ -72,7 +72,7 @@ describe('SidebarHomeView', () => {
     expect(header.classList.contains('shrink-0')).toBe(true);
   });
 
-  it('centers a canvas selection in Layers without animation', async () => {
+  it('centers a canvas selection by scrolling only the Layers viewport', async () => {
     const scrollIntoView = vi.fn();
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
       configurable: true,
@@ -83,14 +83,48 @@ describe('SidebarHomeView', () => {
       return 1;
     });
 
-    const { doc } = await renderView();
+    const { container, doc } = await renderView();
     const selectedId = doc.getPages()[0]?.sceneGraph.getRootIds()[0];
     expect(selectedId).toBeDefined();
+    const scrollArea = scroller(container);
+    const selectedRow = container.querySelector<HTMLElement>(
+      `[data-layer-id="${selectedId}"]`,
+    );
+    expect(selectedRow).not.toBeNull();
+
+    Object.defineProperty(scrollArea, 'clientHeight', {
+      configurable: true,
+      value: 100,
+    });
+    scrollArea.scrollTop = 40;
+    vi.spyOn(scrollArea, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 200,
+      top: 200,
+      right: 200,
+      bottom: 300,
+      left: 0,
+      width: 200,
+      height: 100,
+      toJSON: () => ({}),
+    });
+    vi.spyOn(selectedRow!, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 420,
+      top: 420,
+      right: 200,
+      bottom: 450,
+      left: 0,
+      width: 200,
+      height: 30,
+      toJSON: () => ({}),
+    });
 
     act(() => {
       useSelectionStore.getState().select(selectedId!);
     });
 
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
+    expect(scrollArea.scrollTop).toBe(225);
+    expect(scrollIntoView).not.toHaveBeenCalled();
   });
 });

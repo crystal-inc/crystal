@@ -54,7 +54,7 @@ export interface SessionContexts {
 
 interface SessionLifecycleAdapter {
   prepareWorkspacePicker(): Promise<void>;
-  recoverWorkspacePicker(): Promise<void>;
+  recoverApplicationSurface(): Promise<void>;
   launch(): Promise<void>;
   reloadCurrentSession(): Promise<void>;
   close(): Promise<void>;
@@ -66,7 +66,7 @@ const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
     async prepareWorkspacePicker() {
       await browser.url("/");
     },
-    async recoverWorkspacePicker() {
+    async recoverApplicationSurface() {
       await browser.url("/");
     },
     async launch() {
@@ -93,7 +93,7 @@ const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
       // The embedded WebDriver session starts with the packaged app at the
       // picker and remains alive for all subsequent visible fixture resets.
     },
-    async recoverWorkspacePicker() {
+    async recoverApplicationSurface() {
       await browser.reloadSession();
     },
     async launch() {},
@@ -114,7 +114,7 @@ const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
       // picker before the first spec command. Preserve that session so a spec
       // can bootstrap once, then use in-app fixture resets throughout.
     },
-    async recoverWorkspacePicker() {
+    async recoverApplicationSurface() {
       await browser.reloadSession();
     },
     async launch() {
@@ -133,11 +133,13 @@ const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
   },
 };
 
+export type ApplicationSurface = "editor" | "picker";
+
 async function waitForApplicationSurface(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
-): Promise<void> {
-  await waitUntilValue(
+): Promise<ApplicationSurface> {
+  return waitUntilValue(
     async () => {
       try {
         const resetStatuses = await findAllByAccessibleName(
@@ -152,7 +154,7 @@ async function waitForApplicationSurface(
           );
         }
         if (resetStatuses.length === 1) {
-          return observedValue("E2E editor bridge");
+          return observedValue<ApplicationSurface>("editor");
         }
 
         const launcher = await findAllByAccessibleName(
@@ -166,7 +168,9 @@ async function waitForApplicationSurface(
             `Expected one accessible name ${JSON.stringify(E2E_WORKSPACE_LAUNCHER_NAME)}, found ${launcher.length}`,
           );
         }
-        if (launcher.length === 1) return observedValue("workspace picker");
+        if (launcher.length === 1) {
+          return observedValue<ApplicationSurface>("picker");
+        }
         return retryableObservation(
           new Error("Application surface is not materialized"),
         );
@@ -204,14 +208,18 @@ export async function prepareWorkspacePicker(
   ].prepareWorkspacePicker();
 }
 
-/** Recover a poisoned or unknown app state by relaunching at the workspace picker. */
-export async function recoverWorkspacePicker(
+/**
+ * Recover a poisoned or unknown app state and report the surface materialized
+ * by the relaunch. Native drivers may restore either the editor or the picker.
+ */
+export async function recoverApplicationSurface(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
-): Promise<void> {
+): Promise<ApplicationSurface> {
   await SESSION_ADAPTERS[
     sessionAdapterKey(target, automationProfile)
-  ].recoverWorkspacePicker();
+  ].recoverApplicationSurface();
+  return waitForApplicationSurface(target, automationProfile);
 }
 
 export function createSession(

@@ -394,6 +394,7 @@ describe("SceneGeometrySystem ownership", () => {
     const commitEphemeral = vi.fn((write: () => void) => write());
     const state = {
       getGraph: () => graph,
+      getEditingState: () => ({ nodeId: null }),
       commitEphemeral,
     } as unknown as CanvasStateProvider;
     const system = new SceneGeometrySystem(projection);

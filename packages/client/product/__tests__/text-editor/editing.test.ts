@@ -58,6 +58,7 @@ beforeEach(() => {
     selectionStart: null,
     selectionEnd: null,
     pendingTextCreationDefaults: null,
+    pendingTextEntrySelection: null,
   });
   // Reset scene store
   useSceneStore.setState({ graph: null } as never);
