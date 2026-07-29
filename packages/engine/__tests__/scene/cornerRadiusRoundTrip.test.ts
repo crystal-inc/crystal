@@ -11,8 +11,9 @@ import { createStandaloneSceneGraph } from '../../src/testing';
 describe('corner radius Yjs round-trip', () => {
   it('round-trips uniform and per-corner tags without collapsing mode identity', () => {
     const graph = createStandaloneSceneGraph();
-    const uniform = createNode('rect', { cornerRadius: { cornerRadius: uniformValue(8) } });
+    const uniform = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 }, cornerRadius: { cornerRadius: uniformValue(8) } });
     const perCorner = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       cornerRadius: {
         cornerRadius: perCornerValue({ topLeft: 4, topRight: 4, bottomRight: 4, bottomLeft: 4 }),
       },

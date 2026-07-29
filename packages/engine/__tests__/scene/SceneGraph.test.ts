@@ -194,7 +194,7 @@ describe('SceneGraph MVP', () => {
 
     it('preserves exact line transform updates by node-type policy', () => {
       const { graph } = freshGraph();
-      const line = createNode('line');
+      const line = createNode('line', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
       graph.addNode(line);
       graph.updateComponent(
         line.id,
@@ -1069,11 +1069,11 @@ describe('SceneGraph MVP', () => {
   describe('getChildEntries', () => {
     it('returns id + fractional index for each child, sorted by index', () => {
       const graph = createStandaloneSceneGraph();
-      const parent = createNode('frame');
+      const parent = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
       graph.addNode(parent);
-      const childA = createNode('rect');
-      const childB = createNode('rect');
-      const childC = createNode('rect');
+      const childA = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+      const childB = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+      const childC = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
       graph.addNode(childA, parent.id);
       graph.addNode(childB, parent.id);
       graph.addNode(childC, parent.id);
@@ -1089,15 +1089,15 @@ describe('SceneGraph MVP', () => {
 
     it('returns empty array for a node with no children', () => {
       const graph = createStandaloneSceneGraph();
-      const leaf = createNode('rect');
+      const leaf = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
       graph.addNode(leaf);
       expect(graph.getChildEntries(leaf.id)).toEqual([]);
     });
 
     it('returns root entries when parentId is null', () => {
       const graph = createStandaloneSceneGraph();
-      const a = createNode('rect');
-      const b = createNode('rect');
+      const a = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+      const b = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
       graph.addNode(a);
       graph.addNode(b);
       const entries = graph.getChildEntries(null);
@@ -1144,7 +1144,7 @@ describe('computeIndexAt inside an outer transaction (bulk-insert scaling)', () 
     const t0 = performance.now();
     graph.batchUpdate(() => {
       for (let i = 0; i < 10_000; i++) {
-        graph.addNode(createNode('rect', { transform: { x: i, y: 0, width: 10, height: 10 } }), null);
+        graph.addNode(createNode('rect', { transform: { x: i, y: 0, width: 10, height: 10, rotation: 0 } }), null);
       }
     });
     const elapsed = performance.now() - t0;
@@ -1160,7 +1160,7 @@ describe('computeIndexAt inside an outer transaction (bulk-insert scaling)', () 
     const run = (batched: boolean) => {
       const g = createStandaloneSceneGraph();
       const node = (id: string) =>
-        ({ ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } }), id }) as BaseNode;
+        ({ ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 } }), id }) as BaseNode;
       const body = () => {
         g.addNode(node('a'), null);
         g.addNode(node('b'), null);

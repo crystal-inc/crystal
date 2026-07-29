@@ -8,13 +8,13 @@ describe('moveNodePreservingWorldPosition', () => {
   it('keeps an exact canonical line transform through a nested reparent', () => {
     const graph = createStandaloneSceneGraph();
     const sourceParent = createNode('frame', {
-      transform: { x: 100, y: 40, width: 300, height: 200 },
+      transform: { x: 100, y: 40, width: 300, height: 200, rotation: 0 },
     });
     const targetParent = createNode('frame', {
-      transform: { x: 400, y: 200, width: 300, height: 200 },
+      transform: { x: 400, y: 200, width: 300, height: 200, rotation: 0 },
     });
     const nestedTarget = createNode('frame', {
-      transform: { x: 25, y: 35, width: 200, height: 100 },
+      transform: { x: 25, y: 35, width: 200, height: 100, rotation: 0 },
     });
     graph.addNode(sourceParent);
     graph.addNode(targetParent);

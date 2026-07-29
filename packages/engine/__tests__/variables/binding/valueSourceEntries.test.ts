@@ -20,7 +20,7 @@ const BLACK: RGBA = { r: 0, g: 0, b: 0, a: 1 };
  * mirrors the `writeBack.test.ts` fixture pattern.
  */
 function addRect(graph: SceneGraph, extras: { fills?: Fill[] } = {}) {
-  const node = createNode('rect', { transform: { x: 10, y: 20, width: 100, height: 50 } });
+  const node = createNode('rect', { transform: { x: 10, y: 20, width: 100, height: 50, rotation: 0 } });
   if (extras.fills) node.components.fills = { fills: extras.fills };
   graph.addNode(node);
   return node.id;

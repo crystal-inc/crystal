@@ -16,9 +16,9 @@ beforeEach(() => {
 describe('resolveChildrenIds', () => {
   it('returns childrenIds for regular frame', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame');
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     g.addNode(frame);
-    const child = createNode('rect');
+    const child = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     g.addNode(child, frame.id);
     const result = resolveChildrenIds(g, g.getNode(frame.id)!);
     expect(result).toEqual([child.id]);
@@ -26,25 +26,25 @@ describe('resolveChildrenIds', () => {
 
   it('returns empty array for node without children', () => {
     const g = createStandaloneSceneGraph();
-    const rect = createNode('rect');
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     g.addNode(rect);
     expect(resolveChildrenIds(g, g.getNode(rect.id)!)).toEqual([]);
   });
 
   it('returns variant children for instance node', () => {
     const g = createStandaloneSceneGraph();
-    const componentSet = createNode('frame');
+    const componentSet = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     g.addNode(componentSet);
-    const variant = createNode('frame');
+    const variant = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     g.addNode(variant, componentSet.id);
-    const variantChild = createNode('rect');
+    const variantChild = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     g.addNode(variantChild, variant.id);
 
     g.updateComponent(componentSet.id, 'componentSet', { defaultVariantId: variant.id });
     g.updateComponent(componentSet.id, 'component', { isComponent: true });
     g.updateComponent(variant.id, 'component', { isComponent: true });
 
-    const instance = createNode('frame');
+    const instance = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     g.addNode(instance);
     g.updateComponent(instance.id, 'instance', {
       mainComponentId: componentSet.id,
@@ -57,7 +57,7 @@ describe('resolveChildrenIds', () => {
 
   it('returns empty array for instance with missing variant', () => {
     const g = createStandaloneSceneGraph();
-    const instance = createNode('frame');
+    const instance = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     g.addNode(instance);
     g.updateComponent(instance.id, 'instance', {
       mainComponentId: 'missing',
@@ -70,27 +70,27 @@ describe('resolveChildrenIds', () => {
 describe('isInsideComponent', () => {
   it('returns false for root node', () => {
     const g = createStandaloneSceneGraph();
-    const rect = createNode('rect');
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     g.addNode(rect);
     expect(isInsideComponent(g, rect.id)).toBe(false);
   });
 
   it('returns true for child of component', () => {
     const g = createStandaloneSceneGraph();
-    const comp = createNode('frame');
+    const comp = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     g.addNode(comp);
     g.updateComponent(comp.id, 'component', { isComponent: true });
-    const child = createNode('rect');
+    const child = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     g.addNode(child, comp.id);
     expect(isInsideComponent(g, child.id)).toBe(true);
   });
 
   it('returns true for nested component', () => {
     const g = createStandaloneSceneGraph();
-    const outer = createNode('frame');
+    const outer = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     g.addNode(outer);
     g.updateComponent(outer.id, 'component', { isComponent: true });
-    const inner = createNode('frame');
+    const inner = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     g.addNode(inner, outer.id);
     g.updateComponent(inner.id, 'component', { isComponent: true });
     expect(isInsideComponent(g, inner.id)).toBe(true);
@@ -98,7 +98,7 @@ describe('isInsideComponent', () => {
 
   it('returns false for top-level component', () => {
     const g = createStandaloneSceneGraph();
-    const comp = createNode('frame');
+    const comp = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     g.addNode(comp);
     g.updateComponent(comp.id, 'component', { isComponent: true });
     expect(isInsideComponent(g, comp.id)).toBe(false);
@@ -108,7 +108,7 @@ describe('isInsideComponent', () => {
 describe('deepCloneSubtree', () => {
   it('clones a single node with fresh ID', () => {
     const g = createStandaloneSceneGraph();
-    const rect = createNode('rect');
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     g.addNode(rect);
     const clones = deepCloneSubtree(g, rect.id);
     expect(clones).toHaveLength(1);
@@ -119,11 +119,11 @@ describe('deepCloneSubtree', () => {
 
   it('clones a frame with children, preserving hierarchy', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame');
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     g.addNode(frame);
-    const child1 = createNode('rect');
+    const child1 = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     g.addNode(child1, frame.id);
-    const child2 = createNode('ellipse');
+    const child2 = createNode('ellipse', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     g.addNode(child2, frame.id);
 
     const clones = deepCloneSubtree(g, frame.id);
@@ -149,14 +149,14 @@ describe('deepCloneSubtree', () => {
 
   it('does not throw when cloning a text node (no DataCloneError)', () => {
     const g = createStandaloneSceneGraph();
-    const text = createNode('text');
+    const text = createNode('text', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     g.addNode(text);
     expect(() => deepCloneSubtree(g, text.id)).not.toThrow();
   });
 
   it('cloned text node has a different Y.XmlFragment instance from the original', () => {
     const g = createStandaloneSceneGraph();
-    const text = createNode('text');
+    const text = createNode('text', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     g.addNode(text);
     const origNode = g.getNode(text.id)!;
 
@@ -170,7 +170,7 @@ describe('deepCloneSubtree', () => {
   it('cloned text node can be inserted into the graph without error', () => {
     const g = createStandaloneSceneGraph();
     // Seed the node with real content so the round-trip is exercised.
-    const text = createNode('text');
+    const text = createNode('text', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     // Overwrite the factory's empty fragment with content-bearing one.
     const ydoc = new Y.Doc();
     const fragment = ydoc.get('text-doc', Y.XmlFragment);
@@ -197,7 +197,7 @@ describe('deepCloneSubtree', () => {
 
   it('cloned text node PM JSON matches the original content', () => {
     const g = createStandaloneSceneGraph();
-    const text = createNode('text');
+    const text = createNode('text', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     const ydoc = new Y.Doc();
     const fragment = ydoc.get('text-doc', Y.XmlFragment);
     const docNode = textSchema.nodes.doc!.create(null, [
@@ -221,7 +221,7 @@ describe('deepCloneSubtree', () => {
 
   it('mutating the cloned text fragment does NOT affect the original', () => {
     const g = createStandaloneSceneGraph();
-    const text = createNode('text');
+    const text = createNode('text', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     const ydoc = new Y.Doc();
     const fragment = ydoc.get('text-doc', Y.XmlFragment);
     const docNode = textSchema.nodes.doc!.create(null, [

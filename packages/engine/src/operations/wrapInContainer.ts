@@ -66,7 +66,13 @@ export function wrapInContainer(
     getWrappingDefinitionByType(type)
       .removesDefaultFillsWhenWrappingExistingNodes;
   const wrapper = createNode(type, {
-    transform: { width: bounds.width, height: bounds.height },
+    transform: {
+      x: bounds.x,
+      y: bounds.y,
+      width: bounds.width,
+      height: bounds.height,
+      rotation: 0,
+    },
     ...(removeDefaultFills && { fills: { fills: [] } }),
   });
 

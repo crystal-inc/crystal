@@ -92,8 +92,8 @@ describe("canonical affine geometry", () => {
   });
 
   it("throws a descriptive invariant error for cyclic parent links", () => {
-    const firstNode = createNode("frame");
-    const secondNode = createNode("frame");
+    const firstNode = createNode("frame", { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const secondNode = createNode("frame", { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     const first = {
       ...firstNode,
       id: "first",

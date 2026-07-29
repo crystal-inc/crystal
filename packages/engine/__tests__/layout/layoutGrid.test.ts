@@ -142,12 +142,13 @@ describe('computeGridLines — guards', () => {
 
 describe('getNodeLayoutGrids', () => {
   it('returns [] when the component is absent', () => {
-    const node = createNode('frame');
+    const node = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(getNodeLayoutGrids(node)).toEqual([]);
   });
 
   it('returns a FRESH array copy of the stored grids', () => {
     const node = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       layoutGrids: { grids: [grid({ pattern: 'columns', color: BLACK })] },
     });
     const out = getNodeLayoutGrids(node);
@@ -160,6 +161,7 @@ describe('getNodeLayoutGrids', () => {
 
   it('returns an INDEPENDENT copy — mutating a returned grid (or its color) never leaks into the store', () => {
     const node = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       layoutGrids: { grids: [grid({ pattern: 'columns', count: 12 })] },
     });
     const out = getNodeLayoutGrids(node);

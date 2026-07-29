@@ -1,54 +1,54 @@
 import { describe, it, expect } from 'vitest';
 import { getDisplayConfig } from '../../../src/nodes/typeConfig/accessors';
-import { createNode } from '../../../src/nodes/factory';
+import { createTestNode } from '../../../src/testing';
 
 describe('getDisplayConfig', () => {
   it('frame defaults to 11px container label', () => {
-    const node = createNode('frame', {});
+    const node = createTestNode('frame', {});
     expect(getDisplayConfig(node).containerLabelFontSizePx).toBe(11);
   });
 
   it('section overrides to 12px container label', () => {
-    const node = createNode('section', {});
+    const node = createTestNode('section', {});
     expect(getDisplayConfig(node).containerLabelFontSizePx).toBe(12);
   });
 
   it('non-container types still have the default', () => {
-    const node = createNode('rect', {});
+    const node = createTestNode('rect', {});
     expect(getDisplayConfig(node).containerLabelFontSizePx).toBe(11);
   });
 });
 
 describe('getDisplayConfig.hidesChildContainerLabels', () => {
   it('frame hides children container labels', () => {
-    const node = createNode('frame', {});
+    const node = createTestNode('frame', {});
     expect(getDisplayConfig(node).hidesChildContainerLabels).toBe(true);
   });
 
   it('section does not hide children container labels', () => {
-    const node = createNode('section', {});
+    const node = createTestNode('section', {});
     expect(getDisplayConfig(node).hidesChildContainerLabels).toBe(false);
   });
 
   it('non-container types keep the default false', () => {
-    const node = createNode('rect', {});
+    const node = createTestNode('rect', {});
     expect(getDisplayConfig(node).hidesChildContainerLabels).toBe(false);
   });
 });
 
 describe('getDisplayConfig.showsContainerLabel', () => {
   it('frame shows a container label (default true)', () => {
-    const node = createNode('frame', {});
+    const node = createTestNode('frame', {});
     expect(getDisplayConfig(node).showsContainerLabel).toBe(true);
   });
 
   it('section shows a container label', () => {
-    const node = createNode('section', {});
+    const node = createTestNode('section', {});
     expect(getDisplayConfig(node).showsContainerLabel).toBe(true);
   });
 
   it('group is box-less → shows no container label', () => {
-    const node = createNode('group', {});
+    const node = createTestNode('group', {});
     expect(getDisplayConfig(node).showsContainerLabel).toBe(false);
   });
 });
