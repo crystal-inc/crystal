@@ -38,6 +38,8 @@ import {
 import { PanelsCollapsedProvider } from './shell/PanelsCollapsedProvider';
 import {
   SIDEBAR_WIDTH,
+  SIDEBAR_MIN_WIDTH,
+  SIDEBAR_MAX_WIDTH,
   SIDEBAR_OFFSET,
   INSPECTOR_WIDTH,
   INSPECTOR_OFFSET,
@@ -125,8 +127,8 @@ function PrimaryEditorBody() {
   const sidebarPanel = usePanelController({
     side: 'left',
     defaultWidth: SIDEBAR_WIDTH,
-    minWidth: 200,
-    maxWidth: 600,
+    minWidth: SIDEBAR_MIN_WIDTH,
+    maxWidth: SIDEBAR_MAX_WIDTH,
     offset: SIDEBAR_OFFSET,
     ownGlass: false,
     persistence: editorPanelPersistence({
@@ -188,7 +190,6 @@ function PrimaryEditorBody() {
                 <Panel.Provider {...sidebarPanel}>
                   <AppShell.LeftPanel
                     aria-label='Sidebar'
-                    width={sidebarPanel.state.width}
                   >
                     <Panel.Root
                       as='div'
@@ -197,7 +198,6 @@ function PrimaryEditorBody() {
                     >
                       <TitlebarDragRegion />
                       <Sidebar />
-                      <Panel.ResizeHandle />
                     </Panel.Root>
                   </AppShell.LeftPanel>
                 </Panel.Provider>

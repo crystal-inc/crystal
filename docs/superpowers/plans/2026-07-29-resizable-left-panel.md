@@ -22,6 +22,8 @@
   - Enable the shared range and persist dashboard width.
 - Modify `packages/client/product/src/features/editor/templates/primary/Layout.tsx`
   - Use the shared range and remove duplicated left-panel wiring.
+- Modify `packages/client/product/src/features/editor/templates/primary/shell/metrics.ts`
+  - Re-export the shared left-panel limits through the editor compatibility seam.
 - Modify `packages/client/product/__tests__/shared/app-shell/AppShell.dom.test.tsx`
   - Cover the shared left-panel composition contract.
 - Modify `packages/client/product/__tests__/features/workspace-dashboard/shell/WorkspaceAppShell.dom.test.tsx`
@@ -215,6 +217,7 @@ git commit -m "feat(product): resize dashboard navigation"
 **Files:**
 - Modify: `packages/client/product/__tests__/editor/templates/primary/EditorAppShell.dom.test.tsx`
 - Modify: `packages/client/product/src/features/editor/templates/primary/Layout.tsx`
+- Modify: `packages/client/product/src/features/editor/templates/primary/shell/metrics.ts`
 
 - [ ] **Step 1: Write the failing editor integration test**
 
@@ -251,6 +254,7 @@ Expected: FAIL because the editor still uses 200–600 px and its explicit
 In `Layout.tsx`:
 
 - import `SIDEBAR_MIN_WIDTH` and `SIDEBAR_MAX_WIDTH`;
+- re-export both constants from the editor shell metrics compatibility module;
 - configure `sidebarPanel` with 180–400 px;
 - remove `width={sidebarPanel.state.width}` from `AppShell.LeftPanel`;
 - remove the explicit left `Panel.ResizeHandle`;
@@ -274,6 +278,7 @@ Expected: both files PASS, including existing visible-rect tests.
 
 ```bash
 git add packages/client/product/src/features/editor/templates/primary/Layout.tsx \
+  packages/client/product/src/features/editor/templates/primary/shell/metrics.ts \
   packages/client/product/__tests__/editor/templates/primary/EditorAppShell.dom.test.tsx
 git commit -m "refactor(product): share editor sidebar resize"
 ```

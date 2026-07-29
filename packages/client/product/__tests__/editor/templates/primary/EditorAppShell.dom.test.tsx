@@ -215,6 +215,46 @@ describe('primary editor AppShell composition', () => {
     ).toHaveLength(1);
   });
 
+  it('uses one shared sidebar resize handle with app-wide limits', async () => {
+    const user = userEvent.setup();
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    const sidebar = screen.getByRole('complementary', { name: 'Sidebar' });
+    const handles = within(sidebar).getAllByRole('separator', {
+      name: 'Resize panel',
+    });
+    expect(handles).toHaveLength(1);
+    const resizeHandle = handles[0];
+
+    expect(resizeHandle?.getAttribute('aria-valuemin')).toBe('180');
+    expect(resizeHandle?.getAttribute('aria-valuemax')).toBe('400');
+    resizeHandle?.focus();
+    await user.keyboard('{End}');
+    expect(sidebar.style.width).toBe('400px');
+
+    await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
+    await user.click(screen.getByRole('button', { name: 'Show sidebar' }));
+    expect(
+      screen.getByRole('complementary', { name: 'Sidebar' }).style.width,
+    ).toBe('400px');
+  });
+
+  it('keeps pointer resizing interactive inside the transparent editor shell', () => {
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    const sidebar = screen.getByRole('complementary', { name: 'Sidebar' });
+    const resizeHandle = within(sidebar).getAllByRole('separator', {
+      name: 'Resize panel',
+    })[0];
+    expect(sidebar.classList.contains('pointer-events-auto')).toBe(true);
+
+    fireEvent.pointerDown(resizeHandle, { clientX: 240, pointerId: 1 });
+    fireEvent.pointerMove(resizeHandle, { clientX: 300, pointerId: 1 });
+    fireEvent.pointerUp(resizeHandle, { clientX: 300, pointerId: 1 });
+
+    expect(sidebar.style.width).toBe('300px');
+  });
+
   it('keeps inspector collapse and resize state while its visual subtree is absent', async () => {
     const user = userEvent.setup();
     const view = render(<PrimaryLayout workspaceId='workspace-1' />);
