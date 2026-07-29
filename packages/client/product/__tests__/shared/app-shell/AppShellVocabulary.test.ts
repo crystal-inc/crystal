@@ -234,6 +234,7 @@ describe('product-global AppShell vocabulary', () => {
       joined('INSPECTOR', '_CONTROLS_TOP'),
       joined('INSPECTOR', '_TOP_OFFSET'),
       joined('macos-titlebar', '-panel-inset'),
+      joined('Canvas', 'Shell', 'Frame'),
     ];
     const scannedFiles = [
       ...typeScriptFilesUnder(SOURCE_ROOT),
@@ -259,6 +260,20 @@ describe('product-global AppShell vocabulary', () => {
       'primary',
       'shell',
       'metrics.ts',
+    );
+
+    expect(existsSync(retiredModule)).toBe(false);
+  });
+
+  it('removes the editor-owned work surface frame', () => {
+    const retiredModule = join(
+      SOURCE_ROOT,
+      'features',
+      'editor',
+      'templates',
+      'primary',
+      'shell',
+      joined('Canvas', 'Shell', 'Frame.tsx'),
     );
 
     expect(existsSync(retiredModule)).toBe(false);

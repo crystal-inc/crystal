@@ -9,7 +9,10 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PrimaryLayout } from '@/features/editor/templates/primary/Layout';
 import { EDITOR_STORAGE_KEYS } from '@/features/editor/core/storage/editorStorage';
-import { APP_SHELL_STORAGE_KEYS } from '@/shared/app-shell';
+import {
+  APP_SHELL_STORAGE_KEYS,
+  WORK_SURFACE_GUTTER,
+} from '@/shared/app-shell';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 
 const bootstrap = vi.hoisted(() => ({
@@ -154,20 +157,38 @@ describe('primary editor AppShell composition', () => {
 
   it('keeps the canvas full-window beneath interactive pointer-transparent shell content', async () => {
     const user = userEvent.setup();
-    render(<PrimaryLayout workspaceId='workspace-1' />);
+    const { container } = render(<PrimaryLayout workspaceId='workspace-1' />);
 
     const shell = screen.getByRole('region', { name: 'Editor shell' });
     const main = screen.getByRole('main');
     const canvas = screen.getByTestId('editor-canvas');
     const canvasLayer = canvas.parentElement as HTMLElement;
     const content = main.firstElementChild as HTMLElement;
+    const frame = container.querySelector<HTMLElement>(
+      '[data-work-surface-frame]',
+    );
+    const surface = container.querySelector<HTMLElement>(
+      '[data-work-surface-frame-surface]',
+    );
 
+    expect(
+      container.querySelectorAll('[data-work-surface-frame]'),
+    ).toHaveLength(1);
+    expect(
+      container.querySelectorAll('[data-work-surface-frame-surface]'),
+    ).toHaveLength(1);
+    expect(frame).not.toBeNull();
+    expect(surface).not.toBeNull();
+    expect(surface?.style.left).toBe('0px');
+    expect(frame?.classList.contains('pointer-events-none')).toBe(true);
+    expect(surface?.style.pointerEvents).toBe('none');
     expect(canvasLayer.parentElement).toBe(shell);
     expect([...canvasLayer.classList]).toEqual(
       expect.arrayContaining(['absolute', 'inset-0', 'z-0']),
     );
     expect(main.contains(canvas)).toBe(false);
     expect(content.contains(canvas)).toBe(false);
+    expect(frame?.contains(canvas)).toBe(false);
     expect(main.classList.contains('pointer-events-none')).toBe(true);
     expect(content.classList.contains('pointer-events-none')).toBe(true);
     expect(main.style.gridColumn).toBe('1 / 4');
@@ -182,6 +203,7 @@ describe('primary editor AppShell composition', () => {
     // content boundary remains interactive and updates the rendered shell.
     await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
     expect(screen.getByRole('button', { name: 'Show sidebar' })).toBeTruthy();
+    expect(surface?.style.left).toBe(`${WORK_SURFACE_GUTTER}px`);
   });
 
   it('overlays the inspector and keeps editor-only right controls available', () => {
