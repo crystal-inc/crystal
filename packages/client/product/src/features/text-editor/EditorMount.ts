@@ -79,6 +79,9 @@ function isPassiveYjsTransaction(transaction: Transaction): boolean {
   );
 }
 
+const TEXT_EDITOR_BOOTSTRAP_TRANSACTION_META =
+  'glazeTextEditorBootstrapTransaction';
+
 /**
  * Pointer down/move transactions are intermediate states of one selection
  * gesture. The pointer plugin labels them explicitly and labels pointerup as
@@ -97,7 +100,11 @@ export function shouldCaptureTextCreationDefaultsForTransaction(
 export function shouldClaimTextEditingOwnershipForTransaction(
   transaction: Transaction,
 ): boolean {
-  return !isPassiveYjsTransaction(transaction) && transaction.docChanged;
+  return (
+    !isPassiveYjsTransaction(transaction) &&
+    transaction.getMeta(TEXT_EDITOR_BOOTSTRAP_TRANSACTION_META) !== true &&
+    (transaction.docChanged || transaction.storedMarksSet)
+  );
 }
 
 function uniformSelectedMarks(state: EditorState): readonly Mark[] | null {
@@ -517,9 +524,9 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
   // Set initial stored marks immediately so the very first character inherits
   // preset attrs even before the focus event fires.
   view.dispatch(
-    view.state.tr.setStoredMarks(
-      buildTextStoredMarks(preset, initialTextCreationDefaults),
-    ),
+    view.state.tr
+      .setStoredMarks(buildTextStoredMarks(preset, initialTextCreationDefaults))
+      .setMeta(TEXT_EDITOR_BOOTSTRAP_TRANSACTION_META, true),
   );
 
   // User-driven entry: select the whole doc so the first keystroke replaces

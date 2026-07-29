@@ -60,14 +60,15 @@ interface EditingStoreState {
   selectionEnd: number | null;
 
   /**
-   * Transient marker — set whenever `nodeId` flips to a non-null value.
-   * `'user'` means the user initiated editing (text tool, double-click).
-   * `'yjs'` means a Yjs observer triggered the entry (undo/redo restoring
-   * a previously-open editing session, or a future remote multiplayer
-   * peer's edit). Consumed by `mountTextEditor` to decide whether to
-   * dispatch `AllSelection` (user entry only) or leave PM's default
-   * selection in place (yjs restore — yUndoBridge handles per-burst
-   * caret restore).
+   * Current exit ownership for the active editing session.
+   * `'user'` means the session was entered by the user (text tool,
+   * double-click) or a passively restored session was claimed by its first
+   * genuine local edit; tool changes use the normal tracked exit.
+   * `'yjs'` means a Yjs observer restored an editing shell (undo/redo or a
+   * future remote peer) that remains passive until a local edit; untouched
+   * shells are cleared silently. `mountTextEditor` also samples the initial
+   * value to decide whether to dispatch `AllSelection` or preserve the
+   * Yjs-restored selection/caret.
    *
    * `null` when not editing.
    */
@@ -116,6 +117,7 @@ interface EditingStoreState {
    */
   exitEditingSilently: () => void;
   updateCursor: (pos: number, selStart: number | null, selEnd: number | null) => void;
+  /** Promote a passive Yjs-restored session after a genuine local edit. */
   claimEditingOwnership: (nodeId: string) => void;
   /**
    * Direct Zustand setter used by the `yEditingSessions` → Zustand bridge.
@@ -247,8 +249,8 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
   exitEditingSilently: () => {
     // A Yjs entry is a passively restored editing shell (for example,
     // undoing a prior user exit), not a new user choice. Live local edits
-    // already flow through the central capture service, so only a genuine
-    // user-entered session needs the lifecycle-boundary safety capture.
+    // already flow through the central capture service, so only a user-owned
+    // session needs the lifecycle-boundary safety capture.
     if (get().lastEntrySource === 'user') {
       captureActiveTextCreationDefaults();
     }

@@ -411,7 +411,7 @@ describe('EditorMount — cursor + selection propagation', () => {
     ).toBe(true);
     expect(
       shouldClaimTextEditingOwnershipForTransaction(typingStyle),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       shouldClaimTextEditingOwnershipForTransaction(passiveYjsTyping),
     ).toBe(false);
@@ -528,6 +528,64 @@ describe('EditorMount — cursor + selection propagation', () => {
     await waitFor(() => {
       expect(doc.getLocalEditingNodeId()).toBeNull();
       expect(page.sceneGraph.getNode(nodeId)).toBeUndefined();
+    });
+  });
+
+  it('keeps a Yjs-restored session passive through editor bootstrap', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedTextNode(doc, 'hello');
+    doc.setLocalEditingNodeIdSilently(nodeId);
+    useEditingStore.getState()._setNodeIdFromYjs(nodeId);
+    useToolStore.setState({ activeTool: 'text', pendingDrop: null });
+    await findProseMirror();
+
+    expect(useEditingStore.getState().lastEntrySource).toBe('yjs');
+
+    const exitEditing = vi.spyOn(useEditingStore.getState(), 'exitEditing');
+    const exitEditingSilently = vi.spyOn(
+      useEditingStore.getState(),
+      'exitEditingSilently',
+    );
+
+    useToolStore.getState().setTool('frame');
+
+    expect(exitEditing).not.toHaveBeenCalled();
+    expect(exitEditingSilently).toHaveBeenCalledTimes(1);
+    expect(doc.getLocalEditingNodeId()).toBeNull();
+  });
+
+  it('a local stored-mark change claims a Yjs-restored session before tool exit', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedTextNode(doc, 'hello');
+    doc.setLocalEditingNodeIdSilently(nodeId);
+    useEditingStore.getState()._setNodeIdFromYjs(nodeId);
+    useToolStore.setState({ activeTool: 'text', pendingDrop: null });
+    await findProseMirror();
+
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    view.dispatch(
+      view.state.tr.setStoredMarks([
+        textSchema.marks.fontSize.create({
+          value: 30,
+          variableRef: null,
+        }),
+      ]),
+    );
+
+    expect(useEditingStore.getState().lastEntrySource).toBe('user');
+
+    const exitEditing = vi.spyOn(useEditingStore.getState(), 'exitEditing');
+    const exitEditingSilently = vi.spyOn(
+      useEditingStore.getState(),
+      'exitEditingSilently',
+    );
+
+    useToolStore.getState().setTool('frame');
+
+    expect(exitEditing).toHaveBeenCalledTimes(1);
+    expect(exitEditingSilently).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(doc.getLocalEditingNodeId()).toBeNull();
     });
   });
 
