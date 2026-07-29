@@ -168,6 +168,7 @@ describe('primary editor AppShell composition', () => {
     );
     expect(main.contains(canvas)).toBe(false);
     expect(content.contains(canvas)).toBe(false);
+    expect(main.classList.contains('pointer-events-none')).toBe(true);
     expect(content.classList.contains('pointer-events-none')).toBe(true);
     expect(main.style.gridColumn).toBe('1 / 4');
     expect(main.style.gridRow).toBe('1 / 3');

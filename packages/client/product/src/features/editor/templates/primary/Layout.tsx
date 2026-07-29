@@ -180,7 +180,10 @@ function PrimaryEditorBody() {
 
             {sidebarCollapsed && <WorkspacePill />}
 
-            <AppShell.Main style={{ gridColumn: '1 / 4', gridRow: '1 / 3' }}>
+            <AppShell.Main
+              className='pointer-events-none'
+              style={{ gridColumn: '1 / 4', gridRow: '1 / 3' }}
+            >
               <Editor.Content>
                 <Panel.Provider {...sidebarPanel}>
                   <AppShell.LeftPanel

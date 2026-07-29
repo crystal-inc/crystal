@@ -12,6 +12,7 @@ describe("canvas accessibility input", () => {
 
     const rectangle = await editor.node("Movable rectangle");
     await rectangle.click();
+    expect(await editor.selectedNames()).toEqual(["Movable rectangle"]);
     await editor.waitForPosition({ x: 200, y: 200 });
 
     const before = await rectangle.bounds();
@@ -30,6 +31,9 @@ describe("canvas accessibility input", () => {
 
     await expect(editor.selectedNames()).resolves.toEqual([]);
     await (await editor.node("Movable rectangle")).click();
+    await expect(editor.selectedNames()).resolves.toEqual([
+      "Movable rectangle",
+    ]);
     await editor.waitForPosition({ x: 200, y: 200 });
   });
 });
