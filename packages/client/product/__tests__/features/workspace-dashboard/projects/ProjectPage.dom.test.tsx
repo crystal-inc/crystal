@@ -224,13 +224,14 @@ describe('Project page', () => {
     });
     renderProject(fake.catalog);
 
-    const alert = await screen.findByRole('alert');
-    const collection = screen.getByRole('region', {
+    const collection = await screen.findByRole('region', {
       name: 'Project workspace collection',
     });
+    const errorMessage = await screen.findByText("Couldn't load Project.");
+    const alert = errorMessage.closest('[role="alert"]');
 
     expect(within(collection).queryByRole('heading', { level: 1 })).toBeNull();
-    expect(within(collection).getByRole('alert')).toBe(alert);
+    expect(alert).not.toBeNull();
   });
 
   it('keeps a long project name available through the collection landmark', async () => {

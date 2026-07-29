@@ -305,18 +305,24 @@ describe('Projects page', () => {
   it('surfaces a project-list error and retries the real catalog query', async () => {
     const user = userEvent.setup();
     const fake = createFakeWorkspaceCatalog();
-    fake.catalog.listProjects = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('catalog unavailable'))
-      .mockResolvedValueOnce([]);
+    fake.catalog.listProjects = vi.fn(async () => {
+      throw new Error('catalog unavailable');
+    });
     renderProjects(fake.catalog);
 
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain("Couldn't load Projects");
+    const collection = await screen.findByRole('region', {
+      name: 'Projects collection',
+    });
+    const errorMessage = await screen.findByText("Couldn't load Projects.");
+    const alert = errorMessage.closest('[role="alert"]');
+    if (!alert) throw new Error('Project error is not exposed as an alert');
+    expect(within(collection).queryByRole('heading', { level: 1 })).toBeNull();
+
+    fake.catalog.listProjects = vi.fn(async () => []);
     await user.click(within(alert).getByRole('button', { name: 'Try again' }));
 
     expect(await screen.findByText('No projects yet')).toBeTruthy();
-    expect(fake.catalog.listProjects).toHaveBeenCalledTimes(2);
+    expect(fake.catalog.listProjects).toHaveBeenCalledOnce();
   });
 
   it('renders an honest empty state without Team creation UI', async () => {
