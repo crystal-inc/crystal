@@ -54,6 +54,7 @@ function installScenarioBrowser(
     initialAccessibilityEnabled?: boolean;
     initialScreen?: "picker" | "editor";
     cheapResetFails?: boolean;
+    recoveredScreen?: "picker" | "editor";
   }> = {},
 ) {
   let screen: "picker" | "editor" = options.initialScreen ?? "picker";
@@ -269,10 +270,10 @@ function installScenarioBrowser(
       },
       async reloadSession() {
         relaunches.push("reloadSession");
-        screen = "picker";
+        screen = options.recoveredScreen ?? "picker";
         accessibilityEnabled = false;
-        resetGeneration = 0;
-        resetState = "idle";
+        resetGeneration = screen === "editor" ? 1 : 0;
+        resetState = screen === "editor" ? "ready" : "idle";
       },
       async browsingContextGetTree() {
         return { contexts: [{ context: "fixture-context" }] };
@@ -494,6 +495,24 @@ for (const automationProfile of [
 
     assert.deepEqual(recording.relaunches, ["reloadSession"]);
     assert.deepEqual(recording.clicked, ["reset", "workspace", "reset"]);
+  });
+
+  test(`failed cheap reset on ${automationProfile.id} continues from an editor restored by reload`, async () => {
+    const recording = installScenarioBrowser(MACOS_TARGET, automationProfile, {
+      initialAccessibilityEnabled: true,
+      initialScreen: "editor",
+      cheapResetFails: true,
+      recoveredScreen: "editor",
+    });
+
+    await createApp(
+      MACOS_TARGET,
+      automationProfile,
+      createInput(MACOS_TARGET, automationProfile),
+    ).prepareScenario("empty");
+
+    assert.deepEqual(recording.relaunches, ["reloadSession"]);
+    assert.deepEqual(recording.clicked, ["reset", "reset"]);
   });
 
   test(`initial cold and successful cheap setup on ${automationProfile.id} preserve the native session`, async () => {

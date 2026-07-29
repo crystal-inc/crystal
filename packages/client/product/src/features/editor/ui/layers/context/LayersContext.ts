@@ -1,4 +1,4 @@
-import { createContext, use } from 'react'
+import { createContext, use, type RefObject } from 'react'
 
 export interface LayersContextValue {
   state: {
@@ -27,7 +27,9 @@ export interface LayersContextValue {
     setRenamingNodeId: (id: string | null) => void
     setLastInteractedRowId: (id: string | null) => void
   }
-  meta: {}
+  meta: {
+    scrollContainerRef: RefObject<HTMLDivElement | null> | null
+  }
 }
 
 /** Context for layer tree collapse state. */

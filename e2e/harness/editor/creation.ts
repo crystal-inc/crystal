@@ -5,6 +5,7 @@ import {
   findUniqueByAccessibleName,
   waitForUniqueByAccessibleName,
 } from "../core/accessibility/element.ts";
+import { requireNativeRuntimeCommand } from "../../services/nativeRuntime/runtimeCommands.ts";
 import type {
   Point,
   PointerInput,
@@ -81,13 +82,24 @@ async function setNamedToggleState(
   }
   if (desired.length === 1) return;
 
-  await input.clickControl(
-    await waitForUniqueByAccessibleName(
-      target,
-      automationProfile,
-      oppositeControlName,
-    ),
+  const opposite = await waitForUniqueByAccessibleName(
+    target,
+    automationProfile,
+    oppositeControlName,
   );
+  // Panel state is a test precondition, not the interaction under test. Drive
+  // it atomically through the page runtime on native targets so a chrome
+  // control cannot make canvas-gesture coverage flaky. Tool selection and all
+  // canvas gestures continue through the target's real pointer adapter.
+  if (target.os === "macos") {
+    requireNativeRuntimeCommand(browser, "glazeActivateAccessibleControl");
+    await browser.glazeActivateAccessibleControl({
+      controlName: oppositeControlName,
+      textInput: null,
+    });
+  } else {
+    await input.clickControl(opposite);
+  }
   await waitForUniqueByAccessibleName(
     target,
     automationProfile,

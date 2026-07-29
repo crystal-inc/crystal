@@ -139,6 +139,7 @@ describe('TransformInteraction commit — constraint children are NOT double-app
     system.init({
       state: {
         getGraph: () => graph,
+        getEditingState: () => ({ nodeId: null }),
         commitEphemeral: (write: () => void) => write(),
       },
     } as never);

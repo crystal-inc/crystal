@@ -1,6 +1,9 @@
 import { expect } from '@wdio/globals';
 
-import type { Point } from '../../../../harness/core/input/input.ts';
+import type {
+  Point,
+  RelativePoint,
+} from '../../../../harness/core/input/input.ts';
 import {
   observedValue,
   waitUntilValue,
@@ -67,6 +70,20 @@ export const TEXT_FIXTURE = {
   excludedProperties: 'T-EXCLUDED-PROPERTIES',
   nonTextRectangle: 'NON-TEXT-RECT',
 } as const;
+
+const DEFAULT_TEXT_FIXTURE_ENTRY_POINT = {
+  x: 0.12,
+  y: 0.15,
+} as const satisfies RelativePoint;
+
+const TEXT_FIXTURE_ENTRY_POINTS = new Map<string, RelativePoint>([
+  [TEXT_FIXTURE.bold30, { x: 0.88, y: 0.82 }],
+  [TEXT_FIXTURE.typography, { x: 0.5, y: 0.5 }],
+]);
+
+function textFixtureEntryPoint(name: string): RelativePoint {
+  return TEXT_FIXTURE_ENTRY_POINTS.get(name) ?? DEFAULT_TEXT_FIXTURE_ENTRY_POINT;
+}
 
 export function withFontSize(fontSize: number): TextDefaultsExpectation {
   return { ...BASELINE_TEXT_DEFAULTS, fontSize };
@@ -215,7 +232,9 @@ export async function enterTextFixture(
   name: string,
 ): Promise<void> {
   const source = await harness.editor.node(name);
-  await source.doubleClick();
+  // Fixture frames are intentionally fixed-size. Aim at the rendered text,
+  // not the frame center, which can be empty for bottom/right-aligned text.
+  await source.doubleClick({ at: textFixtureEntryPoint(name) });
   await harness.editor.text.waitForActive();
   await harness.editor.waitForSelectedNames([name]);
 }

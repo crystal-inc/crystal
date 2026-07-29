@@ -13,7 +13,10 @@ import {
 } from "./scenario.ts";
 import type { Input } from "../input/input.ts";
 import type { Keyboard } from "../input/keyboard.ts";
-import { prepareWorkspacePicker, recoverWorkspacePicker } from "./session.ts";
+import {
+  prepareWorkspacePicker,
+  recoverApplicationSurface,
+} from "./session.ts";
 import {
   E2EResetFailedError,
   findScenarioControl,
@@ -126,14 +129,7 @@ export function createApp(
         reset: null,
       });
       try {
-        const openFromPicker = async (): Promise<void> => {
-          const workspaceButton = await waitForUniqueByAccessibleName(
-            target,
-            automationProfile,
-            E2E_WORKSPACE_LAUNCHER_NAME,
-          );
-          await input.clickControl(workspaceButton);
-          await waitForExpectedBackend(target, automationProfile);
+        const resetFromEditor = async (): Promise<void> => {
           const control = await waitForUniqueByAccessibleName(
             target,
             automationProfile,
@@ -150,11 +146,22 @@ export function createApp(
             control,
             options,
           );
+          await waitForExpectedBackend(target, automationProfile);
           await waitForUniqueByAccessibleName(
             target,
             automationProfile,
             CANVAS_NAME,
           );
+        };
+        const openFromPicker = async (): Promise<void> => {
+          const workspaceButton = await waitForUniqueByAccessibleName(
+            target,
+            automationProfile,
+            E2E_WORKSPACE_LAUNCHER_NAME,
+          );
+          await input.clickControl(workspaceButton);
+          await waitForExpectedBackend(target, automationProfile);
+          await resetFromEditor();
         };
         const mode = await prepareScenarioWithRecovery({
           async tryCheap() {
@@ -192,8 +199,15 @@ export function createApp(
             await openFromPicker();
           },
           async recover() {
-            await recoverWorkspacePicker(target, automationProfile);
-            await openFromPicker();
+            const surface = await recoverApplicationSurface(
+              target,
+              automationProfile,
+            );
+            if (surface === "picker") {
+              await openFromPicker();
+            } else {
+              await resetFromEditor();
+            }
           },
         });
         recordLifecycleReport({

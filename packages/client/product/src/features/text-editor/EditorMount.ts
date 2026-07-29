@@ -1,4 +1,10 @@
-import { AllSelection, EditorState, type Plugin, type Transaction } from 'prosemirror-state';
+import {
+  AllSelection,
+  EditorState,
+  TextSelection,
+  type Plugin,
+  type Transaction,
+} from 'prosemirror-state';
 import { Fragment, Slice, type Mark } from 'prosemirror-model';
 import { EditorView } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
@@ -10,13 +16,16 @@ import {
   type TextPreset,
 } from '@repo/engine/nodes';
 import { fontFamilyWithFallback } from '@repo/renderer';
+import type { TextEditingEntrySelection } from '@repo/renderer';
 import { resolveLayoutSnapshotFromSource } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 import { buildNavigationKeymap, buildTextKeymap } from './keymap';
 import { buildTextStoredMarks } from './storedMarks';
 import {
   selectionDecorationPlugin,
+  resolveTextHitAtScreenPoint,
   TEXT_POINTER_SELECTION_CAPTURE_META,
   type EditingNodeSnapshot,
+  type SelectionDecorationPluginContext,
 } from './selectionDecoration';
 import { yUndoBridge } from './yUndoBridge';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
@@ -46,6 +55,8 @@ export interface MountTextEditorOptions {
    * entry omits it and derives editor typography from its ordinary node data.
    */
   initialTextCreationDefaults?: TextCreationDefaults;
+  /** One-shot caret placement for a Text-tool click on existing text. */
+  entrySelection?: TextEditingEntrySelection;
   /** Node-level autoResize — drives PM's wrap mode (canvas-matching). */
   autoResize: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
   hostElement: HTMLElement;
@@ -331,24 +342,26 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
     };
   };
 
+  const selectionContext: SelectionDecorationPluginContext = {
+    getNode: getEditingNode,
+    // `nodeId` is needed to build the rotation-aware `screenToLocal`
+    // callback that inverts the host's CSS transform (the engine's world
+    // transform + viewport state give us the screen-space origin and
+    // rotation we need to undo). See `selectionDecoration.ts`.
+    getNodeId: () => nodeId,
+    subscribeNodeChanges: (listener) =>
+      subscribeEffectiveSceneNode(nodeId, listener),
+    // Read-back-first layout source. It returns render-core's glyph-complete
+    // snapshot when available, or `null` so the plugin uses in-thread
+    // `layoutTextDoc`. The first-frame race is
+    // covered without a missing caret.
+    getLayoutSnapshot: resolveLayoutSnapshotFromSource,
+  };
+
   const plugins: Plugin[] = [
     ySyncPlugin(fragment),
     ...(undoManager ? [yUndoBridge(undoManager)] : []),
-    selectionDecorationPlugin({
-      getNode: getEditingNode,
-      // `nodeId` is needed to build the rotation-aware `screenToLocal`
-      // callback that inverts the host's CSS transform (the engine's world
-      // transform + viewport state give us the screen-space origin and
-      // rotation we need to undo). See `selectionDecoration.ts`.
-      getNodeId: () => nodeId,
-      subscribeNodeChanges: (listener) =>
-        subscribeEffectiveSceneNode(nodeId, listener),
-      // Read-back-first layout source. It returns render-core's glyph-complete
-      // snapshot when available, or `null` so the plugin uses in-thread
-      // `layoutTextDoc`. The first-frame race is
-      // covered without a missing caret.
-      getLayoutSnapshot: resolveLayoutSnapshotFromSource,
-    }),
+    selectionDecorationPlugin(selectionContext),
     // Navigation keymap sits BEFORE `buildTextKeymap` (which trails in
     // `keymap(baseKeymap)`) so engine-driven ArrowUp/Down/Home/End win over
     // PM's DOM-driven defaults. PM tries plugins in array order; the first
@@ -542,7 +555,21 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
   // `buildSelectionRects` then renders as an empty-paragraph marker
   // instead of a caret).
   if (options.entrySource === 'user' && view.state.doc.textContent.length > 0) {
-    view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)));
+    const entryHit =
+      options.entrySelection?.kind === 'screen-point'
+        ? resolveTextHitAtScreenPoint(
+            view,
+            selectionContext,
+            options.entrySelection,
+          )
+        : null;
+    view.dispatch(
+      view.state.tr.setSelection(
+        options.entrySelection
+          ? TextSelection.create(view.state.doc, entryHit?.pmPos ?? 1)
+          : new AllSelection(view.state.doc),
+      ),
+    );
   }
 
   return {

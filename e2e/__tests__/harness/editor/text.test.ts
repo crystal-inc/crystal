@@ -1,19 +1,19 @@
-import assert from "node:assert/strict";
-import test from "node:test";
+import assert from 'node:assert/strict';
+import test from 'node:test';
 
-import { _setGlobal } from "@wdio/globals";
+import { _setGlobal } from '@wdio/globals';
 
-import { createTextEditor } from "../../../harness/editor/text.ts";
-import type { BoundsDragOptions } from "../../../harness/core/input/input.ts";
-import type { Keyboard } from "../../../harness/core/input/keyboard.ts";
+import { createTextEditor } from '../../../harness/editor/text.ts';
+import type { BoundsDragOptions } from '../../../harness/core/input/input.ts';
+import type { Keyboard } from '../../../harness/core/input/keyboard.ts';
 import {
   MACOS_MAC2_PROFILE,
   WEB_CHROMIUM_PROFILE,
-} from "../../../harness/core/runtime/automationProfile.ts";
+} from '../../../harness/core/runtime/automationProfile.ts';
 import {
   MACOS_TARGET,
   WEB_TARGET,
-} from "../../../harness/core/runtime/target.ts";
+} from '../../../harness/core/runtime/target.ts';
 
 function recordingKeyboard(): {
   readonly keyboard: Keyboard;
@@ -25,6 +25,9 @@ function recordingKeyboard(): {
     keyboard: {
       async press(chord) {
         calls.push(`press:${chord}`);
+      },
+      async pressSequence(chords, options) {
+        calls.push(`sequence:${chords.join('|')}@${options.intervalMs}`);
       },
       async type(text) {
         calls.push(`type:${text}`);
@@ -40,11 +43,11 @@ function textInput(keyboard: Keyboard) {
   };
 }
 
-test("active text access waits for the real editor before typing", async () => {
+test('active text access waits for the real editor before typing', async () => {
   let lookup = 0;
   const selectors: string[] = [];
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$(selector: string) {
         selectors.push(selector);
@@ -53,7 +56,7 @@ test("active text access waits for the real editor before typing", async () => {
           ? []
           : [
               {
-                elementId: "text-editor",
+                elementId: 'text-editor',
                 async isFocused() {
                   return true;
                 },
@@ -64,7 +67,7 @@ test("active text access waits for the real editor before typing", async () => {
         for (let attempt = 0; attempt < 3; attempt += 1) {
           if (await condition()) return true;
         }
-        throw new Error("fake timeout");
+        throw new Error('fake timeout');
       },
     },
     false,
@@ -77,25 +80,25 @@ test("active text access waits for the real editor before typing", async () => {
   );
 
   await text.waitForActive();
-  await text.type("Hello");
+  await text.type('Hello');
 
-  assert.deepEqual(calls, ["type:Hello"]);
+  assert.deepEqual(calls, ['type:Hello']);
   assert.deepEqual(selectors, [
-    "aria/Text editor",
-    "aria/Text editor",
-    "aria/Text editor",
+    'aria/Text editor',
+    'aria/Text editor',
+    'aria/Text editor',
   ]);
 });
 
-test("active text access waits for the editor to own keyboard focus", async () => {
+test('active text access waits for the editor to own keyboard focus', async () => {
   let focusReads = 0;
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$() {
         return [
           {
-            elementId: "text-editor",
+            elementId: 'text-editor',
             async isFocused() {
               focusReads += 1;
               return focusReads >= 2;
@@ -107,7 +110,7 @@ test("active text access waits for the editor to own keyboard focus", async () =
         for (let attempt = 0; attempt < 3; attempt += 1) {
           if (await condition()) return true;
         }
-        throw new Error("fake timeout");
+        throw new Error('fake timeout');
       },
     },
     false,
@@ -124,20 +127,20 @@ test("active text access waits for the editor to own keyboard focus", async () =
   assert.equal(focusReads, 2);
 });
 
-test("inactive text access retries until the editor is absent", async () => {
+test('inactive text access retries until the editor is absent', async () => {
   let lookups = 0;
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$() {
         lookups += 1;
-        return lookups === 1 ? [{ elementId: "text-editor" }] : [];
+        return lookups === 1 ? [{ elementId: 'text-editor' }] : [];
       },
       async waitUntil(condition: () => Promise<boolean>) {
         for (let attempt = 0; attempt < 3; attempt += 1) {
           if (await condition()) return true;
         }
-        throw new Error("fake timeout");
+        throw new Error('fake timeout');
       },
     },
     false,
@@ -154,15 +157,12 @@ test("inactive text access retries until the editor is absent", async () => {
   assert.equal(lookups, 2);
 });
 
-test("inactive text access hard-fails when duplicate editors are present", async () => {
+test('inactive text access hard-fails when duplicate editors are present', async () => {
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$() {
-        return [
-          { elementId: "text-editor-a" },
-          { elementId: "text-editor-b" },
-        ];
+        return [{ elementId: 'text-editor-a' }, { elementId: 'text-editor-b' }];
       },
       async waitUntil(condition: () => Promise<boolean>) {
         assert.equal(await condition(), true);
@@ -184,21 +184,21 @@ test("inactive text access hard-fails when duplicate editors are present", async
   );
 });
 
-test("inactive text access retries a retryable lookup error", async () => {
+test('inactive text access retries a retryable lookup error', async () => {
   let lookups = 0;
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$() {
         lookups += 1;
-        if (lookups === 1) throw new Error("stale element reference");
+        if (lookups === 1) throw new Error('stale element reference');
         return [];
       },
       async waitUntil(condition: () => Promise<boolean>) {
         for (let attempt = 0; attempt < 3; attempt += 1) {
           if (await condition()) return true;
         }
-        throw new Error("fake timeout");
+        throw new Error('fake timeout');
       },
     },
     false,
@@ -215,10 +215,10 @@ test("inactive text access retries a retryable lookup error", async () => {
   assert.equal(lookups, 2);
 });
 
-test("inactive text access propagates a non-retryable lookup error", async () => {
-  const failure = new Error("lookup transport failed");
+test('inactive text access propagates a non-retryable lookup error', async () => {
+  const failure = new Error('lookup transport failed');
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$() {
         throw failure;
@@ -243,12 +243,12 @@ test("inactive text access propagates a non-retryable lookup error", async () =>
   );
 });
 
-test("text typing rejects an empty payload before touching the driver", async () => {
+test('text typing rejects an empty payload before touching the driver', async () => {
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$() {
-        throw new Error("driver must not be touched");
+        throw new Error('driver must not be touched');
       },
     },
     false,
@@ -260,17 +260,32 @@ test("text typing rejects an empty payload before touching the driver", async ()
     textInput(keyboard),
   );
 
-  await assert.rejects(text.type(""), /non-empty/i);
+  await assert.rejects(text.type(''), /non-empty/i);
 });
 
-test("text cursor and range operations compile to deterministic keyboard movement", async () => {
+test('text cursor and range operations compile to deterministic keyboard movement', async () => {
   _setGlobal(
-    "browser",
+    'browser',
     {
-      async $$() {
+      async $$(selector: string) {
+        if (selector === 'aria/E2E text editing state') {
+          return [
+            {
+              async getAttribute(name: string) {
+                assert.equal(name, 'value');
+                return JSON.stringify({
+                  nodeId: 'text-1',
+                  cursorPos: 4,
+                  selectionStart: null,
+                  selectionEnd: null,
+                });
+              },
+            },
+          ];
+        }
         return [
           {
-            elementId: "text-editor",
+            elementId: 'text-editor',
             async isFocused() {
               return true;
             },
@@ -293,34 +308,75 @@ test("text cursor and range operations compile to deterministic keyboard movemen
 
   await text.placeCursor(3);
   await text.selectRange(3, 0);
-  await text.moveCursor("down", 2);
+  await text.moveCursor('down', 2);
   await text.selectAll();
   await text.deleteSelection();
 
   assert.deepEqual(calls, [
-    "press:Meta+a",
-    "press:ArrowLeft",
-    "press:ArrowRight",
-    "press:ArrowRight",
-    "press:ArrowRight",
-    "press:Meta+a",
-    "press:ArrowLeft",
-    "press:ArrowRight",
-    "press:ArrowRight",
-    "press:ArrowRight",
-    "press:Shift+ArrowLeft",
-    "press:Shift+ArrowLeft",
-    "press:Shift+ArrowLeft",
-    "press:ArrowDown",
-    "press:ArrowDown",
-    "press:Meta+a",
-    "press:Backspace",
+    'sequence:Meta+a|ArrowLeft|ArrowRight|ArrowRight|ArrowRight@24',
+    'sequence:Meta+a|ArrowLeft|ArrowRight|ArrowRight|ArrowRight@24',
+    'sequence:Shift+ArrowLeft|Shift+ArrowLeft|Shift+ArrowLeft@24',
+    'sequence:ArrowDown|ArrowDown@24',
+    'press:Meta+a',
+    'press:Backspace',
   ]);
+});
+
+test('text cursor placement waits for the authoritative editing state', async () => {
+  let stateReads = 0;
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        if (selector === 'aria/E2E text editing state') {
+          return [
+            {
+              async getAttribute(name: string) {
+                assert.equal(name, 'value');
+                stateReads += 1;
+                return JSON.stringify({
+                  nodeId: 'text-1',
+                  cursorPos: stateReads === 1 ? 3 : 4,
+                  selectionStart: null,
+                  selectionEnd: null,
+                });
+              },
+            },
+          ];
+        }
+        return [
+          {
+            elementId: 'text-editor',
+            async isFocused() {
+              return true;
+            },
+          },
+        ];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          if (await condition()) return true;
+        }
+        throw new Error('fake timeout');
+      },
+    },
+    false,
+  );
+  const { keyboard } = recordingKeyboard();
+  const text = createTextEditor(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    textInput(keyboard),
+  );
+
+  await text.placeCursor(3);
+
+  assert.equal(stateReads, 2);
 });
 
 test("text pointer selection uses the active editor's rendered bounds", async () => {
   const element = {
-    elementId: "text-editor",
+    elementId: 'text-editor',
     async isFocused() {
       return true;
     },
@@ -329,7 +385,7 @@ test("text pointer selection uses the active editor's rendered bounds", async ()
     },
   };
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$() {
         return [element];
@@ -361,12 +417,12 @@ test("text pointer selection uses the active editor's rendered bounds", async ()
   ]);
 });
 
-test("text cursor operations reject invalid counts before touching the driver", async () => {
+test('text cursor operations reject invalid counts before touching the driver', async () => {
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$() {
-        throw new Error("driver must not be touched");
+        throw new Error('driver must not be touched');
       },
     },
     false,
@@ -380,19 +436,19 @@ test("text cursor operations reject invalid counts before touching the driver", 
 
   await assert.rejects(text.placeCursor(-1), /non-negative integer/i);
   await assert.rejects(text.selectRange(0, 1.5), /non-negative integer/i);
-  await assert.rejects(text.moveCursor("left", 0), /positive integer/i);
+  await assert.rejects(text.moveCursor('left', 0), /positive integer/i);
 });
 
-test("Mac2 strips exactly one structural trailing newline from active editor values", async () => {
-  let value = "PASTED\n";
+test('Mac2 strips exactly one structural trailing newline from active editor values', async () => {
+  let value = 'PASTED\n';
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$() {
         return [
           {
             async getAttribute(name: string) {
-              assert.equal(name, "value");
+              assert.equal(name, 'value');
               return value;
             },
           },
@@ -412,7 +468,7 @@ test("Mac2 strips exactly one structural trailing newline from active editor val
     textInput(keyboard),
   );
 
-  assert.equal(await text.content(), "PASTED");
-  value = "PASTED\n\n";
-  assert.equal(await text.content(), "PASTED\n");
+  assert.equal(await text.content(), 'PASTED');
+  value = 'PASTED\n\n';
+  assert.equal(await text.content(), 'PASTED\n');
 });

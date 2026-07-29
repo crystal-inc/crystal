@@ -20,6 +20,7 @@ import {
   DEFAULT_CANVAS_PREFERENCES,
   useCanvasPreferencesStore,
 } from "@/features/editor/core/stores/canvasPreferences";
+import { getCanvasVisibleRect } from "@/features/editor/core/stores/canvasViewportSize";
 import { useEditingStore } from "@/features/editor/core/stores/editing";
 import { useFrameLockStore } from "@/features/editor/core/stores/frameLock";
 import { useRendererStatusStore } from "@/features/editor/core/stores/rendererStatus";
@@ -48,6 +49,7 @@ import {
   type RebuiltE2EScenario,
 } from "./scenarioWorkspace";
 import { clearE2EExternalClipboardPayload } from "./externalClipboardTransport";
+import { surfaceViewportForVisibleCanvas } from "./viewportCoordinates";
 
 const CANONICAL_SUBTOOLS = {
   move: "move",
@@ -137,7 +139,11 @@ async function resetTransientState(
   useAiModeStore.getState().setAiActive(false);
   useActivePageStore.getState().setActivePageId(rebuilt.activePageId);
   useViewportStore.getState().cancelAnimation();
-  useViewportStore.getState().setViewport(entry.viewport);
+  useViewportStore
+    .getState()
+    .setViewport(
+      surfaceViewportForVisibleCanvas(entry.viewport, getCanvasVisibleRect()),
+    );
   getCurrentLocalScene()?.clearAll();
   clearLocalPresence();
   setInternalClipboard([]);
@@ -289,15 +295,20 @@ function validateBaseline(
     editing.selectionStart !== null ||
     editing.selectionEnd !== null ||
     editing.lastEntrySource !== null ||
-    editing.pendingTextCreationDefaults !== null
+    editing.pendingTextCreationDefaults !== null ||
+    editing.pendingTextEntrySelection !== null
   ) {
     throw new Error("E2E reset left text editing state");
   }
   const viewport = useViewportStore.getState();
+  const expectedViewport = surfaceViewportForVisibleCanvas(
+    entry.viewport,
+    getCanvasVisibleRect(),
+  );
   if (
-    viewport.x !== entry.viewport.x ||
-    viewport.y !== entry.viewport.y ||
-    viewport.scale !== entry.viewport.scale
+    viewport.x !== expectedViewport.x ||
+    viewport.y !== expectedViewport.y ||
+    viewport.scale !== expectedViewport.scale
   ) {
     throw new Error("E2E reset left a non-canonical viewport");
   }

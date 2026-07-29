@@ -201,6 +201,37 @@ function buildScreenToLocal(
   };
 }
 
+export function resolveTextHitAtScreenPoint(
+  view: EditorView,
+  ctx: SelectionDecorationPluginContext,
+  point: Readonly<{ x: number; y: number }>,
+): Readonly<{ pmPos: number; layout: LayoutResult }> | null {
+  const node = ctx.getNode();
+  const nodeId = ctx.getNodeId();
+  const host = view.dom.parentElement;
+  if (node === null || nodeId === null || host === null) return null;
+
+  let screenToLocal: ScreenToLocal;
+  try {
+    screenToLocal = buildScreenToLocal(nodeId, host);
+  } catch {
+    return null;
+  }
+
+  const { text, transform } = node.components;
+  const layout = resolveEditingLayout(ctx, nodeId, text, transform);
+  return {
+    pmPos: screenPosToPMPos({
+      screenX: point.x,
+      screenY: point.y,
+      layout,
+      screenToLocal,
+      containerInlineSize: transform.width,
+    }),
+    layout,
+  };
+}
+
 const key = new PluginKey('glaze-selection-overlay');
 
 /**
@@ -278,25 +309,12 @@ export function selectionDecorationPlugin(
             return handled;
           }
 
-          let screenToLocal: ScreenToLocal;
-          try {
-            screenToLocal = buildScreenToLocal(nodeId, host);
-          } catch {
-            // Scene graph not yet bootstrapped, or node removed during a
-            // teardown race. Bail out — PM's defaults will run.
-            return false;
-          }
-
-          const { text, transform } = node.components;
-          const layout = resolveEditingLayout(ctx, nodeId, text, transform);
-
-          const anchor = screenPosToPMPos({
-            screenX: event.clientX,
-            screenY: event.clientY,
-            layout,
-            screenToLocal,
-            containerInlineSize: transform.width,
+          const hit = resolveTextHitAtScreenPoint(view, ctx, {
+            x: event.clientX,
+            y: event.clientY,
           });
+          if (hit === null) return false;
+          const anchor = hit.pmPos;
 
           view.dispatch(
             view.state.tr.setSelection(
@@ -406,30 +424,12 @@ function expandAndDispatch(
   expand: (opts: { pmPos: number; layout: LayoutResult }) => { from: number; to: number },
   capturePhase?: TextPointerSelectionCapturePhase,
 ): boolean {
-  const node = ctx.getNode();
-  const nodeId = ctx.getNodeId();
-  if (node === null || nodeId === null) return false;
-  const host = view.dom.parentElement;
-  if (host === null) return false;
-
-  let screenToLocal: ScreenToLocal;
-  try {
-    screenToLocal = buildScreenToLocal(nodeId, host);
-  } catch {
-    return false;
-  }
-
-  const { text, transform } = node.components;
-  const layout = resolveEditingLayout(ctx, nodeId, text, transform);
-
-  const pmPos = screenPosToPMPos({
-    screenX: event.clientX,
-    screenY: event.clientY,
-    layout,
-    screenToLocal,
-    containerInlineSize: transform.width,
+  const hit = resolveTextHitAtScreenPoint(view, ctx, {
+    x: event.clientX,
+    y: event.clientY,
   });
-  const range = expand({ pmPos, layout });
+  if (hit === null) return false;
+  const range = expand({ pmPos: hit.pmPos, layout: hit.layout });
   const transaction = view.state.tr.setSelection(
     TextSelection.create(view.state.doc, range.from, range.to),
   );

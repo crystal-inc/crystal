@@ -7,6 +7,7 @@ import { captureSelectionSnapshot } from '@/features/editor/core/workspace/captu
 import { atomicWithPreSelectionSnapshot } from '@/features/editor/core/workspace/atomicWithPreSelectionSnapshot';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import type { TextCreationDefaults } from '@repo/engine/nodes';
+import type { TextEditingEntrySelection } from '@repo/renderer';
 import { captureActiveTextCreationDefaults } from '@/features/editor/core/text-creation-defaults/captureCurrentTextCreationDefaults';
 
 /** Reset fields used by the live PM session — cursor + selection range. */
@@ -49,6 +50,11 @@ interface PendingTextCreationDefaults {
   readonly value: TextCreationDefaults;
 }
 
+interface PendingTextEntrySelection {
+  readonly nodeId: string;
+  readonly value: TextEditingEntrySelection;
+}
+
 // ---------------------------------------------------------------------------
 // Store
 // ---------------------------------------------------------------------------
@@ -74,6 +80,7 @@ interface EditingStoreState {
    */
   lastEntrySource: 'user' | 'yjs' | null;
   pendingTextCreationDefaults: PendingTextCreationDefaults | null;
+  pendingTextEntrySelection: PendingTextEntrySelection | null;
 
   /**
    * User-driven entry into text editing for `nodeId`. Sync-flips Zustand
@@ -88,10 +95,14 @@ interface EditingStoreState {
   enterEditing: (
     nodeId: string,
     initialTextCreationDefaults?: TextCreationDefaults,
+    entrySelection?: TextEditingEntrySelection,
   ) => void;
   consumeTextCreationDefaults: (
     nodeId: string,
   ) => TextCreationDefaults | undefined;
+  consumeTextEntrySelection: (
+    nodeId: string,
+  ) => TextEditingEntrySelection | undefined;
   /**
    * User-driven exit of text editing. Sync flips Zustand (so React unmounts
    * the PM EditorView and its observer detaches BEFORE we touch the Y.Doc
@@ -139,12 +150,16 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
   selectionEnd: null,
   lastEntrySource: null,
   pendingTextCreationDefaults: null,
+  pendingTextEntrySelection: null,
 
-  enterEditing: (nodeId, initialTextCreationDefaults) => {
+  enterEditing: (nodeId, initialTextCreationDefaults, entrySelection) => {
     const graph = useSceneStore.getState().graph;
     const doc = getCurrentDoc();
     const pendingTextCreationDefaults = initialTextCreationDefaults
       ? { nodeId, value: initialTextCreationDefaults }
+      : null;
+    const pendingTextEntrySelection = entrySelection
+      ? { nodeId, value: entrySelection }
       : null;
     // Bootstrap / disconnected edge case — no doc means no atomic-tracked
     // edit history available. Fall back to a plain Zustand flip so the
@@ -156,6 +171,7 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
         nodeId,
         lastEntrySource: 'user',
         pendingTextCreationDefaults,
+        pendingTextEntrySelection,
         ...CLEAR_CURSOR,
       });
       return;
@@ -166,6 +182,7 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
       nodeId,
       lastEntrySource: 'user',
       pendingTextCreationDefaults,
+      pendingTextEntrySelection,
       ...CLEAR_CURSOR,
     });
 
@@ -197,6 +214,13 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     return pending.value;
   },
 
+  consumeTextEntrySelection: (nodeId) => {
+    const pending = get().pendingTextEntrySelection;
+    if (!pending || pending.nodeId !== nodeId) return undefined;
+    set({ pendingTextEntrySelection: null });
+    return pending.value;
+  },
+
   exitEditing: () => {
     // Sample while the PM view, cursor/range, and original page graph are
     // still available. Exit is only a lifecycle boundary; resolution remains
@@ -212,6 +236,7 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
         nodeId: null,
         lastEntrySource: null,
         pendingTextCreationDefaults: null,
+        pendingTextEntrySelection: null,
         ...CLEAR_CURSOR,
       });
       return;
@@ -233,6 +258,7 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
       nodeId: null,
       lastEntrySource: null,
       pendingTextCreationDefaults: null,
+      pendingTextEntrySelection: null,
       ...CLEAR_CURSOR,
     });
 
@@ -261,6 +287,7 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
       nodeId: null,
       lastEntrySource: null,
       pendingTextCreationDefaults: null,
+      pendingTextEntrySelection: null,
       ...CLEAR_CURSOR,
     });
   },
@@ -295,6 +322,7 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
         nodeId: null,
         lastEntrySource: null,
         pendingTextCreationDefaults: null,
+        pendingTextEntrySelection: null,
         ...CLEAR_CURSOR,
       });
     } else {
@@ -305,6 +333,7 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
         nodeId,
         lastEntrySource: 'yjs',
         pendingTextCreationDefaults: null,
+        pendingTextEntrySelection: null,
         ...CLEAR_CURSOR,
       });
     }

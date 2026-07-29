@@ -16,6 +16,7 @@ describe('editing exit capture by entry source', () => {
       nodeId: null,
       lastEntrySource: null,
       pendingTextCreationDefaults: null,
+      pendingTextEntrySelection: null,
     });
   });
 

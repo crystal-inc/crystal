@@ -1,29 +1,32 @@
-import assert from "node:assert/strict";
-import test from "node:test";
+import assert from 'node:assert/strict';
+import test from 'node:test';
 
-import { _setGlobal } from "@wdio/globals";
+import { _setGlobal } from '@wdio/globals';
 
 import {
   MACOS_TARGET,
   WEB_TARGET,
-} from "../../../harness/core/runtime/target.ts";
+} from '../../../harness/core/runtime/target.ts';
 import {
   MACOS_MAC2_PROFILE,
   WEB_CHROMIUM_PROFILE,
-} from "../../../harness/core/runtime/automationProfile.ts";
+} from '../../../harness/core/runtime/automationProfile.ts';
 import {
   createPropertyControl,
   type PropertyControlInput,
-} from "../../../harness/editor/properties.ts";
+} from '../../../harness/editor/properties.ts';
 
 function recordingInput(calls: string[] = []): PropertyControlInput {
   return {
     async clickControl() {
-      calls.push("click");
+      calls.push('click');
     },
     keyboard: {
       async press(chord) {
         calls.push(`press:${chord}`);
+      },
+      async pressSequence(chords, options) {
+        calls.push(`sequence:${chords.join('|')}@${options.intervalMs}`);
       },
       async type(value) {
         calls.push(`type:${value}`);
@@ -32,17 +35,17 @@ function recordingInput(calls: string[] = []): PropertyControlInput {
   };
 }
 
-test("property reads the visible value through its accessible name", async () => {
+test('property reads the visible value through its accessible name', async () => {
   const selectors: string[] = [];
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$(selector: string) {
         selectors.push(selector);
         return [
           {
             async getValue() {
-              return "42";
+              return '42';
             },
           },
         ];
@@ -55,25 +58,25 @@ test("property reads the visible value through its accessible name", async () =>
     WEB_TARGET,
     WEB_CHROMIUM_PROFILE,
     recordingInput(),
-    "Opacity",
+    'Opacity',
   );
-  assert.equal(await opacity.value(), "42");
+  assert.equal(await opacity.value(), '42');
   // Validated once at creation, re-queried on every read.
-  assert.deepEqual(selectors, ["aria/Opacity", "aria/Opacity"]);
+  assert.deepEqual(selectors, ['aria/Opacity', 'aria/Opacity']);
 });
 
-test("Mac2 reads the DOM control value through the native page side-channel", async () => {
+test('Mac2 reads the DOM control value through the native page side-channel', async () => {
   const selectors: string[] = [];
   const names: string[] = [];
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$(selector: string) {
         selectors.push(selector);
         return [
           {
             async getValue() {
-              throw new Error("Mac2 AX value is not the DOM control value");
+              throw new Error('Mac2 AX value is not the DOM control value');
             },
           },
         ];
@@ -81,11 +84,11 @@ test("Mac2 reads the DOM control value through the native page side-channel", as
       async glazeReadAccessibleControlValue(name: string) {
         names.push(name);
         return {
-          status: "success",
+          status: 'success',
           protocolVersion: 1,
-          command: "read_accessible_control_value",
+          command: 'read_accessible_control_value',
           controlName: name,
-          value: "Inter",
+          value: 'Inter',
         };
       },
     },
@@ -96,37 +99,37 @@ test("Mac2 reads the DOM control value through the native page side-channel", as
     MACOS_TARGET,
     MACOS_MAC2_PROFILE,
     recordingInput(),
-    "Font family",
+    'Font family',
   );
 
-  assert.equal(await fontFamily.value(), "Inter");
+  assert.equal(await fontFamily.value(), 'Inter');
   assert.deepEqual(selectors, [
     "-ios predicate string:title == 'Font family'",
     "-ios predicate string:title == 'Font family'",
   ]);
-  assert.deepEqual(names, ["Font family", "Font family"]);
+  assert.deepEqual(names, ['Font family', 'Font family']);
 });
 
-test("property rejects an ambiguous accessible name", async () => {
+test('property rejects an ambiguous accessible name', async () => {
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$() {
         return [
           {
             async getTagName() {
-              return "input";
+              return 'input';
             },
             async getValue() {
-              return "1";
+              return '1';
             },
           },
           {
             async getTagName() {
-              return "button";
+              return 'button';
             },
             async getValue() {
-              return "2";
+              return '2';
             },
           },
         ];
@@ -140,35 +143,35 @@ test("property rejects an ambiguous accessible name", async () => {
       WEB_TARGET,
       WEB_CHROMIUM_PROFILE,
       recordingInput(),
-      "Opacity",
+      'Opacity',
     ),
     /Expected one property control "Opacity", found 2/,
   );
 });
 
-test("property ignores a same-named static label on web", async () => {
+test('property ignores a same-named static label on web', async () => {
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$() {
         return [
           {
             async getTagName() {
-              return "span";
+              return 'span';
             },
             async getAttribute() {
               return null;
             },
             async getValue() {
-              return "";
+              return '';
             },
           },
           {
             async getTagName() {
-              return "input";
+              return 'input';
             },
             async getValue() {
-              return "37";
+              return '37';
             },
           },
         ];
@@ -181,15 +184,15 @@ test("property ignores a same-named static label on web", async () => {
     WEB_TARGET,
     WEB_CHROMIUM_PROFILE,
     recordingInput(),
-    "Paragraph spacing",
+    'Paragraph spacing',
   );
 
-  assert.equal(await spacing.value(), "37");
+  assert.equal(await spacing.value(), '37');
 });
 
-test("property rejects an empty accessible name", async () => {
+test('property rejects an empty accessible name', async () => {
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$() {
         return [];
@@ -202,16 +205,16 @@ test("property rejects an empty accessible name", async () => {
       WEB_TARGET,
       WEB_CHROMIUM_PROFILE,
       recordingInput(),
-      "   ",
+      '   ',
     ),
     /Property accessible name cannot be empty/,
   );
 });
 
-test("waitForValue polls the visible value until it matches", async () => {
-  let current = "10";
+test('waitForValue polls the visible value until it matches', async () => {
+  let current = '10';
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$() {
         return [
@@ -224,7 +227,7 @@ test("waitForValue polls the visible value until it matches", async () => {
       },
       async waitUntil(condition: () => Promise<boolean>) {
         assert.equal(await condition(), false);
-        current = "20";
+        current = '20';
         assert.equal(await condition(), true);
         return true;
       },
@@ -236,20 +239,20 @@ test("waitForValue polls the visible value until it matches", async () => {
     WEB_TARGET,
     WEB_CHROMIUM_PROFILE,
     recordingInput(),
-    "Opacity",
+    'Opacity',
   );
-  await opacity.waitForValue("20");
+  await opacity.waitForValue('20');
 });
 
-test("setNumber edits the visible property through ordinary input actions", async () => {
+test('setNumber edits the visible property through ordinary input actions', async () => {
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$() {
         return [
           {
             async getValue() {
-              return "16";
+              return '16';
             },
           },
         ];
@@ -262,28 +265,23 @@ test("setNumber edits the visible property through ordinary input actions", asyn
     WEB_TARGET,
     WEB_CHROMIUM_PROFILE,
     recordingInput(calls),
-    "Size",
+    'Size',
   );
 
   await size.setNumber(30);
 
-  assert.deepEqual(calls, [
-    "click",
-    "press:Meta+a",
-    "type:30",
-    "press:Enter",
-  ]);
+  assert.deepEqual(calls, ['click', 'press:Meta+a', 'type:30', 'press:Enter']);
 });
 
-test("setValue preserves unit-bearing text through ordinary input actions", async () => {
+test('setValue preserves unit-bearing text through ordinary input actions', async () => {
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$() {
         return [
           {
             async getValue() {
-              return "Auto";
+              return 'Auto';
             },
           },
         ];
@@ -296,28 +294,28 @@ test("setValue preserves unit-bearing text through ordinary input actions", asyn
     WEB_TARGET,
     WEB_CHROMIUM_PROFILE,
     recordingInput(calls),
-    "Line height",
+    'Line height',
   );
 
-  await lineHeight.setValue("100%");
+  await lineHeight.setValue('100%');
 
   assert.deepEqual(calls, [
-    "click",
-    "press:Meta+a",
-    "type:100%",
-    "press:Enter",
+    'click',
+    'press:Meta+a',
+    'type:100%',
+    'press:Enter',
   ]);
 });
 
-test("click activates a button-like property without keyboard editing", async () => {
+test('click activates a button-like property without keyboard editing', async () => {
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$() {
         return [
           {
             async getValue() {
-              return "not-selected";
+              return 'not-selected';
             },
           },
         ];
@@ -330,23 +328,23 @@ test("click activates a button-like property without keyboard editing", async ()
     WEB_TARGET,
     WEB_CHROMIUM_PROFILE,
     recordingInput(calls),
-    "Horizontal alignment: center",
+    'Horizontal alignment: center',
   );
 
   await alignment.click();
 
-  assert.deepEqual(calls, ["click"]);
+  assert.deepEqual(calls, ['click']);
 });
 
-test("setNumber rejects non-finite values before activating the control", async () => {
+test('setNumber rejects non-finite values before activating the control', async () => {
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$() {
         return [
           {
             async getValue() {
-              return "16";
+              return '16';
             },
           },
         ];
@@ -359,7 +357,7 @@ test("setNumber rejects non-finite values before activating the control", async 
     WEB_TARGET,
     WEB_CHROMIUM_PROFILE,
     recordingInput(calls),
-    "Size",
+    'Size',
   );
 
   await assert.rejects(size.setNumber(Number.NaN), /finite/i);

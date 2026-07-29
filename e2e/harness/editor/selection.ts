@@ -12,7 +12,7 @@ import {
   waitUntilValue,
   type WaitObservation,
 } from "../core/wait.ts";
-import { resolveCanvasRoot } from "./canvas.ts";
+import { findCanvasRoot } from "./canvas.ts";
 
 /**
  * How the product's accessibility mirror marks a selected scene node.
@@ -49,7 +49,7 @@ async function observeSelectedNames(
   let root: WebdriverIO.Element;
   let marked: readonly WebdriverIO.Element[];
   try {
-    root = await resolveCanvasRoot(target, automationProfile);
+    root = await findCanvasRoot(target, automationProfile);
     marked = await findAllElements(
       root,
       selectorForSelectedMarker(target, automationProfile),

@@ -149,6 +149,7 @@ beforeEach(() => {
     selectionEnd: null,
     lastEntrySource: null,
     pendingTextCreationDefaults: null,
+    pendingTextEntrySelection: null,
   });
   useSceneStore.setState({ graph: null } as never);
   // jsdom does not implement document.elementFromPoint, which PM's mousedown
@@ -189,6 +190,15 @@ describe('EditorMount — initial selection', () => {
     expect(editable.style.fontWeight).toBe('400');
     expect(editable.style.lineHeight).toBe('1.2');
     expect(editable.style.letterSpacing).toBe('0em');
+  });
+
+  it('anchors the metric-faithful editor overlay to the viewport', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedTextNode(doc);
+    useEditingStore.getState().enterEditing(nodeId);
+    const editable = await findProseMirror();
+
+    expect(editable.parentElement?.style.position).toBe('fixed');
   });
 
   it('mounts a newly created text editor from its one-shot creation snapshot', async () => {
@@ -238,8 +248,8 @@ describe('EditorMount — initial selection', () => {
     ).toBeNull();
   });
 
-  // Standard text-tool entry: double-click to edit selects the whole content so the next
-  // keystroke replaces it. Asserting the selection is non-collapsed and
+  // Ordinary user entry, such as a move-tool double-click, selects the whole content so
+  // the next keystroke replaces it. Asserting the selection is non-collapsed and
   // spans the entire document covers both the "replace on type" and "Cmd+A
   // not needed" UX expectations.
   it('select-all on mount when text exists → selection covers the whole doc', async () => {
@@ -253,6 +263,32 @@ describe('EditorMount — initial selection', () => {
     expect(from).toBe(0);
     expect(to).toBe(view.state.doc.content.size);
     expect(view.state.selection.empty).toBe(false);
+  });
+
+  it('Text-tool entry at a screen point mounts a collapsed caret at that point', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedTextNode(doc, 'hello');
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 200,
+      height: 50,
+      right: 200,
+      bottom: 50,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    useEditingStore.getState().enterEditing(
+      nodeId,
+      undefined,
+      { kind: 'screen-point', x: 190, y: 5 },
+    );
+    await findProseMirror();
+
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    expect(view.state.selection.empty).toBe(true);
+    expect(view.state.selection.from).toBe(6);
   });
 
   it('empty doc on mount → collapsed selection (no AllSelection over nothing)', async () => {
