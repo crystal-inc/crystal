@@ -53,6 +53,36 @@ pnpm lint
 
 Focused endpoint commands are available through their own manifests; for example `pnpm --filter native build:macos` and `pnpm --filter web test`.
 
+### Private submodules
+
+Two workspaces live in separate private repositories, mounted as git submodules under `.private/` and exposed at their normal workspace paths by tracked symlinks. `scripts/links.manifest.sh` is the single source of truth for those links; `scripts/ensure-links.sh` creates and repairs them.
+
+| Workspace path | Private repository | Submodule path |
+| --- | --- | --- |
+| `apps/server` | `glaze-design/glaze-server` | `.private/glaze-server` |
+| `packages/ai` | `glaze-design/glaze-ai` | `.private/glaze-ai` |
+
+With access, `pnpm setup:submodules --bootstrap` initializes both, and every command works unchanged through the symlink: `pnpm --filter server test`, `pnpm server:dev`, `pnpm --filter @repo/ai test`.
+
+Without access, the submodule stays an empty gitlink stub, and **the effect is wider than that one workspace**. `scripts/ensure-links.sh` names every uninitialized submodule on stderr and then exits non-zero, and `apps/web` wires it as `predev`, `prebuild`, `pretest` and `precheck-types`. So a missing `glaze-server` alone makes `pnpm --filter web dev`, `build`, `test` and `check-types` fail at their `pre*` step, before the underlying command runs. `pnpm install` is no way around it: its `postinstall` runs `pnpm setup:submodules`, which aborts when a submodule cannot be cloned, and that failure is swallowed only when `packages/ai` is unavailable too — so someone with access to neither private repo can still install, while someone with `glaze-ai` but not `glaze-server` cannot. There is no supported flag to skip the guard: initialize the submodules, or expect those commands to fail.
+
+Editing a file under one of these paths writes into the private repository, so it is a two-repo change — but **only the first commit is yours to make**:
+
+1. Commit and push inside the submodule (see `sub_git` below).
+2. Leave the pointer alone. `.githooks/pre-commit` silently unstages any staged submodule pointer and prints what it dropped; if the pointer was the only staged change it aborts with `nothing else was staged — aborting`, so a lone `git add .private/glaze-server && git commit` cannot succeed. That is the guard working, not your submodule commit being lost.
+3. The pointer bump arrives on its own. Pushing the private repo's `main` dispatches to `.github/workflows/bump-server-submodule.yml` (or `bump-ai-submodule.yml`), which advances the pointer on a `submodule-bump/…` branch and opens a PR for you to merge.
+
+`BUMP_SUBMODULE=1 git commit …` is the deliberate override when a pointer must be committed by hand.
+
+Run git inside a submodule through the `sub_git` helper, which strips git's exported `GIT_DIR` and friends so a hook context cannot make git operate on the superproject by mistake:
+
+```bash
+source scripts/sub-git.sh
+sub_git .private/glaze-server status
+```
+
+The hooks in `.githooks/` (`post-checkout`, `post-merge`, `post-rewrite`) restore the symlinks on every such event, and when a git event moves a recorded pointer **between two refs** they re-run `setup-submodules.sh --update`, re-run `pnpm sync:rules`, and warn if that submodule's `pnpm-lock.yaml` moved. They never fail the checkout, and `setup-submodules.sh` refuses to detach a submodule that has local work (`NOT updating (refusing to detach)`). They do **not** detect drift on their own: a submodule left on stale contents with no git event triggers nothing, so run `pnpm setup:submodules --update` when in doubt.
+
 ## Key packages
 
 | Package | Responsibility |
