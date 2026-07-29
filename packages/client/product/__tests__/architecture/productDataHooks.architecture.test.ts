@@ -15,8 +15,9 @@ const WORKSPACE_CATALOG_ROOT = join(
   'features',
   'workspace-catalog',
 );
-const TRANSITIONAL_QUERY_KEY_CONSUMERS = new Set([
-  join(WORKSPACE_CATALOG_ROOT, 'context', 'WorkspaceCatalogProvider.tsx'),
+const TANSTACK_TECHNICAL_EXCEPTIONS = new Set([
+  join(SOURCE_ROOT, 'shared', 'api', 'ApiProvider.tsx'),
+  join(SOURCE_ROOT, 'shared', 'api', 'queryClient.ts'),
 ]);
 
 interface SourceTestViolation {
@@ -130,12 +131,20 @@ function editorQueryOwnershipViolations(): readonly string[] {
     const importsQueryKeys = bindings.some(
       ({ imported }) => imported === 'workspaceCatalogQueryKeys',
     );
+    const importsWorkspaceCatalogNamespace = bindings.some(
+      ({ imported, specifier }) =>
+        imported === '*' && specifier === '@/features/workspace-catalog',
+    );
     const allowedQueryKeyConsumer =
       sourceFile === join(WORKSPACE_CATALOG_ROOT, 'index.ts') ||
-      sourceFile.startsWith(join(WORKSPACE_CATALOG_ROOT, 'queries') + '/') ||
-      TRANSITIONAL_QUERY_KEY_CONSUMERS.has(sourceFile);
+      sourceFile.startsWith(join(WORKSPACE_CATALOG_ROOT, 'queries') + '/');
     if (importsQueryKeys && !allowedQueryKeyConsumer) {
       violations.push(`${fromSourceRoot} imports workspaceCatalogQueryKeys`);
+    }
+    if (importsWorkspaceCatalogNamespace && !allowedQueryKeyConsumer) {
+      violations.push(
+        `${fromSourceRoot} namespace-imports the workspace catalog`,
+      );
     }
 
     return violations;
@@ -147,6 +156,118 @@ function misplacedQueryKeyFiles(): readonly string[] {
     .filter((sourceFile) => basename(sourceFile) === 'queryKeys.ts')
     .filter((sourceFile) => basename(dirname(sourceFile)) !== 'queries')
     .map((sourceFile) => relative(SOURCE_ROOT, sourceFile));
+}
+
+function isInside(directory: string, sourceFile: string): boolean {
+  return sourceFile === directory || sourceFile.startsWith(directory + '/');
+}
+
+function workspaceCatalogDeepImportViolation(
+  sourceFile: string,
+  specifier: string,
+): string | null {
+  if (
+    isInside(WORKSPACE_CATALOG_ROOT, sourceFile) ||
+    !specifier.startsWith('@/features/workspace-catalog/')
+  ) {
+    return null;
+  }
+  return `${relative(SOURCE_ROOT, sourceFile)} imports ${specifier}`;
+}
+
+function workspaceCatalogBoundaryViolations(): readonly string[] {
+  const violations = typeScriptSources(SOURCE_ROOT).flatMap((sourceFile) => {
+    const fromSourceRoot = relative(SOURCE_ROOT, sourceFile);
+    const bindings = importedBindings(sourceFile);
+    const sourceViolations: string[] = [];
+    const ownsTanStack =
+      isInside(join(WORKSPACE_CATALOG_ROOT, 'queries'), sourceFile) ||
+      isInside(join(WORKSPACE_CATALOG_ROOT, 'mutations'), sourceFile);
+
+    if (
+      isInside(WORKSPACE_CATALOG_ROOT, sourceFile) &&
+      bindings.some(({ specifier }) => specifier === '@tanstack/react-query') &&
+      !ownsTanStack
+    ) {
+      sourceViolations.push(`${fromSourceRoot} imports @tanstack/react-query`);
+    }
+
+    for (const { specifier } of bindings) {
+      const violation = workspaceCatalogDeepImportViolation(
+        sourceFile,
+        specifier,
+      );
+      if (violation) sourceViolations.push(violation);
+    }
+
+    return sourceViolations;
+  });
+
+  const aggregateHook = join(
+    WORKSPACE_CATALOG_ROOT,
+    'mutations',
+    'useWorkspaceMutations.ts',
+  );
+  if (existsSync(aggregateHook)) {
+    violations.push(
+      `${relative(SOURCE_ROOT, aggregateHook)} is an aggregate mutation hook`,
+    );
+  }
+
+  return violations.sort();
+}
+
+function featureDataBoundaryViolations(featureName: string): readonly string[] {
+  const featureRoot = join(SOURCE_ROOT, 'features', featureName);
+
+  return typeScriptSources(SOURCE_ROOT)
+    .flatMap((sourceFile) => {
+      const fromSourceRoot = relative(SOURCE_ROOT, sourceFile);
+      const bindings = importedBindings(sourceFile);
+      const violations: string[] = [];
+
+      if (
+        isInside(featureRoot, sourceFile) &&
+        bindings.some(
+          ({ specifier }) => specifier === '@tanstack/react-query',
+        ) &&
+        !isInside(join(featureRoot, 'mutations'), sourceFile) &&
+        !isInside(join(featureRoot, 'queries'), sourceFile)
+      ) {
+        violations.push(`${fromSourceRoot} imports @tanstack/react-query`);
+      }
+
+      if (!isInside(featureRoot, sourceFile)) {
+        for (const { specifier } of bindings) {
+          if (specifier.startsWith(`@/features/${featureName}/`)) {
+            violations.push(`${fromSourceRoot} imports ${specifier}`);
+          }
+        }
+      }
+
+      return violations;
+    })
+    .sort();
+}
+
+function tanStackLocationViolations(): readonly string[] {
+  return typeScriptSources(SOURCE_ROOT)
+    .filter((sourceFile) =>
+      importedBindings(sourceFile).some(
+        ({ specifier }) => specifier === '@tanstack/react-query',
+      ),
+    )
+    .filter(
+      (sourceFile) =>
+        !sourceFile.includes('/queries/') &&
+        !sourceFile.includes('/mutations/') &&
+        !TANSTACK_TECHNICAL_EXCEPTIONS.has(sourceFile),
+    )
+    .map(
+      (sourceFile) =>
+        `${relative(SOURCE_ROOT, sourceFile)} imports @tanstack/react-query`,
+    )
+    .sort();
 }
 
 describe('product test ownership architecture', () => {
@@ -178,5 +299,32 @@ describe('product data hook ownership architecture', () => {
   it('keeps feature queries and workspace catalog keys in their owned query boundary', () => {
     expect(editorQueryOwnershipViolations()).toEqual([]);
     expect(misplacedQueryKeyFiles()).toEqual([]);
+  });
+
+  it('keeps workspace catalog TanStack access and public imports at their owned boundaries', () => {
+    expect(workspaceCatalogBoundaryViolations()).toEqual([]);
+  });
+
+  it('reports both source and target for a cross-feature catalog deep import', () => {
+    expect(
+      workspaceCatalogDeepImportViolation(
+        join(SOURCE_ROOT, 'features', 'editor', 'consumer.ts'),
+        '@/features/workspace-catalog/queries/useCurrentTeam',
+      ),
+    ).toBe(
+      'features/editor/consumer.ts imports ' +
+        '@/features/workspace-catalog/queries/useCurrentTeam',
+    );
+  });
+
+  it.each(['figma-import', 'web-import'])(
+    'keeps %s TanStack access and external imports at its public boundary',
+    (featureName) => {
+      expect(featureDataBoundaryViolations(featureName)).toEqual([]);
+    },
+  );
+
+  it('keeps direct TanStack imports in data-hook folders or exact technical boundaries', () => {
+    expect(tanStackLocationViolations()).toEqual([]);
   });
 });

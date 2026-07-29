@@ -26,8 +26,8 @@ import {
   WorkspaceCatalogProvider,
   useCurrentTeam,
   useProjects,
+  useRenameWorkspaceMutation,
   useWorkspaceCollection,
-  useWorkspaceMutations,
   workspaceCatalogQueryKeys,
 } from '@/features/workspace-catalog';
 
@@ -363,29 +363,24 @@ describe('workspace catalog hooks', () => {
       const currentTeam = useCurrentTeam();
       const projects = useProjects(teamId);
       const collection = useWorkspaceCollection(query);
-      const mutations = useWorkspaceMutations();
+      const renameWorkspace = useRenameWorkspaceMutation();
       if (currentTeam.isPending || projects.isPending || collection.isPending) {
         return <p role='status'>Loading catalog</p>;
       }
       return (
         <>
           <p>{`${currentTeam.data.name}/${projects.data[0]?.name}/${collection.data[0]?.name}`}</p>
-          {mutations.createWorkspace.isSuccess && (
-            <p role='status'>Workspace created</p>
-          )}
+          {renameWorkspace.isSuccess && <p role='status'>Workspace renamed</p>}
           <button
             type='button'
             onClick={() =>
-              mutations.createWorkspace.mutate({
-                id: 'workspace-2' as WorkspaceId,
+              renameWorkspace.mutate({
+                id: workspaceId,
                 name: 'Details',
-                location: { kind: 'project', teamId, projectId },
-                actorId: userId,
-                at: 3,
               })
             }
           >
-            Create workspace
+            Rename workspace
           </button>
         </>
       );
@@ -396,10 +391,10 @@ describe('workspace catalog hooks', () => {
 
     await userEvent
       .setup()
-      .click(screen.getByRole('button', { name: 'Create workspace' }));
+      .click(screen.getByRole('button', { name: 'Rename workspace' }));
 
-    expect(await screen.findByText('Workspace created')).not.toBeNull();
-    expect(fake.catalog.createWorkspace).toHaveBeenCalledOnce();
+    expect(await screen.findByText('Workspace renamed')).not.toBeNull();
+    expect(fake.catalog.renameWorkspace).toHaveBeenCalledOnce();
     expect(fake.catalog.getCurrentTeam).toHaveBeenCalledTimes(2);
     expect(fake.catalog.listProjects).toHaveBeenCalledTimes(2);
     expect(fake.catalog.listWorkspaces).toHaveBeenCalledTimes(2);
@@ -420,24 +415,22 @@ describe('workspace catalog hooks', () => {
       const currentTeam = useCurrentTeam();
       const projects = useProjects(teamId);
       const collection = useWorkspaceCollection(query);
-      const mutations = useWorkspaceMutations();
+      const renameWorkspace = useRenameWorkspaceMutation();
       if (currentTeam.isPending || projects.isPending || collection.isPending) {
         return <p role='status'>Loading catalog</p>;
       }
       return (
         <>
           <p>{`${currentTeam.data.name}/${projects.data[0]?.name}/${collection.data[0]?.name}`}</p>
-          {mutations.renameWorkspace.isError && (
-            <p role='alert'>{mutations.renameWorkspace.error.message}</p>
+          {renameWorkspace.isError && (
+            <p role='alert'>{renameWorkspace.error.message}</p>
           )}
           <button
             type='button'
             onClick={() =>
-              mutations.renameWorkspace.mutate({
+              renameWorkspace.mutate({
                 id: workspaceId,
                 name: 'Changed',
-                actorId: userId,
-                at: 3,
               })
             }
           >

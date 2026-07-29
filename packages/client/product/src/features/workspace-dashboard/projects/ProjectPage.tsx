@@ -1,5 +1,4 @@
 import type { MouseEvent, ReactNode } from 'react';
-import { useMutation } from '@tanstack/react-query';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Plus } from '@repo/ui-kit/icons';
 import type {
@@ -10,10 +9,9 @@ import type {
 } from '@repo/workspace';
 import { ImportFigButton } from '@/features/figma-import';
 import {
-  createWorkspace,
+  useCreateWorkspaceMutation,
   useCurrentTeam,
   useProjects,
-  useWorkspaceCatalog,
   useWorkspaceCollection,
 } from '@/features/workspace-catalog';
 import { ImportFromWebButton } from '@/features/web-import';
@@ -118,7 +116,6 @@ function ProjectWorkspaces({
   project: Project;
   teamId: TeamId;
 }) {
-  const { catalog, mutationOptions } = useWorkspaceCatalog();
   const { navigate } = useNavigation();
   const location: WorkspaceLocation = {
     kind: 'project',
@@ -130,10 +127,7 @@ function ProjectWorkspaces({
     teamId,
     projectId: project.id,
   });
-  const createMutation = useMutation({
-    ...mutationOptions,
-    mutationFn: () => createWorkspace({ catalog, location }),
-  });
+  const createMutation = useCreateWorkspaceMutation(location);
   const openEditor = (workspaceId: string) =>
     navigate({ screen: 'editor', workspaceId });
   const handleCreate = () => {

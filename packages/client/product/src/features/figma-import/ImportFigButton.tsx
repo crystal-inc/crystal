@@ -1,12 +1,11 @@
 import { useRef, useState, type ChangeEvent, type ReactNode } from 'react';
-import { useMutation } from '@tanstack/react-query';
 import { useMountEffect } from '@repo/shared/react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { FileUp } from '@repo/ui-kit/icons';
 import type { WorkspaceLocation } from '@repo/workspace';
-import { useWorkspaceCatalog } from '@/features/workspace-catalog';
 import { ImportWarningsSummary } from '@/shared/components/ImportWarningsSummary';
-import { importFigFile, type FigmaImportResult } from './importFigFile';
+import type { FigmaImportResult } from './importFigFile';
+import { useImportFigFileMutation } from './mutations/useImportFigFileMutation';
 
 interface ImportFigButtonProps {
   onImported: (workspaceId: string) => void;
@@ -19,17 +18,13 @@ export function ImportFigButton({
   location,
   children = 'Import .fig',
 }: ImportFigButtonProps) {
-  const { catalog, mutationOptions } = useWorkspaceCatalog();
   const [pending, setPending] = useState<FigmaImportResult | null>(null);
   const pendingRef = useRef<FigmaImportResult | null>(null);
   const mountedRef = useRef(true);
   const importGenerationRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const importMutation = useMutation({
-    ...mutationOptions,
-    mutationFn: (file: File) => importFigFile(file, { catalog, location }),
-  });
+  const importMutation = useImportFigFileMutation(location);
 
   useMountEffect(() => {
     mountedRef.current = true;

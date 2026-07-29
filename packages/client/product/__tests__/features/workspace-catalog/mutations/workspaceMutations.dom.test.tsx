@@ -1,0 +1,267 @@
+import type { ReactNode } from 'react';
+import {
+  QueryClient,
+  QueryClientProvider,
+  onlineManager,
+} from '@tanstack/react-query';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type {
+  Project,
+  ProjectId,
+  WorkspaceId,
+  WorkspaceLocation,
+} from '@repo/workspace';
+import {
+  WorkspaceCatalogContext,
+  type WorkspaceCatalogContextValue,
+  useCreateProjectMutation,
+  useCreateWorkspaceMutation,
+  useMoveWorkspaceMutation,
+  useRenameWorkspaceMutation,
+  useTrashWorkspaceMutation,
+} from '@/features/workspace-catalog';
+import {
+  createFakeWorkspaceCatalog,
+  fakeTeamId,
+  fakeUserId,
+} from '../fakeCatalog';
+
+const queryClients = new Set<QueryClient>();
+
+function catalogHarness(value: WorkspaceCatalogContextValue) {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: 3, retryDelay: 0 },
+    },
+  });
+  queryClients.add(queryClient);
+
+  return {
+    queryClient,
+    wrapper({ children }: { children: ReactNode }) {
+      return (
+        <QueryClientProvider client={queryClient}>
+          <WorkspaceCatalogContext value={value}>
+            {children}
+          </WorkspaceCatalogContext>
+        </QueryClientProvider>
+      );
+    },
+  };
+}
+
+function contextValue(
+  catalog: WorkspaceCatalogContextValue['catalog'],
+): WorkspaceCatalogContextValue {
+  return {
+    catalog,
+    identity: { userId: fakeUserId },
+    queryOptions: {
+      networkMode: 'always',
+      staleTime: Infinity,
+      refetchOnWindowFocus: false,
+      retry: false,
+    },
+    mutationOptions: { networkMode: 'always', retry: false },
+  };
+}
+
+function expectLatestMutationPolicy(queryClient: QueryClient) {
+  const mutation = queryClient.getMutationCache().getAll().at(-1);
+  expect(mutation?.options.networkMode).toBe('always');
+  expect(mutation?.options.retry).toBe(false);
+}
+
+afterEach(() => {
+  cleanup();
+  for (const queryClient of queryClients) queryClient.clear();
+  queryClients.clear();
+  onlineManager.setOnline(true);
+  vi.restoreAllMocks();
+});
+
+describe('workspace catalog mutation hooks', () => {
+  it('creates a trimmed project and returns the canonical catalog id', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    const canonicalId = 'canonical-project' as ProjectId;
+    vi.spyOn(Date, 'now').mockReturnValue(42);
+    vi.mocked(fake.catalog.createProject).mockImplementation(async (input) => {
+      const project: Project = {
+        ...input,
+        id: canonicalId,
+        sortKey: 'a',
+        createdBy: input.actorId,
+        updatedBy: input.actorId,
+        createdAt: input.at,
+        updatedAt: input.at,
+        trashedAt: null,
+      };
+      return project;
+    });
+    const harness = catalogHarness(contextValue(fake.catalog));
+    const { result } = renderHook(() => useCreateProjectMutation(), {
+      wrapper: harness.wrapper,
+    });
+
+    let createdId: ProjectId | undefined;
+    await act(async () => {
+      createdId = await result.current.mutateAsync('  Website  ');
+    });
+
+    expect(createdId).toBe(canonicalId);
+    expect(fake.catalog.createProject).toHaveBeenCalledWith({
+      id: expect.any(String),
+      teamId: fakeTeamId,
+      name: 'Website',
+      actorId: fakeUserId,
+      at: 42,
+    });
+    expectLatestMutationPolicy(harness.queryClient);
+  });
+
+  it.each([
+    {
+      label: 'Draft',
+      location: undefined,
+      expectedLocation: {
+        kind: 'draft',
+        teamId: fakeTeamId,
+        ownerId: fakeUserId,
+      } satisfies WorkspaceLocation,
+    },
+    {
+      label: 'Project',
+      location: {
+        kind: 'project',
+        teamId: fakeTeamId,
+        projectId: 'project-1' as ProjectId,
+      } satisfies WorkspaceLocation,
+      expectedLocation: {
+        kind: 'project',
+        teamId: fakeTeamId,
+        projectId: 'project-1' as ProjectId,
+      } satisfies WorkspaceLocation,
+    },
+  ])(
+    'creates a workspace in the exact $label location',
+    async ({ location, expectedLocation }) => {
+      const fake = createFakeWorkspaceCatalog();
+      vi.spyOn(Date, 'now').mockReturnValue(43);
+      const harness = catalogHarness(contextValue(fake.catalog));
+      const { result } = renderHook(
+        () => useCreateWorkspaceMutation(location),
+        { wrapper: harness.wrapper },
+      );
+
+      await act(async () => {
+        await result.current.mutateAsync();
+      });
+
+      expect(fake.catalog.createWorkspace).toHaveBeenCalledWith({
+        id: expect.any(String),
+        name: 'Untitled',
+        location: expectedLocation,
+        actorId: fakeUserId,
+        at: 43,
+      });
+      expectLatestMutationPolicy(harness.queryClient);
+    },
+  );
+
+  it('adds the current actor and time when renaming a workspace', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    const id = 'workspace-1' as WorkspaceId;
+    vi.spyOn(Date, 'now').mockReturnValue(44);
+    const harness = catalogHarness(contextValue(fake.catalog));
+    const { result } = renderHook(() => useRenameWorkspaceMutation(), {
+      wrapper: harness.wrapper,
+    });
+
+    await act(async () => {
+      await result.current.mutateAsync({ id, name: 'New name' });
+    });
+
+    expect(fake.catalog.renameWorkspace).toHaveBeenCalledWith({
+      id,
+      name: 'New name',
+      actorId: fakeUserId,
+      at: 44,
+    });
+    expectLatestMutationPolicy(harness.queryClient);
+  });
+
+  it('adds the current actor and time when moving a workspace', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    const id = 'workspace-1' as WorkspaceId;
+    const location: WorkspaceLocation = {
+      kind: 'project',
+      teamId: fakeTeamId,
+      projectId: 'project-1' as ProjectId,
+    };
+    vi.spyOn(Date, 'now').mockReturnValue(45);
+    const harness = catalogHarness(contextValue(fake.catalog));
+    const { result } = renderHook(() => useMoveWorkspaceMutation(), {
+      wrapper: harness.wrapper,
+    });
+
+    await act(async () => {
+      await result.current.mutateAsync({ id, location });
+    });
+
+    expect(fake.catalog.moveWorkspace).toHaveBeenCalledWith({
+      id,
+      location,
+      actorId: fakeUserId,
+      at: 45,
+    });
+    expectLatestMutationPolicy(harness.queryClient);
+  });
+
+  it('passes the exact workspace, current actor, and time when trashing', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    const id = 'workspace-1' as WorkspaceId;
+    vi.spyOn(Date, 'now').mockReturnValue(46);
+    const harness = catalogHarness(contextValue(fake.catalog));
+    const { result } = renderHook(() => useTrashWorkspaceMutation(), {
+      wrapper: harness.wrapper,
+    });
+
+    await act(async () => {
+      await result.current.mutateAsync(id);
+    });
+
+    expect(fake.catalog.trashWorkspace).toHaveBeenCalledWith(
+      id,
+      fakeUserId,
+      46,
+    );
+    expectLatestMutationPolicy(harness.queryClient);
+  });
+
+  it('runs with the injected local policy without retrying failures', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    const id = 'workspace-1' as WorkspaceId;
+    vi.mocked(fake.catalog.renameWorkspace).mockRejectedValue(
+      new Error('rename failed'),
+    );
+    onlineManager.setOnline(false);
+    const harness = catalogHarness(contextValue(fake.catalog));
+    const { result } = renderHook(() => useRenameWorkspaceMutation(), {
+      wrapper: harness.wrapper,
+    });
+
+    await expect(
+      act(async () =>
+        result.current.mutateAsync({
+          id,
+          name: 'Changed',
+        }),
+      ),
+    ).rejects.toThrow('rename failed');
+
+    expect(fake.catalog.renameWorkspace).toHaveBeenCalledOnce();
+    expectLatestMutationPolicy(harness.queryClient);
+  });
+});

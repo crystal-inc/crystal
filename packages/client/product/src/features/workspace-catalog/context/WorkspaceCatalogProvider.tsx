@@ -1,9 +1,8 @@
 import { useState, type ReactNode } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { useMountEffect } from '@repo/shared/react';
 import type { LocalIdentity, WorkspaceCatalog } from '@repo/workspace';
 import type { WorkspaceCatalogService } from '@/composition';
-import { workspaceCatalogQueryKeys } from '../queries/queryKeys';
+import { useWorkspaceCatalogInvalidation } from '../queries/useWorkspaceCatalogInvalidation';
 import {
   WorkspaceCatalogContext,
   type WorkspaceCatalogContextValue,
@@ -45,13 +44,11 @@ function ReadyWorkspaceCatalogProvider({
   catalog: WorkspaceCatalog;
   identity: LocalIdentity;
 }) {
-  const queryClient = useQueryClient();
+  const invalidateCatalogQueries = useWorkspaceCatalogInvalidation();
 
   useMountEffect(() =>
     catalog.subscribe(() => {
-      void queryClient.invalidateQueries({
-        queryKey: workspaceCatalogQueryKeys.all,
-      });
+      void invalidateCatalogQueries();
     }),
   );
 

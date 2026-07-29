@@ -11,14 +11,12 @@
  */
 import { useRef, useState, type ReactNode } from 'react';
 import { Globe, Loader2, X } from '@repo/ui-kit/icons';
-import { useMutation } from '@tanstack/react-query';
 import { useMountEffect } from '@repo/shared/react';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
-import { importWebPage } from '@/features/web-import/core/importWebPage';
 import { captureErrorMessage } from '@/features/web-import/api/captureClient';
 import { ImportWarningsSummary } from '@/shared/components/ImportWarningsSummary';
 import type { WorkspaceLocation } from '@repo/workspace';
-import { useWorkspaceCatalog } from '@/features/workspace-catalog';
+import { useImportWebPageMutation } from '../mutations/useImportWebPageMutation';
 
 interface ImportFromWebButtonProps {
   /** Called with the new workspace id once the user proceeds. */
@@ -70,7 +68,6 @@ export function ImportFromWebButton({
   location,
   children = 'Import from website',
 }: ImportFromWebButtonProps) {
-  const { catalog, mutationOptions } = useWorkspaceCatalog();
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState('');
   const [pending, setPending] = useState<PendingResult | null>(null);
@@ -78,11 +75,7 @@ export function ImportFromWebButton({
   const mountedRef = useRef(true);
   const importGenerationRef = useRef(0);
 
-  const importMutation = useMutation({
-    ...mutationOptions,
-    mutationFn: (target: string) =>
-      importWebPage(target, { catalog, location }),
-  });
+  const importMutation = useImportWebPageMutation(location);
   const importing = importMutation.isPending;
   const error = importMutation.error
     ? captureErrorMessage(importMutation.error)
