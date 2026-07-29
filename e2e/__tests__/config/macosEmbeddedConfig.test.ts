@@ -18,7 +18,7 @@ import {
   packagedMacosExecutablePath,
 } from "../../harness/core/runtime/target.ts";
 
-const ORDINARY_CREATION_SPECS = [
+const EMBEDDED_CREATION_SPECS = [
   "specs/editor/creation/create-arrow.e2e.ts",
   "specs/editor/creation/create-ellipse.e2e.ts",
   "specs/editor/creation/create-frame.e2e.ts",
@@ -111,8 +111,8 @@ test("macOS embedded execution uses its eligible plan instead of one hardcoded c
 
   assert.deepEqual(config.specs, expectedSpecs);
   assert.deepEqual(
-    selectedSpecs,
-    ORDINARY_CREATION_SPECS.map((spec) => e2eSpec(spec)),
+    selectedSpecs.toSorted(),
+    EMBEDDED_CREATION_SPECS.map((spec) => e2eSpec(spec)).toSorted(),
   );
   assert.deepEqual(
     DIAGNOSTIC_CREATION_SPECS.filter((spec) =>

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { createWdioConfig } from "../../config/createWdioConfig.ts";
+import { createTargetExecutionPlan } from "../../config/executionPlan.ts";
 import {
   WDIO_SPEC_PLAN_ENV,
   serializeWdioSpecPlan,
@@ -95,6 +96,14 @@ test("without an internal plan the low-level config retains its editor default",
     { kind: "suites", names: ["editor"] },
     WEB_TARGET,
   );
+  const expectedSpecs = createTargetExecutionPlan({
+    target: WEB_TARGET,
+    concreteSpecs: editorSpecs,
+    profileSelection: {
+      mode: "forced",
+      profile: WEB_CHROMIUM_PROFILE,
+    },
+  }).partitions[0]?.specs;
 
-  assert.deepEqual(config.specs, [editorSpecs.map(e2eSpec)]);
+  assert.deepEqual(config.specs, expectedSpecs);
 });

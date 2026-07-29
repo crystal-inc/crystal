@@ -93,6 +93,17 @@ const CONTROL_BOUNDS_RESOLVERS = {
     driver.getElementRect(element.elementId),
 } satisfies Record<InputAdapterKey, BoundsResolver>;
 
+async function prepareControlForPointer(
+  key: InputAdapterKey,
+  element: ControlElement,
+): Promise<void> {
+  if (key !== "web-bidi" && key !== "macos-native-pointer") return;
+  await (element as WebdriverIO.Element).scrollIntoView({
+    block: "nearest",
+    inline: "nearest",
+  });
+}
+
 export function createControlActivation(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
@@ -103,6 +114,7 @@ export function createControlActivation(
   const resolveBounds = CONTROL_BOUNDS_RESOLVERS[key];
   return Object.freeze({
     async prepare(element: ControlElement): Promise<PreparedControlActivation> {
+      await prepareControlForPointer(key, element);
       const point = pointInBounds(await resolveBounds(element, options.driver));
       const request = Object.freeze({
         elementId: element.elementId,

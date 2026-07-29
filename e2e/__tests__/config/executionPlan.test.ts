@@ -9,6 +9,7 @@ import {
 } from "../../config/executionPlan.ts";
 import {
   e2eSpec,
+  executionForSpec,
   resolveSpecSelection,
   type SpecSelection,
 } from "../../config/suites.ts";
@@ -38,6 +39,18 @@ function partition(
   return result;
 }
 
+function expectedExecutionShape(
+  concreteSpecs: readonly string[],
+): Array<string | string[]> {
+  const resettable = concreteSpecs
+    .filter((spec) => executionForSpec(spec) === "resettable")
+    .map(e2eSpec);
+  const isolated = concreteSpecs
+    .filter((spec) => executionForSpec(spec) === "isolated")
+    .map(e2eSpec);
+  return [resettable, ...isolated];
+}
+
 test("automatic ownership prefers Embedded for ordinary creation", () => {
   const spec = "specs/editor/creation/create-frame.e2e.ts";
   const plan = automaticPlan({ kind: "spec", path: spec });
@@ -46,6 +59,16 @@ test("automatic ownership prefers Embedded for ordinary creation", () => {
     spec,
   ]);
   assert.deepEqual(partition(plan, MACOS_MAC2_PROFILE.id).concreteSpecs, []);
+});
+
+test("automatic ownership assigns keyboard-driven text creation to Mac2", () => {
+  const spec = "specs/editor/creation/text/text-creation.e2e.ts";
+  const plan = automaticPlan({ kind: "spec", path: spec });
+
+  assert.deepEqual(partition(plan, MACOS_EMBEDDED_PROFILE.id).concreteSpecs, []);
+  assert.deepEqual(partition(plan, MACOS_MAC2_PROFILE.id).concreteSpecs, [
+    spec,
+  ]);
 });
 
 test("automatic smoke ownership runs only Frame on Embedded", () => {
@@ -118,28 +141,38 @@ test("overlapping full selection is assigned exactly once", () => {
 
   assert.deepEqual(assigned, candidates);
   assert.equal(new Set(assigned).size, candidates.length);
-  assert.deepEqual(partition(plan, MACOS_EMBEDDED_PROFILE.id).specs, [
-    candidates.map((spec) => e2eSpec(spec)),
-  ]);
-  assert.deepEqual(partition(plan, MACOS_MAC2_PROFILE.id).specs, []);
+  const embedded = candidates.filter(
+    (spec) => !spec.startsWith("specs/editor/creation/text/"),
+  );
+  const mac2 = candidates.filter((spec) =>
+    spec.startsWith("specs/editor/creation/text/"),
+  );
+  assert.deepEqual(
+    partition(plan, MACOS_EMBEDDED_PROFILE.id).specs,
+    expectedExecutionShape(embedded),
+  );
+  assert.deepEqual(
+    partition(plan, MACOS_MAC2_PROFILE.id).specs,
+    expectedExecutionShape(mac2),
+  );
 });
 
-test("forced Embedded keeps resettable creation specs in one shared group", () => {
+test("forcing the complete creation suite to Embedded rejects Mac2-owned text specs", () => {
   const candidates = resolveSpecSelection(
     { kind: "suites", names: ["creation"] },
     MACOS_TARGET,
   );
-  const plan = createTargetExecutionPlan({
-    target: MACOS_TARGET,
-    concreteSpecs: candidates,
-    profileSelection: {
-      mode: "forced",
-      profile: MACOS_EMBEDDED_PROFILE,
-    },
-  });
-
-  assert.deepEqual(plan.partitions[0]?.specs, [
-    candidates.map((spec) => e2eSpec(spec)),
-  ]);
-  assert.equal(candidates.length, 9);
+  assert.throws(
+    () =>
+      createTargetExecutionPlan({
+        target: MACOS_TARGET,
+        concreteSpecs: candidates,
+        profileSelection: {
+          mode: "forced",
+          profile: MACOS_EMBEDDED_PROFILE,
+        },
+      }),
+    UnavailableSpecProfileError,
+  );
+  assert.equal(candidates.length, 20);
 });

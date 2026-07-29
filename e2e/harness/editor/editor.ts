@@ -17,8 +17,13 @@ import {
 import { createEditorCanvas, type CanvasHarness } from "./canvas.ts";
 import { createCreationActions, type CreationActions } from "./creation.ts";
 import { createEditorHandle, type EditorHandle } from "./handles.ts";
+import {
+  createLayerActions,
+  type LayerPath,
+} from "./layers.ts";
 import { createEditorNode, type EditorNode } from "./node.ts";
 import { createPropertyControl, type PropertyControl } from "./properties.ts";
+import { createPageActions } from "./pages.ts";
 import {
   readSelectedNames,
   waitForSelectedNames,
@@ -31,6 +36,8 @@ export interface EditorHarness extends CreationActions {
   node(name: string): Promise<EditorNode>;
   handle(name: string): Promise<EditorHandle>;
   property(name: string): Promise<PropertyControl>;
+  selectLayerPath(path: LayerPath): Promise<void>;
+  selectPage(name: string): Promise<void>;
   selectedNames(): Promise<readonly string[]>;
   waitForSelectedNames(expected: readonly string[]): Promise<void>;
   position(): Promise<Point>;
@@ -124,16 +131,19 @@ export function createEditor(
     input,
     execution,
   );
+  const pageActions = createPageActions(target, automationProfile, input);
   return Object.freeze({
     canvas,
-    text: createTextEditor(target, automationProfile, input.keyboard),
+    text: createTextEditor(target, automationProfile, input),
     ...createCreationActions(target, automationProfile, input, canvas),
     node: (name: string) =>
       createEditorNode(target, automationProfile, input, name),
     handle: (name: string) =>
       createEditorHandle(target, automationProfile, input, name),
     property: (name: string) =>
-      createPropertyControl(target, automationProfile, name),
+      createPropertyControl(target, automationProfile, input, name),
+    ...createLayerActions(target, automationProfile, input),
+    ...pageActions,
     selectedNames: () => readSelectedNames(target, automationProfile),
     waitForSelectedNames: (expected: readonly string[]) =>
       waitForSelectedNames(target, automationProfile, expected),

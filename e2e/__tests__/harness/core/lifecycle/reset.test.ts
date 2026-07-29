@@ -8,8 +8,9 @@ import {
   runCheapScenarioReset,
 } from "../../../../harness/core/lifecycle/reset.ts";
 import { prepareScenarioLabel } from "../../../../harness/core/lifecycle/scenario.ts";
-import { MACOS_EMBEDDED_PROFILE } from "../../../../harness/core/runtime/automationProfile.ts";
 import {
+  MACOS_EMBEDDED_PROFILE,
+  MACOS_MAC2_PROFILE,
   WEB_CHROMIUM_PROFILE,
 } from "../../../../harness/core/runtime/automationProfile.ts";
 import {
@@ -283,6 +284,81 @@ describe("scenario reset lifecycle", () => {
       selectors.includes("aria/Focus E2E viewport precondition"),
       false,
     );
+  });
+
+  it("uses the Mac2 page side-channel for one atomic viewport reset", async () => {
+    const viewport = { x: 275, y: -140, scale: 0.125 };
+    let generation = 1;
+    const activations: unknown[] = [];
+    const statusElement = {
+      async getAttribute(name: string) {
+        assert.equal(name, "value");
+        return JSON.stringify({
+          state: "ready",
+          scenarioId: "empty",
+          viewport:
+            generation === 1 ? { x: 0, y: 0, scale: 1 } : viewport,
+          sessionStorage: "clear",
+          generation,
+          bootId: "boot-1",
+          engineId: "engine-1",
+          timings: {},
+        });
+      },
+    };
+    const resetControl = { elementId: "reset-control" };
+    _setGlobal(
+      "browser",
+      {
+        async $$(selector: string) {
+          if (
+            selector ===
+            "-ios predicate string:title == 'E2E reset status'"
+          ) {
+            return [statusElement];
+          }
+          return [];
+        },
+        async glazeActivateAccessibleControl(request: unknown) {
+          activations.push(request);
+          generation = 2;
+          return {
+            status: "success",
+            protocolVersion: 1,
+            command: "activate_accessible_control",
+          };
+        },
+        async waitUntil(condition: () => Promise<boolean>) {
+          if (await condition()) return true;
+          throw new Error("fake timeout");
+        },
+      },
+      false,
+    );
+    const input = noopInput();
+    input.clickControl = async () => {
+      throw new Error("Mac2 fixture controls must not consume XCTest input");
+    };
+
+    const report = await runCheapScenarioReset(
+      MACOS_TARGET,
+      MACOS_MAC2_PROFILE,
+      input,
+      "empty",
+      resetControl as unknown as WebdriverIO.Element,
+      { viewport },
+    );
+
+    assert.deepEqual(activations, [
+      {
+        controlName: "Prepare E2E scenario: empty",
+        textInput: {
+          name: "E2E viewport precondition",
+          value: JSON.stringify(viewport),
+        },
+      },
+    ]);
+    assert.deepEqual(report.viewport, viewport);
   });
 
   it("parses failed reset diagnostics with partial phase timings", () => {

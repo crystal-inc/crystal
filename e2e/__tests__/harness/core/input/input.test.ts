@@ -760,6 +760,7 @@ test("control activation is adapter-keyed and keeps macos: click element-only", 
   const web = installWebBrowser();
   await createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE).clickControl({
     elementId: "web-control",
+    async scrollIntoView() {},
     async execute() {
       return JSON.stringify(BOUNDS);
     },
@@ -793,6 +794,7 @@ test("web control activation resolves visual geometry only through its supplied 
   } as unknown as WebdriverIO.Browser;
   const element = {
     elementId,
+    async scrollIntoView() {},
     async execute() {
       domRectCalls.push(elementId);
       return JSON.stringify(visualRect);

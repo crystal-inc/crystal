@@ -83,6 +83,23 @@ export interface SpecEligibility {
   readonly explicitOnly?: boolean;
 }
 
+interface SpecProfileDomain {
+  readonly dir: string;
+  readonly automationProfiles: readonly AutomationProfileId[];
+}
+
+/**
+ * Profile ownership follows product-test domains, not individual files. A new
+ * text-creation spec therefore inherits the real keyboard profile without a
+ * second registry edit.
+ */
+export const SPEC_PROFILE_DOMAINS = [
+  {
+    dir: "specs/editor/creation/text",
+    automationProfiles: ["web-chromium", "macos-mac2"],
+  },
+] as const satisfies readonly SpecProfileDomain[];
+
 export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
   "specs/editor/creation/native-pointer.delivery.gate.e2e.ts": {
     automationProfiles: ["macos-embedded"],
@@ -92,9 +109,14 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
     automationProfiles: ["macos-embedded"],
     explicitOnly: true,
   },
+  "specs/editor/creation/text/text-defaults.session-parallel.e2e.ts": {
+    platforms: ["web"],
+  },
 };
 
-export const ISOLATED_SPECS: readonly string[] = [];
+export const ISOLATED_SPECS: readonly string[] = [
+  "specs/editor/creation/text/text-defaults.session-fresh.e2e.ts",
+];
 export const QUARANTINE: readonly string[] = [];
 
 export const EXPLICIT_ONLY_SPECS = Object.entries(SPEC_ELIGIBILITY)
@@ -238,7 +260,12 @@ export function requirementsForSpec(
 export function automationProfilesForSpec(
   spec: string,
 ): readonly AutomationProfileId[] | undefined {
-  return SPEC_ELIGIBILITY[spec.split("\\").join("/")]?.automationProfiles;
+  const normalized = spec.split("\\").join("/");
+  const exact = SPEC_ELIGIBILITY[normalized]?.automationProfiles;
+  if (exact !== undefined) return exact;
+  return SPEC_PROFILE_DOMAINS.find(
+    ({ dir }) => normalized === dir || normalized.startsWith(`${dir}/`),
+  )?.automationProfiles;
 }
 
 export function isSpecTargetEligible(
@@ -344,19 +371,54 @@ function primarySuitePatterns(
     return undefined;
   }
   const dir = definition.dir;
+  const candidates = discoverSpecs().filter(
+    (spec) => spec === dir || spec.startsWith(`${dir}/`),
+  );
   const excludedSpecs = new Set([
-    ...EXPLICIT_ONLY_SPECS.filter((spec) => spec.startsWith(`${dir}/`)),
-    ...Object.keys(SPEC_ELIGIBILITY).filter(
+    ...candidates.filter(
       (spec) =>
-        spec.startsWith(`${dir}/`) &&
+        EXPLICIT_ONLY_SPECS.includes(spec) ||
         !isSpecProfileEligible(target, automationProfile, spec),
     ),
   ]);
+  const isolatedSpecs = ISOLATED_SPECS.filter(
+    (spec) =>
+      candidates.includes(spec) &&
+      isSpecProfileEligible(target, automationProfile, spec),
+  );
   return buildPrimarySuitePatterns({
     suiteGlob: primarySuiteGlob(name),
     execution: definition.execution,
     excludedSpecs,
-    isolatedSpecs: [],
+    isolatedSpecs,
+    resolveSpec: e2eSpec,
+  });
+}
+
+function creationSuitePatterns(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): WdioSuiteSpecs {
+  const candidates = discoverSpecs().filter((spec) =>
+    spec.startsWith(`${CREATION_SPECS_DIR}/`),
+  );
+  const excludedSpecs = new Set(
+    candidates.filter(
+      (spec) =>
+        EXPLICIT_ONLY_SPECS.includes(spec) ||
+        !isSpecProfileEligible(target, automationProfile, spec),
+    ),
+  );
+  const isolatedSpecs = ISOLATED_SPECS.filter(
+    (spec) =>
+      candidates.includes(spec) &&
+      isSpecProfileEligible(target, automationProfile, spec),
+  );
+  return buildPrimarySuitePatterns({
+    suiteGlob: e2eSpec(`${CREATION_SPECS_DIR}/${SPEC_GLOB_SUFFIX}`),
+    execution: "resettable",
+    excludedSpecs,
+    isolatedSpecs,
     resolveSpec: e2eSpec,
   });
 }
@@ -370,12 +432,7 @@ export function wdioSuitesForTarget(
   return {
     full: editor,
     editor,
-    creation: [
-      [
-        e2eSpec(`${CREATION_SPECS_DIR}/${SPEC_GLOB_SUFFIX}`),
-        ...EXPLICIT_ONLY_SPECS.map((spec) => `!${e2eSpec(spec)}`),
-      ],
-    ],
+    creation: creationSuitePatterns(target, automationProfile),
     smoke: [[e2eSpec(FRAME_CREATION_SPEC)]],
   };
 }

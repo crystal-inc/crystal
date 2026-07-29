@@ -97,13 +97,14 @@ test("WDIO runners use the Node-native fetch transport", async () => {
   assert.equal(plan.runners[0]?.env?.WDIO_USE_NATIVE_FETCH, "1");
 });
 
-test("macOS creation compiles one build and only the non-empty Embedded partition", async () => {
+test("macOS creation compiles one build and one runner per owned domain", async () => {
   assert.deepEqual(
     publicCommandSurface(await compile("macos", ["--suite", "creation"])),
     {
       build: expectedBuild("macos"),
       runners: [
         expectedRunner("macos-embedded", "macosEmbedded.ts", [], "owned"),
+        expectedRunner("macos-mac2", "macos.ts", [], "owned"),
       ],
     },
   );
@@ -128,7 +129,7 @@ test("smoke compiles one runner on web and only Embedded on macOS", async () => 
   );
 });
 
-test("orchestration metadata retains every ordered profile and pairs empty partitions with no command", async () => {
+test("orchestration metadata retains every ordered non-empty profile partition", async () => {
   const options = await parseE2ECliOptions("macos", ["--suite", "creation"]);
   const plan = compileE2EOrchestrationPlan(options, {
     env: { npm_execpath: NPM_EXEC_PATH },
@@ -151,7 +152,15 @@ test("orchestration metadata retains every ordered profile and pairs empty parti
           "owned",
         ),
       },
-      { profileId: "macos-mac2" },
+      {
+        profileId: "macos-mac2",
+        command: expectedRunner(
+          "macos-mac2",
+          "macos.ts",
+          [],
+          "owned",
+        ),
+      },
     ],
   );
   assert.deepEqual(
@@ -162,12 +171,13 @@ test("orchestration metadata retains every ordered profile and pairs empty parti
   );
 });
 
-test("macOS full launches only the non-empty Embedded partition", async () => {
+test("macOS full launches the Embedded and Mac2 owned partitions", async () => {
   const plan = await compile("macos");
 
   assert.deepEqual(plan.build, expectedBuild("macos"));
   assert.deepEqual(plan.runners.map(withoutInternalEnvironment), [
     expectedRunner("macos-embedded", "macosEmbedded.ts", [], "owned"),
+    expectedRunner("macos-mac2", "macos.ts", [], "owned"),
   ]);
 });
 

@@ -12,6 +12,10 @@ import {
   type E2ESessionStorageMode,
 } from "./scenarioCatalog";
 import { resetCoordinator } from "./reset";
+import {
+  parseE2EExternalClipboardPayload,
+  stageE2EExternalClipboardPayload,
+} from "./externalClipboardTransport";
 
 const READY_LABELS = {
   wasm: "Canvas renderer: WASM",
@@ -29,6 +33,7 @@ function scenarioControlLabel(
 
 export function E2EBridge() {
   const viewportInputRef = useRef<HTMLInputElement>(null);
+  const clipboardInputRef = useRef<HTMLInputElement>(null);
   const rendererStatus = useRendererStatus();
   const resetStatus = useSyncExternalStore(
     resetCoordinator.subscribe,
@@ -68,6 +73,35 @@ export function E2EBridge() {
           aria-label="Focus E2E viewport precondition"
           className="size-1 shrink-0 border-0 p-0"
           onClick={() => viewportInputRef.current?.focus()}
+        />
+        <input
+          ref={clipboardInputRef}
+          type="text"
+          aria-label="E2E external clipboard payload"
+          className="size-1 shrink-0"
+          defaultValue={JSON.stringify({ plainText: "", html: "" })}
+        />
+        <button
+          type="button"
+          aria-label="Focus E2E external clipboard payload"
+          className="size-1 shrink-0 border-0 p-0"
+          onClick={() => clipboardInputRef.current?.focus()}
+        />
+        <button
+          type="button"
+          aria-label="Stage E2E external clipboard payload"
+          className="size-1 shrink-0 border-0 p-0"
+          onClick={() => {
+            const clipboardInput = clipboardInputRef.current;
+            if (!clipboardInput) {
+              throw new Error(
+                "E2E external clipboard payload is not mounted",
+              );
+            }
+            stageE2EExternalClipboardPayload(
+              parseE2EExternalClipboardPayload(clipboardInput.value),
+            );
+          }}
         />
         {E2E_SCENARIO_ENTRIES.flatMap((scenario) =>
           (["clear", "preserve"] as const).map((sessionStorage) => (

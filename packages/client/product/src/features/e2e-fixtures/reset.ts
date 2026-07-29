@@ -42,6 +42,7 @@ import {
   sceneFingerprint,
   type RebuiltE2EScenario,
 } from "./scenarioWorkspace";
+import { clearE2EExternalClipboardPayload } from "./externalClipboardTransport";
 
 const CANONICAL_SUBTOOLS = {
   move: "move",
@@ -96,12 +97,7 @@ async function resetTransientState(
   entry: E2EScenarioEntry,
   rebuilt: RebuiltE2EScenario,
 ): Promise<void> {
-  useSelectionStore.setState({
-    selectedIds: new Set(),
-    hoveredId: null,
-    dropTargetFrameId: null,
-    editingPathId: null,
-  });
+  resetSelectionState();
   useToolStore.setState({
     activeTool: "move",
     activeSubTools: { ...CANONICAL_SUBTOOLS },
@@ -115,13 +111,28 @@ async function resetTransientState(
   getCurrentLocalScene()?.clearAll();
   clearLocalPresence();
   setInternalClipboard([]);
+  clearE2EExternalClipboardPayload();
   doc.undo.clear();
+}
+
+function resetSelectionState(): void {
+  useSelectionStore.setState({
+    selectedIds: new Set(),
+    hoveredId: null,
+    dropTargetFrameId: null,
+    editingPathId: null,
+  });
 }
 
 function cancelTransientState(): void {
   useTextEditMode.getState().unmount();
   useEditingStore.getState().exitEditingSilently();
   cancelCurrentLiveEditSession();
+  // Clear the old scenario selection before rebuilding its scene. Scene
+  // pruning intentionally uses the public selection API, which captures
+  // user-driven selections; leaving ids here would turn reset teardown into
+  // a sequence of artificial sticky-default captures.
+  resetSelectionState();
 }
 
 function nextFrame(): Promise<void> {
@@ -192,15 +203,25 @@ function validateBaseline(
     const page = pages[index];
     const expectedId = rebuilt.pageIds.get(definition.key);
     const expectedFingerprint = rebuilt.sceneFingerprints.get(definition.key);
+    const actualFingerprint = page
+      ? sceneFingerprint(page.sceneGraph)
+      : undefined;
     if (
       !page ||
       page.id !== expectedId ||
       page.name !== definition.name ||
       expectedFingerprint === undefined ||
-      sceneFingerprint(page.sceneGraph) !== expectedFingerprint
+      actualFingerprint !== expectedFingerprint
     ) {
+      const fingerprintDetail =
+        expectedFingerprint !== undefined && actualFingerprint !== undefined
+          ? firstFingerprintDifference(
+              expectedFingerprint,
+              actualFingerprint,
+            )
+          : "fingerprint unavailable";
       throw new Error(
-        `E2E scenario "${entry.id}" differs from its rebuilt page ${JSON.stringify(definition.key)}`,
+        `E2E scenario "${entry.id}" differs from its rebuilt page ${JSON.stringify(definition.key)} (${fingerprintDetail})`,
       );
     }
   }
@@ -237,7 +258,8 @@ function validateBaseline(
     editing.cursorPos !== 0 ||
     editing.selectionStart !== null ||
     editing.selectionEnd !== null ||
-    editing.lastEntrySource !== null
+    editing.lastEntrySource !== null ||
+    editing.pendingTextCreationDefaults !== null
   ) {
     throw new Error("E2E reset left text editing state");
   }
@@ -283,6 +305,24 @@ function validateBaseline(
   if (useRendererStatusStore.getState().status.kind !== "ready") {
     throw new Error("E2E reset completed while the renderer was not ready");
   }
+}
+
+function firstFingerprintDifference(
+  expected: string,
+  actual: string,
+): string {
+  const sharedLength = Math.min(expected.length, actual.length);
+  let index = 0;
+  while (index < sharedLength && expected[index] === actual[index]) {
+    index += 1;
+  }
+  const contextStart = Math.max(0, index - 80);
+  const contextEnd = index + 160;
+  return [
+    `first fingerprint difference at character ${index}`,
+    `expected ${JSON.stringify(expected.slice(contextStart, contextEnd))}`,
+    `actual ${JSON.stringify(actual.slice(contextStart, contextEnd))}`,
+  ].join("; ");
 }
 
 let activeEngine: ReturnType<typeof getCurrentCanvasEngine> = null;

@@ -3,7 +3,9 @@ import test from "node:test";
 
 import {
   NATIVE_RUNTIME_PROTOCOL_VERSION,
+  parseNativeAccessibleControlActivationRequest,
   parseNativeRuntimeAck,
+  parseNativeAccessibleControlValue,
   parseNativeRuntimeIdentity,
   parseNativeSessionStorageFaults,
   parseNativeSessionStorageItemRequest,
@@ -83,6 +85,94 @@ test("native runtime protocol validates raw storage requests without coercion", 
   ]) {
     assert.throws(
       () => parseNativeSessionStorageItemRequest(value),
+      /native runtime protocol/i,
+    );
+  }
+});
+
+test("native runtime protocol validates one atomic accessible-control activation", () => {
+  assert.deepEqual(
+    parseNativeAccessibleControlActivationRequest({
+      controlName: "Prepare E2E scenario: empty",
+      textInput: {
+        name: "E2E viewport precondition",
+        value: '{"x":0,"y":0,"scale":1}',
+      },
+    }),
+    {
+      controlName: "Prepare E2E scenario: empty",
+      textInput: {
+        name: "E2E viewport precondition",
+        value: '{"x":0,"y":0,"scale":1}',
+      },
+    },
+  );
+  assert.deepEqual(
+    parseNativeAccessibleControlActivationRequest({
+      controlName: "Prepare E2E scenario: empty",
+      textInput: null,
+    }),
+    {
+      controlName: "Prepare E2E scenario: empty",
+      textInput: null,
+    },
+  );
+
+  for (const value of [
+    null,
+    {},
+    { controlName: "", textInput: null },
+    { controlName: "control", textInput: {} },
+    {
+      controlName: "control",
+      textInput: { name: "input", value: 1 },
+    },
+    {
+      controlName: "control",
+      textInput: null,
+      extra: true,
+    },
+  ]) {
+    assert.throws(
+      () => parseNativeAccessibleControlActivationRequest(value),
+      /native runtime protocol/i,
+    );
+  }
+});
+
+test("native runtime protocol parses a correlated accessible-control value", () => {
+  assert.deepEqual(
+    parseNativeAccessibleControlValue({
+      ...base,
+      command: "read_accessible_control_value",
+      controlName: "Font family",
+      value: "Inter",
+    }),
+    {
+      ...base,
+      command: "read_accessible_control_value",
+      controlName: "Font family",
+      value: "Inter",
+    },
+  );
+
+  for (const value of [
+    null,
+    {
+      ...base,
+      command: "read_accessible_control_value",
+      controlName: "",
+      value: "Inter",
+    },
+    {
+      ...base,
+      command: "read_accessible_control_value",
+      controlName: "Font family",
+      value: 16,
+    },
+  ]) {
+    assert.throws(
+      () => parseNativeAccessibleControlValue(value),
       /native runtime protocol/i,
     );
   }

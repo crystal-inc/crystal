@@ -1,6 +1,8 @@
 export type NativePageRuntimeOperation =
   | "document-identity"
   | "reload-main-webview"
+  | "activate-accessible-control"
+  | "read-accessible-control-value"
   | "get-session-storage-item"
   | "set-session-storage-item"
   | "remove-session-storage-item"
@@ -10,6 +12,15 @@ export type NativePageRuntimeOperation =
 export type NativePageRuntimeResult =
   | Readonly<{ kind: "document-identity"; id: string }>
   | Readonly<{ kind: "reload-scheduled" }>
+  | Readonly<{
+      kind: "accessible-control-activated";
+      controlName: string;
+    }>
+  | Readonly<{
+      kind: "accessible-control-value";
+      controlName: string;
+      value: string;
+    }>
   | Readonly<{
       kind: "session-storage-value";
       key: string;
@@ -50,9 +61,128 @@ const __requireKey = () => {
   return __payload.key;
 };
 
+const __findUniqueByAccessibleName = (__name) => {
+  const __normalizeText = (__value) =>
+    typeof __value === "string"
+      ? __value.trim().replace(/\\s+/g, " ")
+      : "";
+  const __accessibleName = (__element) => {
+    const __ariaLabel = __element.getAttribute("aria-label");
+    if (__ariaLabel !== null) return __normalizeText(__ariaLabel);
+
+    const __labelledBy = __element.getAttribute("aria-labelledby");
+    if (__labelledBy !== null) {
+      return __normalizeText(
+        __labelledBy
+          .split(/\\s+/)
+          .map((__id) => document.getElementById(__id)?.textContent ?? "")
+          .join(" "),
+      );
+    }
+
+    const __labels = __element.labels;
+    if (__labels && __labels.length > 0) {
+      return __normalizeText(
+        Array.from(__labels)
+          .map((__label) => __label.textContent ?? "")
+          .join(" "),
+      );
+    }
+
+    const __title = __element.getAttribute("title");
+    if (__title !== null) return __normalizeText(__title);
+    if (__element instanceof HTMLButtonElement) {
+      return __normalizeText(__element.textContent);
+    }
+    return "";
+  };
+  const __matches = Array.from(
+    document.querySelectorAll(
+      "[aria-label],[aria-labelledby],[title],input,select,textarea,button",
+    ),
+  ).filter((__element) => __accessibleName(__element) === __name);
+  if (__matches.length !== 1) {
+    throw new Error(
+      "Native page runtime expected one accessible name " +
+        JSON.stringify(__name) +
+        ", found " +
+        String(__matches.length),
+    );
+  }
+  return __matches[0];
+};
+
 if (__operation === "reload-main-webview") {
   window.setTimeout(() => window.location.reload(), 0);
   return { kind: "reload-scheduled" };
+}
+
+if (__operation === "activate-accessible-control") {
+  if (
+    !__payload ||
+    typeof __payload.controlName !== "string" ||
+    __payload.controlName.trim().length === 0 ||
+    !Object.prototype.hasOwnProperty.call(__payload, "textInput")
+  ) {
+    throw new Error(
+      "Native page runtime requires an accessible control activation request",
+    );
+  }
+  if (__payload.textInput !== null) {
+    const __inputRequest = __payload.textInput;
+    if (
+      !__inputRequest ||
+      typeof __inputRequest.name !== "string" ||
+      __inputRequest.name.trim().length === 0 ||
+      typeof __inputRequest.value !== "string"
+    ) {
+      throw new Error(
+        "Native page runtime requires an exact text input mutation",
+      );
+    }
+    const __input = __findUniqueByAccessibleName(__inputRequest.name);
+    if (!(__input instanceof HTMLInputElement)) {
+      throw new Error(
+        "Native page runtime accessible text input is not an input element",
+      );
+    }
+    __input.value = __inputRequest.value;
+  }
+  const __control = __findUniqueByAccessibleName(__payload.controlName);
+  if (!(__control instanceof HTMLElement)) {
+    throw new Error(
+      "Native page runtime accessible control is not an HTML element",
+    );
+  }
+  __control.click();
+  return {
+    kind: "accessible-control-activated",
+    controlName: __payload.controlName,
+  };
+}
+
+if (__operation === "read-accessible-control-value") {
+  if (
+    !__payload ||
+    typeof __payload.controlName !== "string" ||
+    __payload.controlName.trim().length === 0
+  ) {
+    throw new Error(
+      "Native page runtime requires an accessible control name",
+    );
+  }
+  const __control = __findUniqueByAccessibleName(__payload.controlName);
+  const __value = __control.value;
+  if (typeof __value !== "string") {
+    throw new Error(
+      "Native page runtime accessible control has no string value",
+    );
+  }
+  return {
+    kind: "accessible-control-value",
+    controlName: __payload.controlName,
+    value: __value,
+  };
 }
 
 if (__operation === "get-session-storage-item") {
@@ -236,6 +366,42 @@ export function parseNativePageRuntimeResult(
       fail("result.kind", "expected reload-scheduled");
     }
     return { kind: "reload-scheduled" };
+  }
+  if (operation === "activate-accessible-control") {
+    exactKeys(candidate, ["kind", "controlName"]);
+    if (candidate.kind !== "accessible-control-activated") {
+      fail("result.kind", "expected accessible-control-activated");
+    }
+    if (
+      typeof candidate.controlName !== "string" ||
+      candidate.controlName.trim().length === 0
+    ) {
+      fail("result.controlName", "expected a non-empty string");
+    }
+    return {
+      kind: "accessible-control-activated",
+      controlName: candidate.controlName,
+    };
+  }
+  if (operation === "read-accessible-control-value") {
+    exactKeys(candidate, ["kind", "controlName", "value"]);
+    if (candidate.kind !== "accessible-control-value") {
+      fail("result.kind", "expected accessible-control-value");
+    }
+    if (
+      typeof candidate.controlName !== "string" ||
+      candidate.controlName.trim().length === 0
+    ) {
+      fail("result.controlName", "expected a non-empty string");
+    }
+    if (typeof candidate.value !== "string") {
+      fail("result.value", "expected a string");
+    }
+    return {
+      kind: "accessible-control-value",
+      controlName: candidate.controlName,
+      value: candidate.value,
+    };
   }
   if (operation === "get-session-storage-item") {
     exactKeys(candidate, ["kind", "key", "value"]);

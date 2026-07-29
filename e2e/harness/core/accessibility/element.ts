@@ -119,6 +119,8 @@ export interface LocatorStrategy {
   selectedMarkerSelector(): string;
   readonly accessibleNameAttribute: string;
   isChecked(element: WebdriverIO.Element): Promise<boolean>;
+  isFocused(element: WebdriverIO.Element): Promise<boolean>;
+  isSelected(element: WebdriverIO.Element): Promise<boolean>;
 }
 
 const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
@@ -129,6 +131,9 @@ const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
     selectedMarkerSelector: () => '[role="treeitem"][aria-selected="true"]',
     accessibleNameAttribute: "aria-label",
     isChecked: readWebCheckboxChecked,
+    isFocused: (element) => element.isFocused(),
+    isSelected: async (element) =>
+      (await element.getAttribute("aria-selected")) === "true",
   },
   // macOS (live, proven): Appium Mac2 exposes the accessible name as the
   // XCUIElement `title`, WAI-ARIA selection as the supported native `selected`
@@ -139,6 +144,10 @@ const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
     selectedMarkerSelector: () => "-ios predicate string:selected == 1",
     accessibleNameAttribute: "title",
     isChecked: readXcTestCheckboxValue,
+    isFocused: async (element) =>
+      (await element.getAttribute("focused")) === "true",
+    isSelected: async (element) =>
+      (await element.getAttribute("selected")) === "true",
   },
   // iOS: XCUITest exposes the accessible name as `name`/`label` (NOT the Mac2
   // `title`) and a switch's state as a "0"/"1" `value` like Mac2. UNVERIFIED
@@ -149,6 +158,10 @@ const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
     selectedMarkerSelector: () => "-ios predicate string:selected == 1",
     accessibleNameAttribute: "name",
     isChecked: readXcTestCheckboxValue,
+    isFocused: async (element) =>
+      (await element.getAttribute("focused")) === "true",
+    isSelected: async (element) =>
+      (await element.getAttribute("selected")) === "true",
   },
   // Android: UiAutomator2 matches the accessibility content-description and
   // reports the checked state as a "true"/"false" `checked` attribute.
@@ -159,6 +172,10 @@ const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
     selectedMarkerSelector: () => "android=new UiSelector().selected(true)",
     accessibleNameAttribute: "content-desc",
     isChecked: readUiAutomatorChecked,
+    isFocused: async (element) =>
+      (await element.getAttribute("focused")) === "true",
+    isSelected: async (element) =>
+      (await element.getAttribute("selected")) === "true",
   },
 };
 
@@ -198,6 +215,22 @@ export async function readAccessibleName(
     throw new Error("Element is missing its accessible name");
   }
   return name;
+}
+
+export function readElementFocused(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  element: WebdriverIO.Element,
+): Promise<boolean> {
+  return locatorStrategyFor(target, automationProfile).isFocused(element);
+}
+
+export function readElementSelected(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  element: WebdriverIO.Element,
+): Promise<boolean> {
+  return locatorStrategyFor(target, automationProfile).isSelected(element);
 }
 
 export async function findAllByAccessibleName<Element>(

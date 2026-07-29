@@ -1,6 +1,7 @@
 import type { InputProgram } from "../program.ts";
 import type { AutomationProfile } from "../../runtime/automationProfile.ts";
 import { requireNativePointerCommand } from "../../../../services/nativeRuntime/pointerCommands.ts";
+import { currentWebTopLevelContext } from "./webContext.ts";
 
 export interface InputProgramTransport {
   readonly key: "web-bidi" | "macos-native-pointer" | "macos-w3c";
@@ -160,11 +161,7 @@ async function releaseWebInputActions(
   ) {
     throw new Error("Web input driver cannot release BiDi actions");
   }
-  const { contexts } = await driver.browsingContextGetTree({ maxDepth: 0 });
-  const context = contexts[0]?.context;
-  if (contexts.length !== 1 || typeof context !== "string") {
-    throw new Error("Web input release requires one top-level context");
-  }
+  const context = await currentWebTopLevelContext(driver);
   await driver.inputReleaseActions({ context });
 }
 

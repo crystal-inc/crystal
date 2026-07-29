@@ -23,6 +23,7 @@ import {
   createSessionStorage,
   type SessionStorageHarness,
 } from "./sessionStorage.ts";
+import { RESET_STATUS_NAME } from "./reset.ts";
 
 /**
  * The visible launcher that rebuilds the canonical E2E workspace. Reset drives
@@ -31,6 +32,7 @@ import {
  */
 export interface Session {
   readonly storage: SessionStorageHarness;
+  readonly contexts: SessionContexts;
   /** Bring the target to a fresh picker (web navigation / native relaunch). */
   launch(): Promise<void>;
   /** Reload the current document/WebView without replacing its session. */
@@ -39,6 +41,15 @@ export interface Session {
   close(): Promise<void>;
   /** Restart to the picker, then rebuild the workspace through its launcher. */
   reset(): Promise<void>;
+  /** Replace the active application context with a genuinely fresh session. */
+  startFresh(): Promise<void>;
+}
+
+export interface SessionContexts {
+  current(): Promise<string>;
+  openIndependent(): Promise<string>;
+  switchTo(id: string): Promise<void>;
+  closeCurrent(): Promise<void>;
 }
 
 interface SessionLifecycleAdapter {
@@ -62,7 +73,13 @@ const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
       await browser.url("/");
     },
     async reloadCurrentSession() {
-      await browser.refresh();
+      // The E2E web build is served as static files without an SPA history
+      // fallback. Reloading an editor route would therefore request that route
+      // from the server and return `Cannot GET ...`. A same-origin navigation
+      // through the app entry point rebuilds the web app while preserving this
+      // tab's sessionStorage, which is the lifecycle property this operation
+      // promises.
+      await browser.url("/");
     },
     async close() {
       await browser.deleteSession();
@@ -123,18 +140,20 @@ async function waitForApplicationSurface(
   await waitUntilValue(
     async () => {
       try {
-        const canvas = await findAllByAccessibleName(
+        const resetStatuses = await findAllByAccessibleName(
           target,
           automationProfile,
-          "Canvas",
+          RESET_STATUS_NAME,
           browser,
         );
-        if (canvas.length > 1) {
+        if (resetStatuses.length > 1) {
           throw new Error(
-            `Expected one accessible name "Canvas", found ${canvas.length}`,
+            `Expected one accessible name ${JSON.stringify(RESET_STATUS_NAME)}, found ${resetStatuses.length}`,
           );
         }
-        if (canvas.length === 1) return observedValue("Canvas");
+        if (resetStatuses.length === 1) {
+          return observedValue("E2E editor bridge");
+        }
 
         const launcher = await findAllByAccessibleName(
           target,
@@ -205,6 +224,37 @@ export function createSession(
   const hasNativeRuntime = target.os === "macos";
   return {
     storage: createSessionStorage(target, automationProfile),
+    contexts: {
+      async current(): Promise<string> {
+        if (target.host !== "web") {
+          throw new Error("Independent window contexts are web-only");
+        }
+        return browser.getWindowHandle();
+      },
+      async openIndependent(): Promise<string> {
+        if (target.host !== "web") {
+          throw new Error("Independent window contexts are web-only");
+        }
+        const origin = new URL(await browser.getUrl()).origin;
+        await browser.newWindow(`${origin}/`);
+        return browser.getWindowHandle();
+      },
+      async switchTo(id: string): Promise<void> {
+        if (target.host !== "web") {
+          throw new Error("Independent window contexts are web-only");
+        }
+        if (id.trim().length === 0) {
+          throw new Error("Window context id cannot be empty");
+        }
+        await browser.switchToWindow(id);
+      },
+      async closeCurrent(): Promise<void> {
+        if (target.host !== "web") {
+          throw new Error("Independent window contexts are web-only");
+        }
+        await browser.closeWindow();
+      },
+    },
     async launch(): Promise<void> {
       await adapter.launch();
     },
@@ -239,6 +289,20 @@ export function createSession(
         E2E_WORKSPACE_LAUNCHER_NAME,
       );
       await input.clickControl(launcher);
+    },
+    async startFresh(): Promise<void> {
+      if (target.host === "web") {
+        const previousContext = await browser.getWindowHandle();
+        const origin = new URL(await browser.getUrl()).origin;
+        await browser.newWindow(`${origin}/`);
+        const freshContext = await browser.getWindowHandle();
+        await browser.switchToWindow(previousContext);
+        await browser.closeWindow();
+        await browser.switchToWindow(freshContext);
+      } else {
+        await browser.reloadSession();
+      }
+      await waitForApplicationSurface(target, automationProfile);
     },
   };
 }

@@ -693,6 +693,7 @@ function webFixture(
     readonly performError?: Error;
     readonly releaseError?: Error;
     readonly contexts?: readonly string[];
+    readonly currentHandle?: string;
     readonly isBidi?: boolean;
   } = {},
 ): TransportFixture {
@@ -706,6 +707,10 @@ function webFixture(
           context,
         })),
       };
+    },
+    async getWindowHandle() {
+      calls.push(["current-window"]);
+      return options.currentHandle ?? "web-context";
     },
     async inputPerformActions(parameters: unknown) {
       calls.push(["perform", parameters]);
@@ -1261,6 +1266,28 @@ test("web context validation fails before perform and does not release", async (
       false,
     );
   }
+});
+
+test("web input targets the currently selected top-level context when several are open", async () => {
+  const fixture = webFixture({
+    contexts: ["primary-context", "independent-context"],
+    currentHandle: "independent-context",
+  });
+
+  await fixture.transport.perform(fixture.program);
+
+  assert.deepEqual(fixture.calls, [
+    ["tree", { maxDepth: 0 }],
+    ["current-window"],
+    [
+      "perform",
+      {
+        context: "independent-context",
+        actions: encodeW3cInputProgram(fixture.program),
+      },
+    ],
+    ["release", { context: "independent-context" }],
+  ]);
 });
 
 test("missing driver commands fail before a perform attempt and do not release", async () => {

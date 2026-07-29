@@ -20,6 +20,7 @@ test("embedded control activation uses the transformed DOM rect for its ordinary
   const visualRect = { x: 20, y: 30, width: 88, height: 44 } as const;
   const rectCalls: string[] = [];
   const domRectCalls: string[] = [];
+  const scrollCalls: unknown[] = [];
   const nativeRequests: unknown[] = [];
   const w3cCalls: unknown[] = [];
   const macosClickCalls: unknown[] = [];
@@ -64,6 +65,9 @@ test("embedded control activation uses the transformed DOM rect for its ordinary
   );
   const element = {
     elementId: "embedded-toolbar-control",
+    async scrollIntoView(options: unknown) {
+      scrollCalls.push(options);
+    },
     async execute() {
       domRectCalls.push("embedded-toolbar-control");
       return JSON.stringify(visualRect);
@@ -76,6 +80,7 @@ test("embedded control activation uses the transformed DOM rect for its ordinary
   await createInput(MACOS_TARGET, MACOS_EMBEDDED_PROFILE).clickControl(element);
 
   assert.deepEqual(rectCalls, []);
+  assert.deepEqual(scrollCalls, [{ block: "nearest", inline: "nearest" }]);
   assert.deepEqual(domRectCalls, ["embedded-toolbar-control"]);
   assert.deepEqual(nativeRequests, [
     encodeNativePointerProgram(clickGesture(viewportPoint(64, 52))),
