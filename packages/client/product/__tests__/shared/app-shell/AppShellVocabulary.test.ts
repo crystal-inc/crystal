@@ -1,22 +1,158 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  generate,
+  parse,
+  type Declaration,
+  type StyleSheet,
+} from 'css-tree';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 const PRODUCT_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const SOURCE_ROOT = join(PRODUCT_ROOT, 'src');
 const TEST_ROOT = join(PRODUCT_ROOT, '__tests__');
+const PRODUCT_STYLES_SOURCE = join(SOURCE_ROOT, 'styles/index.css');
+const EDITOR_TOP_BAR_SOURCE = join(
+  SOURCE_ROOT,
+  'features/editor/ui/editor/components/TopBar.tsx',
+);
+const TITLEBAR_DRAG_REGION_SOURCE = join(
+  SOURCE_ROOT,
+  'features/editor/templates/primary/shell/TitlebarDragRegion.tsx',
+);
+const APP_SHELL_TOP_BAR_SOURCE = join(
+  SOURCE_ROOT,
+  'shared/app-shell/components/TopBar.tsx',
+);
+const APP_SHELL_FRAME_SOURCE = join(
+  SOURCE_ROOT,
+  'shared/app-shell/components/Frame.tsx',
+);
+const BAR_HEIGHT_SYMBOL = 'APP_SHELL_BAR_HEIGHT';
 
-function filesUnder(directory: string): readonly string[] {
+function typeScriptFilesUnder(directory: string): readonly string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name);
-    if (entry.isDirectory()) return filesUnder(path);
-    return entry.isFile() ? [path] : [];
+    if (entry.isDirectory()) return typeScriptFilesUnder(path);
+    return entry.isFile() && /\.tsx?$/.test(entry.name) ? [path] : [];
   });
 }
 
 function joined(...parts: readonly string[]): string {
   return parts.join('');
+}
+
+function parseTypeScript(sourceFile: string): ts.SourceFile {
+  return ts.createSourceFile(
+    sourceFile,
+    readFileSync(sourceFile, 'utf8'),
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  );
+}
+
+function importsNamedSymbol(
+  sourceFile: ts.SourceFile,
+  moduleSpecifier: string,
+  symbol: string,
+): boolean {
+  return sourceFile.statements.some(
+    (statement) =>
+      ts.isImportDeclaration(statement) &&
+      ts.isStringLiteral(statement.moduleSpecifier) &&
+      statement.moduleSpecifier.text === moduleSpecifier &&
+      statement.importClause?.namedBindings !== undefined &&
+      ts.isNamedImports(statement.importClause.namedBindings) &&
+      statement.importClause.namedBindings.elements.some(
+        (element) => (element.propertyName ?? element.name).text === symbol,
+      ),
+  );
+}
+
+function propertyName(node: ts.PropertyName): string | undefined {
+  if (
+    ts.isIdentifier(node) ||
+    ts.isStringLiteral(node) ||
+    ts.isNumericLiteral(node)
+  ) {
+    return node.text;
+  }
+  return undefined;
+}
+
+function containsIdentifier(node: ts.Node, identifier: string): boolean {
+  if (ts.isIdentifier(node) && node.text === identifier) return true;
+  let found = false;
+  ts.forEachChild(node, (child) => {
+    if (!found && containsIdentifier(child, identifier)) found = true;
+  });
+  return found;
+}
+
+function propertyUsesSymbol(
+  sourceFile: ts.SourceFile,
+  property: string,
+  symbol: string,
+): boolean {
+  let found = false;
+  function visit(node: ts.Node): void {
+    if (
+      ts.isPropertyAssignment(node) &&
+      propertyName(node.name) === property &&
+      containsIdentifier(node.initializer, symbol)
+    ) {
+      found = true;
+      return;
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(sourceFile);
+  return found;
+}
+
+function parseStyleSheet(styles: string): StyleSheet {
+  const stylesheet = parse(styles, { context: 'stylesheet' });
+  if (stylesheet.type !== 'StyleSheet') {
+    throw new Error(`Expected a stylesheet, received ${stylesheet.type}`);
+  }
+  return stylesheet;
+}
+
+function declarationValues(
+  stylesheet: StyleSheet,
+  selector: string,
+  property: string,
+): readonly string[] {
+  return stylesheet.children.toArray().flatMap((node) => {
+    if (
+      node.type !== 'Rule' ||
+      generate(node.prelude).trim() !== selector
+    ) {
+      return [];
+    }
+    return node.block.children
+      .toArray()
+      .filter(
+        (child): child is Declaration =>
+          child.type === 'Declaration' && child.property === property,
+      )
+      .map((declaration) => generate(declaration.value).trim());
+  });
+}
+
+function expectBarHeightConsumer(
+  sourcePath: string,
+  moduleSpecifier: string,
+  property: 'height' | '--app-shell-bar-height',
+): void {
+  const sourceFile = parseTypeScript(sourcePath);
+  expect(importsNamedSymbol(sourceFile, moduleSpecifier, BAR_HEIGHT_SYMBOL)).toBe(
+    true,
+  );
+  expect(propertyUsesSymbol(sourceFile, property, BAR_HEIGHT_SYMBOL)).toBe(true);
 }
 
 describe('product-global AppShell vocabulary', () => {
@@ -25,25 +161,35 @@ describe('product-global AppShell vocabulary', () => {
       joined('editor', '-shell'),
       joined('editor', '-surface'),
       joined('editor', '-control'),
+      joined('editor', '-control-hover'),
       joined('editor', '-row-hover'),
       joined('editor', '-inverted'),
+      joined('editor', '-inverted-foreground'),
       joined('editor', '-ink'),
       joined('editor', '-label-muted'),
+      joined('editor', '-surface-shadow'),
       joined('editor', '-toolbar-active'),
       joined('TITLE', 'BAR_HEIGHT'),
       joined('CANVAS', '_GUTTER'),
       joined('CANVAS', '_CORNER_RADIUS'),
-      joined('INSPECTOR', '_'),
+      joined('INSPECTOR', '_WIDTH'),
+      joined('INSPECTOR', '_OFFSET'),
+      joined('INSPECTOR', '_MODULE_RADIUS'),
+      joined('INSPECTOR', '_CONTROLS_TOP'),
+      joined('INSPECTOR', '_TOP_OFFSET'),
       joined('macos-titlebar', '-panel-inset'),
     ];
-    const violations = [SOURCE_ROOT, TEST_ROOT].flatMap((root) =>
-      filesUnder(root).flatMap((file) => {
-        const source = readFileSync(file, 'utf8');
-        return retiredTerms
-          .filter((term) => source.includes(term))
-          .map((term) => `${relative(PRODUCT_ROOT, file)}: ${term}`);
-      }),
-    );
+    const scannedFiles = [
+      ...typeScriptFilesUnder(SOURCE_ROOT),
+      ...typeScriptFilesUnder(TEST_ROOT),
+      PRODUCT_STYLES_SOURCE,
+    ];
+    const violations = scannedFiles.flatMap((file) => {
+      const source = readFileSync(file, 'utf8');
+      return retiredTerms
+        .filter((term) => source.includes(term))
+        .map((term) => `${relative(PRODUCT_ROOT, file)}: ${term}`);
+    });
 
     expect(violations).toEqual([]);
   });
@@ -62,20 +208,50 @@ describe('product-global AppShell vocabulary', () => {
     expect(existsSync(retiredModule)).toBe(false);
   });
 
-  it('does not hard-code the shared bar height in the editor top bar', () => {
-    const topBarSource = readFileSync(
-      join(
-        SOURCE_ROOT,
-        'features',
-        'editor',
-        'ui',
-        'editor',
-        'components',
-        'TopBar.tsx',
-      ),
-      'utf8',
+  it('links platform titlebar insets to the AppShell frame height', () => {
+    const stylesheet = parseStyleSheet(
+      readFileSync(PRODUCT_STYLES_SOURCE, 'utf8'),
     );
 
-    expect(topBarSource).not.toContain(joined('h-[', '42px]'));
+    expect(
+      declarationValues(
+        stylesheet,
+        '.app-shell-titlebar-inset',
+        'padding-top',
+      ),
+    ).toEqual(['0']);
+    expect(
+      declarationValues(
+        stylesheet,
+        '.native-macos .app-shell-titlebar-inset',
+        'padding-top',
+      ),
+    ).toEqual(['var(--app-shell-bar-height)']);
+    expectBarHeightConsumer(
+      APP_SHELL_FRAME_SOURCE,
+      '../metrics',
+      '--app-shell-bar-height',
+    );
+  });
+
+  it('derives every bar-height consumer from the shared metric', () => {
+    expectBarHeightConsumer(
+      EDITOR_TOP_BAR_SOURCE,
+      '@/shared/app-shell',
+      'height',
+    );
+    expectBarHeightConsumer(
+      TITLEBAR_DRAG_REGION_SOURCE,
+      '@/shared/app-shell',
+      'height',
+    );
+    expectBarHeightConsumer(
+      APP_SHELL_TOP_BAR_SOURCE,
+      '../metrics',
+      'height',
+    );
+
+    const editorTopBarSource = readFileSync(EDITOR_TOP_BAR_SOURCE, 'utf8');
+    expect(editorTopBarSource).not.toContain(joined('h-[', '42px]'));
   });
 });
