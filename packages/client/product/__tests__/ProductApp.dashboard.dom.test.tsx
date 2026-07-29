@@ -14,10 +14,6 @@ vi.mock('@/features/editor/templates/primary', () => ({
   PrimaryLayout: editorScreen,
 }));
 
-vi.mock('@/features/workspace-picker', () => ({
-  WorkspacePicker: () => <h1>Old workspace picker</h1>,
-}));
-
 function renderProduct(path: string) {
   window.history.replaceState(null, '', path);
   const { catalog } = createFakeWorkspaceCatalog();
@@ -66,14 +62,25 @@ describe('ProductApp dashboard routing', () => {
       ).toBeTruthy();
       expect(screen.getByRole('heading', { name: 'AI history' })).toBeTruthy();
       expect(
-        screen.queryByRole('heading', { name: 'Old workspace picker' }),
-      ).toBeNull();
-      expect(
         screen.queryByRole('button', { name: /zoom|view options/i }),
       ).toBeNull();
       expect(editorScreen).not.toHaveBeenCalled();
     },
   );
+
+  it('uses Agent as the default route', async () => {
+    renderProduct('/');
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'What can I design for you?',
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('link', { name: 'Agent' }).getAttribute('aria-current'),
+    ).toBe('page');
+    expect(editorScreen).not.toHaveBeenCalled();
+  });
 
   it('preserves the injected editor screen outside dashboard routes', async () => {
     renderProduct('/editor/workspace-1');

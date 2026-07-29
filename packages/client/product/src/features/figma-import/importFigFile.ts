@@ -29,8 +29,8 @@ export interface FigmaImportResult {
   workspaceId: string;
   /** Client-side fidelity losses recorded during conversion (unsupported layer
    *  types, blend modes, effects, emoji paints, substituted fonts, …). Empty when
-   *  the import was clean. The workspace picker surfaces these in an amber summary
-   *  and gates navigation behind an explicit "Open workspace" click. */
+   *  the import was clean. Collection import controls surface these in an amber
+   *  summary and gate navigation behind an explicit "Open workspace" click. */
   warnings: ImportWarning[];
   /** Release the warm import handoff when the caller abandons this workspace.
    *  Navigation transfers ownership to the editor, so callers must not dispose

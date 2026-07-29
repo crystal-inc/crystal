@@ -1,12 +1,12 @@
 /**
- * Workspace-picker action: import a live URL into a brand-new workspace.
+ * Workspace collection action: import a live URL into a brand-new workspace.
  *
  * Renders a trigger button that opens a focused modal owning the whole flow
  * (URL → capture → convert → new workspace → insert), driven through
  * `useMutation`. `importWebPage` composes several steps (not a single backend
  * proc), so it's a plain `mutationFn`, not an `orpc.*` util. The modal surfaces a
  * friendly error on rejection and gates navigation behind a warning summary so
- * the user SEES any fidelity losses before leaving the picker. URLs without a
+ * the user SEES any fidelity losses before opening the editor. URLs without a
  * scheme are accepted (`stripe.com`) — `importWebPage` prepends `https://`.
  */
 import { useRef, useState, type ReactNode } from 'react';
