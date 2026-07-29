@@ -2,6 +2,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Project, ProjectId, WorkspaceSummary } from '@repo/workspace';
+import { APP_SHELL_BAR_HEIGHT } from '@/shared/app-shell';
 import {
   createFakeWorkspaceCatalog,
   fakeTeamId,
@@ -101,9 +102,29 @@ describe('RecentPage', () => {
       const collection = screen.getByRole('region', {
         name: `${title} workspace collection`,
       });
+      const pageTitle = within(collection).getByRole('heading', {
+        level: 1,
+        name: title,
+      });
+      const header = pageTitle.closest('header');
+      const toolbar = within(collection).getByRole('toolbar', {
+        name: `${title} actions`,
+      });
+      const content = loading.parentElement;
+
       expect(
-        within(collection).getByRole('heading', { name: title }),
-      ).toBeTruthy();
+        within(collection).getAllByRole('heading', { level: 1 }),
+      ).toHaveLength(1);
+      expect(header).toBe(collection.firstElementChild);
+      expect(header?.style.height).toBe(`${APP_SHELL_BAR_HEIGHT}px`);
+      expect(header?.classList.contains('-mx-6')).toBe(true);
+      expect(collection.classList.contains('px-6')).toBe(true);
+      expect(collection.classList.contains('pb-6')).toBe(true);
+      expect(collection.classList.contains('py-6')).toBe(false);
+      expect(toolbar.classList.contains('mt-4')).toBe(true);
+      expect(content?.classList.contains('mt-6')).toBe(true);
+      expect(header?.nextElementSibling).toBe(toolbar);
+      expect(toolbar.nextElementSibling).toBe(content);
       expect(
         within(collection).getByRole('status', {
           name: `Loading ${title} workspaces`,
@@ -131,8 +152,11 @@ describe('RecentPage', () => {
         name: `${title} workspace collection`,
       });
       expect(
-        within(collection).getByRole('heading', { name: title }),
-      ).toBeTruthy();
+        within(collection).getAllByRole('heading', {
+          level: 1,
+          name: title,
+        }),
+      ).toHaveLength(1);
       expect(within(collection).getByRole('alert')).toBe(alert);
       expect(alert.textContent).toContain(`Couldn't load ${title}`);
       await user.click(

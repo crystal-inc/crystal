@@ -66,8 +66,11 @@ describe('DraftsPage', () => {
         name: `${title} workspace collection`,
       });
       expect(
-        within(collection).getByRole('heading', { name: title }),
-      ).toBeTruthy();
+        within(collection).getAllByRole('heading', {
+          level: 1,
+          name: title,
+        }),
+      ).toHaveLength(1);
       expect(
         within(collection).getByRole('status', {
           name: `Loading ${title} workspaces`,
@@ -95,8 +98,11 @@ describe('DraftsPage', () => {
         name: `${title} workspace collection`,
       });
       expect(
-        within(collection).getByRole('heading', { name: title }),
-      ).toBeTruthy();
+        within(collection).getAllByRole('heading', {
+          level: 1,
+          name: title,
+        }),
+      ).toHaveLength(1);
       expect(within(collection).getByRole('alert')).toBe(alert);
       expect(alert.textContent).toContain(`Couldn't load ${title}`);
       await user.click(

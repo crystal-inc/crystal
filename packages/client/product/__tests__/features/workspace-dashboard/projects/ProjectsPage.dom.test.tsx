@@ -292,9 +292,22 @@ describe('Projects page', () => {
     fake.catalog.listProjects = vi.fn(() => pendingProjects.promise);
     renderProjects(fake.catalog);
 
+    const loading = await screen.findByRole('status', {
+      name: 'Loading Projects',
+    });
+    const collection = screen.getByRole('region', {
+      name: 'Projects collection',
+    });
+    const pageTitle = within(collection).getByRole('heading', {
+      level: 1,
+      name: 'Projects',
+    });
+
     expect(
-      await screen.findByRole('status', { name: 'Loading Projects' }),
-    ).toBeTruthy();
+      within(collection).getAllByRole('heading', { level: 1 }),
+    ).toHaveLength(1);
+    expect(pageTitle.closest('header')).toBe(collection.firstElementChild);
+    expect(within(collection).getByRole('status')).toBe(loading);
   });
 
   it('surfaces a project-list error and retries the real catalog query', async () => {

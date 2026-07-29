@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProductApp } from '@/ProductApp';
@@ -70,15 +70,22 @@ describe('AiHistoryPanel', () => {
       'aside[aria-label="AI history"]',
     );
     const main = screen.getByRole('main');
-    const centeredContent = main.firstElementChild as HTMLElement;
+    const agentPage = screen.getByRole('region', { name: 'Agent' });
+    const pageTitle = within(agentPage).getByRole('heading', {
+      level: 1,
+      name: 'Agent',
+    });
+    const centeredContent = pageTitle.closest('header')
+      ?.nextElementSibling as HTMLElement;
 
     expect(history?.style.width).toBe(
       `${RIGHT_PANEL_WIDTH + RIGHT_PANEL_OFFSET}px`,
     );
     expect(main.style.gridColumn).toBe('2');
     expect(main.style.width).toBe('100%');
-    expect(centeredContent.style.alignItems).toBe('center');
-    expect(centeredContent.style.justifyContent).toBe('center');
+    expect(centeredContent.classList.contains('flex-1')).toBe(true);
+    expect(centeredContent.classList.contains('items-center')).toBe(true);
+    expect(centeredContent.classList.contains('justify-center')).toBe(true);
 
     await user.click(screen.getByRole('button', { name: 'Hide AI history' }));
 
@@ -88,7 +95,8 @@ describe('AiHistoryPanel', () => {
     ).toBeTruthy();
     expect(main.style.gridColumn).toBe('2');
     expect(main.style.width).toBe('100%');
-    expect(centeredContent.style.alignItems).toBe('center');
-    expect(centeredContent.style.justifyContent).toBe('center');
+    expect(centeredContent.classList.contains('flex-1')).toBe(true);
+    expect(centeredContent.classList.contains('items-center')).toBe(true);
+    expect(centeredContent.classList.contains('justify-center')).toBe(true);
   });
 });

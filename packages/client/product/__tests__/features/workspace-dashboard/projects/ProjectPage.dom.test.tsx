@@ -158,6 +158,7 @@ afterEach(() => {
 
 describe('Project page', () => {
   it('validates the project in the current Team and renders its exact workspace collection with an accessible breadcrumb', async () => {
+    const user = userEvent.setup();
     const fake = createFakeWorkspaceCatalog();
     fake.catalog.listProjects = vi.fn(async (teamId) => {
       expect(teamId).toBe(fakeTeamId);
@@ -182,14 +183,27 @@ describe('Project page', () => {
     const breadcrumb = within(collection).getByRole('navigation', {
       name: 'Breadcrumb',
     });
+    const projectsLink = within(breadcrumb).getByRole('link', {
+      name: 'Projects',
+    });
+    expect(projectsLink.getAttribute('href')).toBe('/projects');
     expect(
-      within(breadcrumb)
-        .getByRole('link', { name: 'Projects' })
-        .getAttribute('href'),
-    ).toBe('/projects');
+      within(collection).getAllByRole('heading', {
+        level: 1,
+        name: 'Launch',
+      }),
+    ).toHaveLength(1);
     expect(
-      within(collection).getByRole('heading', { name: 'Launch' }),
-    ).toBeTruthy();
+      within(collection).queryByRole('heading', {
+        level: 1,
+        name: 'Projects',
+      }),
+    ).toBeNull();
+    expect(
+      within(collection)
+        .getByRole('heading', { level: 1, name: 'Launch' })
+        .closest('header'),
+    ).toBe(collection.firstElementChild);
     const grid = await within(collection).findByRole('list', {
       name: 'Launch workspaces',
     });
@@ -199,7 +213,56 @@ describe('Project page', () => {
         name: 'Open Brief, Project workspace',
       }),
     ).toBeTruthy();
+    expect(fake.catalog.listProjects).toHaveBeenCalledOnce();
     expect(fake.catalog.listWorkspaces).toHaveBeenCalledOnce();
+
+    await user.click(projectsLink);
+    await waitFor(() => expect(window.location.pathname).toBe('/projects'));
+    expect(fake.catalog.listProjects).toHaveBeenCalledOnce();
+  });
+
+  it('keeps one Project h1 while the project lookup is loading', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    fake.catalog.listProjects = vi.fn(
+      () => new Promise<readonly Project[]>(() => undefined),
+    );
+    renderProject(fake.catalog);
+
+    const loading = await screen.findByRole('status', {
+      name: 'Loading Project workspaces',
+    });
+    const collection = screen.getByRole('region', {
+      name: 'Project workspace collection',
+    });
+
+    expect(
+      within(collection).getAllByRole('heading', {
+        level: 1,
+        name: 'Project',
+      }),
+    ).toHaveLength(1);
+    expect(within(collection).getByRole('status')).toBe(loading);
+  });
+
+  it('keeps one Project h1 when the project lookup fails', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    fake.catalog.listProjects = vi.fn(async () => {
+      throw new Error('catalog unavailable');
+    });
+    renderProject(fake.catalog);
+
+    const alert = await screen.findByRole('alert');
+    const collection = screen.getByRole('region', {
+      name: 'Project workspace collection',
+    });
+
+    expect(
+      within(collection).getAllByRole('heading', {
+        level: 1,
+        name: 'Project',
+      }),
+    ).toHaveLength(1);
+    expect(within(collection).getByRole('alert')).toBe(alert);
   });
 
   it('uses the injected always mutation offline, creates Untitled at the exact Project placement, and navigates after canonical success', async () => {
@@ -383,8 +446,20 @@ describe('Project page', () => {
       renderProject(fake.catalog);
 
       const alert = await screen.findByRole('alert');
+      const collection = screen.getByRole('region', {
+        name: 'Project workspace collection',
+      });
       expect(
-        within(alert).getByRole('heading', { name: 'Project not found' }),
+        within(collection).getAllByRole('heading', {
+          level: 1,
+          name: 'Project',
+        }),
+      ).toHaveLength(1);
+      expect(
+        within(alert).getByRole('heading', {
+          level: 2,
+          name: 'Project not found',
+        }),
       ).toBeTruthy();
       const backLink = within(alert).getByRole('link', {
         name: 'Back to Projects',
