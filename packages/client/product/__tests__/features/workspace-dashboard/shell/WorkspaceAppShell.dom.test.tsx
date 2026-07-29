@@ -6,13 +6,26 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceAppShell } from '@/features/workspace-dashboard';
 import {
   APP_SHELL_STORAGE_KEYS,
   AppShell,
 } from '@/shared/app-shell';
 import { RouterProvider } from '@/navigation/RouterProvider';
+
+vi.mock('@/features/workspace-catalog', () => ({
+  useCurrentTeam: () => ({
+    data: undefined,
+    isPending: false,
+    isError: true,
+  }),
+  useProjects: () => ({
+    data: [],
+    isPending: false,
+    isError: false,
+  }),
+}));
 
 afterEach(() => {
   cleanup();

@@ -1,15 +1,26 @@
 import { useState } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
-import { ArrowUp } from '@repo/ui-kit/icons';
-
-const EXAMPLE_PROMPTS = [
-  'Design a personal finance dashboard',
-  'Create a landing page for a creative studio',
-  'Sketch a mobile travel planner',
-] as const;
+import {
+  ArrowUp,
+  Attachment,
+  ChevronDown,
+  Plus,
+  ShieldOff,
+} from '@repo/ui-kit/icons';
+import { useCurrentTeam } from '@/features/workspace-catalog';
+import { AgentComposer } from './AgentComposer';
+import { AgentProjectOptions } from './AgentProjectOptions';
+import {
+  AGENT_MODEL_LABEL,
+  AGENT_SOURCES,
+  AGENT_SUGGESTIONS,
+} from './agentFixtures';
 
 export function AgentPage() {
   const [prompt, setPrompt] = useState('');
+  const [destination, setDestination] = useState('drafts');
+  const [source, setSource] = useState('all-sources');
+  const currentTeam = useCurrentTeam();
 
   return (
     <section
@@ -25,22 +36,84 @@ export function AgentPage() {
             id='agent-prompt-title'
             className='font-display text-display font-medium leading-tight text-foreground'
           >
-            What can I design for you?
+            What can I help you with?
           </h2>
 
-          <div className='w-full rounded-2xl bg-app-surface p-3 [box-shadow:var(--app-surface-shadow)] focus-within:ring-2 focus-within:ring-primary/30'>
+          <AgentComposer.Root>
+            <AgentComposer.ContextBar>
+              <label className='flex min-w-0 items-center gap-1.5'>
+                <span className='sr-only'>Destination</span>
+                <AgentComposer.ContextSelect
+                  aria-label='Destination'
+                  value={destination}
+                  onChange={(event) => setDestination(event.target.value)}
+                >
+                  <option value='drafts'>Drafts</option>
+                  {currentTeam.data ? (
+                    <AgentProjectOptions teamId={currentTeam.data.id} />
+                  ) : (
+                    <option disabled>Projects unavailable</option>
+                  )}
+                </AgentComposer.ContextSelect>
+                <ChevronDown aria-hidden='true' size={13} />
+              </label>
+              <span aria-hidden='true' className='h-5 w-px bg-foreground/10' />
+              <label className='flex min-w-0 items-center gap-1.5'>
+                <span className='sr-only'>Sources</span>
+                <AgentComposer.ContextSelect
+                  aria-label='Sources'
+                  value={source}
+                  onChange={(event) => setSource(event.target.value)}
+                >
+                  {AGENT_SOURCES.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </AgentComposer.ContextSelect>
+                <ChevronDown aria-hidden='true' size={13} />
+              </label>
+            </AgentComposer.ContextBar>
+
             <label htmlFor='agent-prompt' className='sr-only'>
-              Describe what you want to design
+              Ask Glaze
             </label>
-            <textarea
+            <AgentComposer.Input
               id='agent-prompt'
+              aria-label='Ask Glaze'
               value={prompt}
               onChange={(event) => setPrompt(event.target.value)}
-              placeholder='Describe what you want to make…'
+              placeholder='Ask Glaze…'
               rows={3}
-              className='block w-full resize-none bg-transparent px-1 text-title leading-relaxed text-foreground outline-none placeholder:text-foreground-muted'
             />
-            <div className='flex justify-end pt-2'>
+
+            <AgentComposer.Actions>
+              <div className='flex items-center gap-1'>
+                <Button
+                  aria-label='Add context'
+                  icon={<Plus aria-hidden='true' size={16} />}
+                  variant='ghost'
+                  className='size-8 p-0'
+                />
+                <Button
+                  icon={<ShieldOff aria-hidden='true' size={15} />}
+                  variant='ghost'
+                  className='text-foreground-muted'
+                >
+                  Auto-approve
+                </Button>
+              </div>
+              <div className='flex items-center gap-1'>
+                <Button variant='ghost' className='gap-1 text-foreground'>
+                  {AGENT_MODEL_LABEL}
+                  <ChevronDown aria-hidden='true' size={13} />
+                </Button>
+                <Button
+                  aria-label='Attach file'
+                  icon={<Attachment aria-hidden='true' size={16} />}
+                  variant='ghost'
+                  className='size-8 p-0'
+                />
               <Button
                 aria-label='Submit prompt'
                 disabled
@@ -48,24 +121,38 @@ export function AgentPage() {
                 variant='primary'
                 className='size-8 rounded-xl p-0'
               />
-            </div>
-          </div>
+              </div>
+            </AgentComposer.Actions>
+          </AgentComposer.Root>
 
           <div
             role='group'
             className='grid w-full grid-cols-3 gap-2'
             aria-label='Example prompts'
           >
-            {EXAMPLE_PROMPTS.map((example) => (
+            {AGENT_SUGGESTIONS.map((suggestion) => {
+              const Icon = suggestion.icon;
+              return (
               <button
-                key={example}
+                key={suggestion.title}
                 type='button'
-                onClick={() => setPrompt(example)}
-                className='min-h-20 rounded-xl bg-app-control p-3 text-left text-section-label leading-relaxed text-foreground-secondary transition-colors hover:bg-app-control-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+                onClick={() => setPrompt(suggestion.prompt)}
+                className='min-h-32 rounded-xl bg-app-surface p-4 text-left text-section-label leading-relaxed text-foreground-secondary ring-1 ring-foreground/[0.06] transition-colors hover:bg-app-control-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
               >
-                {example}
+                <Icon
+                  aria-hidden='true'
+                  size={17}
+                  className='mb-8 text-foreground-muted'
+                />
+                <span className='block font-medium text-foreground'>
+                  {suggestion.title}
+                </span>
+                <span className='mt-1 block text-label text-foreground-muted'>
+                  {suggestion.description}
+                </span>
               </button>
-            ))}
+              );
+            })}
           </div>
         </section>
       </div>

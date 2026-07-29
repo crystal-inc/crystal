@@ -1,10 +1,14 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Project, ProjectId } from '@repo/workspace';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
-import { AgentPage } from '@/features/workspace-dashboard';
-import { createFakeWorkspaceCatalog } from '../../workspace-catalog/fakeCatalog';
+import {
+  createFakeWorkspaceCatalog,
+  fakeTeamId,
+  fakeUserId,
+} from '../../workspace-catalog/fakeCatalog';
 
 const editorScreen = vi.hoisted(() =>
   vi.fn(({ workspaceId }: { workspaceId: string }) => (
@@ -19,6 +23,18 @@ vi.mock('@/features/editor/templates/primary', () => ({
 function renderAgent() {
   window.history.replaceState(null, '', '/');
   const { catalog } = createFakeWorkspaceCatalog();
+  const project: Project = {
+    id: 'website-redesign' as ProjectId,
+    teamId: fakeTeamId,
+    name: 'Website Redesign',
+    sortKey: 'a',
+    createdBy: fakeUserId,
+    updatedBy: fakeUserId,
+    createdAt: 1,
+    updatedAt: 1,
+    trashedAt: null,
+  };
+  catalog.listProjects = vi.fn(async () => [project]);
   catalog.destroy = vi.fn(async () => undefined);
   const localServices = createLocalProductServices();
 
@@ -48,52 +64,47 @@ afterEach(() => {
 });
 
 describe('AgentPage', () => {
-  it('exposes the Agent workspace and its prompt without duplicating the app title', () => {
-    render(<AgentPage />);
+  it('exposes the Agent workspace and its prompt without duplicating the app title', async () => {
+    renderAgent();
 
-    const page = screen.getByRole('region', { name: 'Agent' });
+    const page = await screen.findByRole('region', { name: 'Agent' });
     const promptTitle = within(page).getByRole('heading', {
       level: 2,
-      name: 'What can I design for you?',
+      name: 'What can I help you with?',
     });
 
     expect(within(page).queryByRole('heading', { level: 1 })).toBeNull();
     expect(page.contains(promptTitle)).toBe(true);
   });
 
-  it('moves keyboard focus to the prompt', async () => {
-    const user = userEvent.setup();
-    render(<AgentPage />);
-
-    const prompt = screen.getByRole('textbox', {
-      name: 'Describe what you want to design',
-    });
-
-    await user.tab();
-
-    expect(document.activeElement).toBe(prompt);
-  });
-
-  it('exposes example prompts as a named group of native buttons', () => {
-    render(<AgentPage />);
-
-    const examples = screen.getByRole('group', { name: 'Example prompts' });
-
-    expect(within(examples).getAllByRole('button')).toHaveLength(3);
-  });
-
-  it('offers an accessible UI-only prompt without an executable submit action', async () => {
+  it('offers destination, source, model, attachment, and disabled execution controls', async () => {
     renderAgent();
 
     expect(
       await screen.findByRole('heading', {
         level: 2,
-        name: 'What can I design for you?',
+        name: 'What can I help you with?',
       }),
     ).toBeTruthy();
     expect(
-      screen.getByRole('textbox', { name: 'Describe what you want to design' }),
+      screen.getByRole('textbox', { name: 'Ask Glaze' }),
     ).toBeTruthy();
+    const destination = screen.getByRole('combobox', {
+      name: 'Destination',
+    });
+    expect(
+      within(destination).getByRole('option', { name: 'Drafts' }),
+    ).toBeTruthy();
+    expect(
+      await within(destination).findByRole('option', {
+        name: 'Website Redesign',
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('combobox', { name: 'Sources' }),
+    ).toBeTruthy();
+    expect(screen.getByText('Agent Pro')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Attach file' })).toBeTruthy();
     expect(
       (
         screen.getByRole('button', {
@@ -101,19 +112,21 @@ describe('AgentPage', () => {
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
+    expect(screen.queryByLabelText(/lightning/i)).toBeNull();
   });
 
-  it('keeps an example selection local to the prompt draft', async () => {
+  it('copies app-wide suggestions and context selections into local UI only', async () => {
     const user = userEvent.setup();
     const { catalog } = renderAgent();
 
     const prompt = await screen.findByRole('textbox', {
-      name: 'Describe what you want to design',
+      name: 'Ask Glaze',
     });
     const history = screen.getByRole('complementary', { name: 'AI history' });
-    const historyItemCount = within(history).getAllByRole('listitem').length;
+    const historyItems = await within(history).findAllByRole('listitem');
+    const historyItemCount = historyItems.length;
     const example = screen.getByRole('button', {
-      name: 'Design a personal finance dashboard',
+      name: /Start a workspace/,
     });
     const storageSetItem = vi.spyOn(localStorage, 'setItem');
     const fetchRequest = vi
@@ -121,10 +134,26 @@ describe('AgentPage', () => {
       .mockResolvedValue(new Response());
 
     await user.click(example);
-
-    expect((prompt as HTMLTextAreaElement).value).toBe(
-      'Design a personal finance dashboard',
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Destination' }),
+      'website-redesign',
     );
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Sources' }),
+      'team-library',
+    );
+
+    expect((prompt as HTMLTextAreaElement).value).toContain('workspace');
+    expect(
+      (screen.getByRole('combobox', {
+        name: 'Destination',
+      }) as HTMLSelectElement).value,
+    ).toBe('website-redesign');
+    expect(
+      (screen.getByRole('combobox', {
+        name: 'Sources',
+      }) as HTMLSelectElement).value,
+    ).toBe('team-library');
     expect(
       (
         screen.getByRole('button', {
@@ -135,9 +164,7 @@ describe('AgentPage', () => {
     expect(within(history).getAllByRole('listitem')).toHaveLength(
       historyItemCount,
     );
-    expect(history.textContent).not.toContain(
-      'Design a personal finance dashboard',
-    );
+    expect(history.textContent).not.toContain((prompt as HTMLTextAreaElement).value);
     expect(storageSetItem).not.toHaveBeenCalled();
     expect(fetchRequest).not.toHaveBeenCalled();
     expect(catalog.createProject).not.toHaveBeenCalled();

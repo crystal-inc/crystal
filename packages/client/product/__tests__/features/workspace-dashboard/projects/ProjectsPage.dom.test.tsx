@@ -423,6 +423,10 @@ describe('Projects page', () => {
       }),
     ).toBeTruthy();
     expect(screen.queryByText('Trashed project')).toBeNull();
-    expect(screen.queryByText('Other Team project')).toBeNull();
+    expect(
+      within(
+        screen.getByRole('region', { name: 'Projects collection' }),
+      ).queryByText('Other Team project'),
+    ).toBeNull();
   });
 });

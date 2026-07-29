@@ -21,6 +21,7 @@ import {
   ArrowRight as ArrowRightData,
   ArrowLeft as ArrowLeftData,
   ArrowUp as ArrowUpData,
+  Attachment01Icon as AttachmentData,
   Blend as BlendData,
   Braces as BracesData,
   ChatAddIcon as ChatAddData,
@@ -149,6 +150,7 @@ export const Anchor = createIcon(AnchorData, 'Anchor');
 export const ArrowRight = createIcon(ArrowRightData, 'ArrowRight');
 export const ArrowLeft = createIcon(ArrowLeftData, 'ArrowLeft');
 export const ArrowUp = createIcon(ArrowUpData, 'ArrowUp');
+export const Attachment = createIcon(AttachmentData, 'Attachment');
 export const Blend = createIcon(BlendData, 'Blend');
 export const Braces = createIcon(BracesData, 'Braces');
 export const ChatAdd = createIcon(ChatAddData, 'ChatAdd');
