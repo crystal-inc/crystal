@@ -1,4 +1,6 @@
 import type { ComponentPropsWithoutRef } from 'react';
+import { cn } from '@repo/ui-kit/utils/cn';
+import { WorkspacePageHeader } from '../shell/WorkspacePageHeader';
 
 function Frame({
   className = '',
@@ -6,17 +8,19 @@ function Frame({
 }: ComponentPropsWithoutRef<'section'>) {
   return (
     <section
-      className={`flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden px-6 py-6 ${className}`}
+      className={`flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden px-6 pb-6 ${className}`}
       {...props}
     />
   );
 }
 
 function Header({
-  className = '',
+  className,
   ...props
 }: ComponentPropsWithoutRef<'header'>) {
-  return <header className={`shrink-0 ${className}`} {...props} />;
+  return (
+    <WorkspacePageHeader className={cn('-mx-6', className)} {...props} />
+  );
 }
 
 function Toolbar({

@@ -48,6 +48,26 @@ afterEach(() => {
 });
 
 describe('AgentPage', () => {
+  it('owns one Agent page title above a correctly ranked centered prompt', () => {
+    render(<AgentPage />);
+
+    const page = screen.getByRole('region', { name: 'Agent' });
+    const pageTitles = within(page).getAllByRole('heading', { level: 1 });
+    const pageTitle = within(page).getByRole('heading', {
+      level: 1,
+      name: 'Agent',
+    });
+    const promptTitle = within(page).getByRole('heading', {
+      level: 2,
+      name: 'What can I design for you?',
+    });
+    const header = pageTitle.closest('header');
+
+    expect(pageTitles).toHaveLength(1);
+    expect(header).toBe(page.firstElementChild);
+    expect(header?.nextElementSibling?.contains(promptTitle)).toBe(true);
+  });
+
   it('shows the standard composer focus affordance for keyboard prompt focus', async () => {
     const user = userEvent.setup();
     render(<AgentPage />);
@@ -79,6 +99,7 @@ describe('AgentPage', () => {
 
     expect(
       await screen.findByRole('heading', {
+        level: 2,
         name: 'What can I design for you?',
       }),
     ).toBeTruthy();

@@ -35,14 +35,14 @@ const EXPECTED_PUBLIC_EXPORTS = [
   'WorkspaceTopBar',
 ] as const;
 const ALLOWED_DEPENDENCIES = {
-  agent: [],
+  agent: ['shell'],
   'ai-history': [],
   drafts: ['workspace-actions', 'workspace-collection'],
   projects: ['workspace-actions', 'workspace-collection'],
   recent: ['workspace-actions', 'workspace-collection'],
   shell: ['ai-history'],
   'workspace-actions': [],
-  'workspace-collection': ['workspace-actions'],
+  'workspace-collection': ['shell', 'workspace-actions'],
 } as const;
 const EXPECTED_SOURCE_DIRECTORIES = [
   'agent',
