@@ -9,6 +9,8 @@ import type { WorkspaceActionSurface } from '@/features/workspace-dashboard';
 const DASHBOARD_SRC = fileURLToPath(
   new URL('../../../../src/features/workspace-dashboard/', import.meta.url),
 );
+const DASHBOARD_TESTS = new URL('../', import.meta.url);
+const DASHBOARD_TESTS_PATH = fileURLToPath(DASHBOARD_TESTS);
 const WEB_IMPORT_SRC = fileURLToPath(new URL('../../../../src/features/web-import/', import.meta.url));
 const EXPECTED_PUBLIC_EXPORTS = [
   'AgentPage',
@@ -37,6 +39,12 @@ function typeScriptSources(directory: string): readonly string[] {
     if (statSync(path).isDirectory()) return typeScriptSources(path);
     return /\.[cm]?[jt]sx?$/.test(entry) ? [path] : [];
   });
+}
+
+function directDirectories(directory: string): readonly string[] {
+  return readdirSync(directory)
+    .filter((entry) => statSync(join(directory, entry)).isDirectory())
+    .sort();
 }
 
 function importSpecifiers(source: string, sourceFileName: string): readonly string[] {
@@ -218,5 +226,18 @@ describe('workspace dashboard feature-slice architecture', () => {
     });
 
     expect(deepImports).toEqual([]);
+  });
+
+  it('owns organization UI in workspace-actions and project creation in projects', () => {
+    const sourceDirectories = directDirectories(DASHBOARD_SRC);
+    const testDirectories = directDirectories(DASHBOARD_TESTS_PATH);
+
+    expect(sourceDirectories).not.toContain('actions');
+    expect(sourceDirectories).not.toContain('dialogs');
+    expect(testDirectories).not.toContain('actions');
+    expect(testDirectories).not.toContain('dialogs');
+    expect(readdirSync(DASHBOARD_TESTS_PATH)).not.toContain(
+      'WorkspaceActions.dom.test.tsx',
+    );
   });
 });

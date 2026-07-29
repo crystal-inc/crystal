@@ -6,8 +6,8 @@ import type { WorkspaceSummary } from '@repo/workspace';
 import { useWorkspaceCatalog } from '@/features/workspace-catalog';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { useConfirmDialog } from '@/shared/components/ConfirmDialog';
-import { MoveWorkspaceDialog } from '../dialogs/MoveWorkspaceDialog';
-import { RenameWorkspaceDialog } from '../dialogs/RenameWorkspaceDialog';
+import { MoveWorkspaceDialog } from './MoveWorkspaceDialog';
+import { RenameWorkspaceDialog } from './RenameWorkspaceDialog';
 
 export type WorkspaceActionSurface =
   | { kind: 'recent' }

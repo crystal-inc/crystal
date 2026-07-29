@@ -10,7 +10,7 @@ import { CollectionLoading } from '../collections/CollectionLoading';
 import { CollectionPage } from '../collections/CollectionPage';
 import { ProjectCard } from '../collections/ProjectCard';
 import { ProjectGrid } from '../collections/ProjectGrid';
-import { CreateProjectDialog } from '../dialogs/CreateProjectDialog';
+import { CreateProjectDialog } from '../projects/CreateProjectDialog';
 
 interface ProjectsFrameProps {
   actions?: ReactNode;
