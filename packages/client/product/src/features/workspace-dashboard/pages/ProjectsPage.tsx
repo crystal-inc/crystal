@@ -4,13 +4,13 @@ import { Plus } from '@repo/ui-kit/icons';
 import type { ProjectId, TeamId } from '@repo/workspace';
 import { useCurrentTeam, useProjects } from '@/features/workspace-catalog';
 import { useNavigation } from '@/navigation/RouterProvider';
-import { CollectionEmpty } from '../collections/CollectionEmpty';
-import { CollectionError } from '../collections/CollectionError';
-import { CollectionLoading } from '../collections/CollectionLoading';
-import { CollectionPage } from '../collections/CollectionPage';
-import { ProjectCard } from '../collections/ProjectCard';
-import { ProjectGrid } from '../collections/ProjectGrid';
 import { CreateProjectDialog } from '../projects/CreateProjectDialog';
+import { ProjectCard } from '../projects/ProjectCard';
+import { ProjectGrid } from '../projects/ProjectGrid';
+import { CollectionEmpty } from '../workspace-collection/CollectionEmpty';
+import { CollectionError } from '../workspace-collection/CollectionError';
+import { CollectionLoading } from '../workspace-collection/CollectionLoading';
+import { CollectionPage } from '../workspace-collection/CollectionPage';
 
 interface ProjectsFrameProps {
   actions?: ReactNode;

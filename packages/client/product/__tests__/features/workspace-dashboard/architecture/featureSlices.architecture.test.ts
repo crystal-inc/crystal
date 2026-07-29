@@ -240,4 +240,9 @@ describe('workspace dashboard feature-slice architecture', () => {
       'WorkspaceActions.dom.test.tsx',
     );
   });
+
+  it('keeps Workspace collections in workspace-collection and Project cards in projects', () => {
+    expect(directDirectories(DASHBOARD_SRC)).not.toContain('collections');
+    expect(directDirectories(DASHBOARD_TESTS_PATH)).not.toContain('collections');
+  });
 });

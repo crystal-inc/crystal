@@ -4,14 +4,14 @@ export {
   WorkspaceActionsMenu,
   type WorkspaceActionSurface,
 } from './workspace-actions/WorkspaceActionsMenu';
-export { CollectionEmpty } from './collections/CollectionEmpty';
-export { CollectionError } from './collections/CollectionError';
-export { CollectionLoading } from './collections/CollectionLoading';
-export { CollectionPage } from './collections/CollectionPage';
-export { ProjectCard } from './collections/ProjectCard';
-export { ProjectGrid } from './collections/ProjectGrid';
-export { WorkspaceCard } from './collections/WorkspaceCard';
-export { WorkspaceGrid } from './collections/WorkspaceGrid';
+export { CollectionEmpty } from './workspace-collection/CollectionEmpty';
+export { CollectionError } from './workspace-collection/CollectionError';
+export { CollectionLoading } from './workspace-collection/CollectionLoading';
+export { CollectionPage } from './workspace-collection/CollectionPage';
+export { ProjectCard } from './projects/ProjectCard';
+export { ProjectGrid } from './projects/ProjectGrid';
+export { WorkspaceCard } from './workspace-collection/WorkspaceCard';
+export { WorkspaceGrid } from './workspace-collection/WorkspaceGrid';
 export { DraftsPage } from './pages/DraftsPage';
 export { ProjectPage } from './pages/ProjectPage';
 export { ProjectsPage } from './pages/ProjectsPage';
