@@ -6,6 +6,7 @@ import {
   RIGHT_PANEL_OFFSET,
   RIGHT_PANEL_TOP,
   RIGHT_PANEL_WIDTH,
+  WORK_SURFACE_GUTTER,
   useAppShellLeftPanelController,
 } from '@/shared/app-shell';
 import { Sidebar } from './Sidebar';
@@ -36,9 +37,9 @@ import { WorkspacePill } from './shell/WorkspacePill';
 import { TopBarPages } from './TopBarPages';
 import { TopBarResources } from './TopBarResources';
 import { TopBarWorkspace } from './TopBarWorkspace';
-import { CanvasShellFrame } from './shell/CanvasShellFrame';
 import { TitlebarDragRegion } from './shell/TitlebarDragRegion';
 import { PanelsCollapsedProvider } from './shell/PanelsCollapsedProvider';
+import { usePublishCanvasViewportRect } from './shell/usePublishCanvasViewportRect';
 
 interface PrimaryLayoutProps {
   workspaceId: string;
@@ -115,6 +116,7 @@ function PrimaryEditor() {
  *    (`useInspectorVisible`). */
 function PrimaryEditorBody() {
   const inspectorVisible = useInspectorVisible();
+  const canvasViewportRef = usePublishCanvasViewportRect();
   // Controllers stay mounted independently of whether their visual panel is
   // currently composed. Collapse and resize state therefore survive the
   // editor's selection-driven panel gates.
@@ -160,9 +162,9 @@ function PrimaryEditorBody() {
           <AppShell.Frame aria-label='Editor shell'>
             {/*
               One full-window renderer layer under the whole shell, never inside
-              AppShell.Main or Editor.Content. The native Metal surface stays
-              pinned to the window while CanvasShellFrame reports the visible
-              hole left by opaque chrome.
+              AppShell.Main, Editor.Content, or the work-surface frame. The native
+              Metal surface stays pinned to the window while the shared frame's
+              inner box reports the visible hole left by opaque chrome.
             */}
             <div className='absolute inset-0 z-0'>
               <Editor.Canvas />
@@ -199,7 +201,10 @@ function PrimaryEditorBody() {
                     <ModeSwitcher />
                     <TopBarResources />
                   </AppShell.TopBar>
-                  <CanvasShellFrame insetLeft={sidebarCollapsed} />
+                  <AppShell.WorkSurfaceFrame
+                    leftInset={sidebarCollapsed ? WORK_SURFACE_GUTTER : 0}
+                    surfaceRef={canvasViewportRef}
+                  />
                 </div>
               </Editor.Content>
             </AppShell.Main>
