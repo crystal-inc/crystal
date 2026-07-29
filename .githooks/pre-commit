@@ -12,6 +12,14 @@
 # the ONLY staged change, abort instead — git decides "is there anything to
 # commit?" BEFORE this hook runs, so without the abort it would create an empty
 # commit. Intentional bump: `BUMP_SUBMODULE=1 git commit …` keeps it staged.
+#
+# ONE EXCEPTION — REGISTERING a submodule (a staged gitlink at a path HEAD does
+# not carry one for) is KEPT. That commit must land the `.gitmodules` entry and
+# the gitlink TOGETHER: unstaging just the gitlink produces a commit whose
+# .gitmodules names a submodule git has no pointer for, and from then on every
+# teammate's ensure-links.sh reports "submodule not initialized" forever, with no
+# pointer to fix it from. An add is also not what this guard exists for — there is
+# no pre-existing pointer being swept along, so CI's bump bot is not the owner.
 [ -n "${BUMP_SUBMODULE:-}" ] && exit 0
 cd "$(git rev-parse --show-toplevel)"
 # No manifest (e.g. a branch predating the submodule wiring) → nothing to guard.
@@ -23,11 +31,36 @@ source scripts/links.manifest.sh
 staged="$(git diff --cached --name-only -- "${SUBMODULES[@]}" 2>/dev/null || true)"
 [ -n "$staged" ] || exit 0
 
-git restore --staged -- "${SUBMODULES[@]}" 2>/dev/null \
-  || git reset -q HEAD -- "${SUBMODULES[@]}" 2>/dev/null || true
+# Split the staged pointers: HEAD already carries a gitlink → BUMP (drop it);
+# HEAD carries none → ADD, i.e. this commit registers the submodule (keep it).
+# No HEAD at all (root commit) also counts as an add.
+bumps=()
+adds=()
+while IFS= read -r sub; do
+  [ -n "$sub" ] || continue
+  if git rev-parse --verify --quiet "HEAD:$sub" >/dev/null 2>&1; then
+    bumps+=("$sub")
+  else
+    adds+=("$sub")
+  fi
+done <<< "$staged"
+
+if [ "${#adds[@]}" -gt 0 ]; then
+  {
+    echo "ℹ Keeping a submodule REGISTRATION in this commit:"
+    printf '     %s\n' "${adds[@]}"
+    echo "  (an add must land together with its .gitmodules entry — make sure"
+    echo "   .gitmodules is staged too, or teammates get an uninitializable stub)"
+  } >&2
+fi
+
+[ "${#bumps[@]}" -gt 0 ] || exit 0
+
+git restore --staged -- "${bumps[@]}" 2>/dev/null \
+  || git reset -q HEAD -- "${bumps[@]}" 2>/dev/null || true
 {
   echo "ℹ Dropped a submodule pointer bump from this commit:"
-  echo "$staged" | sed 's/^/     /'
+  printf '     %s\n' "${bumps[@]}"
   echo "  (pointer bumps are CI's job; BUMP_SUBMODULE=1 git commit … to include it)"
 } >&2
 

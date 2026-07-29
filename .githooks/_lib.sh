@@ -91,6 +91,51 @@ warn_if_lockfile_changed() {
   echo "  ⚠  $sub/pnpm-lock.yaml changed — run \`pnpm install\` to sync deps."
 }
 
+# Full setup for a checkout that has no "before" state to diff — a fresh clone or
+# `git worktree add`, where post-checkout receives an all-zero prev_HEAD. Nothing
+# is initialized yet, so this always runs setup-submodules (no pointer diff to
+# gate on).
+#
+# Interactivity is decided by whether stdin is a TTY, because both answers are
+# right for their own case:
+#   - a human who just typed `git clone` / `git worktree add` in a terminal SHOULD
+#     get the ssh-passphrase / host-key prompt — answering it is the only way the
+#     clone can succeed, and refusing to ask turns a solvable setup into a failure;
+#   - with no TTY (CI, an IDE's git integration, a scripted worktree add) the very
+#     same prompt is an invisible hang: the command blocks forever with no output
+#     and no obvious culprit. Force the prompt-free fast failure instead.
+#
+# ALWAYS RETURNS 0, and on failure restores whatever links it can — same contract
+# as reconcile_changed_submodules below, for the same reason (post-checkout's exit
+# status IS `git checkout`'s).
+bootstrap_full_setup() {
+  # A branch predating the submodule wiring has nothing to set up.
+  [ -f scripts/setup-submodules.sh ] || return 0
+
+  local args=()
+  [ -t 0 ] || args+=(--non-interactive)
+
+  # ${arr[@]+…} keeps bash 3.2 from tripping on an empty array under `set -u`.
+  if bash scripts/setup-submodules.sh ${args[@]+"${args[@]}"}; then
+    pnpm sync:rules || echo "  ⚠  \`pnpm sync:rules\` failed — agent rules may be stale."
+  else
+    # setup-submodules runs under `set -e` and only reaches its own ensure-links
+    # at the very end, so a failed clone leaves the workspace symlinks
+    # uncreated — i.e. dangling apps/server + packages/ai with no warning.
+    echo ""
+    echo "  ⚠  could not initialize submodule(s) — this checkout is incomplete."
+    if [ -t 0 ]; then
+      echo "     Typically: no access to a private submodule, or the remote is unreachable."
+    else
+      echo "     Ran without a terminal, so the network call could not prompt for an"
+      echo "     ssh passphrase or host key. Re-run it yourself to answer any prompt:"
+    fi
+    echo "     Fix access, then run \`pnpm setup:submodules --bootstrap\`."
+    ensure_links
+  fi
+  return 0
+}
+
 # Heavy, only when at least one submodule pointer actually moved (or a submodule
 # was added): follow the pointers (setup-submodules refuses to detach local
 # work) and re-sync agent rules. The global steps run ONCE regardless of how many

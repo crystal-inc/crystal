@@ -114,23 +114,38 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -o pipefail
           SUBMODULE_PATH=".private/glaze-server"
-          mapfile -t prs < <(
-            gh pr list \
+
+          # `gh pr list` is queried into a VARIABLE, not a process substitution.
+          # GitHub's default `run` shell is `bash -e` WITHOUT pipefail, and a
+          # process substitution's exit status is unobservable anyway — so
+          # `mapfile -t prs < <(gh pr list … | jq …)` turned any gh failure
+          # (expired auth, missing label, API 5xx) into an empty list and a green
+          # step, silently letting stale bump PRs accumulate forever.
+          if ! pr_json="$(gh pr list \
               --state open \
               --label submodule-bump \
-              --json number,headRefName,files \
-              | jq -r --arg path "$SUBMODULE_PATH" '
+              --json number,headRefName,files)"; then
+            echo "::error title=Could not list open submodule-bump PRs::gh pr list failed; refusing to continue (stale bump PRs would accumulate unnoticed)."
+            exit 1
+          fi
+
+          if ! stale="$(printf '%s' "$pr_json" | jq -r --arg path "$SUBMODULE_PATH" '
                 .[]
                 | select(.headRefName | startswith("submodule-bump/"))
                 | select(.files | length == 1 and .[0].path == $path)
                 | .number
-              '
-          )
-          for pr in "${prs[@]}"; do
+              ')"; then
+            echo "::error title=Could not parse the open-PR list::jq failed on gh pr list output."
+            exit 1
+          fi
+
+          while IFS= read -r pr; do
+            [ -n "$pr" ] || continue
             echo "→ Closing stale submodule-bump PR #$pr + deleting branch"
             gh pr close "$pr" --delete-branch --comment "Superseded by newer glaze-server submodule update."
-          done
+          done <<< "$stale"
 
       # PRs opened with the default GITHUB_TOKEN do NOT trigger `pull_request`
       # workflows — GitHub's recursion guard. That silently exempted every
