@@ -194,11 +194,14 @@ In `AppShell.Frame`, publish the only CSS-facing value from that constant:
 
 ```tsx
 style={{
+  ...style,
   '--app-shell-bar-height': `${APP_SHELL_BAR_HEIGHT}px`,
   gridTemplateRows: `${APP_SHELL_BAR_HEIGHT}px minmax(0, 1fr)`,
-  ...style,
 } as CSSProperties}
 ```
+
+Caller styles are spread first intentionally: neither the authoritative CSS
+variable nor the grid row derived from it is overrideable at a callsite.
 
 Replace the old macOS custom property with a descendant class:
 
@@ -481,7 +484,8 @@ Expected: no TypeScript errors.
 
 ```bash
 git add packages/client/product/src/features/editor/templates/primary \
-  packages/client/product/__tests__/editor/templates/primary
+  packages/client/product/__tests__/editor/templates/primary \
+  packages/client/product/__tests__/shared/app-shell/AppShellVocabulary.test.ts
 git commit -m "refactor(product): compose editor work surface frame"
 ```
 
