@@ -1,6 +1,10 @@
 import { setInternalClipboard } from "@repo/renderer";
 import type { WorkspaceDoc } from "@repo/workspace";
-import type { BaseNode } from "@repo/engine/nodes";
+import {
+  DEFAULT_TEXT_CREATION_DEFAULTS,
+  type BaseNode,
+  type TextCreationDefaults,
+} from "@repo/engine/nodes";
 import type { SceneGraphLike } from "@repo/engine/scene";
 import { getCurrentCanvasEngine } from "@/features/editor/core/engine/currentCanvasEngine";
 import { getCurrentDoc } from "@/features/editor/core/engine/currentDoc";
@@ -31,6 +35,7 @@ import {
   runWorkspaceAction,
 } from "@/features/editor/core/workspace/workspaceActions";
 import { cancelCurrentLiveEditSession } from "@/features/editor/core/workspace/useLiveEditSession";
+import { textCreationDefaultsStore } from "@/features/editor/core/text-creation-defaults/textCreationDefaultsStore";
 import { useTextEditMode } from "@/features/text-editor/editMode";
 import {
   E2EResetCoordinator,
@@ -88,8 +93,33 @@ function resetEditorStorageBaseline(): void {
   useCanvasAccessibilityStore.getState().setEnabled(true);
 }
 
-function clearSessionStorage(): void {
+function clearSessionState(): void {
+  textCreationDefaultsStore.resetToBaseline();
   globalThis.sessionStorage.clear();
+}
+
+function textCreationDefaultsEqual(
+  left: TextCreationDefaults,
+  right: TextCreationDefaults,
+): boolean {
+  const lineHeightEqual =
+    left.lineHeight.unit === right.lineHeight.unit &&
+    (left.lineHeight.unit === "auto" ||
+      (right.lineHeight.unit !== "auto" &&
+        left.lineHeight.value === right.lineHeight.value));
+  const letterSpacingEqual =
+    left.letterSpacing.unit === right.letterSpacing.unit &&
+    left.letterSpacing.value === right.letterSpacing.value;
+
+  return (
+    left.fontFamily === right.fontFamily &&
+    left.fontWeight === right.fontWeight &&
+    left.fontSize === right.fontSize &&
+    lineHeightEqual &&
+    letterSpacingEqual &&
+    left.horizontalAlignment === right.horizontalAlignment &&
+    left.verticalAlignment === right.verticalAlignment
+  );
 }
 
 async function resetTransientState(
@@ -292,12 +322,18 @@ function validateBaseline(
   if (!useCanvasAccessibilityStore.getState().enabled) {
     throw new Error("E2E reset disabled the accessibility projection");
   }
-  if (
-    sessionStorage === "clear" &&
-    globalThis.sessionStorage &&
-    globalThis.sessionStorage.length !== 0
-  ) {
-    throw new Error("E2E reset left session storage entries");
+  if (sessionStorage === "clear") {
+    if (
+      !textCreationDefaultsEqual(
+        textCreationDefaultsStore.getCurrent(),
+        DEFAULT_TEXT_CREATION_DEFAULTS,
+      )
+    ) {
+      throw new Error("E2E reset left non-canonical text creation defaults");
+    }
+    if (globalThis.sessionStorage.length !== 0) {
+      throw new Error("E2E reset left session storage entries");
+    }
   }
   if (doc.undo.canUndo() || doc.undo.canRedo()) {
     throw new Error("E2E reset left undo or redo history");
@@ -366,7 +402,7 @@ const dependencies: E2EResetDependencies = {
     );
   },
   resetStorage(request) {
-    if (request.sessionStorage === "clear") clearSessionStorage();
+    if (request.sessionStorage === "clear") clearSessionState();
     resetEditorStorageBaseline();
   },
   async settleRenderer() {

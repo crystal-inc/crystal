@@ -20,6 +20,18 @@ export const E2E_WORKSPACE = {
   name: "E2E workspace",
 } as const;
 
+/**
+ * Empty world-space band reserved for same-scenario text-default probes.
+ * Its bounds include the complete geometry-drag rectangle plus conservative
+ * click-target margins; concrete probe points remain local to the E2E specs.
+ */
+export const TEXT_DEFAULTS_PROBE_REGION = {
+  x: 40,
+  y: 520,
+  width: 540,
+  height: 90,
+} as const;
+
 export type E2EScenarioId = "empty" | "text-defaults";
 export type E2ESessionStorageMode = "clear" | "preserve";
 
