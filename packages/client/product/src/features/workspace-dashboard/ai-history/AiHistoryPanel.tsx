@@ -1,9 +1,9 @@
 import type { TeamId } from '@repo/workspace';
+import { Button } from '@repo/ui-kit/buttons/Button';
 import {
   useCurrentTeam,
   useProjects,
 } from '@/features/workspace-catalog';
-import { CollectionError } from '../workspace-collection/CollectionError';
 import { AiHistoryList } from './AiHistoryList';
 import {
   PROJECT_CHAT_TITLES,
@@ -91,7 +91,13 @@ function TeamAiHistory({ teamId }: { teamId: TeamId }) {
 function HistoryError({ onRetry }: { onRetry: () => void }) {
   return (
     <div className='p-2'>
-      <CollectionError title='AI history' onRetry={onRetry} />
+      <div
+        role='alert'
+        className='flex flex-col items-start gap-3 rounded-xl bg-app-surface p-4 text-title text-foreground'
+      >
+        <p>Couldn&apos;t load AI history.</p>
+        <Button onClick={onRetry}>Try again</Button>
+      </div>
     </div>
   );
 }
