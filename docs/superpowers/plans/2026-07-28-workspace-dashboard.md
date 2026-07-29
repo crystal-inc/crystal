@@ -1024,15 +1024,15 @@ git commit -m "feat(product): add projects and project collections"
 - Modify: `packages/client/product/src/features/workspace-dashboard/pages/ProjectPage.tsx`
 - Test: `packages/client/product/__tests__/features/workspace-dashboard/WorkspaceActions.dom.test.tsx`
 
-- [ ] **Step 1: Write failing action-surface tests**
+- [x] **Step 1: Write failing action-surface tests**
 
 Assert the same actions are reachable through overflow and ContextMenu, stop card navigation, and are keyboard accessible.
 
-- [ ] **Step 2: Write failing rename tests**
+- [x] **Step 2: Write failing rename tests**
 
 Assert dialog preselects current name, trims input, rejects empty, permits duplicates, remains on route, and updates visible cards.
 
-- [ ] **Step 3: Write failing move tests**
+- [x] **Step 3: Write failing move tests**
 
 Assert destination list:
 
@@ -1043,11 +1043,11 @@ Assert destination list:
 
 After success, Draft/Project cards disappear when their query no longer matches; Recent remains with updated location.
 
-- [ ] **Step 4: Write failing trash and Show-in-project tests**
+- [x] **Step 4: Write failing trash and Show-in-project tests**
 
 Trash requires ConfirmDialog, preserves WorkspaceDoc, removes the card, and shows empty state if last. Show in project appears only for Project Workspaces on Recent and navigates correctly.
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 5: Run tests**
 
 ```bash
 pnpm --filter @repo/product test -- --project dom __tests__/features/workspace-dashboard/WorkspaceActions.dom.test.tsx
@@ -1055,11 +1055,11 @@ pnpm --filter @repo/product test -- --project dom __tests__/features/workspace-d
 
 Expected: FAIL.
 
-- [ ] **Step 6: Implement dialogs and composed menu**
+- [x] **Step 6: Implement dialogs and composed menu**
 
 Use existing ContextMenu, Dialog/Input/Button primitives, ConfirmDialog, and toast host. Do not extend `RenameDuplicateDeleteMenu` with booleans for unrelated actions.
 
-- [ ] **Step 7: Run dashboard tests and typecheck**
+- [x] **Step 7: Run dashboard tests and typecheck**
 
 ```bash
 pnpm --filter @repo/product test -- --project dom __tests__/features/workspace-dashboard
@@ -1068,7 +1068,7 @@ pnpm --filter @repo/product check-types
 
 Expected: PASS.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add packages/client/product/src/features/workspace-dashboard packages/client/product/__tests__/features/workspace-dashboard
