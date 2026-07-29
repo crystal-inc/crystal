@@ -1,6 +1,9 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import { createNode } from '../nodes/factory';
-import { canAcceptChildInGraph, getCreationConfigByType } from '../nodes/typeConfig/accessors';
+import {
+  canAcceptChildInGraph,
+  getWrappingDefinitionByType,
+} from '../nodes/typeConfig/accessors';
 import { computeCombinedBounds, getWorldTransform, getParentWorldOffset } from '../geometry';
 import type { NodeType } from '../nodes/types';
 import { pruneEmptyAncestors } from './pruneEmptyAncestors';
@@ -59,10 +62,12 @@ export function wrapInContainer(
 
   const bounds = computeCombinedBounds(graph, new Set(nodeIds));
 
-  const clearFills = getCreationConfigByType(type).clearsFillsWhenUsedAsWrapper;
+  const removeDefaultFills =
+    getWrappingDefinitionByType(type)
+      .removesDefaultFillsWhenWrappingExistingNodes;
   const wrapper = createNode(type, {
     transform: { width: bounds.width, height: bounds.height },
-    ...(clearFills && { fills: { fills: [] } }),
+    ...(removeDefaultFills && { fills: { fills: [] } }),
   });
 
   // Every selected node must be a legal child of the wrapper (e.g. a rootOnly

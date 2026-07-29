@@ -59,6 +59,18 @@ describe('wrapInContainer', () => {
     expect(frame.components.fills?.fills).toEqual([]);
   });
 
+  it('keeps a group boxless when wrapping existing nodes', () => {
+    const graph = createStandaloneSceneGraph();
+    const a = createNode('rect', {
+      transform: { x: 0, y: 0, width: 50, height: 50 },
+    });
+    graph.addNode(a);
+
+    const groupId = wrapInContainer(graph, [a.id], 'group');
+    const group = graph.getNode(groupId!)!;
+    expect(group.components.fills).toBeUndefined();
+  });
+
   // ── Same-parent regression guard (behavior byte-identical to pre-cross-parent) ──
 
   it('wraps a same-parent (non-root) selection under that shared parent, positions preserved', () => {

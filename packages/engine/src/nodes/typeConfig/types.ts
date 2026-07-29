@@ -1,4 +1,9 @@
 import type { BaseNode, NodeType } from '../types';
+import type {
+  CreationPropertyMemoryFor,
+  NodeDefaultsDefinition,
+  WrappingDefinition,
+} from './creationPropertyTypes';
 
 // ── Per-node-type config ────────────────────────────────────────
 
@@ -145,7 +150,7 @@ export interface CreationSize {
   height: number;
 }
 
-export type DirectCreationBehavior =
+export type DirectCreationInteraction =
   | {
       kind: 'viewport-box';
       click: {
@@ -168,7 +173,7 @@ export type DirectCreationBehavior =
       };
     }
   | {
-      kind: 'text';
+      kind: 'text-box';
       click: {
         layout: 'content-driven';
         autoResize: 'auto-both';
@@ -183,13 +188,9 @@ export type DirectCreationBehavior =
     }
   | null;
 
-export interface CreationConfig {
-  behavior: DirectCreationBehavior;
-  /** When this type is used as a wrapper container (via `wrapInContainer`),
-   *  clear the default fills so the wrapper is transparent around its
-   *  contents. Frames default to a white fill that would obscure wrapped
-   *  children; sections keep their subtle background. */
-  clearsFillsWhenUsedAsWrapper: boolean;
+export interface CreationDefinition<Type extends NodeType> {
+  interaction: DirectCreationInteraction;
+  propertyMemory: CreationPropertyMemoryFor<Type>;
 }
 
 export interface EditingConfig {
@@ -270,19 +271,38 @@ export interface DisplayConfig {
   showsContainerLabel: boolean;
 }
 
-export interface NodeTypeConfig {
+export interface NodeTypeDefinition<Type extends NodeType> {
+  defaults: NodeDefaultsDefinition<Type>;
+  wrapping: WrappingDefinition;
   accessibility: AccessibilityConfig;
   hitTest: HitTestConfig;
   parenting: ParentingConfig;
   geometry: GeometryConfig;
   autoLayout: AutoLayoutConfig;
-  creation: CreationConfig;
+  creation: CreationDefinition<Type>;
   editing: EditingConfig;
   componentSystem: ComponentSystemConfig;
   selection: SelectionConfig;
   cleanup: CleanupConfig;
   display: DisplayConfig;
 }
+
+export type NodeTypeDefinitionMap = {
+  readonly [Type in NodeType]: NodeTypeDefinition<Type>;
+};
+
+export interface CreationPropertyFieldDefinition<
+  Value extends object,
+  Key extends keyof Value,
+> {
+  readonly key: Key;
+  parse(value: unknown): Value[Key] | null;
+  equals(left: Value[Key], right: Value[Key]): boolean;
+}
+
+export type CreationPropertyFieldDefinitions<Value extends object> = {
+  readonly [Key in keyof Value]-?: CreationPropertyFieldDefinition<Value, Key>;
+};
 
 // ── Per-component config ────────────────────────────────────────
 

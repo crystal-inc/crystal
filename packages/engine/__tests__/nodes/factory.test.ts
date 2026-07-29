@@ -2,11 +2,11 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import * as Y from 'yjs';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import { createNode, createImageNode } from '../../src/nodes/factory';
-import { getNodeDefaults } from '../../src/nodes/defaults';
 import type { NodeType } from '../../src/nodes/types';
 import { setIdGenerator } from '@repo/shared';
 import { hasComponent } from '../../src/nodes/guards';
 import { DEFAULT_TEXT_CREATION_DEFAULTS } from '../../src/nodes/text/textCreationDefaults';
+import { getNodeDefaultsDefinition } from '../../src/nodes/typeConfig/accessors';
 
 // Enumerated via a `satisfies Record<NodeType, true>` so adding a NodeType
 // fails THIS list to compile until it's added here too — the test can never
@@ -198,15 +198,110 @@ describe('createNode', () => {
   });
 });
 
-describe('getNodeDefaults', () => {
-  it('yields defaults for every NodeType without throwing', () => {
+describe('node defaults definitions', () => {
+  const transform = {
+    x: 0,
+    y: 0,
+    width: 100,
+    height: 100,
+    rotation: 0,
+  };
+
+  it('supplies current display names and excludes required components', () => {
+    const expectedNames = {
+      rect: 'Rectangle',
+      ellipse: 'Ellipse',
+      polygon: 'Polygon',
+      star: 'Star',
+      frame: 'Frame',
+      group: 'Group',
+      text: 'Text',
+      line: 'Line',
+      arrow: 'Arrow',
+      image: 'Image',
+      path: 'Path',
+      slice: 'Slice',
+      section: 'Section',
+    } satisfies Record<NodeType, string>;
+
     for (const type of ALL_NODE_TYPES) {
-      expect(() => getNodeDefaults(type)).not.toThrow();
+      const definition = getNodeDefaultsDefinition(type);
+      expect(definition.name).toBe(expectedNames[type]);
+      const components = definition.createComponents({
+        transform,
+        creationProperties:
+          type === 'text' ? DEFAULT_TEXT_CREATION_DEFAULTS : null,
+        content: type === 'text' ? {} : undefined,
+      });
+      expect('transform' in components).toBe(false);
+      expect('appearance' in components).toBe(false);
     }
   });
 
+  it('creates fresh nested defaults for each call', () => {
+    const definition = getNodeDefaultsDefinition('rect');
+    const context = {
+      transform,
+      creationProperties: null,
+      content: undefined,
+    } as const;
+    const first = definition.createComponents(context);
+    const second = definition.createComponents(context);
+
+    expect(first).not.toBe(second);
+    expect(first.fills).not.toBe(second.fills);
+    expect(first.fills?.fills).not.toBe(second.fills?.fills);
+  });
+
+  it('derives linear points from the supplied transform', () => {
+    const components = getNodeDefaultsDefinition('line').createComponents({
+      transform: { ...transform, width: 240, height: 80 },
+      creationProperties: null,
+      content: undefined,
+    });
+
+    expect(components.points?.points).toEqual([
+      [0, 40],
+      [240, 40],
+    ]);
+  });
+
+  it('lets explicit points override transform-derived linear defaults', () => {
+    const points = {
+      points: [
+        [10, 20],
+        [90, 70],
+      ] as [number, number][],
+    };
+    const node = createNode('line', {
+      transform: { width: 240, height: 80 },
+      points,
+    });
+
+    expect(node.components.points).toEqual(points);
+  });
+
+  it('creates a fresh Y.XmlFragment for each text call', () => {
+    const definition = getNodeDefaultsDefinition('text');
+    const context = {
+      transform,
+      creationProperties: DEFAULT_TEXT_CREATION_DEFAULTS,
+      content: {},
+    } as const;
+    const first = definition.createComponents(context);
+    const second = definition.createComponents(context);
+
+    expect(first.text?.doc).toBeInstanceOf(Y.XmlFragment);
+    expect(second.text?.doc).toBeInstanceOf(Y.XmlFragment);
+    expect(first.text?.doc).not.toBe(second.text?.doc);
+  });
+
   it('keeps the group defaults byte-identical (container discriminator, no box)', () => {
-    const defaults = getNodeDefaults('group');
+    const defaults = getNodeDefaultsDefinition('group').createComponents({
+      transform,
+      creationProperties: null,
+      content: undefined,
+    });
     expect(defaults).toEqual({
       children: { clipContent: false, layout: null },
       effects: { effects: [] },
@@ -216,12 +311,6 @@ describe('getNodeDefaults', () => {
     expect(defaults.strokes).toBeUndefined();
     expect(defaults.cornerRadius).toBeUndefined();
     expect(defaults.effects).toEqual({ effects: [] });
-  });
-
-  it('fires the assertNever exhaustiveness guard for an unknown type', () => {
-    // A bogus type reaches the `default:` branch, which calls `assertNever`.
-    // (In production a new NodeType would fail the build here instead.)
-    expect(() => getNodeDefaults('bogus' as NodeType)).toThrow(/unhandled case/);
   });
 });
 

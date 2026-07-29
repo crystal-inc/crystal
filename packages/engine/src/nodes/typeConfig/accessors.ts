@@ -10,13 +10,17 @@ import {
   INERT_COMPONENTS,
   PARENT_RESTRICTING_COMPONENTS,
 } from './componentRegistry';
-import { NODE_TYPE_CONFIG } from './typeRegistry';
+import { NODE_TYPE_DEFINITIONS } from './nodeDefinitions';
+import type {
+  NodeDefaultsDefinition,
+  WrappingDefinition,
+} from './creationPropertyTypes';
 import type {
   AccessibilityConfig,
   AutoLayoutConfig,
   CleanupConfig,
   ComponentSystemConfig,
-  CreationConfig,
+  CreationDefinition,
   DisplayConfig,
   EditingConfig,
   GeometryConfig,
@@ -26,30 +30,30 @@ import type {
   SelectionVisualState,
 } from './types';
 
-// ── NodeTypeConfig accessors ────────────────────────────────────
+// ── Node type definition accessors ──────────────────────────────
 
 export function getAccessibilityConfig(node: BaseNode): AccessibilityConfig {
-  return NODE_TYPE_CONFIG[node.type].accessibility;
+  return NODE_TYPE_DEFINITIONS[node.type].accessibility;
 }
 
 export function getHitTestConfig(node: BaseNode): HitTestConfig {
-  return NODE_TYPE_CONFIG[node.type].hitTest;
+  return NODE_TYPE_DEFINITIONS[node.type].hitTest;
 }
 
 export function getParentingConfig(node: BaseNode): ParentingConfig {
-  return NODE_TYPE_CONFIG[node.type].parenting;
+  return NODE_TYPE_DEFINITIONS[node.type].parenting;
 }
 
 export function getGeometryConfig(node: BaseNode): GeometryConfig {
-  return NODE_TYPE_CONFIG[node.type].geometry;
+  return NODE_TYPE_DEFINITIONS[node.type].geometry;
 }
 
 export function getGeometryConfigByType(type: NodeType): GeometryConfig {
-  return NODE_TYPE_CONFIG[type].geometry;
+  return NODE_TYPE_DEFINITIONS[type].geometry;
 }
 
 export function getAutoLayoutConfig(node: BaseNode): AutoLayoutConfig {
-  return NODE_TYPE_CONFIG[node.type].autoLayout;
+  return NODE_TYPE_DEFINITIONS[node.type].autoLayout;
 }
 
 /**
@@ -60,7 +64,7 @@ export function getAutoLayoutConfig(node: BaseNode): AutoLayoutConfig {
  * `node.type` in the caller.
  */
 export function shouldAlwaysPixelSnap(node: BaseNode): boolean {
-  return NODE_TYPE_CONFIG[node.type].geometry.alwaysPixelSnaps;
+  return NODE_TYPE_DEFINITIONS[node.type].geometry.alwaysPixelSnaps;
 }
 
 export function shouldWriteExactTransform(node: BaseNode): boolean {
@@ -72,23 +76,37 @@ export function shouldWriteExactTransformByType(type: NodeType): boolean {
 }
 
 export function getAutoLayoutConfigByType(type: NodeType): AutoLayoutConfig {
-  return NODE_TYPE_CONFIG[type].autoLayout;
+  return NODE_TYPE_DEFINITIONS[type].autoLayout;
 }
 
-export function getCreationConfigByType(type: NodeType): CreationConfig {
-  return NODE_TYPE_CONFIG[type].creation;
+export function getNodeDefaultsDefinition<Type extends NodeType>(
+  type: Type,
+): NodeDefaultsDefinition<Type> {
+  return NODE_TYPE_DEFINITIONS[type].defaults as NodeDefaultsDefinition<Type>;
+}
+
+export function getCreationDefinitionByType<Type extends NodeType>(
+  type: Type,
+): CreationDefinition<Type> {
+  return NODE_TYPE_DEFINITIONS[type].creation as CreationDefinition<Type>;
+}
+
+export function getWrappingDefinitionByType(
+  type: NodeType,
+): WrappingDefinition {
+  return NODE_TYPE_DEFINITIONS[type].wrapping;
 }
 
 export function getEditingConfig(node: BaseNode): EditingConfig {
-  return NODE_TYPE_CONFIG[node.type].editing;
+  return NODE_TYPE_DEFINITIONS[node.type].editing;
 }
 
 export function getEditingConfigByType(type: NodeType): EditingConfig {
-  return NODE_TYPE_CONFIG[type].editing;
+  return NODE_TYPE_DEFINITIONS[type].editing;
 }
 
 export function getParentingConfigByType(type: NodeType): ParentingConfig {
-  return NODE_TYPE_CONFIG[type].parenting;
+  return NODE_TYPE_DEFINITIONS[type].parenting;
 }
 
 /**
@@ -140,19 +158,19 @@ export function getHoverBehavior(
 }
 
 export function getComponentSystemConfig(node: BaseNode): ComponentSystemConfig {
-  return NODE_TYPE_CONFIG[node.type].componentSystem;
+  return NODE_TYPE_DEFINITIONS[node.type].componentSystem;
 }
 
 export function getSelectionConfig(node: BaseNode): SelectionConfig {
-  return NODE_TYPE_CONFIG[node.type].selection;
+  return NODE_TYPE_DEFINITIONS[node.type].selection;
 }
 
 export function getCleanupConfig(node: BaseNode): CleanupConfig {
-  return NODE_TYPE_CONFIG[node.type].cleanup;
+  return NODE_TYPE_DEFINITIONS[node.type].cleanup;
 }
 
 export function getDisplayConfig(node: BaseNode): DisplayConfig {
-  return NODE_TYPE_CONFIG[node.type].display;
+  return NODE_TYPE_DEFINITIONS[node.type].display;
 }
 
 // ── Derived predicates ──────────────────────────────────────────
@@ -270,7 +288,7 @@ export function canAcceptChild(
   getAncestors?: () => BaseNode[],
   getDescendants?: (id: string) => BaseNode[],
 ): boolean {
-  // 1. Type-static rules (NodeTypeConfig)
+  // 1. Type-static rules (NodeTypeDefinition)
   const parentP = getParentingConfig(parent);
   const childP = getParentingConfig(child);
   if (!parentP.acceptsChildren) return false;

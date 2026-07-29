@@ -4,7 +4,7 @@ import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import {
   createNode,
   getCleanupConfig,
-  getCreationConfigByType,
+  getCreationDefinitionByType,
   textSchema,
 } from '@repo/engine/nodes';
 
@@ -17,9 +17,9 @@ describe('cleanup config', () => {
   });
 });
 
-describe('creation.behavior', () => {
+describe('creation.interaction', () => {
   it('rect has viewport-box creation behavior', () => {
-    expect(getCreationConfigByType('rect').behavior).toEqual({
+    expect(getCreationDefinitionByType('rect').interaction).toEqual({
       kind: 'viewport-box',
       click: {
         maxSize: { width: 100, height: 100 },
@@ -30,7 +30,7 @@ describe('creation.behavior', () => {
   });
 
   it('frame has viewport-box creation behavior', () => {
-    expect(getCreationConfigByType('frame').behavior).toEqual({
+    expect(getCreationDefinitionByType('frame').interaction).toEqual({
       kind: 'viewport-box',
       click: {
         maxSize: { width: 100, height: 100 },
@@ -60,8 +60,8 @@ function writeFragment(
 
 describe('text typeConfig overrides', () => {
   it('text creation behavior is content-driven on click and fixed bounds on drag', () => {
-    expect(getCreationConfigByType('text').behavior).toEqual({
-      kind: 'text',
+    expect(getCreationDefinitionByType('text').interaction).toEqual({
+      kind: 'text-box',
       click: {
         layout: 'content-driven',
         autoResize: 'auto-both',

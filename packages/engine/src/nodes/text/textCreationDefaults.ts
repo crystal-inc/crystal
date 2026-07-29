@@ -1,5 +1,6 @@
 import type { LetterSpacingValue, LineHeightValue } from './schema';
 import { DEFAULT_FONT_FAMILY, DEFAULT_FONT_WEIGHT } from './fontDefaults';
+import type { CreationPropertyFieldDefinitions } from '../typeConfig/types';
 
 export const MIN_TEXT_FONT_SIZE = 1;
 export const MAX_TEXT_FONT_SIZE = 100_000;
@@ -30,17 +31,52 @@ export type TextCreationDefaultValueSource =
  * maintaining an independent list of sticky properties.
  */
 export const TEXT_CREATION_DEFAULT_FIELD_CONFIG = {
-  fontFamily: { source: 'mark' },
-  fontWeight: { source: 'mark' },
-  fontSize: { source: 'mark' },
-  lineHeight: { source: 'mark' },
-  letterSpacing: { source: 'mark' },
-  horizontalAlignment: { source: 'paragraph-attr' },
-  verticalAlignment: { source: 'container' },
+  fontFamily: {
+    key: 'fontFamily',
+    source: 'mark',
+    parse: parseFontFamily,
+    equals: (left, right) => left === right,
+  },
+  fontWeight: {
+    key: 'fontWeight',
+    source: 'mark',
+    parse: parseFontWeight,
+    equals: (left, right) => left === right,
+  },
+  fontSize: {
+    key: 'fontSize',
+    source: 'mark',
+    parse: canonicalizeTextFontSize,
+    equals: (left, right) => left === right,
+  },
+  lineHeight: {
+    key: 'lineHeight',
+    source: 'mark',
+    parse: parseLineHeightValue,
+    equals: equalUnitValues,
+  },
+  letterSpacing: {
+    key: 'letterSpacing',
+    source: 'mark',
+    parse: parseLetterSpacingValue,
+    equals: equalUnitValues,
+  },
+  horizontalAlignment: {
+    key: 'horizontalAlignment',
+    source: 'paragraph-attr',
+    parse: parseHorizontalAlignment,
+    equals: (left, right) => left === right,
+  },
+  verticalAlignment: {
+    key: 'verticalAlignment',
+    source: 'container',
+    parse: parseVerticalAlignment,
+    equals: (left, right) => left === right,
+  },
 } as const satisfies Record<
   TextCreationDefaultField,
   { readonly source: TextCreationDefaultValueSource }
->;
+> & CreationPropertyFieldDefinitions<TextCreationDefaults>;
 
 export const TEXT_CREATION_DEFAULT_FIELDS: readonly TextCreationDefaultField[] =
   Object.keys(
@@ -98,4 +134,70 @@ export function canonicalizeTextFontWeight(
 
   const numeric = Number(normalized);
   return Number.isFinite(numeric) ? numeric : null;
+}
+
+function isUnknownRecord(
+  value: unknown,
+): value is Readonly<Record<string, unknown>> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseFiniteNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function parseLineHeightValue(value: unknown): LineHeightValue | null {
+  if (!isUnknownRecord(value)) return null;
+  if (value.unit === 'auto') {
+    return Object.keys(value).length === 1 ? { unit: 'auto' } : null;
+  }
+  if (value.unit !== 'px' && value.unit !== 'percent') return null;
+  if (Object.keys(value).length !== 2) return null;
+  const numericValue = parseFiniteNumber(value.value);
+  if (numericValue === null || numericValue < 0) return null;
+  return { unit: value.unit, value: numericValue };
+}
+
+function parseLetterSpacingValue(value: unknown): LetterSpacingValue | null {
+  if (!isUnknownRecord(value)) return null;
+  if (value.unit !== 'px' && value.unit !== 'percent') return null;
+  if (Object.keys(value).length !== 2) return null;
+  const numericValue = parseFiniteNumber(value.value);
+  if (numericValue === null) return null;
+  return { unit: value.unit, value: numericValue };
+}
+
+function equalUnitValues(
+  left: LineHeightValue | LetterSpacingValue,
+  right: LineHeightValue | LetterSpacingValue,
+): boolean {
+  if (left.unit !== right.unit) return false;
+  if (left.unit === 'auto' || right.unit === 'auto') return true;
+  return left.value === right.value;
+}
+
+function parseFontFamily(value: unknown): string | null {
+  return typeof value === 'string' && value.trim().length > 0 ? value : null;
+}
+
+function parseFontWeight(value: unknown): number | null {
+  return typeof value === 'number' || typeof value === 'string'
+    ? canonicalizeTextFontWeight(value)
+    : null;
+}
+
+function parseHorizontalAlignment(
+  value: unknown,
+): TextCreationDefaults['horizontalAlignment'] | null {
+  return value === 'left' || value === 'center' || value === 'right'
+    ? value
+    : null;
+}
+
+function parseVerticalAlignment(
+  value: unknown,
+): TextCreationDefaults['verticalAlignment'] | null {
+  return value === 'top' || value === 'middle' || value === 'bottom'
+    ? value
+    : null;
 }
