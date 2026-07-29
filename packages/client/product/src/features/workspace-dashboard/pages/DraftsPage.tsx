@@ -140,6 +140,7 @@ function DraftWorkspaces({ teamId }: { teamId: TeamId }) {
             <WorkspaceCard
               key={workspace.id}
               workspace={workspace}
+              actionSurface={{ kind: 'drafts' }}
               onNavigate={openEditor}
             />
           ))}

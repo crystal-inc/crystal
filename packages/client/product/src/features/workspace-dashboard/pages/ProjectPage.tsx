@@ -213,6 +213,7 @@ function ProjectWorkspaces({
             <WorkspaceCard
               key={workspace.id}
               workspace={workspace}
+              actionSurface={{ kind: 'project' }}
               onNavigate={openEditor}
             />
           ))}

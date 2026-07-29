@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import {
   APP_SHELL_STORAGE_KEYS,
   AppShell,
@@ -113,6 +114,7 @@ export function WorkspaceAppShell({
         </Panel.Provider>
 
         <CollapsedSidebarControl />
+        <Toaster />
         <AppShell.RightControls>
           <AppShell.PanelToggle
             side='right'

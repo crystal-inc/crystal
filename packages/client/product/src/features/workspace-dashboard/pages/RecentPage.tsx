@@ -79,6 +79,7 @@ function RecentWorkspaces({ teamId }: { teamId: TeamId }) {
             <WorkspaceCard
               key={workspace.id}
               workspace={workspace}
+              actionSurface={{ kind: 'recent' }}
               onNavigate={(workspaceId) =>
                 navigate({ screen: 'editor', workspaceId })
               }
