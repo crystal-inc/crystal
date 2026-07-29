@@ -1,8 +1,11 @@
 import type { MouseEvent } from 'react';
 import {
+  Braces,
+  ChevronDown,
   File,
   Folder,
   MessageCircle,
+  Puzzle,
   RotateCw,
   type IconComponent,
 } from '@repo/ui-kit/icons';
@@ -19,19 +22,22 @@ interface NavigationItem {
   activeScreens: ReadonlySet<Route['screen']>;
 }
 
-const NAVIGATION_ITEMS: readonly NavigationItem[] = [
-  {
-    label: 'Agent',
-    route: { screen: 'agent' },
-    icon: MessageCircle,
-    activeScreens: new Set(['agent']),
-  },
+const PERSONAL_NAVIGATION_ITEMS: readonly NavigationItem[] = [
   {
     label: 'Recent',
     route: { screen: 'recent' },
     icon: RotateCw,
     activeScreens: new Set(['recent']),
   },
+  {
+    label: 'Agent',
+    route: { screen: 'agent' },
+    icon: MessageCircle,
+    activeScreens: new Set(['agent']),
+  },
+];
+
+const TEAM_NAVIGATION_ITEMS: readonly NavigationItem[] = [
   {
     label: 'Drafts',
     route: { screen: 'drafts' },
@@ -44,6 +50,19 @@ const NAVIGATION_ITEMS: readonly NavigationItem[] = [
     icon: Folder,
     activeScreens: new Set(['projects', 'project']),
   },
+];
+
+interface DisabledNavigationItem {
+  label: string;
+  icon: IconComponent;
+}
+
+const PERSONAL_DISABLED_ITEMS: readonly DisabledNavigationItem[] = [
+  { label: 'Plugins', icon: Puzzle },
+];
+
+const TEAM_DISABLED_ITEMS: readonly DisabledNavigationItem[] = [
+  { label: 'Sources', icon: Braces },
 ];
 
 export function WorkspaceSidebar() {
@@ -76,7 +95,41 @@ export function WorkspaceSidebar() {
         <WorkspaceTitlebarControls position='absolute' />
       </div>
 
-      <div className='px-3 py-2'>
+      <div className='flex items-center gap-2 px-3 pb-3 pt-2'>
+        <span
+          aria-hidden='true'
+          className='flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-label font-semibold text-primary-foreground'
+        >
+          D
+        </span>
+        <span className='min-w-0 flex-1 truncate text-section-label font-medium text-foreground'>
+          Default
+        </span>
+        <ChevronDown
+          aria-hidden='true'
+          size={14}
+          className='shrink-0 text-foreground-subtle'
+        />
+      </div>
+
+      <nav
+        aria-label='Personal navigation'
+        className='flex flex-col gap-1 px-2'
+      >
+        {PERSONAL_NAVIGATION_ITEMS.map((item) => (
+          <NavigationLink
+            key={item.label}
+            item={item}
+            active={item.activeScreens.has(route.screen)}
+            onClick={navigateTo(item.route)}
+          />
+        ))}
+        {PERSONAL_DISABLED_ITEMS.map((item) => (
+          <DisabledNavigationLink key={item.label} item={item} />
+        ))}
+      </nav>
+
+      <div className='mt-4 px-3 pb-2 pt-1'>
         {currentTeam.isPending ? (
           <p
             role='status'
@@ -99,34 +152,85 @@ export function WorkspaceSidebar() {
             </button>
           </div>
         ) : (
-          <p className='text-section-label font-medium text-foreground'>
-            {`${teamName}'s Team`}
-          </p>
+          <div className='flex items-center gap-2'>
+            <span
+              aria-hidden='true'
+              className='text-title font-semibold text-warning'
+            >
+              #
+            </span>
+            <p className='min-w-0 flex-1 truncate text-section-label font-semibold text-foreground'>
+              {`${teamName}'s Team`}
+            </p>
+            <ChevronDown
+              aria-hidden='true'
+              size={14}
+              className='shrink-0 text-foreground-subtle'
+            />
+          </div>
         )}
       </div>
 
       <nav
-        aria-label='Workspace navigation'
+        aria-label='Team navigation'
         className='flex flex-col gap-1 px-2'
       >
-        {NAVIGATION_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const active = item.activeScreens.has(route.screen);
-
-          return (
-            <a
-              key={item.label}
-              href={routeToPath(item.route)}
-              aria-current={active ? 'page' : undefined}
-              onClick={navigateTo(item.route)}
-              className='flex h-8 items-center gap-2 rounded-lg px-2 text-title text-foreground-secondary transition-colors hover:bg-app-control-hover hover:text-foreground'
-            >
-              <Icon aria-hidden='true' size={16} strokeWidth={1.5} />
-              <span>{item.label}</span>
-            </a>
-          );
-        })}
+        {TEAM_NAVIGATION_ITEMS.map((item) => (
+          <NavigationLink
+            key={item.label}
+            item={item}
+            active={item.activeScreens.has(route.screen)}
+            onClick={navigateTo(item.route)}
+          />
+        ))}
+        {TEAM_DISABLED_ITEMS.map((item) => (
+          <DisabledNavigationLink key={item.label} item={item} />
+        ))}
       </nav>
+    </div>
+  );
+}
+
+interface NavigationLinkProps {
+  item: NavigationItem;
+  active: boolean;
+  onClick(event: MouseEvent<HTMLAnchorElement>): void;
+}
+
+function NavigationLink({
+  item,
+  active,
+  onClick,
+}: NavigationLinkProps) {
+  const Icon = item.icon;
+
+  return (
+    <a
+      href={routeToPath(item.route)}
+      aria-current={active ? 'page' : undefined}
+      onClick={onClick}
+      className='flex h-8 items-center gap-2 rounded-lg px-2 text-title text-foreground-secondary transition-colors hover:bg-app-control-hover hover:text-foreground aria-[current=page]:bg-app-control aria-[current=page]:font-medium aria-[current=page]:text-foreground'
+    >
+      <Icon aria-hidden='true' size={16} strokeWidth={1.5} />
+      <span>{item.label}</span>
+    </a>
+  );
+}
+
+function DisabledNavigationLink({
+  item,
+}: {
+  item: DisabledNavigationItem;
+}) {
+  const Icon = item.icon;
+
+  return (
+    <div
+      aria-disabled='true'
+      className='flex h-8 cursor-default items-center gap-2 rounded-lg px-2 text-title text-foreground-subtle'
+    >
+      <Icon aria-hidden='true' size={16} strokeWidth={1.5} />
+      <span>{item.label}</span>
     </div>
   );
 }
