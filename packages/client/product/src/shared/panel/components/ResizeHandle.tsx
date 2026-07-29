@@ -5,8 +5,8 @@ import { usePanelResizeKeyboard } from '../hooks/usePanelResizeKeyboard';
 /**
  * Drag handle on the panel's inner edge (the right edge when the panel sits on
  * the left, and vice versa). Thin hit-area with a subtle highlight line that
- * brightens on hover / active. Positioned absolutely against the fixed
- * `Panel.Root` aside.
+ * brightens on hover / active. Positioned absolutely against its owning
+ * docked or floating panel surface.
  */
 export function PanelResizeHandle() {
   const { state, meta } = usePanelContext();

@@ -22,7 +22,6 @@ export function useAppShellLeftPanelController({
     minWidth: SIDEBAR_MIN_WIDTH,
     maxWidth: SIDEBAR_MAX_WIDTH,
     offset: SIDEBAR_OFFSET,
-    ownGlass: false,
     persistence,
   });
 }

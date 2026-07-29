@@ -7,6 +7,7 @@ import {
   RIGHT_PANEL_OFFSET,
   RIGHT_PANEL_TOP,
   RIGHT_PANEL_WIDTH,
+  RIGHT_TRACK_PANEL_OFFSET,
   WORK_SURFACE_CORNER_RADIUS,
   WORK_SURFACE_GUTTER,
 } from '@/shared/app-shell';
@@ -19,6 +20,10 @@ describe('AppShell metrics', () => {
     expect(WORK_SURFACE_CORNER_RADIUS).toBe(16);
     expect(RIGHT_PANEL_WIDTH).toBe(264);
     expect(RIGHT_PANEL_OFFSET).toBe(12);
+    expect(RIGHT_TRACK_PANEL_OFFSET + WORK_SURFACE_GUTTER).toBe(
+      RIGHT_PANEL_OFFSET,
+    );
+    expect(RIGHT_TRACK_PANEL_OFFSET).toBeGreaterThanOrEqual(0);
     expect(RIGHT_PANEL_MODULE_RADIUS).toBe(10);
   });
 

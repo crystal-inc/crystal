@@ -42,10 +42,10 @@ function renderPanel(
       maxWidth={600}
       {...props}
     >
-      <Panel.Root>
+      <Panel.Docked>
         <div>content</div>
         <Panel.ResizeHandle />
-      </Panel.Root>
+      </Panel.Docked>
     </TestPanelProvider>,
   );
 }

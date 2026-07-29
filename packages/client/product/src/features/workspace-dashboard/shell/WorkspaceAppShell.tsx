@@ -5,15 +5,14 @@ import {
   APP_SHELL_STORAGE_KEYS,
   AppShell,
   CONTROL_HEIGHT,
-  RIGHT_PANEL_OFFSET,
-  RIGHT_PANEL_WIDTH,
   TRAFFIC_LIGHT_RESERVE,
   WORK_SURFACE_GUTTER,
   appShellStorage,
   useAppShellContext,
   useAppShellLeftPanelController,
+  useAppShellRightTrackPanelController,
 } from '@/shared/app-shell';
-import { Panel, usePanelController } from '@/shared/panel';
+import { Panel } from '@/shared/panel';
 import { AiHistoryPanel } from '../ai-history/AiHistoryPanel';
 
 interface WorkspaceAppShellProps {
@@ -38,13 +37,7 @@ export function WorkspaceAppShell({
       collapsedKey: APP_SHELL_STORAGE_KEYS.workspaceLeftCollapsed,
     },
   });
-  const rightPanel = usePanelController({
-    side: 'right',
-    defaultWidth: RIGHT_PANEL_WIDTH,
-    minWidth: 200,
-    maxWidth: 600,
-    offset: RIGHT_PANEL_OFFSET,
-    topOffset: APP_SHELL_BAR_HEIGHT,
+  const rightPanel = useAppShellRightTrackPanelController({
     persistence: {
       ...DASHBOARD_PANEL_PERSISTENCE,
       widthKey: APP_SHELL_STORAGE_KEYS.workspaceRightWidth,
@@ -67,9 +60,9 @@ export function WorkspaceAppShell({
       <AppShell.Frame aria-label='Workspace dashboard' className='bg-app-shell'>
         <Panel.Provider {...leftPanel}>
           <AppShell.LeftPanel aria-label='Workspace navigation'>
-            <Panel.Root as='div' variant='docked'>
+            <Panel.Docked as='div'>
               {sidebar}
-            </Panel.Root>
+            </Panel.Docked>
           </AppShell.LeftPanel>
         </Panel.Provider>
 
@@ -85,19 +78,17 @@ export function WorkspaceAppShell({
               </div>
 
               <Panel.Provider {...rightPanel}>
-                <AppShell.RightTrack
+                <AppShell.RightPanel.Track
                   aria-label='AI history'
-                  className='relative pointer-events-auto'
-                  width={rightPanel.state.width + rightPanel.state.offset}
                 >
-                  <Panel.Root as='div' style={{ position: 'absolute' }}>
+                  <AppShell.RightPanel.Surface>
                     <AiHistoryPanel />
                     <Panel.ResizeHandle />
-                  </Panel.Root>
-                </AppShell.RightTrack>
+                  </AppShell.RightPanel.Surface>
+                </AppShell.RightPanel.Track>
               </Panel.Provider>
 
-              <AppShell.RightControls
+              <AppShell.RightPanel.TrackControls
                 topOffset={(APP_SHELL_BAR_HEIGHT - CONTROL_HEIGHT) / 2}
               >
                 <AppShell.PanelToggle
@@ -106,7 +97,7 @@ export function WorkspaceAppShell({
                   expandedLabel='Hide AI history'
                   className='bg-app-control hover:bg-app-control-hover'
                 />
-              </AppShell.RightControls>
+              </AppShell.RightPanel.TrackControls>
             </AppShell.WorkSurface>
           </AppShell.WorkSurfaceFrame>
         </AppShell.Main>

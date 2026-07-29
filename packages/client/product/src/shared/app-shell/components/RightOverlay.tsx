@@ -1,27 +1,17 @@
 import type { ComponentPropsWithoutRef } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useAppShellContext } from '../context/AppShellContext';
-import {
-  RIGHT_PANEL_OFFSET,
-  RIGHT_PANEL_TOP,
-  RIGHT_PANEL_WIDTH,
-} from '../metrics';
+import { usePanelContext } from '@/shared/panel';
 
 interface AppShellRightOverlayProps extends Omit<
   ComponentPropsWithoutRef<'aside'>,
   'children'
 > {
   children: React.ReactNode;
-  width?: number;
-  offset?: number;
-  topOffset?: number;
 }
 
 export function AppShellRightOverlay({
   children,
-  width = RIGHT_PANEL_WIDTH,
-  offset = RIGHT_PANEL_OFFSET,
-  topOffset = RIGHT_PANEL_TOP,
   className,
   style,
   'aria-label': ariaLabel = 'Right overlay',
@@ -30,6 +20,9 @@ export function AppShellRightOverlay({
   const {
     state: { rightCollapsed },
   } = useAppShellContext();
+  const {
+    state: { width, offset, topOffset },
+  } = usePanelContext();
 
   return (
     <aside

@@ -1,21 +1,19 @@
 import { PanelProvider } from './components/Provider'
-import { PanelRoot } from './components/Root'
+import { PanelDocked } from './components/Docked'
 import { PanelHeader } from './components/Header'
 import { PanelBody } from './components/Body'
 import { PanelTabs } from './components/Tabs'
 import { PanelTab } from './components/Tab'
 import { PanelResizeHandle } from './components/ResizeHandle'
-import { PanelStack } from './components/Stack'
 
 export const Panel = {
   Provider: PanelProvider,
-  Root: PanelRoot,
+  Docked: PanelDocked,
   Header: PanelHeader,
   Body: PanelBody,
   Tabs: PanelTabs,
   Tab: PanelTab,
   ResizeHandle: PanelResizeHandle,
-  Stack: PanelStack,
 } as const
 
 export { usePanelResize } from './hooks/usePanelResize'
