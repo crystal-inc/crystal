@@ -6,6 +6,7 @@ import {
   DEFAULT_CANVAS_PREFERENCES,
   useCanvasPreferencesStore,
 } from '@/features/editor/core/stores/canvasPreferences';
+import { DEFAULT_WORK_SURFACE_COLOR } from '@/shared/work-surface';
 
 /**
  * Env is assigned by file name (the node project), not a `@vitest-environment`
@@ -31,6 +32,32 @@ describe('canvas preferences', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('uses the shared work-surface color as the default canvas background', () => {
+    expect(DEFAULT_WORK_SURFACE_COLOR).toBe('#fcfcfc');
+    expect(DEFAULT_CANVAS_PREFERENCES.background.color).toBe(
+      DEFAULT_WORK_SURFACE_COLOR,
+    );
+  });
+
+  it('hydrates a stored custom background after the module reloads', async () => {
+    window.localStorage.setItem(
+      `editor:${EDITOR_STORAGE_KEYS.canvasPreferences}`,
+      JSON.stringify({
+        background: { pattern: 'plain', color: '#112233' },
+      }),
+    );
+
+    vi.resetModules();
+    const { useCanvasPreferencesStore: reloadedStore } = await import(
+      '@/features/editor/core/stores/canvasPreferences'
+    );
+
+    expect(reloadedStore.getState().background).toEqual({
+      pattern: 'plain',
+      color: '#112233',
+    });
   });
 
   it('persists locally without writing Yjs, undo, or a peer-visible root', async () => {

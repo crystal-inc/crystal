@@ -86,12 +86,14 @@ export function WorkspaceAppShell({
         {titlebar}
 
         <AppShell.Main>
-          <div
-            className='flex h-full min-h-0 w-full min-w-0 flex-col'
-            style={{ alignItems: 'center', justifyContent: 'center' }}
-          >
-            {children}
-          </div>
+          <AppShell.WorkSurface>
+            <div
+              className='flex h-full min-h-0 w-full min-w-0 flex-col'
+              style={{ alignItems: 'center', justifyContent: 'center' }}
+            >
+              {children}
+            </div>
+          </AppShell.WorkSurface>
         </AppShell.Main>
 
         <Panel.Provider {...rightPanel}>

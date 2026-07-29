@@ -42,6 +42,27 @@ function DashboardShell() {
 }
 
 describe('WorkspaceAppShell', () => {
+  it('limits the shared work surface to Main below the titlebar', () => {
+    render(<DashboardShell />);
+
+    const shell = screen.getByRole('region', { name: 'Workspace dashboard' });
+    const main = screen.getByRole('main');
+    const surface = main.querySelector<HTMLElement>('[data-work-surface]');
+    const left = screen.getByRole('complementary', {
+      name: 'Workspace navigation',
+    });
+    const right = screen.getByRole('complementary', { name: 'AI history' });
+
+    expect(surface).not.toBeNull();
+    expect(surface?.parentElement).toBe(main);
+    expect(surface && getComputedStyle(surface).backgroundColor).toBe(
+      'rgb(252, 252, 252)',
+    );
+    expect(shell.matches('[data-work-surface]')).toBe(false);
+    expect(left.matches('[data-work-surface]')).toBe(false);
+    expect(right.matches('[data-work-surface]')).toBe(false);
+  });
+
   it('centers dashboard content in the Main track while both panels consume width', () => {
     render(<DashboardShell />);
 

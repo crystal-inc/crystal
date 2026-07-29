@@ -5,6 +5,15 @@ import { expect, it } from 'vitest';
 
 const PRODUCT_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const SOURCE_ROOT = join(PRODUCT_ROOT, 'src');
+const CANVAS_PREFERENCES_SOURCE = join(
+  SOURCE_ROOT,
+  'features/editor/core/stores/canvasPreferences.ts',
+);
+const WORK_SURFACE_SOURCE = join(
+  SOURCE_ROOT,
+  'shared/app-shell/components/WorkSurface.tsx',
+);
+const APP_SHELL_INDEX_SOURCE = join(SOURCE_ROOT, 'shared/app-shell/index.ts');
 
 function productionFiles(directory: string): readonly string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -28,4 +37,16 @@ it('owns the approved work-surface color in one neutral module', () => {
   expect(productionLiteralOccurrences('#fcfcfc')).toEqual([
     'shared/work-surface.ts',
   ]);
+});
+
+it('keeps consumers coupled to the neutral owner without re-exporting it', () => {
+  expect(readFileSync(CANVAS_PREFERENCES_SOURCE, 'utf8')).toContain(
+    "from '@/shared/work-surface'",
+  );
+  expect(readFileSync(WORK_SURFACE_SOURCE, 'utf8')).toContain(
+    "from '../../work-surface'",
+  );
+  expect(readFileSync(APP_SHELL_INDEX_SOURCE, 'utf8')).not.toContain(
+    'DEFAULT_WORK_SURFACE_COLOR',
+  );
 });
