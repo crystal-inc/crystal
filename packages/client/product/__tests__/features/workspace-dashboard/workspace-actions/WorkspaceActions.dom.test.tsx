@@ -522,12 +522,8 @@ describe('workspace collection actions', () => {
     expect(
       within(dialog).queryByRole('radio', { name: 'Launch, Project' }),
     ).toBeNull();
-    expect(
-      within(dialog).queryByRole('radio', { name: /Trashed/ }),
-    ).toBeNull();
-    expect(
-      within(dialog).queryByRole('radio', { name: /Foreign/ }),
-    ).toBeNull();
+    expect(within(dialog).queryByRole('radio', { name: /Trashed/ })).toBeNull();
+    expect(within(dialog).queryByRole('radio', { name: /Foreign/ })).toBeNull();
 
     await user.click(
       within(dialog).getByRole('radio', {
