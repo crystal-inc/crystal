@@ -35,53 +35,8 @@ function ProjectCollectionFrame({
   actions,
   children,
 }: ProjectCollectionFrameProps) {
-  const { navigate } = useNavigation();
-  const projectsRoute = { screen: 'projects' as const };
-  const handleProjectsClick = (event: MouseEvent<HTMLAnchorElement>) => {
-    if (
-      event.button !== 0 ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey
-    ) {
-      return;
-    }
-    event.preventDefault();
-    navigate(projectsRoute);
-  };
-
   return (
     <CollectionPage.Frame aria-label={`${project.name} workspace collection`}>
-      <CollectionPage.Header>
-        <nav aria-label='Breadcrumb' className='min-w-0 flex-1'>
-          <ol className='flex min-w-0 list-none items-baseline gap-2 p-0'>
-            <li className='shrink-0'>
-              <a
-                href={routeToPath(projectsRoute)}
-                onClick={handleProjectsClick}
-                className='text-title text-foreground-muted underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
-              >
-                Projects
-              </a>
-            </li>
-            <li
-              aria-hidden='true'
-              className='shrink-0 text-foreground-subtle'
-            >
-              /
-            </li>
-            <li className='min-w-0'>
-              <h1
-                title={project.name}
-                className='min-w-0 truncate font-display text-display font-medium leading-tight text-foreground'
-              >
-                {project.name}
-              </h1>
-            </li>
-          </ol>
-        </nav>
-      </CollectionPage.Header>
       <CollectionPage.Toolbar aria-label={`${project.name} actions`}>
         {actions}
       </CollectionPage.Toolbar>
@@ -93,11 +48,6 @@ function ProjectCollectionFrame({
 function ProjectStatusFrame({ children }: { children: ReactNode }) {
   return (
     <CollectionPage.Frame aria-label='Project workspace collection'>
-      <CollectionPage.Header>
-        <h1 className='font-display text-display font-medium leading-tight text-foreground'>
-          Project
-        </h1>
-      </CollectionPage.Header>
       <CollectionPage.Toolbar aria-label='Project actions' />
       {children}
     </CollectionPage.Frame>

@@ -9,11 +9,8 @@ import {
 import { useCurrentTeam } from '@/features/workspace-catalog';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { routeToPath, type Route } from '@/navigation/routes';
-import {
-  AppShell,
-  APP_SHELL_BAR_HEIGHT,
-  TRAFFIC_LIGHT_RESERVE,
-} from '@/shared/app-shell';
+import { APP_SHELL_BAR_HEIGHT } from '@/shared/app-shell';
+import { WorkspaceTitlebarControls } from './WorkspaceTitlebarControls';
 
 interface NavigationItem {
   label: string;
@@ -72,11 +69,11 @@ export function WorkspaceSidebar() {
   return (
     <div className='flex h-full min-h-0 flex-col'>
       <div
-        className='flex shrink-0 items-center pr-3'
+        className='relative flex shrink-0 items-center'
         data-tauri-drag-region
-        style={{ height: APP_SHELL_BAR_HEIGHT, paddingLeft: TRAFFIC_LIGHT_RESERVE }}
+        style={{ height: APP_SHELL_BAR_HEIGHT }}
       >
-        <AppShell.PanelToggle side='left' />
+        <WorkspaceTitlebarControls position='absolute' />
       </div>
 
       <div className='px-3 py-2'>

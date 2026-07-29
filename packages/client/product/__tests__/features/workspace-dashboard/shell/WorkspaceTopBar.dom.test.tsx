@@ -1,19 +1,30 @@
 import { cleanup, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { DashboardRoute } from '@/navigation/routes';
 import { WorkspaceTopBar } from '@/features/workspace-dashboard';
-import { AppShell, TRAFFIC_LIGHT_RESERVE } from '@/shared/app-shell';
+import { AppShell } from '@/shared/app-shell';
 
-const back = vi.hoisted(() => vi.fn());
-const forward = vi.hoisted(() => vi.fn());
+const currentTeam = vi.hoisted(() => ({
+  data: { id: 'team-1' },
+  isPending: false,
+  isError: false,
+}));
+const projects = vi.hoisted(() => ({
+  data: [
+    {
+      id: 'project-1',
+      teamId: 'team-1',
+      name: 'Website redesign',
+      trashedAt: null,
+    },
+  ],
+  isPending: false,
+  isError: false,
+}));
 
-vi.mock('@/navigation/RouterProvider', () => ({
-  useNavigation: () => ({
-    route: { screen: 'agent' },
-    navigate: vi.fn(),
-    back,
-    forward,
-  }),
+vi.mock('@/features/workspace-catalog', () => ({
+  useCurrentTeam: () => currentTeam,
+  useProjects: () => projects,
 }));
 
 afterEach(() => {
@@ -21,62 +32,53 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function renderTopBar(leftCollapsed = false) {
+function renderTopBar(route: DashboardRoute) {
   return render(
     <AppShell.Provider
-      state={{ leftCollapsed, rightCollapsed: false }}
+      state={{ leftCollapsed: false, rightCollapsed: false }}
       actions={{ toggleLeft: vi.fn(), toggleRight: vi.fn() }}
       meta={{}}
     >
-      <WorkspaceTopBar />
+      <WorkspaceTopBar route={route} />
     </AppShell.Provider>,
   );
 }
 
 describe('WorkspaceTopBar', () => {
-  it('calls the injected host-backed history actions', async () => {
-    const user = userEvent.setup();
-    renderTopBar();
+  it.each([
+    [{ screen: 'agent' }, 'Agent'],
+    [{ screen: 'recent' }, 'Recent'],
+    [{ screen: 'drafts' }, 'Drafts'],
+    [{ screen: 'projects' }, 'Projects'],
+  ] as const)('owns the %s route title', (route, title) => {
+    renderTopBar(route);
 
-    await user.click(screen.getByRole('button', { name: 'Back' }));
-    await user.click(screen.getByRole('button', { name: 'Forward' }));
-
-    expect(back).toHaveBeenCalledOnce();
-    expect(forward).toHaveBeenCalledOnce();
+    expect(
+      screen.getByRole('heading', { level: 1, name: title }),
+    ).toBeTruthy();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
 
-  it('keeps a drag region separate from interactive titlebar buttons', () => {
-    const { container } = renderTopBar();
+  it('uses the real project name for a project detail route', () => {
+    renderTopBar({ screen: 'project', projectId: 'project-1' });
 
+    expect(
+      screen.getByRole('heading', {
+        level: 1,
+        name: 'Website redesign',
+      }),
+    ).toBeTruthy();
+  });
+
+  it('keeps navigation controls outside the route-title bar', () => {
+    const { container } = renderTopBar({ screen: 'recent' });
     const titlebar = screen.getByRole('banner', {
       name: 'Workspace titlebar',
     });
-    const dragRegion = container.querySelector<HTMLElement>(
-      '[data-tauri-drag-region]',
-    );
-    const backButton = screen.getByRole('button', { name: 'Back' });
-    const forwardButton = screen.getByRole('button', { name: 'Forward' });
 
-    expect(titlebar.contains(dragRegion)).toBe(true);
-    expect(dragRegion?.contains(backButton)).toBe(false);
-    expect(dragRegion?.contains(forwardButton)).toBe(false);
-    expect(backButton.hasAttribute('data-tauri-drag-region')).toBe(false);
-    expect(forwardButton.hasAttribute('data-tauri-drag-region')).toBe(false);
-  });
-
-  it('keeps collapsed history controls beyond the sidebar toggle', () => {
-    renderTopBar(true);
-
-    const toolbar = screen.getByRole('toolbar', {
-      name: 'Window navigation',
-    });
-    const backButton = screen.getByRole('button', { name: 'Back' });
-    const forwardButton = screen.getByRole('button', { name: 'Forward' });
-
-    expect(Number.parseInt(toolbar.style.left, 10)).toBeGreaterThan(
-      TRAFFIC_LIGHT_RESERVE,
-    );
-    expect(toolbar.children[0]).toBe(backButton);
-    expect(toolbar.children[1]).toBe(forwardButton);
+    expect(titlebar.contains(screen.getByRole('heading'))).toBe(true);
+    expect(container.querySelector('[data-tauri-drag-region]')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Forward' })).toBeNull();
   });
 });

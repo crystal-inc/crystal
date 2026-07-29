@@ -2,7 +2,6 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Project, ProjectId, WorkspaceSummary } from '@repo/workspace';
-import { APP_SHELL_BAR_HEIGHT } from '@/shared/app-shell';
 import {
   createFakeWorkspaceCatalog,
   fakeTeamId,
@@ -102,28 +101,13 @@ describe('RecentPage', () => {
       const collection = screen.getByRole('region', {
         name: `${title} workspace collection`,
       });
-      const pageTitle = within(collection).getByRole('heading', {
-        level: 1,
-        name: title,
-      });
-      const header = pageTitle.closest('header');
       const toolbar = within(collection).getByRole('toolbar', {
         name: `${title} actions`,
       });
 
-      expect(
-        within(collection).getAllByRole('heading', { level: 1 }),
-      ).toHaveLength(1);
-      expect(header).toBe(collection.firstElementChild);
-      expect(header?.style.height).toBe(`${APP_SHELL_BAR_HEIGHT}px`);
+      expect(within(collection).queryByRole('heading', { level: 1 })).toBeNull();
       expect(collection.contains(toolbar)).toBe(true);
       expect(collection.contains(loading)).toBe(true);
-      expect(
-        header
-          ? header.compareDocumentPosition(toolbar) &
-              Node.DOCUMENT_POSITION_FOLLOWING
-          : 0,
-      ).not.toBe(0);
       expect(
         toolbar.compareDocumentPosition(loading) &
           Node.DOCUMENT_POSITION_FOLLOWING,
@@ -154,12 +138,7 @@ describe('RecentPage', () => {
       const collection = screen.getByRole('region', {
         name: `${title} workspace collection`,
       });
-      expect(
-        within(collection).getAllByRole('heading', {
-          level: 1,
-          name: title,
-        }),
-      ).toHaveLength(1);
+      expect(within(collection).queryByRole('heading', { level: 1 })).toBeNull();
       expect(within(collection).getByRole('alert')).toBe(alert);
       expect(alert.textContent).toContain(`Couldn't load ${title}`);
       await user.click(

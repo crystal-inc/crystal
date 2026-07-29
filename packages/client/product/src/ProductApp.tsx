@@ -58,7 +58,10 @@ import { ApiProvider } from '@/shared/api/ApiProvider';
 import { WorkspaceCatalogProvider } from '@/features/workspace-catalog';
 import { getClientHost } from '@/platform';
 import type { ProductComposition, ProductScreens } from './composition';
-import { assertNeverRoute, type Route } from './navigation/routes';
+import {
+  assertNeverRoute,
+  type DashboardRoute,
+} from './navigation/routes';
 
 // Keep the complete development-AI dependency graph out of production. Vite
 // statically replaces DEV; Rollup removes this branch and its dynamic import in
@@ -125,19 +128,12 @@ function AppRoutes({ screens }: { screens: ProductScreens }) {
   return assertNeverRoute(route);
 }
 
-type DashboardRoute = Extract<
-  Route,
-  {
-    screen: 'agent' | 'recent' | 'drafts' | 'projects' | 'project';
-  }
->;
-
 function WorkspaceDashboard({ route }: { route: DashboardRoute }) {
   return (
     <>
       <WorkspaceAppShell
         sidebar={<WorkspaceSidebar />}
-        titlebar={<WorkspaceTopBar />}
+        titlebar={<WorkspaceTopBar route={route} />}
       >
         <DashboardRouteContent route={route} />
       </WorkspaceAppShell>

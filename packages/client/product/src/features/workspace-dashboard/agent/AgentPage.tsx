@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { ArrowUp } from '@repo/ui-kit/icons';
-import { WorkspacePageHeader } from '../shell/WorkspacePageHeader';
 
 const EXAMPLE_PROMPTS = [
   'Design a personal finance dashboard',
@@ -14,18 +13,9 @@ export function AgentPage() {
 
   return (
     <section
-      aria-labelledby='agent-page-title'
+      aria-label='Agent'
       className='flex h-full min-h-0 w-full flex-col'
     >
-      <WorkspacePageHeader>
-        <h1
-          id='agent-page-title'
-          className='font-display text-display font-medium leading-tight text-foreground'
-        >
-          Agent
-        </h1>
-      </WorkspacePageHeader>
-
       <div className='flex min-h-0 flex-1 flex-col overflow-y-auto'>
         <section
           aria-labelledby='agent-prompt-title'

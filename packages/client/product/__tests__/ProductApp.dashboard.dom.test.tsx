@@ -43,7 +43,7 @@ afterEach(() => {
 
 describe('ProductApp dashboard routing', () => {
   it.each([
-    ['/', 'What can I design for you?'],
+    ['/', 'Agent'],
     ['/recent', 'Recent'],
     ['/drafts', 'Drafts'],
     ['/projects', 'Projects'],
@@ -56,7 +56,10 @@ describe('ProductApp dashboard routing', () => {
       expect(
         await screen.findByRole('region', { name: 'Workspace dashboard' }),
       ).toBeTruthy();
-      expect(screen.getByRole('heading', { name: title })).toBeTruthy();
+      expect(
+        screen.getByRole('heading', { level: 1, name: title }),
+      ).toBeTruthy();
+      expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
       expect(
         screen.getByRole('complementary', { name: 'AI history' }),
       ).toBeTruthy();
