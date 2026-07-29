@@ -1086,7 +1086,7 @@ git commit -m "feat(product): add workspace collection actions"
 - Modify: `packages/client/product/src/features/e2e-fixtures/productionReset.ts`
 - Modify: any files found by final legacy searches
 
-- [ ] **Step 1: Prove the picker and index are no longer production dependencies**
+- [x] **Step 1: Prove the picker and index are no longer production dependencies**
 
 ```bash
 rg -n "WorkspacePicker|workspace-picker|WorkspaceIndex|createWorkspaceIndex|useWorkspaceIndex" packages apps
@@ -1094,7 +1094,7 @@ rg -n "WorkspacePicker|workspace-picker|WorkspaceIndex|createWorkspaceIndex|useW
 
 Expected before cleanup: only known legacy files/tests. Expected after cleanup: no production matches.
 
-- [ ] **Step 2: Run formatting on touched files**
+- [x] **Step 2: Run formatting on touched files**
 
 ```bash
 pnpm exec prettier --write \
@@ -1106,7 +1106,7 @@ pnpm exec prettier --write \
   apps/native/src/productComposition.ts
 ```
 
-- [ ] **Step 3: Run package tests and typechecks**
+- [x] **Step 3: Run package tests and typechecks**
 
 ```bash
 pnpm --filter @repo/workspace test
@@ -1120,7 +1120,7 @@ pnpm --filter native check-types
 
 Expected: all PASS.
 
-- [ ] **Step 4: Run lint and production-boundary checks**
+- [x] **Step 4: Run lint and production-boundary checks**
 
 ```bash
 pnpm --filter @repo/workspace lint
@@ -1131,7 +1131,7 @@ pnpm --filter @repo/product test:production-bundles
 
 Expected: all PASS.
 
-- [ ] **Step 5: Run focused web smoke verification**
+- [x] **Step 5: Run focused web smoke verification**
 
 ```bash
 pnpm --filter web build
@@ -1140,7 +1140,7 @@ pnpm --filter e2e test:web:smoke
 
 Expected: build succeeds and smoke suite passes. If the existing smoke suite assumes the picker, update its expected landing route to Agent before rerunning.
 
-- [ ] **Step 6: Perform manual visual checks**
+- [x] **Step 6: Perform manual visual checks**
 
 Verify:
 
@@ -1154,7 +1154,7 @@ Verify:
 - Zoom remains editor-only.
 - macOS resize does not expose stale canvas geometry.
 
-- [ ] **Step 7: Review working tree**
+- [x] **Step 7: Review working tree**
 
 ```bash
 git status --short
@@ -1164,13 +1164,13 @@ git diff --stat origin/main...HEAD
 
 Expected: only intentional files; no whitespace errors.
 
-- [ ] **Step 8: Commit final cleanup**
+- [x] **Step 8: Commit final cleanup**
 
 ```bash
 git add packages apps
 git commit -m "chore(product): remove legacy workspace picker"
 ```
 
-- [ ] **Step 9: Request code review**
+- [x] **Step 9: Request code review**
 
 Use `@requesting-code-review` against the implementation diff. Address only verified issues, rerun affected tests, then use `@verification-before-completion` before handoff.

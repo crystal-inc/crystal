@@ -1,6 +1,6 @@
 # Workspace Dashboard Design
 
-**Date:** 2026-07-28  
+**Date:** 2026-07-28
 **Status:** Approved for implementation planning
 
 ## Context
