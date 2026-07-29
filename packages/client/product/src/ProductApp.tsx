@@ -40,6 +40,17 @@ const FlipGateSpikeScreen = lazy(() =>
     default: m.FlipGateSpikeScreen,
   })),
 );
+// E2E builds still need the fixture launcher that used to live inside the
+// removed picker. Keep it on the dashboard composition boundary so `/` can be
+// the real Agent screen while normal production bundles eliminate this seam.
+const E2EFixtureLauncher =
+  import.meta.env.MODE === 'e2e'
+    ? lazy(() =>
+        import('@/features/e2e-fixtures/E2EFixtureLauncher').then((module) => ({
+          default: module.E2EFixtureLauncher,
+        })),
+      )
+    : null;
 import { useMountEffect } from '@repo/shared/react';
 import { installEditorDevtools } from '@/features/editor/devtools/installEditorDevtools';
 import { maybeStartMetricsStream } from '@/features/editor/devtools/tabs/performance/metricsStream';
@@ -123,12 +134,21 @@ type DashboardRoute = Extract<
 
 function WorkspaceDashboard({ route }: { route: DashboardRoute }) {
   return (
-    <WorkspaceAppShell
-      sidebar={<WorkspaceSidebar />}
-      titlebar={<WorkspaceTopBar />}
-    >
-      <DashboardRouteContent route={route} />
-    </WorkspaceAppShell>
+    <>
+      <WorkspaceAppShell
+        sidebar={<WorkspaceSidebar />}
+        titlebar={<WorkspaceTopBar />}
+      >
+        <DashboardRouteContent route={route} />
+      </WorkspaceAppShell>
+      {E2EFixtureLauncher ? (
+        <div className='fixed bottom-0 left-0 z-[100]'>
+          <Suspense fallback={null}>
+            <E2EFixtureLauncher />
+          </Suspense>
+        </div>
+      ) : null}
+    </>
   );
 }
 
