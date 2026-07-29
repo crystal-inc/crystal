@@ -57,6 +57,7 @@ import {
 } from './canvasDensityWatcher';
 import { buildEngineContext } from './buildEngineContext';
 import { wireInputAndWakeSources } from './wireInputAndWakeSources';
+import { HEADER_SIZE } from './generated/deltaLayoutV2';
 // Re-exported so consumers importing these from `RenderCoreCanvasEngine` (its
 // frozen public surface) need no change — the definitions live in the
 // frame-metrics module now.
@@ -93,6 +94,33 @@ export interface ReloadRequiredInfo {
 
 /** A registered reload-required consumer (see {@link ReloadRequiredInfo}). */
 export type ReloadRequiredSink = (info: ReloadRequiredInfo) => void;
+
+/**
+ * True for an incremental delta buffer that carries NO information: a bare
+ * header (zero records — any record would grow the buffer past `HEADER_SIZE`)
+ * with no flags set. Applying it is a guaranteed no-op in the Rust mirror.
+ *
+ * Header layout (`writeHeaderV2`): magic u8[4], version u16 @4, count u32 @6,
+ * flags u16 @10 (LE). The flags check keeps a BULK — which is meaningful even
+ * with zero records, since it RESETS the mirror to an empty scene — out of the
+ * skip.
+ */
+function isEmptyIncrementalDelta(buf: ArrayBuffer): boolean {
+  if (buf.byteLength !== HEADER_SIZE) return false;
+  return new DataView(buf).getUint16(10, true) === 0;
+}
+
+/**
+ * Byte-wise equality for the chrome buffer's change check. Must compare CONTENT:
+ * a chrome change that keeps the buffer SIZE (a container label sliding with its
+ * frame rewrites coordinates in place) is the common case, so a length-only
+ * check would freeze chrome on screen at its first-frame state.
+ */
+function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
 
 /** The wasm `Full` render code: 0 = the frame's whole tile schedule drained. */
 const RENDER_FULL = 0;
@@ -163,6 +191,36 @@ export class RenderCoreCanvasEngine {
    * after a partial/failed init is a safe no-op), and nulled after teardown.
    */
   private wireTeardown: (() => void) | null = null;
+
+  /**
+   * PER-FRAME PUSH DEDUPLICATION (the native-IPC pan-feel fix). The last value
+   * handed to each of the three idempotent state channels — camera, background,
+   * chrome — so a frame that would re-push an IDENTICAL value pushes nothing
+   * instead. `null` = never pushed (or invalidated), which always pushes.
+   *
+   * WHY IT MATTERS ONLY ON NATIVE. Under the WASM host these are direct function
+   * calls into the same module, so the redundancy was invisible and free. Under
+   * the Tauri host each one is a SERIALIZED IPC round-trip, and every wasted
+   * round-trip is one more the live pan camera queues behind. The camera also had
+   * TWO push sites per frame (`ViewportManager.update` inside `systems.update`,
+   * plus the explicit `pushViewport` that covers a systems-less drain frame) —
+   * deduping here collapses them without either site having to know about the
+   * other.
+   *
+   * INVALIDATION. Cleared whenever the core's own state is dropped or re-seeded
+   * (context restore, page switch) — the memory describes what the CORE holds, so
+   * it must not outlive it (see `resetPushMemory`).
+   */
+  private lastPushedCamera: {
+    x: number;
+    y: number;
+    scale: number;
+    w: number;
+    h: number;
+    dpr: number;
+  } | null = null;
+  private lastPushedBackground: { bg: number; dot: number; pattern: number } | null = null;
+  private lastPushedChrome: Uint8Array | null = null;
 
   private canvas: HTMLCanvasElement | null = null;
   private core: RenderCoreHandle | null = null;
@@ -405,6 +463,10 @@ export class RenderCoreCanvasEngine {
     this.serializer = serializer;
     this.serializerGraph = graph;
     this.needsBulk = true;
+    // A page switch re-seeds the core against a FRESH interned-id space, so the
+    // chrome bytes it holds describe the old page's ids. Drop the push memory so
+    // the new page's chrome is pushed even if it happens to encode identically.
+    this.resetPushMemory();
     // Font push: a fresh serializer means a fresh fontId space, so re-register
     // every loaded face under THIS serializer's ids (the prior listener pushed
     // under the dead id space). Detach the old one first.
@@ -715,15 +777,21 @@ export class RenderCoreCanvasEngine {
         );
         this.needsBulk = status !== DELTA_APPLY_OK;
       } else {
-        const status = applyDeltaWithRecovery(
-          this.recoveryHost,
-          core,
-          serializer,
-          serializer.serializeIncremental(changedNodeIds),
-          false,
-        );
-        if (status !== DELTA_APPLY_OK && !this.reloadRequired)
-          this.needsBulk = true;
+        const buf = serializer.serializeIncremental(changedNodeIds);
+        // A header-only incremental says nothing — skip it rather than spend a
+        // round-trip (native) telling the mirror to do nothing. The serializer
+        // still RAN, so its drain-once accumulators are consumed as usual.
+        if (!isEmptyIncrementalDelta(buf)) {
+          const status = applyDeltaWithRecovery(
+            this.recoveryHost,
+            core,
+            serializer,
+            buf,
+            false,
+          );
+          if (status !== DELTA_APPLY_OK && !this.reloadRequired)
+            this.needsBulk = true;
+        }
       }
     }
     const t1 = mark();
@@ -742,7 +810,15 @@ export class RenderCoreCanvasEngine {
     // recompute it only on a label-relevant change; `undefined` (the `settleToFull`
     // capture path) forces a recompute. The bounded chrome stays per-frame.
     if (this.chromeProducer) {
-      core.setChrome(this.chromeProducer.serialize(dirty));
+      const chrome = this.chromeProducer.serialize(dirty);
+      // Chrome is re-encoded every frame (the bounded overlays must not be
+      // dirty-gated), but a pure pan / drain frame re-encodes the SAME bytes —
+      // and the core repaints chrome from its held state every frame anyway, so
+      // re-pushing identical bytes changes nothing on screen.
+      if (this.lastPushedChrome === null || !bytesEqual(this.lastPushedChrome, chrome)) {
+        this.lastPushedChrome = chrome;
+        core.setChrome(chrome);
+      }
     }
     const t3 = mark();
 
@@ -765,11 +841,17 @@ export class RenderCoreCanvasEngine {
     const backgroundPattern = bgOverride
       ? bgOverride.pattern
       : theme.backgroundPattern;
-    core.setBackground(
-      background,
-      theme.dotColor,
-      backgroundPattern === 'plain' ? 1 : 0,
-    );
+    const pattern = backgroundPattern === 'plain' ? 1 : 0;
+    const lastBg = this.lastPushedBackground;
+    if (
+      lastBg === null ||
+      lastBg.bg !== background ||
+      lastBg.dot !== theme.dotColor ||
+      lastBg.pattern !== pattern
+    ) {
+      this.lastPushedBackground = { bg: background, dot: theme.dotColor, pattern };
+      core.setBackground(background, theme.dotColor, pattern);
+    }
     const t5 = mark();
 
     // Capture the per-stage TS-engine timing for the profiler's frame-budget
@@ -920,14 +1002,41 @@ export class RenderCoreCanvasEngine {
     if (!this.core || !this.canvas) return;
     const worldTx = scale > 0 ? x / scale : 0;
     const worldTy = scale > 0 ? y / scale : 0;
-    this.core.setViewport(
-      worldTx,
-      worldTy,
-      scale,
-      this.canvas.width,
-      this.canvas.height,
-      this.dpr,
-    );
+    const w = this.canvas.width;
+    const h = this.canvas.height;
+    const dpr = this.dpr;
+    // Skip an identical re-push (see `lastPushedCamera`). The surface size + dpr
+    // are part of the identity, so a resize always gets through.
+    const last = this.lastPushedCamera;
+    if (
+      last !== null &&
+      last.x === worldTx &&
+      last.y === worldTy &&
+      last.scale === scale &&
+      last.w === w &&
+      last.h === h &&
+      last.dpr === dpr
+    ) {
+      return;
+    }
+    this.lastPushedCamera = { x: worldTx, y: worldTy, scale, w, h, dpr };
+    this.core.setViewport(worldTx, worldTy, scale, w, h, dpr);
+  }
+
+  /**
+   * Forget what the core was last told (see `lastPushedCamera`). Call wherever
+   * the core's held state is dropped or re-seeded, so the next frame re-pushes
+   * everything instead of assuming a core that no longer remembers it.
+   */
+  /**
+   * Forget what the core was last told (see `lastPushedCamera`). Call wherever
+   * the core's held state is dropped or re-seeded, so the next frame re-pushes
+   * everything instead of assuming a core that no longer remembers it.
+   */
+  private resetPushMemory(): void {
+    this.lastPushedCamera = null;
+    this.lastPushedBackground = null;
+    this.lastPushedChrome = null;
   }
 
   public getLocalScene(): LocalScene | null {
@@ -998,6 +1107,11 @@ export class RenderCoreCanvasEngine {
    */
   public reapplyAfterRestore(): void {
     this.needsBulk = true;
+    // `reinit_gl` dropped the RenderState, so the core no longer holds the
+    // camera / background / chrome we last pushed — forget them or the next
+    // frame would skip re-pushing and the restored context would paint with a
+    // default camera and no chrome.
+    this.resetPushMemory();
     // `reinit_gl` dropped the Rust RenderState — its font + asset GPU pools are
     // EMPTY. The bulk re-apply re-seeds the scene mirror, but the font/asset
     // bytes travel on their OWN channels (not the delta), so they must be
