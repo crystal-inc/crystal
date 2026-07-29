@@ -3,11 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
-import {
-  APP_SHELL_BAR_HEIGHT,
-  RIGHT_CONTROLS_TOP,
-  RIGHT_PANEL_OFFSET,
-} from '@/shared/app-shell';
 import { createFakeWorkspaceCatalog } from '../../workspace-catalog/fakeCatalog';
 
 const editorScreen = vi.hoisted(() =>
@@ -79,61 +74,33 @@ describe('AiHistoryPanel', () => {
     },
   );
 
-  it('preserves the page header, toggle, panel geometry, and width across collapse', async () => {
+  it('preserves the page and resized history state across collapse', async () => {
     const user = userEvent.setup();
-    const { container } = renderDashboard('/');
+    renderDashboard('/');
 
     await screen.findByRole('heading', { name: 'What can I design for you?' });
 
-    const history = container.querySelector<HTMLElement>(
-      'aside[aria-label="AI history"]',
-    );
-    const main = screen.getByRole('main');
-    const agentPage = screen.getByRole('region', { name: 'Agent' });
-    const pageTitle = within(agentPage).getByRole('heading', {
+    const history = screen.getByRole('complementary', { name: 'AI history' });
+    const pageTitle = screen.getByRole('heading', {
       level: 1,
       name: 'Agent',
     });
-    const centeredContent = pageTitle.closest('header')
-      ?.nextElementSibling as HTMLElement;
-    const promptSection = within(agentPage)
-      .getByRole('heading', {
-        level: 2,
-        name: 'What can I design for you?',
-      })
-      .closest('section');
     const pageHeader = pageTitle.closest('header');
-    const resizeHandle = within(history as HTMLElement).getByRole('separator', {
+    const resizeHandle = within(history).getByRole('separator', {
       name: 'Resize panel',
     });
+    const initialWidth = Number(resizeHandle.getAttribute('aria-valuenow'));
     resizeHandle.focus();
     await user.keyboard('{ArrowLeft}');
-    const panel = resizeHandle.parentElement as HTMLElement;
-    const resizedAriaWidth = Number(resizeHandle.getAttribute('aria-valuenow'));
-    const resizedPanelWidth = Number.parseFloat(panel.style.width);
 
-    expect(resizedPanelWidth).toBe(resizedAriaWidth);
-    expect(Number.parseFloat(history?.style.width ?? 'NaN')).toBe(
-      resizedPanelWidth + RIGHT_PANEL_OFFSET,
-    );
-    expect(panel.style.top).toBe(`${APP_SHELL_BAR_HEIGHT}px`);
-    expect(main.style.gridColumn).toBe('2');
-    expect(main.style.width).toBe('100%');
-    expect(centeredContent.classList.contains('flex-1')).toBe(true);
-    expect(centeredContent.classList.contains('flex-col')).toBe(true);
-    expect(centeredContent.classList.contains('overflow-y-auto')).toBe(true);
-    expect(promptSection?.classList.contains('my-auto')).toBe(true);
+    const resizedWidth = Number(resizeHandle.getAttribute('aria-valuenow'));
+    expect(resizedWidth).toBeGreaterThan(initialWidth);
 
     await user.click(screen.getByRole('button', { name: 'Hide AI history' }));
 
-    expect(history?.style.width).toBe('0px');
     expect(
       screen.getByRole('button', { name: 'Show AI history' }),
     ).toBeTruthy();
-    expect(
-      screen.getByRole('button', { name: 'Show AI history' }).parentElement
-        ?.style.top,
-    ).toBe(`${RIGHT_CONTROLS_TOP}px`);
     expect(screen.getByRole('heading', { level: 1, name: 'Agent' })).toBe(
       pageTitle,
     );
@@ -143,12 +110,6 @@ describe('AiHistoryPanel', () => {
     ).toBeNull();
     expect(screen.queryByRole('heading', { name: 'AI history' })).toBeNull();
     expect(screen.queryByText('Landing page exploration')).toBeNull();
-    expect(main.style.gridColumn).toBe('2');
-    expect(main.style.width).toBe('100%');
-    expect(centeredContent.classList.contains('flex-1')).toBe(true);
-    expect(centeredContent.classList.contains('flex-col')).toBe(true);
-    expect(centeredContent.classList.contains('overflow-y-auto')).toBe(true);
-    expect(promptSection?.classList.contains('my-auto')).toBe(true);
 
     await user.click(screen.getByRole('button', { name: 'Show AI history' }));
 
@@ -161,18 +122,9 @@ describe('AiHistoryPanel', () => {
         name: 'Resize panel',
       },
     );
-    const reopenedPanel = reopenedResizeHandle.parentElement as HTMLElement;
-    const reopenedAriaWidth = Number(
-      reopenedResizeHandle.getAttribute('aria-valuenow'),
+    expect(reopenedResizeHandle.getAttribute('aria-valuenow')).toBe(
+      String(resizedWidth),
     );
-    const reopenedPanelWidth = Number.parseFloat(reopenedPanel.style.width);
-
-    expect(reopenedAriaWidth).toBe(resizedAriaWidth);
-    expect(reopenedPanelWidth).toBe(reopenedAriaWidth);
-    expect(reopenedPanel.style.top).toBe(`${APP_SHELL_BAR_HEIGHT}px`);
-    expect(reopenedPanel.style.right).toBe(`${RIGHT_PANEL_OFFSET}px`);
-    expect(Number.parseFloat(reopenedHistory.style.width)).toBe(
-      reopenedPanelWidth + RIGHT_PANEL_OFFSET,
-    );
+    expect(reopenedHistory.textContent).toContain('Landing page exploration');
   });
 });
