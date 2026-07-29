@@ -16,7 +16,7 @@ import {
   useWorkspaceCatalog,
   useWorkspaceCollection,
 } from '@/features/workspace-catalog';
-import { ImportFromWebButton } from '@/features/web-import/ui/ImportFromWebButton';
+import { ImportFromWebButton } from '@/features/web-import';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { routeToPath } from '@/navigation/routes';
 import { CollectionEmpty } from '../collections/CollectionEmpty';

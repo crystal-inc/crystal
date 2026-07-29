@@ -10,7 +10,7 @@ import {
   useDraftWorkspaces,
   useWorkspaceCatalog,
 } from '@/features/workspace-catalog';
-import { ImportFromWebButton } from '@/features/web-import/ui/ImportFromWebButton';
+import { ImportFromWebButton } from '@/features/web-import';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { CollectionEmpty } from '../collections/CollectionEmpty';
 import { CollectionError } from '../collections/CollectionError';
