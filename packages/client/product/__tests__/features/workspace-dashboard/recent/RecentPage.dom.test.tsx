@@ -15,7 +15,7 @@ import {
 import {
   renderCollection,
   workspace,
-} from '../testUtils/collectionPageTestUtils';
+} from '../workspace-collection/collectionPageTestUtils';
 
 const projectId = 'project-1' as ProjectId;
 

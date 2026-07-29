@@ -7,7 +7,7 @@ import {
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceCard, WorkspaceGrid } from '@/features/workspace-dashboard';
-import { workspace } from '../testUtils/collectionPageTestUtils';
+import { workspace } from './collectionPageTestUtils';
 
 afterEach(() => {
   cleanup();

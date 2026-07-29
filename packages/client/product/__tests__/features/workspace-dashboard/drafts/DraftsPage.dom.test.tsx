@@ -15,7 +15,7 @@ import {
 import {
   renderCollection,
   workspace,
-} from '../testUtils/collectionPageTestUtils';
+} from '../workspace-collection/collectionPageTestUtils';
 
 afterEach(() => {
   cleanup();
