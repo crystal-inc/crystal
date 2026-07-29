@@ -18,19 +18,67 @@ const EDITOR_TOP_BAR_SOURCE = join(
   SOURCE_ROOT,
   'features/editor/ui/editor/components/TopBar.tsx',
 );
-const TITLEBAR_DRAG_REGION_SOURCE = join(
-  SOURCE_ROOT,
-  'features/editor/templates/primary/shell/TitlebarDragRegion.tsx',
-);
-const APP_SHELL_TOP_BAR_SOURCE = join(
-  SOURCE_ROOT,
-  'shared/app-shell/components/TopBar.tsx',
-);
-const APP_SHELL_FRAME_SOURCE = join(
-  SOURCE_ROOT,
-  'shared/app-shell/components/Frame.tsx',
-);
 const BAR_HEIGHT_SYMBOL = 'APP_SHELL_BAR_HEIGHT';
+type BarHeightProperty =
+  | 'height'
+  | 'gridTemplateRows'
+  | '--app-shell-bar-height';
+interface BarHeightConsumer {
+  readonly name: string;
+  readonly sourcePath: string;
+  readonly moduleSpecifier: string;
+  readonly properties: readonly BarHeightProperty[];
+}
+const BAR_HEIGHT_CONSUMERS = [
+  {
+    name: 'editor top bar',
+    sourcePath: EDITOR_TOP_BAR_SOURCE,
+    moduleSpecifier: '@/shared/app-shell',
+    properties: ['height'],
+  },
+  {
+    name: 'editor titlebar drag region',
+    sourcePath: join(
+      SOURCE_ROOT,
+      'features/editor/templates/primary/shell/TitlebarDragRegion.tsx',
+    ),
+    moduleSpecifier: '@/shared/app-shell',
+    properties: ['height'],
+  },
+  {
+    name: 'workspace sidebar titlebar',
+    sourcePath: join(
+      SOURCE_ROOT,
+      'features/workspace-dashboard/shell/WorkspaceSidebar.tsx',
+    ),
+    moduleSpecifier: '@/shared/app-shell',
+    properties: ['height'],
+  },
+  {
+    name: 'shared AppShell top bar',
+    sourcePath: join(
+      SOURCE_ROOT,
+      'shared/app-shell/components/TopBar.tsx',
+    ),
+    moduleSpecifier: '../metrics',
+    properties: ['height'],
+  },
+  {
+    name: 'shared titlebar controls',
+    sourcePath: join(
+      SOURCE_ROOT,
+      'shared/app-shell/controls/TitlebarControls.tsx',
+    ),
+    moduleSpecifier: '../metrics',
+    properties: ['height'],
+  },
+  {
+    name: 'shared AppShell frame',
+    sourcePath: join(SOURCE_ROOT, 'shared/app-shell/components/Frame.tsx'),
+    moduleSpecifier: '../metrics',
+    properties: ['--app-shell-bar-height', 'gridTemplateRows'],
+  },
+] as const satisfies readonly BarHeightConsumer[];
 
 function typeScriptFilesUnder(directory: string): readonly string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -144,15 +192,23 @@ function declarationValues(
 }
 
 function expectBarHeightConsumer(
-  sourcePath: string,
-  moduleSpecifier: string,
-  property: 'height' | '--app-shell-bar-height',
+  consumer: BarHeightConsumer,
 ): void {
-  const sourceFile = parseTypeScript(sourcePath);
-  expect(importsNamedSymbol(sourceFile, moduleSpecifier, BAR_HEIGHT_SYMBOL)).toBe(
-    true,
-  );
-  expect(propertyUsesSymbol(sourceFile, property, BAR_HEIGHT_SYMBOL)).toBe(true);
+  const sourceFile = parseTypeScript(consumer.sourcePath);
+  expect(
+    importsNamedSymbol(
+      sourceFile,
+      consumer.moduleSpecifier,
+      BAR_HEIGHT_SYMBOL,
+    ),
+    `${consumer.name} must import ${BAR_HEIGHT_SYMBOL}`,
+  ).toBe(true);
+  for (const property of consumer.properties) {
+    expect(
+      propertyUsesSymbol(sourceFile, property, BAR_HEIGHT_SYMBOL),
+      `${consumer.name} must derive ${property} from ${BAR_HEIGHT_SYMBOL}`,
+    ).toBe(true);
+  }
 }
 
 describe('product-global AppShell vocabulary', () => {
@@ -227,29 +283,12 @@ describe('product-global AppShell vocabulary', () => {
         'padding-top',
       ),
     ).toEqual(['var(--app-shell-bar-height)']);
-    expectBarHeightConsumer(
-      APP_SHELL_FRAME_SOURCE,
-      '../metrics',
-      '--app-shell-bar-height',
-    );
   });
 
   it('derives every bar-height consumer from the shared metric', () => {
-    expectBarHeightConsumer(
-      EDITOR_TOP_BAR_SOURCE,
-      '@/shared/app-shell',
-      'height',
-    );
-    expectBarHeightConsumer(
-      TITLEBAR_DRAG_REGION_SOURCE,
-      '@/shared/app-shell',
-      'height',
-    );
-    expectBarHeightConsumer(
-      APP_SHELL_TOP_BAR_SOURCE,
-      '../metrics',
-      'height',
-    );
+    for (const consumer of BAR_HEIGHT_CONSUMERS) {
+      expectBarHeightConsumer(consumer);
+    }
 
     const editorTopBarSource = readFileSync(EDITOR_TOP_BAR_SOURCE, 'utf8');
     expect(editorTopBarSource).not.toContain(joined('h-[', '42px]'));
