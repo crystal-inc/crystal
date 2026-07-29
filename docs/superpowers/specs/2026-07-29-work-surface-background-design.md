@@ -43,6 +43,13 @@ its parent, paints `DEFAULT_WORK_SURFACE_COLOR`, and accepts ordinary `div`
 props so callers can compose their own content and layout classes. It does not
 read panel state and does not introduce a visual-mode boolean prop.
 
+Because the approved work surface remains light in every application theme,
+the component also owns a small light semantic-token scope for content rendered
+inside it. It overrides the foreground and dashboard surface/control variables
+actually consumed by Main content. The overrides live with the component rather
+than on the shell, so dark-mode sidebar, titlebar, and right-panel chrome keep
+their normal dark tokens.
+
 The dependency direction is:
 
 ```text
@@ -80,6 +87,13 @@ instead.
 The first version deliberately preserves the current editor default exactly,
 including its behavior across themes. No new dark-mode value is introduced.
 
+`AppShell.WorkSurface` therefore establishes a coherent light content scope
+even when an ancestor has `.dark`. At minimum this covers the semantic
+foreground ramp, editor surface/control backgrounds, and shared hover surface
+used by the current dashboard routes. Adding a new semantic color to dashboard
+Main content requires either proving it remains legible on this fixed-light
+surface or adding it to the owned light scope.
+
 An editor user's locally persisted canvas color continues to override the
 default. `canvas-dot` remains editor-specific because dots are renderer
 behavior, not a general work-surface concern.
@@ -106,6 +120,10 @@ Use test-first coverage for:
 - `WorkspaceAppShell` placing the work surface inside Main rather than on the
   whole shell,
 - editor `DEFAULT_CANVAS_PREFERENCES` consuming the shared color,
+- the shared default remaining exactly `#f6f7f8`,
+- representative foreground and card content remaining a light semantic scope
+  under a `.dark` application ancestor, using computed-style browser coverage
+  or an equivalent visual contrast regression,
 - an architecture/style contract rejecting the obsolete `canvas-bg` name and
   duplicate `#f6f7f8` literals in product source.
 
