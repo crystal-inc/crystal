@@ -45,7 +45,10 @@ describe('editor text creation defaults — bindings and exclusions', () => {
       await prepareIndependentTextCase(harness);
       await enterTextFixture(harness, TEXT_FIXTURE.variable);
 
-      await createTextAndExpectDefaults(harness, withFontSize(50));
+      await createTextAndExpectDefaults(harness, withFontSize(50), {
+        slot: 'primary',
+        isolation: 'preserve-reset',
+      });
       await expectStickyBindingsRemoved(harness);
     });
   });
@@ -60,7 +63,10 @@ describe('editor text creation defaults — bindings and exclusions', () => {
         await seedDefaults(harness, TEXT_FIXTURE.bold30);
         await enterTextFixture(harness, fixture);
 
-        await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS);
+        await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS, {
+          slot: 'primary',
+          isolation: 'preserve-reset',
+        });
       });
     });
   }
@@ -71,7 +77,10 @@ describe('editor text creation defaults — bindings and exclusions', () => {
       await seedDefaults(harness, TEXT_FIXTURE.bold30);
       await enterTextFixture(harness, TEXT_FIXTURE.unresolvableVariable);
 
-      await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS);
+      await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS, {
+        slot: 'primary',
+        isolation: 'preserve-reset',
+      });
     });
   });
 
@@ -80,7 +89,10 @@ describe('editor text creation defaults — bindings and exclusions', () => {
       await prepareIndependentTextCase(harness);
       await enterTextFixture(harness, TEXT_FIXTURE.typography);
 
-      await createTextAndExpectDefaults(harness, TYPOGRAPHY_TEXT_DEFAULTS);
+      await createTextAndExpectDefaults(harness, TYPOGRAPHY_TEXT_DEFAULTS, {
+        slot: 'primary',
+        isolation: 'preserve-reset',
+      });
       await expectStickyBindingsRemoved(harness);
     });
   });
@@ -90,7 +102,10 @@ describe('editor text creation defaults — bindings and exclusions', () => {
       await prepareIndependentTextCase(harness);
       await enterTextFixture(harness, TEXT_FIXTURE.excludedProperties);
 
-      await createTextAndExpectDefaults(harness, BASELINE_TEXT_DEFAULTS);
+      await createTextAndExpectDefaults(harness, BASELINE_TEXT_DEFAULTS, {
+        slot: 'primary',
+        isolation: 'preserve-reset',
+      });
       await (
         await harness.editor.property('Show advanced text options')
       ).click();

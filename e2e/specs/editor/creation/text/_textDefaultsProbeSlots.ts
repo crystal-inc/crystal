@@ -12,12 +12,12 @@ export type TextDefaultsProbeSlot =
   | 'geometryDragTo';
 
 export const TEXT_DEFAULTS_PROBE_SLOTS = {
-  primary: { x: 80, y: 560 },
-  secondary: { x: 280, y: 560 },
-  tertiary: { x: 480, y: 560 },
-  geometryClick: { x: 80, y: 590 },
-  geometryDragFrom: { x: 360, y: 540 },
-  geometryDragTo: { x: 540, y: 590 },
+  primary: { x: 80, y: 540 },
+  secondary: { x: 240, y: 540 },
+  tertiary: { x: 400, y: 540 },
+  geometryClick: { x: 480, y: 540 },
+  geometryDragFrom: { x: 60, y: 540 },
+  geometryDragTo: { x: 220, y: 590 },
 } as const satisfies Readonly<
   Record<TextDefaultsProbeSlot, TextDefaultsProbePoint>
 >;

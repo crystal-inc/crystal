@@ -4,6 +4,7 @@ import {
   SIZE_18_TEXT_DEFAULTS,
   SIZE_30_TEXT_DEFAULTS,
   SIZE_40_TEXT_DEFAULTS,
+  TEXT_DEFAULTS_PROBE_SLOTS,
   TEXT_FIXTURE,
   TEXT_PROBE,
   canvasScreenPoint,
@@ -22,7 +23,10 @@ describe('editor text creation defaults — active capture', () => {
       await harness.editor.selectPage('Page 2');
       await harness.editor.selectPage('Page 1');
 
-      await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS);
+      await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS, {
+        slot: 'primary',
+        isolation: 'in-place',
+      });
     });
   });
 
@@ -35,7 +39,10 @@ describe('editor text creation defaults — active capture', () => {
       await harness.input.keyboard.press('Escape');
       await harness.input.keyboard.press('Escape');
 
-      await createTextAndExpectDefaults(harness, SIZE_40_TEXT_DEFAULTS);
+      await createTextAndExpectDefaults(harness, SIZE_40_TEXT_DEFAULTS, {
+        slot: 'primary',
+        isolation: 'in-place',
+      });
     });
   });
 
@@ -48,7 +55,10 @@ describe('editor text creation defaults — active capture', () => {
       const empty = await canvasScreenPoint(harness, TEXT_PROBE.emptyExit);
       await harness.editor.clickCanvas(empty);
 
-      await createTextAndExpectDefaults(harness, SIZE_40_TEXT_DEFAULTS);
+      await createTextAndExpectDefaults(harness, SIZE_40_TEXT_DEFAULTS, {
+        slot: 'primary',
+        isolation: 'in-place',
+      });
     });
   });
 
@@ -63,7 +73,10 @@ describe('editor text creation defaults — active capture', () => {
       );
       await rectangle.click();
 
-      await createTextAndExpectDefaults(harness, SIZE_40_TEXT_DEFAULTS);
+      await createTextAndExpectDefaults(harness, SIZE_40_TEXT_DEFAULTS, {
+        slot: 'primary',
+        isolation: 'in-place',
+      });
     });
   });
 
@@ -76,19 +89,21 @@ describe('editor text creation defaults — active capture', () => {
       await harness.editor.text.moveCursor('down');
       await harness.input.keyboard.press('Escape');
 
-      await createTextAndExpectDefaults(harness, SIZE_18_TEXT_DEFAULTS);
+      await createTextAndExpectDefaults(harness, SIZE_18_TEXT_DEFAULTS, {
+        slot: 'primary',
+        isolation: 'in-place',
+      });
     });
   });
 
   it('TXT-DEF-005 — an empty new text captures its current stored typing style', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
-      await harness.app.prepareScenario('empty', {
-        sessionStorage: 'preserve',
-      });
-      await harness.editor.setPanels('open');
 
-      const click = await canvasScreenPoint(harness, TEXT_PROBE.capture);
+      const click = await canvasScreenPoint(
+        harness,
+        TEXT_DEFAULTS_PROBE_SLOTS.primary,
+      );
       await harness.editor.selectTool('text');
       await harness.editor.clickCanvas(click);
       await harness.editor.text.waitForActive();
@@ -97,7 +112,10 @@ describe('editor text creation defaults — active capture', () => {
       await fontSize.waitForValue('30');
       await harness.input.keyboard.press('Escape');
 
-      await createTextAndExpectDefaults(harness, SIZE_30_TEXT_DEFAULTS);
+      await createTextAndExpectDefaults(harness, SIZE_30_TEXT_DEFAULTS, {
+        slot: 'secondary',
+        isolation: 'in-place',
+      });
     });
   });
 
@@ -110,7 +128,10 @@ describe('editor text creation defaults — active capture', () => {
       await harness.editor.text.deleteSelection();
       await harness.input.keyboard.press('Escape');
 
-      await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS);
+      await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS, {
+        slot: 'primary',
+        isolation: 'in-place',
+      });
     });
   });
 
@@ -123,9 +144,26 @@ describe('editor text creation defaults — active capture', () => {
       await fontSize.setNumber(30);
       await fontSize.waitForValue('30');
       await harness.editor.text.type('X');
-      await harness.editor.selectTool('rectangle');
 
-      await createTextAndExpectDefaults(harness, SIZE_30_TEXT_DEFAULTS);
+      await createTextAndExpectDefaults(harness, SIZE_30_TEXT_DEFAULTS, {
+        slot: 'primary',
+        isolation: 'preserve-reset',
+      });
+
+      await prepareIndependentTextCase(harness);
+      await enterTextFixture(harness, TEXT_FIXTURE.baseline);
+
+      const repeatedFontSize = await harness.editor.property('Size');
+      await repeatedFontSize.setNumber(30);
+      await repeatedFontSize.waitForValue('30');
+      await harness.editor.text.type('X');
+      await harness.editor.selectTool('rectangle');
+      await harness.editor.text.waitForInactive();
+
+      await createTextAndExpectDefaults(harness, SIZE_30_TEXT_DEFAULTS, {
+        slot: 'secondary',
+        isolation: 'in-place',
+      });
     });
   });
 
@@ -140,7 +178,10 @@ describe('editor text creation defaults — active capture', () => {
       await harness.editor.text.waitForActive();
       await harness.editor.waitForSelectedNames([TEXT_FIXTURE.regular12]);
 
-      await createTextAndExpectDefaults(harness, REGULAR_12_TEXT_DEFAULTS);
+      await createTextAndExpectDefaults(harness, REGULAR_12_TEXT_DEFAULTS, {
+        slot: 'primary',
+        isolation: 'preserve-reset',
+      });
     });
   });
 });

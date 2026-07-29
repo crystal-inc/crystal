@@ -20,7 +20,10 @@ describe('editor text creation defaults — undo and redo lifecycle', () => {
       await harness.input.keyboard.press('Meta+z');
       await fontSize.waitForValue('16');
 
-      await createTextAndExpectDefaults(harness, BASELINE_TEXT_DEFAULTS);
+      await createTextAndExpectDefaults(harness, BASELINE_TEXT_DEFAULTS, {
+        slot: 'primary',
+        isolation: 'preserve-reset',
+      });
     });
   });
 
@@ -37,7 +40,10 @@ describe('editor text creation defaults — undo and redo lifecycle', () => {
       await harness.input.keyboard.press('Meta+Shift+z');
       await fontSize.waitForValue('40');
 
-      await createTextAndExpectDefaults(harness, SIZE_40_TEXT_DEFAULTS);
+      await createTextAndExpectDefaults(harness, SIZE_40_TEXT_DEFAULTS, {
+        slot: 'primary',
+        isolation: 'preserve-reset',
+      });
     });
   });
 
@@ -52,7 +58,10 @@ describe('editor text creation defaults — undo and redo lifecycle', () => {
       await harness.input.keyboard.press('Escape');
       await harness.input.keyboard.press('Meta+z');
 
-      await createTextAndExpectDefaults(harness, SIZE_40_TEXT_DEFAULTS);
+      await createTextAndExpectDefaults(harness, SIZE_40_TEXT_DEFAULTS, {
+        slot: 'primary',
+        isolation: 'in-place',
+      });
     });
   });
 });

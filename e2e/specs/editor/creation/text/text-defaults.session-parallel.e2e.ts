@@ -5,6 +5,7 @@ import {
   createTextAndExpectDefaults,
   enterTextFixture,
   prepareIndependentTextCase,
+  prepareTextDefaultsProbeSurface,
   runTextCreationCase,
 } from './_textDefaultsTestKit.ts';
 
@@ -18,13 +19,24 @@ describe('editor text creation defaults — parallel sessions', () => {
         await enterTextFixture(harness, TEXT_FIXTURE.bold30);
         await harness.input.keyboard.press('Escape');
 
-        independent =
-          await harness.app.session.contexts.openIndependent();
-        await createTextAndExpectDefaults(harness, BASELINE_TEXT_DEFAULTS);
+        independent = await harness.app.session.contexts.openIndependent();
+        await prepareTextDefaultsProbeSurface(harness, {
+          sessionStorage: 'preserve',
+        });
+        await createTextAndExpectDefaults(harness, BASELINE_TEXT_DEFAULTS, {
+          slot: 'primary',
+          isolation: 'in-place',
+        });
         await harness.input.keyboard.press('Escape');
 
         await harness.app.session.contexts.switchTo(primary);
-        await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS);
+        await prepareTextDefaultsProbeSurface(harness, {
+          sessionStorage: 'preserve',
+        });
+        await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS, {
+          slot: 'secondary',
+          isolation: 'in-place',
+        });
       } finally {
         if (independent !== null) {
           try {

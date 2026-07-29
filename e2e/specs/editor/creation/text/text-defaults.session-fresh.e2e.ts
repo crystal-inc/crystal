@@ -4,6 +4,7 @@ import {
   createTextAndExpectDefaults,
   enterTextFixture,
   prepareIndependentTextCase,
+  prepareTextDefaultsProbeSurface,
   runTextCreationCase,
 } from './_textDefaultsTestKit.ts';
 
@@ -15,8 +16,14 @@ describe('editor text creation defaults — fresh session', () => {
       await harness.input.keyboard.press('Escape');
 
       await harness.app.session.startFresh();
+      await prepareTextDefaultsProbeSurface(harness, {
+        sessionStorage: 'preserve',
+      });
 
-      await createTextAndExpectDefaults(harness, BASELINE_TEXT_DEFAULTS);
+      await createTextAndExpectDefaults(harness, BASELINE_TEXT_DEFAULTS, {
+        slot: 'primary',
+        isolation: 'in-place',
+      });
     });
   });
 });

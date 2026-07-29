@@ -75,7 +75,10 @@ describe('editor text creation defaults — exact values', () => {
         await property.setValue(valueCase.input);
         await property.waitForValue(valueCase.visible);
 
-        await createTextAndExpectDefaults(harness, valueCase.expected);
+        await createTextAndExpectDefaults(harness, valueCase.expected, {
+          slot: 'primary',
+          isolation: 'preserve-reset',
+        });
       });
     });
   }
@@ -89,11 +92,18 @@ describe('editor text creation defaults — exact values', () => {
         await harness.editor.property('Vertical alignment: middle')
       ).click();
 
-      await createTextAndExpectDefaults(harness, {
-        ...BASELINE_TEXT_DEFAULTS,
-        horizontalAlignment: 'center',
-        verticalAlignment: 'middle',
-      });
+      await createTextAndExpectDefaults(
+        harness,
+        {
+          ...BASELINE_TEXT_DEFAULTS,
+          horizontalAlignment: 'center',
+          verticalAlignment: 'middle',
+        },
+        {
+          slot: 'primary',
+          isolation: 'preserve-reset',
+        },
+      );
     });
   });
 
@@ -102,15 +112,20 @@ describe('editor text creation defaults — exact values', () => {
       await (
         await harness.editor.property('Horizontal alignment: right')
       ).click();
-      await (
-        await harness.editor.property('Vertical alignment: top')
-      ).click();
+      await (await harness.editor.property('Vertical alignment: top')).click();
 
-      await createTextAndExpectDefaults(harness, {
-        ...BASELINE_TEXT_DEFAULTS,
-        horizontalAlignment: 'right',
-        verticalAlignment: 'top',
-      });
+      await createTextAndExpectDefaults(
+        harness,
+        {
+          ...BASELINE_TEXT_DEFAULTS,
+          horizontalAlignment: 'right',
+          verticalAlignment: 'top',
+        },
+        {
+          slot: 'primary',
+          isolation: 'preserve-reset',
+        },
+      );
     });
   });
 
@@ -128,6 +143,10 @@ describe('editor text creation defaults — exact values', () => {
         await createTextAndExpectDefaults(
           harness,
           withFontSize(fontSizeCase.expected),
+          {
+            slot: 'primary',
+            isolation: 'preserve-reset',
+          },
         );
       });
     });

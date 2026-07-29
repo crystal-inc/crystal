@@ -2,7 +2,9 @@ import {
   BOLD_30_TEXT_DEFAULTS,
   SIZE_18_TEXT_DEFAULTS,
   SIZE_40_TEXT_DEFAULTS,
+  TEXT_DEFAULTS_PROBE_SLOTS,
   TEXT_FIXTURE,
+  canvasScreenPoint,
   createTextAndExpectDefaults,
   enterTextFixture,
   expectTextDefaults,
@@ -70,11 +72,12 @@ describe('editor text creation defaults — transfer', () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await seedBold30(harness);
-      await harness.app.prepareScenario('empty', {
-        sessionStorage: 'preserve',
-      });
-      await harness.editor.setPanels('open');
       await harness.clipboard.stageExternal(EXTERNAL_RICH_TEXT);
+      const pasteAt = await canvasScreenPoint(
+        harness,
+        TEXT_DEFAULTS_PROBE_SLOTS.primary,
+      );
+      await harness.editor.clickCanvas(pasteAt);
 
       await harness.clipboard.paste();
       await harness.editor.waitForSelectedNames(['Text']);
@@ -96,9 +99,11 @@ describe('editor text creation defaults — transfer', () => {
       await harness.clipboard.paste();
       await harness.editor.text.waitForContent('ABCPASTEDDEF');
       await expectTextDefaults(harness, SIZE_40_TEXT_DEFAULTS);
-      await harness.input.keyboard.press('Escape');
 
-      await createTextAndExpectDefaults(harness, SIZE_40_TEXT_DEFAULTS);
+      await createTextAndExpectDefaults(harness, SIZE_40_TEXT_DEFAULTS, {
+        slot: 'primary',
+        isolation: 'preserve-reset',
+      });
     });
   });
 });

@@ -16,9 +16,7 @@ async function selectNode(
   options: { add?: boolean } = {},
 ): Promise<void> {
   const node = await harness.editor.node(name);
-  await node.click(
-    options.add ? { whileHolding: ['Shift'] } : undefined,
-  );
+  await node.click(options.add ? { whileHolding: ['Shift'] } : undefined);
 }
 
 async function seedFromFixture(
@@ -37,7 +35,10 @@ describe('editor text creation defaults — canvas selection', () => {
       await harness.editor.waitForSelectedNames([TEXT_FIXTURE.bold30]);
       await harness.input.keyboard.press('Backspace');
 
-      await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS);
+      await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS, {
+        slot: 'primary',
+        isolation: 'in-place',
+      });
     });
   });
 
@@ -51,7 +52,10 @@ describe('editor text creation defaults — canvas selection', () => {
         TEXT_FIXTURE.same44B,
       ]);
 
-      await createTextAndExpectDefaults(harness, SIZE_44_TEXT_DEFAULTS);
+      await createTextAndExpectDefaults(harness, SIZE_44_TEXT_DEFAULTS, {
+        slot: 'primary',
+        isolation: 'in-place',
+      });
     });
   });
 
@@ -66,7 +70,10 @@ describe('editor text creation defaults — canvas selection', () => {
       );
       await harness.input.keyboard.press('Escape');
 
-      await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS);
+      await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS, {
+        slot: 'primary',
+        isolation: 'in-place',
+      });
     });
   });
 
@@ -78,7 +85,10 @@ describe('editor text creation defaults — canvas selection', () => {
       await harness.editor.text.selectAll();
       await harness.input.keyboard.press('Escape');
 
-      await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS);
+      await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS, {
+        slot: 'primary',
+        isolation: 'in-place',
+      });
     });
   });
 
@@ -89,7 +99,10 @@ describe('editor text creation defaults — canvas selection', () => {
       await selectNode(harness, TEXT_FIXTURE.mixedInline);
       await harness.editor.waitForSelectedNames([TEXT_FIXTURE.mixedInline]);
 
-      await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS);
+      await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS, {
+        slot: 'primary',
+        isolation: 'in-place',
+      });
     });
   });
 
@@ -101,7 +114,10 @@ describe('editor text creation defaults — canvas selection', () => {
       await harness.editor.waitForSelectedNames([TEXT_FIXTURE.bold30]);
       await harness.input.keyboard.press('Meta+a');
 
-      await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS);
+      await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS, {
+        slot: 'primary',
+        isolation: 'in-place',
+      });
     });
   });
 
@@ -110,11 +126,12 @@ describe('editor text creation defaults — canvas selection', () => {
       await prepareIndependentTextCase(harness);
       await seedFromFixture(harness, TEXT_FIXTURE.bold30);
       await selectNode(harness, TEXT_FIXTURE.mixedLineHeight);
-      await harness.editor.waitForSelectedNames([
-        TEXT_FIXTURE.mixedLineHeight,
-      ]);
+      await harness.editor.waitForSelectedNames([TEXT_FIXTURE.mixedLineHeight]);
 
-      await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS);
+      await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS, {
+        slot: 'primary',
+        isolation: 'in-place',
+      });
     });
   });
 
@@ -126,7 +143,10 @@ describe('editor text creation defaults — canvas selection', () => {
       await harness.input.keyboard.press('Escape');
       await selectNode(harness, TEXT_FIXTURE.nonTextRectangle);
 
-      await createTextAndExpectDefaults(harness, SIZE_40_TEXT_DEFAULTS);
+      await createTextAndExpectDefaults(harness, SIZE_40_TEXT_DEFAULTS, {
+        slot: 'primary',
+        isolation: 'in-place',
+      });
     });
   });
 
@@ -140,7 +160,10 @@ describe('editor text creation defaults — canvas selection', () => {
         TEXT_FIXTURE.nonTextRectangle,
       ]);
 
-      await createTextAndExpectDefaults(harness, REGULAR_12_TEXT_DEFAULTS);
+      await createTextAndExpectDefaults(harness, REGULAR_12_TEXT_DEFAULTS, {
+        slot: 'primary',
+        isolation: 'in-place',
+      });
     });
   });
 });

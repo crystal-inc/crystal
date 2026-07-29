@@ -20,6 +20,10 @@ describe('editor text creation defaults — special source contexts', () => {
         await createTextAndExpectDefaults(
           harness,
           withFontSize(source.fontSize),
+          {
+            slot: 'primary',
+            isolation: 'in-place',
+          },
         );
       });
     });
@@ -34,7 +38,10 @@ describe('editor text creation defaults — special source contexts', () => {
         TEXT_FIXTURE.inInstance,
       ]);
 
-      await createTextAndExpectDefaults(harness, withFontSize(27));
+      await createTextAndExpectDefaults(harness, withFontSize(27), {
+        slot: 'primary',
+        isolation: 'in-place',
+      });
     });
   });
 });
