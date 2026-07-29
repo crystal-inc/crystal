@@ -124,10 +124,28 @@ jobs:
             gh pr close "$pr" --delete-branch --comment "Superseded by newer glaze-ai submodule update."
           done
 
+      # See the long note in bump-server-submodule.yml: a PR opened with the
+      # default GITHUB_TOKEN triggers NO workflows. contract-drift.yml runs on
+      # every PR to main (it has no paths filter, deliberately), so once it is a
+      # required check an AI bump PR authored by GITHUB_TOKEN would deadlock on
+      # "Expected — waiting for status" exactly like a server bump PR — even
+      # though the AI submodule is not itself part of the server's type surface.
+      # Same fix, same prerequisite (glaze-sync-bot needs pull_requests: write).
+      - name: Generate App token (for opening the PR in glaze)
+        id: pr-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.GLAZE_SYNC_BOT_APP_ID }}
+          private-key: ${{ secrets.GLAZE_SYNC_BOT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+
       - name: Create bump PR
         uses: peter-evans/create-pull-request@v6
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          token: ${{ steps.pr-token.outputs.token }}
           branch: submodule-bump/${{ env.SHORT_SHA }}
           base: main
           add-paths: .private/glaze-ai
