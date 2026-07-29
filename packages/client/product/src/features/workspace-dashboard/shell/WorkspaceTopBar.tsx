@@ -32,7 +32,7 @@ export function WorkspaceTopBar() {
           type='button'
           aria-label='Back'
           onClick={back}
-          className='flex size-7 items-center justify-center rounded-[9px] text-foreground-muted transition-[color,background-color] hover:bg-editor-control-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+          className='flex size-7 items-center justify-center rounded-[9px] text-foreground-muted transition-[color,background-color] hover:bg-app-control-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
         >
           <ArrowLeft aria-hidden='true' size={16} strokeWidth={1.5} />
         </button>
@@ -40,7 +40,7 @@ export function WorkspaceTopBar() {
           type='button'
           aria-label='Forward'
           onClick={forward}
-          className='flex size-7 items-center justify-center rounded-[9px] text-foreground-muted transition-[color,background-color] hover:bg-editor-control-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+          className='flex size-7 items-center justify-center rounded-[9px] text-foreground-muted transition-[color,background-color] hover:bg-app-control-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
         >
           <ArrowRight aria-hidden='true' size={16} strokeWidth={1.5} />
         </button>

@@ -70,8 +70,8 @@ export function SidebarHomeView() {
                     onClick={() => setSelectedChatId(chat.id)}
                     className={`flex h-[30px] min-w-0 items-center rounded-[10px] px-2 text-left text-section-label font-normal leading-[1.3] transition-[color,background-color] ${
                       active
-                        ? 'bg-editor-control-hover text-foreground'
-                        : 'text-foreground-secondary hover:bg-editor-row-hover hover:text-foreground'
+                        ? 'bg-app-control-hover text-foreground'
+                        : 'text-foreground-secondary hover:bg-app-row-hover hover:text-foreground'
                     }`}
                   >
                     <span className='truncate'>{chat.title}</span>
@@ -120,7 +120,7 @@ function SidebarAction({
     <button
       type='button'
       onClick={onClick}
-      className='flex h-[32px] items-center gap-2.5 rounded-[10px] px-2 text-left text-section-label font-normal text-foreground-secondary transition-[color,background-color] hover:bg-editor-control-hover hover:text-foreground'
+      className='flex h-[32px] items-center gap-2.5 rounded-[10px] px-2 text-left text-section-label font-normal text-foreground-secondary transition-[color,background-color] hover:bg-app-control-hover hover:text-foreground'
     >
       <Icon
         aria-hidden='true'
@@ -142,7 +142,7 @@ function SidebarSectionLabel({
 }) {
   return (
     <div
-      className={`px-2 pb-2 pt-4 text-section-label font-normal leading-[1.3] text-editor-label-muted ${className}`}
+      className={`px-2 pb-2 pt-4 text-section-label font-normal leading-[1.3] text-app-label-muted ${className}`}
     >
       {children}
     </div>

@@ -59,12 +59,12 @@ export function ProjectCard({ project, teamId, onNavigate }: ProjectCardProps) {
         aria-label={`Open ${project.name}, ${linkSummary}`}
         className='block min-w-0 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
       >
-        <div className='relative aspect-[16/10] overflow-hidden rounded-2xl bg-editor-control ring-1 ring-foreground/[0.06]'>
+        <div className='relative aspect-[16/10] overflow-hidden rounded-2xl bg-app-control ring-1 ring-foreground/[0.06]'>
           {workspaces.isPending ? (
             <div
               role='status'
               aria-label={`Loading ${project.name} workspace previews`}
-              className='absolute inset-0 animate-pulse bg-editor-control motion-reduce:animate-none'
+              className='absolute inset-0 animate-pulse bg-app-control motion-reduce:animate-none'
             />
           ) : workspaces.isError ? (
             <div className='absolute inset-0 flex items-center justify-center px-4 text-center text-section-label text-foreground-muted'>
@@ -83,7 +83,7 @@ export function ProjectCard({ project, teamId, onNavigate }: ProjectCardProps) {
           ) : (
             <div
               aria-hidden='true'
-              className='absolute inset-0 flex gap-px bg-editor-surface p-2'
+              className='absolute inset-0 flex gap-px bg-app-surface p-2'
             >
               {visibleWorkspaces.map((workspace) => (
                 <div

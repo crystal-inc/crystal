@@ -1,4 +1,4 @@
-import { TITLEBAR_HEIGHT } from './metrics';
+import { APP_SHELL_BAR_HEIGHT } from '@/shared/app-shell';
 
 /**
  * The window-drag strip across the top of the docked left panel.
@@ -14,13 +14,7 @@ export function TitlebarDragRegion() {
       aria-hidden='true'
       className='macos-titlebar-drag-region'
       data-tauri-drag-region
-      style={{ height: TITLEBAR_HEIGHT }}
+      style={{ height: APP_SHELL_BAR_HEIGHT }}
     />
   );
 }
-
-/** Top padding that keeps panel content clear of the drag strip. Resolves to
- *  `0px` off macOS, so the same style is safe on every target. */
-export const TITLEBAR_INSET_STYLE = {
-  paddingTop: 'var(--macos-titlebar-panel-inset, 0px)',
-} as const;

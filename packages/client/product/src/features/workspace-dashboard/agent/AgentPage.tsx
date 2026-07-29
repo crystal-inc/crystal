@@ -23,7 +23,7 @@ export function AgentPage() {
         What can I design for you?
       </h1>
 
-      <div className='w-full rounded-2xl bg-editor-surface p-3 [box-shadow:var(--editor-surface-shadow)] focus-within:ring-2 focus-within:ring-primary/30'>
+      <div className='w-full rounded-2xl bg-app-surface p-3 [box-shadow:var(--app-surface-shadow)] focus-within:ring-2 focus-within:ring-primary/30'>
         <label htmlFor='agent-prompt' className='sr-only'>
           Describe what you want to design
         </label>
@@ -56,7 +56,7 @@ export function AgentPage() {
             key={example}
             type='button'
             onClick={() => setPrompt(example)}
-            className='min-h-20 rounded-xl bg-editor-control p-3 text-left text-section-label leading-relaxed text-foreground-secondary transition-colors hover:bg-editor-control-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+            className='min-h-20 rounded-xl bg-app-control p-3 text-left text-section-label leading-relaxed text-foreground-secondary transition-colors hover:bg-app-control-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
           >
             {example}
           </button>

@@ -2,9 +2,9 @@ import type { ComponentPropsWithoutRef } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useAppShellContext } from '../context/AppShellContext';
 import {
-  INSPECTOR_OFFSET,
-  INSPECTOR_TOP_OFFSET,
-  INSPECTOR_WIDTH,
+  RIGHT_PANEL_OFFSET,
+  RIGHT_PANEL_TOP,
+  RIGHT_PANEL_WIDTH,
 } from '../metrics';
 
 interface AppShellRightOverlayProps extends Omit<
@@ -19,9 +19,9 @@ interface AppShellRightOverlayProps extends Omit<
 
 export function AppShellRightOverlay({
   children,
-  width = INSPECTOR_WIDTH,
-  offset = INSPECTOR_OFFSET,
-  topOffset = INSPECTOR_TOP_OFFSET,
+  width = RIGHT_PANEL_WIDTH,
+  offset = RIGHT_PANEL_OFFSET,
+  topOffset = RIGHT_PANEL_TOP,
   className,
   style,
   'aria-label': ariaLabel = 'Right overlay',

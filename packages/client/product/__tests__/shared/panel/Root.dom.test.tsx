@@ -64,7 +64,7 @@ describe('Panel.Root', () => {
 
     expect(panel().classList.contains('relative')).toBe(true);
     expect(panel().classList.contains('fixed')).toBe(false);
-    expect(panel().classList.contains('bg-editor-shell')).toBe(true);
+    expect(panel().classList.contains('bg-app-shell')).toBe(true);
     expect(panel().style.width).toBe('240px');
     // Docked panels are flush with the shell — no rounding, no lift.
     expect(panel().classList.contains('rounded-2xl')).toBe(false);
@@ -78,12 +78,12 @@ describe('Panel.Root', () => {
 
     expect(panel().classList.contains('fixed')).toBe(true);
     expect(panel().classList.contains('rounded-2xl')).toBe(true);
-    expect(panel().classList.contains('bg-editor-surface')).toBe(true);
+    expect(panel().classList.contains('bg-app-surface')).toBe(true);
     expect(panel().style.width).toBe('240px');
     expect(panel().style.right).toBe('24px');
     expect(panel().style.top).toBe('72px');
     expect(panel().style.bottom).toBe('24px');
-    expect(panel().style.boxShadow).toBe('var(--editor-surface-shadow)');
+    expect(panel().style.boxShadow).toBe('var(--app-surface-shadow)');
     expect(panel().style.backdropFilter).toBe('none');
   });
 
@@ -102,7 +102,7 @@ describe('Panel.Root', () => {
     // The opaque treatment must NOT be layered on top of the glass wrapper —
     // overriding its fill and filters is what made <Glass> dead weight before.
     // <Glass> is left to supply the blur it exists for.
-    expect(panel().classList.contains('bg-editor-surface')).toBe(false);
+    expect(panel().classList.contains('bg-app-surface')).toBe(false);
     expect(panel().style.backdropFilter).toContain('var(--glass-blur)');
     expect(panel().style.border).toContain('var(--glass-border)');
   });
@@ -175,19 +175,16 @@ describe('Panel.Root', () => {
     expect(screen.getByRole('complementary')).not.toBeNull();
   });
 
-  it('accepts a template override for platform-specific insets', () => {
+  it('accepts a template class for platform-specific insets', () => {
     renderPanel(
       { side: 'left', offset: 0, ownGlass: false },
       {
         variant: 'docked',
-        style: { paddingTop: 'var(--macos-titlebar-panel-inset, 0px)' },
-        className: 'custom-shell',
+        className: 'app-shell-titlebar-inset custom-shell',
       },
     );
 
-    expect(panel().style.paddingTop).toBe(
-      'var(--macos-titlebar-panel-inset, 0px)',
-    );
+    expect(panel().classList.contains('app-shell-titlebar-inset')).toBe(true);
     expect(panel().classList.contains('custom-shell')).toBe(true);
   });
 

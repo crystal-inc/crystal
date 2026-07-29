@@ -146,7 +146,7 @@ export function WorkspaceActionsMenu({
               type='button'
               aria-label={`Actions for ${workspace.name}`}
               onClick={openButtonMenu}
-              className='flex size-8 items-center justify-center rounded-lg bg-editor-control/90 text-title font-semibold tracking-widest text-foreground opacity-0 shadow-sm transition-opacity hover:bg-editor-control-hover focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 group-hover:opacity-100'
+              className='flex size-8 items-center justify-center rounded-lg bg-app-control/90 text-title font-semibold tracking-widest text-foreground opacity-0 shadow-sm transition-opacity hover:bg-app-control-hover focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 group-hover:opacity-100'
             >
               <span aria-hidden='true'>•••</span>
             </button>

@@ -102,7 +102,7 @@ function CreateWorkspaceError() {
   return (
     <p
       role='alert'
-      className='mt-3 shrink-0 rounded-xl bg-editor-surface p-3 text-section-label text-foreground'
+      className='mt-3 shrink-0 rounded-xl bg-app-surface p-3 text-section-label text-foreground'
     >
       Couldn&apos;t create workspace. Try again.
     </p>
@@ -239,7 +239,7 @@ function ProjectNotFound() {
       <CollectionPage.Content>
         <div
           role='alert'
-          className='flex flex-col items-start gap-3 rounded-xl bg-editor-surface p-4 text-foreground'
+          className='flex flex-col items-start gap-3 rounded-xl bg-app-surface p-4 text-foreground'
         >
           <h2 className='font-display text-title font-medium'>
             Project not found

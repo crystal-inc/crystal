@@ -3,7 +3,7 @@ import React from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import { renderWithDoc } from '../../../_test-utils';
 import { RouterProvider } from '@/navigation/RouterProvider';
-import { TRAFFIC_LIGHT_RESERVE } from '@/features/editor/templates/primary/shell/metrics';
+import { TRAFFIC_LIGHT_RESERVE } from '@/shared/app-shell';
 import { WorkspacePill } from '@/features/editor/templates/primary/shell/WorkspacePill';
 import { PanelsCollapsedProvider } from '@/features/editor/templates/primary/shell/PanelsCollapsedProvider';
 import { usePanelsCollapsed } from '@/features/editor/templates/primary/shell/PanelsCollapsedContext';

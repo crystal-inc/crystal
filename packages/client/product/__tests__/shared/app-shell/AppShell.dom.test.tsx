@@ -1,11 +1,11 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState, type ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AppShell,
   APP_SHELL_STORAGE_KEYS,
-  TITLEBAR_HEIGHT,
+  APP_SHELL_BAR_HEIGHT,
   appShellStorage,
   type AppShellContextValue,
   useAppShellLeftPanelController,
@@ -74,7 +74,13 @@ describe('AppShell geometry', () => {
   it('reserves the right track width only while the right panel is expanded', () => {
     const shell = (rightCollapsed: boolean) => (
       <ShellProvider rightCollapsed={rightCollapsed}>
-        <AppShell.Frame aria-label='Workspace shell'>
+        <AppShell.Frame
+          aria-label='Workspace shell'
+          style={{
+            gridTemplateRows: '1px',
+            '--app-shell-bar-height': '1px',
+          } as CSSProperties}
+        >
           <AppShell.Main>Workspace</AppShell.Main>
           <AppShell.RightTrack width={312}>AI history</AppShell.RightTrack>
         </AppShell.Frame>
@@ -123,7 +129,10 @@ describe('AppShell geometry', () => {
 
     expect(frame.style.gridTemplateColumns).toBe('auto minmax(0, 1fr) auto');
     expect(frame.style.gridTemplateRows).toBe(
-      `${TITLEBAR_HEIGHT}px minmax(0, 1fr)`,
+      `${APP_SHELL_BAR_HEIGHT}px minmax(0, 1fr)`,
+    );
+    expect(frame.style.getPropertyValue('--app-shell-bar-height')).toBe(
+      `${APP_SHELL_BAR_HEIGHT}px`,
     );
     expect(left.style.gridColumn).toBe('1');
     expect(left.style.gridRow).toBe('1 / 3');
@@ -237,9 +246,9 @@ describe('AppShell work surface', () => {
       ['--foreground-muted', '#111318'],
       ['--foreground-subtle', '#484848'],
       ['--surface-hover', 'rgba(255, 255, 255, 0.85)'],
-      ['--editor-surface-bg', '#ffffff'],
-      ['--editor-control-bg', '#f3f3f3'],
-      ['--editor-control-hover-bg', '#ededed'],
+      ['--app-surface-bg', '#ffffff'],
+      ['--app-control-bg', '#f3f3f3'],
+      ['--app-control-hover-bg', '#ededed'],
     ] as const) {
       expect(surface.style.getPropertyValue(property)).toBe(value);
     }
@@ -249,9 +258,9 @@ describe('AppShell work surface', () => {
       ['--color-foreground-muted', 'var(--foreground-muted)'],
       ['--color-foreground-subtle', 'var(--foreground-subtle)'],
       ['--color-surface-hover', 'var(--surface-hover)'],
-      ['--color-editor-surface', 'var(--editor-surface-bg)'],
-      ['--color-editor-control', 'var(--editor-control-bg)'],
-      ['--color-editor-control-hover', 'var(--editor-control-hover-bg)'],
+      ['--color-app-surface', 'var(--app-surface-bg)'],
+      ['--color-app-control', 'var(--app-control-bg)'],
+      ['--color-app-control-hover', 'var(--app-control-hover-bg)'],
     ] as const) {
       expect(surface.style.getPropertyValue(property)).toBe(value);
     }

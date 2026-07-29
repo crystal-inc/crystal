@@ -1,6 +1,6 @@
 import type { ComponentPropsWithoutRef } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { TITLEBAR_HEIGHT } from '../metrics';
+import { APP_SHELL_BAR_HEIGHT } from '../metrics';
 
 export function AppShellTopBar({
   children,
@@ -11,14 +11,14 @@ export function AppShellTopBar({
   return (
     <header
       className={cn(
-        'relative flex shrink-0 items-center bg-editor-shell pointer-events-auto',
+        'relative flex shrink-0 items-center bg-app-shell pointer-events-auto',
         className,
       )}
       style={{
         ...style,
         gridColumn: 2,
         gridRow: 1,
-        height: TITLEBAR_HEIGHT,
+        height: APP_SHELL_BAR_HEIGHT,
       }}
       {...props}
     >
