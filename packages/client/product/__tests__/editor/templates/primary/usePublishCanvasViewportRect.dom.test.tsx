@@ -2,6 +2,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import {
   createRef,
   forwardRef,
+  StrictMode,
   useImperativeHandle,
   type RefObject,
 } from 'react';
@@ -116,6 +117,37 @@ describe('usePublishCanvasViewportRect', () => {
       'resize',
       expect.any(Function),
     );
+    expect(useCanvasViewportSizeStore.getState().visible).toEqual({
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+    });
+  });
+
+  it('does not retain StrictMode setup observers or resize listeners after unmount', () => {
+    const view = render(
+      <StrictMode>
+        <Fixture />
+      </StrictMode>,
+    );
+
+    expect(FakeResizeObserver.instances).toHaveLength(2);
+    expect(FakeResizeObserver.instances[0]?.disconnect).toHaveBeenCalledOnce();
+    expect(FakeResizeObserver.instances[1]?.disconnect).not.toHaveBeenCalled();
+
+    view.unmount();
+
+    expect(FakeResizeObserver.instances[1]?.disconnect).toHaveBeenCalledOnce();
+    expect(useCanvasViewportSizeStore.getState().visible).toEqual({
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+    });
+
+    measuredRect = new DOMRect(80, 42, 800, 600);
+    act(() => window.dispatchEvent(new Event('resize')));
     expect(useCanvasViewportSizeStore.getState().visible).toEqual({
       x: 0,
       y: 0,
