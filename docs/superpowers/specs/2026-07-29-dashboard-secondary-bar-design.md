@@ -31,6 +31,40 @@ All vertical geometry is defined in viewport coordinates from this value `H`:
 The right controls are vertically centered inside the second bar:
 `top = H + (H - controlHeight) / 2`.
 
+## Global Naming
+
+The shell primitives started in the editor, but they are product-wide UI. Shared
+code must not expose editor- or canvas-specific names for these concepts.
+
+The AppShell metric vocabulary becomes:
+
+- `APP_SHELL_BAR_HEIGHT`;
+- `WORK_SURFACE_CORNER_RADIUS`;
+- `WORK_SURFACE_GUTTER`;
+- `RIGHT_PANEL_WIDTH`;
+- `RIGHT_PANEL_OFFSET`;
+- `RIGHT_CONTROLS_TOP`;
+- `RIGHT_PANEL_TOP`.
+
+The opaque chrome token family becomes product-wide as well:
+
+- `app-shell`;
+- `app-surface`;
+- `app-control`;
+- `app-control-hover`;
+- `app-row-hover`;
+- `app-inverted`;
+- `app-ink`;
+- `app-label-muted`;
+- `app-surface-shadow`;
+- `app-toolbar-active`.
+
+This applies to CSS custom properties, Tailwind color utilities, shared
+components, and their tests. Because the application is not in production, the
+old `editor-*`, `CANVAS_*`, and shared `INSPECTOR_*` names are replaced rather
+than retained as aliases. Canvas-specific names remain valid only inside the
+editor adapter that integrates with the renderer.
+
 ## Composition
 
 ### Shared AppShell
@@ -40,6 +74,20 @@ dashboard structure on the editor and require editor-specific overrides.
 
 AppShell continues to provide the shared bar-height metric. Existing titlebar,
 right-control, and inspector offsets derive from it.
+
+AppShell also owns one `WorkSurfaceFrame` component. It is the sole source of
+the visual boundary shared by dashboard content and the editor canvas:
+
+- work-surface gutter on the right and bottom;
+- optional left gutter when no docked sidebar already supplies that separation;
+- the shared corner radius and inverse corner masks;
+- `app-surface-shadow` between the work surface and the left/top shell chrome;
+- a surface box that can either contain ordinary DOM content or mark the
+  visible region of a renderer mounted elsewhere.
+
+This component is named after the product-wide work surface, not the canvas.
+Its API composes the surface content and accepts a surface ref; it does not
+import editor stores or renderer code.
 
 ### Dashboard
 
@@ -67,6 +115,12 @@ When AI history is collapsed, the second bar and its toggle remain mounted and
 the main page header keeps the same height. Expanding it restores the panel at
 the same `y = 2H` boundary.
 
+The main dashboard work surface is rendered inside
+`AppShell.WorkSurfaceFrame`. It therefore has the same right/bottom floating
+gap, rounded boundary, and subtle shadow against the sidebar and top chrome as
+the editor work surface. Dashboard code does not set its own radius, gutter, or
+shadow.
+
 ### Editor
 
 The editor keeps its current composition:
@@ -82,6 +136,16 @@ metrics may participate in formulas for control and horizontal offsets.
 which is positioned against the frame, starts directly at `2H`. The canvas
 frame continues at `y = H`, so the canvas stays visible underneath the
 right-only second control bar.
+
+The current `CanvasShellFrame` is split along its real responsibilities:
+
+- `AppShell.WorkSurfaceFrame` owns every visual concern;
+- an editor-local `CanvasViewportFrame` composes that shared frame, observes its
+  surface box, and publishes the visible rect to `canvasViewportSizeStore`.
+
+The editor adapter owns no corner, gutter, background, or shadow styling. Y.doc,
+renderer, viewport-store, and canvas-measurement dependencies never enter the
+shared AppShell.
 
 ## Page Layout
 
@@ -106,6 +170,13 @@ its centered prompt heading and prompt content in the remaining work surface.
 DOM tests verify:
 
 - one shared AppShell bar-height metric controls the titlebar and secondary bar;
+- no shared AppShell metric or chrome token retains an editor/canvas-specific
+  name;
+- one `AppShell.WorkSurfaceFrame` supplies gutter, corner masks, radius, and
+  `app-surface-shadow`;
+- dashboard and editor both compose that shared frame;
+- the editor adapter publishes and clears the measured visible rect without
+  owning visual styles;
 - the dashboard page header uses that height;
 - the dashboard second bar contains the page title on the left and only the
   AI-history toggle on the right;
@@ -121,4 +192,5 @@ DOM tests verify:
 
 Playwright MCP verifies the rendered dashboard and editor geometries at runtime,
 including the vertical positions of both bars, the collapse control, and the
-floating panel.
+floating panel. It also verifies equal work-surface right/bottom gutters and the
+same computed shadow at the dashboard and editor boundaries.
