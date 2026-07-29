@@ -56,6 +56,7 @@ export function RenameWorkspaceDialog({
   const error =
     validationError ??
     (renameMutation.isError ? "Couldn't rename workspace. Try again." : null);
+  const errorId = `rename-workspace-${workspace.id}-error`;
 
   return (
     <Dialog
@@ -94,6 +95,8 @@ export function RenameWorkspaceDialog({
             id={`rename-workspace-${workspace.id}`}
             autoFocus
             value={name}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? errorId : undefined}
             onChange={(event) => {
               setName(event.target.value);
               setValidationError(null);
@@ -104,6 +107,7 @@ export function RenameWorkspaceDialog({
           />
           {error ? (
             <p
+              id={errorId}
               role='alert'
               className='text-section-label text-foreground-muted'
             >

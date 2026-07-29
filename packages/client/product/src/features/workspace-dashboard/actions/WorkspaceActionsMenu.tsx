@@ -157,7 +157,7 @@ export function WorkspaceActionsMenu({
               <span aria-hidden='true'>•••</span>
             </button>
           </ContextMenu.Trigger>
-          <ContextMenu.Content initialFocus={0}>
+          <ContextMenu.Content initialFocus='first-item'>
             <WorkspaceActionItems {...actionItems} />
           </ContextMenu.Content>
         </ContextMenu>

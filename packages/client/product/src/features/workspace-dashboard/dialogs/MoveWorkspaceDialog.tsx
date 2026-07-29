@@ -15,7 +15,12 @@ interface MoveWorkspaceDialogProps {
 interface Destination {
   key: string;
   label: string;
+  description: string;
   location: WorkspaceLocation;
+}
+
+function shortProjectId(id: string): string {
+  return id.slice(0, 8);
 }
 
 function locationsEqual(
@@ -41,29 +46,40 @@ export function MoveWorkspaceDialog({
     teamId: workspace.location.teamId,
     ownerId: identity.userId,
   };
+  const availableProjects = (projects.data ?? []).filter(
+    (project) =>
+      project.teamId === workspace.location.teamId &&
+      project.trashedAt === null,
+  );
+  const projectNameCounts = availableProjects.reduce<Map<string, number>>(
+    (counts, project) => {
+      counts.set(project.name, (counts.get(project.name) ?? 0) + 1);
+      return counts;
+    },
+    new Map(),
+  );
   const destinations: Destination[] = [
     {
       key: `draft:${workspace.location.teamId}:${identity.userId}`,
       label: 'Drafts',
+      description: 'Personal space',
       location: draftLocation,
     },
-    ...(projects.data ?? [])
-      .filter(
-        (project) =>
-          project.teamId === workspace.location.teamId &&
-          project.trashedAt === null,
-      )
-      .map(
-        (project): Destination => ({
-          key: `project:${project.id}`,
-          label: project.name,
-          location: {
-            kind: 'project',
-            teamId: project.teamId,
-            projectId: project.id,
-          },
-        }),
-      ),
+    ...availableProjects.map(
+      (project): Destination => ({
+        key: `project:${project.id}`,
+        label: project.name,
+        description:
+          projectNameCounts.get(project.name) === 1
+            ? 'Project'
+            : `Project · ${shortProjectId(project.id)}`,
+        location: {
+          kind: 'project',
+          teamId: project.teamId,
+          projectId: project.id,
+        },
+      }),
+    ),
   ].filter(
     (destination) => !locationsEqual(destination.location, workspace.location),
   );
@@ -161,13 +177,19 @@ export function MoveWorkspaceDialog({
                   type='radio'
                   name='workspace-destination'
                   value={destination.key}
+                  aria-label={`${destination.label}, ${destination.description}`}
                   checked={destination.key === selectedKey}
                   onChange={() => {
                     setSelectedKey(destination.key);
                     if (moveMutation.isError) moveMutation.reset();
                   }}
                 />
-                <span>{destination.label}</span>
+                <span className='flex min-w-0 flex-col'>
+                  <span className='truncate'>{destination.label}</span>
+                  <span className='truncate text-section-label text-foreground-muted'>
+                    {destination.description}
+                  </span>
+                </span>
               </label>
             ))
           )}

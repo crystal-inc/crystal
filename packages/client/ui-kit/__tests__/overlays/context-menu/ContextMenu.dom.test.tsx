@@ -74,7 +74,7 @@ describe('ContextMenu — root menu', () => {
         <ContextMenu.Trigger>
           <button type='button'>Actions</button>
         </ContextMenu.Trigger>
-        <ContextMenu.Content initialFocus={0}>
+        <ContextMenu.Content initialFocus='first-item'>
           <ContextMenu.Item onSelect={() => {}}>Rename</ContextMenu.Item>
           <ContextMenu.Item onSelect={() => {}}>Move</ContextMenu.Item>
         </ContextMenu.Content>
@@ -92,6 +92,95 @@ describe('ContextMenu — root menu', () => {
     );
     await user.keyboard('{Escape}');
     await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
+  it('skips a disabled first leaf when focusing the first available item', async () => {
+    render(
+      <ContextMenu>
+        <ContextMenu.Trigger>
+          <button type='button'>Workspace actions</button>
+        </ContextMenu.Trigger>
+        <ContextMenu.Content initialFocus='first-item'>
+          <ContextMenu.Item onSelect={() => {}} disabled>
+            Unavailable
+          </ContextMenu.Item>
+          <ContextMenu.Item onSelect={() => {}}>Rename</ContextMenu.Item>
+        </ContextMenu.Content>
+      </ContextMenu>,
+    );
+
+    const trigger = screen.getByRole('button', {
+      name: 'Workspace actions',
+    });
+    trigger.focus();
+    fireEvent.contextMenu(trigger);
+
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('menuitem', { name: 'Rename' }),
+      ),
+    );
+  });
+
+  it('focuses a leading SubTrigger and keeps arrow navigation in compound order', async () => {
+    const user = userEvent.setup();
+    render(
+      <ContextMenu>
+        <ContextMenu.Trigger>
+          <button type='button'>Compound actions</button>
+        </ContextMenu.Trigger>
+        <ContextMenu.Content initialFocus='first-item'>
+          <ContextMenu.Sub>
+            <ContextMenu.SubTrigger>Organize</ContextMenu.SubTrigger>
+            <ContextMenu.SubContent>
+              <ContextMenu.Item onSelect={() => {}}>Archive</ContextMenu.Item>
+            </ContextMenu.SubContent>
+          </ContextMenu.Sub>
+          <ContextMenu.Item onSelect={() => {}}>Rename</ContextMenu.Item>
+        </ContextMenu.Content>
+      </ContextMenu>,
+    );
+
+    const trigger = screen.getByRole('button', {
+      name: 'Compound actions',
+    });
+    trigger.focus();
+    fireEvent.contextMenu(trigger);
+
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('menuitem', { name: 'Organize' }),
+      ),
+    );
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(
+      screen.getByRole('menuitem', { name: 'Rename' }),
+    );
+  });
+
+  it('preserves trigger focus for a default right-click menu', async () => {
+    const user = userEvent.setup();
+    render(
+      <ContextMenu>
+        <ContextMenu.Trigger>
+          <button type='button'>Default context</button>
+        </ContextMenu.Trigger>
+        <ContextMenu.Content>
+          <ContextMenu.Item onSelect={() => {}}>Rename</ContextMenu.Item>
+        </ContextMenu.Content>
+      </ContextMenu>,
+    );
+
+    const trigger = screen.getByRole('button', { name: 'Default context' });
+    trigger.focus();
+    fireEvent.contextMenu(trigger);
+
+    await screen.findByRole('menu');
+    expect(document.activeElement).toBe(trigger);
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(
+      screen.getByRole('menuitem', { name: 'Rename' }),
+    );
   });
 });
 
