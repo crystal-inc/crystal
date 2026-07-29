@@ -39,14 +39,14 @@ export interface ToolbarGlassHost {
 }
 
 export interface NativeRenderCoreHost extends RenderCoreHost {
-  setCanvasRect(
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    dpr: number,
-    viewportH: number,
-  ): void;
+  /**
+   * Show or hide the native canvas layer — lifecycle, not geometry.
+   *
+   * The OS keeps the layer sized, so the product never reports a rect: that would
+   * tie the layer to a measurement only the webview can take, and its layout
+   * trails a live window resize.
+   */
+  setCanvasActive(active: boolean): void;
   teardown(): void;
 }
 

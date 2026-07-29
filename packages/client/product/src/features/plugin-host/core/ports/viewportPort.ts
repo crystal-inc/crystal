@@ -2,7 +2,7 @@ import type { Bounds } from '@repo/engine/geometry';
 import type { WorkspaceSurface } from '@repo/workspace/surface';
 import type { ViewportPort, ViewportState } from '@glaze/universal-plugin/session';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
-import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
+import { getCanvasVisibleRect } from '@/features/editor/core/stores/canvasViewportSize';
 
 /**
  * The product viewport port: the SDK's neutral `createViewport` capability
@@ -18,11 +18,21 @@ import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvas
  * `zoom` writes preserve the current center (figma semantics).
  */
 
-/** The world point at the canvas center (inverse of `screenToWorld(w/2, h/2)`). */
+/**
+ * The centre of the canvas as seen, in surface coordinates. The surface spans the
+ * window, so its geometric centre sits off-centre in the gap the panels leave,
+ * and a plugin's "viewport centre" means what the user is looking at.
+ */
+function visibleCenter(): { cx: number; cy: number } {
+  const visible = getCanvasVisibleRect();
+  return { cx: visible.x + visible.width / 2, cy: visible.y + visible.height / 2 };
+}
+
+/** The world point at the canvas center (inverse of `screenToWorld(cx, cy)`). */
 function readViewport(): ViewportState {
   const { x, y, scale } = useViewportStore.getState();
-  const { width, height } = useCanvasViewportSizeStore.getState();
-  return { x: (width / 2 - x) / scale, y: (height / 2 - y) / scale, zoom: scale };
+  const { cx, cy } = visibleCenter();
+  return { x: (cx - x) / scale, y: (cy - y) / scale, zoom: scale };
 }
 
 /** Union of a set of world-space AABBs, or `null` when empty. */
@@ -45,20 +55,22 @@ export function createViewportPort(surface: WorkspaceSurface): ViewportPort {
   return {
     getViewport: () => readViewport(),
 
-    setCenter(cx, cy) {
+    setCenter(worldX, worldY) {
       const { scale } = useViewportStore.getState();
-      const { width, height } = useCanvasViewportSizeStore.getState();
-      useViewportStore.getState().setViewport({ x: width / 2 - cx * scale, y: height / 2 - cy * scale });
+      const { cx, cy } = visibleCenter();
+      useViewportStore
+        .getState()
+        .setViewport({ x: cx - worldX * scale, y: cy - worldY * scale });
     },
 
     setZoom(zoom) {
       // Keep the current world center fixed while zooming (figma's `viewport.zoom = z`).
       const center = readViewport();
-      const { width, height } = useCanvasViewportSizeStore.getState();
+      const { cx, cy } = visibleCenter();
       useViewportStore.getState().setViewport({
         scale: zoom,
-        x: width / 2 - center.x * zoom,
-        y: height / 2 - center.y * zoom,
+        x: cx - center.x * zoom,
+        y: cy - center.y * zoom,
       });
     },
 

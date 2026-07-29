@@ -1,5 +1,44 @@
-import type { CSSProperties, ReactNode } from 'react';
+import { useEffect, useRef, type CSSProperties, type RefObject } from 'react';
+import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import { CANVAS_CORNER_RADIUS, CANVAS_GUTTER } from './metrics';
+
+/**
+ * Publish this box as the canvas's visible rect (see `canvasViewportSize`).
+ *
+ * The surface spans the window; this element is the hole the opaque chrome
+ * leaves, so its rect is what fit-to-bounds and zoom-to-point must centre on.
+ * Measuring beats hardcoding the insets — the panels are user-resizable. The
+ * surface origin is the window origin, so the client rect is already
+ * surface-relative.
+ */
+function useReportVisibleRect(ref: RefObject<HTMLDivElement | null>): void {
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+
+    const publish = (): void => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      useCanvasViewportSizeStore.getState().setVisible({ x, y, width, height });
+    };
+
+    // A ResizeObserver misses a move at constant size (collapsing the left panel
+    // shifts this box without resizing it), so the window listener covers that.
+    const observer = new ResizeObserver(publish);
+    observer.observe(element);
+    window.addEventListener('resize', publish);
+    publish();
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', publish);
+      // Drop the rect with the frame, or a shell that mounts without one would
+      // inherit this stale occlusion instead of falling back to the surface.
+      useCanvasViewportSizeStore
+        .getState()
+        .setVisible({ x: 0, y: 0, width: 0, height: 0 });
+    };
+  }, [ref]);
+}
 
 type Corner = 'tl' | 'tr' | 'br' | 'bl';
 
@@ -18,23 +57,24 @@ interface CanvasShellFrameProps {
    *  left panel is docked — the panel itself already supplies that margin, so
    *  the canvas runs flush to its edge. */
   insetLeft: boolean;
-  children: ReactNode;
 }
 
 /**
- * The shell frame around the canvas: a gutter of shell background on three (or
- * four) sides, the rounded clip the canvas renders into, and the decorative
- * corner masks.
+ * The shell chrome around the canvas: a gutter of shell background on three (or
+ * four) sides, the rounded edge, and the decorative corner masks.
  *
- * The masks exist because the real renderer is a native Metal layer BELOW the
- * transparent webview — the DOM wrapper's overflow clip can't clip it.
- * Each mask is an inverse quarter-circle (transparent inside the radius, shell
- * fill outside) painted above the renderer but below interactive overlays.
+ * This frame paints nothing of the canvas itself — the renderer is one
+ * full-window layer under the whole shell (`PrimaryEditorBody` mounts it), so the
+ * inset rounded canvas is really the shell painting over a full-bleed one.
+ *
+ * Everything here is decoration: the frame is `pointer-events-none` so clicks
+ * fall through to the canvas below, and each mask is an inverse quarter-circle
+ * (transparent inside the radius, shell fill outside).
  */
-export function CanvasShellFrame({
-  insetLeft,
-  children,
-}: CanvasShellFrameProps) {
+export function CanvasShellFrame({ insetLeft }: CanvasShellFrameProps) {
+  const visibleRef = useRef<HTMLDivElement>(null);
+  useReportVisibleRect(visibleRef);
+
   const left = insetLeft ? CANVAS_GUTTER : 0;
   const canvasBox: CSSProperties = {
     position: 'absolute',
@@ -46,11 +86,9 @@ export function CanvasShellFrame({
   };
 
   return (
-    <div className='relative flex-1 min-h-0'>
-      <div className='z-10 overflow-clip' style={canvasBox}>
-        {children}
-      </div>
+    <div className='relative flex-1 min-h-0 pointer-events-none'>
       <div
+        ref={visibleRef}
         aria-hidden='true'
         className='pointer-events-none z-50'
         style={{ ...canvasBox, boxShadow: 'var(--editor-surface-shadow)' }}

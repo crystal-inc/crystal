@@ -537,55 +537,35 @@ pub async fn set_toolbar_glass_rects(
     }
 }
 
-/// `set_canvas_rect` — align the `CAMetalLayer` under the webview canvas.
+/// `set_canvas_active` — show or hide the `CAMetalLayer` under the webview.
 ///
-/// This command owns ONLY the layer FRAME, in CSS-space points (`{ x, y, w, h }`;
-/// the FLIP to the content view's bottom-left origin happens inside
-/// `layer::set_layer_frame`). The webview canvas rect and the drawable size are
-/// DIFFERENT concerns: `resize_surface` (a separate command the TS host also
-/// sends) owns the drawable + screen-surface rebuild in DEVICE pixels. Splitting
-/// them keeps the pair idempotent and order-independent — the TS side fires both
-/// on layout change with no ordering guarantee. `dpr` rides along for payload
-/// symmetry but the layer frame is point-space, so it is unused here.
+/// Carries NO geometry: the layer is pinned to the webview by its autoresizing
+/// mask, so the OS drives every size change and the webview — whose layout trails
+/// a live resize — is out of that path. The product owns only lifecycle, so
+/// nothing paints behind non-editor routes.
 ///
-/// The layer is NSView-owned, so the update hops to the main thread via
-/// `run_on_main_thread`.
+/// The layer is view-owned, so this hops to the main thread.
 #[tauri::command]
-pub fn set_canvas_rect(
-    app: tauri::AppHandle,
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-    dpr: f64,
-    viewport_h: f64,
-) {
-    log_first_command("set_canvas_rect");
-    let _ = dpr;
+pub fn set_canvas_active(app: tauri::AppHandle, active: bool) {
+    log_first_command("set_canvas_active");
     let handle = app.clone();
     if let Err(e) = app.run_on_main_thread(move || {
-        // Both Apple targets update the injected layer's frame; `set_layer_frame`
-        // owns the per-OS y handling (macOS bottom-left flip against `viewport_h`
-        // = window.innerHeight vs iOS top-left straight-through). On macOS the
-        // content view is TALLER by the title-bar band and the webview's bottom
-        // edge — not its top — is flush with it, so the flip anchors to
-        // `viewport_h` rather than the superlayer height.
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         {
             let state = handle.state::<AppState>();
             let guard = state.main_layer.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(layer) = guard.as_ref() {
-                crate::platform::apple::layer::set_layer_frame(&layer.0, x, y, w, h, viewport_h);
+                crate::platform::apple::layer::set_layer_active(&layer.0, active);
             }
         }
         #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         {
-            let _ = (&handle, x, y, w, h, viewport_h);
+            let _ = (&handle, active);
         }
     }) {
-        // Rare, but meaningful: the layer frame won't update, leaving a stale
-        // Metal rect. Surface it rather than swallow it.
-        eprintln!("[glaze-native] set_canvas_rect: run_on_main_thread failed: {e}");
+        // Rare, but the canvas would stay hidden (or keep painting after the
+        // editor left), so surface it rather than swallow it.
+        eprintln!("[glaze-native] set_canvas_active: run_on_main_thread failed: {e}");
     }
 }
 

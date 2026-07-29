@@ -345,12 +345,19 @@ Per-node-type and per-component behavior is declarative — two registries plus 
 | `parenting`       | `unwrappable`                  | "Ungroup" UX gesture (Cmd+Backspace) is offered: removes the node and promotes children to grandparent with positions preserved. Frame: true. Section: true.                                                                                                                                                                                                  |
 | `geometry`        | `primitive`                    | `'rect' \| 'ellipse' \| 'polyline' \| 'path' \| 'none'` — drives shadow shape, snapping, sub-paths.                                                                                                                                                                                                                                                           |
 | `autoLayout`      | `participates`                 | Counts in flex-style auto-layout flow when nested in a flow frame.                                                                                                                                                                                                                                                                                            |
-| `creation`        | `mode`                         | `'drag' \| 'point-to-point' \| 'click'` — how `CreationHandler` builds it.                                                                                                                                                                                                                                                                                    |
+| `creation`        | `behavior`                     | Discriminated direct-creation behavior: `'viewport-box'`, `'linear-segment'`, `'text'`, `'asset-placement'`, or `null` when the type cannot be created directly.                                                                                                                                                                                              |
 | `creation`        | `clearsFillsWhenUsedAsWrapper` | When this type is created via `wrapInContainer`, clear its default fills so it's transparent around content. Frame: true (white fill would obscure wrapped children). Section: false (keeps its subtle background).                                                                                                                                           |
 | `editing`         | `textEditable`                 | Double-click enters text editing.                                                                                                                                                                                                                                                                                                                             |
 | `componentSystem` | `componentable`                | Can this type be turned into a component via `createComponent`? Default: true. Section: false — the componentSet wrapper is always a frame, and section's `allowedParentTypes: ['section']` rejects frame parents, so the engine would fail mid-wrap anyway; this flag lets the surface op reject upfront with a clear error.                                 |
 | `display`         | `containerLabelFontSizePx`     | Screen-pixel font size used by the renderer's container-label plugin (above frames/sections). Default: 11. Section: 12 (larger to emphasize sections as top-level grouping containers).                                                                                                                                                                       |
 | `display`         | `hidesChildContainerLabels`    | When this type is a parent, its eligible children skip the container label. Standard nesting convention: a frame inside another frame doesn't get its own label (the outer frame's bounds already convey the container). Frame: true. Section: false (sections are organizational, like folders — their children still get labels).                           |
+
+`creation.behavior` owns both click and drag policy. `viewport-box` uses a
+centered click box capped at 100×100 (500×500 for section) and bounds geometry
+for dragging. `linear-segment` uses a centered horizontal 100×1 click segment
+and endpoint geometry for dragging. `text` uses content-driven, auto-both click
+layout and fixed bounds drag layout. `asset-placement` delegates geometry to
+the placed asset. `null` disables direct creation.
 
 Defaults live in `defaults.ts` (`DEFAULT_NODE_TYPE_CONFIG`). Each entry uses `defineNodeType({ … })` which deep-merges overrides onto the default, so registry entries only spell out what differs:
 
@@ -360,6 +367,16 @@ slice: defineNodeType({
   parenting:  { rootOnly: true },
   geometry:   { primitive: 'none' },
   autoLayout: { participates: false },
+  creation: {
+    behavior: {
+      kind: 'viewport-box',
+      click: {
+        maxSize: { width: 100, height: 100 },
+        anchor: 'center',
+      },
+      drag: { geometry: 'bounds' },
+    },
+  },
 }),
 
 section: defineNodeType({
@@ -371,6 +388,16 @@ section: defineNodeType({
     unwrappable: true,
   },
   componentSystem: { componentable: false },
+  creation: {
+    behavior: {
+      kind: 'viewport-box',
+      click: {
+        maxSize: { width: 500, height: 500 },
+        anchor: 'center',
+      },
+      drag: { geometry: 'bounds' },
+    },
+  },
   display: { containerLabelFontSizePx: 12 },
 }),
 ```
@@ -415,7 +442,7 @@ getParentingConfig(node).unwrappable; // frame, section
 getParentingConfigByType(type).scalesDescendants; // by-type variant (no node needed)
 getGeometryConfig(node).primitive; // dispatch shape rendering
 getAutoLayoutConfig(node).participates; // auto-layout skip
-getCreationConfigByType(type).mode; // CreationHandler dispatch
+getCreationConfigByType(type).behavior; // direct creation policy
 getCreationConfigByType(type).clearsFillsWhenUsedAsWrapper;
 getEditingConfig(node).textEditable; // double-click → edit
 getComponentSystemConfig(node).componentable; // createComponent gate (section: false)
