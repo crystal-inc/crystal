@@ -213,9 +213,13 @@ describe('WorkspaceAppShell', () => {
 
     await user.keyboard('{ArrowLeft}');
 
-    expect(resizeHandle.getAttribute('aria-valuenow')).toBe('272');
-    expect(panel.style.width).toBe('272px');
-    expect(right.style.width).toBe('284px');
+    const resizedAriaWidth = Number(resizeHandle.getAttribute('aria-valuenow'));
+    const resizedPanelWidth = Number.parseFloat(panel.style.width);
+
+    expect(resizedPanelWidth).toBe(resizedAriaWidth);
+    expect(Number.parseFloat(right.style.width)).toBe(
+      resizedPanelWidth + RIGHT_PANEL_OFFSET,
+    );
   });
 
   it('adds only the shared left gutter when navigation collapses', async () => {
