@@ -1,0 +1,225 @@
+name: Contract drift
+
+# Restores the safety property the server extraction removed.
+#
+# @repo/api-contracts is oRPC + zod with ZERO codegen. Its entire value was that
+# changing a schema broke the server AND the web client in the SAME commit,
+# caught by one typecheck. Now that the server lives in glaze-server behind a
+# submodule pointer, a contract change in glaze leaves that repo green on a
+# stale pointer until somebody bumps it. This job puts the typecheck back: on
+# every PR that can move the shared type surface, it checks out the PINNED
+# server and compiles it against the contracts AS CHANGED BY THIS PR.
+#
+# It also covers the reverse direction: a submodule-pointer bump PR (opened by
+# bump-server-submodule.yml) checks out the NEW server against the CURRENT
+# contracts, so an incompatible bump can't land either.
+#
+# ---------------------------------------------------------------------------
+# Recursion safety (read before touching the checkout steps)
+# ---------------------------------------------------------------------------
+# glaze's submodules form CYCLES:
+#     glaze -> .private/glaze-server -> .private/glaze -> glaze -> ...
+#     glaze -> .private/glaze-ai     -> .private/glaze -> glaze -> ...
+# `submodules: recursive` on actions/checkout therefore descends forever; this
+# project has already produced a 391MB five-level runaway that way. It is never
+# correct here.
+#
+# `submodules: true` is only one level, but it initializes EVERY submodule —
+# including .private/glaze-ai, which needs its own token scope and is not in the
+# server's dependency graph (the server imports exactly @repo/api-contracts,
+# @repo/shared and @glaze/plugin-runtime — verified by grep over its sources).
+#
+# So we check out with `submodules: false` and initialize ONE path explicitly,
+# non-recursively, exactly like bump-server-submodule.yml does. `git submodule
+# update` is non-recursive by default; `submodule.recurse false` is set anyway
+# so an inherited config can't silently flip it back on.
+
+on:
+  pull_request:
+    branches: [main]
+
+# Deliberately NOT a `paths:` filter. A required check that is skipped by a path
+# filter never reports, and its PRs block forever on "Expected — waiting for
+# status". Instead the job always runs and always reports; an in-job git-diff
+# gate short-circuits the expensive steps when the PR can't affect the server.
+# This mirrors the native gate notify-server.yml already uses.
+
+concurrency:
+  group: contract-drift-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pinned-server-typecheck:
+    name: Pinned server typechecks against these contracts
+    runs-on: ubuntu-latest
+    steps:
+      # fetch-depth: 0 so the PR's base commit is present for the diff below.
+      # submodules: false — see the recursion note in the header.
+      - name: Checkout glaze
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+          fetch-depth: 0
+
+      # Decide whether this PR can move anything the pinned server compiles
+      # against. Everything after this is conditional on `relevant`.
+      #
+      # The path set is derived from what apps/server actually consumes:
+      #   packages/server/api-contracts  the contracts themselves
+      #   packages/shared                @repo/shared (now owns canonicalJson,
+      #                                  which the server imports)
+      #   packages/plugins/plugin-runtime  @glaze/plugin-runtime — a real import
+      #                                  in the server's sources, missing from
+      #                                  the original brief's path set
+      #   packages/tooling/typescript-config  apps/server/tsconfig.json extends
+      #                                  base.json; a strictness change there
+      #                                  changes what compiles
+      #   pnpm-workspace.yaml / pnpm-lock.yaml  a catalog bump (zod, @orpc/*) is
+      #                                  precisely the silent-drift class this
+      #                                  guard exists for
+      #   .private/glaze-server          pointer bumps — the reverse direction
+      #   this workflow                  so changes to the guard test themselves
+      - name: Does this PR touch the shared type surface?
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          changed=$(git diff --name-only "$BASE_SHA" HEAD)
+          echo "Files changed in this PR:"
+          printf '%s\n' "$changed"
+          patterns='^packages/server/api-contracts/
+          ^packages/shared/
+          ^packages/plugins/plugin-runtime/
+          ^packages/tooling/typescript-config/
+          ^pnpm-workspace\.yaml$
+          ^pnpm-lock\.yaml$
+          ^\.private/glaze-server$
+          ^\.github/workflows/contract-drift\.yml$'
+          matched=$(printf '%s\n' "$changed" \
+            | grep -E "$(printf '%s' "$patterns" | sed 's/^[[:space:]]*//' | paste -sd'|' -)" || true)
+          if [ -n "$matched" ]; then
+            echo "→ Shared type surface touched:"
+            printf '%s\n' "$matched"
+            echo "relevant=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "→ Nothing the pinned server compiles against changed; skipping."
+            echo "relevant=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # The default GITHUB_TOKEN cannot read another repository, so it cannot
+      # check out a private submodule. Mint a narrowly-scoped installation token
+      # for glaze-server only — same pattern as the two bump workflows.
+      - name: Generate App token (for glaze-server access)
+        if: steps.scope.outputs.relevant == 'true'
+        id: app-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.GLAZE_SYNC_BOT_APP_ID }}
+          private-key: ${{ secrets.GLAZE_SYNC_BOT_APP_PRIVATE_KEY }}
+          owner: glaze-design
+          repositories: glaze-server
+          # The installation carries contents:write org-wide; this job only ever
+          # reads. Downscope so the token that lives alongside PR-authored code
+          # cannot write to glaze-server.
+          permission-contents: read
+
+      # ONE submodule, one level. The url rewrite turns .gitmodules' SSH URL
+      # into an authenticated HTTPS fetch without editing the tracked file.
+      - name: Initialize glaze-server submodule (one level, no recursion)
+        if: steps.scope.outputs.relevant == 'true'
+        env:
+          GLAZE_SERVER_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          git config submodule.recurse false
+          # No --depth 1: the recorded pointer is frequently NOT the remote tip
+          # (that is the whole point of a pin), and a shallow fetch of a
+          # non-tip SHA is fragile. glaze-server is small; take the full clone.
+          git -c "url.https://x-access-token:${GLAZE_SERVER_TOKEN}@github.com/.insteadOf=git@github.com:" \
+              submodule update --init .private/glaze-server
+          echo "Pinned server: $(git rev-parse HEAD:.private/glaze-server)"
+
+      # glaze wires the server into its pnpm workspace through symlinks:
+      #   apps/server                        -> .private/glaze-server/apps/server  (tracked, restored by checkout)
+      #   .private/glaze-server/node_modules -> ../../node_modules                 (untracked — must be created)
+      #   .private/glaze-server/.private/glaze -> ../../..                         (a GITLINK in glaze-server's
+      #                                                                             index, so a non-recursive
+      #                                                                             init leaves an empty dir here)
+      # The last two are load-bearing: pnpm writes apps/server/node_modules
+      # through the symlink, and the dependency links inside it resolve relative
+      # to the PHYSICAL path, so they land in .private/glaze-server/node_modules.
+      # Without the mirror, tsc cannot resolve the server's dependencies.
+      #
+      # ensure-links.sh exits 1 because .private/glaze-ai is (deliberately)
+      # uninitialized — it still restores every glaze-server link first, so the
+      # non-zero exit is tolerated and then replaced by an explicit assertion on
+      # the links we actually need. Verified locally against a simulated
+      # fresh-checkout state.
+      - name: Restore workspace symlinks
+        if: steps.scope.outputs.relevant == 'true'
+        run: |
+          set -uo pipefail
+          bash scripts/ensure-links.sh || echo "(ensure-links reported glaze-ai uninitialized — expected here)"
+          set -e
+          for link in .private/glaze-server/node_modules .private/glaze-server/.private/glaze; do
+            if [ ! -L "$link" ]; then
+              echo "✗ required symlink missing or not a symlink: $link"
+              exit 1
+            fi
+            echo "✓ $link -> $(readlink "$link")"
+          done
+
+      - name: Setup pnpm
+        if: steps.scope.outputs.relevant == 'true'
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        if: steps.scope.outputs.relevant == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      # --ignore-scripts is deliberate, not an optimization shortcut:
+      #   * the root postinstall runs `pnpm sync:rules`, which shells out to
+      #     `pnpm dlx oneagent@latest` — an unpinned network fetch that also
+      #     REWRITES tracked files. A gate must be hermetic and must not dirty
+      #     the tree it is judging.
+      #   * postinstall then runs setup:submodules, which would try to SSH-clone
+      #     glaze-ai and fail. We already initialized the one submodule we need.
+      #   * it also stops a dependency's install script from running with the
+      #     glaze-server token still in the job.
+      # Nothing tsc needs comes from an install script — the workspace packages
+      # are all source-first ("types": "src/index.ts", no build step), so there
+      # is no dist/ to produce first.
+      #
+      # --frozen-lockfile is safe with glaze-ai absent: pnpm 9 resolves 19 of the
+      # 20 importers and the lockfile check still passes (verified locally).
+      - name: Install
+        if: steps.scope.outputs.relevant == 'true'
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      # THE critical guard on the guard. `pnpm --filter server check-types`
+      # exits 0 with "No projects matched the filters" when the server is not in
+      # the workspace — so a silently-failed submodule checkout would report this
+      # job GREEN while typechecking nothing at all. Fail loudly instead.
+      - name: Assert the pinned server is actually in the workspace
+        if: steps.scope.outputs.relevant == 'true'
+        run: |
+          set -euo pipefail
+          test -f apps/server/package.json || { echo "✗ apps/server/package.json missing — submodule checkout did not land"; exit 1; }
+          test -d apps/server/src         || { echo "✗ apps/server/src missing — submodule content not checked out"; exit 1; }
+          name=$(pnpm ls --filter server --depth -1 --json | jq -r '.[0].name // ""')
+          if [ "$name" != "server" ]; then
+            echo "✗ 'server' is not a resolved workspace project — the filter below would no-op and pass vacuously"
+            exit 1
+          fi
+          echo "✓ server resolved at $(pnpm ls --filter server --depth -1 --json | jq -r '.[0].path')"
+
+      - name: Typecheck the pinned server against these contracts
+        if: steps.scope.outputs.relevant == 'true'
+        run: pnpm --filter server check-types
