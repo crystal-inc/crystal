@@ -20,11 +20,6 @@ interface ProjectsFrameProps {
 function ProjectsFrame({ actions, children }: ProjectsFrameProps) {
   return (
     <CollectionPage.Frame aria-label='Projects collection'>
-      <CollectionPage.Header>
-        <h1 className='font-display text-display font-medium leading-tight text-foreground'>
-          Projects
-        </h1>
-      </CollectionPage.Header>
       <CollectionPage.Toolbar aria-label='Projects actions'>
         {actions}
       </CollectionPage.Toolbar>

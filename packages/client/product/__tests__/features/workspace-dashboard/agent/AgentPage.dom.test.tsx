@@ -48,49 +48,30 @@ afterEach(() => {
 });
 
 describe('AgentPage', () => {
-  it('owns one Agent page title above a correctly ranked centered prompt', () => {
+  it('exposes the Agent workspace and its prompt without duplicating the app title', () => {
     render(<AgentPage />);
 
     const page = screen.getByRole('region', { name: 'Agent' });
-    const pageTitles = within(page).getAllByRole('heading', { level: 1 });
-    const pageTitle = within(page).getByRole('heading', {
-      level: 1,
-      name: 'Agent',
-    });
     const promptTitle = within(page).getByRole('heading', {
       level: 2,
       name: 'What can I design for you?',
     });
-    const header = pageTitle.closest('header');
-    const scrollContainer = header?.nextElementSibling as HTMLElement;
-    const promptSection = promptTitle.closest('section');
 
-    expect(pageTitles).toHaveLength(1);
-    expect(header).toBe(page.firstElementChild);
-    expect(scrollContainer.contains(promptTitle)).toBe(true);
-    expect(scrollContainer.classList.contains('flex-col')).toBe(true);
-    expect(scrollContainer.classList.contains('overflow-y-auto')).toBe(true);
-    expect(promptSection?.parentElement).toBe(scrollContainer);
-    expect(promptSection?.classList.contains('my-auto')).toBe(true);
-    expect(promptSection?.classList.contains('py-6')).toBe(true);
+    expect(within(page).queryByRole('heading', { level: 1 })).toBeNull();
+    expect(page.contains(promptTitle)).toBe(true);
   });
 
-  it('shows the standard composer focus affordance for keyboard prompt focus', async () => {
+  it('moves keyboard focus to the prompt', async () => {
     const user = userEvent.setup();
     render(<AgentPage />);
 
     const prompt = screen.getByRole('textbox', {
       name: 'Describe what you want to design',
     });
-    const composer = prompt.parentElement as HTMLElement;
 
     await user.tab();
 
     expect(document.activeElement).toBe(prompt);
-    expect(composer.classList.contains('focus-within:ring-2')).toBe(true);
-    expect(composer.classList.contains('focus-within:ring-primary/30')).toBe(
-      true,
-    );
   });
 
   it('exposes example prompts as a named group of native buttons', () => {

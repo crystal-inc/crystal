@@ -5,7 +5,6 @@ import {
   APP_SHELL_STORAGE_KEYS,
   AppShell,
   CONTROL_HEIGHT,
-  TRAFFIC_LIGHT_RESERVE,
   WORK_SURFACE_GUTTER,
   appShellStorage,
   useAppShellContext,
@@ -14,6 +13,7 @@ import {
 } from '@/shared/app-shell';
 import { Panel } from '@/shared/panel';
 import { AiHistoryPanel } from '../ai-history/AiHistoryPanel';
+import { WorkspaceTitlebarControls } from './WorkspaceTitlebarControls';
 
 interface WorkspaceAppShellProps {
   sidebar: ReactNode;
@@ -116,15 +116,5 @@ function CollapsedSidebarControl() {
 
   if (!leftCollapsed) return null;
 
-  return (
-    <div
-      className='pointer-events-auto absolute top-1.5 z-50'
-      style={{ left: TRAFFIC_LIGHT_RESERVE }}
-    >
-      <AppShell.PanelToggle
-        side='left'
-        className='bg-app-control hover:bg-app-control-hover'
-      />
-    </div>
-  );
+  return <WorkspaceTitlebarControls position='fixed' />;
 }

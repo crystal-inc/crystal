@@ -298,15 +298,7 @@ describe('Projects page', () => {
     const collection = screen.getByRole('region', {
       name: 'Projects collection',
     });
-    const pageTitle = within(collection).getByRole('heading', {
-      level: 1,
-      name: 'Projects',
-    });
-
-    expect(
-      within(collection).getAllByRole('heading', { level: 1 }),
-    ).toHaveLength(1);
-    expect(pageTitle.closest('header')).toBe(collection.firstElementChild);
+    expect(within(collection).queryByRole('heading', { level: 1 })).toBeNull();
     expect(within(collection).getByRole('status')).toBe(loading);
   });
 

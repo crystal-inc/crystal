@@ -8,11 +8,11 @@ import {
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WorkspaceAppShell } from '@/features/workspace-dashboard';
-import { WorkspacePageHeader } from '@/features/workspace-dashboard/shell/WorkspacePageHeader';
 import {
   APP_SHELL_STORAGE_KEYS,
   AppShell,
 } from '@/shared/app-shell';
+import { RouterProvider } from '@/navigation/RouterProvider';
 
 afterEach(() => {
   cleanup();
@@ -21,29 +21,28 @@ afterEach(() => {
 
 function DashboardShell() {
   return (
-    <WorkspaceAppShell
-      sidebar={
-        <>
-          <AppShell.PanelToggle side='left' />
-          <nav aria-label='Workspace'>Navigation</nav>
-        </>
-      }
-      titlebar={
-        <AppShell.TopBar aria-label='Workspace titlebar'>
-          Titlebar
-        </AppShell.TopBar>
-      }
-    >
-      <section
-        aria-labelledby='agent-page-title'
-        className='flex h-full min-h-0 w-full flex-col'
+    <RouterProvider>
+      <WorkspaceAppShell
+        sidebar={
+          <>
+            <AppShell.PanelToggle side='left' />
+            <nav aria-label='Workspace'>Navigation</nav>
+          </>
+        }
+        titlebar={
+          <AppShell.TopBar aria-label='Workspace titlebar'>
+            <h1>Agent</h1>
+          </AppShell.TopBar>
+        }
       >
-        <WorkspacePageHeader>
-          <h1 id='agent-page-title'>Agent</h1>
-        </WorkspacePageHeader>
-        <div className='min-h-0 flex-1 overflow-y-auto'>Agent content</div>
-      </section>
-    </WorkspaceAppShell>
+        <section
+          aria-label='Agent'
+          className='flex h-full min-h-0 w-full flex-col'
+        >
+          <div className='min-h-0 flex-1 overflow-y-auto'>Agent content</div>
+        </section>
+      </WorkspaceAppShell>
+    </RouterProvider>
   );
 }
 
@@ -69,9 +68,9 @@ describe('WorkspaceAppShell', () => {
     ).toBeTruthy();
     expect(workSurfaces).toHaveLength(1);
     expect(
-      workSurface?.contains(
-        screen.getByRole('heading', { level: 1, name: 'Agent' }),
-      ),
+      screen
+        .getByRole('banner', { name: 'Workspace titlebar' })
+        .contains(screen.getByRole('heading', { level: 1, name: 'Agent' })),
     ).toBe(true);
     expect(workSurface?.contains(screen.getByText('Agent content'))).toBe(true);
     expect(workSurface?.contains(right)).toBe(true);

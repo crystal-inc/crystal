@@ -65,12 +65,7 @@ describe('DraftsPage', () => {
       const collection = screen.getByRole('region', {
         name: `${title} workspace collection`,
       });
-      expect(
-        within(collection).getAllByRole('heading', {
-          level: 1,
-          name: title,
-        }),
-      ).toHaveLength(1);
+      expect(within(collection).queryByRole('heading', { level: 1 })).toBeNull();
       expect(
         within(collection).getByRole('status', {
           name: `Loading ${title} workspaces`,
@@ -97,12 +92,7 @@ describe('DraftsPage', () => {
       const collection = screen.getByRole('region', {
         name: `${title} workspace collection`,
       });
-      expect(
-        within(collection).getAllByRole('heading', {
-          level: 1,
-          name: title,
-        }),
-      ).toHaveLength(1);
+      expect(within(collection).queryByRole('heading', { level: 1 })).toBeNull();
       expect(within(collection).getByRole('alert')).toBe(alert);
       expect(alert.textContent).toContain(`Couldn't load ${title}`);
       await user.click(
@@ -132,8 +122,8 @@ describe('DraftsPage', () => {
       name: 'Recent workspace collection',
     });
     expect(
-      within(settledRecentPage).getByRole('heading', { name: 'Recent' }),
-    ).toBeTruthy();
+      within(settledRecentPage).queryByRole('heading', { level: 1 }),
+    ).toBeNull();
     const recentToolbar = within(settledRecentPage).getByRole('toolbar', {
       name: 'Recent actions',
     });
@@ -163,8 +153,8 @@ describe('DraftsPage', () => {
       name: 'Drafts workspace collection',
     });
     expect(
-      within(settledDraftsPage).getByRole('heading', { name: 'Drafts' }),
-    ).toBeTruthy();
+      within(settledDraftsPage).queryByRole('heading', { level: 1 }),
+    ).toBeNull();
     const draftsToolbar = within(settledDraftsPage).getByRole('toolbar', {
       name: 'Drafts actions',
     });
@@ -198,8 +188,8 @@ describe('DraftsPage', () => {
       name: 'Recent workspace collection',
     });
     expect(
-      within(recentCollection).getByRole('heading', { name: 'Recent' }),
-    ).toBeTruthy();
+      within(recentCollection).queryByRole('heading', { level: 1 }),
+    ).toBeNull();
     expect(
       within(recentCollection).getByText('No recently opened workspaces'),
     ).toBeTruthy();
@@ -215,8 +205,8 @@ describe('DraftsPage', () => {
       name: 'Drafts workspace collection',
     });
     expect(
-      within(draftsCollection).getByRole('heading', { name: 'Drafts' }),
-    ).toBeTruthy();
+      within(draftsCollection).queryByRole('heading', { level: 1 }),
+    ).toBeNull();
     expect(within(draftsCollection).getByText('No drafts yet')).toBeTruthy();
     expect(
       screen.getByRole('button', { name: 'Create your first workspace' }),

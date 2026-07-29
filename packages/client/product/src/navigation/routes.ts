@@ -13,6 +13,11 @@ export type Route =
   | { screen: 'spike-rendercore-engine' }
   | { screen: 'spike-flip-gate' };
 
+export type DashboardRoute = Extract<
+  Route,
+  { screen: 'agent' | 'recent' | 'drafts' | 'projects' | 'project' }
+>;
+
 interface RoutePattern {
   match(path: string): Route | null;
 }

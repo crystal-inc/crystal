@@ -161,8 +161,7 @@ afterEach(() => {
 });
 
 describe('Project page', () => {
-  it('validates the project in the current Team and renders its exact workspace collection with an accessible breadcrumb', async () => {
-    const user = userEvent.setup();
+  it('validates the project in the current Team and renders its exact workspace collection', async () => {
     const fake = createFakeWorkspaceCatalog();
     fake.catalog.listProjects = vi.fn(async (teamId) => {
       expect(teamId).toBe(fakeTeamId);
@@ -184,30 +183,7 @@ describe('Project page', () => {
     const collection = await screen.findByRole('region', {
       name: 'Launch workspace collection',
     });
-    const breadcrumb = within(collection).getByRole('navigation', {
-      name: 'Breadcrumb',
-    });
-    const projectsLink = within(breadcrumb).getByRole('link', {
-      name: 'Projects',
-    });
-    expect(projectsLink.getAttribute('href')).toBe('/projects');
-    expect(
-      within(collection).getAllByRole('heading', {
-        level: 1,
-        name: 'Launch',
-      }),
-    ).toHaveLength(1);
-    expect(
-      within(collection).queryByRole('heading', {
-        level: 1,
-        name: 'Projects',
-      }),
-    ).toBeNull();
-    expect(
-      within(collection)
-        .getByRole('heading', { level: 1, name: 'Launch' })
-        .closest('header'),
-    ).toBe(collection.firstElementChild);
+    expect(within(collection).queryByRole('heading', { level: 1 })).toBeNull();
     const grid = await within(collection).findByRole('list', {
       name: 'Launch workspaces',
     });
@@ -220,12 +196,10 @@ describe('Project page', () => {
     expect(fake.catalog.listProjects).toHaveBeenCalledOnce();
     expect(fake.catalog.listWorkspaces).toHaveBeenCalledOnce();
 
-    await user.click(projectsLink);
-    await waitFor(() => expect(window.location.pathname).toBe('/projects'));
     expect(fake.catalog.listProjects).toHaveBeenCalledOnce();
   });
 
-  it('keeps one Project h1 while the project lookup is loading', async () => {
+  it('exposes loading while the project lookup is pending', async () => {
     const fake = createFakeWorkspaceCatalog();
     fake.catalog.listProjects = vi.fn(
       () => new Promise<readonly Project[]>(() => undefined),
@@ -239,16 +213,11 @@ describe('Project page', () => {
       name: 'Project workspace collection',
     });
 
-    expect(
-      within(collection).getAllByRole('heading', {
-        level: 1,
-        name: 'Project',
-      }),
-    ).toHaveLength(1);
+    expect(within(collection).queryByRole('heading', { level: 1 })).toBeNull();
     expect(within(collection).getByRole('status')).toBe(loading);
   });
 
-  it('keeps one Project h1 when the project lookup fails', async () => {
+  it('exposes an alert when the project lookup fails', async () => {
     const fake = createFakeWorkspaceCatalog();
     fake.catalog.listProjects = vi.fn(async () => {
       throw new Error('catalog unavailable');
@@ -260,16 +229,11 @@ describe('Project page', () => {
       name: 'Project workspace collection',
     });
 
-    expect(
-      within(collection).getAllByRole('heading', {
-        level: 1,
-        name: 'Project',
-      }),
-    ).toHaveLength(1);
+    expect(within(collection).queryByRole('heading', { level: 1 })).toBeNull();
     expect(within(collection).getByRole('alert')).toBe(alert);
   });
 
-  it('keeps a long project name fully accessible while constraining its breadcrumb', async () => {
+  it('keeps a long project name available through the collection landmark', async () => {
     const longName =
       'A very long launch project name that must stay within the fixed dashboard header';
     const fake = createFakeWorkspaceCatalog();
@@ -282,29 +246,10 @@ describe('Project page', () => {
     const collection = await screen.findByRole('region', {
       name: `${longName} workspace collection`,
     });
-    const heading = within(collection).getByRole('heading', {
-      level: 1,
-      name: longName,
-    });
-    const header = heading.closest('header');
-    const breadcrumb = within(collection).getByRole('navigation', {
-      name: 'Breadcrumb',
-    });
-    const breadcrumbList = breadcrumb.querySelector('ol');
-    const breadcrumbItems = breadcrumb.querySelectorAll('li');
-
-    expect(
-      within(collection).getAllByRole('heading', { level: 1 }),
-    ).toHaveLength(1);
-    expect(heading.getAttribute('title')).toBe(longName);
-    expect(heading.classList.contains('min-w-0')).toBe(true);
-    expect(heading.classList.contains('truncate')).toBe(true);
-    expect(header?.classList.contains('min-w-0')).toBe(true);
-    expect(breadcrumb.classList.contains('min-w-0')).toBe(true);
-    expect(breadcrumbList?.classList.contains('min-w-0')).toBe(true);
-    expect(breadcrumbItems[0]?.classList.contains('shrink-0')).toBe(true);
-    expect(breadcrumbItems[1]?.classList.contains('shrink-0')).toBe(true);
-    expect(breadcrumbItems[2]?.classList.contains('min-w-0')).toBe(true);
+    expect(within(collection).queryByRole('heading', { level: 1 })).toBeNull();
+    expect(collection.getAttribute('aria-label')).toBe(
+      `${longName} workspace collection`,
+    );
   });
 
   it('uses the injected always mutation offline, creates Untitled at the exact Project placement, and navigates after canonical success', async () => {
@@ -491,12 +436,7 @@ describe('Project page', () => {
       const collection = screen.getByRole('region', {
         name: 'Project workspace collection',
       });
-      expect(
-        within(collection).getAllByRole('heading', {
-          level: 1,
-          name: 'Project',
-        }),
-      ).toHaveLength(1);
+      expect(within(collection).queryByRole('heading', { level: 1 })).toBeNull();
       expect(
         within(alert).getByRole('heading', {
           level: 2,

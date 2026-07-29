@@ -12,19 +12,9 @@ import { CollectionPage } from '../workspace-collection/CollectionPage';
 import { WorkspaceCard } from '../workspace-collection/WorkspaceCard';
 import { WorkspaceGrid } from '../workspace-collection/WorkspaceGrid';
 
-const TITLE_ID = 'recent-collection-title';
-
 function RecentFrame({ children }: { children: ReactNode }) {
   return (
     <CollectionPage.Frame aria-label='Recent workspace collection'>
-      <CollectionPage.Header>
-        <h1
-          id={TITLE_ID}
-          className='font-display text-display font-medium leading-tight text-foreground'
-        >
-          Recent
-        </h1>
-      </CollectionPage.Header>
       <CollectionPage.Toolbar aria-label='Recent actions' />
       {children}
     </CollectionPage.Frame>
