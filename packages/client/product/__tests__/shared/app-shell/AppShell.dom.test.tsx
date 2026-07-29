@@ -9,6 +9,7 @@ import {
   appShellStorage,
   type AppShellContextValue,
 } from '@/shared/app-shell';
+import { DEFAULT_WORK_SURFACE_COLOR } from '@/shared/work-surface';
 
 function ShellProvider({
   children,
@@ -169,6 +170,67 @@ describe('AppShell geometry', () => {
     expect(overlay.style.position).toBe('absolute');
     expect(overlay.style.gridColumn).toBe('');
     expect(overlay.style.width).toBe('264px');
+  });
+});
+
+describe('AppShell work surface', () => {
+  it('renders an ordinary div with owned light-surface defaults', () => {
+    render(
+      <AppShell.WorkSurface
+        aria-label='Work surface'
+        className='custom-surface'
+        style={{ padding: 8 }}
+      >
+        Content
+      </AppShell.WorkSurface>,
+    );
+
+    const surface = screen.getByLabelText('Work surface');
+
+    expect(surface.tagName).toBe('DIV');
+    expect(surface.parentElement).not.toBeNull();
+    expect(surface.dataset.workSurface).toBe('');
+    expect(surface.classList.contains('custom-surface')).toBe(true);
+    expect(surface.style.backgroundColor).toBe('rgb(252, 252, 252)');
+    expect(surface.style.padding).toBe('8px');
+    expect(surface.style.colorScheme).toBe('light');
+    for (const [property, value] of [
+      ['--foreground', '#111318'],
+      ['--foreground-secondary', '#111318'],
+      ['--foreground-muted', '#111318'],
+      ['--foreground-subtle', '#484848'],
+      ['--surface-hover', 'rgba(255, 255, 255, 0.85)'],
+      ['--editor-surface-bg', '#ffffff'],
+      ['--editor-control-bg', '#f3f3f3'],
+      ['--editor-control-hover-bg', '#ededed'],
+    ] as const) {
+      expect(surface.style.getPropertyValue(property)).toBe(value);
+    }
+    for (const [property, value] of [
+      ['--color-foreground', 'var(--foreground)'],
+      ['--color-foreground-secondary', 'var(--foreground-secondary)'],
+      ['--color-foreground-muted', 'var(--foreground-muted)'],
+      ['--color-foreground-subtle', 'var(--foreground-subtle)'],
+      ['--color-surface-hover', 'var(--surface-hover)'],
+      ['--color-editor-surface', 'var(--editor-surface-bg)'],
+      ['--color-editor-control', 'var(--editor-control-bg)'],
+      ['--color-editor-control-hover', 'var(--editor-control-hover-bg)'],
+    ] as const) {
+      expect(surface.style.getPropertyValue(property)).toBe(value);
+    }
+    expect(DEFAULT_WORK_SURFACE_COLOR).toBe('#fcfcfc');
+  });
+
+  it('allows callers to override owned style defaults', () => {
+    render(
+      <AppShell.WorkSurface style={{ backgroundColor: '#000000' }}>
+        Content
+      </AppShell.WorkSurface>,
+    );
+
+    expect(screen.getByText('Content').style.backgroundColor).toBe(
+      'rgb(0, 0, 0)',
+    );
   });
 });
 
