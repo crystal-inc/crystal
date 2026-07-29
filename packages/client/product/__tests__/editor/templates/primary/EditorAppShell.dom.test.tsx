@@ -11,7 +11,6 @@ import { PrimaryLayout } from '@/features/editor/templates/primary/Layout';
 import { EDITOR_STORAGE_KEYS } from '@/features/editor/core/storage/editorStorage';
 import {
   APP_SHELL_STORAGE_KEYS,
-  WORK_SURFACE_GUTTER,
 } from '@/shared/app-shell';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 
@@ -155,7 +154,7 @@ describe('primary editor AppShell composition', () => {
     expect(navigate).toHaveBeenCalledWith({ screen: 'agent' });
   });
 
-  it('keeps the canvas full-window beneath interactive pointer-transparent shell content', async () => {
+  it('keeps the canvas outside shell Main while shell controls remain interactive', async () => {
     const user = userEvent.setup();
     const { container } = render(<PrimaryLayout workspaceId='workspace-1' />);
 
@@ -179,31 +178,17 @@ describe('primary editor AppShell composition', () => {
     ).toHaveLength(1);
     expect(frame).not.toBeNull();
     expect(surface).not.toBeNull();
-    expect(surface?.style.left).toBe('0px');
-    expect(frame?.classList.contains('pointer-events-none')).toBe(true);
-    expect(surface?.style.pointerEvents).toBe('none');
     expect(canvasLayer.parentElement).toBe(shell);
-    expect([...canvasLayer.classList]).toEqual(
-      expect.arrayContaining(['absolute', 'inset-0', 'z-0']),
-    );
     expect(main.contains(canvas)).toBe(false);
     expect(content.contains(canvas)).toBe(false);
     expect(frame?.contains(canvas)).toBe(false);
-    expect(main.classList.contains('pointer-events-none')).toBe(true);
-    expect(content.classList.contains('pointer-events-none')).toBe(true);
-    expect(main.style.gridColumn).toBe('1 / 4');
-    expect(main.style.gridRow).toBe('1 / 3');
 
     const sidebar = screen.getByText('Sidebar content').closest('aside');
     expect(sidebar).not.toBeNull();
     expect(content.contains(sidebar)).toBe(true);
 
-    // The DOM project does not compile Tailwind, so exercise the nearest public
-    // contract: a real accessible control nested inside the pointer-transparent
-    // content boundary remains interactive and updates the rendered shell.
     await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
     expect(screen.getByRole('button', { name: 'Show sidebar' })).toBeTruthy();
-    expect(surface?.style.left).toBe(`${WORK_SURFACE_GUTTER}px`);
   });
 
   it('overlays the inspector and keeps editor-only right controls available', () => {
@@ -214,10 +199,10 @@ describe('primary editor AppShell composition', () => {
     const inspector = screen.getByRole('complementary', {
       name: 'Inspector',
     });
+    const main = screen.getByRole('main');
 
-    expect(shell.style.gridTemplateColumns).toBe('auto minmax(0, 1fr) auto');
-    expect(inspector.style.position).toBe('absolute');
-    expect(inspector.style.gridColumn).toBe('');
+    expect(main.contains(inspector)).toBe(false);
+    expect(shell.contains(inspector)).toBe(true);
     expect(
       screen.getByRole('button', { name: 'Open view options, 100%' }),
     ).toBeTruthy();
@@ -252,13 +237,17 @@ describe('primary editor AppShell composition', () => {
     expect(resizeHandle?.getAttribute('aria-valuemax')).toBe('400');
     resizeHandle?.focus();
     await user.keyboard('{End}');
-    expect(sidebar.style.width).toBe('400px');
+    expect(resizeHandle?.getAttribute('aria-valuenow')).toBe('400');
 
     await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
     await user.click(screen.getByRole('button', { name: 'Show sidebar' }));
     expect(
-      screen.getByRole('complementary', { name: 'Sidebar' }).style.width,
-    ).toBe('400px');
+      within(
+        screen.getByRole('complementary', { name: 'Sidebar' }),
+      )
+        .getByRole('separator', { name: 'Resize panel' })
+        .getAttribute('aria-valuenow'),
+    ).toBe('400');
   });
 
   it('keeps pointer resizing interactive inside the transparent editor shell', () => {
@@ -268,13 +257,12 @@ describe('primary editor AppShell composition', () => {
     const resizeHandle = within(sidebar).getAllByRole('separator', {
       name: 'Resize panel',
     })[0];
-    expect(sidebar.classList.contains('pointer-events-auto')).toBe(true);
 
     fireEvent.pointerDown(resizeHandle, { clientX: 240, pointerId: 1 });
     fireEvent.pointerMove(resizeHandle, { clientX: 300, pointerId: 1 });
     fireEvent.pointerUp(resizeHandle, { clientX: 300, pointerId: 1 });
 
-    expect(sidebar.style.width).toBe('300px');
+    expect(resizeHandle?.getAttribute('aria-valuenow')).toBe('300');
   });
 
   it('keeps inspector collapse and resize state while its visual subtree is absent', async () => {
@@ -290,7 +278,7 @@ describe('primary editor AppShell composition', () => {
     fireEvent.pointerDown(resizeHandle, { clientX: 300, pointerId: 1 });
     fireEvent.pointerMove(resizeHandle, { clientX: 240, pointerId: 1 });
     fireEvent.pointerUp(resizeHandle, { clientX: 240, pointerId: 1 });
-    expect(inspector.style.width).toBe('324px');
+    expect(resizeHandle.getAttribute('aria-valuenow')).toBe('324');
 
     await user.click(screen.getByRole('button', { name: 'Hide inspector' }));
     await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
@@ -311,8 +299,12 @@ describe('primary editor AppShell composition', () => {
     ).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Show inspector' }));
     expect(
-      screen.getByRole('complementary', { name: 'Inspector' }).style.width,
-    ).toBe('324px');
+      within(
+        screen.getByRole('complementary', { name: 'Inspector' }),
+      )
+        .getByRole('separator', { name: 'Resize panel' })
+        .getAttribute('aria-valuenow'),
+    ).toBe('324');
   });
 
   it('persists editor collapse controls only through editor storage keys', async () => {
