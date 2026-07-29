@@ -62,10 +62,17 @@ describe('AgentPage', () => {
       name: 'What can I design for you?',
     });
     const header = pageTitle.closest('header');
+    const scrollContainer = header?.nextElementSibling as HTMLElement;
+    const promptSection = promptTitle.closest('section');
 
     expect(pageTitles).toHaveLength(1);
     expect(header).toBe(page.firstElementChild);
-    expect(header?.nextElementSibling?.contains(promptTitle)).toBe(true);
+    expect(scrollContainer.contains(promptTitle)).toBe(true);
+    expect(scrollContainer.classList.contains('flex-col')).toBe(true);
+    expect(scrollContainer.classList.contains('overflow-y-auto')).toBe(true);
+    expect(promptSection?.parentElement).toBe(scrollContainer);
+    expect(promptSection?.classList.contains('my-auto')).toBe(true);
+    expect(promptSection?.classList.contains('py-6')).toBe(true);
   });
 
   it('shows the standard composer focus affordance for keyboard prompt focus', async () => {

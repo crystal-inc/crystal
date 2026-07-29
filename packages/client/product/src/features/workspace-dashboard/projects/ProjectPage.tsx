@@ -54,9 +54,9 @@ function ProjectCollectionFrame({
   return (
     <CollectionPage.Frame aria-label={`${project.name} workspace collection`}>
       <CollectionPage.Header>
-        <nav aria-label='Breadcrumb'>
-          <ol className='flex list-none items-baseline gap-2 p-0'>
-            <li>
+        <nav aria-label='Breadcrumb' className='min-w-0 flex-1'>
+          <ol className='flex min-w-0 list-none items-baseline gap-2 p-0'>
+            <li className='shrink-0'>
               <a
                 href={routeToPath(projectsRoute)}
                 onClick={handleProjectsClick}
@@ -65,11 +65,17 @@ function ProjectCollectionFrame({
                 Projects
               </a>
             </li>
-            <li aria-hidden='true' className='text-foreground-subtle'>
+            <li
+              aria-hidden='true'
+              className='shrink-0 text-foreground-subtle'
+            >
               /
             </li>
-            <li>
-              <h1 className='font-display text-display font-medium leading-tight text-foreground'>
+            <li className='min-w-0'>
+              <h1
+                title={project.name}
+                className='min-w-0 truncate font-display text-display font-medium leading-tight text-foreground'
+              >
                 {project.name}
               </h1>
             </li>
