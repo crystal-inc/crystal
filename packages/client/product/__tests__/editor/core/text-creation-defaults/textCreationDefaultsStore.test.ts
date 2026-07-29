@@ -13,6 +13,7 @@ import {
 interface MemoryStorage {
   readonly port: EditorSessionStorage;
   readonly reads: () => number;
+  readonly removes: () => readonly string[];
   readonly writes: () => readonly unknown[];
   readonly raw: () => unknown;
 }
@@ -20,6 +21,7 @@ interface MemoryStorage {
 function createMemoryStorage(initial: unknown = null): MemoryStorage {
   let raw = initial;
   let readCount = 0;
+  const removed: string[] = [];
   const written: unknown[] = [];
 
   return {
@@ -33,11 +35,13 @@ function createMemoryStorage(initial: unknown = null): MemoryStorage {
         raw = value;
         written.push(value);
       },
-      remove(): void {
+      remove(key): void {
         raw = null;
+        removed.push(key);
       },
     },
     reads: () => readCount,
+    removes: () => removed,
     writes: () => written,
     raw: () => raw,
   };
@@ -137,6 +141,30 @@ describe('textCreationDefaultsStore', () => {
 
     expect(reloadedStore.getCurrent()).toEqual(expected);
     expect(memory.raw()).toEqual({ version: 1, value: expected });
+  });
+
+  it('resets live and persisted defaults to an eagerly initialized baseline', () => {
+    const persisted = { version: 1, value: changedDefaults() };
+    const changedMemory = createMemoryStorage(persisted);
+    const changedStore = createTextCreationDefaultsStore(changedMemory.port);
+    changedStore.capture(changedDefaults({ fontSize: 24 }));
+
+    changedStore.resetToBaseline();
+
+    expect(changedStore.getCurrent()).toEqual(DEFAULT_TEXT_CREATION_DEFAULTS);
+    expect(changedMemory.raw()).toBeNull();
+    expect(changedMemory.removes()).toEqual([TEXT_CREATION_DEFAULTS_KEY]);
+    expect(changedMemory.reads()).toBe(1);
+
+    const baselineMemory = createMemoryStorage(persisted);
+    const baselineStore = createTextCreationDefaultsStore(baselineMemory.port);
+
+    baselineStore.resetToBaseline();
+
+    expect(baselineStore.getCurrent()).toEqual(DEFAULT_TEXT_CREATION_DEFAULTS);
+    expect(baselineMemory.raw()).toBeNull();
+    expect(baselineMemory.removes()).toEqual([TEXT_CREATION_DEFAULTS_KEY]);
+    expect(baselineMemory.reads()).toBe(0);
   });
 
   it('writes the domain payload under its exact key', () => {

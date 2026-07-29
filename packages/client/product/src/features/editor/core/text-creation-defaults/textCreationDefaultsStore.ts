@@ -92,6 +92,7 @@ function defaultsEqual(
 export interface TextCreationDefaultsStore {
   getCurrent(): TextCreationDefaults;
   capture(value: TextCreationDefaults): boolean;
+  resetToBaseline(): void;
 }
 
 export function createTextCreationDefaultsStore(
@@ -131,6 +132,15 @@ export function createTextCreationDefaultsStore(
         // Memory remains authoritative for the current session.
       }
       return true;
+    },
+    resetToBaseline() {
+      initialized = true;
+      current = DEFAULT_TEXT_CREATION_DEFAULTS;
+      try {
+        storage.remove(TEXT_CREATION_DEFAULTS_KEY);
+      } catch {
+        // Memory remains authoritative for the current session.
+      }
     },
   };
 }
