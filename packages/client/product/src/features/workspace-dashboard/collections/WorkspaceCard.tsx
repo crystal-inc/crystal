@@ -5,7 +5,7 @@ import { previewStyle } from '@/shared/utils/workspaceGradient';
 import {
   WorkspaceActionsMenu,
   type WorkspaceActionSurface,
-} from '../actions/WorkspaceActionsMenu';
+} from '../workspace-actions/WorkspaceActionsMenu';
 
 interface WorkspaceCardProps {
   workspace: WorkspaceSummary;
