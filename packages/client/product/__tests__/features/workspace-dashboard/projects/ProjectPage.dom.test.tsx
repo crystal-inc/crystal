@@ -60,12 +60,16 @@ const projectLocation: WorkspaceLocation = {
 };
 
 function project(
-  options: { id?: ProjectId; trashedAt?: number | null } = {},
+  options: {
+    id?: ProjectId;
+    name?: string;
+    trashedAt?: number | null;
+  } = {},
 ): Project {
   return {
     id: options.id ?? projectId,
     teamId: fakeTeamId,
-    name: 'Launch',
+    name: options.name ?? 'Launch',
     sortKey: 'launch',
     createdBy: fakeUserId,
     updatedBy: fakeUserId,
@@ -263,6 +267,44 @@ describe('Project page', () => {
       }),
     ).toHaveLength(1);
     expect(within(collection).getByRole('alert')).toBe(alert);
+  });
+
+  it('keeps a long project name fully accessible while constraining its breadcrumb', async () => {
+    const longName =
+      'A very long launch project name that must stay within the fixed dashboard header';
+    const fake = createFakeWorkspaceCatalog();
+    fake.catalog.listProjects = vi.fn(async () => [
+      project({ name: longName }),
+    ]);
+    fake.catalog.listWorkspaces = vi.fn(async () => []);
+    renderProject(fake.catalog);
+
+    const collection = await screen.findByRole('region', {
+      name: `${longName} workspace collection`,
+    });
+    const heading = within(collection).getByRole('heading', {
+      level: 1,
+      name: longName,
+    });
+    const header = heading.closest('header');
+    const breadcrumb = within(collection).getByRole('navigation', {
+      name: 'Breadcrumb',
+    });
+    const breadcrumbList = breadcrumb.querySelector('ol');
+    const breadcrumbItems = breadcrumb.querySelectorAll('li');
+
+    expect(
+      within(collection).getAllByRole('heading', { level: 1 }),
+    ).toHaveLength(1);
+    expect(heading.getAttribute('title')).toBe(longName);
+    expect(heading.classList.contains('min-w-0')).toBe(true);
+    expect(heading.classList.contains('truncate')).toBe(true);
+    expect(header?.classList.contains('min-w-0')).toBe(true);
+    expect(breadcrumb.classList.contains('min-w-0')).toBe(true);
+    expect(breadcrumbList?.classList.contains('min-w-0')).toBe(true);
+    expect(breadcrumbItems[0]?.classList.contains('shrink-0')).toBe(true);
+    expect(breadcrumbItems[1]?.classList.contains('shrink-0')).toBe(true);
+    expect(breadcrumbItems[2]?.classList.contains('min-w-0')).toBe(true);
   });
 
   it('uses the injected always mutation offline, creates Untitled at the exact Project placement, and navigates after canonical success', async () => {

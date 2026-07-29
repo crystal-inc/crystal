@@ -77,6 +77,12 @@ describe('AiHistoryPanel', () => {
     });
     const centeredContent = pageTitle.closest('header')
       ?.nextElementSibling as HTMLElement;
+    const promptSection = within(agentPage)
+      .getByRole('heading', {
+        level: 2,
+        name: 'What can I design for you?',
+      })
+      .closest('section');
 
     expect(history?.style.width).toBe(
       `${RIGHT_PANEL_WIDTH + RIGHT_PANEL_OFFSET}px`,
@@ -84,8 +90,9 @@ describe('AiHistoryPanel', () => {
     expect(main.style.gridColumn).toBe('2');
     expect(main.style.width).toBe('100%');
     expect(centeredContent.classList.contains('flex-1')).toBe(true);
-    expect(centeredContent.classList.contains('items-center')).toBe(true);
-    expect(centeredContent.classList.contains('justify-center')).toBe(true);
+    expect(centeredContent.classList.contains('flex-col')).toBe(true);
+    expect(centeredContent.classList.contains('overflow-y-auto')).toBe(true);
+    expect(promptSection?.classList.contains('my-auto')).toBe(true);
 
     await user.click(screen.getByRole('button', { name: 'Hide AI history' }));
 
@@ -96,7 +103,8 @@ describe('AiHistoryPanel', () => {
     expect(main.style.gridColumn).toBe('2');
     expect(main.style.width).toBe('100%');
     expect(centeredContent.classList.contains('flex-1')).toBe(true);
-    expect(centeredContent.classList.contains('items-center')).toBe(true);
-    expect(centeredContent.classList.contains('justify-center')).toBe(true);
+    expect(centeredContent.classList.contains('flex-col')).toBe(true);
+    expect(centeredContent.classList.contains('overflow-y-auto')).toBe(true);
+    expect(promptSection?.classList.contains('my-auto')).toBe(true);
   });
 });

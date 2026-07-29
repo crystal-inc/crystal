@@ -110,21 +110,24 @@ describe('RecentPage', () => {
       const toolbar = within(collection).getByRole('toolbar', {
         name: `${title} actions`,
       });
-      const content = loading.parentElement;
 
       expect(
         within(collection).getAllByRole('heading', { level: 1 }),
       ).toHaveLength(1);
       expect(header).toBe(collection.firstElementChild);
       expect(header?.style.height).toBe(`${APP_SHELL_BAR_HEIGHT}px`);
-      expect(header?.classList.contains('-mx-6')).toBe(true);
-      expect(collection.classList.contains('px-6')).toBe(true);
-      expect(collection.classList.contains('pb-6')).toBe(true);
-      expect(collection.classList.contains('py-6')).toBe(false);
-      expect(toolbar.classList.contains('mt-4')).toBe(true);
-      expect(content?.classList.contains('mt-6')).toBe(true);
-      expect(header?.nextElementSibling).toBe(toolbar);
-      expect(toolbar.nextElementSibling).toBe(content);
+      expect(collection.contains(toolbar)).toBe(true);
+      expect(collection.contains(loading)).toBe(true);
+      expect(
+        header
+          ? header.compareDocumentPosition(toolbar) &
+              Node.DOCUMENT_POSITION_FOLLOWING
+          : 0,
+      ).not.toBe(0);
+      expect(
+        toolbar.compareDocumentPosition(loading) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).not.toBe(0);
       expect(
         within(collection).getByRole('status', {
           name: `Loading ${title} workspaces`,

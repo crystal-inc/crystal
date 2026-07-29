@@ -9,7 +9,7 @@ export function WorkspacePageHeader({
 }: ComponentPropsWithoutRef<'header'>) {
   return (
     <header
-      className={cn('flex shrink-0 items-center px-6', className)}
+      className={cn('flex min-w-0 shrink-0 items-center px-6', className)}
       style={{ ...style, height: APP_SHELL_BAR_HEIGHT }}
       {...props}
     />
