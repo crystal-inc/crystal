@@ -1,4 +1,9 @@
-import type { TeamId, UserId, WorkspaceQuery } from '@repo/workspace';
+import type {
+  TeamId,
+  UserId,
+  WorkspaceId,
+  WorkspaceQuery,
+} from '@repo/workspace';
 
 export const workspaceCatalogQueryKeys = {
   all: ['workspace-catalog'] as const,
@@ -6,6 +11,13 @@ export const workspaceCatalogQueryKeys = {
     [...workspaceCatalogQueryKeys.all, 'current-team', userId] as const,
   projects: (teamId: TeamId) =>
     [...workspaceCatalogQueryKeys.all, 'projects', teamId] as const,
+  workspaceSummary: (userId: UserId, workspaceId: WorkspaceId | null) =>
+    [
+      ...workspaceCatalogQueryKeys.all,
+      'workspace-summary',
+      userId,
+      workspaceId,
+    ] as const,
   collections: () => [...workspaceCatalogQueryKeys.all, 'collections'] as const,
   collection: (query: WorkspaceQuery) => {
     switch (query.kind) {
