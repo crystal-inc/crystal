@@ -2,7 +2,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const PRODUCT_SRC = new URL('../../../src/', import.meta.url);
+const PRODUCT_SRC = new URL('../../../../src/', import.meta.url);
 const LEGACY_PRODUCTION_PATTERN = new RegExp(
   [
     ['Workspace', 'Picker'].join(''),
