@@ -17,6 +17,7 @@ export function useWorkspaceSummary(workspaceId: string | null) {
       id,
     ),
     queryFn: async () => {
+      if (currentTeam.error) throw currentTeam.error;
       if (!id || !teamId) return null;
       const recent = await catalog.listWorkspaces({
         kind: 'recent',
@@ -26,6 +27,6 @@ export function useWorkspaceSummary(workspaceId: string | null) {
       return recent.find((entry) => entry.id === id) ?? null;
     },
     ...queryOptions,
-    enabled: id !== null && teamId !== null,
+    enabled: id !== null && (teamId !== null || currentTeam.isError),
   });
 }

@@ -203,4 +203,19 @@ describe('useWorkspaceSummary', () => {
     expect(result.current.data).toBeNull();
     expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
   });
+
+  it('surfaces a current-Team lookup failure through the summary query', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    const workspaceId = 'workspace-1' as WorkspaceId;
+    const error = new Error('Unable to read the current Team');
+    vi.mocked(fake.catalog.getCurrentTeam).mockRejectedValue(error);
+    const harness = catalogHarness(contextValue(fake.catalog));
+    const { result } = renderHook(() => useWorkspaceSummary(workspaceId), {
+      wrapper: harness.wrapper,
+    });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.error).toBe(error);
+    expect(fake.catalog.listWorkspaces).not.toHaveBeenCalled();
+  });
 });
