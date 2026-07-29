@@ -4,6 +4,7 @@ import { AppShellLeftPanel } from './components/LeftPanel';
 import { AppShellTopBar } from './components/TopBar';
 import { AppShellMain } from './components/Main';
 import { AppShellWorkSurface } from './components/WorkSurface';
+import { AppShellWorkSurfaceFrame } from './components/WorkSurfaceFrame';
 import { AppShellRightTrack } from './components/RightTrack';
 import { AppShellRightOverlay } from './components/RightOverlay';
 import { AppShellRightControls } from './components/RightControls';
@@ -17,6 +18,7 @@ export const AppShell = {
   TopBar: AppShellTopBar,
   Main: AppShellMain,
   WorkSurface: AppShellWorkSurface,
+  WorkSurfaceFrame: AppShellWorkSurfaceFrame,
   RightTrack: AppShellRightTrack,
   RightOverlay: AppShellRightOverlay,
   RightControls: AppShellRightControls,
