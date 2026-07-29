@@ -3,6 +3,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -12,6 +13,7 @@ import {
   APP_SHELL_STORAGE_KEYS,
   AppShell,
   CANVAS_CORNER_RADIUS,
+  INSPECTOR_OFFSET,
   INSPECTOR_WIDTH,
   SIDEBAR_WIDTH,
   TRAFFIC_LIGHT_RESERVE,
@@ -72,6 +74,8 @@ describe('WorkspaceAppShell', () => {
     expect(rightSurface && getComputedStyle(rightSurface).backgroundColor).toBe(
       'rgb(252, 252, 252)',
     );
+    expect(right.style.gridRow).toBe('2');
+    expect(right.querySelector('[data-tauri-drag-region]')).toBeNull();
 
     expect(shell.matches('[data-work-surface]')).toBe(false);
     expect(left.matches('[data-work-surface]')).toBe(false);
@@ -101,6 +105,8 @@ describe('WorkspaceAppShell', () => {
       `${Number.parseFloat(panel?.style.width ?? '0') + Number.parseFloat(panel?.style.right ?? '0')}px`,
     );
     expect(right.style.gridColumn).toBe('3');
+    expect(right.style.gridRow).toBe('2');
+    expect(panel?.style.top).toBe(`${INSPECTOR_OFFSET}px`);
     expect(content?.style.alignItems).toBe('center');
     expect(content?.style.justifyContent).toBe('center');
   });
@@ -176,6 +182,57 @@ describe('WorkspaceAppShell', () => {
     expect(main.style.gridColumn).toBe('2');
     expect(content?.style.alignItems).toBe('center');
     expect(content?.style.justifyContent).toBe('center');
+  });
+
+  it('resizes workspace navigation within app limits and persists its width', async () => {
+    const user = userEvent.setup();
+    render(<DashboardShell />);
+
+    const left = screen.getByRole('complementary', {
+      name: 'Workspace navigation',
+    });
+    const resizeHandle = within(left).getByRole('separator', {
+      name: 'Resize panel',
+    });
+    resizeHandle.focus();
+
+    await user.keyboard('{Home}');
+    expect(left.style.width).toBe('180px');
+    expect(resizeHandle.getAttribute('aria-valuenow')).toBe('180');
+
+    await user.keyboard('{End}');
+    expect(left.style.width).toBe('400px');
+    expect(resizeHandle.getAttribute('aria-valuenow')).toBe('400');
+    await waitFor(() => {
+      expect(
+        localStorage.getItem(
+          `app-shell:${APP_SHELL_STORAGE_KEYS.workspaceLeftWidth}`,
+        ),
+      ).toBe('400');
+    });
+  });
+
+  it('restores the resized workspace navigation width after collapse', async () => {
+    const user = userEvent.setup();
+    render(<DashboardShell />);
+
+    const left = screen.getByRole('complementary', {
+      name: 'Workspace navigation',
+    });
+    const resizeHandle = within(left).getByRole('separator', {
+      name: 'Resize panel',
+    });
+    resizeHandle.focus();
+    await user.keyboard('{End}');
+
+    await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
+    await user.click(screen.getByRole('button', { name: 'Show sidebar' }));
+
+    expect(
+      screen.getByRole('complementary', {
+        name: 'Workspace navigation',
+      }).style.width,
+    ).toBe('400px');
   });
 
   it('persists dashboard collapse state separately from editor panels', async () => {
