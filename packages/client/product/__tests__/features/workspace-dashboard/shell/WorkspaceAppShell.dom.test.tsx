@@ -157,14 +157,18 @@ describe('WorkspaceAppShell', () => {
     expect(
       screen.queryByRole('complementary', { name: 'AI history' }),
     ).toBeNull();
-    expect(screen.queryByText('Landing page exploration')).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Show AI history' }));
 
+    const history = screen.getByRole('complementary', {
+      name: 'AI history',
+    });
     expect(
-      screen.getByRole('complementary', { name: 'AI history' }),
+      within(history).getByRole('heading', {
+        level: 2,
+        name: 'AI history',
+      }),
     ).toBeTruthy();
-    expect(screen.getByText('Landing page exploration')).toBeTruthy();
   });
 
   it('resizes workspace navigation within app limits and persists its width', async () => {
