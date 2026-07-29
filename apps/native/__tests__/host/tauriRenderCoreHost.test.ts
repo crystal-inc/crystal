@@ -489,3 +489,132 @@ describe('createTauriRenderCoreHost — layer lifecycle', () => {
     expect(invoke).toHaveBeenCalledWith('set_canvas_active', { active: false });
   });
 });
+
+describe('createTauriRenderCoreHost — queue coalescing (native pan/zoom feel)', () => {
+  /**
+   * Queue a slow `apply_deltas` that blocks the FIFO, returning the release
+   * handle plus the recorded `(cmd, args)` log. Every command issued after it
+   * sits in `pendingInvokes` until the release, which is exactly the state a
+   * pan reaches on native: frames are produced faster than the IPC round-trip
+   * drains them.
+   */
+  function withBlockedQueue() {
+    let release!: (value: unknown) => void;
+    const blocked = new Promise((resolve) => {
+      release = resolve;
+    });
+    const calls: Array<[string, unknown]> = [];
+    const invoke = vi.fn<TauriInvoke>((cmd, args) => {
+      calls.push([cmd, args]);
+      return cmd === 'apply_deltas' ? blocked : Promise.resolve(undefined);
+    });
+    const host = make(invoke);
+    const delta = host.applyDeltas(new Uint8Array([1]).buffer);
+    return { host, calls, release, delta };
+  }
+
+  const argsOf = (calls: Array<[string, unknown]>, cmd: string): unknown[] =>
+    calls.filter(([c]) => c === cmd).map(([, a]) => a);
+
+  it('collapses superseded set_viewport pushes into the newest camera', async () => {
+    const { host, calls, release, delta } = withBlockedQueue();
+
+    // Three frames' worth of camera while the queue is blocked. Only the last
+    // one describes where the user actually is — the earlier two are dead
+    // history that would only add round-trips and lag the camera behind.
+    host.setViewport(1, 1, 1, 800, 600, 2);
+    host.setViewport(2, 2, 1, 800, 600, 2);
+    host.setViewport(3, 3, 1, 800, 600, 2);
+
+    release(0);
+    await delta;
+    await flush();
+
+    expect(argsOf(calls, 'set_viewport')).toEqual([
+      { x: 3, y: 3, scale: 1, w: 800, h: 600, dpr: 2 },
+    ]);
+  });
+
+  it('collapses set_chrome and set_background the same way', async () => {
+    const { host, calls, release, delta } = withBlockedQueue();
+
+    host.setChrome(new Uint8Array([1]));
+    host.setChrome(new Uint8Array([2, 2]));
+    host.setBackground(0x111111, 0x222222, 0);
+    host.setBackground(0x333333, 0x444444, 1);
+
+    release(0);
+    await delta;
+    await flush();
+
+    expect(argsOf(calls, 'set_chrome')).toEqual([new Uint8Array([2, 2])]);
+    expect(argsOf(calls, 'set_background')).toEqual([
+      { bgColor: 0x333333, dotColor: 0x444444, pattern: 1 },
+    ]);
+  });
+
+  it('collapses set_modifier PER NODE, never across nodes', async () => {
+    const { host, calls, release, delta } = withBlockedQueue();
+
+    host.setModifier(7, 1, 1);
+    host.setModifier(9, 5, 5);
+    host.setModifier(7, 2, 2); // supersedes node 7 only
+
+    release(0);
+    await delta;
+    await flush();
+
+    // Node 9's overlay must survive — collapsing it into node 7 would drop a
+    // second dragged node's preview entirely.
+    expect(argsOf(calls, 'set_modifier')).toEqual([
+      { id: 7, tx: 2, ty: 2 },
+      { id: 9, tx: 5, ty: 5 },
+    ]);
+  });
+
+  it('never collapses apply_deltas — each incremental carries unique edits', async () => {
+    const { host, calls, release, delta } = withBlockedQueue();
+
+    host.applyDeltas(new Uint8Array([2]).buffer);
+    host.applyDeltas(new Uint8Array([3]).buffer);
+
+    release(0);
+    await delta;
+    await flush();
+    await flush();
+
+    // Three deltas issued, three delivered: dropping one loses those edits
+    // permanently (an incremental is a diff, not a snapshot).
+    expect(argsOf(calls, 'apply_deltas')).toEqual([
+      new Uint8Array([1]),
+      new Uint8Array([2]),
+      new Uint8Array([3]),
+    ]);
+  });
+
+  it('does not collapse a set_modifier across an intervening clean_modifiers', async () => {
+    const { host, calls, release, delta } = withBlockedQueue();
+
+    host.setModifier(7, 1, 1);
+    host.cleanModifiers();
+    host.setModifier(7, 2, 2);
+
+    release(0);
+    await delta;
+    await flush();
+
+    // Collapsing the two set_modifiers into the first slot would reorder them
+    // BEFORE the clean, so the clean would wipe the live overlay and the node
+    // would snap back to its committed position mid-drag.
+    expect(calls.map(([cmd]) => cmd)).toEqual([
+      'apply_deltas',
+      'set_modifier',
+      'clean_modifiers',
+      'set_modifier',
+    ]);
+    expect(argsOf(calls, 'set_modifier')).toEqual([
+      { id: 7, tx: 1, ty: 1 },
+      { id: 7, tx: 2, ty: 2 },
+    ]);
+  });
+});
