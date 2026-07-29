@@ -1,9 +1,14 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Project, ProjectId } from '@repo/workspace';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
-import { createFakeWorkspaceCatalog } from '../../workspace-catalog/fakeCatalog';
+import {
+  createFakeWorkspaceCatalog,
+  fakeTeamId,
+  fakeUserId,
+} from '../../workspace-catalog/fakeCatalog';
 
 const editorScreen = vi.hoisted(() =>
   vi.fn(({ workspaceId }: { workspaceId: string }) => (
@@ -15,9 +20,27 @@ vi.mock('@/features/editor/templates/primary', () => ({
   PrimaryLayout: editorScreen,
 }));
 
-function renderDashboard(path: string) {
+function project(id: string, name: string): Project {
+  return {
+    id: id as ProjectId,
+    teamId: fakeTeamId,
+    name,
+    sortKey: id,
+    createdBy: fakeUserId,
+    updatedBy: fakeUserId,
+    createdAt: 1,
+    updatedAt: 1,
+    trashedAt: null,
+  };
+}
+
+function renderDashboard(
+  path: string,
+  projects: readonly Project[] = [],
+) {
   window.history.replaceState(null, '', path);
   const { catalog } = createFakeWorkspaceCatalog();
+  catalog.listProjects = vi.fn(async () => projects);
   catalog.destroy = vi.fn(async () => undefined);
   const localServices = createLocalProductServices();
 
@@ -69,8 +92,13 @@ describe('AiHistoryPanel', () => {
       expect(pageHeader?.contains(heading)).toBe(false);
       expect(rightControls?.contains(heading)).toBe(false);
       expect(rightControls?.children).toHaveLength(1);
-      expect(history.textContent).toContain('Landing page exploration');
-      expect(history.textContent).toContain('Portfolio layout');
+      expect(
+        await within(history).findByRole('heading', { name: 'Projects' }),
+      ).toBeTruthy();
+      expect(
+        within(history).getByRole('heading', { name: 'Chats' }),
+      ).toBeTruthy();
+      expect(history.textContent).toContain('Continue canvas testing');
     },
   );
 
@@ -78,7 +106,8 @@ describe('AiHistoryPanel', () => {
     const user = userEvent.setup();
     renderDashboard('/');
 
-    await screen.findByRole('heading', { name: 'What can I design for you?' });
+    await screen.findByRole('heading', { name: 'What can I help you with?' });
+    await screen.findByText('No project chats yet');
 
     const history = screen.getByRole('complementary', { name: 'AI history' });
     const pageTitle = screen.getByRole('heading', {
@@ -125,6 +154,40 @@ describe('AiHistoryPanel', () => {
     expect(reopenedResizeHandle.getAttribute('aria-valuenow')).toBe(
       String(resizedWidth),
     );
-    expect(reopenedHistory.textContent).toContain('Landing page exploration');
+    expect(
+      await within(reopenedHistory).findByText('Landing page exploration'),
+    ).toBeTruthy();
+  });
+
+  it('groups static conversations under real catalog projects', async () => {
+    renderDashboard('/', [
+      project('trace-core', 'Trace Core'),
+      project('mobile-kit', 'Mobile Kit'),
+    ]);
+
+    const history = await screen.findByRole('complementary', {
+      name: 'AI history',
+    });
+
+    expect(
+      await within(history).findByRole('heading', { name: 'Trace Core' }),
+    ).toBeTruthy();
+    expect(
+      within(history).getByRole('heading', { name: 'Mobile Kit' }),
+    ).toBeTruthy();
+    expect(history.textContent).toContain('Refactor button tokens');
+    expect(history.textContent).toContain('Audit tab bar spacing');
+    expect(within(history).queryByLabelText(/pull request|branch/i)).toBeNull();
+  });
+
+  it('states when there are no persisted projects without hiding chats', async () => {
+    renderDashboard('/');
+
+    const history = await screen.findByRole('complementary', {
+      name: 'AI history',
+    });
+
+    expect(await within(history).findByText('No project chats yet')).toBeTruthy();
+    expect(history.textContent).toContain('Which fonts are unused?');
   });
 });

@@ -136,9 +136,7 @@ describe('Project collection parity', () => {
         expect(fake.catalog.listWorkspaces).toHaveBeenCalledOnce(),
       );
       const collection = screen.getByRole('region', { name: region });
-      expect(
-        within(collection).getAllByRole('heading', { name: title }),
-      ).toHaveLength(1);
+      expect(within(collection).queryByRole('heading', { level: 1 })).toBeNull();
       const collectionToolbar = within(collection).getByRole('toolbar', {
         name: toolbar,
       });

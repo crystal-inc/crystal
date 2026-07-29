@@ -1,13 +1,9 @@
-const HISTORY_ITEMS = [
-  {
-    title: 'Landing page exploration',
-    detail: 'Today',
-  },
-  {
-    title: 'Portfolio layout',
-    detail: 'Yesterday',
-  },
-] as const;
+import type { TeamId } from '@repo/workspace';
+import {
+  useCurrentTeam,
+  useProjects,
+} from '@/features/workspace-catalog';
+import { AiHistoryList } from './AiHistoryList';
 
 export function AiHistoryPanel() {
   return (
@@ -20,21 +16,47 @@ export function AiHistoryPanel() {
           AI history
         </h2>
       </div>
-      <div className='min-h-0 flex-1 overflow-y-auto p-2'>
-        <ol aria-label='Recent AI activity' className='flex flex-col gap-1'>
-          {HISTORY_ITEMS.map((item) => (
-            <li
-              key={item.title}
-              className='rounded-xl px-3 py-2.5 text-foreground-secondary'
-            >
-              <p className='text-title text-foreground'>{item.title}</p>
-              <p className='mt-1 text-section-label text-foreground-muted'>
-                {item.detail}
-              </p>
-            </li>
-          ))}
-        </ol>
+      <div className='min-h-0 flex-1 overflow-y-auto'>
+        <AiHistoryContent />
       </div>
     </>
+  );
+}
+
+function AiHistoryContent() {
+  const currentTeam = useCurrentTeam();
+
+  if (currentTeam.isPending) {
+    return (
+      <p role='status' className='px-4 py-3 text-section-label text-foreground-muted'>
+        Loading history…
+      </p>
+    );
+  }
+
+  if (currentTeam.isError || !currentTeam.data) {
+    return <AiHistoryList projects={[]} />;
+  }
+
+  return <TeamAiHistory teamId={currentTeam.data.id} />;
+}
+
+function TeamAiHistory({ teamId }: { teamId: TeamId }) {
+  const projects = useProjects(teamId);
+
+  if (projects.isPending) {
+    return (
+      <p role='status' className='px-4 py-3 text-section-label text-foreground-muted'>
+        Loading history…
+      </p>
+    );
+  }
+
+  return (
+    <AiHistoryList
+      projects={(projects.data ?? []).filter(
+        (project) => project.teamId === teamId,
+      )}
+    />
   );
 }

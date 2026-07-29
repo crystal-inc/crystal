@@ -77,8 +77,13 @@ describe('RecentPage', () => {
       expect.stringContaining('Tie second'),
       expect.stringContaining('Oldest draft'),
     ]);
-    expect(fake.catalog.listProjects).not.toHaveBeenCalled();
-    expect(screen.queryByText('Project entity must not render')).toBeNull();
+    expect(
+      within(
+        screen.getByRole('region', {
+          name: 'Recent workspace collection',
+        }),
+      ).queryByText('Project entity must not render'),
+    ).toBeNull();
     expect(
       screen.queryByRole('button', { name: /create workspace/i }),
     ).toBeNull();

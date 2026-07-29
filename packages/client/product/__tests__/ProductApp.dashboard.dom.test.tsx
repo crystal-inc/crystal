@@ -76,7 +76,7 @@ describe('ProductApp dashboard routing', () => {
 
     expect(
       await screen.findByRole('heading', {
-        name: 'What can I design for you?',
+        name: 'What can I help you with?',
       }),
     ).toBeTruthy();
     expect(
