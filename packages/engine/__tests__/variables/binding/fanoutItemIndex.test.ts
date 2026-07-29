@@ -32,7 +32,7 @@ const stroke = (width: number): Stroke => ({
 describe('borderWidth fan-out over unstamped strokes (itemIndex)', () => {
   it('binds EACH of two unstamped strokes distinctly — no dangling entry', () => {
     const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 50 } });
+    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 } });
     node.components.strokes = { strokes: [stroke(1), stroke(3)] };
     graph.addNode(node);
     const id = node.id;

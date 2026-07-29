@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BASE_NODE_TYPE_DEFINITION } from '../../../src/nodes/typeConfig/baseDefinition';
 import { canAcceptChild } from '../../../src/nodes/typeConfig/accessors';
-import { createNode } from '../../../src/nodes/factory';
+import { createTestNode } from '../../../src/testing';
 import { NODE_TYPE_DEFINITIONS } from '../../../src/nodes/typeConfig/nodeDefinitions';
 
 describe('ParentingConfig defaults', () => {
@@ -82,16 +82,16 @@ describe('NODE_TYPE_DEFINITIONS.section', () => {
     expect(NODE_TYPE_DEFINITIONS.section.parenting.scalesDescendants).toBe(false);
   });
   it('canAcceptChild allows section-in-section and rejects section-in-frame', () => {
-    const outerSection = createNode('section');
-    const innerSection = createNode('section');
-    const frame = createNode('frame');
+    const outerSection = createTestNode('section');
+    const innerSection = createTestNode('section');
+    const frame = createTestNode('frame');
     expect(canAcceptChild(outerSection, innerSection)).toBe(true);
     expect(canAcceptChild(frame, innerSection)).toBe(false);
   });
   it('section accepts any non-rootOnly child type', () => {
-    const section = createNode('section');
-    expect(canAcceptChild(section, createNode('rect'))).toBe(true);
-    expect(canAcceptChild(section, createNode('frame'))).toBe(true);
-    expect(canAcceptChild(section, createNode('text'))).toBe(true);
+    const section = createTestNode('section');
+    expect(canAcceptChild(section, createTestNode('rect'))).toBe(true);
+    expect(canAcceptChild(section, createTestNode('frame'))).toBe(true);
+    expect(canAcceptChild(section, createTestNode('text'))).toBe(true);
   });
 });

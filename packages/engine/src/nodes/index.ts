@@ -2,7 +2,6 @@ export * from './types';
 export * from './aliases';
 export * from './radialShape';
 export * from './guards';
-export * from './defaults';
 export * from './presets';
 export * from './typeConfig';
 export { createNode, createImageNode } from './factory';

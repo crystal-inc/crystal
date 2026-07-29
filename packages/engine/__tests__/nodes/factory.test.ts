@@ -1,8 +1,13 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import * as Y from 'yjs';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
-import { createNode, createImageNode } from '../../src/nodes/factory';
+import {
+  createNode,
+  createImageNode,
+  type CreateNodeInit,
+} from '../../src/nodes/factory';
 import type { NodeType } from '../../src/nodes/types';
+import { createTestNode } from '../../src/testing';
 import { setIdGenerator } from '@repo/shared';
 import { hasComponent } from '../../src/nodes/guards';
 import { DEFAULT_TEXT_CREATION_DEFAULTS } from '../../src/nodes/text/textCreationDefaults';
@@ -27,6 +32,14 @@ const ALL_NODE_TYPES = Object.keys({
   section: true,
 } satisfies Record<NodeType, true>) as NodeType[];
 
+const EXPLICIT_TRANSFORM = {
+  x: 0,
+  y: 0,
+  width: 100,
+  height: 100,
+  rotation: 0,
+};
+
 describe('createNode', () => {
   let counter = 0;
   beforeEach(() => {
@@ -34,8 +47,231 @@ describe('createNode', () => {
     setIdGenerator(() => `test_${++counter}`);
   });
 
+  it('rejects a missing transform at the dynamic boundary', () => {
+    expect(() =>
+      createNode('rect', {} as CreateNodeInit),
+    ).toThrow(/complete transform/i);
+  });
+
+  it('rejects required transform fields inherited from the prototype', () => {
+    const inheritedTransform = Object.create(
+      EXPLICIT_TRANSFORM,
+    ) as typeof EXPLICIT_TRANSFORM;
+
+    expect(() =>
+      createNode('rect', { transform: inheritedTransform }),
+    ).toThrow(/complete transform/i);
+  });
+
+  it('rejects non-enumerable required transform fields', () => {
+    const transform = { ...EXPLICIT_TRANSFORM };
+    Object.defineProperty(transform, 'width', {
+      value: transform.width,
+      enumerable: false,
+    });
+
+    expect(() => createNode('rect', { transform })).toThrow(
+      /complete transform/i,
+    );
+  });
+
+  it('reads a changing required transform getter exactly once', () => {
+    let reads = 0;
+    const transform = { ...EXPLICIT_TRANSFORM };
+    Object.defineProperty(transform, 'x', {
+      enumerable: true,
+      get: () => {
+        reads += 1;
+        return reads === 1 ? 12 : Number.NaN;
+      },
+    });
+
+    const node = createNode('rect', { transform });
+
+    expect(reads).toBe(1);
+    expect(node.components.transform.x).toBe(12);
+    expect(Number.isFinite(node.components.transform.x)).toBe(true);
+  });
+
+  it('rejects the first invalid required transform getter value after one read', () => {
+    let reads = 0;
+    const transform = { ...EXPLICIT_TRANSFORM };
+    Object.defineProperty(transform, 'x', {
+      enumerable: true,
+      get: () => {
+        reads += 1;
+        return reads === 1 ? Number.NaN : 12;
+      },
+    });
+
+    expect(() => createNode('rect', { transform })).toThrow(/finite/i);
+    expect(reads).toBe(1);
+  });
+
+  it.each([null, 1, 'true', {}])(
+    'rejects a non-boolean horizontal flip value (%j)',
+    (flipHorizontal) => {
+      expect(() =>
+        createNode('rect', {
+          transform: {
+            ...EXPLICIT_TRANSFORM,
+            flipHorizontal,
+          } as unknown as typeof EXPLICIT_TRANSFORM,
+        }),
+      ).toThrow(/flipHorizontal.*boolean/i);
+    },
+  );
+
+  it('reads a changing horizontal flip getter exactly once', () => {
+    let reads = 0;
+    const transform = { ...EXPLICIT_TRANSFORM };
+    Object.defineProperty(transform, 'flipHorizontal', {
+      enumerable: true,
+      get: () => {
+        reads += 1;
+        return reads === 1 ? true : 'invalid';
+      },
+    });
+
+    const node = createNode('rect', {
+      transform: transform as typeof transform & {
+        flipHorizontal: boolean;
+      },
+    });
+
+    expect(reads).toBe(1);
+    expect(node.components.transform.flipHorizontal).toBe(true);
+  });
+
+  it('rejects the first invalid horizontal flip getter value after one read', () => {
+    let reads = 0;
+    const transform = { ...EXPLICIT_TRANSFORM };
+    Object.defineProperty(transform, 'flipHorizontal', {
+      enumerable: true,
+      get: () => {
+        reads += 1;
+        return reads === 1 ? 'invalid' : true;
+      },
+    });
+
+    expect(() =>
+      createNode('rect', {
+        transform: transform as typeof transform & {
+          flipHorizontal: boolean;
+        },
+      }),
+    ).toThrow(/flipHorizontal.*boolean/i);
+    expect(reads).toBe(1);
+  });
+
+  it.each([
+    ['x', Number.NaN],
+    ['x', Number.POSITIVE_INFINITY],
+    ['y', Number.NEGATIVE_INFINITY],
+    ['width', Number.NaN],
+    ['height', Number.POSITIVE_INFINITY],
+    ['rotation', Number.NEGATIVE_INFINITY],
+  ] as const)('rejects a non-finite %s transform value', (field, value) => {
+    expect(() =>
+      createNode('rect', {
+        transform: { ...EXPLICIT_TRANSFORM, [field]: value },
+      }),
+    ).toThrow(/finite/i);
+  });
+
+  it.each([
+    ['width', -1],
+    ['height', -1],
+  ] as const)('rejects a negative %s transform value', (field, value) => {
+    expect(() =>
+      createNode('rect', {
+        transform: { ...EXPLICIT_TRANSFORM, [field]: value },
+      }),
+    ).toThrow(/non-negative/i);
+  });
+
+  it('allows zero width and height for deliberate draft geometry', () => {
+    const rect = createNode('rect', {
+      transform: { ...EXPLICIT_TRANSFORM, width: 0, height: 0 },
+    });
+    const text = createNode('text', {
+      transform: { ...EXPLICIT_TRANSFORM, width: 0, height: 0 },
+    });
+
+    expect(rect.components.transform).toMatchObject({ width: 0, height: 0 });
+    expect(text.components.transform).toMatchObject({ width: 0, height: 0 });
+  });
+
+  it('preserves an explicit transform while applying fresh defaults', () => {
+    const transform = {
+      x: 12,
+      y: 34,
+      width: 56,
+      height: 78,
+      rotation: 90,
+      flipHorizontal: true,
+    };
+    const node = createNode('rect', {
+      transform,
+      appearance: { opacity: 0.5 },
+    });
+
+    expect(node.components.transform).toEqual(transform);
+    expect(node.components.appearance).toEqual({
+      opacity: 0.5,
+      visible: true,
+      locked: false,
+      blendMode: 'normal',
+    });
+    expect(hasComponent(node, 'fills')).toBe(true);
+    expect(hasComponent(node, 'cornerRadius')).toBe(true);
+  });
+
+  it('copies transform values into canonical own enumerable fields', () => {
+    const source = {
+      x: 12,
+      y: 34,
+      width: 56,
+      height: 78,
+      rotation: 90,
+      flipHorizontal: false,
+      unexpected: 'discard me',
+    };
+    const node = createNode('rect', {
+      transform: source,
+    });
+    const transform = node.components.transform;
+
+    expect(Object.keys(transform)).toEqual([
+      'x',
+      'y',
+      'width',
+      'height',
+      'rotation',
+      'flipHorizontal',
+    ]);
+    expect(
+      Object.keys(transform).every((field) =>
+        Object.prototype.hasOwnProperty.call(transform, field),
+      ),
+    ).toBe(true);
+
+    source.x = 999;
+    source.flipHorizontal = true;
+    source.unexpected = 'mutated';
+
+    expect(transform).toEqual({
+      x: 12,
+      y: 34,
+      width: 56,
+      height: 78,
+      rotation: 90,
+      flipHorizontal: false,
+    });
+  });
+
   it('creates a rect with default components', () => {
-    const node = createNode('rect', { transform: { x: 10, y: 20, width: 50, height: 50 } });
+    const node = createNode('rect', { transform: { x: 10, y: 20, width: 50, height: 50, rotation: 0 } });
     expect(node.id).toBe('test_1');
     expect(node.type).toBe('rect');
     expect(node.components.transform).toEqual({
@@ -51,7 +287,7 @@ describe('createNode', () => {
   });
 
   it('creates a frame with children component', () => {
-    const node = createNode('frame');
+    const node = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(hasComponent(node, 'children')).toBe(true);
     if (hasComponent(node, 'children')) {
       expect(node.components.children.clipContent).toBe(true);
@@ -59,7 +295,7 @@ describe('createNode', () => {
   });
 
   it('creates a text with text component', () => {
-    const node = createNode('text');
+    const node = createNode('text', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(hasComponent(node, 'text')).toBe(true);
     if (hasComponent(node, 'text')) {
       // doc must be a Y.XmlFragment (not just a truthy value)
@@ -77,13 +313,13 @@ describe('createNode', () => {
   });
 
   it('creates a text node with autoResize default', () => {
-    const node = createNode('text', { transform: { x: 0, y: 0, width: 200, height: 24 } });
+    const node = createNode('text', { transform: { x: 0, y: 0, width: 200, height: 24, rotation: 0 } });
     expect(node.components.text).toBeDefined();
     expect(node.components.text!.autoResize).toBe('auto-both');
   });
 
   it('creates a text node with new container fields defaulted from preset', () => {
-    const node = createNode('text');
+    const node = createNode('text', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(node.components.text).toBeDefined();
     const t = node.components.text!;
     expect(t.textTruncation).toBe('none');
@@ -95,7 +331,7 @@ describe('createNode', () => {
   });
 
   it('applies explicit text creation defaults without replacing non-sticky preset fields', () => {
-    const node = createNode('text', undefined, {
+    const node = createNode('text', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }, {
       textCreationDefaults: {
         ...DEFAULT_TEXT_CREATION_DEFAULTS,
         horizontalAlignment: 'right',
@@ -114,7 +350,7 @@ describe('createNode', () => {
   });
 
   it('creates initial plain text with explicit creation defaults', () => {
-    const node = createNode('text', undefined, {
+    const node = createNode('text', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }, {
       textContent: 'Pasted',
       textCreationDefaults: {
         ...DEFAULT_TEXT_CREATION_DEFAULTS,
@@ -144,19 +380,19 @@ describe('createNode', () => {
 
   it('rejects initial text content for non-text nodes', () => {
     expect(() =>
-      createNode('rect', undefined, { textContent: 'invalid' }),
+      createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }, { textContent: 'invalid' }),
     ).toThrow(/only valid for text nodes/);
   });
 
   it('creates a line with points and strokes', () => {
-    const node = createNode('line');
+    const node = createNode('line', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(hasComponent(node, 'points')).toBe(true);
     expect(hasComponent(node, 'strokes')).toBe(true);
     expect(hasComponent(node, 'fills')).toBe(false);
   });
 
   it('creates an arrow with arrowheads', () => {
-    const node = createNode('arrow');
+    const node = createNode('arrow', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(hasComponent(node, 'arrowheads')).toBe(true);
     if (hasComponent(node, 'arrowheads')) {
       expect(node.components.arrowheads.endArrowhead).toBe('arrow');
@@ -164,14 +400,14 @@ describe('createNode', () => {
   });
 
   it('applies transform overrides', () => {
-    const node = createNode('rect', { transform: { x: 100, y: 200 } });
+    const node = createNode('rect', { transform: { x: 100, y: 200 , width: 100, height: 100, rotation: 0} });
     expect(node.components.transform.x).toBe(100);
     expect(node.components.transform.y).toBe(200);
     expect(node.components.transform.width).toBe(100);
   });
 
   it('creates a path with path, strokes, fills, and effects components', () => {
-    const node = createNode('path');
+    const node = createNode('path', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(node.type).toBe('path');
     expect(hasComponent(node, 'path')).toBe(true);
     expect(hasComponent(node, 'strokes')).toBe(true);
@@ -186,6 +422,7 @@ describe('createNode', () => {
 
   it('applies component overrides', () => {
     const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       fills: {
         fills: [
           { paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }, opacity: 1, visible: true },
@@ -195,6 +432,28 @@ describe('createNode', () => {
     if (hasComponent(node, 'fills')) {
       expect(node.components.fills.fills[0]?.paint).toMatchObject({ type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } });
     }
+  });
+});
+
+describe('createTestNode', () => {
+  it('supplies a complete test-only transform', () => {
+    const node = createTestNode('rect');
+
+    expect(node.components.transform).toEqual(EXPLICIT_TRANSFORM);
+  });
+
+  it('merges transform overrides against the complete test-only transform', () => {
+    const node = createTestNode('rect', {
+      transform: { x: 25, height: 40, rotation: 15 },
+    });
+
+    expect(node.components.transform).toEqual({
+      x: 25,
+      y: 0,
+      width: 100,
+      height: 40,
+      rotation: 15,
+    });
   });
 });
 
@@ -274,7 +533,7 @@ describe('node defaults definitions', () => {
       ] as [number, number][],
     };
     const node = createNode('line', {
-      transform: { width: 240, height: 80 },
+      transform: { width: 240, height: 80 , x: 0, y: 0, rotation: 0},
       points,
     });
 
@@ -342,7 +601,7 @@ describe('createImageNode', () => {
 
 describe('createNode("slice")', () => {
   it('creates a slice with only transform + appearance components', () => {
-    const slice = createNode('slice', { transform: { x: 10, y: 20, width: 100, height: 50 } });
+    const slice = createNode('slice', { transform: { x: 10, y: 20, width: 100, height: 50, rotation: 0 } });
     expect(slice.type).toBe('slice');
     expect(slice.name).toBe('Slice');
     expect(slice.components.transform).toEqual({
@@ -359,7 +618,7 @@ describe('createNode("slice")', () => {
   });
 
   it('default parentId is null', () => {
-    const slice = createNode('slice');
+    const slice = createNode('slice', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(slice.parentId).toBeNull();
   });
 });

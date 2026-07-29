@@ -14,7 +14,7 @@ beforeEach(() => {
 
 /** Build a text node whose Y.XmlFragment contains the given text string. */
 function makeTextNodeWithContent(text: string) {
-  const node = createNode('text');
+  const node = createNode('text', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
   // The factory seeds an empty paragraph; overwrite the fragment with real content.
   const ydoc = new Y.Doc();
   const fragment = ydoc.get('text-doc', Y.XmlFragment);
@@ -30,6 +30,7 @@ function makeTextNodeWithContent(text: string) {
 describe('cloneNode — stroke dash', () => {
   it('clones a dashed stroke with an INDEPENDENT dashPattern array', () => {
     const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       strokes: {
         strokes: [
           {
@@ -59,6 +60,7 @@ describe('cloneNode — stroke dash', () => {
 
   it('a stroke with no dashPattern clones as solid', () => {
     const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       strokes: {
         strokes: [
           {
@@ -159,7 +161,7 @@ describe('cloneNode — text component', () => {
 
 describe('cloneNode — non-text components unaffected', () => {
   it('clones a rect node correctly', () => {
-    const rect = createNode('rect');
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     const cloned = cloneNode(rect);
     expect(cloned.type).toBe('rect');
     expect(cloned.components.text).toBeUndefined();
@@ -170,7 +172,7 @@ describe('cloneNode — non-text components unaffected', () => {
 
 describe('cloneNode — valueSources component', () => {
   it('deep-clones a value-source entry incl. its color modifier', () => {
-    const node = createNode('rect');
+    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     node.components.valueSources = {
       sources: {
         'fill:ref-1:paint': {
@@ -195,7 +197,7 @@ describe('cloneNode — valueSources component', () => {
   });
 
   it('mutating the clone modifier does NOT leak into the original', () => {
-    const node = createNode('rect');
+    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     node.components.valueSources = {
       sources: {
         'fill:r:paint': { source: '{a}', modifier: { type: 'alpha', value: '0.5', space: 'srgb' } },
@@ -210,7 +212,7 @@ describe('cloneNode — valueSources component', () => {
   });
 
   it('clones an image-paint fill as an independent value', () => {
-    const node = createNode('rect');
+    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     node.components.fills = {
       fills: [
         {
@@ -229,7 +231,7 @@ describe('cloneNode — valueSources component', () => {
   });
 
   it('deep-clones image-paint crop and adjustments', () => {
-    const node = createNode('rect');
+    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     node.components.fills = {
       fills: [{
         paint: {
@@ -254,7 +256,7 @@ describe('cloneNode — valueSources component', () => {
 
 describe('cloneNode — exportSettings component', () => {
   it('deep-clones the settings array as a distinct array of distinct entries', () => {
-    const node = createNode('rect');
+    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     node.components.exportSettings = {
       settings: [
         { format: 'png', scale: 2, suffix: '@2x' },
@@ -285,14 +287,14 @@ describe('cloneNode — exportSettings component', () => {
   });
 
   it('omits exportSettings when the source has none', () => {
-    const node = createNode('rect');
+    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(cloneNode(node).components.exportSettings).toBeUndefined();
   });
 });
 
 describe('cloneNode — layoutChild component', () => {
   it('clones the per-child auto-layout config (incl. primaryGrow) as a distinct object', () => {
-    const node = createNode('rect');
+    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     node.components.layoutChild = {
       sizingAlongPrimary: 'fill',
       sizingAlongCross: 'fixed',
@@ -315,14 +317,14 @@ describe('cloneNode — layoutChild component', () => {
   });
 
   it('omits layoutChild when the source has none', () => {
-    const node = createNode('rect');
+    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(cloneNode(node).components.layoutChild).toBeUndefined();
   });
 });
 
 describe('cloneNode — gradient transform', () => {
   it('deep-clones a gradient transform tuple (independent array, mutation does not leak)', () => {
-    const node = createNode('rect');
+    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     node.components.fills = {
       fills: [
         {
@@ -358,7 +360,7 @@ describe('cloneNode — gradient transform', () => {
   });
 
   it('an absent transform stays absent through a clone (axis-aligned = identity)', () => {
-    const node = createNode('rect');
+    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     node.components.fills = {
       fills: [
         {
@@ -382,7 +384,7 @@ describe('cloneNode — gradient transform', () => {
 
 describe('cloneNode — image adjustments / crop / tile', () => {
   it('deep-clones the image node adjustments + crop tuple (independent objects)', () => {
-    const node = createNode('image');
+    const node = createNode('image', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     node.components.image = {
       src: 'data:x',
       fit: 'crop',
@@ -414,7 +416,7 @@ describe('cloneNode — image adjustments / crop / tile', () => {
   });
 
   it('a plain image (no adjustments/crop/tile) clones with the fields still absent', () => {
-    const node = createNode('image');
+    const node = createNode('image', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     node.components.image = { src: 'data:x', fit: 'cover' };
     const cloned = cloneNode(node);
     expect(cloned.components.image).toEqual({ src: 'data:x', fit: 'cover' });

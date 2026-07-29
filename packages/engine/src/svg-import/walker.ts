@@ -98,7 +98,7 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
       // auto-fits to its children). Localizing here would freeze the group's
       // bbox before any late-resolved descendant learns its real size.
       const group = createNode('group', {
-        transform: { x: 0, y: 0, width: 0, height: 0 },
+        transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
       });
       (group as { _children?: BaseNode[] })._children = groupChildren;
       return [group];

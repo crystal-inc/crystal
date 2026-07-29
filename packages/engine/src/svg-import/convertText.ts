@@ -131,6 +131,7 @@ export function convertTextElement(
       y: topLeft.y,
       width: estWidth * sx,
       height: fontSize * SVG_TEXT_LINE_HEIGHT_RATIO * sy,
+      rotation: 0,
     },
     text: component,
   });

@@ -4,11 +4,11 @@ import { relocalizeFrame } from '../../src/svg-import/relocalizeFrame';
 import type { BaseNode } from '../../src/nodes/types';
 
 function rect(x: number, y: number, w: number, h: number): BaseNode {
-  return createNode('rect', { transform: { x, y, width: w, height: h } });
+  return createNode('rect', { transform: { x, y, width: w, height: h, rotation: 0 } });
 }
 
 function frame(x: number, y: number, w: number, h: number, children: BaseNode[] = []): BaseNode {
-  const f = createNode('frame', { transform: { x, y, width: w, height: h } });
+  const f = createNode('frame', { transform: { x, y, width: w, height: h, rotation: 0 } });
   (f as { _children?: BaseNode[] })._children = children;
   return f;
 }
