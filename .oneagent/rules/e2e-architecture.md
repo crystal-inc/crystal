@@ -30,15 +30,22 @@ The default selection is `full`. The current public suite tree is:
 full
 └── editor
     └── creation
+        └── smoke
 ```
 
 Select a suite, a spec, or a Mocha test name:
 
 ```sh
+pnpm e2e:web --suite smoke
+pnpm e2e:macos --suite smoke
 pnpm e2e:web --suite creation
-pnpm e2e:web --spec specs/editor/creation/create-shapes.e2e.ts
+pnpm e2e:web --spec specs/editor/creation/create-frame.e2e.ts
 pnpm e2e:web --suite creation --grep "Rectangle"
 ```
+
+`smoke` runs the complete 12-case Frame creation contract. It reduces the
+number of node types, not the behavioral matrix for the selected node type.
+`creation`, `editor`, and `full` run all seven shape and container specs.
 
 `--suite` without a value opens the interactive nested checkbox selector:
 
@@ -170,8 +177,15 @@ Keep product files grouped by domain:
 specs/
 └── editor/
     └── creation/
+        ├── _runShapeCreationScenario.ts
         ├── creation.contracts.ts
-        ├── create-shapes.e2e.ts
+        ├── create-ellipse.e2e.ts
+        ├── create-frame.e2e.ts
+        ├── create-polygon.e2e.ts
+        ├── create-rectangle.e2e.ts
+        ├── create-section.e2e.ts
+        ├── create-slice.e2e.ts
+        ├── create-star.e2e.ts
         └── native-pointer.*.gate.e2e.ts
 ```
 
