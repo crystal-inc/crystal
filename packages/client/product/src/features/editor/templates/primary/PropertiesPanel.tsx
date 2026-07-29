@@ -41,7 +41,7 @@ import {
 
 export function PrimaryPropertiesPanel() {
   // Mirrors `Sidebar`: the panel OWNS its inner card, so the surface around it
-  // (the sidebar's docked `Panel.Root`, the inspector's `FloatingContainer`)
+  // (the docked sidebar and the AppShell-owned right-panel surface)
   // only has to supply the silhouette. `min-h-0` lets the scroll container
   // shrink in the flex column (scrolls instead of clipping).
   return (

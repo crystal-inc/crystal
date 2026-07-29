@@ -18,7 +18,6 @@ describe('Panel.Provider', () => {
         side: 'right',
         offset: 17,
         topOffset: 42,
-        ownGlass: false,
       },
       actions: {
         toggle,
@@ -29,16 +28,16 @@ describe('Panel.Provider', () => {
 
     render(
       <Panel.Provider {...value}>
-        <Panel.Root>
+        <Panel.Docked>
           <Panel.Header title='Properties' />
-        </Panel.Root>
+        </Panel.Docked>
       </Panel.Provider>,
     );
 
     const root = screen.getByRole('complementary');
     expect(root.style.width).toBe('321px');
-    expect(root.style.right).toBe('17px');
-    expect(root.style.top).toBe('42px');
+    expect(root.style.right).toBe('');
+    expect(root.style.top).toBe('');
 
     await user.click(screen.getByRole('button', { name: 'Collapse panel' }));
 

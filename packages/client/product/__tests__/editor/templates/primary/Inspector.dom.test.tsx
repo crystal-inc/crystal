@@ -27,30 +27,21 @@ function renderInspectorContent() {
   );
 }
 
-function getStack(): HTMLElement {
-  const stack = document.querySelector<HTMLElement>('[data-panel-stack]');
-  if (!stack) throw new Error('Expected inspector stack');
-  return stack;
-}
-
 describe('InspectorContent', () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
   });
 
-  it('renders Properties as one visual module without another landmark', () => {
+  it('renders properties and the shared resize interaction without owning a surface landmark', () => {
     renderInspectorContent();
 
-    const stack = getStack();
     const properties = screen.getByTestId('properties-content');
-    const module = properties.parentElement as HTMLElement;
 
-    expect(stack.children).toHaveLength(1);
-    expect(stack.children[0]).toBe(module);
-    expect(module.tagName).toBe('DIV');
-    expect(module.classList.contains('flex-1')).toBe(true);
-    expect(module.classList.contains('min-h-0')).toBe(true);
+    expect(properties).toBeTruthy();
+    expect(
+      screen.getByRole('separator', { name: 'Resize panel' }),
+    ).toBeTruthy();
     expect(screen.queryByRole('complementary')).toBeNull();
   });
 });

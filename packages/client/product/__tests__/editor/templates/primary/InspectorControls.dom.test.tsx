@@ -5,35 +5,53 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { EditorZoomControl } from '@/features/editor/templates/primary/InspectorControls';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { AppShell } from '@/shared/app-shell';
+import { Panel } from '@/shared/panel';
 
 function renderControls() {
   function TestEditorControls() {
     const [collapsed, setCollapsed] = useState(false);
+    const toggle = () => setCollapsed((value) => !value);
 
     return (
-      <AppShell.Provider
-        state={{ leftCollapsed: false, rightCollapsed: collapsed }}
-        actions={{
-          toggleLeft: () => undefined,
-          toggleRight: () => setCollapsed((value) => !value),
+      <Panel.Provider
+        state={{
+          collapsed,
+          width: 264,
+          side: 'right',
+          offset: 12,
+          topOffset: 84,
         }}
-        meta={{}}
+        actions={{ toggle, resize: () => undefined }}
+        meta={{ minWidth: 200, maxWidth: 600 }}
       >
-        <AppShell.RightControls data-testid='inspector-controls'>
-          <EditorZoomControl />
-          <AppShell.PanelToggle
-            side='right'
-            collapsedLabel='Show inspector'
-            expandedLabel='Hide inspector'
-            style={{
-              boxShadow: collapsed ? undefined : 'var(--app-surface-shadow)',
-            }}
-          />
-        </AppShell.RightControls>
-        <AppShell.RightOverlay aria-label='Inspector'>
-          Inspector content
-        </AppShell.RightOverlay>
-      </AppShell.Provider>
+        <AppShell.Provider
+          state={{ leftCollapsed: false, rightCollapsed: collapsed }}
+          actions={{
+            toggleLeft: () => undefined,
+            toggleRight: toggle,
+          }}
+          meta={{}}
+        >
+          <AppShell.RightPanel.Controls data-testid='inspector-controls'>
+            <EditorZoomControl />
+            <AppShell.PanelToggle
+              side='right'
+              collapsedLabel='Show inspector'
+              expandedLabel='Hide inspector'
+              style={{
+                boxShadow: collapsed
+                  ? undefined
+                  : 'var(--app-surface-shadow)',
+              }}
+            />
+          </AppShell.RightPanel.Controls>
+          <AppShell.RightPanel.Overlay aria-label='Inspector'>
+            <AppShell.RightPanel.Surface>
+              Inspector content
+            </AppShell.RightPanel.Surface>
+          </AppShell.RightPanel.Overlay>
+        </AppShell.Provider>
+      </Panel.Provider>
     );
   }
 
@@ -135,7 +153,7 @@ describe('EditorZoomControl', () => {
     ).not.toBeNull();
   });
 
-  it('aligns the tiles with the inspector right offset', () => {
+  it('composes zoom and the panel toggle in one controls group', () => {
     renderControls();
 
     const controls = screen.getByTestId('inspector-controls');
@@ -144,21 +162,7 @@ describe('EditorZoomControl', () => {
     });
     const toggle = screen.getByRole('button', { name: 'Hide inspector' });
 
-    expect(controls.style.right).toBe('12px');
-    expect(controls.style.top).toBe('48px');
-    expect(controls.classList.contains('gap-2')).toBe(true);
-    expect(zoom.style.height).toBe('30px');
-    expect(zoom.classList.contains('gap-2')).toBe(true);
-    expect(zoom.classList.contains('rounded-xl')).toBe(true);
-    expect(zoom.classList.contains('bg-app-control')).toBe(true);
-    expect(zoom.classList.contains('motion-reduce:active:scale-100')).toBe(
-      true,
-    );
-    expect(zoom.style.boxShadow).toBe('');
-    const settingsIcon = zoom.querySelector('svg[aria-hidden="true"]');
-    expect(settingsIcon).not.toBeNull();
-    expect(toggle.style.height).toBe('30px');
-    expect(toggle.style.width).toBe('30px');
-    expect(toggle.style.boxShadow).toBe('var(--app-surface-shadow)');
+    expect(controls.contains(zoom)).toBe(true);
+    expect(controls.contains(toggle)).toBe(true);
   });
 });

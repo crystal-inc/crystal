@@ -1,15 +1,12 @@
 import { createContext, use } from 'react';
 
 export interface PanelContextValue {
-  /** `ownGlass: false` drops the panel's own glass (it renders a plain
-   *  transparent shell) so a shared glass tray can sit behind it instead. */
   state: {
     collapsed: boolean;
     width: number;
     side: 'left' | 'right';
     offset: number;
     topOffset: number;
-    ownGlass: boolean;
   };
   actions: { toggle: () => void; resize: (width: number) => void };
   meta: {

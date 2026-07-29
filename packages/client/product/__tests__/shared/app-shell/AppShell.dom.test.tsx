@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AppShell,
@@ -9,7 +9,7 @@ import {
   type AppShellContextValue,
   useAppShellLeftPanelController,
 } from '@/shared/app-shell';
-import { Panel } from '@/shared/panel';
+import { Panel, usePanelController } from '@/shared/panel';
 import { DEFAULT_WORK_SURFACE_COLOR } from '@/shared/work-surface';
 
 function ShellProvider({
@@ -35,12 +35,20 @@ function ShellProvider({
 }
 
 function StatefulRightPanel() {
-  const [rightCollapsed, setRightCollapsed] = useState(false);
+  const panel = usePanelController({
+    side: 'right',
+    defaultWidth: 312,
+    offset: 6,
+    topOffset: 42,
+  });
   const value: AppShellContextValue = {
-    state: { leftCollapsed: false, rightCollapsed },
+    state: {
+      leftCollapsed: false,
+      rightCollapsed: panel.state.collapsed,
+    },
     actions: {
       toggleLeft: () => undefined,
-      toggleRight: () => setRightCollapsed((collapsed) => !collapsed),
+      toggleRight: panel.actions.toggle,
     },
     meta: {},
   };
@@ -48,8 +56,50 @@ function StatefulRightPanel() {
   return (
     <AppShell.Provider {...value}>
       <AppShell.PanelToggle side='right' />
-      <AppShell.RightTrack width={312}>AI history</AppShell.RightTrack>
+      <Panel.Provider {...panel}>
+        <AppShell.RightPanel.Track>
+          <AppShell.RightPanel.Surface>
+            AI history
+          </AppShell.RightPanel.Surface>
+        </AppShell.RightPanel.Track>
+      </Panel.Provider>
     </AppShell.Provider>
+  );
+}
+
+function TestRightTrack({ children }: { children: ReactNode }) {
+  const panel = usePanelController({
+    side: 'right',
+    defaultWidth: 312,
+    offset: 6,
+    topOffset: 42,
+  });
+  return (
+    <Panel.Provider {...panel}>
+      <AppShell.RightPanel.Track>
+        <AppShell.RightPanel.Surface>
+          {children}
+        </AppShell.RightPanel.Surface>
+      </AppShell.RightPanel.Track>
+    </Panel.Provider>
+  );
+}
+
+function TestRightOverlay({ children }: { children: ReactNode }) {
+  const panel = usePanelController({
+    side: 'right',
+    defaultWidth: 264,
+    offset: 12,
+    topOffset: 84,
+  });
+  return (
+    <Panel.Provider {...panel}>
+      <AppShell.RightPanel.Overlay>
+        <AppShell.RightPanel.Surface>
+          {children}
+        </AppShell.RightPanel.Surface>
+      </AppShell.RightPanel.Overlay>
+    </Panel.Provider>
   );
 }
 
@@ -74,7 +124,7 @@ describe('AppShell geometry', () => {
     const shell = (rightCollapsed: boolean) => (
       <ShellProvider rightCollapsed={rightCollapsed}>
         <AppShell.Main>
-          <AppShell.RightTrack width={312}>AI history</AppShell.RightTrack>
+        <TestRightTrack>AI history</TestRightTrack>
         </AppShell.Main>
       </ShellProvider>
     );
@@ -103,7 +153,7 @@ describe('AppShell geometry', () => {
           </AppShell.TopBar>
           <AppShell.Main>
             <span>Workspace</span>
-            <AppShell.RightTrack>AI history</AppShell.RightTrack>
+            <TestRightTrack>AI history</TestRightTrack>
           </AppShell.Main>
         </AppShell.Frame>
       </ShellProvider>,
@@ -161,8 +211,8 @@ describe('AppShell geometry', () => {
         <AppShell.Frame aria-label='Collapsed shell'>
           <ResizableLeftPanel>Navigation</ResizableLeftPanel>
           <AppShell.Main>Workspace</AppShell.Main>
-          <AppShell.RightTrack>AI history</AppShell.RightTrack>
-          <AppShell.RightOverlay>Inspector</AppShell.RightOverlay>
+          <TestRightTrack>AI history</TestRightTrack>
+          <TestRightOverlay>Inspector</TestRightOverlay>
         </AppShell.Frame>
       </ShellProvider>,
     );
@@ -186,7 +236,7 @@ describe('AppShell geometry', () => {
       <ShellProvider>
         <AppShell.Frame aria-label='Editor shell'>
           <AppShell.Main>Canvas</AppShell.Main>
-          <AppShell.RightOverlay width={264}>Inspector</AppShell.RightOverlay>
+          <TestRightOverlay>Inspector</TestRightOverlay>
         </AppShell.Frame>
       </ShellProvider>,
     );

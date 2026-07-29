@@ -1,13 +1,11 @@
 import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import { Editor } from '@/features/editor/ui/editor';
-import { Panel, usePanelController } from '@/shared/panel';
+import { Panel } from '@/shared/panel';
 import {
   AppShell,
-  RIGHT_PANEL_OFFSET,
-  RIGHT_PANEL_TOP,
-  RIGHT_PANEL_WIDTH,
   WORK_SURFACE_GUTTER,
   useAppShellLeftPanelController,
+  useAppShellRightOverlayPanelController,
 } from '@/shared/app-shell';
 import { Sidebar } from './Sidebar';
 import { PrimaryToolbar } from './Toolbar';
@@ -126,14 +124,7 @@ function PrimaryEditorBody() {
       collapsedKey: EDITOR_STORAGE_KEYS.sidebarCollapsed,
     }),
   });
-  const inspectorPanel = usePanelController({
-    side: 'right',
-    defaultWidth: RIGHT_PANEL_WIDTH,
-    minWidth: 200,
-    maxWidth: 600,
-    offset: RIGHT_PANEL_OFFSET,
-    topOffset: RIGHT_PANEL_TOP,
-    ownGlass: false,
+  const inspectorPanel = useAppShellRightOverlayPanelController({
     persistence: editorPanelPersistence({
       widthKey: EDITOR_STORAGE_KEYS.inspectorWidth,
       collapsedKey: EDITOR_STORAGE_KEYS.inspectorCollapsed,
@@ -181,14 +172,13 @@ function PrimaryEditorBody() {
                   <AppShell.LeftPanel
                     aria-label='Sidebar'
                   >
-                    <Panel.Root
+                    <Panel.Docked
                       as='div'
-                      variant='docked'
                       className='app-shell-titlebar-inset'
                     >
                       <TitlebarDragRegion />
                       <Sidebar />
-                    </Panel.Root>
+                    </Panel.Docked>
                   </AppShell.LeftPanel>
                 </Panel.Provider>
 
@@ -212,17 +202,14 @@ function PrimaryEditorBody() {
             {inspectorComposed && (
               <>
                 <Panel.Provider {...inspectorPanel}>
-                  <AppShell.RightOverlay
-                    aria-label='Inspector'
-                    width={inspectorPanel.state.width}
-                    offset={RIGHT_PANEL_OFFSET}
-                    topOffset={RIGHT_PANEL_TOP}
-                  >
-                    <InspectorContent />
-                  </AppShell.RightOverlay>
+                  <AppShell.RightPanel.Overlay aria-label='Inspector'>
+                    <AppShell.RightPanel.Surface>
+                      <InspectorContent />
+                    </AppShell.RightPanel.Surface>
+                  </AppShell.RightPanel.Overlay>
                 </Panel.Provider>
 
-                <AppShell.RightControls>
+                <AppShell.RightPanel.Controls>
                   <EditorZoomControl />
                   <AppShell.PanelToggle
                     side='right'
@@ -239,7 +226,7 @@ function PrimaryEditorBody() {
                         : 'var(--app-surface-shadow)',
                     }}
                   />
-                </AppShell.RightControls>
+                </AppShell.RightPanel.Controls>
               </>
             )}
 

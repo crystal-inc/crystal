@@ -12,6 +12,10 @@ export const RIGHT_PANEL_OFFSET = 12;
 export const RIGHT_PANEL_MODULE_RADIUS = 10;
 export const WORK_SURFACE_CORNER_RADIUS = 16;
 export const WORK_SURFACE_GUTTER = 6;
+export const RIGHT_TRACK_PANEL_OFFSET = Math.max(
+  0,
+  RIGHT_PANEL_OFFSET - WORK_SURFACE_GUTTER,
+);
 export const CONTROL_HEIGHT = 30;
 
 export const RIGHT_CONTROLS_TOP =

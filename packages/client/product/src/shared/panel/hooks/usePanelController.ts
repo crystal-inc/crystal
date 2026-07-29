@@ -18,7 +18,6 @@ export interface PanelControllerOptions {
   maxWidth?: number;
   offset?: number;
   topOffset?: number;
-  ownGlass?: boolean;
   persistence?: PanelPersistence;
 }
 
@@ -74,7 +73,6 @@ export function usePanelController({
   maxWidth = DEFAULT_MAX_WIDTH,
   offset = DEFAULT_OFFSET,
   topOffset = offset,
-  ownGlass = true,
   persistence,
 }: PanelControllerOptions): PanelContextValue {
   const storage = persistence?.storage;
@@ -94,7 +92,7 @@ export function usePanelController({
 
   return useMemo<PanelContextValue>(
     () => ({
-      state: { ...state, side, offset, topOffset, ownGlass },
+      state: { ...state, side, offset, topOffset },
       actions: {
         toggle: () => {
           const collapsed = !collapsedRef.current;
@@ -116,7 +114,6 @@ export function usePanelController({
       side,
       offset,
       topOffset,
-      ownGlass,
       minWidth,
       maxWidth,
       storage,

@@ -19,7 +19,7 @@ describe('EditorPanelProvider', () => {
         defaultWidth={240}
         widthKey={EDITOR_STORAGE_KEYS.sidebarWidth}
       >
-        <Panel.Root>Sidebar</Panel.Root>
+        <Panel.Docked>Sidebar</Panel.Docked>
       </EditorPanelProvider>,
     );
 
