@@ -6,12 +6,10 @@ import {
   CANVAS_CORNER_RADIUS,
   INSPECTOR_OFFSET,
   INSPECTOR_WIDTH,
-  SIDEBAR_MAX_WIDTH,
-  SIDEBAR_MIN_WIDTH,
-  SIDEBAR_WIDTH,
   TRAFFIC_LIGHT_RESERVE,
   appShellStorage,
   useAppShellContext,
+  useAppShellLeftPanelController,
 } from '@/shared/app-shell';
 import { Panel, usePanelController } from '@/shared/panel';
 import { AiHistoryPanel } from '../ai-history/AiHistoryPanel';
@@ -31,13 +29,7 @@ export function WorkspaceAppShell({
   titlebar,
   children,
 }: WorkspaceAppShellProps) {
-  const leftPanel = usePanelController({
-    side: 'left',
-    defaultWidth: SIDEBAR_WIDTH,
-    minWidth: SIDEBAR_MIN_WIDTH,
-    maxWidth: SIDEBAR_MAX_WIDTH,
-    offset: 0,
-    ownGlass: false,
+  const leftPanel = useAppShellLeftPanelController({
     persistence: {
       ...DASHBOARD_PANEL_PERSISTENCE,
       widthKey: APP_SHELL_STORAGE_KEYS.workspaceLeftWidth,

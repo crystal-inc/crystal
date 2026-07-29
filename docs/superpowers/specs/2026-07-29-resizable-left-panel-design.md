@@ -24,14 +24,15 @@ The width remains available after collapsing and reopening the panel.
 - debounced persistence.
 
 `shared/app-shell` owns how that behavior is composed into the application
-layout. `AppShell.LeftPanel` reads its width from the surrounding
-`Panel.Provider` and includes the shared resize handle by default. Consumers do
-not pass the same width separately or remember to mount a handle.
+layout. `useAppShellLeftPanelController` supplies the shared left-side defaults,
+while `AppShell.LeftPanel` reads its width from the surrounding `Panel.Provider`
+and includes the shared resize handle by default. Consumers do not repeat
+geometry, pass the same width separately, or remember to mount a handle.
 
-Both the editor and workspace dashboard configure their left panel with the
-shared geometry constants. They keep separate persistence keys because the
-panels display different content and a useful width in one surface should not
-silently resize the other.
+Both the editor and workspace dashboard use the same left-panel controller and
+only inject their own persistence adapter. They keep separate persistence keys
+because the panels display different content and a useful width in one surface
+should not silently resize the other.
 
 The editor keeps its existing `CanvasShellFrame`. It measures the visible canvas
 rectangle from the resulting DOM layout and publishes it to the canvas viewport

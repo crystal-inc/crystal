@@ -4,7 +4,7 @@
 
 **Goal:** Make every composed AppShell left panel resizable from 180 px to 400 px while keeping editor canvas compensation editor-local.
 
-**Architecture:** `shared/panel` continues to own resize mechanics and persistence. `AppShell.LeftPanel` becomes the default composition point for the shared handle and derives width from its surrounding `Panel.Provider`; dashboard and editor only configure persistence and shared geometry. `CanvasShellFrame` remains unchanged and observes the editor layout after a sidebar resize.
+**Architecture:** `shared/panel` continues to own resize mechanics and persistence. `useAppShellLeftPanelController` owns the shared left-side geometry, while `AppShell.LeftPanel` composes the default handle and derives width from its surrounding `Panel.Provider`; dashboard and editor inject only their own persistence. `CanvasShellFrame` remains unchanged and observes the editor layout after a sidebar resize.
 
 **Tech Stack:** React 19 compound components, TypeScript, Vitest, Testing Library, local storage adapters, Playwright MCP.
 
@@ -16,14 +16,16 @@
   - Export the shared left-panel minimum and maximum widths.
 - Modify `packages/client/product/src/shared/app-shell/components/LeftPanel.tsx`
   - Read panel width from `Panel.Provider` and mount one default resize handle.
+- Create `packages/client/product/src/shared/app-shell/hooks/useAppShellLeftPanelController.ts`
+  - Configure the single left-side controller default used by every AppShell.
+- Modify `packages/client/product/src/shared/app-shell/index.ts`
+  - Export the shared left-panel controller.
 - Modify `packages/client/product/src/shared/app-shell/storage/keys.ts`
   - Add the dashboard left-width persistence key.
 - Modify `packages/client/product/src/features/workspace-dashboard/shell/WorkspaceAppShell.tsx`
   - Enable the shared range and persist dashboard width.
 - Modify `packages/client/product/src/features/editor/templates/primary/Layout.tsx`
   - Use the shared range and remove duplicated left-panel wiring.
-- Modify `packages/client/product/src/features/editor/templates/primary/shell/metrics.ts`
-  - Re-export the shared left-panel limits through the editor compatibility seam.
 - Modify `packages/client/product/__tests__/shared/app-shell/AppShell.dom.test.tsx`
   - Cover the shared left-panel composition contract.
 - Modify `packages/client/product/__tests__/features/workspace-dashboard/shell/WorkspaceAppShell.dom.test.tsx`
@@ -37,6 +39,8 @@
 - Modify: `packages/client/product/__tests__/shared/app-shell/AppShell.dom.test.tsx`
 - Modify: `packages/client/product/src/shared/app-shell/metrics.ts`
 - Modify: `packages/client/product/src/shared/app-shell/components/LeftPanel.tsx`
+- Create: `packages/client/product/src/shared/app-shell/hooks/useAppShellLeftPanelController.ts`
+- Modify: `packages/client/product/src/shared/app-shell/index.ts`
 
 - [ ] **Step 1: Write the failing AppShell test**
 
@@ -44,14 +48,7 @@ Add a test-only controller composition using real shared code:
 
 ```tsx
 function ResizableLeftPanel({ children }: { children: ReactNode }) {
-  const panel = usePanelController({
-    side: 'left',
-    defaultWidth: SIDEBAR_WIDTH,
-    minWidth: SIDEBAR_MIN_WIDTH,
-    maxWidth: SIDEBAR_MAX_WIDTH,
-    offset: 0,
-    ownGlass: false,
-  });
+  const panel = useAppShellLeftPanelController();
 
   return (
     <Panel.Provider {...panel}>
@@ -110,6 +107,10 @@ The expanded body is equivalent to:
   </>
 )}
 ```
+
+Add `useAppShellLeftPanelController({ persistence? })`, which delegates to
+`usePanelController` with side `left`, default 240 px, limits 180–400 px,
+offset zero, and an opaque docked surface. Export it from the AppShell barrel.
 
 - [ ] **Step 4: Run the focused test and verify GREEN**
 
@@ -177,13 +178,13 @@ workspaceLeftWidth: 'workspace:left:width',
 Configure the dashboard left controller with:
 
 ```ts
-minWidth: SIDEBAR_MIN_WIDTH,
-maxWidth: SIDEBAR_MAX_WIDTH,
-persistence: {
-  ...DASHBOARD_PANEL_PERSISTENCE,
-  widthKey: APP_SHELL_STORAGE_KEYS.workspaceLeftWidth,
-  collapsedKey: APP_SHELL_STORAGE_KEYS.workspaceLeftCollapsed,
-},
+const leftPanel = useAppShellLeftPanelController({
+  persistence: {
+    ...DASHBOARD_PANEL_PERSISTENCE,
+    widthKey: APP_SHELL_STORAGE_KEYS.workspaceLeftWidth,
+    collapsedKey: APP_SHELL_STORAGE_KEYS.workspaceLeftCollapsed,
+  },
+});
 ```
 
 Remove the redundant `width={leftPanel.state.width}` prop from
@@ -217,7 +218,6 @@ git commit -m "feat(product): resize dashboard navigation"
 **Files:**
 - Modify: `packages/client/product/__tests__/editor/templates/primary/EditorAppShell.dom.test.tsx`
 - Modify: `packages/client/product/src/features/editor/templates/primary/Layout.tsx`
-- Modify: `packages/client/product/src/features/editor/templates/primary/shell/metrics.ts`
 
 - [ ] **Step 1: Write the failing editor integration test**
 
@@ -253,9 +253,8 @@ Expected: FAIL because the editor still uses 200–600 px and its explicit
 
 In `Layout.tsx`:
 
-- import `SIDEBAR_MIN_WIDTH` and `SIDEBAR_MAX_WIDTH`;
-- re-export both constants from the editor shell metrics compatibility module;
-- configure `sidebarPanel` with 180–400 px;
+- replace the editor-local left controller configuration with
+  `useAppShellLeftPanelController({ persistence })`;
 - remove `width={sidebarPanel.state.width}` from `AppShell.LeftPanel`;
 - remove the explicit left `Panel.ResizeHandle`;
 - leave inspector limits and handle unchanged;
@@ -278,7 +277,6 @@ Expected: both files PASS, including existing visible-rect tests.
 
 ```bash
 git add packages/client/product/src/features/editor/templates/primary/Layout.tsx \
-  packages/client/product/src/features/editor/templates/primary/shell/metrics.ts \
   packages/client/product/__tests__/editor/templates/primary/EditorAppShell.dom.test.tsx
 git commit -m "refactor(product): share editor sidebar resize"
 ```

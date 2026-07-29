@@ -5,14 +5,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AppShell,
   APP_SHELL_STORAGE_KEYS,
-  SIDEBAR_MAX_WIDTH,
-  SIDEBAR_MIN_WIDTH,
-  SIDEBAR_WIDTH,
   TITLEBAR_HEIGHT,
   appShellStorage,
   type AppShellContextValue,
+  useAppShellLeftPanelController,
 } from '@/shared/app-shell';
-import { Panel, usePanelController } from '@/shared/panel';
+import { Panel } from '@/shared/panel';
 import { DEFAULT_WORK_SURFACE_COLOR } from '@/shared/work-surface';
 
 function ShellProvider({
@@ -57,14 +55,7 @@ function StatefulRightPanel() {
 }
 
 function ResizableLeftPanel({ children }: { children: ReactNode }) {
-  const panel = usePanelController({
-    side: 'left',
-    defaultWidth: SIDEBAR_WIDTH,
-    minWidth: SIDEBAR_MIN_WIDTH,
-    maxWidth: SIDEBAR_MAX_WIDTH,
-    offset: 0,
-    ownGlass: false,
-  });
+  const panel = useAppShellLeftPanelController();
 
   return (
     <Panel.Provider {...panel}>
