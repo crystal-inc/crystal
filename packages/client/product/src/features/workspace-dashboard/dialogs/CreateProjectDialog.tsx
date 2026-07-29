@@ -31,12 +31,17 @@ export function CreateProjectDialog({
     if (createMutation.isPending) return;
     createMutation.mutate(name, { onSuccess: onCreated });
   };
+  const handleClose = () => {
+    if (createMutation.isPending) return;
+    onClose();
+  };
+
   return (
     <Dialog
       open
-      onClose={onClose}
+      onClose={handleClose}
       ariaLabel='Create project'
-      closeOnOutsideClick
+      closeOnOutsideClick={!createMutation.isPending}
       glass={false}
       className='w-[440px] max-w-[calc(100vw-2rem)] p-0'
     >
@@ -47,7 +52,7 @@ export function CreateProjectDialog({
           </h2>
           <button
             type='button'
-            onClick={onClose}
+            onClick={handleClose}
             disabled={createMutation.isPending}
             aria-label='Close'
             className='rounded-md p-1 text-foreground-muted transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-40'
@@ -91,7 +96,7 @@ export function CreateProjectDialog({
           <Button
             type='button'
             variant='ghost'
-            onClick={onClose}
+            onClick={handleClose}
             disabled={createMutation.isPending}
           >
             Cancel

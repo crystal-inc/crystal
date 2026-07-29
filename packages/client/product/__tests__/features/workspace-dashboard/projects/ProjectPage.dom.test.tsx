@@ -6,6 +6,7 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { onlineManager } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   Project,
@@ -105,6 +106,14 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+function goOffline() {
+  onlineManager.setOnline(false);
+  Object.defineProperty(navigator, 'onLine', {
+    configurable: true,
+    value: false,
+  });
+}
+
 function renderProject(catalog: WorkspaceCatalog, id = projectId) {
   window.history.replaceState(null, '', `/projects/${id}`);
   catalog.destroy = vi.fn(async () => undefined);
@@ -132,11 +141,17 @@ async function uploadFig(container: HTMLElement, name = 'Launch.fig') {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  onlineManager.setOnline(true);
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
 afterEach(() => {
   cleanup();
+  onlineManager.setOnline(true);
+  Object.defineProperty(navigator, 'onLine', {
+    configurable: true,
+    value: true,
+  });
   window.history.replaceState(null, '', '/');
   vi.restoreAllMocks();
 });
@@ -187,13 +202,14 @@ describe('Project page', () => {
     expect(fake.catalog.listWorkspaces).toHaveBeenCalledOnce();
   });
 
-  it('creates Untitled at the exact Project placement and navigates only after canonical success', async () => {
+  it('uses the injected always mutation offline, creates Untitled at the exact Project placement, and navigates after canonical success', async () => {
     const user = userEvent.setup();
     const fake = createFakeWorkspaceCatalog();
     fake.catalog.listProjects = vi.fn(async () => [project()]);
     fake.catalog.createWorkspace = vi.fn(async (input) =>
       createdWorkspace('canonical-workspace', input.location),
     );
+    goOffline();
     renderProject(fake.catalog);
 
     await user.click(
@@ -353,7 +369,7 @@ describe('Project page', () => {
   });
 
   it.each([
-    ['unknown', []],
+    ['unknown', [project({ id: 'different-project' as ProjectId })]],
     ['trashed', [project({ trashedAt: 99 })]],
     [
       'other-team-result',

@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -218,6 +219,70 @@ describe('Projects page', () => {
     );
     await waitFor(() =>
       expect(window.location.pathname).toBe('/projects/offline-project'),
+    );
+  });
+
+  it('keeps a pending creation mounted through Escape and navigates after canonical success', async () => {
+    const user = userEvent.setup();
+    const fake = createFakeWorkspaceCatalog();
+    const pendingProject = deferred<Project>();
+    fake.catalog.createProject = vi.fn(() => pendingProject.promise);
+    renderProjects(fake.catalog);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Create Project' }),
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Create project' });
+    await user.type(
+      within(dialog).getByRole('textbox', { name: 'Project name' }),
+      'Escape proof',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+    await waitFor(() =>
+      expect(fake.catalog.createProject).toHaveBeenCalledOnce(),
+    );
+
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+
+    expect(screen.getByRole('dialog', { name: 'Create project' })).toBe(dialog);
+    await act(async () => {
+      pendingProject.resolve(project('escape-project', 'Escape proof'));
+      await pendingProject.promise;
+    });
+    await waitFor(() =>
+      expect(window.location.pathname).toBe('/projects/escape-project'),
+    );
+  });
+
+  it('keeps a pending creation mounted through an outside pointer-down and navigates after canonical success', async () => {
+    const user = userEvent.setup();
+    const fake = createFakeWorkspaceCatalog();
+    const pendingProject = deferred<Project>();
+    fake.catalog.createProject = vi.fn(() => pendingProject.promise);
+    renderProjects(fake.catalog);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Create Project' }),
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Create project' });
+    await user.type(
+      within(dialog).getByRole('textbox', { name: 'Project name' }),
+      'Outside proof',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+    await waitFor(() =>
+      expect(fake.catalog.createProject).toHaveBeenCalledOnce(),
+    );
+
+    fireEvent.pointerDown(dialog);
+
+    expect(screen.getByRole('dialog', { name: 'Create project' })).toBe(dialog);
+    await act(async () => {
+      pendingProject.resolve(project('outside-project', 'Outside proof'));
+      await pendingProject.promise;
+    });
+    await waitFor(() =>
+      expect(window.location.pathname).toBe('/projects/outside-project'),
     );
   });
 
