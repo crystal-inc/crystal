@@ -55,31 +55,6 @@ export function AppShellWorkSurfaceFrame({
       )}
       style={{ ...style, pointerEvents: 'none' }}
     >
-      <div
-        ref={surfaceRef}
-        data-work-surface-frame-surface=''
-        className={cn(
-          'absolute flex min-h-0 min-w-0 overflow-hidden pointer-events-none',
-          surfaceClassName,
-        )}
-        style={{
-          position: 'absolute',
-          display: 'flex',
-          top: 0,
-          left: leftInset,
-          right: WORK_SURFACE_GUTTER,
-          bottom: WORK_SURFACE_GUTTER,
-          minWidth: 0,
-          minHeight: 0,
-          overflow: 'hidden',
-          borderRadius: WORK_SURFACE_CORNER_RADIUS,
-          boxShadow: 'var(--app-surface-shadow)',
-          pointerEvents: 'none',
-        }}
-      >
-        {children}
-      </div>
-
       {leftInset > 0 ? (
         <div
           aria-hidden='true'
@@ -159,6 +134,31 @@ export function AppShellWorkSurfaceFrame({
           backgroundImage: inverseCornerGradient('top left'),
         }}
       />
+
+      <div
+        ref={surfaceRef}
+        data-work-surface-frame-surface=''
+        className={cn(
+          'absolute flex min-h-0 min-w-0 overflow-hidden pointer-events-none',
+          surfaceClassName,
+        )}
+        style={{
+          position: 'absolute',
+          display: 'flex',
+          top: 0,
+          left: leftInset,
+          right: WORK_SURFACE_GUTTER,
+          bottom: WORK_SURFACE_GUTTER,
+          minWidth: 0,
+          minHeight: 0,
+          overflow: 'hidden',
+          borderRadius: WORK_SURFACE_CORNER_RADIUS,
+          boxShadow: 'var(--app-surface-shadow)',
+          pointerEvents: 'none',
+        }}
+      >
+        {children}
+      </div>
     </div>
   );
 }

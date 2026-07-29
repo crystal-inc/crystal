@@ -74,6 +74,26 @@ describe('AppShell.WorkSurfaceFrame', () => {
     expect(surface.style.backgroundColor).toBe('');
   });
 
+  it('paints the shadow-bearing surface after every decoration in local stacking order', () => {
+    const { container } = render(
+      <AppShell.WorkSurfaceFrame leftInset={WORK_SURFACE_GUTTER} />,
+    );
+    const { root, surface } = getFrameParts(container);
+    const positionedLayers = Array.from(root.children).filter(
+      (child): child is HTMLElement =>
+        child instanceof HTMLElement && child.style.position === 'absolute',
+    );
+    const decorations = Array.from(
+      root.querySelectorAll<HTMLElement>('[data-work-surface-decoration]'),
+    );
+
+    expect(positionedLayers).toEqual([...decorations, surface]);
+    for (const decoration of decorations) {
+      expect(decoration.style.zIndex).toBe('');
+    }
+    expect(surface.style.zIndex).toBe('');
+  });
+
   it('is a min-zero flex host that lets AppShell.WorkSurface fill it', () => {
     const { container } = render(
       <AppShell.WorkSurfaceFrame leftInset={WORK_SURFACE_GUTTER}>
