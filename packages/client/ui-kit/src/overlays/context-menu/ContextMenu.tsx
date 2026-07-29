@@ -304,7 +304,17 @@ function Trigger({
 // Content — the root menu panel (portalled, positioned at the cursor point).
 // ---------------------------------------------------------------------------
 
-function Content({ children }: { children: ReactNode }): JSX.Element | null {
+function Content({
+  children,
+  initialFocus = -1,
+}: {
+  children: ReactNode;
+  /**
+   * `-1` preserves native right-click focus. A keyboard-triggered action
+   * surface can opt into its first item with `0`.
+   */
+  initialFocus?: number;
+}): JSX.Element | null {
   const level = useMenuLevel();
   const tree = useFloatingTree();
 
@@ -312,7 +322,11 @@ function Content({ children }: { children: ReactNode }): JSX.Element | null {
 
   return (
     <FloatingPortal>
-      <FloatingFocusManager context={level.floatingContext} modal={false} initialFocus={-1}>
+      <FloatingFocusManager
+        context={level.floatingContext}
+        modal={false}
+        initialFocus={initialFocus}
+      >
         <div
           ref={level.floatingRefs.setFloating}
           data-context-menu-content
@@ -352,6 +366,8 @@ function Item({ children, onSelect, destructive, disabled }: ItemProps): JSX.Ele
   const label = typeof children === 'string' ? children : undefined;
   const { ref, index } = useListItem({ label: disabled ? null : label });
   const isActive = level.activeIndex === index;
+  const isInitialItem =
+    !disabled && level.activeIndex === null && index === 0;
 
   return (
     <button
@@ -369,7 +385,7 @@ function Item({ children, onSelect, destructive, disabled }: ItemProps): JSX.Ele
             : 'text-foreground hover:bg-foreground/8 focus:bg-foreground/8 cursor-default',
         isActive && !disabled && 'bg-foreground/8',
       )}
-      tabIndex={isActive ? 0 : -1}
+      tabIndex={isActive || isInitialItem ? 0 : -1}
       {...level.getItemProps({
         onClick: () => {
           if (disabled) return;

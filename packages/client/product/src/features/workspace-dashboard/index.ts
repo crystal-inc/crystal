@@ -1,5 +1,9 @@
 export { AgentPage } from './agent/AgentPage';
 export { AiHistoryPanel } from './ai-history/AiHistoryPanel';
+export {
+  WorkspaceActionsMenu,
+  type WorkspaceActionSurface,
+} from './actions/WorkspaceActionsMenu';
 export { CollectionEmpty } from './collections/CollectionEmpty';
 export { CollectionError } from './collections/CollectionError';
 export { CollectionLoading } from './collections/CollectionLoading';

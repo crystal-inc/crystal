@@ -152,7 +152,14 @@ describe('Project collection parity', () => {
           .getAllByRole('link')
           .map((link) => link.getAttribute('href')),
       ).toEqual(['/editor/first', '/editor/second']);
-      expect(within(workspaceGrid).queryByRole('button')).toBeNull();
+      expect(
+        within(workspaceGrid)
+          .getAllByRole('button')
+          .map((button) => button.getAttribute('aria-label')),
+      ).toEqual([
+        'Actions for First workspace',
+        'Actions for Second workspace',
+      ]);
 
       expect(
         within(collectionToolbar)

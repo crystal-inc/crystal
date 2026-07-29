@@ -66,6 +66,33 @@ describe('ContextMenu — root menu', () => {
     expect(screen.queryByText('Width')).toBeNull();
     expect(screen.queryByText('Height')).toBeNull();
   });
+
+  it('can focus its first item for a keyboard-triggered action surface and restores trigger focus', async () => {
+    const user = userEvent.setup();
+    render(
+      <ContextMenu>
+        <ContextMenu.Trigger>
+          <button type='button'>Actions</button>
+        </ContextMenu.Trigger>
+        <ContextMenu.Content initialFocus={0}>
+          <ContextMenu.Item onSelect={() => {}}>Rename</ContextMenu.Item>
+          <ContextMenu.Item onSelect={() => {}}>Move</ContextMenu.Item>
+        </ContextMenu.Content>
+      </ContextMenu>,
+    );
+
+    const trigger = screen.getByRole('button', { name: 'Actions' });
+    trigger.focus();
+    fireEvent.contextMenu(trigger);
+
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('menuitem', { name: 'Rename' }),
+      ),
+    );
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
 });
 
 describe('ContextMenu — submenu open', () => {
