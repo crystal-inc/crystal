@@ -10,6 +10,7 @@ export { useDraftWorkspaces } from './queries/useDraftWorkspaces';
 export { useProjects } from './queries/useProjects';
 export { useRecentWorkspaces } from './queries/useRecentWorkspaces';
 export { useWorkspaceCollection } from './queries/useWorkspaceCollection';
+export { useWorkspaceSummary } from './queries/useWorkspaceSummary';
 export { useWorkspaceMutations } from './mutations/useWorkspaceMutations';
 export {
   createProject,

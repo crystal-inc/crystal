@@ -1,9 +1,9 @@
 import { useCallback } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import type { WorkspaceId } from '@repo/workspace';
 import {
   useWorkspaceCatalog,
-  workspaceCatalogQueryKeys,
+  useWorkspaceSummary,
 } from '@/features/workspace-catalog';
 
 /**
@@ -18,29 +18,9 @@ export function useWorkspaceName(workspaceId: string | null): {
   name: string;
   rename: (next: string) => void;
 } {
-  const { catalog, identity, queryOptions, mutationOptions } =
-    useWorkspaceCatalog();
+  const { catalog, identity, mutationOptions } = useWorkspaceCatalog();
   const id = workspaceId as WorkspaceId | null;
-  const workspace = useQuery({
-    queryKey: [
-      ...workspaceCatalogQueryKeys.all,
-      'editor-workspace-name',
-      identity.userId,
-      id,
-    ],
-    queryFn: async () => {
-      if (!id) return null;
-      const team = await catalog.getCurrentTeam();
-      const recent = await catalog.listWorkspaces({
-        kind: 'recent',
-        teamId: team.id,
-        userId: identity.userId,
-      });
-      return recent.find((entry) => entry.id === id) ?? null;
-    },
-    enabled: id !== null,
-    ...queryOptions,
-  });
+  const workspace = useWorkspaceSummary(workspaceId);
   const renameWorkspace = useMutation({
     mutationFn: async (next: string) => {
       if (!id) return;

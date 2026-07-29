@@ -9,7 +9,7 @@ import {
   createFakeWorkspaceCatalog,
   fakeTeamId,
   fakeUserId,
-} from './fakeCatalog';
+} from '../../../workspace-catalog/fakeCatalog';
 import type { WorkspaceId, WorkspaceSummary } from '@repo/workspace';
 
 const queryClients = new Set<QueryClient>();
@@ -105,5 +105,16 @@ describe('useWorkspaceName', () => {
     );
     expect(result.current.name).toBe('Untitled');
     expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
+  });
+
+  it('keeps a null editor route as an inert Untitled fallback', () => {
+    const fake = createFakeWorkspaceCatalog();
+    const { result } = renderHook(() => useWorkspaceName(null), {
+      wrapper: wrapperFor(fake.catalog),
+    });
+
+    expect(result.current.name).toBe('Untitled');
+    expect(fake.catalog.getCurrentTeam).not.toHaveBeenCalled();
+    expect(fake.catalog.listWorkspaces).not.toHaveBeenCalled();
   });
 });
