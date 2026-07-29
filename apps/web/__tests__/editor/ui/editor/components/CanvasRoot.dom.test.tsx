@@ -15,6 +15,7 @@ vi.mock('@/features/editor/ui/editor/hooks/useImageDragDetection', () => ({
 
 describe('EditorCanvasRoot', () => {
   afterEach(() => {
+    localStorage.clear();
     vi.unstubAllEnvs();
     vi.resetModules();
   });
@@ -32,5 +33,28 @@ describe('EditorCanvasRoot', () => {
     const diagnostic = await screen.findByLabelText('Canvas renderer: Loading');
     expect(document.querySelector('[data-canvas-accessibility-root]')).not.toBeNull();
     expect(diagnostic.closest('[data-canvas-accessibility-root]')).toBeNull();
+  });
+
+  it('paints the local canvas preference before the renderer attaches its canvas', async () => {
+    vi.stubEnv('VITE_E2E', 'false');
+    const { useCanvasPreferencesStore } = await import(
+      '@/features/editor/core/stores/canvasPreferences'
+    );
+    useCanvasPreferencesStore
+      .getState()
+      .setBackground({ pattern: 'plain', color: '#112233' });
+    const { EditorCanvasRoot } = await import(
+      '@/features/editor/ui/editor/components/CanvasRoot'
+    );
+
+    render(
+      <EditorCanvasRoot>
+        <div data-canvas-probe='' />
+      </EditorCanvasRoot>,
+    );
+
+    const root = document.querySelector('[data-canvas-probe]')?.parentElement;
+    expect(root?.querySelector('canvas')).toBeNull();
+    expect(root?.style.backgroundColor).toBe('rgb(17, 34, 51)');
   });
 });

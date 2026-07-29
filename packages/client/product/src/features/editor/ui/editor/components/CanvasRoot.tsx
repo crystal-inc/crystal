@@ -1,4 +1,5 @@
 import { lazy, Suspense, useRef, useMemo, type ReactNode } from 'react';
+import { useCanvasPreferences } from '@/features/editor/core/hooks/useCanvasPreferences';
 import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngine';
 import { CanvasContext, type CanvasContextValue } from '../canvas/CanvasContext';
 import { useImageDragDetection } from '../hooks/useImageDragDetection';
@@ -20,6 +21,7 @@ const E2EResetControls = import.meta.env.VITE_E2E === 'true'
 export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const { isDraggingImage, handlers } = useImageDragDetection();
+  const { background } = useCanvasPreferences();
   // Inter is registered with both harfbuzzjs and `document.fonts` upstream in
   // `bootstrapBundledFonts` — by the time this component mounts the
   // render-core can paint Inter and the PM contenteditable can resolve the
@@ -50,6 +52,7 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
       <div
         ref={containerRef}
         className="absolute inset-0"
+        style={{ backgroundColor: background.color }}
         onDragEnter={handlers.onDragEnter}
         onDragLeave={handlers.onDragLeave}
         onDrop={handlers.onDrop}
