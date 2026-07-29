@@ -9,14 +9,17 @@ import {
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WorkspaceAppShell } from '@/features/workspace-dashboard';
+import { WorkspacePageHeader } from '@/features/workspace-dashboard/shell/WorkspacePageHeader';
 import {
+  APP_SHELL_BAR_HEIGHT,
   APP_SHELL_STORAGE_KEYS,
   AppShell,
-  WORK_SURFACE_CORNER_RADIUS,
+  RIGHT_CONTROLS_TOP,
   RIGHT_PANEL_OFFSET,
   RIGHT_PANEL_WIDTH,
   SIDEBAR_WIDTH,
   TRAFFIC_LIGHT_RESERVE,
+  WORK_SURFACE_GUTTER,
 } from '@/shared/app-shell';
 
 afterEach(() => {
@@ -39,40 +42,72 @@ function DashboardShell() {
         </AppShell.TopBar>
       }
     >
-      <h1>Agent</h1>
+      <section
+        aria-labelledby='agent-page-title'
+        className='flex h-full min-h-0 w-full flex-col'
+      >
+        <WorkspacePageHeader>
+          <h1 id='agent-page-title'>Agent</h1>
+        </WorkspacePageHeader>
+        <div className='min-h-0 flex-1 overflow-y-auto'>Agent content</div>
+      </section>
     </WorkspaceAppShell>
   );
 }
 
 describe('WorkspaceAppShell', () => {
-  it('composes one shared-color work surface in Main and behind AI history', () => {
-    render(<DashboardShell />);
+  it('fills Main with one shared frame whose interactive work surface owns the light theme', () => {
+    const { container } = render(<DashboardShell />);
 
     const shell = screen.getByRole('region', { name: 'Workspace dashboard' });
     const main = screen.getByRole('main');
-    const mainSurface =
-      main.querySelector<HTMLElement>('[data-work-surface]');
+    const frames = main.querySelectorAll<HTMLElement>(
+      '[data-work-surface-frame]',
+    );
+    const frame = frames[0];
+    const innerSurface = frame?.querySelector<HTMLElement>(
+      ':scope > [data-work-surface-frame-surface]',
+    );
+    const mainSurface = innerSurface?.querySelector<HTMLElement>(
+      ':scope > [data-work-surface]',
+    );
     const left = screen.getByRole('complementary', {
       name: 'Workspace navigation',
     });
     const right = screen.getByRole('complementary', { name: 'AI history' });
-    const rightSurface =
-      right.querySelector<HTMLElement>('[data-work-surface]');
+    const rightSurface = right.querySelector<HTMLElement>(
+      '[data-work-surface]',
+    );
 
+    expect(frames).toHaveLength(1);
+    expect(frame?.parentElement).toBe(main);
+    expect(frame?.classList.contains('flex-1')).toBe(true);
+    expect(innerSurface?.parentElement).toBe(frame);
+    expect(mainSurface?.parentElement).toBe(innerSurface);
     expect(mainSurface).not.toBeNull();
-    expect(mainSurface?.parentElement).toBe(main);
     expect(mainSurface && getComputedStyle(mainSurface).backgroundColor).toBe(
       'rgb(252, 252, 252)',
     );
-    expect(mainSurface?.style.borderTopLeftRadius).toBe(
-      `${WORK_SURFACE_CORNER_RADIUS}px`,
+    expect(mainSurface?.style.colorScheme).toBe('light');
+    expect(mainSurface?.classList.contains('flex-1')).toBe(true);
+    expect(mainSurface?.classList.contains('w-full')).toBe(true);
+    expect(mainSurface?.classList.contains('pointer-events-auto')).toBe(true);
+    expect(mainSurface && getComputedStyle(mainSurface).pointerEvents).toBe(
+      'auto',
     );
-    expect(mainSurface?.classList.contains('overflow-hidden')).toBe(true);
+    expect(mainSurface?.style.borderRadius).toBe('');
+    expect(mainSurface?.style.boxShadow).toBe('');
+    expect(innerSurface?.style.right).toBe(`${WORK_SURFACE_GUTTER}px`);
+    expect(innerSurface?.style.bottom).toBe(`${WORK_SURFACE_GUTTER}px`);
+    expect(innerSurface?.style.boxShadow).toBe('var(--app-surface-shadow)');
 
     expect(rightSurface).not.toBeNull();
     expect(rightSurface?.parentElement).toBe(right);
     expect(rightSurface && getComputedStyle(rightSurface).backgroundColor).toBe(
       'rgb(252, 252, 252)',
+    );
+    expect(rightSurface?.style.backgroundColor).toBe(
+      mainSurface?.style.backgroundColor,
     );
     expect(right.style.gridRow).toBe('2');
     expect(right.querySelector('[data-tauri-drag-region]')).toBeNull();
@@ -80,25 +115,57 @@ describe('WorkspaceAppShell', () => {
     expect(shell.matches('[data-work-surface]')).toBe(false);
     expect(left.matches('[data-work-surface]')).toBe(false);
     expect(right.matches('[data-work-surface]')).toBe(false);
+    expect(
+      container.querySelectorAll('[data-work-surface-frame]'),
+    ).toHaveLength(1);
   });
 
-  it('centers dashboard content in the Main track while both panels consume width', () => {
+  it('aligns the two shell bars, history toggle, and floating panel to shared metrics', () => {
     render(<DashboardShell />);
 
     const shell = screen.getByRole('region', { name: 'Workspace dashboard' });
     const left = screen.getByRole('complementary', {
       name: 'Workspace navigation',
     });
+    const titlebar = screen.getByRole('banner', {
+      name: 'Workspace titlebar',
+    });
     const main = screen.getByRole('main');
-    const content = screen.getByRole('heading', {
+    const pageTitle = screen.getByRole('heading', {
+      level: 1,
       name: 'Agent',
-    }).parentElement;
+    });
+    const pageHeader = pageTitle.closest('header');
     const right = screen.getByRole('complementary', { name: 'AI history' });
+    const historyToggle = screen.getByRole('button', {
+      name: 'Hide AI history',
+    });
+    const rightControls = historyToggle.parentElement;
+    const historyHeading = screen.getByRole('heading', {
+      level: 2,
+      name: 'AI history',
+    });
 
     expect(shell.style.gridTemplateColumns).toBe('auto minmax(0, 1fr) auto');
+    expect(shell.style.gridTemplateRows).toBe(
+      `${APP_SHELL_BAR_HEIGHT}px minmax(0, 1fr)`,
+    );
     expect(left.style.width).toBe(`${SIDEBAR_WIDTH}px`);
     expect(left.style.gridColumn).toBe('1');
+    expect(titlebar.style.height).toBe(`${APP_SHELL_BAR_HEIGHT}px`);
     expect(main.style.gridColumn).toBe('2');
+    expect(pageHeader?.style.height).toBe(`${APP_SHELL_BAR_HEIGHT}px`);
+    expect(pageHeader?.parentElement?.parentElement).toBe(
+      main.querySelector('[data-work-surface]'),
+    );
+
+    expect(rightControls?.style.top).toBe(`${RIGHT_CONTROLS_TOP}px`);
+    expect(rightControls?.style.right).toBe(`${RIGHT_PANEL_OFFSET}px`);
+    expect(rightControls?.children).toHaveLength(1);
+    expect(rightControls?.firstElementChild).toBe(historyToggle);
+    expect(rightControls?.contains(historyHeading)).toBe(false);
+    expect(pageHeader?.contains(historyHeading)).toBe(false);
+
     const panel = within(right).getByRole('separator').parentElement;
     expect(panel?.style.width).toBe(`${RIGHT_PANEL_WIDTH}px`);
     expect(right.style.width).toBe(
@@ -106,9 +173,14 @@ describe('WorkspaceAppShell', () => {
     );
     expect(right.style.gridColumn).toBe('3');
     expect(right.style.gridRow).toBe('2');
-    expect(panel?.style.top).toBe(`${RIGHT_PANEL_OFFSET}px`);
-    expect(content?.style.alignItems).toBe('center');
-    expect(content?.style.justifyContent).toBe('center');
+    expect(panel?.style.position).toBe('absolute');
+    expect(panel?.style.top).toBe(`${APP_SHELL_BAR_HEIGHT}px`);
+    expect(panel?.style.right).toBe(`${RIGHT_PANEL_OFFSET}px`);
+    expect(panel?.style.bottom).toBe(`${RIGHT_PANEL_OFFSET}px`);
+    expect(
+      APP_SHELL_BAR_HEIGHT + Number.parseFloat(panel?.style.top ?? '0'),
+    ).toBe(APP_SHELL_BAR_HEIGHT * 2);
+    expect(panel?.contains(historyHeading)).toBe(true);
   });
 
   it('keeps the complete floating history footprint inside its resized track', () => {
@@ -147,27 +219,49 @@ describe('WorkspaceAppShell', () => {
     expect(right.style.width).toBe('284px');
   });
 
-  it('changes the available Main width without changing its centered content contract', async () => {
+  it('adds only the shared left gutter when navigation collapses', async () => {
     const user = userEvent.setup();
     const { container } = render(<DashboardShell />);
+
+    const main = screen.getByRole('main');
+    const frame = main.querySelector<HTMLElement>('[data-work-surface-frame]');
+    const innerSurface = main.querySelector<HTMLElement>(
+      '[data-work-surface-frame-surface]',
+    );
+
+    expect(innerSurface?.style.left).toBe('0px');
+    expect(
+      frame?.querySelector('[data-work-surface-decoration="gutter-left"]'),
+    ).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
 
     const collapsedLeft = container.querySelector<HTMLElement>(
       'aside[aria-label="Workspace navigation"]',
     );
-    const main = screen.getByRole('main');
-    const content = screen.getByRole('heading', {
-      name: 'Agent',
-    }).parentElement;
     expect(collapsedLeft?.style.width).toBe('0px');
     expect(main.style.gridColumn).toBe('2');
-    expect(content?.style.alignItems).toBe('center');
-    expect(content?.style.justifyContent).toBe('center');
+    expect(innerSurface?.style.left).toBe(`${WORK_SURFACE_GUTTER}px`);
+    expect(
+      frame?.querySelector<HTMLElement>(
+        '[data-work-surface-decoration="gutter-left"]',
+      )?.style.width,
+    ).toBe(`${WORK_SURFACE_GUTTER}px`);
     expect(
       screen.getByRole('button', { name: 'Show sidebar' }).parentElement?.style
         .left,
     ).toBe(`${TRAFFIC_LIGHT_RESERVE}px`);
+  });
+
+  it('keeps the page header and history toggle mounted when history collapses', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<DashboardShell />);
+    const pageHeader = screen
+      .getByRole('heading', {
+        level: 1,
+        name: 'Agent',
+      })
+      .closest('header');
 
     await user.click(screen.getByRole('button', { name: 'Hide AI history' }));
 
@@ -178,10 +272,16 @@ describe('WorkspaceAppShell', () => {
     expect(
       screen.getByRole('button', { name: 'Show AI history' }),
     ).toBeTruthy();
+    expect(
+      screen
+        .getByRole('heading', { level: 1, name: 'Agent' })
+        .closest('header'),
+    ).toBe(pageHeader);
+    expect(
+      screen.queryByRole('complementary', { name: 'AI history' }),
+    ).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'AI history' })).toBeNull();
     expect(screen.queryByText('Landing page exploration')).toBeNull();
-    expect(main.style.gridColumn).toBe('2');
-    expect(content?.style.alignItems).toBe('center');
-    expect(content?.style.justifyContent).toBe('center');
   });
 
   it('resizes workspace navigation within app limits and persists its width', async () => {

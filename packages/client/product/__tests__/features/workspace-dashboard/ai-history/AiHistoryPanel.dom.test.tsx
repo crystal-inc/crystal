@@ -3,7 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
-import { RIGHT_PANEL_OFFSET, RIGHT_PANEL_WIDTH } from '@/shared/app-shell';
+import {
+  APP_SHELL_BAR_HEIGHT,
+  RIGHT_CONTROLS_TOP,
+  RIGHT_PANEL_OFFSET,
+  RIGHT_PANEL_WIDTH,
+} from '@/shared/app-shell';
 import { createFakeWorkspaceCatalog } from '../../workspace-catalog/fakeCatalog';
 
 const editorScreen = vi.hoisted(() =>
@@ -53,14 +58,29 @@ describe('AiHistoryPanel', () => {
       const history = await screen.findByRole('complementary', {
         name: 'AI history',
       });
+      const heading = screen.getByRole('heading', {
+        level: 2,
+        name: 'AI history',
+      });
+      const floatingPanel =
+        within(history).getByRole('separator').parentElement;
+      const pageHeader = screen
+        .getByRole('heading', { level: 1 })
+        .closest('header');
+      const rightControls = screen.getByRole('button', {
+        name: 'Hide AI history',
+      }).parentElement;
 
-      expect(screen.getByRole('heading', { name: 'AI history' })).toBeTruthy();
+      expect(floatingPanel?.contains(heading)).toBe(true);
+      expect(pageHeader?.contains(heading)).toBe(false);
+      expect(rightControls?.contains(heading)).toBe(false);
+      expect(rightControls?.children).toHaveLength(1);
       expect(history.textContent).toContain('Landing page exploration');
       expect(history.textContent).toContain('Portfolio layout');
     },
   );
 
-  it('keeps its toggle available and Agent centered in the expanded Main after collapse', async () => {
+  it('preserves the page header, toggle, panel geometry, and width across collapse', async () => {
     const user = userEvent.setup();
     const { container } = renderDashboard('/');
 
@@ -83,10 +103,19 @@ describe('AiHistoryPanel', () => {
         name: 'What can I design for you?',
       })
       .closest('section');
+    const pageHeader = pageTitle.closest('header');
+    const resizeHandle = within(history as HTMLElement).getByRole('separator', {
+      name: 'Resize panel',
+    });
+    resizeHandle.focus();
+    await user.keyboard('{ArrowLeft}');
+    const panel = resizeHandle.parentElement as HTMLElement;
 
     expect(history?.style.width).toBe(
-      `${RIGHT_PANEL_WIDTH + RIGHT_PANEL_OFFSET}px`,
+      `${RIGHT_PANEL_WIDTH + 8 + RIGHT_PANEL_OFFSET}px`,
     );
+    expect(panel.style.width).toBe(`${RIGHT_PANEL_WIDTH + 8}px`);
+    expect(panel.style.top).toBe(`${APP_SHELL_BAR_HEIGHT}px`);
     expect(main.style.gridColumn).toBe('2');
     expect(main.style.width).toBe('100%');
     expect(centeredContent.classList.contains('flex-1')).toBe(true);
@@ -100,11 +129,39 @@ describe('AiHistoryPanel', () => {
     expect(
       screen.getByRole('button', { name: 'Show AI history' }),
     ).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Show AI history' }).parentElement
+        ?.style.top,
+    ).toBe(`${RIGHT_CONTROLS_TOP}px`);
+    expect(screen.getByRole('heading', { level: 1, name: 'Agent' })).toBe(
+      pageTitle,
+    );
+    expect(pageTitle.closest('header')).toBe(pageHeader);
+    expect(
+      screen.queryByRole('complementary', { name: 'AI history' }),
+    ).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'AI history' })).toBeNull();
+    expect(screen.queryByText('Landing page exploration')).toBeNull();
     expect(main.style.gridColumn).toBe('2');
     expect(main.style.width).toBe('100%');
     expect(centeredContent.classList.contains('flex-1')).toBe(true);
     expect(centeredContent.classList.contains('flex-col')).toBe(true);
     expect(centeredContent.classList.contains('overflow-y-auto')).toBe(true);
     expect(promptSection?.classList.contains('my-auto')).toBe(true);
+
+    await user.click(screen.getByRole('button', { name: 'Show AI history' }));
+
+    const reopenedHistory = screen.getByRole('complementary', {
+      name: 'AI history',
+    });
+    const reopenedPanel = within(reopenedHistory).getByRole('separator', {
+      name: 'Resize panel',
+    }).parentElement as HTMLElement;
+    expect(reopenedPanel.style.width).toBe(`${RIGHT_PANEL_WIDTH + 8}px`);
+    expect(reopenedPanel.style.top).toBe(`${APP_SHELL_BAR_HEIGHT}px`);
+    expect(reopenedPanel.style.right).toBe(`${RIGHT_PANEL_OFFSET}px`);
+    expect(reopenedHistory.style.width).toBe(
+      `${RIGHT_PANEL_WIDTH + 8 + RIGHT_PANEL_OFFSET}px`,
+    );
   });
 });

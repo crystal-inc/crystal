@@ -97,7 +97,7 @@ describe('ProductApp dashboard routing', () => {
     );
   });
 
-  it('covers every expanded titlebar track with a native drag region', async () => {
+  it('keeps native dragging in first-bar chrome and out of the work-surface track', async () => {
     renderProduct('/');
 
     const left = await screen.findByRole('complementary', {
@@ -110,6 +110,6 @@ describe('ProductApp dashboard routing', () => {
 
     expect(left.querySelector('[data-tauri-drag-region]')).not.toBeNull();
     expect(titlebar.querySelector('[data-tauri-drag-region]')).not.toBeNull();
-    expect(right.querySelector('[data-tauri-drag-region]')).not.toBeNull();
+    expect(right.querySelector('[data-tauri-drag-region]')).toBeNull();
   });
 });
