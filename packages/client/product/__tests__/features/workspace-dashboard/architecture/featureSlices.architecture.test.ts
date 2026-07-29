@@ -169,6 +169,15 @@ function topLevelSegment(path: string): string {
   return path.split(/[\\/]/, 1)[0] ?? '';
 }
 
+function isDashboardRootEntrypoint(path: string): boolean {
+  const target = resolve(path);
+  return (
+    target === resolve(DASHBOARD_SRC) ||
+    target === resolve(DASHBOARD_SRC, 'index') ||
+    target === resolve(DASHBOARD_SRC, 'index.ts')
+  );
+}
+
 function dashboardDependencyGraph(
   sources: readonly DashboardSource[],
 ): DashboardDependencyGraph {
@@ -196,28 +205,26 @@ function dashboardDependencyGraph(
     }
 
     for (const specifier of importSpecifiers(source, sourceFile)) {
-      let toSliceName: string | undefined;
+      let target: string;
 
       if (specifier === aliasRoot) {
+        target = DASHBOARD_SRC;
+      } else if (specifier.startsWith(`${aliasRoot}/`)) {
+        target = resolve(DASHBOARD_SRC, specifier.slice(aliasRoot.length + 1));
+      } else if (specifier.startsWith('.')) {
+        target = resolve(dirname(sourceFile), specifier);
+      } else {
+        continue;
+      }
+
+      if (isDashboardRootEntrypoint(target)) {
         internalRootBarrelImports.push({ sourceFile, specifier });
         continue;
       }
 
-      if (specifier.startsWith(`${aliasRoot}/`)) {
-        toSliceName = topLevelSegment(specifier.slice(aliasRoot.length + 1));
-      } else if (specifier.startsWith('.')) {
-        const target = resolve(dirname(sourceFile), specifier);
-        if (resolve(target) === resolve(DASHBOARD_SRC)) {
-          internalRootBarrelImports.push({ sourceFile, specifier });
-          continue;
-        }
-
-        const targetPath = pathWithinDashboard(target);
-        if (targetPath === undefined) continue;
-        toSliceName = topLevelSegment(targetPath);
-      } else {
-        continue;
-      }
+      const targetPath = pathWithinDashboard(target);
+      if (targetPath === undefined) continue;
+      const toSliceName = topLevelSegment(targetPath);
 
       if (!isDashboardSlice(toSliceName)) {
         throw new Error(
@@ -459,6 +466,67 @@ describe('dashboard dependency graph helpers', () => {
 
     expect(() => assertAllowedDependencies(graph.edges)).toThrowError(
       /workspace-actions\/AliasReverseFixture\.ts.*workspace-actions -> workspace-collection/,
+    );
+  });
+
+  it('normalizes traversal in aliased cross-route dependencies with provenance', () => {
+    const sourceFile = join(DASHBOARD_SRC, 'recent', 'TraversalFixture.ts');
+    const graph = dashboardDependencyGraph([
+      {
+        sourceFile,
+        source:
+          "import '@/features/workspace-dashboard/recent/../drafts/DraftsPage';",
+      },
+    ]);
+
+    expect(() => assertAllowedDependencies(graph.edges)).toThrowError(
+      /recent\/TraversalFixture\.ts.*recent -> drafts/,
+    );
+  });
+
+  it('normalizes traversal aliases to the dashboard root barrel', () => {
+    const sourceFile = join(DASHBOARD_SRC, 'recent', 'TraversalRootFixture.ts');
+    const graph = dashboardDependencyGraph([
+      {
+        sourceFile,
+        source:
+          "import type { WorkspaceActionSurface } from '@/features/workspace-dashboard/recent/../index';",
+      },
+    ]);
+
+    expect(() =>
+      assertNoInternalRootBarrelImports(graph.internalRootBarrelImports),
+    ).toThrowError(
+      /recent\/TraversalRootFixture\.ts.*workspace-dashboard\/recent\/\.\.\/index/,
+    );
+  });
+
+  it('treats normalized aliases that escape the dashboard as external', () => {
+    const sourceFile = join(DASHBOARD_SRC, 'recent', 'ExternalTraversalFixture.ts');
+    const graph = dashboardDependencyGraph([
+      {
+        sourceFile,
+        source:
+          "import '@/features/workspace-dashboard/unknown/../../workspace-catalog';",
+      },
+    ]);
+
+    expect(graph).toEqual({ edges: [], internalRootBarrelImports: [] });
+  });
+
+  it('rejects normalized aliases that remain in an unknown internal segment', () => {
+    const sourceFile = join(DASHBOARD_SRC, 'recent', 'UnknownTraversalFixture.ts');
+
+    expect(() =>
+      dashboardDependencyGraph([
+        {
+          sourceFile,
+          source:
+            "import '@/features/workspace-dashboard/recent/../unknown/Page';",
+        },
+      ]),
+    ).toThrowError(
+      /Unknown dashboard dependency "unknown" in recent\/UnknownTraversalFixture\.ts/,
     );
   });
 
