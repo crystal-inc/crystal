@@ -8,6 +8,8 @@ import { AppShell } from '@/shared/app-shell';
 const navigation = vi.hoisted(() => ({
   route: { screen: 'agent' } as Route,
   navigate: vi.fn(),
+  back: vi.fn(),
+  forward: vi.fn(),
 }));
 const toggleLeft = vi.hoisted(() => vi.fn());
 const currentTeam = vi.hoisted(() => ({
@@ -23,8 +25,8 @@ vi.mock('@/navigation/RouterProvider', () => ({
   useNavigation: () => ({
     route: navigation.route,
     navigate: navigation.navigate,
-    back: vi.fn(),
-    forward: vi.fn(),
+    back: navigation.back,
+    forward: navigation.forward,
   }),
 }));
 
@@ -58,22 +60,32 @@ afterEach(() => {
 });
 
 describe('WorkspaceSidebar', () => {
-  it('renders real dashboard links and navigates with typed routes', async () => {
+  it('renders the personal and Team navigation in product order', async () => {
     const user = userEvent.setup();
     renderSidebar({ screen: 'agent' });
 
-    expect(
-      screen.getByRole('link', { name: 'Agent' }).getAttribute('href'),
-    ).toBe('/');
+    expect(screen.getByText('Default', { selector: 'span' })).toBeTruthy();
     expect(
       screen.getByRole('link', { name: 'Recent' }).getAttribute('href'),
     ).toBe('/recent');
+    expect(
+      screen.getByRole('link', { name: 'Agent' }).getAttribute('href'),
+    ).toBe('/');
     expect(
       screen.getByRole('link', { name: 'Drafts' }).getAttribute('href'),
     ).toBe('/drafts');
     expect(
       screen.getByRole('link', { name: 'Projects' }).getAttribute('href'),
     ).toBe('/projects');
+    expect(screen.getByText('Plugins').closest('a')).toBeNull();
+    expect(screen.getByText('Plugins').closest('[aria-disabled="true"]')).toBeTruthy();
+    expect(screen.getByText('Sources').closest('a')).toBeNull();
+    expect(screen.getByText('Sources').closest('[aria-disabled="true"]')).toBeTruthy();
+
+    const navigationLabels = screen
+      .getAllByRole('link')
+      .map((link) => link.textContent);
+    expect(navigationLabels).toEqual(['Recent', 'Agent', 'Drafts', 'Projects']);
 
     await user.click(screen.getByRole('link', { name: 'Recent' }));
 
@@ -151,5 +163,16 @@ describe('WorkspaceSidebar', () => {
     await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
 
     expect(toggleLeft).toHaveBeenCalledOnce();
+  });
+
+  it('uses the shared history navigation controls', async () => {
+    const user = userEvent.setup();
+    renderSidebar({ screen: 'agent' });
+
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(screen.getByRole('button', { name: 'Forward' }));
+
+    expect(navigation.back).toHaveBeenCalledOnce();
+    expect(navigation.forward).toHaveBeenCalledOnce();
   });
 });
