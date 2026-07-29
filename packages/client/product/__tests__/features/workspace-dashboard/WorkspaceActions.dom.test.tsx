@@ -281,8 +281,10 @@ describe('workspace collection actions', () => {
     const renameItem = within(menu).getByRole('menuitem', {
       name: 'Rename',
     });
-    expect(renameItem.tabIndex).toBe(0);
-    await waitFor(() => expect(document.activeElement).toBe(renameItem));
+    await waitFor(() => {
+      expect(document.activeElement).toBe(renameItem);
+      expect(renameItem.tabIndex).toBe(0);
+    });
     await user.keyboard('{Enter}');
     const renameDialog = await screen.findByRole('dialog', {
       name: 'Rename workspace',
@@ -332,9 +334,12 @@ describe('workspace collection actions', () => {
     await user.clear(input);
     await user.type(input, '   ');
     await user.click(screen.getByRole('button', { name: 'Rename' }));
-    expect((await screen.findByRole('alert')).textContent).toContain(
+    const validationAlert = await screen.findByRole('alert');
+    expect(validationAlert.textContent).toContain(
       'Workspace name is required.',
     );
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toBe(validationAlert.id);
     expect(state.catalog.renameWorkspace).not.toHaveBeenCalled();
 
     await user.clear(input);
@@ -366,6 +371,40 @@ describe('workspace collection actions', () => {
       screen.queryByRole('dialog', { name: 'Rename workspace' }),
     ).toBeNull();
     expect(window.location.pathname).toBe('/drafts');
+  });
+
+  it('associates a failed rename mutation with the invalid input and does not retry it', async () => {
+    const user = userEvent.setup();
+    const state = createStatefulCatalog({
+      workspaces: [
+        workspace('failed-rename', 'Original name', {
+          kind: 'draft',
+          teamId: fakeTeamId,
+          ownerId: fakeUserId,
+        }),
+      ],
+    });
+    state.catalog.renameWorkspace = vi.fn(async () => {
+      throw new Error('Nope');
+    });
+    renderRoute('/drafts', state.catalog);
+
+    await openOverflow('Original name');
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    const input = await screen.findByRole('textbox', {
+      name: 'Workspace name',
+    });
+    await user.clear(input);
+    await user.type(input, 'Changed name');
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+
+    const mutationAlert = await screen.findByRole('alert');
+    expect(mutationAlert.textContent).toContain(
+      "Couldn't rename workspace. Try again.",
+    );
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toBe(mutationAlert.id);
+    expect(state.catalog.renameWorkspace).toHaveBeenCalledOnce();
   });
 
   it('keeps a rename dialog mounted and non-dismissible until its mutation settles', async () => {
@@ -430,7 +469,9 @@ describe('workspace collection actions', () => {
 
     await openOverflow('Slow move');
     await user.click(screen.getByRole('menuitem', { name: 'Move…' }));
-    await user.click(await screen.findByRole('radio', { name: 'Launch' }));
+    await user.click(
+      await screen.findByRole('radio', { name: 'Launch, Project' }),
+    );
     await user.click(screen.getByRole('button', { name: 'Move' }));
 
     const dialog = screen.getByRole('dialog', { name: 'Move workspace' });
@@ -470,13 +511,29 @@ describe('workspace collection actions', () => {
     const dialog = await screen.findByRole('dialog', {
       name: 'Move workspace',
     });
-    expect(within(dialog).getByRole('radio', { name: 'Drafts' })).toBeTruthy();
-    expect(within(dialog).getByRole('radio', { name: 'Archive' })).toBeTruthy();
-    expect(within(dialog).queryByRole('radio', { name: 'Launch' })).toBeNull();
-    expect(within(dialog).queryByRole('radio', { name: 'Trashed' })).toBeNull();
-    expect(within(dialog).queryByRole('radio', { name: 'Foreign' })).toBeNull();
+    expect(
+      within(dialog).getByRole('radio', {
+        name: 'Drafts, Personal space',
+      }),
+    ).toBeTruthy();
+    expect(
+      within(dialog).getByRole('radio', { name: 'Archive, Project' }),
+    ).toBeTruthy();
+    expect(
+      within(dialog).queryByRole('radio', { name: 'Launch, Project' }),
+    ).toBeNull();
+    expect(
+      within(dialog).queryByRole('radio', { name: /Trashed/ }),
+    ).toBeNull();
+    expect(
+      within(dialog).queryByRole('radio', { name: /Foreign/ }),
+    ).toBeNull();
 
-    await user.click(within(dialog).getByRole('radio', { name: 'Drafts' }));
+    await user.click(
+      within(dialog).getByRole('radio', {
+        name: 'Drafts, Personal space',
+      }),
+    );
     await user.click(within(dialog).getByRole('button', { name: 'Move' }));
 
     await waitFor(() =>
@@ -534,6 +591,73 @@ describe('workspace collection actions', () => {
     ).toBe(true);
   });
 
+  it('distinguishes personal Drafts from same-named Projects and moves by exact Project ID when names collide', async () => {
+    const user = userEvent.setup();
+    const sharedAlphaId = 'shared-alpha-project' as ProjectId;
+    const sharedBetaId = 'shared-beta-project' as ProjectId;
+    const draftsProjectId = 'drafts-project' as ProjectId;
+    const state = createStatefulCatalog({
+      projects: [
+        project(launchId, 'Launch'),
+        project(sharedAlphaId, 'Shared'),
+        project(sharedBetaId, 'Shared'),
+        project(draftsProjectId, 'Drafts'),
+      ],
+      workspaces: [
+        workspace('ambiguous-workspace', 'Ambiguous workspace', {
+          kind: 'project',
+          teamId: fakeTeamId,
+          projectId: launchId,
+        }),
+      ],
+    });
+    renderRoute('/projects/launch-project', state.catalog);
+
+    await openOverflow('Ambiguous workspace');
+    await user.click(screen.getByRole('menuitem', { name: 'Move…' }));
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Move workspace',
+    });
+
+    expect(within(dialog).getByText('Personal space')).toBeTruthy();
+    expect(within(dialog).getByText('Project · shared-a')).toBeTruthy();
+    expect(within(dialog).getByText('Project · shared-b')).toBeTruthy();
+    expect(
+      within(dialog).getByRole('radio', {
+        name: 'Drafts, Personal space',
+      }),
+    ).toBeTruthy();
+    expect(
+      within(dialog).getByRole('radio', {
+        name: 'Drafts, Project',
+      }),
+    ).toBeTruthy();
+    expect(
+      within(dialog).getByRole('radio', {
+        name: 'Shared, Project · shared-a',
+      }),
+    ).toBeTruthy();
+    const sharedBeta = within(dialog).getByRole('radio', {
+      name: 'Shared, Project · shared-b',
+    });
+
+    await user.click(sharedBeta);
+    await user.click(within(dialog).getByRole('button', { name: 'Move' }));
+
+    await waitFor(() =>
+      expect(state.catalog.moveWorkspace).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'ambiguous-workspace',
+          location: {
+            kind: 'project',
+            teamId: fakeTeamId,
+            projectId: sharedBetaId,
+          },
+        }),
+      ),
+    );
+  });
+
   it('keeps a moved workspace in Recent with its updated location', async () => {
     const user = userEvent.setup();
     const state = createStatefulCatalog({
@@ -549,7 +673,9 @@ describe('workspace collection actions', () => {
 
     await openOverflow('Visited draft');
     await user.click(screen.getByRole('menuitem', { name: 'Move…' }));
-    await user.click(await screen.findByRole('radio', { name: 'Launch' }));
+    await user.click(
+      await screen.findByRole('radio', { name: 'Launch, Project' }),
+    );
     await user.click(screen.getByRole('button', { name: 'Move' }));
 
     await waitFor(() =>
