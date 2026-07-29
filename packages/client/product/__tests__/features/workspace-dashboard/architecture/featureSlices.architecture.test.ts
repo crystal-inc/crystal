@@ -447,6 +447,21 @@ describe('dashboard dependency graph helpers', () => {
     );
   });
 
+  it('rejects an aliased reverse edge with source-file provenance', () => {
+    const sourceFile = join(DASHBOARD_SRC, 'workspace-actions', 'AliasReverseFixture.ts');
+    const graph = dashboardDependencyGraph([
+      {
+        sourceFile,
+        source:
+          "import '@/features/workspace-dashboard/workspace-collection/CollectionPage';",
+      },
+    ]);
+
+    expect(() => assertAllowedDependencies(graph.edges)).toThrowError(
+      /workspace-actions\/AliasReverseFixture\.ts.*workspace-actions -> workspace-collection/,
+    );
+  });
+
   it('rejects a shell and ai-history cycle with the cycle path', () => {
     const graph = dashboardDependencyGraph([
       {
