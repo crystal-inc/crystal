@@ -11,6 +11,10 @@ import { applyParagraphAttr } from '@/features/editor/core/operations/text/apply
 import { applyListKind } from '@/features/editor/core/operations/text/applyListKind';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getActiveTextEditingContext } from '@/features/text-editor/activeContext';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { EDIT_LABEL } from '@/features/editor/core/constants';
+import { captureEditedTextCreationDefaults } from '@/features/editor/core/text-creation-defaults/captureCurrentTextCreationDefaults';
 import type { TextEditScope } from './editScope';
 import type { Mark } from 'prosemirror-model';
 import type { EditorView } from 'prosemirror-view';
@@ -117,6 +121,29 @@ export async function applyListKindAtScope(
   return applyListKind({ nodeIds: [scope.nodeId], kind, range });
 }
 
+/** Apply the node-level vertical alignment and capture the edited text source. */
+export async function applyTextVerticalAlign(
+  nodeIds: readonly NodeId[],
+  value: 'top' | 'middle' | 'bottom',
+): Promise<OperationResult> {
+  const doc = getCurrentDoc();
+  if (!doc) {
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
+  }
+  return runWorkspaceAction(doc, EDIT_LABEL.verticalAlign, () => {
+    const graph = requireGraph();
+    for (const nodeId of nodeIds) {
+      if (!graph.getNode(nodeId)?.components.text) continue;
+      graph.updateComponent(nodeId, 'text', { verticalAlign: value });
+    }
+    captureEditedTextCreationDefaults(nodeIds, 'active-editor');
+    return ok;
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Internals
 // ---------------------------------------------------------------------------
@@ -167,6 +194,7 @@ export class StoredMarkLiveEditSession {
     if (this.active) throw new Error('Stored-mark live edit is already active');
     const context = getActiveTextEditingContext();
     if (!context) throw new Error('Stored-mark live edit requires an active text editor');
+    context.view.focus();
     this.view = context.view;
     this.snapshot = context.view.state.storedMarks;
     this.active = true;
@@ -187,7 +215,11 @@ export class StoredMarkLiveEditSession {
 
   cancel(): void {
     if (!this.active || !this.view) return;
-    this.view.dispatch(this.view.state.tr.setStoredMarks(this.snapshot ? [...this.snapshot] : null));
+    this.view.dispatch(
+      this.view.state.tr.setStoredMarks(
+        this.snapshot ? [...this.snapshot] : null,
+      ),
+    );
     this.finish();
   }
 

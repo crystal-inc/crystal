@@ -4,10 +4,14 @@ import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { useSceneNode, requireGraph } from '@/features/editor/core/stores/scene';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { getWorldTransform } from '@repo/engine/geometry';
-import { DEFAULT_TEXT_PRESET } from '@repo/engine/nodes';
+import {
+  DEFAULT_TEXT_PRESET,
+  type TextCreationDefaults,
+} from '@repo/engine/nodes';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useTextEditMode } from './editMode';
 import type { ViewportState } from '@repo/engine/geometry';
+import { captureActiveTextCreationDefaults } from '@/features/editor/core/text-creation-defaults/captureCurrentTextCreationDefaults';
 
 // ---------------------------------------------------------------------------
 // Utility
@@ -67,6 +71,13 @@ function computeNodeScreenRect(nodeId: string, viewport: ViewportState): ScreenR
 
 function ActiveTextEditor({ nodeId }: { nodeId: string }) {
   const hostRef = useRef<HTMLDivElement>(null);
+  // Keep the one-shot handoff stable across React Strict Mode's
+  // setup → cleanup → setup effect replay. The first setup consumes the
+  // node-keyed snapshot from the store; the ref lets the replay mount the
+  // replacement EditorView with the exact same creation-time values.
+  const initialTextCreationDefaultsRef = useRef<
+    TextCreationDefaults | undefined
+  >(undefined);
 
   // Subscribe to this node — drives re-renders (and rect recomputation below)
   // on any transform change. Also used by the mount effect below in place of
@@ -101,6 +112,10 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
 
     const preset = DEFAULT_TEXT_PRESET;
     const autoResize = textComponent.autoResize;
+    const initialTextCreationDefaults =
+      initialTextCreationDefaultsRef.current ??
+      useEditingStore.getState().consumeTextCreationDefaults(nodeId);
+    initialTextCreationDefaultsRef.current = initialTextCreationDefaults;
 
     const onExit = () => {
       useEditingStore.getState().exitEditing();
@@ -108,9 +123,11 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
     const doc = getCurrentDoc();
     const onUndo = () => {
       doc?.undo.undo();
+      queueMicrotask(captureActiveTextCreationDefaults);
     };
     const onRedo = () => {
       doc?.undo.redo();
+      queueMicrotask(captureActiveTextCreationDefaults);
     };
 
     // Yjs-driven re-mount (undo/redo restoring editing, or a future remote
@@ -119,10 +136,22 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
     // and stomping AllSelection here would override that restore. User-driven
     // entries (text tool, double-click) get the default 'all' behaviour so
     // the first keystroke replaces existing content.
-    const initialSelection: 'all' | 'preserve' =
-      useEditingStore.getState().lastEntrySource === 'yjs' ? 'preserve' : 'all';
+    const entrySource =
+      useEditingStore.getState().lastEntrySource === 'yjs' ? 'yjs' : 'user';
 
-    mount(nodeId, host, fragment, preset, autoResize, onExit, onUndo, onRedo, doc?.undo.manager ?? null, initialSelection);
+    mount({
+      nodeId,
+      hostElement: host,
+      fragment,
+      preset,
+      initialTextCreationDefaults,
+      autoResize,
+      onExit,
+      onUndo,
+      onRedo,
+      undoManager: doc?.undo.manager ?? null,
+      entrySource,
+    });
 
     return () => {
       unmount();

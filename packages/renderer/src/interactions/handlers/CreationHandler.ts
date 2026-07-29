@@ -11,6 +11,7 @@ import {
   getCreationConfigByType,
   type BaseNode,
   type NodeType,
+  type TextCreationDefaults,
 } from '@repo/engine/nodes';
 import {
   maybeAbsorbAfterPlace,
@@ -24,6 +25,7 @@ import { isKey } from '../../shortcuts/matching';
 import { DragTracker } from '../helpers/DragTracker';
 import { calculateViewportBoxClickSize } from '../helpers/viewportBoxSize';
 import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
+import { resolveLineHeight } from '../../shapes/text/measure';
 
 type StandardDirectCreationBehavior = Exclude<
   NonNullable<ReturnType<typeof getCreationConfigByType>['behavior']>,
@@ -38,6 +40,7 @@ interface ElementConfig {
 interface DiscreteCreateOptions {
   interactionId?: string | null;
   preserveFractionalPosition?: boolean;
+  initialTextCreationDefaults?: TextCreationDefaults;
 }
 
 function getElementConfig(
@@ -122,6 +125,7 @@ export class CreationHandler extends BaseInputHandler {
   /** Monotonic token used to suppress stale post-commit selection/tool UX. */
   private interactionGeneration = 0;
   private pointerMoveCount = 0;
+  private textCreationDefaults: TextCreationDefaults | null = null;
 
   isActiveInMode(mode: InteractionMode): boolean {
     return mode === 'draw' || mode === 'select';
@@ -146,6 +150,10 @@ export class CreationHandler extends BaseInputHandler {
       return;
     }
     const config = this.config;
+    this.textCreationDefaults =
+      config.behavior.kind === 'text'
+        ? this.context.state.getTextCreationDefaults()
+        : null;
     this.interactionGeneration += 1;
     this.interactionId = devTraceId('create');
     this.pointerMoveCount = 0;
@@ -236,6 +244,8 @@ export class CreationHandler extends BaseInputHandler {
     const overlay = this.overlay;
     const ghostId = this.ghostId;
     const parentId = this.parentFrameId;
+    const initialTextCreationDefaults =
+      this.textCreationDefaults ?? undefined;
 
     // pointercancel — abandon the gesture, drop the ghost, no commit.
     if (event.type === 'pointercancel') {
@@ -369,7 +379,12 @@ export class CreationHandler extends BaseInputHandler {
     // Session-state (not graph writes) — after the commit resolves.
     state.select([realNode.id]);
     state.setActiveTool('move');
-    if (textEditable) this.context.textEditing?.enterEditing(realNode.id);
+    if (textEditable) {
+      this.context.textEditing?.enterEditing(
+        realNode.id,
+        initialTextCreationDefaults,
+      );
+    }
   }
 
   /** Stage the LocalScene ghost + arm the gesture on the first threshold-cross. */
@@ -507,9 +522,21 @@ export class CreationHandler extends BaseInputHandler {
       case 'text':
         // Text-component defaults (preset-backed PM doc, autoResize, …) are
         // populated by engineCreateNode via getNodeDefaults('text').
-        return engineCreateNode(type, {
-          transform: { x: this.startX, y: this.startY, width: 0, height: 0 },
-        });
+        return engineCreateNode(
+          type,
+          {
+            transform: {
+              x: this.startX,
+              y: this.startY,
+              width: 0,
+              height: 0,
+            },
+          },
+          {
+            textCreationDefaults:
+              this.textCreationDefaults ?? undefined,
+          },
+        );
       case 'viewport-box':
         return engineCreateNode(type, {
           transform: { x: this.startX, y: this.startY, width: 0, height: 0 },
@@ -666,17 +693,29 @@ export class CreationHandler extends BaseInputHandler {
     if (!config || config.behavior.kind !== 'text') {
       throw new Error('Text click creation requires text behavior');
     }
-    // The empty click seed is renderer-local geometry. Content layout owns the
-    // resulting size once editing begins.
-    const emptyClickSeed = { width: 0, height: 24 };
-    const node = engineCreateNode(config.type, {
-      transform: {
-        x: this.startX,
-        y: this.startY,
-        width: emptyClickSeed.width,
-        height: emptyClickSeed.height,
+    const initialTextCreationDefaults = this.textCreationDefaults;
+    if (!initialTextCreationDefaults) {
+      throw new Error('Text click creation requires sampled defaults');
+    }
+    // The empty click seed is renderer-local geometry. Width remains
+    // content-driven; the empty line starts at the exact resolved line height.
+    const node = engineCreateNode(
+      config.type,
+      {
+        transform: {
+          x: this.startX,
+          y: this.startY,
+          width: 0,
+          height: Math.ceil(
+            resolveLineHeight(
+              initialTextCreationDefaults.lineHeight,
+              initialTextCreationDefaults.fontSize,
+            ),
+          ),
+        },
       },
-    });
+      { textCreationDefaults: initialTextCreationDefaults },
+    );
     if (node.components.text) {
       node.components.text = {
         ...node.components.text,
@@ -687,7 +726,10 @@ export class CreationHandler extends BaseInputHandler {
     const localNode = this.toLocalNode(node, parentId);
     const interactionId = this.interactionId;
     this.reset();
-    await this.discreteCreate(localNode, parentId, true, { interactionId });
+    await this.discreteCreate(localNode, parentId, true, {
+      interactionId,
+      initialTextCreationDefaults,
+    });
   }
 
   /**
@@ -752,7 +794,12 @@ export class CreationHandler extends BaseInputHandler {
     }
     state.select([localNode.id]);
     state.setActiveTool('move');
-    if (textEditable) this.context.textEditing?.enterEditing(localNode.id);
+    if (textEditable) {
+      this.context.textEditing?.enterEditing(
+        localNode.id,
+        options.initialTextCreationDefaults,
+      );
+    }
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
@@ -803,6 +850,7 @@ export class CreationHandler extends BaseInputHandler {
     this.parentOffset = { x: 0, y: 0 };
     this.interactionId = null;
     this.pointerMoveCount = 0;
+    this.textCreationDefaults = null;
   }
 
   destroy(): void {

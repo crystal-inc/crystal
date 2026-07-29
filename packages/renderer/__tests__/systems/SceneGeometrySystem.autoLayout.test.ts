@@ -288,9 +288,9 @@ describe("SceneGeometrySystem — baseline cross-align", () => {
     system.init(makeContext(g));
     system.update(emptyDirty());
 
-    // The unified measurement stage first auto-resizes the empty text box to a
-    // 19px line, then baseline FOUT bottom-aligns that measured box.
-    expect(g.getNode(text.id)?.components.transform.y).toBe(31);
+    // The unified measurement stage first gives the 19.2px line a 20px
+    // integer box, then baseline FOUT bottom-aligns that complete box.
+    expect(g.getNode(text.id)?.components.transform.y).toBe(30);
 
     // Pass 2: the baseline lands. The graph version is unchanged, but the
     // pending-baseline flag bypasses the version gate so the row re-aligns.

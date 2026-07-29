@@ -16,6 +16,7 @@ import {
   letterSpacingValuesEqual,
   lineHeightValuesEqual,
   readTextMarkSources,
+  resolveActiveTextEditorMarks,
   resolveTextParagraphAt,
   walkTextRuns,
   type TextMarkSource,
@@ -287,19 +288,6 @@ function paragraphAlignmentAt(doc: PMNode, pos: number): unknown {
   return resolveTextParagraphAt(doc, pos)?.attrs.textAlign;
 }
 
-function cursorMarks(state: EditorState): readonly Mark[] {
-  const selection = state.selection;
-  const resolved = selection.$from;
-  const documentHasText = state.doc.textContent.length > 0;
-
-  if (documentHasText) {
-    if (resolved.nodeBefore?.isText) return resolved.nodeBefore.marks;
-    if (resolved.nodeAfter?.isText) return resolved.nodeAfter.marks;
-  }
-
-  return state.storedMarks ?? resolved.marks();
-}
-
 export function resolveTextCreationDefaults({
   nodes,
   activeEditor,
@@ -377,8 +365,8 @@ export function resolveTextCreationDefaults({
     if (activeEditor?.nodeId === node.id) {
       const { state } = activeEditor;
       if (state.selection.empty) {
-        accept(
-          cursorMarks(state),
+      accept(
+          resolveActiveTextEditorMarks(state),
           state.selection.$from.parent.attrs.textAlign,
           node.components.text.verticalAlign,
         );

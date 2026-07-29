@@ -21,6 +21,7 @@ import { useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { WorkspaceDoc } from '@repo/workspace';
 import type { SceneGraph } from '@repo/engine/scene';
+import { DEFAULT_TEXT_CREATION_DEFAULTS } from '@repo/engine/nodes';
 import type { ViewportState } from '@repo/engine/geometry';
 import type { CanvasStateProvider } from '@repo/renderer';
 import { createRenderCoreEngine } from '../core/engine/setupEngine';
@@ -143,6 +144,7 @@ export function RenderCoreEngineSpikeScreen() {
       tryReleaseLock: () => {},
       setEditingPathId: () => {},
       getEditingState: () => ({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null }),
+      getTextCreationDefaults: () => DEFAULT_TEXT_CREATION_DEFAULTS,
       enterEditing: () => {},
       exitEditing: () => {},
       updateEditingCursor: () => {},

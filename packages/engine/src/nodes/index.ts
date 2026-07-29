@@ -20,6 +20,7 @@ export {
 export { textSchema, buildMarkStyle } from './text/schema';
 export type { LineHeightValue, LetterSpacingValue } from './text/schema';
 export { buildTextDocFragment } from './text/buildTextDocFragment';
+export { buildTextCreationMarks } from './text/buildTextCreationMarks';
 export type { TextDocParagraph, TextDocRun } from './text/buildTextDocFragment';
 export { buildTextListDocFragment } from './text/buildTextListDocFragment';
 export type { LineMeta } from './text/buildTextListDocFragment';

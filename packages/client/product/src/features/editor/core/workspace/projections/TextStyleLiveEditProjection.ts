@@ -19,6 +19,7 @@ import { bindingTargetKey, type BindingTarget } from '@repo/engine/variables';
 import { LiveEditSession, type LiveEditProjection } from '@repo/renderer';
 import type { SceneGraph, WorkspaceDoc, WorkspaceMutationContext } from '@repo/workspace';
 import { runWorkspaceAction } from '../workspaceActions';
+import { captureEditedTextCreationDefaults } from '../../text-creation-defaults/captureCurrentTextCreationDefaults';
 
 export type TextStyleScope =
   | { readonly kind: 'whole' }
@@ -128,20 +129,38 @@ class TextStyleLiveEditProjection implements LiveEditProjection<
   applyCommit(plan: TextStyleCommitPlan, mutation: WorkspaceMutationContext): void {
     this.applyingCommit = true;
     try {
+      // Text editors are bound to the canonical Y.XmlFragment by identity.
+      // Keep that fragment in place, but route the batch through the mutation
+      // capability so every nested Yjs write uses the workspace's tracked
+      // origin and therefore forms one undoable action.
       const scene = mutation.scene(this.pageId);
-      this.requireTargets(scene, plan.intent);
-      for (const nodeId of this.targetNodeIds(plan.intent)) {
-        const canonical = scene.getNode(nodeId)!.components.text!.doc;
-        const fragment = cloneTextDocFragment(canonical);
-        const range = this.resolveRange(canonical, plan);
-        applyMarkToYFragment(fragment, plan.intent.markName, structuredClone(plan.intent.value), {
-          variableRef: plan.intent.variableRef ?? null,
-          ...(range ? { range } : {}),
-        });
-        scene.updateComponent(nodeId, 'text', { doc: fragment });
-        const valueSources = this.detachPatch(scene.getNode(nodeId)!, nodeId, plan.intent).valueSources;
-        if (valueSources) scene.updateComponent(nodeId, 'valueSources', valueSources);
-      }
+      scene.batchUpdate(() => {
+        this.requireTargets(scene, plan.intent);
+        for (const nodeId of this.targetNodeIds(plan.intent)) {
+          const fragment = scene.getNode(nodeId)!.components.text!.doc;
+          const range = this.resolveRange(fragment, plan);
+          applyMarkToYFragment(
+            fragment,
+            plan.intent.markName,
+            structuredClone(plan.intent.value),
+            {
+              variableRef: plan.intent.variableRef ?? null,
+              ...(range ? { range } : {}),
+            },
+          );
+          const valueSources = this.detachPatch(
+            scene.getNode(nodeId)!,
+            nodeId,
+            plan.intent,
+          ).valueSources;
+          if (valueSources)
+            scene.updateComponent(nodeId, 'valueSources', valueSources);
+        }
+      });
+      captureEditedTextCreationDefaults(
+        this.targetNodeIds(plan.intent),
+        plan.intent.scope.kind === 'range' ? 'active-editor' : 'canvas',
+      );
     } finally {
       this.applyingCommit = false;
     }

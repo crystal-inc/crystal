@@ -1,15 +1,21 @@
 import { AllSelection, EditorState, type Plugin, type Transaction } from 'prosemirror-state';
+import { Fragment, Slice, type Mark } from 'prosemirror-model';
 import { EditorView } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
-import { ySyncPlugin } from 'y-prosemirror';
+import { ySyncPlugin, ySyncPluginKey } from 'y-prosemirror';
 import type * as Y from 'yjs';
-import { textSchema, type TextPreset } from '@repo/engine/nodes';
+import {
+  textSchema,
+  type TextCreationDefaults,
+  type TextPreset,
+} from '@repo/engine/nodes';
 import { fontFamilyWithFallback } from '@repo/renderer';
 import { resolveLayoutSnapshotFromSource } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 import { buildNavigationKeymap, buildTextKeymap } from './keymap';
 import { buildTextStoredMarks } from './storedMarks';
 import {
   selectionDecorationPlugin,
+  TEXT_POINTER_SELECTION_CAPTURE_META,
   type EditingNodeSnapshot,
 } from './selectionDecoration';
 import { yUndoBridge } from './yUndoBridge';
@@ -18,6 +24,8 @@ import {
   getCurrentEffectiveNode,
   subscribeEffectiveSceneNode,
 } from '@/features/editor/core/engine/currentLocalScene';
+import { captureActiveTextCreationDefaults } from '@/features/editor/core/text-creation-defaults/captureCurrentTextCreationDefaults';
+import { notifyActiveTextEditingContextChanged } from './activeContext';
 
 export interface MountedEditor {
   view: EditorView;
@@ -33,6 +41,11 @@ export interface MountTextEditorOptions {
   nodeId: string;
   fragment: Y.XmlFragment;
   preset: TextPreset;
+  /**
+   * One-shot snapshot sampled when a new text gesture began. Existing text
+   * entry omits it and derives editor typography from its ordinary node data.
+   */
+  initialTextCreationDefaults?: TextCreationDefaults;
   /** Node-level autoResize — drives PM's wrap mode (canvas-matching). */
   autoResize: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
   hostElement: HTMLElement;
@@ -50,12 +63,176 @@ export interface MountTextEditorOptions {
    */
   undoManager: Y.UndoManager | null;
   /**
-   * What selection to set after mount. `'all'` (default) selects the entire
-   * doc — the text-tool "replace existing content with first keystroke" UX.
-   * `'preserve'` leaves PM's default selection in place — used when re-mount
-   * is driven by undo, where yUndoBridge restores the typing-time selection.
+   * User entry selects the whole document and chooses a new sticky-default
+   * source. A Yjs-driven mount restores editing/history context without
+   * behaving like a fresh user selection.
    */
-  initialSelection?: 'all' | 'preserve';
+  entrySource: 'user' | 'yjs';
+}
+
+function isPassiveYjsTransaction(transaction: Transaction): boolean {
+  const metadata: unknown = transaction.getMeta(ySyncPluginKey);
+  if (typeof metadata !== 'object' || metadata === null) return false;
+  return (
+    'isChangeOrigin' in metadata &&
+    metadata.isChangeOrigin === true
+  );
+}
+
+/**
+ * Pointer down/move transactions are intermediate states of one selection
+ * gesture. The pointer plugin labels them explicitly and labels pointerup as
+ * the final local transition. Keyboard selection, cursor movement, typing,
+ * stored marks, and document edits remain immediate live-capture boundaries.
+ */
+export function shouldCaptureTextCreationDefaultsForTransaction(
+  transaction: Transaction,
+): boolean {
+  return (
+    !isPassiveYjsTransaction(transaction) &&
+    transaction.getMeta(TEXT_POINTER_SELECTION_CAPTURE_META) !== 'transient'
+  );
+}
+
+function uniformSelectedMarks(state: EditorState): readonly Mark[] | null {
+  if (state.selection.empty) return null;
+  let accepted: readonly Mark[] | null = null;
+  let mixed = false;
+
+  state.doc.nodesBetween(
+    state.selection.from,
+    state.selection.to,
+    (node) => {
+      if (!node.isText || mixed) return;
+      if (accepted === null) {
+        accepted = node.marks;
+        return;
+      }
+      if (
+        accepted.length !== node.marks.length ||
+        accepted.some((mark, index) => !mark.eq(node.marks[index]!))
+      ) {
+        mixed = true;
+      }
+    },
+  );
+
+  return mixed ? null : accepted;
+}
+
+function uniformSelectedHorizontalAlignment(
+  state: EditorState,
+): 'left' | 'center' | 'right' | null {
+  let accepted: 'left' | 'center' | 'right' | null = null;
+  let mixed = false;
+
+  state.doc.nodesBetween(
+    state.selection.from,
+    state.selection.to,
+    (node) => {
+      if (node.type !== textSchema.nodes.paragraph || mixed) return;
+      const alignment = node.attrs.textAlign;
+      if (
+        alignment !== 'left' &&
+        alignment !== 'center' &&
+        alignment !== 'right'
+      ) {
+        mixed = true;
+        return;
+      }
+      if (accepted === null) {
+        accepted = alignment;
+      } else if (accepted !== alignment) {
+        mixed = true;
+      }
+    },
+  );
+
+  return mixed ? null : accepted;
+}
+
+function replacementRange(
+  state: EditorState,
+  transaction: Transaction,
+): { from: number; to: number } | null {
+  if (state.selection.empty || isPassiveYjsTransaction(transaction)) {
+    return null;
+  }
+
+  let replacesWithContent = false;
+  for (const step of transaction.steps) {
+    step.getMap().forEach((oldStart, oldEnd, newStart, newEnd) => {
+      if (oldEnd > oldStart && newEnd > newStart) {
+        replacesWithContent = true;
+      }
+    });
+  }
+  if (!replacesWithContent) return null;
+
+  const from = transaction.mapping.map(state.selection.from, -1);
+  const to = transaction.mapping.map(state.selection.to, 1);
+  if (
+    to <= from ||
+    transaction.doc.textBetween(from, to, '', '').length === 0
+  ) {
+    return null;
+  }
+  return { from, to };
+}
+
+function applyHorizontalAlignment(
+  transaction: Transaction,
+  from: number,
+  to: number,
+  alignment: 'left' | 'center' | 'right',
+): void {
+  const paragraphPositions: number[] = [];
+  transaction.doc.nodesBetween(from, to, (node, position) => {
+    if (
+      node.type === textSchema.nodes.paragraph &&
+      node.attrs.textAlign !== alignment
+    ) {
+      paragraphPositions.push(position);
+    }
+  });
+  for (const position of paragraphPositions) {
+    const paragraph = transaction.doc.nodeAt(position);
+    if (paragraph?.type !== textSchema.nodes.paragraph) continue;
+    transaction.setNodeMarkup(position, undefined, {
+      ...paragraph.attrs,
+      textAlign: alignment,
+    });
+  }
+}
+
+function plainTextFromPaste(event: ClipboardEvent): string | null {
+  const clipboard = event.clipboardData;
+  if (!clipboard) return null;
+  const plain = clipboard.getData('text/plain');
+  if (plain.length > 0) return plain;
+  const html = clipboard.getData('text/html');
+  if (html.length === 0) return null;
+  return new DOMParser().parseFromString(html, 'text/html').body.textContent;
+}
+
+function plainTextPasteSlice(
+  state: EditorState,
+  text: string,
+): Slice {
+  const marks = state.storedMarks ?? state.selection.$from.marks();
+  const alignment = state.selection.$from.parent.attrs.textAlign;
+  const paragraphs = text.split(/\r\n?|\n/).map((line) =>
+    textSchema.nodes.paragraph!.create(
+      {
+        textAlign:
+          alignment === 'center' || alignment === 'right'
+            ? alignment
+            : 'left',
+      },
+      line.length === 0 ? undefined : textSchema.text(line, marks),
+    ),
+  );
+  return new Slice(Fragment.fromArray(paragraphs), 0, 0);
 }
 
 // Inject CSS once per document for the PM contenteditable inside the editor
@@ -112,8 +289,18 @@ function injectPMStyles(): void {
 
 export function mountTextEditor(options: MountTextEditorOptions): MountedEditor {
   injectPMStyles();
-  const { nodeId, fragment, preset, autoResize, hostElement, onExit, onUndo, onRedo, undoManager } = options;
-  const initialSelection = options.initialSelection ?? 'all';
+  const {
+    nodeId,
+    fragment,
+    preset,
+    initialTextCreationDefaults,
+    autoResize,
+    hostElement,
+    onExit,
+    onUndo,
+    onRedo,
+    undoManager,
+  } = options;
 
   // The selection-decoration plugin needs a live snapshot of the editing
   // node's text + transform components on every render so the engine layout
@@ -170,12 +357,64 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
 
   const view: EditorView = new EditorView(hostElement, {
     state,
+    handlePaste(view, event) {
+      const text = plainTextFromPaste(event);
+      if (text === null) return false;
+      event.preventDefault();
+      const transaction = view.state.tr;
+      if (/\r|\n/.test(text)) {
+        transaction.replaceSelection(plainTextPasteSlice(view.state, text));
+      } else if (text.length > 0) {
+        transaction.replaceSelectionWith(
+          textSchema.text(
+            text,
+            view.state.storedMarks ?? view.state.selection.$from.marks(),
+          ),
+          false,
+        );
+      }
+      view.dispatch(transaction.scrollIntoView());
+      return true;
+    },
     // `function` syntax (NOT arrow) + explicit `this: EditorView` annotation
     // so PM binds `this` to the EditorView instance — including during the
     // constructor itself, when the outer `view` const is still in TDZ
     // (ySyncPlugin _forceRerender dispatches a transaction from inside
     // `new EditorView(...)`).
     dispatchTransaction(this: EditorView, tr: Transaction) {
+      const marks = uniformSelectedMarks(this.state);
+      const horizontalAlignment =
+        uniformSelectedHorizontalAlignment(this.state);
+      if (this.state.doc.textContent.length > 0) {
+        const insertedRange = replacementRange(this.state, tr);
+        if (insertedRange) {
+          if (marks) {
+            for (const mark of marks) {
+              tr.addMark(insertedRange.from, insertedRange.to, mark);
+            }
+          }
+          if (horizontalAlignment !== null) {
+            applyHorizontalAlignment(
+              tr,
+              insertedRange.from,
+              insertedRange.to,
+              horizontalAlignment,
+            );
+          }
+        } else if (tr.doc.textContent.length === 0) {
+        const emptyParagraph = tr.doc.firstChild;
+          if (
+            horizontalAlignment !== null &&
+            emptyParagraph?.type === textSchema.nodes.paragraph
+          ) {
+            tr.setNodeMarkup(0, undefined, {
+              ...emptyParagraph.attrs,
+              textAlign: horizontalAlignment,
+            });
+          }
+          if (marks) tr.setStoredMarks([...marks]);
+        }
+      }
       const next = this.state.apply(tr);
       this.updateState(next);
       // Push the new PM selection into the editing store so caret/selection
@@ -187,6 +426,15 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
         from === to ? null : from,
         from === to ? null : to,
       );
+      notifyActiveTextEditingContextChanged();
+      // y-prosemirror marks document replays originating in Yjs. Those
+      // include remote peers and future AI writes, so they update the live
+      // editor without becoming this user's sticky creation defaults. Local
+      // PM transactions (typing, cursor/range moves, stored marks, paste,
+      // delete) are semantic capture opportunities.
+      if (shouldCaptureTextCreationDefaultsForTransaction(tr)) {
+        captureActiveTextCreationDefaults();
+      }
     },
   });
 
@@ -236,7 +484,7 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
   // shorthand and therefore the same per-character widths. `auto`
   // line-height collapses to the unitless multiplier 1.2 to match
   // `AUTO_LINE_HEIGHT_MULTIPLIER` in `shapes/text/measure.ts`.
-  const { runs } = preset;
+  const runs = initialTextCreationDefaults ?? preset.runs;
   // Mirror the EXACT fallback chain `buildCanvasFontString` uses for canvas
   // measurement (see `shapes/text/fontString.ts`). Without this, PM's DOM
   // measurement falls back to system serif when the font isn't loaded yet,
@@ -259,7 +507,11 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
 
   // Set initial stored marks immediately so the very first character inherits
   // preset attrs even before the focus event fires.
-  view.dispatch(view.state.tr.setStoredMarks(buildTextStoredMarks(preset)));
+  view.dispatch(
+    view.state.tr.setStoredMarks(
+      buildTextStoredMarks(preset, initialTextCreationDefaults),
+    ),
+  );
 
   // User-driven entry: select the whole doc so the first keystroke replaces
   // existing content. Skipped for empty docs — there's nothing to select,
@@ -273,7 +525,7 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
   // ending up with `AllSelection(0, 2)` over the empty paragraph, which
   // `buildSelectionRects` then renders as an empty-paragraph marker
   // instead of a caret).
-  if (initialSelection === 'all' && view.state.doc.textContent.length > 0) {
+  if (options.entrySource === 'user' && view.state.doc.textContent.length > 0) {
     view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)));
   }
 

@@ -3,6 +3,7 @@ import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { textSchema } from './schema';
 import type { TextPreset } from '../presets';
 import type { TextCreationDefaults } from './textCreationDefaults';
+import { buildTextCreationMarks } from './buildTextCreationMarks';
 
 /**
  * Hydrate a Y.XmlFragment with the initial PM doc for a new text node.
@@ -21,14 +22,25 @@ export function createInitialTextDoc(
   preset: TextPreset,
   fragment: Y.XmlFragment,
   creationDefaults?: TextCreationDefaults,
+  initialText = '',
 ): void {
+  const content =
+    initialText.length === 0
+      ? undefined
+      : textSchema.text(
+          initialText,
+          buildTextCreationMarks(preset, creationDefaults),
+        );
   const docNode = textSchema.nodes.doc!.create(null, [
-    textSchema.nodes.paragraph!.create({
-      textAlign:
-        creationDefaults?.horizontalAlignment ?? preset.paragraph.textAlign,
-      paragraphSpacing: preset.paragraph.paragraphSpacing,
-      paragraphIndent: preset.paragraph.paragraphIndent,
-    }),
+    textSchema.nodes.paragraph!.create(
+      {
+        textAlign:
+          creationDefaults?.horizontalAlignment ?? preset.paragraph.textAlign,
+        paragraphSpacing: preset.paragraph.paragraphSpacing,
+        paragraphIndent: preset.paragraph.paragraphIndent,
+      },
+      content,
+    ),
   ]);
   prosemirrorJSONToYXmlFragment(textSchema, docNode.toJSON(), fragment);
 }
