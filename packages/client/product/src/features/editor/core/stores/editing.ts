@@ -116,6 +116,7 @@ interface EditingStoreState {
    */
   exitEditingSilently: () => void;
   updateCursor: (pos: number, selStart: number | null, selEnd: number | null) => void;
+  claimEditingOwnership: (nodeId: string) => void;
   /**
    * Direct Zustand setter used by the `yEditingSessions` → Zustand bridge.
    * The bridge subscribes to the Y.Map and forwards changes here so undo /
@@ -268,6 +269,12 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
       selectionStart,
       selectionEnd,
     }),
+
+  claimEditingOwnership: (nodeId) => {
+    const state = get();
+    if (state.nodeId !== nodeId || state.lastEntrySource !== 'yjs') return;
+    set({ lastEntrySource: 'user' });
+  },
 
   _setNodeIdFromYjs: (nodeId) => {
     // Short-circuit when state is already consistent — avoids spurious

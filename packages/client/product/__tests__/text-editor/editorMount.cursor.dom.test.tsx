@@ -9,10 +9,13 @@
  *    null. When it's a range, both numbers are populated.
  */
 import React from 'react';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { cleanup } from '@testing-library/react';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { cleanup, waitFor } from '@testing-library/react';
 import * as Y from 'yjs';
-import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
+import {
+  prosemirrorJSONToYXmlFragment,
+  ySyncPluginKey,
+} from 'y-prosemirror';
 import {
   AllSelection,
   EditorState,
@@ -28,9 +31,13 @@ import { LocalScene } from '@repo/engine/scene';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
+import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useTextEditMode } from '@/features/text-editor/editMode';
 import { TextEditorOverlay } from '@/features/text-editor/TextEditorOverlay';
-import { shouldCaptureTextCreationDefaultsForTransaction } from '@/features/text-editor/EditorMount';
+import {
+  shouldCaptureTextCreationDefaultsForTransaction,
+  shouldClaimTextEditingOwnershipForTransaction,
+} from '@/features/text-editor/EditorMount';
 import { TEXT_POINTER_SELECTION_CAPTURE_META } from '@/features/text-editor/selectionDecoration';
 
 function makeEmptyFragment(): Y.XmlFragment {
@@ -154,6 +161,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   useSceneStore.setState({ graph: null } as never);
   setCurrentLocalScene(null);
 });
@@ -377,6 +385,9 @@ describe('EditorMount — cursor + selection propagation', () => {
         variableRef: null,
       }),
     ]);
+    const passiveYjsTyping = state.tr
+      .insertText('Y')
+      .setMeta(ySyncPluginKey, { isChangeOrigin: true });
 
     expect(
       shouldCaptureTextCreationDefaultsForTransaction(selectionOnly),
@@ -392,6 +403,18 @@ describe('EditorMount — cursor + selection propagation', () => {
     expect(
       shouldCaptureTextCreationDefaultsForTransaction(typingStyle),
     ).toBe(true);
+    expect(
+      shouldClaimTextEditingOwnershipForTransaction(selectionOnly),
+    ).toBe(false);
+    expect(
+      shouldClaimTextEditingOwnershipForTransaction(typing),
+    ).toBe(true);
+    expect(
+      shouldClaimTextEditingOwnershipForTransaction(typingStyle),
+    ).toBe(false);
+    expect(
+      shouldClaimTextEditingOwnershipForTransaction(passiveYjsTyping),
+    ).toBe(false);
   });
 
   it('replacing a uniformly styled selection inherits that selection style', async () => {
@@ -471,6 +494,41 @@ describe('EditorMount — cursor + selection propagation', () => {
     expect(useEditingStore.getState().cursorPos).toBeGreaterThan(1);
     expect(useEditingStore.getState().selectionStart).toBeNull();
     expect(useEditingStore.getState().selectionEnd).toBeNull();
+  });
+
+  it('a local delete claims a Yjs-restored session before tool exit cleanup', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedTextNode(doc, 'hello');
+    const page = doc.getPages()[0]!;
+    doc.setLocalEditingNodeIdSilently(nodeId);
+    useEditingStore.getState()._setNodeIdFromYjs(nodeId);
+    useToolStore.setState({ activeTool: 'text', pendingDrop: null });
+    await findProseMirror();
+
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    view.dispatch(
+      view.state.tr
+        .setSelection(new AllSelection(view.state.doc))
+        .deleteSelection(),
+    );
+
+    expect(view.state.doc.textContent).toBe('');
+    expect(useEditingStore.getState().lastEntrySource).toBe('user');
+
+    const exitEditing = vi.spyOn(useEditingStore.getState(), 'exitEditing');
+    const exitEditingSilently = vi.spyOn(
+      useEditingStore.getState(),
+      'exitEditingSilently',
+    );
+
+    useToolStore.getState().setTool('frame');
+
+    expect(exitEditing).toHaveBeenCalledTimes(1);
+    expect(exitEditingSilently).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(doc.getLocalEditingNodeId()).toBeNull();
+      expect(page.sceneGraph.getNode(nodeId)).toBeUndefined();
+    });
   });
 
   it('expanding the selection populates selectionStart/End with a range', async () => {

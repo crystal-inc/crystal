@@ -48,19 +48,25 @@ export const useToolStore = create<ToolState>((set, get) => ({
   pendingDrop: null,
 
   setTool: (tool) => {
-    if (get().activeTool === tool) return;
-    exitActiveTextEditing();
-    if (tool !== 'move') useSelectionStore.getState().setHovered(null);
+    const state = get();
+    const toolChanged = state.activeTool !== tool;
+    if (!toolChanged && state.pendingDrop === null) return;
+    if (toolChanged) {
+      exitActiveTextEditing();
+      if (tool !== 'move') useSelectionStore.getState().setHovered(null);
+    }
     set({ activeTool: tool, pendingDrop: null });
   },
 
   setSubTool: (tool, subTool) => {
     const state = get();
-    if (state.activeTool === tool && state.activeSubTools[tool] === subTool) {
-      return;
+    const toolChanged =
+      state.activeTool !== tool || state.activeSubTools[tool] !== subTool;
+    if (!toolChanged && state.pendingDrop === null) return;
+    if (toolChanged) {
+      exitActiveTextEditing();
+      if (tool !== 'move') useSelectionStore.getState().setHovered(null);
     }
-    exitActiveTextEditing();
-    if (tool !== 'move') useSelectionStore.getState().setHovered(null);
     set((state) => ({
       activeTool: tool,
       activeSubTools: { ...state.activeSubTools, [tool]: subTool },
