@@ -13,7 +13,7 @@ function decorations(container: HTMLElement) {
 }
 
 describe('CanvasShellFrame', () => {
-  it('clips the canvas into the rounded shell box', () => {
+  it('clips the canvas without creating a focus-scroll container', () => {
     render(
       <CanvasShellFrame insetLeft>
         <div data-testid='canvas' />
@@ -22,7 +22,8 @@ describe('CanvasShellFrame', () => {
 
     const clip = screen.getByTestId('canvas').parentElement as HTMLElement;
     expect(clip.style.borderRadius).toBe(`${CANVAS_CORNER_RADIUS}px`);
-    expect(clip.classList.contains('overflow-hidden')).toBe(true);
+    expect(clip.classList.contains('overflow-clip')).toBe(true);
+    expect(clip.classList.contains('overflow-hidden')).toBe(false);
     expect(clip.style.left).toBe(`${CANVAS_GUTTER}px`);
     expect(clip.style.right).toBe(`${CANVAS_GUTTER}px`);
     expect(clip.style.bottom).toBe(`${CANVAS_GUTTER}px`);

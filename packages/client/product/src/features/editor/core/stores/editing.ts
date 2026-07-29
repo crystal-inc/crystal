@@ -244,7 +244,13 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
   },
 
   exitEditingSilently: () => {
-    captureActiveTextCreationDefaults();
+    // A Yjs entry is a passively restored editing shell (for example,
+    // undoing a prior user exit), not a new user choice. Live local edits
+    // already flow through the central capture service, so only a genuine
+    // user-entered session needs the lifecycle-boundary safety capture.
+    if (get().lastEntrySource === 'user') {
+      captureActiveTextCreationDefaults();
+    }
     pendingCleanup = null;
     const doc = getCurrentDoc();
     doc?.setLocalEditingNodeIdSilently(null);

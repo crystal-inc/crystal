@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { ToolId } from '@/features/editor/core/types/tools';
+import { useEditingStore } from './editing';
 import { useSelectionStore } from './selection';
 
 export interface PendingImage {
@@ -26,7 +27,17 @@ interface ToolState {
   setPendingDrop: (drop: PendingDrop | null) => void;
 }
 
-export const useToolStore = create<ToolState>((set) => ({
+function exitActiveTextEditing(): void {
+  const editing = useEditingStore.getState();
+  if (editing.nodeId === null) return;
+  if (editing.lastEntrySource === 'yjs') {
+    editing.exitEditingSilently();
+    return;
+  }
+  editing.exitEditing();
+}
+
+export const useToolStore = create<ToolState>((set, get) => ({
   activeTool: 'move',
   activeSubTools: {
     move: 'move',
@@ -37,11 +48,18 @@ export const useToolStore = create<ToolState>((set) => ({
   pendingDrop: null,
 
   setTool: (tool) => {
+    if (get().activeTool === tool) return;
+    exitActiveTextEditing();
     if (tool !== 'move') useSelectionStore.getState().setHovered(null);
     set({ activeTool: tool, pendingDrop: null });
   },
 
   setSubTool: (tool, subTool) => {
+    const state = get();
+    if (state.activeTool === tool && state.activeSubTools[tool] === subTool) {
+      return;
+    }
+    exitActiveTextEditing();
     if (tool !== 'move') useSelectionStore.getState().setHovered(null);
     set((state) => ({
       activeTool: tool,

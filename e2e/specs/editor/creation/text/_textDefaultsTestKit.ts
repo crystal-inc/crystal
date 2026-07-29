@@ -6,6 +6,7 @@ import {
   waitUntilValue,
 } from '../../../../harness/core/wait.ts';
 import { createHarness, type Harness } from '../../../../harness/index.ts';
+import { TEXT_DEFAULTS_PROBE_SLOTS } from './_textDefaultsProbeSlots.ts';
 
 type LineHeight =
   | Readonly<{ unit: 'auto' }>
@@ -67,9 +68,7 @@ export const TEXT_FIXTURE = {
   nonTextRectangle: 'NON-TEXT-RECT',
 } as const;
 
-export function withFontSize(
-  fontSize: number,
-): TextDefaultsExpectation {
+export function withFontSize(fontSize: number): TextDefaultsExpectation {
   return { ...BASELINE_TEXT_DEFAULTS, fontSize };
 }
 
@@ -88,10 +87,16 @@ export const TEXT_PROBE = {
   emptyExit: { x: 20, y: 600 },
 } as const;
 
-export {
-  TEXT_DEFAULTS_PROBE_SLOTS,
-  type TextDefaultsProbeSlot,
-} from './_textDefaultsProbeSlots.ts';
+export { TEXT_DEFAULTS_PROBE_SLOTS };
+
+export type TextProbeSlot = 'primary' | 'secondary' | 'tertiary';
+
+export type TextProbeIsolation = 'in-place' | 'preserve-reset';
+
+export interface TextProbeOptions {
+  readonly slot: TextProbeSlot;
+  readonly isolation: TextProbeIsolation;
+}
 
 function formattedUnit(value: LineHeight | LetterSpacing): string {
   if (value.unit === 'auto') return 'Auto';
@@ -187,10 +192,6 @@ export async function prepareBaselineTextSession(
   harness: Harness,
 ): Promise<void> {
   await harness.app.prepareScenario('empty');
-  await harness.app.session.reloadCurrentSession();
-  await harness.app.prepareScenario('empty', {
-    sessionStorage: 'preserve',
-  });
   await harness.editor.setPanels('open');
 }
 
@@ -198,10 +199,14 @@ export async function prepareIndependentTextCase(
   harness: Harness,
 ): Promise<void> {
   await harness.app.prepareScenario('text-defaults');
-  await harness.app.session.reloadCurrentSession();
-  await harness.app.prepareScenario('text-defaults', {
-    sessionStorage: 'preserve',
-  });
+  await harness.editor.setPanels('open');
+}
+
+export async function prepareTextDefaultsProbeSurface(
+  harness: Harness,
+  options: Readonly<{ sessionStorage: 'preserve' }>,
+): Promise<void> {
+  await harness.app.prepareScenario('text-defaults', options);
   await harness.editor.setPanels('open');
 }
 
@@ -218,12 +223,17 @@ export async function enterTextFixture(
 export async function createTextAndExpectDefaults(
   harness: Harness,
   expected: TextDefaultsExpectation,
+  options: TextProbeOptions,
 ): Promise<void> {
-  await harness.app.prepareScenario('empty', {
-    sessionStorage: 'preserve',
-  });
-  await harness.editor.setPanels('open');
-  const click = await canvasScreenPoint(harness, TEXT_PROBE.capture);
+  if (options.isolation === 'preserve-reset') {
+    await prepareTextDefaultsProbeSurface(harness, {
+      sessionStorage: 'preserve',
+    });
+  }
+  const click = await canvasScreenPoint(
+    harness,
+    TEXT_DEFAULTS_PROBE_SLOTS[options.slot],
+  );
   await harness.editor.selectTool('text');
   await harness.editor.clickCanvas(click);
   await harness.editor.text.waitForActive();

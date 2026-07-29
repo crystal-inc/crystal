@@ -27,7 +27,7 @@ interface CanvasShellFrameProps {
  * corner masks.
  *
  * The masks exist because the real renderer is a native Metal layer BELOW the
- * transparent webview — `overflow: hidden` on the DOM wrapper can't clip it.
+ * transparent webview — the DOM wrapper's overflow clip can't clip it.
  * Each mask is an inverse quarter-circle (transparent inside the radius, shell
  * fill outside) painted above the renderer but below interactive overlays.
  */
@@ -47,7 +47,7 @@ export function CanvasShellFrame({
 
   return (
     <div className='relative flex-1 min-h-0'>
-      <div className='z-10 overflow-hidden' style={canvasBox}>
+      <div className='z-10 overflow-clip' style={canvasBox}>
         {children}
       </div>
       <div

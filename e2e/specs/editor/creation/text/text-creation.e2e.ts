@@ -3,6 +3,7 @@ import { expect } from '@wdio/globals';
 import {
   BASELINE_TEXT_DEFAULTS,
   BOLD_30_TEXT_DEFAULTS,
+  TEXT_DEFAULTS_PROBE_SLOTS,
   TEXT_FIXTURE,
   TEXT_PROBE,
   canvasScreenPoint,
@@ -77,16 +78,17 @@ describe('editor text creation', () => {
       const source = await harness.editor.node(TEXT_FIXTURE.bold30);
       await source.click();
       await harness.editor.waitForSelectedNames([TEXT_FIXTURE.bold30]);
-      await harness.app.prepareScenario('empty', {
-        sessionStorage: 'preserve',
-      });
-      await harness.editor.setPanels('open');
 
-      const click = await canvasScreenPoint(harness, TEXT_PROBE.stickyClick);
+      const click = await canvasScreenPoint(
+        harness,
+        TEXT_DEFAULTS_PROBE_SLOTS.geometryClick,
+      );
       await harness.editor.selectTool('text');
       await harness.editor.clickCanvas(click);
       await harness.editor.text.waitForActive();
-      await harness.editor.waitForPosition(TEXT_PROBE.stickyClick);
+      await harness.editor.waitForPosition(
+        TEXT_DEFAULTS_PROBE_SLOTS.geometryClick,
+      );
       await expectTextDefaults(harness, BOLD_30_TEXT_DEFAULTS);
       expect(
         await waitForNumericProperty(
@@ -117,19 +119,26 @@ describe('editor text creation', () => {
 
       const dragFrom = await canvasScreenPoint(
         harness,
-        TEXT_PROBE.stickyDragFrom,
+        TEXT_DEFAULTS_PROBE_SLOTS.geometryDragFrom,
       );
-      const dragTo = await canvasScreenPoint(harness, TEXT_PROBE.stickyDragTo);
+      const dragTo = await canvasScreenPoint(
+        harness,
+        TEXT_DEFAULTS_PROBE_SLOTS.geometryDragTo,
+      );
       await harness.editor.selectTool('text');
       await harness.editor.dragCanvas(dragFrom, dragTo);
       await harness.editor.text.waitForActive();
-      await harness.editor.waitForPosition(TEXT_PROBE.stickyDragFrom);
+      await harness.editor.waitForPosition(
+        TEXT_DEFAULTS_PROBE_SLOTS.geometryDragFrom,
+      );
       await expectTextDefaults(harness, BOLD_30_TEXT_DEFAULTS);
 
       const expectedWidth =
-        TEXT_PROBE.stickyDragTo.x - TEXT_PROBE.stickyDragFrom.x;
+        TEXT_DEFAULTS_PROBE_SLOTS.geometryDragTo.x -
+        TEXT_DEFAULTS_PROBE_SLOTS.geometryDragFrom.x;
       const expectedHeight =
-        TEXT_PROBE.stickyDragTo.y - TEXT_PROBE.stickyDragFrom.y;
+        TEXT_DEFAULTS_PROBE_SLOTS.geometryDragTo.y -
+        TEXT_DEFAULTS_PROBE_SLOTS.geometryDragFrom.y;
       expect(
         await waitForNumericProperty(
           harness,
