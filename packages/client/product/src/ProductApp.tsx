@@ -44,7 +44,7 @@ const FlipGateSpikeScreen = lazy(() =>
 // removed picker. Keep it on the dashboard composition boundary so `/` can be
 // the real Agent screen while normal production bundles eliminate this seam.
 const E2EFixtureLauncher =
-  import.meta.env.MODE === 'e2e'
+  import.meta.env.VITE_E2E === 'true'
     ? lazy(() =>
         import('@/features/e2e-fixtures/E2EFixtureLauncher').then((module) => ({
           default: module.E2EFixtureLauncher,
