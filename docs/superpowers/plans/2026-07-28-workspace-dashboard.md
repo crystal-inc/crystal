@@ -957,11 +957,11 @@ git commit -m "feat(product): add recent and drafts collections"
 - Test: `packages/client/product/__tests__/features/workspace-dashboard/ProjectCollectionParity.dom.test.tsx`
 - Test: `packages/client/product/__tests__/features/workspace-catalog/createProject.test.ts`
 
-- [ ] **Step 1: Write failing Project creation tests**
+- [x] **Step 1: Write failing Project creation tests**
 
 Inject an ID factory into `createProject`, default it to shared `generateId()`, and assert the returned Project uses that canonical ID. Assert Project name is trimmed, cannot be empty, may duplicate another Project name, creates in the current Team, and navigates to `/projects/:projectId`.
 
-- [ ] **Step 2: Write a failing Project-card test**
+- [x] **Step 2: Write a failing Project-card test**
 
 Assert:
 
@@ -971,11 +971,11 @@ Assert:
 - clicking the card opens Project,
 - no carousel dependency or advanced selection controls appear.
 
-- [ ] **Step 3: Write a failing Project-detail parity test**
+- [x] **Step 3: Write a failing Project-detail parity test**
 
 Compare ProjectPage with Recent/Drafts and assert it uses the same CollectionPage, WorkspaceGrid, WorkspaceCard, toolbar structure, loading/error presentation, and empty-state layout. Only breadcrumb, query, and create/import actions differ.
 
-- [ ] **Step 4: Run tests**
+- [x] **Step 4: Run tests**
 
 ```bash
 pnpm --filter @repo/product test -- --project dom \
@@ -988,15 +988,15 @@ pnpm --filter @repo/product test -- --project unit \
 
 Expected: FAIL.
 
-- [ ] **Step 5: Implement ProjectsPage and CreateProjectDialog**
+- [x] **Step 5: Implement ProjectsPage and CreateProjectDialog**
 
 Implement the `createProject` application use case with injected/default ID generation, then use it from CreateProjectDialog. Use explicit ProjectGrid/ProjectCard components. Do not reuse WorkspaceCard for Project entities.
 
-- [ ] **Step 6: Implement ProjectPage by composing existing collection pieces**
+- [x] **Step 6: Implement ProjectPage by composing existing collection pieces**
 
 Project creation/import actions pass the current Project placement. Invalid or trashed Project renders the specified not-found state.
 
-- [ ] **Step 7: Run tests and typecheck**
+- [x] **Step 7: Run tests and typecheck**
 
 ```bash
 pnpm --filter @repo/product test -- --project dom __tests__/features/workspace-dashboard
@@ -1005,7 +1005,7 @@ pnpm --filter @repo/product check-types
 
 Expected: PASS.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add packages/client/product/src/features/workspace-catalog/application/createProject.ts packages/client/product/src/features/workspace-dashboard packages/client/product/src/ProductApp.tsx packages/client/product/__tests__/features/workspace-dashboard packages/client/product/__tests__/features/workspace-catalog/createProject.test.ts
