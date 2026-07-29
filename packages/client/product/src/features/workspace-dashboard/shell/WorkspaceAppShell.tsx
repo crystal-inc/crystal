@@ -5,10 +5,10 @@ import {
   AppShell,
   CANVAS_CORNER_RADIUS,
   INSPECTOR_OFFSET,
-  INSPECTOR_TOP_OFFSET,
   INSPECTOR_WIDTH,
+  SIDEBAR_MAX_WIDTH,
+  SIDEBAR_MIN_WIDTH,
   SIDEBAR_WIDTH,
-  TITLEBAR_HEIGHT,
   TRAFFIC_LIGHT_RESERVE,
   appShellStorage,
   useAppShellContext,
@@ -34,12 +34,13 @@ export function WorkspaceAppShell({
   const leftPanel = usePanelController({
     side: 'left',
     defaultWidth: SIDEBAR_WIDTH,
-    minWidth: SIDEBAR_WIDTH,
-    maxWidth: SIDEBAR_WIDTH,
+    minWidth: SIDEBAR_MIN_WIDTH,
+    maxWidth: SIDEBAR_MAX_WIDTH,
     offset: 0,
     ownGlass: false,
     persistence: {
       ...DASHBOARD_PANEL_PERSISTENCE,
+      widthKey: APP_SHELL_STORAGE_KEYS.workspaceLeftWidth,
       collapsedKey: APP_SHELL_STORAGE_KEYS.workspaceLeftCollapsed,
     },
   });
@@ -49,7 +50,7 @@ export function WorkspaceAppShell({
     minWidth: 200,
     maxWidth: 600,
     offset: INSPECTOR_OFFSET,
-    topOffset: INSPECTOR_TOP_OFFSET,
+    topOffset: INSPECTOR_OFFSET,
     persistence: {
       ...DASHBOARD_PANEL_PERSISTENCE,
       widthKey: APP_SHELL_STORAGE_KEYS.workspaceRightWidth,
@@ -76,7 +77,6 @@ export function WorkspaceAppShell({
         <Panel.Provider {...leftPanel}>
           <AppShell.LeftPanel
             aria-label='Workspace navigation'
-            width={leftPanel.state.width}
           >
             <Panel.Root as='div' variant='docked'>
               {sidebar}
@@ -107,12 +107,6 @@ export function WorkspaceAppShell({
             width={rightPanel.state.width + rightPanel.state.offset}
           >
             <AppShell.WorkSurface className='h-full'>
-              <div
-                aria-hidden='true'
-                className='absolute inset-x-0 top-0'
-                data-tauri-drag-region
-                style={{ height: TITLEBAR_HEIGHT }}
-              />
               <Panel.Root as='div' style={{ position: 'absolute' }}>
                 <AiHistoryPanel />
                 <Panel.ResizeHandle />
