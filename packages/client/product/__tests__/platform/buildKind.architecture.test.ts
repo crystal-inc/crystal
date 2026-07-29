@@ -11,6 +11,7 @@ describe('product build-kind gates', () => {
     'features/text-editor/selectionDecoration.ts',
     'features/plugin-host/core/bridge.ts',
     'features/editor/core/workspace/useBootstrapWorkspace.ts',
+    'features/editor/ui/editor/components/CanvasRoot.tsx',
   ];
 
   it.each(gatedFiles)('%s uses Vite build-kind booleans instead of mode names', (path) => {

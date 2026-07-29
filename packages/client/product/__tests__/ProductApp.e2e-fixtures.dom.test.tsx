@@ -18,7 +18,7 @@ afterEach(() => {
 
 describe('ProductApp E2E fixture composition', () => {
   it('keeps the E2E launcher reachable from the default Agent route', async () => {
-    vi.stubEnv('MODE', 'e2e');
+    vi.stubEnv('VITE_E2E', 'true');
     window.history.replaceState(null, '', '/');
     const { ProductApp } = await import('@/ProductApp');
     const { catalog } = createFakeWorkspaceCatalog();

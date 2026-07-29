@@ -16,6 +16,16 @@ export default defineConfig({
     extensions: viteExtensions({ host: 'web' }),
   },
   plugins: [
+    {
+      name: 'glaze:e2e-build-flag',
+      config: (_config, { mode }) => ({
+        define: {
+          'import.meta.env.VITE_E2E': JSON.stringify(
+            mode === 'e2e' ? 'true' : 'false',
+          ),
+        },
+      }),
+    },
     tailwindcss(),
     react(),
     babel({ presets: [reactCompilerPreset()] }),
