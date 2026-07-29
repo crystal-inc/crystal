@@ -12,6 +12,7 @@ import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useTextEditMode } from './editMode';
 import type { ViewportState } from '@repo/engine/geometry';
 import { captureActiveTextCreationDefaults } from '@/features/editor/core/text-creation-defaults/captureCurrentTextCreationDefaults';
+import type { TextEditingEntrySelection } from '@repo/renderer';
 
 // ---------------------------------------------------------------------------
 // Utility
@@ -78,6 +79,9 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
   const initialTextCreationDefaultsRef = useRef<
     TextCreationDefaults | undefined
   >(undefined);
+  const entrySelectionRef = useRef<TextEditingEntrySelection | undefined>(
+    undefined,
+  );
 
   // Subscribe to this node — drives re-renders (and rect recomputation below)
   // on any transform change. Also used by the mount effect below in place of
@@ -117,7 +121,9 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
       useEditingStore.getState().consumeTextCreationDefaults(nodeId);
     initialTextCreationDefaultsRef.current = initialTextCreationDefaults;
     const entrySelection =
+      entrySelectionRef.current ??
       useEditingStore.getState().consumeTextEntrySelection(nodeId);
+    entrySelectionRef.current = entrySelection;
 
     const onExit = () => {
       useEditingStore.getState().exitEditing();

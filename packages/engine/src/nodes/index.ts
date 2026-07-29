@@ -60,12 +60,18 @@ export { fontTupleKey } from './text/fontTupleKey';
 export {
   DEFAULT_TEXT_CREATION_DEFAULTS,
   DEFAULT_TEXT_FONT_SIZE,
+  TEXT_CREATION_DEFAULT_FIELD_CONFIG,
+  TEXT_CREATION_DEFAULT_FIELDS,
   MIN_TEXT_FONT_SIZE,
   MAX_TEXT_FONT_SIZE,
   canonicalizeTextFontSize,
   canonicalizeTextFontWeight,
 } from './text/textCreationDefaults';
-export type { TextCreationDefaults } from './text/textCreationDefaults';
+export type {
+  TextCreationDefaultField,
+  TextCreationDefaultValueSource,
+  TextCreationDefaults,
+} from './text/textCreationDefaults';
 export {
   DEFAULT_FONT_FAMILY,
   DEFAULT_FONT_WEIGHT,

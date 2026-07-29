@@ -157,13 +157,16 @@ class TextStyleLiveEditProjection implements LiveEditProjection<
             scene.updateComponent(nodeId, 'valueSources', valueSources);
         }
       });
-      captureEditedTextCreationDefaults(
-        this.targetNodeIds(plan.intent),
-        plan.intent.scope.kind === 'range' ? 'active-editor' : 'canvas',
-      );
     } finally {
       this.applyingCommit = false;
     }
+  }
+
+  afterCommit(plan: TextStyleCommitPlan): void {
+    captureEditedTextCreationDefaults(
+      this.targetNodeIds(plan.intent),
+      plan.intent.scope.kind === 'range' ? 'active-editor' : 'canvas',
+    );
   }
 
   release(): void {

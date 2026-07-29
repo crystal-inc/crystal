@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_TEXT_CREATION_DEFAULTS,
+  TEXT_CREATION_DEFAULT_FIELD_CONFIG,
   canonicalizeTextFontSize,
   canonicalizeTextFontWeight,
 } from '../../../src/nodes/text/textCreationDefaults';
@@ -40,6 +41,21 @@ describe('text creation defaults', () => {
     expect(DEFAULT_TEXT_PRESET.container.verticalAlign).toBe(
       DEFAULT_TEXT_CREATION_DEFAULTS.verticalAlignment,
     );
+  });
+
+  it('defines exhaustive storage metadata for every creation-default field', () => {
+    expect(Object.keys(TEXT_CREATION_DEFAULT_FIELD_CONFIG)).toEqual(
+      Object.keys(DEFAULT_TEXT_CREATION_DEFAULTS),
+    );
+    expect(TEXT_CREATION_DEFAULT_FIELD_CONFIG).toEqual({
+      fontFamily: { source: 'mark' },
+      fontWeight: { source: 'mark' },
+      fontSize: { source: 'mark' },
+      lineHeight: { source: 'mark' },
+      letterSpacing: { source: 'mark' },
+      horizontalAlignment: { source: 'paragraph-attr' },
+      verticalAlignment: { source: 'container' },
+    });
   });
 });
 

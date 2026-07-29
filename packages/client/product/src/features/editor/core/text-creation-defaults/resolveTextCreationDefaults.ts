@@ -2,6 +2,8 @@ import type { Mark, Node as PMNode } from 'prosemirror-model';
 import type { EditorState } from 'prosemirror-state';
 import {
   DEFAULT_TEXT_CREATION_DEFAULTS,
+  TEXT_CREATION_DEFAULT_FIELDS,
+  TEXT_CREATION_DEFAULT_FIELD_CONFIG,
   canonicalizeTextFontSize,
   canonicalizeTextFontWeight,
   textFragmentToPmJson,
@@ -10,6 +12,7 @@ import {
   type LetterSpacingValue,
   type LineHeightValue,
   type NodeId,
+  type TextCreationDefaultField,
   type TextCreationDefaults,
 } from '@repo/engine/nodes';
 import {
@@ -45,15 +48,19 @@ interface Provenanced<T> {
   readonly variableRef: string | null;
 }
 
-interface Candidate {
-  readonly fontFamily: Provenanced<string>;
-  readonly fontWeight: Provenanced<number>;
-  readonly fontSize: Provenanced<number>;
-  readonly lineHeight: Provenanced<LineHeightValue>;
-  readonly letterSpacing: Provenanced<LetterSpacingValue>;
-  readonly horizontalAlignment: TextCreationDefaults['horizontalAlignment'];
-  readonly verticalAlignment: TextCreationDefaults['verticalAlignment'];
-}
+type MarkCreationDefaultField = {
+  [Field in TextCreationDefaultField]:
+    (typeof TEXT_CREATION_DEFAULT_FIELD_CONFIG)[Field]['source'] extends 'mark'
+      ? Field
+      : never;
+}[TextCreationDefaultField];
+
+type Candidate = {
+  readonly [Field in TextCreationDefaultField]:
+    Field extends MarkCreationDefaultField
+      ? Provenanced<TextCreationDefaults[Field]>
+      : TextCreationDefaults[Field];
+};
 
 type CandidateResult =
   | { status: 'resolved'; value: Candidate }
@@ -241,47 +248,68 @@ function buildCandidate(
   };
 }
 
-function provenancedEqual<T>(
-  left: Provenanced<T>,
-  right: Provenanced<T>,
-  equal: (left: T, right: T) => boolean = Object.is,
+function candidateFieldValue(
+  candidate: Candidate,
+  field: TextCreationDefaultField,
+): unknown {
+  const value = candidate[field];
+  return TEXT_CREATION_DEFAULT_FIELD_CONFIG[field].source === 'mark'
+    ? (value as Provenanced<unknown>).value
+    : value;
+}
+
+function candidateFieldVariableRef(
+  candidate: Candidate,
+  field: TextCreationDefaultField,
+): string | null {
+  if (TEXT_CREATION_DEFAULT_FIELD_CONFIG[field].source !== 'mark') {
+    return null;
+  }
+  return (candidate[field] as Provenanced<unknown>).variableRef;
+}
+
+function candidateFieldValuesEqual(
+  field: TextCreationDefaultField,
+  left: unknown,
+  right: unknown,
 ): boolean {
-  return (
-    left.variableRef === right.variableRef &&
-    equal(left.value, right.value)
-  );
+  if (
+    field === 'lineHeight' &&
+    isLineHeightValue(left) &&
+    isLineHeightValue(right)
+  ) {
+    return lineHeightValuesEqual(left, right);
+  }
+  if (
+    field === 'letterSpacing' &&
+    isLetterSpacingValue(left) &&
+    isLetterSpacingValue(right)
+  ) {
+    return letterSpacingValuesEqual(left, right);
+  }
+  return Object.is(left, right);
 }
 
 function candidatesEqual(left: Candidate, right: Candidate): boolean {
-  return (
-    provenancedEqual(left.fontFamily, right.fontFamily) &&
-    provenancedEqual(left.fontWeight, right.fontWeight) &&
-    provenancedEqual(left.fontSize, right.fontSize) &&
-    provenancedEqual(
-      left.lineHeight,
-      right.lineHeight,
-      lineHeightValuesEqual,
-    ) &&
-    provenancedEqual(
-      left.letterSpacing,
-      right.letterSpacing,
-      letterSpacingValuesEqual,
-    ) &&
-    left.horizontalAlignment === right.horizontalAlignment &&
-    left.verticalAlignment === right.verticalAlignment
+  return TEXT_CREATION_DEFAULT_FIELDS.every(
+    (field) =>
+      candidateFieldVariableRef(left, field) ===
+        candidateFieldVariableRef(right, field) &&
+      candidateFieldValuesEqual(
+        field,
+        candidateFieldValue(left, field),
+        candidateFieldValue(right, field),
+      ),
   );
 }
 
 function rawDefaults(candidate: Candidate): TextCreationDefaults {
-  return {
-    fontFamily: candidate.fontFamily.value,
-    fontWeight: candidate.fontWeight.value,
-    fontSize: candidate.fontSize.value,
-    lineHeight: candidate.lineHeight.value,
-    letterSpacing: candidate.letterSpacing.value,
-    horizontalAlignment: candidate.horizontalAlignment,
-    verticalAlignment: candidate.verticalAlignment,
-  };
+  return Object.fromEntries(
+    TEXT_CREATION_DEFAULT_FIELDS.map((field) => [
+      field,
+      candidateFieldValue(candidate, field),
+    ]),
+  ) as unknown as TextCreationDefaults;
 }
 
 function paragraphAlignmentAt(doc: PMNode, pos: number): unknown {

@@ -291,6 +291,34 @@ describe('EditorMount — initial selection', () => {
     expect(view.state.selection.from).toBe(6);
   });
 
+  it('preserves the Text-tool screen-point caret across StrictMode effect replay', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />, {
+      reactStrictMode: true,
+    });
+    const nodeId = await seedTextNode(doc, 'hello');
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 200,
+      height: 50,
+      right: 200,
+      bottom: 50,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    useEditingStore.getState().enterEditing(
+      nodeId,
+      undefined,
+      { kind: 'screen-point', x: 190, y: 5 },
+    );
+    await findProseMirror();
+
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    expect(view.state.selection.empty).toBe(true);
+    expect(view.state.selection.from).toBe(6);
+  });
+
   it('empty doc on mount → collapsed selection (no AllSelection over nothing)', async () => {
     const { doc } = await renderWithDoc(<TextEditorOverlay />);
     const nodeId = await seedTextNode(doc);
