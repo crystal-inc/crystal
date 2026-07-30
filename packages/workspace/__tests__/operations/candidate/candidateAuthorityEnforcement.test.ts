@@ -30,6 +30,33 @@ function freezeNodeInto(
   });
 }
 
+/**
+ * Seed a frozen componentSet + its default variant into the TARGET page and
+ * freeze both into the immutable context, so a `createInstance` naming the set
+ * is fully authorized on the RESOURCE side. Anything that then refuses such a
+ * batch is refusing it on authority grounds alone.
+ */
+function freezeComponentSetInto(
+  page: WorkspacePage,
+  setId: string,
+  variantId: string,
+): CandidateImmutableResourceContext {
+  const set = createNode("frame");
+  set.id = setId;
+  set.components.component = { isComponent: true };
+  set.components.componentSet = { defaultVariantId: variantId };
+  const variant = createNode("frame");
+  variant.id = variantId;
+  variant.parentId = setId;
+  variant.components.component = { isComponent: true };
+  page.sceneGraph.addNode(set, null);
+  page.sceneGraph.addNode(variant, setId);
+  return createCandidateImmutableResourceContext({
+    snapshot: encodeNativeSceneSnapshot(page.sceneGraph, [setId]),
+    resources: EMPTY_RESOURCE_BUNDLE,
+  });
+}
+
 describe("applyCandidateOperations authority", () => {
   it("defaults to candidate-create when no authority is supplied", async () => {
     const workspace = await WorkspaceTesting.open({
@@ -415,6 +442,89 @@ describe("applyCandidateOperations authority", () => {
       expect(result.ok).toBe(false);
       expect(result.diagnostics[0]!.code).toBe("invalid-operation");
       expect(result.diagnostics[0]!.message).toMatch(/operations\[1\]/);
+    } finally {
+      await workspace.destroy();
+    }
+  });
+
+  it("refuses createInstance under candidate-patch, which can only create a root", async () => {
+    // §20.3 — every patch operation must target the mutable region or create a
+    // child inside it. `createInstance` is `{ nodeId, componentId }`: it has no
+    // parent field to read and the executor roots the node it builds, so unlike
+    // `insertNode` it cannot be judged by its parent slot and is refused
+    // outright. Without the guard this batch SUCCEEDS and commits a new root.
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: `authority-patch-instance-${crypto.randomUUID()}`,
+    });
+    try {
+      const page = workspace.getPages()[0]!;
+      const resources = freezeComponentSetInto(
+        page,
+        "frozen-set",
+        "frozen-variant",
+      );
+
+      const result = await applyCandidateOperations({
+        workspace,
+        page,
+        resources,
+        authority: {
+          mode: "candidate-patch",
+          parentSourceMapHash: "sha256:p",
+          mutableBaseNodeIds: [],
+          protectedProjectNodeIds: [],
+          preconditions: [],
+        },
+        operations: [
+          { kind: "createInstance", nodeId: "i1", componentId: "frozen-set" },
+        ],
+      });
+
+      expect(result).toMatchObject({
+        ok: false,
+        diagnostics: [{ code: "authority-violation", operationIndex: 0 }],
+      });
+      expect(result.diagnostics[0]!.message).toContain(
+        "Operation creates a component instance, which can only be a root node",
+      );
+      expect(page.sceneGraph.getNode("i1")).toBeUndefined();
+      expect(page.sceneGraph.getRootIds()).toEqual(["frozen-set"]);
+    } finally {
+      await workspace.destroy();
+    }
+  });
+
+  it("still allows createInstance under candidate-create", async () => {
+    // The other half of the guard: rooting instances is exactly what a create
+    // batch is for. Same fixture and same batch as the patch case above, so the
+    // ONLY difference between refusal and success is the authority mode — a
+    // guard that forgot its mode key fails here.
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: `authority-create-instance-${crypto.randomUUID()}`,
+    });
+    try {
+      const page = workspace.getPages()[0]!;
+      const resources = freezeComponentSetInto(
+        page,
+        "frozen-set",
+        "frozen-variant",
+      );
+
+      const result = await applyCandidateOperations({
+        workspace,
+        page,
+        resources,
+        authority: { mode: "candidate-create" },
+        operations: [
+          { kind: "createInstance", nodeId: "i1", componentId: "frozen-set" },
+        ],
+      });
+
+      expect(result.ok).toBe(true);
+      expect(page.sceneGraph.getNode("i1")?.components.instance).toMatchObject({
+        mainComponentId: "frozen-set",
+        activeVariantId: "frozen-variant",
+      });
     } finally {
       await workspace.destroy();
     }
