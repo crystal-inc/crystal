@@ -138,8 +138,22 @@
   animation: app-shell-panel-enter 160ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
+@keyframes agent-context-bar-enter {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.agent-context-bar-enter {
+  animation: agent-context-bar-enter 160ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .app-shell-panel-enter {
+  .app-shell-panel-enter,
+  .agent-context-bar-enter {
     animation: none;
   }
 }

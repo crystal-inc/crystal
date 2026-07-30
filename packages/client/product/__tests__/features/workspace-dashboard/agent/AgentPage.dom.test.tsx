@@ -64,27 +64,44 @@ afterEach(() => {
 });
 
 describe('AgentPage', () => {
-  it('exposes the Agent workspace and its prompt without duplicating the app title', async () => {
+  it('presents the composer as an accessible chat start without a standalone prompt heading', async () => {
     renderAgent();
 
     const page = await screen.findByRole('region', { name: 'Agent' });
-    const promptTitle = within(page).getByRole('heading', {
-      level: 2,
-      name: 'What can I help you with?',
+    const chatStart = within(page).getByRole('region', {
+      name: 'Start a chat',
+    });
+    const prompt = within(chatStart).getByRole('textbox', {
+      name: 'Ask Glaze',
     });
 
     expect(within(page).queryByRole('heading', { level: 1 })).toBeNull();
-    expect(page.contains(promptTitle)).toBe(true);
+    expect(
+      within(page).queryByText('What can I help you with?'),
+    ).toBeNull();
+    expect((prompt as HTMLTextAreaElement).placeholder).toBe('Ask Glaze…');
+  });
+
+  it('uses the visible examples label as the suggestion group name', async () => {
+    renderAgent();
+
+    const page = await screen.findByRole('region', { name: 'Agent' });
+    const examplesLabel = within(page).getByText(
+      'Get started with some examples',
+    );
+    const examples = within(page).getByRole('group', {
+      name: 'Get started with some examples',
+    });
+
+    expect(examplesLabel.id).toBe('agent-examples-label');
+    expect(examples.getAttribute('aria-labelledby')).toBe(examplesLabel.id);
   });
 
   it('offers destination, source, model, attachment, and disabled execution controls', async () => {
     renderAgent();
 
     expect(
-      await screen.findByRole('heading', {
-        level: 2,
-        name: 'What can I help you with?',
-      }),
+      await screen.findByRole('region', { name: 'Start a chat' }),
     ).toBeTruthy();
     expect(
       screen.getByRole('textbox', { name: 'Ask Glaze' }),

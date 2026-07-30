@@ -27,7 +27,7 @@ function ContextBar({
   return (
     <div
       className={cn(
-        'absolute inset-x-2 bottom-full z-0 flex h-11 translate-y-3 items-start gap-2 rounded-t-xl bg-app-shell px-3 pt-2 text-section-label text-foreground-secondary',
+        'agent-context-bar-enter absolute inset-x-3 bottom-full z-0 flex h-11 translate-y-3 items-start gap-2 rounded-t-xl bg-app-shell px-3 pt-2 text-section-label text-foreground-secondary',
         className,
       )}
       {...props}

@@ -3,7 +3,9 @@ import { Button } from '@repo/ui-kit/buttons/Button';
 import {
   ArrowUp,
   Attachment,
+  Braces,
   ChevronDown,
+  Folder,
   Plus,
   ShieldOff,
 } from '@repo/ui-kit/icons';
@@ -29,20 +31,18 @@ export function AgentPage() {
     >
       <div className='flex min-h-0 flex-1 flex-col overflow-y-auto'>
         <section
-          aria-labelledby='agent-prompt-title'
+          aria-label='Start a chat'
           className='mx-auto my-auto flex w-full max-w-2xl flex-col items-center gap-6 px-6 py-6'
         >
-          <h2
-            id='agent-prompt-title'
-            className='font-display text-display font-medium leading-tight text-foreground'
-          >
-            What can I help you with?
-          </h2>
-
           <AgentComposer.Root>
             <AgentComposer.ContextBar>
               <label className='flex min-w-0 items-center gap-1.5'>
                 <span className='sr-only'>Destination</span>
+                <Folder
+                  aria-hidden='true'
+                  size={14}
+                  className='text-foreground-muted'
+                />
                 <AgentComposer.ContextSelect
                   aria-label='Destination'
                   value={destination}
@@ -60,6 +60,11 @@ export function AgentPage() {
               <span aria-hidden='true' className='h-5 w-px bg-foreground/10' />
               <label className='flex min-w-0 items-center gap-1.5'>
                 <span className='sr-only'>Sources</span>
+                <Braces
+                  aria-hidden='true'
+                  size={14}
+                  className='text-foreground-muted'
+                />
                 <AgentComposer.ContextSelect
                   aria-label='Sources'
                   value={source}
@@ -110,10 +115,10 @@ export function AgentPage() {
                 </Button>
                 <Button
                   aria-label='Attach file'
-                icon={<Attachment aria-hidden='true' size={16} />}
-                variant='ghost'
-                className='size-8 p-0'
-              />
+                  icon={<Attachment aria-hidden='true' size={16} />}
+                  variant='ghost'
+                  className='size-8 p-0'
+                />
                 <Button
                   aria-label='Submit prompt'
                   disabled
@@ -125,34 +130,42 @@ export function AgentPage() {
             </AgentComposer.Actions>
           </AgentComposer.Root>
 
-          <div
-            role='group'
-            className='grid w-full grid-cols-3 gap-2'
-            aria-label='Example prompts'
-          >
-            {AGENT_SUGGESTIONS.map((suggestion) => {
-              const Icon = suggestion.icon;
-              return (
-                <button
-                  key={suggestion.title}
-                  type='button'
-                  onClick={() => setPrompt(suggestion.prompt)}
-                  className='min-h-32 rounded-xl bg-app-surface p-4 text-left text-section-label leading-relaxed text-foreground-secondary ring-1 ring-foreground/[0.06] transition-colors hover:bg-app-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
-                >
-                  <Icon
-                    aria-hidden='true'
-                    size={17}
-                    className='mb-8 text-foreground-muted'
-                  />
-                  <span className='block font-medium text-foreground'>
-                    {suggestion.title}
-                  </span>
-                  <span className='mt-1 block text-label text-foreground-muted'>
-                    {suggestion.description}
-                  </span>
-                </button>
-              );
-            })}
+          <div className='w-full'>
+            <p
+              id='agent-examples-label'
+              className='mb-2 text-section-label font-normal text-foreground-muted'
+            >
+              Get started with some examples
+            </p>
+            <div
+              role='group'
+              className='grid w-full grid-cols-3 gap-2'
+              aria-labelledby='agent-examples-label'
+            >
+              {AGENT_SUGGESTIONS.map((suggestion) => {
+                const Icon = suggestion.icon;
+                return (
+                  <button
+                    key={suggestion.title}
+                    type='button'
+                    onClick={() => setPrompt(suggestion.prompt)}
+                    className='min-h-32 rounded-xl bg-app-surface p-4 text-left text-section-label leading-relaxed text-foreground-secondary ring-1 ring-foreground/[0.06] transition-colors hover:bg-app-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+                  >
+                    <Icon
+                      aria-hidden='true'
+                      size={17}
+                      className='mb-8 text-foreground-muted'
+                    />
+                    <span className='block font-medium text-foreground'>
+                      {suggestion.title}
+                    </span>
+                    <span className='mt-1 block text-label text-foreground-muted'>
+                      {suggestion.description}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </section>
       </div>
