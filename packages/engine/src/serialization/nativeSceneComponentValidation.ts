@@ -53,35 +53,6 @@ export const NODE_TYPES = new Set<NodeType>([
   'section',
 ]);
 
-const COMPONENT_KEYS = new Set<keyof NativeSceneNodeComponentsSnapshot>([
-  'transform',
-  'appearance',
-  'fills',
-  'strokes',
-  'effects',
-  'cornerRadius',
-  'cornerSmoothing',
-  'radialShape',
-  'children',
-  'layoutChild',
-  'constraints',
-  'layoutGrids',
-  'text',
-  'points',
-  'arrowheads',
-  'image',
-  'path',
-  'exportSettings',
-  'component',
-  'componentSet',
-  'instance',
-  'componentPropertyDefs',
-  'componentPropertyRefs',
-  'componentProperties',
-  'valueSources',
-  'variableModeOverrides',
-]);
-
 /**
  * Every field of `ExportResourceLimits`, keyed by the interface itself so
  * adding a ceiling without extending the snapshot contract is a compile error
@@ -147,6 +118,24 @@ const COMPONENT_FIELD_KEYS: Record<
   valueSources: new Set(['sources']),
   variableModeOverrides: new Set(['overrides']),
 };
+
+/**
+ * The closed set of component keys a snapshot node may carry, DERIVED from
+ * `COMPONENT_FIELD_KEYS` rather than re-listed. `COMPONENT_FIELD_KEYS` is
+ * exhaustiveness-checked against the snapshot type, so a new component becomes
+ * a compile error in exactly one place and flows into this set for free.
+ * `text` is the one key that record excludes (its fields are validated by
+ * `validateText`, not by a flat key set), so it is re-added here — a typo would
+ * fail the `keyof` cast below.
+ */
+const COMPONENT_KEYS: ReadonlySet<keyof NativeSceneNodeComponentsSnapshot> =
+  new Set([
+    ...(Object.keys(COMPONENT_FIELD_KEYS) as readonly Exclude<
+      keyof NativeSceneNodeComponentsSnapshot,
+      'text'
+    >[]),
+    'text' satisfies keyof NativeSceneNodeComponentsSnapshot,
+  ]);
 
 // Blend modes are enumerated from `@repo/paint`'s own runtime projection of the
 // `BlendMode` union, so a mode added to the paint model can never leave the

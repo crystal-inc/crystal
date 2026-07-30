@@ -35,11 +35,25 @@ export function assertRequiredKeys(
   }
 }
 
+/**
+ * The single numeric gate in front of every validator in this folder.
+ *
+ * Finiteness is enforced HERE, not inherited from a caller. Every range guard
+ * downstream (`validateRgba`'s `[0, 1]`, the adjustment `[-1, 1]` clamps, the
+ * radial ratio bounds) is written as a pair of comparisons, and every
+ * comparison against `NaN` is false — so a `NaN` that reaches a range check
+ * passes it. `validateAndCloneSnapshot` does canonicalize first and the
+ * canonicalizer rejects non-finite numbers, but that made the safety of this
+ * layer depend on the call order of the layer above it: any caller validating
+ * components without a canonical pass in front inherited a hole that puts `NaN`
+ * into a transform and poisons bounds, hit-testing and the spatial index.
+ */
 export function assertNumber(
   value: unknown,
   label: string,
 ): asserts value is number {
-  if (typeof value !== 'number') throw new Error(`${label} must be a number`);
+  if (typeof value !== 'number' || !Number.isFinite(value))
+    throw new Error(`${label} must be a finite number`);
 }
 
 export function assertBoolean(
