@@ -79,17 +79,17 @@ describe('text creation properties', () => {
     });
   });
 
-  it('parses every persisted field with canonical bounds and unit semantics', () => {
+  it('parses every persisted field with strict bounds and unit semantics', () => {
     expect(TEXT_CREATION_PROPERTY_FIELD_CONFIG.fontFamily.parse('Inter')).toBe(
       'Inter',
     );
     expect(TEXT_CREATION_PROPERTY_FIELD_CONFIG.fontWeight.parse('Bold')).toBe(
       700,
     );
-    expect(TEXT_CREATION_PROPERTY_FIELD_CONFIG.fontSize.parse(0)).toBe(1);
-    expect(TEXT_CREATION_PROPERTY_FIELD_CONFIG.fontSize.parse(200_000)).toBe(
-      100_000,
-    );
+    expect(TEXT_CREATION_PROPERTY_FIELD_CONFIG.fontSize.parse(0)).toBeNull();
+    expect(
+      TEXT_CREATION_PROPERTY_FIELD_CONFIG.fontSize.parse(200_000),
+    ).toBeNull();
     expect(
       TEXT_CREATION_PROPERTY_FIELD_CONFIG.lineHeight.parse({
         unit: 'auto',
