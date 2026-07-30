@@ -1,3 +1,4 @@
+import { Panel } from '@/shared/panel';
 import { AiHistoryList } from './AiHistoryList';
 import {
   PROJECT_CHAT_GROUPS,
@@ -6,21 +7,14 @@ import {
 
 export function AiHistoryPanel() {
   return (
-    <>
-      <div
-        className='shrink-0 px-4 py-3'
-        style={{ borderBottom: '0.5px solid var(--panel-separator)' }}
-      >
-        <h2 className='text-section-label font-medium text-foreground'>
-          AI history
-        </h2>
-      </div>
-      <div className='min-h-0 flex-1 overflow-y-auto'>
+    <Panel.Content>
+      <Panel.Header title='AI history' role='heading' aria-level={2} />
+      <Panel.Body role='region' aria-label='AI history content'>
         <AiHistoryList
           projectGroups={PROJECT_CHAT_GROUPS}
           standaloneChats={STANDALONE_CHAT_TITLES}
         />
-      </div>
-    </>
+      </Panel.Body>
+    </Panel.Content>
   );
 }

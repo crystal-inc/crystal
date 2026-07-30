@@ -1,20 +1,16 @@
 import type { ReactNode } from 'react';
 import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import {
-  APP_SHELL_BAR_HEIGHT,
   APP_SHELL_STORAGE_KEYS,
   AppShell,
-  CONTROL_HEIGHT,
   WORK_SURFACE_GUTTER,
   appShellStorage,
-  useAppShellContext,
   useAppShellLeftPanelController,
   useAppShellRightTrackPanelController,
 } from '@/shared/app-shell';
 import { Panel } from '@/shared/panel';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { AiHistoryPanel } from '../ai-history/AiHistoryPanel';
-import { WorkspaceTitlebarControls } from './WorkspaceTitlebarControls';
 
 interface WorkspaceAppShellProps {
   sidebar: ReactNode;
@@ -88,9 +84,7 @@ export function WorkspaceAppShell({
                 </AppShell.RightPanel.Track>
               </Panel.Provider>
 
-              <AppShell.RightPanel.TrackControls
-                topOffset={(APP_SHELL_BAR_HEIGHT - CONTROL_HEIGHT) / 2}
-              >
+              <AppShell.RightPanel.TrackControls>
                 <AppShell.PanelToggle
                   side='right'
                   collapsedLabel='Show AI history'
@@ -101,19 +95,9 @@ export function WorkspaceAppShell({
           </AppShell.WorkSurfaceFrame>
         </AppShell.Main>
 
-        <CollapsedSidebarControl />
+        <AppShell.LeftPanel.CollapsedControls />
         <Toaster />
       </AppShell.Frame>
     </AppShell.Provider>
   );
-}
-
-function CollapsedSidebarControl() {
-  const {
-    state: { leftCollapsed },
-  } = useAppShellContext();
-
-  if (!leftCollapsed) return null;
-
-  return <WorkspaceTitlebarControls position='fixed' />;
 }

@@ -95,13 +95,18 @@ describe('AiHistoryPanel', () => {
       expect(pageHeader?.contains(heading)).toBe(false);
       expect(rightControls?.contains(heading)).toBe(false);
       expect(rightControls?.children).toHaveLength(1);
+      const historyContent = within(history).getByRole('region', {
+        name: 'AI history content',
+      });
       expect(
-        await within(history).findByRole('heading', { name: 'Projects' }),
+        await within(historyContent).findByRole('heading', {
+          name: 'Projects',
+        }),
       ).toBeTruthy();
       expect(
-        within(history).getByRole('heading', { name: 'Chats' }),
+        within(historyContent).getByRole('heading', { name: 'Chats' }),
       ).toBeTruthy();
-      expect(history.textContent).toContain('Continue canvas testing');
+      expect(historyContent.textContent).toContain('Continue canvas testing');
     },
   );
 
@@ -160,6 +165,9 @@ describe('AiHistoryPanel', () => {
     expect(
       await within(reopenedHistory).findByText('Landing page exploration'),
     ).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Agent' })).toBe(
+      pageTitle,
+    );
   });
 
   it('renders the exact static 1+2 project chats and two standalone chats', async () => {

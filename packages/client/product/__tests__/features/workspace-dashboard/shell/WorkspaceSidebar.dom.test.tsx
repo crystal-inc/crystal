@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Route } from '@/navigation/routes';
@@ -99,6 +99,22 @@ describe('WorkspaceSidebar', () => {
     await user.click(screen.getByRole('link', { name: 'Recent' }));
 
     expect(navigation.navigate).toHaveBeenCalledWith({ screen: 'recent' });
+  });
+
+  it('leaves modified link clicks to the host navigation', () => {
+    renderSidebar({ screen: 'agent' });
+    const recentLink = screen.getByRole('link', { name: 'Recent' });
+    const preventHostNavigation = (event: MouseEvent) => {
+      event.preventDefault();
+    };
+    recentLink.addEventListener('click', preventHostNavigation);
+
+    fireEvent.click(recentLink, {
+      metaKey: true,
+    });
+
+    expect(navigation.navigate).not.toHaveBeenCalled();
+    recentLink.removeEventListener('click', preventHostNavigation);
   });
 
   it('derives the active item from the current route', () => {

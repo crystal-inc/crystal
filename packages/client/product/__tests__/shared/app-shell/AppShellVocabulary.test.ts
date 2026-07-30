@@ -46,15 +46,6 @@ const BAR_HEIGHT_CONSUMERS = [
     properties: ['height'],
   },
   {
-    name: 'workspace sidebar titlebar',
-    sourcePath: join(
-      SOURCE_ROOT,
-      'features/workspace-dashboard/shell/WorkspaceSidebar.tsx',
-    ),
-    moduleSpecifier: '@/shared/app-shell',
-    properties: ['height'],
-  },
-  {
     name: 'shared AppShell top bar',
     sourcePath: join(
       SOURCE_ROOT,
