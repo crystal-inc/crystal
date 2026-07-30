@@ -754,6 +754,7 @@ export class CreationHandler extends BaseInputHandler {
       x: this.startX,
       y: this.startY,
       creationProperties,
+      createNodeFromDefinition: this.createNodeFromDefinition,
     });
     if (node.components.text) {
       node.components.text = {

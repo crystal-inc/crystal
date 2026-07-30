@@ -27,21 +27,11 @@ export interface CreationPropertiesByNodeType {
 export type CreationPropertiesFor<Type extends NodeType> =
   CreationPropertiesByNodeType[Type];
 
-export interface CreationPropertyMemoryByNodeType {
-  text: SessionStickyPropertyMemory<TextCreationProperties>;
-  frame: null;
-  group: null;
-  rect: null;
-  ellipse: null;
-  polygon: null;
-  star: null;
-  line: null;
-  arrow: null;
-  image: null;
-  path: null;
-  slice: null;
-  section: null;
-}
+export type CreationPropertyMemoryByNodeType = {
+  readonly [Type in keyof CreationPropertiesByNodeType]: CreationPropertiesByNodeType[Type] extends object
+    ? SessionStickyPropertyMemory<CreationPropertiesByNodeType[Type]>
+    : null;
+};
 
 export type CreationPropertyMemoryFor<Type extends NodeType> =
   CreationPropertyMemoryByNodeType[Type];

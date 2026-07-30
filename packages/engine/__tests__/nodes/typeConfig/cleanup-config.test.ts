@@ -9,11 +9,11 @@ import {
 } from '@repo/engine/nodes';
 
 describe('cleanup config', () => {
-  it('rect has no cleanup.validate by default', () => {
+  it('rect has no cleanup.shouldRemove by default', () => {
     const node = createNode('rect', {
       transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
     });
-    expect(getCleanupConfig(node).validate).toBeUndefined();
+    expect(getCleanupConfig(node).shouldRemove).toBeUndefined();
   });
 });
 
@@ -73,18 +73,18 @@ describe('text typeConfig overrides', () => {
     });
   });
 
-  it('text cleanup.validate returns true for empty doc', () => {
+  it('text cleanup.shouldRemove returns true for empty doc', () => {
     // createNode('text') seeds an empty paragraph by default — that's the
     // exact "empty" state cleanup must catch (an unedited just-created node).
     const node = createNode('text', {
       transform: { x: 0, y: 0, width: 100, height: 24, rotation: 0 },
     });
-    const validate = getCleanupConfig(node).validate;
-    expect(validate).toBeDefined();
-    expect(validate!(node)).toBe(true);
+    const shouldRemove = getCleanupConfig(node).shouldRemove;
+    expect(shouldRemove).toBeDefined();
+    expect(shouldRemove!(node)).toBe(true);
   });
 
-  it('text cleanup.validate returns false for non-empty doc', () => {
+  it('text cleanup.shouldRemove returns false for non-empty doc', () => {
     const node = createNode('text', {
       transform: { x: 0, y: 0, width: 100, height: 24, rotation: 0 },
     });
@@ -94,6 +94,6 @@ describe('text typeConfig overrides', () => {
     writeFragment(fragment, [{ type: 'text', text: 'hi' }]);
     node.components.text!.doc = fragment;
 
-    expect(getCleanupConfig(node).validate!(node)).toBe(false);
+    expect(getCleanupConfig(node).shouldRemove!(node)).toBe(false);
   });
 });

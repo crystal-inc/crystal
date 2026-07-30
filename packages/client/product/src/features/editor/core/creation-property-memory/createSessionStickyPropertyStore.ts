@@ -31,6 +31,36 @@ function hasExactKeys(
   );
 }
 
+function fieldKeysFor<Value extends object>(
+  fields: CreationPropertyFieldDefinitions<Value>,
+): (keyof Value & string)[] {
+  const keys: (keyof Value & string)[] = [];
+  for (const key in fields) {
+    if (Object.hasOwn(fields, key)) keys.push(key as keyof Value & string);
+  }
+  return keys;
+}
+
+function parseSnapshot<Value extends object>(
+  value: unknown,
+  baseline: Value,
+  fields: CreationPropertyFieldDefinitions<Value>,
+): Value | null {
+  if (!isRecord(value)) return null;
+
+  const fieldKeys = fieldKeysFor(fields);
+  if (!hasExactKeys(value, fieldKeys)) return null;
+
+  const parsed = { ...baseline };
+  for (const key of fieldKeys) {
+    const field = fields[key];
+    const parsedField = field.parse(Reflect.get(value, field.key));
+    if (parsedField === null) return null;
+    Reflect.set(parsed, field.key, parsedField);
+  }
+  return parsed;
+}
+
 function parseStoredValue<Value extends object>(
   stored: unknown,
   baseline: Value,
@@ -42,24 +72,8 @@ function parseStoredValue<Value extends object>(
 
   const version = stored.version;
   const storedValue = stored.value;
-  if (version !== STORED_VALUE_VERSION || !isRecord(storedValue)) return null;
-
-  const fieldKeys: string[] = [];
-  for (const key in fields) {
-    if (Object.hasOwn(fields, key)) fieldKeys.push(key);
-  }
-  if (!hasExactKeys(storedValue, fieldKeys)) return null;
-
-  const parsed = { ...baseline };
-  for (const key in fields) {
-    if (!Object.hasOwn(fields, key)) continue;
-    const field = fields[key];
-    const persistedField = Reflect.get(storedValue, field.key);
-    const parsedField = field.parse(persistedField);
-    if (parsedField === null) return null;
-    Reflect.set(parsed, field.key, parsedField);
-  }
-  return parsed;
+  if (version !== STORED_VALUE_VERSION) return null;
+  return parseSnapshot(storedValue, baseline, fields);
 }
 
 function valuesEqual<Value extends object>(
@@ -85,33 +99,49 @@ export function createSessionStickyPropertyStore<Value extends object>({
   fields,
   storage,
 }: CreateSessionStickyPropertyStoreOptions<Value>): SessionStickyPropertyStore<Value> {
+  const canonicalBaseline = parseSnapshot(baseline, baseline, fields);
+  if (canonicalBaseline === null) {
+    throw new Error(`Invalid session-sticky baseline for "${storageKey}"`);
+  }
+
   let initialized = false;
-  let current = baseline;
+  let current = canonicalBaseline;
+
+  const copyCurrent = (): Value => {
+    const copy = parseSnapshot(current, canonicalBaseline, fields);
+    if (copy === null) {
+      throw new Error(`Invalid session-sticky snapshot for "${storageKey}"`);
+    }
+    return copy;
+  };
 
   const initialize = (): Value => {
-    if (initialized) return current;
+    if (initialized) return copyCurrent();
     initialized = true;
 
     try {
       current =
-        parseStoredValue(storage.read(storageKey), baseline, fields) ??
-        baseline;
+        parseStoredValue(storage.read(storageKey), canonicalBaseline, fields) ??
+        canonicalBaseline;
     } catch {
-      current = baseline;
+      current = canonicalBaseline;
     }
-    return current;
+    return copyCurrent();
   };
 
   return {
     get: initialize,
     capture(value) {
-      if (valuesEqual(initialize(), value, fields)) return false;
+      const parsed = parseSnapshot(value, canonicalBaseline, fields);
+      if (parsed === null || valuesEqual(initialize(), parsed, fields)) {
+        return false;
+      }
 
-      current = value;
+      current = parsed;
       try {
         storage.write(storageKey, {
           version: STORED_VALUE_VERSION,
-          value,
+          value: copyCurrent(),
         });
       } catch {
         // The in-memory snapshot remains authoritative for this session.
@@ -120,7 +150,7 @@ export function createSessionStickyPropertyStore<Value extends object>({
     },
     reset() {
       initialized = true;
-      current = baseline;
+      current = canonicalBaseline;
       try {
         storage.remove(storageKey);
       } catch {
