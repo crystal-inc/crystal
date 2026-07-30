@@ -48,6 +48,7 @@
   --color-app-surface: var(--app-surface-bg);
   --color-app-control: var(--app-control-bg);
   --color-app-control-hover: var(--app-control-hover-bg);
+  --color-app-menu-selected: var(--app-menu-selected-bg);
   --color-app-row-hover: var(--app-row-hover-bg);
   --color-app-inverted: var(--app-inverted-bg);
   --color-app-inverted-foreground: var(--app-inverted-foreground);
@@ -253,6 +254,7 @@
   --app-surface-bg: #ffffff;
   --app-control-bg: #f3f3f3;
   --app-control-hover-bg: #ededed;
+  --app-menu-selected-bg: #e8e8e8;
   --app-row-hover-bg: #f0f0f0;
   --app-inverted-bg: #1f1f1f;
   --app-inverted-foreground: #ffffff;
@@ -434,6 +436,7 @@
   --app-surface-bg: #1f1f26;
   --app-control-bg: rgba(255, 255, 255, 0.06);
   --app-control-hover-bg: rgba(255, 255, 255, 0.1);
+  --app-menu-selected-bg: rgba(255, 255, 255, 0.14);
   --app-row-hover-bg: rgba(255, 255, 255, 0.08);
   --app-inverted-bg: #2b2b31;
   --app-inverted-foreground: #ffffff;
