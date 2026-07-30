@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AppShell,
   APP_SHELL_STORAGE_KEYS,
+  NAVIGATION_PANEL_DEFAULT_WIDTH,
   appShellStorage,
   type AppShellContextValue,
   useAppShellLeftPanelController,
@@ -17,16 +18,20 @@ function ShellProvider({
   rightCollapsed = false,
   toggleLeft = vi.fn(),
   toggleRight = vi.fn(),
+  back = vi.fn(),
+  forward = vi.fn(),
 }: {
   children: ReactNode;
   leftCollapsed?: boolean;
   rightCollapsed?: boolean;
   toggleLeft?: () => void;
   toggleRight?: () => void;
+  back?: () => void;
+  forward?: () => void;
 }) {
   const value: AppShellContextValue = {
     state: { leftCollapsed, rightCollapsed },
-    actions: { toggleLeft, toggleRight },
+    actions: { toggleLeft, toggleRight, back, forward },
     meta: {},
   };
 
@@ -48,6 +53,8 @@ function StatefulRightPanel() {
     actions: {
       toggleLeft: () => undefined,
       toggleRight: panel.actions.toggle,
+      back: () => undefined,
+      forward: () => undefined,
     },
     meta: {},
   };
@@ -57,9 +64,7 @@ function StatefulRightPanel() {
       <AppShell.PanelToggle side='right' />
       <Panel.Provider {...panel}>
         <AppShell.RightPanel.Track>
-          <AppShell.RightPanel.Surface>
-            AI history
-          </AppShell.RightPanel.Surface>
+          <AppShell.RightPanel.Surface>AI history</AppShell.RightPanel.Surface>
         </AppShell.RightPanel.Track>
       </Panel.Provider>
     </AppShell.Provider>
@@ -76,9 +81,7 @@ function TestRightTrack({ children }: { children: ReactNode }) {
   return (
     <Panel.Provider {...panel}>
       <AppShell.RightPanel.Track>
-        <AppShell.RightPanel.Surface>
-          {children}
-        </AppShell.RightPanel.Surface>
+        <AppShell.RightPanel.Surface>{children}</AppShell.RightPanel.Surface>
       </AppShell.RightPanel.Track>
     </Panel.Provider>
   );
@@ -94,9 +97,7 @@ function TestRightOverlay({ children }: { children: ReactNode }) {
   return (
     <Panel.Provider {...panel}>
       <AppShell.RightPanel.Overlay>
-        <AppShell.RightPanel.Surface>
-          {children}
-        </AppShell.RightPanel.Surface>
+        <AppShell.RightPanel.Surface>{children}</AppShell.RightPanel.Surface>
       </AppShell.RightPanel.Overlay>
     </Panel.Provider>
   );
@@ -123,7 +124,7 @@ describe('AppShell geometry', () => {
     const shell = (rightCollapsed: boolean) => (
       <ShellProvider rightCollapsed={rightCollapsed}>
         <AppShell.Main>
-        <TestRightTrack>AI history</TestRightTrack>
+          <TestRightTrack>AI history</TestRightTrack>
         </AppShell.Main>
       </ShellProvider>
     );
@@ -196,7 +197,9 @@ describe('AppShell geometry', () => {
 
     expect(handle?.getAttribute('aria-valuemin')).toBe('180');
     expect(handle?.getAttribute('aria-valuemax')).toBe('400');
-    expect(handle?.getAttribute('aria-valuenow')).toBe('240');
+    expect(handle?.getAttribute('aria-valuenow')).toBe(
+      String(NAVIGATION_PANEL_DEFAULT_WIDTH),
+    );
 
     handle?.focus();
     await user.keyboard('{End}');
@@ -261,9 +264,7 @@ describe('AppShell geometry', () => {
 describe('AppShell work surface', () => {
   it('renders children in one identifiable work surface', () => {
     render(
-      <AppShell.WorkSurface
-        aria-label='Work surface'
-      >
+      <AppShell.WorkSurface aria-label='Work surface'>
         <h2>Surface content</h2>
       </AppShell.WorkSurface>,
     );
@@ -302,16 +303,23 @@ describe('AppShell controls', () => {
     ).toBeTruthy();
   });
 
-  it('routes sidebar and history controls through injected actions', async () => {
+  it('routes expanded titlebar controls through injected actions', async () => {
     const user = userEvent.setup();
     const toggleLeft = vi.fn();
     const back = vi.fn();
     const forward = vi.fn();
     render(
-      <ShellProvider toggleLeft={toggleLeft}>
-        <AppShell.TitlebarControls back={back} forward={forward} />
+      <ShellProvider toggleLeft={toggleLeft} back={back} forward={forward}>
+        <AppShell.LeftPanel.Titlebar />
       </ShellProvider>,
     );
+
+    const toolbar = screen.getByRole('toolbar', {
+      name: 'Window navigation',
+    });
+    expect(
+      toolbar.parentElement?.querySelector('[data-tauri-drag-region]'),
+    ).not.toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
     await user.click(screen.getByRole('button', { name: 'Back' }));
@@ -320,6 +328,25 @@ describe('AppShell controls', () => {
     expect(toggleLeft).toHaveBeenCalledOnce();
     expect(back).toHaveBeenCalledOnce();
     expect(forward).toHaveBeenCalledOnce();
+  });
+
+  it('renders fixed titlebar controls only while the left panel is collapsed', () => {
+    const shell = (leftCollapsed: boolean) => (
+      <ShellProvider leftCollapsed={leftCollapsed}>
+        <AppShell.LeftPanel.CollapsedControls />
+      </ShellProvider>
+    );
+    const { rerender } = render(shell(false));
+
+    expect(screen.queryByRole('button', { name: 'Hide sidebar' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Forward' })).toBeNull();
+
+    rerender(shell(true));
+
+    expect(screen.getByRole('button', { name: 'Show sidebar' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Forward' })).toBeTruthy();
   });
 });
 

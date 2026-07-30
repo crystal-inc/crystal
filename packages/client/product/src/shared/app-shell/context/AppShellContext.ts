@@ -8,6 +8,8 @@ export interface AppShellContextValue {
   actions: {
     toggleLeft(): void;
     toggleRight(): void;
+    back(): void;
+    forward(): void;
   };
   // Intentionally reserved for future injected, non-reactive metadata.
   // eslint-disable-next-line @typescript-eslint/no-empty-object-type

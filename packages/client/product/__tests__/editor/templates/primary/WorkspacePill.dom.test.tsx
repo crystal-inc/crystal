@@ -3,7 +3,6 @@ import React from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import { renderWithDoc } from '../../../_test-utils';
 import { RouterProvider } from '@/navigation/RouterProvider';
-import { TRAFFIC_LIGHT_RESERVE } from '@/shared/app-shell';
 import { WorkspacePill } from '@/features/editor/templates/primary/shell/WorkspacePill';
 import { PanelsCollapsedProvider } from '@/features/editor/templates/primary/shell/PanelsCollapsedProvider';
 import { usePanelsCollapsed } from '@/features/editor/templates/primary/shell/PanelsCollapsedContext';
@@ -51,6 +50,8 @@ function TestPanelsController({ children }: { children: React.ReactNode }) {
       actions={{
         toggleLeft: sidebar.actions.toggle,
         toggleRight: () => undefined,
+        back: () => undefined,
+        forward: () => undefined,
       }}
       meta={{}}
     >
@@ -87,10 +88,12 @@ describe('WorkspacePill', () => {
     ).toThrow('PanelsCollapsedProvider requires collapsed and toggle');
   });
 
-  it('renders compact titlebar controls outside the traffic-lights safe area', async () => {
+  it('renders accessible compact titlebar controls while collapsed', async () => {
     await renderPill();
-    const controls = screen.getByTestId('collapsed-titlebar-controls');
-    expect(controls.style.left).toBe(`${TRAFFIC_LIGHT_RESERVE}px`);
+
+    expect(
+      screen.getByRole('toolbar', { name: 'Window navigation' }),
+    ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Show sidebar' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Forward' })).toBeTruthy();

@@ -29,6 +29,8 @@ function renderControls() {
           actions={{
             toggleLeft: () => undefined,
             toggleRight: toggle,
+            back: () => undefined,
+            forward: () => undefined,
           }}
           meta={{}}
         >

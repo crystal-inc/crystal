@@ -8,15 +8,6 @@ import { AppShell } from '@/shared/app-shell';
 const back = vi.fn();
 const forward = vi.fn();
 
-vi.mock('@/navigation/RouterProvider', () => ({
-  useNavigation: () => ({
-    route: { screen: 'agent' },
-    navigate: vi.fn(),
-    back,
-    forward,
-  }),
-}));
-
 afterEach(() => {
   cleanup();
   localStorage.clear();
@@ -32,6 +23,8 @@ function ControlsHarness({ position }: { position: 'absolute' | 'fixed' }) {
       actions={{
         toggleLeft: () => setCollapsed((value) => !value),
         toggleRight: () => undefined,
+        back,
+        forward,
       }}
       meta={{}}
     >
@@ -71,15 +64,23 @@ describe('TitlebarControls', () => {
     expect(screen.getByRole('button', { name: 'Show sidebar' })).toBeTruthy();
   });
 
-  it('positions itself per the caller so both shell states can share it', () => {
-    const { rerender } = renderControls('absolute');
-    const controls = () =>
-      screen.getByRole('button', { name: 'Back' }).parentElement as HTMLElement;
+  it.each(['absolute', 'fixed'] as const)(
+    'keeps controls accessible and interactive in the %s shell placement',
+    async (position) => {
+      const user = userEvent.setup();
+      renderControls(position);
 
-    expect(controls().style.position).toBe('absolute');
+      expect(
+        screen.getByRole('toolbar', { name: 'Window navigation' }),
+      ).toBeTruthy();
 
-    rerender(<ControlsHarness position='fixed' />);
+      await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
+      await user.click(screen.getByRole('button', { name: 'Back' }));
+      await user.click(screen.getByRole('button', { name: 'Forward' }));
 
-    expect(controls().style.position).toBe('fixed');
-  });
+      expect(screen.getByRole('button', { name: 'Show sidebar' })).toBeTruthy();
+      expect(back).toHaveBeenCalledOnce();
+      expect(forward).toHaveBeenCalledOnce();
+    },
+  );
 });

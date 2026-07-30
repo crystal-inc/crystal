@@ -4,24 +4,16 @@ import { cn } from '@repo/ui-kit/utils/cn';
 import { useAppShellContext } from '../context/AppShellContext';
 import { APP_SHELL_BAR_HEIGHT, TRAFFIC_LIGHT_RESERVE } from '../metrics';
 
-interface TitlebarControlsProps extends Omit<
-  ComponentPropsWithoutRef<'div'>,
-  'children'
-> {
-  back(): void;
-  forward(): void;
-}
+type TitlebarControlsProps = Omit<ComponentPropsWithoutRef<'div'>, 'children'>;
 
 export function TitlebarControls({
-  back,
-  forward,
   className,
   style,
   ...props
 }: TitlebarControlsProps) {
   const {
     state: { leftCollapsed },
-    actions: { toggleLeft },
+    actions: { toggleLeft, back, forward },
   } = useAppShellContext();
 
   return (

@@ -3,7 +3,7 @@ import { cn } from '@repo/ui-kit/utils/cn';
 import { Panel, usePanelContext } from '@/shared/panel';
 import { useAppShellContext } from '../context/AppShellContext';
 
-interface AppShellLeftPanelProps extends Omit<
+export interface AppShellLeftPanelProps extends Omit<
   ComponentPropsWithoutRef<'aside'>,
   'children'
 > {
