@@ -115,6 +115,7 @@ describe('InspectorControls', () => {
     expect(controls.style.right).toBe('12px');
     expect(controls.style.top).toBe('48px');
     expect(controls.classList.contains('gap-2')).toBe(true);
+    expect(controls.classList.contains('pointer-events-auto')).toBe(true);
     expect(zoom.style.height).toBe('30px');
     expect(zoom.classList.contains('gap-2')).toBe(true);
     expect(zoom.classList.contains('rounded-xl')).toBe(true);
