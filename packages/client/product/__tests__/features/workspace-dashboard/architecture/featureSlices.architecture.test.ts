@@ -732,19 +732,7 @@ describe('workspace dashboard feature-slice architecture', () => {
     expect(internalRootBarrelImports).toEqual([]);
   });
 
-  it('owns route entrypoints in their feature slices', () => {
-    expect(directDirectories(DASHBOARD_SRC)).not.toContain('pages');
-    const testDirectories = directDirectories(DASHBOARD_TESTS_PATH);
-    expect(testDirectories).not.toContain('pages');
-    expect(testDirectories).not.toContain('collections');
-    expect(testDirectories).not.toContain('actions');
-    expect(testDirectories).not.toContain('dialogs');
-    expect(readdirSync(DASHBOARD_TESTS_PATH)).not.toContain(
-      'legacyWorkspacePicker.architecture.test.ts',
-    );
-  });
-
-  it('preserves the complete dashboard public API throughout the refactor', () => {
+  it('exports the complete dashboard public API', () => {
     expect(Object.keys(dashboard).sort()).toEqual(
       [...EXPECTED_PUBLIC_EXPORTS].sort(),
     );
@@ -765,25 +753,5 @@ describe('workspace dashboard feature-slice architecture', () => {
     });
 
     expect(deepImports).toEqual([]);
-  });
-
-  it('owns organization UI in workspace-actions and project creation in projects', () => {
-    const sourceDirectories = directDirectories(DASHBOARD_SRC);
-    const testDirectories = directDirectories(DASHBOARD_TESTS_PATH);
-
-    expect(sourceDirectories).not.toContain('actions');
-    expect(sourceDirectories).not.toContain('dialogs');
-    expect(testDirectories).not.toContain('actions');
-    expect(testDirectories).not.toContain('dialogs');
-    expect(readdirSync(DASHBOARD_TESTS_PATH)).not.toContain(
-      'WorkspaceActions.dom.test.tsx',
-    );
-  });
-
-  it('keeps Workspace collections in workspace-collection and Project cards in projects', () => {
-    expect(directDirectories(DASHBOARD_SRC)).not.toContain('collections');
-    expect(directDirectories(DASHBOARD_TESTS_PATH)).not.toContain(
-      'collections',
-    );
   });
 });

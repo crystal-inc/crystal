@@ -249,9 +249,9 @@ describe('useBootstrapWorkspace', () => {
     expect(persistedVisits).toEqual([]);
   });
 
-  it('tears down attached runtime state when visit persistence fails', async () => {
+  it('keeps the opened document available when visit recording fails', async () => {
     recordVisit.mockRejectedValueOnce(new Error('visit failed'));
-    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const doc = new FakeDoc('visit-failure');
 
     const { result } = renderHook(() =>
@@ -266,12 +266,14 @@ describe('useBootstrapWorkspace', () => {
       await flushMicrotasks();
     });
 
-    expect(result.current).toMatchObject({
-      state: 'error',
-      error: 'visit failed',
-    });
-    expect(detachSceneGraph).toHaveBeenCalledOnce();
-    expect(doc.destroyed).toBe(true);
+    expect(result.current.state).toBe('ready');
+    expect(getCurrentDoc()).toBe(doc);
+    expect(detachSceneGraph).not.toHaveBeenCalled();
+    expect(doc.destroyed).toBe(false);
+    expect(consoleWarn).toHaveBeenCalledWith(
+      '[useBootstrapWorkspace] visit recording failed',
+      expect.any(Error),
+    );
   });
 
   it('records reopen visits against the same user/workspace composite', async () => {

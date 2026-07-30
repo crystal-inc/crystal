@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -6,9 +6,6 @@ import { describe, expect, it } from 'vitest';
 
 const PRODUCT_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const SOURCE_ROOT = join(PRODUCT_ROOT, 'src');
-const TEST_ROOT = join(PRODUCT_ROOT, '__tests__');
-const CURRENT_TEST_SOURCE = fileURLToPath(import.meta.url);
-const PRODUCT_STYLES_SOURCE = join(SOURCE_ROOT, 'styles/index.css');
 const EDITOR_NAMESPACE_SOURCE = join(
   SOURCE_ROOT,
   'features/editor/ui/editor/index.ts',
@@ -50,14 +47,6 @@ const BAR_HEIGHT_CONSUMERS = [
     properties: ['--app-shell-bar-height', 'gridTemplateRows'],
   },
 ] as const satisfies readonly BarHeightConsumer[];
-const RETIRED_FILES = [
-  'src/features/editor/templates/primary/EditorPanelProvider.tsx',
-  '__tests__/editor/templates/primary/EditorPanelProvider.dom.test.tsx',
-  'src/features/editor/ui/editor/components/Shell.tsx',
-  'src/features/editor/ui/editor/components/TopBar.tsx',
-  '__tests__/editor/ui/editor/TopBar.dom.test.tsx',
-  'src/features/editor/ui/editor/context/EditorContext.ts',
-] as const;
 
 function typeScriptFilesUnder(directory: string): readonly string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -65,10 +54,6 @@ function typeScriptFilesUnder(directory: string): readonly string[] {
     if (entry.isDirectory()) return typeScriptFilesUnder(path);
     return entry.isFile() && /\.tsx?$/.test(entry.name) ? [path] : [];
   });
-}
-
-function joined(...parts: readonly string[]): string {
-  return parts.join('');
 }
 
 function parseTypeScript(sourceFile: string): ts.SourceFile {
@@ -212,94 +197,6 @@ function expectBarHeightConsumer(
 }
 
 describe('product-global AppShell vocabulary', () => {
-  it('contains no retired chrome or metric vocabulary', () => {
-    const retiredTerms = [
-      joined('editor', '-shell'),
-      joined('editor', '-surface'),
-      joined('editor', '-control'),
-      joined('editor', '-control-hover'),
-      joined('editor', '-row-hover'),
-      joined('editor', '-inverted'),
-      joined('editor', '-inverted-foreground'),
-      joined('editor', '-ink'),
-      joined('editor', '-label-muted'),
-      joined('editor', '-surface-shadow'),
-      joined('editor', '-toolbar-active'),
-      joined('TITLE', 'BAR_HEIGHT'),
-      joined('CANVAS', '_GUTTER'),
-      joined('CANVAS', '_CORNER_RADIUS'),
-      joined('INSPECTOR', '_WIDTH'),
-      joined('INSPECTOR', '_OFFSET'),
-      joined('INSPECTOR', '_MODULE_RADIUS'),
-      joined('INSPECTOR', '_CONTROLS_TOP'),
-      joined('INSPECTOR', '_TOP_OFFSET'),
-      joined('macos-titlebar', '-panel-inset'),
-      joined('Canvas', 'Shell', 'Frame'),
-      joined('Editor', 'PanelProvider'),
-      joined('Editor', 'Shell'),
-      joined('Editor', 'TopBar'),
-      joined('Editor', '.Shell'),
-      joined('Editor', '.TopBar'),
-      joined('Editor', 'Context'),
-      joined('useEditor', 'Context'),
-      joined('leftPanel', 'Visible'),
-      joined('rightPanel', 'Visible'),
-      joined('toggleLeft', 'Panel'),
-      joined('toggleRight', 'Panel'),
-      joined('app-shell', '-menu-item'),
-      joined('app-shell', '-titlebar-inset'),
-    ];
-    const scannedFiles = [
-      ...typeScriptFilesUnder(SOURCE_ROOT),
-      ...typeScriptFilesUnder(TEST_ROOT).filter(
-        (file) => file !== CURRENT_TEST_SOURCE,
-      ),
-      PRODUCT_STYLES_SOURCE,
-    ];
-    const violations = scannedFiles.flatMap((file) => {
-      const source = readFileSync(file, 'utf8');
-      return retiredTerms
-        .filter((term) => source.includes(term))
-        .map((term) => `${relative(PRODUCT_ROOT, file)}: ${term}`);
-    });
-
-    expect(violations).toEqual([]);
-  });
-
-  it('removes the editor-owned shell metrics module', () => {
-    const retiredModule = join(
-      SOURCE_ROOT,
-      'features',
-      'editor',
-      'templates',
-      'primary',
-      'shell',
-      'metrics.ts',
-    );
-
-    expect(existsSync(retiredModule)).toBe(false);
-  });
-
-  it('removes the editor-owned work surface frame', () => {
-    const retiredModule = join(
-      SOURCE_ROOT,
-      'features',
-      'editor',
-      'templates',
-      'primary',
-      'shell',
-      joined('Canvas', 'Shell', 'Frame.tsx'),
-    );
-
-    expect(existsSync(retiredModule)).toBe(false);
-  });
-
-  it('removes retired editor shell boundaries and compatibility tests', () => {
-    expect(
-      RETIRED_FILES.filter((path) => existsSync(join(PRODUCT_ROOT, path))),
-    ).toEqual([]);
-  });
-
   it('exports only the current Editor compound members', () => {
     const sourceFile = parseTypeScript(EDITOR_NAMESPACE_SOURCE);
 

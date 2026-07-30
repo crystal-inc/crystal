@@ -284,14 +284,30 @@ async function bootstrapWorkspace(
       installDevDebug(doc);
     }
 
-    // Visit metadata is the final successful-bootstrap write. It deliberately
-    // happens after every fallible document/runtime setup step, so a failed or
-    // cancelled bootstrap never produces a visit. The catalog owns max-upsert
-    // semantics for repeated opens of this same (user, workspace) composite.
+    // Recent metadata is best-effort and cannot prevent an otherwise valid
+    // document from opening. This also keeps direct document links and
+    // development workspaces usable before they have catalog metadata.
+    // The catalog owns max-upsert semantics for repeated opens of the same
+    // (user, workspace) composite.
     signal.throwIfAborted();
-    await catalog.recordVisit(workspaceId as WorkspaceId, userId, Date.now(), {
-      signal,
-    });
+    try {
+      await catalog.recordVisit(
+        workspaceId as WorkspaceId,
+        userId,
+        Date.now(),
+        {
+          signal,
+        },
+      );
+    } catch (err) {
+      if (!signal.aborted) {
+        console.warn(
+          '[useBootstrapWorkspace] visit recording failed',
+          err,
+        );
+      }
+    }
+    signal.throwIfAborted();
 
     // Note: `setCurrentDoc` is intentionally NOT called here. Publication of
     // the doc to the global singleton is the hook caller's responsibility —

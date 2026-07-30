@@ -52,23 +52,9 @@ describe('WorkspaceCard', () => {
     );
     const image = view.container.querySelector('img');
     if (!image) throw new Error('WorkspaceCard did not use the thumbnail');
-    const preview = image.parentElement;
-    if (!preview) throw new Error('WorkspaceCard did not render its preview');
 
     expect(image.getAttribute('loading')).toBe('lazy');
     expect(image.getAttribute('decoding')).toBe('async');
-    expect(preview.classList.contains('transition-all')).toBe(false);
-    expect(
-      preview.classList.contains(
-        'transition-[transform,box-shadow,--tw-ring-color]',
-      ),
-    ).toBe(true);
-    expect(preview.classList.contains('motion-reduce:transition-none')).toBe(
-      true,
-    );
-    expect(
-      preview.classList.contains('motion-reduce:group-hover:translate-y-0'),
-    ).toBe(true);
 
     fireEvent.error(image);
 

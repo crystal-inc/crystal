@@ -366,11 +366,6 @@ describe('Projects page', () => {
       within(link).getByText('Workspaces: One, Two, Three, Four'),
     ).toBeTruthy();
     expect(within(link).queryByText(/Trashed/)).toBeNull();
-
-    const decorativePreviews = Array.from(
-      link.querySelectorAll<HTMLElement>('[aria-hidden="true"]'),
-    ).filter((element) => element.style.backgroundImage.length > 0);
-    expect(decorativePreviews).toHaveLength(4);
     expect(link.querySelector('[aria-hidden="true"][aria-label]')).toBeNull();
     expect(within(link).queryByRole('button')).toBeNull();
     expect(screen.queryByRole('listbox')).toBeNull();

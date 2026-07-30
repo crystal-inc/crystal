@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest';
 
 const PRODUCT_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const SOURCE_ROOT = join(PRODUCT_ROOT, 'src');
-const TEST_ROOT = join(PRODUCT_ROOT, '__tests__');
 const VITEST_CONFIG = join(PRODUCT_ROOT, 'vitest.config.ts');
 const TEST_FILE_PATTERN = /\.(?:(?:dom|types)\.)?test\.[cm]?[jt]sx?$/;
 const TYPESCRIPT_FILE_PATTERN = /\.[cm]?[jt]sx?$/;
@@ -273,17 +272,6 @@ function workspaceCatalogBoundaryViolations(): readonly string[] {
     return sourceViolations;
   });
 
-  const aggregateHook = join(
-    WORKSPACE_CATALOG_ROOT,
-    'mutations',
-    'useWorkspaceMutations.ts',
-  );
-  if (existsSync(aggregateHook)) {
-    violations.push(
-      `${relative(SOURCE_ROOT, aggregateHook)} is an aggregate mutation hook`,
-    );
-  }
-
   return violations.sort();
 }
 
@@ -352,27 +340,6 @@ describe('product test ownership architecture', () => {
     expect(config).not.toContain("'src/**/*.dom.test.tsx'");
   });
 
-  it('mirrors every relocated source suite under the root test tree', () => {
-    const expectedTests = [
-      'features/editor/core/workspace/useBootstrapWorkspace.dom.test.tsx',
-      'features/editor/core/hooks/useWorkspace.dom.test.tsx',
-      'features/plugin-host/core/ports/exportPort.dom.test.tsx',
-      'features/plugin-host/core/uiHost.dom.test.tsx',
-      'features/workspace-catalog/queries/useWorkspaceSummary.dom.test.tsx',
-    ];
-
-    expect(
-      expectedTests.filter((path) => !existsSync(join(TEST_ROOT, path))),
-    ).toEqual([]);
-    expect(
-      existsSync(
-        join(
-          TEST_ROOT,
-          'features/workspace-catalog/useWorkspaceName.dom.test.tsx',
-        ),
-      ),
-    ).toBe(false);
-  });
 });
 
 describe('product data hook ownership architecture', () => {

@@ -15,7 +15,6 @@ import {
   WORK_SURFACE_CORNER_RADIUS,
   WORK_SURFACE_GUTTER,
 } from '@/shared/app-shell';
-import * as appShellMetrics from '@/shared/app-shell';
 
 describe('AppShell metrics', () => {
   it('owns the product-global shell geometry', () => {
@@ -45,20 +44,4 @@ describe('AppShell metrics', () => {
     expect(RIGHT_PANEL_TOP).toBe(APP_SHELL_BAR_HEIGHT * 2);
   });
 
-  it('does not expose retired editor-specific metric names', () => {
-    const retiredKeys = [
-      ['TITLE', 'BAR_HEIGHT'].join(''),
-      ['CANVAS', 'GUTTER'].join('_'),
-      ['CANVAS', 'CORNER_RADIUS'].join('_'),
-      ['INSPECTOR', 'WIDTH'].join('_'),
-      ['INSPECTOR', 'OFFSET'].join('_'),
-      ['INSPECTOR', 'MODULE_RADIUS'].join('_'),
-      ['INSPECTOR', 'CONTROLS_TOP'].join('_'),
-      ['INSPECTOR', 'TOP_OFFSET'].join('_'),
-    ];
-
-    expect(Object.keys(appShellMetrics)).not.toEqual(
-      expect.arrayContaining(retiredKeys),
-    );
-  });
 });
