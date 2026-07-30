@@ -110,17 +110,17 @@ export function AgentPage() {
                 </Button>
                 <Button
                   aria-label='Attach file'
-                  icon={<Attachment aria-hidden='true' size={16} />}
-                  variant='ghost'
-                  className='size-8 p-0'
-                />
-              <Button
-                aria-label='Submit prompt'
-                disabled
-                icon={<ArrowUp aria-hidden='true' size={16} strokeWidth={2} />}
-                variant='primary'
-                className='size-8 rounded-xl p-0'
+                icon={<Attachment aria-hidden='true' size={16} />}
+                variant='ghost'
+                className='size-8 p-0'
               />
+                <Button
+                  aria-label='Submit prompt'
+                  disabled
+                  icon={<ArrowUp aria-hidden='true' size={16} strokeWidth={2} />}
+                  variant='primary'
+                  className='size-8 rounded-xl p-0'
+                />
               </div>
             </AgentComposer.Actions>
           </AgentComposer.Root>
@@ -133,24 +133,24 @@ export function AgentPage() {
             {AGENT_SUGGESTIONS.map((suggestion) => {
               const Icon = suggestion.icon;
               return (
-              <button
-                key={suggestion.title}
-                type='button'
-                onClick={() => setPrompt(suggestion.prompt)}
-                className='min-h-32 rounded-xl bg-app-surface p-4 text-left text-section-label leading-relaxed text-foreground-secondary ring-1 ring-foreground/[0.06] transition-colors hover:bg-app-control-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
-              >
-                <Icon
-                  aria-hidden='true'
-                  size={17}
-                  className='mb-8 text-foreground-muted'
-                />
-                <span className='block font-medium text-foreground'>
-                  {suggestion.title}
-                </span>
-                <span className='mt-1 block text-label text-foreground-muted'>
-                  {suggestion.description}
-                </span>
-              </button>
+                <button
+                  key={suggestion.title}
+                  type='button'
+                  onClick={() => setPrompt(suggestion.prompt)}
+                  className='min-h-32 rounded-xl bg-app-surface p-4 text-left text-section-label leading-relaxed text-foreground-secondary ring-1 ring-foreground/[0.06] transition-colors hover:bg-app-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+                >
+                  <Icon
+                    aria-hidden='true'
+                    size={17}
+                    className='mb-8 text-foreground-muted'
+                  />
+                  <span className='block font-medium text-foreground'>
+                    {suggestion.title}
+                  </span>
+                  <span className='mt-1 block text-label text-foreground-muted'>
+                    {suggestion.description}
+                  </span>
+                </button>
               );
             })}
           </div>
