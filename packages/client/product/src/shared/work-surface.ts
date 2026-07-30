@@ -1,1 +1,1 @@
-export const DEFAULT_WORK_SURFACE_COLOR = '#fcfcfc';
+export const DEFAULT_WORK_SURFACE_COLOR = '#fafafa';

@@ -35,7 +35,7 @@ describe('canvas preferences', () => {
   });
 
   it('uses the shared work-surface color as the default canvas background', () => {
-    expect(DEFAULT_WORK_SURFACE_COLOR).toBe('#fcfcfc');
+    expect(DEFAULT_WORK_SURFACE_COLOR).toBe('#fafafa');
     expect(DEFAULT_CANVAS_PREFERENCES.background.color).toBe(
       DEFAULT_WORK_SURFACE_COLOR,
     );
