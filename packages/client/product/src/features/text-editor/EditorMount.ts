@@ -12,7 +12,7 @@ import { ySyncPlugin, ySyncPluginKey } from 'y-prosemirror';
 import type * as Y from 'yjs';
 import {
   textSchema,
-  type TextCreationDefaults,
+  type TextCreationProperties,
   type TextPreset,
 } from '@repo/engine/nodes';
 import { fontFamilyWithFallback } from '@repo/renderer';
@@ -33,7 +33,7 @@ import {
   getCurrentEffectiveNode,
   subscribeEffectiveSceneNode,
 } from '@/features/editor/core/engine/currentLocalScene';
-import { captureActiveTextCreationDefaults } from '@/features/editor/core/text-creation-defaults/captureCurrentTextCreationDefaults';
+import { captureActiveTextCreationProperties } from '@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties';
 import { notifyActiveTextEditingContextChanged } from './activeContext';
 
 export interface MountedEditor {
@@ -54,7 +54,7 @@ export interface MountTextEditorOptions {
    * One-shot snapshot sampled when a new text gesture began. Existing text
    * entry omits it and derives editor typography from its ordinary node data.
    */
-  initialTextCreationDefaults?: TextCreationDefaults;
+  initialTextCreationProperties?: TextCreationProperties;
   /** One-shot caret placement for a Text-tool click on existing text. */
   entrySelection?: TextEditingEntrySelection;
   /** Node-level autoResize — drives PM's wrap mode (canvas-matching). */
@@ -74,7 +74,7 @@ export interface MountTextEditorOptions {
    */
   undoManager: Y.UndoManager | null;
   /**
-   * User entry selects the whole document and chooses a new sticky-default
+   * User entry selects the whole document and chooses a new sticky-property
    * source. A Yjs-driven mount restores editing/history context without
    * behaving like a fresh user selection.
    */
@@ -84,10 +84,7 @@ export interface MountTextEditorOptions {
 function isPassiveYjsTransaction(transaction: Transaction): boolean {
   const metadata: unknown = transaction.getMeta(ySyncPluginKey);
   if (typeof metadata !== 'object' || metadata === null) return false;
-  return (
-    'isChangeOrigin' in metadata &&
-    metadata.isChangeOrigin === true
-  );
+  return 'isChangeOrigin' in metadata && metadata.isChangeOrigin === true;
 }
 
 const TEXT_EDITOR_BOOTSTRAP_TRANSACTION_META =
@@ -99,7 +96,7 @@ const TEXT_EDITOR_BOOTSTRAP_TRANSACTION_META =
  * the final local transition. Keyboard selection, cursor movement, typing,
  * stored marks, and document edits remain immediate live-capture boundaries.
  */
-export function shouldCaptureTextCreationDefaultsForTransaction(
+export function shouldCaptureTextCreationPropertiesForTransaction(
   transaction: Transaction,
 ): boolean {
   return (
@@ -123,23 +120,19 @@ function uniformSelectedMarks(state: EditorState): readonly Mark[] | null {
   let accepted: readonly Mark[] | null = null;
   let mixed = false;
 
-  state.doc.nodesBetween(
-    state.selection.from,
-    state.selection.to,
-    (node) => {
-      if (!node.isText || mixed) return;
-      if (accepted === null) {
-        accepted = node.marks;
-        return;
-      }
-      if (
-        accepted.length !== node.marks.length ||
-        accepted.some((mark, index) => !mark.eq(node.marks[index]!))
-      ) {
-        mixed = true;
-      }
-    },
-  );
+  state.doc.nodesBetween(state.selection.from, state.selection.to, (node) => {
+    if (!node.isText || mixed) return;
+    if (accepted === null) {
+      accepted = node.marks;
+      return;
+    }
+    if (
+      accepted.length !== node.marks.length ||
+      accepted.some((mark, index) => !mark.eq(node.marks[index]!))
+    ) {
+      mixed = true;
+    }
+  });
 
   return mixed ? null : accepted;
 }
@@ -150,27 +143,23 @@ function uniformSelectedHorizontalAlignment(
   let accepted: 'left' | 'center' | 'right' | null = null;
   let mixed = false;
 
-  state.doc.nodesBetween(
-    state.selection.from,
-    state.selection.to,
-    (node) => {
-      if (node.type !== textSchema.nodes.paragraph || mixed) return;
-      const alignment = node.attrs.textAlign;
-      if (
-        alignment !== 'left' &&
-        alignment !== 'center' &&
-        alignment !== 'right'
-      ) {
-        mixed = true;
-        return;
-      }
-      if (accepted === null) {
-        accepted = alignment;
-      } else if (accepted !== alignment) {
-        mixed = true;
-      }
-    },
-  );
+  state.doc.nodesBetween(state.selection.from, state.selection.to, (node) => {
+    if (node.type !== textSchema.nodes.paragraph || mixed) return;
+    const alignment = node.attrs.textAlign;
+    if (
+      alignment !== 'left' &&
+      alignment !== 'center' &&
+      alignment !== 'right'
+    ) {
+      mixed = true;
+      return;
+    }
+    if (accepted === null) {
+      accepted = alignment;
+    } else if (accepted !== alignment) {
+      mixed = true;
+    }
+  });
 
   return mixed ? null : accepted;
 }
@@ -239,19 +228,14 @@ function plainTextFromPaste(event: ClipboardEvent): string | null {
   return new DOMParser().parseFromString(html, 'text/html').body.textContent;
 }
 
-function plainTextPasteSlice(
-  state: EditorState,
-  text: string,
-): Slice {
+function plainTextPasteSlice(state: EditorState, text: string): Slice {
   const marks = state.storedMarks ?? state.selection.$from.marks();
   const alignment = state.selection.$from.parent.attrs.textAlign;
   const paragraphs = text.split(/\r\n?|\n/).map((line) =>
     textSchema.nodes.paragraph!.create(
       {
         textAlign:
-          alignment === 'center' || alignment === 'right'
-            ? alignment
-            : 'left',
+          alignment === 'center' || alignment === 'right' ? alignment : 'left',
       },
       line.length === 0 ? undefined : textSchema.text(line, marks),
     ),
@@ -283,41 +267,43 @@ function injectPMStyles(): void {
   style.textContent =
     `.ProseMirror::selection,.ProseMirror *::selection{background:transparent;}` +
     `.glaze-text-selection{` +
-      `background-color:var(--selection);` +
-      `opacity:0.35;` +
+    `background-color:var(--selection);` +
+    `opacity:0.35;` +
     `}` +
     `.glaze-caret{` +
-      `width:1px;` +
-      `background-color:var(--foreground,#000);` +
-      `animation:glaze-caret-blink 1.06s step-end infinite;` +
+    `width:1px;` +
+    `background-color:var(--foreground,#000);` +
+    `animation:glaze-caret-blink 1.06s step-end infinite;` +
     `}` +
     `@keyframes glaze-caret-blink{` +
-      `0%,50%{opacity:1;}` +
-      `50.01%,100%{opacity:0;}` +
+    `0%,50%{opacity:1;}` +
+    `50.01%,100%{opacity:0;}` +
     `}` +
     // Respect user's reduced-motion preference — disable caret blink.
     // WCAG 2.3.3 (Animation from Interactions).
     `@media (prefers-reduced-motion: reduce){` +
-      `.glaze-caret{animation:none;opacity:1;}` +
+    `.glaze-caret{animation:none;opacity:1;}` +
     `}` +
     // Windows High Contrast / forced-colors: use system colors so caret
     // and selection remain visible. Without this, the inline
     // background-color from the plugin gets coerced to Canvas (invisible).
     `@media (forced-colors: active){` +
-      `.glaze-caret{forced-color-adjust:none;background-color:CanvasText!important;}` +
-      `.glaze-text-selection{forced-color-adjust:none;background-color:Highlight!important;opacity:1!important;}` +
+    `.glaze-caret{forced-color-adjust:none;background-color:CanvasText!important;}` +
+    `.glaze-text-selection{forced-color-adjust:none;background-color:Highlight!important;opacity:1!important;}` +
     `}`;
   document.head.appendChild(style);
   pmStylesInjected = true;
 }
 
-export function mountTextEditor(options: MountTextEditorOptions): MountedEditor {
+export function mountTextEditor(
+  options: MountTextEditorOptions,
+): MountedEditor {
   injectPMStyles();
   const {
     nodeId,
     fragment,
     preset,
-    initialTextCreationDefaults,
+    initialTextCreationProperties,
     autoResize,
     hostElement,
     onExit,
@@ -409,8 +395,9 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
     // `new EditorView(...)`).
     dispatchTransaction(this: EditorView, tr: Transaction) {
       const marks = uniformSelectedMarks(this.state);
-      const horizontalAlignment =
-        uniformSelectedHorizontalAlignment(this.state);
+      const horizontalAlignment = uniformSelectedHorizontalAlignment(
+        this.state,
+      );
       if (this.state.doc.textContent.length > 0) {
         const insertedRange = replacementRange(this.state, tr);
         if (insertedRange) {
@@ -428,7 +415,7 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
             );
           }
         } else if (tr.doc.textContent.length === 0) {
-        const emptyParagraph = tr.doc.firstChild;
+          const emptyParagraph = tr.doc.firstChild;
           if (
             horizontalAlignment !== null &&
             emptyParagraph?.type === textSchema.nodes.paragraph
@@ -447,22 +434,20 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
       // consumers (renderers, scrub labels, …) reflect the live cursor.
       // Collapsed → null range; expanded → numeric range.
       const { from, to } = next.selection;
-      useEditingStore.getState().updateCursor(
-        from,
-        from === to ? null : from,
-        from === to ? null : to,
-      );
+      useEditingStore
+        .getState()
+        .updateCursor(from, from === to ? null : from, from === to ? null : to);
       notifyActiveTextEditingContextChanged();
       if (shouldClaimTextEditingOwnershipForTransaction(tr)) {
         useEditingStore.getState().claimEditingOwnership(options.nodeId);
       }
       // y-prosemirror marks document replays originating in Yjs. Those
       // include remote peers and future AI writes, so they update the live
-      // editor without becoming this user's sticky creation defaults. Local
+      // editor without becoming this user's sticky creation properties. Local
       // PM transactions (typing, cursor/range moves, stored marks, paste,
       // delete) are semantic capture opportunities.
-      if (shouldCaptureTextCreationDefaultsForTransaction(tr)) {
-        captureActiveTextCreationDefaults();
+      if (shouldCaptureTextCreationPropertiesForTransaction(tr)) {
+        captureActiveTextCreationProperties();
       }
     },
   });
@@ -513,7 +498,7 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
   // shorthand and therefore the same per-character widths. `auto`
   // line-height collapses to the unitless multiplier 1.2 to match
   // `AUTO_LINE_HEIGHT_MULTIPLIER` in `shapes/text/measure.ts`.
-  const runs = initialTextCreationDefaults ?? preset.runs;
+  const runs = initialTextCreationProperties ?? preset.runs;
   // Mirror the EXACT fallback chain `buildCanvasFontString` uses for canvas
   // measurement (see `shapes/text/fontString.ts`). Without this, PM's DOM
   // measurement falls back to system serif when the font isn't loaded yet,
@@ -538,7 +523,9 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
   // preset attrs even before the focus event fires.
   view.dispatch(
     view.state.tr
-      .setStoredMarks(buildTextStoredMarks(preset, initialTextCreationDefaults))
+      .setStoredMarks(
+        buildTextStoredMarks(preset, initialTextCreationProperties),
+      )
       .setMeta(TEXT_EDITOR_BOOTSTRAP_TRANSACTION_META, true),
   );
 

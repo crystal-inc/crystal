@@ -1,13 +1,13 @@
 import type { Mark } from 'prosemirror-model';
 import {
   buildTextCreationMarks,
-  type TextCreationDefaults,
+  type TextCreationProperties,
   type TextPreset,
 } from '@repo/engine/nodes';
 
 export function buildTextStoredMarks(
   preset: TextPreset,
-  creationDefaults?: TextCreationDefaults,
+  creationProperties?: TextCreationProperties,
 ): Mark[] {
-  return buildTextCreationMarks(preset, creationDefaults);
+  return buildTextCreationMarks(preset, creationProperties);
 }

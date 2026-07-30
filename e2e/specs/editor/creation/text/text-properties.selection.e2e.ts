@@ -1,14 +1,14 @@
 import {
-  BOLD_30_TEXT_DEFAULTS,
-  REGULAR_12_TEXT_DEFAULTS,
-  SIZE_40_TEXT_DEFAULTS,
-  SIZE_44_TEXT_DEFAULTS,
+  BOLD_30_TEXT_PROPERTIES,
+  REGULAR_12_TEXT_PROPERTIES,
+  SIZE_40_TEXT_PROPERTIES,
+  SIZE_44_TEXT_PROPERTIES,
   TEXT_FIXTURE,
-  createTextAndExpectDefaults,
+  createTextAndExpectProperties,
   enterTextFixture,
   prepareIndependentTextCase,
   runTextCreationCase,
-} from './_textDefaultsTestKit.ts';
+} from './_textPropertiesTestKit.ts';
 
 async function selectNode(
   harness: Parameters<typeof prepareIndependentTextCase>[0],
@@ -27,7 +27,7 @@ async function seedFromFixture(
   await harness.input.keyboard.press('Escape');
 }
 
-describe('editor text creation defaults — canvas selection', () => {
+describe('editor text creation properties — canvas selection', () => {
   it('TXT-DEF-004 + TXT-DEF-037 — selection is captured before its source is deleted', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
@@ -35,7 +35,7 @@ describe('editor text creation defaults — canvas selection', () => {
       await harness.editor.waitForSelectedNames([TEXT_FIXTURE.bold30]);
       await harness.input.keyboard.press('Backspace');
 
-      await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, BOLD_30_TEXT_PROPERTIES, {
         slot: 'primary',
         isolation: 'in-place',
       });
@@ -52,7 +52,7 @@ describe('editor text creation defaults — canvas selection', () => {
         TEXT_FIXTURE.same44B,
       ]);
 
-      await createTextAndExpectDefaults(harness, SIZE_44_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, SIZE_44_TEXT_PROPERTIES, {
         slot: 'primary',
         isolation: 'in-place',
       });
@@ -70,7 +70,7 @@ describe('editor text creation defaults — canvas selection', () => {
       );
       await harness.input.keyboard.press('Escape');
 
-      await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, BOLD_30_TEXT_PROPERTIES, {
         slot: 'primary',
         isolation: 'in-place',
       });
@@ -85,7 +85,7 @@ describe('editor text creation defaults — canvas selection', () => {
       await harness.editor.text.selectAll();
       await harness.input.keyboard.press('Escape');
 
-      await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, BOLD_30_TEXT_PROPERTIES, {
         slot: 'primary',
         isolation: 'in-place',
       });
@@ -99,7 +99,7 @@ describe('editor text creation defaults — canvas selection', () => {
       await selectNode(harness, TEXT_FIXTURE.mixedInline);
       await harness.editor.waitForSelectedNames([TEXT_FIXTURE.mixedInline]);
 
-      await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, BOLD_30_TEXT_PROPERTIES, {
         slot: 'primary',
         isolation: 'in-place',
       });
@@ -114,7 +114,7 @@ describe('editor text creation defaults — canvas selection', () => {
       await harness.editor.waitForSelectedNames([TEXT_FIXTURE.bold30]);
       await harness.input.keyboard.press('Meta+a');
 
-      await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, BOLD_30_TEXT_PROPERTIES, {
         slot: 'primary',
         isolation: 'in-place',
       });
@@ -128,14 +128,14 @@ describe('editor text creation defaults — canvas selection', () => {
       await selectNode(harness, TEXT_FIXTURE.mixedLineHeight);
       await harness.editor.waitForSelectedNames([TEXT_FIXTURE.mixedLineHeight]);
 
-      await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, BOLD_30_TEXT_PROPERTIES, {
         slot: 'primary',
         isolation: 'in-place',
       });
     });
   });
 
-  it('TXT-DEF-016 — a non-text-only selection leaves text defaults unchanged', async () => {
+  it('TXT-DEF-016 — a non-text-only selection leaves text properties unchanged', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await enterTextFixture(harness, TEXT_FIXTURE.mixedInline);
@@ -143,7 +143,7 @@ describe('editor text creation defaults — canvas selection', () => {
       await harness.input.keyboard.press('Escape');
       await selectNode(harness, TEXT_FIXTURE.nonTextRectangle);
 
-      await createTextAndExpectDefaults(harness, SIZE_40_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, SIZE_40_TEXT_PROPERTIES, {
         slot: 'primary',
         isolation: 'in-place',
       });
@@ -160,7 +160,7 @@ describe('editor text creation defaults — canvas selection', () => {
         TEXT_FIXTURE.nonTextRectangle,
       ]);
 
-      await createTextAndExpectDefaults(harness, REGULAR_12_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, REGULAR_12_TEXT_PROPERTIES, {
         slot: 'primary',
         isolation: 'in-place',
       });

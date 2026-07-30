@@ -45,7 +45,7 @@ function seedRect(doc: WorkspaceDoc, width = 100) {
   // Publish a LocalScene so a scrub's `begin()` builds a live-edit session whose
   // previews land here (the same handle production publishes at engine boot).
   setCurrentLocalScene(new LocalScene(page.sceneGraph));
-  const rect = createNode('rect', { transform: { x: 0, y: 0, width, height: 70 } });
+  const rect = createNode('rect', { transform: { x: 0, y: 0, width, height: 70 , rotation: 0 } });
   page.sceneGraph.addNode(rect);
   return { page, rect };
 }

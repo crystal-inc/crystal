@@ -6,7 +6,7 @@ export const MIN_TEXT_FONT_SIZE = 1;
 export const MAX_TEXT_FONT_SIZE = 100_000;
 export const DEFAULT_TEXT_FONT_SIZE = 16;
 
-export interface TextCreationDefaults {
+export interface TextCreationProperties {
   readonly fontFamily: string;
   readonly fontWeight: number;
   readonly fontSize: number;
@@ -16,8 +16,8 @@ export interface TextCreationDefaults {
   readonly verticalAlignment: 'top' | 'middle' | 'bottom';
 }
 
-export type TextCreationDefaultField = keyof TextCreationDefaults;
-export type TextCreationDefaultValueSource =
+export type TextCreationPropertyField = keyof TextCreationProperties;
+export type TextCreationPropertyValueSource =
   | 'mark'
   | 'paragraph-attr'
   | 'container';
@@ -26,64 +26,72 @@ export type TextCreationDefaultValueSource =
  * Canonical location of every value inherited by newly created text.
  *
  * The exhaustive `Record` is intentional: adding a field to
- * `TextCreationDefaults` cannot compile until its source is classified here.
+ * `TextCreationProperties` cannot compile until its source is classified here.
  * Product-owned resolvers may then iterate the exported field list without
  * maintaining an independent list of sticky properties.
  */
-export const TEXT_CREATION_DEFAULT_FIELD_CONFIG = {
+export const TEXT_CREATION_PROPERTY_FIELD_CONFIG = {
   fontFamily: {
     key: 'fontFamily',
     source: 'mark',
     parse: parseFontFamily,
-    equals: (left, right) => left === right,
+    equals: (left: unknown, right: unknown) =>
+      parsedValuesEqual(parseFontFamily, left, right),
   },
   fontWeight: {
     key: 'fontWeight',
     source: 'mark',
     parse: parseFontWeight,
-    equals: (left, right) => left === right,
+    equals: (left: unknown, right: unknown) =>
+      parsedValuesEqual(parseFontWeight, left, right),
   },
   fontSize: {
     key: 'fontSize',
     source: 'mark',
     parse: canonicalizeTextFontSize,
-    equals: (left, right) => left === right,
+    equals: (left: unknown, right: unknown) =>
+      parsedValuesEqual(canonicalizeTextFontSize, left, right),
   },
   lineHeight: {
     key: 'lineHeight',
     source: 'mark',
     parse: parseLineHeightValue,
-    equals: equalUnitValues,
+    equals: (left: unknown, right: unknown) =>
+      parsedValuesEqual(parseLineHeightValue, left, right, equalUnitValues),
   },
   letterSpacing: {
     key: 'letterSpacing',
     source: 'mark',
     parse: parseLetterSpacingValue,
-    equals: equalUnitValues,
+    equals: (left: unknown, right: unknown) =>
+      parsedValuesEqual(parseLetterSpacingValue, left, right, equalUnitValues),
   },
   horizontalAlignment: {
     key: 'horizontalAlignment',
     source: 'paragraph-attr',
     parse: parseHorizontalAlignment,
-    equals: (left, right) => left === right,
+    equals: (left: unknown, right: unknown) =>
+      parsedValuesEqual(parseHorizontalAlignment, left, right),
   },
   verticalAlignment: {
     key: 'verticalAlignment',
     source: 'container',
     parse: parseVerticalAlignment,
-    equals: (left, right) => left === right,
+    equals: (left: unknown, right: unknown) =>
+      parsedValuesEqual(parseVerticalAlignment, left, right),
   },
 } as const satisfies Record<
-  TextCreationDefaultField,
-  { readonly source: TextCreationDefaultValueSource }
-> & CreationPropertyFieldDefinitions<TextCreationDefaults>;
+  TextCreationPropertyField,
+  { readonly source: TextCreationPropertyValueSource }
+> &
+  CreationPropertyFieldDefinitions<TextCreationProperties>;
 
-export const TEXT_CREATION_DEFAULT_FIELDS: readonly TextCreationDefaultField[] =
+export const TEXT_CREATION_PROPERTY_FIELDS: readonly TextCreationPropertyField[] =
   Object.keys(
-    TEXT_CREATION_DEFAULT_FIELD_CONFIG,
-  ) as TextCreationDefaultField[];
+    TEXT_CREATION_PROPERTY_FIELD_CONFIG,
+  ) as TextCreationPropertyField[];
 
-export const DEFAULT_TEXT_CREATION_DEFAULTS = {
+export const DEFAULT_TEXT_CREATION_PROPERTIES = {
   fontFamily: DEFAULT_FONT_FAMILY,
   fontWeight: DEFAULT_FONT_WEIGHT,
   fontSize: DEFAULT_TEXT_FONT_SIZE,
@@ -91,7 +99,7 @@ export const DEFAULT_TEXT_CREATION_DEFAULTS = {
   letterSpacing: { unit: 'percent', value: 0 },
   horizontalAlignment: 'left',
   verticalAlignment: 'top',
-} as const satisfies TextCreationDefaults;
+} as const satisfies TextCreationProperties;
 
 export function canonicalizeTextFontSize(value: unknown): number | null {
   if (typeof value !== 'number' || !Number.isFinite(value)) return null;
@@ -176,6 +184,21 @@ function equalUnitValues(
   return left.value === right.value;
 }
 
+function parsedValuesEqual<Value>(
+  parse: (value: unknown) => Value | null,
+  left: unknown,
+  right: unknown,
+  equals: (left: Value, right: Value) => boolean = Object.is,
+): boolean {
+  const parsedLeft = parse(left);
+  const parsedRight = parse(right);
+  return (
+    parsedLeft !== null &&
+    parsedRight !== null &&
+    equals(parsedLeft, parsedRight)
+  );
+}
+
 function parseFontFamily(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value : null;
 }
@@ -188,7 +211,7 @@ function parseFontWeight(value: unknown): number | null {
 
 function parseHorizontalAlignment(
   value: unknown,
-): TextCreationDefaults['horizontalAlignment'] | null {
+): TextCreationProperties['horizontalAlignment'] | null {
   return value === 'left' || value === 'center' || value === 'right'
     ? value
     : null;
@@ -196,7 +219,7 @@ function parseHorizontalAlignment(
 
 function parseVerticalAlignment(
   value: unknown,
-): TextCreationDefaults['verticalAlignment'] | null {
+): TextCreationProperties['verticalAlignment'] | null {
   return value === 'top' || value === 'middle' || value === 'bottom'
     ? value
     : null;

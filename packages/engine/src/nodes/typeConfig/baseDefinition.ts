@@ -23,6 +23,11 @@ type NodeTypeWithoutCreationProperties = {
     : never;
 }[NodeType];
 
+type NodeTypeWithCreationProperties = Exclude<
+  NodeType,
+  NodeTypeWithoutCreationProperties
+>;
+
 export const BASE_NODE_TYPE_DEFINITION: BaseNodeTypeDefinition = {
   accessibility: {
     role: 'img',
@@ -83,6 +88,16 @@ export function defineNodeType<Type extends NodeType>(
     defaults,
     creation,
   };
+}
+
+export function defineNodeTypeWithCreationProperties<
+  Type extends NodeTypeWithCreationProperties,
+>(
+  defaults: NodeDefaultsDefinition<Type>,
+  creation: CreationDefinition<Type>,
+  overrides: DeepPartial<BaseNodeTypeDefinition> = {},
+): NodeTypeDefinition<Type> {
+  return defineNodeType(defaults, creation, overrides);
 }
 
 export function defineNodeTypeWithoutCreationProperties<

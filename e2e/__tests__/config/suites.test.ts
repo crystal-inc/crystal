@@ -38,17 +38,17 @@ const ORDINARY_SPECS = [
   "specs/editor/creation/create-slice.e2e.ts",
   "specs/editor/creation/create-star.e2e.ts",
   "specs/editor/creation/text/text-creation.e2e.ts",
-  "specs/editor/creation/text/text-defaults.bindings.e2e.ts",
-  "specs/editor/creation/text/text-defaults.capture.e2e.ts",
-  "specs/editor/creation/text/text-defaults.contexts.e2e.ts",
-  "specs/editor/creation/text/text-defaults.lifecycle.e2e.ts",
-  "specs/editor/creation/text/text-defaults.selection.e2e.ts",
-  "specs/editor/creation/text/text-defaults.session-fresh.e2e.ts",
-  "specs/editor/creation/text/text-defaults.session-parallel.e2e.ts",
-  "specs/editor/creation/text/text-defaults.session-reload.e2e.ts",
-  "specs/editor/creation/text/text-defaults.session-storage.e2e.ts",
-  "specs/editor/creation/text/text-defaults.transfer.e2e.ts",
-  "specs/editor/creation/text/text-defaults.values.e2e.ts",
+  'specs/editor/creation/text/text-properties.bindings.e2e.ts',
+  'specs/editor/creation/text/text-properties.capture.e2e.ts',
+  'specs/editor/creation/text/text-properties.contexts.e2e.ts',
+  'specs/editor/creation/text/text-properties.lifecycle.e2e.ts',
+  'specs/editor/creation/text/text-properties.selection.e2e.ts',
+  'specs/editor/creation/text/text-properties.session-fresh.e2e.ts',
+  'specs/editor/creation/text/text-properties.session-parallel.e2e.ts',
+  'specs/editor/creation/text/text-properties.session-reload.e2e.ts',
+  'specs/editor/creation/text/text-properties.session-storage.e2e.ts',
+  'specs/editor/creation/text/text-properties.transfer.e2e.ts',
+  'specs/editor/creation/text/text-properties.values.e2e.ts',
 ] as const;
 const FRAME_SPEC = "specs/editor/creation/create-frame.e2e.ts";
 const NATIVE_GATES = [
@@ -88,7 +88,7 @@ test("ordinary creation is shared while native gates are explicit-only", () => {
   assert.deepEqual(EXPLICIT_ONLY_SPECS, NATIVE_GATES);
   assert.deepEqual(Object.keys(SPEC_ELIGIBILITY), [
     ...NATIVE_GATES,
-    "specs/editor/creation/text/text-defaults.session-parallel.e2e.ts",
+    'specs/editor/creation/text/text-properties.session-parallel.e2e.ts',
   ]);
 
   const web = wdioSuitesForTarget(WEB_TARGET, WEB_CHROMIUM_PROFILE);

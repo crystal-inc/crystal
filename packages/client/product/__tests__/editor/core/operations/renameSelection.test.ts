@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { createNode } from '@repo/engine/nodes';
-import type { NodeId } from '@repo/engine/nodes';
+import { createTestNode,
+  createStandaloneSceneGraph } from '@repo/engine/testing';
+import  type { NodeId } from '@repo/engine/nodes';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import {
@@ -21,9 +21,9 @@ describe('renameSelection', () => {
   });
 
   it('expands %n in DFS order', async () => {
-    graph.addNode({ ...createNode('rect'), id: 'a' });
-    graph.addNode({ ...createNode('rect'), id: 'b' });
-    graph.addNode({ ...createNode('rect'), id: 'c' });
+    graph.addNode({ ...createTestNode('rect'), id: 'a' });
+    graph.addNode({ ...createTestNode('rect'), id: 'b' });
+    graph.addNode({ ...createTestNode('rect'), id: 'c' });
 
     // Selection order intentionally not in DFS order — operation must
     // re-sort by tree order before applying the index.
@@ -39,8 +39,8 @@ describe('renameSelection', () => {
   });
 
   it('appends auto-suffix when the pattern has no %n', async () => {
-    graph.addNode({ ...createNode('rect'), id: 'a' });
-    graph.addNode({ ...createNode('rect'), id: 'b' });
+    graph.addNode({ ...createTestNode('rect'), id: 'a' });
+    graph.addNode({ ...createTestNode('rect'), id: 'b' });
 
     const result = await _renameSelection({
       nodeIds: ['a', 'b'] as NodeId[],
@@ -53,8 +53,8 @@ describe('renameSelection', () => {
   });
 
   it('replaces every occurrence of %n (multi-token pattern)', async () => {
-    graph.addNode({ ...createNode('rect'), id: 'a' });
-    graph.addNode({ ...createNode('rect'), id: 'b' });
+    graph.addNode({ ...createTestNode('rect'), id: 'a' });
+    graph.addNode({ ...createTestNode('rect'), id: 'b' });
 
     const result = await _renameSelection({
       nodeIds: ['a', 'b'] as NodeId[],
@@ -67,10 +67,10 @@ describe('renameSelection', () => {
   });
 
   it('orders descendants under their parent (true DFS, not BFS)', async () => {
-    graph.addNode({ ...createNode('frame'), id: 'parent' });
-    graph.addNode({ ...createNode('rect'), id: 'child-a' }, 'parent');
-    graph.addNode({ ...createNode('rect'), id: 'child-b' }, 'parent');
-    graph.addNode({ ...createNode('rect'), id: 'root-r' });
+    graph.addNode({ ...createTestNode('frame'), id: 'parent' });
+    graph.addNode({ ...createTestNode('rect'), id: 'child-a' }, 'parent');
+    graph.addNode({ ...createTestNode('rect'), id: 'child-b' }, 'parent');
+    graph.addNode({ ...createTestNode('rect'), id: 'root-r' });
 
     const result = await _renameSelection({
       nodeIds: ['root-r', 'child-b', 'parent', 'child-a'] as NodeId[],
@@ -86,7 +86,7 @@ describe('renameSelection', () => {
   });
 
   it('no-ops when nodeIds is empty', async () => {
-    graph.addNode({ ...createNode('rect'), id: 'a', name: 'original' });
+    graph.addNode({ ...createTestNode('rect'), id: 'a', name: 'original' });
 
     const result = await _renameSelection({ nodeIds: [], pattern: 'Whatever %n' });
 
@@ -95,7 +95,7 @@ describe('renameSelection', () => {
   });
 
   it('skips ids that are not in the graph', async () => {
-    graph.addNode({ ...createNode('rect'), id: 'a' });
+    graph.addNode({ ...createTestNode('rect'), id: 'a' });
 
     const result = await _renameSelection({
       nodeIds: ['a', 'ghost'] as NodeId[],
@@ -108,8 +108,8 @@ describe('renameSelection', () => {
   });
 
   it('public renameSelection wraps in doc.atomic and labels by selection size', async () => {
-    graph.addNode({ ...createNode('rect'), id: 'a' });
-    graph.addNode({ ...createNode('rect'), id: 'b' });
+    graph.addNode({ ...createTestNode('rect'), id: 'a' });
+    graph.addNode({ ...createTestNode('rect'), id: 'b' });
 
     // Public op returns OperationResult; assertion is that it succeeded
     // and the names landed (proving the atomic wrap routed through the doc).

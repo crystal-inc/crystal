@@ -65,7 +65,7 @@ function addNode(
   graph: SceneGraph,
   type: Parameters<typeof createNode>[0],
   name: string,
-  transform: Partial<TransformComponent>,
+  transform: TransformComponent,
   parentId: string | null = null,
 ): string {
   const node = createNode(type, { transform });
@@ -79,10 +79,13 @@ function addHiddenNode(
   graph: SceneGraph,
   type: Parameters<typeof createNode>[0],
   name: string,
-  transform: Partial<TransformComponent>,
+  transform: TransformComponent,
   parentId: string | null = null,
 ): string {
-  const node = createNode(type, { transform, appearance: { visible: false } });
+  const node = createNode(type, {
+    transform,
+    appearance: { visible: false },
+  });
   node.name = name;
   graph.addNode(node, parentId);
   return node.id;
@@ -97,6 +100,7 @@ export const SPATIAL_ACCESSIBILITY_CASES = [
         y: 60,
         width: 120,
         height: 80,
+        rotation: 0,
       });
       return {
         viewport: { x: 0, y: 0, scale: 1 },
@@ -139,12 +143,14 @@ export const SPATIAL_ACCESSIBILITY_CASES = [
         graph,
         'rect',
         'Child under rotated parent',
-        { x: 20, y: 20, width: 60, height: 40 },
+        { x: 20, y: 20, width: 60, height: 40, rotation: 0 },
         parent,
       );
       return {
         viewport: { x: 0, y: 0, scale: 1 },
-        targets: [{ id: child, role: 'img', name: 'Child under rotated parent' }],
+        targets: [
+          { id: child, role: 'img', name: 'Child under rotated parent' },
+        ],
       };
     },
   },
@@ -160,18 +166,21 @@ export const SPATIAL_ACCESSIBILITY_CASES = [
         y: 100,
         width: 200,
         height: 200,
+        rotation: 0,
         flipHorizontal: true,
       });
       const child = addNode(
         graph,
         'rect',
         'Child under flipped parent',
-        { x: 10, y: 10, width: 40, height: 40 },
+        { x: 10, y: 10, width: 40, height: 40, rotation: 0 },
         parent,
       );
       return {
         viewport: { x: 0, y: 0, scale: 1 },
-        targets: [{ id: child, role: 'img', name: 'Child under flipped parent' }],
+        targets: [
+          { id: child, role: 'img', name: 'Child under flipped parent' },
+        ],
       };
     },
   },
@@ -186,8 +195,15 @@ export const SPATIAL_ACCESSIBILITY_CASES = [
         y: 100,
         width: 150,
         height: 150,
+        rotation: 0,
       });
-      const child = addNode(graph, 'rect', 'Fully clipped child', { x: 20, y: 20, width: 50, height: 50 }, frame);
+      const child = addNode(
+        graph,
+        'rect',
+        'Fully clipped child',
+        { x: 20, y: 20, width: 50, height: 50, rotation: 0 },
+        frame,
+      );
       return {
         viewport: { x: 0, y: 0, scale: 1 },
         targets: [{ id: child, role: 'img', name: 'Fully clipped child' }],
@@ -206,12 +222,13 @@ export const SPATIAL_ACCESSIBILITY_CASES = [
         y: 100,
         width: 150,
         height: 150,
+        rotation: 0,
       });
       const child = addNode(
         graph,
         'rect',
         'Partially clipped child',
-        { x: 100, y: 100, width: 100, height: 100 },
+        { x: 100, y: 100, width: 100, height: 100, rotation: 0 },
         frame,
       );
       return {
@@ -231,6 +248,7 @@ export const SPATIAL_ACCESSIBILITY_CASES = [
         y: 2000,
         width: 50,
         height: 50,
+        rotation: 0,
       });
       return {
         viewport: { x: 0, y: 0, scale: 1 },
@@ -246,12 +264,14 @@ export const SPATIAL_ACCESSIBILITY_CASES = [
         y: 100,
         width: 100,
         height: 100,
+        rotation: 0,
       });
       const front = addNode(graph, 'rect', 'Front overlapping rectangle', {
         x: 150,
         y: 120,
         width: 100,
         height: 100,
+        rotation: 0,
       });
       return {
         viewport: { x: 0, y: 0, scale: 1 },
@@ -272,6 +292,7 @@ export const SPATIAL_ACCESSIBILITY_CASES = [
         y: 100,
         width: 0,
         height: 120,
+        rotation: 0,
       });
       return {
         viewport: { x: 0, y: 0, scale: 1 },
@@ -287,6 +308,7 @@ export const SPATIAL_ACCESSIBILITY_CASES = [
         y: 120,
         width: 120,
         height: 0,
+        rotation: 0,
       });
       return {
         viewport: { x: 0, y: 0, scale: 1 },
@@ -305,12 +327,14 @@ export const SPATIAL_ACCESSIBILITY_CASES = [
         y: 60,
         width: 120,
         height: 80,
+        rotation: 0,
       });
       const second = addNode(graph, 'rect', 'Zoomed rectangle', {
         x: 200,
         y: 40,
         width: 60,
         height: 100,
+        rotation: 0,
       });
       return {
         viewport: { x: 75, y: -30, scale: 1.5 },
@@ -329,6 +353,7 @@ export const SPATIAL_ACCESSIBILITY_CASES = [
         y: 60,
         width: 120,
         height: 80,
+        rotation: 0,
       });
       return {
         viewport: { x: 0, y: 0, scale: 1 },
@@ -354,12 +379,14 @@ export function buildHiddenNodeFixture(graph: SceneGraph): {
     y: 60,
     width: 100,
     height: 80,
+    rotation: 0,
   });
   addHiddenNode(graph, 'rect', 'Hidden phantom rectangle', {
     x: 200,
     y: 200,
     width: 100,
     height: 80,
+    rotation: 0,
   });
   return {
     visible: { id: visible, role: 'img', name: 'Visible companion rectangle' },

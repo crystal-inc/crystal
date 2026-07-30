@@ -2,7 +2,7 @@ import type { FillRule } from '../nodes/types';
 import {
   DEFAULT_TEXT_FONT_SIZE,
   canonicalizeTextFontSize,
-} from '../nodes/text/textCreationDefaults';
+} from '../nodes/text/textCreationProperties';
 import { parseDeclarations } from './cssDeclarations';
 import { parseFontFamily } from './parseFontFamily';
 

@@ -63,7 +63,7 @@ interface UndoSnapshot {
  */
 function restoreSelection(snapshot: SelectionSnapshot): void {
   // History restores UI context for a reverted workspace state. It is not a
-  // new user choice of a text-default source, so sampling here would rewind
+  // new user choice of a text-property source, so sampling here would rewind
   // the sticky snapshot that was deliberately captured before leaving edit.
   useSelectionStore.getState().restoreSelection(snapshot.selectedIds);
   useSelectionStore.getState().setHovered(snapshot.hoveredId);

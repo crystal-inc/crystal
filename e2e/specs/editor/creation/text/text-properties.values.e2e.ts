@@ -1,19 +1,19 @@
-import type { TextDefaultsExpectation } from './_textDefaultsTestKit.ts';
+import type { TextPropertiesExpectation } from './_textPropertiesTestKit.ts';
 import {
-  BASELINE_TEXT_DEFAULTS,
+  BASELINE_TEXT_PROPERTIES,
   TEXT_FIXTURE,
-  createTextAndExpectDefaults,
+  createTextAndExpectProperties,
   enterTextFixture,
   prepareIndependentTextCase,
   runTextCreationCase,
   withFontSize,
-} from './_textDefaultsTestKit.ts';
+} from './_textPropertiesTestKit.ts';
 
 type EditableUnitCase = Readonly<{
   property: 'Line height' | 'Letter spacing';
   input: string;
   visible: string;
-  expected: TextDefaultsExpectation;
+  expected: TextPropertiesExpectation;
 }>;
 
 const UNIT_CASES: readonly EditableUnitCase[] = [
@@ -22,7 +22,7 @@ const UNIT_CASES: readonly EditableUnitCase[] = [
     input: '100',
     visible: '100',
     expected: {
-      ...BASELINE_TEXT_DEFAULTS,
+      ...BASELINE_TEXT_PROPERTIES,
       lineHeight: { unit: 'px', value: 100 },
     },
   },
@@ -31,7 +31,7 @@ const UNIT_CASES: readonly EditableUnitCase[] = [
     input: '100%',
     visible: '100%',
     expected: {
-      ...BASELINE_TEXT_DEFAULTS,
+      ...BASELINE_TEXT_PROPERTIES,
       lineHeight: { unit: 'percent', value: 100 },
     },
   },
@@ -40,7 +40,7 @@ const UNIT_CASES: readonly EditableUnitCase[] = [
     input: '5',
     visible: '5',
     expected: {
-      ...BASELINE_TEXT_DEFAULTS,
+      ...BASELINE_TEXT_PROPERTIES,
       letterSpacing: { unit: 'px', value: 5 },
     },
   },
@@ -49,7 +49,7 @@ const UNIT_CASES: readonly EditableUnitCase[] = [
     input: '5%',
     visible: '5%',
     expected: {
-      ...BASELINE_TEXT_DEFAULTS,
+      ...BASELINE_TEXT_PROPERTIES,
       letterSpacing: { unit: 'percent', value: 5 },
     },
   },
@@ -67,7 +67,7 @@ async function editBaselineText(
   });
 }
 
-describe('editor text creation defaults — exact values', () => {
+describe('editor text creation properties — exact values', () => {
   for (const valueCase of UNIT_CASES) {
     it(`TXT-DEF-022 — preserves ${valueCase.property} ${valueCase.input} with its unit`, async () => {
       await editBaselineText(async (harness) => {
@@ -75,7 +75,7 @@ describe('editor text creation defaults — exact values', () => {
         await property.setValue(valueCase.input);
         await property.waitForValue(valueCase.visible);
 
-        await createTextAndExpectDefaults(harness, valueCase.expected, {
+        await createTextAndExpectProperties(harness, valueCase.expected, {
           slot: 'primary',
           isolation: 'preserve-reset',
         });
@@ -92,10 +92,10 @@ describe('editor text creation defaults — exact values', () => {
         await harness.editor.property('Vertical alignment: middle')
       ).click();
 
-      await createTextAndExpectDefaults(
+      await createTextAndExpectProperties(
         harness,
         {
-          ...BASELINE_TEXT_DEFAULTS,
+          ...BASELINE_TEXT_PROPERTIES,
           horizontalAlignment: 'center',
           verticalAlignment: 'middle',
         },
@@ -114,10 +114,10 @@ describe('editor text creation defaults — exact values', () => {
       ).click();
       await (await harness.editor.property('Vertical alignment: top')).click();
 
-      await createTextAndExpectDefaults(
+      await createTextAndExpectProperties(
         harness,
         {
-          ...BASELINE_TEXT_DEFAULTS,
+          ...BASELINE_TEXT_PROPERTIES,
           horizontalAlignment: 'right',
           verticalAlignment: 'top',
         },
@@ -140,7 +140,7 @@ describe('editor text creation defaults — exact values', () => {
         await fontSize.setNumber(fontSizeCase.input);
         await fontSize.waitForValue(String(fontSizeCase.expected));
 
-        await createTextAndExpectDefaults(
+        await createTextAndExpectProperties(
           harness,
           withFontSize(fontSizeCase.expected),
           {

@@ -1,6 +1,5 @@
 import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createNode } from '@repo/engine/nodes';
 import { renderWithDoc } from '../../../_test-utils';
 import { SidebarHomeView } from '@/features/editor/templates/primary/SidebarHomeView';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
@@ -8,6 +7,8 @@ import {
   attachSceneGraph,
   useSceneStore,
 } from '@/features/editor/core/stores/scene';
+
+import { createTestNode } from '@repo/engine/testing';
 
 vi.mock('@/features/editor/templates/primary/PrimaryNavContext', () => ({
   usePrimaryNav: () => ({ view: 'file', setView: vi.fn() }),
@@ -28,7 +29,7 @@ function renderView() {
       const page = doc.getPages()[0];
       attachSceneGraph(page.sceneGraph);
       for (const name of ['Rect A', 'Rect B', 'Rect C']) {
-        page.sceneGraph.addNode({ ...createNode('rect'), name });
+        page.sceneGraph.addNode({ ...createTestNode('rect'), name });
       }
     },
   });

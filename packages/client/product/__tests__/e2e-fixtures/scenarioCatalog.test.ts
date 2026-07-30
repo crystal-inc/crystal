@@ -13,21 +13,21 @@ import {
   E2E_SCENARIO_ENTRIES,
   E2E_WORKSPACE,
   INITIAL_E2E_SCENARIO,
-  TEXT_DEFAULTS_PROBE_REGION,
+  TEXT_PROPERTIES_PROBE_REGION,
   type E2EScenarioId,
 } from "@/features/e2e-fixtures/scenarioCatalog";
 
 describe("scenarioCatalog", () => {
-  it("owns one canonical workspace and the empty plus text-default scenarios", () => {
+  it('owns one canonical workspace and the empty plus text-property scenarios', () => {
     expect(E2E_WORKSPACE).toEqual({
       id: "e2e-workspace",
       name: "E2E workspace",
     });
     expectTypeOf<keyof typeof E2E_SCENARIOS>().toEqualTypeOf<E2EScenarioId>();
-    expect(Object.keys(E2E_SCENARIOS)).toEqual(["empty", "text-defaults"]);
+    expect(Object.keys(E2E_SCENARIOS)).toEqual(["empty", 'text-properties']);
     expect(E2E_SCENARIO_ENTRIES).toEqual([
       INITIAL_E2E_SCENARIO,
-      E2E_SCENARIOS["text-defaults"],
+      E2E_SCENARIOS['text-properties'],
     ]);
     expect(INITIAL_E2E_SCENARIO).toMatchObject({
       id: "empty",
@@ -35,8 +35,8 @@ describe("scenarioCatalog", () => {
       pages: [{ key: "main", name: "Page 1" }],
       viewport: { x: 0, y: 0, scale: 1 },
     });
-    expect(E2E_SCENARIOS["text-defaults"]).toMatchObject({
-      id: "text-defaults",
+    expect(E2E_SCENARIOS['text-properties']).toMatchObject({
+      id: 'text-properties',
       activePageKey: "main",
       pages: [
         { key: "main", name: "Page 1" },
@@ -61,8 +61,8 @@ describe("scenarioCatalog", () => {
     }
   });
 
-  it("builds every approved text-default source as ordinary deterministic product data", () => {
-    const scenario = E2E_SCENARIOS["text-defaults"];
+  it('builds every approved text-property source as ordinary deterministic product data', () => {
+    const scenario = E2E_SCENARIOS['text-properties'];
     const main = createStandaloneSceneGraph();
     const secondary = createStandaloneSceneGraph();
     const variables = createStandaloneVariableStore();
@@ -207,15 +207,15 @@ describe("scenarioCatalog", () => {
     );
   });
 
-  it("keeps fixture geometry outside the reserved text-defaults probe region", () => {
-    expect(TEXT_DEFAULTS_PROBE_REGION).toEqual({
+  it('keeps fixture geometry outside the reserved text-properties probe region', () => {
+    expect(TEXT_PROPERTIES_PROBE_REGION).toEqual({
       x: 40,
       y: 520,
       width: 540,
       height: 90,
     });
 
-    const scenario = E2E_SCENARIOS["text-defaults"];
+    const scenario = E2E_SCENARIOS['text-properties'];
     const main = createStandaloneSceneGraph();
     const secondary = createStandaloneSceneGraph();
     scenario.build({
@@ -237,9 +237,9 @@ describe("scenarioCatalog", () => {
       expect(
         getIntersectionArea(
           conservativeHitBounds,
-          TEXT_DEFAULTS_PROBE_REGION,
+          TEXT_PROPERTIES_PROBE_REGION,
         ),
-        `${node.name} overlaps the reserved text-defaults probe region`,
+        `${node.name} overlaps the reserved text-properties probe region`,
       ).toBe(0);
     }
   });

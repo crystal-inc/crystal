@@ -25,7 +25,7 @@
 // plan: idle sleeps, a wake re-arms one frame, a markAll fired mid-frame keeps
 // the loop alive, and a mid-render invalidate re-arms.
 import { describe, it, expect, vi } from 'vitest';
-import { DEFAULT_TEXT_CREATION_DEFAULTS } from '@repo/engine/nodes';
+import { DEFAULT_TEXT_CREATION_PROPERTIES } from '@repo/engine/nodes';
 import { RenderScheduler } from '../../src/core/RenderScheduler';
 import { DirtyTracker } from '../../src/core/DirtyTracker';
 import type { CanvasStateProvider } from '../../src/types';
@@ -55,7 +55,7 @@ function mockProvider(overrides: Partial<CanvasStateProvider> = {}): CanvasState
     setLock: vi.fn(), clearLock: vi.fn(), tryReleaseLock: vi.fn(),
     getEditingPathId: () => null, setEditingPathId: vi.fn(),
     getEditingState: () => ({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null }),
-    getCreationProperties: ((type) => type === 'text' ? DEFAULT_TEXT_CREATION_DEFAULTS : null) as CanvasStateProvider['getCreationProperties'],
+    getCreationProperties: ((type) => type === 'text' ? DEFAULT_TEXT_CREATION_PROPERTIES : null) as CanvasStateProvider['getCreationProperties'],
     enterEditing: vi.fn(), exitEditing: vi.fn(), updateEditingCursor: vi.fn(),
     createComponentFromSelection: vi.fn(),
     createInstance: vi.fn().mockReturnValue(null),

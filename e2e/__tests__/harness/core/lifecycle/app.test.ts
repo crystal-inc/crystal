@@ -65,8 +65,8 @@ function installScenarioBrowser(
   let resetViewport = { x: 0, y: 0, scale: 1 };
   let resetSessionStorage: "clear" | "preserve" = "clear";
   let pendingSessionStorage: "clear" | "preserve" = "clear";
-  let resetScenario: "empty" | "text-defaults" = "empty";
-  let pendingScenario: "empty" | "text-defaults" = "empty";
+  let resetScenario: "empty" | "text-properties" = "empty";
+  let pendingScenario: "empty" | "text-properties" = "empty";
   let pendingViewport = resetViewport;
   let remainingCheapResetFailures = options.cheapResetFails === true ? 1 : 0;
   let pointerX = -1;
@@ -189,17 +189,17 @@ function installScenarioBrowser(
       pendingSessionStorage = "clear";
       return [resetControl];
     }
-    if (name === "Prepare E2E scenario: text-defaults") {
-      pendingScenario = "text-defaults";
+    if (name === "Prepare E2E scenario: text-properties") {
+      pendingScenario = "text-properties";
       pendingSessionStorage = "clear";
       return [resetControl];
     }
     if (
       name ===
-      "Prepare E2E scenario preserving session storage: text-defaults"
+      "Prepare E2E scenario preserving session storage: text-properties"
     ) {
       pendingSessionStorage = "preserve";
-      pendingScenario = "text-defaults";
+      pendingScenario = "text-properties";
       return [resetControl];
     }
     if (name === "Canvas" && accessibilityEnabled) return [canvas];
@@ -215,8 +215,8 @@ function installScenarioBrowser(
     "E2E viewport precondition",
     "Focus E2E viewport precondition",
     "Prepare E2E scenario: empty",
-    "Prepare E2E scenario: text-defaults",
-    "Prepare E2E scenario preserving session storage: text-defaults",
+    "Prepare E2E scenario: text-properties",
+    "Prepare E2E scenario preserving session storage: text-properties",
   ];
   const selectorToName = new Map(
     names.map((name) => [
@@ -341,7 +341,7 @@ function installScenarioBrowser(
       }) {
         const expectedControlName =
           pendingSessionStorage === "preserve"
-            ? "Prepare E2E scenario preserving session storage: text-defaults"
+            ? "Prepare E2E scenario preserving session storage: text-properties"
             : `Prepare E2E scenario: ${pendingScenario}`;
         assert.equal(request.controlName, expectedControlName);
         if (request.textInput !== null) {
@@ -618,7 +618,7 @@ test("scenario preparation threads explicit session-storage preservation through
     WEB_TARGET,
     WEB_CHROMIUM_PROFILE,
     createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE),
-  ).prepareScenario("text-defaults", { sessionStorage: "preserve" });
+  ).prepareScenario("text-properties", { sessionStorage: "preserve" });
 
   assert.equal(recording.clicked.at(-1), "reset");
 });

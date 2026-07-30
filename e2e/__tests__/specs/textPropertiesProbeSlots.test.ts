@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { TEXT_DEFAULTS_PROBE_SLOTS } from '../../specs/editor/creation/text/_textDefaultsProbeSlots.ts';
+import { TEXT_PROPERTIES_PROBE_SLOTS } from '../../specs/editor/creation/text/_textPropertiesProbeSlots.ts';
 
 const RESERVED_PROBE_REGION = {
   x: 40,
@@ -36,7 +36,7 @@ function pointIsInside(
   );
 }
 
-test('text-default probe slots stay finite and inside the mirrored product reservation', () => {
+test('text-property probe slots stay finite and inside the mirrored product reservation', () => {
   const minX = RESERVED_PROBE_REGION.x + EDGE_MARGIN;
   const maxX =
     RESERVED_PROBE_REGION.x + RESERVED_PROBE_REGION.width - EDGE_MARGIN;
@@ -44,7 +44,7 @@ test('text-default probe slots stay finite and inside the mirrored product reser
   const maxY =
     RESERVED_PROBE_REGION.y + RESERVED_PROBE_REGION.height - EDGE_MARGIN;
 
-  for (const [name, point] of Object.entries(TEXT_DEFAULTS_PROBE_SLOTS)) {
+  for (const [name, point] of Object.entries(TEXT_PROPERTIES_PROBE_SLOTS)) {
     assert.ok(Number.isFinite(point.x), `${name}.x must be finite`);
     assert.ok(Number.isFinite(point.y), `${name}.y must be finite`);
     assert.ok(point.x >= minX, `${name} must clear the region's left edge`);
@@ -54,11 +54,11 @@ test('text-default probe slots stay finite and inside the mirrored product reser
   }
 });
 
-test('independent text-default probes have deterministic spatial separation', () => {
+test('independent text-property probes have deterministic spatial separation', () => {
   const probes = [
-    ['primary', TEXT_DEFAULTS_PROBE_SLOTS.primary],
-    ['secondary', TEXT_DEFAULTS_PROBE_SLOTS.secondary],
-    ['tertiary', TEXT_DEFAULTS_PROBE_SLOTS.tertiary],
+    ['primary', TEXT_PROPERTIES_PROBE_SLOTS.primary],
+    ['secondary', TEXT_PROPERTIES_PROBE_SLOTS.secondary],
+    ['tertiary', TEXT_PROPERTIES_PROBE_SLOTS.tertiary],
   ] as const;
 
   for (let leftIndex = 0; leftIndex < probes.length; leftIndex += 1) {
@@ -84,7 +84,7 @@ test('independent text-default probes have deterministic spatial separation', ()
 });
 
 test('probe clicks and geometry drag avoid the floating toolbar hit region', () => {
-  for (const [name, point] of Object.entries(TEXT_DEFAULTS_PROBE_SLOTS)) {
+  for (const [name, point] of Object.entries(TEXT_PROPERTIES_PROBE_SLOTS)) {
     assert.equal(
       pointIsInside(point, FLOATING_TOOLBAR_HIT_REGION),
       false,
@@ -92,8 +92,8 @@ test('probe clicks and geometry drag avoid the floating toolbar hit region', () 
     );
   }
 
-  const dragFrom = TEXT_DEFAULTS_PROBE_SLOTS.geometryDragFrom;
-  const dragTo = TEXT_DEFAULTS_PROBE_SLOTS.geometryDragTo;
+  const dragFrom = TEXT_PROPERTIES_PROBE_SLOTS.geometryDragFrom;
+  const dragTo = TEXT_PROPERTIES_PROBE_SLOTS.geometryDragTo;
   assert.ok(
     dragTo.x < FLOATING_TOOLBAR_HIT_REGION.x ||
       dragFrom.x >
@@ -106,9 +106,9 @@ test('probe clicks and geometry drag avoid the floating toolbar hit region', () 
 });
 
 test('geometry probes reserve an ordered drag rectangle away from the click probe', () => {
-  const click = TEXT_DEFAULTS_PROBE_SLOTS.geometryClick;
-  const dragFrom = TEXT_DEFAULTS_PROBE_SLOTS.geometryDragFrom;
-  const dragTo = TEXT_DEFAULTS_PROBE_SLOTS.geometryDragTo;
+  const click = TEXT_PROPERTIES_PROBE_SLOTS.geometryClick;
+  const dragFrom = TEXT_PROPERTIES_PROBE_SLOTS.geometryDragFrom;
+  const dragTo = TEXT_PROPERTIES_PROBE_SLOTS.geometryDragTo;
 
   assert.ok(dragFrom.x < dragTo.x, 'drag x coordinates must increase');
   assert.ok(dragFrom.y < dragTo.y, 'drag y coordinates must increase');

@@ -1,20 +1,20 @@
 import {
-  BOLD_30_TEXT_DEFAULTS,
-  REGULAR_12_TEXT_DEFAULTS,
-  SIZE_18_TEXT_DEFAULTS,
-  SIZE_30_TEXT_DEFAULTS,
-  SIZE_40_TEXT_DEFAULTS,
-  TEXT_DEFAULTS_PROBE_SLOTS,
+  BOLD_30_TEXT_PROPERTIES,
+  REGULAR_12_TEXT_PROPERTIES,
+  SIZE_18_TEXT_PROPERTIES,
+  SIZE_30_TEXT_PROPERTIES,
+  SIZE_40_TEXT_PROPERTIES,
+  TEXT_PROPERTIES_PROBE_SLOTS,
   TEXT_FIXTURE,
   TEXT_PROBE,
   canvasScreenPoint,
-  createTextAndExpectDefaults,
+  createTextAndExpectProperties,
   enterTextFixture,
   prepareIndependentTextCase,
   runTextCreationCase,
-} from './_textDefaultsTestKit.ts';
+} from './_textPropertiesTestKit.ts';
 
-describe('editor text creation defaults — active capture', () => {
+describe('editor text creation properties — active capture', () => {
   it('TXT-DEF-003 + TXT-DEF-036 — captures unchanged text and preserves it across a direct page switch', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
@@ -23,7 +23,7 @@ describe('editor text creation defaults — active capture', () => {
       await harness.editor.selectPage('Page 2');
       await harness.editor.selectPage('Page 1');
 
-      await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, BOLD_30_TEXT_PROPERTIES, {
         slot: 'primary',
         isolation: 'in-place',
       });
@@ -39,7 +39,7 @@ describe('editor text creation defaults — active capture', () => {
       await harness.input.keyboard.press('Escape');
       await harness.input.keyboard.press('Escape');
 
-      await createTextAndExpectDefaults(harness, SIZE_40_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, SIZE_40_TEXT_PROPERTIES, {
         slot: 'primary',
         isolation: 'in-place',
       });
@@ -55,7 +55,7 @@ describe('editor text creation defaults — active capture', () => {
       const empty = await canvasScreenPoint(harness, TEXT_PROBE.emptyExit);
       await harness.editor.clickCanvas(empty);
 
-      await createTextAndExpectDefaults(harness, SIZE_40_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, SIZE_40_TEXT_PROPERTIES, {
         slot: 'primary',
         isolation: 'in-place',
       });
@@ -73,7 +73,7 @@ describe('editor text creation defaults — active capture', () => {
       );
       await rectangle.click();
 
-      await createTextAndExpectDefaults(harness, SIZE_40_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, SIZE_40_TEXT_PROPERTIES, {
         slot: 'primary',
         isolation: 'in-place',
       });
@@ -89,7 +89,7 @@ describe('editor text creation defaults — active capture', () => {
       await harness.editor.text.moveCursor('down');
       await harness.input.keyboard.press('Escape');
 
-      await createTextAndExpectDefaults(harness, SIZE_18_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, SIZE_18_TEXT_PROPERTIES, {
         slot: 'primary',
         isolation: 'in-place',
       });
@@ -102,7 +102,7 @@ describe('editor text creation defaults — active capture', () => {
 
       const click = await canvasScreenPoint(
         harness,
-        TEXT_DEFAULTS_PROBE_SLOTS.primary,
+        TEXT_PROPERTIES_PROBE_SLOTS.primary,
       );
       await harness.editor.selectTool('text');
       await harness.editor.clickCanvas(click);
@@ -112,7 +112,7 @@ describe('editor text creation defaults — active capture', () => {
       await fontSize.waitForValue('30');
       await harness.input.keyboard.press('Escape');
 
-      await createTextAndExpectDefaults(harness, SIZE_30_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, SIZE_30_TEXT_PROPERTIES, {
         slot: 'secondary',
         isolation: 'in-place',
       });
@@ -128,7 +128,7 @@ describe('editor text creation defaults — active capture', () => {
       await harness.editor.text.deleteSelection();
       await harness.input.keyboard.press('Escape');
 
-      await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, BOLD_30_TEXT_PROPERTIES, {
         slot: 'primary',
         isolation: 'in-place',
       });
@@ -145,7 +145,7 @@ describe('editor text creation defaults — active capture', () => {
       await fontSize.waitForValue('30');
       await harness.editor.text.type('X');
 
-      await createTextAndExpectDefaults(harness, SIZE_30_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, SIZE_30_TEXT_PROPERTIES, {
         slot: 'primary',
         isolation: 'preserve-reset',
       });
@@ -160,7 +160,7 @@ describe('editor text creation defaults — active capture', () => {
       await harness.editor.selectTool('rectangle');
       await harness.editor.text.waitForInactive();
 
-      await createTextAndExpectDefaults(harness, SIZE_30_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, SIZE_30_TEXT_PROPERTIES, {
         slot: 'secondary',
         isolation: 'in-place',
       });
@@ -178,7 +178,7 @@ describe('editor text creation defaults — active capture', () => {
       await harness.editor.text.waitForActive();
       await harness.editor.waitForSelectedNames([TEXT_FIXTURE.regular12]);
 
-      await createTextAndExpectDefaults(harness, REGULAR_12_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, REGULAR_12_TEXT_PROPERTIES, {
         slot: 'primary',
         isolation: 'preserve-reset',
       });

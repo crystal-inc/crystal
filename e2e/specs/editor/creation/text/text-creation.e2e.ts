@@ -1,19 +1,19 @@
 import { expect } from '@wdio/globals';
 
 import {
-  BASELINE_TEXT_DEFAULTS,
-  BOLD_30_TEXT_DEFAULTS,
-  TEXT_DEFAULTS_PROBE_SLOTS,
+  BASELINE_TEXT_PROPERTIES,
+  BOLD_30_TEXT_PROPERTIES,
+  TEXT_PROPERTIES_PROBE_SLOTS,
   TEXT_FIXTURE,
   TEXT_PROBE,
   canvasScreenPoint,
-  expectTextDefaults,
+  expectTextProperties,
   prepareBaselineTextSession,
   prepareIndependentTextCase,
   resolvedLineHeight,
   runTextCreationCase,
   waitForNumericProperty,
-} from './_textDefaultsTestKit.ts';
+} from './_textPropertiesTestKit.ts';
 
 describe('editor text creation', () => {
   it('CMN-CREATE-TEXT + TXT-DEF-001 — creates baseline auto-sized text from a top-left click', async () => {
@@ -41,11 +41,11 @@ describe('editor text creation', () => {
           harness,
           'H',
           (height) =>
-            height === Math.ceil(resolvedLineHeight(BASELINE_TEXT_DEFAULTS)),
+            height === Math.ceil(resolvedLineHeight(BASELINE_TEXT_PROPERTIES)),
           'new click-created text height to follow baseline line height',
         ),
-      ).toBe(Math.ceil(resolvedLineHeight(BASELINE_TEXT_DEFAULTS)));
-      await expectTextDefaults(harness, BASELINE_TEXT_DEFAULTS);
+      ).toBe(Math.ceil(resolvedLineHeight(BASELINE_TEXT_PROPERTIES)));
+      await expectTextProperties(harness, BASELINE_TEXT_PROPERTIES);
 
       await harness.editor.text.type('Hello');
       expect(
@@ -61,11 +61,11 @@ describe('editor text creation', () => {
           harness,
           'H',
           (height) =>
-            height >= Math.ceil(resolvedLineHeight(BASELINE_TEXT_DEFAULTS)),
+            height >= Math.ceil(resolvedLineHeight(BASELINE_TEXT_PROPERTIES)),
           'click-created text height to remain content-driven',
         ),
       ).toBeGreaterThanOrEqual(
-        Math.ceil(resolvedLineHeight(BASELINE_TEXT_DEFAULTS)),
+        Math.ceil(resolvedLineHeight(BASELINE_TEXT_PROPERTIES)),
       );
       await harness.editor.text.waitForActive();
     });
@@ -81,15 +81,15 @@ describe('editor text creation', () => {
 
       const click = await canvasScreenPoint(
         harness,
-        TEXT_DEFAULTS_PROBE_SLOTS.geometryClick,
+        TEXT_PROPERTIES_PROBE_SLOTS.geometryClick,
       );
       await harness.editor.selectTool('text');
       await harness.editor.clickCanvas(click);
       await harness.editor.text.waitForActive();
       await harness.editor.waitForPosition(
-        TEXT_DEFAULTS_PROBE_SLOTS.geometryClick,
+        TEXT_PROPERTIES_PROBE_SLOTS.geometryClick,
       );
-      await expectTextDefaults(harness, BOLD_30_TEXT_DEFAULTS);
+      await expectTextProperties(harness, BOLD_30_TEXT_PROPERTIES);
       expect(
         await waitForNumericProperty(
           harness,
@@ -103,10 +103,10 @@ describe('editor text creation', () => {
           harness,
           'H',
           (height) =>
-            height === Math.ceil(resolvedLineHeight(BOLD_30_TEXT_DEFAULTS)),
+            height === Math.ceil(resolvedLineHeight(BOLD_30_TEXT_PROPERTIES)),
           'sticky click-created text height to use captured line height',
         ),
-      ).toBe(Math.ceil(resolvedLineHeight(BOLD_30_TEXT_DEFAULTS)));
+      ).toBe(Math.ceil(resolvedLineHeight(BOLD_30_TEXT_PROPERTIES)));
       await harness.editor.text.type('Click');
       await waitForNumericProperty(
         harness,
@@ -119,26 +119,26 @@ describe('editor text creation', () => {
 
       const dragFrom = await canvasScreenPoint(
         harness,
-        TEXT_DEFAULTS_PROBE_SLOTS.geometryDragFrom,
+        TEXT_PROPERTIES_PROBE_SLOTS.geometryDragFrom,
       );
       const dragTo = await canvasScreenPoint(
         harness,
-        TEXT_DEFAULTS_PROBE_SLOTS.geometryDragTo,
+        TEXT_PROPERTIES_PROBE_SLOTS.geometryDragTo,
       );
       await harness.editor.selectTool('text');
       await harness.editor.dragCanvas(dragFrom, dragTo);
       await harness.editor.text.waitForActive();
       await harness.editor.waitForPosition(
-        TEXT_DEFAULTS_PROBE_SLOTS.geometryDragFrom,
+        TEXT_PROPERTIES_PROBE_SLOTS.geometryDragFrom,
       );
-      await expectTextDefaults(harness, BOLD_30_TEXT_DEFAULTS);
+      await expectTextProperties(harness, BOLD_30_TEXT_PROPERTIES);
 
       const expectedWidth =
-        TEXT_DEFAULTS_PROBE_SLOTS.geometryDragTo.x -
-        TEXT_DEFAULTS_PROBE_SLOTS.geometryDragFrom.x;
+        TEXT_PROPERTIES_PROBE_SLOTS.geometryDragTo.x -
+        TEXT_PROPERTIES_PROBE_SLOTS.geometryDragFrom.x;
       const expectedHeight =
-        TEXT_DEFAULTS_PROBE_SLOTS.geometryDragTo.y -
-        TEXT_DEFAULTS_PROBE_SLOTS.geometryDragFrom.y;
+        TEXT_PROPERTIES_PROBE_SLOTS.geometryDragTo.y -
+        TEXT_PROPERTIES_PROBE_SLOTS.geometryDragFrom.y;
       expect(
         await waitForNumericProperty(
           harness,

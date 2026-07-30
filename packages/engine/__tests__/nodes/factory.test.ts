@@ -5,13 +5,18 @@ import {
   createNode,
   createImageNode,
   type CreateNodeInit,
+  type CreateNodeOptions,
 } from '../../src/nodes/factory';
 import type { NodeType } from '../../src/nodes/types';
 import { createTestNode } from '../../src/testing';
 import { setIdGenerator } from '@repo/shared';
 import { hasComponent } from '../../src/nodes/guards';
-import { DEFAULT_TEXT_CREATION_DEFAULTS } from '../../src/nodes/text/textCreationDefaults';
-import { getNodeDefaultsDefinition } from '../../src/nodes/typeConfig/accessors';
+import { DEFAULT_TEXT_CREATION_PROPERTIES } from '../../src/nodes/text/textCreationProperties';
+import {
+  getCreationDefinitionByType,
+  getNodeDefaultsDefinition,
+  resolveCreationPropertiesForType,
+} from '../../src/nodes/typeConfig/accessors';
 
 // Enumerated via a `satisfies Record<NodeType, true>` so adding a NodeType
 // fails THIS list to compile until it's added here too — the test can never
@@ -48,9 +53,9 @@ describe('createNode', () => {
   });
 
   it('rejects a missing transform at the dynamic boundary', () => {
-    expect(() =>
-      createNode('rect', {} as CreateNodeInit),
-    ).toThrow(/complete transform/i);
+    expect(() => createNode('rect', {} as CreateNodeInit)).toThrow(
+      /complete transform/i,
+    );
   });
 
   it('rejects required transform fields inherited from the prototype', () => {
@@ -58,9 +63,9 @@ describe('createNode', () => {
       EXPLICIT_TRANSFORM,
     ) as typeof EXPLICIT_TRANSFORM;
 
-    expect(() =>
-      createNode('rect', { transform: inheritedTransform }),
-    ).toThrow(/complete transform/i);
+    expect(() => createNode('rect', { transform: inheritedTransform })).toThrow(
+      /complete transform/i,
+    );
   });
 
   it('rejects non-enumerable required transform fields', () => {
@@ -271,7 +276,9 @@ describe('createNode', () => {
   });
 
   it('creates a rect with default components', () => {
-    const node = createNode('rect', { transform: { x: 10, y: 20, width: 50, height: 50, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { x: 10, y: 20, width: 50, height: 50, rotation: 0 },
+    });
     expect(node.id).toBe('test_1');
     expect(node.type).toBe('rect');
     expect(node.components.transform).toEqual({
@@ -287,7 +294,9 @@ describe('createNode', () => {
   });
 
   it('creates a frame with children component', () => {
-    const node = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const node = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     expect(hasComponent(node, 'children')).toBe(true);
     if (hasComponent(node, 'children')) {
       expect(node.components.children.clipContent).toBe(true);
@@ -295,7 +304,9 @@ describe('createNode', () => {
   });
 
   it('creates a text with text component', () => {
-    const node = createNode('text', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const node = createNode('text', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     expect(hasComponent(node, 'text')).toBe(true);
     if (hasComponent(node, 'text')) {
       // doc must be a Y.XmlFragment (not just a truthy value)
@@ -313,13 +324,17 @@ describe('createNode', () => {
   });
 
   it('creates a text node with autoResize default', () => {
-    const node = createNode('text', { transform: { x: 0, y: 0, width: 200, height: 24, rotation: 0 } });
+    const node = createNode('text', {
+      transform: { x: 0, y: 0, width: 200, height: 24, rotation: 0 },
+    });
     expect(node.components.text).toBeDefined();
     expect(node.components.text!.autoResize).toBe('auto-both');
   });
 
   it('creates a text node with new container fields defaulted from preset', () => {
-    const node = createNode('text', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const node = createNode('text', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     expect(node.components.text).toBeDefined();
     const t = node.components.text!;
     expect(t.textTruncation).toBe('none');
@@ -330,14 +345,18 @@ describe('createNode', () => {
     expect(t.verticalAlign).toBe('top');
   });
 
-  it('applies explicit text creation defaults without replacing non-sticky preset fields', () => {
-    const node = createNode('text', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }, {
-      textCreationDefaults: {
-        ...DEFAULT_TEXT_CREATION_DEFAULTS,
-        horizontalAlignment: 'right',
-        verticalAlignment: 'bottom',
+  it('applies explicit text creation properties without replacing non-sticky preset fields', () => {
+    const node = createNode(
+      'text',
+      { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } },
+      {
+        creationProperties: {
+          ...DEFAULT_TEXT_CREATION_PROPERTIES,
+          horizontalAlignment: 'right',
+          verticalAlignment: 'bottom',
+        },
       },
-    });
+    );
     const text = node.components.text;
     if (!text) throw new Error('text component missing');
     const json = yXmlFragmentToProsemirrorJSON(text.doc);
@@ -349,16 +368,20 @@ describe('createNode', () => {
     expect(text.leadingTrim).toBe('none');
   });
 
-  it('creates initial plain text with explicit creation defaults', () => {
-    const node = createNode('text', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }, {
-      textContent: 'Pasted',
-      textCreationDefaults: {
-        ...DEFAULT_TEXT_CREATION_DEFAULTS,
-        fontSize: 30,
-        fontWeight: 700,
-        horizontalAlignment: 'right',
+  it('creates initial plain text with explicit creation properties', () => {
+    const node = createNode(
+      'text',
+      { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } },
+      {
+        content: { textContent: 'Pasted' },
+        creationProperties: {
+          ...DEFAULT_TEXT_CREATION_PROPERTIES,
+          fontSize: 30,
+          fontWeight: 700,
+          horizontalAlignment: 'right',
+        },
       },
-    });
+    );
     const text = node.components.text;
     if (!text) throw new Error('text component missing');
     const paragraph = yXmlFragmentToProsemirrorJSON(text.doc).content[0];
@@ -378,21 +401,65 @@ describe('createNode', () => {
     );
   });
 
-  it('rejects initial text content for non-text nodes', () => {
+  it('keeps creation definitions purely declarative', () => {
+    for (const type of ALL_NODE_TYPES) {
+      expect(Object.keys(getCreationDefinitionByType(type)).sort()).toEqual([
+        'interaction',
+        'propertyMemory',
+      ]);
+    }
+  });
+
+  it('resolves null or the configured baseline outside the creation config', () => {
+    expect(resolveCreationPropertiesForType('rect', undefined)).toBeNull();
+    expect(resolveCreationPropertiesForType('text', undefined)).toBe(
+      DEFAULT_TEXT_CREATION_PROPERTIES,
+    );
+  });
+
+  it('rejects content that the dynamic node type does not support', () => {
+    const createAtDynamicBoundary = (
+      type: NodeType,
+      options: CreateNodeOptions<NodeType>,
+    ) => createNode(type, { transform: EXPLICIT_TRANSFORM }, options);
+
     expect(() =>
-      createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }, { textContent: 'invalid' }),
-    ).toThrow(/only valid for text nodes/);
+      createAtDynamicBoundary('rect', {
+        content: { textContent: 'must not be ignored' },
+      }),
+    ).toThrow(/content.*rect/i);
+  });
+
+  it('accepts supported content at the dynamic node-type boundary', () => {
+    const createAtDynamicBoundary = (
+      type: NodeType,
+      options: CreateNodeOptions<NodeType>,
+    ) => createNode(type, { transform: EXPLICIT_TRANSFORM }, options);
+
+    const text = createAtDynamicBoundary('text', {
+      content: { textContent: 'Pasted' },
+    });
+
+    expect(
+      yXmlFragmentToProsemirrorJSON(text.components.text!.doc),
+    ).toMatchObject({
+      content: [{ content: [{ text: 'Pasted' }] }],
+    });
   });
 
   it('creates a line with points and strokes', () => {
-    const node = createNode('line', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const node = createNode('line', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     expect(hasComponent(node, 'points')).toBe(true);
     expect(hasComponent(node, 'strokes')).toBe(true);
     expect(hasComponent(node, 'fills')).toBe(false);
   });
 
   it('creates an arrow with arrowheads', () => {
-    const node = createNode('arrow', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const node = createNode('arrow', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     expect(hasComponent(node, 'arrowheads')).toBe(true);
     if (hasComponent(node, 'arrowheads')) {
       expect(node.components.arrowheads.endArrowhead).toBe('arrow');
@@ -400,14 +467,18 @@ describe('createNode', () => {
   });
 
   it('applies transform overrides', () => {
-    const node = createNode('rect', { transform: { x: 100, y: 200 , width: 100, height: 100, rotation: 0} });
+    const node = createNode('rect', {
+      transform: { x: 100, y: 200, width: 100, height: 100, rotation: 0 },
+    });
     expect(node.components.transform.x).toBe(100);
     expect(node.components.transform.y).toBe(200);
     expect(node.components.transform.width).toBe(100);
   });
 
   it('creates a path with path, strokes, fills, and effects components', () => {
-    const node = createNode('path', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const node = createNode('path', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     expect(node.type).toBe('path');
     expect(hasComponent(node, 'path')).toBe(true);
     expect(hasComponent(node, 'strokes')).toBe(true);
@@ -425,12 +496,19 @@ describe('createNode', () => {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       fills: {
         fills: [
-          { paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }, opacity: 1, visible: true },
+          {
+            paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+            opacity: 1,
+            visible: true,
+          },
         ],
       },
     });
     if (hasComponent(node, 'fills')) {
-      expect(node.components.fills.fills[0]?.paint).toMatchObject({ type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } });
+      expect(node.components.fills.fills[0]?.paint).toMatchObject({
+        type: 'solid',
+        color: { r: 1, g: 0, b: 0, a: 1 },
+      });
     }
   });
 });
@@ -489,7 +567,7 @@ describe('node defaults definitions', () => {
       const components = definition.createComponents({
         transform,
         creationProperties:
-          type === 'text' ? DEFAULT_TEXT_CREATION_DEFAULTS : null,
+          type === 'text' ? DEFAULT_TEXT_CREATION_PROPERTIES : null,
         content: type === 'text' ? {} : undefined,
       });
       expect('transform' in components).toBe(false);
@@ -533,7 +611,7 @@ describe('node defaults definitions', () => {
       ] as [number, number][],
     };
     const node = createNode('line', {
-      transform: { width: 240, height: 80 , x: 0, y: 0, rotation: 0},
+      transform: { width: 240, height: 80, x: 0, y: 0, rotation: 0 },
       points,
     });
 
@@ -544,7 +622,7 @@ describe('node defaults definitions', () => {
     const definition = getNodeDefaultsDefinition('text');
     const context = {
       transform,
-      creationProperties: DEFAULT_TEXT_CREATION_DEFAULTS,
+      creationProperties: DEFAULT_TEXT_CREATION_PROPERTIES,
       content: {},
     } as const;
     const first = definition.createComponents(context);
@@ -601,14 +679,23 @@ describe('createImageNode', () => {
 
 describe('createNode("slice")', () => {
   it('creates a slice with only transform + appearance components', () => {
-    const slice = createNode('slice', { transform: { x: 10, y: 20, width: 100, height: 50, rotation: 0 } });
+    const slice = createNode('slice', {
+      transform: { x: 10, y: 20, width: 100, height: 50, rotation: 0 },
+    });
     expect(slice.type).toBe('slice');
     expect(slice.name).toBe('Slice');
     expect(slice.components.transform).toEqual({
-      x: 10, y: 20, width: 100, height: 50, rotation: 0,
+      x: 10,
+      y: 20,
+      width: 100,
+      height: 50,
+      rotation: 0,
     });
     expect(slice.components.appearance).toEqual({
-      opacity: 1, visible: true, locked: false, blendMode: 'normal',
+      opacity: 1,
+      visible: true,
+      locked: false,
+      blendMode: 'normal',
     });
     expect(slice.components.fills).toBeUndefined();
     expect(slice.components.strokes).toBeUndefined();
@@ -618,7 +705,9 @@ describe('createNode("slice")', () => {
   });
 
   it('default parentId is null', () => {
-    const slice = createNode('slice', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const slice = createNode('slice', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     expect(slice.parentId).toBeNull();
   });
 });

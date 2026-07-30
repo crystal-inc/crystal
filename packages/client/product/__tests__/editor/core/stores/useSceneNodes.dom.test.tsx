@@ -5,7 +5,7 @@ import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { attachSceneGraph, useSceneNodes } from '@/features/editor/core/stores/scene';
-import { createNode } from '@repo/engine/nodes';
+import { createTestNode } from '@repo/engine/testing';
 
 async function setup(): Promise<{ doc: WorkspaceDoc; wrapper: ({ children }: { children: ReactNode }) => JSX.Element }> {
   const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
@@ -21,8 +21,8 @@ describe('useSceneNodes', () => {
   it('returns nodes for all ids', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
-    const a = { ...createNode('rect'), id: 'a' };
-    const b = { ...createNode('rect'), id: 'b' };
+    const a = { ...createTestNode('rect'), id: 'a' };
+    const b = { ...createTestNode('rect'), id: 'b' };
     page.sceneGraph.addNode(a);
     page.sceneGraph.addNode(b);
 
@@ -33,7 +33,7 @@ describe('useSceneNodes', () => {
   it('re-renders when any id mutates', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
-    const a = { ...createNode('rect'), id: 'a', name: 'Original' };
+    const a = { ...createTestNode('rect'), id: 'a', name: 'Original' };
     page.sceneGraph.addNode(a);
 
     const { result } = renderHook(() => useSceneNodes(['a']), { wrapper });

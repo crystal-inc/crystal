@@ -1,7 +1,16 @@
-import { Schema, type Mark, type Node as PMNode, type NodeSpec } from 'prosemirror-model';
+import {
+  Schema,
+  type Mark,
+  type Node as PMNode,
+  type NodeSpec,
+} from 'prosemirror-model';
 import { bulletList, orderedList, listItem } from 'prosemirror-schema-list';
-import { DEFAULT_FONT_FAMILY, DEFAULT_FONT_WEIGHT, DEFAULT_FONT_STYLE } from './fontDefaults';
-import { DEFAULT_TEXT_CREATION_DEFAULTS } from './textCreationDefaults';
+import {
+  DEFAULT_FONT_FAMILY,
+  DEFAULT_FONT_WEIGHT,
+  DEFAULT_FONT_STYLE,
+} from './fontDefaults';
+import { DEFAULT_TEXT_CREATION_PROPERTIES } from './textCreationProperties';
 
 /**
  * Build inline CSS for a paragraph from its attrs. It matches the deterministic
@@ -18,7 +27,7 @@ function paragraphStyle(node: PMNode): string | null {
   const spacing = Number(node.attrs.paragraphSpacing ?? 0);
   const parts: string[] = [
     'margin:0', // override browser default p margins; preset's paragraphSpacing
-                // is the only block gap we want.
+    // is the only block gap we want.
   ];
   if (align && align !== 'left') parts.push(`text-align:${align}`);
   if (indent !== 0) parts.push(`text-indent:${indent}px`);
@@ -66,7 +75,18 @@ const baseNodes: Record<string, NodeSpec> = {
     attrs: {
       // Custom bullet/number override (renderer falls back to parent list's
       // bulletStyle / order when null).
-      listStyle: { default: null as null | 'dot' | 'dash' | 'circle' | 'decimal' | 'lower-alpha' | 'upper-alpha' | 'lower-roman' | 'upper-roman' },
+      listStyle: {
+        default: null as
+          | null
+          | 'dot'
+          | 'dash'
+          | 'circle'
+          | 'decimal'
+          | 'lower-alpha'
+          | 'upper-alpha'
+          | 'lower-roman'
+          | 'upper-roman',
+      },
       // px gap above this list item. Independent from paragraphSpacing so list
       // items can pack tighter or looser than the surrounding paragraphs.
       listSpacing: { default: 0 },
@@ -82,7 +102,7 @@ const baseNodes: Record<string, NodeSpec> = {
  */
 export type LineHeightValue =
   | { unit: 'auto' }
-  | { unit: 'px';      value: number }
+  | { unit: 'px'; value: number }
   | { unit: 'percent'; value: number };
 
 /**
@@ -91,7 +111,7 @@ export type LineHeightValue =
  *  - `{ unit: 'percent', value }` — percentage of the run's fontSize.
  */
 export type LetterSpacingValue =
-  | { unit: 'px';      value: number }
+  | { unit: 'px'; value: number }
   | { unit: 'percent'; value: number };
 
 const markAttrs = (defaultValue: unknown) => ({
@@ -128,7 +148,9 @@ const markAttrs = (defaultValue: unknown) => ({
 export function buildMarkStyle(name: string, value: unknown): string | null {
   switch (name) {
     case 'fontSize':
-      return typeof value === 'number' && value > 0 ? `font-size:${value}px` : null;
+      return typeof value === 'number' && value > 0
+        ? `font-size:${value}px`
+        : null;
     case 'fontFamily':
       return typeof value === 'string' && value.length > 0
         ? `font-family:${cssFontFamily(value)}`
@@ -140,7 +162,8 @@ export function buildMarkStyle(name: string, value: unknown): string | null {
     case 'letterSpacing': {
       const v = value as LetterSpacingValue | undefined;
       if (!v) return null;
-      if (v.unit === 'px') return v.value !== 0 ? `letter-spacing:${v.value}px` : null;
+      if (v.unit === 'px')
+        return v.value !== 0 ? `letter-spacing:${v.value}px` : null;
       return v.value !== 0 ? `letter-spacing:${v.value / 100}em` : null;
     }
     case 'lineHeight': {
@@ -174,10 +197,12 @@ function cssFontFamily(family: string): string {
   return `'${family.replace(/'/g, "\\'")}'`;
 }
 
-const styledSpan = (markName: string) => (mark: Mark): readonly [string, ...unknown[]] => {
-  const style = buildMarkStyle(markName, mark.attrs.value);
-  return style ? (['span', { style }, 0] as const) : (['span', 0] as const);
-};
+const styledSpan =
+  (markName: string) =>
+  (mark: Mark): readonly [string, ...unknown[]] => {
+    const style = buildMarkStyle(markName, mark.attrs.value);
+    return style ? (['span', { style }, 0] as const) : (['span', 0] as const);
+  };
 
 // Marks that don't affect glyph metrics (color, decoration, hyperlink) keep
 // the structural-only span. Setting their CSS would paint visible glyphs on
@@ -186,41 +211,59 @@ const styledSpan = (markName: string) => (mark: Mark): readonly [string, ...unkn
 const SPAN_TODOM = (): readonly ['span', 0] => ['span', 0] as const;
 
 const DEFAULT_LINE_HEIGHT: LineHeightValue =
-  DEFAULT_TEXT_CREATION_DEFAULTS.lineHeight;
+  DEFAULT_TEXT_CREATION_PROPERTIES.lineHeight;
 const DEFAULT_LETTER_SPACING: LetterSpacingValue =
-  DEFAULT_TEXT_CREATION_DEFAULTS.letterSpacing;
+  DEFAULT_TEXT_CREATION_PROPERTIES.letterSpacing;
 
 const marks = {
   // Run-level typography — emit CSS so PM measurement matches canvas paint.
-  fontSize:       { attrs: markAttrs(DEFAULT_TEXT_CREATION_DEFAULTS.fontSize), toDOM: styledSpan('fontSize') },
-  fontFamily:     { attrs: markAttrs(DEFAULT_FONT_FAMILY),      toDOM: styledSpan('fontFamily') },
-  fontWeight:     { attrs: markAttrs(DEFAULT_FONT_WEIGHT),      toDOM: styledSpan('fontWeight') },
+  fontSize: {
+    attrs: markAttrs(DEFAULT_TEXT_CREATION_PROPERTIES.fontSize),
+    toDOM: styledSpan('fontSize'),
+  },
+  fontFamily: {
+    attrs: markAttrs(DEFAULT_FONT_FAMILY),
+    toDOM: styledSpan('fontFamily'),
+  },
+  fontWeight: {
+    attrs: markAttrs(DEFAULT_FONT_WEIGHT),
+    toDOM: styledSpan('fontWeight'),
+  },
   // 'normal' | 'italic'
-  fontStyle:      { attrs: markAttrs(DEFAULT_FONT_STYLE),       toDOM: styledSpan('fontStyle') },
-  color:          { attrs: markAttrs('#000000'),                toDOM: SPAN_TODOM },
-  lineHeight:     { attrs: markAttrs(DEFAULT_LINE_HEIGHT),      toDOM: styledSpan('lineHeight') },
-  letterSpacing:  { attrs: markAttrs(DEFAULT_LETTER_SPACING),   toDOM: styledSpan('letterSpacing') },
+  fontStyle: {
+    attrs: markAttrs(DEFAULT_FONT_STYLE),
+    toDOM: styledSpan('fontStyle'),
+  },
+  color: { attrs: markAttrs('#000000'), toDOM: SPAN_TODOM },
+  lineHeight: {
+    attrs: markAttrs(DEFAULT_LINE_HEIGHT),
+    toDOM: styledSpan('lineHeight'),
+  },
+  letterSpacing: {
+    attrs: markAttrs(DEFAULT_LETTER_SPACING),
+    toDOM: styledSpan('letterSpacing'),
+  },
   // 'none' | 'underline' | 'strike' | 'underline-strike' — visual only.
-  textDecoration: { attrs: markAttrs('none'),                   toDOM: SPAN_TODOM },
+  textDecoration: { attrs: markAttrs('none'), toDOM: SPAN_TODOM },
   // 'none' | 'upper' | 'lower' | 'title' | 'small-caps' (renamed from textTransform)
-  textCase:       { attrs: markAttrs('none'),                   toDOM: styledSpan('textCase') },
+  textCase: { attrs: markAttrs('none'), toDOM: styledSpan('textCase') },
 
   // Decoration sub-marks ------------------------------------------------------
   // Each value defaults to null meaning "no override, inherit from textDecoration".
   // 'solid' | 'wavy' | 'dotted' | 'dashed' | null
-  textDecorationStyle:     { attrs: markAttrs(null), toDOM: SPAN_TODOM },
+  textDecorationStyle: { attrs: markAttrs(null), toDOM: SPAN_TODOM },
   // px
-  textDecorationOffset:    { attrs: markAttrs(null), toDOM: SPAN_TODOM },
+  textDecorationOffset: { attrs: markAttrs(null), toDOM: SPAN_TODOM },
   // px
   textDecorationThickness: { attrs: markAttrs(null), toDOM: SPAN_TODOM },
   // RGBA | null
-  textDecorationColor:     { attrs: markAttrs(null), toDOM: SPAN_TODOM },
+  textDecorationColor: { attrs: markAttrs(null), toDOM: SPAN_TODOM },
   // boolean | null
-  textDecorationSkipInk:   { attrs: markAttrs(null), toDOM: SPAN_TODOM },
+  textDecorationSkipInk: { attrs: markAttrs(null), toDOM: SPAN_TODOM },
 
   // Link --------------------------------------------------------------------
   // { type: 'url' | 'node'; value: string } | null
-  hyperlink:      { attrs: markAttrs(null), toDOM: SPAN_TODOM },
+  hyperlink: { attrs: markAttrs(null), toDOM: SPAN_TODOM },
 };
 
 export const textSchema = new Schema({ nodes: baseNodes, marks });

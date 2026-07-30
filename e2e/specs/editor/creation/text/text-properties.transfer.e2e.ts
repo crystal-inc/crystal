@@ -1,16 +1,16 @@
 import {
-  BOLD_30_TEXT_DEFAULTS,
-  SIZE_18_TEXT_DEFAULTS,
-  SIZE_40_TEXT_DEFAULTS,
-  TEXT_DEFAULTS_PROBE_SLOTS,
+  BOLD_30_TEXT_PROPERTIES,
+  SIZE_18_TEXT_PROPERTIES,
+  SIZE_40_TEXT_PROPERTIES,
+  TEXT_PROPERTIES_PROBE_SLOTS,
   TEXT_FIXTURE,
   canvasScreenPoint,
-  createTextAndExpectDefaults,
+  createTextAndExpectProperties,
   enterTextFixture,
-  expectTextDefaults,
+  expectTextProperties,
   prepareIndependentTextCase,
   runTextCreationCase,
-} from './_textDefaultsTestKit.ts';
+} from './_textPropertiesTestKit.ts';
 
 const EXTERNAL_RICH_TEXT = {
   plainText: 'PASTED',
@@ -37,13 +37,13 @@ async function expectSelectedMixedSourceTypography(
   await harness.input.keyboard.press('Enter');
   await harness.editor.text.waitForActive();
   await harness.editor.text.placeCursor(3);
-  await expectTextDefaults(harness, SIZE_40_TEXT_DEFAULTS);
+  await expectTextProperties(harness, SIZE_40_TEXT_PROPERTIES);
   await harness.editor.text.placeCursor(5);
-  await expectTextDefaults(harness, SIZE_18_TEXT_DEFAULTS);
+  await expectTextProperties(harness, SIZE_18_TEXT_PROPERTIES);
 }
 
-describe('editor text creation defaults — transfer', () => {
-  it('TXT-DEF-032 — duplicate preserves the source typography instead of applying sticky defaults', async () => {
+describe('editor text creation properties — transfer', () => {
+  it('TXT-DEF-032 — duplicate preserves the source typography instead of applying sticky properties', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await seedBold30(harness);
@@ -68,20 +68,20 @@ describe('editor text creation defaults — transfer', () => {
     });
   });
 
-  it('TXT-DEF-036 — external rich paste on canvas creates plain text with global defaults', async () => {
+  it('TXT-DEF-036 — external rich paste on canvas creates plain text with global properties', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await seedBold30(harness);
       await harness.clipboard.stageExternal(EXTERNAL_RICH_TEXT);
       const pasteAt = await canvasScreenPoint(
         harness,
-        TEXT_DEFAULTS_PROBE_SLOTS.primary,
+        TEXT_PROPERTIES_PROBE_SLOTS.primary,
       );
       await harness.editor.clickCanvas(pasteAt);
 
       await harness.clipboard.paste();
       await harness.editor.waitForSelectedNames(['Text']);
-      await expectTextDefaults(harness, BOLD_30_TEXT_DEFAULTS);
+      await expectTextProperties(harness, BOLD_30_TEXT_PROPERTIES);
       await harness.input.keyboard.press('Enter');
       await harness.editor.text.waitForActive();
       await harness.editor.text.waitForContent(EXTERNAL_RICH_TEXT.plainText);
@@ -98,9 +98,9 @@ describe('editor text creation defaults — transfer', () => {
 
       await harness.clipboard.paste();
       await harness.editor.text.waitForContent('ABCPASTEDDEF');
-      await expectTextDefaults(harness, SIZE_40_TEXT_DEFAULTS);
+      await expectTextProperties(harness, SIZE_40_TEXT_PROPERTIES);
 
-      await createTextAndExpectDefaults(harness, SIZE_40_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, SIZE_40_TEXT_PROPERTIES, {
         slot: 'primary',
         isolation: 'preserve-reset',
       });

@@ -12,6 +12,8 @@ import { distributeSelection } from '@/features/editor/core/operations/distribut
 import { duplicateNodes } from '@/features/editor/core/operations/duplicateNodes';
 import { unwrapContainer } from '@/features/editor/core/operations/unwrapContainer';
 
+import { createTestNode } from '@repo/engine/testing';
+
 /**
  * First-principles integration tests for the product surface operations
  * (align / distribute / convert / duplicate / unwrap). The engine covers the
@@ -44,7 +46,7 @@ async function setup(): Promise<{ doc: WorkspaceDoc; graph: SceneGraph }> {
 
 function rectAt(id: string, x: number, y: number, w = 10, h = 10): BaseNode {
   return {
-    ...createNode('rect', { transform: { x, y, width: w, height: h } }),
+    ...createNode('rect', { transform: { x, y, width: w, height: h , rotation: 0 } }),
     id,
   };
 }
@@ -55,8 +57,8 @@ describe('convertNodeType (surface) — atomicity', () => {
   it('converts every eligible frame in ONE undo entry', async () => {
     const { doc, graph } = await setup();
     await doc.atomic('seed', () => {
-      graph.addNode({ ...createNode('frame'), id: 'f1' });
-      graph.addNode({ ...createNode('frame'), id: 'f2' });
+      graph.addNode({ ...createTestNode('frame'), id: 'f1' });
+      graph.addNode({ ...createTestNode('frame'), id: 'f2' });
     });
     const baseline = doc.undo.undoStackLength;
 
@@ -77,9 +79,9 @@ describe('convertNodeType (surface) — atomicity', () => {
     // NOT roll back the atomic), so f1 must ALSO stay a frame.
     const { doc, graph } = await setup();
     await doc.atomic('seed', () => {
-      graph.addNode({ ...createNode('frame'), id: 'f1' });
-      graph.addNode({ ...createNode('frame'), id: 'outer' });
-      graph.addNode({ ...createNode('frame'), id: 'f2' }, 'outer');
+      graph.addNode({ ...createTestNode('frame'), id: 'f1' });
+      graph.addNode({ ...createTestNode('frame'), id: 'outer' });
+      graph.addNode({ ...createTestNode('frame'), id: 'f2' }, 'outer');
     });
     const baseline = doc.undo.undoStackLength;
 
@@ -179,7 +181,7 @@ describe('distributeSelection (surface)', () => {
 describe('duplicateNodes (surface)', () => {
   it('creates a clone, selects it, and produces ONE undo entry', async () => {
     const { doc, graph } = await setup();
-    await doc.atomic('seed', () => graph.addNode({ ...createNode('rect'), id: 'orig' }));
+    await doc.atomic('seed', () => graph.addNode({ ...createTestNode('rect'), id: 'orig' }));
     const baseline = doc.undo.undoStackLength;
 
     const res = await duplicateNodes({ nodeIds: ['orig'] });
@@ -204,7 +206,7 @@ describe('unwrapContainer (surface)', () => {
   it('promotes children to the parent and removes the container in ONE undo entry', async () => {
     const { doc, graph } = await setup();
     await doc.atomic('seed', () => {
-      graph.addNode({ ...createNode('frame'), id: 'F' });
+      graph.addNode({ ...createTestNode('frame'), id: 'F' });
       graph.addNode(rectAt('c1', 10, 10), 'F');
       graph.addNode(rectAt('c2', 20, 20), 'F');
     });
@@ -224,7 +226,7 @@ describe('unwrapContainer (surface)', () => {
 
   it('skips a non-unwrappable node silently (ok:true, node untouched)', async () => {
     const { doc, graph } = await setup();
-    await doc.atomic('seed', () => graph.addNode({ ...createNode('rect'), id: 'r' }));
+    await doc.atomic('seed', () => graph.addNode({ ...createTestNode('rect'), id: 'r' }));
 
     const res = await unwrapContainer({ nodeIds: ['r'] });
 

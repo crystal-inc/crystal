@@ -14,7 +14,7 @@ import { getActiveTextEditingContext } from '@/features/text-editor/activeContex
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
-import { captureEditedTextCreationDefaults } from '@/features/editor/core/text-creation-defaults/captureCurrentTextCreationDefaults';
+import { captureEditedTextCreationProperties } from '@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties';
 import type { TextEditScope } from './editScope';
 import type { Mark } from 'prosemirror-model';
 import type { EditorView } from 'prosemirror-view';
@@ -142,7 +142,7 @@ export async function applyTextVerticalAlign(
     return ok;
   });
   if (result.ok) {
-    captureEditedTextCreationDefaults(nodeIds, 'active-editor');
+    captureEditedTextCreationProperties(nodeIds, 'active-editor');
   }
   return result;
 }

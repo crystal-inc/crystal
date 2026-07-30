@@ -12,6 +12,8 @@ import {
 } from './componentRegistry';
 import { NODE_TYPE_DEFINITIONS } from './nodeDefinitions';
 import type {
+  CreationPropertiesFor,
+  NodeCreationContentByType,
   NodeDefaultsDefinition,
   WrappingDefinition,
 } from './creationPropertyTypes';
@@ -89,6 +91,39 @@ export function getCreationDefinitionByType<Type extends NodeType>(
   type: Type,
 ): CreationDefinition<Type> {
   return NODE_TYPE_DEFINITIONS[type].creation as CreationDefinition<Type>;
+}
+
+export function resolveCreationPropertiesForType<Type extends NodeType>(
+  type: Type,
+  properties: CreationPropertiesFor<Type> | undefined,
+): CreationPropertiesFor<Type>;
+export function resolveCreationPropertiesForType(
+  type: NodeType,
+  properties: CreationPropertiesFor<NodeType> | undefined,
+): CreationPropertiesFor<NodeType> {
+  const propertyMemory = NODE_TYPE_DEFINITIONS[type].creation.propertyMemory;
+  if (propertyMemory === null) return null;
+  return properties ?? propertyMemory.baseline;
+}
+
+export function parseNodeCreationContent<Type extends NodeType>(
+  type: Type,
+  value: unknown,
+): NodeCreationContentByType[Type] | undefined;
+export function parseNodeCreationContent(
+  type: NodeType,
+  value: unknown,
+): NodeCreationContentByType[NodeType] | undefined {
+  const definition = NODE_TYPE_DEFINITIONS[type].defaults.creationContent;
+  if (definition.kind === 'none') {
+    if (value !== undefined) {
+      throw new Error(
+        `Creation content is not supported for node type "${type}"`,
+      );
+    }
+    return undefined;
+  }
+  return definition.parse(value);
 }
 
 export function getWrappingDefinitionByType(

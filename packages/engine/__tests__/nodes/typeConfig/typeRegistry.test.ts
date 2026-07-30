@@ -13,9 +13,9 @@ import {
   TEXT_DEFAULTS,
 } from '../../../src/nodes/typeConfig/defaultComponents';
 import {
-  DEFAULT_TEXT_CREATION_DEFAULTS,
-  TEXT_CREATION_DEFAULT_FIELD_CONFIG,
-} from '../../../src/nodes/text/textCreationDefaults';
+  DEFAULT_TEXT_CREATION_PROPERTIES,
+  TEXT_CREATION_PROPERTY_FIELD_CONFIG,
+} from '../../../src/nodes/text/textCreationProperties';
 import type {
   CreationPropertyFieldDefinitions,
   DirectCreationInteraction,
@@ -275,7 +275,7 @@ describe('NODE_TYPE_DEFINITIONS', () => {
     const propertyMemory =
       NODE_TYPE_DEFINITIONS.text.creation.propertyMemory;
 
-    expect(propertyMemory.baseline).toBe(DEFAULT_TEXT_CREATION_DEFAULTS);
-    expect(propertyMemory.fields).toBe(TEXT_CREATION_DEFAULT_FIELD_CONFIG);
+    expect(propertyMemory.baseline).toBe(DEFAULT_TEXT_CREATION_PROPERTIES);
+    expect(propertyMemory.fields).toBe(TEXT_CREATION_PROPERTY_FIELD_CONFIG);
   });
 });

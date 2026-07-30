@@ -1,14 +1,14 @@
 import {
-  BOLD_30_TEXT_DEFAULTS,
+  BOLD_30_TEXT_PROPERTIES,
   TEXT_FIXTURE,
-  createTextAndExpectDefaults,
+  createTextAndExpectProperties,
   enterTextFixture,
   prepareIndependentTextCase,
-  prepareTextDefaultsProbeSurface,
+  prepareTextPropertiesProbeSurface,
   runTextCreationCase,
-} from './_textDefaultsTestKit.ts';
+} from './_textPropertiesTestKit.ts';
 
-describe('editor text creation defaults — current-session reload', () => {
+describe('editor text creation properties — current-session reload', () => {
   it('TXT-DEF-039 — an in-place reload preserves the captured session snapshot', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
@@ -16,11 +16,11 @@ describe('editor text creation defaults — current-session reload', () => {
       await harness.input.keyboard.press('Escape');
 
       await harness.app.session.reloadCurrentSession();
-      await prepareTextDefaultsProbeSurface(harness, {
+      await prepareTextPropertiesProbeSurface(harness, {
         sessionStorage: 'preserve',
       });
 
-      await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, BOLD_30_TEXT_PROPERTIES, {
         slot: 'primary',
         isolation: 'in-place',
       });

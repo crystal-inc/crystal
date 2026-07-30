@@ -67,20 +67,20 @@ export { scanTextStyles, type TextStyleSample } from './text/scanTextStyles';
 export { scanDocFonts, type UsedFont } from './text/scanDocFonts';
 export { fontTupleKey } from './text/fontTupleKey';
 export {
-  DEFAULT_TEXT_CREATION_DEFAULTS,
+  DEFAULT_TEXT_CREATION_PROPERTIES,
   DEFAULT_TEXT_FONT_SIZE,
-  TEXT_CREATION_DEFAULT_FIELD_CONFIG,
-  TEXT_CREATION_DEFAULT_FIELDS,
+  TEXT_CREATION_PROPERTY_FIELD_CONFIG,
+  TEXT_CREATION_PROPERTY_FIELDS,
   MIN_TEXT_FONT_SIZE,
   MAX_TEXT_FONT_SIZE,
   canonicalizeTextFontSize,
   canonicalizeTextFontWeight,
-} from './text/textCreationDefaults';
+} from './text/textCreationProperties';
 export type {
-  TextCreationDefaultField,
-  TextCreationDefaultValueSource,
-  TextCreationDefaults,
-} from './text/textCreationDefaults';
+  TextCreationPropertyField,
+  TextCreationPropertyValueSource,
+  TextCreationProperties,
+} from './text/textCreationProperties';
 export {
   DEFAULT_FONT_FAMILY,
   DEFAULT_FONT_WEIGHT,

@@ -4,14 +4,14 @@ import { textSchema } from './schema';
 import {
   canonicalizeTextFontSize,
   DEFAULT_TEXT_FONT_SIZE,
-  type TextCreationDefaults,
-} from './textCreationDefaults';
+  type TextCreationProperties,
+} from './textCreationProperties';
 
 export function buildTextCreationMarks(
   preset: TextPreset,
-  creationDefaults?: TextCreationDefaults,
+  creationProperties?: TextCreationProperties,
 ): Mark[] {
-  const runs = creationDefaults ?? preset.runs;
+  const runs = creationProperties ?? preset.runs;
   const fontSize =
     canonicalizeTextFontSize(runs.fontSize) ?? DEFAULT_TEXT_FONT_SIZE;
   return [

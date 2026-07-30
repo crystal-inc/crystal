@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_TEXT_CREATION_DEFAULTS,
+  DEFAULT_TEXT_CREATION_PROPERTIES,
   DEFAULT_TEXT_PRESET,
 } from '@repo/engine/nodes';
 import { buildTextStoredMarks } from '@/features/text-editor/storedMarks';
@@ -15,10 +15,10 @@ describe('buildTextStoredMarks', () => {
     );
 
     expect(values.get('lineHeight')).toEqual(
-      DEFAULT_TEXT_CREATION_DEFAULTS.lineHeight,
+      DEFAULT_TEXT_CREATION_PROPERTIES.lineHeight,
     );
     expect(values.get('letterSpacing')).toEqual(
-      DEFAULT_TEXT_CREATION_DEFAULTS.letterSpacing,
+      DEFAULT_TEXT_CREATION_PROPERTIES.letterSpacing,
     );
   });
 

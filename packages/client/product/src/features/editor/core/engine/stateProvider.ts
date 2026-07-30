@@ -259,10 +259,10 @@ export function createStateProvider(): AppCanvasStateProvider {
         selectionEnd: s.selectionEnd,
       };
     },
-    enterEditing: (nodeId, initialTextCreationDefaults, entrySelection) =>
+    enterEditing: (nodeId, initialTextCreationProperties, entrySelection) =>
       useEditingStore
         .getState()
-        .enterEditing(nodeId, initialTextCreationDefaults, entrySelection),
+        .enterEditing(nodeId, initialTextCreationProperties, entrySelection),
     exitEditing: () => useEditingStore.getState().exitEditing(),
     updateEditingCursor: (
       pos: number,

@@ -2,17 +2,17 @@ import { expect } from '@wdio/globals';
 
 import type { Harness } from '../../../../harness/index.ts';
 import {
-  BASELINE_TEXT_DEFAULTS,
-  BOLD_30_TEXT_DEFAULTS,
+  BASELINE_TEXT_PROPERTIES,
+  BOLD_30_TEXT_PROPERTIES,
   TEXT_FIXTURE,
-  createTextAndExpectDefaults,
+  createTextAndExpectProperties,
   enterTextFixture,
   prepareIndependentTextCase,
   runTextCreationCase,
   withFontSize,
-} from './_textDefaultsTestKit.ts';
+} from './_textPropertiesTestKit.ts';
 
-const TYPOGRAPHY_TEXT_DEFAULTS = {
+const TYPOGRAPHY_TEXT_PROPERTIES = {
   fontFamily: 'Inter',
   fontWeight: 600,
   fontSize: 36,
@@ -22,7 +22,10 @@ const TYPOGRAPHY_TEXT_DEFAULTS = {
   verticalAlignment: 'middle',
 } as const;
 
-async function seedDefaults(harness: Harness, fixture: string): Promise<void> {
+async function seedProperties(
+  harness: Harness,
+  fixture: string,
+): Promise<void> {
   await enterTextFixture(harness, fixture);
   await harness.input.keyboard.press('Escape');
 }
@@ -39,13 +42,13 @@ async function expectStickyBindingsRemoved(harness: Harness): Promise<void> {
   }
 }
 
-describe('editor text creation defaults — bindings and exclusions', () => {
-  it('TXT-DEF-025 — resolves one uniform variable source and creates raw defaults', async () => {
+describe('editor text creation properties — bindings and exclusions', () => {
+  it('TXT-DEF-025 — resolves one uniform variable source and creates raw properties', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await enterTextFixture(harness, TEXT_FIXTURE.variable);
 
-      await createTextAndExpectDefaults(harness, withFontSize(50), {
+      await createTextAndExpectProperties(harness, withFontSize(50), {
         slot: 'primary',
         isolation: 'preserve-reset',
       });
@@ -60,10 +63,10 @@ describe('editor text creation defaults — bindings and exclusions', () => {
     it(`TXT-DEF-026 — treats ${fixture} as mixed provenance even when resolved values match`, async () => {
       await runTextCreationCase(async (harness) => {
         await prepareIndependentTextCase(harness);
-        await seedDefaults(harness, TEXT_FIXTURE.bold30);
+        await seedProperties(harness, TEXT_FIXTURE.bold30);
         await enterTextFixture(harness, fixture);
 
-        await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS, {
+        await createTextAndExpectProperties(harness, BOLD_30_TEXT_PROPERTIES, {
           slot: 'primary',
           isolation: 'preserve-reset',
         });
@@ -74,10 +77,10 @@ describe('editor text creation defaults — bindings and exclusions', () => {
   it('TXT-DEF-027 — an unresolvable variable preserves the previous complete snapshot', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
-      await seedDefaults(harness, TEXT_FIXTURE.bold30);
+      await seedProperties(harness, TEXT_FIXTURE.bold30);
       await enterTextFixture(harness, TEXT_FIXTURE.unresolvableVariable);
 
-      await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, BOLD_30_TEXT_PROPERTIES, {
         slot: 'primary',
         isolation: 'preserve-reset',
       });
@@ -89,7 +92,7 @@ describe('editor text creation defaults — bindings and exclusions', () => {
       await prepareIndependentTextCase(harness);
       await enterTextFixture(harness, TEXT_FIXTURE.typography);
 
-      await createTextAndExpectDefaults(harness, TYPOGRAPHY_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, TYPOGRAPHY_TEXT_PROPERTIES, {
         slot: 'primary',
         isolation: 'preserve-reset',
       });
@@ -102,7 +105,7 @@ describe('editor text creation defaults — bindings and exclusions', () => {
       await prepareIndependentTextCase(harness);
       await enterTextFixture(harness, TEXT_FIXTURE.excludedProperties);
 
-      await createTextAndExpectDefaults(harness, BASELINE_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, BASELINE_TEXT_PROPERTIES, {
         slot: 'primary',
         isolation: 'preserve-reset',
       });

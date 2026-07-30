@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { captureCanvasTextCreationDefaults } from '@/features/editor/core/text-creation-defaults/captureCurrentTextCreationDefaults';
+import { captureCanvasTextCreationProperties } from '@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties';
 
 interface SelectionState {
   selectedIds: Set<string>;
@@ -35,12 +35,12 @@ export const useSelectionStore = create<SelectionState>((set, get) => ({
       if (state.selectedIds.size === 1 && state.selectedIds.has(id)) return state;
       return { selectedIds: new Set([id]) };
     });
-    captureCanvasTextCreationDefaults(get().selectedIds);
+    captureCanvasTextCreationProperties(get().selectedIds);
   },
   setSelection: (ids) => {
     const selectedIds = new Set(ids);
     set({ selectedIds });
-    captureCanvasTextCreationDefaults(selectedIds);
+    captureCanvasTextCreationProperties(selectedIds);
   },
   restoreSelection: (ids) => {
     set({ selectedIds: new Set(ids) });
@@ -52,13 +52,13 @@ export const useSelectionStore = create<SelectionState>((set, get) => ({
       next.delete(id);
       return { selectedIds: next };
     });
-    captureCanvasTextCreationDefaults(get().selectedIds);
+    captureCanvasTextCreationProperties(get().selectedIds);
   },
 
   clearSelection: () => {
     const selectedIds = new Set<string>();
     set({ selectedIds });
-    captureCanvasTextCreationDefaults(selectedIds);
+    captureCanvasTextCreationProperties(selectedIds);
   },
 
   toggleSelect: (id) => {
@@ -71,7 +71,7 @@ export const useSelectionStore = create<SelectionState>((set, get) => ({
       }
       return { selectedIds: next };
     });
-    captureCanvasTextCreationDefaults(get().selectedIds);
+    captureCanvasTextCreationProperties(get().selectedIds);
   },
 
   setHovered: (id) =>

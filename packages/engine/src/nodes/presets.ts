@@ -1,5 +1,5 @@
 import type { LetterSpacingValue, LineHeightValue } from './text/schema';
-import { DEFAULT_TEXT_CREATION_DEFAULTS } from './text/textCreationDefaults';
+import { DEFAULT_TEXT_CREATION_PROPERTIES } from './text/textCreationProperties';
 
 export interface FramePreset {
   name: string;
@@ -53,7 +53,7 @@ const BODY_PRESET: TextPreset = {
   icon: 'text',
   container: {
     autoResize: 'auto-both',
-    verticalAlign: DEFAULT_TEXT_CREATION_DEFAULTS.verticalAlignment,
+    verticalAlign: DEFAULT_TEXT_CREATION_PROPERTIES.verticalAlignment,
     textTruncation: 'none',
     maxLines: null,
     leadingTrim: 'none',
@@ -61,17 +61,17 @@ const BODY_PRESET: TextPreset = {
     hangingList: false,
   },
   paragraph: {
-    textAlign: DEFAULT_TEXT_CREATION_DEFAULTS.horizontalAlignment,
+    textAlign: DEFAULT_TEXT_CREATION_PROPERTIES.horizontalAlignment,
     paragraphSpacing: 0,
     paragraphIndent: 0,
   },
   runs: {
-    fontSize: DEFAULT_TEXT_CREATION_DEFAULTS.fontSize,
-    fontFamily: DEFAULT_TEXT_CREATION_DEFAULTS.fontFamily,
-    fontWeight: DEFAULT_TEXT_CREATION_DEFAULTS.fontWeight,
+    fontSize: DEFAULT_TEXT_CREATION_PROPERTIES.fontSize,
+    fontFamily: DEFAULT_TEXT_CREATION_PROPERTIES.fontFamily,
+    fontWeight: DEFAULT_TEXT_CREATION_PROPERTIES.fontWeight,
     color: '#000000',
-    lineHeight: DEFAULT_TEXT_CREATION_DEFAULTS.lineHeight,
-    letterSpacing: DEFAULT_TEXT_CREATION_DEFAULTS.letterSpacing,
+    lineHeight: DEFAULT_TEXT_CREATION_PROPERTIES.lineHeight,
+    letterSpacing: DEFAULT_TEXT_CREATION_PROPERTIES.letterSpacing,
     textDecoration: 'none',
     textCase: 'none',
   },
@@ -90,7 +90,7 @@ export const TEXT_PRESETS: readonly TextPreset[] = [BODY_PRESET];
  * proves the preset exists; no `find` + `throw` machinery against a
  * self-inflicted wound (someone deleting the entry from the array).
  *
- * New text may provide an explicit session-scoped `TextCreationDefaults`
+ * New text may provide an explicit session-scoped `TextCreationProperties`
  * snapshot through the factory. Named presets remain an independent surface:
  * they supply all ordinary, non-sticky text properties.
  */

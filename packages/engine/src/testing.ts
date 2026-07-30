@@ -45,7 +45,7 @@ const TEST_TRANSFORM: TransformComponent = {
 export function createTestNode<Type extends NodeType>(
   type: Type,
   init: CreateTestNodeInit = {},
-  options: CreateNodeOptions = {},
+  options: CreateNodeOptions <NoInfer<Type>> = {},
 ): BaseNode {
   const { transform, ...componentOverrides } = init;
   return createNode(

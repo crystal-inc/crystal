@@ -16,7 +16,10 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { createNode, DEFAULT_TEXT_CREATION_DEFAULTS } from '@repo/engine/nodes';
+import {
+  createNode,
+  DEFAULT_TEXT_CREATION_PROPERTIES,
+} from '@repo/engine/nodes';
 import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../../src/types';
@@ -27,9 +30,16 @@ import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 function makeProvider(graph: SceneGraph, selectedIds: Set<string>) {
   const noop = () => {};
   const provider: CanvasStateProvider = {
-    getScene: () => ({ nodes: graph.getAllNodes(), rootIds: graph.getRootIds() }),
+    getScene: () => ({
+      nodes: graph.getAllNodes(),
+      rootIds: graph.getRootIds(),
+    }),
     getGraph: () => graph,
-    getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
+    getSelection: () => ({
+      selectedIds,
+      hoveredId: null,
+      dropTargetFrameId: null,
+    }),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getTheme: () => ({
@@ -42,32 +52,47 @@ function makeProvider(graph: SceneGraph, selectedIds: Set<string>) {
       canvasColor: '#fff',
     }),
     getEditingPathId: () => null,
-    getCreationProperties: ((type) => type === 'text' ? DEFAULT_TEXT_CREATION_DEFAULTS : null) as CanvasStateProvider['getCreationProperties'],
+    getCreationProperties: ((type) =>
+      type === 'text'
+        ? DEFAULT_TEXT_CREATION_PROPERTIES
+        : null) as CanvasStateProvider['getCreationProperties'],
     getPages: () => [{ id: 'page-1', name: 'Page 1' }],
     getActivePageId: () => 'page-1',
-    getLocks: () => ({ isEscapeLocked: () => false, isEnterLocked: () => false }),
+    getLocks: () => ({
+      isEscapeLocked: () => false,
+      isEnterLocked: () => false,
+    }),
     addNode: (n, p) => graph.addNode(n, p),
     removeNode: (id) => graph.removeNode(id),
     moveNode: (id, p, i) => graph.moveNode(id, p, i),
     reorderChildren: (p, o) => graph.reorderChildren(p, o),
     updateNode: (id, partial) => graph.updateNode(id, partial),
     updateComponent: (id, k, partial) => graph.updateComponent(id, k, partial),
-    updateCollectionItem: (id, c, i, partial) => graph.updateCollectionItem(id, c, i, partial),
-    insertCollectionItem: (id, c, item, i) => graph.insertCollectionItem(id, c, item, i),
+    updateCollectionItem: (id, c, i, partial) =>
+      graph.updateCollectionItem(id, c, i, partial),
+    insertCollectionItem: (id, c, item, i) =>
+      graph.insertCollectionItem(id, c, item, i),
     removeCollectionItem: (id, c, i) => graph.removeCollectionItem(id, c, i),
     toggleAutoLayoutOnSelection: vi.fn(),
-    commit: (_label, fn) => { fn(graph); return Promise.resolve(); },
+    commit: (_label, fn) => {
+      fn(graph);
+      return Promise.resolve();
+    },
     commitEphemeral: (fn) => fn(),
     select: vi.fn((ids: string[]) => {
       selectedIds.clear();
       for (const id of ids) selectedIds.add(id);
     }),
-    deselect: vi.fn((id: string) => { selectedIds.delete(id); }),
+    deselect: vi.fn((id: string) => {
+      selectedIds.delete(id);
+    }),
     toggleSelect: vi.fn((id: string) => {
       if (selectedIds.has(id)) selectedIds.delete(id);
       else selectedIds.add(id);
     }),
-    clearSelection: vi.fn(() => { selectedIds.clear(); }),
+    clearSelection: vi.fn(() => {
+      selectedIds.clear();
+    }),
     setHovered: vi.fn(),
     setDropTargetFrame: vi.fn(),
     setViewport: vi.fn(),
@@ -113,12 +138,27 @@ function setup(
   const graph = createStandaloneSceneGraph();
   // Two well-separated rects so a click on (50, 50) hits 'a' and a click on
   // (220, 220) hits 'b'. The marquee handoff in test 2 stays inside 'a'.
-  graph.addNode({ ...createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }), id: 'a' });
-  graph.addNode({ ...createNode('rect', { transform: { x: 200, y: 200, width: 50, height: 50, rotation: 0 } }), id: 'b' });
+  graph.addNode({
+    ...createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    }),
+    id: 'a',
+  });
+  graph.addNode({
+    ...createNode('rect', {
+      transform: { x: 200, y: 200, width: 50, height: 50, rotation: 0 },
+    }),
+    id: 'b',
+  });
   // A frame far from a/b for the label-drag tests. Its name label is painted
   // ABOVE the body, so a grab there (mocked via `opts.hitTestLabel`) never
   // overlaps a/b — the body hit-test at the label point returns null.
-  graph.addNode({ ...createNode('frame', { transform: { x: 400, y: 400, width: 100, height: 100, rotation: 0 } }), id: 'f' });
+  graph.addNode({
+    ...createNode('frame', {
+      transform: { x: 400, y: 400, width: 100, height: 100, rotation: 0 },
+    }),
+    id: 'f',
+  });
 
   const selectedIds = new Set<string>(initialSelection);
   const state = makeProvider(graph, selectedIds);
@@ -142,15 +182,27 @@ function setup(
   const canvas = document.createElement('canvas');
   // jsdom returns zero-sized rects by default; stub getBoundingClientRect so
   // clientX/Y in the test events map 1:1 onto world coords at scale 1.
-  canvas.getBoundingClientRect = () => ({
-    left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600, x: 0, y: 0,
-    toJSON: () => ({}),
-  } as DOMRect);
+  canvas.getBoundingClientRect = () =>
+    ({
+      left: 0,
+      top: 0,
+      right: 800,
+      bottom: 600,
+      width: 800,
+      height: 600,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    }) as DOMRect;
 
   const ctx = {
     app: {} as unknown,
     canvas,
-    layers: { background: {}, content: {}, ui: { addChild: vi.fn() } } as unknown,
+    layers: {
+      background: {},
+      content: {},
+      ui: { addChild: vi.fn() },
+    } as unknown,
     state,
     presence,
     keyboard: {
@@ -177,7 +229,12 @@ function setup(
 
 function pointerEvent(
   type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel',
-  opts: { clientX: number; clientY: number; shiftKey?: boolean; altKey?: boolean },
+  opts: {
+    clientX: number;
+    clientY: number;
+    shiftKey?: boolean;
+    altKey?: boolean;
+  },
 ): PointerEvent {
   return new PointerEvent(type, {
     clientX: opts.clientX,
@@ -194,11 +251,17 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
   it('shift-click + pointerup (no movement) → toggleSelect', () => {
     const { handler, state, canvas, selectedIds } = setup([]);
 
-    handler.onPointerDown(pointerEvent('pointerdown', { clientX: 50, clientY: 50, shiftKey: true }), canvas);
+    handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 50, clientY: 50, shiftKey: true }),
+      canvas,
+    );
     expect(state.toggleSelect).not.toHaveBeenCalled();
     expect(state.select).not.toHaveBeenCalled();
 
-    handler.onPointerUp(pointerEvent('pointerup', { clientX: 50, clientY: 50, shiftKey: true }), canvas);
+    handler.onPointerUp(
+      pointerEvent('pointerup', { clientX: 50, clientY: 50, shiftKey: true }),
+      canvas,
+    );
 
     expect(state.toggleSelect).toHaveBeenCalledTimes(1);
     expect(state.toggleSelect).toHaveBeenCalledWith('a');
@@ -208,8 +271,14 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
   it('shift-click on an already-selected node + pointerup → toggleSelect removes it', () => {
     const { handler, state, canvas, selectedIds } = setup(['a', 'b']);
 
-    handler.onPointerDown(pointerEvent('pointerdown', { clientX: 50, clientY: 50, shiftKey: true }), canvas);
-    handler.onPointerUp(pointerEvent('pointerup', { clientX: 50, clientY: 50, shiftKey: true }), canvas);
+    handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 50, clientY: 50, shiftKey: true }),
+      canvas,
+    );
+    handler.onPointerUp(
+      pointerEvent('pointerup', { clientX: 50, clientY: 50, shiftKey: true }),
+      canvas,
+    );
 
     expect(state.toggleSelect).toHaveBeenCalledWith('a');
     expect(selectedIds.has('a')).toBe(false);
@@ -219,12 +288,21 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
   it('shift-click + drag past threshold → marquee extends prior selection (toggle cancelled)', () => {
     const { handler, state, canvas, selectedIds } = setup(['b']);
 
-    handler.onPointerDown(pointerEvent('pointerdown', { clientX: 50, clientY: 50, shiftKey: true }), canvas);
+    handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 50, clientY: 50, shiftKey: true }),
+      canvas,
+    );
     // Move past MIN_DRAG_THRESHOLD (1 world unit at viewport scale 1) — still
     // inside node 'a' (40x40 movement keeps us at (90, 90), well inside the
     // 100x100 rect). MarqueeInteraction should activate.
-    handler.onPointerMove(pointerEvent('pointermove', { clientX: 90, clientY: 90, shiftKey: true }), canvas);
-    handler.onPointerUp(pointerEvent('pointerup', { clientX: 90, clientY: 90, shiftKey: true }), canvas);
+    handler.onPointerMove(
+      pointerEvent('pointermove', { clientX: 90, clientY: 90, shiftKey: true }),
+      canvas,
+    );
+    handler.onPointerUp(
+      pointerEvent('pointerup', { clientX: 90, clientY: 90, shiftKey: true }),
+      canvas,
+    );
 
     // toggle was NOT fired (the marquee handoff cancels it)
     expect(state.toggleSelect).not.toHaveBeenCalled();
@@ -263,8 +341,18 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
   it('shift-click + pointercancel → no toggle, no marquee', () => {
     const { handler, state, canvas, selectedIds } = setup(['b']);
 
-    handler.onPointerDown(pointerEvent('pointerdown', { clientX: 50, clientY: 50, shiftKey: true }), canvas);
-    handler.onPointerUp(pointerEvent('pointercancel', { clientX: 50, clientY: 50, shiftKey: true }), canvas);
+    handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 50, clientY: 50, shiftKey: true }),
+      canvas,
+    );
+    handler.onPointerUp(
+      pointerEvent('pointercancel', {
+        clientX: 50,
+        clientY: 50,
+        shiftKey: true,
+      }),
+      canvas,
+    );
 
     expect(state.toggleSelect).not.toHaveBeenCalled();
     // Selection should be untouched (no select calls either)
@@ -275,7 +363,10 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
   it('alt-click on a hit node → select(rawHitId), no toggle, no marquee', () => {
     const { handler, state, canvas, selectedIds } = setup(['b']);
 
-    handler.onPointerDown(pointerEvent('pointerdown', { clientX: 50, clientY: 50, altKey: true }), canvas);
+    handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 50, clientY: 50, altKey: true }),
+      canvas,
+    );
 
     expect(state.select).toHaveBeenCalledWith(['a']);
     expect(state.toggleSelect).not.toHaveBeenCalled();
@@ -284,15 +375,24 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
 
     // Subsequent pointerup is a no-op for selection — there is no pending
     // shift toggle, and no active gesture interaction.
-    handler.onPointerUp(pointerEvent('pointerup', { clientX: 50, clientY: 50, altKey: true }), canvas);
+    handler.onPointerUp(
+      pointerEvent('pointerup', { clientX: 50, clientY: 50, altKey: true }),
+      canvas,
+    );
     expect(state.toggleSelect).not.toHaveBeenCalled();
   });
 
   it('plain click on a hit node → no toggle (existing behaviour preserved)', () => {
     const { handler, state, canvas } = setup([]);
 
-    handler.onPointerDown(pointerEvent('pointerdown', { clientX: 50, clientY: 50 }), canvas);
-    handler.onPointerUp(pointerEvent('pointerup', { clientX: 50, clientY: 50 }), canvas);
+    handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 50, clientY: 50 }),
+      canvas,
+    );
+    handler.onPointerUp(
+      pointerEvent('pointerup', { clientX: 50, clientY: 50 }),
+      canvas,
+    );
 
     // No toggle — this path goes through the interaction loop (NodeDrag, etc.)
     expect(state.toggleSelect).not.toHaveBeenCalled();
@@ -315,7 +415,10 @@ describe('SelectionHandler — container label is a grab surface', () => {
     expect(state.select).toHaveBeenCalledWith(['f']);
 
     // ...and drag +50,+50 (well past MIN_DRAG_THRESHOLD)
-    handler.onPointerMove(pointerEvent('pointermove', { clientX: 460, clientY: 435 }), canvas);
+    handler.onPointerMove(
+      pointerEvent('pointermove', { clientX: 460, clientY: 435 }),
+      canvas,
+    );
 
     // the move gesture wrote a presence override that shifted 'f' right + down
     expect(presence.setLocalPresence).toHaveBeenCalled();

@@ -6,14 +6,19 @@ import type {
   NodeComponents,
   NodeType,
   OptionalComponentKey,
-  TextCreationDefaults,
+  TextCreationProperties,
 } from '@repo/engine/nodes';
 import type { ViewportState } from '@repo/engine/geometry';
-import type { SceneGraphLike, CollectionKey, CollectionItem } from '@repo/engine/scene';
+import type {
+  SceneGraphLike,
+  CollectionKey,
+  CollectionItem,
+} from '@repo/engine/scene';
 
 type StickyCreationPropertySources = {
-  [Type in NodeType as CreationPropertiesFor<Type> extends null ? never : Type]:
-    () => CreationPropertiesFor<Type>;
+  [Type in NodeType as CreationPropertiesFor<Type> extends null
+    ? never
+    : Type]: () => CreationPropertiesFor<Type>;
 };
 
 type CreationPropertyResolvers = {
@@ -52,7 +57,13 @@ export function createCreationPropertiesResolver(
   ): CreationPropertiesByNodeType[Type] => resolvers[type]();
 }
 
-export type InteractionMode = 'select' | 'draw' | 'pan' | 'hand' | 'eyedropper' | 'pathEdit';
+export type InteractionMode =
+  | 'select'
+  | 'draw'
+  | 'pan'
+  | 'hand'
+  | 'eyedropper'
+  | 'pathEdit';
 
 export interface EditingState {
   nodeId: string | null;
@@ -79,7 +90,10 @@ export interface CanvasBackgroundState {
 
 export interface CanvasStateProvider {
   // Scene reads
-  getScene(): { nodes: ReadonlyMap<string, BaseNode>; rootIds: readonly string[] };
+  getScene(): {
+    nodes: ReadonlyMap<string, BaseNode>;
+    rootIds: readonly string[];
+  };
   getGraph(): SceneGraphLike;
 
   // Selection reads
@@ -163,7 +177,10 @@ export interface CanvasStateProvider {
    * one entry in the undo stack with the given label. Used by gestures on
    * pointerup to commit the accumulated drag/resize state atomically.
    */
-  commit(label: string, fn: (scene: SceneGraphLike) => void | Promise<void>): Promise<void>;
+  commit(
+    label: string,
+    fn: (scene: SceneGraphLike) => void | Promise<void>,
+  ): Promise<void>;
 
   /**
    * Run `fn` as an ephemeral (non-undoable) write batch. Used by gestures
@@ -197,7 +214,11 @@ export interface CanvasStateProvider {
 
   // Component operations
   createComponentFromSelection(): void;
-  createInstance(componentSetId: string, position: { x: number; y: number }, variantId?: string): string | null;
+  createInstance(
+    componentSetId: string,
+    position: { x: number; y: number },
+    variantId?: string,
+  ): string | null;
   removeComponent<K extends OptionalComponentKey>(nodeId: string, key: K): void;
 
   // Auto-layout
@@ -207,11 +228,15 @@ export interface CanvasStateProvider {
   getEditingState(): EditingState;
   enterEditing(
     nodeId: string,
-    initialTextCreationDefaults?: TextCreationDefaults,
+    initialTextCreationProperties?: TextCreationProperties,
     entrySelection?: TextEditingEntrySelection,
   ): void;
   exitEditing(): void;
-  updateEditingCursor(cursorPos: number, selectionStart: number | null, selectionEnd: number | null): void;
+  updateEditingCursor(
+    cursorPos: number,
+    selectionStart: number | null,
+    selectionEnd: number | null,
+  ): void;
 
   // Observation
   subscribe(listener: () => void): () => void;

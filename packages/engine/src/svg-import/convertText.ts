@@ -6,7 +6,7 @@ import { buildTextDocFragment, type TextDocRun } from '../nodes/text/buildTextDo
 import {
   DEFAULT_TEXT_FONT_SIZE,
   canonicalizeTextFontSize,
-} from '../nodes/text/textCreationDefaults';
+} from '../nodes/text/textCreationProperties';
 import { resolveStyle, toInheritedStyle, type ResolvedStyle } from './styleResolver';
 import { resolvePaintValue } from './convertPaint';
 import { convertPathD } from './convertPath';

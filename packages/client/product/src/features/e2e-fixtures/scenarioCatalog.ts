@@ -1,39 +1,39 @@
 import {
   buildTextDocFragment,
   createNode,
-  DEFAULT_TEXT_CREATION_DEFAULTS,
+  DEFAULT_TEXT_CREATION_PROPERTIES,
   type BaseNode,
-  type TextCreationDefaults,
+  type TextCreationProperties,
   type TextDocParagraph,
   type TextDocRun,
-} from "@repo/engine/nodes";
-import type { ViewportState } from "@repo/engine/geometry";
-import type { SceneGraphLike } from "@repo/engine/scene";
+} from '@repo/engine/nodes';
+import type { ViewportState } from '@repo/engine/geometry';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import {
   parseVariableId,
   type Variable,
   type VariableStore,
-} from "@repo/engine/variables";
+} from '@repo/engine/variables';
 
 export const E2E_WORKSPACE = {
-  id: "e2e-workspace",
-  name: "E2E workspace",
+  id: 'e2e-workspace',
+  name: 'E2E workspace',
 } as const;
 
 /**
- * Empty world-space band reserved for same-scenario text-default probes.
+ * Empty world-space band reserved for same-scenario text-property probes.
  * Its bounds include the complete geometry-drag rectangle plus conservative
  * click-target margins; concrete probe points remain local to the E2E specs.
  */
-export const TEXT_DEFAULTS_PROBE_REGION = {
+export const TEXT_PROPERTIES_PROBE_REGION = {
   x: 40,
   y: 520,
   width: 540,
   height: 90,
 } as const;
 
-export type E2EScenarioId = "empty" | "text-defaults";
-export type E2ESessionStorageMode = "clear" | "preserve";
+export type E2EScenarioId = 'empty' | 'text-properties';
+export type E2ESessionStorageMode = 'clear' | 'preserve';
 
 export interface E2EViewportPrecondition {
   readonly x: number;
@@ -65,11 +65,11 @@ export interface E2EScenarioEntry {
   readonly build: (context: E2EScenarioBuildContext) => void;
 }
 
-type TextMark = TextDocRun["marks"][number];
+type TextMark = TextDocRun['marks'][number];
 
 interface TextFixture {
   readonly name: string;
-  readonly defaults?: TextCreationDefaults;
+  readonly properties?: TextCreationProperties;
   readonly paragraphs?: readonly TextDocParagraph[];
   readonly variableSources?: Readonly<Record<string, string>>;
   readonly appearance?: {
@@ -77,24 +77,24 @@ interface TextFixture {
     readonly locked?: boolean;
   };
   readonly textComponent?: {
-    readonly autoResize?: "fixed" | "auto-height" | "auto-width" | "auto-both";
-    readonly textTruncation?: "none" | "ending";
+    readonly autoResize?: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
+    readonly textTruncation?: 'none' | 'ending';
     readonly maxLines?: number | null;
-    readonly leadingTrim?: "none" | "cap-height";
+    readonly leadingTrim?: 'none' | 'cap-height';
     readonly hangingPunctuation?: boolean;
     readonly hangingList?: boolean;
   };
   readonly parentId?: string;
 }
 
-const MAIN_PAGE = { key: "main", name: "Page 1" } as const;
-const SECONDARY_PAGE = { key: "secondary", name: "Page 2" } as const;
+const MAIN_PAGE = { key: 'main', name: 'Page 1' } as const;
+const SECONDARY_PAGE = { key: 'secondary', name: 'Page 2' } as const;
 
-const BASELINE = DEFAULT_TEXT_CREATION_DEFAULTS;
-const FONT_SIZE_50_A = "e2e.font-size-50-a";
-const FONT_SIZE_50_B = "e2e.font-size-50-b";
-const TYPOGRAPHY = "e2e.typography";
-const DANGLING_FONT_SIZE = "e2e.missing-font-size";
+const BASELINE = DEFAULT_TEXT_CREATION_PROPERTIES;
+const FONT_SIZE_50_A = 'e2e.font-size-50-a';
+const FONT_SIZE_50_B = 'e2e.font-size-50-b';
+const TYPOGRAPHY = 'e2e.typography';
+const DANGLING_FONT_SIZE = 'e2e.missing-font-size';
 
 function requirePage(
   context: E2EScenarioBuildContext,
@@ -115,10 +115,10 @@ function addGlobalSet(
     readonly variable: Variable;
   }[] = [],
 ): void {
-  const setId = "e2e-global";
+  const setId = 'e2e-global';
   const result = variables.addSet({
     id: setId,
-    name: "global",
+    name: 'global',
     variables: {},
   });
   if (!result.ok) {
@@ -150,20 +150,28 @@ function mark(
 }
 
 function stickyMarks(
-  defaults: TextCreationDefaults,
-  variableRefs: Readonly<Partial<Record<
-    "fontFamily" | "fontWeight" | "fontSize" | "lineHeight" | "letterSpacing",
-    string
-  >>> = {},
+  properties: TextCreationProperties,
+  variableRefs: Readonly<
+    Partial<
+      Record<
+        | 'fontFamily'
+        | 'fontWeight'
+        | 'fontSize'
+        | 'lineHeight'
+        | 'letterSpacing',
+        string
+      >
+    >
+  > = {},
 ): readonly TextMark[] {
   return [
-    mark("fontFamily", defaults.fontFamily, variableRefs.fontFamily ?? null),
-    mark("fontWeight", defaults.fontWeight, variableRefs.fontWeight ?? null),
-    mark("fontSize", defaults.fontSize, variableRefs.fontSize ?? null),
-    mark("lineHeight", defaults.lineHeight, variableRefs.lineHeight ?? null),
+    mark('fontFamily', properties.fontFamily, variableRefs.fontFamily ?? null),
+    mark('fontWeight', properties.fontWeight, variableRefs.fontWeight ?? null),
+    mark('fontSize', properties.fontSize, variableRefs.fontSize ?? null),
+    mark('lineHeight', properties.lineHeight, variableRefs.lineHeight ?? null),
     mark(
-      "letterSpacing",
-      defaults.letterSpacing,
+      'letterSpacing',
+      properties.letterSpacing,
       variableRefs.letterSpacing ?? null,
     ),
   ];
@@ -171,7 +179,7 @@ function stickyMarks(
 
 function paragraph(
   text: string,
-  defaults: TextCreationDefaults,
+  properties: TextCreationProperties,
   options: {
     readonly variableRefs?: Parameters<typeof stickyMarks>[1];
     readonly extraMarks?: readonly TextMark[];
@@ -181,7 +189,7 @@ function paragraph(
 ): TextDocParagraph {
   return {
     attrs: {
-      textAlign: defaults.horizontalAlignment,
+      textAlign: properties.horizontalAlignment,
       paragraphSpacing: options.paragraphSpacing ?? 0,
       paragraphIndent: options.paragraphIndent ?? 0,
     },
@@ -189,7 +197,7 @@ function paragraph(
       {
         text,
         marks: [
-          ...stickyMarks(defaults, options.variableRefs),
+          ...stickyMarks(properties, options.variableRefs),
           ...(options.extraMarks ?? []),
         ],
       },
@@ -222,14 +230,14 @@ function addTextFixture(
   fixture: TextFixture,
   index: number,
 ): BaseNode {
-  const defaults = fixture.defaults ?? BASELINE;
+  const properties = fixture.properties ?? BASELINE;
   const base = createNode(
-    "text",
+    'text',
     { transform: fixtureTransform(index) },
-    { textCreationDefaults: defaults },
+    { creationProperties: properties },
   );
   const baseText = base.components.text;
-  if (!baseText) throw new Error("Text fixture factory omitted text data");
+  if (!baseText) throw new Error('Text fixture factory omitted text data');
   const node: BaseNode = {
     ...base,
     id: fixtureId(fixture.name),
@@ -242,11 +250,11 @@ function addTextFixture(
       },
       text: {
         ...baseText,
-        autoResize: "fixed",
+        autoResize: 'fixed',
         ...fixture.textComponent,
-        verticalAlign: defaults.verticalAlignment,
+        verticalAlign: properties.verticalAlignment,
         doc: buildTextDocFragment(
-          fixture.paragraphs ?? [paragraph(fixture.name, defaults)],
+          fixture.paragraphs ?? [paragraph(fixture.name, properties)],
         ),
       },
       ...(fixture.variableSources
@@ -273,110 +281,102 @@ function addTextFixture(
 }
 
 function buildEmptyScenario(context: E2EScenarioBuildContext): void {
-  requirePage(context, "main");
+  requirePage(context, 'main');
   addGlobalSet(context.variables);
 }
 
-function buildTextDefaultsScenario(context: E2EScenarioBuildContext): void {
-  const graph = requirePage(context, "main");
-  requirePage(context, "secondary");
+function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
+  const graph = requirePage(context, 'main');
+  requirePage(context, 'secondary');
   addGlobalSet(context.variables, [
     {
-      id: "e2e-font-size-50-a",
+      id: 'e2e-font-size-50-a',
       path: FONT_SIZE_50_A,
       variable: {
         name: FONT_SIZE_50_A,
-        type: "fontSize",
-        value: { type: "fontSize", source: "50" },
+        type: 'fontSize',
+        value: { type: 'fontSize', source: '50' },
       },
     },
     {
-      id: "e2e-font-size-50-b",
+      id: 'e2e-font-size-50-b',
       path: FONT_SIZE_50_B,
       variable: {
         name: FONT_SIZE_50_B,
-        type: "fontSize",
-        value: { type: "fontSize", source: "50" },
+        type: 'fontSize',
+        value: { type: 'fontSize', source: '50' },
       },
     },
     {
-      id: "e2e-typography",
+      id: 'e2e-typography',
       path: TYPOGRAPHY,
       variable: {
         name: TYPOGRAPHY,
-        type: "typography",
+        type: 'typography',
         value: {
-          type: "typography",
+          type: 'typography',
           parts: {
-            fontFamily: "Inter",
-            fontWeight: "600",
-            fontSize: "36",
-            lineHeight: "42px",
-            letterSpacing: "2%",
-            paragraphSpacing: "19",
-            paragraphIndent: "11",
-            textCase: "title",
-            textDecoration: "strike",
+            fontFamily: 'Inter',
+            fontWeight: '600',
+            fontSize: '36',
+            lineHeight: '42px',
+            letterSpacing: '2%',
+            paragraphSpacing: '19',
+            paragraphIndent: '11',
+            textCase: 'title',
+            textDecoration: 'strike',
           },
         },
       },
     },
   ]);
 
-  const bold30: TextCreationDefaults = {
+  const bold30: TextCreationProperties = {
     ...BASELINE,
     fontWeight: 700,
     fontSize: 30,
-    lineHeight: { unit: "px", value: 24 },
-    letterSpacing: { unit: "percent", value: 5 },
-    horizontalAlignment: "right",
-    verticalAlignment: "bottom",
+    lineHeight: { unit: 'px', value: 24 },
+    letterSpacing: { unit: 'percent', value: 5 },
+    horizontalAlignment: 'right',
+    verticalAlignment: 'bottom',
   };
-  const regular12: TextCreationDefaults = { ...BASELINE, fontSize: 12 };
-  const size44: TextCreationDefaults = { ...BASELINE, fontSize: 44 };
-  const size33: TextCreationDefaults = { ...BASELINE, fontSize: 33 };
-  const size27: TextCreationDefaults = { ...BASELINE, fontSize: 27 };
-  const size50: TextCreationDefaults = { ...BASELINE, fontSize: 50 };
-  const typographyDefaults: TextCreationDefaults = {
+  const regular12: TextCreationProperties = { ...BASELINE, fontSize: 12 };
+  const size44: TextCreationProperties = { ...BASELINE, fontSize: 44 };
+  const size33: TextCreationProperties = { ...BASELINE, fontSize: 33 };
+  const size27: TextCreationProperties = { ...BASELINE, fontSize: 27 };
+  const size50: TextCreationProperties = { ...BASELINE, fontSize: 50 };
+  const typographyProperties: TextCreationProperties = {
     ...BASELINE,
     fontWeight: 600,
     fontSize: 36,
-    lineHeight: { unit: "px", value: 42 },
-    letterSpacing: { unit: "percent", value: 2 },
-    horizontalAlignment: "center",
-    verticalAlignment: "middle",
+    lineHeight: { unit: 'px', value: 42 },
+    letterSpacing: { unit: 'percent', value: 2 },
+    horizontalAlignment: 'center',
+    verticalAlignment: 'middle',
   };
 
   let index = 0;
-  addTextFixture(graph, { name: "T-BASE16" }, index++);
-  addTextFixture(
-    graph,
-    { name: "T-BOLD30", defaults: bold30 },
-    index++,
-  );
-  addTextFixture(
-    graph,
-    { name: "T-REG12", defaults: regular12 },
-    index++,
-  );
+  addTextFixture(graph, { name: 'T-BASE16' }, index++);
+  addTextFixture(graph, { name: 'T-BOLD30', properties: bold30 }, index++);
+  addTextFixture(graph, { name: 'T-REG12', properties: regular12 }, index++);
   addTextFixture(
     graph,
     {
-      name: "T-MIX-INLINE",
+      name: 'T-MIX-INLINE',
       paragraphs: [
         {
           attrs: {
-            textAlign: "left",
+            textAlign: 'left',
             paragraphSpacing: 0,
             paragraphIndent: 0,
           },
           runs: [
             {
-              text: "ABC",
+              text: 'ABC',
               marks: stickyMarks({ ...BASELINE, fontSize: 40 }),
             },
             {
-              text: "DEF",
+              text: 'DEF',
               marks: stickyMarks({ ...BASELINE, fontSize: 18 }),
             },
           ],
@@ -388,10 +388,10 @@ function buildTextDefaultsScenario(context: E2EScenarioBuildContext): void {
   addTextFixture(
     graph,
     {
-      name: "T-MIX-LINES",
+      name: 'T-MIX-LINES',
       paragraphs: [
-        paragraph("ABC", { ...BASELINE, fontSize: 40 }),
-        paragraph("DEF", { ...BASELINE, fontSize: 18 }),
+        paragraph('ABC', { ...BASELINE, fontSize: 40 }),
+        paragraph('DEF', { ...BASELINE, fontSize: 18 }),
       ],
     },
     index++,
@@ -399,21 +399,21 @@ function buildTextDefaultsScenario(context: E2EScenarioBuildContext): void {
   addTextFixture(
     graph,
     {
-      name: "T-MIX-LINE-HEIGHT",
+      name: 'T-MIX-LINE-HEIGHT',
       paragraphs: [
         {
           attrs: {
-            textAlign: "left",
+            textAlign: 'left',
             paragraphSpacing: 0,
             paragraphIndent: 0,
           },
           runs: [
-            { text: "ABC", marks: stickyMarks(BASELINE) },
+            { text: 'ABC', marks: stickyMarks(BASELINE) },
             {
-              text: "DEF",
+              text: 'DEF',
               marks: stickyMarks({
                 ...BASELINE,
-                lineHeight: { unit: "px", value: 24 },
+                lineHeight: { unit: 'px', value: 24 },
               }),
             },
           ],
@@ -422,21 +422,13 @@ function buildTextDefaultsScenario(context: E2EScenarioBuildContext): void {
     },
     index++,
   );
-  addTextFixture(
-    graph,
-    { name: "T-SAME44-A", defaults: size44 },
-    index++,
-  );
-  addTextFixture(
-    graph,
-    { name: "T-SAME44-B", defaults: size44 },
-    index++,
-  );
+  addTextFixture(graph, { name: 'T-SAME44-A', properties: size44 }, index++);
+  addTextFixture(graph, { name: 'T-SAME44-B', properties: size44 }, index++);
   addTextFixture(
     graph,
     {
-      name: "T-HIDDEN",
-      defaults: size33,
+      name: 'T-HIDDEN',
+      properties: size33,
       appearance: { visible: false },
     },
     index++,
@@ -444,17 +436,17 @@ function buildTextDefaultsScenario(context: E2EScenarioBuildContext): void {
   addTextFixture(
     graph,
     {
-      name: "T-LOCKED",
-      defaults: size33,
+      name: 'T-LOCKED',
+      properties: size33,
       appearance: { locked: true },
     },
     index++,
   );
 
-  const componentSetId = "e2e-text-component-set";
-  const componentVariantId = "e2e-text-component-variant";
+  const componentSetId = 'e2e-text-component-set';
+  const componentVariantId = 'e2e-text-component-variant';
   const componentSet = {
-    ...createNode("frame", {
+    ...createNode('frame', {
       // Component sets continuously fit their variants with 20 world units of
       // padding. Seed the already-canonical geometry so fixture validation
       // observes the same scene before and after renderer settlement.
@@ -463,47 +455,47 @@ function buildTextDefaultsScenario(context: E2EScenarioBuildContext): void {
       componentSet: { defaultVariantId: componentVariantId },
     }),
     id: componentSetId,
-    name: "E2E text component set",
+    name: 'E2E text component set',
   };
   graph.addNode(componentSet);
   const componentVariant = {
-    ...createNode("frame", {
+    ...createNode('frame', {
       transform: { x: 20, y: 20, width: 220, height: 100, rotation: 0 },
       component: { isComponent: true },
     }),
     id: componentVariantId,
-    name: "E2E text component variant",
+    name: 'E2E text component variant',
   };
   graph.addNode(componentVariant, componentSetId);
   addTextFixture(
     graph,
     {
-      name: "T-IN-INSTANCE",
-      defaults: size27,
+      name: 'T-IN-INSTANCE',
+      properties: size27,
       parentId: componentVariantId,
     },
     index++,
   );
   const instance = {
-    ...createNode("frame", {
+    ...createNode('frame', {
       transform: { x: 360, y: 820, width: 220, height: 100, rotation: 0 },
       instance: {
         mainComponentId: componentSetId,
         activeVariantId: componentVariantId,
       },
     }),
-    id: "e2e-text-component-instance",
-    name: "E2E text component instance",
+    id: 'e2e-text-component-instance',
+    name: 'E2E text component instance',
   };
   graph.addNode(instance);
 
   addTextFixture(
     graph,
     {
-      name: "T-VARIABLE",
-      defaults: size50,
+      name: 'T-VARIABLE',
+      properties: size50,
       paragraphs: [
-        paragraph("T-VARIABLE", size50, {
+        paragraph('T-VARIABLE', size50, {
           variableRefs: { fontSize: FONT_SIZE_50_A },
         }),
       ],
@@ -514,22 +506,22 @@ function buildTextDefaultsScenario(context: E2EScenarioBuildContext): void {
   addTextFixture(
     graph,
     {
-      name: "T-DIFFERENT-VARIABLES-SAME50",
-      defaults: size50,
+      name: 'T-DIFFERENT-VARIABLES-SAME50',
+      properties: size50,
       paragraphs: [
         {
           attrs: {
-            textAlign: "left",
+            textAlign: 'left',
             paragraphSpacing: 0,
             paragraphIndent: 0,
           },
           runs: [
             {
-              text: "ABC",
+              text: 'ABC',
               marks: stickyMarks(size50, { fontSize: FONT_SIZE_50_A }),
             },
             {
-              text: "DEF",
+              text: 'DEF',
               marks: stickyMarks(size50, { fontSize: FONT_SIZE_50_B }),
             },
           ],
@@ -542,21 +534,21 @@ function buildTextDefaultsScenario(context: E2EScenarioBuildContext): void {
   addTextFixture(
     graph,
     {
-      name: "T-VARIABLE-AND-LITERAL50",
-      defaults: size50,
+      name: 'T-VARIABLE-AND-LITERAL50',
+      properties: size50,
       paragraphs: [
         {
           attrs: {
-            textAlign: "left",
+            textAlign: 'left',
             paragraphSpacing: 0,
             paragraphIndent: 0,
           },
           runs: [
             {
-              text: "ABC",
+              text: 'ABC',
               marks: stickyMarks(size50, { fontSize: FONT_SIZE_50_A }),
             },
-            { text: "DEF", marks: stickyMarks(size50) },
+            { text: 'DEF', marks: stickyMarks(size50) },
           ],
         },
       ],
@@ -567,9 +559,9 @@ function buildTextDefaultsScenario(context: E2EScenarioBuildContext): void {
   addTextFixture(
     graph,
     {
-      name: "T-UNRESOLVABLE-VARIABLE",
+      name: 'T-UNRESOLVABLE-VARIABLE',
       paragraphs: [
-        paragraph("T-UNRESOLVABLE-VARIABLE", BASELINE, {
+        paragraph('T-UNRESOLVABLE-VARIABLE', BASELINE, {
           variableRefs: { fontSize: DANGLING_FONT_SIZE },
         }),
       ],
@@ -580,10 +572,10 @@ function buildTextDefaultsScenario(context: E2EScenarioBuildContext): void {
   addTextFixture(
     graph,
     {
-      name: "T-TYPOGRAPHY",
-      defaults: typographyDefaults,
+      name: 'T-TYPOGRAPHY',
+      properties: typographyProperties,
       paragraphs: [
-        paragraph("T-TYPOGRAPHY", typographyDefaults, {
+        paragraph('T-TYPOGRAPHY', typographyProperties, {
           variableRefs: {
             fontFamily: TYPOGRAPHY,
             fontWeight: TYPOGRAPHY,
@@ -594,8 +586,8 @@ function buildTextDefaultsScenario(context: E2EScenarioBuildContext): void {
           paragraphSpacing: 19,
           paragraphIndent: 11,
           extraMarks: [
-            mark("textCase", "title", TYPOGRAPHY),
-            mark("textDecoration", "strike", TYPOGRAPHY),
+            mark('textCase', 'title', TYPOGRAPHY),
+            mark('textDecoration', 'strike', TYPOGRAPHY),
           ],
         }),
       ],
@@ -616,30 +608,30 @@ function buildTextDefaultsScenario(context: E2EScenarioBuildContext): void {
   addTextFixture(
     graph,
     {
-      name: "T-EXCLUDED-PROPERTIES",
+      name: 'T-EXCLUDED-PROPERTIES',
       paragraphs: [
-        paragraph("T-EXCLUDED-PROPERTIES", BASELINE, {
+        paragraph('T-EXCLUDED-PROPERTIES', BASELINE, {
           paragraphSpacing: 37,
           paragraphIndent: 23,
           extraMarks: [
-            mark("color", "#ff00ff"),
-            mark("textCase", "upper"),
-            mark("textDecoration", "underline"),
-            mark("textDecorationStyle", "wavy"),
-            mark("textDecorationOffset", 7),
-            mark("textDecorationThickness", 3),
-            mark("hyperlink", {
-              type: "url",
-              value: "https://example.test/excluded",
+            mark('color', '#ff00ff'),
+            mark('textCase', 'upper'),
+            mark('textDecoration', 'underline'),
+            mark('textDecorationStyle', 'wavy'),
+            mark('textDecorationOffset', 7),
+            mark('textDecorationThickness', 3),
+            mark('hyperlink', {
+              type: 'url',
+              value: 'https://example.test/excluded',
             }),
           ],
         }),
       ],
       textComponent: {
-        autoResize: "fixed",
-        textTruncation: "ending",
+        autoResize: 'fixed',
+        textTruncation: 'ending',
         maxLines: 2,
-        leadingTrim: "cap-height",
+        leadingTrim: 'cap-height',
         hangingPunctuation: true,
         hangingList: true,
       },
@@ -648,27 +640,27 @@ function buildTextDefaultsScenario(context: E2EScenarioBuildContext): void {
   );
 
   const rectangle = {
-    ...createNode("rect", { transform: fixtureTransform(index) }),
-    id: fixtureId("NON-TEXT-RECT"),
-    name: "NON-TEXT-RECT",
+    ...createNode('rect', { transform: fixtureTransform(index) }),
+    id: fixtureId('NON-TEXT-RECT'),
+    name: 'NON-TEXT-RECT',
   };
   graph.addNode(rectangle);
 }
 
 export const E2E_SCENARIOS: Record<E2EScenarioId, E2EScenarioEntry> = {
   empty: {
-    id: "empty",
+    id: 'empty',
     pages: [MAIN_PAGE],
     activePageKey: MAIN_PAGE.key,
     viewport: { x: 0, y: 0, scale: 1 },
     build: buildEmptyScenario,
   },
-  "text-defaults": {
-    id: "text-defaults",
+  'text-properties': {
+    id: 'text-properties',
     pages: [MAIN_PAGE, SECONDARY_PAGE],
     activePageKey: MAIN_PAGE.key,
     viewport: { x: 0, y: 0, scale: 1 },
-    build: buildTextDefaultsScenario,
+    build: buildTextPropertiesScenario,
   },
 };
 
@@ -681,21 +673,21 @@ export function parseE2EViewportPrecondition(
   serialized: string,
 ): E2EViewportPrecondition {
   const parsed: unknown = JSON.parse(serialized);
-  if (parsed === null || typeof parsed !== "object") {
-    throw new Error("E2E viewport precondition must be an object");
+  if (parsed === null || typeof parsed !== 'object') {
+    throw new Error('E2E viewport precondition must be an object');
   }
   const candidate = parsed as Readonly<Record<string, unknown>>;
   if (
-    typeof candidate.x !== "number" ||
-    typeof candidate.y !== "number" ||
-    typeof candidate.scale !== "number" ||
+    typeof candidate.x !== 'number' ||
+    typeof candidate.y !== 'number' ||
+    typeof candidate.scale !== 'number' ||
     !Number.isFinite(candidate.x) ||
     !Number.isFinite(candidate.y) ||
     !Number.isFinite(candidate.scale) ||
     candidate.scale <= 0
   ) {
     throw new Error(
-      "E2E viewport precondition requires finite x/y and a positive finite scale",
+      'E2E viewport precondition requires finite x/y and a positive finite scale',
     );
   }
   return {

@@ -2,7 +2,7 @@ import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import type { Mark, Node as PMNode } from 'prosemirror-model';
 import type { EditorState } from 'prosemirror-state';
 import {
-  DEFAULT_TEXT_CREATION_DEFAULTS,
+  DEFAULT_TEXT_CREATION_PROPERTIES,
   textSchema,
   type BaseNode,
   type LetterSpacingValue,
@@ -59,9 +59,8 @@ export interface ActiveTextValueSource {
   readonly cursorMarks?: readonly Mark[];
 }
 
-const DEFAULT_LINE_HEIGHT = DEFAULT_TEXT_CREATION_DEFAULTS.lineHeight;
-const DEFAULT_LETTER_SPACING =
-  DEFAULT_TEXT_CREATION_DEFAULTS.letterSpacing;
+const DEFAULT_LINE_HEIGHT = DEFAULT_TEXT_CREATION_PROPERTIES.lineHeight;
+const DEFAULT_LETTER_SPACING = DEFAULT_TEXT_CREATION_PROPERTIES.letterSpacing;
 
 export function lineHeightValuesEqual(
   left: LineHeightValue,
@@ -179,9 +178,7 @@ export function walkTextParagraphs(
   visit: (paragraph: PMNode) => void,
 ): void {
   if (mode.kind === 'range') {
-    doc.nodesBetween(mode.from, mode.to, (node) =>
-      visitParagraph(node, visit),
-    );
+    doc.nodesBetween(mode.from, mode.to, (node) => visitParagraph(node, visit));
     return;
   }
   if (mode.kind === 'cursor') {
@@ -210,10 +207,7 @@ export function resolveTextParagraphAt(
   return null;
 }
 
-function readListStyles(
-  doc: PMNode,
-  mode: TextNodeReadMode,
-): ListStyle[] {
+function readListStyles(doc: PMNode, mode: TextNodeReadMode): ListStyle[] {
   const listStyles: ListStyle[] = [];
   const pushAt = (pos: number) => {
     let resolved;
@@ -276,11 +270,11 @@ function fallbackRead(
     leadingTrim,
     textTruncation,
     listStyle: 'none',
-    textAlign: DEFAULT_TEXT_CREATION_DEFAULTS.horizontalAlignment,
+    textAlign: DEFAULT_TEXT_CREATION_PROPERTIES.horizontalAlignment,
     paragraphSpacing: 0,
-    fontSize: DEFAULT_TEXT_CREATION_DEFAULTS.fontSize,
-    fontFamily: DEFAULT_TEXT_CREATION_DEFAULTS.fontFamily,
-    fontWeight: DEFAULT_TEXT_CREATION_DEFAULTS.fontWeight,
+    fontSize: DEFAULT_TEXT_CREATION_PROPERTIES.fontSize,
+    fontFamily: DEFAULT_TEXT_CREATION_PROPERTIES.fontFamily,
+    fontWeight: DEFAULT_TEXT_CREATION_PROPERTIES.fontWeight,
     color: '#000000',
     lineHeight: DEFAULT_LINE_HEIGHT,
     letterSpacing: DEFAULT_LETTER_SPACING,
@@ -315,9 +309,7 @@ export function readTextNodeValues(
     doc = activeSource.doc;
   } else {
     try {
-      doc = textSchema.nodeFromJSON(
-        yXmlFragmentToProsemirrorJSON(text.doc),
-      );
+      doc = textSchema.nodeFromJSON(yXmlFragmentToProsemirrorJSON(text.doc));
     } catch {
       return fallback;
     }
@@ -353,33 +345,29 @@ export function readTextNodeValues(
       sourceValue(
         sources,
         'fontSize',
-        DEFAULT_TEXT_CREATION_DEFAULTS.fontSize,
+        DEFAULT_TEXT_CREATION_PROPERTIES.fontSize,
       ),
     );
     fontFamilies.push(
       sourceValue(
         sources,
         'fontFamily',
-        DEFAULT_TEXT_CREATION_DEFAULTS.fontFamily,
+        DEFAULT_TEXT_CREATION_PROPERTIES.fontFamily,
       ),
     );
     fontWeights.push(
       sourceValue(
         sources,
         'fontWeight',
-        DEFAULT_TEXT_CREATION_DEFAULTS.fontWeight,
+        DEFAULT_TEXT_CREATION_PROPERTIES.fontWeight,
       ),
     );
     colors.push(sourceValue(sources, 'color', '#000000'));
-    lineHeights.push(
-      sourceValue(sources, 'lineHeight', DEFAULT_LINE_HEIGHT),
-    );
+    lineHeights.push(sourceValue(sources, 'lineHeight', DEFAULT_LINE_HEIGHT));
     letterSpacings.push(
       sourceValue(sources, 'letterSpacing', DEFAULT_LETTER_SPACING),
     );
-    textDecorations.push(
-      sourceValue(sources, 'textDecoration', 'none'),
-    );
+    textDecorations.push(sourceValue(sources, 'textDecoration', 'none'));
     textCases.push(sourceValue(sources, 'textCase', 'none'));
   };
   if (mode.kind === 'cursor' && activeSource?.cursorMarks) {
@@ -398,20 +386,20 @@ export function readTextNodeValues(
     listStyle: reduceToMixed(readListStyles(doc, mode), 'none'),
     textAlign: reduceToMixed(
       textAligns,
-      DEFAULT_TEXT_CREATION_DEFAULTS.horizontalAlignment,
+      DEFAULT_TEXT_CREATION_PROPERTIES.horizontalAlignment,
     ),
     paragraphSpacing: reduceToMixed(paragraphSpacings, 0),
     fontSize: reduceToMixed(
       fontSizes,
-      DEFAULT_TEXT_CREATION_DEFAULTS.fontSize,
+      DEFAULT_TEXT_CREATION_PROPERTIES.fontSize,
     ),
     fontFamily: reduceToMixed(
       fontFamilies,
-      DEFAULT_TEXT_CREATION_DEFAULTS.fontFamily,
+      DEFAULT_TEXT_CREATION_PROPERTIES.fontFamily,
     ),
     fontWeight: reduceToMixed(
       fontWeights,
-      DEFAULT_TEXT_CREATION_DEFAULTS.fontWeight,
+      DEFAULT_TEXT_CREATION_PROPERTIES.fontWeight,
     ),
     color: reduceToMixed(colors, '#000000'),
     lineHeight: reduceToMixed(
@@ -458,36 +446,28 @@ export function reduceTextNodeValues(
     verticalAlign: reduceField(reads, (read) => read.verticalAlign, 'top'),
     maxLines: reduceField(reads, (read) => read.maxLines, null),
     leadingTrim: reduceField(reads, (read) => read.leadingTrim, 'none'),
-    textTruncation: reduceField(
-      reads,
-      (read) => read.textTruncation,
-      'none',
-    ),
+    textTruncation: reduceField(reads, (read) => read.textTruncation, 'none'),
     listStyle: reduceField(reads, (read) => read.listStyle, 'none'),
     textAlign: reduceField(
       reads,
       (read) => read.textAlign,
-      DEFAULT_TEXT_CREATION_DEFAULTS.horizontalAlignment,
+      DEFAULT_TEXT_CREATION_PROPERTIES.horizontalAlignment,
     ),
-    paragraphSpacing: reduceField(
-      reads,
-      (read) => read.paragraphSpacing,
-      0,
-    ),
+    paragraphSpacing: reduceField(reads, (read) => read.paragraphSpacing, 0),
     fontSize: reduceField(
       reads,
       (read) => read.fontSize,
-      DEFAULT_TEXT_CREATION_DEFAULTS.fontSize,
+      DEFAULT_TEXT_CREATION_PROPERTIES.fontSize,
     ),
     fontFamily: reduceField(
       reads,
       (read) => read.fontFamily,
-      DEFAULT_TEXT_CREATION_DEFAULTS.fontFamily,
+      DEFAULT_TEXT_CREATION_PROPERTIES.fontFamily,
     ),
     fontWeight: reduceField(
       reads,
       (read) => read.fontWeight,
-      DEFAULT_TEXT_CREATION_DEFAULTS.fontWeight,
+      DEFAULT_TEXT_CREATION_PROPERTIES.fontWeight,
     ),
     color: reduceField(reads, (read) => read.color, '#000000'),
     lineHeight: reduceField(
@@ -502,11 +482,7 @@ export function reduceTextNodeValues(
       DEFAULT_LETTER_SPACING,
       letterSpacingValuesEqual,
     ),
-    textDecoration: reduceField(
-      reads,
-      (read) => read.textDecoration,
-      'none',
-    ),
+    textDecoration: reduceField(reads, (read) => read.textDecoration, 'none'),
     textCase: reduceField(reads, (read) => read.textCase, 'none'),
   };
 }

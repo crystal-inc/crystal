@@ -140,12 +140,12 @@ describe('E2EBridge', () => {
 
     await userEvent.setup().click(
       screen.getByRole('button', {
-        name: 'Prepare E2E scenario preserving session storage: text-defaults',
+        name: 'Prepare E2E scenario preserving session storage: text-properties',
       }),
     );
 
     expect(reset.request).toHaveBeenCalledWith({
-      scenarioId: 'text-defaults',
+      scenarioId: 'text-properties',
       viewport: { x: 0, y: 0, scale: 1 },
       sessionStorage: 'preserve',
     });

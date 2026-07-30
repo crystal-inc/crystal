@@ -12,9 +12,9 @@ import {
   getCreationDefinitionByType,
   isTextEditable,
   type BaseNode,
-  type CreationPropertiesFor,
+  type CreateNodeInit,
   type NodeType,
-  type TextCreationDefaults,
+  type TextCreationProperties,
 } from '@repo/engine/nodes';
 import {
   maybeAbsorbAfterPlace,
@@ -30,6 +30,10 @@ import { calculateViewportBoxClickSize } from '../helpers/viewportBoxSize';
 import { createAutoBothTextSeed } from '../helpers/createAutoBothTextSeed';
 import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 import { hitTestGrab } from '../helpers/hitTestGrab';
+import {
+  captureCreationPropertySession,
+  type CreationPropertySession,
+} from '../helpers/creationPropertySession';
 
 type StandardDirectCreationInteraction = Exclude<
   NonNullable<ReturnType<typeof getCreationDefinitionByType>['interaction']>,
@@ -44,7 +48,7 @@ interface ElementConfig {
 interface DiscreteCreateOptions {
   interactionId?: string | null;
   preserveFractionalPosition?: boolean;
-  creationProperties?: TextCreationDefaults;
+  creationProperties?: TextCreationProperties;
 }
 
 interface ExistingTextEntry {
@@ -134,8 +138,16 @@ export class CreationHandler extends BaseInputHandler {
   /** Monotonic token used to suppress stale post-commit selection/tool UX. */
   private interactionGeneration = 0;
   private pointerMoveCount = 0;
-  private creationProperties: CreationPropertiesFor<NodeType> = null;
+  private creationPropertySession: CreationPropertySession | null = null;
   private existingTextEntry: ExistingTextEntry | null = null;
+  private readonly createNodeFromDefinition: typeof engineCreateNode;
+
+  constructor(
+    createNodeFromDefinition: typeof engineCreateNode = engineCreateNode,
+  ) {
+    super();
+    this.createNodeFromDefinition = createNodeFromDefinition;
+  }
 
   isActiveInMode(mode: InteractionMode): boolean {
     return mode === 'draw' || mode === 'select';
@@ -165,8 +177,10 @@ export class CreationHandler extends BaseInputHandler {
       config.interaction.kind === 'text-box'
         ? this.resolveExistingTextEntry(worldPoint, event)
         : null;
-    this.creationProperties = this.context.state.getCreationProperties(
+    this.creationPropertySession = captureCreationPropertySession(
       config.type,
+      this.context.state.getCreationProperties,
+      this.createNodeFromDefinition,
     );
     this.interactionGeneration += 1;
     this.interactionId = devTraceId('create');
@@ -257,7 +271,9 @@ export class CreationHandler extends BaseInputHandler {
     const overlay = this.overlay;
     const ghostId = this.ghostId;
     const parentId = this.parentFrameId;
-    const creationProperties = this.creationProperties ?? undefined;
+    const session = this.creationPropertySession;
+    const creationProperties =
+      session?.type === 'text' ? session.properties : undefined;
 
     // pointercancel — abandon the gesture, drop the ghost, no commit.
     if (event.type === 'pointercancel') {
@@ -530,10 +546,10 @@ export class CreationHandler extends BaseInputHandler {
    * converts it to LOCAL; the first `previewGeometry` overrides its geometry.
    */
   private buildCreationNode(): BaseNode {
-    const { type, interaction } = this.config!;
+    const { interaction } = this.config!;
     switch (interaction.kind) {
       case 'linear-segment':
-        return engineCreateNode(type, {
+        return this.createNode({
           transform: {
             x: this.startX,
             y: this.startY,
@@ -551,23 +567,18 @@ export class CreationHandler extends BaseInputHandler {
       case 'text-box':
         // Text components are populated by the engine definition from the
         // interaction-scoped property snapshot.
-        return engineCreateNode(
-          type,
-          {
-            transform: {
-              x: this.startX,
-              y: this.startY,
-              width: 0,
-              height: 0,
-              rotation: 0,
-            },
+        this.requireTextCreationProperties();
+        return this.createNode({
+          transform: {
+            x: this.startX,
+            y: this.startY,
+            width: 0,
+            height: 0,
+            rotation: 0,
           },
-          {
-            textCreationDefaults: this.requireTextCreationProperties(),
-          },
-        );
+        });
       case 'viewport-box':
-        return engineCreateNode(type, {
+        return this.createNode({
           transform: {
             x: this.startX,
             y: this.startY,
@@ -581,6 +592,14 @@ export class CreationHandler extends BaseInputHandler {
         return exhaustiveCheck;
       }
     }
+  }
+
+  private createNode(init: CreateNodeInit): BaseNode {
+    const session = this.creationPropertySession;
+    if (!session) {
+      throw new Error('Node creation requires a captured property session');
+    }
+    return session.createNode(init);
   }
 
   /**
@@ -656,7 +675,6 @@ export class CreationHandler extends BaseInputHandler {
     >,
   ): Promise<void> {
     const interactionId = this.interactionId;
-    const type = this.config!.type;
     const view = this.context.canvas.ownerDocument.defaultView;
     if (!view) {
       throw new Error('Shape click creation requires an application window');
@@ -670,7 +688,7 @@ export class CreationHandler extends BaseInputHandler {
     );
     const worldX = worldPoint.x - width / 2;
     const worldY = worldPoint.y - height / 2;
-    const node = engineCreateNode(type, {
+    const node = this.createNode({
       transform: {
         x: worldX,
         y: worldY,
@@ -705,14 +723,13 @@ export class CreationHandler extends BaseInputHandler {
     >,
   ): Promise<void> {
     const interactionId = this.interactionId;
-    const type = this.config!.type;
     const { width, height } = interaction.click.size;
     const geometry = canonicalLinearSegment(
       { x: worldPoint.x - width / 2, y: worldPoint.y },
       { x: worldPoint.x + width / 2, y: worldPoint.y },
       height,
     );
-    const node = engineCreateNode(type, {
+    const node = this.createNode({
       transform: geometry.transform,
       points: {
         points: geometry.points,
@@ -888,11 +905,12 @@ export class CreationHandler extends BaseInputHandler {
     };
   }
 
-  private requireTextCreationProperties(): TextCreationDefaults {
-    if (this.creationProperties === null) {
+  private requireTextCreationProperties(): TextCreationProperties {
+    const session = this.creationPropertySession;
+    if (!session || session.type !== 'text') {
       throw new Error('Text creation requires sampled creation properties');
     }
-    return this.creationProperties;
+    return session.properties;
   }
 
   private reset(): void {
@@ -917,7 +935,7 @@ export class CreationHandler extends BaseInputHandler {
     this.parentOffset = { x: 0, y: 0 };
     this.interactionId = null;
     this.pointerMoveCount = 0;
-    this.creationProperties = null;
+    this.creationPropertySession = null;
     this.existingTextEntry = null;
   }
 

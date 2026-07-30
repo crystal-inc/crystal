@@ -9,14 +9,14 @@ import {
 import { LocalScene } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import {
-  DEFAULT_TEXT_CREATION_DEFAULTS,
+  DEFAULT_TEXT_CREATION_PROPERTIES,
   createNode,
   hasComponent,
   textFragmentToPmJson,
   type BaseNode,
   type CreationPropertiesFor,
   type NodeType,
-  type TextCreationDefaults,
+  type TextCreationProperties,
 } from '@repo/engine/nodes';
 import { uniformValue } from '@repo/shared';
 import { CreationHandler } from '../../../src/interactions/handlers/CreationHandler';
@@ -33,6 +33,7 @@ interface HarnessOptions {
     action: (scene: TestGraph) => void,
     graph: TestGraph,
   ) => Promise<void>;
+nodeFactory?: typeof createNode;
 }
 
 function deferred(): {
@@ -72,12 +73,12 @@ function makeHarness(options: HarnessOptions = {}) {
   const setActiveTool = vi.fn();
   let active: ActiveTool = { activeTool: 'shapes', activeSubTool: 'rect' };
   let viewport = { x: 0, y: 0, scale: 1 };
-  let textCreationDefaults: TextCreationDefaults =
-    DEFAULT_TEXT_CREATION_DEFAULTS;
+  let textCreationProperties: TextCreationProperties =
+    DEFAULT_TEXT_CREATION_PROPERTIES;
   const getCreationProperties = vi.fn(
     <Type extends NodeType>(type: Type): CreationPropertiesFor<Type> =>
       (type === 'text'
-        ? textCreationDefaults
+        ? textCreationProperties
         : null) as CreationPropertiesFor<Type>,
   );
 
@@ -121,7 +122,7 @@ function makeHarness(options: HarnessOptions = {}) {
     keyboard,
     textEditing,
   };
-  const handler = new CreationHandler();
+  const handler = new CreationHandler(options.nodeFactory);
   handler.init(ctx as never);
 
   return {
@@ -140,8 +141,8 @@ function makeHarness(options: HarnessOptions = {}) {
     setViewport: (next: typeof viewport) => {
       viewport = next;
     },
-    setTextCreationDefaults: (next: TextCreationDefaults) => {
-      textCreationDefaults = next;
+    setTextCreationProperties: (next: TextCreationProperties) => {
+      textCreationProperties = next;
     },
     seedText: () => {
       const node = {
@@ -234,6 +235,21 @@ describe('CreationHandler — ghost preview, real node on release (drag)', () =>
 
     expect(h.getCreationProperties).toHaveBeenCalledTimes(1);
     expect(h.getCreationProperties).toHaveBeenCalledWith('rect');
+  });
+
+  it('forwards sampled creation properties through the generic node factory for a non-Text tool', () => {
+    let forwardedProperties: CreationPropertiesFor<NodeType> | undefined;
+    const nodeFactory: typeof createNode = (type, init, options = {}) => {
+      forwardedProperties = options.creationProperties;
+      return createNode(type, init, options);
+    };
+    h = makeHarness({ nodeFactory });
+    h.setTool('shapes', 'rect');
+
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(60, 80), canvas);
+
+    expect(forwardedProperties).toBeNull();
   });
 
   it('keeps the graph empty during the draw — only a LocalScene ghost exists', () => {
@@ -500,7 +516,7 @@ describe('CreationHandler — text tool', () => {
     expect(created?.components.text?.autoResize).toBe('fixed');
     expect(h.enterEditing).toHaveBeenCalledWith(
       created?.id,
-      DEFAULT_TEXT_CREATION_DEFAULTS,
+      DEFAULT_TEXT_CREATION_PROPERTIES,
     );
   });
 
@@ -528,7 +544,7 @@ describe('CreationHandler — text tool', () => {
     });
     expect(h.enterEditing).toHaveBeenCalledWith(
       text.id,
-      DEFAULT_TEXT_CREATION_DEFAULTS,
+      DEFAULT_TEXT_CREATION_PROPERTIES,
     );
     expect(h.localScene.isEmpty()).toBe(true);
   });
@@ -537,7 +553,7 @@ describe('CreationHandler — text tool', () => {
     const h = makeHarness();
     h.setTool('text');
     const canvas = canvasWithRect();
-    const sampledDefaults: TextCreationDefaults = {
+    const sampledProperties: TextCreationProperties = {
       fontFamily: 'Roboto',
       fontWeight: 700,
       fontSize: 30,
@@ -546,12 +562,12 @@ describe('CreationHandler — text tool', () => {
       horizontalAlignment: 'right',
       verticalAlignment: 'bottom',
     };
-    h.setTextCreationDefaults(sampledDefaults);
+    h.setTextCreationProperties(sampledProperties);
 
     h.handler.onPointerDown(down(40, 40), canvas);
     expect(h.getCreationProperties).toHaveBeenCalledTimes(1);
     expect(h.getCreationProperties).toHaveBeenCalledWith('text');
-    h.setTextCreationDefaults(DEFAULT_TEXT_CREATION_DEFAULTS);
+    h.setTextCreationProperties(DEFAULT_TEXT_CREATION_PROPERTIES);
     await h.handler.onPointerUp(up(40, 40), canvas);
 
     // Never staged a ghost (no drag), but committed a discrete text node.
@@ -573,7 +589,7 @@ describe('CreationHandler — text tool', () => {
       content: [{ attrs: { textAlign: 'right' } }],
     });
     expect(h.getCreationProperties).toHaveBeenCalledTimes(1);
-    expect(h.enterEditing).toHaveBeenCalledWith(text.id, sampledDefaults);
+    expect(h.enterEditing).toHaveBeenCalledWith(text.id, sampledProperties);
   });
 
   it('ceils the baseline click seed so its integer box cannot clip the line', async () => {
@@ -597,16 +613,16 @@ describe('CreationHandler — text tool', () => {
     const h = makeHarness();
     h.setTool('text');
     const canvas = canvasWithRect();
-    const sampledDefaults: TextCreationDefaults = {
-      ...DEFAULT_TEXT_CREATION_DEFAULTS,
+    const sampledProperties: TextCreationProperties = {
+      ...DEFAULT_TEXT_CREATION_PROPERTIES,
       fontSize: 30,
       horizontalAlignment: 'right',
       verticalAlignment: 'bottom',
     };
-    h.setTextCreationDefaults(sampledDefaults);
+    h.setTextCreationProperties(sampledProperties);
 
     h.handler.onPointerDown(down(10, 10), canvas);
-    h.setTextCreationDefaults(DEFAULT_TEXT_CREATION_DEFAULTS);
+    h.setTextCreationProperties(DEFAULT_TEXT_CREATION_PROPERTIES);
     h.handler.onPointerMove(move(110, 60), canvas);
 
     const ghostId = [...h.localScene.ghostIds()][0]!;
@@ -622,7 +638,7 @@ describe('CreationHandler — text tool', () => {
     expect(text.components.text?.autoResize).toBe('fixed');
     expect(text.components.text?.verticalAlign).toBe('bottom');
     expect(h.getCreationProperties).toHaveBeenCalledTimes(1);
-    expect(h.enterEditing).toHaveBeenCalledWith(text.id, sampledDefaults);
+    expect(h.enterEditing).toHaveBeenCalledWith(text.id, sampledProperties);
   });
 
   it('settling an earlier click commit does not tear down a newer drag gesture', async () => {
@@ -678,7 +694,7 @@ describe('CreationHandler — text tool', () => {
     expect(h.enterEditing).toHaveBeenCalledTimes(1);
     expect(h.enterEditing).toHaveBeenCalledWith(
       newerNodeId,
-      DEFAULT_TEXT_CREATION_DEFAULTS,
+      DEFAULT_TEXT_CREATION_PROPERTIES,
     );
   });
 

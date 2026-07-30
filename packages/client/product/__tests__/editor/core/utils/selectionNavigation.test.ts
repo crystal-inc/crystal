@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { createNode } from '@repo/engine/nodes';
+import { createTestNode,
+  createStandaloneSceneGraph } from '@repo/engine/testing';
 import {
   currentScopeChildren,
   nextSibling,
@@ -10,11 +10,11 @@ import {
 
 function setup() {
   const graph = createStandaloneSceneGraph();
-  graph.addNode({ ...createNode('frame'), id: 'f1' });
-  graph.addNode({ ...createNode('rect'), id: 'a' }, 'f1');
-  graph.addNode({ ...createNode('rect'), id: 'b' }, 'f1');
-  graph.addNode({ ...createNode('rect'), id: 'c' }, 'f1');
-  graph.addNode({ ...createNode('rect'), id: 'root-r' });
+  graph.addNode({ ...createTestNode('frame'), id: 'f1' });
+  graph.addNode({ ...createTestNode('rect'), id: 'a' }, 'f1');
+  graph.addNode({ ...createTestNode('rect'), id: 'b' }, 'f1');
+  graph.addNode({ ...createTestNode('rect'), id: 'c' }, 'f1');
+  graph.addNode({ ...createTestNode('rect'), id: 'root-r' });
   return graph;
 }
 
@@ -65,8 +65,8 @@ describe('selectionNavigation', () => {
 
     it('returns empty when the node is alone in its parent', () => {
       const graph = createStandaloneSceneGraph();
-      graph.addNode({ ...createNode('frame'), id: 'f' });
-      graph.addNode({ ...createNode('rect'), id: 'only' }, 'f');
+      graph.addNode({ ...createTestNode('frame'), id: 'f' });
+      graph.addNode({ ...createTestNode('rect'), id: 'only' }, 'f');
       expect(nextSibling(graph, 'only')).toEqual([]);
       expect(prevSibling(graph, 'only')).toEqual([]);
     });

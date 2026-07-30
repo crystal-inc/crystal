@@ -3,7 +3,7 @@ import type {
   NodeType,
   TransformComponent,
 } from '../types';
-import type { TextCreationDefaults } from '../text/textCreationDefaults';
+import type { TextCreationProperties } from '../text/textCreationProperties';
 import type { CreationPropertyFieldDefinitions } from './types';
 
 export interface SessionStickyPropertyMemory<Value extends object> {
@@ -13,7 +13,7 @@ export interface SessionStickyPropertyMemory<Value extends object> {
 }
 
 export interface CreationPropertiesByNodeType {
-  text: TextCreationDefaults;
+  text: TextCreationProperties;
   frame: null;
   group: null;
   rect: null;
@@ -32,7 +32,7 @@ export type CreationPropertiesFor<Type extends NodeType> =
   CreationPropertiesByNodeType[Type];
 
 export interface CreationPropertyMemoryByNodeType {
-  text: SessionStickyPropertyMemory<TextCreationDefaults>;
+  text: SessionStickyPropertyMemory<TextCreationProperties>;
   frame: null;
   group: null;
   rect: null;
@@ -66,10 +66,30 @@ export interface NodeCreationContentByType {
   section: undefined;
 }
 
+export type NodeTypeWithoutCreationContent = {
+  [Type in NodeType]: NodeCreationContentByType[Type] extends undefined
+    ? Type
+    : never;
+}[NodeType];
+
+export type NodeTypeWithCreationContent = Exclude<
+  NodeType,
+  NodeTypeWithoutCreationContent
+>;
+
+export type NodeCreationContentDefinition<Type extends NodeType> =
+  | {
+      readonly kind: 'none';
+    }
+  | {
+      readonly kind: 'supported';
+      parse(value: unknown): NodeCreationContentByType[Type] | undefined;
+    };
+
 export interface NodeDefaultsContext<Type extends NodeType> {
   readonly transform: TransformComponent;
   readonly creationProperties: CreationPropertiesFor<Type>;
-  readonly content: NodeCreationContentByType[Type];
+  readonly content: NodeCreationContentByType[Type]| undefined;
 }
 
 export interface WrappingDefinition {
@@ -78,6 +98,7 @@ export interface WrappingDefinition {
 
 export interface NodeDefaultsDefinition<Type extends NodeType> {
   readonly name: string;
+  readonly creationContent: NodeCreationContentDefinition<Type>;
   createComponents(
     context: NodeDefaultsContext<Type>,
   ): Partial<Omit<NodeComponents, 'transform' | 'appearance'>>;

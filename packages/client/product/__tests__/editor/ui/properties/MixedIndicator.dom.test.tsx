@@ -23,8 +23,8 @@ describe('TransformInputs — Mixed indicator', () => {
     const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
     const page = doc.getPages()[0];
     attachSceneGraph(page.sceneGraph);
-    page.sceneGraph.addNode({ ...createNode('rect', { transform: { x: 10 } }), id: 'a' });
-    page.sceneGraph.addNode({ ...createNode('rect', { transform: { x: 50 } }), id: 'b' });
+    page.sceneGraph.addNode({ ...createNode('rect', { transform: { x: 10 , y: 0, width: 100, height: 100, rotation: 0 } }), id: 'a' });
+    page.sceneGraph.addNode({ ...createNode('rect', { transform: { x: 50 , y: 0, width: 100, height: 100, rotation: 0 } }), id: 'b' });
 
     render(
       <WorkspaceDocProvider value={doc}>
@@ -41,8 +41,8 @@ describe('TransformInputs — Mixed indicator', () => {
     const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
     const page = doc.getPages()[0];
     attachSceneGraph(page.sceneGraph);
-    page.sceneGraph.addNode({ ...createNode('rect', { transform: { x: 99 } }), id: 'a' });
-    page.sceneGraph.addNode({ ...createNode('rect', { transform: { x: 99 } }), id: 'b' });
+    page.sceneGraph.addNode({ ...createNode('rect', { transform: { x: 99 , y: 0, width: 100, height: 100, rotation: 0 } }), id: 'a' });
+    page.sceneGraph.addNode({ ...createNode('rect', { transform: { x: 99 , y: 0, width: 100, height: 100, rotation: 0 } }), id: 'b' });
 
     render(
       <WorkspaceDocProvider value={doc}>

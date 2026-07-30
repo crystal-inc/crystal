@@ -4,7 +4,7 @@ import type { OperationResult } from '@repo/workspace/operations';
 const mocks = vi.hoisted(() => ({
   applyMarkToYFragment: vi.fn(),
   applyParagraphAttrToYFragment: vi.fn(),
-  captureEditedTextCreationDefaults: vi.fn(),
+  captureEditedTextCreationProperties: vi.fn(),
   getCurrentDoc: vi.fn(() => ({})),
   graph: {
     getNode: vi.fn(() => ({
@@ -38,9 +38,13 @@ vi.mock('@/features/editor/core/workspace/workspaceActions', () => ({
   runWorkspaceAction: mocks.runWorkspaceAction,
 }));
 
-vi.mock('@/features/editor/core/text-creation-defaults/captureCurrentTextCreationDefaults', () => ({
-  captureEditedTextCreationDefaults: mocks.captureEditedTextCreationDefaults,
-}));
+vi.mock(
+  '@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties',
+  () => ({
+    captureEditedTextCreationProperties:
+      mocks.captureEditedTextCreationProperties,
+  }),
+);
 
 import { applyParagraphAttr } from '@/features/editor/core/operations/text/applyParagraphAttr';
 import { applyTextMark } from '@/features/editor/core/operations/text/applyTextMark';
@@ -70,40 +74,54 @@ const cases: ReadonlyArray<readonly [name: string, action: Action]> = [
   ['vertical alignment', () => applyTextVerticalAlign(['text'], 'middle')],
 ];
 
-describe('text creation defaults capture ordering', () => {
+describe('text creation properties capture ordering', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it.each(cases)('captures %s only after the workspace action resolves', async (_name, action) => {
-    let resolveCommit: (() => void) | undefined;
-    mocks.runWorkspaceAction.mockImplementation(
-      async (_doc: unknown, _label: string, run: (mutation: unknown) => OperationResult) => {
-        const result = run({});
-        await new Promise<void>((resolve) => {
-          resolveCommit = resolve;
-        });
-        return result;
-      },
-    );
+  it.each(cases)(
+    'captures %s only after the workspace action resolves',
+    async (_name, action) => {
+      let resolveCommit: (() => void) | undefined;
+      mocks.runWorkspaceAction.mockImplementation(
+        async (
+          _doc: unknown,
+          _label: string,
+          run: (mutation: unknown) => OperationResult,
+        ) => {
+          const result = run({});
+          await new Promise<void>((resolve) => {
+            resolveCommit = resolve;
+          });
+          return result;
+        },
+      );
 
-    const pending = action();
+      const pending = action();
 
-    expect(mocks.captureEditedTextCreationDefaults).not.toHaveBeenCalled();
-    resolveCommit?.();
-    await pending;
-    expect(mocks.captureEditedTextCreationDefaults).toHaveBeenCalledOnce();
-  });
+      expect(mocks.captureEditedTextCreationProperties).not.toHaveBeenCalled();
+      resolveCommit?.();
+      await pending;
+      expect(mocks.captureEditedTextCreationProperties).toHaveBeenCalledOnce();
+    },
+  );
 
-  it.each(cases)('does not capture %s when the workspace action rejects after its body', async (_name, action) => {
-    mocks.runWorkspaceAction.mockImplementation(
-      async (_doc: unknown, _label: string, run: (mutation: unknown) => OperationResult) => {
-        run({});
-        throw new Error('commit failed');
-      },
-    );
+  it.each(cases)(
+    'does not capture %s when the workspace action rejects after its body',
+    async (_name, action) => {
+      mocks.runWorkspaceAction.mockImplementation(
+        async (
+          _doc: unknown,
+          _label: string,
+          run: (mutation: unknown) => OperationResult,
+        ) => {
+          run({});
+          throw new Error('commit failed');
+        },
+      );
 
-    await expect(action()).rejects.toThrow('commit failed');
-    expect(mocks.captureEditedTextCreationDefaults).not.toHaveBeenCalled();
-  });
+      await expect(action()).rejects.toThrow('commit failed');
+      expect(mocks.captureEditedTextCreationProperties).not.toHaveBeenCalled();
+    },
+  );
 });
