@@ -11,6 +11,8 @@ import { WorkspaceAppShell } from '@/features/workspace-dashboard';
 import {
   APP_SHELL_STORAGE_KEYS,
   AppShell,
+  HISTORY_PANEL_DEFAULT_WIDTH,
+  NAVIGATION_PANEL_DEFAULT_WIDTH,
 } from '@/shared/app-shell';
 import { RouterProvider } from '@/navigation/RouterProvider';
 
@@ -60,6 +62,26 @@ function DashboardShell() {
 }
 
 describe('WorkspaceAppShell', () => {
+  it('starts both dashboard panels at their compact defaults', () => {
+    render(<DashboardShell />);
+
+    const left = screen.getByRole('complementary', {
+      name: 'Workspace navigation',
+    });
+    const right = screen.getByRole('complementary', { name: 'AI history' });
+
+    expect(
+      within(left)
+        .getByRole('separator', { name: 'Resize panel' })
+        .getAttribute('aria-valuenow'),
+    ).toBe(String(NAVIGATION_PANEL_DEFAULT_WIDTH));
+    expect(
+      within(right)
+        .getByRole('separator', { name: 'Resize panel' })
+        .getAttribute('aria-valuenow'),
+    ).toBe(String(HISTORY_PANEL_DEFAULT_WIDTH));
+  });
+
   it('composes the page and AI history inside one shared work surface', () => {
     const { container } = render(<DashboardShell />);
 

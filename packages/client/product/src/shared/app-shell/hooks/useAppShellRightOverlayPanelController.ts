@@ -3,9 +3,9 @@ import {
   type PanelPersistence,
 } from '@/shared/panel';
 import {
+  PROPERTIES_PANEL_DEFAULT_WIDTH,
   RIGHT_PANEL_OFFSET,
   RIGHT_PANEL_TOP,
-  RIGHT_PANEL_WIDTH,
 } from '../metrics';
 
 interface AppShellRightOverlayPanelControllerOptions {
@@ -17,7 +17,7 @@ export function useAppShellRightOverlayPanelController({
 }: AppShellRightOverlayPanelControllerOptions = {}) {
   return usePanelController({
     side: 'right',
-    defaultWidth: RIGHT_PANEL_WIDTH,
+    defaultWidth: PROPERTIES_PANEL_DEFAULT_WIDTH,
     minWidth: 200,
     maxWidth: 600,
     offset: RIGHT_PANEL_OFFSET,

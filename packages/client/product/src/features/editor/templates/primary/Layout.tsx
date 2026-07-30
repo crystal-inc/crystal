@@ -1,8 +1,11 @@
+import { useState, type CSSProperties } from 'react';
 import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import { Editor } from '@/features/editor/ui/editor';
 import { Panel } from '@/shared/panel';
 import {
   AppShell,
+  CANVAS_SIDEBAR_DEFAULT_WIDTH,
+  NAVIGATION_PANEL_DEFAULT_WIDTH,
   WORK_SURFACE_GUTTER,
   useAppShellLeftPanelController,
   useAppShellRightOverlayPanelController,
@@ -119,6 +122,7 @@ function PrimaryEditorBody() {
   // currently composed. Collapse and resize state therefore survive the
   // editor's selection-driven panel gates.
   const sidebarPanel = useAppShellLeftPanelController({
+    defaultWidth: CANVAS_SIDEBAR_DEFAULT_WIDTH,
     persistence: editorPanelPersistence({
       widthKey: EDITOR_STORAGE_KEYS.sidebarWidth,
       collapsedKey: EDITOR_STORAGE_KEYS.sidebarCollapsed,
@@ -130,8 +134,19 @@ function PrimaryEditorBody() {
       collapsedKey: EDITOR_STORAGE_KEYS.inspectorCollapsed,
     }),
   });
+  const [sidebarEntering, setSidebarEntering] = useState(
+    () => !sidebarPanel.state.collapsed,
+  );
   const sidebarCollapsed = sidebarPanel.state.collapsed;
   const inspectorComposed = !sidebarCollapsed || inspectorVisible;
+  const sidebarEntryStyle = sidebarEntering
+    ? ({
+        '--app-shell-panel-entry-width': `${Math.min(
+          NAVIGATION_PANEL_DEFAULT_WIDTH,
+          sidebarPanel.state.width,
+        )}px`,
+      } as CSSProperties)
+    : undefined;
 
   return (
     <Editor.Provider>
@@ -174,7 +189,17 @@ function PrimaryEditorBody() {
                   >
                     <Panel.Docked
                       as='div'
-                      className='app-shell-titlebar-inset'
+                      className={
+                        sidebarEntering
+                          ? 'app-shell-titlebar-inset app-shell-panel-enter'
+                          : 'app-shell-titlebar-inset'
+                      }
+                      style={sidebarEntryStyle}
+                      onAnimationEnd={(event) => {
+                        if (event.target === event.currentTarget) {
+                          setSidebarEntering(false);
+                        }
+                      }}
                     >
                       <TitlebarDragRegion />
                       <Sidebar />
