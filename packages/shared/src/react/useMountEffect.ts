@@ -25,8 +25,13 @@ import { useEffect } from 'react';
  * parent so the component fully remounts — it's almost always cleaner than
  * adding the prop to a dependency array.
  */
-// eslint-disable-next-line react-hooks/exhaustive-deps
 export function useMountEffect(effect: () => void | (() => void)): void {
-  // eslint-disable-next-line no-restricted-syntax
+  // The one deliberate raw `useEffect` in the repo: this function IS the
+  // sanctioned escape hatch, so the empty dep array is the whole point.
+  // Consumers that ban `useEffect` (apps/web's `no-restricted-syntax` rule) call
+  // this instead. No eslint-disable directive here — @repo/shared lints with the
+  // pure-TS `base` config, which enables neither that ban nor
+  // react-hooks/exhaustive-deps, so a directive would be a dead comment
+  // masquerading as enforcement (see eslint.config.js).
   useEffect(effect, []);
 }

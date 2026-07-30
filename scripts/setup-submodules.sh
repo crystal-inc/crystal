@@ -44,10 +44,29 @@ done
 # Applied as a per-command env prefix, deliberately: a human running this script
 # directly SHOULD still get the passphrase / host-key prompt, and nothing else in
 # this script (or in the caller's shell) has its environment changed.
+#
+# The base command is the developer's OWN ssh invocation with the batch flags
+# appended, and it has TWO sources that must both be honoured. Setting
+# GIT_SSH_COMMAND overrides git's `core.sshCommand` config, so seeding the base
+# from the env var alone would DISCARD a custom identity/config that a developer
+# set through `git config core.sshCommand …` — the guarded reconcile would then
+# authenticate as nobody, fail, and print "this checkout is incomplete" on every
+# checkout, looking like a bug in this tooling. Precedence below mirrors git's:
+# env var wins over config, config wins over bare `ssh`.
+resolve_ssh_command() {
+  if [ -n "${GIT_SSH_COMMAND:-}" ]; then
+    printf '%s' "$GIT_SSH_COMMAND"
+    return 0
+  fi
+  local configured
+  configured="$(git config --get core.sshCommand 2>/dev/null || true)"
+  printf '%s' "${configured:-ssh}"
+}
+
 submodule_update() {
   if [ "$NON_INTERACTIVE" = "1" ]; then
     GIT_TERMINAL_PROMPT=0 \
-      GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh} -oBatchMode=yes -oConnectTimeout=10" \
+      GIT_SSH_COMMAND="$(resolve_ssh_command) -oBatchMode=yes -oConnectTimeout=10" \
       git submodule update "$@"
   else
     git submodule update "$@"

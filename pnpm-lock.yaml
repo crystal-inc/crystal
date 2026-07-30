@@ -1104,6 +1104,9 @@ importers:
 
   packages/shared:
     devDependencies:
+      '@repo/eslint-config':
+        specifier: workspace:*
+        version: link:../tooling/eslint-config
       '@repo/typescript-config':
         specifier: workspace:*
         version: link:../tooling/typescript-config
@@ -1116,6 +1119,9 @@ importers:
       '@types/react':
         specifier: catalog:react-19
         version: 19.2.14
+      eslint:
+        specifier: catalog:eslint-9
+        version: 9.39.4(jiti@2.6.1)
       fast-check:
         specifier: catalog:testing
         version: 4.7.0
