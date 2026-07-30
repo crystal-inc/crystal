@@ -341,6 +341,15 @@ export interface ComponentConfig {
   /** Custom validator for canAcceptChild rules this component imposes.
    *  Return true to block insertion. */
   validate: ValidatorFn | null;
+  /** If non-null, only nodes of these types may CARRY this component. The
+   *  component-anchored twin of `ParentingConfig.allowedParentTypes`: it
+   *  answers "does a node of type T support this component at all?", which is
+   *  otherwise only implied by `getNodeDefaults(type)` and therefore
+   *  unavailable to any caller validating a component bag it did not build.
+   *  `null` = every type may carry it (transform / appearance / effects /
+   *  export / variable bindings).
+   *  Read via `canNodeTypeCarryComponent(type, key)`. */
+  allowedNodeTypes: NodeType[] | null;
   /** When this component is on a node, force the effective `hoverBehavior` to
    *  the given value regardless of the node-type config. Used to make
    *  variants (`component`) and instances (`instance`) behave as leaves for

@@ -1590,3 +1590,155 @@ describe('RenderCoreCanvasEngine', () => {
     });
   });
 });
+
+/**
+ * PER-FRAME PUSH DEDUPLICATION.
+ *
+ * On the WASM host every push below is a direct function call, so re-pushing an
+ * unchanged value costs ~nothing and the redundancy was invisible. On the NATIVE
+ * (Tauri) host each one is a serialized IPC round-trip, so a frame that pushes an
+ * unchanged camera / background / chrome — or an empty delta — spends a
+ * round-trip to tell Rust nothing, and the queue those round-trips share is what
+ * the pan camera waits behind.
+ *
+ * The engine is the right place to fix this: the host can only coalesce pushes
+ * that are still queued, whereas a push that never happens costs nothing on
+ * either backend.
+ */
+describe('per-frame push deduplication', () => {
+  /** Init an engine with the viewport system wired, drained past its bulk frame. */
+  function mounted() {
+    const { core, calls } = recordingCore();
+    const graph = seedGraph();
+    const sp = makeStateProvider(graph);
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.systems.register(new ViewportManager(engine.viewportSink));
+    engine.systems.register(new SpatialIndexSystem());
+    engine.init(document.createElement('div'), sp.provider, makePresence());
+    flushFrames(1); // bulk seed frame
+    calls.length = 0;
+    return { engine, calls, graph, sp };
+  }
+
+  it('pushes set_viewport ONCE for a frame whose camera moved', () => {
+    const { engine, calls, sp } = mounted();
+
+    sp.provider.setViewport({ x: -150, y: 75, scale: 2 });
+    engine.markDirty();
+    flushFrames(1);
+
+    // Two push sites run in the same frame — `ViewportManager.update` inside
+    // `systems.update`, then the explicit `pushViewport` that covers a drain
+    // frame where systems did NOT run. They must not BOTH reach the core.
+    expect(calls.filter((c) => c.kind === 'setViewport')).toEqual([
+      { kind: 'setViewport', x: -75, y: 37.5, scale: 2 },
+    ]);
+
+    engine.destroy();
+  });
+
+  it('does not push set_viewport at all when the camera did not move', () => {
+    const { engine, calls } = mounted();
+
+    engine.markDirty();
+    flushFrames(1);
+
+    expect(calls.filter((c) => c.kind === 'setViewport')).toEqual([]);
+
+    engine.destroy();
+  });
+
+  it('does not re-push an unchanged background', () => {
+    const { engine, calls } = mounted();
+
+    engine.markDirty();
+    flushFrames(1);
+
+    expect(calls.filter((c) => c.kind === 'setBackground')).toEqual([]);
+
+    engine.destroy();
+  });
+
+  it('does not re-push identical chrome', () => {
+    const { engine, calls } = mounted();
+
+    engine.markDirty();
+    flushFrames(1);
+
+    expect(calls.filter((c) => c.kind === 'setChrome')).toEqual([]);
+
+    engine.destroy();
+  });
+
+  it('skips an EMPTY incremental delta (nothing in the scene changed)', () => {
+    const { engine, calls } = mounted();
+
+    engine.markDirty();
+    flushFrames(1);
+
+    // A header-only buffer carries zero records and no flags — applying it is a
+    // no-op, so the round-trip is pure waste.
+    expect(calls.filter((c) => c.kind === 'applyDeltas')).toEqual([]);
+
+    engine.destroy();
+  });
+
+  it('still pushes a NON-empty incremental delta after an edit', () => {
+    const { engine, calls, graph } = mounted();
+
+    graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 999 });
+    engine.markDirty();
+    flushFrames(1);
+
+    const applies = calls.filter((c) => c.kind === 'applyDeltas');
+    expect(applies).toHaveLength(1);
+    expect(applies[0]).toMatchObject({ kind: 'applyDeltas', bulk: false });
+
+    engine.destroy();
+  });
+
+  it('re-pushes everything after a context restore (the core pools are empty)', () => {
+    const { engine, calls } = mounted();
+
+    engine.reapplyAfterRestore();
+    flushFrames(1);
+
+    // A restore drops the Rust RenderState, so the dedup memory must be cleared
+    // too — otherwise the re-seeded core keeps a default camera/background and
+    // the canvas comes back blank or mis-framed.
+    const kinds = calls.map((c) => c.kind);
+    expect(kinds).toContain('applyDeltas');
+    expect(kinds).toContain('setViewport');
+    expect(kinds).toContain('setChrome');
+    expect(kinds).toContain('setBackground');
+
+    engine.destroy();
+  });
+});
+
+describe('per-frame push deduplication — the change still gets through', () => {
+  it('re-pushes chrome when the chrome content actually changed', () => {
+    const { core, calls } = recordingCore();
+    const graph = seedGraph();
+    const sp = makeStateProvider(graph);
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.systems.register(new ViewportManager(engine.viewportSink));
+    engine.systems.register(new SpatialIndexSystem());
+    engine.init(document.createElement('div'), sp.provider, makePresence());
+    flushFrames(1);
+    calls.length = 0;
+
+    // Move the FRAME: its container label rides the world transform, so the
+    // encoded chrome differs from the frame before. The dedup must compare
+    // CONTENT — a cheaper identity check (same reference, same length) would
+    // silently freeze chrome on screen at its first-frame state.
+    const frameId = graph.getRootIds()[1]!;
+    graph.updateComponent(frameId, 'transform', { x: 640 });
+    engine.markDirty();
+    flushFrames(1);
+
+    expect(calls.filter((c) => c.kind === 'setChrome')).toHaveLength(1);
+
+    engine.destroy();
+  });
+});

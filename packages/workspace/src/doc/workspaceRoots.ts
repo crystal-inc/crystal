@@ -3,7 +3,7 @@
  * its `meta` root and the helpers that BIND / INSPECT those roots.
  *
  * A `WorkspaceDoc`'s Y.Doc holds a fixed set of root maps (meta, pages, sets,
- * modes, collections, activeModes, setStatuses, editingSessions, images,
+ * modes, collections, activeModes, setStatuses, editingSessions, images, fonts,
  * pluginData). This module is the single source of truth for their names, packs
  * them into a typed `WorkspaceRoots` bundle (`bindWorkspaceRoots`), and gates a
  * hydrated document's roots for schema compatibility (`inspectHydratedRootTypes`).
@@ -21,6 +21,7 @@ export const ACTIVE_MODES = 'activeModes';
 export const SET_STATUSES = 'setStatuses';
 export const EDITING_SESSIONS = 'editingSessions';
 export const IMAGES = 'images';
+export const FONTS = 'fonts';
 export const PLUGIN_DATA = 'pluginData';
 
 export const META_WORKSPACE_ID = 'workspaceId';
@@ -40,6 +41,7 @@ export const KNOWN_ROOTS = new Set([
   SET_STATUSES,
   EDITING_SESSIONS,
   IMAGES,
+  FONTS,
   PLUGIN_DATA,
 ]);
 
@@ -53,6 +55,7 @@ export interface WorkspaceRoots {
   readonly setStatuses: Y.Map<string>;
   readonly editingSessions: Y.Map<string | null>;
   readonly images: Y.Map<Uint8Array>;
+  readonly fonts: Y.Map<Uint8Array>;
   readonly pluginData: Y.Map<unknown>;
 }
 
@@ -89,6 +92,7 @@ export function bindWorkspaceRoots(doc: Y.Doc): WorkspaceRoots {
     setStatuses: bindRootMap<string>(doc, SET_STATUSES),
     editingSessions: bindRootMap<string | null>(doc, EDITING_SESSIONS),
     images: bindRootMap<Uint8Array>(doc, IMAGES),
+    fonts: bindRootMap<Uint8Array>(doc, FONTS),
     pluginData: bindRootMap<unknown>(doc, PLUGIN_DATA),
   };
 }
