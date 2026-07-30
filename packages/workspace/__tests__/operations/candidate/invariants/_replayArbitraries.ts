@@ -59,18 +59,12 @@ export interface ReplayOutcome {
   readonly rootIds: readonly string[];
 }
 
-/** Apply a batch to a fresh isolated workspace and return the resulting snapshot hash. */
-export async function replayOnce(
-  operations: readonly CandidateOperation[],
-): Promise<string> {
-  return (await replayOnceDetailed(operations)).hash;
-}
-
 /**
- * The same replay, but keeping the ids the snapshot carried. Determinism
- * failures are almost always an id or an ordering difference, and a bare hash
- * cannot say which — so the diagnostic detail is produced by the SAME code path
- * the assertion runs on rather than by a separate debug helper.
+ * Apply a batch to a fresh isolated workspace and return the resulting snapshot
+ * hash along with the ids it was computed over. Determinism failures are almost
+ * always an id or an ordering difference and a bare hash cannot say which, so
+ * the diagnostic detail is produced by the SAME code path the assertion runs on
+ * rather than by a separate debug helper.
  */
 export async function replayOnceDetailed(
   operations: readonly CandidateOperation[],
