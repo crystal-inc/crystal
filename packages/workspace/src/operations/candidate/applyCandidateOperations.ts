@@ -5,7 +5,6 @@ import {
   buildTextDocFragment,
   canAcceptChild,
   canNodeTypeCarryComponent,
-  createNode,
   textFragmentToPmJson,
   type BaseNode,
   type NodeComponents,
