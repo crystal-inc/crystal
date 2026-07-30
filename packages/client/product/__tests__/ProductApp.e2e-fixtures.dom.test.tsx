@@ -40,9 +40,7 @@ describe('ProductApp E2E fixture composition', () => {
     );
 
     expect(
-      await screen.findByRole('heading', {
-        name: 'What can I help you with?',
-      }),
+      await screen.findByRole('region', { name: 'Start a chat' }),
     ).toBeTruthy();
     expect(
       await screen.findByRole('button', {
