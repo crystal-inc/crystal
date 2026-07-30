@@ -54,6 +54,55 @@ export function getDefaultVariableValue(type: VariableType): AnyVariableValue {
   }
 }
 
+// --- The runtime projection of the type unions ---
+
+/**
+ * Every `VariableType`, keyed by the union itself so the runtime set cannot
+ * drift from the type in either direction. Consumers that must enumerate the
+ * closed list — the native-scene snapshot codec's variable validator above all
+ * — read this instead of re-listing the members, which is how a newly added
+ * type used to become a variable the codec silently rejected.
+ */
+const VARIABLE_TYPE_MEMBERS: Record<VariableType, true> = {
+  color: true,
+  number: true,
+  boolean: true,
+  string: true,
+  dimension: true,
+  opacity: true,
+  sizing: true,
+  spacing: true,
+  borderRadius: true,
+  borderWidth: true,
+  fontSize: true,
+  lineHeight: true,
+  letterSpacing: true,
+  paragraphSpacing: true,
+  paragraphIndent: true,
+  fontFamily: true,
+  fontWeight: true,
+  textCase: true,
+  textDecoration: true,
+  asset: true,
+  other: true,
+  typography: true,
+  boxShadow: true,
+  border: true,
+};
+
+/** Every variable type, atomic and composite. */
+export const VARIABLE_TYPES: ReadonlySet<VariableType> = new Set(
+  Object.keys(VARIABLE_TYPE_MEMBERS) as VariableType[],
+);
+
+/**
+ * Narrow an untrusted value to a `VariableType`. The entry point for decoders
+ * reading a type off the wire — they get the narrowing instead of casting.
+ */
+export function isVariableType(value: unknown): value is VariableType {
+  return typeof value === 'string' && VARIABLE_TYPES.has(value as VariableType);
+}
+
 // --- Composite type detection ---
 
 /** Set of composite variable types. */

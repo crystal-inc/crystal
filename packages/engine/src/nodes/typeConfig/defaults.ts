@@ -57,6 +57,7 @@ export const DEFAULT_COMPONENT_CONFIG: ComponentConfig = {
   autoFitPadding: 0,
   acceptsChildren: 'any',
   validate: null,
+  allowedNodeTypes: null,
   hoverBehaviorOverride: null,
   suppressesHoverOverride: false,
 };

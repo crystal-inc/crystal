@@ -4,4 +4,4 @@ cd "$(git rev-parse --show-toplevel)"
 . .githooks/_lib.sh
 
 ensure_links
-submodule_pointer_changed ORIG_HEAD HEAD && reconcile_submodule || true
+reconcile_changed_submodules ORIG_HEAD HEAD
