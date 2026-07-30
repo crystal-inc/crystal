@@ -64,7 +64,7 @@ async function _createComponent(
     // snapshot/resize assume frame bounds, and a group is box-less (auto-fit, no
     // explicit box). So a single group is converted to a frame in place FIRST
     // (convertNodeType preserves every component, incl. `children.clipContent:false`,
-    // so the resulting component doesn't clip). `getNodeDefaults('group')` gives a
+    // so the resulting component doesn't clip). The Group defaults definition gives a
     // group `children.clipContent:false`; a frame keeps whatever it's converted from.
     //
     // The conversion is a precondition, not a best-effort: if the container's
