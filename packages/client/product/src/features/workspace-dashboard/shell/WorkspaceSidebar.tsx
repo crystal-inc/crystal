@@ -52,16 +52,16 @@ const TEAM_NAVIGATION_ITEMS: readonly NavigationItem[] = [
   },
 ];
 
-interface DisabledNavigationItem {
+interface PlaceholderNavigationItem {
   label: string;
   icon: IconComponent;
 }
 
-const PERSONAL_DISABLED_ITEMS: readonly DisabledNavigationItem[] = [
+const PERSONAL_PLACEHOLDER_ITEMS: readonly PlaceholderNavigationItem[] = [
   { label: 'Plugins', icon: Puzzle },
 ];
 
-const TEAM_DISABLED_ITEMS: readonly DisabledNavigationItem[] = [
+const TEAM_PLACEHOLDER_ITEMS: readonly PlaceholderNavigationItem[] = [
   { label: 'Sources', icon: Braces },
 ];
 
@@ -120,8 +120,8 @@ export function WorkspaceSidebar() {
             onClick={navigateTo(item.route)}
           />
         ))}
-        {PERSONAL_DISABLED_ITEMS.map((item) => (
-          <DisabledNavigationLink key={item.label} item={item} />
+        {PERSONAL_PLACEHOLDER_ITEMS.map((item) => (
+          <PlaceholderNavigationButton key={item.label} item={item} />
         ))}
       </AppShell.Menu.Nav>
 
@@ -180,8 +180,8 @@ export function WorkspaceSidebar() {
             onClick={navigateTo(item.route)}
           />
         ))}
-        {TEAM_DISABLED_ITEMS.map((item) => (
-          <DisabledNavigationLink key={item.label} item={item} />
+        {TEAM_PLACEHOLDER_ITEMS.map((item) => (
+          <PlaceholderNavigationButton key={item.label} item={item} />
         ))}
       </AppShell.Menu.Nav>
     </div>
@@ -213,17 +213,17 @@ function NavigationLink({
   );
 }
 
-function DisabledNavigationLink({
+function PlaceholderNavigationButton({
   item,
 }: {
-  item: DisabledNavigationItem;
+  item: PlaceholderNavigationItem;
 }) {
   const Icon = item.icon;
 
   return (
-    <AppShell.Menu.Disabled>
+    <AppShell.Menu.Button>
       <Icon aria-hidden='true' strokeWidth={1.5} />
       <span>{item.label}</span>
-    </AppShell.Menu.Disabled>
+    </AppShell.Menu.Button>
   );
 }
