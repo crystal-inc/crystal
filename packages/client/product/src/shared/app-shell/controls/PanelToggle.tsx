@@ -6,7 +6,7 @@ import { CONTROL_HEIGHT } from '../metrics';
 
 interface PanelToggleProps extends Omit<
   ButtonHTMLAttributes<HTMLButtonElement>,
-  'children' | 'onClick'
+  'children' | 'onClick' | 'className' | 'style'
 > {
   side: 'left' | 'right';
   collapsedLabel?: string;
@@ -17,8 +17,6 @@ export function PanelToggle({
   side,
   collapsedLabel,
   expandedLabel,
-  className,
-  style,
   ...props
 }: PanelToggleProps) {
   const { state, actions } = useAppShellContext();
@@ -35,9 +33,11 @@ export function PanelToggle({
       aria-label={label}
       className={cn(
         'flex shrink-0 items-center justify-center rounded-xl text-foreground-secondary transition-[color,background-color,transform] hover:text-foreground active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:ring-offset-2',
-        className,
+        collapsed
+          ? 'bg-app-control hover:bg-app-control-hover'
+          : 'bg-app-surface hover:bg-app-surface [box-shadow:var(--app-surface-shadow)]',
       )}
-      style={{ width: CONTROL_HEIGHT, height: CONTROL_HEIGHT, ...style }}
+      style={{ width: CONTROL_HEIGHT, height: CONTROL_HEIGHT }}
       onClick={side === 'left' ? actions.toggleLeft : actions.toggleRight}
     >
       {side === 'left' ? (

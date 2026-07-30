@@ -683,6 +683,18 @@ describe('dashboard dependency graph helpers', () => {
 });
 
 describe('workspace dashboard feature-slice architecture', () => {
+  it('keeps static AI history independent from the workspace catalog', () => {
+    const aiHistoryDirectory = join(DASHBOARD_SRC, 'ai-history');
+    const catalogImports = typeScriptSources(aiHistoryDirectory).flatMap(
+      (sourceFile) =>
+        importSpecifiers(readFileSync(sourceFile, 'utf8'), sourceFile).filter(
+          (specifier) => specifier === '@/features/workspace-catalog',
+        ),
+    );
+
+    expect(catalogImports).toEqual([]);
+  });
+
   it('contains exactly the approved source and test feature directories', () => {
     assertAllowedDirectories(
       directDirectories(DASHBOARD_SRC),

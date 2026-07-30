@@ -77,4 +77,35 @@ describe('right panel surface ownership', () => {
     expect(panelIndex).not.toContain(joined('Panel', 'Stack'));
     expect(panelController).not.toContain(joined('own', 'Glass'));
   });
+
+  it('keeps right-panel toggle visuals inside the shared control', () => {
+    const panelToggle = source(
+      'shared',
+      'app-shell',
+      'controls',
+      'PanelToggle.tsx',
+    );
+    const editorLayout = source(
+      'features',
+      'editor',
+      'templates',
+      'primary',
+      'Layout.tsx',
+    );
+    const dashboardShell = source(
+      'features',
+      'workspace-dashboard',
+      'shell',
+      'WorkspaceAppShell.tsx',
+    );
+    const panelToggleUsage = (featureSource: string) =>
+      featureSource.match(/<AppShell\.PanelToggle[\s\S]*?\/>/)?.[0] ?? '';
+
+    expect(panelToggle).toContain("'className' | 'style'");
+    for (const featureSource of [editorLayout, dashboardShell]) {
+      const usage = panelToggleUsage(featureSource);
+      expect(usage).not.toContain('className=');
+      expect(usage).not.toContain('style=');
+    }
+  });
 });

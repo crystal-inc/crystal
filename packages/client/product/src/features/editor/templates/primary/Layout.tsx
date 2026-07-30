@@ -215,16 +215,6 @@ function PrimaryEditorBody() {
                     side='right'
                     collapsedLabel='Show inspector'
                     expandedLabel='Hide inspector'
-                    className={
-                      inspectorPanel.state.collapsed
-                        ? 'bg-app-control hover:bg-app-control-hover'
-                        : 'bg-app-surface hover:bg-app-surface'
-                    }
-                    style={{
-                      boxShadow: inspectorPanel.state.collapsed
-                        ? undefined
-                        : 'var(--app-surface-shadow)',
-                    }}
                   />
                 </AppShell.RightPanel.Controls>
               </>
