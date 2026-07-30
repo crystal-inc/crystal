@@ -337,11 +337,15 @@ export class RenderCoreCanvasEngine {
 
     this.dpr = window.devicePixelRatio || 1;
 
-    // Keep the GL backing store in step with the container AND the display
-    // density, then repaint synchronously this iteration (resizing clears the
-    // backing store; the viewport push next frame re-syncs screen size).
-    // Re-reads the device pixel ratio on every application (A#4).
-    const applyDensity = (): void => {
+    // The DOM canvas can already have the expected dimensions before init while
+    // the injected native surface still has its full-window bootstrap size.
+    // Track the size synchronized with render-core independently so the first
+    // application always reaches the host, then subsequent unchanged observer
+    // notifications stay idempotent.
+    let surfaceWidth: number | null = null;
+    let surfaceHeight: number | null = null;
+
+    const syncSurfaceSize = (): void => {
       if (!this.canvas || this.destroyed) return;
       this.dpr = window.devicePixelRatio || 1;
       const w = Math.round(container.clientWidth * this.dpr);
@@ -349,18 +353,30 @@ export class RenderCoreCanvasEngine {
       if (this.canvas.width !== w || this.canvas.height !== h) {
         this.canvas.width = w;
         this.canvas.height = h;
-        // The backing store (the GL default framebuffer) just resized + cleared.
-        // Re-wrap Skia's on-screen surface to the new size so the core stops
-        // drawing into the stale init-time region (content tracks the canvas).
-        // Caches survive — the next render recomposites onto the fresh surface.
-        this.core?.resizeSurface?.(w, h);
       }
+      if (surfaceWidth === w && surfaceHeight === h) return;
+      // Re-wrap Skia's on-screen surface even when the DOM canvas was already
+      // correctly sized. Native Metal starts at the whole-window size, whereas
+      // this container can occupy only part of that window.
+      core.resizeSurface?.(w, h);
+      surfaceWidth = w;
+      surfaceHeight = h;
+    };
+
+    // Keep the backing store in step with the container AND display density,
+    // then repaint synchronously this iteration. Re-read dpr on every
+    // application (A#4).
+    const applyDensity = (): void => {
+      syncSurfaceSize();
       // A resize changes the screen size the poll reads — signal it (7f.2).
       this.stateDirtySignaled = true;
       this.scheduler.invalidate();
       this.renderFrame();
       this.wake();
     };
+    // Initial host synchronization is required independently of whether the DOM
+    // canvas attributes already equal the container's physical dimensions.
+    syncSurfaceSize();
     // The watcher fires `applyDensity` on a CSS-size change (ResizeObserver) AND
     // on a device-pixel-ratio change (a re-armed resolution media query — a
     // monitor move / browser zoom that ResizeObserver misses when the CSS size

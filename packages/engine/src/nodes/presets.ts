@@ -1,3 +1,6 @@
+import type { LetterSpacingValue, LineHeightValue } from './text/schema';
+import { DEFAULT_TEXT_CREATION_PROPERTIES } from './text/textCreationProperties';
+
 export interface FramePreset {
   name: string;
   width: number;
@@ -37,8 +40,8 @@ export interface TextPreset {
     fontFamily: string;
     fontWeight: number;
     color: string;
-    lineHeight: number | 'auto';
-    letterSpacing: number;
+    lineHeight: LineHeightValue;
+    letterSpacing: LetterSpacingValue;
     textDecoration: 'none' | 'underline' | 'strike' | 'underline-strike';
     textCase: 'none' | 'upper' | 'lower' | 'title' | 'small-caps';
   };
@@ -50,21 +53,25 @@ const BODY_PRESET: TextPreset = {
   icon: 'text',
   container: {
     autoResize: 'auto-both',
-    verticalAlign: 'top',
+    verticalAlign: DEFAULT_TEXT_CREATION_PROPERTIES.verticalAlignment,
     textTruncation: 'none',
     maxLines: null,
     leadingTrim: 'none',
     hangingPunctuation: false,
     hangingList: false,
   },
-  paragraph: { textAlign: 'left', paragraphSpacing: 0, paragraphIndent: 0 },
+  paragraph: {
+    textAlign: DEFAULT_TEXT_CREATION_PROPERTIES.horizontalAlignment,
+    paragraphSpacing: 0,
+    paragraphIndent: 0,
+  },
   runs: {
-    fontSize: 16,
-    fontFamily: 'Inter',
-    fontWeight: 400,
+    fontSize: DEFAULT_TEXT_CREATION_PROPERTIES.fontSize,
+    fontFamily: DEFAULT_TEXT_CREATION_PROPERTIES.fontFamily,
+    fontWeight: DEFAULT_TEXT_CREATION_PROPERTIES.fontWeight,
     color: '#000000',
-    lineHeight: 'auto',
-    letterSpacing: 0,
+    lineHeight: DEFAULT_TEXT_CREATION_PROPERTIES.lineHeight,
+    letterSpacing: DEFAULT_TEXT_CREATION_PROPERTIES.letterSpacing,
     textDecoration: 'none',
     textCase: 'none',
   },
@@ -83,22 +90,9 @@ export const TEXT_PRESETS: readonly TextPreset[] = [BODY_PRESET];
  * proves the preset exists; no `find` + `throw` machinery against a
  * self-inflicted wound (someone deleting the entry from the array).
  *
- * TODO(last-used-text-style): "create-new-text inherits the
- * last edited text's style" — capture a `TextPreset` snapshot whenever
- * the user exits text editing (the product editing store
- * `exitEditing`) and stash it in a session store. The text-tool creation
- * path (`renderer/.../CreationHandler` → `createNode('text')`) then reads
- * `session.lastUsedTextPreset ?? DEFAULT_TEXT_PRESET` so the next new
- * text node inherits the last user-touched typography. Requirements:
- *   1) `createNode('text', { preset?: TextPreset })` accepts an override
- *      (currently the factory hardcodes `DEFAULT_TEXT_PRESET` — see
- *      `nodes/defaults.ts:80`).
- *   2) A snapshot helper reads `node.components.text` + first-paragraph
- *      attrs + first-run marks → `TextPreset`.
- *   3) Session store (web-only — per-tab, not in WorkspaceDoc) tracks
- *      `lastUsedTextPreset: TextPreset | null`.
- * Orthogonal to the TEXT_PRESETS array above — that's the named-styles
- * surface (picker grid); this TODO is the implicit-from-last-edit surface.
+ * New text may provide an explicit session-scoped `TextCreationProperties`
+ * snapshot through the factory. Named presets remain an independent surface:
+ * they supply all ordinary, non-sticky text properties.
  */
 export const DEFAULT_TEXT_PRESET: TextPreset = BODY_PRESET;
 export const DEFAULT_TEXT_PRESET_ID = BODY_PRESET.id;

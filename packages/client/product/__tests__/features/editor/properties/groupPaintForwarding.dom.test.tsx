@@ -39,20 +39,20 @@ async function setupGroupSelection(
     setup: (doc) => {
       const page = doc.getPages()[0]!;
       const group = createNode('group', {
-        transform: { x: 234, y: 0, width: 200, height: 200 },
+        transform: { x: 234, y: 0, width: 200, height: 200 , rotation: 0 },
       });
       group.id = 'group-1';
       page.sceneGraph.addNode(group);
 
       const rectA = createNode('rect', {
-        transform: { x: 10, y: 10, width: 50, height: 50 },
+        transform: { x: 10, y: 10, width: 50, height: 50 , rotation: 0 },
         fills: { fills: [childFills.a] },
       });
       rectA.id = 'rect-a';
       page.sceneGraph.addNode(rectA, group.id);
 
       const rectB = createNode('rect', {
-        transform: { x: 80, y: 80, width: 50, height: 50 },
+        transform: { x: 80, y: 80, width: 50, height: 50 , rotation: 0 },
         fills: { fills: [childFills.b] },
       });
       rectB.id = 'rect-b';

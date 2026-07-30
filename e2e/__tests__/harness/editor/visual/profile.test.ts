@@ -10,6 +10,10 @@ import {
   WEB_TARGET,
 } from "../../../../harness/core/runtime/target.ts";
 import {
+  MACOS_MAC2_PROFILE,
+  WEB_CHROMIUM_PROFILE,
+} from "../../../../harness/core/runtime/automationProfile.ts";
+import {
   applyVisualProfile,
   visualProfileFor,
 } from "../../../../harness/editor/visual/profile.ts";
@@ -87,7 +91,7 @@ test("iOS profile matches the configured iPad Pro 11-inch simulator", () => {
 test("applyVisualProfile pins window, viewport, dpr, and theme on the web target", async () => {
   const recording = installRecordingBrowser();
 
-  const profile = await applyVisualProfile(WEB_TARGET);
+  const profile = await applyVisualProfile(WEB_TARGET, WEB_CHROMIUM_PROFILE);
 
   // Returns the SAME reviewed profile object it pinned.
   assert.equal(profile, visualProfileFor(WEB_TARGET));
@@ -112,7 +116,7 @@ test("applyVisualProfile pins window, viewport, dpr, and theme on the web target
 test("applyVisualProfile is a documented no-op on the native macOS target", async () => {
   const recording = installRecordingBrowser();
 
-  const profile = await applyVisualProfile(MACOS_TARGET);
+  const profile = await applyVisualProfile(MACOS_TARGET, MACOS_MAC2_PROFILE);
 
   // The built native app owns its window + theme, so nothing is pinned at
   // runtime — but the reviewed profile is still returned.

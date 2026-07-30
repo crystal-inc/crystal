@@ -91,7 +91,9 @@ function write(label: string, intents: readonly NodeLiveEditIntent[], owner?: Li
     overrides.set(intent.id, previous ? { ...previous, ...intent.patch } : intent.patch);
   }
   if (overrides.size === 0) return;
-  void state.commit(label, (scene) => writeOverridesToGraph(scene, overrides));
+  void state.commit(label, (scene) =>
+    writeOverridesToGraph(scene, overrides),
+  );
 }
 
 async function commit(label?: string, owner?: LiveEditOwner): Promise<void> {

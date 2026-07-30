@@ -298,7 +298,7 @@ describe('resolveInstanceSwapTarget', () => {
     const g = createStandaloneSceneGraph();
     const ids = new Map<string, string>();
     for (const [key, defaultVariantId] of Object.entries(sets)) {
-      const set = createNode('frame', { componentSet: { defaultVariantId } });
+      const set = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 }, componentSet: { defaultVariantId } });
       g.addNode(set, null);
       ids.set(key, set.id);
     }

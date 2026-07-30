@@ -1,100 +1,49 @@
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolve } from "node:path";
 
+import { supportsAutomationCapability } from "../harness/core/runtime/adapters.ts";
+import {
+  automationProfileTargets,
+  type AutomationProfile,
+  type AutomationProfileId,
+} from "../harness/core/runtime/automationProfile.ts";
 import {
   supportsCapability,
   type E2ETarget,
   type HarnessCapability,
 } from "../harness/core/runtime/target.ts";
+import { E2E_SPECS_DIR, discoverSpecs } from "./specCatalog.ts";
+import {
+  buildPrimarySuitePatterns,
+  type WdioSuiteSpecs,
+} from "./suitePatterns.ts";
 
-/**
- * The e2e SUITE TAXONOMY — a single, explicit registry of which spec files each
- * runnable suite owns. Every suite membership decision is made HERE, from the
- * declared globs/files below; the WDIO configs and package scripts read this
- * registry rather than guessing spec names at runtime. The taxonomy unit test
- * (`__tests__/config/suites.test.ts`) proves the registry exactly covers the
- * filesystem — no orphan spec (every file belongs to a primary suite) and no
- * phantom entry (every declared glob/file resolves to a real file).
- *
- * ────────────────────────────────────────────────────────────────────────────
- * SUITE MODEL
- *
- *   PRIMARY suites   — own a directory of specs (`specs/<name>/**`). Exactly one
- *                      per product area: editor, app, renderer, performance,
- *                      macOS shell, future.
- *   COMPOSED suites  — curated selections over the primaries:
- *                        smoke      — a tiny, fast gate (one editor + one input
- *                                     spec) run on every change.
- *                        full       — every CURRENT-PRODUCT primary, EXCLUDING
- *                                     `future` (which is expected-red). Target
- *                                     eligibility is capability-driven.
- *                        quarantine — known-flaky specs, kept OUT of the gating
- *                                     smoke/full suites and only run explicitly.
- *
- * Because WDIO's `--suite` REPLACES the base `specs` glob (see @wdio/config
- * `ConfigParser.getSpecs`), a suite's files are discoverable purely from this
- * registry — the config keeps a cheap default `specs` (editor) and exposes
- * every other suite through `suites`.
- *
- * ────────────────────────────────────────────────────────────────────────────
- * COST-AWARE CADENCE (Step 4 — documented as data + comments, NOT in a README)
- *
- *   CHEAP / FREQUENT   — run on every change or in a tight local loop:
- *                          `smoke`, web `editor`.
- *   OPT-IN / EXPENSIVE — run deliberately (heavier, slower, or host-gated):
- *                          `renderer` (visual diffing), `performance`,
- *                          `macos-shell` (Mac2), `full`.
- *   EXPECTED-RED       — `future`: oracle specs for not-yet-built behavior; run
- *                          on purpose to watch for a feature landing, never in a
- *                          gating run.
- * ────────────────────────────────────────────────────────────────────────────
- */
-
-/** Repo-absolute path to the e2e package root (…/e2e). */
 const e2eRoot = fileURLToPath(new URL("..", import.meta.url));
+const CREATION_SPECS_DIR = "specs/editor/creation";
+const FRAME_CREATION_SPEC = "specs/editor/creation/create-frame.e2e.ts";
+const SPEC_GLOB_SUFFIX = "**/*.e2e.ts";
 
-/** Absolute path to the e2e `specs` directory. */
-export const E2E_SPECS_DIR = resolve(e2eRoot, "specs");
-
-/** Resolve an e2e-root-relative spec glob/file to an absolute WDIO pattern. */
-export function e2eSpec(relative: string): string {
-  return resolve(e2eRoot, relative);
+export function e2eSpec(relativePath: string): string {
+  return resolve(e2eRoot, relativePath);
 }
 
-export type PrimarySuiteName =
-  | "editor"
-  | "app"
-  | "renderer"
-  | "performance"
-  | "macos-shell"
-  | "future";
-
-export type ComposedSuiteName = "smoke" | "full" | "quarantine";
-
+export type PrimarySuiteName = "editor";
+export type ComposedSuiteName = "full" | "creation" | "smoke";
 export type SuiteName = PrimarySuiteName | ComposedSuiteName;
-
-/** Cadence hint used by the docs above; not enforced at runtime. */
 export type SuiteCost = "cheap" | "expensive";
 
 interface PrimarySuiteDef {
-  /** e2e-root-relative directory this suite owns (all its `*.e2e.ts` specs). */
   readonly dir: string;
-  /** Platforms on which this product area exists. Omitted means every platform. */
   readonly platforms?: readonly E2ETarget["os"][];
-  /** Semantic harness capabilities required by every spec in the suite. */
   readonly requires?: readonly HarnessCapability[];
-  /** Cadence hint — cheap suites run frequently, expensive ones are opt-in. */
   readonly cost: SuiteCost;
-  /** Oracle specs for unbuilt behavior — expected to fail today. */
   readonly expectedRed: boolean;
-  /** Whether specs may share one mounted editor worker by default. */
   readonly execution: "resettable" | "isolated";
 }
 
 /**
- * The primary suites. Membership is a directory prefix: a spec belongs to a
- * primary suite iff its path is under that suite's `dir`. This is the single
- * source of truth — never branch on a spec filename anywhere else.
+ * A suite is added together with the first maintained product spec it owns.
+ * Empty or expected-red product domains are deliberately not public CLI choices.
  */
 export const PRIMARY_SUITES = {
   editor: {
@@ -103,133 +52,187 @@ export const PRIMARY_SUITES = {
     expectedRed: false,
     execution: "resettable",
   },
-  app: {
-    dir: "specs/app",
-    cost: "cheap",
-    expectedRed: false,
-    execution: "resettable",
-  },
-  renderer: {
-    dir: "specs/renderer",
-    requires: ["visualComparison"],
-    cost: "expensive",
-    expectedRed: false,
-    execution: "resettable",
-  },
-  performance: {
-    dir: "specs/performance",
-    requires: ["webPageExecution"],
-    cost: "expensive",
-    expectedRed: false,
-    execution: "isolated",
-  },
-  "macos-shell": {
-    dir: "specs/native",
-    platforms: ["macos"],
-    requires: ["macosShell"],
-    cost: "expensive",
-    expectedRed: false,
-    execution: "isolated",
-  },
-  future: {
-    dir: "specs/future",
-    cost: "expensive",
-    expectedRed: true,
-    execution: "isolated",
-  },
 } as const satisfies Record<PrimarySuiteName, PrimarySuiteDef>;
 
-/** Stable ordering of every primary suite name. */
 export const PRIMARY_SUITE_NAMES = [
   "editor",
-  "app",
-  "renderer",
-  "performance",
-  "macos-shell",
-  "future",
 ] as const satisfies readonly PrimarySuiteName[];
 
-/**
- * The `full` suite's members: every current-product primary, EXCLUDING the
- * expected-red `future` suite. The builder drops any member whose platform or
- * capability requirements are unavailable on the selected target.
- */
+export const COMPOSED_SUITE_NAMES = [
+  "full",
+  "creation",
+  "smoke",
+] as const satisfies readonly ComposedSuiteName[];
+
+/** Stable CLI order follows the public `full -> editor -> creation -> smoke` tree. */
+export const SUITE_NAMES = [
+  "full",
+  "editor",
+  "creation",
+  "smoke",
+] as const satisfies readonly SuiteName[];
+
 export const FULL_SUITE_MEMBERS = [
   "editor",
-  "app",
-  "renderer",
-  "performance",
-  "macos-shell",
 ] as const satisfies readonly PrimarySuiteName[];
 
 export interface SpecEligibility {
-  /** Platforms on which this specific behavior is meaningful. */
   readonly platforms?: readonly E2ETarget["os"][];
-  /** Capabilities required in addition to its owning primary suite. */
   readonly requires?: readonly HarnessCapability[];
+  readonly automationProfiles?: readonly AutomationProfileId[];
+  readonly explicitOnly?: boolean;
+}
+
+interface SpecProfileDomain {
+  readonly dir: string;
+  readonly automationProfiles: readonly AutomationProfileId[];
 }
 
 /**
- * Narrow exceptions inside otherwise shared product-area suites. Specs absent
- * from this registry inherit only their primary suite's eligibility. This is
- * explicit data, not runtime filename inference.
+ * Profile ownership follows product-test domains, not individual files. A new
+ * text-creation spec therefore inherits the real keyboard profile without a
+ * second registry edit.
  */
-export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> =
-  Object.freeze({
-    "specs/app/import-export.e2e.ts": { requires: ["fileImport"] },
-    "specs/app/keyboard-clipboard.e2e.ts": { requires: ["keyboard"] },
-    "specs/editor/create-delete-undo.e2e.ts": { requires: ["keyboard"] },
-    "specs/editor/hierarchy.e2e.ts": { requires: ["keyboard"] },
-    "specs/editor/selection.e2e.ts": {
-      requires: ["keyboard", "visualComparison"],
-    },
-    "specs/editor/text-editing.e2e.ts": { requires: ["keyboard"] },
-    "specs/editor/transforms.e2e.ts": { requires: ["keyboard"] },
-    "specs/editor/viewport.e2e.ts": {
-      requires: ["scrollWheel", "keyboard"],
-    },
-  } satisfies Readonly<Record<string, SpecEligibility>>);
+export const SPEC_PROFILE_DOMAINS = [
+  {
+    dir: "specs/editor/creation/text",
+    automationProfiles: ["web-chromium", "macos-mac2"],
+  },
+] as const satisfies readonly SpecProfileDomain[];
 
-/**
- * Specs that intentionally own their whole browser/app session. These mutate
- * persistence, preferences, workspace lifecycle, import/export, or page
- * topology beyond the cheap-reset contract.
- */
-export const ISOLATED_SPECS = [
-  "specs/editor/persistence.e2e.ts",
-  "specs/app/import-export.e2e.ts",
-  "specs/app/preferences.e2e.ts",
-  "specs/app/workspaces.e2e.ts",
-] as const satisfies readonly string[];
+export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
+  "specs/editor/creation/native-pointer.delivery.gate.e2e.ts": {
+    automationProfiles: ["macos-embedded"],
+    explicitOnly: true,
+  },
+  "specs/editor/creation/native-pointer.gate.e2e.ts": {
+    automationProfiles: ["macos-embedded"],
+    explicitOnly: true,
+  },
+  'specs/editor/creation/text/text-properties.session-parallel.e2e.ts': {
+    platforms: ["web"],
+  },
+};
 
-/**
- * The `smoke` suite: a minimal, fast gate. One editor spec + one input spec —
- * enough to prove the app boots, the canvas renders, and input reaches it.
- * e2e-root-relative paths.
- */
-export const SMOKE_SPECS = [
-  "specs/editor/move-node.e2e.ts",
-  "specs/app/input-smoke.e2e.ts",
-] as const satisfies readonly string[];
-
-/**
- * Known-flaky specs, kept OUT of the gating `smoke`/`full` suites. This is a
- * quarantine, NOT a silent retry: a quarantined spec still runs — via
- * `--suite quarantine` and, for pass-rate evidence, via the repeat command
- * (`wdio ... --suite <name> --repeat <N>`) — so flakiness surfaces as data
- * instead of being masked by an auto-retry. Empty until a spec earns its place.
- * e2e-root-relative paths.
- */
+export const ISOLATED_SPECS: readonly string[] = [
+  'specs/editor/creation/text/text-properties.session-fresh.e2e.ts',
+];
 export const QUARANTINE: readonly string[] = [];
 
-const SPEC_GLOB_SUFFIX = "**/*.e2e.ts";
+export const EXPLICIT_ONLY_SPECS = Object.entries(SPEC_ELIGIBILITY)
+  .filter(([, eligibility]) => eligibility.explicitOnly === true)
+  .map(([spec]) => spec);
 
-/** Absolute WDIO glob for a primary suite's directory. */
-function primarySuiteGlob(name: PrimarySuiteName): string {
-  return e2eSpec(`${PRIMARY_SUITES[name].dir}/${SPEC_GLOB_SUFFIX}`);
+export type SpecSelection =
+  | Readonly<{
+      kind: "suites";
+      names: readonly [SuiteName, ...SuiteName[]];
+    }>
+  | Readonly<{ kind: "spec"; path: string }>;
+
+export class UnknownSuiteError extends Error {
+  readonly suiteName: string;
+  readonly knownSuiteNames: readonly SuiteName[];
+
+  constructor(suiteName: string) {
+    super(
+      `Unknown E2E suite ${JSON.stringify(suiteName)}. Known suites: ${SUITE_NAMES.map((name) => JSON.stringify(name)).join(", ")}`,
+    );
+    this.name = "UnknownSuiteError";
+    this.suiteName = suiteName;
+    this.knownSuiteNames = SUITE_NAMES;
+  }
 }
 
-function eligibilityAllows(
+export class UnavailableSuiteError extends Error {
+  readonly suiteName: SuiteName;
+  readonly targetId: E2ETarget["id"];
+
+  constructor(suiteName: SuiteName, targetId: E2ETarget["id"]) {
+    super(
+      `E2E suite ${JSON.stringify(suiteName)} has no available specs on target ${JSON.stringify(targetId)}`,
+    );
+    this.name = "UnavailableSuiteError";
+    this.suiteName = suiteName;
+    this.targetId = targetId;
+  }
+}
+
+export class UnavailableSpecError extends Error {
+  readonly specPath: string;
+  readonly targetId: E2ETarget["id"];
+
+  constructor(specPath: string, targetId: E2ETarget["id"]) {
+    super(
+      `E2E spec ${JSON.stringify(specPath)} is unavailable on target ${JSON.stringify(targetId)}`,
+    );
+    this.name = "UnavailableSpecError";
+    this.specPath = specPath;
+    this.targetId = targetId;
+  }
+}
+
+function isSuiteName(name: string): name is SuiteName {
+  return (SUITE_NAMES as readonly string[]).includes(name);
+}
+
+function isPrimarySuiteName(name: SuiteName): name is PrimarySuiteName {
+  return (PRIMARY_SUITE_NAMES as readonly SuiteName[]).includes(name);
+}
+
+export function primarySuitesForSpec(spec: string): PrimarySuiteName[] {
+  const normalized = spec.split("\\").join("/");
+  return PRIMARY_SUITE_NAMES.filter((name) => {
+    const dir = PRIMARY_SUITES[name].dir;
+    return normalized === dir || normalized.startsWith(`${dir}/`);
+  });
+}
+
+export function resolveSuiteCandidates(name: string): readonly string[] {
+  if (!isSuiteName(name)) throw new UnknownSuiteError(name);
+
+  const discovered = discoverSpecs();
+  if (isPrimarySuiteName(name)) {
+    return discovered.filter((spec) =>
+      primarySuitesForSpec(spec).includes(name),
+    );
+  }
+  if (name === "smoke") {
+    return discovered.filter((spec) => spec === FRAME_CREATION_SPEC);
+  }
+  if (name === "creation") {
+    return discovered.filter((spec) =>
+      spec.startsWith(`${CREATION_SPECS_DIR}/`),
+    );
+  }
+  return discovered.filter((spec) => {
+    const primary = primarySuitesForSpec(spec)[0];
+    return (
+      primary !== undefined &&
+      (FULL_SUITE_MEMBERS as readonly PrimarySuiteName[]).includes(primary)
+    );
+  });
+}
+
+function normalizeExplicitSpecPath(path: string): string {
+  const e2ePackageRoot = resolve(E2E_SPECS_DIR, "..");
+  const absolutePath = isAbsolute(path)
+    ? resolve(path)
+    : resolve(e2ePackageRoot, path);
+  const relativePath = relative(E2E_SPECS_DIR, absolutePath);
+  if (
+    isAbsolute(relativePath) ||
+    relativePath === ".." ||
+    relativePath.startsWith(`..${sep}`)
+  ) {
+    throw new Error(
+      `Spec path ${JSON.stringify(path)} is outside the E2E specs directory`,
+    );
+  }
+  return `specs/${relativePath.split(sep).join("/")}`;
+}
+
+function targetAllowsEligibility(
   target: Readonly<E2ETarget>,
   eligibility: SpecEligibility,
 ): boolean {
@@ -242,101 +245,196 @@ function eligibilityAllows(
   );
 }
 
-/**
- * The primary suites a given spec belongs to. Selection is registry-driven:
- * a directory-prefix match against `PRIMARY_SUITES`, never a filename guess.
- * `spec` is an e2e-root-relative POSIX path (e.g. `specs/editor/x.e2e.ts`).
- */
-export function primarySuitesForSpec(spec: string): PrimarySuiteName[] {
+export function requirementsForSpec(
+  spec: string,
+): readonly HarnessCapability[] {
   const normalized = spec.split("\\").join("/");
-  return PRIMARY_SUITE_NAMES.filter((name) => {
-    const dir = PRIMARY_SUITES[name].dir;
-    return normalized === dir || normalized.startsWith(`${dir}/`);
-  });
+  const primary = primarySuitesForSpec(normalized)[0];
+  if (primary === undefined) return [];
+  return [
+    ...((PRIMARY_SUITES[primary] as PrimarySuiteDef).requires ?? []),
+    ...(SPEC_ELIGIBILITY[normalized]?.requires ?? []),
+  ];
 }
 
-/** Whether one concrete spec is runnable on `target`. */
-export function isSpecEligible(
+export function automationProfilesForSpec(
+  spec: string,
+): readonly AutomationProfileId[] | undefined {
+  const normalized = spec.split("\\").join("/");
+  const exact = SPEC_ELIGIBILITY[normalized]?.automationProfiles;
+  if (exact !== undefined) return exact;
+  return SPEC_PROFILE_DOMAINS.find(
+    ({ dir }) => normalized === dir || normalized.startsWith(`${dir}/`),
+  )?.automationProfiles;
+}
+
+export function isSpecTargetEligible(
   target: Readonly<E2ETarget>,
   spec: string,
 ): boolean {
-  const primaries = primarySuitesForSpec(spec);
-  if (primaries.length !== 1) return false;
-  const primary = primaries[0];
-  if (primary === undefined) return false;
+  const normalized = spec.split("\\").join("/");
+  const primary = primarySuitesForSpec(normalized)[0];
   return (
-    eligibilityAllows(target, PRIMARY_SUITES[primary] as PrimarySuiteDef) &&
-    eligibilityAllows(target, SPEC_ELIGIBILITY[spec] ?? {})
+    primary !== undefined &&
+    primarySuitesForSpec(normalized).length === 1 &&
+    targetAllowsEligibility(
+      target,
+      PRIMARY_SUITES[primary] as PrimarySuiteDef,
+    ) &&
+    targetAllowsEligibility(target, SPEC_ELIGIBILITY[normalized] ?? {})
   );
 }
 
-export type WdioSpecEntry = string | string[];
-export type WdioSuiteSpecs = WdioSpecEntry[];
+export function isSpecProfileEligible(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  spec: string,
+): boolean {
+  const normalized = spec.split("\\").join("/");
+  if (
+    !isSpecTargetEligible(target, normalized) ||
+    !automationProfileTargets(automationProfile, target)
+  ) {
+    return false;
+  }
+  const profileAllowlist = automationProfilesForSpec(normalized);
+  return (
+    (profileAllowlist === undefined ||
+      profileAllowlist.includes(automationProfile.id)) &&
+    requirementsForSpec(normalized).every((capability) =>
+      supportsAutomationCapability(target, automationProfile, capability),
+    )
+  );
+}
+
+export function resolveSpecSelection(
+  selection: SpecSelection,
+  target: Readonly<E2ETarget>,
+): readonly string[] {
+  if (selection.kind === "spec") {
+    const spec = normalizeExplicitSpecPath(selection.path);
+    if (!discoverSpecs().includes(spec)) {
+      throw new Error(
+        `Spec path ${JSON.stringify(selection.path)} is not a discovered E2E spec`,
+      );
+    }
+    if (!isSpecTargetEligible(target, spec)) {
+      throw new UnavailableSpecError(spec, target.id);
+    }
+    return [spec];
+  }
+
+  if (selection.names.length === 0) {
+    throw new Error("E2E selection requires at least one suite");
+  }
+
+  const explicitOnly = new Set(EXPLICIT_ONLY_SPECS);
+  const selected = new Set<string>();
+  for (const name of selection.names) {
+    const candidates = resolveSuiteCandidates(name)
+      .filter((spec) => !explicitOnly.has(spec))
+      .filter((spec) => isSpecTargetEligible(target, spec));
+    if (candidates.length === 0) {
+      throw new UnavailableSuiteError(name, target.id);
+    }
+    for (const spec of candidates) selected.add(spec);
+  }
+  return discoverSpecs().filter((spec) => selected.has(spec));
+}
+
+export function executionForSpec(spec: string): PrimarySuiteDef["execution"] {
+  const normalized = spec.split("\\").join("/");
+  const primary = primarySuitesForSpec(normalized)[0];
+  if (primary === undefined) {
+    throw new Error(
+      `E2E spec ${JSON.stringify(spec)} does not belong to a primary suite`,
+    );
+  }
+  if (ISOLATED_SPECS.includes(normalized)) return "isolated";
+  return PRIMARY_SUITES[primary].execution;
+}
+
+function primarySuiteGlob(name: PrimarySuiteName): string {
+  return e2eSpec(`${PRIMARY_SUITES[name].dir}/${SPEC_GLOB_SUFFIX}`);
+}
 
 function primarySuitePatterns(
   name: PrimarySuiteName,
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
 ): WdioSuiteSpecs | undefined {
-  if (!eligibilityAllows(target, PRIMARY_SUITES[name] as PrimarySuiteDef)) {
+  const definition = PRIMARY_SUITES[name] as PrimarySuiteDef;
+  if (
+    !automationProfileTargets(automationProfile, target) ||
+    !targetAllowsEligibility(target, definition)
+  ) {
     return undefined;
   }
-  const dir = PRIMARY_SUITES[name].dir;
-  const exclusions = Object.keys(SPEC_ELIGIBILITY)
-    .filter(
-      (spec) => spec.startsWith(`${dir}/`) && !isSpecEligible(target, spec),
-    )
-    .map((spec) => `!${e2eSpec(spec)}`);
-  if (PRIMARY_SUITES[name].execution === "isolated") {
-    return [primarySuiteGlob(name), ...exclusions];
-  }
-
-  const isolated = ISOLATED_SPECS.filter(
-    (spec) => spec.startsWith(`${dir}/`) && isSpecEligible(target, spec),
+  const dir = definition.dir;
+  const candidates = discoverSpecs().filter(
+    (spec) => spec === dir || spec.startsWith(`${dir}/`),
   );
-  const resettableGroup = [
-    primarySuiteGlob(name),
-    ...exclusions,
-    ...isolated.map((spec) => `!${e2eSpec(spec)}`),
-  ];
-  return [resettableGroup, ...isolated.map((spec) => e2eSpec(spec))];
+  const excludedSpecs = new Set([
+    ...candidates.filter(
+      (spec) =>
+        EXPLICIT_ONLY_SPECS.includes(spec) ||
+        !isSpecProfileEligible(target, automationProfile, spec),
+    ),
+  ]);
+  const isolatedSpecs = ISOLATED_SPECS.filter(
+    (spec) =>
+      candidates.includes(spec) &&
+      isSpecProfileEligible(target, automationProfile, spec),
+  );
+  return buildPrimarySuitePatterns({
+    suiteGlob: primarySuiteGlob(name),
+    execution: definition.execution,
+    excludedSpecs,
+    isolatedSpecs,
+    resolveSpec: e2eSpec,
+  });
 }
 
-/**
- * Build the WDIO `suites` map for a target. A primary suite is omitted when its
- * requirements are unavailable. Narrowly incompatible specs are excluded from
- * an otherwise shared suite with explicit negative patterns. `quarantine` may
- * be empty — WDIO reports an empty requested suite loudly, which is the intended
- * signal when nothing is quarantined.
- */
+function creationSuitePatterns(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): WdioSuiteSpecs {
+  const candidates = discoverSpecs().filter((spec) =>
+    spec.startsWith(`${CREATION_SPECS_DIR}/`),
+  );
+  const excludedSpecs = new Set(
+    candidates.filter(
+      (spec) =>
+        EXPLICIT_ONLY_SPECS.includes(spec) ||
+        !isSpecProfileEligible(target, automationProfile, spec),
+    ),
+  );
+  const isolatedSpecs = ISOLATED_SPECS.filter(
+    (spec) =>
+      candidates.includes(spec) &&
+      isSpecProfileEligible(target, automationProfile, spec),
+  );
+  return buildPrimarySuitePatterns({
+    suiteGlob: e2eSpec(`${CREATION_SPECS_DIR}/${SPEC_GLOB_SUFFIX}`),
+    execution: "resettable",
+    excludedSpecs,
+    isolatedSpecs,
+    resolveSpec: e2eSpec,
+  });
+}
+
 export function wdioSuitesForTarget(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
 ): Record<string, WdioSuiteSpecs> {
-  const suites: Record<string, WdioSuiteSpecs> = {};
-
-  for (const name of PRIMARY_SUITE_NAMES) {
-    const patterns = primarySuitePatterns(name, target);
-    if (patterns !== undefined) suites[name] = patterns;
-  }
-
-  const smoke = SMOKE_SPECS.filter((spec) => isSpecEligible(target, spec)).map(
-    (relative) => e2eSpec(relative),
-  );
-  suites.smoke = smoke.length === 0 ? [] : [smoke];
-
-  const fullEntries = FULL_SUITE_MEMBERS.flatMap(
-    (name) => primarySuitePatterns(name, target) ?? [],
-  );
-  const sharedGroups = fullEntries.filter(
-    (entry): entry is string[] => Array.isArray(entry),
-  );
-  const isolatedEntries = fullEntries.filter(
-    (entry): entry is string => typeof entry === "string",
-  );
-  const shared = sharedGroups.flat();
-  suites.full = shared.length === 0 ? isolatedEntries : [shared, ...isolatedEntries];
-  suites.quarantine = QUARANTINE.filter((spec) =>
-    isSpecEligible(target, spec),
-  ).map((relative) => e2eSpec(relative));
-
-  return suites;
+  const editor =
+    primarySuitePatterns("editor", target, automationProfile) ?? [];
+  return {
+    full: editor,
+    editor,
+    creation: creationSuitePatterns(target, automationProfile),
+    smoke: [[e2eSpec(FRAME_CREATION_SPEC)]],
+  };
 }
+
+export type { WdioSpecEntry, WdioSuiteSpecs } from "./suitePatterns.ts";

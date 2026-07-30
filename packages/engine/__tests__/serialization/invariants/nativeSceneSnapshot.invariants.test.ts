@@ -1,7 +1,10 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { buildTextListDocFragment, createNode } from '../../../src/nodes';
-import { createStandaloneSceneGraph } from '../../../src/testing';
+import { buildTextListDocFragment } from '../../../src/nodes';
+import {
+  createStandaloneSceneGraph,
+  createTestNode as createNode,
+} from '../../../src/testing';
 import {
   canonicalizeNativeSceneResourceBundle,
   canonicalizeNativeSceneSnapshot,

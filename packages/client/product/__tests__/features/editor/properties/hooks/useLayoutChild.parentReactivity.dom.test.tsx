@@ -7,8 +7,8 @@ import { WorkspaceDocProvider } from '@/features/editor/core/workspace/Workspace
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useLayoutChild } from '@/features/editor/ui/properties/hooks/useAutoLayout';
-import { createNode } from '@repo/engine/nodes';
 import type { LayoutConfig } from '@repo/engine/layout';
+import  { createTestNode } from '@repo/engine/testing';
 
 const baseLayout: LayoutConfig = {
   mode: 'horizontal',
@@ -43,12 +43,12 @@ describe('useLayoutChild — parent reactivity', () => {
     const page = doc.getPages()[0];
     // Parent frame without auto-layout.
     page.sceneGraph.addNode({
-      ...createNode('frame', { children: { clipContent: true } }),
+      ...createTestNode('frame', { children: { clipContent: true } }),
       id: 'parent',
     });
     // Child placed inside the parent.
     page.sceneGraph.addNode(
-      { ...createNode('rect'), id: 'child' },
+      { ...createTestNode('rect'), id: 'child' },
       'parent',
     );
 
@@ -84,11 +84,11 @@ describe('useLayoutChild — parent reactivity', () => {
     const { doc, wrapper } = await setup();
     const graph = doc.getPages()[0]!.sceneGraph;
     graph.addNode({
-      ...createNode('frame', { children: { clipContent: true, layout: baseLayout } }),
+      ...createTestNode('frame', { children: { clipContent: true, layout: baseLayout } }),
       id: 'parent',
     });
     graph.addNode({
-      ...createNode('group', {
+      ...createTestNode('group', {
         layoutChild: {
           sizingAlongPrimary: 'fill',
           sizingAlongCross: 'fill',

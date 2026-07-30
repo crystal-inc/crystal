@@ -6,8 +6,8 @@ import { pruneEmptyAncestors } from '../../src/operations/pruneEmptyAncestors';
 describe('pruneEmptyAncestors', () => {
   it('removes a group whose last child was deleted', () => {
     const graph = createStandaloneSceneGraph();
-    const group = createNode('group');
-    const child = createNode('rect');
+    const group = createNode('group', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const child = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     graph.addNode(group, null);
     graph.addNode(child, group.id);
 
@@ -20,8 +20,8 @@ describe('pruneEmptyAncestors', () => {
 
   it('removes a group whose last child was reparented OUT', () => {
     const graph = createStandaloneSceneGraph();
-    const group = createNode('group');
-    const child = createNode('rect');
+    const group = createNode('group', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const child = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     graph.addNode(group, null);
     graph.addNode(child, group.id);
 
@@ -35,10 +35,10 @@ describe('pruneEmptyAncestors', () => {
 
   it('CASCADES through group→group→group when the deepest leaf is removed', () => {
     const graph = createStandaloneSceneGraph();
-    const outer = createNode('group');
-    const middle = createNode('group');
-    const inner = createNode('group');
-    const leaf = createNode('rect');
+    const outer = createNode('group', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const middle = createNode('group', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const inner = createNode('group', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const leaf = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     graph.addNode(outer, null);
     graph.addNode(middle, outer.id);
     graph.addNode(inner, middle.id);
@@ -56,10 +56,10 @@ describe('pruneEmptyAncestors', () => {
 
   it('stops the cascade at the first ancestor that still has children', () => {
     const graph = createStandaloneSceneGraph();
-    const outer = createNode('group');
-    const inner = createNode('group');
-    const sibling = createNode('rect'); // keeps `outer` non-empty
-    const leaf = createNode('rect');
+    const outer = createNode('group', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const inner = createNode('group', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const sibling = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }); // keeps `outer` non-empty
+    const leaf = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     graph.addNode(outer, null);
     graph.addNode(inner, outer.id);
     graph.addNode(sibling, outer.id);
@@ -76,9 +76,9 @@ describe('pruneEmptyAncestors', () => {
 
   it('leaves a group that still holds other children', () => {
     const graph = createStandaloneSceneGraph();
-    const group = createNode('group');
-    const a = createNode('rect');
-    const b = createNode('rect');
+    const group = createNode('group', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const a = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const b = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     graph.addNode(group, null);
     graph.addNode(a, group.id);
     graph.addNode(b, group.id);
@@ -92,8 +92,8 @@ describe('pruneEmptyAncestors', () => {
 
   it('never removes an empty FRAME (a frame may be empty)', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame');
-    const child = createNode('rect');
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const child = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     graph.addNode(frame, null);
     graph.addNode(child, frame.id);
 
@@ -106,8 +106,8 @@ describe('pruneEmptyAncestors', () => {
 
   it('never removes an empty SECTION', () => {
     const graph = createStandaloneSceneGraph();
-    const section = createNode('section');
-    const child = createNode('rect');
+    const section = createNode('section', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const child = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     graph.addNode(section, null);
     graph.addNode(child, section.id);
 
@@ -133,9 +133,9 @@ describe('pruneEmptyAncestors', () => {
     // transaction, so the `byParent` shadow index is stale until commit. The
     // prune must read LIVE child state — this locks that in.
     const graph = createStandaloneSceneGraph();
-    const outer = createNode('group');
-    const inner = createNode('group');
-    const leaf = createNode('rect');
+    const outer = createNode('group', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const inner = createNode('group', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const leaf = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     graph.addNode(outer, null);
     graph.addNode(inner, outer.id);
     graph.addNode(leaf, inner.id);

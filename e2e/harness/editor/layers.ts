@@ -1,0 +1,189 @@
+import {
+  findAllByAccessibleName,
+  isRetryableElementLookupError,
+  readElementSelected,
+  waitForUniqueByAccessibleName,
+} from '../core/accessibility/element.ts';
+import type { Input } from '../core/input/input.ts';
+import { accessibilityAdapterKey } from '../core/runtime/adapters.ts';
+import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
+import type { E2ETarget } from '../core/runtime/target.ts';
+import {
+  observedValue,
+  retryableObservation,
+  waitUntilValue,
+} from '../core/wait.ts';
+
+export type LayerPath = readonly [string, ...string[]];
+
+async function actionableLayerRows(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  root: WebdriverIO.Element,
+  name: string,
+  level: number,
+  parentRow?: WebdriverIO.Element,
+): Promise<readonly WebdriverIO.Element[]> {
+  const matches = await findAllByAccessibleName(
+    target,
+    automationProfile,
+    name,
+    root,
+  );
+  const adapter = accessibilityAdapterKey(target, automationProfile);
+  if (adapter === 'macos-xctest' && matches.length > 1 && parentRow !== undefined) {
+    const parentY = await parentRow.getLocation('y');
+    const positions = await Promise.all(
+      matches.map(async (match) => ({
+        match,
+        y: await match.getLocation('y'),
+      })),
+    );
+    const following = positions
+      .filter(({ y }) => y > parentY)
+      .sort((left, right) => left.y - right.y);
+    const closest = following[0];
+    if (
+      closest !== undefined &&
+      following[1]?.y !== closest.y
+    ) {
+      return [closest.match];
+    }
+    return [];
+  }
+  if (adapter !== 'web-aria') {
+    return matches;
+  }
+
+  const semantics = await Promise.all(
+    matches.map(async (match) => ({
+      role: await match.getAttribute('role'),
+      level: await match.getAttribute('aria-level'),
+    })),
+  );
+  return matches.filter(
+    (_, index) =>
+      semantics[index]?.role === 'treeitem' &&
+      semantics[index]?.level === String(level),
+  );
+}
+
+async function waitForUniqueActionableLayerRow(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  name: string,
+  level: number,
+  parentRow?: WebdriverIO.Element,
+): Promise<WebdriverIO.Element> {
+  return waitUntilValue(
+    async () => {
+      try {
+        const layers = await waitForUniqueByAccessibleName(
+          target,
+          automationProfile,
+          'Layer tree',
+        );
+        const rows = await actionableLayerRows(
+          target,
+          automationProfile,
+          layers,
+          name,
+          level,
+          parentRow,
+        );
+        if (rows.length > 1) {
+          throw new Error(
+            `Expected one actionable layer ${JSON.stringify(name)}, found ${rows.length}`,
+          );
+        }
+        const row = rows[0];
+        return row === undefined
+          ? retryableObservation(
+              new Error(`Layer ${JSON.stringify(name)} is not materialized`),
+            )
+          : observedValue(row);
+      } catch (error: unknown) {
+        if (isRetryableElementLookupError(error)) {
+          return retryableObservation(error);
+        }
+        throw error;
+      }
+    },
+    () => true,
+    {
+      description: `one actionable layer ${JSON.stringify(name)}`,
+    },
+  );
+}
+
+async function waitForSelectedLayer(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  name: string,
+  level: number,
+  parentRow: WebdriverIO.Element | undefined,
+): Promise<void> {
+  await waitUntilValue(
+    async () => {
+      try {
+        const row = await waitForUniqueActionableLayerRow(
+          target,
+          automationProfile,
+          name,
+          level,
+          parentRow,
+        );
+        return observedValue(
+          await readElementSelected(target, automationProfile, row),
+        );
+      } catch (error: unknown) {
+        if (isRetryableElementLookupError(error)) {
+          return retryableObservation(error);
+        }
+        throw error;
+      }
+    },
+    (selected) => selected,
+    {
+      description: `selected layer ${JSON.stringify(name)}`,
+    },
+  );
+}
+
+export function createLayerActions(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  input: Input,
+): {
+  selectLayerPath(path: LayerPath): Promise<void>;
+} {
+  return {
+    async selectLayerPath(path: LayerPath): Promise<void> {
+      let parentRow: WebdriverIO.Element | undefined;
+      for (const [index, name] of path.entries()) {
+        if (name.trim().length === 0) {
+          throw new Error('Layer accessible name cannot be empty');
+        }
+        const row = await waitForUniqueActionableLayerRow(
+          target,
+          automationProfile,
+          name,
+          index + 1,
+          parentRow,
+        );
+        await input.clickControl(row);
+        await waitForSelectedLayer(
+          target,
+          automationProfile,
+          name,
+          index + 1,
+          parentRow,
+        );
+        if (index < path.length - 1) {
+          await input.keyboard.press('ArrowRight');
+        }
+        parentRow = row;
+      }
+    },
+  };
+}

@@ -7,6 +7,7 @@ import { browser } from "@wdio/globals";
 import { fileAdapterKey, type FileAdapterKey } from "./runtime/adapters.ts";
 import { createMacOsShell } from "../native/macosShell.ts";
 import type { E2ETarget } from "./runtime/target.ts";
+import type { AutomationProfile } from "./runtime/automationProfile.ts";
 
 /**
  * Typed file-fixture boundary for the file-import/export suites.
@@ -15,7 +16,8 @@ import type { E2ETarget } from "./runtime/target.ts";
  * transport: the paths of committed INPUT documents + the generated OUTPUT
  * directory, and the ONE transport that selects a document. Import on the web
  * target is a hidden `<input type="file">` upload; on macOS it is a native open
- * panel. Both hide behind `createFileTransport(target).importDocument(id)` so a
+ * panel. Both hide behind
+ * `createFileTransport(automationProfile).importDocument(id)` so a
  * spec never branches on host and never touches the non-accessible file input
  * except through this single seam.
  *
@@ -70,28 +72,33 @@ export interface FileTransport {
 
 type FileImportAdapter = (
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   absolutePath: string,
 ) => Promise<void>;
 
 const FILE_IMPORT_ADAPTERS: Record<FileAdapterKey, FileImportAdapter> = {
-  "web-upload": async (_target, absolutePath) => {
+  "web-upload": async (_target, _automationProfile, absolutePath) => {
     const remotePath = await browser.uploadFile(absolutePath);
     const input = await browser.$(WEB_FILE_INPUT_SELECTOR);
     await input.setValue(remotePath);
   },
-  "macos-open-panel": async (target, absolutePath) => {
-    await createMacOsShell(target).chooseFileInOpenDialog(absolutePath);
+  "macos-open-panel": async (target, automationProfile, absolutePath) => {
+    await createMacOsShell(target, automationProfile).chooseFileInOpenDialog(
+      absolutePath,
+    );
   },
 };
 
 export function createFileTransport(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
 ): FileTransport {
   return Object.freeze({
     async importDocument(id: InputDocumentId): Promise<void> {
-      const adapter = FILE_IMPORT_ADAPTERS[fileAdapterKey(target)];
+      const adapter =
+        FILE_IMPORT_ADAPTERS[fileAdapterKey(target, automationProfile)];
       const path = inputDocumentPath(id);
-      await adapter(target, path);
+      await adapter(target, automationProfile, path);
     },
   });
 }

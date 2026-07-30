@@ -1,22 +1,22 @@
-import { getParentingConfig, type NodeComponents } from "@repo/engine/nodes";
-import type { LayoutConfig } from "@repo/engine/layout";
+import { getParentingConfig, type NodeComponents } from '@repo/engine/nodes';
+import type { LayoutConfig } from '@repo/engine/layout';
 import type {
   LocalScene,
   OverlayOwner,
   OwnedLocalScene,
   SceneGraphLike,
-} from "@repo/engine/scene";
-import type { NodeComponentOverride } from "../core/PresenceProvider";
-import type { CanvasStateProvider } from "../types";
-import type { DirtyFlags } from "../types";
-import type { SharedEngineContext } from "../core/EnginePlugin";
-import type { EngineSystem } from "./SystemLayer";
+} from '@repo/engine/scene';
+import type { NodeComponentOverride } from '../core/PresenceProvider';
+import type { CanvasStateProvider } from '../types';
+import type { DirtyFlags } from '../types';
+import type { SharedEngineContext } from '../core/EnginePlugin';
+import type { EngineSystem } from './SystemLayer';
 import {
   LiveEditSession,
   type LiveEditProjection,
-} from "../interactions/LiveEditSession";
-import { committedConstraintSizeToken } from "../interactions/constraintCommitCoordinator";
-import { DEFAULT_GEOMETRY_STAGES } from "./sceneGeometry/defaultStages";
+} from '../interactions/LiveEditSession';
+import { committedConstraintSizeToken } from '../interactions/constraintCommitCoordinator';
+import { DEFAULT_GEOMETRY_STAGES } from './sceneGeometry/defaultStages';
 import {
   collectGeometryInvalidation,
   geometryPlansEqual,
@@ -26,7 +26,7 @@ import {
   mergeGeometryPlans,
   patchedGeometryRead,
   writeGeometryPlan,
-} from "./sceneGeometry/readPlan";
+} from './sceneGeometry/readPlan';
 import type {
   GeometryProjectionDiagnostic,
   GeometryProjectionOptions,
@@ -35,7 +35,7 @@ import type {
   GeometrySize,
   GeometryStage,
   SceneGeometryPlan,
-} from "./sceneGeometry/types";
+} from './sceneGeometry/types';
 
 export type {
   GeometryProjectionDiagnostic,
@@ -46,9 +46,9 @@ export type {
   GeometryStage,
   GeometryStageContext,
   SceneGeometryPlan,
-} from "./sceneGeometry/types";
+} from './sceneGeometry/types';
 
-const ALL_SENTINEL = "__all__";
+const ALL_SENTINEL = '__all__';
 
 /** Pure coordinator for geometry derived from an effective scene read. */
 export class SceneGeometryProjection {
@@ -89,6 +89,7 @@ export class SceneGeometryProjection {
           read: patchedGeometryRead(read, patches),
           affectedIds,
           previousContainerSizes,
+          activeTextCreationProperties: options.activeTextCreationProperties,
         });
         patches = mergeDesiredGeometry(read, patches, desired);
         if (!geometryPlansEqual(beforeStage, patches))
@@ -104,7 +105,7 @@ export class SceneGeometryProjection {
       passes,
       diagnostics: [
         {
-          kind: "non-convergence",
+          kind: 'non-convergence',
           passes,
           stages: changingStages,
           affectedIds: [...affectedIds].sort(),
@@ -116,7 +117,7 @@ export class SceneGeometryProjection {
 
 /** The sole production writer for derived scene geometry. */
 export class SceneGeometrySystem implements EngineSystem {
-  readonly name = "sceneGeometry";
+  readonly name = 'sceneGeometry';
   private context!: SharedEngineContext;
   private readonly projection: SceneGeometryProjection;
   private graph: SceneGraphLike | null = null;
@@ -154,9 +155,18 @@ export class SceneGeometrySystem implements EngineSystem {
     }
     const invalidatedIds =
       !dirty || dirty.nodes.has(ALL_SENTINEL) ? undefined : [...dirty.nodes];
+    const editingNodeId = this.context.state.getEditingState().nodeId;
     const result = this.projection.project(graphGeometryRead(graph), {
       invalidatedIds,
       previousContainerSizes: previousSizes,
+      ...(editingNodeId
+        ? {
+            activeTextCreationProperties: {
+              nodeId: editingNodeId,
+              value: this.context.state.getCreationProperties('text'),
+            },
+          }
+        : {}),
     });
     this.diagnostics = result.diagnostics;
 
@@ -240,7 +250,7 @@ class LayoutLiveEditProjection implements LiveEditProjection<
   SceneGraphLike
 > {
   private readonly localScene: LocalScene;
-  private readonly geometryOwner = Symbol("scene-geometry-projection");
+  private readonly geometryOwner = Symbol('scene-geometry-projection');
   private readonly geometry = new SceneGeometryProjection();
   private sourceOwner: OverlayOwner | null = null;
   private source: OwnedLocalScene | null = null;
@@ -312,7 +322,7 @@ class LayoutLiveEditProjection implements LiveEditProjection<
       { invalidatedIds: [...this.updates.keys()] },
     );
     if (geometry.diagnostics.length > 0) {
-      throw new Error("Scene geometry projection did not converge");
+      throw new Error('Scene geometry projection did not converge');
     }
     return { overrides: mergeGeometryPlans(sourcePlan, geometry.patches) };
   }
@@ -389,7 +399,7 @@ export class LayoutLiveEditSession {
     this.state = options.state;
     this.projection = new LayoutLiveEditProjection(options.localScene);
     this.session = new LiveEditSession({
-      owner: options.owner ?? Symbol("layout-live-edit"),
+      owner: options.owner ?? Symbol('layout-live-edit'),
       projection: this.projection,
       readLatest: () => options.state.getGraph(),
       getCommitIdentity: () => options.state.getGraph(),

@@ -29,7 +29,11 @@ import type {
   NodeComponents,
   OptionalComponentKey,
 } from '../nodes/types';
-import type { CollectionKey, CollectionItem } from './SceneGraphLike';
+import type {
+  AddNodeOptions,
+  CollectionKey,
+  CollectionItem,
+} from './SceneGraphLike';
 import type { NodeLifecycleHooks } from './NodeLifecycleHooks';
 import { transact } from '../crdt/transact';
 import { rebuildShadow } from './shadow';
@@ -290,7 +294,12 @@ export class SceneGraph {
     transact(this.ydoc, this.origin, fn);
   }
 
-  addNode(node: BaseNode, parentId?: string | null, index?: number): void {
+  addNode(
+    node: BaseNode,
+    parentId?: string | null,
+    index?: number,
+    options?: AddNodeOptions,
+  ): void {
     devTrace('scene-graph.add-node.begin', () => ({
       graphId: this.debugId,
       nodeId: node.id,
@@ -298,6 +307,8 @@ export class SceneGraph {
       requestedParentId: parentId ?? null,
       nodeParentId: node.parentId,
       index: index ?? null,
+      preserveFractionalPosition:
+        options?.preserveFractionalPosition ?? false,
       transform: node.components.transform,
       alreadyExists: this.yNodes.has(node.id),
       yNodeCountBefore: this.yNodes.size,
@@ -330,7 +341,12 @@ export class SceneGraph {
           parentId ?? null,
           index,
         );
-        const yNode = buildNodeYMap(node, parentId ?? null, sysIndex);
+        const yNode = buildNodeYMap(
+          node,
+          parentId ?? null,
+          sysIndex,
+          options,
+        );
         this.yNodes.set(node.id, yNode); // attach before nested-Y-type writes
         populateNestedYTypes(yNode, node);
         this.batchSiblings.record(parentId ?? null, node.id, sysIndex);

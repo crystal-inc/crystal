@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { canNodeTypeCarryComponent, NODE_TYPES } from '../../../src/nodes/typeConfig';
-import { getNodeDefaults } from '../../../src/nodes/defaults';
+import { createTestNode } from '../../../src/testing';
 
 describe('canNodeTypeCarryComponent', () => {
   it('allows every component the type factory attaches by default', () => {
     for (const type of NODE_TYPES) {
-      for (const key of Object.keys(getNodeDefaults(type))) {
+      for (const key of Object.keys(createTestNode(type).components)) {
         expect(
           canNodeTypeCarryComponent(type, key as never),
           `${type} should support its own default component "${key}"`,

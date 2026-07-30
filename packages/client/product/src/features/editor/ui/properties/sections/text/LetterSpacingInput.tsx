@@ -1,6 +1,11 @@
 import { useDraftEditor, type ParseResult } from '@repo/ui-kit/hooks';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
-import { parseLetterSpacing, formatLetterSpacing, type LetterSpacingValue, type ValueSource } from '@repo/engine/nodes';
+import {
+  parseLetterSpacing,
+  formatLetterSpacing,
+  type LetterSpacingValue,
+  type ValueSource,
+} from '@repo/engine/nodes';
 import type { BindingTarget } from '@repo/engine/variables';
 import { VariableBindTrigger } from '@/features/editor/ui/values/binding/VariableBindTrigger';
 import type { TextFieldValue } from '../../hooks/useText';
@@ -41,16 +46,22 @@ export function LetterSpacingInput({
   });
 
   return (
-    <InputRow className="group">
-      <span className="text-foreground-muted shrink-0 text-label">Letter</span>
+    <InputRow className='group'>
+      <span className='text-foreground-muted shrink-0 text-label'>Letter</span>
       <input
-        type="text"
+        type='text'
+        aria-label='Letter spacing'
         placeholder={isMixed ? 'Mixed' : ''}
         {...bindings}
-        className="flex-1 min-w-0 bg-transparent border-none focus:outline-none text-right text-label text-foreground-secondary"
+        className='flex-1 min-w-0 bg-transparent border-none focus:outline-none text-right text-label text-foreground-secondary'
       />
       {nodeId && target && (
-        <VariableBindTrigger nodeId={nodeId} target={target} binding={binding} />
+        <VariableBindTrigger
+          nodeId={nodeId}
+          target={target}
+          binding={binding}
+          ariaLabel="Variable binding: Letter spacing"
+        />
       )}
     </InputRow>
   );

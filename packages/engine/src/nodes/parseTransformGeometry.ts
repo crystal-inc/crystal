@@ -1,0 +1,346 @@
+import type { TransformComponent } from './types';
+
+export type InsertPointTransformGeometry = Pick<
+  TransformComponent,
+  'width' | 'height' | 'rotation' | 'flipHorizontal'
+>;
+
+export interface InvalidNodeGeometryError {
+  code: 'invalid-node-geometry';
+  message: string;
+}
+
+export interface FinitePoint {
+  x: number;
+  y: number;
+}
+
+export type TransformGeometryResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; error: InvalidNodeGeometryError };
+
+type NodeFromInput<TInput> = TInput extends { node: infer TNode }
+  ? TNode
+  : Record<PropertyKey, unknown>;
+type ComponentsFromInput<TInput> =
+  NodeFromInput<TInput> extends { components: infer TComponents }
+    ? TComponents
+    : NodeFromInput<TInput> extends { components?: infer TComponents }
+      ? NonNullable<TComponents>
+      : Record<PropertyKey, unknown>;
+
+export interface ParsedNodeTransformGeometry<TInput, TTransform> {
+  node: NodeFromInput<TInput>;
+  components: ComponentsFromInput<TInput>;
+  componentOverrides: ComponentsFromInput<TInput> extends object
+    ? Omit<ComponentsFromInput<TInput>, 'transform'>
+    : Record<PropertyKey, unknown>;
+  transform: TTransform;
+}
+
+type TransformGeometryMode = 'complete' | 'insert-at-point';
+type RequiredTransformField = Exclude<
+  keyof TransformComponent,
+  'flipHorizontal'
+>;
+type InsertPointRequiredField = Exclude<
+  keyof InsertPointTransformGeometry,
+  'flipHorizontal'
+>;
+
+// Keep the concrete runtime ledger and its compile-time exhaustiveness proof
+// together. If TransformComponent gains a required field, this assignment
+// becomes a type error until complete parsing is updated.
+const COMPLETE_FIELDS = [
+  'x',
+  'y',
+  'width',
+  'height',
+  'rotation',
+] as const satisfies readonly RequiredTransformField[];
+type MissingCompleteField = Exclude<
+  RequiredTransformField,
+  (typeof COMPLETE_FIELDS)[number]
+>;
+const COMPLETE_FIELDS_ARE_EXHAUSTIVE: MissingCompleteField extends never
+  ? true
+  : never = true;
+void COMPLETE_FIELDS_ARE_EXHAUSTIVE;
+
+const INSERT_POINT_FIELDS = [
+  'width',
+  'height',
+  'rotation',
+] as const satisfies readonly InsertPointRequiredField[];
+
+function invalid(message: string): TransformGeometryResult<never> {
+  return {
+    ok: false,
+    error: { code: 'invalid-node-geometry', message },
+  };
+}
+
+interface FinitePointFieldNames {
+  x: PropertyKey;
+  y: PropertyKey;
+}
+
+const DEFAULT_POINT_FIELDS: FinitePointFieldNames = { x: 'x', y: 'y' };
+
+function inspectOwnEnumerableValue(
+  candidate: Record<PropertyKey, unknown>,
+  field: PropertyKey,
+  missingMessage: string,
+): TransformGeometryResult<unknown> {
+  const inspected = inspectOwnPropertyDescriptor(candidate, field);
+  if (!inspected.ok) return inspected;
+  return readEnumerableValue(candidate, field, inspected.value, missingMessage);
+}
+
+function inspectOwnPropertyDescriptor(
+  candidate: Record<PropertyKey, unknown>,
+  field: PropertyKey,
+): TransformGeometryResult<PropertyDescriptor | undefined> {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(candidate, field);
+  } catch {
+    return invalid(`Unable to inspect ${String(field)} geometry`);
+  }
+  return { ok: true, value: descriptor };
+}
+
+function readEnumerableValue(
+  candidate: Record<PropertyKey, unknown>,
+  field: PropertyKey,
+  descriptor: PropertyDescriptor | undefined,
+  missingMessage: string,
+): TransformGeometryResult<unknown> {
+  if (!descriptor?.enumerable) return invalid(missingMessage);
+
+  try {
+    return { ok: true, value: candidate[field] };
+  } catch {
+    return invalid(`Unable to read ${String(field)} geometry`);
+  }
+}
+
+function copyComponentOverrides(
+  components: Record<PropertyKey, unknown>,
+): Record<PropertyKey, unknown> {
+  const overrides: Record<PropertyKey, unknown> = {};
+  for (const field of Reflect.ownKeys(components)) {
+    if (field === 'transform') continue;
+    const descriptor = Object.getOwnPropertyDescriptor(components, field);
+    if (descriptor?.enumerable) overrides[field] = components[field];
+  }
+  return overrides;
+}
+
+export function parseFinitePoint(
+  point: unknown,
+  fields: FinitePointFieldNames = DEFAULT_POINT_FIELDS,
+): TransformGeometryResult<FinitePoint> {
+  if (typeof point !== 'object' || point === null) {
+    return invalid('World point requires finite numeric x and y coordinates');
+  }
+
+  const candidate = point as Record<PropertyKey, unknown>;
+  const captured: Partial<FinitePoint> = {};
+  for (const canonicalField of ['x', 'y'] as const) {
+    const field = fields[canonicalField];
+    const inspected = inspectOwnEnumerableValue(
+      candidate,
+      field,
+      'World point requires finite numeric x and y coordinates',
+    );
+    if (!inspected.ok) return inspected;
+    const value = inspected.value;
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      return invalid(`World point ${canonicalField} must be a finite number`);
+    }
+    captured[canonicalField] = value;
+  }
+
+  return {
+    ok: true,
+    value: { x: captured.x!, y: captured.y! },
+  };
+}
+
+export function parseTransformGeometry(
+  transform: unknown,
+  mode: 'complete',
+): TransformGeometryResult<TransformComponent>;
+export function parseTransformGeometry(
+  transform: unknown,
+  mode: 'insert-at-point',
+): TransformGeometryResult<InsertPointTransformGeometry>;
+export function parseTransformGeometry(
+  transform: unknown,
+  mode: TransformGeometryMode,
+): TransformGeometryResult<TransformComponent | InsertPointTransformGeometry> {
+  if (typeof transform !== 'object' || transform === null) {
+    return invalid(
+      mode === 'complete'
+        ? 'Node requires complete transform geometry'
+        : 'Node requires insert-at-point transform geometry',
+    );
+  }
+
+  const candidate = transform as Record<PropertyKey, unknown>;
+  const fields = mode === 'complete' ? COMPLETE_FIELDS : INSERT_POINT_FIELDS;
+  const requiredGeometryMessage =
+    mode === 'complete'
+      ? 'Node requires complete transform geometry'
+      : 'Node requires insert-at-point transform geometry';
+  const captured: Record<string, number> = {};
+
+  for (const field of fields) {
+    const inspected = inspectOwnEnumerableValue(
+      candidate,
+      field,
+      requiredGeometryMessage,
+    );
+    if (!inspected.ok) return inspected;
+    const value = inspected.value;
+    if (typeof value !== 'number') {
+      return invalid(requiredGeometryMessage);
+    }
+    if (!Number.isFinite(value)) {
+      return invalid(`Transform ${field} must be finite`);
+    }
+    captured[field] = value;
+  }
+
+  if (captured.width! < 0 || captured.height! < 0) {
+    return invalid('Transform width and height must be non-negative');
+  }
+
+  const flipInspection = inspectOwnPropertyDescriptor(
+    candidate,
+    'flipHorizontal',
+  );
+  if (!flipInspection.ok) return flipInspection;
+  const flipDescriptor = flipInspection.value;
+
+  let flipHorizontal: boolean | undefined;
+  if (flipDescriptor !== undefined) {
+    const inspected = readEnumerableValue(
+      candidate,
+      'flipHorizontal',
+      flipDescriptor,
+      'Transform flipHorizontal must be an own enumerable boolean property',
+    );
+    if (!inspected.ok) return inspected;
+    const value = inspected.value;
+    if (typeof value !== 'boolean') {
+      return invalid(
+        'Transform flipHorizontal must be an own enumerable boolean property',
+      );
+    }
+    flipHorizontal = value;
+  }
+
+  if (mode === 'complete') {
+    return {
+      ok: true,
+      value: {
+        x: captured.x!,
+        y: captured.y!,
+        width: captured.width!,
+        height: captured.height!,
+        rotation: captured.rotation!,
+        ...(flipHorizontal === undefined ? {} : { flipHorizontal }),
+      },
+    };
+  }
+
+  return {
+    ok: true,
+    value: {
+      width: captured.width!,
+      height: captured.height!,
+      rotation: captured.rotation!,
+      ...(flipHorizontal === undefined ? {} : { flipHorizontal }),
+    },
+  };
+}
+
+export function parseNodeTransformGeometry<TInput>(
+  input: TInput,
+  mode: 'complete',
+): TransformGeometryResult<
+  ParsedNodeTransformGeometry<TInput, TransformComponent>
+>;
+export function parseNodeTransformGeometry<TInput>(
+  input: TInput,
+  mode: 'insert-at-point',
+): TransformGeometryResult<
+  ParsedNodeTransformGeometry<TInput, InsertPointTransformGeometry>
+>;
+export function parseNodeTransformGeometry<TInput>(
+  input: TInput,
+  mode: TransformGeometryMode,
+): TransformGeometryResult<
+  ParsedNodeTransformGeometry<
+    TInput,
+    TransformComponent | InsertPointTransformGeometry
+  >
+> {
+  if (typeof input !== 'object' || input === null) {
+    return invalid('Node requires geometry');
+  }
+
+  const capturedNode = inspectOwnEnumerableValue(
+    input as Record<PropertyKey, unknown>,
+    'node',
+    'Node requires geometry',
+  );
+  if (!capturedNode.ok) return capturedNode;
+  if (typeof capturedNode.value !== 'object' || capturedNode.value === null) {
+    return invalid('Node requires geometry');
+  }
+  const node = capturedNode.value as Record<PropertyKey, unknown>;
+
+  const capturedComponents = inspectOwnEnumerableValue(
+    node,
+    'components',
+    'Node requires geometry components',
+  );
+  if (!capturedComponents.ok) return capturedComponents;
+  if (
+    typeof capturedComponents.value !== 'object' ||
+    capturedComponents.value === null
+  ) {
+    return invalid('Node requires geometry components');
+  }
+  const components = capturedComponents.value as Record<PropertyKey, unknown>;
+
+  const capturedTransform = inspectOwnEnumerableValue(
+    components,
+    'transform',
+    'Node requires transform geometry',
+  );
+  if (!capturedTransform.ok) return capturedTransform;
+  const parsed =
+    mode === 'complete'
+      ? parseTransformGeometry(capturedTransform.value, 'complete')
+      : parseTransformGeometry(capturedTransform.value, 'insert-at-point');
+  if (!parsed.ok) return parsed;
+
+  return {
+    ok: true,
+    value: {
+      node: node as NodeFromInput<TInput>,
+      components: components as ComponentsFromInput<TInput>,
+      componentOverrides: copyComponentOverrides(
+        components,
+      ) as ParsedNodeTransformGeometry<
+        TInput,
+        TransformComponent | InsertPointTransformGeometry
+      >['componentOverrides'],
+      transform: parsed.value,
+    },
+  };
+}

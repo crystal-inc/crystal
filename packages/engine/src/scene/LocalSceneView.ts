@@ -44,6 +44,7 @@ export interface LocalSceneChange {
 export interface OwnedLocalScene {
   readonly owner: OverlayOwner;
   getEffectiveNode(id: NodeId): BaseNode | undefined;
+  getEffectiveParent(id: NodeId): NodeId | null | undefined;
   isEmpty(): boolean;
   batch(action: () => void): void;
   addGhost(ghost: BaseNode, parentId: NodeId | null, index?: string): void;

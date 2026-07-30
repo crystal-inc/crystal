@@ -6,7 +6,7 @@ import { insertAtWorldPoint } from '../../src/operations/insertAtWorldPoint';
 describe('insertAtWorldPoint', () => {
   it('inserts at root when no frame exists at the point', () => {
     const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } });
+    const node = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 } });
 
     const id = insertAtWorldPoint(graph, node, 100, 200);
 
@@ -19,10 +19,10 @@ describe('insertAtWorldPoint', () => {
 
   it('parents into the frame containing the point and adjusts transform by parent offset', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 50, y: 60, width: 500, height: 500 } });
+    const frame = createNode('frame', { transform: { x: 50, y: 60, width: 500, height: 500, rotation: 0 } });
     graph.addNode(frame);
 
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } });
+    const node = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 } });
     const id = insertAtWorldPoint(graph, node, 100, 200);
 
     expect(id).toBe(node.id);
@@ -34,10 +34,10 @@ describe('insertAtWorldPoint', () => {
 
   it('falls back to root when parentPredicate rejects the candidate frame', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 500, height: 500 } });
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 500, height: 500, rotation: 0 } });
     graph.addNode(frame);
 
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } });
+    const node = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 } });
     insertAtWorldPoint(graph, node, 100, 200, {
       parentPredicate: () => false,
     });
@@ -49,11 +49,11 @@ describe('insertAtWorldPoint', () => {
 
   it('passes the candidate frame node to parentPredicate for inspection', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 500, height: 500 } });
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 500, height: 500, rotation: 0 } });
     graph.addNode(frame);
 
     const seen: string[] = [];
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } });
+    const node = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 } });
     insertAtWorldPoint(graph, node, 100, 200, {
       parentPredicate: (p) => {
         seen.push(p.id);
@@ -66,8 +66,8 @@ describe('insertAtWorldPoint', () => {
 
   it('attaches transient _children to the inserted root with fresh ids', () => {
     const graph = createStandaloneSceneGraph();
-    const parent = createNode('frame', { transform: { x: 0, y: 0, width: 10, height: 10 } });
-    const child = createNode('rect', { transform: { x: 1, y: 1, width: 5, height: 5 } });
+    const parent = createNode('frame', { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 } });
+    const child = createNode('rect', { transform: { x: 1, y: 1, width: 5, height: 5, rotation: 0 } });
     (parent as { _children?: unknown })._children = [child];
 
     insertAtWorldPoint(graph, parent, 0, 0);
@@ -88,8 +88,8 @@ describe('insertAtWorldPoint', () => {
 
   it('skipTransientChildren option leaves _children untouched', () => {
     const graph = createStandaloneSceneGraph();
-    const parent = createNode('frame', { transform: { x: 0, y: 0, width: 10, height: 10 } });
-    const child = createNode('rect', { transform: { x: 1, y: 1, width: 5, height: 5 } });
+    const parent = createNode('frame', { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 } });
+    const child = createNode('rect', { transform: { x: 1, y: 1, width: 5, height: 5, rotation: 0 } });
     (parent as { _children?: unknown })._children = [child];
 
     insertAtWorldPoint(graph, parent, 0, 0, { skipTransientChildren: true });
@@ -100,10 +100,10 @@ describe('insertAtWorldPoint', () => {
 
   it('attaches deeply nested transient _children recursively (each level cloned)', () => {
     const graph = createStandaloneSceneGraph();
-    const root = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100 } });
-    const groupL1 = createNode('frame', { transform: { x: 0, y: 0, width: 50, height: 50 } });
-    const groupL2 = createNode('frame', { transform: { x: 0, y: 0, width: 25, height: 25 } });
-    const leaf = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } });
+    const root = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const groupL1 = createNode('frame', { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } });
+    const groupL2 = createNode('frame', { transform: { x: 0, y: 0, width: 25, height: 25, rotation: 0 } });
+    const leaf = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 } });
     (groupL2 as { _children?: unknown })._children = [leaf];
     (groupL1 as { _children?: unknown })._children = [groupL2];
     (root as { _children?: unknown })._children = [groupL1];
@@ -138,13 +138,13 @@ describe('insertAtWorldPoint', () => {
     // retry, etc. Without per-call cloning the second pass would call
     // `graph.addNode` with ids already present in the graph and crash.
     const graph = createStandaloneSceneGraph();
-    const sharedChild = createNode('rect', { transform: { x: 1, y: 1, width: 5, height: 5 } });
+    const sharedChild = createNode('rect', { transform: { x: 1, y: 1, width: 5, height: 5, rotation: 0 } });
 
-    const firstParent = createNode('frame', { transform: { x: 0, y: 0, width: 10, height: 10 } });
+    const firstParent = createNode('frame', { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 } });
     (firstParent as { _children?: unknown })._children = [sharedChild];
     insertAtWorldPoint(graph, firstParent, 0, 0);
 
-    const secondParent = createNode('frame', { transform: { x: 0, y: 0, width: 10, height: 10 } });
+    const secondParent = createNode('frame', { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 } });
     (secondParent as { _children?: unknown })._children = [sharedChild];
     // World (1000, 1000) is well outside firstParent's (0,0)→(10,10) bounds,
     // so secondParent lands at root next to it.
@@ -162,7 +162,7 @@ describe('insertAtWorldPoint', () => {
 
   it('handles a node with no _children field at all (most common case)', () => {
     const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } });
+    const node = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 } });
     // Sanity: no transient field.
     expect((node as { _children?: unknown })._children).toBeUndefined();
 
@@ -172,7 +172,7 @@ describe('insertAtWorldPoint', () => {
 
   it('handles an empty _children array gracefully', () => {
     const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } });
+    const node = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 } });
     (node as { _children?: unknown })._children = [];
 
     expect(() => insertAtWorldPoint(graph, node, 5, 5)).not.toThrow();
@@ -183,7 +183,7 @@ describe('insertAtWorldPoint', () => {
 
   it('parentPredicate is NOT called when no frame is found at the point', () => {
     const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } });
+    const node = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 } });
     let predicateCalled = false;
     insertAtWorldPoint(graph, node, 999, 999, {
       parentPredicate: () => {
@@ -198,10 +198,10 @@ describe('insertAtWorldPoint', () => {
   it('section auto-absorbs overlapping siblings after place (default behavior)', () => {
     const graph = createStandaloneSceneGraph();
     // Pre-existing rect at root that overlaps the upcoming section.
-    const rect = createNode('rect', { transform: { x: 10, y: 10, width: 30, height: 30 } });
+    const rect = createNode('rect', { transform: { x: 10, y: 10, width: 30, height: 30, rotation: 0 } });
     graph.addNode(rect);
 
-    const section = createNode('section', { transform: { x: 0, y: 0, width: 100, height: 100 } });
+    const section = createNode('section', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     insertAtWorldPoint(graph, section, 0, 0);
 
     // The rect should now be a child of the section (absorbed).
@@ -210,10 +210,10 @@ describe('insertAtWorldPoint', () => {
 
   it('skipAbsorb option prevents section from absorbing siblings', () => {
     const graph = createStandaloneSceneGraph();
-    const rect = createNode('rect', { transform: { x: 10, y: 10, width: 30, height: 30 } });
+    const rect = createNode('rect', { transform: { x: 10, y: 10, width: 30, height: 30, rotation: 0 } });
     graph.addNode(rect);
 
-    const section = createNode('section', { transform: { x: 0, y: 0, width: 100, height: 100 } });
+    const section = createNode('section', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     insertAtWorldPoint(graph, section, 0, 0, { skipAbsorb: true });
 
     // Rect stays at root — not absorbed.
@@ -222,7 +222,7 @@ describe('insertAtWorldPoint', () => {
 
   it('returns the inserted node id, matching node.id', () => {
     const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } });
+    const node = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 } });
     const id = insertAtWorldPoint(graph, node, 0, 0);
     expect(id).toBe(node.id);
   });

@@ -104,7 +104,7 @@ function ptr(type: string, screenX: number, screenY: number): PointerEvent {
 function seedFrame(graph: ReturnType<typeof createStandaloneSceneGraph>) {
   const frame = {
     ...createNode('frame', {
-      transform: { x: 0, y: 0, width: 100, height: 100 },
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     }),
     id: 'f',
   };
@@ -119,7 +119,12 @@ function addChild(
   transform: { x: number; y: number; width: number; height: number },
   constraints?: ConstraintsComponent,
 ) {
-  const node = { ...createNode('rect', { transform }), id };
+  const node = {
+    ...createNode('rect', {
+      transform: { ...transform, rotation: 0 },
+    }),
+    id,
+  };
   graph.addNode(node, parentId);
   if (constraints) graph.updateComponent(id, 'constraints', constraints);
   return node;
@@ -269,7 +274,7 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
     // Child FRAME 'g' stretches with the outer frame (100→200 wide).
     const g = {
       ...createNode('frame', {
-        transform: { x: 0, y: 0, width: 100, height: 100 },
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       }),
       id: 'g',
     };
@@ -308,7 +313,7 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
     const graph = createStandaloneSceneGraph();
     const group = {
       ...createNode('group', {
-        transform: { x: 0, y: 0, width: 100, height: 100 },
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       }),
       id: 'gr',
     };
@@ -334,7 +339,7 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
     const graph = createStandaloneSceneGraph();
     const frame = {
       ...createNode('frame', {
-        transform: { x: 0, y: 0, width: 100, height: 100 },
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       }),
       id: 'af',
     };
@@ -427,6 +432,7 @@ describe('TransformInteraction — constraint reflow preview matches commit exac
     system.init({
       state: {
         getGraph: () => commitGraph,
+        getEditingState: () => ({ nodeId: null }),
         commitEphemeral: (write: () => void) => write(),
       },
     } as never);

@@ -45,7 +45,7 @@ function seedRect(doc: WorkspaceDoc, width = 100) {
   // Publish a LocalScene so a scrub's `begin()` builds a live-edit session whose
   // previews land here (the same handle production publishes at engine boot).
   setCurrentLocalScene(new LocalScene(page.sceneGraph));
-  const rect = createNode('rect', { transform: { x: 0, y: 0, width, height: 70 } });
+  const rect = createNode('rect', { transform: { x: 0, y: 0, width, height: 70 , rotation: 0 } });
   page.sceneGraph.addNode(rect);
   return { page, rect };
 }
@@ -89,6 +89,29 @@ describe('SourceablePropertyInput', () => {
 
     const input = screen.getByLabelText('Width') as HTMLInputElement;
     expect(input.value).toBe('100');
+  });
+
+  it('precision preserves meaningful decimals without trailing zeroes', async () => {
+    const { doc } = await renderWithDoc(<div />);
+    const { rect } = seedRect(doc, 16.5);
+    cleanup();
+    render(
+      <WorkspaceDocProvider value={doc}>
+        <SourceablePropertyInput
+          nodeId={rect.id}
+          target={WIDTH_TARGET}
+          value={16.5}
+          onChange={() => {}}
+          label="W"
+          ariaLabel="Width"
+          precision={2}
+        />
+      </WorkspaceDocProvider>,
+    );
+
+    expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe(
+      '16.5',
+    );
   });
 
   it('typing `25+3` then blur → shows 28, retains source on refocus, node width is 28', async () => {

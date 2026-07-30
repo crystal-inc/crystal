@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { WorkspaceSurface } from '@repo/workspace/surface';
-import { createNode } from '@repo/engine/nodes';
+import { createTestNode } from '@repo/engine/testing';
 import { perCornerValue, uniformValue } from '@repo/shared';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
@@ -11,7 +11,10 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { createSceneReads } from '@/features/workspace-surface/reads/scene';
 import { createSelectionReads } from '@/features/workspace-surface/reads/selection';
 import * as actions from '@/features/editor/core/operations';
-import { createPluginBackend } from '@/features/plugin-host/core/pluginBackend';
+import {
+  createPluginBackend,
+  normalizeGlazeInsertNode,
+} from '@/features/plugin-host/core/pluginBackend';
 import {
   openPluginSession,
   type FigmaSessionLike,
@@ -88,7 +91,148 @@ const cornerRadiusCases = [
   },
 ];
 
+const throwingPluginNodeCases = [
+  ['throwing components.transform getter', () => {
+    const components = {};
+    Object.defineProperty(components, 'transform', {
+      enumerable: true,
+      get: () => {
+        throw new Error('cannot read components.transform');
+      },
+    });
+    return { type: 'rect', components };
+  }],
+  ['throwing node descriptor trap', () => new Proxy({
+    type: 'rect',
+    components: {
+      transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+    },
+  }, {
+    getOwnPropertyDescriptor: () => {
+      throw new Error('cannot inspect node');
+    },
+  })],
+  ['throwing node get trap', () => new Proxy({
+    type: 'rect',
+    components: {
+      transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+    },
+  }, {
+    get: () => {
+      throw new Error('cannot read node');
+    },
+  })],
+  ['throwing components descriptor trap', () => ({
+    type: 'rect',
+    components: new Proxy({
+      transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+    }, {
+      getOwnPropertyDescriptor: () => {
+        throw new Error('cannot inspect components');
+      },
+    }),
+  })],
+  ['throwing components get trap', () => ({
+    type: 'rect',
+    components: new Proxy({
+      transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+    }, {
+      get: () => {
+        throw new Error('cannot read components');
+      },
+    }),
+  })],
+] as const;
+
 describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTesting doc', () => {
+  it.each([
+    ['missing geometry', { type: 'rect', components: {} }],
+    [
+      'non-finite geometry',
+      {
+        type: 'rect',
+        components: {
+          transform: {
+            x: 0,
+            y: 0,
+            width: Number.POSITIVE_INFINITY,
+            height: 20,
+            rotation: 0,
+          },
+        },
+      },
+    ],
+  ])('rejects plugin RPC insertion with %s at the host boundary', (_label, node) => {
+    const payload: unknown = { parentId: null, node };
+
+    expect(normalizeGlazeInsertNode(payload as never)).toEqual({
+      ok: false,
+      error: {
+        code: 'invalid-node-geometry',
+        message: expect.any(String),
+      },
+    });
+  });
+
+  it.each([
+    ['throwing own getter', () => {
+      const transform = { x: 0, y: 0, width: 100, height: 80, rotation: 0 };
+      Object.defineProperty(transform, 'width', {
+        enumerable: true,
+        get: () => {
+          throw new Error('cannot read width');
+        },
+      });
+      return transform;
+    }],
+    ['throwing descriptor trap', () => new Proxy(
+      { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+      {
+        getOwnPropertyDescriptor: () => {
+          throw new Error('cannot inspect transform');
+        },
+      },
+    )],
+    ['throwing get trap', () => new Proxy(
+      { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+      {
+        get: () => {
+          throw new Error('cannot read transform');
+        },
+      },
+    )],
+  ] as const)(
+    'rejects plugin RPC insertion with a %s',
+    (_label, makeTransform) => {
+      const payload: unknown = {
+        parentId: null,
+        node: {
+          type: 'rect',
+          components: { transform: makeTransform() },
+        },
+      };
+
+      expect(() => normalizeGlazeInsertNode(payload as never)).not.toThrow();
+      expect(normalizeGlazeInsertNode(payload as never)).toMatchObject({
+        ok: false,
+        error: { code: 'invalid-node-geometry' },
+      });
+    },
+  );
+
+  it.each(throwingPluginNodeCases)(
+    'rejects plugin RPC insertion with a %s',
+    (_label, makeNode) => {
+      const payload: unknown = { parentId: null, node: makeNode() };
+
+      expect(() => normalizeGlazeInsertNode(payload as never)).not.toThrow();
+      expect(normalizeGlazeInsertNode(payload as never)).toMatchObject({
+        ok: false,
+        error: { code: 'invalid-node-geometry' },
+      });
+    },
+  );
+
   let doc: WorkspaceDoc;
   let selectionStream: ReturnType<typeof pushable>;
   let surface: WorkspaceSurface;
@@ -125,7 +269,7 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
 
     // Seed a node and select it, so the plugin has something REAL to read.
-    const seed = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100 } });
+    const seed = createTestNode('frame');
     seed.name = 'Seed';
     graph.addNode(seed);
     useSelectionStore.setState({ selectedIds: [seed.id], hoveredId: null });
@@ -235,7 +379,7 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
 
   it('scopes private plugin data to the installed identity and keeps shared data separately undoable', async () => {
     const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
-    const node = createNode('rect');
+    const node = createTestNode('rect');
     graph.addNode(node);
     useSelectionStore.setState({ selectedIds: [node.id], hoveredId: null });
     const baseUndo = doc.undo.undoStackLength;
@@ -357,7 +501,7 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
 
   it('exposes honest facade types for readable engine-only node kinds', async () => {
     const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
-    const group = createNode('group');
+    const group = createTestNode('group');
     graph.addNode(group);
     let type: string | undefined;
 
@@ -386,7 +530,7 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
 
   it.each(cornerRadiusCases)('normalizes $label on existing-node update', async ({ value, expected }) => {
     const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
-    const rect = createNode('rect');
+    const rect = createTestNode('rect');
     graph.addNode(rect);
     const backend = createPluginBackend(surface);
     await backend.findAll();
@@ -402,7 +546,7 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
 
   it('evicts deleted nodes from the scalar snapshot cache', async () => {
     const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
-    const doomed = createNode('rect');
+    const doomed = createTestNode('rect');
     graph.addNode(doomed);
     const backend = createPluginBackend(surface);
 

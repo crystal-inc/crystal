@@ -1,6 +1,10 @@
 import type { InsertNodeAtPointInput, OperationResult } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
-import { createNode } from '@repo/engine/nodes';
+import {
+  createNode,
+  parseFinitePoint,
+  parseNodeTransformGeometry,
+} from '@repo/engine/nodes';
 import { insertAtWorldPoint } from '@repo/engine/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
@@ -11,17 +15,40 @@ import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceAc
  * Use `insertNodeAtPoint` (without underscore) from external callers.
  */
 async function _insertNodeAtPoint(input: InsertNodeAtPointInput): Promise<OperationResult<{ nodeId: NodeId }>> {
+  const point = parseFinitePoint(input, { x: 'worldX', y: 'worldY' });
+  if (!point.ok) return { ok: false, error: point.error };
+
+  const geometry = parseNodeTransformGeometry(input, 'insert-at-point');
+  if (!geometry.ok) return { ok: false, error: geometry.error };
+
   try {
     const graph = requireGraph();
     // Realize the input spec into a fresh `BaseNode` (assigns an id, applies
     // type defaults). Carry the transient `_children` field if the caller
     // pre-built a parser-emitted subtree (SVG import).
-    const realized = createNode(input.node.type, input.node.components);
-    if (input.node.name) realized.name = input.node.name;
-    const transient = (input.node as { _children?: unknown })._children;
+    const {
+      node: inputNode,
+      componentOverrides,
+      transform,
+    } = geometry.value;
+    const realized = createNode(inputNode.type, {
+      ...componentOverrides,
+      transform: {
+        x: point.value.x,
+        y: point.value.y,
+        ...transform,
+      },
+    });
+    if (inputNode.name !== undefined) realized.name = inputNode.name;
+    const transient = (inputNode as { _children?: unknown })._children;
     if (transient) (realized as { _children?: unknown })._children = transient;
 
-    const nodeId = insertAtWorldPoint(graph, realized, input.worldX, input.worldY);
+    const nodeId = insertAtWorldPoint(
+      graph,
+      realized,
+      point.value.x,
+      point.value.y,
+    );
     return { ok: true, data: { nodeId: nodeId as NodeId } };
   } catch (e) {
     return { ok: false, error: { code: 'insert-at-point-failed', message: e instanceof Error ? e.message : String(e) } };

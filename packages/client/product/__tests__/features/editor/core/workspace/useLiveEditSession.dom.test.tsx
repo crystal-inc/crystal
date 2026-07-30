@@ -40,6 +40,8 @@ import {
   useCanvasPreferencesStore,
 } from '@/features/editor/core/stores/canvasPreferences';
 
+import { createTestNode } from '@repo/engine/testing';
+
 async function setup(): Promise<{
   doc: WorkspaceDoc;
   localScene: LocalScene;
@@ -48,7 +50,7 @@ async function setup(): Promise<{
   useCanvasPreferencesStore.setState(DEFAULT_CANVAS_PREFERENCES);
   const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
   const page = doc.getPages()[0];
-  page.sceneGraph.addNode({ ...createNode('rect', { appearance: { opacity: 1 } }), id: 'a' });
+  page.sceneGraph.addNode({ ...createTestNode('rect', { appearance: { opacity: 1 } }), id: 'a' });
   attachSceneGraph(page.sceneGraph);
   setCurrentDoc(doc);
   // Publish a LocalScene bound to the active graph — the same handle production
@@ -251,8 +253,8 @@ describe('useLiveEditSession', () => {
     const { doc, wrapper } = await setup();
     const graph = graphOf(doc);
     // Frame at world (200, 100); child at local (10, 20) → world (210, 120).
-    graph.addNode({ ...createNode('frame', { transform: { x: 200, y: 100, width: 400, height: 400 } }), id: 'f' });
-    graph.addNode({ ...createNode('rect', { transform: { x: 10, y: 20, width: 50, height: 50 } }), id: 'c' }, 'f');
+    graph.addNode({ ...createNode('frame', { transform: { x: 200, y: 100, width: 400, height: 400 , rotation: 0 } }), id: 'f' });
+    graph.addNode({ ...createNode('rect', { transform: { x: 10, y: 20, width: 50, height: 50 , rotation: 0 } }), id: 'c' }, 'f');
     doc.undo.stopCapturing();
     const base = doc.undo.undoStackLength;
 

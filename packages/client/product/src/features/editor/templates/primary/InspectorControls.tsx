@@ -33,7 +33,7 @@ export function InspectorControls() {
   return (
     <div
       data-testid='inspector-controls'
-      className='fixed z-50 flex items-center gap-2'
+      className='pointer-events-auto fixed z-50 flex items-center gap-2'
       style={{ top: INSPECTOR_CONTROLS_TOP, right: state.offset }}
     >
       <button

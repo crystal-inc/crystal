@@ -26,7 +26,7 @@ function setup(flipHorizontal = false) {
   // A 200×200 rect at world (0,0) — well above CORNER_RADIUS_MIN_SIZE at scale 1.
   graph.addNode({
     ...createNode('rect', {
-      transform: { x: 0, y: 0, width: 200, height: 200, flipHorizontal },
+      transform: { x: 0, y: 0, width: 200, height: 200, flipHorizontal, rotation: 0 },
     }),
     id: 'a',
   });

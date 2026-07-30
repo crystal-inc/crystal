@@ -1,9 +1,10 @@
 import {
   performAndReleaseInputActions,
   type InputReleaseFailureAttempt,
-  type InputSequenceTransport,
+  type InputProgramTransport,
 } from "./lifecycle.ts";
-import type { InputSequence } from "../sequence.ts";
+import { encodeW3cInputProgram } from "../encoding/w3c.ts";
+import type { InputProgram } from "../program.ts";
 
 function requireMacosInputCommands(driver: WebdriverIO.Browser): void {
   if (typeof driver.performActions !== "function") {
@@ -16,17 +17,17 @@ function requireMacosInputCommands(driver: WebdriverIO.Browser): void {
 
 export function createMacosInputTransport(
   driver: WebdriverIO.Browser,
-): InputSequenceTransport {
+): InputProgramTransport {
   return Object.freeze({
     key: "macos-w3c" as const,
     async perform(
-      sequence: InputSequence,
+      program: InputProgram,
       attempt?: InputReleaseFailureAttempt,
     ): Promise<void> {
       requireMacosInputCommands(driver);
       await performAndReleaseInputActions(
         async () => {
-          await driver.performActions([...sequence.sources]);
+          await driver.performActions([...encodeW3cInputProgram(program)]);
         },
         async () => {
           await driver.releaseActions();

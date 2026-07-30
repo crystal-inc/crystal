@@ -1,5 +1,6 @@
-import { createNode, type BaseNode } from "@repo/engine/nodes";
+import type { BaseNode } from "@repo/engine/nodes";
 import { createNativeSceneResourceBundle } from "@repo/engine/serialization";
+import { createTestNode as createNode } from "@repo/engine/testing";
 import type {
   Variable,
   VariableId,

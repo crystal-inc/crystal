@@ -1,13 +1,16 @@
-import { resolve } from "node:path";
-
 import type { StaticServerOptions } from "@wdio/static-server-service";
 
 import {
   configureTarget,
   WEB_TARGET,
+  webAppBuildOutputPath,
 } from "../../harness/core/runtime/target.ts";
 import { configureExecution } from "../../harness/core/runtime/execution.ts";
-import { createWdioConfig, repoRoot } from "../createWdioConfig.ts";
+import {
+  configureAutomationProfile,
+  WEB_CHROMIUM_PROFILE,
+} from "../../harness/core/runtime/automationProfile.ts";
+import { createWdioConfig } from "../createWdioConfig.ts";
 import {
   createExecutionContext,
   createTargetExecutionProfile,
@@ -16,30 +19,46 @@ import {
   composeSessionConfig,
   resolveRemoteSession,
 } from "../remoteProvider.ts";
+import { parseProfileScope } from "../profileScope.ts";
 
 const target = configureTarget(WEB_TARGET);
+const automationProfile = configureAutomationProfile(
+  target,
+  WEB_CHROMIUM_PROFILE,
+);
 const remote = resolveRemoteSession();
 export const execution = configureExecution(
   createExecutionContext(
-    createTargetExecutionProfile(target, {
+    createTargetExecutionProfile(target, automationProfile, {
       deviceName: process.env.GLAZE_WEB_DEVICE ?? "Chromium",
       osVersion: process.env.GLAZE_WEB_VERSION ?? "managed",
       execution: remote === null ? "local" : "remote",
     }),
   ),
 );
-const baseConfig = createWdioConfig(target, execution);
+const profileScope = parseProfileScope(process.argv);
+const baseConfig = createWdioConfig(
+  target,
+  automationProfile,
+  execution,
+  profileScope,
+);
 const staticServerOptions = {
   folders: [
     {
       mount: "/",
-      path: resolve(repoRoot, "apps/web/dist"),
+      path: webAppBuildOutputPath(),
     },
   ],
   port: 4173,
 } satisfies StaticServerOptions;
 const capabilities = {
   browserName: "chrome",
+  // BiDi is an intentional platform boundary: visual emulation and future
+  // event-driven diagnostics depend on it. Do not switch this target to
+  // `wdio:enforceWebDriverClassic` / Classic `performActions` just to avoid
+  // browser chrome. The harness pins the logical application viewport through
+  // BiDi, independently from changes to the surrounding Chrome window.
   webSocketUrl: true,
   "goog:chromeOptions": {
     args: ["--window-size=1200,800"],

@@ -19,6 +19,7 @@ import type {
   GlazeVariableHandle,
   GlazeVariableSetHandle,
 } from './surface';
+import { DEFAULTS } from '../../ir/createDefaults';
 import { assertValidVariableValue } from '../../variable';
 import { validatePrivatePluginDataEntry, validateSharedPluginDataEntry } from '@glaze/plugin-runtime';
 import { assertValidPluginData } from '../../pluginData';
@@ -299,7 +300,19 @@ export function glazeAdapter(
     },
 
     // --- buffer only (no surface call until flush) ---
-    createNode: (kind) => ({ refKind: 'new', nodeKind: kind, components: {} }),
+    createNode: (kind) => ({
+      refKind: 'new',
+      nodeKind: kind,
+      components: {
+        transform: {
+          x: DEFAULTS[kind].x,
+          y: DEFAULTS[kind].y,
+          width: DEFAULTS[kind].width,
+          height: DEFAULTS[kind].height,
+          rotation: DEFAULTS[kind].rotation,
+        },
+      },
+    }),
     placeNode: (handle, parent, index) => {
       handle.placement = { parent, ...(index === undefined ? {} : { index }) };
     },

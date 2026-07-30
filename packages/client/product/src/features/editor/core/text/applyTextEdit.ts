@@ -1,10 +1,20 @@
 import type { OperationResult } from '@repo/workspace/operations';
-import { textSchema, findParagraphRangeAt, type NodeId, type ListKind } from '@repo/engine/nodes';
+import {
+  canonicalizeTextFontSize,
+  textSchema,
+  findParagraphRangeAt,
+  type NodeId,
+  type ListKind,
+} from '@repo/engine/nodes';
 import { applyTextMark } from '@/features/editor/core/operations/text/applyTextMark';
 import { applyParagraphAttr } from '@/features/editor/core/operations/text/applyParagraphAttr';
 import { applyListKind } from '@/features/editor/core/operations/text/applyListKind';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getActiveTextEditingContext } from '@/features/text-editor/activeContext';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { EDIT_LABEL } from '@/features/editor/core/constants';
+import { captureEditedTextCreationProperties } from '@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties';
 import type { TextEditScope } from './editScope';
 import type { Mark } from 'prosemirror-model';
 import type { EditorView } from 'prosemirror-view';
@@ -111,6 +121,32 @@ export async function applyListKindAtScope(
   return applyListKind({ nodeIds: [scope.nodeId], kind, range });
 }
 
+/** Apply the node-level vertical alignment and capture the edited text source. */
+export async function applyTextVerticalAlign(
+  nodeIds: readonly NodeId[],
+  value: 'top' | 'middle' | 'bottom',
+): Promise<OperationResult> {
+  const doc = getCurrentDoc();
+  if (!doc) {
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
+  }
+  const result = await runWorkspaceAction(doc, EDIT_LABEL.verticalAlign, () => {
+    const graph = requireGraph();
+    for (const nodeId of nodeIds) {
+      if (!graph.getNode(nodeId)?.components.text) continue;
+      graph.updateComponent(nodeId, 'text', { verticalAlign: value });
+    }
+    return ok;
+  });
+  if (result.ok) {
+    captureEditedTextCreationProperties(nodeIds, 'active-editor');
+  }
+  return result;
+}
+
 // ---------------------------------------------------------------------------
 // Internals
 // ---------------------------------------------------------------------------
@@ -136,8 +172,14 @@ function setStoredMark(markName: string, value: unknown, variableRef: string | n
 function setStoredMarkOnView(view: EditorView, markName: string, value: unknown, variableRef: string | null): void {
   const markType = textSchema.marks[markName];
   if (!markType) return;
+  let canonicalValue = value;
+  if (markName === 'fontSize') {
+    const fontSize = canonicalizeTextFontSize(value);
+    if (fontSize === null) return;
+    canonicalValue = fontSize;
+  }
   const current = view.state.storedMarks ?? view.state.selection.$from.marks();
-  const next = markType.create({ value, variableRef }).addToSet(current);
+  const next = markType.create({ value: canonicalValue, variableRef }).addToSet(current);
   view.dispatch(view.state.tr.setStoredMarks(next));
 }
 
@@ -155,6 +197,7 @@ export class StoredMarkLiveEditSession {
     if (this.active) throw new Error('Stored-mark live edit is already active');
     const context = getActiveTextEditingContext();
     if (!context) throw new Error('Stored-mark live edit requires an active text editor');
+    context.view.focus();
     this.view = context.view;
     this.snapshot = context.view.state.storedMarks;
     this.active = true;
@@ -175,7 +218,11 @@ export class StoredMarkLiveEditSession {
 
   cancel(): void {
     if (!this.active || !this.view) return;
-    this.view.dispatch(this.view.state.tr.setStoredMarks(this.snapshot ? [...this.snapshot] : null));
+    this.view.dispatch(
+      this.view.state.tr.setStoredMarks(
+        this.snapshot ? [...this.snapshot] : null,
+      ),
+    );
     this.finish();
   }
 

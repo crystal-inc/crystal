@@ -93,6 +93,16 @@ describe('svg-import — <text> → native text node', () => {
     expect(markValue(runsOf(firstText(tree))[0], 'fontStyle')).toBe('italic');
   });
 
+  it('canonicalizes the final fontSize after an SVG transform scale', async () => {
+    const { tree } = await parseSvg(
+      IDENTITY_SVG(
+        '<text x="0" y="20" font-size="16" transform="scale(10000)">Large</text>',
+      ),
+    );
+
+    expect(markValue(runsOf(firstText(tree))[0], 'fontSize')).toBe(100_000);
+  });
+
   it('inherits font-family from an ancestor <g>', async () => {
     const { tree } = await parseSvg(
       IDENTITY_SVG('<g font-family="Roboto"><text x="0" y="20">Inherited</text></g>'),

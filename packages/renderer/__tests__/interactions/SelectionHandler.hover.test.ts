@@ -18,7 +18,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
@@ -151,7 +154,7 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
   it('sets hoveredId to a rect when the cursor is over it', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
-      transform: { x: 50, y: 50, width: 100, height: 80 },
+      transform: { x: 50, y: 50, width: 100, height: 80, rotation: 0 },
     });
     graph.addNode(rect);
 
@@ -167,7 +170,7 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
   it('sets hoveredId to the frame when hovering an empty frame body', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', {
-      transform: { x: 0, y: 0, width: 200, height: 200 },
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
     });
     graph.addNode(frame);
 
@@ -183,11 +186,11 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
   it('keeps hoveredId null when hovering a frame-with-children body (avoiding children)', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', {
-      transform: { x: 0, y: 0, width: 400, height: 400 },
+      transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
     });
     graph.addNode(frame);
     const child = createNode('rect', {
-      transform: { x: 10, y: 10, width: 50, height: 50 },
+      transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
     });
     graph.addNode(child, frame.id);
 
@@ -204,11 +207,11 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
   it('sets hoveredId to the frame when hovering its name label (via hitTestLabel)', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', {
-      transform: { x: 0, y: 0, width: 400, height: 400 },
+      transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
     });
     graph.addNode(frame);
     const child = createNode('rect', {
-      transform: { x: 10, y: 10, width: 50, height: 50 },
+      transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
     });
     graph.addNode(child, frame.id);
 
@@ -229,7 +232,7 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
   it('keeps hoveredId null when hovering an empty section body', () => {
     const graph = createStandaloneSceneGraph();
     const section = createNode('section', {
-      transform: { x: 0, y: 0, width: 300, height: 300 },
+      transform: { x: 0, y: 0, width: 300, height: 300, rotation: 0 },
     });
     graph.addNode(section);
 
@@ -246,7 +249,7 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
   it('sets hoveredId to the section when hovering its name label', () => {
     const graph = createStandaloneSceneGraph();
     const section = createNode('section', {
-      transform: { x: 0, y: 0, width: 300, height: 300 },
+      transform: { x: 0, y: 0, width: 300, height: 300, rotation: 0 },
     });
     graph.addNode(section);
 
@@ -265,11 +268,11 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     // group's descendant highlights the group. Both routes share findClickTarget.
     const graph = createStandaloneSceneGraph();
     const group = createNode('group', {
-      transform: { x: 0, y: 0, width: 200, height: 200 },
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
     });
     graph.addNode(group);
     const child = createNode('rect', {
-      transform: { x: 50, y: 50, width: 100, height: 80 },
+      transform: { x: 50, y: 50, width: 100, height: 80, rotation: 0 },
     });
     graph.addNode(child, group.id);
 
@@ -286,11 +289,11 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
   it('hovers the child once the group is selected (you have entered the unit)', () => {
     const graph = createStandaloneSceneGraph();
     const group = createNode('group', {
-      transform: { x: 0, y: 0, width: 200, height: 200 },
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
     });
     graph.addNode(group);
     const child = createNode('rect', {
-      transform: { x: 50, y: 50, width: 100, height: 80 },
+      transform: { x: 50, y: 50, width: 100, height: 80, rotation: 0 },
     });
     graph.addNode(child, group.id);
 
@@ -307,7 +310,7 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
   it('skips hover and clears any previous hoveredId when activeTool !== "move"', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
-      transform: { x: 50, y: 50, width: 100, height: 80 },
+      transform: { x: 50, y: 50, width: 100, height: 80, rotation: 0 },
     });
     graph.addNode(rect);
 
@@ -348,12 +351,12 @@ describe('SelectionHandler.onPointerDown — label-click short-circuit', () => {
     // child or clear selection; the label-hit short-circuit must win.
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', {
-      transform: { x: 0, y: 0, width: 400, height: 400 },
+      transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
     });
     graph.addNode(frame);
     graph.addNode(
       createNode('rect', {
-        transform: { x: 10, y: 10, width: 50, height: 50 },
+        transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
       }),
       frame.id,
     );
@@ -373,10 +376,10 @@ describe('SelectionHandler.onPointerDown — label-click short-circuit', () => {
   it('toggles the container when the label is shift-clicked + released without drag', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', {
-      transform: { x: 0, y: 0, width: 200, height: 200 },
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
     });
     graph.addNode(frame);
-    graph.addNode(createNode('rect'), frame.id);
+    graph.addNode(createTestNode('rect'), frame.id);
 
     const h = makeHarness(graph);
     handler.init(h.ctx);

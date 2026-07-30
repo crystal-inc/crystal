@@ -23,8 +23,10 @@ export interface CanvasViewport {
 
 export function createCanvasViewport(
   resolveRoot: () => Promise<WebdriverIO.Element>,
+  resolveVisibleBounds?: () => Promise<Rect>,
 ): CanvasViewport {
   async function bounds(): Promise<Rect> {
+    if (resolveVisibleBounds !== undefined) return resolveVisibleBounds();
     return elementBounds(await resolveRoot());
   }
 

@@ -32,11 +32,11 @@ describe('keyboard shortcuts: align/distribute', () => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 10, y: 0, width: 10, height: 10 } }),
+          ...createNode('rect', { transform: { x: 10, y: 0, width: 10, height: 10 , rotation: 0 } }),
           id: 'a',
         });
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 100, y: 0, width: 10, height: 10 } }),
+          ...createNode('rect', { transform: { x: 100, y: 0, width: 10, height: 10 , rotation: 0 } }),
           id: 'b',
         });
         useSelectionStore.setState({ selectedIds: new Set(['a', 'b']) });
@@ -58,11 +58,11 @@ describe('keyboard shortcuts: align/distribute', () => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } }),
+          ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 , rotation: 0 } }),
           id: 'a',
         });
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 50, y: 0, width: 20, height: 10 } }),
+          ...createNode('rect', { transform: { x: 50, y: 0, width: 20, height: 10 , rotation: 0 } }),
           id: 'b',
         });
         useSelectionStore.setState({ selectedIds: new Set(['a', 'b']) });
@@ -84,11 +84,11 @@ describe('keyboard shortcuts: align/distribute', () => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 0, y: 10, width: 10, height: 10 } }),
+          ...createNode('rect', { transform: { x: 0, y: 10, width: 10, height: 10 , rotation: 0 } }),
           id: 'a',
         });
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 0, y: 100, width: 10, height: 10 } }),
+          ...createNode('rect', { transform: { x: 0, y: 100, width: 10, height: 10 , rotation: 0 } }),
           id: 'b',
         });
         useSelectionStore.setState({ selectedIds: new Set(['a', 'b']) });
@@ -108,15 +108,15 @@ describe('keyboard shortcuts: align/distribute', () => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } }),
+          ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 , rotation: 0 } }),
           id: 'a',
         });
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 50, y: 0, width: 10, height: 10 } }),
+          ...createNode('rect', { transform: { x: 50, y: 0, width: 10, height: 10 , rotation: 0 } }),
           id: 'b',
         });
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 100, y: 0, width: 10, height: 10 } }),
+          ...createNode('rect', { transform: { x: 100, y: 0, width: 10, height: 10 , rotation: 0 } }),
           id: 'c',
         });
         useSelectionStore.setState({ selectedIds: new Set(['a', 'b', 'c']) });
@@ -138,11 +138,11 @@ describe('keyboard shortcuts: align/distribute', () => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 5, y: 0, width: 10, height: 10 } }),
+          ...createNode('rect', { transform: { x: 5, y: 0, width: 10, height: 10 , rotation: 0 } }),
           id: 'a',
         });
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 50, y: 0, width: 10, height: 10 } }),
+          ...createNode('rect', { transform: { x: 50, y: 0, width: 10, height: 10 , rotation: 0 } }),
           id: 'b',
         });
         useSelectionStore.setState({ selectedIds: new Set(['a', 'b']) });
@@ -163,11 +163,11 @@ describe('keyboard shortcuts: align/distribute', () => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 5, y: 0, width: 10, height: 10 } }),
+          ...createNode('rect', { transform: { x: 5, y: 0, width: 10, height: 10 , rotation: 0 } }),
           id: 'a',
         });
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 50, y: 0, width: 10, height: 10 } }),
+          ...createNode('rect', { transform: { x: 50, y: 0, width: 10, height: 10 , rotation: 0 } }),
           id: 'b',
         });
         useSelectionStore.setState({ selectedIds: new Set(['a', 'b']) });
@@ -190,7 +190,7 @@ describe('keyboard shortcuts: align/distribute', () => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 5, y: 0, width: 10, height: 10 } }),
+          ...createNode('rect', { transform: { x: 5, y: 0, width: 10, height: 10 , rotation: 0 } }),
           id: 'a',
         });
         useSelectionStore.setState({ selectedIds: new Set(['a']) });

@@ -10,6 +10,7 @@ interface VariableBindTriggerProps {
   nodeId: string;
   target: BindingTarget;
   binding: ValueSource | undefined;
+  ariaLabel: string;
   /** Content to show when not bound (e.g. the raw value display). Replaced by pill when bound. */
   fallback?: ReactNode;
 }
@@ -19,7 +20,13 @@ interface VariableBindTriggerProps {
  * - When bound: shows the `{variable.path}` pill (red when unresolved)
  * - When unbound: shows fallback content + small {x} icon on hover
  */
-export function VariableBindTrigger({ nodeId, target, binding, fallback }: VariableBindTriggerProps) {
+export function VariableBindTrigger({
+  nodeId,
+  target,
+  binding,
+  ariaLabel,
+  fallback,
+}: VariableBindTriggerProps) {
   const { anchorRect, openPicker, closePicker, bind, detach } = useVariablePicker(
     nodeId,
     target,
@@ -32,6 +39,8 @@ export function VariableBindTrigger({ nodeId, target, binding, fallback }: Varia
       {boundPath !== null ? (
         <button
           type="button"
+          aria-label={ariaLabel}
+          value={boundPath}
           onClick={openPicker}
           className="flex-1 flex items-center gap-1 min-w-0 overflow-hidden"
         >
@@ -43,6 +52,8 @@ export function VariableBindTrigger({ nodeId, target, binding, fallback }: Varia
           {fallback}
           <button
             type="button"
+            aria-label={ariaLabel}
+            value="unbound"
             onClick={openPicker}
             className="p-0.5 rounded opacity-0 group-hover:opacity-60 hover:!opacity-100 transition-opacity"
             title="Bind variable"

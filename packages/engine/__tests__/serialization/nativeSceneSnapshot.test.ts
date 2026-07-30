@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { perCornerValue, uniformValue } from '@repo/shared';
 import {
   buildTextListDocFragment,
-  createNode,
   textFragmentToPmJson,
 } from '../../src/nodes';
-import { createStandaloneSceneGraph } from '../../src/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestNode as createNode,
+} from '../../src/testing';
 import {
   canonicalizeNativeSceneSnapshot,
   decodeNativeSceneSnapshot,

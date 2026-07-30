@@ -1,11 +1,14 @@
-import { buildTextDocFragment, createNode } from "@repo/engine/nodes";
+import { buildTextDocFragment } from "@repo/engine/nodes";
 import fc from "fast-check";
 import {
   createNativeSceneResourceBundle,
   encodeNativeSceneSnapshot,
   hashNativeSceneResourceBundle,
 } from "@repo/engine/serialization";
-import { createStandaloneSceneGraph } from "@repo/engine/testing";
+import {
+  createStandaloneSceneGraph,
+  createTestNode as createNode,
+} from "@repo/engine/testing";
 import { describe, expect, it } from "vitest";
 import { WorkspaceDoc } from "../../src/doc/WorkspaceDoc";
 import { createWorkspaceFromNativeSnapshot } from "../../src/snapshots/createWorkspaceFromNativeSnapshot";

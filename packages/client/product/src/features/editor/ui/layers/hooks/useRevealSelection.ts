@@ -6,15 +6,20 @@ import { useLayersContext } from '../context/LayersContext';
 /**
  * On every selection change, reveal the (first) selected node's row in the
  * layers panel: expand collapsed ancestors so the row is in the tree, then
- * `scrollIntoView({ block: 'nearest' })` after one frame to land it in the
- * visible scroll area. No-op when the row is already visible.
+ * adjust only the Layers scroll container after one frame to place the row
+ * near the middle of its visible area. Assigning that container's `scrollTop`
+ * directly avoids `scrollIntoView`, which can also scroll the application
+ * document while walking the target's full ancestor chain.
  *
  * Uses `useMountEffect` (project's documented escape hatch for subscribing
  * to a pub/sub on mount and unsubscribing on unmount) — `useEffect` is
  * forbidden outside this hook.
  */
 export function useRevealSelection(): void {
-  const { actions: { setCollapsedIds } } = useLayersContext();
+  const {
+    actions: { setCollapsedIds },
+    meta: { scrollContainerRef },
+  } = useLayersContext();
 
   useMountEffect(() => {
     return useSelectionStore.subscribe((state, prev) => {
@@ -40,10 +45,23 @@ export function useRevealSelection(): void {
         // as uncaught exceptions. Node ids in this codebase don't contain
         // CSS-significant chars, so the raw-id fallback is safe.
         const escaped = typeof CSS !== 'undefined' ? CSS.escape(targetId) : targetId;
-        const el = document.querySelector(`[data-layer-id="${escaped}"]`);
-        if (el && typeof el.scrollIntoView === 'function') {
-          el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-        }
+        const el = document.querySelector<HTMLElement>(
+          `[data-layer-id="${escaped}"]`,
+        );
+        const scrollContainer = scrollContainerRef?.current;
+        if (!el || !scrollContainer) return;
+
+        const containerRect = scrollContainer.getBoundingClientRect();
+        const elementRect = el.getBoundingClientRect();
+        const elementCenterInContent =
+          elementRect.top -
+          containerRect.top +
+          scrollContainer.scrollTop +
+          elementRect.height / 2;
+        scrollContainer.scrollTop = Math.max(
+          0,
+          elementCenterInContent - scrollContainer.clientHeight / 2,
+        );
       });
     });
   });

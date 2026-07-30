@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 
 import { describe, expect, it } from 'vitest';
-import { createNode } from '@repo/engine/nodes';
 import { parseVariableId } from '@repo/engine/variables';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
+
+import { createTestNode } from '@repo/engine/testing';
 
 describe('createWorkspaceSurface', () => {
   it('routes a committed operation batch through the workspace action runner', async () => {
@@ -15,7 +16,7 @@ describe('createWorkspaceSurface', () => {
     const surface = createWorkspaceSurface(doc, presenceProvider, lifetime.signal);
 
     await surface.transact('Plugin batch', async () => {
-      page.sceneGraph.addNode({ ...createNode('rect'), id: 'plugin-node' });
+      page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'plugin-node' });
     });
 
     expect(doc.undo.undoStackLength).toBe(1);

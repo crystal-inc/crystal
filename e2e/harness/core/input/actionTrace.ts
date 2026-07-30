@@ -1,5 +1,5 @@
 import type { InputAdapterKey } from "../runtime/adapters.ts";
-import type { SequenceInputSource } from "./sequence.ts";
+import type { W3cInputSource } from "./encoding/w3c.ts";
 import type { Point } from "./geometry.ts";
 export type { Point } from "./geometry.ts";
 
@@ -21,11 +21,12 @@ export interface InputActionTraceEntry {
   readonly id: string;
   readonly gesture: PhysicalGestureName | "sequence";
   readonly transport: InputAdapterKey;
-  readonly sources: readonly SequenceInputSource[];
+  readonly sources: readonly W3cInputSource[];
   readonly geometry: readonly Point[];
   readonly durationMs: number;
   readonly heldKeys: readonly string[];
   readonly outcome: "succeeded" | "failed";
+  readonly nativeDispatchLog?: readonly string[];
   readonly error?: ActionFailure;
   readonly cleanupError?: ActionFailure;
 }

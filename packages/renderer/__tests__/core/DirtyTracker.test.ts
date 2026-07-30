@@ -1,11 +1,18 @@
 // packages/renderer/__tests__/core/DirtyTracker.test.ts
 import { describe, it, expect, vi } from 'vitest';
+import { DEFAULT_TEXT_CREATION_PROPERTIES } from '@repo/engine/nodes';
 import { DirtyTracker } from '../../src/core/DirtyTracker';
 import type { CanvasStateProvider } from '../../src/types';
-import type { GesturePresence, KeyedPresence, PresenceProvider } from '../../src/core/PresenceProvider';
+import type {
+  GesturePresence,
+  KeyedPresence,
+  PresenceProvider,
+} from '../../src/core/PresenceProvider';
 
 /** Minimal presence whose keyed slots the test drives directly. */
-function makeKeyedPresence(): PresenceProvider & { keyed: Map<string, unknown> } {
+function makeKeyedPresence(): PresenceProvider & {
+  keyed: Map<string, unknown>;
+} {
   const keyed = new Map<string, unknown>();
   return {
     keyed,
@@ -13,41 +20,95 @@ function makeKeyedPresence(): PresenceProvider & { keyed: Map<string, unknown> }
     setLocalPresence: () => {},
     getRemotePresences: () => new Map<number, GesturePresence>(),
     subscribe: () => () => {},
-    setLocalKey: (k, v) => { if (v === null) keyed.delete(k); else keyed.set(k, v); },
+    setLocalKey: (k, v) => {
+      if (v === null) keyed.delete(k);
+      else keyed.set(k, v);
+    },
     setSharedKey: () => {},
-    getKeyedPresences: () => new Map<string, KeyedPresence>([['local', Object.fromEntries(keyed)]]),
+    getKeyedPresences: () =>
+      new Map<string, KeyedPresence>([['local', Object.fromEntries(keyed)]]),
     subscribeKeyed: () => () => {},
   };
 }
 
-function mockProvider(overrides: Partial<CanvasStateProvider> = {}): CanvasStateProvider {
+function mockProvider(
+  overrides: Partial<CanvasStateProvider> = {},
+): CanvasStateProvider {
   return {
     getScene: () => ({ nodes: new Map(), rootIds: [] }),
-    getGraph: () => ({ getVersion: () => 0, getRecentChangedNodeIds: () => new Set<string>(), getRecentTouchedComponents: () => new Map() }) as any,
-    getSelection: () => ({ selectedIds: new Set(), hoveredId: null, dropTargetFrameId: null }),
+    getGraph: () =>
+      ({
+        getVersion: () => 0,
+        getRecentChangedNodeIds: () => new Set<string>(),
+        getRecentTouchedComponents: () => new Map(),
+      }) as any,
+    getSelection: () => ({
+      selectedIds: new Set(),
+      hoveredId: null,
+      dropTargetFrameId: null,
+    }),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
-    getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' } satisfies ReturnType<CanvasStateProvider['getActiveTool']>),
-    getTheme: () => ({ theme: 'light' as const, dotColor: 0xcccccc, background: 0xf5f5f5, primaryColor: 0x4f6ef7, selectionColor: 0x4f6ef7, backgroundPattern: 'dots' as const, canvasColor: '#f5f5f5' }),
-    getLocks: () => ({ isEscapeLocked: () => false, isEnterLocked: () => false }),
+    getActiveTool: () =>
+      ({ activeTool: 'move', activeSubTool: 'move' }) satisfies ReturnType<
+        CanvasStateProvider['getActiveTool']
+      >,
+    getTheme: () => ({
+      theme: 'light' as const,
+      dotColor: 0xcccccc,
+      background: 0xf5f5f5,
+      primaryColor: 0x4f6ef7,
+      selectionColor: 0x4f6ef7,
+      backgroundPattern: 'dots' as const,
+      canvasColor: '#f5f5f5',
+    }),
+    getLocks: () => ({
+      isEscapeLocked: () => false,
+      isEnterLocked: () => false,
+    }),
     getPages: () => [{ id: 'page_1', name: 'Page 1' }],
     getActivePageId: () => 'page_1',
     subscribe: () => () => {},
-    addNode: vi.fn(), removeNode: vi.fn(), moveNode: vi.fn(),
-    reorderChildren: vi.fn(), updateNode: vi.fn(), updateComponent: vi.fn(),
-    updateCollectionItem: vi.fn(), insertCollectionItem: vi.fn(), removeCollectionItem: vi.fn(),
+    addNode: vi.fn(),
+    removeNode: vi.fn(),
+    moveNode: vi.fn(),
+    reorderChildren: vi.fn(),
+    updateNode: vi.fn(),
+    updateComponent: vi.fn(),
+    updateCollectionItem: vi.fn(),
+    insertCollectionItem: vi.fn(),
+    removeCollectionItem: vi.fn(),
     toggleAutoLayoutOnSelection: vi.fn(),
     commit: async () => undefined,
     commitEphemeral: (fn: () => void) => fn(),
-    select: vi.fn(), deselect: vi.fn(), toggleSelect: vi.fn(),
-    clearSelection: vi.fn(), setHovered: vi.fn(), setDropTargetFrame: vi.fn(),
-    setViewport: vi.fn(), setActiveTool: vi.fn(), setActiveSubTool: vi.fn(),
+    select: vi.fn(),
+    deselect: vi.fn(),
+    toggleSelect: vi.fn(),
+    clearSelection: vi.fn(),
+    setHovered: vi.fn(),
+    setDropTargetFrame: vi.fn(),
+    setViewport: vi.fn(),
+    setActiveTool: vi.fn(),
+    setActiveSubTool: vi.fn(),
     setCursor: vi.fn(),
     setActivePage: vi.fn(),
-    setLock: vi.fn(), clearLock: vi.fn(), tryReleaseLock: vi.fn(),
+    setLock: vi.fn(),
+    clearLock: vi.fn(),
+    tryReleaseLock: vi.fn(),
     getEditingPathId: () => null,
     setEditingPathId: vi.fn(),
-    getEditingState: () => ({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null }),
-    enterEditing: vi.fn(), exitEditing: vi.fn(), updateEditingCursor: vi.fn(),
+    getEditingState: () => ({
+      nodeId: null,
+      cursorPos: 0,
+      selectionStart: null,
+      selectionEnd: null,
+    }),
+    getCreationProperties: ((type) =>
+      type === 'text'
+        ? DEFAULT_TEXT_CREATION_PROPERTIES
+        : null) as CanvasStateProvider['getCreationProperties'],
+    enterEditing: vi.fn(),
+    exitEditing: vi.fn(),
+    updateEditingCursor: vi.fn(),
     createComponentFromSelection: vi.fn(),
     createInstance: vi.fn().mockReturnValue(null),
     removeComponent: vi.fn(),
@@ -120,15 +181,16 @@ describe('DirtyTracker', () => {
     let version = 0;
     const changedIds = new Set<string>();
     const provider = mockProvider({
-      getGraph: () => ({
-        getVersion: () => version,
-        getRecentChangedNodeIds: () => {
-          const result = new Set(changedIds);
-          changedIds.clear();
-          return result;
-        },
-        getRecentTouchedComponents: () => new Map(),
-      }) as any,
+      getGraph: () =>
+        ({
+          getVersion: () => version,
+          getRecentChangedNodeIds: () => {
+            const result = new Set(changedIds);
+            changedIds.clear();
+            return result;
+          },
+          getRecentTouchedComponents: () => new Map(),
+        }) as any,
     });
     const dt = new DirtyTracker(provider);
     dt.flush();
@@ -162,7 +224,12 @@ describe('DirtyTracker', () => {
   });
 
   it('detects editing cursor change via poll', () => {
-    let editing = { nodeId: 'node_1' as string | null, cursorPos: 0, selectionStart: null as number | null, selectionEnd: null as number | null };
+    let editing = {
+      nodeId: 'node_1' as string | null,
+      cursorPos: 0,
+      selectionStart: null as number | null,
+      selectionEnd: null as number | null,
+    };
     const provider = mockProvider({
       getEditingState: () => editing,
     });
@@ -184,7 +251,10 @@ describe('DirtyTracker', () => {
     dt.flush();
 
     // A canvas-preference gesture writes the override to the local keyed slot.
-    presence.setLocalKey('gesture/canvasBackground', { pattern: 'dots', color: '#111111' });
+    presence.setLocalKey('gesture/canvasBackground', {
+      pattern: 'dots',
+      color: '#111111',
+    });
     dt.poll();
     expect(dt.flush().background).toBe(true);
 
@@ -256,15 +326,16 @@ describe('DirtyTracker', () => {
     const changedIds = new Set<string>();
 
     const provider = mockProvider({
-      getGraph: () => ({
-        getVersion: () => version,
-        getRecentChangedNodeIds: () => {
-          const result = new Set(changedIds);
-          changedIds.clear();
-          return result;
-        },
-        getRecentTouchedComponents: () => new Map(),
-      }) as any,
+      getGraph: () =>
+        ({
+          getVersion: () => version,
+          getRecentChangedNodeIds: () => {
+            const result = new Set(changedIds);
+            changedIds.clear();
+            return result;
+          },
+          getRecentTouchedComponents: () => new Map(),
+        }) as any,
     });
 
     const dt = new DirtyTracker(provider);
@@ -354,7 +425,9 @@ describe('DirtyTracker', () => {
     dt.poll();
 
     const flags = dt.flush();
-    expect(flags.nodeTouches.get('node_1')).toEqual(new Set(['transform', 'fills']));
+    expect(flags.nodeTouches.get('node_1')).toEqual(
+      new Set(['transform', 'fills']),
+    );
   });
 
   it('does not populate nodeTouches for the __all__ sentinel (page switch)', () => {
@@ -363,7 +436,8 @@ describe('DirtyTracker', () => {
     // and __all__ stays a full resync.
     let graphRef = {
       getVersion: () => 1,
-      getRecentTouchedComponents: () => new Map([['node_1', new Set(['transform'])]]),
+      getRecentTouchedComponents: () =>
+        new Map([['node_1', new Set(['transform'])]]),
       getRecentChangedNodeIds: () => new Set<string>(),
     };
     const provider = mockProvider({ getGraph: () => graphRef as any });
@@ -373,7 +447,8 @@ describe('DirtyTracker', () => {
     // Swap the graph reference to trigger the page-switch branch.
     graphRef = {
       getVersion: () => 2,
-      getRecentTouchedComponents: () => new Map([['node_2', new Set(['fills'])]]),
+      getRecentTouchedComponents: () =>
+        new Map([['node_2', new Set(['fills'])]]),
       getRecentChangedNodeIds: () => new Set<string>(),
     };
     dt.poll();

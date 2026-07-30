@@ -1,0 +1,74 @@
+import {
+  configureTarget,
+  MACOS_TARGET,
+  packagedAppPath,
+  packagedMacosExecutablePath,
+  requirePackagedApp,
+} from "../../harness/core/runtime/target.ts";
+import { configureExecution } from "../../harness/core/runtime/execution.ts";
+import {
+  configureAutomationProfile,
+  MACOS_EMBEDDED_PROFILE,
+} from "../../harness/core/runtime/automationProfile.ts";
+import { createWdioConfig } from "../createWdioConfig.ts";
+import {
+  createExecutionContext,
+  createTargetExecutionProfile,
+} from "../executionProfile.ts";
+import { GlazeNativeRuntimeService } from "../../services/nativeRuntime/GlazeNativeRuntimeService.ts";
+import { parseProfileScope } from "../profileScope.ts";
+
+interface TauriEmbeddedCapabilities extends WebdriverIO.Capabilities {
+  browserName: "tauri";
+  "tauri:options": {
+    application: string;
+  };
+}
+
+const target = configureTarget(MACOS_TARGET);
+const automationProfile = configureAutomationProfile(
+  target,
+  MACOS_EMBEDDED_PROFILE,
+);
+export const execution = configureExecution(
+  createExecutionContext(
+    createTargetExecutionProfile(target, automationProfile, {
+      deviceName: process.env.GLAZE_MACOS_DEVICE ?? "Local Mac",
+      osVersion: process.env.GLAZE_MACOS_VERSION ?? "managed",
+      execution: "local",
+    }),
+  ),
+);
+const profileScope = parseProfileScope(process.argv);
+const baseConfig = createWdioConfig(
+  target,
+  automationProfile,
+  execution,
+  profileScope,
+);
+const application = packagedMacosExecutablePath({ mode: "debug" });
+const applicationBundle = packagedAppPath(target, { mode: "debug" });
+const capabilities = {
+  browserName: "tauri",
+  "tauri:options": { application },
+} satisfies TauriEmbeddedCapabilities;
+
+export const config: WebdriverIO.Config = {
+  ...baseConfig,
+  maxInstances: 1,
+  connectionRetryCount: 0,
+  specFileRetries: 0,
+  // A creation spec intentionally runs its full matrix in one independently
+  // reported `it`. Native WebKit commands are slower than Chromium, so keep the
+  // test-level ceiling above that matrix while individual harness waits retain
+  // the shared 10s failure budget.
+  mochaOpts: { timeout: 120_000, retries: 0 },
+  services: [
+    ["tauri", { driverProvider: "embedded" }],
+    [GlazeNativeRuntimeService, { applicationPath: applicationBundle }],
+  ],
+  capabilities: [capabilities],
+  onPrepare(): void {
+    requirePackagedApp(target, { mode: "debug" });
+  },
+};

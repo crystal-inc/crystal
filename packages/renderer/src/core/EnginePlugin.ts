@@ -1,11 +1,16 @@
 // packages/renderer/src/core/EnginePlugin.ts
-import type { CanvasStateProvider, DirtyFlags } from '../types';
+import type {
+  CanvasStateProvider,
+  DirtyFlags,
+  TextEditingEntrySelection,
+} from '../types';
 import type { KeyboardEmitter } from './KeyboardEmitter';
 import type { PresenceProvider } from './PresenceProvider';
 import type { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import type { LocalScene } from '@repo/engine/scene';
 import type { LodFlags } from './lod';
 import type { InteractionTaskScope } from '../interactions/InteractionTaskScope';
+import type { TextCreationProperties } from '@repo/engine/nodes';
 
 export interface Disposable {
   destroy(): void;
@@ -30,7 +35,11 @@ export interface EnginePlugin extends Disposable {
  * to a specific editing implementation.
  */
 export interface TextEditingShim {
-  enterEditing(nodeId: string): void;
+  enterEditing(
+    nodeId: string,
+    initialTextCreationProperties?: TextCreationProperties,
+    entrySelection?: TextEditingEntrySelection,
+  ): void;
   exitEditing(): void;
   destroy(): void;
 }
