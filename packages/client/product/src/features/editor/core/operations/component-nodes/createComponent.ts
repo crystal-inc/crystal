@@ -3,7 +3,11 @@ import type { NodeId } from '@repo/engine/nodes';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
-import { hasComponent, getComponentSystemConfig, DEFAULT_NODE_NAMES } from '@repo/engine/nodes';
+import {
+  getComponentSystemConfig,
+  getNodeDefaultsDefinition,
+  hasComponent,
+} from '@repo/engine/nodes';
 import { isInsideComponent, filterToTopLevel } from '@repo/engine/scene';
 import { wrapInContainer, convertNodeType } from '@repo/engine/operations';
 import { applyComponentSetWrapFlags } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
@@ -89,7 +93,9 @@ async function _createComponent(
     // ORIGINAL type's default matters for a converted group: it's now a frame
     // but still named 'Group'.)
     const componentName =
-      containerName === DEFAULT_NODE_NAMES[originalContainerType] ? 'Component' : containerName;
+      containerName === getNodeDefaultsDefinition(originalContainerType).name
+        ? 'Component'
+        : containerName;
 
     // Wrap in a ComponentSet FIRST — the variant must NOT have its `component`
     // flag yet, otherwise the hierarchy rule "variants can only live inside a

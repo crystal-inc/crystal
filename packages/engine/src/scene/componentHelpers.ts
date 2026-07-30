@@ -28,8 +28,40 @@ export function applyComponentSetWrap(
 }
 
 export function isInsideComponent(graph: SceneGraphLike, nodeId: string): boolean {
-  const ancestors = graph.getAncestors(nodeId);
-  return ancestors.some((a) => hasComponent(a, 'component'));
+  return isInsideComponentByLookup(nodeId, (id) => graph.getNode(id));
+}
+
+type NodeLookup = (id: string) => BaseNode | undefined;
+type ParentIdLookup = (id: string) => string | null | undefined;
+
+export function isInsideComponentByLookup(
+  nodeId: string,
+  getNode: NodeLookup,
+  getParentId: ParentIdLookup = (id) => getNode(id)?.parentId,
+): boolean {
+  const visited = new Set<string>();
+  let parentId = getParentId(nodeId);
+  while (parentId !== null && parentId !== undefined) {
+    if (visited.has(parentId)) return false;
+    visited.add(parentId);
+    const parent = getNode(parentId);
+    if (!parent) return false;
+    if (hasComponent(parent, 'component')) return true;
+    parentId = getParentId(parentId);
+  }
+  return false;
+}
+
+export function isValidInstanceParent(
+  node: BaseNode,
+  getNode: NodeLookup,
+  getParentId?: ParentIdLookup,
+): boolean {
+  return (
+    !hasComponent(node, 'componentSet')
+    && !hasComponent(node, 'component')
+    && !isInsideComponentByLookup(node.id, getNode, getParentId)
+  );
 }
 
 /**

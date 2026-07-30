@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { LocalScene } from '@repo/engine/scene';
-import { createNode } from '@repo/engine/nodes';
+import { createTestNode } from '@repo/engine/testing';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import {
   parseVariableId,
@@ -21,8 +21,8 @@ describe('WorkspaceActionRunner', () => {
 
     const result = await runner.run('Add pair', (mutation) => {
       const scene = mutation.scene(page.id);
-      scene.addNode({ ...createNode('rect'), id: 'a' });
-      scene.addNode({ ...createNode('rect'), id: 'b' });
+      scene.addNode({ ...createTestNode('rect'), id: 'a' });
+      scene.addNode({ ...createTestNode('rect'), id: 'b' });
       return 2;
     });
 
@@ -156,7 +156,7 @@ describe('WorkspaceActionRunner', () => {
     runner.subscribeCommitted(committed);
 
     const result = await runner.run('Doomed', (mutation) => {
-      mutation.scene(page.id).addNode({ ...createNode('rect'), id: 'partial' });
+      mutation.scene(page.id).addNode({ ...createTestNode('rect'), id: 'partial' });
       throw new Error('boom');
     });
 
@@ -173,7 +173,7 @@ describe('WorkspaceActionRunner', () => {
   it('publishes committed state before an external local-scene projector runs', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'mutation-project-after' });
     const page = doc.getPages()[0]!;
-    const node = { ...createNode('rect'), id: 'rect' };
+    const node = { ...createTestNode('rect'), id: 'rect' };
     page.sceneGraph.addNode(node);
     const localScene = new LocalScene(page.sceneGraph);
     const projection = localScene.forOwner(Symbol('preview'));
@@ -205,7 +205,7 @@ describe('WorkspaceActionRunner', () => {
     let nestedResult: Awaited<ReturnType<typeof runner.run>> | undefined;
 
     const outer = await runner.run('Outer', async (mutation) => {
-      mutation.scene(page.id).addNode({ ...createNode('rect'), id: 'outer' });
+      mutation.scene(page.id).addNode({ ...createTestNode('rect'), id: 'outer' });
       nestedResult = await runner.run('Inner', () => {
         throw new Error('nested callback must not execute');
       });

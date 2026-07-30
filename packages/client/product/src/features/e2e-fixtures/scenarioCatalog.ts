@@ -213,6 +213,7 @@ function fixtureTransform(index: number) {
     y: 40 + row * 80,
     width: 190,
     height: 64,
+    rotation: 0,
   };
 }
 
@@ -457,7 +458,7 @@ function buildTextDefaultsScenario(context: E2EScenarioBuildContext): void {
       // Component sets continuously fit their variants with 20 world units of
       // padding. Seed the already-canonical geometry so fixture validation
       // observes the same scene before and after renderer settlement.
-      transform: { x: 60, y: 800, width: 260, height: 140 },
+      transform: { x: 60, y: 800, width: 260, height: 140, rotation: 0 },
       component: { isComponent: true },
       componentSet: { defaultVariantId: componentVariantId },
     }),
@@ -467,7 +468,7 @@ function buildTextDefaultsScenario(context: E2EScenarioBuildContext): void {
   graph.addNode(componentSet);
   const componentVariant = {
     ...createNode("frame", {
-      transform: { x: 20, y: 20, width: 220, height: 100 },
+      transform: { x: 20, y: 20, width: 220, height: 100, rotation: 0 },
       component: { isComponent: true },
     }),
     id: componentVariantId,
@@ -485,7 +486,7 @@ function buildTextDefaultsScenario(context: E2EScenarioBuildContext): void {
   );
   const instance = {
     ...createNode("frame", {
-      transform: { x: 360, y: 820, width: 220, height: 100 },
+      transform: { x: 360, y: 820, width: 220, height: 100, rotation: 0 },
       instance: {
         mainComponentId: componentSetId,
         activeVariantId: componentVariantId,

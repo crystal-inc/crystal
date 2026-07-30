@@ -50,6 +50,8 @@ export {
 export {
   resolveChildrenIds,
   isInsideComponent,
+  isInsideComponentByLookup,
+  isValidInstanceParent,
   isComponentSetVariant,
   deepCloneSubtree,
   resolveComponentHitTarget,
