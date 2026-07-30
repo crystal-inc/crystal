@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_TEXT_CREATION_DEFAULTS,
   TEXT_CREATION_DEFAULT_FIELD_CONFIG,
+  TEXT_CREATION_DEFAULT_FIELDS,
   canonicalizeTextFontSize,
   canonicalizeTextFontWeight,
 } from '../../../src/nodes/text/textCreationDefaults';
@@ -44,9 +45,21 @@ describe('text creation defaults', () => {
   });
 
   it('defines exhaustive storage metadata for every creation-default field', () => {
+    const expectedFields = [
+      'fontFamily',
+      'fontWeight',
+      'fontSize',
+      'lineHeight',
+      'letterSpacing',
+      'horizontalAlignment',
+      'verticalAlignment',
+    ];
+
     expect(Object.keys(TEXT_CREATION_DEFAULT_FIELD_CONFIG)).toEqual(
-      Object.keys(DEFAULT_TEXT_CREATION_DEFAULTS),
+      expectedFields,
     );
+    expect(TEXT_CREATION_DEFAULT_FIELDS).toEqual(expectedFields);
+    expect(Object.keys(DEFAULT_TEXT_CREATION_DEFAULTS)).toEqual(expectedFields);
     expect(
       Object.fromEntries(
         Object.entries(TEXT_CREATION_DEFAULT_FIELD_CONFIG).map(

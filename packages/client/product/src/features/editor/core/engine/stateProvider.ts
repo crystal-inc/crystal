@@ -1,7 +1,4 @@
-import {
-  createCreationPropertiesResolver,
-  type CanvasStateProvider,
-} from '@repo/renderer';
+import type { CanvasStateProvider } from '@repo/renderer';
 import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 import {
   useSceneStore,
@@ -21,7 +18,7 @@ import { getCurrentDoc } from './currentDoc';
 import { toggleAutoLayoutFromSelection } from '@/features/editor/core/operations/interactive/toggleAutoLayoutFromSelection';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
-import { textCreationDefaultsStore } from '@/features/editor/core/text-creation-defaults/textCreationDefaultsStore';
+import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
 
 import { cssToRgb24, cssToRgba32 } from '@repo/paint';
 
@@ -29,9 +26,9 @@ let cachedTheme: string | null = null;
 let cachedThemeResult: ReturnType<CanvasStateProvider['getTheme']> | null =
   null;
 
-const getCreationProperties = createCreationPropertiesResolver({
-  text: () => textCreationDefaultsStore.getCurrent(),
-});
+const getCreationProperties: CanvasStateProvider['getCreationProperties'] = (
+  type,
+) => creationPropertyMemory.get(type);
 
 /**
  * The application owns an observable workspace SceneGraph even though the

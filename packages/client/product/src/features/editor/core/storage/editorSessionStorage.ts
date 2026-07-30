@@ -1,10 +1,8 @@
-import type { ZodType } from 'zod';
-
 const PREFIX = 'editor:';
 
 export interface EditorSessionStorage {
-  read<T>(key: string, schema: ZodType<T>): T | null;
-  write<T>(key: string, value: T): void;
+  read(key: string): unknown | null;
+  write(key: string, value: unknown): void;
   remove(key: string): void;
 }
 
@@ -12,22 +10,20 @@ function namespaced(key: string): string {
   return `${PREFIX}${key}`;
 }
 
-function read<T>(key: string, schema: ZodType<T>): T | null {
+function read(key: string): unknown | null {
   if (typeof window === 'undefined') return null;
 
   try {
     const raw = window.sessionStorage.getItem(namespaced(key));
     if (raw === null) return null;
 
-    const parsed: unknown = JSON.parse(raw);
-    const result = schema.safeParse(parsed);
-    return result.success ? result.data : null;
+    return JSON.parse(raw);
   } catch {
     return null;
   }
 }
 
-function write<T>(key: string, value: T): void {
+function write(key: string, value: unknown): void {
   if (typeof window === 'undefined') return;
 
   try {

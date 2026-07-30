@@ -4,11 +4,15 @@ import {
   type ResolveTextCreationDefaultsInput,
   type TextCreationDefaultsResolution,
 } from './resolveTextCreationDefaults';
-import { textCreationDefaultsStore } from './textCreationDefaultsStore';
+import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
 
 export interface TextCreationDefaultsCaptureTarget {
   capture(value: TextCreationDefaults): boolean;
 }
+
+const defaultCaptureTarget: TextCreationDefaultsCaptureTarget = {
+  capture: (value) => creationPropertyMemory.capture('text', value),
+};
 
 /**
  * Resolve one semantic source and atomically replace the complete sticky
@@ -20,7 +24,7 @@ export interface TextCreationDefaultsCaptureTarget {
  */
 export function captureTextCreationDefaults(
   input: ResolveTextCreationDefaultsInput,
-  target: TextCreationDefaultsCaptureTarget = textCreationDefaultsStore,
+  target: TextCreationDefaultsCaptureTarget = defaultCaptureTarget,
 ): TextCreationDefaultsResolution {
   const resolution = resolveTextCreationDefaults(input);
   if (resolution.status === 'resolved') {
