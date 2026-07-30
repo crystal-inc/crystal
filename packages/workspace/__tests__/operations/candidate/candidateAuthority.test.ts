@@ -83,6 +83,51 @@ describe("assertAuthority", () => {
     ).toThrow(/protected/);
   });
 
+  it("refuses a patch batch that touches a protected node outside the frozen snapshot", () => {
+    // `protectedProjectNodeIds` exists precisely for project nodes that are NOT
+    // in the frozen snapshot, so the frozen backstop cannot stand in for it.
+    const envelopes = [
+      envelope(0, "updateComponent", { targetNodeId: "live-1" }),
+    ];
+
+    expect(() =>
+      assertAuthority(envelopes, patch([], ["live-1"]), new Set()),
+    ).toThrow(/protected/);
+  });
+
+  it("refuses an id named both mutable and protected", () => {
+    // The dual of the frozen-overlap case: a self-contradicting authority must
+    // be refused, never resolved toward the more permissive reading.
+    expect(() =>
+      assertAuthority([], patch(["both-1"], ["both-1"]), new Set()),
+    ).toThrow(/both mutable and protected/);
+  });
+
+  it("refuses a root insert under candidate-patch", () => {
+    // §20.3 — every patch operation targets the mutable set or creates a child
+    // inside it. A parentless insert leaves that region entirely.
+    const envelopes = [
+      envelope(0, "insertNode", { declaresNodeId: "new-1", parentNodeId: null }),
+    ];
+
+    try {
+      assertAuthority(envelopes, patch(["base-1"]), new Set());
+      expect.unreachable("expected an authority violation");
+    } catch (error) {
+      expect(error).toBeInstanceOf(CandidateAuthorityError);
+      expect((error as CandidateAuthorityError).operationIndex).toBe(0);
+      expect((error as CandidateAuthorityError).message).toMatch(/root/);
+    }
+  });
+
+  it("admits a root insert under candidate-create", () => {
+    const envelopes = [
+      envelope(0, "insertNode", { declaresNodeId: "new-1", parentNodeId: null }),
+    ];
+
+    expect(() => assertAuthority(envelopes, CREATE, new Set())).not.toThrow();
+  });
+
   it("refuses mutableBaseNodeIds that names a frozen-project node", () => {
     // §20.3:3364 — the mutable set can never contain a node from the frozen
     // source project. The frozen snapshot is the backstop, so a caller that
@@ -135,10 +180,35 @@ describe("parseCandidateAuthority", () => {
     );
   });
 
+  it("rejects a non-object input", () => {
+    expect(() => parseCandidateAuthority("candidate-create")).toThrow(
+      /must be an object/,
+    );
+  });
+
+  it("rejects an array input", () => {
+    expect(() => parseCandidateAuthority([{ mode: "candidate-create" }])).toThrow(
+      /must be an object/,
+    );
+  });
+
   it("rejects extra keys on a create authority", () => {
     expect(() =>
       parseCandidateAuthority({ mode: "candidate-create", extra: 1 }),
     ).toThrow();
+  });
+
+  it("rejects extra keys on a patch authority", () => {
+    expect(() =>
+      parseCandidateAuthority({
+        mode: "candidate-patch",
+        parentSourceMapHash: "sha256:p",
+        mutableBaseNodeIds: [],
+        protectedProjectNodeIds: [],
+        preconditions: [],
+        extra: 1,
+      }),
+    ).toThrow(/exactly the keys/);
   });
 
   it("freezes the parsed result", () => {
@@ -150,5 +220,69 @@ describe("parseCandidateAuthority", () => {
       preconditions: [],
     });
     expect(Object.isFrozen(parsed)).toBe(true);
+  });
+});
+
+describe("parseCandidateAuthority preconditions", () => {
+  function withPreconditions(preconditions: unknown): unknown {
+    return {
+      mode: "candidate-patch",
+      parentSourceMapHash: "sha256:p",
+      mutableBaseNodeIds: [],
+      protectedProjectNodeIds: [],
+      preconditions,
+    };
+  }
+
+  function parsePreconditions(preconditions: unknown) {
+    const parsed = parseCandidateAuthority(withPreconditions(preconditions));
+    if (parsed.mode !== "candidate-patch") {
+      throw new Error("expected a patch authority");
+    }
+    return parsed.preconditions;
+  }
+
+  it("parses all three precondition kinds", () => {
+    expect(
+      parsePreconditions([
+        { kind: "node-hash", nodeId: "n1", expectedHash: "sha256:n1" },
+        { kind: "parent", nodeId: "n2", expectedParentId: "p2" },
+        {
+          kind: "source-map",
+          sourceNodeId: "s3",
+          expectedNativeNodeIds: ["a", "b"],
+        },
+      ]),
+    ).toEqual([
+      { kind: "node-hash", nodeId: "n1", expectedHash: "sha256:n1" },
+      { kind: "parent", nodeId: "n2", expectedParentId: "p2" },
+      {
+        kind: "source-map",
+        sourceNodeId: "s3",
+        expectedNativeNodeIds: ["a", "b"],
+      },
+    ]);
+  });
+
+  it("rejects an unknown precondition kind", () => {
+    expect(() =>
+      parsePreconditions([{ kind: "node-exists", nodeId: "n1" }]),
+    ).toThrow(/not a known precondition kind/);
+  });
+
+  it("rejects extra keys on a precondition", () => {
+    expect(() =>
+      parsePreconditions([
+        { kind: "parent", nodeId: "n1", expectedParentId: "p1", extra: 1 },
+      ]),
+    ).toThrow(/exactly the keys/);
+  });
+
+  it("rejects expectedNativeNodeIds that is not an array", () => {
+    expect(() =>
+      parsePreconditions([
+        { kind: "source-map", sourceNodeId: "s1", expectedNativeNodeIds: "a" },
+      ]),
+    ).toThrow(/must be an array/);
   });
 });

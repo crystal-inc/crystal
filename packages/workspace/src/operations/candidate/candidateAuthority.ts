@@ -221,6 +221,7 @@ export function assertAuthority(
   const protectedIds = new Set<string>(frozenNodeIds);
 
   if (authority.mode === "candidate-patch") {
+    const claimedProtected = new Set(authority.protectedProjectNodeIds);
     for (const id of authority.mutableBaseNodeIds) {
       if (frozenNodeIds.has(id)) {
         throw new CandidateAuthorityError(
@@ -228,9 +229,19 @@ export function assertAuthority(
           `Mutable base node "${id}" belongs to the frozen source project and can never be mutable`,
         );
       }
+      // The dual of the frozen overlap above. A self-contradicting authority is
+      // refused rather than resolved toward the more permissive reading, and the
+      // frozen snapshot cannot catch this one: protectedProjectNodeIds exists
+      // precisely for project nodes that are NOT in the frozen snapshot.
+      if (claimedProtected.has(id)) {
+        throw new CandidateAuthorityError(
+          null,
+          `Node "${id}" is named in both mutableBaseNodeIds and protectedProjectNodeIds and cannot be both mutable and protected`,
+        );
+      }
       mutable.add(id);
     }
-    for (const id of authority.protectedProjectNodeIds) protectedIds.add(id);
+    for (const id of claimedProtected) protectedIds.add(id);
   }
 
   const declared = new Set<string>();
@@ -255,6 +266,21 @@ export function assertAuthority(
   };
 
   for (const envelope of envelopes) {
+    // §20.3 — a patch operation must target the mutable region or create a
+    // child inside it. A parentless insert creates a new ROOT, which leaves
+    // that region entirely, so `requireTouchable`'s null short-circuit would
+    // otherwise wave it through. Root creation is exactly what a create batch
+    // is for, so `candidate-create` is unaffected.
+    if (
+      authority.mode === "candidate-patch" &&
+      envelope.kind === "insertNode" &&
+      envelope.parentNodeId === null
+    ) {
+      throw new CandidateAuthorityError(
+        envelope.index,
+        `Operation inserts a root node, which is outside the mutable region and not authorized under ${authority.mode}`,
+      );
+    }
     requireTouchable(envelope.targetNodeId, envelope.index, "Operation target");
     requireTouchable(envelope.parentNodeId, envelope.index, "Operation parent");
     if (envelope.declaresNodeId !== null) {
