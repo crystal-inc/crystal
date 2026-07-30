@@ -17,6 +17,7 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Vari
 @repo/engine/snapping    — snap targets + snap computation
 @repo/engine/layout      — auto-layout (LayoutConfig, LayoutChildConfig, resolveAutoLayout)
 @repo/engine/variables   — VariableStore + types + resolver + binding + DTCG import
+@repo/engine/serialization — canonical scene snapshot + resource bundle codecs (canonical JSON / hashing comes from `@repo/shared`)
 @repo/engine/testing     — factories for standalone scene graph / variable store (tests only)
 ```
 
@@ -84,6 +85,13 @@ src/
 │   ├── insertAtWorldPoint.ts  — insertAtWorldPoint (uses resolveDropPoint internally)
 │   ├── alignNodes.ts          — alignNodes (start / center / end on either axis)
 │   └── distributeNodes.ts     — distributeNodes (equal spacing on either axis)
+├── serialization/         — portable, content-hashed projections of a scene
+│   ├── nativeSceneSnapshot.ts      — encode / parse / decode NativeSceneSnapshotV1 (+ canonicalize + hash)
+│   ├── nativeSceneSnapshotTypes.ts — closed pure-data counterpart of NodeComponents + the locked limits
+│   ├── nativeSceneResources.ts     — NativeSceneResourceBundleV1 (fonts, images, variable sets/modes/collections)
+│   └── nativeScene*Validation.ts   — total validators: components, text, variables, references, limits
+│                                     (canonicalization / hashing: `canonicalJsonStringify` +
+│                                      `hashCanonicalJsonValue` from `@repo/shared`)
 ├── geometry/, layout/, paths/, snapping/
 ├── utils/                 — deepClone, shallowEqual, assertNever, getOrCreateSet, env
 ├── testing.ts             — createTestNode, createStandaloneSceneGraph, createStandaloneVariableStore
@@ -468,7 +476,20 @@ isInertContainer(node); // any inertContainer flag set
 2. **Parent-restricting components** — any component on the parent whose `acceptsChildren === 'none'` blocks (`instance`).
 3. **Component validators** — every component in `COMPONENTS_WITH_VALIDATORS` runs its `validate` callback; the first to return `true` blocks.
 
-Enforced inside `SceneGraph.addNode`, `SceneGraph.moveNode`, and `SceneGraph.resolveValidParent` (walks up to the nearest valid ancestor if the requested parent rejects the child). Also used by the renderer's `findDropTargetContainer` and the layers-panel drag controller.
+**It is ADVISORY, not enforced.** `SceneGraph.addNode` and `SceneGraph.moveNode` do NOT call `canAcceptChild` — they write the parent link they are given. Nothing in the CRDT layer rejects a structurally illegal placement, so **every caller that inserts or reparents a node must invoke `canAcceptChild` itself before writing.** A path that forgets produces an illegal document silently; there is no backstop that will catch it. (A candidate-operation payload once committed a `section` under a read-only `instance` for exactly this reason.)
+
+Prefer `canAcceptChildInGraph(graph, parent, child)` over the bare `canAcceptChild` — it wires the graph as the ancestor + descendant getter source so the relational validators (instance-cycle prevention, componentSet ownership) actually run. The bare form is for callers holding detached nodes with no graph.
+
+Current callers, i.e. the pattern to follow:
+
+| Caller | Where |
+| --- | --- |
+| `findDropTargetContainer` (canvas drag-and-drop drop target) | `scene/hierarchy.ts` |
+| `wrapInContainer`, `unwrapContainer`, `absorbOverlappingNodes`, `canConvertNodeType` | `operations/` |
+| `validateSourceIr` (import IR — every parent→child edge) | `import/source-ir/validate.ts` |
+| `CreationHandler` (parent resolution while drawing) | `@repo/renderer` |
+| `useLayerDrag` (layers-panel drag controller) | `@repo/product` |
+| `applyCandidateOperations` (validation stage of the untrusted candidate contract) | `@repo/workspace` |
 
 ### Adding new behavior
 
@@ -667,7 +688,7 @@ Gotcha: **never attach `observeDeep` on an ancestor of `yNodes`**. Yjs delivers 
 - **`hasComponent` narrows types** instead of inheritance. No class-per-shape. `guards.ts` carries this one generic runtime check; everything else moves to `typeConfig/`.
 - **Never branch on `node.type` in callers.** Read through `getHitTestConfig`/`getParentingConfig`/`getParentingConfigByType`/`getGeometryConfig`/`getAutoLayoutConfig`/`getCreationDefinitionByType`/`getEditingConfig`/`getComponentSystemConfig`/`getDisplayConfig`. If the answer isn't exposed, add a field to `NodeTypeDefinition` and a focused accessor.
 - **`deepCloneSubtree` returns clones with `parentId` links only** — the scene graph derives each parent's child list from those links. Callers pass the clones through `addNode(clone, clone.parentId)` and the `byParent` index is populated by the graph itself.
-- **Every insertion path routes through `canAcceptChild`** — don't reimplement the rules.
+- **Every insertion path must CALL `canAcceptChild` (`canAcceptChildInGraph` when a graph is at hand)** — don't reimplement the rules, and don't assume the graph enforces them. `SceneGraph.addNode` / `moveNode` write whatever parent link they're handed; the check is the caller's job and nothing catches a caller that skips it.
 - **Hooks must not mutate synchronously.** Defer with `queueMicrotask()` if you must.
 - **Never import `@repo/engine/testing` from production code** — the subpath export exists so test-only usage stays visible in imports.
 

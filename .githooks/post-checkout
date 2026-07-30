@@ -9,10 +9,14 @@ cd "$(git rev-parse --show-toplevel)"
 # Fresh worktree: `git worktree add` sets prev_HEAD to all-zeros → full setup.
 ZERO=$(printf '0%.0s' {1..40})
 if [ "$1" = "$ZERO" ]; then
-  bash scripts/setup-submodules.sh
-  pnpm sync:rules
+  bootstrap_full_setup
   exit 0
 fi
 
 ensure_links
-submodule_pointer_changed "$1" "$2" && reconcile_submodule || true
+# `|| true` is a belt, not redundancy. post-checkout's exit status IS
+# `git checkout`'s, so ANY non-zero path in here turns "no access to a private
+# submodule" into a failed checkout. reconcile_changed_submodules documents that
+# it always returns 0 today; this keeps a future early return from silently
+# breaking that contract at the caller.
+reconcile_changed_submodules "$1" "$2" || true

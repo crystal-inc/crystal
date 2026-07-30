@@ -7,7 +7,11 @@ applyTo: "packages/server/api-contracts/**"
 
 # @repo/api-contracts
 
-The single registry of the backend's request/response API contracts (oRPC + zod) — the typed boundary shared between the **server** (which _implements_ each contract) and the **web client** (which _calls_ it with full type inference, **zero codegen**). ONE contract package for the WHOLE backend: every feature that exposes an endpoint registers its contract here, and `apiContract` is the namespaced map the server mounts and the client is typed off. `capture` is the first/reference feature, not the whole package.
+The registry of the request/response API contracts (oRPC + zod) that the **public product** consumes — the typed boundary shared between the **server** (which _implements_ each contract) and the **web client** (which _calls_ it with full type inference, **zero codegen**). `apiContract` is the namespaced map the server mounts and the client is typed off. Today that is `capture`; `web-import` and `plugin-network` are shared vocabulary exported alongside it.
+
+**Scope — not every backend contract belongs here.** A contract lands in this package when the public product is a consumer of it. A contract that belongs to a **server-private feature** lives with that feature instead, under `apps/server/src/contracts/`, because this package ships in the public `glaze` repo and a contract's contents describe the feature's design — its procedures, payload shapes and enumerations. `apps/server/src/contracts/frontier-run/` is the current example: publishing it would leak the frontier generation program's artifact kinds, outcome reasons and cost model to anyone reading the repo. See **Where a new contract goes** below.
+
+**The two homes are now two repositories.** This package is public. `apps/server` is a symlink into the private `glaze-server` submodule (`.private/glaze-server`), so a file written under `apps/server/src/contracts/` is a commit in that private repo, not in `glaze` — staging it here finds nothing. That makes the split below sharper than when both trees were public: choosing "server-private" is choosing a different repository, and moving a contract across the boundary later is a two-repo change.
 
 It's also an **anti-corruption boundary**: volatile third-party shapes (e.g. capture's `@builder.io/html-to-figma` output) are normalized into OUR types here, so no vendor shape leaks past this package.
 
@@ -15,7 +19,7 @@ Lives under `packages/server/` (backend-domain packages). Imported by name (`@re
 
 ## Structure — one subfolder per feature
 
-Each backend feature with an endpoint owns a subfolder holding its contract + the types it speaks. `index.ts` assembles them into the namespaced `apiContract` registry.
+Each public-product feature with an endpoint owns a subfolder holding its contract + the types it speaks. `index.ts` assembles them into the namespaced `apiContract` registry.
 
 ```
 src/
@@ -29,8 +33,11 @@ src/
 │   └── contract.ts          — broker claims plus request/response schemas;
 │                              shared vocabulary, not mounted in apiContract yet
 ├── index.ts                 — barrel + `apiContract = { capture: captureContract }` (the registry)
-└── …                        — ai/, documents/, exports/, … each ADD a subfolder + one line in apiContract
+└── …                        — ai/, documents/, exports/, … each ADD a subfolder + one line in apiContract,
+                               PROVIDED the public product consumes them (see Scope above)
 ```
+
+Server-private contracts are deliberately absent from this tree — they live in `apps/server/src/contracts/<feature>/` and are never re-exported from here.
 
 `apiContract` is namespaced by feature: `{ capture: { renderWebLayers } }` today, `{ capture, ai, documents }` as the backend grows. The server mounts it namespaced (`/rpc/capture/renderWebLayers`, `/rpc/ai/*`); the web client is ONE typed client off the full `apiContract` (`client.capture.…`, `client.ai.…`).
 
@@ -39,13 +46,28 @@ plugin-network claims/request/response schemas are shared by its broker
 implementation, but remain outside `apiContract` until server-authoritative
 installation grants can issue and validate broker tokens.
 
-## Adding a feature contract
+## Where a new contract goes
+
+Answer one question first: **does the public product call this endpoint?**
+
+| Answer | Home | Why |
+| --- | --- | --- |
+| Yes — the web/native client calls it | this package (`packages/server/api-contracts/src/<feature>/`) — public `glaze` repo | the client needs the types; one typed client off the whole `apiContract` |
+| No — it is server-private | `apps/server/src/contracts/<feature>/` — private `glaze-server` repo, via the `.private/glaze-server` submodule | this package is public; the contract's procedures and payload shapes describe the feature's design |
+
+If you are unsure, put it in `apps/server/src/contracts/` — moving a contract out to the public package later is a mechanical change, while un-publishing a design is not.
+
+### Adding a public-product contract (here)
 
 1. `src/<feature>/contract.ts` — define procedures with `oc.input(...).output(...)`; export `<feature>Contract = { … }`.
 2. (optional) `src/<feature>/<types>.ts` — shared request/response types the feature speaks. Keep them vendor-neutral: normalize any third-party shape here, never re-export it.
 3. `index.ts` — `export const apiContract = { capture: captureContract, <feature>: <feature>Contract }`.
 
 The server then `implement`s it + adds it to `main/router.ts`; the web client picks up `client.<feature>.*` with no codegen.
+
+### Adding a server-private contract (not here — and not in this repo)
+
+Same shape, under `apps/server/src/contracts/<feature>/`, exporting `<feature>Contract` from that folder's `index.ts`. Because that path is a symlink into `.private/glaze-server`, the work is committed in the private repo (see the root README's **Private submodules** section for the two-repo flow). The feature's inbound adapter calls `implement(<feature>Contract)` directly rather than reaching through `apiContract`, and `main/router.ts` nests it under its own key — oRPC derives the wire path from the router key, so `/rpc/<feature>/*` is identical either way. Nothing about the contract is exported from this package.
 
 ## capture (the reference feature)
 
@@ -71,7 +93,7 @@ import {
 
 | Package    | What it uses                                                                                                                               |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `server`   | implements each feature's contract; consumes the types in its adapters/use-cases                                                           |
+| `server`   | implements each contract published here; consumes the types in its adapters/use-cases (its private contracts live in `src/contracts/`)     |
 | `apps/web` | the unified typed RPC client (off `apiContract`) + shared types (e.g. `WebImportLayerTree` for the client-side LayerTree→engine converter) |
 
 ## Conventions

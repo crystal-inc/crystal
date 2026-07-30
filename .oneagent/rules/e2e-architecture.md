@@ -84,6 +84,17 @@ pointer plugin. `mac2` drives the outer application through Appium Mac2. A spec
 is assigned to one or both profiles by the execution plan; profiles are run
 sequentially against the same built application.
 
+At the workspace level:
+
+- the suite exercises the shared product in `packages/client/product` through independent web and
+  native composition roots, and may also cover `apps/server` — which lives in the private
+  `glaze-server` submodule, with `apps/server` a symlink into `.private/glaze-server`, so
+  server-backed scenarios require access to that repository — rather than belonging to one app;
+- it is a test subsystem, not a deployable product application;
+- Appium, WebdriverIO, computer-vision, and artifact dependencies stay isolated;
+- pnpm and Turborepo can treat it as a real workspace and task-graph node;
+- the whole subsystem can be extracted later if a separate repository ever becomes useful.
+
 ## Test lifecycle
 
 Resettable specs share one application boot per WDIO worker. Every independently
@@ -92,7 +103,7 @@ reported `it(...)` prepares its own scenario before acting:
 ```ts
 const harness = createHarness();
 
-await harness.app.prepareScenario("empty");
+await harness.app.prepareScenario('empty');
 ```
 
 Preparation has three paths:
@@ -152,7 +163,7 @@ Creation tests verify behavior at exact pan, zoom, and application dimensions.
 They can prepare the viewport atomically with the scenario:
 
 ```ts
-await harness.app.prepareScenario("empty", {
+await harness.app.prepareScenario('empty', {
   viewport: { x: 275, y: -140, scale: 20 },
 });
 ```
@@ -194,14 +205,14 @@ Use `createHarness()` and observable product surfaces:
 ```ts
 const harness = createHarness();
 
-await harness.app.prepareScenario("empty");
-await harness.editor.selectTool("rectangle");
+await harness.app.prepareScenario('empty');
+await harness.editor.selectTool('rectangle');
 await harness.editor.clickCanvas({ x: 640, y: 360 });
-await harness.editor.waitForSelectedNames(["Rectangle"]);
+await harness.editor.waitForSelectedNames(['Rectangle']);
 
 expect(
-  await harness.editor.property("W").then((control) => control.value()),
-).toBe("100");
+  await harness.editor.property('W').then((control) => control.value()),
+).toBe('100');
 ```
 
 The harness provides physical input, accessible lookup, waits, lifecycle,

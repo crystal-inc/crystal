@@ -29,6 +29,7 @@ export {
   isTextEditable,
   canAcceptChild,
   canAcceptChildInGraph,
+  canNodeTypeCarryComponent,
 } from './accessors';
 
 export { NODE_TYPES } from './nodeDefinitions';

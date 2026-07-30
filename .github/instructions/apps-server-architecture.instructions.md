@@ -1,1 +1,0 @@
-../../.oneagent/rules/apps-server-architecture.md

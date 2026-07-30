@@ -1,5 +1,5 @@
 import { hasComponent } from '../guards';
-import type { BaseNode, NodeType } from '../types';
+import type { BaseNode, NodeComponents, NodeType } from '../types';
 import type { SceneGraphLike } from '../../scene/SceneGraphLike';
 import {
   AUTO_FITTING_COMPONENTS,
@@ -214,6 +214,24 @@ export function getDisplayConfig(node: BaseNode): DisplayConfig {
 }
 
 // ── Derived predicates ──────────────────────────────────────────
+
+/**
+ * May a node of `type` carry the `component` component at all? The
+ * component-anchored counterpart of `canAcceptChild`: `canAcceptChild` answers
+ * WHERE a node may live, this answers WHAT a node may hold.
+ *
+ * The single source of truth for callers that validate a components bag they
+ * did not build themselves (importers, deserializers, generated-candidate
+ * batches). `getNodeDefaults(type)` only says which components the engine
+ * ATTACHES by default; this says which ones the type SUPPORTS.
+ */
+export function canNodeTypeCarryComponent(
+  type: NodeType,
+  component: keyof NodeComponents,
+): boolean {
+  const allowed = COMPONENT_CONFIG[component].allowedNodeTypes;
+  return allowed === null || allowed.includes(type);
+}
 
 export function isInertContainer(node: BaseNode): boolean {
   for (const key of INERT_COMPONENTS) {
