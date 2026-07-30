@@ -209,9 +209,9 @@ function NavigationLink({
       href={routeToPath(item.route)}
       aria-current={active ? 'page' : undefined}
       onClick={onClick}
-      className='flex h-8 items-center gap-2 rounded-lg px-2 text-title text-foreground-secondary transition-colors hover:bg-app-control-hover hover:text-foreground aria-[current=page]:bg-app-control aria-[current=page]:font-medium aria-[current=page]:text-foreground'
+      className='app-shell-menu-item flex h-8 items-center gap-2 rounded-lg px-2 text-foreground-secondary transition-colors hover:bg-app-control-hover hover:text-foreground aria-[current=page]:bg-app-control aria-[current=page]:font-medium aria-[current=page]:text-foreground'
     >
-      <Icon aria-hidden='true' size={16} strokeWidth={1.5} />
+      <Icon aria-hidden='true' strokeWidth={1.5} />
       <span>{item.label}</span>
     </a>
   );
@@ -227,9 +227,9 @@ function DisabledNavigationLink({
   return (
     <div
       aria-disabled='true'
-      className='flex h-8 cursor-default items-center gap-2 rounded-lg px-2 text-title text-foreground-subtle'
+      className='app-shell-menu-item flex h-8 cursor-default items-center gap-2 rounded-lg px-2 text-foreground-subtle'
     >
-      <Icon aria-hidden='true' size={16} strokeWidth={1.5} />
+      <Icon aria-hidden='true' strokeWidth={1.5} />
       <span>{item.label}</span>
     </div>
   );

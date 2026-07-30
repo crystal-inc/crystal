@@ -38,11 +38,10 @@ export function AiHistoryList({
               >
                 <h4
                   id={`project-history-${project.id}`}
-                  className='flex h-8 items-center gap-2 px-2 text-section-label font-medium text-foreground'
+                  className='app-shell-menu-item flex h-8 items-center gap-2 px-2 font-medium text-foreground'
                 >
                   <Folder
                     aria-hidden='true'
-                    size={15}
                     className='text-foreground-muted'
                   />
                   <span className='truncate'>{project.name}</span>
@@ -99,14 +98,13 @@ function HistoryRow({
     <button
       type='button'
       aria-pressed={selected}
-      className={`flex min-h-8 w-full items-center gap-2 rounded-lg py-1.5 pr-2 text-left text-section-label transition-colors hover:bg-app-control-hover ${
+      className={`app-shell-menu-item flex min-h-8 w-full items-center gap-2 rounded-lg py-1.5 pr-2 text-left transition-colors hover:bg-app-control-hover ${
         nested ? 'pl-7' : 'pl-2'
       } ${selected ? 'bg-app-control text-foreground' : 'text-foreground-secondary'}`}
     >
       {!nested ? (
         <Comment
           aria-hidden='true'
-          size={14}
           className='shrink-0 text-foreground-muted'
         />
       ) : null}
