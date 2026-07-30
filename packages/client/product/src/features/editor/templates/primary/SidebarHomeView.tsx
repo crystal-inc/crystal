@@ -38,9 +38,9 @@ export function SidebarHomeView() {
           reach — and the tree keeps the full remaining height to itself. */}
       <div className='flex min-h-0 flex-1 flex-col'>
         <div className='shrink-0'>
-          <nav
+          <AppShell.Menu.Nav
             aria-label='Workspace actions'
-            className='flex flex-col gap-0.5 px-1 pb-1'
+            className='px-1 pb-1'
           >
             <AppShell.Menu.Button onClick={createChat}>
               <ChatAdd aria-hidden='true' strokeWidth={1.5} />
@@ -50,7 +50,7 @@ export function SidebarHomeView() {
               <Store aria-hidden='true' strokeWidth={1.5} />
               <span className='truncate'>Marketplace</span>
             </AppShell.Menu.Button>
-          </nav>
+          </AppShell.Menu.Nav>
 
           <AppShell.Menu.SectionLabel role='heading' aria-level={2}>
             Tasks
