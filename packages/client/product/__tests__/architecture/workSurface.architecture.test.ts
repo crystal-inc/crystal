@@ -81,7 +81,7 @@ function directDeclarationValues(
 }
 
 it('owns the approved work-surface color in one neutral module', () => {
-  expect(productionLiteralOccurrences('#fcfcfc')).toEqual([
+  expect(productionLiteralOccurrences('#fafafa')).toEqual([
     'shared/work-surface.ts',
   ]);
 });
