@@ -1,4 +1,7 @@
-import type { CanvasStateProvider } from '@repo/renderer';
+import {
+  createCreationPropertiesResolver,
+  type CanvasStateProvider,
+} from '@repo/renderer';
 import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 import {
   useSceneStore,
@@ -25,6 +28,10 @@ import { cssToRgb24, cssToRgba32 } from '@repo/paint';
 let cachedTheme: string | null = null;
 let cachedThemeResult: ReturnType<CanvasStateProvider['getTheme']> | null =
   null;
+
+const getCreationProperties = createCreationPropertiesResolver({
+  text: () => textCreationDefaultsStore.getCurrent(),
+});
 
 /**
  * The application owns an observable workspace SceneGraph even though the
@@ -71,7 +78,7 @@ export function createStateProvider(): AppCanvasStateProvider {
         activeSubTool,
       };
     },
-    getTextCreationDefaults: () => textCreationDefaultsStore.getCurrent(),
+    getCreationProperties,
 
     getTheme: () => {
       const { theme } = useAppThemeStore.getState();

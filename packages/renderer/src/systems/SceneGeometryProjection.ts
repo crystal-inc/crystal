@@ -163,7 +163,7 @@ export class SceneGeometrySystem implements EngineSystem {
         ? {
             activeTextCreationDefaults: {
               nodeId: editingNodeId,
-              value: this.context.state.getTextCreationDefaults(),
+              value: this.context.state.getCreationProperties("text"),
             },
           }
         : {}),

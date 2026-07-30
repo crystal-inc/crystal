@@ -14,6 +14,8 @@ import {
   hasComponent,
   textFragmentToPmJson,
   type BaseNode,
+  type CreationPropertiesFor,
+  type NodeType,
   type TextCreationDefaults,
 } from '@repo/engine/nodes';
 import { uniformValue } from '@repo/shared';
@@ -72,14 +74,19 @@ function makeHarness(options: HarnessOptions = {}) {
   let viewport = { x: 0, y: 0, scale: 1 };
   let textCreationDefaults: TextCreationDefaults =
     DEFAULT_TEXT_CREATION_DEFAULTS;
-  const getTextCreationDefaults = vi.fn(() => textCreationDefaults);
+  const getCreationProperties = vi.fn(
+    <Type extends NodeType>(type: Type): CreationPropertiesFor<Type> =>
+      (type === 'text'
+        ? textCreationDefaults
+        : null) as CreationPropertiesFor<Type>,
+  );
 
   const state = {
     getActiveTool: () => active,
     getViewport: () => viewport,
     getGraph: () => graph,
     getSelection: () => ({ selectedIds }),
-    getTextCreationDefaults,
+    getCreationProperties,
     commit,
     select,
     setActiveTool,
@@ -125,17 +132,27 @@ function makeHarness(options: HarnessOptions = {}) {
     select,
     setActiveTool,
     enterEditing,
-    getTextCreationDefaults,
+    getCreationProperties,
     keydownUnsubscribes,
-    setTool: (t: string, sub?: string) => { active = { activeTool: t, activeSubTool: sub ?? '' }; },
-    setViewport: (next: typeof viewport) => { viewport = next; },
+    setTool: (t: string, sub?: string) => {
+      active = { activeTool: t, activeSubTool: sub ?? '' };
+    },
+    setViewport: (next: typeof viewport) => {
+      viewport = next;
+    },
     setTextCreationDefaults: (next: TextCreationDefaults) => {
       textCreationDefaults = next;
     },
     seedText: () => {
       const node = {
         ...createNode('text', {
-          transform: { x: 20, y: 20, width: 160, height: 60 },
+          transform: {
+            x: 20,
+            y: 20,
+            width: 160,
+            height: 60,
+            rotation: 0,
+          },
         }),
         id: 'existing-text',
       };
@@ -143,14 +160,18 @@ function makeHarness(options: HarnessOptions = {}) {
       reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
       return node;
     },
-    fireEscape: () => keydownCb?.(new KeyboardEvent('keydown', { key: 'Escape' })),
+    fireEscape: () =>
+      keydownCb?.(new KeyboardEvent('keydown', { key: 'Escape' })),
   };
 }
 
 function canvasWithRect(): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
-    left: 0, top: 0, width: 800, height: 600,
+    left: 0,
+    top: 0,
+    width: 800,
+    height: 600,
   } as DOMRect);
   return canvas;
 }
@@ -188,10 +209,14 @@ function expectCanonicalSegment(
   expect(mappedEnd.y).toBeCloseTo(end.y, 12);
 }
 
-const down = (x: number, y: number) => new PointerEvent('pointerdown', { clientX: x, clientY: y });
-const move = (x: number, y: number) => new PointerEvent('pointermove', { clientX: x, clientY: y });
-const up = (x: number, y: number) => new PointerEvent('pointerup', { clientX: x, clientY: y });
-const cancel = (x: number, y: number) => new PointerEvent('pointercancel', { clientX: x, clientY: y });
+const down = (x: number, y: number) =>
+  new PointerEvent('pointerdown', { clientX: x, clientY: y });
+const move = (x: number, y: number) =>
+  new PointerEvent('pointermove', { clientX: x, clientY: y });
+const up = (x: number, y: number) =>
+  new PointerEvent('pointerup', { clientX: x, clientY: y });
+const cancel = (x: number, y: number) =>
+  new PointerEvent('pointercancel', { clientX: x, clientY: y });
 
 describe('CreationHandler — ghost preview, real node on release (drag)', () => {
   let h: ReturnType<typeof makeHarness>;
@@ -201,6 +226,14 @@ describe('CreationHandler — ghost preview, real node on release (drag)', () =>
     h = makeHarness();
     h.setTool('shapes', 'rect');
     canvas = canvasWithRect();
+  });
+
+  it('samples creation properties once at pointer-down for every node type', () => {
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(60, 80), canvas);
+
+    expect(h.getCreationProperties).toHaveBeenCalledTimes(1);
+    expect(h.getCreationProperties).toHaveBeenCalledWith('rect');
   });
 
   it('keeps the graph empty during the draw — only a LocalScene ghost exists', () => {
@@ -216,7 +249,12 @@ describe('CreationHandler — ghost preview, real node on release (drag)', () =>
     expect(ghostIds).toHaveLength(1);
     const ghost = h.localScene.getNode(ghostIds[0]!)!;
     expect(ghost.type).toBe('rect');
-    expect(ghost.components.transform).toMatchObject({ x: 10, y: 10, width: 50, height: 70 });
+    expect(ghost.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+      width: 50,
+      height: 70,
+    });
   });
 
   it('commits ONE node with the final size and clears the ghost on release', async () => {
@@ -232,7 +270,12 @@ describe('CreationHandler — ghost preview, real node on release (drag)', () =>
     const nodes = [...h.graph.getAllNodes().values()];
     expect(nodes).toHaveLength(1);
     expect(nodes[0]!.type).toBe('rect');
-    expect(nodes[0]!.components.transform).toMatchObject({ x: 10, y: 10, width: 50, height: 70 });
+    expect(nodes[0]!.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+      width: 50,
+      height: 70,
+    });
 
     // Ghost gone; post-create UX ran.
     expect(h.localScene.isEmpty()).toBe(true);
@@ -329,7 +372,10 @@ describe('CreationHandler — point-to-point (line)', () => {
       await h.handler.onPointerUp(up(screenPoint.x, screenPoint.y), canvas);
 
       expect(h.commit).toHaveBeenCalledTimes(1);
-      expect(h.commit).toHaveBeenCalledWith(`Create ${subTool}`, expect.any(Function));
+      expect(h.commit).toHaveBeenCalledWith(
+        `Create ${subTool}`,
+        expect.any(Function),
+      );
       const nodes = [...h.graph.getAllNodes().values()];
       expect(nodes).toHaveLength(1);
       const node = nodes[0]!;
@@ -430,11 +476,11 @@ describe('CreationHandler — text tool', () => {
     expect(h.commit).not.toHaveBeenCalled();
     expect(h.select).toHaveBeenCalledWith([existing.id]);
     expect(h.setActiveTool).toHaveBeenCalledWith('move');
-    expect(h.enterEditing).toHaveBeenCalledWith(
-      existing.id,
-      undefined,
-      { kind: 'screen-point', x: 70, y: 45 },
-    );
+    expect(h.enterEditing).toHaveBeenCalledWith(existing.id, undefined, {
+      kind: 'screen-point',
+      x: 70,
+      y: 45,
+    });
   });
 
   it('a drag beginning on existing text still creates a new fixed text frame', async () => {
@@ -474,7 +520,12 @@ describe('CreationHandler — text tool', () => {
     const text = nodes[0]!;
     expect(text.type).toBe('text');
     expect(text.components.text!.autoResize).toBe('fixed');
-    expect(text.components.transform).toMatchObject({ x: 10, y: 10, width: 100, height: 50 });
+    expect(text.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+      width: 100,
+      height: 50,
+    });
     expect(h.enterEditing).toHaveBeenCalledWith(
       text.id,
       DEFAULT_TEXT_CREATION_DEFAULTS,
@@ -498,7 +549,8 @@ describe('CreationHandler — text tool', () => {
     h.setTextCreationDefaults(sampledDefaults);
 
     h.handler.onPointerDown(down(40, 40), canvas);
-    expect(h.getTextCreationDefaults).toHaveBeenCalledTimes(1);
+    expect(h.getCreationProperties).toHaveBeenCalledTimes(1);
+    expect(h.getCreationProperties).toHaveBeenCalledWith('text');
     h.setTextCreationDefaults(DEFAULT_TEXT_CREATION_DEFAULTS);
     await h.handler.onPointerUp(up(40, 40), canvas);
 
@@ -520,7 +572,7 @@ describe('CreationHandler — text tool', () => {
     expect(textFragmentToPmJson(text.components.text!.doc)).toMatchObject({
       content: [{ attrs: { textAlign: 'right' } }],
     });
-    expect(h.getTextCreationDefaults).toHaveBeenCalledTimes(1);
+    expect(h.getCreationProperties).toHaveBeenCalledTimes(1);
     expect(h.enterEditing).toHaveBeenCalledWith(text.id, sampledDefaults);
   });
 
@@ -569,11 +621,8 @@ describe('CreationHandler — text tool', () => {
     const text = h.graph.getNode(ghostId)!;
     expect(text.components.text?.autoResize).toBe('fixed');
     expect(text.components.text?.verticalAlign).toBe('bottom');
-    expect(h.getTextCreationDefaults).toHaveBeenCalledTimes(1);
-    expect(h.enterEditing).toHaveBeenCalledWith(
-      text.id,
-      sampledDefaults,
-    );
+    expect(h.getCreationProperties).toHaveBeenCalledTimes(1);
+    expect(h.enterEditing).toHaveBeenCalledWith(text.id, sampledDefaults);
   });
 
   it('settling an earlier click commit does not tear down a newer drag gesture', async () => {
@@ -647,9 +696,9 @@ describe('CreationHandler — text tool', () => {
     const canvas = canvasWithRect();
 
     h.handler.onPointerDown(down(40, 40), canvas);
-    await expect(
-      h.handler.onPointerUp(up(40, 40), canvas),
-    ).rejects.toBe(failure);
+    await expect(h.handler.onPointerUp(up(40, 40), canvas)).rejects.toBe(
+      failure,
+    );
 
     expect(h.commit).toHaveBeenCalledTimes(1);
     expect(h.keydownUnsubscribes[0]).toHaveBeenCalledTimes(1);
@@ -752,7 +801,12 @@ describe('CreationHandler — radial shapes (polygon / star)', () => {
     expect(nodes[0]!.type).toBe('polygon');
     // Default polygon: a top-facing triangle, no inner ratio.
     expect(nodes[0]!.components.radialShape).toEqual({ pointCount: 3 });
-    expect(nodes[0]!.components.transform).toMatchObject({ x: 10, y: 10, width: 80, height: 60 });
+    expect(nodes[0]!.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+      width: 80,
+      height: 60,
+    });
     expect(h.localScene.isEmpty()).toBe(true);
   });
 

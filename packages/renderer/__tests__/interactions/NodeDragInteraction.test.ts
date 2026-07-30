@@ -16,10 +16,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import {
-  createNode,
-  DEFAULT_TEXT_CREATION_DEFAULTS,
-} from '@repo/engine/nodes';
+import { createNode, DEFAULT_TEXT_CREATION_DEFAULTS } from '@repo/engine/nodes';
 import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import type { GesturePresence } from '../../src/core/PresenceProvider';
@@ -58,7 +55,7 @@ function makeProvider(graph: SceneGraph, selectedIds: Set<string>, rec: Recordin
       canvasColor: '#fff',
     }),
     getEditingPathId: () => null,
-    getTextCreationDefaults: () => DEFAULT_TEXT_CREATION_DEFAULTS,
+    getCreationProperties: ((type) => type === 'text' ? DEFAULT_TEXT_CREATION_DEFAULTS : null) as CanvasStateProvider['getCreationProperties'],
     getPages: () => [{ id: 'page-1', name: 'Page 1' }],
     getActivePageId: () => 'page-1',
     getLocks: () => ({
@@ -193,7 +190,7 @@ function setup(
   if (opts.autoLayout) {
     // Horizontal auto-layout frame with two children laid left→right.
     const frame = createNode('frame', {
-      transform: { x: 0, y: 0, width: 400, height: 200 },
+      transform: { x: 0, y: 0, width: 400, height: 200, rotation: 0 },
     });
     graph.addNode({ ...frame, id: 'al' });
     graph.updateComponent('al', 'children', {
@@ -212,7 +209,7 @@ function setup(
     graph.addNode(
       {
         ...createNode('rect', {
-          transform: { x: 0, y: 0, width: 100, height: 100 },
+          transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
         }),
         id: 'c1',
       },
@@ -221,7 +218,7 @@ function setup(
     graph.addNode(
       {
         ...createNode('rect', {
-          transform: { x: 110, y: 0, width: 100, height: 100 },
+          transform: { x: 110, y: 0, width: 100, height: 100, rotation: 0 },
         }),
         id: 'c2',
       },
@@ -230,7 +227,7 @@ function setup(
     graph.addNode(
       {
         ...createNode('rect', {
-          transform: { x: 220, y: 0, width: 100, height: 100 },
+          transform: { x: 220, y: 0, width: 100, height: 100, rotation: 0 },
         }),
         id: 'c3',
       },
@@ -239,14 +236,14 @@ function setup(
   } else {
     graph.addNode({
       ...createNode('rect', {
-        transform: { x: 10, y: 10, width: 100, height: 100 },
+        transform: { x: 10, y: 10, width: 100, height: 100, rotation: 0 },
       }),
       id: 'r1',
     });
     if (opts.second) {
       graph.addNode({
         ...createNode('rect', {
-          transform: { x: 200, y: 10, width: 100, height: 100 },
+          transform: { x: 200, y: 10, width: 100, height: 100, rotation: 0 },
         }),
         id: 'r2',
       });
@@ -255,7 +252,7 @@ function setup(
       // A frame well away from r1's start so dwell enters it deliberately.
       graph.addNode({
         ...createNode('frame', {
-          transform: { x: 400, y: 0, width: 300, height: 300 },
+          transform: { x: 400, y: 0, width: 300, height: 300, rotation: 0 },
         }),
         id: 'f1',
       });
@@ -422,14 +419,14 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
     // (world (310,10)).
     graph.addNode({
       ...createNode('frame', {
-        transform: { x: 300, y: 0, width: 300, height: 300 },
+        transform: { x: 300, y: 0, width: 300, height: 300, rotation: 0 },
       }),
       id: 'fA',
     });
     graph.addNode(
       {
         ...createNode('rect', {
-          transform: { x: 10, y: 10, width: 80, height: 80 },
+          transform: { x: 10, y: 10, width: 80, height: 80, rotation: 0 },
         }),
         id: 'child',
       },
@@ -499,14 +496,14 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
     // A group cannot exist empty, so dragging its only child out must remove it.
     graph.addNode({
       ...createNode('group', {
-        transform: { x: 300, y: 0, width: 300, height: 300 },
+        transform: { x: 300, y: 0, width: 300, height: 300, rotation: 0 },
       }),
       id: 'g1',
     });
     graph.addNode(
       {
         ...createNode('rect', {
-          transform: { x: 10, y: 10, width: 80, height: 80 },
+          transform: { x: 10, y: 10, width: 80, height: 80, rotation: 0 },
         }),
         id: 'child',
       },

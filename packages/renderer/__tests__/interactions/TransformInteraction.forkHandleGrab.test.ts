@@ -20,7 +20,7 @@ function setup() {
   // sits at world (200,90) → screen (200,90) at identity viewport.
   graph.addNode({
     ...createNode('rect', {
-      transform: { x: 100, y: 50, width: 100, height: 80 },
+      transform: { x: 100, y: 50, width: 100, height: 80, rotation: 0 },
     }),
     id: 'a',
   });

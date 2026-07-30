@@ -1,12 +1,56 @@
 // packages/renderer/src/types.ts
 import type {
   BaseNode,
+  CreationPropertiesByNodeType,
+  CreationPropertiesFor,
   NodeComponents,
+  NodeType,
   OptionalComponentKey,
   TextCreationDefaults,
 } from '@repo/engine/nodes';
 import type { ViewportState } from '@repo/engine/geometry';
 import type { SceneGraphLike, CollectionKey, CollectionItem } from '@repo/engine/scene';
+
+type StickyCreationPropertySources = {
+  [Type in NodeType as CreationPropertiesFor<Type> extends null ? never : Type]:
+    () => CreationPropertiesFor<Type>;
+};
+
+type CreationPropertyResolvers = {
+  [Type in NodeType]: () => CreationPropertiesFor<Type>;
+};
+
+/**
+ * Build the generic renderer-facing creation-property lookup from the
+ * product-owned sticky sources.
+ *
+ * Both mapped types are intentionally exhaustive. Adding a node type or making
+ * an existing type sticky fails compilation here and at every composition root
+ * until its source is wired deliberately.
+ */
+export function createCreationPropertiesResolver(
+  sources: StickyCreationPropertySources,
+): <Type extends NodeType>(type: Type) => CreationPropertiesFor<Type> {
+  const resolvers: CreationPropertyResolvers = {
+    text: sources.text,
+    frame: () => null,
+    group: () => null,
+    rect: () => null,
+    ellipse: () => null,
+    polygon: () => null,
+    star: () => null,
+    line: () => null,
+    arrow: () => null,
+    image: () => null,
+    path: () => null,
+    slice: () => null,
+    section: () => null,
+  };
+
+  return <Type extends NodeType>(
+    type: Type,
+  ): CreationPropertiesByNodeType[Type] => resolvers[type]();
+}
 
 export type InteractionMode = 'select' | 'draw' | 'pan' | 'hand' | 'eyedropper' | 'pathEdit';
 
@@ -48,7 +92,9 @@ export interface CanvasStateProvider {
   // Other reads
   getViewport(): ViewportState;
   getActiveTool(): { activeTool: string; activeSubTool: string };
-  getTextCreationDefaults(): TextCreationDefaults;
+  getCreationProperties<Type extends NodeType>(
+    type: Type,
+  ): CreationPropertiesFor<Type>;
   getTheme(): {
     theme: 'light' | 'dark';
     /** Dot-grid color, 0xRRGGBB (the background pass is opaque). */

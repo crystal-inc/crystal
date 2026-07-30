@@ -9,7 +9,10 @@ import { createNode } from '@repo/engine/nodes';
 import type { PathVertex, TransformComponent } from '@repo/engine/nodes';
 import { computeCombinedBounds, getWorldTransform, WorldTransformCache, worldToScreen } from '@repo/engine/geometry';
 import type { Point, ViewportState } from '@repo/engine/geometry';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
 import {
   COMBINED_SELECTION_OWNER_ID,
   projectCombinedSelectionHandleControls,
@@ -70,7 +73,7 @@ function addRect(
   name: string,
 ): { graph: ReturnType<typeof createStandaloneSceneGraph>; id: string } {
   const graph = createStandaloneSceneGraph();
-  const node = createNode('rect', { transform });
+  const node = createTestNode('rect', { transform });
   node.name = name;
   graph.addNode(node);
   return { graph, id: node.id };
@@ -227,7 +230,7 @@ describe('projectConnectorEndpointControls', () => {
   it('projects start + end controls for a two-point line', () => {
     const graph = createStandaloneSceneGraph();
     const line = createNode('line', {
-      transform: { x: 50, y: 60, width: 100, height: 0 },
+      transform: { x: 50, y: 60, width: 100, height: 0, rotation: 0 },
       points: {
         points: [
           [0, 0],
@@ -257,7 +260,7 @@ describe('projectConnectorEndpointControls', () => {
   it('names intermediate vertices as "point N" for a polyline', () => {
     const graph = createStandaloneSceneGraph();
     const arrow = createNode('arrow', {
-      transform: { x: 0, y: 0, width: 100, height: 100 },
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       points: {
         points: [
           [0, 0],
@@ -284,11 +287,11 @@ describe('projectConnectorEndpointControls', () => {
   it('maps points through the node world affine (parent offset + node offset)', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', {
-      transform: { x: 200, y: 100, width: 400, height: 400 },
+      transform: { x: 200, y: 100, width: 400, height: 400, rotation: 0 },
     });
     graph.addNode(frame);
     const line = createNode('line', {
-      transform: { x: 10, y: 20, width: 100, height: 0 },
+      transform: { x: 10, y: 20, width: 100, height: 0, rotation: 0 },
       points: {
         points: [
           [0, 0],
@@ -357,7 +360,7 @@ describe('projectPathVertexControls', () => {
       height: 80,
       rotation: 0,
     };
-    const path = createNode('path', {
+    const path = createTestNode('path', {
       transform,
       path: {
         subPaths: [
@@ -404,7 +407,7 @@ describe('projectPathVertexControls', () => {
       height: 80,
       rotation: 30,
     };
-    const path = createNode('path', {
+    const path = createTestNode('path', {
       transform,
       path: {
         subPaths: [
@@ -435,7 +438,7 @@ describe('projectPathVertexControls', () => {
       height: 80,
       rotation: 0,
     };
-    const path = createNode('path', {
+    const path = createTestNode('path', {
       transform,
       path: {
         subPaths: [
@@ -530,7 +533,7 @@ describe('projectPathVertexControls', () => {
 
   it('returns no controls for a path with no vertices', () => {
     const graph = createStandaloneSceneGraph();
-    const path = createNode('path');
+    const path = createTestNode('path');
     graph.addNode(path);
     expect(projectPathVertexControls(graph, path.id, viewport, HANDLE)).toEqual([]);
   });
@@ -771,7 +774,7 @@ describe('projectCornerRadiusControls', () => {
   it('returns no controls for a node without a cornerRadius component', () => {
     const graph = createStandaloneSceneGraph();
     const ellipse = createNode('ellipse', {
-      transform: { x: 0, y: 0, width: 100, height: 100 },
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
     ellipse.name = 'Ellipse';
     graph.addNode(ellipse);
@@ -781,7 +784,7 @@ describe('projectCornerRadiusControls', () => {
   it('returns no controls for a degenerate (zero-size) node', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
-      transform: { x: 0, y: 0, width: 0, height: 80 },
+      transform: { x: 0, y: 0, width: 0, height: 80, rotation: 0 },
     });
     graph.addNode(rect);
     expect(projectCornerRadiusControls(graph, rect.id, viewport, HANDLE)).toEqual([]);
@@ -995,11 +998,11 @@ describe('projectCombinedSelectionHandleControls', () => {
     // on the width axis ({x, y, 0, h}). render-core's `collectSelectionChrome`
     // guards finite-origin ONLY (ALL_HANDLES_MASK), so the mirror must too.
     const a = createNode('rect', {
-      transform: { x: 10, y: 0, width: 0, height: 50 },
+      transform: { x: 10, y: 0, width: 0, height: 50, rotation: 0 },
     });
     graph.addNode(a);
     const b = createNode('rect', {
-      transform: { x: 10, y: 100, width: 0, height: 50 },
+      transform: { x: 10, y: 100, width: 0, height: 50, rotation: 0 },
     });
     graph.addNode(b);
 

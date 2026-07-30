@@ -19,8 +19,8 @@ function setup() {
   const graph = createStandaloneSceneGraph();
   // A sibling whose left edge sits at x=150 — the moving node's left edge
   // dragged to 153 (within the 6px threshold at scale 1) snaps to it.
-  graph.addNode({ ...createNode('rect', { transform: { x: 0, y: 0, width: 150, height: 100 } }), id: 's1' });
-  graph.addNode({ ...createNode('rect', { transform: { x: 153, y: 300, width: 100, height: 100 } }), id: 'moving' });
+  graph.addNode({ ...createNode('rect', { transform: { x: 0, y: 0, width: 150, height: 100, rotation: 0 } }), id: 's1' });
+  graph.addNode({ ...createNode('rect', { transform: { x: 153, y: 300, width: 100, height: 100, rotation: 0 } }), id: 'moving' });
 
   const setGuides = vi.fn();
   const clearGuides = vi.fn();

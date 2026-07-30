@@ -43,7 +43,7 @@ function makeProvider(graph: SceneGraph, selectedIds: Set<string>): CanvasStateP
 
 function setup() {
   const graph = createStandaloneSceneGraph();
-  graph.addNode({ ...createNode('rect', { transform: { x: 10, y: 10, width: 100, height: 100 } }), id: 'r1' });
+  graph.addNode({ ...createNode('rect', { transform: { x: 10, y: 10, width: 100, height: 100, rotation: 0 } }), id: 'r1' });
 
   const selectedIds = new Set<string>(['r1']);
   const state = makeProvider(graph, selectedIds);

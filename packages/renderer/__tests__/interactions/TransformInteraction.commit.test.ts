@@ -113,14 +113,14 @@ describe('TransformInteraction commit — constraint children are NOT double-app
     const graph = createStandaloneSceneGraph();
     graph.addNode({
       ...createNode('frame', {
-        transform: { x: 0, y: 0, width: 100, height: 100 },
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       }),
       id: 'f',
     });
     graph.addNode(
       {
         ...createNode('rect', {
-          transform: { x: 60, y: 10, width: 20, height: 20 },
+          transform: { x: 60, y: 10, width: 20, height: 20, rotation: 0 },
         }),
         id: 'a',
       },
@@ -170,7 +170,7 @@ describe('TransformInteraction commit — sizing-mode side effects', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode({
       ...createNode('frame', {
-        transform: { x: 0, y: 0, width: 100, height: 100 },
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       }),
       id: 'af',
     });
@@ -194,7 +194,7 @@ describe('TransformInteraction commit — sizing-mode side effects', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode({
       ...createNode('text', {
-        transform: { x: 0, y: 0, width: 100, height: 40 },
+        transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
       }),
       id: 't',
     });
@@ -218,7 +218,7 @@ describe('TransformInteraction commit — one entry per gesture, cancel discards
     const graph = createStandaloneSceneGraph();
     graph.addNode({
       ...createNode('rect', {
-        transform: { x: 100, y: 50, width: 100, height: 80 },
+        transform: { x: 100, y: 50, width: 100, height: 80, rotation: 0 },
       }),
       id: 'a',
     });
@@ -240,7 +240,7 @@ describe('TransformInteraction commit — one entry per gesture, cancel discards
     const graph = createStandaloneSceneGraph();
     graph.addNode({
       ...createNode('rect', {
-        transform: { x: 100, y: 50, width: 100, height: 80 },
+        transform: { x: 100, y: 50, width: 100, height: 80, rotation: 0 },
       }),
       id: 'a',
     });
@@ -267,7 +267,7 @@ describe('TransformInteraction commit — one entry per gesture, cancel discards
     const graph = createStandaloneSceneGraph();
     graph.addNode({
       ...createNode('rect', {
-        transform: { x: 100, y: 50, width: 100, height: 80 },
+        transform: { x: 100, y: 50, width: 100, height: 80, rotation: 0 },
       }),
       id: 'a',
     });
@@ -505,7 +505,7 @@ describe('TransformInteraction commit — transform write precision policy', () 
     const graph = createStandaloneSceneGraph();
     graph.addNode({
       ...createNode('rect', {
-        transform: { x: 100, y: 50, width: 100, height: 80 },
+        transform: { x: 100, y: 50, width: 100, height: 80, rotation: 0 },
       }),
       id: 'rect',
     });

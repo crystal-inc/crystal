@@ -15,8 +15,8 @@ import { describe, it, expect, vi } from 'vitest';
 import * as layoutGridsChromeModule from '../../../src/render-core/chrome/collectLayoutGridsChrome';
 import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { createNode, type NodeComponents } from '@repo/engine/nodes';
+import { createTestNode, createStandaloneSceneGraph } from '@repo/engine/testing';
+import type { NodeComponents } from '@repo/engine/nodes';
 import type { SnapLine } from '@repo/engine/snapping';
 import type { SharedEngineContext } from '../../../src/core/EnginePlugin';
 import type { DirtyFlags } from '../../../src/types';
@@ -166,7 +166,7 @@ function addFrame(
   transform: { x: number; y: number; width: number; height: number },
   parentId: string | null = null,
 ): string {
-  const node = createNode('frame', { transform });
+  const node = createTestNode('frame', { transform });
   node.name = name;
   graph.addNode(node, parentId);
   return node.id;
@@ -184,8 +184,7 @@ describe('ChromeProducer — container labels (frame names)', () => {
       x: 10,
       y: 20,
       w: 300,
-      h: 150,
-      rotation: 0,
+      h: 150, rotation: 0,
       fontSize: 11,
       text: 'Frame 1',
     });
@@ -420,7 +419,7 @@ function addGridFrame(
   transform: { x: number; y: number; width: number; height: number },
   grid: { count: number; size: number; gutter: number },
 ): string {
-  const node = createNode('frame', {
+  const node = createTestNode('frame', {
     transform,
     layoutGrids: {
       grids: [

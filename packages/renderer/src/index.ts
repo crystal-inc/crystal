@@ -8,6 +8,7 @@ export type {
   CanvasBackgroundState,
   TextEditingEntrySelection,
 } from './types';
+export { createCreationPropertiesResolver } from './types';
 export type { Disposable, EnginePlugin, SharedEngineContext } from './core/EnginePlugin';
 export type {
   PresenceProvider,

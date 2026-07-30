@@ -241,8 +241,8 @@ afterEach(() => {
 
 function seedGraph(): SceneGraph {
   const g = createStandaloneSceneGraph();
-  g.addNode(createNode('rect', { transform: { x: 10, y: 20, width: 100, height: 50 } }), null);
-  g.addNode(createNode('frame', { transform: { x: 200, y: 0, width: 300, height: 300 } }), null);
+  g.addNode(createNode('rect', { transform: { x: 10, y: 20, width: 100, height: 50, rotation: 0 } }), null);
+  g.addNode(createNode('frame', { transform: { x: 200, y: 0, width: 300, height: 300, rotation: 0 } }), null);
   return g;
 }
 
@@ -483,7 +483,7 @@ describe('RenderCoreCanvasEngine', () => {
 
     // Swap the active graph (page switch): the scene-store shim re-points.
     const graph2 = createStandaloneSceneGraph();
-    graph2.addNode(createNode('ellipse', { transform: { x: 0, y: 0, width: 80, height: 80 } }), null);
+    graph2.addNode(createNode('ellipse', { transform: { x: 0, y: 0, width: 80, height: 80, rotation: 0 } }), null);
     sp.setGraph(graph2);
     engine.markDirty();
     flushFrames(1);
@@ -984,7 +984,7 @@ describe('RenderCoreCanvasEngine', () => {
       const g = createStandaloneSceneGraph();
       g.addNode(
         createNode('image', {
-          transform: { x: 0, y: 0, width: 100, height: 100 },
+          transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
           image: { src, fit: 'fill' },
         }),
         null,
@@ -1566,7 +1566,7 @@ describe('RenderCoreCanvasEngine', () => {
 
       const graph2 = createStandaloneSceneGraph();
       graph2.addNode(
-        createNode('ellipse', { transform: { x: 0, y: 0, width: 80, height: 80 } }),
+        createNode('ellipse', { transform: { x: 0, y: 0, width: 80, height: 80, rotation: 0 } }),
         null,
       );
       sp.setGraph(graph2);

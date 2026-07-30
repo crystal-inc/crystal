@@ -43,11 +43,11 @@ function bruteForceSelection(graph: SceneGraph, marquee: Bounds): Set<string> {
 
 function setup() {
   const graph = createStandaloneSceneGraph();
-  graph.addNode({ ...createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100 } }), id: 'a' });
-  graph.addNode({ ...createNode('rect', { transform: { x: 200, y: 200, width: 50, height: 50 } }), id: 'b' });
-  graph.addNode({ ...createNode('rect', { transform: { x: 500, y: 500, width: 40, height: 40 } }), id: 'c' });
+  graph.addNode({ ...createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }), id: 'a' });
+  graph.addNode({ ...createNode('rect', { transform: { x: 200, y: 200, width: 50, height: 50, rotation: 0 } }), id: 'b' });
+  graph.addNode({ ...createNode('rect', { transform: { x: 500, y: 500, width: 40, height: 40, rotation: 0 } }), id: 'c' });
   // A slice (outlineOnly) to exercise the marqueeOverlapsOutline branch.
-  graph.addNode({ ...createNode('slice', { transform: { x: 0, y: 300, width: 120, height: 80 } }), id: 's' });
+  graph.addNode({ ...createNode('slice', { transform: { x: 0, y: 300, width: 120, height: 80, rotation: 0 } }), id: 's' });
 
   const spatialIndex = new SpatialIndex();
   reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));

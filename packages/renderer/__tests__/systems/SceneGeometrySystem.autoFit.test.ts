@@ -8,8 +8,8 @@
  * a componentSet insets its variants by COMPONENT_SET_PADDING.
  */
 import { describe, it, expect, vi } from "vitest";
-import { createStandaloneSceneGraph } from "@repo/engine/testing";
-import { createNode } from "@repo/engine/nodes";
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { createNode } from '@repo/engine/nodes';
 import { SceneGeometrySystem } from "../../src/systems/SceneGeometryProjection";
 
 function makeContext(g: ReturnType<typeof createStandaloneSceneGraph>) {
@@ -32,11 +32,11 @@ describe("SceneGeometrySystem — group (tight, no padding)", () => {
   it("refits a group to the exact union of its children", () => {
     const g = createStandaloneSceneGraph();
     const group = createNode("group", {
-      transform: { x: 0, y: 0, width: 500, height: 500 },
+      transform: { x: 0, y: 0, width: 500, height: 500, rotation: 0 },
     });
     g.addNode(group);
     const child = createNode("rect", {
-      transform: { x: 30, y: 40, width: 100, height: 80 },
+      transform: { x: 30, y: 40, width: 100, height: 80, rotation: 0 },
     });
     g.addNode(child, group.id);
 
@@ -64,13 +64,13 @@ describe("SceneGeometrySystem — componentSet (with padding, no regression)", (
   it("still refits a componentSet to its variants + COMPONENT_SET_PADDING", () => {
     const g = createStandaloneSceneGraph();
     const set = createNode("frame", {
-      transform: { x: 0, y: 0, width: 500, height: 500 },
+      transform: { x: 0, y: 0, width: 500, height: 500, rotation: 0 },
       componentSet: { defaultVariantId: "" },
       component: { isComponent: true },
     });
     g.addNode(set);
     const variant = createNode("frame", {
-      transform: { x: 30, y: 40, width: 100, height: 80 },
+      transform: { x: 30, y: 40, width: 100, height: 80, rotation: 0 },
       component: { isComponent: true },
     });
     g.addNode(variant, set.id);
@@ -95,7 +95,7 @@ describe("SceneGeometrySystem — componentSet (with padding, no regression)", (
   it("leaves an empty auto-fitting container untouched (stale bounds)", () => {
     const g = createStandaloneSceneGraph();
     const group = createNode("group", {
-      transform: { x: 5, y: 5, width: 200, height: 200 },
+      transform: { x: 5, y: 5, width: 200, height: 200, rotation: 0 },
     });
     g.addNode(group);
 
