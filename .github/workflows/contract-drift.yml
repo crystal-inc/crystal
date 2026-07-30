@@ -45,6 +45,47 @@ name: Contract drift
 # Cost: ~2 min of runner time per PR, mostly install. Accepted deliberately.
 #
 # ---------------------------------------------------------------------------
+# BLOCKER — do not make the `glaze` repository public until this is resolved
+# ---------------------------------------------------------------------------
+# THE CONDITION: `glaze` becoming a public repository (or this workflow running
+# in any context where its Actions logs are readable by people who cannot read
+# glaze-server).
+#
+# WHY: this job deliberately publishes glaze-server's PRIVATE contents into its
+# own log stream, and every part of that is load-bearing today:
+#   * `echo "Pinned server: $(git rev-parse HEAD:.private/glaze-server)"` prints
+#     the pinned commit SHA — enough to enumerate the private repo's history for
+#     anyone who later gains read access, and a precise activity signal for
+#     anyone who does not;
+#   * `tsc --noEmit` over apps/server prints private source on any failure —
+#     file paths under src/contracts/frontier-run/ (whose very existence and
+#     naming describe an unannounced program), symbol names, and quoted code
+#     fragments in the diagnostics;
+#   * the "assert the pinned server is in the workspace" step prints the
+#     resolved workspace path.
+# Actions logs on a public repository are world-readable WITHOUT authentication,
+# including for pull requests from forks. Turning the repo public therefore leaks
+# all of the above retroactively — GitHub retains logs for up to 90 days — with
+# no code change and no warning anywhere.
+#
+# WHAT IS NOT THE FIX: deleting the output. The SHA echo and the raw tsc
+# diagnostics are how a failure here is diagnosable at all; a silent gate that
+# only says "red" is a gate people disable. Do not gut this to close the item.
+#
+# ACCEPTABLE RESOLUTIONS, roughly in order of preference:
+#   1. Keep the drift guard in a private repo. Move it to glaze-server (which is
+#      private and already sees both trees via its .private/glaze back-submodule)
+#      and have it run on glaze's PRs via repository_dispatch, reporting back a
+#      status check. Nothing private is ever written to a public log.
+#   2. Run the job on a self-hosted runner whose logs are not published, or gate
+#      it behind an environment whose logs are restricted.
+#   3. Split the output: keep the pass/fail verdict public, and upload the SHA
+#      and full tsc diagnostics as a restricted-access artifact rather than
+#      echoing them. Note that artifacts on a public repo are ALSO public — this
+#      only works with (2).
+# Whoever flips the repository to public owns choosing one of these first.
+#
+# ---------------------------------------------------------------------------
 # Recursion safety (read before touching the checkout steps)
 # ---------------------------------------------------------------------------
 # glaze's submodules form CYCLES:

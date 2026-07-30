@@ -14,4 +14,9 @@ if [ "$1" = "$ZERO" ]; then
 fi
 
 ensure_links
-reconcile_changed_submodules "$1" "$2"
+# `|| true` is a belt, not redundancy. post-checkout's exit status IS
+# `git checkout`'s, so ANY non-zero path in here turns "no access to a private
+# submodule" into a failed checkout. reconcile_changed_submodules documents that
+# it always returns 0 today; this keeps a future early return from silently
+# breaking that contract at the caller.
+reconcile_changed_submodules "$1" "$2" || true
