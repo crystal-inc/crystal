@@ -48,9 +48,9 @@ export const TEXT_CREATION_PROPERTY_FIELD_CONFIG = {
   fontSize: {
     key: 'fontSize',
     source: 'mark',
-    parse: canonicalizeTextFontSize,
+    parse: parseTextFontSize,
     equals: (left: unknown, right: unknown) =>
-      parsedValuesEqual(canonicalizeTextFontSize, left, right),
+      parsedValuesEqual(parseTextFontSize, left, right),
   },
   lineHeight: {
     key: 'lineHeight',
@@ -104,6 +104,18 @@ export const DEFAULT_TEXT_CREATION_PROPERTIES = {
 export function canonicalizeTextFontSize(value: unknown): number | null {
   if (typeof value !== 'number' || !Number.isFinite(value)) return null;
   return Math.min(MAX_TEXT_FONT_SIZE, Math.max(MIN_TEXT_FONT_SIZE, value));
+}
+
+function parseTextFontSize(value: unknown): number | null {
+  if (
+    typeof value !== 'number' ||
+    !Number.isFinite(value) ||
+    value < MIN_TEXT_FONT_SIZE ||
+    value > MAX_TEXT_FONT_SIZE
+  ) {
+    return null;
+  }
+  return value;
 }
 
 const FONT_WEIGHT_KEYWORDS: Readonly<Record<string, number>> = {

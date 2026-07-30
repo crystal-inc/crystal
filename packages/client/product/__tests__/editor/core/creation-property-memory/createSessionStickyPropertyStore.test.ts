@@ -126,7 +126,9 @@ describe('createSessionStickyPropertyStore', () => {
       },
     };
 
-    expect(createFixtureStore(createMemoryStorage(persisted).port).get()).toEqual({
+    expect(
+      createFixtureStore(createMemoryStorage(persisted).port).get(),
+    ).toEqual({
       label: 'persisted',
       scale: 2,
     });
@@ -313,6 +315,32 @@ describe('creationPropertyMemory', () => {
       expect.objectContaining({ fontFamily: expect.any(String) }),
     );
     expect(memory.readKeys()).toEqual(['creationPropertyMemory:text']);
+  });
+
+  it('rejects one out-of-range text field without retaining sibling fields', () => {
+    const memory = createMemoryStorage({
+      version: 1,
+      value: {
+        fontFamily: 'Inter',
+        fontWeight: 700,
+        fontSize: 100_001,
+        lineHeight: { unit: 'auto' },
+        letterSpacing: { unit: 'percent', value: 0 },
+        horizontalAlignment: 'left',
+        verticalAlignment: 'top',
+      },
+    });
+    const creationPropertyMemory = createCreationPropertyMemory(memory.port);
+
+    expect(creationPropertyMemory.get('text')).toEqual({
+      fontFamily: 'Inter',
+      fontWeight: 400,
+      fontSize: 16,
+      lineHeight: { unit: 'auto' },
+      letterSpacing: { unit: 'percent', value: 0 },
+      horizontalAlignment: 'left',
+      verticalAlignment: 'top',
+    });
   });
 
   it('returns null without storage access for a type without property memory', () => {
