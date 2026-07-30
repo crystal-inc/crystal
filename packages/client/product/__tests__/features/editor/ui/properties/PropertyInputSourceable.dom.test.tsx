@@ -35,7 +35,7 @@ function seedRect(doc: WorkspaceDoc, width = 100) {
   const page = doc.getPages()[0]!;
   attachSceneGraph(page.sceneGraph);
   const rect = createNode('rect', {
-    transform: { x: 0, y: 0, width, height: 70 },
+    transform: { x: 0, y: 0, width, height: 70 , rotation: 0 },
   });
   page.sceneGraph.addNode(rect);
   return { page, rect };
@@ -297,5 +297,38 @@ describe('PropertyInput — sourceable delegation', () => {
       HTMLElement.prototype.requestPointerLock = requestPointerLock;
       document.exitPointerLock = exitPointerLock;
     }
+  });
+
+  it('delegates a direct numeric keyboard commit to a sourceable edit binding', async () => {
+    const { doc } = await renderWithDoc(<div />);
+    const { rect } = seedRect(doc, 100);
+    cleanup();
+    const begin = vi.fn();
+    const write = vi.fn();
+    const end = vi.fn();
+    const cancel = vi.fn();
+    render(
+      <WorkspaceDocProvider value={doc}>
+        <PropertyInput
+          nodeId={rect.id}
+          target={WIDTH_TARGET}
+          label="W"
+          value={100}
+          onChange={() => {}}
+          editBinding={{ begin, write, end, cancel }}
+        />
+      </WorkspaceDocProvider>,
+    );
+
+    const input = screen.getByRole('textbox', { name: 'W' });
+    const user = userEvent.setup();
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '30{Enter}');
+
+    expect(begin).toHaveBeenCalledOnce();
+    expect(write).toHaveBeenCalledWith(30);
+    expect(end).toHaveBeenCalledOnce();
+    expect(cancel).not.toHaveBeenCalled();
   });
 });

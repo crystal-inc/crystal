@@ -12,10 +12,23 @@ publish = false
 # Standalone — this app lives OUTSIDE the pnpm and cargo workspaces so its
 # Metal/skia toolchain pins never leak into (or inherit from) the monorepo root.
 [workspace]
+members = ["plugins/tauri-plugin-glaze-e2e-runtime"]
+resolver = "2"
 
 [lib]
 name = "glaze_native_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+default = []
+e2e-webdriver = [
+    "dep:tauri-plugin-wdio",
+    "dep:tauri-plugin-wdio-webdriver",
+]
+e2e-runtime = [
+    "e2e-webdriver",
+    "dep:tauri-plugin-glaze-e2e-runtime",
+]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -27,7 +40,10 @@ serde = { version = "1.0", features = ["derive"] }
 sha2 = "0.10.9"
 url = "2.5.8"
 zip = { version = "7.2.0", default-features = false, features = ["deflate"] }
-tauri = { version = "2", features = ["macos-private-api"] }
+tauri = { version = "~2.11.5", features = ["macos-private-api"] }
+tauri-plugin-wdio = { version = "1", optional = true }
+tauri-plugin-wdio-webdriver = { version = "1", optional = true }
+tauri-plugin-glaze-e2e-runtime = { path = "plugins/tauri-plugin-glaze-e2e-runtime", optional = true }
 # Native file export: the save dialog picks a path (auto-granting it to the fs
 # scope) and plugin-fs writes the encoded PNG/JPG/SVG/JSON bytes there — the
 # WKWebView `<a download>` is a no-op, so the native ClientHost routes saves here.

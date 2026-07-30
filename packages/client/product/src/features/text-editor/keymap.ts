@@ -7,7 +7,12 @@ import {
   toggleBold, toggleItalic, toggleUnderline, toggleStrike, setTextAlign,
   textSchema,
 } from '@repo/engine/nodes';
-import { TextSelection, type Command, type Plugin } from 'prosemirror-state';
+import {
+  Selection,
+  TextSelection,
+  type Command,
+  type Plugin,
+} from 'prosemirror-state';
 import type * as Y from 'yjs';
 import { layoutTextDoc } from '@repo/renderer/shapes/text/layout';
 import {
@@ -110,6 +115,20 @@ function buildLayoutForNode(node: EditingNodeSnapshot) {
 export function buildNavigationKeymap(
   getNode: () => EditingNodeSnapshot | null,
 ): Plugin {
+  function collapseHorizontal(toStart: boolean): Command {
+    return (state, dispatch) => {
+      if (state.selection.empty) return false;
+      const boundary = toStart ? state.selection.from : state.selection.to;
+      const bias = toStart ? 1 : -1;
+      dispatch?.(
+        state.tr.setSelection(
+          Selection.near(state.doc.resolve(boundary), bias),
+        ),
+      );
+      return true;
+    };
+  }
+
   function move(direction: 1 | -1, extend: boolean): Command {
     return (state, dispatch, view) => {
       if (view?.composing) return false;
@@ -163,6 +182,8 @@ export function buildNavigationKeymap(
   }
 
   return keymap({
+    ArrowLeft: collapseHorizontal(true),
+    ArrowRight: collapseHorizontal(false),
     ArrowDown: move(1, false),
     ArrowUp: move(-1, false),
     'Shift-ArrowDown': move(1, true),

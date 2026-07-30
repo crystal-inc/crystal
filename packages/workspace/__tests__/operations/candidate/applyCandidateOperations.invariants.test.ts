@@ -3,10 +3,10 @@ import * as Y from "yjs";
 import { describe, expect, it } from "vitest";
 import {
   buildTextDocFragment,
-  createNode,
   textFragmentToPmJson,
 } from "@repo/engine/nodes";
 import { encodeNativeSceneSnapshot } from "@repo/engine/serialization";
+import { createTestNode as createNode } from "@repo/engine/testing";
 import { WorkspaceTesting } from "../../../src/testing";
 import { applyCandidateOperations } from "../../../src/operations/candidate/applyCandidateOperations";
 import { parseCandidateOperations } from "../../../src/operations/candidate/candidateOperation";

@@ -39,11 +39,13 @@ src/
 │   ├── guards.ts              — hasComponent (the only generic runtime guard)
 │   ├── radialShape.ts          — polygon/star component and authoring validation
 │   └── typeConfig/            — declarative per-type + per-component behavior
-│       ├── types.ts               — NodeTypeConfig (hitTest, parenting, geometry, autoLayout, creation, editing, componentSystem, display) + ComponentConfig (inertContainer, acceptsChildren, validate)
-│       ├── defaults.ts            — DEFAULT_NODE_TYPE_CONFIG, DEFAULT_COMPONENT_CONFIG
-│       ├── typeRegistry.ts        — NODE_TYPE_CONFIG (per NodeType) + defineNodeType helper
+│       ├── types.ts               — NodeTypeDefinition behavior groups + ComponentConfig
+│       ├── baseDefinition.ts      — inherited behavior and component-config baselines
+│       ├── defaultComponents.ts   — fresh optional-component factories
+│       ├── nodeDefinitions.ts     — exhaustive NODE_TYPE_DEFINITIONS registry
+│       ├── creationPropertyTypes.ts — typed creation content/property-memory maps
 │       ├── componentRegistry.ts   — COMPONENT_CONFIG (per component key, data-carriers share DEFAULT ref, behavioral entries spread + override) + precomputed indices (INERT_COMPONENTS, PARENT_RESTRICTING_COMPONENTS, COMPONENTS_WITH_VALIDATORS)
-│       └── accessors.ts           — getHitTestConfig / getParentingConfig / getParentingConfigByType / getGeometryConfig / getAutoLayoutConfig / getCreationConfigByType / getEditingConfig / getComponentSystemConfig / getDisplayConfig + isInertContainer + canAcceptChild
+│       └── accessors.ts           — focused defaults / creation / wrapping / behavior accessors + derived predicates
 ├── scene/                 — SceneGraph + LocalScene + queries
 │   ├── SceneGraph.ts          — CRDT-backed graph; CRUD + subscriptions
 │   ├── SceneGraphLike.ts      — structural read-only interface
@@ -92,7 +94,7 @@ src/
 │                                      `hashCanonicalJsonValue` from `@repo/shared`)
 ├── geometry/, layout/, paths/, snapping/
 ├── utils/                 — deepClone, shallowEqual, assertNever, getOrCreateSet, env
-├── testing.ts             — createStandaloneSceneGraph, createStandaloneVariableStore
+├── testing.ts             — createTestNode, createStandaloneSceneGraph, createStandaloneVariableStore
 └── index.ts               — barrel (re-exports the subpath exports)
 ```
 
@@ -153,7 +155,16 @@ hasComponent(node, "instance"); // read-only instance of a component
 
 Type-narrowed aliases in `nodes/aliases.ts`: `FrameNode`, `RectNode`, `EllipseNode`, `TextNode`, `LineNode`, `ArrowNode`, `ImageNode`, `PathNode`, `SliceNode`, `SectionNode`. The `SceneNode` union covers all of them.
 
-Factory: `createNode(type, init?)` returns a `BaseNode` with sensible defaults. `init` is a partial component bag — `transform` and `appearance` accept partials (merged with defaults), all other components are full replace. `createImageNode(src, naturalW, naturalH, x, y, maxSize)` for async image creation.
+Factory: `createNode(type, init, options?)` returns a `BaseNode` with
+definition-owned defaults. `init` is required and must contain a complete
+`transform` (`x`, `y`, `width`, `height`, and `rotation`; all finite, with
+non-negative dimensions). `appearance` accepts a partial merged with its
+defaults; all other supplied components are full replacements. Production and
+geometry-sensitive test callers establish geometry at their own boundary.
+Tests whose geometry is irrelevant may instead import `createTestNode` from
+`@repo/engine/testing`; it supplies a neutral 100×100 transform and must not be
+used by production code. `createImageNode(src, naturalW, naturalH, x, y,
+maxSize)` handles async image creation.
 
 `CornerRadius` is the engine-domain alias for `CornerValue<number>`. Structural
 corner operations are owned by `@repo/shared`; the engine stores the value and
@@ -333,10 +344,14 @@ Known value-fidelity gap: the apply path (`apps/web/.../variables/apply.ts`) rou
 
 Per-node-type and per-component behavior is declarative — two registries plus accessor functions, no scattered switch statements or `node.type === '…'` checks in callers.
 
-**`NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig>`** (`typeRegistry.ts`) — keyed by `NodeType`. Eight groups:
+**`NODE_TYPE_DEFINITIONS: NodeTypeDefinitionMap`** (`nodeDefinitions.ts`) is
+exhaustive over `NodeType`. Each definition owns its display name, fresh
+optional-component factory, direct-creation contract, wrapping behavior, and
+the remaining static behavior groups:
 
 | Group             | Field                          | Meaning                                                                                                                                                                                                                                                                                                                                                       |
 | ----------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `defaults`        | `name`, `createComponents`     | Human-readable name and a factory that returns fresh mutable optional components for every node. Transform is never a default.                                                                                                                                                                                                                               |
 | `hitTest`         | `outlineOnly`                  | Interior is click-through; only the outline is hittable (slice).                                                                                                                                                                                                                                                                                              |
 | `parenting`       | `acceptsChildren`              | Data-model capability to hold children (frame, section).                                                                                                                                                                                                                                                                                                      |
 | `parenting`       | `rootOnly`                     | Must live at the document root (slice).                                                                                                                                                                                                                                                                                                                       |
@@ -344,43 +359,68 @@ Per-node-type and per-component behavior is declarative — two registries plus 
 | `parenting`       | `scalesDescendants`            | When this container resizes, do descendants scale? Frame: true. Section: false.                                                                                                                                                                                                                                                                               |
 | `parenting`       | `absorbsSiblingsOnPlace`       | On any placement — creation (draw, paste, duplicate, programmatic insert) or move (canvas drag-end, layer-panel reparent) — the engine sweeps siblings and absorbs those that pass the `overlapsFrame` threshold check AND fit inside the container in both dimensions (a section dropped onto a larger rectangle leaves the rectangle alone). Section: true. |
 | `parenting`       | `unwrappable`                  | "Ungroup" UX gesture (Cmd+Backspace) is offered: removes the node and promotes children to grandparent with positions preserved. Frame: true. Section: true.                                                                                                                                                                                                  |
-| `geometry`        | `primitive`                    | `'rect' \| 'ellipse' \| 'polyline' \| 'path' \| 'none'` — drives shadow shape, snapping, sub-paths.                                                                                                                                                                                                                                                           |
+| `geometry`        | `primitive`                    | `'rect' \| 'ellipse' \| 'polyline' \| 'path' \| 'radial' \| 'none'` — drives shadow shape, snapping, sub-paths.                                                                                                                                                                                                                                                |
 | `autoLayout`      | `participates`                 | Counts in flex-style auto-layout flow when nested in a flow frame.                                                                                                                                                                                                                                                                                            |
-| `creation`        | `mode`                         | `'drag' \| 'point-to-point' \| 'click'` — how `CreationHandler` builds it.                                                                                                                                                                                                                                                                                    |
-| `creation`        | `clearsFillsWhenUsedAsWrapper` | When this type is created via `wrapInContainer`, clear its default fills so it's transparent around content. Frame: true (white fill would obscure wrapped children). Section: false (keeps its subtle background).                                                                                                                                           |
+| `creation`        | `interaction`                  | Discriminated direct-creation interaction: `'viewport-box'`, `'linear-segment'`, `'text-box'`, `'asset-placement'`, or `null` when the type cannot be created directly.                                                                                                                                                                                        |
+| `creation`        | `propertyMemory`               | Optional typed persistence declaration for creation properties. Text currently uses session-sticky properties.                                                                                                                                                                                                                                               |
+| `wrapping`        | `removesDefaultFillsWhenWrappingExistingNodes` | When `wrapInContainer` creates this type around existing nodes, remove its default fills. Frame opts in; Section and Group do not.                                                                                                                                                                                                                 |
 | `editing`         | `textEditable`                 | Double-click enters text editing.                                                                                                                                                                                                                                                                                                                             |
 | `componentSystem` | `componentable`                | Can this type be turned into a component via `createComponent`? Default: true. Section: false — the componentSet wrapper is always a frame, and section's `allowedParentTypes: ['section']` rejects frame parents, so the engine would fail mid-wrap anyway; this flag lets the surface op reject upfront with a clear error.                                 |
 | `display`         | `containerLabelFontSizePx`     | Screen-pixel font size used by the renderer's container-label plugin (above frames/sections). Default: 11. Section: 12 (larger to emphasize sections as top-level grouping containers).                                                                                                                                                                       |
 | `display`         | `hidesChildContainerLabels`    | When this type is a parent, its eligible children skip the container label. Standard nesting convention: a frame inside another frame doesn't get its own label (the outer frame's bounds already convey the container). Frame: true. Section: false (sections are organizational, like folders — their children still get labels).                           |
 
-Defaults live in `defaults.ts` (`DEFAULT_NODE_TYPE_CONFIG`). Each entry uses `defineNodeType({ … })` which deep-merges overrides onto the default, so registry entries only spell out what differs:
+`creation.interaction` owns both click and drag policy. `viewport-box` uses a
+centered click box capped at 100×100 (500×500 for section) and bounds geometry
+for dragging. `linear-segment` uses a centered horizontal 100×1 click segment
+and endpoint geometry for dragging. `text-box` uses content-driven, auto-both click
+layout and fixed bounds drag layout. `asset-placement` delegates geometry to
+the placed asset. `null` disables direct creation.
+
+Inherited behavior lives in `baseDefinition.ts`. Each registry entry supplies
+its defaults factory and creation interaction, then overrides only behavior
+that differs:
 
 ```ts
-slice: defineNodeType({
-  hitTest:    { outlineOnly: true },
-  parenting:  { rootOnly: true },
-  geometry:   { primitive: 'none' },
-  autoLayout: { participates: false },
-}),
-
-section: defineNodeType({
-  parenting: {
-    acceptsChildren: true,
-    allowedParentTypes: ['section'],
-    scalesDescendants: false,
-    absorbsSiblingsOnPlace: true,
-    unwrappable: true,
+slice: defineNodeTypeWithoutCreationProperties(
+  SLICE_DEFAULTS,
+  viewportBoxCreation(),
+  {
+    hitTest: { outlineOnly: true },
+    parenting: { rootOnly: true },
+    geometry: { primitive: 'none' },
+    autoLayout: { participates: false },
   },
-  componentSystem: { componentable: false },
-  display: { containerLabelFontSizePx: 12 },
-}),
+),
+
+section: defineNodeTypeWithoutCreationProperties(
+  SECTION_DEFAULTS,
+  viewportBoxCreation({ width: 500, height: 500 }),
+  {
+    accessibility: { role: 'group' },
+    parenting: {
+      acceptsChildren: true,
+      allowedParentTypes: ['section'],
+      scalesDescendants: false,
+      absorbsSiblingsOnPlace: true,
+      unwrappable: true,
+      hoverBehavior: 'label-only',
+    },
+    geometry: { alwaysPixelSnaps: true },
+    componentSystem: { componentable: false },
+    display: { containerLabelFontSizePx: 12 },
+  },
+),
 ```
 
-**`COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig>`** (`componentRegistry.ts`) — keyed by component key. Three fields:
+**`COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig>`** (`componentRegistry.ts`) — keyed by component key. Seven fields:
 
 - `inertContainer` — when this component is on a node, the node is skipped by snap targeting, hit-testing bubbles through it, and drop-target detection excludes it (currently `componentSet`).
+- `autoFitsToChildren` — continuously refits the node to the union of its children (currently `componentSet`).
+- `autoFitPadding` — world-unit inset applied by component-anchored auto-fit (currently `20` for `componentSet`, otherwise `0`).
 - `acceptsChildren: 'any' | 'none'` — coarse parent policy. `'none'` makes the parent read-only (currently `instance`).
 - `validate: ValidatorFn | null` — relational/bilateral checks the declarative fields can't express. Receives `{ parent, child, getAncestors?, getDescendants? }`, returns `true` to **block** insertion.
+- `hoverBehaviorOverride` — forces `'body'` or `'label-only'` hover behavior for nodes carrying the component; `null` leaves the node-type behavior in control.
+- `suppressesHoverOverride` — suppresses sibling component hover overrides so the node-type behavior wins (currently `componentSet`).
 
 Three components carry validators: `component` (variants must live inside a componentSet, gated on the child actually being a variant), `componentSet` (only the set's own variants pass through; foreign drops blocked), `instance` (cycle prevention — a subtree containing instance(s) cannot enter its source set's tree).
 
@@ -392,7 +432,7 @@ Three components carry validators: `component` (variants must live inside a comp
 
 ### Accessors
 
-Always read through the accessors in `accessors.ts`. Never branch on `node.type` directly in callers — add a field to `NodeTypeConfig` instead.
+Always read through the accessors in `accessors.ts`. Never branch on `node.type` directly in callers — add a field to `NodeTypeDefinition` instead.
 
 ```ts
 import {
@@ -401,7 +441,8 @@ import {
   getParentingConfigByType,
   getGeometryConfig,
   getAutoLayoutConfig,
-  getCreationConfigByType,
+  getCreationDefinitionByType,
+  getWrappingDefinitionByType,
   getEditingConfig,
   getComponentSystemConfig,
   getDisplayConfig,
@@ -416,8 +457,10 @@ getParentingConfig(node).unwrappable; // frame, section
 getParentingConfigByType(type).scalesDescendants; // by-type variant (no node needed)
 getGeometryConfig(node).primitive; // dispatch shape rendering
 getAutoLayoutConfig(node).participates; // auto-layout skip
-getCreationConfigByType(type).mode; // CreationHandler dispatch
-getCreationConfigByType(type).clearsFillsWhenUsedAsWrapper;
+getCreationDefinitionByType(type).interaction; // direct creation policy
+getCreationDefinitionByType(type).propertyMemory; // typed creation memory
+getWrappingDefinitionByType(type)
+  .removesDefaultFillsWhenWrappingExistingNodes;
 getEditingConfig(node).textEditable; // double-click → edit
 getComponentSystemConfig(node).componentable; // createComponent gate (section: false)
 getDisplayConfig(node).containerLabelFontSizePx; // renderer label font size (section: 12)
@@ -429,7 +472,7 @@ isInertContainer(node); // any inertContainer flag set
 
 `canAcceptChild(parent, child, getAncestors?, getDescendants?)` is the single source of truth for **where a node can be placed**. It checks, in order:
 
-1. **Type-static** (NodeTypeConfig) — `parent.parenting.acceptsChildren`, `child.parenting.rootOnly`, and `child.parenting.allowedParentTypes` (if non-null, the parent's type must be in the list; root is always allowed regardless).
+1. **Type-static** (NodeTypeDefinition) — `parent.parenting.acceptsChildren`, `child.parenting.rootOnly`, and `child.parenting.allowedParentTypes` (if non-null, the parent's type must be in the list; root is always allowed regardless).
 2. **Parent-restricting components** — any component on the parent whose `acceptsChildren === 'none'` blocks (`instance`).
 3. **Component validators** — every component in `COMPONENTS_WITH_VALIDATORS` runs its `validate` callback; the first to return `true` blocks.
 
@@ -450,16 +493,16 @@ Current callers, i.e. the pattern to follow:
 
 ### Adding new behavior
 
-- **New node type:** add the variant to `NodeType` in `nodes/types.ts`, add an entry to `NODE_TYPE_CONFIG` with only the fields that differ from defaults, then extend the renderer delta/chrome projection and render-core decoding/paint paths that support the type.
-- **New per-type knob:** add the field to the relevant config group in `typeConfig/types.ts`, set its default in `defaults.ts`, override per type as needed. Callers read through the matching accessor.
+- **New node type:** add the variant to `NodeType` in `nodes/types.ts`, add defaults and an exhaustive entry to `NODE_TYPE_DEFINITIONS`, then extend the renderer delta/chrome projection and render-core decoding/paint paths that support the type.
+- **New per-type knob:** add the field to the relevant definition group in `typeConfig/types.ts`, set its inherited value in `baseDefinition.ts`, and override it per type as needed. Callers read through the matching accessor.
 - **New component-anchored rule:** add a `validate` callback (or `inertContainer` / `acceptsChildren: 'none'` flag) on the component's `COMPONENT_CONFIG` entry. The precomputed indices pick it up automatically; no caller changes needed.
 
 ### Field vs. validator — which to use
 
 When introducing per-type behavior, pick the pattern based on how generic the concept is:
 
-- **typeConfig field** (e.g., `parenting.acceptsChildren`, `parenting.unwrappable`, `parenting.absorbsSiblingsOnPlace`) — use when the concept is generic enough that multiple types could plausibly opt in. Even if only one type sets it `true` today, the field is justified if you can imagine another container/marker type legitimately wanting it (e.g., `unwrap` makes sense for section now, could make sense for frame ungroup or a future Board type tomorrow). Default to the safe baseline; opt in per type via `defineNodeType`. A field with one current consumer is fine when the semantic is reusable.
-- **Validator callback on a component** (e.g., `COMPONENT_CONFIG.instance.validate`, `componentSet.validate`, `component.validate`) — use when the rule is niche and tied to a specific component's invariants (variants must live inside a componentSet, instances cannot reference their own subtree, etc.). The callback receives `{ parent, child, getAncestors?, getDescendants? }` and returns `true` to block insertion. Lives on the COMPONENT registry, not on `NodeTypeConfig`.
+- **Definition field** (e.g., `parenting.acceptsChildren`, `parenting.unwrappable`, `parenting.absorbsSiblingsOnPlace`) — use when the concept is generic enough that multiple types could plausibly opt in. Even if only one type sets it `true` today, the field is justified if you can imagine another container/marker type legitimately wanting it (e.g., `unwrap` makes sense for section now, could make sense for frame ungroup or a future Board type tomorrow). Default to the safe baseline; opt in per type via `defineNodeType`. A field with one current consumer is fine when the semantic is reusable.
+- **Validator callback on a component** (e.g., `COMPONENT_CONFIG.instance.validate`, `componentSet.validate`, `component.validate`) — use when the rule is niche and tied to a specific component's invariants (variants must live inside a componentSet, instances cannot reference their own subtree, etc.). The callback receives `{ parent, child, getAncestors?, getDescendants? }` and returns `true` to block insertion. Lives on the component registry, not on `NodeTypeDefinition`.
 
 Rule of thumb: if you can ask "could another type want this?" and answer "plausibly yes" → field. Otherwise → validator.
 
@@ -550,7 +593,7 @@ moveNodePreservingWorldPosition(graph, id, newParentId, index?)
 
 // Wrap a set of nodes in a new 'frame' or 'section' container.
 // Aborts when: nodes have different parents, or canAcceptChild rejects the pair.
-// Frame wrappers clear their fills (see clearsFillsWhenUsedAsWrapper); sections keep theirs.
+// Frame wrappers remove their default fills; sections keep theirs.
 wrapInContainer(graph, nodeIds, type)   // type: 'frame' | 'section'
 
 // Promote a container's children to its parent, then remove the container.
@@ -643,7 +686,7 @@ Gotcha: **never attach `observeDeep` on an ancestor of `yNodes`**. Yjs delivers 
 - **Always import from a subpath.** No top-level barrel.
 - **`SceneGraph` and `VariableStore` are the stateful classes.** Everything else is a function that takes them (or a `SceneGraphLike`) as an argument.
 - **`hasComponent` narrows types** instead of inheritance. No class-per-shape. `guards.ts` carries this one generic runtime check; everything else moves to `typeConfig/`.
-- **Never branch on `node.type` in callers.** Read through `getHitTestConfig`/`getParentingConfig`/`getParentingConfigByType`/`getGeometryConfig`/`getAutoLayoutConfig`/`getCreationConfigByType`/`getEditingConfig`/`getComponentSystemConfig`/`getDisplayConfig`. If the answer isn't in the config, add a field to `NodeTypeConfig` and set it.
+- **Never branch on `node.type` in callers.** Read through `getHitTestConfig`/`getParentingConfig`/`getParentingConfigByType`/`getGeometryConfig`/`getAutoLayoutConfig`/`getCreationDefinitionByType`/`getEditingConfig`/`getComponentSystemConfig`/`getDisplayConfig`. If the answer isn't exposed, add a field to `NodeTypeDefinition` and a focused accessor.
 - **`deepCloneSubtree` returns clones with `parentId` links only** — the scene graph derives each parent's child list from those links. Callers pass the clones through `addNode(clone, clone.parentId)` and the `byParent` index is populated by the graph itself.
 - **Every insertion path must CALL `canAcceptChild` (`canAcceptChildInGraph` when a graph is at hand)** — don't reimplement the rules, and don't assume the graph enforces them. `SceneGraph.addNode` / `moveNode` write whatever parent link they're handed; the check is the caller's job and nothing catches a caller that skips it.
 - **Hooks must not mutate synchronously.** Defer with `queueMicrotask()` if you must.
@@ -653,6 +696,6 @@ Gotcha: **never attach `observeDeep` on an ancestor of `yNodes`**. Yjs delivers 
 
 ```bash
 pnpm engine:test
-pnpm engine:test:watch
+pnpm --filter @repo/engine test:watch
 pnpm engine:check-types
 ```

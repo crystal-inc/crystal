@@ -11,7 +11,7 @@ const BLACK: RGBA = { r: 0, g: 0, b: 0, a: 1 };
 const dim = (value: number): ParsedLiteral => ({ type: 'dimension', value, unit: null });
 
 function addRectWithStroke(graph: SceneGraph, stroke: Stroke): string {
-  const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 50 } });
+  const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 } });
   node.components.strokes = { strokes: [stroke] };
   graph.addNode(node);
   return node.id;

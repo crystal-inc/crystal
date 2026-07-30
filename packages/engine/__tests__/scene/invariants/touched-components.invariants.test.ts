@@ -30,7 +30,7 @@ describe('getRecentTouchedComponents invariants', () => {
     'I-T1: touched ids ⊆ changed ids after any batch of random edits',
     (edits) => {
       const graph = createStandaloneSceneGraph();
-      const seed = createNode('rect');
+      const seed = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
       graph.addNode(seed);
       const live: string[] = [seed.id];
 
@@ -52,7 +52,7 @@ describe('getRecentTouchedComponents invariants', () => {
             graph.updateCollectionItem(seed.id, 'fills', 0, { opacity: (counter++ % 10) / 10 });
             break;
           case 'add': {
-            const n = createNode('rect');
+            const n = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
             graph.addNode(n);
             live.push(n.id);
             break;

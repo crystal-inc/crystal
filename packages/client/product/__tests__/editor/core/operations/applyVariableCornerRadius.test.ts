@@ -44,7 +44,7 @@ describe('borderRadius variable binding — uniform & per-corner', () => {
 
   it('uniform bind writes a canonical uniform cornerRadius and records the binding', () => {
     const page = doc.getPages()[0]!;
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 , rotation: 0 } });
     rect.components.cornerRadius = { cornerRadius: uniformValue(0) };
     page.sceneGraph.addNode(rect);
 
@@ -57,7 +57,7 @@ describe('borderRadius variable binding — uniform & per-corner', () => {
 
   it('per-corner bind writes only the targeted corner slot', () => {
     const page = doc.getPages()[0]!;
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 , rotation: 0 } });
     rect.components.cornerRadius = {
       cornerRadius: perCornerValue({ topLeft: 0, topRight: 0, bottomRight: 0, bottomLeft: 0 }),
     };
@@ -79,7 +79,7 @@ describe('borderRadius variable binding — uniform & per-corner', () => {
 
   it('uniform binding propagates value changes', async () => {
     const page = doc.getPages()[0]!;
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 , rotation: 0 } });
     rect.components.cornerRadius = { cornerRadius: uniformValue(0) };
     page.sceneGraph.addNode(rect);
 
@@ -115,7 +115,7 @@ describe('borderRadius variable binding — uniform & per-corner', () => {
         type: 'borderRadius',
         value: { type: 'borderRadius', source },
       });
-      const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
+      const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 , rotation: 0 } });
       rect.components.cornerRadius = { cornerRadius: uniformValue(0) };
       page.sceneGraph.addNode(rect);
 

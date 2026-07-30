@@ -16,7 +16,7 @@ export interface KeyboardShortcut {
 // external content (SVG markup, images, …).
 export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
   { key: 'enter', preventDefault: false, action: handleEnterEditing },
-  { key: ['delete', 'backspace'], preventDefault: false, action: handleDelete },
+  { key: ['delete', 'backspace'], action: handleDelete },
   { key: ['u', 's', 'i', 'e'], modifiers: ['mod', 'alt'], action: handleBooleanOp },
   { key: 'k', modifiers: ['mod', 'alt'], action: (ctx) => ctx.state.createComponentFromSelection() },
   { key: 'e', modifiers: ['mod'], action: handleFlatten },

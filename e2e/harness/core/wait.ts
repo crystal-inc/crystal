@@ -73,8 +73,10 @@ export async function waitUntilValue<Value>(
         }
       },
       {
-        timeout: options.timeout,
-        interval: options.interval,
+        ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+        ...(options.interval === undefined
+          ? {}
+          : { interval: options.interval }),
         timeoutMsg: timeoutMessage,
       },
     );

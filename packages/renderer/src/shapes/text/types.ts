@@ -156,6 +156,15 @@ export interface LayoutOptions {
   verticalAlign: VerticalAlign;
   textTruncation: TextTruncation;
   maxLines: number | null;
+  /**
+   * Typing style for a completely empty active document. Empty ProseMirror
+   * paragraphs cannot carry run marks, so their line box needs this explicit
+   * source until the first character materializes those marks in the doc.
+   */
+  emptyDocumentStyle?: {
+    readonly fontSize: number;
+    readonly lineHeight: LineHeightValue;
+  };
   /** Base font size used by 'rem'/'em' resolution — currently unused, reserved. */
   baseFontSize?: number;
 }

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EditorState } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import * as Y from 'yjs';
@@ -21,8 +21,10 @@ function setup() {
   } as unknown as EditorView;
   const ydoc = new Y.Doc();
   const fragment = ydoc.get('text', Y.XmlFragment);
-  setActiveTextEditingContext({ view, fragment });
-  return { view, ydoc };
+  const focus = vi.fn();
+  Object.assign(view, { focus });
+  setActiveTextEditingContext({ nodeId: 't1', view, fragment });
+  return { view, ydoc, focus };
 }
 
 function storedValue(view: EditorView, markName: string): unknown {
@@ -31,7 +33,7 @@ function storedValue(view: EditorView, markName: string): unknown {
 
 describe('StoredMarkLiveEditSession', () => {
   it('previews and ends at the cursor without mutating Yjs or creating an undoable document edit', () => {
-    const { view, ydoc } = setup();
+    const { view, ydoc, focus } = setup();
     const before = Y.encodeStateVector(ydoc);
     const session = new StoredMarkLiveEditSession();
 
@@ -42,6 +44,43 @@ describe('StoredMarkLiveEditSession', () => {
 
     expect(storedValue(view, 'fontSize')).toBe(32);
     expect(Y.encodeStateVector(ydoc)).toEqual(before);
+    expect(focus).toHaveBeenCalledOnce();
+  });
+
+  it('clamps a fontSize preview to the canonical range', () => {
+    const { view } = setup();
+    const session = new StoredMarkLiveEditSession();
+
+    session.begin();
+    session.preview('fontSize', 200_000);
+    session.commit();
+
+    expect(storedValue(view, 'fontSize')).toBe(100_000);
+  });
+
+  it('preserves the existing stored fontSize when a preview receives an invalid value', () => {
+    const { view } = setup();
+    view.dispatch(
+      view.state.tr.setStoredMarks([
+        textSchema.marks.fontSize.create({
+          value: 18,
+          variableRef: 'var.body.size',
+        }),
+      ]),
+    );
+    const session = new StoredMarkLiveEditSession();
+
+    session.begin();
+    session.preview('fontSize', Number.NaN, 'var.invalid');
+    session.commit();
+
+    const fontSize = view.state.storedMarks?.find(
+      (mark) => mark.type.name === 'fontSize',
+    );
+    expect(fontSize?.attrs).toMatchObject({
+      value: 18,
+      variableRef: 'var.body.size',
+    });
   });
 
   it('restores the exact prior stored marks on cancel', () => {

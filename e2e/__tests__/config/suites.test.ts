@@ -1,295 +1,154 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync } from "node:fs";
-import { resolve, sep } from "node:path";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import test from "node:test";
 
 import {
-  ANDROID_TARGET,
-  E2E_TARGETS,
-  IOS_TARGET,
-  MACOS_TARGET,
-  WEB_TARGET,
-  supportsCapability,
-} from "../../harness/core/runtime/target.ts";
-import {
-  E2E_SPECS_DIR,
+  COMPOSED_SUITE_NAMES,
+  EXPLICIT_ONLY_SPECS,
   FULL_SUITE_MEMBERS,
-  ISOLATED_SPECS,
   PRIMARY_SUITES,
   PRIMARY_SUITE_NAMES,
-  QUARANTINE,
   SPEC_ELIGIBILITY,
-  SMOKE_SPECS,
+  SUITE_NAMES,
   e2eSpec,
-  isSpecEligible,
+  isSpecProfileEligible,
+  isSpecTargetEligible,
   primarySuitesForSpec,
+  requirementsForSpec,
   wdioSuitesForTarget,
 } from "../../config/suites.ts";
+import { E2E_SPECS_DIR, discoverSpecs } from "../../config/specCatalog.ts";
+import { buildPrimarySuitePatterns } from "../../config/suitePatterns.ts";
+import {
+  MACOS_EMBEDDED_PROFILE,
+  MACOS_MAC2_PROFILE,
+  WEB_CHROMIUM_PROFILE,
+} from "../../harness/core/runtime/automationProfile.ts";
+import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/runtime/target.ts";
+
+const ORDINARY_SPECS = [
+  "specs/editor/creation/create-arrow.e2e.ts",
+  "specs/editor/creation/create-ellipse.e2e.ts",
+  "specs/editor/creation/create-frame.e2e.ts",
+  "specs/editor/creation/create-line.e2e.ts",
+  "specs/editor/creation/create-polygon.e2e.ts",
+  "specs/editor/creation/create-rectangle.e2e.ts",
+  "specs/editor/creation/create-section.e2e.ts",
+  "specs/editor/creation/create-slice.e2e.ts",
+  "specs/editor/creation/create-star.e2e.ts",
+  "specs/editor/creation/text/text-creation.e2e.ts",
+  'specs/editor/creation/text/text-properties.bindings.e2e.ts',
+  'specs/editor/creation/text/text-properties.capture.e2e.ts',
+  'specs/editor/creation/text/text-properties.contexts.e2e.ts',
+  'specs/editor/creation/text/text-properties.lifecycle.e2e.ts',
+  'specs/editor/creation/text/text-properties.selection.e2e.ts',
+  'specs/editor/creation/text/text-properties.session-fresh.e2e.ts',
+  'specs/editor/creation/text/text-properties.session-parallel.e2e.ts',
+  'specs/editor/creation/text/text-properties.session-reload.e2e.ts',
+  'specs/editor/creation/text/text-properties.session-storage.e2e.ts',
+  'specs/editor/creation/text/text-properties.transfer.e2e.ts',
+  'specs/editor/creation/text/text-properties.values.e2e.ts',
+] as const;
+const FRAME_SPEC = "specs/editor/creation/create-frame.e2e.ts";
+const NATIVE_GATES = [
+  "specs/editor/creation/native-pointer.delivery.gate.e2e.ts",
+  "specs/editor/creation/native-pointer.gate.e2e.ts",
+] as const;
+const ALL_PRODUCT_SPECS = [...ORDINARY_SPECS, ...NATIVE_GATES].toSorted();
 
 function flattenEntries(entries: readonly (string | string[])[]): string[] {
   return entries.flatMap((entry) => (Array.isArray(entry) ? entry : [entry]));
 }
 
-/**
- * Discover every `*.e2e.ts` spec on disk as an e2e-root-relative POSIX path
- * (e.g. `specs/editor/move-node.e2e.ts`). This readdir is used ONLY to CHECK
- * that the explicit registry in `suites.ts` covers the filesystem — suite
- * SELECTION is always registry-driven, never a readdir guess.
- */
-function discoverSpecFiles(): string[] {
-  const entries = readdirSync(E2E_SPECS_DIR, { recursive: true }) as string[];
-  return entries
-    .map((entry) => entry.split(sep).join("/"))
-    .filter((entry) => entry.endsWith(".e2e.ts"))
-    .map((entry) => `specs/${entry}`)
-    .sort();
-}
+test("the public taxonomy is exactly full -> editor -> creation -> smoke", () => {
+  assert.deepEqual(PRIMARY_SUITE_NAMES, ["editor"]);
+  assert.deepEqual(COMPOSED_SUITE_NAMES, ["full", "creation", "smoke"]);
+  assert.deepEqual(SUITE_NAMES, ["full", "editor", "creation", "smoke"]);
+  assert.deepEqual(FULL_SUITE_MEMBERS, ["editor"]);
+  assert.deepEqual(PRIMARY_SUITES.editor, {
+    dir: "specs/editor",
+    cost: "cheap",
+    expectedRed: false,
+    execution: "resettable",
+  });
+});
 
-test("every spec file belongs to at least one primary suite (no orphan)", () => {
-  const specs = discoverSpecFiles();
-  assert.ok(specs.length > 0, "expected to discover at least one e2e spec");
+test("discovery equals the intentionally retained product specs", () => {
+  assert.deepEqual(discoverSpecs(), ALL_PRODUCT_SPECS);
+});
 
-  const orphans = specs.filter(
-    (spec) => primarySuitesForSpec(spec).length === 0,
-  );
+test("every discovered spec belongs to exactly one real primary suite", () => {
+  for (const spec of discoverSpecs()) {
+    assert.deepEqual(primarySuitesForSpec(spec), ["editor"], spec);
+  }
+});
+
+test("ordinary creation is shared while native gates are explicit-only", () => {
+  assert.deepEqual(EXPLICIT_ONLY_SPECS, NATIVE_GATES);
+  assert.deepEqual(Object.keys(SPEC_ELIGIBILITY), [
+    ...NATIVE_GATES,
+    'specs/editor/creation/text/text-properties.session-parallel.e2e.ts',
+  ]);
+
+  const web = wdioSuitesForTarget(WEB_TARGET, WEB_CHROMIUM_PROFILE);
+  for (const name of ["full", "editor", "creation"] as const) {
+    const patterns = flattenEntries(web[name] ?? []);
+    assert.ok(patterns.some((pattern) => pattern.includes("specs/editor")));
+    for (const gate of NATIVE_GATES) {
+      assert.ok(patterns.includes(`!${e2eSpec(gate)}`), `${name}: ${gate}`);
+    }
+  }
+  assert.deepEqual(web.smoke, [[e2eSpec(FRAME_SPEC)]]);
+});
+
+test("native gates are target-compatible but Embedded-profile-only", () => {
+  for (const gate of NATIVE_GATES) {
+    assert.equal(isSpecTargetEligible(MACOS_TARGET, gate), true);
+    assert.equal(
+      isSpecProfileEligible(MACOS_TARGET, MACOS_EMBEDDED_PROFILE, gate),
+      true,
+    );
+    assert.equal(
+      isSpecProfileEligible(MACOS_TARGET, MACOS_MAC2_PROFILE, gate),
+      false,
+    );
+    assert.deepEqual(requirementsForSpec(gate), []);
+  }
+});
+
+test("suite pattern builder preserves future isolated/excluded grouping support", () => {
+  const suiteGlob = e2eSpec("specs/editor/**/*.e2e.ts");
+  const excluded = "specs/editor/example-excluded.e2e.ts";
+  const isolated = "specs/editor/example-isolated.e2e.ts";
+
   assert.deepEqual(
-    orphans,
-    [],
-    `these specs are not a member of any primary suite: ${orphans.join(", ")}`,
+    buildPrimarySuitePatterns({
+      suiteGlob,
+      execution: "resettable",
+      excludedSpecs: new Set([excluded]),
+      isolatedSpecs: [isolated],
+      resolveSpec: e2eSpec,
+    }),
+    [
+      [suiteGlob, `!${e2eSpec(excluded)}`, `!${e2eSpec(isolated)}`],
+      e2eSpec(isolated),
+    ],
   );
 });
 
-test("every primary suite maps to real files on disk (no phantom)", () => {
-  const specs = new Set(discoverSpecFiles());
-
-  for (const name of PRIMARY_SUITE_NAMES) {
-    const dir = PRIMARY_SUITES[name].dir;
-    const members = [...specs].filter(
-      (spec) => spec === dir || spec.startsWith(`${dir}/`),
-    );
-    assert.ok(
-      members.length > 0,
-      `primary suite "${name}" (${dir}) matches no spec file on disk`,
-    );
-  }
-});
-
-test("the registry exactly covers the filesystem (registry ≡ disk, both directions)", () => {
-  const specs = discoverSpecFiles();
-
-  // Union of the primary-suite memberships must equal the discovered set.
-  const covered = new Set<string>();
-  for (const spec of specs) {
-    for (const _name of primarySuitesForSpec(spec)) {
-      covered.add(spec);
-    }
-  }
-  assert.deepEqual([...covered].sort(), specs, "registry misses some specs");
-
-  // And no primary suite membership resolves to a file that does not exist.
-  for (const spec of specs) {
-    for (const name of primarySuitesForSpec(spec)) {
-      assert.ok(
-        PRIMARY_SUITE_NAMES.includes(name),
-        `membership returned an unknown suite: ${name}`,
-      );
-    }
-  }
-});
-
-test("composed suite files (smoke + quarantine) resolve to real files (no phantom)", () => {
-  for (const relative of SMOKE_SPECS) {
-    assert.ok(
-      existsSync(resolve(E2E_SPECS_DIR, "..", relative)),
-      `smoke spec does not exist on disk: ${relative}`,
-    );
-    assert.ok(
-      primarySuitesForSpec(relative).length > 0,
-      `smoke spec is not covered by a primary suite: ${relative}`,
-    );
-  }
-
-  for (const relative of QUARANTINE) {
-    assert.ok(
-      existsSync(resolve(E2E_SPECS_DIR, "..", relative)),
-      `quarantined spec does not exist on disk: ${relative}`,
-    );
-    assert.ok(
-      primarySuitesForSpec(relative).length > 0,
-      `quarantined spec is not covered by a primary suite: ${relative}`,
-    );
-  }
-});
-
-test("the full suite is every current-product primary, excluding future", () => {
-  assert.ok(
-    !(FULL_SUITE_MEMBERS as readonly string[]).includes("future"),
-    "full must exclude the expected-red future suite",
-  );
-
-  const currentProduct = PRIMARY_SUITE_NAMES.filter(
-    (name) => name !== "future",
-  );
-  assert.deepEqual(
-    [...FULL_SUITE_MEMBERS].sort(),
-    [...currentProduct].sort(),
-    "full must contain every current-product primary suite",
-  );
-});
-
-test("macos-shell declares its platform and capability explicitly", () => {
-  assert.deepEqual(PRIMARY_SUITES["macos-shell"].platforms, ["macos"]);
-  assert.deepEqual(PRIMARY_SUITES["macos-shell"].requires, ["macosShell"]);
-});
-
-test("the web target omits macOS shell suites; the macOS target includes them", () => {
-  const web = wdioSuitesForTarget(WEB_TARGET);
-  const macos = wdioSuitesForTarget(MACOS_TARGET);
-
-  assert.equal(
-    Object.prototype.hasOwnProperty.call(web, "macos-shell"),
-    false,
-    "web target must not expose the macOS shell suite",
-  );
-  assert.ok(
-    Array.isArray(macos["macos-shell"]) && macos["macos-shell"].length > 0,
-    "macOS target must expose the macOS shell suite",
-  );
-
-  const shellGlob = e2eSpec(`${PRIMARY_SUITES["macos-shell"].dir}/**/*.e2e.ts`);
-  assert.ok(
-    !flattenEntries(web.full ?? []).includes(shellGlob),
-    "web full must not include the macOS shell glob",
-  );
-  assert.ok(
-    flattenEntries(macos.full ?? []).includes(shellGlob),
-    "macOS full must include the macOS shell glob",
-  );
-});
-
-test("mobile targets exclude unsupported primary suites and individual specs", () => {
-  for (const target of [IOS_TARGET, ANDROID_TARGET]) {
-    const suites = wdioSuitesForTarget(target);
-    assert.equal(suites.performance, undefined);
-    assert.equal(suites.renderer, undefined);
-    assert.equal(suites["macos-shell"], undefined);
-    assert.ok(
-      flattenEntries(suites.editor ?? []).includes(
-        `!${e2eSpec("specs/editor/viewport.e2e.ts")}`,
-      ),
-    );
-    assert.ok(
-      flattenEntries(suites.app ?? []).includes(
-        `!${e2eSpec("specs/app/import-export.e2e.ts")}`,
-      ),
-    );
-    assert.ok(
-      flattenEntries(suites.app ?? []).includes(
-        `!${e2eSpec("specs/app/keyboard-clipboard.e2e.ts")}`,
-      ),
-    );
-  }
-});
-
-test("every selected spec requirement is declared by its target", () => {
-  for (const target of Object.values(E2E_TARGETS)) {
-    for (const [spec, eligibility] of Object.entries(SPEC_ELIGIBILITY)) {
-      const expected =
-        (eligibility.platforms === undefined ||
-          eligibility.platforms.includes(target.os)) &&
-        (eligibility.requires ?? []).every((capability) =>
-          supportsCapability(target, capability),
-        );
-      assert.equal(
-        isSpecEligible(target, spec),
-        expected,
-        `${target.id}: ${spec}`,
-      );
-    }
-  }
-});
-
-test("platform-specific scenarios never duplicate a shared semantic spec", () => {
-  const specs = new Set(discoverSpecFiles());
+test("platform-specific specs never duplicate a shared semantic spec", () => {
+  const specs = new Set(discoverSpecs());
   const suffix = /\.(web|macos|ios|android|windows)\.e2e\.ts$/;
   for (const spec of specs) {
     if (!suffix.test(spec)) continue;
-    const sharedPath = spec.replace(suffix, ".e2e.ts");
-    assert.equal(
-      specs.has(sharedPath),
-      false,
-      `platform-specific spec duplicates shared scenario: ${spec} and ${sharedPath}`,
-    );
+    assert.equal(specs.has(spec.replace(suffix, ".e2e.ts")), false);
   }
 });
 
-test("every non-empty suite entry resolves to real spec files on disk", () => {
-  const specs = new Set(discoverSpecFiles());
-  const dirForGlob = (glob: string): string | null => {
-    // Absolute globs end in `<dir>/**/*.e2e.ts`; recover the e2e-relative dir.
-    const marker = "/specs/";
-    const index = glob.indexOf(marker);
-    if (index === -1) return null;
-    const tail = glob.slice(index + 1); // "specs/<dir>/**/*.e2e.ts"
-    const withoutGlob = tail.replace(/\/\*\*\/\*\.e2e\.ts$/, "");
-    return withoutGlob;
-  };
-
-  for (const target of Object.values(E2E_TARGETS)) {
-    const suites = wdioSuitesForTarget(target);
-    for (const [name, patterns] of Object.entries(suites)) {
-      if (patterns.length === 0) continue; // empty quarantine is allowed
-      for (const pattern of flattenEntries(patterns)) {
-        const dir = dirForGlob(pattern);
-        if (dir === null) {
-          // Explicit single-file pattern (smoke / quarantine).
-          const relative = pattern.slice(pattern.indexOf("specs/"));
-          assert.ok(
-            specs.has(relative),
-            `suite "${name}" references a missing file: ${relative}`,
-          );
-          continue;
-        }
-        const members = [...specs].filter(
-          (spec) => spec === dir || spec.startsWith(`${dir}/`),
-        );
-        assert.ok(
-          members.length > 0,
-          `suite "${name}" glob matches no files: ${pattern}`,
-        );
-      }
-    }
-  }
-});
-
-test("resettable specs share nested WDIO groups while lifecycle mutations stay isolated", () => {
-  const suites = wdioSuitesForTarget(WEB_TARGET);
-  const editor = suites.editor ?? [];
-  const app = suites.app ?? [];
-  assert.ok(Array.isArray(editor[0]), "editor resettable specs must share a worker");
-  assert.ok(Array.isArray(app[0]), "app resettable specs must share a worker");
-
-  for (const relative of ISOLATED_SPECS) {
-    const primary = primarySuitesForSpec(relative)[0];
-    assert.ok(primary === "editor" || primary === "app");
-    const entries = suites[primary] ?? [];
-    const absolute = e2eSpec(relative);
-    assert.ok(
-      entries.some((entry) => entry === absolute),
-      `${relative} must be a standalone WDIO entry`,
-    );
-    assert.ok(
-      !(entries[0] as string[]).includes(absolute),
-      `${relative} must not run in the shared worker`,
-    );
-  }
-});
-
-test("no quarantined spec leaks into the gating smoke suite", () => {
-  for (const quarantined of QUARANTINE) {
-    assert.ok(
-      !(SMOKE_SPECS as readonly string[]).includes(quarantined),
-      `quarantined spec must not be in the gating smoke suite: ${quarantined}`,
-    );
+test("retained product specs do not import product internals", () => {
+  for (const spec of discoverSpecs()) {
+    const source = readFileSync(resolve(E2E_SPECS_DIR, "..", spec), "utf8");
+    assert.doesNotMatch(source, /packages\/client\/product|@repo\/product/);
   }
 });

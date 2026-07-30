@@ -87,7 +87,7 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
       const groupChildren = walk(node, { ...ctx, transform, inheritedStyle: toInheritedStyle(style) });
       // SVG <g> is a pure grouping primitive — a transform + children container
       // with no box of its own (no fill, no stroke, no clip). The engine's
-      // 'group' node is the faithful mapping: `getNodeDefaults('group')` seeds
+      // 'group' node is the faithful mapping: its defaults definition seeds
       // the container discriminator (`children.clipContent: false`) plus the
       // group-owned subtree-effects bag. It deliberately has no fills, strokes,
       // or corner radius, so paint-box gates skip it. No frame-only semantics
@@ -98,7 +98,7 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
       // auto-fits to its children). Localizing here would freeze the group's
       // bbox before any late-resolved descendant learns its real size.
       const group = createNode('group', {
-        transform: { x: 0, y: 0, width: 0, height: 0 },
+        transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
       });
       (group as { _children?: BaseNode[] })._children = groupChildren;
       return [group];

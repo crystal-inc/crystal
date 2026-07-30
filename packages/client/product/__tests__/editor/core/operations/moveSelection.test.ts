@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { createNode } from '@repo/engine/nodes';
-import type { NodeId } from '@repo/engine/nodes';
+import { createTestNode,
+  createStandaloneSceneGraph } from '@repo/engine/testing';
+import  type { NodeId } from '@repo/engine/nodes';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import {
@@ -21,11 +21,11 @@ describe('moveSelection', () => {
   });
 
   it('places anchor at drop index and brackets others by DFS-relative order', async () => {
-    graph.addNode({ ...createNode('frame'), id: 'parent' });
-    graph.addNode({ ...createNode('frame'), id: 'target' });
-    graph.addNode({ ...createNode('rect'), id: 'a' }, 'parent');
-    graph.addNode({ ...createNode('rect'), id: 'b' }, 'parent');
-    graph.addNode({ ...createNode('rect'), id: 'c' }, 'parent');
+    graph.addNode({ ...createTestNode('frame'), id: 'parent' });
+    graph.addNode({ ...createTestNode('frame'), id: 'target' });
+    graph.addNode({ ...createTestNode('rect'), id: 'a' }, 'parent');
+    graph.addNode({ ...createTestNode('rect'), id: 'b' }, 'parent');
+    graph.addNode({ ...createTestNode('rect'), id: 'c' }, 'parent');
 
     const result = await _moveSelection({
       nodeIds: ['a', 'b', 'c'] as NodeId[],
@@ -43,11 +43,11 @@ describe('moveSelection', () => {
   });
 
   it('orders by DFS regardless of the input array order', async () => {
-    graph.addNode({ ...createNode('frame'), id: 'parent' });
-    graph.addNode({ ...createNode('frame'), id: 'target' });
-    graph.addNode({ ...createNode('rect'), id: 'a' }, 'parent');
-    graph.addNode({ ...createNode('rect'), id: 'b' }, 'parent');
-    graph.addNode({ ...createNode('rect'), id: 'c' }, 'parent');
+    graph.addNode({ ...createTestNode('frame'), id: 'parent' });
+    graph.addNode({ ...createTestNode('frame'), id: 'target' });
+    graph.addNode({ ...createTestNode('rect'), id: 'a' }, 'parent');
+    graph.addNode({ ...createTestNode('rect'), id: 'b' }, 'parent');
+    graph.addNode({ ...createTestNode('rect'), id: 'c' }, 'parent');
 
     // Caller passes selection in click order; the op must re-sort by DFS.
     const result = await _moveSelection({
@@ -62,9 +62,9 @@ describe('moveSelection', () => {
   });
 
   it('reparents to root when targetParentId is null', async () => {
-    graph.addNode({ ...createNode('frame'), id: 'parent' });
-    graph.addNode({ ...createNode('rect'), id: 'a' }, 'parent');
-    graph.addNode({ ...createNode('rect'), id: 'b' }, 'parent');
+    graph.addNode({ ...createTestNode('frame'), id: 'parent' });
+    graph.addNode({ ...createTestNode('rect'), id: 'a' }, 'parent');
+    graph.addNode({ ...createTestNode('rect'), id: 'b' }, 'parent');
 
     const result = await _moveSelection({
       nodeIds: ['a', 'b'] as NodeId[],
@@ -81,19 +81,19 @@ describe('moveSelection', () => {
   it('preserves world position when reparenting', async () => {
     // Parent at (100, 200); child has local (50, 50) → world (150, 250).
     graph.addNode({
-      ...createNode('frame'),
+      ...createTestNode('frame'),
       id: 'parent',
       components: {
-        ...createNode('frame').components,
+        ...createTestNode('frame').components,
         transform: { x: 100, y: 200, width: 500, height: 500, rotation: 0 },
       },
     });
     graph.addNode(
       {
-        ...createNode('rect'),
+        ...createTestNode('rect'),
         id: 'a',
         components: {
-          ...createNode('rect').components,
+          ...createTestNode('rect').components,
           transform: { x: 50, y: 50, width: 10, height: 10, rotation: 0 },
         },
       },
@@ -116,8 +116,8 @@ describe('moveSelection', () => {
   });
 
   it('returns error when anchorId is not in nodeIds', async () => {
-    graph.addNode({ ...createNode('rect'), id: 'a' });
-    graph.addNode({ ...createNode('rect'), id: 'b' });
+    graph.addNode({ ...createTestNode('rect'), id: 'a' });
+    graph.addNode({ ...createTestNode('rect'), id: 'b' });
 
     const result = await _moveSelection({
       nodeIds: ['a', 'b'] as NodeId[],
@@ -144,8 +144,8 @@ describe('moveSelection', () => {
   });
 
   it('supports a single-id selection (anchor === only id)', async () => {
-    graph.addNode({ ...createNode('frame'), id: 'target' });
-    graph.addNode({ ...createNode('rect'), id: 'solo' });
+    graph.addNode({ ...createTestNode('frame'), id: 'target' });
+    graph.addNode({ ...createTestNode('rect'), id: 'solo' });
 
     const result = await _moveSelection({
       nodeIds: ['solo'] as NodeId[],
@@ -159,9 +159,9 @@ describe('moveSelection', () => {
   });
 
   it('public moveSelection wraps in doc.atomic', async () => {
-    graph.addNode({ ...createNode('frame'), id: 'target' });
-    graph.addNode({ ...createNode('rect'), id: 'a' });
-    graph.addNode({ ...createNode('rect'), id: 'b' });
+    graph.addNode({ ...createTestNode('frame'), id: 'target' });
+    graph.addNode({ ...createTestNode('rect'), id: 'a' });
+    graph.addNode({ ...createTestNode('rect'), id: 'b' });
 
     const result = await moveSelection({
       nodeIds: ['a', 'b'] as NodeId[],
@@ -176,11 +176,11 @@ describe('moveSelection', () => {
   });
 
   it('prunes a group left empty when its children are reparented OUT (cascading)', async () => {
-    graph.addNode({ ...createNode('frame'), id: 'target' });
-    graph.addNode({ ...createNode('group'), id: 'outer' });
-    graph.addNode({ ...createNode('group'), id: 'inner' }, 'outer');
-    graph.addNode({ ...createNode('rect'), id: 'a' }, 'inner');
-    graph.addNode({ ...createNode('rect'), id: 'b' }, 'inner');
+    graph.addNode({ ...createTestNode('frame'), id: 'target' });
+    graph.addNode({ ...createTestNode('group'), id: 'outer' });
+    graph.addNode({ ...createTestNode('group'), id: 'inner' }, 'outer');
+    graph.addNode({ ...createTestNode('rect'), id: 'a' }, 'inner');
+    graph.addNode({ ...createTestNode('rect'), id: 'b' }, 'inner');
 
     // Move BOTH of inner's children out to `target` → inner empties → removed,
     // which empties outer → removed too.
@@ -199,10 +199,10 @@ describe('moveSelection', () => {
   });
 
   it('keeps a group when only SOME children are reparented out', async () => {
-    graph.addNode({ ...createNode('frame'), id: 'target' });
-    graph.addNode({ ...createNode('group'), id: 'grp' });
-    graph.addNode({ ...createNode('rect'), id: 'a' }, 'grp');
-    graph.addNode({ ...createNode('rect'), id: 'b' }, 'grp');
+    graph.addNode({ ...createTestNode('frame'), id: 'target' });
+    graph.addNode({ ...createTestNode('group'), id: 'grp' });
+    graph.addNode({ ...createTestNode('rect'), id: 'a' }, 'grp');
+    graph.addNode({ ...createTestNode('rect'), id: 'b' }, 'grp');
 
     const result = await _moveSelection({
       nodeIds: ['a'] as NodeId[],

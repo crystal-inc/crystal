@@ -46,6 +46,19 @@ export const MAX_CANDIDATE_BATCH_BYTES = 8 * 1024 * 1024;
 const MAX_CANDIDATE_INPUT_DEPTH = 128;
 const MAX_CANDIDATE_CONTAINER_ENTRIES = 10_000;
 const UTF8_ENCODER = new TextEncoder();
+const VALIDATION_TRANSFORM: TransformComponent = {
+  x: 0,
+  y: 0,
+  width: 1,
+  height: 1,
+  rotation: 0,
+};
+
+function createValidationNodeComponents(type: "frame" | "text") {
+  return createNode(type, {
+    transform: { ...VALIDATION_TRANSFORM },
+  }).components;
+}
 
 type CandidateNodeComponents = Pick<
   NodeComponents,
@@ -742,7 +755,7 @@ function parseComponentPatch(
       value: parseTextSettings(value.value, `${label}.value`),
     };
   }
-  const defaults = createNode("frame").components;
+  const defaults = createValidationNodeComponents("frame");
   const parsed = parseNativeSceneSnapshot({
     schemaVersion: 1,
     nodes: [
@@ -861,7 +874,7 @@ function validateCollectionValue(
   input: unknown,
   label: string,
 ): Fill | Stroke | Effect {
-  const defaults = createNode("frame").components;
+  const defaults = createValidationNodeComponents("frame");
   const parsed = parseNativeSceneSnapshot({
     schemaVersion: 1,
     nodes: [
@@ -984,7 +997,7 @@ function validateMarkViaNativeText(
   variableRef: string | null,
   label: string,
 ): void {
-  const defaults = createNode("text").components;
+  const defaults = createValidationNodeComponents("text");
   let doc: ReturnType<typeof textFragmentToPmJson>;
   try {
     doc = textFragmentToPmJson(

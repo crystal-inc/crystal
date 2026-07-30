@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
+
 import type { NodeComponentOverride } from '../../src/core/PresenceProvider';
 import { writeOverridesToGraph } from '../../src/interactions/writeOverrides';
 import { solidFill, WHITE, BLACK } from '@repo/paint';
@@ -13,7 +17,7 @@ describe('writeOverridesToGraph', () => {
   it('writes a scalar component override (appearance) to the committed graph', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode({
-      ...createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100 } }),
+      ...createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }),
       id: 'r1',
     });
 
@@ -28,7 +32,7 @@ describe('writeOverridesToGraph', () => {
   it('removes an empty value-sources component instead of persisting an empty shell', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode({
-      ...createNode('rect', {
+      ...createTestNode('rect', {
         valueSources: { sources: { 'transform:width': { source: '100' } } },
       }),
       id: 'r1',
@@ -45,7 +49,7 @@ describe('writeOverridesToGraph', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode({
       ...createNode('rect', {
-        transform: { x: 0, y: 0, width: 100, height: 100 },
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
         fills: { fills: [solidFill(WHITE), solidFill(BLACK)] },
       }),
       id: 'r1',
@@ -66,7 +70,7 @@ describe('writeOverridesToGraph', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode({
       ...createNode('rect', {
-        transform: { x: 0, y: 0, width: 100, height: 100 },
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
         fills: { fills: [solidFill(WHITE), solidFill(BLACK)] },
       }),
       id: 'r1',
@@ -86,12 +90,12 @@ describe('writeOverridesToGraph', () => {
     const graph = createStandaloneSceneGraph();
     // Parent frame at world (100, 50).
     graph.addNode({
-      ...createNode('frame', { transform: { x: 100, y: 50, width: 400, height: 400 } }),
+      ...createNode('frame', { transform: { x: 100, y: 50, width: 400, height: 400, rotation: 0 } }),
       id: 'frame',
     });
     // Child under the frame, committed local (10, 10).
     graph.addNode(
-      { ...createNode('rect', { transform: { x: 10, y: 10, width: 80, height: 80 } }), id: 'child' },
+      { ...createNode('rect', { transform: { x: 10, y: 10, width: 80, height: 80, rotation: 0 } }), id: 'child' },
       'frame',
     );
 
@@ -112,7 +116,7 @@ describe('writeOverridesToGraph', () => {
   it('writes a WORLD transform verbatim for a top-level node (world == local)', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode({
-      ...createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100 } }),
+      ...createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }),
       id: 'r1',
     });
 

@@ -8,7 +8,7 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useAppearance } from '@/features/editor/ui/properties/hooks/useAppearance';
 import { MIXED } from '@/features/editor/core/utils/mixed';
-import { createNode } from '@repo/engine/nodes';
+import { createTestNode } from '@repo/engine/testing';
 
 async function setup(): Promise<{
   doc: WorkspaceDoc;
@@ -29,7 +29,7 @@ describe('useAppearance', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { appearance: { opacity: 0.5 } }),
+      ...createTestNode('rect', { appearance: { opacity: 0.5 } }),
       id: 'a',
     });
 
@@ -41,8 +41,8 @@ describe('useAppearance', () => {
   it('returns the common value when all nodes carry the same value', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
-    page.sceneGraph.addNode({ ...createNode('rect', { appearance: { opacity: 0.5 } }), id: 'a' });
-    page.sceneGraph.addNode({ ...createNode('rect', { appearance: { opacity: 0.5 } }), id: 'b' });
+    page.sceneGraph.addNode({ ...createTestNode('rect', { appearance: { opacity: 0.5 } }), id: 'a' });
+    page.sceneGraph.addNode({ ...createTestNode('rect', { appearance: { opacity: 0.5 } }), id: 'b' });
 
     const { result } = renderHook(() => useAppearance(['a', 'b']), { wrapper });
     expect(result.current.opacity).toBe(0.5);
@@ -51,8 +51,8 @@ describe('useAppearance', () => {
   it('returns MIXED when values differ', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
-    page.sceneGraph.addNode({ ...createNode('rect', { appearance: { opacity: 0.4 } }), id: 'a' });
-    page.sceneGraph.addNode({ ...createNode('rect', { appearance: { opacity: 0.7 } }), id: 'b' });
+    page.sceneGraph.addNode({ ...createTestNode('rect', { appearance: { opacity: 0.4 } }), id: 'a' });
+    page.sceneGraph.addNode({ ...createTestNode('rect', { appearance: { opacity: 0.7 } }), id: 'b' });
 
     const { result } = renderHook(() => useAppearance(['a', 'b']), { wrapper });
     expect(result.current.opacity).toBe(MIXED);
@@ -61,7 +61,7 @@ describe('useAppearance', () => {
   it('single-id setter writes one workspace action', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
-    page.sceneGraph.addNode({ ...createNode('rect', { appearance: { opacity: 1 } }), id: 'a' });
+    page.sceneGraph.addNode({ ...createTestNode('rect', { appearance: { opacity: 1 } }), id: 'a' });
 
     const { result } = renderHook(() => useAppearance(['a']), { wrapper });
     await act(async () => {
@@ -73,8 +73,8 @@ describe('useAppearance', () => {
   it('multi-id setter fans out to every id under one undo entry', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
-    page.sceneGraph.addNode({ ...createNode('rect', { appearance: { opacity: 1 } }), id: 'a' });
-    page.sceneGraph.addNode({ ...createNode('rect', { appearance: { opacity: 1 } }), id: 'b' });
+    page.sceneGraph.addNode({ ...createTestNode('rect', { appearance: { opacity: 1 } }), id: 'a' });
+    page.sceneGraph.addNode({ ...createTestNode('rect', { appearance: { opacity: 1 } }), id: 'b' });
 
     // Close the seed's capture window so the edit below is a fresh discrete
     // action (the >500ms gap a real user leaves).

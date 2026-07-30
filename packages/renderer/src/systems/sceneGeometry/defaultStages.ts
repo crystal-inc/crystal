@@ -6,7 +6,7 @@ import {
   isAutoFittingContainer,
   type TextComponent,
   type TransformComponent,
-} from "@repo/engine/nodes";
+} from '@repo/engine/nodes';
 import {
   getNodeConstraints,
   hasAutoLayout,
@@ -14,23 +14,23 @@ import {
   resolveConstraints,
   type ConstraintChildInput,
   type LayoutChildInput,
-} from "@repo/engine/layout";
-import type { NodeComponentOverride } from "../../core/PresenceProvider";
-import { layoutTextDoc } from "../../shapes/text/layout";
-import { logicalToPhysical } from "../../shapes/text/logicalToPhysical";
-import type { LayoutResult } from "../../shapes/text/types";
-import { resolveAutoLayoutBaselineOffset } from "../autoLayoutBaseline";
+} from '@repo/engine/layout';
+import type { NodeComponentOverride } from '../../core/PresenceProvider';
+import { layoutTextDoc } from '../../shapes/text/layout';
+import { logicalToPhysical } from '../../shapes/text/logicalToPhysical';
+import type { LayoutResult, LineHeightValue } from '../../shapes/text/types';
+import { resolveAutoLayoutBaselineOffset } from '../autoLayoutBaseline';
 import {
   geometryDepth,
   geometryValueEqual,
   orderedGeometryIds,
   patchedGeometryRead,
-} from "./readPlan";
+} from './readPlan';
 import type {
   GeometryReadView,
   GeometryStage,
   SceneGeometryPlan,
-} from "./types";
+} from './types';
 
 function setDesiredTransform(
   plan: Map<string, NodeComponentOverride>,
@@ -43,6 +43,10 @@ function setDesiredTransform(
 function physicalTextSize(
   text: TextComponent,
   transform: TransformComponent,
+  emptyDocumentStyle?: {
+    readonly fontSize: number;
+    readonly lineHeight: LineHeightValue;
+  },
 ): { width: number; height: number; singleLineHeight: number } {
   const layout = layoutTextDoc(text.doc, {
     boxWidth: transform.width,
@@ -51,11 +55,12 @@ function physicalTextSize(
     verticalAlign: text.verticalAlign,
     textTruncation: text.textTruncation,
     maxLines: text.maxLines,
+    emptyDocumentStyle,
   });
   const toPhysical = (
     inlineSize: number,
     blockSize: number,
-    writingMode: LayoutResult["writingMode"],
+    writingMode: LayoutResult['writingMode'],
   ) => {
     const rect = logicalToPhysical({
       inlineStart: 0,
@@ -82,32 +87,56 @@ function physicalTextSize(
 }
 
 const textIntrinsicStage: GeometryStage = {
-  name: "text-intrinsic",
-  project({ read, affectedIds }) {
+  name: 'text-intrinsic',
+  project({ read, affectedIds, activeTextCreationProperties }) {
     const plan = new Map<string, NodeComponentOverride>();
-    for (const id of orderedGeometryIds(read, affectedIds, "bottom-up")) {
+    for (const id of orderedGeometryIds(read, affectedIds, 'bottom-up')) {
       const node = read.getNode(id);
       if (
         !node ||
-        !hasComponent(node, "text") ||
-        node.components.text.autoResize === "fixed"
+        !hasComponent(node, 'text') ||
+        node.components.text.autoResize === 'fixed'
       )
         continue;
       const transform = node.components.transform;
-      const measured = physicalTextSize(node.components.text, transform);
+      const activeProperties =
+        activeTextCreationProperties?.nodeId === id
+          ? activeTextCreationProperties.value
+          : undefined;
+      const measured = physicalTextSize(
+        node.components.text,
+        transform,
+        activeProperties
+          ? {
+              fontSize: activeProperties.fontSize,
+              lineHeight: activeProperties.lineHeight,
+            }
+          : undefined,
+      );
       let width = transform.width;
       let height = transform.height;
-      if (node.components.text.autoResize === "auto-both") {
+      if (node.components.text.autoResize === 'auto-both') {
         width = measured.width;
         height = measured.height;
-      } else if (node.components.text.autoResize === "auto-height") {
+      } else if (node.components.text.autoResize === 'auto-height') {
         height = measured.height;
       } else {
         width = measured.width;
         height = measured.singleLineHeight;
       }
-      width = Math.round(width);
-      height = Math.round(height);
+      const ownsIntrinsicWidth =
+        node.components.text.autoResize === 'auto-both' ||
+        node.components.text.autoResize === 'auto-width';
+      if (ownsIntrinsicWidth) {
+        // The measured advance is a lower bound. Ceil fractional widths so
+        // the content-driven box can never end up narrower than its glyphs.
+        width = Math.ceil(width);
+      } else {
+        width = Math.round(width);
+      }
+      // Every non-fixed text mode owns its measured height. Ceil it for the
+      // same reason: the integer box must contain the complete line block.
+      height = Math.ceil(height);
       if (width !== transform.width || height !== transform.height) {
         setDesiredTransform(plan, id, { ...transform, width, height });
       }
@@ -133,7 +162,7 @@ export function projectAutoLayout(
     const layout = frame?.components.children?.layout;
     if (!frame || !layout) continue;
     const wantsBaseline =
-      layout.mode === "horizontal" && layout.crossAxisAlign === "baseline";
+      layout.mode === 'horizontal' && layout.crossAxisAlign === 'baseline';
     const children: LayoutChildInput[] = [];
     for (const childId of effective.getChildIds(frameId)) {
       const child = effective.getNode(childId);
@@ -175,20 +204,20 @@ export function projectAutoLayout(
 }
 
 const autoLayoutStage: GeometryStage = {
-  name: "auto-layout",
+  name: 'auto-layout',
   project({ read, affectedIds }) {
     return projectAutoLayout(
       read,
-      orderedGeometryIds(read, affectedIds, "bottom-up"),
+      orderedGeometryIds(read, affectedIds, 'bottom-up'),
     );
   },
 };
 
 const groupResizeStage: GeometryStage = {
-  name: "group-resize",
+  name: 'group-resize',
   project({ baseRead, read, affectedIds }) {
     const plan = new Map<string, NodeComponentOverride>();
-    for (const id of orderedGeometryIds(read, affectedIds, "top-down")) {
+    for (const id of orderedGeometryIds(read, affectedIds, 'top-down')) {
       const group = read.getNode(id);
       const baseGroup = baseRead.getNode(id);
       if (!group || !baseGroup || !getParentingConfig(group).boxless) continue;
@@ -196,13 +225,13 @@ const groupResizeStage: GeometryStage = {
       const parentLayout = parent?.components.children?.layout;
       const childLayout = group.components.layoutChild;
       if (!parentLayout || !childLayout || childLayout.isAbsolute) continue;
-      const primaryIsWidth = parentLayout.mode === "horizontal";
+      const primaryIsWidth = parentLayout.mode === 'horizontal';
       const fillWidth = primaryIsWidth
-        ? childLayout.sizingAlongPrimary === "fill"
-        : childLayout.sizingAlongCross === "fill";
+        ? childLayout.sizingAlongPrimary === 'fill'
+        : childLayout.sizingAlongCross === 'fill';
       const fillHeight = primaryIsWidth
-        ? childLayout.sizingAlongCross === "fill"
-        : childLayout.sizingAlongPrimary === "fill";
+        ? childLayout.sizingAlongCross === 'fill'
+        : childLayout.sizingAlongPrimary === 'fill';
       const baseTransform = baseGroup.components.transform;
       const transform = group.components.transform;
       const scaleX =
@@ -236,10 +265,10 @@ const groupResizeStage: GeometryStage = {
 };
 
 const constraintsStage: GeometryStage = {
-  name: "constraints",
+  name: 'constraints',
   project({ baseRead, read, affectedIds, previousContainerSizes }) {
     const plan = new Map<string, NodeComponentOverride>();
-    for (const id of orderedGeometryIds(read, affectedIds, "top-down")) {
+    for (const id of orderedGeometryIds(read, affectedIds, 'top-down')) {
       const frame = read.getNode(id);
       if (
         !frame ||
@@ -292,15 +321,15 @@ const constraintsStage: GeometryStage = {
 };
 
 const autoFitStage: GeometryStage = {
-  name: "auto-fit",
+  name: 'auto-fit',
   project({ read, affectedIds }) {
     const plan = new Map<string, NodeComponentOverride>();
-    for (const id of orderedGeometryIds(read, affectedIds, "bottom-up")) {
+    for (const id of orderedGeometryIds(read, affectedIds, 'bottom-up')) {
       const node = read.getNode(id);
       if (
         !node ||
         !isAutoFittingContainer(node) ||
-        !hasComponent(node, "children")
+        !hasComponent(node, 'children')
       )
         continue;
       const childIds = read.getChildIds(id);

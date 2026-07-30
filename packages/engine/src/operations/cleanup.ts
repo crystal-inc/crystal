@@ -6,8 +6,8 @@ import { devTrace, devTraceObjectId } from '@repo/shared';
 /**
  * Two predicates:
  *   1. Universal correctness: `width <= 0 || height <= 0` — applies to types
- *      WITHOUT their own `cleanup.validate`.
- *   2. Per-type `validate` from `NodeTypeConfig.cleanup` — optional, used for
+ *      WITHOUT their own `cleanup.shouldRemove`.
+ *   2. Per-type `shouldRemove` from `NodeTypeConfig.cleanup` — optional, used for
  *      content-based cleanup (text uses this for empty PM doc). When present it
  *      DECIDES ALONE, even for a zero-size box: such a type's box is derived
  *      from its content (text auto-resize), and the measure is asynchronous —
@@ -20,8 +20,8 @@ import { devTrace, devTraceObjectId } from '@repo/shared';
  * Pure — no side effects.
  */
 export function shouldCleanupNode(node: BaseNode): boolean {
-  const validate = getCleanupConfig(node).validate;
-  if (validate) return validate(node);
+  const shouldRemove = getCleanupConfig(node).shouldRemove;
+  if (shouldRemove) return shouldRemove(node);
 
   const { width, height } = node.components.transform;
   if (width <= 0 || height <= 0) {

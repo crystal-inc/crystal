@@ -267,7 +267,7 @@ The `WorkspaceDoc.open()` factory constructs `Persistence` and awaits `whenSynce
 
 ```bash
 pnpm workspace:test
-pnpm workspace:test:watch
+pnpm --filter @repo/workspace test:watch
 pnpm workspace:check-types
 ```
 

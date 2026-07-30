@@ -25,6 +25,7 @@ export function buildCandidateInstanceNode(
       y: 0,
       width: prepared.width,
       height: prepared.height,
+      rotation: 0,
     },
     fills: { fills: [] },
     instance: {

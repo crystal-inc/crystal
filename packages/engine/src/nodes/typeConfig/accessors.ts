@@ -10,13 +10,19 @@ import {
   INERT_COMPONENTS,
   PARENT_RESTRICTING_COMPONENTS,
 } from './componentRegistry';
-import { NODE_TYPE_CONFIG } from './typeRegistry';
+import { NODE_TYPE_DEFINITIONS } from './nodeDefinitions';
+import type {
+  CreationPropertiesFor,
+  NodeCreationContentByType,
+  NodeDefaultsDefinition,
+  WrappingDefinition,
+} from './creationPropertyTypes';
 import type {
   AccessibilityConfig,
   AutoLayoutConfig,
   CleanupConfig,
   ComponentSystemConfig,
-  CreationConfig,
+  CreationDefinition,
   DisplayConfig,
   EditingConfig,
   GeometryConfig,
@@ -26,26 +32,30 @@ import type {
   SelectionVisualState,
 } from './types';
 
-// ── NodeTypeConfig accessors ────────────────────────────────────
+// ── Node type definition accessors ──────────────────────────────
 
 export function getAccessibilityConfig(node: BaseNode): AccessibilityConfig {
-  return NODE_TYPE_CONFIG[node.type].accessibility;
+  return NODE_TYPE_DEFINITIONS[node.type].accessibility;
 }
 
 export function getHitTestConfig(node: BaseNode): HitTestConfig {
-  return NODE_TYPE_CONFIG[node.type].hitTest;
+  return NODE_TYPE_DEFINITIONS[node.type].hitTest;
 }
 
 export function getParentingConfig(node: BaseNode): ParentingConfig {
-  return NODE_TYPE_CONFIG[node.type].parenting;
+  return NODE_TYPE_DEFINITIONS[node.type].parenting;
 }
 
 export function getGeometryConfig(node: BaseNode): GeometryConfig {
-  return NODE_TYPE_CONFIG[node.type].geometry;
+  return NODE_TYPE_DEFINITIONS[node.type].geometry;
+}
+
+export function getGeometryConfigByType(type: NodeType): GeometryConfig {
+  return NODE_TYPE_DEFINITIONS[type].geometry;
 }
 
 export function getAutoLayoutConfig(node: BaseNode): AutoLayoutConfig {
-  return NODE_TYPE_CONFIG[node.type].autoLayout;
+  return NODE_TYPE_DEFINITIONS[node.type].autoLayout;
 }
 
 /**
@@ -56,27 +66,82 @@ export function getAutoLayoutConfig(node: BaseNode): AutoLayoutConfig {
  * `node.type` in the caller.
  */
 export function shouldAlwaysPixelSnap(node: BaseNode): boolean {
-  return NODE_TYPE_CONFIG[node.type].geometry.alwaysPixelSnaps;
+  return NODE_TYPE_DEFINITIONS[node.type].geometry.alwaysPixelSnaps;
+}
+
+export function shouldWriteExactTransform(node: BaseNode): boolean {
+  return getGeometryConfig(node).transformWritePrecision === 'exact';
+}
+
+export function shouldWriteExactTransformByType(type: NodeType): boolean {
+  return getGeometryConfigByType(type).transformWritePrecision === 'exact';
 }
 
 export function getAutoLayoutConfigByType(type: NodeType): AutoLayoutConfig {
-  return NODE_TYPE_CONFIG[type].autoLayout;
+  return NODE_TYPE_DEFINITIONS[type].autoLayout;
 }
 
-export function getCreationConfigByType(type: NodeType): CreationConfig {
-  return NODE_TYPE_CONFIG[type].creation;
+export function getNodeDefaultsDefinition<Type extends NodeType>(
+  type: Type,
+): NodeDefaultsDefinition<Type> {
+  return NODE_TYPE_DEFINITIONS[type].defaults as NodeDefaultsDefinition<Type>;
+}
+
+export function getCreationDefinitionByType<Type extends NodeType>(
+  type: Type,
+): CreationDefinition<Type> {
+  return NODE_TYPE_DEFINITIONS[type].creation as CreationDefinition<Type>;
+}
+
+export function resolveCreationPropertiesForType<Type extends NodeType>(
+  type: Type,
+  properties: CreationPropertiesFor<Type> | undefined,
+): CreationPropertiesFor<Type>;
+export function resolveCreationPropertiesForType(
+  type: NodeType,
+  properties: CreationPropertiesFor<NodeType> | undefined,
+): CreationPropertiesFor<NodeType> {
+  const propertyMemory = NODE_TYPE_DEFINITIONS[type].creation.propertyMemory;
+  if (propertyMemory === null) return null;
+  return properties ?? propertyMemory.baseline;
+}
+
+export function parseNodeCreationContent<Type extends NodeType>(
+  type: Type,
+  value: unknown,
+): NodeCreationContentByType[Type] | undefined;
+export function parseNodeCreationContent(
+  type: NodeType,
+  value: unknown,
+): NodeCreationContentByType[NodeType] | undefined {
+  const definition = NODE_TYPE_DEFINITIONS[type].defaults.creationContent;
+  if (definition.kind === 'none') {
+    if (value !== undefined) {
+      throw new Error(
+        `Creation content is not supported for node type "${type}"`,
+      );
+    }
+    return undefined;
+  }
+  return definition.parse(value);
+}
+
+export function getWrappingDefinitionByType(
+  type: NodeType,
+): WrappingDefinition {
+  return NODE_TYPE_DEFINITIONS[type].wrapping;
 }
 
 export function getEditingConfig(node: BaseNode): EditingConfig {
-  return NODE_TYPE_CONFIG[node.type].editing;
+  return NODE_TYPE_DEFINITIONS[node.type].editing;
 }
 
 export function getEditingConfigByType(type: NodeType): EditingConfig {
-  return NODE_TYPE_CONFIG[type].editing;
+  return NODE_TYPE_DEFINITIONS[type].editing;
 }
 
 export function getParentingConfigByType(type: NodeType): ParentingConfig {
-  return NODE_TYPE_CONFIG[type].parenting;
+  return NODE_TYPE_DEFINITIONS[type].parenting;
 }
 
 /**
@@ -109,7 +174,10 @@ export function getHoverBehavior(
 ): 'body' | 'label-only' {
   let overrideSuppressed = false;
   for (const key of COMPONENTS_SUPPRESSING_HOVER_OVERRIDE) {
-    if (hasComponent(node, key)) { overrideSuppressed = true; break; }
+    if (hasComponent(node, key)) {
+      overrideSuppressed = true;
+      break;
+    }
   }
   if (!overrideSuppressed) {
     for (const key of COMPONENTS_WITH_HOVER_OVERRIDE) {
@@ -127,20 +195,22 @@ export function getHoverBehavior(
   return node.parentId === null ? 'label-only' : 'body';
 }
 
-export function getComponentSystemConfig(node: BaseNode): ComponentSystemConfig {
-  return NODE_TYPE_CONFIG[node.type].componentSystem;
+export function getComponentSystemConfig(
+  node: BaseNode,
+): ComponentSystemConfig {
+  return NODE_TYPE_DEFINITIONS[node.type].componentSystem;
 }
 
 export function getSelectionConfig(node: BaseNode): SelectionConfig {
-  return NODE_TYPE_CONFIG[node.type].selection;
+  return NODE_TYPE_DEFINITIONS[node.type].selection;
 }
 
 export function getCleanupConfig(node: BaseNode): CleanupConfig {
-  return NODE_TYPE_CONFIG[node.type].cleanup;
+  return NODE_TYPE_DEFINITIONS[node.type].cleanup;
 }
 
 export function getDisplayConfig(node: BaseNode): DisplayConfig {
-  return NODE_TYPE_CONFIG[node.type].display;
+  return NODE_TYPE_DEFINITIONS[node.type].display;
 }
 
 // ── Derived predicates ──────────────────────────────────────────
@@ -245,7 +315,9 @@ export function isTextEditable(node: BaseNode | null | undefined): boolean {
  * Pattern mirrors `isTextEditable` — a thin adapter over the declarative
  * typeConfig so renderers never branch on `node.type` directly.
  */
-export function shouldHideSelectionHandles(state: SelectionVisualState): boolean {
+export function shouldHideSelectionHandles(
+  state: SelectionVisualState,
+): boolean {
   const cfg = getSelectionConfig(state.node);
   return cfg.hideHandles?.(state) ?? false;
 }
@@ -258,7 +330,10 @@ export function shouldHideSelectionHandles(state: SelectionVisualState): boolean
  * that intentionally skip relational checks (rare).
  */
 export function canAcceptChildInGraph(
-  graph: { getAncestors(id: string): BaseNode[]; getDescendants(id: string): BaseNode[] },
+  graph: {
+    getAncestors(id: string): BaseNode[];
+    getDescendants(id: string): BaseNode[];
+  },
   parent: BaseNode,
   child: BaseNode,
 ): boolean {
@@ -276,7 +351,7 @@ export function canAcceptChild(
   getAncestors?: () => BaseNode[],
   getDescendants?: (id: string) => BaseNode[],
 ): boolean {
-  // 1. Type-static rules (NodeTypeConfig)
+  // 1. Type-static rules (NodeTypeDefinition)
   const parentP = getParentingConfig(parent);
   const childP = getParentingConfig(child);
   if (!parentP.acceptsChildren) return false;
@@ -291,7 +366,14 @@ export function canAcceptChild(
 
   // 3. Component-anchored validators (insertion rules + relational checks)
   for (const key of COMPONENTS_WITH_VALIDATORS) {
-    if (COMPONENT_CONFIG[key].validate!({ parent, child, getAncestors, getDescendants })) {
+    if (
+      COMPONENT_CONFIG[key].validate!({
+        parent,
+        child,
+        getAncestors,
+        getDescendants,
+      })
+    ) {
       return false;
     }
   }

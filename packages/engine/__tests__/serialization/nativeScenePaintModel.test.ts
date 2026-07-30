@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { BLEND_MODES, createColorStop } from '@repo/paint';
-import { createNode } from '../../src/nodes';
-import { createStandaloneSceneGraph } from '../../src/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestNode as createNode,
+} from '../../src/testing';
 import {
   encodeNativeSceneSnapshot,
   hashNativeSceneSnapshot,

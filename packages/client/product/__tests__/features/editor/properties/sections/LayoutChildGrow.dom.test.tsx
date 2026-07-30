@@ -4,8 +4,9 @@ import { screen, waitFor, cleanup } from '@testing-library/react';
 import { renderWithDoc } from '../../../../_test-utils';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { LayoutChildInputs } from '@/features/editor/ui/properties/sections/LayoutChildInputs';
-import { createNode } from '@repo/engine/nodes';
-import type { LayoutConfig, LayoutChildConfig } from '@repo/engine/layout';
+import  type { LayoutConfig, LayoutChildConfig } from '@repo/engine/layout';
+
+import { createTestNode } from '@repo/engine/testing';
 
 const baseLayout: LayoutConfig = {
   mode: 'horizontal',
@@ -27,10 +28,10 @@ async function renderChild(primary: LayoutChildConfig['sizingAlongPrimary']) {
       const page = doc.getPages()[0];
       attachSceneGraph(page.sceneGraph);
       page.sceneGraph.addNode({
-        ...createNode('frame', { children: { clipContent: true, layout: baseLayout } }),
+        ...createTestNode('frame', { children: { clipContent: true, layout: baseLayout } }),
         id: 'parent',
       });
-      page.sceneGraph.addNode({ ...createNode('rect'), id: 'child' }, 'parent');
+      page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'child' }, 'parent');
       page.sceneGraph.updateComponent('child', 'layoutChild', {
         sizingAlongPrimary: primary,
         sizingAlongCross: 'fixed',

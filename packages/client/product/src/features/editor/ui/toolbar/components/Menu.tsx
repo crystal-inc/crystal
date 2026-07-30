@@ -46,10 +46,9 @@ function MenuItems({ children }: { children: ReactNode }) {
 export interface ToolbarMenuProps {
   active?: boolean;
   onPrimaryClick?: () => void;
-  /** Accessible name of the tool this menu selects — e.g. `'Move'`. Also names
-   *  the chevron that opens the sub-tool list (`'Move options'`). Icon-only
-   *  buttons have no text of their own, so without it neither is reachable by
-   *  assistive tech (nor by a role-based query). */
+  /** Accessible name of the tool this menu selects — e.g. `'Move'`. It also
+   *  derives distinct names for the chevron (`'Move menu'`) and the opened
+   *  sub-tool list (`'Move options'`). */
   label?: string;
   children: ReactNode;
   className?: string;
@@ -164,7 +163,7 @@ function ToolbarMenuRoot({
 
           <button
             type="button"
-            aria-label={label ? `${label} options` : undefined}
+            aria-label={label ? `${label} menu` : undefined}
             aria-haspopup="menu"
             aria-expanded={open}
             onClick={handleChevronClick}
@@ -196,9 +195,10 @@ function ToolbarMenuRoot({
           <Glass>
             <div
               ref={setFloating}
-              className="flex flex-col gap-0.5 rounded-3xl p-1.5"
+              className="z-50 flex flex-col gap-0.5 rounded-3xl p-1.5"
               style={floatingStyles}
               {...getFloatingProps()}
+              aria-label={label ? `${label} options` : undefined}
             >
               <MenuContext value={{ closeMenu }}>{items}</MenuContext>
             </div>

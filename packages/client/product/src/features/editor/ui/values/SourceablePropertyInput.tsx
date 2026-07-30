@@ -63,7 +63,9 @@ interface SourceablePropertyInputProps {
 
 /** Round/format a px number the same way `Input.Provider` displays it. */
 function formatPx(value: number, precision: number): string {
-  return precision > 0 ? value.toFixed(precision) : String(Math.round(value));
+  return precision > 0
+    ? String(Number(value.toFixed(precision)))
+    : String(Math.round(value));
 }
 
 /**
@@ -174,6 +176,29 @@ export function SourceablePropertyInput({
   async function commit(committed: string) {
     setFocused(false);
     setDraft('');
+    const trimmed = committed.trim();
+    const numericValue = Number(trimmed);
+    if (
+      editBinding &&
+      trimmed.length > 0 &&
+      Number.isFinite(numericValue)
+    ) {
+      // A domain-owned binding must also own direct keyboard commits, not
+      // only label scrubs. This matters for semantic values such as a text
+      // cursor's stored font size: writing the node's generic value source
+      // would bypass the active PM selection/stored-mark scope.
+      //
+      // `ValueSourceInput` calls `onCommit` before it performs its native
+      // `blur()`. Yield once so that blur completes before the domain binding
+      // restores focus to the active text editor; otherwise the remainder of
+      // the input event can steal focus back and clear PM stored marks.
+      await Promise.resolve();
+      editBinding.begin();
+      editBinding.write(numericValue);
+      editBinding.end();
+      setError(false);
+      return;
+    }
     const result = await setValueSource({ nodeId, target, text: committed });
     if (!result.ok) {
       // Fail closed — the field reverts to the prior px (text falls back to

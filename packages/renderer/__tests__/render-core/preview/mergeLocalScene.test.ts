@@ -1,7 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
+
 import { mergedEntries } from '../../../src/render-core/preview/mergeLocalScene';
 
 /** Ids of the merged node list, in DFS order. */
@@ -12,9 +16,9 @@ function ids(local: LocalScene): string[] {
 describe('mergedEntries', () => {
   it('passes through the committed scene when the overlay is empty', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame');
+    const frame = createTestNode('frame');
     g.addNode(frame, null);
-    const rect = createNode('rect');
+    const rect = createTestNode('rect');
     g.addNode(rect, frame.id);
 
     const local = new LocalScene(g);
@@ -28,7 +32,7 @@ describe('mergedEntries', () => {
   it('addNode: a ghost appears in the merged output', () => {
     const g = createStandaloneSceneGraph();
     const local = new LocalScene(g);
-    const ghost = createNode('rect');
+    const ghost = createTestNode('rect');
     local.forOwner('test').addGhost(ghost, null);
 
     expect(ids(local)).toContain(ghost.id);
@@ -36,8 +40,8 @@ describe('mergedEntries', () => {
 
   it('hide: a hidden real node is excluded', () => {
     const g = createStandaloneSceneGraph();
-    const a = createNode('rect');
-    const b = createNode('rect');
+    const a = createTestNode('rect');
+    const b = createTestNode('rect');
     g.addNode(a, null);
     g.addNode(b, null);
 
@@ -52,7 +56,7 @@ describe('mergedEntries', () => {
   it('override: a real node appears with its components merged', () => {
     const g = createStandaloneSceneGraph();
     const rect = createNode('rect', {
-      transform: { x: 0, y: 0, width: 10, height: 10 },
+      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
     });
     g.addNode(rect, null);
 
@@ -67,13 +71,13 @@ describe('mergedEntries', () => {
 
   it('reparent: the merged ENTRY carries the ghost parent (not the committed one)', () => {
     const g = createStandaloneSceneGraph();
-    const originalParent = createNode('frame');
+    const originalParent = createTestNode('frame');
     g.addNode(originalParent, null);
-    const child = createNode('rect');
+    const child = createTestNode('rect');
     g.addNode(child, originalParent.id);
 
     const local = new LocalScene(g);
-    const ghostParent = createNode('frame');
+    const ghostParent = createTestNode('frame');
     local.forOwner('test').addGhost(ghostParent, null);
     local.forOwner('test').reparent(child.id, ghostParent.id);
 
@@ -93,10 +97,10 @@ describe('mergedEntries', () => {
 
   it('reorder: sibling order follows the LocalScene reorder', () => {
     const g = createStandaloneSceneGraph();
-    const parent = createNode('frame');
+    const parent = createTestNode('frame');
     g.addNode(parent, null);
-    const first = createNode('rect');
-    const second = createNode('rect');
+    const first = createTestNode('rect');
+    const second = createTestNode('rect');
     g.addNode(first, parent.id);
     g.addNode(second, parent.id);
 
