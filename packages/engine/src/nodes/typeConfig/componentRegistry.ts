@@ -1,18 +1,76 @@
 import { hasComponent } from '../guards';
-import type { NodeComponents } from '../types';
+import type { NodeComponents, NodeType } from '../types';
 import { DEFAULT_COMPONENT_CONFIG } from './defaults';
 import type { ComponentConfig } from './types';
 
 const DEFAULT = DEFAULT_COMPONENT_CONFIG;
 
+/** Every type that participates in the layout/selection model — i.e. all but
+ *  `slice`, which is a root-only export marker with no paint, no flow
+ *  participation and no children. */
+const LAID_OUT_TYPES: NodeType[] = [
+  'frame', 'group', 'rect', 'ellipse', 'polygon', 'star',
+  'text', 'line', 'arrow', 'image', 'path', 'section',
+];
+
+/** Types that own a paintable box (see `ParentingConfig.boxless`). */
+const BOX_PAINT_TYPES: NodeType[] = [
+  'frame', 'rect', 'ellipse', 'polygon', 'star', 'text', 'image', 'path', 'section',
+];
+
+/** Types whose box has authorable corners. */
+const ROUNDED_BOX_TYPES: NodeType[] = ['frame', 'rect', 'polygon', 'star', 'image'];
+
+/** Frame is the only type the component system materializes onto — a variant,
+ *  a set and an instance are all frame-typed nodes carrying a marker. */
+const COMPONENT_HOST_TYPES: NodeType[] = ['frame'];
+
+/** Declarative per-component node-type support. Only components whose meaning
+ *  is tied to a shape's own model are restricted; `transform`, `appearance`,
+ *  `effects`, `exportSettings`, `componentPropertyRefs` and the variable
+ *  components apply to any type and stay `null` (see the DEFAULT entries). */
+const ALLOWED_NODE_TYPES: Partial<Record<keyof NodeComponents, NodeType[]>> = {
+  fills: BOX_PAINT_TYPES,
+  strokes: [...BOX_PAINT_TYPES, 'line', 'arrow'],
+  cornerRadius: ROUNDED_BOX_TYPES,
+  cornerSmoothing: ROUNDED_BOX_TYPES,
+  effects: LAID_OUT_TYPES,
+  children: ['frame', 'group', 'section'],
+  layoutChild: LAID_OUT_TYPES,
+  constraints: LAID_OUT_TYPES,
+  layoutGrids: ['frame'],
+  text: ['text'],
+  points: ['line', 'arrow'],
+  arrowheads: ['line', 'arrow'],
+  image: ['image'],
+  path: ['path'],
+  radialShape: ['polygon', 'star'],
+  component: COMPONENT_HOST_TYPES,
+  componentSet: COMPONENT_HOST_TYPES,
+  instance: COMPONENT_HOST_TYPES,
+  componentPropertyDefs: COMPONENT_HOST_TYPES,
+  componentProperties: COMPONENT_HOST_TYPES,
+};
+
+/** Data carrier whose only non-default field is its node-type support. */
+function carrier(key: keyof NodeComponents): ComponentConfig {
+  return { ...DEFAULT, allowedNodeTypes: ALLOWED_NODE_TYPES[key] ?? null };
+}
+
 export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
-  // ── Data carriers (no behavior — all share the default reference) ──
-  transform: DEFAULT, appearance: DEFAULT, fills: DEFAULT, strokes: DEFAULT,
-  effects: DEFAULT, cornerRadius: DEFAULT, cornerSmoothing: DEFAULT,
-  children: DEFAULT, text: DEFAULT, image: DEFAULT, points: DEFAULT,
-  arrowheads: DEFAULT, path: DEFAULT, radialShape: DEFAULT, exportSettings: DEFAULT, layoutChild: DEFAULT,
-  constraints: DEFAULT, layoutGrids: DEFAULT,
-  componentPropertyDefs: DEFAULT, componentPropertyRefs: DEFAULT, componentProperties: DEFAULT,
+  // ── Data carriers (no behavior beyond node-type support) ──
+  transform: DEFAULT, appearance: DEFAULT,
+  fills: carrier('fills'), strokes: carrier('strokes'),
+  effects: carrier('effects'), cornerRadius: carrier('cornerRadius'),
+  cornerSmoothing: carrier('cornerSmoothing'),
+  children: carrier('children'), text: carrier('text'), image: carrier('image'),
+  points: carrier('points'), arrowheads: carrier('arrowheads'),
+  path: carrier('path'), radialShape: carrier('radialShape'),
+  exportSettings: DEFAULT, layoutChild: carrier('layoutChild'),
+  constraints: carrier('constraints'), layoutGrids: carrier('layoutGrids'),
+  componentPropertyDefs: carrier('componentPropertyDefs'),
+  componentPropertyRefs: DEFAULT,
+  componentProperties: carrier('componentProperties'),
   valueSources: DEFAULT, variableModeOverrides: DEFAULT,
 
   // ── Behavioral markers ──
@@ -24,6 +82,7 @@ export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
   // own `'body-when-empty'`.
   component: {
     ...DEFAULT,
+    allowedNodeTypes: COMPONENT_HOST_TYPES,
     hoverBehaviorOverride: 'body',
     validate: ({ parent, child }) => {
       if (!hasComponent(child, 'component')) return false;       // gate: only variants are constrained
@@ -38,6 +97,7 @@ export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
   // componentSet root falls through to frame's `'body-when-empty'` rule.
   componentSet: {
     ...DEFAULT,
+    allowedNodeTypes: COMPONENT_HOST_TYPES,
     inertContainer: true,
     // A componentSet auto-resizes to fit its variant children — the
     // component-anchored twin of `ParentingConfig.autoFitsToChildren`. The
@@ -62,6 +122,7 @@ export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
   // so they're leaf-like for selection purposes — force `'body'`.
   instance: {
     ...DEFAULT,
+    allowedNodeTypes: COMPONENT_HOST_TYPES,
     acceptsChildren: 'none',
     hoverBehaviorOverride: 'body',
     validate: ({ parent, child, getAncestors, getDescendants }) => {
