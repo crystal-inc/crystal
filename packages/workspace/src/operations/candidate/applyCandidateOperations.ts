@@ -416,6 +416,16 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
    * subtree in the graph, and answering from the batch would hand the relational
    * validators an empty chain — silently passing an instance-cycle or
    * componentSet-ownership check that should have failed.
+   *
+   * That second branch has NO reachable failure through today's contract, and
+   * the reason is worth recording so it is not "simplified away" as dead code:
+   * `instance.validate` is the only validator that consults the getters, it
+   * early-returns unless the CHILD subtree carries an `instance` component, and
+   * `NODE_COMPONENT_KEYS` forbids that component in an `insertNode` payload (a
+   * fresh child also has no descendants under either source). The moment a
+   * candidate operation can introduce an instance-bearing subtree under a
+   * pre-existing parent, this branch is the only thing standing between a
+   * candidate and a component cycle.
    */
   const requireLegalPlacement = (
     parent: BaseNode,

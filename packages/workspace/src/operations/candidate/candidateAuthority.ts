@@ -310,6 +310,22 @@ export function assertAuthority(
         `Operation inserts a root node, which is outside the mutable region and not authorized under ${authority.mode}`,
       );
     }
+    // The same rule for the one kind the guard above cannot express. A
+    // `createInstance` operation is `{ nodeId, componentId }` — it carries no
+    // parent field at all, and the executor roots the instance it builds — so
+    // it has no parent slot to read and can NEVER land inside the mutable
+    // region. It is therefore refused outright under patch rather than
+    // conditionally. `candidate-create` is unaffected: rooting instances is
+    // exactly what a create batch is for.
+    if (
+      authority.mode === "candidate-patch" &&
+      envelope.kind === "createInstance"
+    ) {
+      throw new CandidateAuthorityError(
+        envelope.index,
+        `Operation creates a component instance, which can only be a root node and therefore lies outside the mutable region, and is not authorized under ${authority.mode}`,
+      );
+    }
     requireTouchable(envelope.targetNodeId, envelope.index, "Operation target");
     requireTouchable(envelope.parentNodeId, envelope.index, "Operation parent");
     if (envelope.declaresNodeId !== null) {
