@@ -51,8 +51,16 @@ jobs:
           printf '%s\n' "$changed"
           # Submodule pointer paths are DERIVED from .gitmodules — the repo's own
           # source of truth — so adding a submodule needs no edit here.
+          #
+          # The regexp is anchored to `submodule.<name>.path` rather than the
+          # looser `\.path$`: --get-regexp matches the WHOLE key, so `\.path$`
+          # would also harvest any other section's `path` key. A stray
+          # `[core] path = apps/web` in .gitmodules would then be treated as a
+          # submodule pointer and silently exclude every apps/web change from
+          # dispatch. The subsection (the submodule name) is arbitrary and may
+          # contain dots, hence `.*` rather than `[^.]*`.
           paths_file="${RUNNER_TEMP:-/tmp}/submodule-paths"
-          git config -f .gitmodules --get-regexp '\.path$' 2>/dev/null \
+          git config -f .gitmodules --get-regexp '^submodule\..*\.path$' 2>/dev/null \
             | cut -d' ' -f2- > "$paths_file" || true
           echo "Submodule pointer paths (from .gitmodules):"
           cat "$paths_file"
@@ -62,7 +70,22 @@ jobs:
             exit 0
           fi
           # Strip every submodule pointer path; whatever survives is real work.
-          remainder=$(printf '%s\n' "$changed" | grep -vxF -f "$paths_file" || true)
+          #
+          # grep's exit codes must NOT be collapsed with `|| true`. Exit 1 means
+          # "no lines survived", which is the NORMAL auto-bump case this gate
+          # exists to detect — so failure cannot be fatal. But exit >1 is a
+          # genuine grep error (unreadable -f file, bad option), and swallowing it
+          # yields an empty remainder that looks exactly like a pointer-only push:
+          # the dispatch is suppressed and the cross-repo sync loop silently
+          # stalls. Separate the two and fail loudly on the second.
+          set +e
+          remainder=$(printf '%s\n' "$changed" | grep -vxF -f "$paths_file")
+          grep_status=$?
+          set -e
+          if [ "$grep_status" -gt 1 ]; then
+            echo "::error title=submodule-pointer gate failed::grep exited $grep_status (a real error, not 'no match'); refusing to guess whether this push carries real work."
+            exit 1
+          fi
           if [ -n "$changed" ] && [ -z "$remainder" ]; then
             echo "→ Only submodule pointers changed; skipping dispatch to break ping-pong."
             echo "skip=true" >> "$GITHUB_OUTPUT"

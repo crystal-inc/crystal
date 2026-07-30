@@ -11,6 +11,7 @@
   "scripts": {
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest --watch",
+    "lint": "eslint . --max-warnings 0",
     "check-types": "tsc --noEmit"
   },
   "peerDependencies": {
@@ -22,10 +23,12 @@
     }
   },
   "devDependencies": {
+    "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "@testing-library/dom": "catalog:testing",
     "@testing-library/react": "catalog:testing",
     "@types/react": "catalog:react-19",
+    "eslint": "catalog:eslint-9",
     "fast-check": "catalog:testing",
     "react": "catalog:react-19",
     "typescript": "catalog:typescript-5",
