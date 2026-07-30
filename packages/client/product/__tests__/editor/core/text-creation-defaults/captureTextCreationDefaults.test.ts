@@ -15,7 +15,9 @@ function textNode(
   firstSize: number,
   secondSize = firstSize,
 ): BaseNode {
-  const node = createNode('text');
+  const node = createNode('text', {
+    transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+  });
   const text = node.components.text;
   if (!text) throw new Error('text component missing');
 
@@ -79,7 +81,14 @@ describe('captureTextCreationDefaults', () => {
     },
     {
       name: 'non-text selection',
-      nodes: [{ ...createNode('rect'), id: 'rectangle' }],
+      nodes: [
+        {
+          ...createNode('rect', {
+            transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+          }),
+          id: 'rectangle',
+        },
+      ],
       status: 'not-text',
     },
   ])('keeps the previous snapshot for $name', ({ nodes, status }) => {

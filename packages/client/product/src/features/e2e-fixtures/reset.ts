@@ -36,7 +36,7 @@ import {
   runWorkspaceAction,
 } from "@/features/editor/core/workspace/workspaceActions";
 import { cancelCurrentLiveEditSession } from "@/features/editor/core/workspace/useLiveEditSession";
-import { textCreationDefaultsStore } from "@/features/editor/core/text-creation-defaults/textCreationDefaultsStore";
+import { creationPropertyMemory } from "@/features/editor/core/creation-property-memory/creationPropertyMemory";
 import { useTextEditMode } from "@/features/text-editor/editMode";
 import {
   E2EResetCoordinator,
@@ -96,7 +96,7 @@ function resetEditorStorageBaseline(): void {
 }
 
 function clearSessionState(): void {
-  textCreationDefaultsStore.resetToBaseline();
+  creationPropertyMemory.resetAll();
   globalThis.sessionStorage.clear();
 }
 
@@ -336,7 +336,7 @@ function validateBaseline(
   if (sessionStorage === "clear") {
     if (
       !textCreationDefaultsEqual(
-        textCreationDefaultsStore.getCurrent(),
+        creationPropertyMemory.get("text"),
         DEFAULT_TEXT_CREATION_DEFAULTS,
       )
     ) {
