@@ -1,4 +1,4 @@
-import { Comment, Folder } from '@repo/ui-kit/icons';
+import { Folder } from '@repo/ui-kit/icons';
 import { AppShell } from '@/shared/app-shell';
 
 export interface AiHistoryProjectGroup {
@@ -44,7 +44,8 @@ export function AiHistoryList({
                 >
                   <Folder
                     aria-hidden='true'
-                    className='text-foreground-muted'
+                    size={14}
+                    className='shrink-0 text-foreground-muted'
                   />
                   <span className='truncate'>{project.name}</span>
                 </h4>
@@ -107,10 +108,6 @@ function HistoryRow({
 
   return (
     <AppShell.Menu.Button pressed={selected}>
-      <Comment
-        aria-hidden='true'
-        className='shrink-0 text-foreground-muted'
-      />
       <span className='min-w-0 flex-1 truncate'>{title}</span>
     </AppShell.Menu.Button>
   );

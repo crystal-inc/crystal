@@ -79,9 +79,7 @@ describe('ProductApp dashboard routing', () => {
     renderProduct('/');
 
     expect(
-      await screen.findByRole('heading', {
-        name: 'What can I help you with?',
-      }),
+      await screen.findByRole('region', { name: 'Start a chat' }),
     ).toBeTruthy();
     expect(
       screen.getByRole('link', { name: 'Agent' }).getAttribute('aria-current'),

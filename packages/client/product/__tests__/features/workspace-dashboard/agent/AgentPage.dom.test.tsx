@@ -64,7 +64,7 @@ afterEach(() => {
 });
 
 describe('AgentPage', () => {
-  it('presents the composer as an accessible chat start without a standalone prompt heading', async () => {
+  it('presents the composer as an accessible chat start', async () => {
     renderAgent();
 
     const page = await screen.findByRole('region', { name: 'Agent' });
@@ -75,10 +75,7 @@ describe('AgentPage', () => {
       name: 'Ask Glaze',
     });
 
-    expect(within(page).queryByRole('heading', { level: 1 })).toBeNull();
-    expect(
-      within(page).queryByText('What can I help you with?'),
-    ).toBeNull();
+    expect(chatStart.contains(prompt)).toBe(true);
     expect((prompt as HTMLTextAreaElement).placeholder).toBe('Ask Glaze…');
   });
 

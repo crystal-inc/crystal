@@ -148,12 +148,13 @@ describe('Draft collection actions', () => {
     fake.catalog.createWorkspace = vi.fn(async (input) =>
       workspace('offline-create-id', input.location),
     );
-    goOffline();
     renderDrafts(fake.catalog);
+    const createWorkspace = await screen.findByRole('button', {
+      name: 'Create Workspace',
+    });
+    goOffline();
 
-    await user.click(
-      await screen.findByRole('button', { name: 'Create Workspace' }),
-    );
+    await user.click(createWorkspace);
 
     await waitFor(() =>
       expect(fake.catalog.createWorkspace).toHaveBeenCalledOnce(),
@@ -170,10 +171,10 @@ describe('Draft collection actions', () => {
       warnings: [],
       dispose: vi.fn(),
     });
-    goOffline();
     const view = renderDrafts(fake.catalog);
-
     await screen.findByRole('button', { name: 'Import .fig' });
+    goOffline();
+
     await uploadFig(view.container, 'Offline.fig');
 
     await waitFor(() => expect(mocks.importFigFile).toHaveBeenCalledOnce());
@@ -186,12 +187,13 @@ describe('Draft collection actions', () => {
     const user = userEvent.setup();
     const fake = createFakeWorkspaceCatalog();
     mocks.importWebPage.mockRejectedValue(new Error('capture unavailable'));
-    goOffline();
     renderDrafts(fake.catalog);
+    const importFromWeb = await screen.findByRole('button', {
+      name: 'Import from web',
+    });
+    goOffline();
 
-    await user.click(
-      await screen.findByRole('button', { name: 'Import from web' }),
-    );
+    await user.click(importFromWeb);
     await user.type(
       screen.getByRole('textbox', { name: 'Website URL' }),
       'glaze.dev',

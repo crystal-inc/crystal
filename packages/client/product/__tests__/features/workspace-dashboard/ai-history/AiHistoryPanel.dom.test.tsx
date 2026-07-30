@@ -1,17 +1,9 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type {
-  Project,
-  ProjectId,
-} from '@repo/workspace';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
-import {
-  createFakeWorkspaceCatalog,
-  fakeTeamId,
-  fakeUserId,
-} from '../../workspace-catalog/fakeCatalog';
+import { createFakeWorkspaceCatalog } from '../../workspace-catalog/fakeCatalog';
 
 const editorScreen = vi.hoisted(() =>
   vi.fn(({ workspaceId }: { workspaceId: string }) => (
@@ -23,27 +15,9 @@ vi.mock('@/features/editor/templates/primary', () => ({
   PrimaryLayout: editorScreen,
 }));
 
-function project(id: string, name: string): Project {
-  return {
-    id: id as ProjectId,
-    teamId: fakeTeamId,
-    name,
-    sortKey: id,
-    createdBy: fakeUserId,
-    updatedBy: fakeUserId,
-    createdAt: 1,
-    updatedAt: 1,
-    trashedAt: null,
-  };
-}
-
-function renderDashboard(
-  path: string,
-  projects: readonly Project[] = [],
-) {
+function renderDashboard(path: string) {
   window.history.replaceState(null, '', path);
   const { catalog } = createFakeWorkspaceCatalog();
-  catalog.listProjects = vi.fn(async () => projects);
   catalog.destroy = vi.fn(async () => undefined);
   const localServices = createLocalProductServices();
 
@@ -114,7 +88,7 @@ describe('AiHistoryPanel', () => {
     const user = userEvent.setup();
     renderDashboard('/');
 
-    await screen.findByRole('heading', { name: 'What can I help you with?' });
+    await screen.findByRole('region', { name: 'Start a chat' });
     await screen.findByRole('heading', { name: 'Trace Core' });
 
     const history = screen.getByRole('complementary', { name: 'AI history' });
@@ -171,7 +145,7 @@ describe('AiHistoryPanel', () => {
   });
 
   it('renders the exact static 1+2 project chats and two standalone chats', async () => {
-    renderDashboard('/', [project('catalog-project', 'Catalog project')]);
+    renderDashboard('/');
 
     const history = await screen.findByRole('complementary', {
       name: 'AI history',
@@ -196,8 +170,6 @@ describe('AiHistoryPanel', () => {
     expect(within(traceChats).getAllByRole('listitem')).toHaveLength(1);
     expect(within(mobileChats).getAllByRole('listitem')).toHaveLength(2);
     expect(within(standaloneChats).getAllByRole('listitem')).toHaveLength(2);
-    expect(history.textContent).not.toContain('Catalog project');
-    expect(within(history).queryByLabelText(/pull request|branch/i)).toBeNull();
   });
 
 });

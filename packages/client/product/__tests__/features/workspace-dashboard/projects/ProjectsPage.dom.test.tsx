@@ -202,12 +202,13 @@ describe('Projects page', () => {
     fake.catalog.createProject = vi.fn(async (input) =>
       createdProject(input, 'offline-project'),
     );
-    goOffline();
     renderProjects(fake.catalog);
+    const createProject = await screen.findByRole('button', {
+      name: 'Create Project',
+    });
+    goOffline();
 
-    await user.click(
-      await screen.findByRole('button', { name: 'Create Project' }),
-    );
+    await user.click(createProject);
     await user.type(
       screen.getByRole('textbox', { name: 'Project name' }),
       'Offline',
