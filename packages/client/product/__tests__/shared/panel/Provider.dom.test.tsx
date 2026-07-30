@@ -1,5 +1,5 @@
 import { cleanup, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { createRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Panel, type PanelContextValue } from '@/shared/panel';
 
@@ -8,9 +8,8 @@ describe('Panel.Provider', () => {
     cleanup();
   });
 
-  it('injects panel geometry and actions into compound children', async () => {
-    const user = userEvent.setup();
-    const toggle = vi.fn();
+  it('composes a titled action row over a reachable scroll body', () => {
+    const bodyRef = createRef<HTMLDivElement>();
     const value: PanelContextValue = {
       state: {
         collapsed: false,
@@ -20,7 +19,7 @@ describe('Panel.Provider', () => {
         topOffset: 42,
       },
       actions: {
-        toggle,
+        toggle: vi.fn(),
         resize: vi.fn(),
       },
       meta: { minWidth: 200, maxWidth: 600 },
@@ -29,18 +28,36 @@ describe('Panel.Provider', () => {
     render(
       <Panel.Provider {...value}>
         <Panel.Docked>
-          <Panel.Header title='Properties' />
+          <Panel.Content>
+            <Panel.Header title='Properties'>
+              <button type='button'>Add property</button>
+            </Panel.Header>
+            <Panel.Body
+              ref={bodyRef}
+              id='panel-scroll-body'
+              role='region'
+              aria-label='Panel content'
+            >
+              <p>Scrollable settings</p>
+            </Panel.Body>
+          </Panel.Content>
         </Panel.Docked>
       </Panel.Provider>,
     );
 
-    const root = screen.getByRole('complementary');
-    expect(root.style.width).toBe('321px');
-    expect(root.style.right).toBe('');
-    expect(root.style.top).toBe('');
+    expect(screen.getByText('Properties')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add property' })).toBeTruthy();
+    const body = screen.getByRole('region', { name: 'Panel content' });
+    expect(body.id).toBe('panel-scroll-body');
+    expect(bodyRef.current).toBe(body);
+    expect(body.contains(screen.getByText('Scrollable settings'))).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Collapse panel' })).toBeNull();
+  });
 
-    await user.click(screen.getByRole('button', { name: 'Collapse panel' }));
+  it('keeps collapse controls out of the shared header', () => {
+    render(<Panel.Header title='Layers' />);
 
-    expect(toggle).toHaveBeenCalledOnce();
+    expect(screen.getByText('Layers')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Collapse panel' })).toBeNull();
   });
 });

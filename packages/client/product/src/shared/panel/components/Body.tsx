@@ -1,10 +1,10 @@
-import type { ReactNode } from 'react'
+import type { ComponentProps } from 'react';
+import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
+import { cn } from '@repo/ui-kit/utils/cn';
 
-interface PanelBodyProps {
-  children: ReactNode
-}
+type PanelBodyProps = ComponentProps<typeof ScrollArea>;
 
 /** Scrollable panel body area. */
-export function PanelBody({ children }: PanelBodyProps) {
-  return <div className="overflow-y-auto flex-1">{children}</div>
+export function PanelBody({ className, ...props }: PanelBodyProps) {
+  return <ScrollArea className={cn('min-h-0 flex-1', className)} {...props} />;
 }

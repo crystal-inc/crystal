@@ -41,10 +41,9 @@ Generic collapsible/resizable panel container.
 | `Panel.Provider` | Inject a panel controller's state, actions, and metadata |
 | `usePanelController` | Own width, collapse, clamping, and optional persistence |
 | `Panel.Docked` | Docked aside container — hides when collapsed. AppShell owns right-panel positioning and its shared floating surface. |
-| `Panel.Header` | Title + action slot + collapse toggle |
+| `Panel.Content` | Inset, clipped flex frame for panel content |
+| `Panel.Header` | Title + action slot |
 | `Panel.Body` | Scrollable content area |
-| `Panel.Tabs` | Tab strip switching between `Panel.Tab` children |
-| `Panel.Tab` | Single tab slot with label |
 
 ### Layers (`ui/layers/`)
 
