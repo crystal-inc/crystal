@@ -174,7 +174,10 @@ export function getHoverBehavior(
 ): 'body' | 'label-only' {
   let overrideSuppressed = false;
   for (const key of COMPONENTS_SUPPRESSING_HOVER_OVERRIDE) {
-    if (hasComponent(node, key)) { overrideSuppressed = true; break; }
+    if (hasComponent(node, key)) {
+      overrideSuppressed = true;
+      break;
+    }
   }
   if (!overrideSuppressed) {
     for (const key of COMPONENTS_WITH_HOVER_OVERRIDE) {
@@ -192,7 +195,9 @@ export function getHoverBehavior(
   return node.parentId === null ? 'label-only' : 'body';
 }
 
-export function getComponentSystemConfig(node: BaseNode): ComponentSystemConfig {
+export function getComponentSystemConfig(
+  node: BaseNode,
+): ComponentSystemConfig {
   return NODE_TYPE_DEFINITIONS[node.type].componentSystem;
 }
 
@@ -292,7 +297,9 @@ export function isTextEditable(node: BaseNode | null | undefined): boolean {
  * Pattern mirrors `isTextEditable` — a thin adapter over the declarative
  * typeConfig so renderers never branch on `node.type` directly.
  */
-export function shouldHideSelectionHandles(state: SelectionVisualState): boolean {
+export function shouldHideSelectionHandles(
+  state: SelectionVisualState,
+): boolean {
   const cfg = getSelectionConfig(state.node);
   return cfg.hideHandles?.(state) ?? false;
 }
@@ -305,7 +312,10 @@ export function shouldHideSelectionHandles(state: SelectionVisualState): boolean
  * that intentionally skip relational checks (rare).
  */
 export function canAcceptChildInGraph(
-  graph: { getAncestors(id: string): BaseNode[]; getDescendants(id: string): BaseNode[] },
+  graph: {
+    getAncestors(id: string): BaseNode[];
+    getDescendants(id: string): BaseNode[];
+  },
   parent: BaseNode,
   child: BaseNode,
 ): boolean {
@@ -338,7 +348,14 @@ export function canAcceptChild(
 
   // 3. Component-anchored validators (insertion rules + relational checks)
   for (const key of COMPONENTS_WITH_VALIDATORS) {
-    if (COMPONENT_CONFIG[key].validate!({ parent, child, getAncestors, getDescendants })) {
+    if (
+      COMPONENT_CONFIG[key].validate!({
+        parent,
+        child,
+        getAncestors,
+        getDescendants,
+      })
+    ) {
       return false;
     }
   }

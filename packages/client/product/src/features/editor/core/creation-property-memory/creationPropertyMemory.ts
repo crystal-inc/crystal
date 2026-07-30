@@ -76,9 +76,7 @@ function storageKeyFor(type: string): string {
   return `creationPropertyMemory:${type}`;
 }
 
-function createCreationPropertyMemoryRuntime<
-  PropertiesByType extends object,
->(
+function createCreationPropertyMemoryRuntime<PropertiesByType extends object>(
   definitions: readonly PropertyMemoryDefinitionEntry[],
   storage: EditorSessionStorage,
 ): CreationPropertyMemoryForTypes<PropertiesByType> {
