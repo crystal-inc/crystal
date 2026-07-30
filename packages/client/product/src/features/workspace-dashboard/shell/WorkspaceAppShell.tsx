@@ -95,7 +95,6 @@ export function WorkspaceAppShell({
                   side='right'
                   collapsedLabel='Show AI history'
                   expandedLabel='Hide AI history'
-                  className='bg-app-control hover:bg-app-control-hover'
                 />
               </AppShell.RightPanel.TrackControls>
             </AppShell.WorkSurface>

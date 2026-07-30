@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   Project,
   ProjectId,
-  WorkspaceCatalog,
 } from '@repo/workspace';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
@@ -41,12 +40,10 @@ function project(id: string, name: string): Project {
 function renderDashboard(
   path: string,
   projects: readonly Project[] = [],
-  configureCatalog?: (catalog: WorkspaceCatalog) => void,
 ) {
   window.history.replaceState(null, '', path);
   const { catalog } = createFakeWorkspaceCatalog();
   catalog.listProjects = vi.fn(async () => projects);
-  configureCatalog?.(catalog);
   catalog.destroy = vi.fn(async () => undefined);
   const localServices = createLocalProductServices();
 
@@ -113,7 +110,7 @@ describe('AiHistoryPanel', () => {
     renderDashboard('/');
 
     await screen.findByRole('heading', { name: 'What can I help you with?' });
-    await screen.findByText('No project chats yet');
+    await screen.findByRole('heading', { name: 'Trace Core' });
 
     const history = screen.getByRole('complementary', { name: 'AI history' });
     const pageTitle = screen.getByRole('heading', {
@@ -165,89 +162,34 @@ describe('AiHistoryPanel', () => {
     ).toBeTruthy();
   });
 
-  it('groups static conversations under real catalog projects', async () => {
-    renderDashboard('/', [
-      project('trace-core', 'Trace Core'),
-      project('mobile-kit', 'Mobile Kit'),
-    ]);
+  it('renders the exact static 1+2 project chats and two standalone chats', async () => {
+    renderDashboard('/', [project('catalog-project', 'Catalog project')]);
 
     const history = await screen.findByRole('complementary', {
       name: 'AI history',
     });
 
-    expect(
-      await within(history).findByRole('heading', { name: 'Trace Core' }),
-    ).toBeTruthy();
-    expect(
-      within(history).getByRole('heading', { name: 'Mobile Kit' }),
-    ).toBeTruthy();
-    expect(history.textContent).toContain('Refactor button tokens');
-    expect(history.textContent).toContain('Audit tab bar spacing');
-    expect(
-      within(history).getByRole('list', { name: 'Trace Core chats' }),
-    ).toBeTruthy();
-    expect(
-      within(history).getByRole('list', { name: 'Mobile Kit chats' }),
-    ).toBeTruthy();
-    expect(
-      within(history).getByRole('list', { name: 'Standalone chats' }),
-    ).toBeTruthy();
+    const projectHeadings = await within(history).findAllByRole('heading', {
+      level: 4,
+    });
+    const traceChats = within(history).getByRole('list', {
+      name: 'Trace Core chats',
+    });
+    const mobileChats = within(history).getByRole('list', {
+      name: 'Mobile Kit chats',
+    });
+    const standaloneChats = within(history).getByRole('list', {
+      name: 'Standalone chats',
+    });
+
+    expect(projectHeadings.map((heading) => heading.textContent?.trim())).toEqual(
+      ['Trace Core', 'Mobile Kit'],
+    );
+    expect(within(traceChats).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(mobileChats).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(standaloneChats).getAllByRole('listitem')).toHaveLength(2);
+    expect(history.textContent).not.toContain('Catalog project');
     expect(within(history).queryByLabelText(/pull request|branch/i)).toBeNull();
   });
 
-  it('states when there are no persisted projects without hiding chats', async () => {
-    renderDashboard('/');
-
-    const history = await screen.findByRole('complementary', {
-      name: 'AI history',
-    });
-
-    expect(await within(history).findByText('No project chats yet')).toBeTruthy();
-    expect(history.textContent).toContain('Which fonts are unused?');
-  });
-
-  it.each([
-    [
-      'team',
-      (catalog: WorkspaceCatalog) => {
-        catalog.getCurrentTeam = vi
-          .fn()
-          .mockRejectedValueOnce(new Error('team unavailable'))
-          .mockResolvedValueOnce({
-            id: fakeTeamId,
-            name: 'Default',
-            createdBy: fakeUserId,
-            createdAt: 1,
-            updatedAt: 1,
-          });
-      },
-    ],
-    [
-      'projects',
-      (catalog: WorkspaceCatalog) => {
-        catalog.listProjects = vi
-          .fn()
-          .mockRejectedValueOnce(new Error('projects unavailable'))
-          .mockResolvedValueOnce([]);
-      },
-    ],
-  ] as const)(
-    'exposes and retries a failed %s history query',
-    async (_, configureCatalog) => {
-      const user = userEvent.setup();
-      renderDashboard('/recent', [], configureCatalog);
-
-      const history = await screen.findByRole('complementary', {
-        name: 'AI history',
-      });
-      const alert = await within(history).findByRole('alert');
-
-      expect(alert.textContent).toContain("Couldn't load AI history");
-      await user.click(
-        within(alert).getByRole('button', { name: 'Try again' }),
-      );
-
-      expect(await within(history).findByText('No project chats yet')).toBeTruthy();
-    },
-  );
 });

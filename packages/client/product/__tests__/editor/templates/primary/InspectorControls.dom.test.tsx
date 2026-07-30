@@ -38,11 +38,6 @@ function renderControls() {
               side='right'
               collapsedLabel='Show inspector'
               expandedLabel='Hide inspector'
-              style={{
-                boxShadow: collapsed
-                  ? undefined
-                  : 'var(--app-surface-shadow)',
-              }}
             />
           </AppShell.RightPanel.Controls>
           <AppShell.RightPanel.Overlay aria-label='Inspector'>
