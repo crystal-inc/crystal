@@ -1,26 +1,17 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  generate,
-  parse,
-  type Declaration,
-  type StyleSheet,
-} from 'css-tree';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 const PRODUCT_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const SOURCE_ROOT = join(PRODUCT_ROOT, 'src');
 const TEST_ROOT = join(PRODUCT_ROOT, '__tests__');
+const CURRENT_TEST_SOURCE = fileURLToPath(import.meta.url);
 const PRODUCT_STYLES_SOURCE = join(SOURCE_ROOT, 'styles/index.css');
-const EDITOR_TOP_BAR_SOURCE = join(
+const EDITOR_NAMESPACE_SOURCE = join(
   SOURCE_ROOT,
-  'features/editor/ui/editor/components/TopBar.tsx',
-);
-const EDITOR_LAYOUT_SOURCE = join(
-  SOURCE_ROOT,
-  'features/editor/templates/primary/Layout.tsx',
+  'features/editor/ui/editor/index.ts',
 );
 const BAR_HEIGHT_SYMBOL = 'APP_SHELL_BAR_HEIGHT';
 type BarHeightProperty =
@@ -34,12 +25,6 @@ interface BarHeightConsumer {
   readonly properties: readonly BarHeightProperty[];
 }
 const BAR_HEIGHT_CONSUMERS = [
-  {
-    name: 'editor top bar',
-    sourcePath: EDITOR_TOP_BAR_SOURCE,
-    moduleSpecifier: '@/shared/app-shell',
-    properties: ['height'],
-  },
   {
     name: 'shared AppShell top bar',
     sourcePath: join(
@@ -65,6 +50,14 @@ const BAR_HEIGHT_CONSUMERS = [
     properties: ['--app-shell-bar-height', 'gridTemplateRows'],
   },
 ] as const satisfies readonly BarHeightConsumer[];
+const RETIRED_FILES = [
+  'src/features/editor/templates/primary/EditorPanelProvider.tsx',
+  '__tests__/editor/templates/primary/EditorPanelProvider.dom.test.tsx',
+  'src/features/editor/ui/editor/components/Shell.tsx',
+  'src/features/editor/ui/editor/components/TopBar.tsx',
+  '__tests__/editor/ui/editor/TopBar.dom.test.tsx',
+  'src/features/editor/ui/editor/context/EditorContext.ts',
+] as const;
 
 function typeScriptFilesUnder(directory: string): readonly string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -147,33 +140,54 @@ function propertyUsesSymbol(
   return found;
 }
 
-function parseStyleSheet(styles: string): StyleSheet {
-  const stylesheet = parse(styles, { context: 'stylesheet' });
-  if (stylesheet.type !== 'StyleSheet') {
-    throw new Error(`Expected a stylesheet, received ${stylesheet.type}`);
-  }
-  return stylesheet;
-}
-
-function declarationValues(
-  stylesheet: StyleSheet,
-  selector: string,
-  property: string,
+function exportedObjectKeys(
+  sourceFile: ts.SourceFile,
+  exportName: string,
 ): readonly string[] {
-  return stylesheet.children.toArray().flatMap((node) => {
+  const statement = sourceFile.statements.find(
+    (candidate): candidate is ts.VariableStatement =>
+      ts.isVariableStatement(candidate) &&
+      candidate.modifiers?.some(
+        (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
+      ) === true &&
+      candidate.declarationList.declarations.some(
+        (declaration) =>
+          ts.isIdentifier(declaration.name) &&
+          declaration.name.text === exportName,
+      ),
+  );
+  const declaration = statement?.declarationList.declarations.find(
+    (candidate) =>
+      ts.isIdentifier(candidate.name) && candidate.name.text === exportName,
+  );
+  if (!declaration?.initializer) {
+    throw new Error(`Expected exported ${exportName} object`);
+  }
+
+  let expression: ts.Expression = declaration.initializer;
+  while (
+    ts.isAsExpression(expression) ||
+    ts.isTypeAssertionExpression(expression) ||
+    ts.isParenthesizedExpression(expression) ||
+    ts.isSatisfiesExpression(expression)
+  ) {
+    expression = expression.expression;
+  }
+  if (!ts.isObjectLiteralExpression(expression)) {
+    throw new Error(`Expected exported ${exportName} to be an object literal`);
+  }
+
+  return expression.properties.map((member) => {
+    if (ts.isShorthandPropertyAssignment(member)) return member.name.text;
     if (
-      node.type !== 'Rule' ||
-      generate(node.prelude).trim() !== selector
+      ts.isPropertyAssignment(member) ||
+      ts.isMethodDeclaration(member) ||
+      ts.isGetAccessorDeclaration(member) ||
+      ts.isSetAccessorDeclaration(member)
     ) {
-      return [];
+      return propertyName(member.name) ?? '<computed>';
     }
-    return node.block.children
-      .toArray()
-      .filter(
-        (child): child is Declaration =>
-          child.type === 'Declaration' && child.property === property,
-      )
-      .map((declaration) => generate(declaration.value).trim());
+    return `<${ts.SyntaxKind[member.kind]}>`;
   });
 }
 
@@ -221,10 +235,25 @@ describe('product-global AppShell vocabulary', () => {
       joined('INSPECTOR', '_TOP_OFFSET'),
       joined('macos-titlebar', '-panel-inset'),
       joined('Canvas', 'Shell', 'Frame'),
+      joined('Editor', 'PanelProvider'),
+      joined('Editor', 'Shell'),
+      joined('Editor', 'TopBar'),
+      joined('Editor', '.Shell'),
+      joined('Editor', '.TopBar'),
+      joined('Editor', 'Context'),
+      joined('useEditor', 'Context'),
+      joined('leftPanel', 'Visible'),
+      joined('rightPanel', 'Visible'),
+      joined('toggleLeft', 'Panel'),
+      joined('toggleRight', 'Panel'),
+      joined('app-shell', '-menu-item'),
+      joined('app-shell', '-titlebar-inset'),
     ];
     const scannedFiles = [
       ...typeScriptFilesUnder(SOURCE_ROOT),
-      ...typeScriptFilesUnder(TEST_ROOT),
+      ...typeScriptFilesUnder(TEST_ROOT).filter(
+        (file) => file !== CURRENT_TEST_SOURCE,
+      ),
       PRODUCT_STYLES_SOURCE,
     ];
     const violations = scannedFiles.flatMap((file) => {
@@ -265,37 +294,78 @@ describe('product-global AppShell vocabulary', () => {
     expect(existsSync(retiredModule)).toBe(false);
   });
 
-  it('links platform titlebar insets to the AppShell frame height', () => {
-    const stylesheet = parseStyleSheet(
-      readFileSync(PRODUCT_STYLES_SOURCE, 'utf8'),
-    );
-    const editorLayoutSource = readFileSync(EDITOR_LAYOUT_SOURCE, 'utf8');
+  it('removes retired editor shell boundaries and compatibility tests', () => {
+    expect(
+      RETIRED_FILES.filter((path) => existsSync(join(PRODUCT_ROOT, path))),
+    ).toEqual([]);
+  });
 
-    expect(
-      declarationValues(
-        stylesheet,
-        '.app-shell-titlebar-inset',
-        'padding-top',
-      ),
-    ).toEqual(['0']);
-    expect(
-      declarationValues(
-        stylesheet,
-        '.native-macos .app-shell-titlebar-inset',
-        'padding-top',
-      ),
-    ).toEqual(['var(--app-shell-bar-height)']);
-    expect(editorLayoutSource).not.toContain(
-      joined('app-shell', '-titlebar-inset'),
-    );
+  it('exports only the current Editor compound members', () => {
+    const sourceFile = parseTypeScript(EDITOR_NAMESPACE_SOURCE);
+
+    expect(exportedObjectKeys(sourceFile, 'Editor')).toEqual([
+      'Provider',
+      'Content',
+      'Canvas',
+    ]);
+  });
+
+  it('owns exactly one production Toaster at the product root', () => {
+    const importers: string[] = [];
+    const owners: string[] = [];
+
+    for (const file of typeScriptFilesUnder(SOURCE_ROOT)) {
+      const sourceFile = parseTypeScript(file);
+      const toasterImport = sourceFile.statements.find(
+        (statement) =>
+          ts.isImportDeclaration(statement) &&
+          ts.isStringLiteral(statement.moduleSpecifier) &&
+          statement.moduleSpecifier.text ===
+            '@repo/ui-kit/feedback/Toaster',
+      );
+      if (!toasterImport || !ts.isImportDeclaration(toasterImport)) continue;
+
+      importers.push(relative(PRODUCT_ROOT, file));
+      const localNames =
+        toasterImport.importClause?.namedBindings &&
+        ts.isNamedImports(toasterImport.importClause.namedBindings)
+          ? toasterImport.importClause.namedBindings.elements
+              .filter(
+                (element) =>
+                  (element.propertyName ?? element.name).text === 'Toaster',
+              )
+              .map((element) => element.name.text)
+          : [];
+
+      let renderCount = 0;
+      function visit(node: ts.Node): void {
+        if (
+          (ts.isJsxSelfClosingElement(node) ||
+            ts.isJsxOpeningElement(node)) &&
+          ts.isIdentifier(node.tagName) &&
+          localNames.includes(node.tagName.text)
+        ) {
+          renderCount += 1;
+        }
+        ts.forEachChild(node, visit);
+      }
+      visit(sourceFile);
+
+      owners.push(
+        ...Array.from(
+          { length: renderCount },
+          () => relative(PRODUCT_ROOT, file),
+        ),
+      );
+    }
+
+    expect(importers).toEqual(['src/ProductApp.tsx']);
+    expect(owners).toEqual(['src/ProductApp.tsx']);
   });
 
   it('derives every bar-height consumer from the shared metric', () => {
     for (const consumer of BAR_HEIGHT_CONSUMERS) {
       expectBarHeightConsumer(consumer);
     }
-
-    const editorTopBarSource = readFileSync(EDITOR_TOP_BAR_SOURCE, 'utf8');
-    expect(editorTopBarSource).not.toContain(joined('h-[', '42px]'));
   });
 });

@@ -1,18 +1,18 @@
 # UI Compound Components
 
-Shared compound component families for the editor. Zero domain logic — purely structural UI containers with React Context.
+Shared compound component families for the editor. They provide structural UI
+containers and install editor runtime hooks without owning domain state.
 
 ## Families
 
 ### Editor (`ui/editor/`)
 
-Shell layout for the entire editor viewport.
+Editor runtime and canvas/content structure. `AppShell` owns viewport shell
+chrome and panel positioning.
 
 | Component | Use when |
 |-----------|----------|
-| `Editor.Provider` | Wrap entire editor — manages panel visibility |
-| `Editor.Shell` | Root container — full viewport, flex column |
-| `Editor.TopBar` | Horizontal bar slot at top |
+| `Editor.Provider` | Wrap the editor — installs workspace and keyboard hooks |
 | `Editor.Content` | Main area — flex row for panels + canvas |
 | `Editor.Canvas` | Render-core canvas mount point |
 

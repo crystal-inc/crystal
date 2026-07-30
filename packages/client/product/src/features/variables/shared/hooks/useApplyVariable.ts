@@ -71,7 +71,7 @@ export function useApplyVariable() {
     }
 
     if (applicable.length === 0) {
-      // The counts have a home now: the shared toast host (see `<Toaster/>`).
+      // The product-wide toast host surfaces variable-application feedback.
       notify(`No selected layer accepts “${variable.name}”`);
       return { applied: 0, skipped: ids.length, total: ids.length, toggledOff: false };
     }

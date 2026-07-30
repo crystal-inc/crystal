@@ -1,25 +1,43 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import type { ComponentProps, ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  Panel,
-  usePanelController,
-  type PanelControllerOptions,
-} from '@/shared/panel';
+import { Panel, type PanelContextValue } from '@/shared/panel';
 
 type DockedProps = ComponentProps<typeof Panel.Docked>;
 
 function TestPanelProvider({
   children,
-  ...options
-}: PanelControllerOptions & { children: ReactNode }) {
-  const value = usePanelController(options);
+  collapsed = false,
+}: {
+  children: ReactNode;
+  collapsed?: boolean;
+}) {
+  const value: PanelContextValue = {
+    state: {
+      collapsed,
+      width: 240,
+      side: 'left',
+      offset: 8,
+      topOffset: 8,
+    },
+    actions: {
+      toggle: () => undefined,
+      resize: () => undefined,
+    },
+    meta: {
+      minWidth: 200,
+      maxWidth: 600,
+    },
+  };
   return <Panel.Provider {...value}>{children}</Panel.Provider>;
 }
 
-function renderDocked(props: Partial<DockedProps> = {}) {
+function renderDocked(
+  props: Partial<DockedProps> = {},
+  options: { collapsed?: boolean } = {},
+) {
   return render(
-    <TestPanelProvider side='left' defaultWidth={240}>
+    <TestPanelProvider {...options}>
       <Panel.Docked {...props}>content</Panel.Docked>
     </TestPanelProvider>,
   );
@@ -28,25 +46,18 @@ function renderDocked(props: Partial<DockedProps> = {}) {
 afterEach(cleanup);
 
 describe('Panel.Docked', () => {
-  it('fills its flex parent at the controlled width', () => {
+  it('renders expanded content in a complementary landmark', () => {
     renderDocked();
 
     const panel = screen.getByRole('complementary');
-    expect(panel.style.width).toBe('240px');
-    expect(panel.style.top).toBe('');
-    expect(panel.style.right).toBe('');
-    expect(panel.style.bottom).toBe('');
-    expect(panel.style.boxShadow).toBe('');
+    expect(panel.contains(screen.getByText('content'))).toBe(true);
   });
 
-  it('accepts composed classes for platform-specific insets', () => {
-    renderDocked({
-      className: 'app-shell-titlebar-inset custom-shell',
-    });
+  it('omits the landmark and content while collapsed', () => {
+    renderDocked({}, { collapsed: true });
 
-    const panel = screen.getByRole('complementary');
-    expect(panel.classList.contains('app-shell-titlebar-inset')).toBe(true);
-    expect(panel.classList.contains('custom-shell')).toBe(true);
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(screen.queryByText('content')).toBeNull();
   });
 
   it('can render a visual surface without adding a landmark', () => {

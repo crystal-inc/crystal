@@ -1,4 +1,5 @@
 import { lazy, Suspense } from 'react';
+import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import { RouterProvider, useNavigation } from './navigation/RouterProvider';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
 import {
@@ -184,6 +185,8 @@ export function ProductApp({ composition }: ProductAppProps) {
       <WorkspaceCatalogProvider service={composition.services.workspaceCatalog}>
         <RouterProvider>
           <AppRoutes screens={composition.screens} />
+          {/* Product-wide toast host for every dashboard, editor, and tool route. */}
+          <Toaster />
           {DevAi && (
             <Suspense fallback={null}>
               <DevAi />

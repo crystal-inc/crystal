@@ -14,6 +14,10 @@ vi.mock('@/features/editor/templates/primary', () => ({
   PrimaryLayout: editorScreen,
 }));
 
+vi.mock('@repo/ui-kit/feedback/Toaster', () => ({
+  Toaster: () => <div data-testid='product-toaster' />,
+}));
+
 function renderProduct(path: string) {
   window.history.replaceState(null, '', path);
   const { catalog } = createFakeWorkspaceCatalog();
@@ -99,6 +103,15 @@ describe('ProductApp dashboard routing', () => {
       undefined,
     );
   });
+
+  it.each(['/', '/editor/workspace-1'])(
+    'mounts one product-wide toast host for %s',
+    async (path) => {
+      renderProduct(path);
+
+      expect(await screen.findAllByTestId('product-toaster')).toHaveLength(1);
+    },
+  );
 
   it('keeps native dragging in first-bar chrome and out of the work-surface track', async () => {
     renderProduct('/');

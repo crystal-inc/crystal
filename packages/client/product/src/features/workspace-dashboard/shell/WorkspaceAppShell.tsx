@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import {
   APP_SHELL_STORAGE_KEYS,
   AppShell,
@@ -96,7 +95,6 @@ export function WorkspaceAppShell({
         </AppShell.Main>
 
         <AppShell.LeftPanel.CollapsedControls />
-        <Toaster />
       </AppShell.Frame>
     </AppShell.Provider>
   );
