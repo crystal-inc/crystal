@@ -7,6 +7,7 @@ import type {
   ComponentPropertiesComponent,
   ComponentPropertyDefsComponent,
   ComponentPropertyRefsComponent,
+  ComponentSetComponent,
   ConstraintsComponent,
   CornerRadiusComponent,
   CornerSmoothingComponent,
@@ -14,11 +15,13 @@ import type {
   ExportSettingsComponent,
   FillComponent,
   ImageComponent,
+  InstanceComponent,
   LayoutGridComponent,
   NodeType,
   PathComponent,
   PointsComponent,
   StrokeComponent,
+  TextComponent,
   TransformComponent,
   ValueSourcesComponent,
   VariableModeOverridesComponent,
@@ -45,25 +48,17 @@ export type NativeSceneReadonly<T> = T extends (...args: never[]) => unknown
       ? { readonly [Key in keyof T]: NativeSceneReadonly<T[Key]> }
       : T;
 
-export interface NativeTextComponentSnapshot {
-  readonly autoResize: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
-  readonly verticalAlign: 'top' | 'middle' | 'bottom';
-  readonly textTruncation: 'none' | 'ending';
-  readonly maxLines: number | null;
-  readonly leadingTrim: 'none' | 'cap-height';
-  readonly hangingPunctuation: boolean;
-  readonly hangingList: boolean;
+/**
+ * `TextComponent` minus its one non-portable field. `doc` is a live
+ * `Y.XmlFragment` that cannot cross a serialization boundary, so it is swapped
+ * for the PM-JSON projection — but every OTHER field is DERIVED, so a field
+ * added to `TextComponent` lands here automatically instead of drifting.
+ */
+export type NativeTextComponentSnapshot = NativeSceneReadonly<
+  Omit<TextComponent, 'doc'>
+> & {
   readonly doc: NativeSceneReadonly<TextDocJson>;
-}
-
-interface ComponentSetComponent {
-  readonly defaultVariantId: string;
-}
-
-interface InstanceComponent {
-  readonly mainComponentId: string;
-  readonly activeVariantId: string;
-}
+};
 
 /** Closed pure-data counterpart of NodeComponents. No field owns live runtime state. */
 export interface NativeSceneNodeComponentsSnapshot {
@@ -86,8 +81,8 @@ export interface NativeSceneNodeComponentsSnapshot {
   readonly path?: NativeSceneReadonly<PathComponent>;
   readonly exportSettings?: NativeSceneReadonly<ExportSettingsComponent>;
   readonly component?: NativeSceneReadonly<ComponentComponent>;
-  readonly componentSet?: ComponentSetComponent;
-  readonly instance?: InstanceComponent;
+  readonly componentSet?: NativeSceneReadonly<ComponentSetComponent>;
+  readonly instance?: NativeSceneReadonly<InstanceComponent>;
   readonly componentPropertyDefs?: NativeSceneReadonly<ComponentPropertyDefsComponent>;
   readonly componentPropertyRefs?: NativeSceneReadonly<ComponentPropertyRefsComponent>;
   readonly componentProperties?: NativeSceneReadonly<ComponentPropertiesComponent>;
