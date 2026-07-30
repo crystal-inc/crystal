@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { ComponentProps } from 'react';
 import { describe, expect, it } from 'vitest';
 
 const PRODUCT_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -9,6 +10,15 @@ const source = (...parts: readonly string[]) =>
 const sourcePath = (...parts: readonly string[]) =>
   join(PRODUCT_ROOT, 'src', ...parts);
 const joined = (...parts: readonly string[]) => parts.join('');
+type SharedPanelToggleProps = ComponentProps<
+  typeof import('@/shared/app-shell/controls/PanelToggle').PanelToggle
+>;
+const PANEL_TOGGLE_ACCEPTS_CLASS_NAME: 'className' extends keyof SharedPanelToggleProps
+  ? true
+  : false = false;
+const PANEL_TOGGLE_ACCEPTS_STYLE: 'style' extends keyof SharedPanelToggleProps
+  ? true
+  : false = false;
 
 describe('right panel surface ownership', () => {
   it('composes one AppShell surface in both real right panels', () => {
@@ -79,12 +89,6 @@ describe('right panel surface ownership', () => {
   });
 
   it('keeps right-panel toggle visuals inside the shared control', () => {
-    const panelToggle = source(
-      'shared',
-      'app-shell',
-      'controls',
-      'PanelToggle.tsx',
-    );
     const editorLayout = source(
       'features',
       'editor',
@@ -98,12 +102,17 @@ describe('right panel surface ownership', () => {
       'shell',
       'WorkspaceAppShell.tsx',
     );
-    const panelToggleUsage = (featureSource: string) =>
-      featureSource.match(/<AppShell\.PanelToggle[\s\S]*?\/>/)?.[0] ?? '';
+    const panelToggleUsages = (featureSource: string) =>
+      [...featureSource.matchAll(/<AppShell\.PanelToggle[\s\S]*?\/>/g)].map(
+        ([usage]) => usage,
+      );
 
-    expect(panelToggle).toContain("'className' | 'style'");
+    expect(PANEL_TOGGLE_ACCEPTS_CLASS_NAME).toBe(false);
+    expect(PANEL_TOGGLE_ACCEPTS_STYLE).toBe(false);
     for (const featureSource of [editorLayout, dashboardShell]) {
-      const usage = panelToggleUsage(featureSource);
+      const usages = panelToggleUsages(featureSource);
+      expect(usages).toHaveLength(1);
+      const [usage] = usages;
       expect(usage).not.toContain('className=');
       expect(usage).not.toContain('style=');
     }
