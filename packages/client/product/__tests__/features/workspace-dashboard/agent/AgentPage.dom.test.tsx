@@ -84,10 +84,10 @@ describe('AgentPage', () => {
 
     const page = await screen.findByRole('region', { name: 'Agent' });
     const examplesLabel = within(page).getByText(
-      'Get started with some examples',
+      'Quick starts',
     );
     const examples = within(page).getByRole('group', {
-      name: 'Get started with some examples',
+      name: 'Quick starts',
     });
 
     expect(examplesLabel.id).toBe('agent-examples-label');

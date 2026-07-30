@@ -135,7 +135,7 @@ export function AgentPage() {
               id='agent-examples-label'
               className='mb-2 text-section-label font-normal text-foreground-muted'
             >
-              Get started with some examples
+              Quick starts
             </p>
             <div
               role='group'
