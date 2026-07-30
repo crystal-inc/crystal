@@ -132,6 +132,16 @@
   padding-top: 0;
 }
 
+.app-shell-menu-item {
+  font-size: var(--text-section-label);
+}
+
+.app-shell-menu-item > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
 @keyframes app-shell-panel-enter {
   from {
     width: var(--app-shell-panel-entry-width);

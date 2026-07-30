@@ -120,12 +120,11 @@ function SidebarAction({
     <button
       type='button'
       onClick={onClick}
-      className='flex h-[32px] items-center gap-2.5 rounded-[10px] px-2 text-left text-section-label font-normal text-foreground-secondary transition-[color,background-color] hover:bg-app-control-hover hover:text-foreground'
+      className='app-shell-menu-item flex h-[32px] items-center gap-2.5 rounded-[10px] px-2 text-left font-normal text-foreground-secondary transition-[color,background-color] hover:bg-app-control-hover hover:text-foreground'
     >
       <Icon
         aria-hidden='true'
         className='shrink-0'
-        size={16}
         strokeWidth={1.5}
       />
       <span className='truncate'>{label}</span>
