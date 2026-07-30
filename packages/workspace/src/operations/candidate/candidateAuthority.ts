@@ -1,0 +1,270 @@
+import type { CandidateOperationEnvelope } from "./candidateOperation";
+
+/**
+ * The executor's three closed authority modes (§16.1:2855-2866). Authority is
+ * DATA handed to the one executor, never a second interpreter — P4 adds
+ * `candidate-place` to this union and to `assertAuthority` below, and nothing
+ * else in the codebase gains a mode.
+ */
+export type CandidateAuthorityV1 =
+  | { readonly mode: "candidate-create" }
+  | {
+      readonly mode: "candidate-patch";
+      readonly parentSourceMapHash: string;
+      readonly mutableBaseNodeIds: readonly string[];
+      readonly protectedProjectNodeIds: readonly string[];
+      readonly preconditions: readonly NativePatchPreconditionV1[];
+    };
+
+/** §20.3:3344-3358. Checked against the hydrated frozen graph in `patchPreconditions.ts`. */
+export type NativePatchPreconditionV1 =
+  | {
+      readonly kind: "node-hash";
+      readonly nodeId: string;
+      readonly expectedHash: string;
+    }
+  | {
+      readonly kind: "parent";
+      readonly nodeId: string;
+      readonly expectedParentId: string;
+    }
+  | {
+      readonly kind: "source-map";
+      readonly sourceNodeId: string;
+      readonly expectedNativeNodeIds: readonly string[];
+    };
+
+export class CandidateAuthorityError extends Error {
+  readonly code = "authority-violation" as const;
+  readonly operationIndex: number | null;
+
+  constructor(operationIndex: number | null, message: string) {
+    super(message);
+    this.name = "CandidateAuthorityError";
+    this.operationIndex = operationIndex;
+  }
+}
+
+function requireString(value: unknown, label: string): string {
+  if (typeof value !== "string" || value.length === 0) {
+    throw new CandidateAuthorityError(
+      null,
+      `${label} must be a non-empty string`,
+    );
+  }
+  return value;
+}
+
+function requireStringArray(value: unknown, label: string): readonly string[] {
+  if (!Array.isArray(value)) {
+    throw new CandidateAuthorityError(null, `${label} must be an array`);
+  }
+  return Object.freeze(
+    value.map((entry, index) => requireString(entry, `${label}[${index}]`)),
+  );
+}
+
+function requireExactKeys(
+  value: Record<string, unknown>,
+  keys: readonly string[],
+  label: string,
+): void {
+  const actual = Object.keys(value).sort();
+  const expected = [...keys].sort();
+  if (
+    actual.length !== expected.length ||
+    actual.some((key, index) => key !== expected[index])
+  ) {
+    throw new CandidateAuthorityError(
+      null,
+      `${label} must have exactly the keys ${expected.join(", ")}`,
+    );
+  }
+}
+
+function parsePrecondition(
+  value: unknown,
+  label: string,
+): NativePatchPreconditionV1 {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new CandidateAuthorityError(null, `${label} must be an object`);
+  }
+  const record = value as Record<string, unknown>;
+  switch (record.kind) {
+    case "node-hash":
+      requireExactKeys(record, ["kind", "nodeId", "expectedHash"], label);
+      return Object.freeze({
+        kind: "node-hash" as const,
+        nodeId: requireString(record.nodeId, `${label}.nodeId`),
+        expectedHash: requireString(
+          record.expectedHash,
+          `${label}.expectedHash`,
+        ),
+      });
+    case "parent":
+      requireExactKeys(record, ["kind", "nodeId", "expectedParentId"], label);
+      return Object.freeze({
+        kind: "parent" as const,
+        nodeId: requireString(record.nodeId, `${label}.nodeId`),
+        expectedParentId: requireString(
+          record.expectedParentId,
+          `${label}.expectedParentId`,
+        ),
+      });
+    case "source-map":
+      requireExactKeys(
+        record,
+        ["kind", "sourceNodeId", "expectedNativeNodeIds"],
+        label,
+      );
+      return Object.freeze({
+        kind: "source-map" as const,
+        sourceNodeId: requireString(
+          record.sourceNodeId,
+          `${label}.sourceNodeId`,
+        ),
+        expectedNativeNodeIds: requireStringArray(
+          record.expectedNativeNodeIds,
+          `${label}.expectedNativeNodeIds`,
+        ),
+      });
+    default:
+      throw new CandidateAuthorityError(
+        null,
+        `${label}.kind is not a known precondition kind`,
+      );
+  }
+}
+
+/**
+ * Trust boundary for the authority object itself. Exact keys, no extras, deep
+ * frozen — the same posture `parseCandidateOperations` takes for the batch,
+ * because this input is equally untrusted.
+ */
+export function parseCandidateAuthority(input: unknown): CandidateAuthorityV1 {
+  if (input === undefined || input === null) {
+    return Object.freeze({ mode: "candidate-create" as const });
+  }
+  if (typeof input !== "object" || Array.isArray(input)) {
+    throw new CandidateAuthorityError(null, "Authority must be an object");
+  }
+  const record = input as Record<string, unknown>;
+  if (record.mode === "candidate-create") {
+    requireExactKeys(record, ["mode"], "authority");
+    return Object.freeze({ mode: "candidate-create" as const });
+  }
+  if (record.mode === "candidate-patch") {
+    requireExactKeys(
+      record,
+      [
+        "mode",
+        "parentSourceMapHash",
+        "mutableBaseNodeIds",
+        "protectedProjectNodeIds",
+        "preconditions",
+      ],
+      "authority",
+    );
+    if (!Array.isArray(record.preconditions)) {
+      throw new CandidateAuthorityError(
+        null,
+        "authority.preconditions must be an array",
+      );
+    }
+    return Object.freeze({
+      mode: "candidate-patch" as const,
+      parentSourceMapHash: requireString(
+        record.parentSourceMapHash,
+        "authority.parentSourceMapHash",
+      ),
+      mutableBaseNodeIds: requireStringArray(
+        record.mutableBaseNodeIds,
+        "authority.mutableBaseNodeIds",
+      ),
+      protectedProjectNodeIds: requireStringArray(
+        record.protectedProjectNodeIds,
+        "authority.protectedProjectNodeIds",
+      ),
+      preconditions: Object.freeze(
+        record.preconditions.map((entry, index) =>
+          parsePrecondition(entry, `authority.preconditions[${index}]`),
+        ),
+      ),
+    });
+  }
+  throw new CandidateAuthorityError(
+    null,
+    `Unknown authority mode "${String(record.mode)}"`,
+  );
+}
+
+/**
+ * Decide, from the cheap envelope pass alone, whether every id this batch
+ * touches is one the batch is ALLOWED to touch.
+ *
+ * `frozenNodeIds` is the id set of the frozen source snapshot — the backstop
+ * that makes the protected set trustworthy. A caller cannot widen its own
+ * authority by omitting an id from `protectedProjectNodeIds`, because anything
+ * in the frozen snapshot and not in `mutableBaseNodeIds` is protected anyway.
+ *
+ * Never early-returns. `assertCandidateReferenceOrder` uses `return` on an
+ * unusable id, which silently skips validation of every later entry; that is
+ * only safe there because body parsing rejects the batch regardless. Authority
+ * does not rely on a second gate.
+ */
+export function assertAuthority(
+  envelopes: readonly CandidateOperationEnvelope[],
+  authority: CandidateAuthorityV1,
+  frozenNodeIds: ReadonlySet<string>,
+): void {
+  const mutable = new Set<string>();
+  const protectedIds = new Set<string>(frozenNodeIds);
+
+  if (authority.mode === "candidate-patch") {
+    for (const id of authority.mutableBaseNodeIds) {
+      if (frozenNodeIds.has(id)) {
+        throw new CandidateAuthorityError(
+          null,
+          `Mutable base node "${id}" belongs to the frozen source project and can never be mutable`,
+        );
+      }
+      mutable.add(id);
+    }
+    for (const id of authority.protectedProjectNodeIds) protectedIds.add(id);
+  }
+
+  const declared = new Set<string>();
+
+  const requireTouchable = (
+    id: string | null,
+    index: number,
+    role: string,
+  ): void => {
+    if (id === null) return;
+    if (declared.has(id) || mutable.has(id)) return;
+    if (protectedIds.has(id)) {
+      throw new CandidateAuthorityError(
+        index,
+        `${role} "${id}" is a protected node and cannot be touched under ${authority.mode}`,
+      );
+    }
+    throw new CandidateAuthorityError(
+      index,
+      `${role} "${id}" was not created by this batch and is not authorized under ${authority.mode}`,
+    );
+  };
+
+  for (const envelope of envelopes) {
+    requireTouchable(envelope.targetNodeId, envelope.index, "Operation target");
+    requireTouchable(envelope.parentNodeId, envelope.index, "Operation parent");
+    if (envelope.declaresNodeId !== null) {
+      if (protectedIds.has(envelope.declaresNodeId)) {
+        throw new CandidateAuthorityError(
+          envelope.index,
+          `Declared node "${envelope.declaresNodeId}" collides with a protected node id`,
+        );
+      }
+      declared.add(envelope.declaresNodeId);
+    }
+  }
+}
