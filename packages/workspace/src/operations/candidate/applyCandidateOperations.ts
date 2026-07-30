@@ -4,6 +4,7 @@ import {
   applyParagraphAttrToYFragment,
   buildTextDocFragment,
   canAcceptChild,
+  canAcceptChildInGraph,
   canNodeTypeCarryComponent,
   textFragmentToPmJson,
   type BaseNode,
@@ -381,26 +382,56 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
   };
 
   /**
+   * The node an `insertNode` parents itself to. A parent DECLARED BY THIS BATCH
+   * is not in the graph yet, so it is read from `createdNodes`; a PRE-EXISTING
+   * parent (a `candidate-patch` mutable base node) is read from the graph.
+   *
+   * Reading the graph here grants the batch no reach of its own: `assertAuthority`
+   * has already refused every parent id this batch may not touch, so an id that
+   * gets this far is one the authority approved.
+   */
+  const resolveParentNode = (parentId: string, index: number): BaseNode => {
+    const created = createdNodes.get(parentId);
+    if (created) return created;
+    const existing = graph.getNode(parentId);
+    if (existing) return existing;
+    throw new CandidateSemanticError(
+      "invalid-reference",
+      index,
+      `Node parent "${parentId}" must be created earlier in the batch`,
+    );
+  };
+
+  /**
    * Every placement in the batch goes through the engine's single source of
    * truth for where a node may live. `SceneGraph.addNode` does NOT enforce it
    * (contrary to the engine README), so without this the candidate path would
    * commit structurally illegal documents — a child under a read-only
    * `instance`, a `section` under a `frame`, a root-only `slice` under a
    * container, a child under any leaf type.
+   *
+   * Two ancestor/descendant sources, because the parent comes from two places.
+   * A parent DECLARED BY THIS BATCH is not in the graph yet, so its relations
+   * are answerable only from the batch. A PRE-EXISTING parent has its real
+   * subtree in the graph, and answering from the batch would hand the relational
+   * validators an empty chain — silently passing an instance-cycle or
+   * componentSet-ownership check that should have failed.
    */
   const requireLegalPlacement = (
     parent: BaseNode,
     child: BaseNode,
     index: number,
   ): void => {
-    if (
-      !canAcceptChild(
-        parent,
-        child,
-        () => batchAncestors(parent.id),
-        batchDescendants,
-      )
-    ) {
+    const legal = createdNodes.has(parent.id)
+      ? canAcceptChild(
+          parent,
+          child,
+          () => batchAncestors(parent.id),
+          batchDescendants,
+        )
+      : canAcceptChildInGraph(graph, parent, child);
+
+    if (!legal) {
       throw new CandidateSemanticError(
         "incompatible-target",
         index,
@@ -414,20 +445,15 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
       case "insertNode": {
         const { id, parentId, type } = operation.node;
         rejectDuplicateNode(id, index, graph, createdNodes);
-        if (parentId !== null && !createdNodes.has(parentId)) {
-          throw new CandidateSemanticError(
-            "invalid-reference",
-            index,
-            `Node parent "${parentId}" must be created earlier in the batch`,
-          );
-        }
+        const parent =
+          parentId === null ? null : resolveParentNode(parentId, index);
         const node = buildCandidateNode(operation.node);
         for (const key of Object.keys(node.components)) {
           requireComponentSupport(type, key as keyof NodeComponents, index);
         }
-        if (parentId !== null) {
-          requireLegalPlacement(createdNodes.get(parentId)!, node, index);
-          getOrCreate(childIdsByParent, parentId, () => []).push(id);
+        if (parent !== null) {
+          requireLegalPlacement(parent, node, index);
+          getOrCreate(childIdsByParent, parent.id, () => []).push(id);
         }
         createdNodes.set(id, node);
         validateNodeResourceReferences(operation.node, resources, index);
