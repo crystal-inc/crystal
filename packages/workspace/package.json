@@ -17,6 +17,7 @@
     "lint": "eslint . --max-warnings 0"
   },
   "devDependencies": {
+    "@fast-check/vitest": "catalog:testing",
     "@repo/eslint-config": "workspace:*",
     "eslint": "catalog:eslint-9",
     "@repo/typescript-config": "workspace:*",
