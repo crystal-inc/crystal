@@ -14,11 +14,26 @@ import { AppShellRightTrackControls } from './components/RightTrackControls';
 import { AppShellRightPanelSurface } from './components/RightPanelSurface';
 import { PanelToggle } from './controls/PanelToggle';
 import { TitlebarControls } from './controls/TitlebarControls';
+import {
+  MenuButton,
+  MenuDisabled,
+  MenuLink,
+  MenuNestedButton,
+} from './menu/MenuItem';
+import { MenuSectionLabel } from './menu/MenuSectionLabel';
 
 const LeftPanel = Object.assign(AppShellLeftPanel, {
   Titlebar: LeftPanelTitlebar,
   CollapsedControls: CollapsedTitlebarControls,
 });
+
+const Menu = {
+  Link: MenuLink,
+  Button: MenuButton,
+  NestedButton: MenuNestedButton,
+  Disabled: MenuDisabled,
+  SectionLabel: MenuSectionLabel,
+} as const;
 
 export const AppShell = {
   Provider: AppShellProvider,
@@ -35,6 +50,7 @@ export const AppShell = {
     Controls: AppShellRightControls,
     TrackControls: AppShellRightTrackControls,
   },
+  Menu,
   PanelToggle,
   TitlebarControls,
 } as const;
