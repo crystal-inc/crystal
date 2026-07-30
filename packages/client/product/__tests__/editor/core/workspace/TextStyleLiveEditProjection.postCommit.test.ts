@@ -4,16 +4,16 @@ import { LocalScene } from '@repo/engine/scene';
 import type { WorkspaceDoc, WorkspaceMutationContext } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 
-const captureEditedTextCreationDefaults = vi.hoisted(() => vi.fn());
+const captureEditedTextCreationProperties = vi.hoisted(() => vi.fn());
 
-vi.mock('@/features/editor/core/text-creation-defaults/captureCurrentTextCreationDefaults', async (importOriginal) => {
+vi.mock('@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties', async (importOriginal) => {
   const original =
     await importOriginal<
-      typeof import('@/features/editor/core/text-creation-defaults/captureCurrentTextCreationDefaults')
+      typeof import('@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties')
     >();
   return {
     ...original,
-    captureEditedTextCreationDefaults,
+    captureEditedTextCreationProperties,
   };
 });
 
@@ -41,7 +41,7 @@ describe('TextStyleLiveEditSession post-commit capture', () => {
     });
     const page = doc.getPages()[0]!;
     const node = createNode('text', {
-      transform: { x: 0, y: 0, width: 200, height: 40 },
+      transform: { x: 0, y: 0, width: 200, height: 40 , rotation: 0 },
     });
     node.id = 'text';
     page.sceneGraph.addNode(node);
@@ -59,7 +59,7 @@ describe('TextStyleLiveEditSession post-commit capture', () => {
     });
 
     await expect(session.commit('Edit font size')).rejects.toThrow('commit failed after action body');
-    expect(captureEditedTextCreationDefaults).not.toHaveBeenCalled();
+    expect(captureEditedTextCreationProperties).not.toHaveBeenCalled();
     await doc.destroy();
   });
 });

@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  DEFAULT_TEXT_CREATION_DEFAULTS,
+  DEFAULT_TEXT_CREATION_PROPERTIES,
   createNode,
   textFragmentToPmJson,
-  type TextCreationDefaults,
+  type TextCreationProperties,
 } from '@repo/engine/nodes';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { ClipboardHandler } from '../../src/interactions/handlers/ClipboardHandler';
@@ -78,8 +78,8 @@ describe('ClipboardHandler reset boundary', () => {
     const graph = createStandaloneSceneGraph();
     const interactionTasks = new InteractionTaskScope();
     const selectedIds = new Set<string>();
-    const properties: TextCreationDefaults = {
-      ...DEFAULT_TEXT_CREATION_DEFAULTS,
+    const properties: TextCreationProperties = {
+      ...DEFAULT_TEXT_CREATION_PROPERTIES,
       fontFamily: 'Roboto',
       fontWeight: 700,
       fontSize: 30,
@@ -192,8 +192,8 @@ describe('ClipboardHandler reset boundary', () => {
     const graph = createStandaloneSceneGraph();
     const interactionTasks = new InteractionTaskScope();
     const selectedIds = new Set<string>();
-    const copiedProperties: TextCreationDefaults = {
-      ...DEFAULT_TEXT_CREATION_DEFAULTS,
+    const copiedProperties: TextCreationProperties = {
+      ...DEFAULT_TEXT_CREATION_PROPERTIES,
       fontFamily: 'Courier New',
       fontWeight: 600,
       fontSize: 22,
@@ -210,9 +210,10 @@ describe('ClipboardHandler reset boundary', () => {
         },
       },
       {
-        textCreationDefaults: copiedProperties,
-        textContent: 'Copied',
+        creationProperties: copiedProperties,
+        content: { textContent: 'Copied',
       },
+    },
     );
     graph.addNode(source);
     setInternalClipboard([source.id]);
@@ -236,7 +237,7 @@ describe('ClipboardHandler reset boundary', () => {
         getViewport: () => ({ x: 0, y: 0, scale: 1 }),
         getGraph: () => graph,
         getCreationProperties: createCreationPropertiesResolver({
-          text: () => DEFAULT_TEXT_CREATION_DEFAULTS,
+          text: () => DEFAULT_TEXT_CREATION_PROPERTIES,
         }),
         commit,
         select: (ids: readonly string[]) => {

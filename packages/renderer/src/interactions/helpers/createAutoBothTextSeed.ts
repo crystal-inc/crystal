@@ -1,14 +1,14 @@
 import {
   createNode,
   type BaseNode,
-  type TextCreationDefaults,
+  type TextCreationProperties,
 } from '@repo/engine/nodes';
 import { resolveLineHeight } from '../../shapes/text/measure';
 
 interface AutoBothTextSeedInput {
   readonly x: number;
   readonly y: number;
-  readonly creationProperties: TextCreationDefaults;
+  readonly creationProperties: TextCreationProperties;
   readonly textContent?: string;
 }
 
@@ -43,9 +43,10 @@ export function createAutoBothTextSeed({
       },
     },
     {
-      textCreationDefaults: creationProperties,
-      textContent,
+       creationProperties,
+      content: { textContent,
     },
+  },
   );
   const text = node.components.text;
   if (!text) {

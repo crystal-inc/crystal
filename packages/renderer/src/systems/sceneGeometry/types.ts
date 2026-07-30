@@ -1,5 +1,5 @@
-import type { BaseNode, TextCreationDefaults } from "@repo/engine/nodes";
-import type { NodeComponentOverride } from "../../core/PresenceProvider";
+import type { BaseNode, TextCreationProperties } from '@repo/engine/nodes';
+import type { NodeComponentOverride } from '../../core/PresenceProvider';
 
 export interface GeometryReadView {
   getNode(id: string): BaseNode | undefined;
@@ -21,14 +21,14 @@ export interface GeometryProjectionOptions {
    * The current stored typing style for the one locally edited text node.
    * A completely empty PM document has no run marks of its own.
    */
-  readonly activeTextCreationDefaults?: {
+  readonly activeTextCreationProperties?: {
     readonly nodeId: string;
-    readonly value: TextCreationDefaults;
+    readonly value: TextCreationProperties;
   };
 }
 
 export interface GeometryProjectionDiagnostic {
-  readonly kind: "non-convergence";
+  readonly kind: 'non-convergence';
   readonly passes: number;
   readonly stages: readonly string[];
   readonly affectedIds: readonly string[];
@@ -45,8 +45,8 @@ export interface GeometryStageContext {
   readonly read: GeometryReadView;
   readonly affectedIds: ReadonlySet<string>;
   readonly previousContainerSizes: ReadonlyMap<string, GeometrySize>;
-  readonly activeTextCreationDefaults:
-    | GeometryProjectionOptions["activeTextCreationDefaults"]
+  readonly activeTextCreationProperties:
+    | GeometryProjectionOptions['activeTextCreationProperties']
     | undefined;
 }
 

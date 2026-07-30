@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildTextDocFragment,
-  createNode,
   textFragmentToPmJson,
   textSchema,
   type BaseNode,
@@ -13,10 +12,11 @@ import {
   readTextNodeValues,
   reduceTextNodeValues,
   resolveTextParagraphAt,
-} from '@/features/editor/core/text-creation-defaults/textValueReader';
+} from '@/features/editor/core/text-creation-properties/textValueReader';
+import { createTestNode } from '@repo/engine/testing';
 
 function textNode(paragraphs: readonly TextDocParagraph[]): BaseNode {
-  const node = createNode('text');
+  const node = createTestNode('text');
   const text = node.components.text;
   if (!text) throw new Error('text component missing');
 
@@ -72,7 +72,7 @@ describe('textValueReader', () => {
     expect(resolveTextParagraphAt(doc, 9)?.attrs.textAlign).toBe('right');
   });
 
-  it('retains mark provenance for later sticky-default resolution', () => {
+  it('retains mark provenance for later sticky-property resolution', () => {
     const node = textNode([
       {
         runs: [

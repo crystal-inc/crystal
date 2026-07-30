@@ -17,7 +17,7 @@ async function setupStroke() {
   attachSceneGraph(page.sceneGraph);
 
   const rect = createNode('rect', {
-    transform: { x: 0, y: 0, width: 100, height: 100 },
+    transform: { x: 0, y: 0, width: 100, height: 100 , rotation: 0 },
     strokes: { strokes: [createDefaultStroke()] },
   });
   page.sceneGraph.addNode(rect);

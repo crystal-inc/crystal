@@ -10,7 +10,7 @@ import type { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import type { LocalScene } from '@repo/engine/scene';
 import type { LodFlags } from './lod';
 import type { InteractionTaskScope } from '../interactions/InteractionTaskScope';
-import type { TextCreationDefaults } from '@repo/engine/nodes';
+import type { TextCreationProperties } from '@repo/engine/nodes';
 
 export interface Disposable {
   destroy(): void;
@@ -37,7 +37,7 @@ export interface EnginePlugin extends Disposable {
 export interface TextEditingShim {
   enterEditing(
     nodeId: string,
-    initialTextCreationDefaults?: TextCreationDefaults,
+    initialTextCreationProperties?: TextCreationProperties,
     entrySelection?: TextEditingEntrySelection,
   ): void;
   exitEditing(): void;

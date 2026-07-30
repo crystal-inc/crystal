@@ -4,8 +4,8 @@
  * `getMultiSelectionSections`) and NOT for unrelated types.
  */
 import { describe, expect, it } from 'vitest';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { createNode } from '@repo/engine/nodes';
+import { createTestNode,
+  createStandaloneSceneGraph } from '@repo/engine/testing';
 import { ELEMENT_SECTIONS } from '@/features/editor/core/constants/elementSections';
 import { getMultiSelectionSections } from '@/features/editor/core/utils/getMultiSelectionSections';
 
@@ -25,8 +25,8 @@ describe('radialShape section registry', () => {
 
   it('a polygon+star multi-selection still shows the radialShape section', () => {
     const graph = createStandaloneSceneGraph();
-    const poly = createNode('polygon');
-    const st = createNode('star');
+    const poly = createTestNode('polygon');
+    const st = createTestNode('star');
     graph.addNode(poly);
     graph.addNode(st);
     const sections = getMultiSelectionSections(graph, [poly.id, st.id]);
@@ -35,8 +35,8 @@ describe('radialShape section registry', () => {
 
   it('a polygon+rect multi-selection hides the radialShape section', () => {
     const graph = createStandaloneSceneGraph();
-    const poly = createNode('polygon');
-    const rect = createNode('rect');
+    const poly = createTestNode('polygon');
+    const rect = createTestNode('rect');
     graph.addNode(poly);
     graph.addNode(rect);
     const sections = getMultiSelectionSections(graph, [poly.id, rect.id]);

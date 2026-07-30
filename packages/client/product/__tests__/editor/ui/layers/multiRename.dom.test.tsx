@@ -12,11 +12,12 @@ import React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createNode } from '@repo/engine/nodes';
 import { Layers } from '@/features/editor/ui/layers';
 import { renderWithDoc } from '../../../_test-utils';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { attachSceneGraph, useSceneStore } from '@/features/editor/core/stores/scene';
+
+import { createTestNode } from '@repo/engine/testing';
 
 function LayersHarness() {
   return (
@@ -60,9 +61,9 @@ describe('layers multi-rename', () => {
       setup: (d) => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'a', name: 'Old A' });
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'b', name: 'Old B' });
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'c', name: 'Old C' });
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'a', name: 'Old A' });
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'b', name: 'Old B' });
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'c', name: 'Old C' });
       },
     });
 
@@ -91,8 +92,8 @@ describe('layers multi-rename', () => {
       setup: (d) => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'a', name: 'A' });
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'b', name: 'B' });
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'a', name: 'A' });
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'b', name: 'B' });
       },
     });
 
@@ -116,8 +117,8 @@ describe('layers multi-rename', () => {
       setup: (d) => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'a', name: 'Original A' });
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'b', name: 'Original B' });
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'a', name: 'Original A' });
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'b', name: 'Original B' });
       },
     });
 
@@ -140,8 +141,8 @@ describe('layers multi-rename', () => {
       setup: (d) => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'a', name: 'A' });
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'b', name: 'B' });
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'a', name: 'A' });
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'b', name: 'B' });
         useSelectionStore.setState({ selectedIds: new Set(['b', 'a']) });
       },
     });

@@ -1,14 +1,14 @@
 import {
-  BASELINE_TEXT_DEFAULTS,
+  BASELINE_TEXT_PROPERTIES,
   TEXT_FIXTURE,
-  createTextAndExpectDefaults,
+  createTextAndExpectProperties,
   enterTextFixture,
   prepareIndependentTextCase,
-  prepareTextDefaultsProbeSurface,
+  prepareTextPropertiesProbeSurface,
   runTextCreationCase,
-} from './_textDefaultsTestKit.ts';
+} from './_textPropertiesTestKit.ts';
 
-describe('editor text creation defaults — fresh session', () => {
+describe('editor text creation properties — fresh session', () => {
   it('TXT-DEF-042 — a genuinely fresh application context uses the baseline', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
@@ -16,11 +16,11 @@ describe('editor text creation defaults — fresh session', () => {
       await harness.input.keyboard.press('Escape');
 
       await harness.app.session.startFresh();
-      await prepareTextDefaultsProbeSurface(harness, {
+      await prepareTextPropertiesProbeSurface(harness, {
         sessionStorage: 'preserve',
       });
 
-      await createTextAndExpectDefaults(harness, BASELINE_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, BASELINE_TEXT_PROPERTIES, {
         slot: 'primary',
         isolation: 'in-place',
       });

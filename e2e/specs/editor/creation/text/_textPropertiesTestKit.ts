@@ -9,7 +9,7 @@ import {
   waitUntilValue,
 } from '../../../../harness/core/wait.ts';
 import { createHarness, type Harness } from '../../../../harness/index.ts';
-import { TEXT_DEFAULTS_PROBE_SLOTS } from './_textDefaultsProbeSlots.ts';
+import { TEXT_PROPERTIES_PROBE_SLOTS } from './_textPropertiesProbeSlots.ts';
 
 type LineHeight =
   | Readonly<{ unit: 'auto' }>
@@ -20,7 +20,7 @@ type LetterSpacing = Readonly<{
   value: number;
 }>;
 
-export interface TextDefaultsExpectation {
+export interface TextPropertiesExpectation {
   readonly fontFamily: string;
   readonly fontWeight: number;
   readonly fontSize: number;
@@ -30,7 +30,7 @@ export interface TextDefaultsExpectation {
   readonly verticalAlignment: 'top' | 'middle' | 'bottom';
 }
 
-export const BASELINE_TEXT_DEFAULTS = {
+export const BASELINE_TEXT_PROPERTIES = {
   fontFamily: 'Inter',
   fontWeight: 400,
   fontSize: 16,
@@ -38,9 +38,9 @@ export const BASELINE_TEXT_DEFAULTS = {
   letterSpacing: { unit: 'percent', value: 0 },
   horizontalAlignment: 'left',
   verticalAlignment: 'top',
-} as const satisfies TextDefaultsExpectation;
+} as const satisfies TextPropertiesExpectation;
 
-export const BOLD_30_TEXT_DEFAULTS = {
+export const BOLD_30_TEXT_PROPERTIES = {
   fontFamily: 'Inter',
   fontWeight: 700,
   fontSize: 30,
@@ -48,7 +48,7 @@ export const BOLD_30_TEXT_DEFAULTS = {
   letterSpacing: { unit: 'percent', value: 5 },
   horizontalAlignment: 'right',
   verticalAlignment: 'bottom',
-} as const satisfies TextDefaultsExpectation;
+} as const satisfies TextPropertiesExpectation;
 
 export const TEXT_FIXTURE = {
   baseline: 'T-BASE16',
@@ -82,18 +82,20 @@ const TEXT_FIXTURE_ENTRY_POINTS = new Map<string, RelativePoint>([
 ]);
 
 function textFixtureEntryPoint(name: string): RelativePoint {
-  return TEXT_FIXTURE_ENTRY_POINTS.get(name) ?? DEFAULT_TEXT_FIXTURE_ENTRY_POINT;
+  return (
+    TEXT_FIXTURE_ENTRY_POINTS.get(name) ?? DEFAULT_TEXT_FIXTURE_ENTRY_POINT
+  );
 }
 
-export function withFontSize(fontSize: number): TextDefaultsExpectation {
-  return { ...BASELINE_TEXT_DEFAULTS, fontSize };
+export function withFontSize(fontSize: number): TextPropertiesExpectation {
+  return { ...BASELINE_TEXT_PROPERTIES, fontSize };
 }
 
-export const REGULAR_12_TEXT_DEFAULTS = withFontSize(12);
-export const SIZE_18_TEXT_DEFAULTS = withFontSize(18);
-export const SIZE_30_TEXT_DEFAULTS = withFontSize(30);
-export const SIZE_40_TEXT_DEFAULTS = withFontSize(40);
-export const SIZE_44_TEXT_DEFAULTS = withFontSize(44);
+export const REGULAR_12_TEXT_PROPERTIES = withFontSize(12);
+export const SIZE_18_TEXT_PROPERTIES = withFontSize(18);
+export const SIZE_30_TEXT_PROPERTIES = withFontSize(30);
+export const SIZE_40_TEXT_PROPERTIES = withFontSize(40);
+export const SIZE_44_TEXT_PROPERTIES = withFontSize(44);
 
 export const TEXT_PROBE = {
   click: { x: 220, y: 180 },
@@ -104,7 +106,7 @@ export const TEXT_PROBE = {
   emptyExit: { x: 20, y: 600 },
 } as const;
 
-export { TEXT_DEFAULTS_PROBE_SLOTS };
+export { TEXT_PROPERTIES_PROBE_SLOTS };
 
 export type TextProbeSlot = 'primary' | 'secondary' | 'tertiary';
 
@@ -120,14 +122,16 @@ function formattedUnit(value: LineHeight | LetterSpacing): string {
   return value.unit === 'percent' ? `${value.value}%` : String(value.value);
 }
 
-export function resolvedLineHeight(defaults: TextDefaultsExpectation): number {
-  if (defaults.lineHeight.unit === 'auto') {
-    return defaults.fontSize * 1.2;
+export function resolvedLineHeight(
+  properties: TextPropertiesExpectation,
+): number {
+  if (properties.lineHeight.unit === 'auto') {
+    return properties.fontSize * 1.2;
   }
-  if (defaults.lineHeight.unit === 'percent') {
-    return defaults.fontSize * (defaults.lineHeight.value / 100);
+  if (properties.lineHeight.unit === 'percent') {
+    return properties.fontSize * (properties.lineHeight.value / 100);
   }
-  return defaults.lineHeight.value;
+  return properties.lineHeight.value;
 }
 
 async function numericProperty(
@@ -178,9 +182,9 @@ export async function canvasScreenPoint(
   };
 }
 
-export async function expectTextDefaults(
+export async function expectTextProperties(
   harness: Harness,
-  expected: TextDefaultsExpectation,
+  expected: TextPropertiesExpectation,
 ): Promise<void> {
   const fontFamily = await harness.editor.property('Font family');
   const fontWeight = await harness.editor.property('Font weight');
@@ -215,15 +219,15 @@ export async function prepareBaselineTextSession(
 export async function prepareIndependentTextCase(
   harness: Harness,
 ): Promise<void> {
-  await harness.app.prepareScenario('text-defaults');
+  await harness.app.prepareScenario('text-properties');
   await harness.editor.setPanels('open');
 }
 
-export async function prepareTextDefaultsProbeSurface(
+export async function prepareTextPropertiesProbeSurface(
   harness: Harness,
   options: Readonly<{ sessionStorage: 'preserve' }>,
 ): Promise<void> {
-  await harness.app.prepareScenario('text-defaults', options);
+  await harness.app.prepareScenario('text-properties', options);
   await harness.editor.setPanels('open');
 }
 
@@ -239,24 +243,24 @@ export async function enterTextFixture(
   await harness.editor.waitForSelectedNames([name]);
 }
 
-export async function createTextAndExpectDefaults(
+export async function createTextAndExpectProperties(
   harness: Harness,
-  expected: TextDefaultsExpectation,
+  expected: TextPropertiesExpectation,
   options: TextProbeOptions,
 ): Promise<void> {
   if (options.isolation === 'preserve-reset') {
-    await prepareTextDefaultsProbeSurface(harness, {
+    await prepareTextPropertiesProbeSurface(harness, {
       sessionStorage: 'preserve',
     });
   }
   const click = await canvasScreenPoint(
     harness,
-    TEXT_DEFAULTS_PROBE_SLOTS[options.slot],
+    TEXT_PROPERTIES_PROBE_SLOTS[options.slot],
   );
   await harness.editor.selectTool('text');
   await harness.editor.clickCanvas(click);
   await harness.editor.text.waitForActive();
-  await expectTextDefaults(harness, expected);
+  await expectTextProperties(harness, expected);
 }
 
 export async function runTextCreationCase(
@@ -275,4 +279,4 @@ export async function runTextCreationCase(
 }
 
 // TODO(E2E): add resolver-performance coverage for extremely large text
-// documents after the ordinary text-defaults behavior is fully green.
+// documents after the ordinary text-properties behavior is fully green.

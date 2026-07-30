@@ -25,7 +25,8 @@ function markValue(doc: TextDocJson, markName: string): unknown {
           typeof candidate === 'object' &&
           (candidate as Record<string, unknown>).type === markName,
       ) as Record<string, unknown> | undefined;
-      if (mark) return (mark.attrs as Record<string, unknown> | undefined)?.value;
+      if (mark)
+        return (mark.attrs as Record<string, unknown> | undefined)?.value;
     }
     const content = record.content;
     if (Array.isArray(content)) pending.push(...content);
@@ -33,7 +34,11 @@ function markValue(doc: TextDocJson, markName: string): unknown {
   return undefined;
 }
 
-function textWithMark(doc: TextDocJson, markName: string, value: unknown): string {
+function textWithMark(
+  doc: TextDocJson,
+  markName: string,
+  value: unknown,
+): string {
   let result = '';
   const pending: unknown[] = [doc];
   while (pending.length > 0) {
@@ -44,7 +49,10 @@ function textWithMark(doc: TextDocJson, markName: string, value: unknown): strin
     const matches = marks.some((candidate) => {
       if (!candidate || typeof candidate !== 'object') return false;
       const mark = candidate as Record<string, unknown>;
-      return mark.type === markName && (mark.attrs as Record<string, unknown> | undefined)?.value === value;
+      return (
+        mark.type === markName &&
+        (mark.attrs as Record<string, unknown> | undefined)?.value === value
+      );
     });
     if (matches && typeof record.text === 'string') result += record.text;
     if (Array.isArray(record.content)) pending.push(...record.content);
@@ -58,7 +66,7 @@ async function setup(options: { withFontSizeSource?: boolean } = {}) {
   });
   const page = doc.getPages()[0]!;
   const node = createNode('text', {
-    transform: { x: 0, y: 0, width: 200, height: 40 },
+    transform: { x: 0, y: 0, width: 200, height: 40, rotation: 0 },
   });
   node.id = 'text';
   node.components.text!.doc = buildTextDocFragment([
@@ -105,10 +113,22 @@ describe('TextStyleLiveEditSession', () => {
       value: 24,
     });
 
-    expect(markValue(textFragmentToPmJson(localScene.getEffectiveNode('text')!.components.text!.doc), 'fontSize')).toBe(
-      24,
-    );
-    expect(markValue(textFragmentToPmJson(page.sceneGraph.getNode('text')!.components.text!.doc), 'fontSize')).toBe(16);
+    expect(
+      markValue(
+        textFragmentToPmJson(
+          localScene.getEffectiveNode('text')!.components.text!.doc,
+        ),
+        'fontSize',
+      ),
+    ).toBe(24);
+    expect(
+      markValue(
+        textFragmentToPmJson(
+          page.sceneGraph.getNode('text')!.components.text!.doc,
+        ),
+        'fontSize',
+      ),
+    ).toBe(16);
     expect(Y.encodeStateVector(doc.ydoc)).toEqual(before);
 
     session.cancel();
@@ -126,12 +146,18 @@ describe('TextStyleLiveEditSession', () => {
       markName: 'fontSize',
       value: 24,
     });
-    applyMarkToYFragment(page.sceneGraph.getNode('text')!.components.text!.doc, 'color', '#ff0000');
+    applyMarkToYFragment(
+      page.sceneGraph.getNode('text')!.components.text!.doc,
+      'color',
+      '#ff0000',
+    );
     doc.undo.stopCapturing();
 
     await session.commit('Edit font size');
 
-    const canonical = textFragmentToPmJson(page.sceneGraph.getNode('text')!.components.text!.doc);
+    const canonical = textFragmentToPmJson(
+      page.sceneGraph.getNode('text')!.components.text!.doc,
+    );
     expect(markValue(canonical, 'fontSize')).toBe(24);
     expect(markValue(canonical, 'color')).toBe('#ff0000');
     expect(doc.undo.undoStackLength).toBe(beforeUndo + 1);
@@ -150,22 +176,37 @@ describe('TextStyleLiveEditSession', () => {
       value: 24,
     });
     expect(
-      textWithMark(textFragmentToPmJson(localScene.getEffectiveNode('text')!.components.text!.doc), 'fontSize', 24),
+      textWithMark(
+        textFragmentToPmJson(
+          localScene.getEffectiveNode('text')!.components.text!.doc,
+        ),
+        'fontSize',
+        24,
+      ),
     ).toBe('ell');
 
-    const canonicalFragment = page.sceneGraph.getNode('text')!.components.text!.doc;
+    const canonicalFragment =
+      page.sceneGraph.getNode('text')!.components.text!.doc;
     const paragraph = canonicalFragment.get(0) as Y.XmlElement;
     const text = paragraph.get(0) as Y.XmlText;
     text.insert(0, 'X');
     doc.undo.stopCapturing();
 
     expect(
-      textWithMark(textFragmentToPmJson(localScene.getEffectiveNode('text')!.components.text!.doc), 'fontSize', 24),
+      textWithMark(
+        textFragmentToPmJson(
+          localScene.getEffectiveNode('text')!.components.text!.doc,
+        ),
+        'fontSize',
+        24,
+      ),
     ).toBe('ell');
 
     await session.commit('Edit font size');
 
-    const committed = textFragmentToPmJson(page.sceneGraph.getNode('text')!.components.text!.doc);
+    const committed = textFragmentToPmJson(
+      page.sceneGraph.getNode('text')!.components.text!.doc,
+    );
     expect(textWithMark(committed, 'fontSize', 24)).toBe('ell');
     expect(doc.undo.undoStackLength).toBe(beforeUndo + 1);
     await doc.destroy();
@@ -184,7 +225,9 @@ describe('TextStyleLiveEditSession', () => {
     page.sceneGraph.removeNode('text');
 
     expect(localScene.isEmpty()).toBe(true);
-    expect(() => session.commit('Edit font size')).toThrow('Text style live-edit target changed');
+    expect(() => session.commit('Edit font size')).toThrow(
+      'Text style live-edit target changed',
+    );
     expect(localScene.isEmpty()).toBe(true);
     await doc.destroy();
   });
@@ -208,12 +251,24 @@ describe('TextStyleLiveEditSession', () => {
       },
     });
 
-    expect(localScene.getEffectiveNode('text')!.components.valueSources!.sources['text:fontSize']).toBeUndefined();
-    expect(page.sceneGraph.getNode('text')!.components.valueSources?.sources['text:fontSize']).toBeDefined();
+    expect(
+      localScene.getEffectiveNode('text')!.components.valueSources!.sources[
+        'text:fontSize'
+      ],
+    ).toBeUndefined();
+    expect(
+      page.sceneGraph.getNode('text')!.components.valueSources?.sources[
+        'text:fontSize'
+      ],
+    ).toBeDefined();
 
     await session.commit('Edit font size');
 
-    expect(page.sceneGraph.getNode('text')!.components.valueSources?.sources['text:fontSize']).toBeUndefined();
+    expect(
+      page.sceneGraph.getNode('text')!.components.valueSources?.sources[
+        'text:fontSize'
+      ],
+    ).toBeUndefined();
     expect(doc.undo.undoStackLength).toBe(beforeUndo + 1);
     await doc.destroy();
   });

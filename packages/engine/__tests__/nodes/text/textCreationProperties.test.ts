@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_TEXT_CREATION_DEFAULTS,
-  TEXT_CREATION_DEFAULT_FIELD_CONFIG,
-  TEXT_CREATION_DEFAULT_FIELDS,
+  DEFAULT_TEXT_CREATION_PROPERTIES,
+  TEXT_CREATION_PROPERTY_FIELD_CONFIG,
+  TEXT_CREATION_PROPERTY_FIELDS,
   canonicalizeTextFontSize,
   canonicalizeTextFontWeight,
-} from '../../../src/nodes/text/textCreationDefaults';
+} from '../../../src/nodes/text/textCreationProperties';
 import { DEFAULT_TEXT_PRESET } from '../../../src/nodes/presets';
 
-describe('text creation defaults', () => {
+describe('text creation properties', () => {
   it('defines the exact unit-aware baseline', () => {
-    expect(DEFAULT_TEXT_CREATION_DEFAULTS).toEqual({
+    expect(DEFAULT_TEXT_CREATION_PROPERTIES).toEqual({
       fontFamily: 'Inter',
       fontWeight: 400,
       fontSize: 16,
@@ -22,7 +22,7 @@ describe('text creation defaults', () => {
   });
 
   it('keeps zero-percent letter spacing distinct from zero pixels', () => {
-    expect(DEFAULT_TEXT_CREATION_DEFAULTS.letterSpacing).not.toEqual({
+    expect(DEFAULT_TEXT_CREATION_PROPERTIES.letterSpacing).not.toEqual({
       unit: 'px',
       value: 0,
     });
@@ -30,21 +30,21 @@ describe('text creation defaults', () => {
 
   it('drives the overlapping fields of the default text preset', () => {
     expect(DEFAULT_TEXT_PRESET.runs).toMatchObject({
-      fontFamily: DEFAULT_TEXT_CREATION_DEFAULTS.fontFamily,
-      fontWeight: DEFAULT_TEXT_CREATION_DEFAULTS.fontWeight,
-      fontSize: DEFAULT_TEXT_CREATION_DEFAULTS.fontSize,
-      lineHeight: DEFAULT_TEXT_CREATION_DEFAULTS.lineHeight,
-      letterSpacing: DEFAULT_TEXT_CREATION_DEFAULTS.letterSpacing,
+      fontFamily: DEFAULT_TEXT_CREATION_PROPERTIES.fontFamily,
+      fontWeight: DEFAULT_TEXT_CREATION_PROPERTIES.fontWeight,
+      fontSize: DEFAULT_TEXT_CREATION_PROPERTIES.fontSize,
+      lineHeight: DEFAULT_TEXT_CREATION_PROPERTIES.lineHeight,
+      letterSpacing: DEFAULT_TEXT_CREATION_PROPERTIES.letterSpacing,
     });
     expect(DEFAULT_TEXT_PRESET.paragraph.textAlign).toBe(
-      DEFAULT_TEXT_CREATION_DEFAULTS.horizontalAlignment,
+      DEFAULT_TEXT_CREATION_PROPERTIES.horizontalAlignment,
     );
     expect(DEFAULT_TEXT_PRESET.container.verticalAlign).toBe(
-      DEFAULT_TEXT_CREATION_DEFAULTS.verticalAlignment,
+      DEFAULT_TEXT_CREATION_PROPERTIES.verticalAlignment,
     );
   });
 
-  it('defines exhaustive storage metadata for every creation-default field', () => {
+  it('defines exhaustive storage metadata for every creation-property field', () => {
     const expectedFields = [
       'fontFamily',
       'fontWeight',
@@ -55,14 +55,16 @@ describe('text creation defaults', () => {
       'verticalAlignment',
     ];
 
-    expect(Object.keys(TEXT_CREATION_DEFAULT_FIELD_CONFIG)).toEqual(
+    expect(Object.keys(TEXT_CREATION_PROPERTY_FIELD_CONFIG)).toEqual(
       expectedFields,
     );
-    expect(TEXT_CREATION_DEFAULT_FIELDS).toEqual(expectedFields);
-    expect(Object.keys(DEFAULT_TEXT_CREATION_DEFAULTS)).toEqual(expectedFields);
+    expect(TEXT_CREATION_PROPERTY_FIELDS).toEqual(expectedFields);
+    expect(Object.keys(DEFAULT_TEXT_CREATION_PROPERTIES)).toEqual(
+      expectedFields,
+    );
     expect(
       Object.fromEntries(
-        Object.entries(TEXT_CREATION_DEFAULT_FIELD_CONFIG).map(
+        Object.entries(TEXT_CREATION_PROPERTY_FIELD_CONFIG).map(
           ([key, definition]) => [key, definition.source],
         ),
       ),
@@ -78,40 +80,50 @@ describe('text creation defaults', () => {
   });
 
   it('parses every persisted field with canonical bounds and unit semantics', () => {
-    expect(TEXT_CREATION_DEFAULT_FIELD_CONFIG.fontFamily.parse('Inter')).toBe(
+    expect(TEXT_CREATION_PROPERTY_FIELD_CONFIG.fontFamily.parse('Inter')).toBe(
       'Inter',
     );
-    expect(TEXT_CREATION_DEFAULT_FIELD_CONFIG.fontWeight.parse('Bold')).toBe(
+    expect(TEXT_CREATION_PROPERTY_FIELD_CONFIG.fontWeight.parse('Bold')).toBe(
       700,
     );
-    expect(TEXT_CREATION_DEFAULT_FIELD_CONFIG.fontSize.parse(0)).toBe(1);
-    expect(TEXT_CREATION_DEFAULT_FIELD_CONFIG.fontSize.parse(200_000)).toBe(
+    expect(TEXT_CREATION_PROPERTY_FIELD_CONFIG.fontSize.parse(0)).toBe(1);
+    expect(TEXT_CREATION_PROPERTY_FIELD_CONFIG.fontSize.parse(200_000)).toBe(
       100_000,
     );
-    expect(TEXT_CREATION_DEFAULT_FIELD_CONFIG.lineHeight.parse({
-      unit: 'auto',
-    })).toEqual({ unit: 'auto' });
-    expect(TEXT_CREATION_DEFAULT_FIELD_CONFIG.lineHeight.parse({
-      unit: 'px',
-      value: 24,
-    })).toEqual({ unit: 'px', value: 24 });
-    expect(TEXT_CREATION_DEFAULT_FIELD_CONFIG.lineHeight.parse({
-      unit: 'percent',
-      value: 150,
-    })).toEqual({ unit: 'percent', value: 150 });
-    expect(TEXT_CREATION_DEFAULT_FIELD_CONFIG.letterSpacing.parse({
-      unit: 'px',
-      value: -2,
-    })).toEqual({ unit: 'px', value: -2 });
-    expect(TEXT_CREATION_DEFAULT_FIELD_CONFIG.letterSpacing.parse({
-      unit: 'percent',
-      value: 5,
-    })).toEqual({ unit: 'percent', value: 5 });
     expect(
-      TEXT_CREATION_DEFAULT_FIELD_CONFIG.horizontalAlignment.parse('center'),
+      TEXT_CREATION_PROPERTY_FIELD_CONFIG.lineHeight.parse({
+        unit: 'auto',
+      }),
+    ).toEqual({ unit: 'auto' });
+    expect(
+      TEXT_CREATION_PROPERTY_FIELD_CONFIG.lineHeight.parse({
+        unit: 'px',
+        value: 24,
+      }),
+    ).toEqual({ unit: 'px', value: 24 });
+    expect(
+      TEXT_CREATION_PROPERTY_FIELD_CONFIG.lineHeight.parse({
+        unit: 'percent',
+        value: 150,
+      }),
+    ).toEqual({ unit: 'percent', value: 150 });
+    expect(
+      TEXT_CREATION_PROPERTY_FIELD_CONFIG.letterSpacing.parse({
+        unit: 'px',
+        value: -2,
+      }),
+    ).toEqual({ unit: 'px', value: -2 });
+    expect(
+      TEXT_CREATION_PROPERTY_FIELD_CONFIG.letterSpacing.parse({
+        unit: 'percent',
+        value: 5,
+      }),
+    ).toEqual({ unit: 'percent', value: 5 });
+    expect(
+      TEXT_CREATION_PROPERTY_FIELD_CONFIG.horizontalAlignment.parse('center'),
     ).toBe('center');
     expect(
-      TEXT_CREATION_DEFAULT_FIELD_CONFIG.verticalAlignment.parse('bottom'),
+      TEXT_CREATION_PROPERTY_FIELD_CONFIG.verticalAlignment.parse('bottom'),
     ).toBe('bottom');
   });
 
@@ -131,19 +143,19 @@ describe('text creation defaults', () => {
     ['horizontalAlignment', 'justify'],
     ['verticalAlignment', 'baseline'],
   ] as const)('rejects invalid %s persisted values', (field, value) => {
-    const definition = TEXT_CREATION_DEFAULT_FIELD_CONFIG[field];
+    const definition = TEXT_CREATION_PROPERTY_FIELD_CONFIG[field];
     expect(definition.parse(value)).toBeNull();
   });
 
   it('compares semantic unit values structurally', () => {
     expect(
-      TEXT_CREATION_DEFAULT_FIELD_CONFIG.lineHeight.equals(
+      TEXT_CREATION_PROPERTY_FIELD_CONFIG.lineHeight.equals(
         { unit: 'percent', value: 150 },
         { unit: 'percent', value: 150 },
       ),
     ).toBe(true);
     expect(
-      TEXT_CREATION_DEFAULT_FIELD_CONFIG.lineHeight.equals(
+      TEXT_CREATION_PROPERTY_FIELD_CONFIG.lineHeight.equals(
         { unit: 'percent', value: 150 },
         { unit: 'px', value: 150 },
       ),

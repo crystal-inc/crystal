@@ -1,42 +1,45 @@
 import {
-  BASELINE_TEXT_DEFAULTS,
-  BOLD_30_TEXT_DEFAULTS,
+  BASELINE_TEXT_PROPERTIES,
+  BOLD_30_TEXT_PROPERTIES,
   TEXT_FIXTURE,
-  createTextAndExpectDefaults,
+  createTextAndExpectProperties,
   enterTextFixture,
   prepareBaselineTextSession,
   prepareIndependentTextCase,
-  prepareTextDefaultsProbeSurface,
+  prepareTextPropertiesProbeSurface,
   runTextCreationCase,
-} from './_textDefaultsTestKit.ts';
+} from './_textPropertiesTestKit.ts';
 import { createHarness, type Harness } from '../../../../harness/index.ts';
 
-const TEXT_DEFAULTS_STORAGE_KEY = 'editor:textCreationDefaults';
+const TEXT_PROPERTIES_STORAGE_KEY = 'editor:creationPropertyMemory:text';
 
 async function installStoredPayload(serialized: string): Promise<Harness> {
   const harness = createHarness();
   await harness.app.prepareScenario('empty');
-  await harness.app.session.storage.set(TEXT_DEFAULTS_STORAGE_KEY, serialized);
+  await harness.app.session.storage.set(
+    TEXT_PROPERTIES_STORAGE_KEY,
+    serialized,
+  );
   await harness.app.session.reloadCurrentSession();
-  await prepareTextDefaultsProbeSurface(harness, {
+  await prepareTextPropertiesProbeSurface(harness, {
     sessionStorage: 'preserve',
   });
   return harness;
 }
 
-describe('editor text creation defaults — session storage failures', () => {
+describe('editor text creation properties — session storage failures', () => {
   it('TXT-DEF-040 — unavailable reads fall back atomically to the baseline', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareBaselineTextSession(harness);
       await harness.app.session.reloadCurrentSession();
-      await prepareTextDefaultsProbeSurface(harness, {
+      await prepareTextPropertiesProbeSurface(harness, {
         sessionStorage: 'preserve',
       });
 
       await harness.app.session.storage.withFaults(
         { read: true, write: false },
         () =>
-          createTextAndExpectDefaults(harness, BASELINE_TEXT_DEFAULTS, {
+          createTextAndExpectProperties(harness, BASELINE_TEXT_PROPERTIES, {
             slot: 'primary',
             isolation: 'in-place',
           }),
@@ -53,22 +56,30 @@ describe('editor text creation defaults — session storage failures', () => {
         async () => {
           await enterTextFixture(harness, TEXT_FIXTURE.bold30);
           await harness.input.keyboard.press('Escape');
-          await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS, {
-            slot: 'primary',
-            isolation: 'in-place',
-          });
-          await createTextAndExpectDefaults(harness, BOLD_30_TEXT_DEFAULTS, {
-            slot: 'secondary',
-            isolation: 'in-place',
-          });
+          await createTextAndExpectProperties(
+            harness,
+            BOLD_30_TEXT_PROPERTIES,
+            {
+              slot: 'primary',
+              isolation: 'in-place',
+            },
+          );
+          await createTextAndExpectProperties(
+            harness,
+            BOLD_30_TEXT_PROPERTIES,
+            {
+              slot: 'secondary',
+              isolation: 'in-place',
+            },
+          );
         },
       );
 
       await harness.app.session.reloadCurrentSession();
-      await prepareTextDefaultsProbeSurface(harness, {
+      await prepareTextPropertiesProbeSurface(harness, {
         sessionStorage: 'preserve',
       });
-      await createTextAndExpectDefaults(harness, BASELINE_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, BASELINE_TEXT_PROPERTIES, {
         slot: 'tertiary',
         isolation: 'in-place',
       });
@@ -91,7 +102,7 @@ describe('editor text creation defaults — session storage failures', () => {
       name: 'an unknown version',
       serialized: JSON.stringify({
         version: 2,
-        value: BOLD_30_TEXT_DEFAULTS,
+        value: BOLD_30_TEXT_PROPERTIES,
       }),
     },
     {
@@ -99,7 +110,7 @@ describe('editor text creation defaults — session storage failures', () => {
       serialized: JSON.stringify({
         version: 1,
         value: {
-          ...BOLD_30_TEXT_DEFAULTS,
+          ...BOLD_30_TEXT_PROPERTIES,
           fontSize: 100_001,
         },
       }),
@@ -108,7 +119,7 @@ describe('editor text creation defaults — session storage failures', () => {
     it(`TXT-DEF-040 — ${invalidPayload.name} falls back as one invalid payload`, async () => {
       const harness = await installStoredPayload(invalidPayload.serialized);
       try {
-        await createTextAndExpectDefaults(harness, BASELINE_TEXT_DEFAULTS, {
+        await createTextAndExpectProperties(harness, BASELINE_TEXT_PROPERTIES, {
           slot: 'primary',
           isolation: 'in-place',
         });

@@ -3,7 +3,7 @@ import * as Y from 'yjs';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import { createInitialTextDoc } from '../../../src/nodes/text/createInitialTextDoc';
 import { TEXT_PRESETS } from '../../../src/nodes/presets';
-import { DEFAULT_TEXT_CREATION_DEFAULTS } from '../../../src/nodes/text/textCreationDefaults';
+import { DEFAULT_TEXT_CREATION_PROPERTIES } from '../../../src/nodes/text/textCreationProperties';
 
 describe('createInitialTextDoc', () => {
   it('returns a Y.XmlFragment seeded with one paragraph carrying preset attrs', () => {
@@ -21,13 +21,13 @@ describe('createInitialTextDoc', () => {
     expect(json.content[0].attrs.paragraphSpacing).toBe(preset.paragraph.paragraphSpacing);
   });
 
-  it('overrides only the sticky paragraph value from explicit creation defaults', () => {
+  it('overrides only the sticky paragraph value from explicit creation properties', () => {
     const ydoc = new Y.Doc();
     const fragment = ydoc.get('text-doc', Y.XmlFragment);
     const preset = TEXT_PRESETS[0]!;
 
     createInitialTextDoc(preset, fragment, {
-      ...DEFAULT_TEXT_CREATION_DEFAULTS,
+      ...DEFAULT_TEXT_CREATION_PROPERTIES,
       horizontalAlignment: 'center',
     });
 

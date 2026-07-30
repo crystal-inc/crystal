@@ -1,15 +1,15 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import {
   createNode,
-  DEFAULT_TEXT_CREATION_DEFAULTS,
+  DEFAULT_TEXT_CREATION_PROPERTIES,
   textSchema,
-  type TextCreationDefaults,
+  type TextCreationProperties,
 } from '@repo/engine/nodes';
-import { prosemirrorJSONToYXmlFragment } from "y-prosemirror";
-import { SceneGeometrySystem } from "../../src/systems/SceneGeometryProjection";
-import { layoutTextDoc } from "../../src/shapes/text/layout";
-import type { CanvasStateProvider } from "../../src/types";
+import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
+import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
+import { layoutTextDoc } from '../../src/shapes/text/layout';
+import type { CanvasStateProvider } from '../../src/types';
 
 /**
  * Build a PM JSON doc with a single paragraph containing the given text.
@@ -26,14 +26,16 @@ function makeParagraphJSON(text: string) {
 
 function makeTrackedParagraphJSON(text: string) {
   const tracking = textSchema.marks.letterSpacing.create({
-    value: { unit: "percent", value: 5 },
+    value: { unit: 'percent', value: 5 },
     variableRef: null,
   });
-  return textSchema.nodes.doc!.create(null, [
-    textSchema.nodes.paragraph!.create(null, [
-      textSchema.text(text, [tracking]),
-    ]),
-  ]).toJSON();
+  return textSchema.nodes
+    .doc!.create(null, [
+      textSchema.nodes.paragraph!.create(null, [
+        textSchema.text(text, [tracking]),
+      ]),
+    ])
+    .toJSON();
 }
 
 /**
@@ -73,8 +75,8 @@ function writeContent(
   json: object,
 ) {
   const node = graph.getNode(nodeId);
-  if (!node || !("text" in node.components) || !node.components.text) {
-    throw new Error("Not a text node: " + nodeId);
+  if (!node || !('text' in node.components) || !node.components.text) {
+    throw new Error('Not a text node: ' + nodeId);
   }
   const frag = node.components.text.doc;
   while (frag.length > 0) frag.delete(0);
@@ -87,9 +89,9 @@ function writeContent(
 function setAutoResize(
   graph: ReturnType<typeof createStandaloneSceneGraph>,
   nodeId: string,
-  mode: "fixed" | "auto-height" | "auto-width" | "auto-both",
+  mode: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both',
 ) {
-  graph.updateComponent(nodeId, "text", { autoResize: mode });
+  graph.updateComponent(nodeId, 'text', { autoResize: mode });
 }
 
 /**
@@ -102,7 +104,7 @@ function makeContext(
   graph: ReturnType<typeof createStandaloneSceneGraph>,
   editing: {
     readonly nodeId: string;
-    readonly defaults: TextCreationDefaults;
+    readonly defaults: TextCreationProperties;
   } | null = null,
 ) {
   const commitEphemeralMock = vi.fn((fn: () => void) => fn());
@@ -120,7 +122,10 @@ function makeContext(
       selectionStart: null,
       selectionEnd: null,
     }),
-    getCreationProperties: ((type) => type === 'text' ? editing?.defaults ?? DEFAULT_TEXT_CREATION_DEFAULTS : null) as CanvasStateProvider['getCreationProperties'],
+    getCreationProperties: ((type) =>
+      type === 'text'
+        ? (editing?.defaults ?? DEFAULT_TEXT_CREATION_PROPERTIES)
+        : null) as CanvasStateProvider['getCreationProperties'],
   };
 
   return { state, commitEphemeralMock, commitMock };
@@ -130,18 +135,18 @@ function makeContext(
 // Tests
 // ---------------------------------------------------------------------------
 
-describe("SceneGeometrySystem", () => {
-  describe("auto-both — width and height grow with content", () => {
-    it("writes measured width and height when content grows beyond initial transform", () => {
+describe('SceneGeometrySystem', () => {
+  describe('auto-both — width and height grow with content', () => {
+    it('writes measured width and height when content grows beyond initial transform', () => {
       const g = createStandaloneSceneGraph();
       // Default createNode('text') gives autoResize: 'auto-both'
-      const node = createNode("text", {
+      const node = createNode('text', {
         transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
       });
       g.addNode(node);
       // Default is already 'auto-both'; ensure it (in case preset changes)
-      setAutoResize(g, node.id, "auto-both");
-      writeContent(g, node.id, makeParagraphJSON("Hello"));
+      setAutoResize(g, node.id, 'auto-both');
+      writeContent(g, node.id, makeParagraphJSON('Hello'));
 
       const { state } = makeContext(g);
       const system = new SceneGeometrySystem();
@@ -156,14 +161,14 @@ describe("SceneGeometrySystem", () => {
       expect(after.components.transform.height).toBeGreaterThanOrEqual(19);
     });
 
-    it("uses commitEphemeral — no undo entry created (commit never called)", () => {
+    it('uses commitEphemeral — no undo entry created (commit never called)', () => {
       const g = createStandaloneSceneGraph();
-      const node = createNode("text", {
+      const node = createNode('text', {
         transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
       });
       g.addNode(node);
-      setAutoResize(g, node.id, "auto-both");
-      writeContent(g, node.id, makeParagraphJSON("Hello world"));
+      setAutoResize(g, node.id, 'auto-both');
+      writeContent(g, node.id, makeParagraphJSON('Hello world'));
 
       const { state, commitEphemeralMock, commitMock } = makeContext(g);
       const system = new SceneGeometrySystem();
@@ -174,14 +179,14 @@ describe("SceneGeometrySystem", () => {
       expect(commitMock.mock.calls.length).toBe(0);
     });
 
-    it("ceils fractional intrinsic width so auto-both never undersizes the box", () => {
+    it('ceils fractional intrinsic width so auto-both never undersizes the box', () => {
       const g = createStandaloneSceneGraph();
-      const node = createNode("text", {
+      const node = createNode('text', {
         transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
       });
       g.addNode(node);
-      setAutoResize(g, node.id, "auto-both");
-      writeContent(g, node.id, makeTrackedParagraphJSON("ABC"));
+      setAutoResize(g, node.id, 'auto-both');
+      writeContent(g, node.id, makeTrackedParagraphJSON('ABC'));
 
       const before = g.getNode(node.id)!;
       const text = before.components.text!;
@@ -206,20 +211,20 @@ describe("SceneGeometrySystem", () => {
     });
   });
 
-  describe("auto-height — only height written back", () => {
-    it("leaves width unchanged and grows height when content wraps", () => {
+  describe('auto-height — only height written back', () => {
+    it('leaves width unchanged and grows height when content wraps', () => {
       const g = createStandaloneSceneGraph();
       const userWidth = 80;
-      const node = createNode("text", {
+      const node = createNode('text', {
         transform: { x: 0, y: 0, width: userWidth, height: 1, rotation: 0 },
       });
       g.addNode(node);
-      setAutoResize(g, node.id, "auto-height");
+      setAutoResize(g, node.id, 'auto-height');
       // Long text that wraps at 80px
       writeContent(
         g,
         node.id,
-        makeParagraphJSON("The quick brown fox jumps over the lazy dog"),
+        makeParagraphJSON('The quick brown fox jumps over the lazy dog'),
       );
 
       const { state } = makeContext(g);
@@ -235,15 +240,15 @@ describe("SceneGeometrySystem", () => {
     });
   });
 
-  describe("auto-width — single-line label", () => {
-    it("grows width but height stays at single-line height", () => {
+  describe('auto-width — single-line label', () => {
+    it('grows width but height stays at single-line height', () => {
       const g = createStandaloneSceneGraph();
-      const node = createNode("text", {
+      const node = createNode('text', {
         transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
       });
       g.addNode(node);
-      setAutoResize(g, node.id, "auto-width");
-      writeContent(g, node.id, makeParagraphJSON("Hello world"));
+      setAutoResize(g, node.id, 'auto-width');
+      writeContent(g, node.id, makeParagraphJSON('Hello world'));
 
       const { state } = makeContext(g);
       const system = new SceneGeometrySystem();
@@ -257,17 +262,17 @@ describe("SceneGeometrySystem", () => {
       expect(after.components.transform.height).toBe(20);
     });
 
-    it("height stays at one line even with multi-paragraph content (auto-width clips to first line)", () => {
+    it('height stays at one line even with multi-paragraph content (auto-width clips to first line)', () => {
       const g = createStandaloneSceneGraph();
-      const node = createNode("text", {
+      const node = createNode('text', {
         transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
       });
       g.addNode(node);
-      setAutoResize(g, node.id, "auto-width");
+      setAutoResize(g, node.id, 'auto-width');
       writeContent(
         g,
         node.id,
-        makeMultiParagraphJSON(["Line one", "Line two", "Line three"]),
+        makeMultiParagraphJSON(['Line one', 'Line two', 'Line three']),
       );
 
       const { state } = makeContext(g);
@@ -279,14 +284,14 @@ describe("SceneGeometrySystem", () => {
       expect(after.components.transform.height).toBe(20);
     });
 
-    it("ceils fractional intrinsic width so auto-width never clips the last glyph", () => {
+    it('ceils fractional intrinsic width so auto-width never clips the last glyph', () => {
       const g = createStandaloneSceneGraph();
-      const node = createNode("text", {
+      const node = createNode('text', {
         transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
       });
       g.addNode(node);
-      setAutoResize(g, node.id, "auto-width");
-      writeContent(g, node.id, makeTrackedParagraphJSON("ABC"));
+      setAutoResize(g, node.id, 'auto-width');
+      writeContent(g, node.id, makeTrackedParagraphJSON('ABC'));
 
       const before = g.getNode(node.id)!;
       const text = before.components.text!;
@@ -311,15 +316,15 @@ describe("SceneGeometrySystem", () => {
     });
   });
 
-  describe("fixed mode — system skips the node", () => {
-    it("does not change transform for nodes with autoResize=fixed", () => {
+  describe('fixed mode — system skips the node', () => {
+    it('does not change transform for nodes with autoResize=fixed', () => {
       const g = createStandaloneSceneGraph();
-      const node = createNode("text", {
+      const node = createNode('text', {
         transform: { x: 0, y: 0, width: 200, height: 50, rotation: 0 },
       });
       g.addNode(node);
-      setAutoResize(g, node.id, "fixed");
-      writeContent(g, node.id, makeParagraphJSON("Some text"));
+      setAutoResize(g, node.id, 'fixed');
+      writeContent(g, node.id, makeParagraphJSON('Some text'));
 
       const { state, commitEphemeralMock } = makeContext(g);
       const system = new SceneGeometrySystem();
@@ -333,14 +338,14 @@ describe("SceneGeometrySystem", () => {
     });
   });
 
-  describe("empty doc — natural lineHeight without min-size floor", () => {
-    it("auto-both: empty paragraph lands at width=0 and height=lineHeight", () => {
+  describe('empty doc — natural lineHeight without min-size floor', () => {
+    it('auto-both: empty paragraph lands at width=0 and height=lineHeight', () => {
       const g = createStandaloneSceneGraph();
-      const node = createNode("text", {
+      const node = createNode('text', {
         transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
       });
       g.addNode(node);
-      setAutoResize(g, node.id, "auto-both");
+      setAutoResize(g, node.id, 'auto-both');
       writeContent(g, node.id, makeEmptyParagraphJSON());
 
       const { state } = makeContext(g);
@@ -355,13 +360,13 @@ describe("SceneGeometrySystem", () => {
       expect(after.components.transform.height).toBe(20);
     });
 
-    it("auto-height: empty paragraph height is one line height", () => {
+    it('auto-height: empty paragraph height is one line height', () => {
       const g = createStandaloneSceneGraph();
-      const node = createNode("text", {
+      const node = createNode('text', {
         transform: { x: 0, y: 0, width: 100, height: 0, rotation: 0 },
       });
       g.addNode(node);
-      setAutoResize(g, node.id, "auto-height");
+      setAutoResize(g, node.id, 'auto-height');
       writeContent(g, node.id, makeEmptyParagraphJSON());
 
       const { state } = makeContext(g);
@@ -375,21 +380,21 @@ describe("SceneGeometrySystem", () => {
       expect(after.components.transform.height).toBe(20);
     });
 
-    it("uses the active stored typing style for a completely empty text", () => {
+    it('uses the active stored typing style for a completely empty text', () => {
       const g = createStandaloneSceneGraph();
-      const node = createNode("text", {
+      const node = createNode('text', {
         transform: { x: 0, y: 0, width: 0, height: 1, rotation: 0 },
       });
       g.addNode(node);
-      setAutoResize(g, node.id, "auto-both");
+      setAutoResize(g, node.id, 'auto-both');
       writeContent(g, node.id, makeEmptyParagraphJSON());
 
       const { state } = makeContext(g, {
         nodeId: node.id,
         defaults: {
-          ...DEFAULT_TEXT_CREATION_DEFAULTS,
+          ...DEFAULT_TEXT_CREATION_PROPERTIES,
           fontSize: 30,
-          lineHeight: { unit: "px", value: 24 },
+          lineHeight: { unit: 'px', value: 24 },
         },
       });
       const system = new SceneGeometrySystem();
@@ -400,18 +405,18 @@ describe("SceneGeometrySystem", () => {
     });
   });
 
-  describe("multi-line growth", () => {
-    it("auto-both: height grows with number of paragraphs", () => {
+  describe('multi-line growth', () => {
+    it('auto-both: height grows with number of paragraphs', () => {
       const g = createStandaloneSceneGraph();
-      const node = createNode("text", {
+      const node = createNode('text', {
         transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
       });
       g.addNode(node);
-      setAutoResize(g, node.id, "auto-both");
+      setAutoResize(g, node.id, 'auto-both');
       writeContent(
         g,
         node.id,
-        makeMultiParagraphJSON(["Line A", "Line B", "Line C"]),
+        makeMultiParagraphJSON(['Line A', 'Line B', 'Line C']),
       );
 
       const { state } = makeContext(g);
@@ -424,18 +429,18 @@ describe("SceneGeometrySystem", () => {
       expect(after.components.transform.height).toBe(58);
     });
 
-    it("auto-height: height grows with wrapped lines at narrow box width", () => {
+    it('auto-height: height grows with wrapped lines at narrow box width', () => {
       const g = createStandaloneSceneGraph();
-      const node = createNode("text", {
+      const node = createNode('text', {
         transform: { x: 0, y: 0, width: 60, height: 1, rotation: 0 },
       });
       g.addNode(node);
-      setAutoResize(g, node.id, "auto-height");
+      setAutoResize(g, node.id, 'auto-height');
       writeContent(
         g,
         node.id,
         makeParagraphJSON(
-          "The quick brown fox jumps over the lazy dog and more text here",
+          'The quick brown fox jumps over the lazy dog and more text here',
         ),
       );
 
@@ -450,15 +455,15 @@ describe("SceneGeometrySystem", () => {
     });
   });
 
-  describe("idempotency and gating", () => {
-    it("does not call commitEphemeral again on second update after transform is settled", () => {
+  describe('idempotency and gating', () => {
+    it('does not call commitEphemeral again on second update after transform is settled', () => {
       const g = createStandaloneSceneGraph();
-      const node = createNode("text", {
+      const node = createNode('text', {
         transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
       });
       g.addNode(node);
-      setAutoResize(g, node.id, "auto-both");
-      writeContent(g, node.id, makeParagraphJSON("Hello"));
+      setAutoResize(g, node.id, 'auto-both');
+      writeContent(g, node.id, makeParagraphJSON('Hello'));
 
       const { state, commitEphemeralMock } = makeContext(g);
       const system = new SceneGeometrySystem();
@@ -475,9 +480,9 @@ describe("SceneGeometrySystem", () => {
       expect(commitEphemeralMock.mock.calls.length).toBe(firstCount);
     });
 
-    it("does not touch non-text nodes", () => {
+    it('does not touch non-text nodes', () => {
       const g = createStandaloneSceneGraph();
-      const rect = createNode("rect", {
+      const rect = createNode('rect', {
         transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       });
       g.addNode(rect);

@@ -12,6 +12,8 @@ import type { LayoutConfig } from '@repo/engine/layout';
 import { LocalScene } from '@repo/engine/scene';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 
+import { createTestNode } from '@repo/engine/testing';
+
 const baseLayout: LayoutConfig = {
   mode: 'horizontal',
   gap: 8,
@@ -47,7 +49,7 @@ describe('useAutoLayout', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('frame', { children: { clipContent: true, layout: baseLayout } }),
+      ...createTestNode('frame', { children: { clipContent: true, layout: baseLayout } }),
       id: 'a',
     });
 
@@ -60,11 +62,11 @@ describe('useAutoLayout', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('frame', { children: { clipContent: true, layout: baseLayout } }),
+      ...createTestNode('frame', { children: { clipContent: true, layout: baseLayout } }),
       id: 'a',
     });
     page.sceneGraph.addNode({
-      ...createNode('frame', { children: { clipContent: true, layout: baseLayout } }),
+      ...createTestNode('frame', { children: { clipContent: true, layout: baseLayout } }),
       id: 'b',
     });
 
@@ -94,12 +96,12 @@ describe('useAutoLayout', () => {
     const { doc, wrapper } = await setup();
     const graph = doc.getPages()[0].sceneGraph;
     const frame = createNode('frame', {
-      transform: { x: 0, y: 0, width: 100, height: 40 },
+      transform: { x: 0, y: 0, width: 100, height: 40 , rotation: 0 },
       children: { layout: { ...baseLayout, paddingTop: 0, paddingRight: 0, paddingBottom: 0, paddingLeft: 0 } },
     });
     graph.addNode(frame);
-    const first = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } });
-    const second = createNode('rect', { transform: { x: 18, y: 0, width: 10, height: 10 } });
+    const first = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 , rotation: 0 } });
+    const second = createNode('rect', { transform: { x: 18, y: 0, width: 10, height: 10 , rotation: 0 } });
     graph.addNode(first, frame.id);
     graph.addNode(second, frame.id);
     const localScene = new LocalScene(graph);
@@ -132,7 +134,7 @@ describe('useAutoLayout', () => {
   it('cancels source and reflow previews when the canvas page projection changes', async () => {
     const { doc, wrapper } = await setup();
     const graph = doc.getPages()[0].sceneGraph;
-    const frame = createNode('frame', { children: { layout: baseLayout } });
+    const frame = createTestNode('frame', { children: { layout: baseLayout } });
     graph.addNode(frame);
     const localScene = new LocalScene(graph);
     setCurrentLocalScene(localScene);
@@ -152,12 +154,12 @@ describe('useAutoLayout', () => {
   it('commits source detach, gap, and reflow as one undo item', async () => {
     const { doc, wrapper } = await setup();
     const graph = doc.getPages()[0].sceneGraph;
-    const frame = createNode('frame', {
+    const frame = createTestNode('frame', {
       children: { layout: baseLayout },
       valueSources: { sources: { 'layout:gap': { source: '{spacing.gap}' } } },
     });
     graph.addNode(frame);
-    const child = createNode('rect', { transform: { x: 8, y: 8, width: 10, height: 10 } });
+    const child = createNode('rect', { transform: { x: 8, y: 8, width: 10, height: 10 , rotation: 0 } });
     graph.addNode(child, frame.id);
     setCurrentLocalScene(new LocalScene(graph));
     doc.undo.stopCapturing();

@@ -1,9 +1,9 @@
-interface TextDefaultsProbePoint {
+interface TextPropertiesProbePoint {
   readonly x: number;
   readonly y: number;
 }
 
-export type TextDefaultsProbeSlot =
+export type TextPropertiesProbeSlot =
   | 'primary'
   | 'secondary'
   | 'tertiary'
@@ -11,7 +11,7 @@ export type TextDefaultsProbeSlot =
   | 'geometryDragFrom'
   | 'geometryDragTo';
 
-export const TEXT_DEFAULTS_PROBE_SLOTS = {
+export const TEXT_PROPERTIES_PROBE_SLOTS = {
   primary: { x: 80, y: 540 },
   secondary: { x: 240, y: 540 },
   tertiary: { x: 400, y: 540 },
@@ -19,5 +19,5 @@ export const TEXT_DEFAULTS_PROBE_SLOTS = {
   geometryDragFrom: { x: 60, y: 540 },
   geometryDragTo: { x: 220, y: 590 },
 } as const satisfies Readonly<
-  Record<TextDefaultsProbeSlot, TextDefaultsProbePoint>
+  Record<TextPropertiesProbeSlot, TextPropertiesProbePoint>
 >;

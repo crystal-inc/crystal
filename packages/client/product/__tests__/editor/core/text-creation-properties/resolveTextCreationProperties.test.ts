@@ -1,20 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { EditorState, TextSelection } from 'prosemirror-state';
 import {
-  DEFAULT_TEXT_CREATION_DEFAULTS,
+  DEFAULT_TEXT_CREATION_PROPERTIES,
   buildTextDocFragment,
-  createNode,
   textFragmentToPmJson,
   textSchema,
   type BaseNode,
-  type TextCreationDefaults,
+  type TextCreationProperties,
   type TextDocParagraph,
 } from '@repo/engine/nodes';
+import { createTestNode } from '@repo/engine/testing';
 import {
-  resolveTextCreationDefaults,
-  type ResolveTextCreationDefaultsInput,
-  type TextCreationDefaultsResolution,
-} from '@/features/editor/core/text-creation-defaults/resolveTextCreationDefaults';
+  resolveTextCreationProperties,
+  type ResolveTextCreationPropertiesInput,
+  type TextCreationPropertiesResolution,
+} from '@/features/editor/core/text-creation-properties/resolveTextCreationProperties';
 
 interface TextNodeOptions {
   readonly verticalAlignment?: 'top' | 'middle' | 'bottom';
@@ -25,7 +25,7 @@ function textNode(
   paragraphs: readonly TextDocParagraph[],
   options: TextNodeOptions = {},
 ): BaseNode {
-  const node = createNode('text');
+  const node = createTestNode('text');
   const text = node.components.text;
   if (!text) throw new Error('text component missing');
 
@@ -43,11 +43,7 @@ function textNode(
   };
 }
 
-function mark(
-  type: string,
-  value: unknown,
-  variableRef: string | null = null,
-) {
+function mark(type: string, value: unknown, variableRef: string | null = null) {
   return {
     type,
     attrs: { value, variableRef },
@@ -85,7 +81,9 @@ function editorState(
   node: BaseNode,
   anchor: number,
   head = anchor,
-  storedMarks: readonly ReturnType<typeof textSchema.marks.fontSize.create>[] | null = null,
+  storedMarks:
+    | readonly ReturnType<typeof textSchema.marks.fontSize.create>[]
+    | null = null,
 ): EditorState {
   const text = node.components.text;
   if (!text) throw new Error('text component missing');
@@ -102,12 +100,12 @@ function editorState(
 }
 
 function resolve(
-  input: Omit<ResolveTextCreationDefaultsInput, 'isVariableResolvable'> & {
+  input: Omit<ResolveTextCreationPropertiesInput, 'isVariableResolvable'> & {
     readonly resolvableVariables?: readonly string[];
   },
-): TextCreationDefaultsResolution {
+): TextCreationPropertiesResolution {
   const resolvable = new Set(input.resolvableVariables ?? []);
-  return resolveTextCreationDefaults({
+  return resolveTextCreationProperties({
     nodes: input.nodes,
     activeEditor: input.activeEditor,
     isVariableResolvable: (reference) => resolvable.has(reference),
@@ -115,14 +113,14 @@ function resolve(
 }
 
 function expectResolved(
-  result: TextCreationDefaultsResolution,
-): TextCreationDefaults {
+  result: TextCreationPropertiesResolution,
+): TextCreationProperties {
   expect(result.status).toBe('resolved');
   if (result.status !== 'resolved') throw new Error('resolution failed');
   return result.value;
 }
 
-describe('resolveTextCreationDefaults — active editor', () => {
+describe('resolveTextCreationProperties — active editor', () => {
   it('resolves an exact backward range without reading adjacent runs', () => {
     const node = textNode('text', [
       {
@@ -275,7 +273,7 @@ describe('resolveTextCreationDefaults — active editor', () => {
   });
 });
 
-describe('resolveTextCreationDefaults — canvas selection', () => {
+describe('resolveTextCreationProperties — canvas selection', () => {
   it('resolves uniform whole-node and multi-node sources', () => {
     const first = textNode('first', [
       {
@@ -297,13 +295,15 @@ describe('resolveTextCreationDefaults — canvas selection', () => {
     });
   });
 
-  it('ignores non-text nodes but returns not-text when no text exists', () => {
-    const rectangle = { ...createNode('rect'), id: 'rect' };
+  it('ignores non-text nodes but returns unsupported when no text exists', () => {
+    const rectangle = { ...createTestNode('rect'), id: 'rect' };
     const text = textNode('text', [
       { runs: [styledRun('text', { fontSize: 24 })] },
     ]);
 
-    expect(resolve({ nodes: [rectangle] })).toEqual({ status: 'not-text' });
+    expect(resolve({ nodes: [rectangle] })).toEqual({
+      status: 'unsupported',
+    });
     expect(expectResolved(resolve({ nodes: [rectangle, text] })).fontSize).toBe(
       24,
     );
@@ -350,18 +350,32 @@ describe('resolveTextCreationDefaults — canvas selection', () => {
       status: 'unresolvable',
     });
   });
+
+  it.each([
+    { unit: 'px', value: -1 },
+    { unit: 'percent', value: -1 },
+  ] as const)(
+    'rejects config-invalid $unit line height values',
+    (lineHeight) => {
+      const node = textNode('text', [
+        {
+          runs: [styledRun('text', { lineHeight })],
+        },
+      ]);
+
+      expect(resolve({ nodes: [node] })).toEqual({
+        status: 'unresolvable',
+      });
+    },
+  );
 });
 
-describe('resolveTextCreationDefaults — binding provenance', () => {
+describe('resolveTextCreationProperties — binding provenance', () => {
   it('returns unresolvable when a referenced variable cannot resolve', () => {
     const node = textNode('text', [
       {
         runs: [
-          styledRun(
-            'bound',
-            { fontSize: 50 },
-            { fontSize: 'var.missing' },
-          ),
+          styledRun('bound', { fontSize: 50 }, { fontSize: 'var.missing' }),
         ],
       },
     ]);
@@ -373,16 +387,8 @@ describe('resolveTextCreationDefaults — binding provenance', () => {
     const node = textNode('text', [
       {
         runs: [
-          styledRun(
-            'one',
-            { fontSize: 50 },
-            { fontSize: 'var.size' },
-          ),
-          styledRun(
-            'two',
-            { fontSize: 50 },
-            { fontSize: 'var.size' },
-          ),
+          styledRun('one', { fontSize: 50 }, { fontSize: 'var.size' }),
+          styledRun('two', { fontSize: 50 }, { fontSize: 'var.size' }),
         ],
       },
     ]);
@@ -396,7 +402,7 @@ describe('resolveTextCreationDefaults — binding provenance', () => {
 
     expect(value.fontSize).toBe(50);
     expect(value).toEqual({
-      ...DEFAULT_TEXT_CREATION_DEFAULTS,
+      ...DEFAULT_TEXT_CREATION_PROPERTIES,
       fontSize: 50,
     });
     expect(JSON.stringify(value)).not.toContain('var.size');
@@ -406,16 +412,8 @@ describe('resolveTextCreationDefaults — binding provenance', () => {
     const node = textNode('text', [
       {
         runs: [
-          styledRun(
-            'one',
-            { fontSize: 50 },
-            { fontSize: 'var.first' },
-          ),
-          styledRun(
-            'two',
-            { fontSize: 50 },
-            { fontSize: 'var.second' },
-          ),
+          styledRun('one', { fontSize: 50 }, { fontSize: 'var.first' }),
+          styledRun('two', { fontSize: 50 }, { fontSize: 'var.second' }),
         ],
       },
     ]);
@@ -432,11 +430,7 @@ describe('resolveTextCreationDefaults — binding provenance', () => {
     const node = textNode('text', [
       {
         runs: [
-          styledRun(
-            'bound',
-            { fontSize: 50 },
-            { fontSize: 'var.size' },
-          ),
+          styledRun('bound', { fontSize: 50 }, { fontSize: 'var.size' }),
           styledRun('literal', { fontSize: 50 }),
         ],
       },

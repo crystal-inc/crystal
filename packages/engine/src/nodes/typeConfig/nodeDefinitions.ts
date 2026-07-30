@@ -1,12 +1,12 @@
 import { hasComponent } from '../guards';
 import { isFragmentEmpty } from '../text/predicates';
 import {
-  DEFAULT_TEXT_CREATION_DEFAULTS,
-  TEXT_CREATION_DEFAULT_FIELD_CONFIG,
-} from '../text/textCreationDefaults';
+  DEFAULT_TEXT_CREATION_PROPERTIES,
+  TEXT_CREATION_PROPERTY_FIELD_CONFIG,
+} from '../text/textCreationProperties';
 import type { NodeType } from '../types';
 import {
-  defineNodeType,
+  defineNodeTypeWithCreationProperties,
   defineNodeTypeWithoutCreationProperties,
 } from './baseDefinition';
 import {
@@ -125,14 +125,14 @@ export const NODE_TYPE_DEFINITIONS = {
       geometry: { primitive: 'radial' },
     },
   ),
-  text: defineNodeType(
+  text: defineNodeTypeWithCreationProperties(
     TEXT_DEFAULTS,
     {
       interaction: textBoxCreation,
       propertyMemory: {
         kind: 'session-sticky',
-        baseline: DEFAULT_TEXT_CREATION_DEFAULTS,
-        fields: TEXT_CREATION_DEFAULT_FIELD_CONFIG,
+        baseline: DEFAULT_TEXT_CREATION_PROPERTIES,
+        fields: TEXT_CREATION_PROPERTY_FIELD_CONFIG,
       },
     },
     {

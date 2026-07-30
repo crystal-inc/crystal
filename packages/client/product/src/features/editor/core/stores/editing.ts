@@ -6,9 +6,9 @@ import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { captureSelectionSnapshot } from '@/features/editor/core/workspace/captureSelection';
 import { atomicWithPreSelectionSnapshot } from '@/features/editor/core/workspace/atomicWithPreSelectionSnapshot';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
-import type { TextCreationDefaults } from '@repo/engine/nodes';
+import type { TextCreationProperties } from '@repo/engine/nodes';
 import type { TextEditingEntrySelection } from '@repo/renderer';
-import { captureActiveTextCreationDefaults } from '@/features/editor/core/text-creation-defaults/captureCurrentTextCreationDefaults';
+import { captureActiveTextCreationProperties } from '@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties';
 
 /** Reset fields used by the live PM session — cursor + selection range. */
 const CLEAR_CURSOR = { cursorPos: 0, selectionStart: null, selectionEnd: null };
@@ -45,9 +45,9 @@ const CLEAR_CURSOR = { cursorPos: 0, selectionStart: null, selectionEnd: null };
  */
 let pendingCleanup: { nodeId: string; graph: SceneGraph; doc: WorkspaceDoc } | null = null;
 
-interface PendingTextCreationDefaults {
+interface PendingTextCreationProperties {
   readonly nodeId: string;
-  readonly value: TextCreationDefaults;
+  readonly value: TextCreationProperties;
 }
 
 interface PendingTextEntrySelection {
@@ -79,7 +79,7 @@ interface EditingStoreState {
    * `null` when not editing.
    */
   lastEntrySource: 'user' | 'yjs' | null;
-  pendingTextCreationDefaults: PendingTextCreationDefaults | null;
+  pendingTextCreationProperties: PendingTextCreationProperties | null;
   pendingTextEntrySelection: PendingTextEntrySelection | null;
 
   /**
@@ -94,12 +94,12 @@ interface EditingStoreState {
    */
   enterEditing: (
     nodeId: string,
-    initialTextCreationDefaults?: TextCreationDefaults,
+    initialTextCreationProperties?: TextCreationProperties,
     entrySelection?: TextEditingEntrySelection,
   ) => void;
-  consumeTextCreationDefaults: (
+  consumeTextCreationProperties: (
     nodeId: string,
-  ) => TextCreationDefaults | undefined;
+  ) => TextCreationProperties | undefined;
   consumeTextEntrySelection: (
     nodeId: string,
   ) => TextEditingEntrySelection | undefined;
@@ -149,14 +149,14 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
   selectionStart: null,
   selectionEnd: null,
   lastEntrySource: null,
-  pendingTextCreationDefaults: null,
+  pendingTextCreationProperties: null,
   pendingTextEntrySelection: null,
 
-  enterEditing: (nodeId, initialTextCreationDefaults, entrySelection) => {
+  enterEditing: (nodeId, initialTextCreationProperties, entrySelection) => {
     const graph = useSceneStore.getState().graph;
     const doc = getCurrentDoc();
-    const pendingTextCreationDefaults = initialTextCreationDefaults
-      ? { nodeId, value: initialTextCreationDefaults }
+    const pendingTextCreationProperties = initialTextCreationProperties
+      ? { nodeId, value: initialTextCreationProperties }
       : null;
     const pendingTextEntrySelection = entrySelection
       ? { nodeId, value: entrySelection }
@@ -170,7 +170,7 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
       set({
         nodeId,
         lastEntrySource: 'user',
-        pendingTextCreationDefaults,
+        pendingTextCreationProperties,
         pendingTextEntrySelection,
         ...CLEAR_CURSOR,
       });
@@ -181,7 +181,7 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     set({
       nodeId,
       lastEntrySource: 'user',
-      pendingTextCreationDefaults,
+      pendingTextCreationProperties,
       pendingTextEntrySelection,
       ...CLEAR_CURSOR,
     });
@@ -207,10 +207,10 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     });
   },
 
-  consumeTextCreationDefaults: (nodeId) => {
-    const pending = get().pendingTextCreationDefaults;
+  consumeTextCreationProperties: (nodeId) => {
+    const pending = get().pendingTextCreationProperties;
     if (!pending || pending.nodeId !== nodeId) return undefined;
-    set({ pendingTextCreationDefaults: null });
+    set({ pendingTextCreationProperties: null });
     return pending.value;
   },
 
@@ -225,7 +225,7 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     // Sample while the PM view, cursor/range, and original page graph are
     // still available. Exit is only a lifecycle boundary; resolution remains
     // owned by the same central capture service as every live edit.
-    captureActiveTextCreationDefaults();
+    captureActiveTextCreationProperties();
     const ctx = pendingCleanup;
     pendingCleanup = null;
 
@@ -235,7 +235,7 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
       set({
         nodeId: null,
         lastEntrySource: null,
-        pendingTextCreationDefaults: null,
+        pendingTextCreationProperties: null,
         pendingTextEntrySelection: null,
         ...CLEAR_CURSOR,
       });
@@ -257,7 +257,7 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     set({
       nodeId: null,
       lastEntrySource: null,
-      pendingTextCreationDefaults: null,
+      pendingTextCreationProperties: null,
       pendingTextEntrySelection: null,
       ...CLEAR_CURSOR,
     });
@@ -278,7 +278,7 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     // already flow through the central capture service, so only a user-owned
     // session needs the lifecycle-boundary safety capture.
     if (get().lastEntrySource === 'user') {
-      captureActiveTextCreationDefaults();
+      captureActiveTextCreationProperties();
     }
     pendingCleanup = null;
     const doc = getCurrentDoc();
@@ -286,7 +286,7 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     set({
       nodeId: null,
       lastEntrySource: null,
-      pendingTextCreationDefaults: null,
+      pendingTextCreationProperties: null,
       pendingTextEntrySelection: null,
       ...CLEAR_CURSOR,
     });
@@ -321,7 +321,7 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
       set({
         nodeId: null,
         lastEntrySource: null,
-        pendingTextCreationDefaults: null,
+        pendingTextCreationProperties: null,
         pendingTextEntrySelection: null,
         ...CLEAR_CURSOR,
       });
@@ -332,7 +332,7 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
       set({
         nodeId,
         lastEntrySource: 'yjs',
-        pendingTextCreationDefaults: null,
+        pendingTextCreationProperties: null,
         pendingTextEntrySelection: null,
         ...CLEAR_CURSOR,
       });

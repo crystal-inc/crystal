@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createNode } from "@repo/engine/nodes";
 import {
   WorkspaceDoc,
   createWorkspaceIndex,
@@ -11,6 +10,8 @@ import { RouterProvider } from "@/navigation/RouterProvider";
 import { E2EWorkspaceLauncher } from "@/features/e2e-fixtures/E2EWorkspaceLauncher";
 import { useViewportStore } from "@/features/editor/core/stores/viewport";
 import { E2E_WORKSPACE } from "@/features/e2e-fixtures/scenarioCatalog";
+
+import { createTestNode } from '@repo/engine/testing';
 
 function deleteWorkspaceDatabase(): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -54,8 +55,8 @@ describe("E2EWorkspaceLauncher", () => {
     });
     const staleGraph = staleDoc.getPages()[0]!.sceneGraph;
     await staleDoc.atomic("Seed stale E2E workspace", () => {
-      staleGraph.addNode(createNode("frame"), null);
-      staleGraph.addNode(createNode("ellipse"), null);
+      staleGraph.addNode(createTestNode("frame"), null);
+      staleGraph.addNode(createTestNode("ellipse"), null);
     });
     await staleDoc.destroy();
 

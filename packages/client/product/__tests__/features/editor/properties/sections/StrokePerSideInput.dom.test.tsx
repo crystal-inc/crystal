@@ -21,6 +21,8 @@ import { createNode } from '@repo/engine/nodes';
 import { createDefaultStroke, type Stroke, type StrokeWeight } from '@repo/paint';
 import type { WorkspaceDoc } from '@repo/workspace';
 
+import { createTestNode } from '@repo/engine/testing';
+
 const TOGGLE_NAME = /per-side stroke width|uniform stroke width/i;
 
 function weightOf(doc: WorkspaceDoc, id: string, i = 0): StrokeWeight | undefined {
@@ -39,7 +41,7 @@ async function setupStroke(
   attachSceneGraph(page.sceneGraph);
 
   const node = createNode(type, {
-    transform: { x: 0, y: 0, width: 100, height: 100 },
+    transform: { x: 0, y: 0, width: 100, height: 100 , rotation: 0 },
     strokes: { strokes: [{ ...createDefaultStroke(), weight } as Stroke] },
   });
   page.sceneGraph.addNode(node);
@@ -134,8 +136,8 @@ describe('StrokeInputs — per-side rectangle stroke', () => {
 
     // Two rects with DIFFERENT stroke lists → the section reads Mixed, so no
     // per-side toggle (nor any width input) is offered.
-    const a = createNode('rect', { strokes: { strokes: [{ ...createDefaultStroke(), weight: uniformValue(1) }] } });
-    const b = createNode('rect', { strokes: { strokes: [{ ...createDefaultStroke(), weight: uniformValue(3) }] } });
+    const a = createTestNode('rect', { strokes: { strokes: [{ ...createDefaultStroke(), weight: uniformValue(1) }] } });
+    const b = createTestNode('rect', { strokes: { strokes: [{ ...createDefaultStroke(), weight: uniformValue(3) }] } });
     page.sceneGraph.addNode(a);
     page.sceneGraph.addNode(b);
 

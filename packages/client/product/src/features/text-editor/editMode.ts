@@ -8,7 +8,7 @@ import {
   type MountTextEditorOptions,
   type MountedEditor,
 } from './EditorMount';
-import { captureActiveTextCreationDefaults } from '@/features/editor/core/text-creation-defaults/captureCurrentTextCreationDefaults';
+import { captureActiveTextCreationProperties } from '@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties';
 
 interface TextEditModeState {
   mountedEditor: MountedEditor | null;
@@ -42,7 +42,7 @@ export const useTextEditMode = create<TextEditModeState>((set, get) => ({
     // History/Yjs re-mounts only restore context and must not rewind the
     // snapshot captured before the editor was left.
     if (options.entrySource === 'user') {
-      captureActiveTextCreationDefaults();
+      captureActiveTextCreationProperties();
     }
 
     // Cancel any leftover RAF before scheduling a new one (defensive — unmount

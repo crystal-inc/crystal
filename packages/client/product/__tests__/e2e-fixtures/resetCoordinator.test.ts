@@ -109,7 +109,7 @@ describe("E2EResetCoordinator", () => {
     const coordinator = new E2EResetCoordinator(deps);
 
     const report = await coordinator.request({
-      scenarioId: "text-defaults",
+      scenarioId: 'text-properties',
       viewport: { x: 0, y: 0, scale: 1 },
       sessionStorage: "preserve",
     });
@@ -117,7 +117,7 @@ describe("E2EResetCoordinator", () => {
     expect(order).toContain("storage:preserve");
     expect(report).toMatchObject({
       state: "ready",
-      scenarioId: "text-defaults",
+      scenarioId: 'text-properties',
       sessionStorage: "preserve",
     });
   });

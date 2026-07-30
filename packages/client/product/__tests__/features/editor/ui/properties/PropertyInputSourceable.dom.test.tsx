@@ -35,7 +35,7 @@ function seedRect(doc: WorkspaceDoc, width = 100) {
   const page = doc.getPages()[0]!;
   attachSceneGraph(page.sceneGraph);
   const rect = createNode('rect', {
-    transform: { x: 0, y: 0, width, height: 70 },
+    transform: { x: 0, y: 0, width, height: 70 , rotation: 0 },
   });
   page.sceneGraph.addNode(rect);
   return { page, rect };

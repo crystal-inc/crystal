@@ -16,7 +16,10 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { createNode, DEFAULT_TEXT_CREATION_DEFAULTS } from '@repo/engine/nodes';
+import {
+  createNode,
+  DEFAULT_TEXT_CREATION_PROPERTIES,
+} from '@repo/engine/nodes';
 import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import type { GesturePresence } from '../../src/core/PresenceProvider';
@@ -30,7 +33,11 @@ interface Recording {
   commitEphemeralCount: number;
 }
 
-function makeProvider(graph: SceneGraph, selectedIds: Set<string>, rec: Recording): CanvasStateProvider {
+function makeProvider(
+  graph: SceneGraph,
+  selectedIds: Set<string>,
+  rec: Recording,
+): CanvasStateProvider {
   const noop = () => {};
   return {
     getScene: () => ({
@@ -55,7 +62,10 @@ function makeProvider(graph: SceneGraph, selectedIds: Set<string>, rec: Recordin
       canvasColor: '#fff',
     }),
     getEditingPathId: () => null,
-    getCreationProperties: ((type) => type === 'text' ? DEFAULT_TEXT_CREATION_DEFAULTS : null) as CanvasStateProvider['getCreationProperties'],
+    getCreationProperties: ((type) =>
+      type === 'text'
+        ? DEFAULT_TEXT_CREATION_PROPERTIES
+        : null) as CanvasStateProvider['getCreationProperties'],
     getPages: () => [{ id: 'page-1', name: 'Page 1' }],
     getActivePageId: () => 'page-1',
     getLocks: () => ({
@@ -68,8 +78,10 @@ function makeProvider(graph: SceneGraph, selectedIds: Set<string>, rec: Recordin
     reorderChildren: (p, o) => graph.reorderChildren(p, o),
     updateNode: (id, partial) => graph.updateNode(id, partial),
     updateComponent: (id, k, partial) => graph.updateComponent(id, k, partial),
-    updateCollectionItem: (id, c, i, partial) => graph.updateCollectionItem(id, c, i, partial),
-    insertCollectionItem: (id, c, item, i) => graph.insertCollectionItem(id, c, item, i),
+    updateCollectionItem: (id, c, i, partial) =>
+      graph.updateCollectionItem(id, c, i, partial),
+    insertCollectionItem: (id, c, item, i) =>
+      graph.insertCollectionItem(id, c, item, i),
     removeCollectionItem: (id, c, i) => graph.removeCollectionItem(id, c, i),
     toggleAutoLayoutOnSelection: vi.fn(),
     commit: (label, fn) => {
@@ -284,7 +296,10 @@ function setup(
       onKeyup: vi.fn(() => () => {}),
     } as unknown,
     dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
-    getPlugin: (name: string) => (name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined),
+    getPlugin: (name: string) =>
+      name === 'snap'
+        ? { setGuides: vi.fn(), clearGuides: vi.fn() }
+        : undefined,
     requestRender: vi.fn(),
     textEditing: null,
     worldTransformCache: new WorldTransformCache(),
@@ -306,7 +321,11 @@ function setup(
   };
 }
 
-function pdown(x: number, y: number, opts: { altKey?: boolean; shiftKey?: boolean } = {}): PointerEvent {
+function pdown(
+  x: number,
+  y: number,
+  opts: { altKey?: boolean; shiftKey?: boolean } = {},
+): PointerEvent {
   return new PointerEvent('pointerdown', {
     clientX: x,
     clientY: y,
@@ -316,7 +335,11 @@ function pdown(x: number, y: number, opts: { altKey?: boolean; shiftKey?: boolea
     shiftKey: opts.shiftKey,
   });
 }
-function pmove(x: number, y: number, opts: { metaKey?: boolean } = {}): PointerEvent {
+function pmove(
+  x: number,
+  y: number,
+  opts: { metaKey?: boolean } = {},
+): PointerEvent {
   return new PointerEvent('pointermove', {
     clientX: x,
     clientY: y,
@@ -338,7 +361,9 @@ describe('NodeDragInteraction — translation via presence', () => {
     });
 
     // Grab r1's interior (it's selected → grabbable from anywhere inside).
-    expect(drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect)).toBe(true);
+    expect(
+      drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect),
+    ).toBe(true);
     // Drag by (+40, +30). Cursor world == client at scale 1.
     drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
 
@@ -451,7 +476,10 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
         onKeyup: vi.fn(() => () => {}),
       },
       dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
-      getPlugin: (name: string) => (name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined),
+      getPlugin: (name: string) =>
+        name === 'snap'
+          ? { setGuides: vi.fn(), clearGuides: vi.fn() }
+          : undefined,
       requestRender: vi.fn(),
       textEditing: null,
       worldTransformCache: new WorldTransformCache(),
@@ -528,7 +556,10 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
         onKeyup: vi.fn(() => () => {}),
       },
       dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
-      getPlugin: (name: string) => (name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined),
+      getPlugin: (name: string) =>
+        name === 'snap'
+          ? { setGuides: vi.fn(), clearGuides: vi.fn() }
+          : undefined,
       requestRender: vi.fn(),
       textEditing: null,
       worldTransformCache: new WorldTransformCache(),
@@ -668,7 +699,9 @@ describe('NodeDragInteraction — single commit + cancel semantics', () => {
 
     // Grab r1 but never move — a pure select. `beginDrag` arms moveState on
     // pointerdown for any hit node, so this exercises the zero-distance guard.
-    expect(drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect)).toBe(true);
+    expect(
+      drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect),
+    ).toBe(true);
     await drag.onPointerUp(pup());
 
     // NO commit: writing the node's unchanged transform would be a CRDT no-op that
@@ -710,7 +743,11 @@ describe('NodeDragInteraction — alt-duplicate', () => {
     const { drag, graph, presence, canvasRect } = setup({ select: ['r1'] });
     const before = graph.getRootIds().length;
 
-    drag.onPointerDown(pdown(50, 50, { altKey: true }), { x: 50, y: 50 }, canvasRect);
+    drag.onPointerDown(
+      pdown(50, 50, { altKey: true }),
+      { x: 50, y: 50 },
+      canvasRect,
+    );
     // First move crosses the threshold → duplication consumed, drag target swaps.
     drag.onPointerMove(pmove(60, 60), { x: 60, y: 60 }, canvasRect);
     // Second move drags the copy.

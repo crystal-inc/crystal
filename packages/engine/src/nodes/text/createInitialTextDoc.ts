@@ -2,7 +2,7 @@ import * as Y from 'yjs';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { textSchema } from './schema';
 import type { TextPreset } from '../presets';
-import type { TextCreationDefaults } from './textCreationDefaults';
+import type { TextCreationProperties } from './textCreationProperties';
 import { buildTextCreationMarks } from './buildTextCreationMarks';
 
 /**
@@ -21,7 +21,7 @@ import { buildTextCreationMarks } from './buildTextCreationMarks';
 export function createInitialTextDoc(
   preset: TextPreset,
   fragment: Y.XmlFragment,
-  creationDefaults?: TextCreationDefaults,
+  creationProperties?: TextCreationProperties,
   initialText = '',
 ): void {
   const content =
@@ -29,13 +29,13 @@ export function createInitialTextDoc(
       ? undefined
       : textSchema.text(
           initialText,
-          buildTextCreationMarks(preset, creationDefaults),
+          buildTextCreationMarks(preset, creationProperties),
         );
   const docNode = textSchema.nodes.doc!.create(null, [
     textSchema.nodes.paragraph!.create(
       {
         textAlign:
-          creationDefaults?.horizontalAlignment ?? preset.paragraph.textAlign,
+          creationProperties?.horizontalAlignment ?? preset.paragraph.textAlign,
         paragraphSpacing: preset.paragraph.paragraphSpacing,
         paragraphIndent: preset.paragraph.paragraphIndent,
       },

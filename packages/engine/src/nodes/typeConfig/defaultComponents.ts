@@ -9,16 +9,64 @@ import {
 import { DEFAULT_TEXT_PRESET } from '../presets';
 import { createInitialTextDoc } from '../text/createInitialTextDoc';
 import type {
+  NodeCreationContentByType,
+  NodeCreationContentDefinition,
   NodeDefaultsContext,
   NodeDefaultsDefinition,
+  NodeTypeWithCreationContent,
+  NodeTypeWithoutCreationContent,
 } from './creationPropertyTypes';
 
 type OptionalComponents = Partial<
   Omit<NodeComponents, 'transform' | 'appearance'>
 >;
 
+const NO_CREATION_CONTENT = { kind: 'none' } as const;
+
+function defineNodeDefaultsWithoutCreationContent<
+  Type extends NodeTypeWithoutCreationContent,
+>(
+  definition: Omit<NodeDefaultsDefinition<Type>, 'creationContent'>,
+): NodeDefaultsDefinition<Type> {
+  return {
+    ...definition,
+    creationContent: NO_CREATION_CONTENT,
+  };
+}
+
+function defineNodeDefaultsWithCreationContent<
+  Type extends NodeTypeWithCreationContent,
+>(
+  creationContent: NodeCreationContentDefinition<Type>,
+  definition: Omit<NodeDefaultsDefinition<Type>, 'creationContent'>,
+): NodeDefaultsDefinition<Type> {
+  return {
+    ...definition,
+    creationContent,
+  };
+}
+
+function parseTextCreationContent(
+  value: unknown,
+): NodeCreationContentByType['text'] | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error('Text creation content must be an object');
+  }
+  if (!Object.prototype.hasOwnProperty.call(value, 'textContent')) return {};
+  const textContent = Reflect.get(value, 'textContent');
+  if (textContent !== undefined && typeof textContent !== 'string') {
+    throw new Error('Text creation content.textContent must be a string');
+  }
+  return textContent === undefined ? {} : { textContent };
+}
+
 function makeFill(color: { r: number; g: number; b: number; a: number }) {
-  return { paint: { type: 'solid' as const, color }, opacity: 1, visible: true };
+  return {
+    paint: { type: 'solid' as const, color },
+    opacity: 1,
+    visible: true,
+  };
 }
 
 function makeGrayFill() {
@@ -65,29 +113,31 @@ function makeShapeComponents(): OptionalComponents {
   };
 }
 
-export const RECT_DEFAULTS: NodeDefaultsDefinition<'rect'> = {
+export const RECT_DEFAULTS = defineNodeDefaultsWithoutCreationContent<'rect'>({
   name: 'Rectangle',
   createComponents: () => makeShapeComponents(),
-};
+});
 
-export const ELLIPSE_DEFAULTS: NodeDefaultsDefinition<'ellipse'> = {
-  name: 'Ellipse',
-  createComponents: () => ({
-    fills: { fills: [makeGrayFill()] },
-    strokes: makeEmptyStrokes(),
-    effects: makeEmptyEffects(),
-  }),
-};
+export const ELLIPSE_DEFAULTS =
+  defineNodeDefaultsWithoutCreationContent<'ellipse'>({
+    name: 'Ellipse',
+    createComponents: () => ({
+      fills: { fills: [makeGrayFill()] },
+      strokes: makeEmptyStrokes(),
+      effects: makeEmptyEffects(),
+    }),
+  });
 
-export const POLYGON_DEFAULTS: NodeDefaultsDefinition<'polygon'> = {
-  name: 'Polygon',
-  createComponents: () => ({
-    ...makeShapeComponents(),
-    radialShape: { pointCount: DEFAULT_POLYGON_POINT_COUNT },
-  }),
-};
+export const POLYGON_DEFAULTS =
+  defineNodeDefaultsWithoutCreationContent<'polygon'>({
+    name: 'Polygon',
+    createComponents: () => ({
+      ...makeShapeComponents(),
+      radialShape: { pointCount: DEFAULT_POLYGON_POINT_COUNT },
+    }),
+  });
 
-export const STAR_DEFAULTS: NodeDefaultsDefinition<'star'> = {
+export const STAR_DEFAULTS = defineNodeDefaultsWithoutCreationContent<'star'>({
   name: 'Star',
   createComponents: () => ({
     ...makeShapeComponents(),
@@ -96,57 +146,67 @@ export const STAR_DEFAULTS: NodeDefaultsDefinition<'star'> = {
       innerRatio: DEFAULT_STAR_INNER_RATIO,
     },
   }),
-};
+});
 
-export const FRAME_DEFAULTS: NodeDefaultsDefinition<'frame'> = {
-  name: 'Frame',
-  createComponents: () => ({
-    fills: { fills: [makeWhiteFill()] },
-    strokes: makeEmptyStrokes(),
-    cornerRadius: makeZeroCornerRadius(),
-    cornerSmoothing: makeZeroCornerSmoothing(),
-    children: { clipContent: true, layout: null },
-    effects: makeEmptyEffects(),
-  }),
-};
-
-export const GROUP_DEFAULTS: NodeDefaultsDefinition<'group'> = {
-  name: 'Group',
-  createComponents: () => ({
-    children: { clipContent: false, layout: null },
-    effects: makeEmptyEffects(),
-  }),
-};
-
-export const TEXT_DEFAULTS: NodeDefaultsDefinition<'text'> = {
-  name: 'Text',
-  createComponents: ({ creationProperties, content }) => {
-    const preset = DEFAULT_TEXT_PRESET;
-    const tempDoc = new Y.Doc();
-    const fragment = tempDoc.get('text-doc', Y.XmlFragment);
-    createInitialTextDoc(
-      preset,
-      fragment,
-      creationProperties,
-      content.textContent,
-    );
-
-    return {
-      fills: { fills: [] },
+export const FRAME_DEFAULTS = defineNodeDefaultsWithoutCreationContent<'frame'>(
+  {
+    name: 'Frame',
+    createComponents: () => ({
+      fills: { fills: [makeWhiteFill()] },
+      strokes: makeEmptyStrokes(),
+      cornerRadius: makeZeroCornerRadius(),
+      cornerSmoothing: makeZeroCornerSmoothing(),
+      children: { clipContent: true, layout: null },
       effects: makeEmptyEffects(),
-      text: {
-        autoResize: preset.container.autoResize,
-        verticalAlign: creationProperties.verticalAlignment,
-        textTruncation: preset.container.textTruncation,
-        maxLines: preset.container.maxLines,
-        leadingTrim: preset.container.leadingTrim,
-        hangingPunctuation: preset.container.hangingPunctuation,
-        hangingList: preset.container.hangingList,
-        doc: fragment,
-      },
-    };
+    }),
   },
-};
+);
+
+export const GROUP_DEFAULTS = defineNodeDefaultsWithoutCreationContent<'group'>(
+  {
+    name: 'Group',
+    createComponents: () => ({
+      children: { clipContent: false, layout: null },
+      effects: makeEmptyEffects(),
+    }),
+  },
+);
+
+export const TEXT_DEFAULTS = defineNodeDefaultsWithCreationContent<'text'>(
+  {
+    kind: 'supported',
+    parse: parseTextCreationContent,
+  },
+  {
+    name: 'Text',
+    createComponents: ({ creationProperties, content }) => {
+      const preset = DEFAULT_TEXT_PRESET;
+      const tempDoc = new Y.Doc();
+      const fragment = tempDoc.get('text-doc', Y.XmlFragment);
+      createInitialTextDoc(
+        preset,
+        fragment,
+        creationProperties,
+        content?.textContent,
+      );
+
+      return {
+        fills: { fills: [] },
+        effects: makeEmptyEffects(),
+        text: {
+          autoResize: preset.container.autoResize,
+          verticalAlign: creationProperties.verticalAlignment,
+          textTruncation: preset.container.textTruncation,
+          maxLines: preset.container.maxLines,
+          leadingTrim: preset.container.leadingTrim,
+          hangingPunctuation: preset.container.hangingPunctuation,
+          hangingList: preset.container.hangingList,
+          doc: fragment,
+        },
+      };
+    },
+  },
+);
 
 function createLinearComponents(
   transform: NodeDefaultsContext<'line'>['transform'],
@@ -163,32 +223,36 @@ function createLinearComponents(
   };
 }
 
-export const LINE_DEFAULTS: NodeDefaultsDefinition<'line'> = {
+export const LINE_DEFAULTS = defineNodeDefaultsWithoutCreationContent<'line'>({
   name: 'Line',
   createComponents: ({ transform }) => createLinearComponents(transform),
-};
+});
 
-export const ARROW_DEFAULTS: NodeDefaultsDefinition<'arrow'> = {
-  name: 'Arrow',
-  createComponents: ({ transform }) => ({
-    ...createLinearComponents(transform),
-    arrowheads: { startArrowhead: 'none', endArrowhead: 'arrow' },
-  }),
-};
+export const ARROW_DEFAULTS = defineNodeDefaultsWithoutCreationContent<'arrow'>(
+  {
+    name: 'Arrow',
+    createComponents: ({ transform }) => ({
+      ...createLinearComponents(transform),
+      arrowheads: { startArrowhead: 'none', endArrowhead: 'arrow' },
+    }),
+  },
+);
 
-export const IMAGE_DEFAULTS: NodeDefaultsDefinition<'image'> = {
-  name: 'Image',
-  createComponents: () => ({
-    fills: { fills: [] },
-    strokes: makeEmptyStrokes(),
-    cornerRadius: makeZeroCornerRadius(),
-    cornerSmoothing: makeZeroCornerSmoothing(),
-    image: { src: '', fit: 'fill' },
-    effects: makeEmptyEffects(),
-  }),
-};
+export const IMAGE_DEFAULTS = defineNodeDefaultsWithoutCreationContent<'image'>(
+  {
+    name: 'Image',
+    createComponents: () => ({
+      fills: { fills: [] },
+      strokes: makeEmptyStrokes(),
+      cornerRadius: makeZeroCornerRadius(),
+      cornerSmoothing: makeZeroCornerSmoothing(),
+      image: { src: '', fit: 'fill' },
+      effects: makeEmptyEffects(),
+    }),
+  },
+);
 
-export const PATH_DEFAULTS: NodeDefaultsDefinition<'path'> = {
+export const PATH_DEFAULTS = defineNodeDefaultsWithoutCreationContent<'path'>({
   name: 'Path',
   createComponents: () => ({
     fills: { fills: [] },
@@ -196,35 +260,36 @@ export const PATH_DEFAULTS: NodeDefaultsDefinition<'path'> = {
     path: { subPaths: [], fillRule: 'nonzero' },
     effects: makeEmptyEffects(),
   }),
-};
+});
 
-export const SLICE_DEFAULTS: NodeDefaultsDefinition<'slice'> = {
-  name: 'Slice',
-  createComponents: () => ({}),
-};
+export const SLICE_DEFAULTS = defineNodeDefaultsWithoutCreationContent<'slice'>(
+  {
+    name: 'Slice',
+    createComponents: () => ({}),
+  },
+);
 
-export const SECTION_DEFAULTS: NodeDefaultsDefinition<'section'> = {
-  name: 'Section',
-  createComponents: () => ({
-    fills: {
-      fills: [
-        makeFill({ r: 0.667, g: 0.667, b: 0.667, a: 1 }),
-      ],
-    },
-    strokes: {
-      strokes: [
-        {
-          paint: {
-            type: 'solid',
-            color: { r: 1, g: 1, b: 1, a: 1 },
+export const SECTION_DEFAULTS =
+  defineNodeDefaultsWithoutCreationContent<'section'>({
+    name: 'Section',
+    createComponents: () => ({
+      fills: {
+        fills: [makeFill({ r: 0.667, g: 0.667, b: 0.667, a: 1 })],
+      },
+      strokes: {
+        strokes: [
+          {
+            paint: {
+              type: 'solid',
+              color: { r: 1, g: 1, b: 1, a: 1 },
+            },
+            weight: uniformValue(1),
+            opacity: 0.1,
+            position: 'inside',
+            visible: true,
           },
-          weight: uniformValue(1),
-          opacity: 0.1,
-          position: 'inside',
-          visible: true,
-        },
-      ],
-    },
-    children: { clipContent: false, layout: null },
-  }),
-};
+        ],
+      },
+      children: { clipContent: false, layout: null },
+    }),
+  });

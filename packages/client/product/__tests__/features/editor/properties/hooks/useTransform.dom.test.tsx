@@ -41,7 +41,7 @@ describe('useTransform', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 10, y: 20, width: 30, height: 40 } }),
+      ...createNode('rect', { transform: { x: 10, y: 20, width: 30, height: 40 , rotation: 0 } }),
       id: 'a',
     });
 
@@ -185,11 +185,11 @@ describe('useTransform', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } }),
+      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 , rotation: 0 } }),
       id: 'a',
     });
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 100, y: 100, width: 10, height: 10 } }),
+      ...createNode('rect', { transform: { x: 100, y: 100, width: 10, height: 10 , rotation: 0 } }),
       id: 'b',
     });
 
@@ -203,7 +203,7 @@ describe('useTransform', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } }),
+      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 , rotation: 0 } }),
       id: 'a',
     });
     doc.undo.stopCapturing();
@@ -223,11 +223,11 @@ describe('useTransform', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 10, y: 0, width: 10, height: 10 } }),
+      ...createNode('rect', { transform: { x: 10, y: 0, width: 10, height: 10 , rotation: 0 } }),
       id: 'a',
     });
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 30, y: 0, width: 10, height: 10 } }),
+      ...createNode('rect', { transform: { x: 30, y: 0, width: 10, height: 10 , rotation: 0 } }),
       id: 'b',
     });
     // bbox.x = 10 → setting X to 100 means dx = 90 → a.x=100, b.x=120.
@@ -255,13 +255,13 @@ describe('useTransform', () => {
     const page = doc.getPages()[0];
     const firstParent = {
       ...createNode('frame', {
-        transform: { x: 100, y: 40, width: 300, height: 200 },
+        transform: { x: 100, y: 40, width: 300, height: 200 , rotation: 0 },
       }),
       id: 'parent-a',
     };
     const secondParent = {
       ...createNode('frame', {
-        transform: { x: -50, y: 250, width: 300, height: 200 },
+        transform: { x: -50, y: 250, width: 300, height: 200 , rotation: 0 },
       }),
       id: 'parent-b',
     };
@@ -480,7 +480,7 @@ describe('useTransform', () => {
     const { doc, localScene, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } }),
+      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 , rotation: 0 } }),
       id: 'a',
     });
     doc.undo.stopCapturing();
@@ -519,11 +519,11 @@ describe('useTransform', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } }),
+      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 , rotation: 0 } }),
       id: 'a',
     });
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 20, y: 0, width: 10, height: 10 } }),
+      ...createNode('rect', { transform: { x: 20, y: 0, width: 10, height: 10 , rotation: 0 } }),
       id: 'b',
     });
     doc.undo.stopCapturing();
@@ -559,11 +559,11 @@ describe('useTransform', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } }),
+      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 , rotation: 0 } }),
       id: 'a',
     });
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 20, y: 0, width: 10, height: 10 } }),
+      ...createNode('rect', { transform: { x: 20, y: 0, width: 10, height: 10 , rotation: 0 } }),
       id: 'b',
     });
     // bbox starts as { x: 0, y: 0, width: 30, height: 10 }
@@ -587,11 +587,11 @@ describe('useTransform', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } }),
+      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 , rotation: 0 } }),
       id: 'a',
     });
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 100, y: 100, width: 10, height: 10 } }),
+      ...createNode('rect', { transform: { x: 100, y: 100, width: 10, height: 10 , rotation: 0 } }),
       id: 'b',
     });
 

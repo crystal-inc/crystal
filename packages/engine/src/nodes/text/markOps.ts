@@ -7,7 +7,7 @@ import {
   prosemirrorJSONToYXmlFragment,
 } from 'y-prosemirror';
 import { textSchema } from './schema';
-import { canonicalizeTextFontSize } from './textCreationDefaults';
+import { canonicalizeTextFontSize } from './textCreationProperties';
 
 /**
  * Read the active mark of `type` at the current PM selection.

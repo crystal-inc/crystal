@@ -8,10 +8,14 @@ import type {
 import { normalizeTransformForWrite } from './normalizeTransformForWrite';
 import { generateId } from '@repo/shared';
 import {
-  DEFAULT_TEXT_CREATION_DEFAULTS,
-  type TextCreationDefaults,
-} from './text/textCreationDefaults';
-import { getNodeDefaultsDefinition } from './typeConfig/accessors';
+  getNodeDefaultsDefinition,
+  parseNodeCreationContent,
+  resolveCreationPropertiesForType,
+} from './typeConfig/accessors';
+import type {
+  CreationPropertiesFor,
+  NodeCreationContentByType,
+} from './typeConfig/creationPropertyTypes';
 import { parseTransformGeometry } from './parseTransformGeometry';
 
 export type CreateNodeInit = Partial<
@@ -21,12 +25,10 @@ export type CreateNodeInit = Partial<
   appearance?: Partial<AppearanceComponent>;
 };
 
-export interface CreateNodeOptions {
-  textCreationDefaults?: TextCreationDefaults;
-  textContent?: string;
+export interface CreateNodeOptions<Type extends NodeType> {
+  readonly creationProperties?: CreationPropertiesFor<Type>;
+  readonly content?: NodeCreationContentByType[Type];
 }
-
-type NonTextNodeType = Exclude<NodeType, 'text'>;
 
 const DEFAULT_APPEARANCE: AppearanceComponent = {
   opacity: 1,
@@ -35,25 +37,11 @@ const DEFAULT_APPEARANCE: AppearanceComponent = {
   blendMode: 'normal',
 };
 
-function createNonTextDefaultComponents<Type extends NonTextNodeType>(
-  type: Type,
-  transform: TransformComponent,
-): Partial<Omit<NodeComponents, 'transform' | 'appearance'>> {
-  return getNodeDefaultsDefinition(type).createComponents({
-    transform,
-    creationProperties: null,
-    content: undefined,
-  });
-}
-
 export function createNode<Type extends NodeType>(
   type: Type,
   init: CreateNodeInit,
-  options: CreateNodeOptions = {},
+  options: CreateNodeOptions<NoInfer<Type>> = {},
 ): BaseNode {
-  if (options.textContent !== undefined && type !== 'text') {
-    throw new Error('Initial text content is only valid for text nodes');
-  }
   const parsedTransform = parseTransformGeometry(init?.transform, 'complete');
   if (!parsedTransform.ok) throw new Error(parsedTransform.error.message);
   const completeTransform = parsedTransform.value;
@@ -68,15 +56,14 @@ export function createNode<Type extends NodeType>(
     appearance: _appearance,
     ...componentOverrides
   } = init;
-  const defaultComponents =
-    type === 'text'
-      ? getNodeDefaultsDefinition('text').createComponents({
-          transform: normalizedTransform,
-          creationProperties:
-            options.textCreationDefaults ?? DEFAULT_TEXT_CREATION_DEFAULTS,
-          content: { textContent: options.textContent },
-        })
-      : createNonTextDefaultComponents(type, normalizedTransform);
+  const defaultComponents = defaultsDefinition.createComponents({
+    transform: normalizedTransform,
+    creationProperties: resolveCreationPropertiesForType(
+      type,
+      options.creationProperties,
+    ),
+    content: parseNodeCreationContent(type, options.content),
+  });
 
   return {
     id: generateId(),

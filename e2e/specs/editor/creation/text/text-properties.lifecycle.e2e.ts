@@ -1,14 +1,14 @@
 import {
-  BASELINE_TEXT_DEFAULTS,
-  SIZE_40_TEXT_DEFAULTS,
+  BASELINE_TEXT_PROPERTIES,
+  SIZE_40_TEXT_PROPERTIES,
   TEXT_FIXTURE,
-  createTextAndExpectDefaults,
+  createTextAndExpectProperties,
   enterTextFixture,
   prepareIndependentTextCase,
   runTextCreationCase,
-} from './_textDefaultsTestKit.ts';
+} from './_textPropertiesTestKit.ts';
 
-describe('editor text creation defaults — undo and redo lifecycle', () => {
+describe('editor text creation properties — undo and redo lifecycle', () => {
   it('TXT-DEF-018 — undo while text editing is active captures the restored style', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
@@ -20,7 +20,7 @@ describe('editor text creation defaults — undo and redo lifecycle', () => {
       await harness.input.keyboard.press('Meta+z');
       await fontSize.waitForValue('16');
 
-      await createTextAndExpectDefaults(harness, BASELINE_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, BASELINE_TEXT_PROPERTIES, {
         slot: 'primary',
         isolation: 'preserve-reset',
       });
@@ -40,7 +40,7 @@ describe('editor text creation defaults — undo and redo lifecycle', () => {
       await harness.input.keyboard.press('Meta+Shift+z');
       await fontSize.waitForValue('40');
 
-      await createTextAndExpectDefaults(harness, SIZE_40_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, SIZE_40_TEXT_PROPERTIES, {
         slot: 'primary',
         isolation: 'preserve-reset',
       });
@@ -58,7 +58,7 @@ describe('editor text creation defaults — undo and redo lifecycle', () => {
       await harness.input.keyboard.press('Escape');
       await harness.input.keyboard.press('Meta+z');
 
-      await createTextAndExpectDefaults(harness, SIZE_40_TEXT_DEFAULTS, {
+      await createTextAndExpectProperties(harness, SIZE_40_TEXT_PROPERTIES, {
         slot: 'primary',
         isolation: 'in-place',
       });

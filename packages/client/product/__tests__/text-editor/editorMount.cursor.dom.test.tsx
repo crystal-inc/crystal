@@ -23,9 +23,9 @@ import {
 } from 'prosemirror-state';
 import { renderWithDoc } from '../_test-utils';
 import {
-  DEFAULT_TEXT_CREATION_DEFAULTS,
+  DEFAULT_TEXT_CREATION_PROPERTIES,
   textSchema,
-  type TextCreationDefaults,
+  type TextCreationProperties,
 } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
@@ -35,7 +35,7 @@ import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useTextEditMode } from '@/features/text-editor/editMode';
 import { TextEditorOverlay } from '@/features/text-editor/TextEditorOverlay';
 import {
-  shouldCaptureTextCreationDefaultsForTransaction,
+  shouldCaptureTextCreationPropertiesForTransaction,
   shouldClaimTextEditingOwnershipForTransaction,
 } from '@/features/text-editor/EditorMount';
 import { TEXT_POINTER_SELECTION_CAPTURE_META } from '@/features/text-editor/selectionDecoration';
@@ -148,7 +148,7 @@ beforeEach(() => {
     selectionStart: null,
     selectionEnd: null,
     lastEntrySource: null,
-    pendingTextCreationDefaults: null,
+    pendingTextCreationProperties: null,
     pendingTextEntrySelection: null,
   });
   useSceneStore.setState({ graph: null } as never);
@@ -204,8 +204,8 @@ describe('EditorMount — initial selection', () => {
   it('mounts a newly created text editor from its one-shot creation snapshot', async () => {
     const { doc } = await renderWithDoc(<TextEditorOverlay />);
     const nodeId = await seedTextNode(doc);
-    const creationDefaults: TextCreationDefaults = {
-      ...DEFAULT_TEXT_CREATION_DEFAULTS,
+    const creationProperties: TextCreationProperties = {
+      ...DEFAULT_TEXT_CREATION_PROPERTIES,
       fontFamily: 'Roboto',
       fontWeight: 700,
       fontSize: 30,
@@ -217,7 +217,7 @@ describe('EditorMount — initial selection', () => {
 
     useEditingStore
       .getState()
-      .enterEditing(nodeId, creationDefaults);
+      .enterEditing(nodeId, creationProperties);
     const editable = await findProseMirror();
     const view = useTextEditMode.getState().mountedEditor!.view;
     const storedMarks = new Map(
@@ -244,7 +244,7 @@ describe('EditorMount — initial selection', () => {
       value: 5,
     });
     expect(
-      useEditingStore.getState().pendingTextCreationDefaults,
+      useEditingStore.getState().pendingTextCreationProperties,
     ).toBeNull();
   });
 
@@ -454,18 +454,18 @@ describe('EditorMount — cursor + selection propagation', () => {
       .setMeta(ySyncPluginKey, { isChangeOrigin: true });
 
     expect(
-      shouldCaptureTextCreationDefaultsForTransaction(selectionOnly),
+      shouldCaptureTextCreationPropertiesForTransaction(selectionOnly),
     ).toBe(true);
     expect(
-      shouldCaptureTextCreationDefaultsForTransaction(
+      shouldCaptureTextCreationPropertiesForTransaction(
         transientPointerSelection,
       ),
     ).toBe(false);
-    expect(shouldCaptureTextCreationDefaultsForTransaction(typing)).toBe(
+    expect(shouldCaptureTextCreationPropertiesForTransaction(typing)).toBe(
       true,
     );
     expect(
-      shouldCaptureTextCreationDefaultsForTransaction(typingStyle),
+      shouldCaptureTextCreationPropertiesForTransaction(typingStyle),
     ).toBe(true);
     expect(
       shouldClaimTextEditingOwnershipForTransaction(selectionOnly),

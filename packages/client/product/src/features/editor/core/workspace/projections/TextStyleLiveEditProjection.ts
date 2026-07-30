@@ -19,7 +19,7 @@ import { bindingTargetKey, type BindingTarget } from '@repo/engine/variables';
 import { LiveEditSession, type LiveEditProjection } from '@repo/renderer';
 import type { SceneGraph, WorkspaceDoc, WorkspaceMutationContext } from '@repo/workspace';
 import { runWorkspaceAction } from '../workspaceActions';
-import { captureEditedTextCreationDefaults } from '../../text-creation-defaults/captureCurrentTextCreationDefaults';
+import { captureEditedTextCreationProperties } from '../../text-creation-properties/captureCurrentTextCreationProperties';
 
 export type TextStyleScope =
   | { readonly kind: 'whole' }
@@ -163,7 +163,7 @@ class TextStyleLiveEditProjection implements LiveEditProjection<
   }
 
   afterCommit(plan: TextStyleCommitPlan): void {
-    captureEditedTextCreationDefaults(
+    captureEditedTextCreationProperties(
       this.targetNodeIds(plan.intent),
       plan.intent.scope.kind === 'range' ? 'active-editor' : 'canvas',
     );

@@ -6,12 +6,12 @@ import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { getWorldTransform } from '@repo/engine/geometry';
 import {
   DEFAULT_TEXT_PRESET,
-  type TextCreationDefaults,
+  type TextCreationProperties,
 } from '@repo/engine/nodes';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useTextEditMode } from './editMode';
 import type { ViewportState } from '@repo/engine/geometry';
-import { captureActiveTextCreationDefaults } from '@/features/editor/core/text-creation-defaults/captureCurrentTextCreationDefaults';
+import { captureActiveTextCreationProperties } from '@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties';
 import type { TextEditingEntrySelection } from '@repo/renderer';
 
 // ---------------------------------------------------------------------------
@@ -76,8 +76,8 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
   // setup → cleanup → setup effect replay. The first setup consumes the
   // node-keyed snapshot from the store; the ref lets the replay mount the
   // replacement EditorView with the exact same creation-time values.
-  const initialTextCreationDefaultsRef = useRef<
-    TextCreationDefaults | undefined
+  const initialTextCreationPropertiesRef = useRef<
+    TextCreationProperties | undefined
   >(undefined);
   const entrySelectionRef = useRef<TextEditingEntrySelection | undefined>(
     undefined,
@@ -116,10 +116,10 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
 
     const preset = DEFAULT_TEXT_PRESET;
     const autoResize = textComponent.autoResize;
-    const initialTextCreationDefaults =
-      initialTextCreationDefaultsRef.current ??
-      useEditingStore.getState().consumeTextCreationDefaults(nodeId);
-    initialTextCreationDefaultsRef.current = initialTextCreationDefaults;
+    const initialTextCreationProperties =
+      initialTextCreationPropertiesRef.current ??
+      useEditingStore.getState().consumeTextCreationProperties(nodeId);
+    initialTextCreationPropertiesRef.current = initialTextCreationProperties;
     const entrySelection =
       entrySelectionRef.current ??
       useEditingStore.getState().consumeTextEntrySelection(nodeId);
@@ -131,11 +131,11 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
     const doc = getCurrentDoc();
     const onUndo = () => {
       doc?.undo.undo();
-      queueMicrotask(captureActiveTextCreationDefaults);
+      queueMicrotask(captureActiveTextCreationProperties);
     };
     const onRedo = () => {
       doc?.undo.redo();
-      queueMicrotask(captureActiveTextCreationDefaults);
+      queueMicrotask(captureActiveTextCreationProperties);
     };
 
     // Yjs-driven re-mount (undo/redo restoring editing, or a future remote
@@ -152,7 +152,7 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
       hostElement: host,
       fragment,
       preset,
-      initialTextCreationDefaults,
+      initialTextCreationProperties,
       entrySelection,
       autoResize,
       onExit,

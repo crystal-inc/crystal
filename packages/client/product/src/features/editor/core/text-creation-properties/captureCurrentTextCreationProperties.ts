@@ -2,10 +2,8 @@ import type { BaseNode } from '@repo/engine/nodes';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { getActiveTextEditingContext } from '@/features/text-editor/activeContext';
-import {
-  captureTextCreationDefaults,
-} from './captureTextCreationDefaults';
-import type { TextCreationDefaultsResolution } from './resolveTextCreationDefaults';
+import { captureTextCreationProperties } from './captureTextCreationProperties';
+import type { TextCreationPropertiesResolution } from './resolveTextCreationProperties';
 
 function isCurrentVariableResolvable(reference: string): boolean {
   const store = getCurrentDoc()?.variableStore;
@@ -34,10 +32,10 @@ function currentNodes(nodeIds: Iterable<string>): readonly BaseNode[] {
  * resolver; a selection with no text, mixed values, or an invalid variable
  * binding therefore preserves the previous sticky snapshot.
  */
-export function captureCanvasTextCreationDefaults(
+export function captureCanvasTextCreationProperties(
   nodeIds: Iterable<string>,
-): TextCreationDefaultsResolution {
-  return captureTextCreationDefaults({
+): TextCreationPropertiesResolution {
+  return captureTextCreationProperties({
     nodes: currentNodes(nodeIds),
     isVariableResolvable: isCurrentVariableResolvable,
   });
@@ -48,11 +46,11 @@ export function captureCanvasTextCreationDefaults(
  * the view so a page transition can sample the old source before the scene
  * graph is repointed.
  */
-export function captureActiveTextCreationDefaults(): TextCreationDefaultsResolution {
+export function captureActiveTextCreationProperties(): TextCreationPropertiesResolution {
   const context = getActiveTextEditingContext();
-  if (!context) return { status: 'not-text' };
+  if (!context) return { status: 'unsupported' };
 
-  return captureTextCreationDefaults({
+  return captureTextCreationProperties({
     nodes: currentNodes([context.nodeId]),
     activeEditor: {
       nodeId: context.nodeId,
@@ -69,15 +67,15 @@ export function captureActiveTextCreationDefaults(): TextCreationDefaultsResolut
  * prefer the active ProseMirror selection; whole-node operations resolve the
  * edited canvas nodes directly.
  */
-export function captureEditedTextCreationDefaults(
+export function captureEditedTextCreationProperties(
   nodeIds: readonly string[],
   source: 'active-editor' | 'canvas',
-): TextCreationDefaultsResolution {
+): TextCreationPropertiesResolution {
   if (source === 'active-editor') {
     const context = getActiveTextEditingContext();
     if (context && nodeIds.includes(context.nodeId)) {
-      return captureActiveTextCreationDefaults();
+      return captureActiveTextCreationProperties();
     }
   }
-  return captureCanvasTextCreationDefaults(nodeIds);
+  return captureCanvasTextCreationProperties(nodeIds);
 }

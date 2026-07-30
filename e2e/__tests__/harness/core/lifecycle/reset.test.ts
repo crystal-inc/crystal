@@ -117,8 +117,8 @@ describe("scenario reset lifecycle", () => {
       "Prepare E2E scenario: empty",
     );
     assert.equal(
-      prepareScenarioLabel("text-defaults", "preserve"),
-      "Prepare E2E scenario preserving session storage: text-defaults",
+      prepareScenarioLabel('text-properties', "preserve"),
+      'Prepare E2E scenario preserving session storage: text-properties',
     );
   });
 

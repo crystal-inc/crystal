@@ -11,7 +11,7 @@ import {
   reduceTextNodeValues,
   type TextFieldValue,
   type TextValueRead,
-} from '@/features/editor/core/text-creation-defaults/textValueReader';
+} from '@/features/editor/core/text-creation-properties/textValueReader';
 import {
   getActiveTextEditingContextSnapshot,
   subscribeActiveTextEditingContext,

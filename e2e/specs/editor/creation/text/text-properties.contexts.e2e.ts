@@ -1,12 +1,12 @@
 import {
   TEXT_FIXTURE,
-  createTextAndExpectDefaults,
+  createTextAndExpectProperties,
   prepareIndependentTextCase,
   runTextCreationCase,
   withFontSize,
-} from './_textDefaultsTestKit.ts';
+} from './_textPropertiesTestKit.ts';
 
-describe('editor text creation defaults — special source contexts', () => {
+describe('editor text creation properties — special source contexts', () => {
   for (const source of [
     { name: TEXT_FIXTURE.hidden, fontSize: 33 },
     { name: TEXT_FIXTURE.locked, fontSize: 33 },
@@ -17,7 +17,7 @@ describe('editor text creation defaults — special source contexts', () => {
 
         await harness.editor.selectLayerPath([source.name]);
 
-        await createTextAndExpectDefaults(
+        await createTextAndExpectProperties(
           harness,
           withFontSize(source.fontSize),
           {
@@ -38,7 +38,7 @@ describe('editor text creation defaults — special source contexts', () => {
         TEXT_FIXTURE.inInstance,
       ]);
 
-      await createTextAndExpectDefaults(harness, withFontSize(27), {
+      await createTextAndExpectProperties(harness, withFontSize(27), {
         slot: 'primary',
         isolation: 'in-place',
       });

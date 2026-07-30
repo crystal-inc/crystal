@@ -12,9 +12,9 @@ import * as Y from 'yjs';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import {
-  DEFAULT_TEXT_CREATION_DEFAULTS,
+  DEFAULT_TEXT_CREATION_PROPERTIES,
   textSchema,
-  type TextCreationDefaults,
+  type TextCreationProperties,
 } from '@repo/engine/nodes';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
@@ -57,16 +57,16 @@ beforeEach(() => {
     cursorPos: 0,
     selectionStart: null,
     selectionEnd: null,
-    pendingTextCreationDefaults: null,
+    pendingTextCreationProperties: null,
     pendingTextEntrySelection: null,
   });
   // Reset scene store
   useSceneStore.setState({ graph: null } as never);
 });
 
-describe('text creation defaults handoff', () => {
-  const creationDefaults: TextCreationDefaults = {
-    ...DEFAULT_TEXT_CREATION_DEFAULTS,
+describe('text creation properties handoff', () => {
+  const creationProperties: TextCreationProperties = {
+    ...DEFAULT_TEXT_CREATION_PROPERTIES,
     fontWeight: 700,
     fontSize: 30,
     lineHeight: { unit: 'px', value: 24 },
@@ -78,30 +78,30 @@ describe('text creation defaults handoff', () => {
   it('keys a creation snapshot to the new node and consumes it exactly once', () => {
     useEditingStore
       .getState()
-      .enterEditing('new-text', creationDefaults);
+      .enterEditing('new-text', creationProperties);
 
     expect(
-      useEditingStore.getState().consumeTextCreationDefaults('other-text'),
+      useEditingStore.getState().consumeTextCreationProperties('other-text'),
     ).toBeUndefined();
     expect(
-      useEditingStore.getState().consumeTextCreationDefaults('new-text'),
-    ).toEqual(creationDefaults);
+      useEditingStore.getState().consumeTextCreationProperties('new-text'),
+    ).toEqual(creationProperties);
     expect(
-      useEditingStore.getState().consumeTextCreationDefaults('new-text'),
+      useEditingStore.getState().consumeTextCreationProperties('new-text'),
     ).toBeUndefined();
   });
 
   it('entering existing text clears a stale creation handoff', () => {
     useEditingStore
       .getState()
-      .enterEditing('new-text', creationDefaults);
+      .enterEditing('new-text', creationProperties);
     useEditingStore.getState().enterEditing('existing-text');
 
     expect(
-      useEditingStore.getState().consumeTextCreationDefaults('new-text'),
+      useEditingStore.getState().consumeTextCreationProperties('new-text'),
     ).toBeUndefined();
     expect(
-      useEditingStore.getState().consumeTextCreationDefaults('existing-text'),
+      useEditingStore.getState().consumeTextCreationProperties('existing-text'),
     ).toBeUndefined();
   });
 });

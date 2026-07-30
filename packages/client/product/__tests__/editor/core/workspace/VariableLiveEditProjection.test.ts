@@ -131,7 +131,7 @@ describe('VariableLiveEditSession', () => {
     });
     const page = doc.getPages()[0]!;
     const node = createNode('rect', {
-      transform: { x: 0, y: 0, width: 10, height: 10 },
+      transform: { x: 0, y: 0, width: 10, height: 10 , rotation: 0 },
     });
     node.id = 'rect';
     node.components.valueSources = {
@@ -185,7 +185,7 @@ describe('VariableLiveEditSession', () => {
     });
     const page = doc.getPages()[0]!;
     const node = createNode('rect', {
-      transform: { x: 0, y: 0, width: 10, height: 10 },
+      transform: { x: 0, y: 0, width: 10, height: 10 , rotation: 0 },
     });
     node.id = 'rect';
     node.components.valueSources = {
@@ -240,7 +240,7 @@ describe('VariableLiveEditSession', () => {
     });
     const page = doc.getPages()[0]!;
     const node = createNode('rect', {
-      transform: { x: 0, y: 0, width: 4, height: 10 },
+      transform: { x: 0, y: 0, width: 4, height: 10 , rotation: 0 },
       cornerRadius: { cornerRadius: uniformValue(0) },
     });
     node.id = 'rect';
@@ -313,7 +313,7 @@ describe('VariableLiveEditSession', () => {
     });
     const page = doc.getPages()[0]!;
     const node = createNode('rect', {
-      transform: { x: 0, y: 0, width: 1, height: 1 },
+      transform: { x: 0, y: 0, width: 1, height: 1 , rotation: 0 },
     });
     node.id = 'rect';
     node.components.valueSources = {
@@ -385,7 +385,7 @@ describe('VariableLiveEditSession', () => {
     });
     const page = doc.getPages()[0]!;
     const node = createNode('rect', {
-      transform: { x: 0, y: 0, width: 10, height: 10 },
+      transform: { x: 0, y: 0, width: 10, height: 10 , rotation: 0 },
     });
     node.id = 'rect';
     node.components.valueSources = {
