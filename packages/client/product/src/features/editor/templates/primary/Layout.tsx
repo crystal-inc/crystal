@@ -1,5 +1,4 @@
 import { useState, type CSSProperties } from 'react';
-import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import { Editor } from '@/features/editor/ui/editor';
 import { Panel } from '@/shared/panel';
 import {
@@ -101,9 +100,6 @@ function PrimaryEditor({ back, forward }: NavigationActions) {
       <PrimaryNavProvider>
         <PrimaryEditorBody back={back} forward={forward} />
         <VariableManager />
-        {/* The one app-wide toast host — the plugin `notify` side-channel and
-            the variable-apply counts both surface here (mounted once). */}
-        <Toaster />
       </PrimaryNavProvider>
     </VariableManagerVisibilityProvider>
   );

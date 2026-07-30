@@ -65,12 +65,6 @@ vi.mock('@/features/editor/ui/editor', async () => {
   return {
     Editor: {
       Provider: ({ children }: { children: React.ReactNode }) => children,
-      Shell: ({ children }: { children: React.ReactNode }) => (
-        <div>{children}</div>
-      ),
-      TopBar: ({ children }: { children: React.ReactNode }) => (
-        <div>{children}</div>
-      ),
       Content: EditorContent,
       Canvas: () => <div data-testid='editor-canvas' />,
     },
