@@ -23,13 +23,20 @@ import { WorkspaceDoc } from '@repo/workspace';
 import type { SceneGraph } from '@repo/engine/scene';
 import { DEFAULT_TEXT_CREATION_DEFAULTS } from '@repo/engine/nodes';
 import type { ViewportState } from '@repo/engine/geometry';
-import type { CanvasStateProvider } from '@repo/renderer';
+import {
+  createCreationPropertiesResolver,
+  type CanvasStateProvider,
+  type RenderCoreCanvasEngine,
+} from '@repo/renderer';
 import { createRenderCoreEngine } from '../core/engine/setupEngine';
-import type { RenderCoreCanvasEngine } from '@repo/renderer';
 import { presenceProvider } from '../core/engine/presenceProvider';
 import { buildBenchScene } from '../bench/buildBenchScene';
 import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/engine/renderCore/loadRenderCore';
 import { bootstrapBundledFonts } from '../core/fonts/bootstrapWebFonts';
+
+const getDefaultCreationProperties = createCreationPropertiesResolver({
+  text: () => DEFAULT_TEXT_CREATION_DEFAULTS,
+});
 
 const CANVAS_W = 1200;
 const CANVAS_H = 800;
@@ -144,7 +151,7 @@ export function RenderCoreEngineSpikeScreen() {
       tryReleaseLock: () => {},
       setEditingPathId: () => {},
       getEditingState: () => ({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null }),
-      getTextCreationDefaults: () => DEFAULT_TEXT_CREATION_DEFAULTS,
+      getCreationProperties: getDefaultCreationProperties,
       enterEditing: () => {},
       exitEditing: () => {},
       updateEditingCursor: () => {},

@@ -61,8 +61,11 @@ import { useMountEffect } from '@repo/shared/react';
 import { WorkspaceDoc } from '@repo/workspace';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { ViewportState } from '@repo/engine/geometry';
-import type { CanvasStateProvider } from '@repo/renderer';
-import type { RenderCoreCanvasEngine } from '@repo/renderer';
+import {
+  createCreationPropertiesResolver,
+  type CanvasStateProvider,
+  type RenderCoreCanvasEngine,
+} from '@repo/renderer';
 import {
   createNode,
   buildTextDocFragment,
@@ -82,6 +85,10 @@ import { createRenderCoreEngine } from '../core/engine/setupEngine';
 import { presenceProvider } from '../core/engine/presenceProvider';
 import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/engine/renderCore/loadRenderCore';
 import { bootstrapBundledFonts } from '../core/fonts/bootstrapWebFonts';
+
+const getDefaultCreationProperties = createCreationPropertiesResolver({
+  text: () => DEFAULT_TEXT_CREATION_DEFAULTS,
+});
 
 const CANVAS_W = 900;
 const CANVAS_H = 400;
@@ -251,7 +258,7 @@ export function FlipGateSpikeScreen() {
       tryReleaseLock: () => {},
       setEditingPathId: () => {},
       getEditingState: () => ({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null }),
-      getTextCreationDefaults: () => DEFAULT_TEXT_CREATION_DEFAULTS,
+      getCreationProperties: getDefaultCreationProperties,
       enterEditing: () => {},
       exitEditing: () => {},
       updateEditingCursor: () => {},

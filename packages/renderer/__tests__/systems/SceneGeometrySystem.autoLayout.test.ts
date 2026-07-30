@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { createStandaloneSceneGraph } from "@repo/engine/testing";
-import { createNode, type NodeComponents } from "@repo/engine/nodes";
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { createNode, type NodeComponents } from '@repo/engine/nodes';
 import { DEFAULT_LAYOUT_CONFIG, type LayoutConfig } from "@repo/engine/layout";
 import { SceneGeometrySystem } from "../../src/systems/SceneGeometryProjection";
 import type { DirtyFlags } from "../../src/types";
@@ -43,17 +43,17 @@ describe("SceneGeometrySystem — slice children", () => {
   it("does not relocate slice nodes inside an auto-layout frame", () => {
     const g = createStandaloneSceneGraph();
     const frame = createNode("frame", {
-      transform: { x: 0, y: 0, width: 200, height: 200 },
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
     });
     g.addNode(frame);
     g.updateComponent(frame.id, "children", { layout: DEFAULT_LAYOUT_CONFIG });
 
     const rect = createNode("rect", {
-      transform: { x: 0, y: 0, width: 50, height: 50 },
+      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
     });
     g.addNode(rect, frame.id);
     const slice = createNode("slice", {
-      transform: { x: 123, y: 456, width: 30, height: 30 },
+      transform: { x: 123, y: 456, width: 30, height: 30, rotation: 0 },
     });
     g.addNode(slice, frame.id);
 
@@ -71,18 +71,18 @@ describe("SceneGeometrySystem — same-frame convergence (§14.9)", () => {
   it("re-feeds reflowed child ids into THIS frame dirty set + nodeTouches", () => {
     const g = createStandaloneSceneGraph();
     const frame = createNode("frame", {
-      transform: { x: 0, y: 0, width: 200, height: 200 },
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
     });
     g.addNode(frame);
     g.updateComponent(frame.id, "children", { layout: DEFAULT_LAYOUT_CONFIG });
 
     // Two children placed at the wrong positions — auto-layout will move them.
     const a = createNode("rect", {
-      transform: { x: 999, y: 999, width: 50, height: 50 },
+      transform: { x: 999, y: 999, width: 50, height: 50, rotation: 0 },
     });
     g.addNode(a, frame.id);
     const b = createNode("rect", {
-      transform: { x: 888, y: 888, width: 50, height: 50 },
+      transform: { x: 888, y: 888, width: 50, height: 50, rotation: 0 },
     });
     g.addNode(b, frame.id);
 
@@ -104,12 +104,12 @@ describe("SceneGeometrySystem — same-frame convergence (§14.9)", () => {
   it("does not add anything to a dirty set already carrying __all__", () => {
     const g = createStandaloneSceneGraph();
     const frame = createNode("frame", {
-      transform: { x: 0, y: 0, width: 200, height: 200 },
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
     });
     g.addNode(frame);
     g.updateComponent(frame.id, "children", { layout: DEFAULT_LAYOUT_CONFIG });
     const child = createNode("rect", {
-      transform: { x: 999, y: 999, width: 50, height: 50 },
+      transform: { x: 999, y: 999, width: 50, height: 50, rotation: 0 },
     });
     g.addNode(child, frame.id);
 
@@ -129,12 +129,12 @@ describe("SceneGeometrySystem — same-frame convergence (§14.9)", () => {
   it("merges transform into an existing nodeTouches entry for a reflowed child", () => {
     const g = createStandaloneSceneGraph();
     const frame = createNode("frame", {
-      transform: { x: 0, y: 0, width: 200, height: 200 },
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
     });
     g.addNode(frame);
     g.updateComponent(frame.id, "children", { layout: DEFAULT_LAYOUT_CONFIG });
     const child = createNode("rect", {
-      transform: { x: 999, y: 999, width: 50, height: 50 },
+      transform: { x: 999, y: 999, width: 50, height: 50, rotation: 0 },
     });
     g.addNode(child, frame.id);
 
@@ -154,12 +154,12 @@ describe("SceneGeometrySystem — same-frame convergence (§14.9)", () => {
   it("settles on the second update: no writes, no new dirty ids (idempotent)", () => {
     const g = createStandaloneSceneGraph();
     const frame = createNode("frame", {
-      transform: { x: 0, y: 0, width: 200, height: 200 },
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
     });
     g.addNode(frame);
     g.updateComponent(frame.id, "children", { layout: DEFAULT_LAYOUT_CONFIG });
     const child = createNode("rect", {
-      transform: { x: 999, y: 999, width: 50, height: 50 },
+      transform: { x: 999, y: 999, width: 50, height: 50, rotation: 0 },
     });
     g.addNode(child, frame.id);
 
@@ -230,17 +230,17 @@ describe("SceneGeometrySystem — baseline cross-align", () => {
   it("reads a text child's baseline from the active layout source", () => {
     const g = createStandaloneSceneGraph();
     const frame = createNode("frame", {
-      transform: { x: 0, y: 0, width: 400, height: 100 },
+      transform: { x: 0, y: 0, width: 400, height: 100, rotation: 0 },
     });
     g.addNode(frame);
     g.updateComponent(frame.id, "children", { layout: BASELINE_LAYOUT });
 
     const text = createNode("text", {
-      transform: { x: 0, y: 0, width: 50, height: 30 },
+      transform: { x: 0, y: 0, width: 50, height: 30, rotation: 0 },
     });
     g.addNode(text, frame.id);
     const rect = createNode("rect", {
-      transform: { x: 0, y: 0, width: 60, height: 50 },
+      transform: { x: 0, y: 0, width: 60, height: 50, rotation: 0 },
     });
     g.addNode(rect, frame.id);
 
@@ -264,17 +264,17 @@ describe("SceneGeometrySystem — baseline cross-align", () => {
   it("FOUT fallback bottom-aligns, then re-aligns on re-feed when the baseline lands", () => {
     const g = createStandaloneSceneGraph();
     const frame = createNode("frame", {
-      transform: { x: 0, y: 0, width: 400, height: 100 },
+      transform: { x: 0, y: 0, width: 400, height: 100, rotation: 0 },
     });
     g.addNode(frame);
     g.updateComponent(frame.id, "children", { layout: BASELINE_LAYOUT });
 
     const text = createNode("text", {
-      transform: { x: 0, y: 0, width: 50, height: 30 },
+      transform: { x: 0, y: 0, width: 50, height: 30, rotation: 0 },
     });
     g.addNode(text, frame.id);
     const rect = createNode("rect", {
-      transform: { x: 0, y: 0, width: 60, height: 50 },
+      transform: { x: 0, y: 0, width: 60, height: 50, rotation: 0 },
     });
     g.addNode(rect, frame.id);
 

@@ -1,15 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
-import { createNode } from "@repo/engine/nodes";
+import { createNode } from '@repo/engine/nodes';
 import { DEFAULT_LAYOUT_CONFIG } from "@repo/engine/layout";
 import { LocalScene } from "@repo/engine/scene";
-import { createStandaloneSceneGraph } from "@repo/engine/testing";
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import type { CanvasStateProvider } from "../../src/types";
 import { LayoutLiveEditSession } from "../../src/systems/SceneGeometryProjection";
 
 function setup() {
   const graph = createStandaloneSceneGraph();
   const frame = createNode("frame", {
-    transform: { x: 0, y: 0, width: 100, height: 40 },
+    transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
     children: {
       layout: {
         ...DEFAULT_LAYOUT_CONFIG,
@@ -26,10 +26,10 @@ function setup() {
   });
   graph.addNode(frame);
   const first = createNode("rect", {
-    transform: { x: 0, y: 0, width: 10, height: 10 },
+    transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
   });
   const second = createNode("rect", {
-    transform: { x: 18, y: 0, width: 10, height: 10 },
+    transform: { x: 18, y: 0, width: 10, height: 10, rotation: 0 },
   });
   graph.addNode(first, frame.id);
   graph.addNode(second, frame.id);
@@ -153,7 +153,7 @@ describe("LayoutLiveEditSession", () => {
   it("previews the complete geometry pipeline for a fill group", () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode("frame", {
-      transform: { x: 0, y: 0, width: 300, height: 100 },
+      transform: { x: 0, y: 0, width: 300, height: 100, rotation: 0 },
       children: {
         layout: {
           ...DEFAULT_LAYOUT_CONFIG,
@@ -169,7 +169,7 @@ describe("LayoutLiveEditSession", () => {
       },
     });
     const group = createNode("group", {
-      transform: { x: 0, y: 0, width: 100, height: 40 },
+      transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
       layoutChild: {
         sizingAlongPrimary: "fill",
         sizingAlongCross: "fixed",
@@ -177,10 +177,10 @@ describe("LayoutLiveEditSession", () => {
       },
     });
     const first = createNode("rect", {
-      transform: { x: 0, y: 0, width: 40, height: 40 },
+      transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
     });
     const second = createNode("rect", {
-      transform: { x: 60, y: 0, width: 40, height: 40 },
+      transform: { x: 60, y: 0, width: 40, height: 40, rotation: 0 },
     });
     graph.addNode(frame);
     graph.addNode(group, frame.id);

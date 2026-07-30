@@ -19,8 +19,8 @@ function pointRect(x: number, y: number): Bounds {
 describe('reconcileSpatialIndex', () => {
   it('full rebuild (__all__) indexes every node', () => {
     const g = createStandaloneSceneGraph();
-    const a = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100 } });
-    const b = createNode('rect', { transform: { x: 500, y: 500, width: 100, height: 100 } });
+    const a = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const b = createNode('rect', { transform: { x: 500, y: 500, width: 100, height: 100, rotation: 0 } });
     g.addNode(a);
     g.addNode(b);
 
@@ -38,10 +38,10 @@ describe('reconcileSpatialIndex', () => {
 
   it('descendant cascade: moving a parent frame updates a child node AABB', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 400 } });
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 } });
     g.addNode(frame);
     // Child at local (10,10) → world (10,10) while the frame sits at origin.
-    const child = createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50 } });
+    const child = createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 } });
     g.addNode(child, frame.id);
 
     const index = new SpatialIndex();
@@ -64,8 +64,8 @@ describe('reconcileSpatialIndex', () => {
 
   it('removing a node drops it from the index', () => {
     const g = createStandaloneSceneGraph();
-    const a = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100 } });
-    const b = createNode('rect', { transform: { x: 500, y: 500, width: 100, height: 100 } });
+    const a = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const b = createNode('rect', { transform: { x: 500, y: 500, width: 100, height: 100, rotation: 0 } });
     g.addNode(a);
     g.addNode(b);
 
@@ -83,11 +83,11 @@ describe('reconcileSpatialIndex', () => {
 
   it('removing a subtree leaves no ghost descendant entries', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 400 } });
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 } });
     g.addNode(frame);
-    const child = createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50 } });
+    const child = createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 } });
     g.addNode(child, frame.id);
-    const grandchild = createNode('rect', { transform: { x: 5, y: 5, width: 20, height: 20 } });
+    const grandchild = createNode('rect', { transform: { x: 5, y: 5, width: 20, height: 20, rotation: 0 } });
     g.addNode(grandchild, child.id);
 
     const index = new SpatialIndex();

@@ -1,5 +1,5 @@
 import { screenToWorld, screenDistanceToWorld } from '@repo/engine/geometry';
-import { createImageNode, createNode } from '@repo/engine/nodes';
+import { createImageNode } from '@repo/engine/nodes';
 import type { BaseNode } from '@repo/engine/nodes';
 import { insertAtWorldPoint } from '@repo/engine/operations';
 import { parseSvg } from '@repo/engine/svg-import';
@@ -16,6 +16,7 @@ import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import { pasteNodeIds, setInternalClipboard, getInternalClipboard } from '../../shortcuts/actions';
+import { createAutoBothTextSeed } from '../helpers/createAutoBothTextSeed';
 
 const DEFAULT_IMAGE_SIZE_PX = 400;
 
@@ -258,8 +259,10 @@ export class ClipboardHandler extends BaseInputHandler {
         return createImageNode(src, width, height, 0, 0, maxSize);
       }
       case 'text':
-        return createNode('text', undefined, {
-          textCreationDefaults: this.context.state.getTextCreationDefaults(),
+        return createAutoBothTextSeed({
+          x: 0,
+          y: 0,
+          creationProperties: this.context.state.getCreationProperties('text'),
           textContent: payload.text,
         });
     }

@@ -16,10 +16,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import {
-  createNode,
-  DEFAULT_TEXT_CREATION_DEFAULTS,
-} from '@repo/engine/nodes';
+import { createNode, DEFAULT_TEXT_CREATION_DEFAULTS } from '@repo/engine/nodes';
 import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../../src/types';
@@ -45,7 +42,7 @@ function makeProvider(graph: SceneGraph, selectedIds: Set<string>) {
       canvasColor: '#fff',
     }),
     getEditingPathId: () => null,
-    getTextCreationDefaults: () => DEFAULT_TEXT_CREATION_DEFAULTS,
+    getCreationProperties: ((type) => type === 'text' ? DEFAULT_TEXT_CREATION_DEFAULTS : null) as CanvasStateProvider['getCreationProperties'],
     getPages: () => [{ id: 'page-1', name: 'Page 1' }],
     getActivePageId: () => 'page-1',
     getLocks: () => ({ isEscapeLocked: () => false, isEnterLocked: () => false }),
@@ -116,12 +113,12 @@ function setup(
   const graph = createStandaloneSceneGraph();
   // Two well-separated rects so a click on (50, 50) hits 'a' and a click on
   // (220, 220) hits 'b'. The marquee handoff in test 2 stays inside 'a'.
-  graph.addNode({ ...createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100 } }), id: 'a' });
-  graph.addNode({ ...createNode('rect', { transform: { x: 200, y: 200, width: 50, height: 50 } }), id: 'b' });
+  graph.addNode({ ...createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }), id: 'a' });
+  graph.addNode({ ...createNode('rect', { transform: { x: 200, y: 200, width: 50, height: 50, rotation: 0 } }), id: 'b' });
   // A frame far from a/b for the label-drag tests. Its name label is painted
   // ABOVE the body, so a grab there (mocked via `opts.hitTestLabel`) never
   // overlaps a/b — the body hit-test at the label point returns null.
-  graph.addNode({ ...createNode('frame', { transform: { x: 400, y: 400, width: 100, height: 100 } }), id: 'f' });
+  graph.addNode({ ...createNode('frame', { transform: { x: 400, y: 400, width: 100, height: 100, rotation: 0 } }), id: 'f' });
 
   const selectedIds = new Set<string>(initialSelection);
   const state = makeProvider(graph, selectedIds);

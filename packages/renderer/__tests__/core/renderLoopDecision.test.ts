@@ -55,7 +55,7 @@ function mockProvider(overrides: Partial<CanvasStateProvider> = {}): CanvasState
     setLock: vi.fn(), clearLock: vi.fn(), tryReleaseLock: vi.fn(),
     getEditingPathId: () => null, setEditingPathId: vi.fn(),
     getEditingState: () => ({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null }),
-    getTextCreationDefaults: () => DEFAULT_TEXT_CREATION_DEFAULTS,
+    getCreationProperties: ((type) => type === 'text' ? DEFAULT_TEXT_CREATION_DEFAULTS : null) as CanvasStateProvider['getCreationProperties'],
     enterEditing: vi.fn(), exitEditing: vi.fn(), updateEditingCursor: vi.fn(),
     createComponentFromSelection: vi.fn(),
     createInstance: vi.fn().mockReturnValue(null),
