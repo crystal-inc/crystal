@@ -1,5 +1,4 @@
 import { AppShell } from '@/shared/app-shell';
-import { useNavigation } from '@/navigation/RouterProvider';
 
 interface TitlebarControlsProps {
   /** `absolute` when the cluster rides inside the expanded left panel;
@@ -13,21 +12,14 @@ interface TitlebarControlsProps {
  * Rendered from BOTH shell states (inside the expanded left panel, and floating
  * once it collapses), so it lives here rather than being copied into each.
  *
- * History goes through `useNavigation()` — the host owns the history stack
- * (browser vs. Tauri webview), product code never touches `window.history`.
+ * History actions are injected by the owning app-shell composition, so the host
+ * continues to own the history stack (browser vs. Tauri webview).
  */
 export function TitlebarControls({
   position,
   'data-testid': testId,
 }: TitlebarControlsProps) {
-  const { back, forward } = useNavigation();
-
   return (
-    <AppShell.TitlebarControls
-      back={back}
-      forward={forward}
-      data-testid={testId}
-      style={{ position }}
-    />
+    <AppShell.TitlebarControls data-testid={testId} style={{ position }} />
   );
 }

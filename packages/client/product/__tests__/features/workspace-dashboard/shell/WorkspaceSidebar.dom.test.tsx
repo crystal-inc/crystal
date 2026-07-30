@@ -39,7 +39,12 @@ function renderSidebar(route: Route) {
   return render(
     <AppShell.Provider
       state={{ leftCollapsed: false, rightCollapsed: false }}
-      actions={{ toggleLeft, toggleRight: vi.fn() }}
+      actions={{
+        toggleLeft,
+        toggleRight: vi.fn(),
+        back: navigation.back,
+        forward: navigation.forward,
+      }}
       meta={{}}
     >
       <WorkspaceSidebar />
@@ -78,9 +83,13 @@ describe('WorkspaceSidebar', () => {
       screen.getByRole('link', { name: 'Projects' }).getAttribute('href'),
     ).toBe('/projects');
     expect(screen.getByText('Plugins').closest('a')).toBeNull();
-    expect(screen.getByText('Plugins').closest('[aria-disabled="true"]')).toBeTruthy();
+    expect(
+      screen.getByText('Plugins').closest('[aria-disabled="true"]'),
+    ).toBeTruthy();
     expect(screen.getByText('Sources').closest('a')).toBeNull();
-    expect(screen.getByText('Sources').closest('[aria-disabled="true"]')).toBeTruthy();
+    expect(
+      screen.getByText('Sources').closest('[aria-disabled="true"]'),
+    ).toBeTruthy();
 
     const navigationLabels = screen
       .getAllByRole('link')

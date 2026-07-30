@@ -1,6 +1,8 @@
 import { AppShellProvider } from './components/Provider';
 import { AppShellFrame } from './components/Frame';
 import { AppShellLeftPanel } from './components/LeftPanel';
+import { LeftPanelTitlebar } from './components/LeftPanelTitlebar';
+import { CollapsedTitlebarControls } from './components/CollapsedTitlebarControls';
 import { AppShellTopBar } from './components/TopBar';
 import { AppShellMain } from './components/Main';
 import { AppShellWorkSurface } from './components/WorkSurface';
@@ -13,10 +15,15 @@ import { AppShellRightPanelSurface } from './components/RightPanelSurface';
 import { PanelToggle } from './controls/PanelToggle';
 import { TitlebarControls } from './controls/TitlebarControls';
 
+const LeftPanel = Object.assign(AppShellLeftPanel, {
+  Titlebar: LeftPanelTitlebar,
+  CollapsedControls: CollapsedTitlebarControls,
+});
+
 export const AppShell = {
   Provider: AppShellProvider,
   Frame: AppShellFrame,
-  LeftPanel: AppShellLeftPanel,
+  LeftPanel,
   TopBar: AppShellTopBar,
   Main: AppShellMain,
   WorkSurface: AppShellWorkSurface,

@@ -12,6 +12,7 @@ import {
   useAppShellRightTrackPanelController,
 } from '@/shared/app-shell';
 import { Panel } from '@/shared/panel';
+import { useNavigation } from '@/navigation/RouterProvider';
 import { AiHistoryPanel } from '../ai-history/AiHistoryPanel';
 import { WorkspaceTitlebarControls } from './WorkspaceTitlebarControls';
 
@@ -30,6 +31,7 @@ export function WorkspaceAppShell({
   titlebar,
   children,
 }: WorkspaceAppShellProps) {
+  const { back, forward } = useNavigation();
   const leftPanel = useAppShellLeftPanelController({
     persistence: {
       ...DASHBOARD_PANEL_PERSISTENCE,
@@ -54,15 +56,15 @@ export function WorkspaceAppShell({
       actions={{
         toggleLeft: leftPanel.actions.toggle,
         toggleRight: rightPanel.actions.toggle,
+        back,
+        forward,
       }}
       meta={{}}
     >
       <AppShell.Frame aria-label='Workspace dashboard' className='bg-app-shell'>
         <Panel.Provider {...leftPanel}>
           <AppShell.LeftPanel aria-label='Workspace navigation'>
-            <Panel.Docked as='div'>
-              {sidebar}
-            </Panel.Docked>
+            <Panel.Docked as='div'>{sidebar}</Panel.Docked>
           </AppShell.LeftPanel>
         </Panel.Provider>
 
@@ -78,9 +80,7 @@ export function WorkspaceAppShell({
               </div>
 
               <Panel.Provider {...rightPanel}>
-                <AppShell.RightPanel.Track
-                  aria-label='AI history'
-                >
+                <AppShell.RightPanel.Track aria-label='AI history'>
                   <AppShell.RightPanel.Surface>
                     <AiHistoryPanel />
                     <Panel.ResizeHandle />

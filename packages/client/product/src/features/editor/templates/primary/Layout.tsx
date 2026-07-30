@@ -116,6 +116,7 @@ function PrimaryEditor() {
  *    the shell; the inspector appears only when there's something to inspect
  *    (`useInspectorVisible`). */
 function PrimaryEditorBody() {
+  const { back, forward } = useNavigation();
   const inspectorVisible = useInspectorVisible();
   const canvasViewportRef = usePublishCanvasViewportRect();
   // Controllers stay mounted independently of whether their visual panel is
@@ -158,6 +159,8 @@ function PrimaryEditorBody() {
         actions={{
           toggleLeft: sidebarPanel.actions.toggle,
           toggleRight: inspectorPanel.actions.toggle,
+          back,
+          forward,
         }}
         meta={{}}
       >
@@ -184,9 +187,7 @@ function PrimaryEditorBody() {
             >
               <Editor.Content>
                 <Panel.Provider {...sidebarPanel}>
-                  <AppShell.LeftPanel
-                    aria-label='Sidebar'
-                  >
+                  <AppShell.LeftPanel aria-label='Sidebar'>
                     <Panel.Docked
                       as='div'
                       className={

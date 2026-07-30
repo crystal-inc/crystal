@@ -36,7 +36,12 @@ function renderTopBar(route: DashboardRoute) {
   return render(
     <AppShell.Provider
       state={{ leftCollapsed: false, rightCollapsed: false }}
-      actions={{ toggleLeft: vi.fn(), toggleRight: vi.fn() }}
+      actions={{
+        toggleLeft: vi.fn(),
+        toggleRight: vi.fn(),
+        back: vi.fn(),
+        forward: vi.fn(),
+      }}
       meta={{}}
     >
       <WorkspaceTopBar route={route} />
@@ -53,9 +58,7 @@ describe('WorkspaceTopBar', () => {
   ] as const)('owns the %s route title', (route, title) => {
     renderTopBar(route);
 
-    expect(
-      screen.getByRole('heading', { level: 1, name: title }),
-    ).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: title })).toBeTruthy();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
 
