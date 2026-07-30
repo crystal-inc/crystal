@@ -12,8 +12,7 @@ import {
 import { useCurrentTeam } from '@/features/workspace-catalog';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { routeToPath, type Route } from '@/navigation/routes';
-import { APP_SHELL_BAR_HEIGHT } from '@/shared/app-shell';
-import { WorkspaceTitlebarControls } from './WorkspaceTitlebarControls';
+import { AppShell } from '@/shared/app-shell';
 
 interface NavigationItem {
   label: string;
@@ -87,13 +86,7 @@ export function WorkspaceSidebar() {
 
   return (
     <div className='flex h-full min-h-0 flex-col'>
-      <div
-        className='relative flex shrink-0 items-center'
-        data-tauri-drag-region
-        style={{ height: APP_SHELL_BAR_HEIGHT }}
-      >
-        <WorkspaceTitlebarControls position='absolute' />
-      </div>
+      <AppShell.LeftPanel.Titlebar />
 
       <div className='flex items-center gap-2 px-3 pb-3 pt-2'>
         <span
@@ -205,15 +198,14 @@ function NavigationLink({
   const Icon = item.icon;
 
   return (
-    <a
+    <AppShell.Menu.Link
       href={routeToPath(item.route)}
-      aria-current={active ? 'page' : undefined}
+      current={active}
       onClick={onClick}
-      className='app-shell-menu-item flex h-8 items-center gap-2 rounded-lg px-2 text-foreground-secondary transition-colors hover:bg-app-control-hover hover:text-foreground aria-[current=page]:bg-app-control aria-[current=page]:font-medium aria-[current=page]:text-foreground'
     >
       <Icon aria-hidden='true' strokeWidth={1.5} />
       <span>{item.label}</span>
-    </a>
+    </AppShell.Menu.Link>
   );
 }
 
@@ -225,12 +217,9 @@ function DisabledNavigationLink({
   const Icon = item.icon;
 
   return (
-    <div
-      aria-disabled='true'
-      className='app-shell-menu-item flex h-8 cursor-default items-center gap-2 rounded-lg px-2 text-foreground-subtle'
-    >
+    <AppShell.Menu.Disabled>
       <Icon aria-hidden='true' strokeWidth={1.5} />
       <span>{item.label}</span>
-    </div>
+    </AppShell.Menu.Disabled>
   );
 }

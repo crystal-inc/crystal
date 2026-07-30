@@ -16,6 +16,19 @@ import {
 } from '@/shared/app-shell';
 import { RouterProvider } from '@/navigation/RouterProvider';
 
+const navigation = vi.hoisted(() => ({
+  route: { screen: 'agent' } as const,
+  navigate: vi.fn(),
+  back: vi.fn(),
+  forward: vi.fn(),
+}));
+const useNavigation = vi.hoisted(() => vi.fn(() => navigation));
+
+vi.mock('@/navigation/RouterProvider', () => ({
+  RouterProvider: ({ children }: { children: React.ReactNode }) => children,
+  useNavigation,
+}));
+
 vi.mock('@/features/workspace-catalog', () => ({
   useCurrentTeam: () => ({
     data: undefined,
@@ -32,6 +45,7 @@ vi.mock('@/features/workspace-catalog', () => ({
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  vi.clearAllMocks();
 });
 
 function DashboardShell() {
@@ -40,7 +54,7 @@ function DashboardShell() {
       <WorkspaceAppShell
         sidebar={
           <>
-            <AppShell.PanelToggle side='left' />
+            <AppShell.LeftPanel.Titlebar />
             <nav aria-label='Workspace'>Navigation</nav>
           </>
         }
@@ -115,8 +129,35 @@ describe('WorkspaceAppShell', () => {
       ),
     ).toBe(true);
     expect(
+      within(right)
+        .getByRole('region', { name: 'AI history content' })
+        .contains(screen.getByRole('heading', { name: 'Projects' })),
+    ).toBe(true);
+    expect(
       container.querySelectorAll('[data-work-surface-frame]'),
     ).toHaveLength(1);
+  });
+
+  it('routes shared titlebar controls through the injected shell actions', async () => {
+    const user = userEvent.setup();
+    render(<DashboardShell />);
+
+    expect(useNavigation).toHaveBeenCalledOnce();
+
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(screen.getByRole('button', { name: 'Forward' }));
+
+    expect(navigation.back).toHaveBeenCalledOnce();
+    expect(navigation.forward).toHaveBeenCalledOnce();
+
+    await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
+
+    expect(
+      screen.queryByRole('complementary', { name: 'Workspace navigation' }),
+    ).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Show sidebar' }),
+    ).toBeTruthy();
   });
 
   it('resizes AI history through its accessible handle and persists the width', async () => {
@@ -152,9 +193,7 @@ describe('WorkspaceAppShell', () => {
     expect(
       screen.queryByRole('complementary', { name: 'Workspace navigation' }),
     ).toBeNull();
-    expect(
-      screen.getByRole('button', { name: 'Show sidebar' }),
-    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Show sidebar' })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Show sidebar' }));
 
@@ -166,6 +205,8 @@ describe('WorkspaceAppShell', () => {
   it('collapses and restores AI history without removing the page', async () => {
     const user = userEvent.setup();
     render(<DashboardShell />);
+    const page = screen.getByRole('region', { name: 'Agent' });
+    const workSurface = page.closest('[data-work-surface]');
 
     await user.click(screen.getByRole('button', { name: 'Hide AI history' }));
 
@@ -191,6 +232,9 @@ describe('WorkspaceAppShell', () => {
         name: 'AI history',
       }),
     ).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Agent' })).toBe(page);
+    expect(page.closest('[data-work-surface]')).toBe(workSurface);
+    expect(workSurface?.contains(history)).toBe(true);
   });
 
   it('resizes workspace navigation within app limits and persists its width', async () => {
