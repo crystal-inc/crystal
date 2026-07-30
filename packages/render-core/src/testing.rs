@@ -2397,3 +2397,30 @@ pub fn draw_gradient_rotated(canvas: &skia_safe::Canvas, w: f32, h: f32) {
 pub fn draw_gradient_sheared(canvas: &skia_safe::Canvas, w: f32, h: f32) {
     draw_gradient_with_transform(canvas, w, h, [1.0, 0.5, 0.0, 0.0, 1.0, 0.0]);
 }
+
+/// Radial gradient — an off-centre, ANISOTROPIC ellipse (rx ≠ ry).
+///
+/// The `CandidateCapabilityProfileV1` declares radial gradients, and §27 requires a
+/// committed parity fixture for each declared capability; the other gradient goldens
+/// only exercise `PaintData::Linear`. Off-centre and non-uniform radii are what
+/// separate a real radial from a centred circle: they pin the centre mapping AND the
+/// per-axis radius scaling, so a shader that silently isotropises would fail here.
+pub fn draw_gradient_radial(canvas: &skia_safe::Canvas, w: f32, h: f32) {
+    use crate::render::paints::skia_paint;
+    use crate::scene::paint_data::{GradientStop, Paint as PaintData};
+    use skia_safe::{Color, Rect};
+
+    canvas.clear(Color::WHITE);
+    let data = PaintData::Radial {
+        stops: vec![
+            GradientStop { position: 0.0, rgba: 0xFFFF00FF }, // yellow core
+            GradientStop { position: 0.55, rgba: 0xFF0000FF }, // red mid-stop
+            GradientStop { position: 1.0, rgba: 0x0000FFFF }, // blue rim
+        ],
+        center: (0.35, 0.45),
+        radius: (0.6, 0.35),
+        transform: None,
+    };
+    let paint = skia_paint(&data, 1.0, w, h, false, true);
+    canvas.draw_rect(Rect::from_xywh(0.0, 0.0, w, h), &paint);
+}

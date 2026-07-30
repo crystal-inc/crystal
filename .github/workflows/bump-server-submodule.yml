@@ -1,0 +1,200 @@
+name: Bump glaze-server submodule
+
+# Fires when the glaze-server repo pushes to main (via repository_dispatch from
+# its notify-glaze.yml). Advances the .private/glaze-server submodule pointer
+# and opens a PR with a compare-link + commit list for review.
+#
+# Idempotency: each bump uses a unique branch (submodule-bump/glaze-server/<sha>).
+# Before creating the new PR, any existing open submodule-bump/* PRs whose ONLY
+# changed path is .private/glaze-server are closed and their branches deleted.
+# PRs that match the label + branch prefix but touch additional files are left
+# untouched — the content check rules out a false-positive deletion even if the
+# label/prefix were ever set on something unexpected. So only the latest bump PR
+# is alive at any time. User merges manually.
+#
+# Coexistence with bump-ai-submodule.yml: glaze has TWO bump bots. They cannot
+# close each other's PRs because the stale-close filter requires the PR's single
+# changed path to equal THIS workflow's submodule path. The branch names are
+# additionally namespaced per submodule (glaze-ai keeps the flat
+# submodule-bump/<sha>, this one nests under submodule-bump/glaze-server/), so
+# two bots can never collide on the same head ref via a short-SHA coincidence.
+# Both forms still satisfy the shared `submodule-bump/` prefix filter.
+
+on:
+  repository_dispatch:
+    types: [glaze-server-updated]
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    # This job is the ONLY sanctioned submodule-pointer bumper — locally the
+    # pre-commit guard drops the pointer from commits, so devs never bump by
+    # hand. CI opts in via BUMP_SUBMODULE so its bump is allowed.
+    env:
+      BUMP_SUBMODULE: "1"
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Validate payload + compute short SHA
+        env:
+          PAYLOAD_SHA: ${{ github.event.client_payload.sha }}
+        run: |
+          if [[ ! "$PAYLOAD_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            echo "✗ Invalid SHA in payload: $PAYLOAD_SHA"
+            exit 1
+          fi
+          echo "✓ SHA: $PAYLOAD_SHA"
+          echo "SHORT_SHA=${PAYLOAD_SHA:0:7}" >> "$GITHUB_ENV"
+          echo "FULL_SHA=$PAYLOAD_SHA" >> "$GITHUB_ENV"
+
+      - name: Checkout glaze
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+          token: ${{ secrets.GITHUB_TOKEN }}
+          fetch-depth: 0
+
+      - name: Capture current submodule pointer (pre-bump)
+        id: old-sha
+        run: |
+          OLD=$(git rev-parse HEAD:.private/glaze-server)
+          echo "sha=$OLD" >> "$GITHUB_OUTPUT"
+          echo "short=${OLD:0:7}" >> "$GITHUB_OUTPUT"
+
+      - name: Generate App token (for glaze-server access)
+        id: app-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.GLAZE_SYNC_BOT_APP_ID }}
+          private-key: ${{ secrets.GLAZE_SYNC_BOT_APP_PRIVATE_KEY }}
+          owner: glaze-design
+          repositories: glaze-server
+
+      - name: Initialize glaze-server submodule (non-recursive)
+        env:
+          GLAZE_SERVER_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          git config submodule.recurse false
+          git -c "url.https://x-access-token:${GLAZE_SERVER_TOKEN}@github.com/.insteadOf=git@github.com:" \
+              submodule update --init .private/glaze-server
+
+      - name: Point submodule at new SHA
+        env:
+          GLAZE_SERVER_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          cd .private/glaze-server
+          git -c "url.https://x-access-token:${GLAZE_SERVER_TOKEN}@github.com/.insteadOf=git@github.com:" \
+              fetch origin main
+          git checkout "$FULL_SHA"
+
+      - name: Compose PR list between old and new SHA
+        id: changelog
+        env:
+          OLD: ${{ steps.old-sha.outputs.sha }}
+          NEW: ${{ env.FULL_SHA }}
+          SOURCE_REPO: ${{ vars.GLAZE_SERVER_REPO_NAME }}
+        run: |
+          cd .private/glaze-server
+          if subjects=$(git log --pretty=format:'%s' "$OLD..$NEW" 2>/dev/null) && [ -n "$subjects" ]; then
+            log=$(echo "$subjects" | sed -nE "s|.*\(#([0-9]+)\)[[:space:]]*\$|- ${SOURCE_REPO}#\1|p")
+            if [ -z "$log" ]; then
+              log="_(no PR-tagged commits in range — see compare link above)_"
+            fi
+          else
+            log="_(commit list unavailable — pre-bump pointer not reachable from new tip)_"
+          fi
+          {
+            echo 'list<<EOF'
+            echo "$log"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Close stale submodule-bump PRs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -o pipefail
+          SUBMODULE_PATH=".private/glaze-server"
+
+          # `gh pr list` is queried into a VARIABLE, not a process substitution.
+          # GitHub's default `run` shell is `bash -e` WITHOUT pipefail, and a
+          # process substitution's exit status is unobservable anyway — so
+          # `mapfile -t prs < <(gh pr list … | jq …)` turned any gh failure
+          # (expired auth, missing label, API 5xx) into an empty list and a green
+          # step, silently letting stale bump PRs accumulate forever.
+          if ! pr_json="$(gh pr list \
+              --state open \
+              --label submodule-bump \
+              --json number,headRefName,files)"; then
+            echo "::error title=Could not list open submodule-bump PRs::gh pr list failed; refusing to continue (stale bump PRs would accumulate unnoticed)."
+            exit 1
+          fi
+
+          if ! stale="$(printf '%s' "$pr_json" | jq -r --arg path "$SUBMODULE_PATH" '
+                .[]
+                | select(.headRefName | startswith("submodule-bump/"))
+                | select(.files | length == 1 and .[0].path == $path)
+                | .number
+              ')"; then
+            echo "::error title=Could not parse the open-PR list::jq failed on gh pr list output."
+            exit 1
+          fi
+
+          while IFS= read -r pr; do
+            [ -n "$pr" ] || continue
+            echo "→ Closing stale submodule-bump PR #$pr + deleting branch"
+            gh pr close "$pr" --delete-branch --comment "Superseded by newer glaze-server submodule update."
+          done <<< "$stale"
+
+      # PRs opened with the default GITHUB_TOKEN do NOT trigger `pull_request`
+      # workflows — GitHub's recursion guard. That silently exempted every
+      # submodule-bump PR from CI, including contract-drift.yml, whose entire
+      # purpose is to vet THIS EXACT PR (new server vs current contracts).
+      # Once contract-drift is a required check, a GITHUB_TOKEN-authored PR is
+      # worse than unchecked: it never reports at all, so the PR deadlocks on
+      # "Expected — waiting for status".
+      #
+      # A GitHub App installation token is not subject to that guard, so the PR
+      # it opens triggers workflows normally.
+      #
+      # PREREQUISITE: glaze-sync-bot must hold `pull_requests: write` alongside
+      # its existing `contents: write`. As of writing it does NOT (the org
+      # installation grants contents:write + metadata:read only). Requesting the
+      # permissions explicitly below makes this step fail LOUDLY at token-mint
+      # time — the API returns 422 naming the missing permission — instead of
+      # failing cryptically with a 403 at PR creation. Grant it in the App's
+      # settings, then approve the permission update on the org installation.
+      - name: Generate App token (for opening the PR in glaze)
+        id: pr-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.GLAZE_SYNC_BOT_APP_ID }}
+          private-key: ${{ secrets.GLAZE_SYNC_BOT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Create bump PR
+        uses: peter-evans/create-pull-request@v6
+        with:
+          token: ${{ steps.pr-token.outputs.token }}
+          branch: submodule-bump/glaze-server/${{ env.SHORT_SHA }}
+          base: main
+          add-paths: .private/glaze-server
+          commit-message: "chore(submodule): bump glaze-server to ${{ env.SHORT_SHA }}"
+          title: "chore(submodule): bump glaze-server to ${{ env.SHORT_SHA }}"
+          body: |
+            **${{ steps.old-sha.outputs.short }} → ${{ env.SHORT_SHA }}** · [view diff](https://github.com/${{ vars.GLAZE_SERVER_REPO_NAME }}/compare/${{ steps.old-sha.outputs.sha }}...${{ env.FULL_SHA }})
+
+            ### Included PRs
+
+            ${{ steps.changelog.outputs.list }}
+
+            ---
+            Triggered by push to `${{ vars.GLAZE_SERVER_REPO_NAME }}` main.
+          labels: |
+            automated
+            submodule-bump
+          delete-branch: true

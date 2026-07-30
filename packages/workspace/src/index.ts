@@ -71,6 +71,8 @@ export {
   type PluginDataWriteResult,
 } from './plugin-data/PluginDataStore';
 export { atomicWithStackItemMeta } from './atomic/atomicWithStackItemMeta';
+export * from './operations/candidate';
+export * from './snapshots';
 export {
   propagateValueSources,
   propagateAllValueSources,
