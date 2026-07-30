@@ -5,6 +5,7 @@ import {
   File,
   Folder,
   MessageCircle,
+  Plus,
   Puzzle,
   RotateCw,
   type IconComponent,
@@ -95,19 +96,21 @@ export function WorkspaceSidebar() {
         >
           D
         </span>
-        <span className='min-w-0 flex-1 truncate text-section-label font-medium text-foreground'>
-          Default
+        <span className='flex min-w-0 items-center gap-0.5'>
+          <span className='truncate text-section-label font-medium text-foreground'>
+            Default
+          </span>
+          <ChevronDown
+            aria-hidden='true'
+            size={14}
+            className='shrink-0 text-foreground-subtle'
+          />
         </span>
-        <ChevronDown
-          aria-hidden='true'
-          size={14}
-          className='shrink-0 text-foreground-subtle'
-        />
       </div>
 
-      <nav
+      <AppShell.Menu.Nav
         aria-label='Personal navigation'
-        className='flex flex-col gap-1 px-2'
+        className='px-2'
       >
         {PERSONAL_NAVIGATION_ITEMS.map((item) => (
           <NavigationLink
@@ -120,7 +123,7 @@ export function WorkspaceSidebar() {
         {PERSONAL_DISABLED_ITEMS.map((item) => (
           <DisabledNavigationLink key={item.label} item={item} />
         ))}
-      </nav>
+      </AppShell.Menu.Nav>
 
       <div className='mt-4 px-3 pb-2 pt-1'>
         {currentTeam.isPending ? (
@@ -145,28 +148,29 @@ export function WorkspaceSidebar() {
             </button>
           </div>
         ) : (
-          <div className='flex items-center gap-2'>
-            <span
-              aria-hidden='true'
-              className='text-title font-semibold text-warning'
-            >
-              #
+          <div className='group flex items-center'>
+            <span className='flex min-w-0 items-center gap-0.5'>
+              <span className='truncate text-section-label font-normal text-foreground'>
+                {`${teamName}'s Team`}
+              </span>
+              <ChevronDown
+                aria-hidden='true'
+                size={14}
+                className='shrink-0 text-foreground-subtle'
+              />
             </span>
-            <p className='min-w-0 flex-1 truncate text-section-label font-semibold text-foreground'>
-              {`${teamName}'s Team`}
-            </p>
-            <ChevronDown
+            <Plus
               aria-hidden='true'
               size={14}
-              className='shrink-0 text-foreground-subtle'
+              className='pointer-events-none ml-auto shrink-0 text-foreground-subtle opacity-0 transition-opacity group-hover:opacity-100'
             />
           </div>
         )}
       </div>
 
-      <nav
+      <AppShell.Menu.Nav
         aria-label='Team navigation'
-        className='flex flex-col gap-1 px-2'
+        className='px-2'
       >
         {TEAM_NAVIGATION_ITEMS.map((item) => (
           <NavigationLink
@@ -179,7 +183,7 @@ export function WorkspaceSidebar() {
         {TEAM_DISABLED_ITEMS.map((item) => (
           <DisabledNavigationLink key={item.label} item={item} />
         ))}
-      </nav>
+      </AppShell.Menu.Nav>
     </div>
   );
 }

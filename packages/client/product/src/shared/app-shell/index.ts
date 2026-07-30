@@ -20,6 +20,7 @@ import {
   MenuLink,
   MenuNestedButton,
 } from './menu/MenuItem';
+import { MenuNav } from './menu/MenuNav';
 import { MenuSectionLabel } from './menu/MenuSectionLabel';
 
 const LeftPanel = Object.assign(AppShellLeftPanel, {
@@ -28,6 +29,7 @@ const LeftPanel = Object.assign(AppShellLeftPanel, {
 });
 
 const Menu = {
+  Nav: MenuNav,
   Link: MenuLink,
   Button: MenuButton,
   NestedButton: MenuNestedButton,

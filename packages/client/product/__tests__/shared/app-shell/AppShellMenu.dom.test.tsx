@@ -6,6 +6,22 @@ import { AppShell } from '@/shared/app-shell';
 afterEach(cleanup);
 
 describe('AppShell.Menu', () => {
+  it('provides the shared navigation container for menu destinations', () => {
+    render(
+      <AppShell.Menu.Nav aria-label='Workspace navigation'>
+        <AppShell.Menu.Link href='/recent'>Recent</AppShell.Menu.Link>
+      </AppShell.Menu.Nav>,
+    );
+
+    const navigation = screen.getByRole('navigation', {
+      name: 'Workspace navigation',
+    });
+
+    expect(
+      navigation.querySelector('a')?.getAttribute('href'),
+    ).toBe('/recent');
+  });
+
   it('renders the current destination as a link', () => {
     render(
       <AppShell.Menu.Link href='/recent' current>
