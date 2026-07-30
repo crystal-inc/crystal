@@ -18,6 +18,10 @@ const EDITOR_TOP_BAR_SOURCE = join(
   SOURCE_ROOT,
   'features/editor/ui/editor/components/TopBar.tsx',
 );
+const EDITOR_LAYOUT_SOURCE = join(
+  SOURCE_ROOT,
+  'features/editor/templates/primary/Layout.tsx',
+);
 const BAR_HEIGHT_SYMBOL = 'APP_SHELL_BAR_HEIGHT';
 type BarHeightProperty =
   | 'height'
@@ -33,15 +37,6 @@ const BAR_HEIGHT_CONSUMERS = [
   {
     name: 'editor top bar',
     sourcePath: EDITOR_TOP_BAR_SOURCE,
-    moduleSpecifier: '@/shared/app-shell',
-    properties: ['height'],
-  },
-  {
-    name: 'editor titlebar drag region',
-    sourcePath: join(
-      SOURCE_ROOT,
-      'features/editor/templates/primary/shell/TitlebarDragRegion.tsx',
-    ),
     moduleSpecifier: '@/shared/app-shell',
     properties: ['height'],
   },
@@ -274,6 +269,7 @@ describe('product-global AppShell vocabulary', () => {
     const stylesheet = parseStyleSheet(
       readFileSync(PRODUCT_STYLES_SOURCE, 'utf8'),
     );
+    const editorLayoutSource = readFileSync(EDITOR_LAYOUT_SOURCE, 'utf8');
 
     expect(
       declarationValues(
@@ -289,6 +285,9 @@ describe('product-global AppShell vocabulary', () => {
         'padding-top',
       ),
     ).toEqual(['var(--app-shell-bar-height)']);
+    expect(editorLayoutSource).not.toContain(
+      joined('app-shell', '-titlebar-inset'),
+    );
   });
 
   it('derives every bar-height consumer from the shared metric', () => {

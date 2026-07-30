@@ -9,9 +9,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PrimaryLayout } from '@/features/editor/templates/primary/Layout';
 import { EDITOR_STORAGE_KEYS } from '@/features/editor/core/storage/editorStorage';
-import {
-  APP_SHELL_STORAGE_KEYS,
-} from '@/shared/app-shell';
+import { APP_SHELL_STORAGE_KEYS } from '@/shared/app-shell';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 
 const bootstrap = vi.hoisted(() => ({
@@ -23,7 +21,17 @@ const bootstrap = vi.hoisted(() => ({
     | { state: 'ready'; doc: object; surface: object }
     | { state: 'error'; error: string },
 }));
-const navigate = vi.hoisted(() => vi.fn());
+const navigation = vi.hoisted(() => ({
+  navigate: vi.fn(),
+  back: vi.fn(),
+  forward: vi.fn(),
+}));
+const useNavigation = vi.hoisted(() =>
+  vi.fn(() => ({
+    route: { screen: 'editor', workspaceId: 'workspace-1' },
+    ...navigation,
+  })),
+);
 
 vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', () => ({
   useBootstrapWorkspace: () => bootstrap.current,
@@ -48,12 +56,7 @@ vi.mock('@/features/editor/core/hooks', () => ({
 }));
 
 vi.mock('@/navigation/RouterProvider', () => ({
-  useNavigation: () => ({
-    route: { screen: 'editor', workspaceId: 'workspace-1' },
-    navigate,
-    back: vi.fn(),
-    forward: vi.fn(),
-  }),
+  useNavigation,
 }));
 
 vi.mock('@/features/editor/ui/editor', async () => {
@@ -74,17 +77,9 @@ vi.mock('@/features/editor/ui/editor', async () => {
   };
 });
 
-vi.mock('@/features/editor/templates/primary/Sidebar', async () => {
-  const { TitlebarControls } =
-    await import('@/features/editor/templates/primary/shell/TitlebarControls');
-
+vi.mock('@/features/editor/templates/primary/Sidebar', () => {
   return {
-    Sidebar: () => (
-      <>
-        <TitlebarControls position='absolute' />
-        <div>Sidebar content</div>
-      </>
-    ),
+    Sidebar: () => <div>Sidebar content</div>,
   };
 });
 
@@ -151,7 +146,68 @@ describe('primary editor AppShell composition', () => {
       screen.getByRole('button', { name: 'Back to workspaces' }),
     );
 
-    expect(navigate).toHaveBeenCalledWith({ screen: 'agent' });
+    expect(navigation.navigate).toHaveBeenCalledWith({ screen: 'agent' });
+  });
+
+  it('routes one shared titlebar through injected navigation and panel actions', async () => {
+    const user = userEvent.setup();
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    expect(useNavigation).toHaveBeenCalledOnce();
+
+    const shell = screen.getByRole('region', { name: 'Editor shell' });
+    const main = screen.getByRole('main');
+    const expandedSidebar = screen.getByRole('complementary', {
+      name: 'Sidebar',
+    });
+    const expandedToolbar = within(expandedSidebar).getByRole('toolbar', {
+      name: 'Window navigation',
+    });
+
+    expect(
+      expandedSidebar.querySelector('[data-tauri-drag-region]'),
+    ).not.toBeNull();
+    expect(
+      screen.getAllByRole('toolbar', { name: 'Window navigation' }),
+    ).toHaveLength(1);
+
+    await user.click(
+      within(expandedToolbar).getByRole('button', { name: 'Back' }),
+    );
+    await user.click(
+      within(expandedToolbar).getByRole('button', { name: 'Forward' }),
+    );
+
+    expect(navigation.back).toHaveBeenCalledOnce();
+    expect(navigation.forward).toHaveBeenCalledOnce();
+
+    await user.click(
+      within(expandedToolbar).getByRole('button', { name: 'Hide sidebar' }),
+    );
+
+    expect(screen.queryByRole('complementary', { name: 'Sidebar' })).toBeNull();
+
+    const collapsedToolbar = screen.getByRole('toolbar', {
+      name: 'Window navigation',
+    });
+    expect(shell.contains(collapsedToolbar)).toBe(true);
+    expect(main.contains(collapsedToolbar)).toBe(false);
+    expect(
+      screen.getAllByRole('toolbar', { name: 'Window navigation' }),
+    ).toHaveLength(1);
+
+    await user.click(
+      within(collapsedToolbar).getByRole('button', { name: 'Show sidebar' }),
+    );
+
+    const restoredSidebar = screen.getByRole('complementary', {
+      name: 'Sidebar',
+    });
+    expect(
+      within(restoredSidebar).getByRole('toolbar', {
+        name: 'Window navigation',
+      }),
+    ).toBeTruthy();
   });
 
   it('keeps the canvas outside shell Main while shell controls remain interactive', async () => {
@@ -242,9 +298,7 @@ describe('primary editor AppShell composition', () => {
     await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
     await user.click(screen.getByRole('button', { name: 'Show sidebar' }));
     expect(
-      within(
-        screen.getByRole('complementary', { name: 'Sidebar' }),
-      )
+      within(screen.getByRole('complementary', { name: 'Sidebar' }))
         .getByRole('separator', { name: 'Resize panel' })
         .getAttribute('aria-valuenow'),
     ).toBe('400');
@@ -299,9 +353,7 @@ describe('primary editor AppShell composition', () => {
     ).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Show inspector' }));
     expect(
-      within(
-        screen.getByRole('complementary', { name: 'Inspector' }),
-      )
+      within(screen.getByRole('complementary', { name: 'Inspector' }))
         .getByRole('separator', { name: 'Resize panel' })
         .getAttribute('aria-valuenow'),
     ).toBe('324');

@@ -1,8 +1,9 @@
-import { useState, type ComponentType } from 'react';
+import { useState } from 'react';
 import { generateId } from '@repo/shared';
-import { ChatAdd, Store, type IconProps } from '@repo/ui-kit/icons';
+import { ChatAdd, Store } from '@repo/ui-kit/icons';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
 import { Layers } from '@/features/editor/ui/layers';
+import { AppShell } from '@/shared/app-shell';
 import { usePrimaryNav } from './PrimaryNavContext';
 
 /** How many tasks the list shows before the "Show more" affordance appears. */
@@ -41,19 +42,19 @@ export function SidebarHomeView() {
             aria-label='Workspace actions'
             className='flex flex-col gap-0.5 px-1 pb-1'
           >
-            <SidebarAction
-              Icon={ChatAdd}
-              label='New chat'
-              onClick={createChat}
-            />
-            <SidebarAction
-              Icon={Store}
-              label='Marketplace'
-              onClick={() => setView('assets')}
-            />
+            <AppShell.Menu.Button onClick={createChat}>
+              <ChatAdd aria-hidden='true' strokeWidth={1.5} />
+              <span className='truncate'>New chat</span>
+            </AppShell.Menu.Button>
+            <AppShell.Menu.Button onClick={() => setView('assets')}>
+              <Store aria-hidden='true' strokeWidth={1.5} />
+              <span className='truncate'>Marketplace</span>
+            </AppShell.Menu.Button>
           </nav>
 
-          <SidebarSectionLabel>Tasks</SidebarSectionLabel>
+          <AppShell.Menu.SectionLabel role='heading' aria-level={2}>
+            Tasks
+          </AppShell.Menu.SectionLabel>
           <div className='flex flex-col gap-0.5 px-1'>
             {visibleChats.length === 0 ? (
               <p className='px-2 py-1 text-section-label font-normal leading-4 text-foreground-muted'>
@@ -64,37 +65,41 @@ export function SidebarHomeView() {
                 const active = chat.id === selectedChatId;
 
                 return (
-                  <button
+                  <AppShell.Menu.Button
                     key={chat.id}
-                    type='button'
+                    pressed={active}
                     onClick={() => setSelectedChatId(chat.id)}
-                    className={`flex h-[30px] min-w-0 items-center rounded-[10px] px-2 text-left text-section-label font-normal leading-[1.3] transition-[color,background-color] ${
-                      active
-                        ? 'bg-app-control-hover text-foreground'
-                        : 'text-foreground-secondary hover:bg-app-row-hover hover:text-foreground'
-                    }`}
                   >
                     <span className='truncate'>{chat.title}</span>
-                  </button>
+                  </AppShell.Menu.Button>
                 );
               })
             )}
 
             {chats.length > COLLAPSED_TASK_COUNT && (
-              <button
-                type='button'
+              <AppShell.Menu.Button
                 onClick={() => setShowAllChats((current) => !current)}
-                className='h-[30px] rounded-[10px] px-2 text-left text-section-label font-normal text-foreground-muted transition-colors hover:text-foreground-secondary'
+                className='text-foreground-muted'
               >
                 {showAllChats ? 'Show less' : 'Show more'}
-              </button>
+              </AppShell.Menu.Button>
             )}
           </div>
 
-          <SidebarSectionLabel>Layers</SidebarSectionLabel>
+          <AppShell.Menu.SectionLabel
+            id='sidebar-layers-heading'
+            role='heading'
+            aria-level={2}
+          >
+            Layers
+          </AppShell.Menu.SectionLabel>
         </div>
 
-        <ScrollArea className='min-h-0 flex-1'>
+        <ScrollArea
+          role='region'
+          aria-labelledby='sidebar-layers-heading'
+          className='min-h-0 flex-1'
+        >
           {/* The sidebar runs its rows one tier larger than the layers
               compound's own default. TODO: replace this descendant override
               with a size prop on `Layers.Tree` once a second caller needs it. */}
@@ -104,46 +109,5 @@ export function SidebarHomeView() {
         </ScrollArea>
       </div>
     </Layers.Provider>
-  );
-}
-
-function SidebarAction({
-  Icon,
-  label,
-  onClick,
-}: {
-  Icon: ComponentType<IconProps>;
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type='button'
-      onClick={onClick}
-      className='app-shell-menu-item flex h-[32px] items-center gap-2.5 rounded-[10px] px-2 text-left font-normal text-foreground-secondary transition-[color,background-color] hover:bg-app-control-hover hover:text-foreground'
-    >
-      <Icon
-        aria-hidden='true'
-        className='shrink-0'
-        strokeWidth={1.5}
-      />
-      <span className='truncate'>{label}</span>
-    </button>
-  );
-}
-
-function SidebarSectionLabel({
-  children,
-  className = '',
-}: {
-  children: string;
-  className?: string;
-}) {
-  return (
-    <div
-      className={`px-2 pb-2 pt-4 text-section-label font-normal leading-[1.3] text-app-label-muted ${className}`}
-    >
-      {children}
-    </div>
   );
 }
