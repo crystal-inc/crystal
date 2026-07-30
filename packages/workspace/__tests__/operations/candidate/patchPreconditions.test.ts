@@ -1,6 +1,9 @@
 import { createNode } from "@repo/engine/nodes";
 import type { SceneGraph } from "@repo/engine/scene";
-import { encodeNativeSceneSnapshot } from "@repo/engine/serialization";
+import {
+  encodeNativeSceneSnapshot,
+  nativeSceneSnapshotIdentityValue,
+} from "@repo/engine/serialization";
 import { hashCanonicalJsonValue } from "@repo/shared";
 import { describe, expect, it } from "vitest";
 import { WorkspaceTesting } from "../../../src/testing";
@@ -23,8 +26,10 @@ async function graphWithParentAndChild() {
 }
 
 function nodeHash(graph: SceneGraph, nodeId: string): string {
-  const snapshot = encodeNativeSceneSnapshot(graph, graph.getRootIds());
-  const node = snapshot.nodes.find((entry) => entry.id === nodeId);
+  const identity = nativeSceneSnapshotIdentityValue(
+    encodeNativeSceneSnapshot(graph, graph.getRootIds()),
+  ) as { readonly nodes: readonly { readonly id: string }[] };
+  const node = identity.nodes.find((entry) => entry.id === nodeId);
   return hashCanonicalJsonValue(node);
 }
 
@@ -201,6 +206,97 @@ describe("assertPatchPreconditions", () => {
       expect(check([childId, childId], [childId, childId])).toThrow(
         CandidateAuthorityError,
       );
+
+      // A duplicate on the EXPECTED side must not stand in for a missing
+      // member. `expectedNativeNodeIds` is untrusted candidate input and is not
+      // de-duplicated upstream, so without the `expected` guard this authoring
+      // of ["child","child"] would satisfy the {child, parent} mapping.
+      expect(check([childId, parentId], [childId, childId])).toThrow(
+        CandidateAuthorityError,
+      );
+    } finally {
+      await workspace.destroy();
+    }
+  });
+
+  it("ignores gradient stop ids, which are not part of snapshot identity", async () => {
+    const { workspace, graph, childId } = await graphWithParentAndChild();
+    try {
+      const gradient = (stopIds: readonly [string, string]) => ({
+        paint: {
+          type: "linear-gradient" as const,
+          angle: 0,
+          stops: [
+            {
+              id: stopIds[0],
+              position: 0,
+              color: { r: 0, g: 0, b: 0, a: 1 },
+            },
+            {
+              id: stopIds[1],
+              position: 1,
+              color: { r: 1, g: 1, b: 1, a: 1 },
+            },
+          ],
+        },
+        opacity: 1,
+        visible: true,
+      });
+
+      graph.replaceCollectionItems(childId, "fills", [gradient(["s1", "s2"])]);
+      const before = nodeHash(graph, childId);
+
+      // Re-mint the stop ids only — the gradient is visually identical, so the
+      // precondition must still hold. Hashing the raw snapshot node instead of
+      // the identity projection would spuriously refuse the patch here.
+      graph.replaceCollectionItems(childId, "fills", [
+        gradient(["fresh-1", "fresh-2"]),
+      ]);
+
+      expect(nodeHash(graph, childId)).toBe(before);
+      expect(() =>
+        assertPatchPreconditions(
+          graph,
+          [{ kind: "node-hash", nodeId: childId, expectedHash: before }],
+          new Map(),
+        ),
+      ).not.toThrow();
+    } finally {
+      await workspace.destroy();
+    }
+  });
+
+  it("reports a scene it cannot encode as a typed authority failure", async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: `precondition-${crypto.randomUUID()}`,
+    });
+    try {
+      const graph = workspace.getPages()[0]!.sceneGraph;
+      // One past NATIVE_SCENE_SNAPSHOT_LIMITS.maxRoots (256). Encoding throws a
+      // plain Error; the caller must see CandidateAuthorityError instead.
+      let firstId = "";
+      for (let i = 0; i < 257; i += 1) {
+        const node = createNode("rect");
+        graph.addNode(node, null);
+        if (i === 0) firstId = node.id;
+      }
+
+      const run = () =>
+        assertPatchPreconditions(
+          graph,
+          [
+            {
+              kind: "node-hash",
+              nodeId: firstId,
+              expectedHash: "sha256:whatever",
+            },
+          ],
+          new Map(),
+        );
+
+      expect(run).toThrow(CandidateAuthorityError);
+      expect(run).toThrow(/the frozen scene could not be encoded/);
+      expect(run).toThrow(/Too many snapshot roots/);
     } finally {
       await workspace.destroy();
     }
