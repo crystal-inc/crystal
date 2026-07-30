@@ -185,7 +185,18 @@ export function hashCanonicalJsonValue(input: unknown): string {
 }
 
 export function sha256(value: string): string {
-  const bytes = new TextEncoder().encode(value);
+  return sha256Bytes(UTF8_ENCODER.encode(value));
+}
+
+/**
+ * Digest raw bytes. Needed by any content-addressed store whose payloads are not
+ * text (PNG renders, resource bundles): routing those through `sha256(string)`
+ * would re-encode them as UTF-8 and hash something else entirely.
+ *
+ * Returns unprefixed hex, like `sha256`. Callers that want the `sha256:` form
+ * add it, exactly as `hashCanonicalJsonValue` does.
+ */
+export function sha256Bytes(bytes: Uint8Array): string {
   const bitLength = bytes.length * 8;
   const paddedLength = Math.ceil((bytes.length + 9) / 64) * 64;
   const data = new Uint8Array(paddedLength);
