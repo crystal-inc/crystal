@@ -33,7 +33,7 @@ interface HarnessOptions {
     action: (scene: TestGraph) => void,
     graph: TestGraph,
   ) => Promise<void>;
-nodeFactory?: typeof createNode;
+  nodeFactory?: typeof createNode;
 }
 
 function deferred(): {
@@ -479,6 +479,24 @@ describe('CreationHandler — point-to-point (line)', () => {
 });
 
 describe('CreationHandler — text tool', () => {
+  it('creates clicked text through the interaction-scoped node factory', async () => {
+    const nodeFactory = vi.fn<typeof createNode>((type, init, options = {}) =>
+      createNode(type, init, options),
+    );
+    const h = makeHarness({ nodeFactory });
+    h.setTool('text');
+    const canvas = canvasWithRect();
+
+    h.handler.onPointerDown(down(70, 45), canvas);
+    await h.handler.onPointerUp(up(70, 45), canvas);
+
+    expect(nodeFactory).toHaveBeenCalledTimes(1);
+    expect(nodeFactory.mock.calls[0]?.[0]).toBe('text');
+    expect(nodeFactory.mock.calls[0]?.[2]?.creationProperties).toBe(
+      DEFAULT_TEXT_CREATION_PROPERTIES,
+    );
+  });
+
   it('a click on existing text enters it at the clicked point and returns to Move', async () => {
     const h = makeHarness();
     h.setTool('text');

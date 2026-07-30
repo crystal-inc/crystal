@@ -10,6 +10,7 @@ interface AutoBothTextSeedInput {
   readonly y: number;
   readonly creationProperties: TextCreationProperties;
   readonly textContent?: string;
+  readonly createNodeFromDefinition?: typeof createNode;
 }
 
 /**
@@ -25,8 +26,9 @@ export function createAutoBothTextSeed({
   y,
   creationProperties,
   textContent,
+  createNodeFromDefinition = createNode,
 }: AutoBothTextSeedInput): BaseNode {
-  const node = createNode(
+  const node = createNodeFromDefinition(
     'text',
     {
       transform: {
@@ -43,10 +45,11 @@ export function createAutoBothTextSeed({
       },
     },
     {
-       creationProperties,
-      content: { textContent,
+      creationProperties,
+      content: {
+        textContent,
+      },
     },
-  },
   );
   const text = node.components.text;
   if (!text) {

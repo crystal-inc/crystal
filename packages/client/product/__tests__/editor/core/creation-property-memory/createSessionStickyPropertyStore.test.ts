@@ -239,9 +239,35 @@ describe('createSessionStickyPropertyStore', () => {
 
     expect(store.capture(changed)).toBe(true);
 
-    expect(store.get()).toBe(changed);
+    expect(store.get()).toEqual(changed);
     expect(memory.writes()).toEqual([{ version: 1, value: changed }]);
     expect(memory.raw()).toEqual({ version: 1, value: changed });
+  });
+
+  it('owns a canonical snapshot instead of retaining the captured object reference', () => {
+    const memory = createMemoryStorage();
+    const store = createFixtureStore(memory.port);
+    const changed = { label: 'changed', scale: 3 };
+
+    expect(store.capture(changed)).toBe(true);
+    changed.label = 'mutated after capture';
+
+    expect(store.get()).toEqual({ label: 'changed', scale: 3 });
+    expect(memory.raw()).toEqual({
+      version: 1,
+      value: { label: 'changed', scale: 3 },
+    });
+  });
+
+  it('rejects an invalid runtime capture without replacing the current snapshot', () => {
+    const memory = createMemoryStorage();
+    const store = createFixtureStore(memory.port);
+    const invalid = { label: '', scale: 3 } as FixtureProperties;
+
+    expect(store.capture(invalid)).toBe(false);
+
+    expect(store.get()).toEqual(BASELINE);
+    expect(memory.writes()).toEqual([]);
   });
 
   it('removes persistence and eagerly restores the baseline on reset', () => {
@@ -277,7 +303,7 @@ describe('createSessionStickyPropertyStore', () => {
     const storage: EditorSessionStorage = {
       read: () => null,
       write: () => {
-        expect(store.get()).toBe(changed);
+        expect(store.get()).toEqual(changed);
         throw new Error('write blocked');
       },
       remove: () => undefined,
@@ -285,7 +311,7 @@ describe('createSessionStickyPropertyStore', () => {
     const store = createFixtureStore(storage);
 
     expect(() => store.capture(changed)).not.toThrow();
-    expect(store.get()).toBe(changed);
+    expect(store.get()).toEqual(changed);
   });
 
   it('keeps the baseline authoritative when removal throws', () => {
@@ -363,7 +389,7 @@ describe('creationPropertyMemory', () => {
     const changed = { ...baseline, fontSize: baseline.fontSize + 1 };
 
     expect(creationPropertyMemory.capture('text', changed)).toBe(true);
-    expect(creationPropertyMemory.get('text')).toBe(changed);
+    expect(creationPropertyMemory.get('text')).toEqual(changed);
 
     creationPropertyMemory.reset('text');
 
@@ -411,7 +437,7 @@ describe('creationPropertyMemory', () => {
         memory.port,
       );
 
-    expect(creationPropertyMemory.get('secondary')).toBe(secondaryBaseline);
+    expect(creationPropertyMemory.get('secondary')).toEqual(secondaryBaseline);
     expect(
       creationPropertyMemory.capture('secondary', {
         label: 'changed',

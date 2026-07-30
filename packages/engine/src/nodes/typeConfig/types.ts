@@ -240,12 +240,12 @@ export interface SelectionConfig {
 
 export interface CleanupConfig {
   /**
-   * Optional per-type predicate, INDEPENDENT of the universal
-   * `width <= 0 || height <= 0` check. Both predicates run; either returning
-   * true triggers cleanup. Use for content-based cleanup (text uses this to
-   * delete a node with an empty PM doc even when transform width > 0).
+   * Optional per-type source of truth that replaces the universal
+   * `width <= 0 || height <= 0` cleanup rule. Use when geometry is derived
+   * asynchronously and another value is authoritative (text uses document
+   * content so a non-empty zero-size node survives until measurement lands).
    */
-  validate?: (node: BaseNode) => boolean;
+  shouldRemove?: (node: BaseNode) => boolean;
 }
 
 export interface DisplayConfig {

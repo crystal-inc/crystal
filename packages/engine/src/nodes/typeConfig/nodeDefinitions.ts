@@ -142,7 +142,7 @@ export const NODE_TYPE_DEFINITIONS = {
         hideHandles: (state) => state.isEditing,
       },
       cleanup: {
-        validate: (node) =>
+        shouldRemove: (node) =>
           hasComponent(node, 'text') &&
           isFragmentEmpty(node.components.text.doc),
       },
