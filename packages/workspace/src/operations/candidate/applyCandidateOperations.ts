@@ -3,9 +3,12 @@ import {
   applyMarkToYFragment,
   applyParagraphAttrToYFragment,
   buildTextDocFragment,
+  canAcceptChild,
+  canNodeTypeCarryComponent,
   createNode,
   textFragmentToPmJson,
   type BaseNode,
+  type NodeComponents,
 } from "@repo/engine/nodes";
 import {
   canBindVariable,
@@ -38,19 +41,24 @@ import { resourceShapeFromSet } from "../../snapshots/variableSetResourceShape";
 import { WorkspaceDoc } from "../../doc/WorkspaceDoc";
 import type { WorkspacePage } from "../../doc/WorkspacePage";
 import {
-  parseCandidateOperations,
+  parseCandidateOperationBodies,
+  readCandidateOperationEntries,
+  readCandidateOperationEnvelopes,
   type CandidateCollectionItem,
   type CandidateCollectionItemPatch,
   type CandidateNodeInput,
   type CandidateOperation,
+  type CandidateOperationEnvelope,
   type CandidateTextDocument,
   type CandidateTextMark,
   type CandidateTextRange,
 } from "./candidateOperation";
 import {
+  buildCandidateInstanceNode,
   createCandidateInstance,
   type PreparedCandidateInstance,
 } from "./createCandidateInstance";
+import { buildCandidateNode } from "./buildCandidateNode";
 
 export interface CandidateImmutableResourceContext {
   readonly snapshot: NativeSceneSnapshotV1;
@@ -235,7 +243,9 @@ export async function applyCandidateOperations(
     operationNativeIds: Object.freeze(
       plan.operationNativeIds.map((ids) => Object.freeze([...ids])),
     ),
-    candidateToNativeId: Object.freeze({ ...plan.candidateToNativeId }),
+    candidateToNativeId: Object.freeze(
+      Object.assign(Object.create(null) as Record<string, string>, plan.candidateToNativeId),
+    ),
     diagnostics: Object.freeze([]),
   });
 }
@@ -248,12 +258,24 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
       `Page "${input.page.id}" is not owned by the supplied workspace`,
     );
   }
-  const operations = parseCandidateOperations(input.operations);
+  // Body parsing costs a `Y.Doc` round-trip (text marks) or a full snapshot
+  // parse (nodes, collection values) PER ENTRY, and this function runs twice —
+  // once here, once inside the commit. So the batch's reference structure is
+  // checked on the cheap envelope pass first: a batch that can never be legal
+  // is rejected before a single body is materialized.
+  const entries = readCandidateOperationEntries(input.operations);
   const resources = validateImmutableContext(input);
   const graph = input.page.sceneGraph;
   const store = input.workspace.variableStore;
 
-  const createdNodes = new Map<string, BaseNode["type"]>();
+  assertCandidateReferenceOrder(
+    readCandidateOperationEnvelopes(entries),
+    graph,
+    resources,
+  );
+  const operations = parseCandidateOperationBodies(entries);
+
+  const createdNodes = new Map<string, BaseNode>();
   const createdNodeHasLayout = new Map<string, boolean>();
   const createdSets = new Set<string>();
   const createdPaths = new Set<string>();
@@ -282,22 +304,74 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
   const textDocuments = new Map<string, CandidateTextDocument>();
   const rootIds: string[] = [];
   const operationNativeIds: string[][] = [];
-  const candidateToNativeId: Record<string, string> = {};
+  // Prototype-less: callers resolve candidate ids by indexing this map, so an
+  // inherited `Object.prototype` member must never answer such a lookup. The
+  // parser also rejects the prototype-shaped id names outright.
+  const candidateToNativeId: Record<string, string> = Object.create(null);
   const finalCollectionModeIds = new Map<string, string[]>();
   const preparedInstances = new Map<number, PreparedCandidateInstance>();
   const preparedBindings = new Map<number, PreparedCandidateBinding>();
 
   const requireCreatedNode = (nodeId: string, index: number): void => {
     if (!createdNodes.has(nodeId)) {
-      const code = resources.nodeIds.has(nodeId)
-        ? "frozen-definition"
-        : "invalid-reference";
+      throw undeclaredTargetError(nodeId, index, resources);
+    }
+  };
+
+  // The batch is a forest linked by `parentId`, and a parent is always created
+  // before its children, so the relational validators `canAcceptChild` runs
+  // (instance cycle prevention) can be answered entirely from what the batch
+  // has declared so far.
+  const childIdsByParent = new Map<string, string[]>();
+  const batchAncestors = (nodeId: string): BaseNode[] => {
+    const chain: BaseNode[] = [];
+    let parentId = createdNodes.get(nodeId)?.parentId ?? null;
+    while (parentId !== null) {
+      const parent = createdNodes.get(parentId);
+      if (!parent) break;
+      chain.push(parent);
+      parentId = parent.parentId;
+    }
+    return chain;
+  };
+  const batchDescendants = (nodeId: string): BaseNode[] => {
+    const out: BaseNode[] = [];
+    const queue = [...(childIdsByParent.get(nodeId) ?? [])];
+    while (queue.length > 0) {
+      const id = queue.pop()!;
+      const node = createdNodes.get(id);
+      if (!node) continue;
+      out.push(node);
+      queue.push(...(childIdsByParent.get(id) ?? []));
+    }
+    return out;
+  };
+
+  /**
+   * Every placement in the batch goes through the engine's single source of
+   * truth for where a node may live. `SceneGraph.addNode` does NOT enforce it
+   * (contrary to the engine README), so without this the candidate path would
+   * commit structurally illegal documents — a child under a read-only
+   * `instance`, a `section` under a `frame`, a root-only `slice` under a
+   * container, a child under any leaf type.
+   */
+  const requireLegalPlacement = (
+    parent: BaseNode,
+    child: BaseNode,
+    index: number,
+  ): void => {
+    if (
+      !canAcceptChild(
+        parent,
+        child,
+        () => batchAncestors(parent.id),
+        batchDescendants,
+      )
+    ) {
       throw new CandidateSemanticError(
-        code,
+        "incompatible-target",
         index,
-        resources.nodeIds.has(nodeId)
-          ? `Operation cannot mutate frozen node "${nodeId}"`
-          : `Mutation target "${nodeId}" must be created earlier in the batch`,
+        `Node "${child.id}" (${child.type}) may not be placed under "${parent.id}" (${parent.type})`,
       );
     }
   };
@@ -314,7 +388,15 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
             `Node parent "${parentId}" must be created earlier in the batch`,
           );
         }
-        createdNodes.set(id, type);
+        const node = buildCandidateNode(operation.node);
+        for (const key of Object.keys(node.components)) {
+          requireComponentSupport(type, key as keyof NodeComponents, index);
+        }
+        if (parentId !== null) {
+          requireLegalPlacement(createdNodes.get(parentId)!, node, index);
+          getOrCreate(childIdsByParent, parentId, () => []).push(id);
+        }
+        createdNodes.set(id, node);
         validateNodeResourceReferences(operation.node, resources, index);
         createdNodeHasLayout.set(
           id,
@@ -349,16 +431,11 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
       }
       case "updateComponent":
         requireCreatedNode(operation.nodeId, index);
-        if (
-          operation.patch.component === "text" &&
-          createdNodes.get(operation.nodeId) !== "text"
-        ) {
-          throw new CandidateSemanticError(
-            "incompatible-target",
-            index,
-            "Text settings require a text node",
-          );
-        }
+        requireComponentSupport(
+          createdNodes.get(operation.nodeId)!.type,
+          operation.patch.component,
+          index,
+        );
         if (operation.patch.component === "children") {
           createdNodeHasLayout.set(
             operation.nodeId,
@@ -372,6 +449,13 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         break;
       case "insertCollectionItem": {
         requireCreatedNode(operation.nodeId, index);
+        // Inserting the first item MATERIALIZES the component, so this is a
+        // component write and takes the same type gate as `updateComponent`.
+        requireComponentSupport(
+          createdNodes.get(operation.nodeId)!.type,
+          operation.item.collection,
+          index,
+        );
         const byId = getOrCreate(
           collectionItems,
           operation.nodeId,
@@ -560,17 +644,21 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
             "Component default variant is not an authorized immutable resource",
           );
         }
-        createdNodes.set(operation.nodeId, "frame");
-        createdNodeHasLayout.set(operation.nodeId, false);
-        candidateToNativeId[operation.nodeId] = operation.nodeId;
-        preparedInstances.set(index, {
+        const prepared: PreparedCandidateInstance = {
           nodeId: operation.nodeId,
           componentSetId: component.id,
           componentSetName: component.name,
           activeVariantId: variant.id,
           width: variant.components.transform.width,
           height: variant.components.transform.height,
-        });
+        };
+        // Register the INSTANCE node itself, not a bare `frame` — its
+        // `instance` component is what makes it read-only, so a later
+        // `insertNode` naming it as parent must see the real components bag.
+        createdNodes.set(operation.nodeId, buildCandidateInstanceNode(prepared));
+        createdNodeHasLayout.set(operation.nodeId, false);
+        candidateToNativeId[operation.nodeId] = operation.nodeId;
+        preparedInstances.set(index, prepared);
         rootIds.push(operation.nodeId);
         operationNativeIds.push([operation.nodeId]);
         break;
@@ -625,7 +713,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         }
         validateBindingTarget(
           operation.nodeId,
-          createdNodes.get(operation.nodeId)!,
+          createdNodes.get(operation.nodeId)!.type,
           operation.binding.target,
           collectionItems.get(operation.nodeId),
           createdNodeHasLayout.get(operation.nodeId) ?? false,
@@ -840,19 +928,7 @@ function executePlan(
   for (const [operationIndex, operation] of plan.operations.entries()) {
     switch (operation.kind) {
       case "insertNode": {
-        const defaults = createNode(operation.node.type);
-        const node: BaseNode = {
-          id: operation.node.id,
-          type: operation.node.type,
-          name: operation.node.name,
-          parentId: operation.node.parentId,
-          components: {
-            ...structuredClone(operation.node.components),
-            ...(operation.node.type === "text" && defaults.components.text
-              ? { text: defaults.components.text }
-              : {}),
-          },
-        };
+        const node = buildCandidateNode(operation.node);
         graph.addNode(node, node.parentId);
         break;
       }
@@ -1426,11 +1502,114 @@ function omitUndefined(value: unknown): unknown {
   );
 }
 
+/**
+ * May a node of `type` carry `component` at all? Delegated to the engine's
+ * per-component `allowedNodeTypes` declaration — the candidate path must not
+ * keep its own copy of which shape models which component. Without this gate a
+ * candidate could give a text node a `children` component (and with it
+ * auto-layout, which the layout system would then resolve for a leaf), or put
+ * `points` / `image` / `path` on a shape that has no such geometry.
+ */
+function requireComponentSupport(
+  type: BaseNode["type"],
+  component: keyof NodeComponents,
+  index: number,
+): void {
+  if (!canNodeTypeCarryComponent(type, component)) {
+    throw new CandidateSemanticError(
+      "incompatible-target",
+      index,
+      `A ${type} node cannot carry the "${component}" component`,
+    );
+  }
+}
+
+function undeclaredTargetError(
+  nodeId: string,
+  index: number,
+  resources: Pick<ValidatedImmutableContext, "nodeIds">,
+): CandidateSemanticError {
+  return resources.nodeIds.has(nodeId)
+    ? new CandidateSemanticError(
+        "frozen-definition",
+        index,
+        `Operation cannot mutate frozen node "${nodeId}"`,
+      )
+    : new CandidateSemanticError(
+        "invalid-reference",
+        index,
+        `Mutation target "${nodeId}" must be created earlier in the batch`,
+      );
+}
+
+/**
+ * The cheap pass: node declaration / reference structure only, read from the
+ * shallow envelopes. It rejects the batches whose shape can never be legal
+ * (duplicate declaration, forward or undeclared reference) BEFORE any operation
+ * body is parsed, so a 10k-entry batch cannot force 10k `Y.Doc` builds or
+ * snapshot parses on the commit thread just to be rejected at entry 0.
+ *
+ * The full pass re-checks all of this against its richer state; this is a
+ * cost gate, not a replacement. An envelope whose id is not a usable string
+ * ends the pass — the body parse owns the canonical message for a malformed
+ * field, and every entry before it has already been checked.
+ */
+/** Kinds that mutate an existing node and therefore must name a declared one. */
+const NODE_TARGETING_CANDIDATE_KINDS: ReadonlySet<CandidateOperation["kind"]> =
+  new Set([
+    "updateComponent",
+    "insertCollectionItem",
+    "updateCollectionItem",
+    "removeCollectionItem",
+    "setTextContent",
+    "applyTextMark",
+    "applyParagraphAttr",
+    "applyListKind",
+    "applyVariable",
+  ]);
+
+function assertCandidateReferenceOrder(
+  envelopes: readonly CandidateOperationEnvelope[],
+  graph: WorkspacePage["sceneGraph"],
+  resources: Pick<ValidatedImmutableContext, "nodeIds">,
+): void {
+  const declared = new Set<string>();
+  for (const envelope of envelopes) {
+    const { index } = envelope;
+    if (envelope.kind === "insertNode" || envelope.kind === "createInstance") {
+      if (envelope.declaresNodeId === null) return;
+      if (declared.has(envelope.declaresNodeId) || graph.getNode(envelope.declaresNodeId)) {
+        throw new CandidateSemanticError(
+          "duplicate-id",
+          index,
+          `Duplicate node id "${envelope.declaresNodeId}"`,
+        );
+      }
+    }
+    if (envelope.kind === "insertNode" && envelope.parentNodeId !== null) {
+      if (!declared.has(envelope.parentNodeId)) {
+        throw new CandidateSemanticError(
+          "invalid-reference",
+          index,
+          `Node parent "${envelope.parentNodeId}" must be created earlier in the batch`,
+        );
+      }
+    }
+    if (NODE_TARGETING_CANDIDATE_KINDS.has(envelope.kind)) {
+      if (envelope.targetNodeId === null) return;
+      if (!declared.has(envelope.targetNodeId)) {
+        throw undeclaredTargetError(envelope.targetNodeId, index, resources);
+      }
+    }
+    if (envelope.declaresNodeId !== null) declared.add(envelope.declaresNodeId);
+  }
+}
+
 function rejectDuplicateNode(
   id: string,
   index: number,
   graph: WorkspacePage["sceneGraph"],
-  created: ReadonlyMap<string, BaseNode["type"]>,
+  created: ReadonlyMap<string, BaseNode>,
 ): void {
   if (created.has(id) || graph.getNode(id)) {
     throw new CandidateSemanticError(
@@ -1444,9 +1623,9 @@ function rejectDuplicateNode(
 function requireTextNode(
   nodeId: string,
   index: number,
-  created: ReadonlyMap<string, BaseNode["type"]>,
+  created: ReadonlyMap<string, BaseNode>,
 ): void {
-  if (created.get(nodeId) !== "text") {
+  if (created.get(nodeId)?.type !== "text") {
     throw new CandidateSemanticError(
       "incompatible-target",
       index,
@@ -1727,7 +1906,9 @@ function failureFrom(cause: unknown): CandidateApplyFailure {
     ok: false,
     rootIds: Object.freeze([]),
     operationNativeIds: Object.freeze([]),
-    candidateToNativeId: Object.freeze({}),
+    candidateToNativeId: Object.freeze(
+      Object.create(null) as Record<string, string>,
+    ),
     diagnostics: Object.freeze([Object.freeze(diagnostic)]),
   });
 }

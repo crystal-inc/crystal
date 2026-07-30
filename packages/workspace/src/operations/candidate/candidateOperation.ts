@@ -335,18 +335,117 @@ const NODE_COMPONENT_KEYS = new Set([
   "exportSettings",
 ]);
 
+/**
+ * A cheap, shallow read of one entry: its kind plus the node ids it declares
+ * or references. Body parsing is expensive per item (a `Y.Doc` round-trip for a
+ * text mark, a full snapshot parse for a node or collection value), so callers
+ * run their structural reference/ordering checks over the envelopes FIRST and
+ * only pay the body cost for a batch that can still be legal.
+ *
+ * Deliberately lenient about id SHAPE: a field that is not a usable string is
+ * reported as `null` so the body parse still produces the canonical message for
+ * it. Only `kind` is read strictly, because the envelope's meaning depends on
+ * it.
+ */
+export interface CandidateOperationEnvelope {
+  readonly index: number;
+  readonly kind: CandidateOperation["kind"];
+  /** Node id this entry brings into existence. */
+  readonly declaresNodeId: string | null;
+  /** Existing node id this entry mutates. */
+  readonly targetNodeId: string | null;
+  /** Parent this entry places its declared node under. */
+  readonly parentNodeId: string | null;
+}
+
 export function parseCandidateOperations(
   input: unknown,
 ): readonly CandidateOperation[] {
+  const entries = readCandidateOperationEntries(input);
+  readCandidateOperationEnvelopes(entries);
+  return parseCandidateOperationBodies(entries);
+}
+
+/** Budget + shape gate over the raw batch. O(bytes), no per-item parsing. */
+export function readCandidateOperationEntries(
+  input: unknown,
+): readonly unknown[] {
   if (!Array.isArray(input))
     throw new Error("Candidate operations must be an array");
   if (input.length > 10_000)
     throw new Error("Candidate operation batch is too large");
   assertCanonicalCandidateInput(input);
-  const operations = input.map((candidate, index) =>
-    parseOperation(candidate, index),
+  return input;
+}
+
+export function readCandidateOperationEnvelopes(
+  entries: readonly unknown[],
+): readonly CandidateOperationEnvelope[] {
+  return entries.map((entry, index) => readEnvelope(entry, index));
+}
+
+export function parseCandidateOperationBodies(
+  entries: readonly unknown[],
+): readonly CandidateOperation[] {
+  return deepFreeze(
+    entries.map((candidate, index) => parseOperation(candidate, index)),
   );
-  return deepFreeze(operations);
+}
+
+function readEnvelope(
+  input: unknown,
+  index: number,
+): CandidateOperationEnvelope {
+  const label = `operations[${index}]`;
+  const value = object(input, label);
+  string(value.kind, `${label}.kind`);
+  if (!CANDIDATE_KIND_SET.has(value.kind)) {
+    throw new Error(`${label} has unknown operation kind "${value.kind}"`);
+  }
+  const kind = value.kind as CandidateOperation["kind"];
+  const base = {
+    index,
+    kind,
+    declaresNodeId: null,
+    targetNodeId: null,
+    parentNodeId: null,
+  } as const;
+  switch (kind) {
+    case "insertNode": {
+      const node = optionalIdBearingObject(value.node);
+      return {
+        ...base,
+        declaresNodeId: optionalId(node?.id),
+        parentNodeId: optionalId(node?.parentId),
+      };
+    }
+    case "createInstance":
+      return { ...base, declaresNodeId: optionalId(value.nodeId) };
+    case "updateComponent":
+    case "insertCollectionItem":
+    case "updateCollectionItem":
+    case "removeCollectionItem":
+    case "setTextContent":
+    case "applyTextMark":
+    case "applyParagraphAttr":
+    case "applyListKind":
+    case "applyVariable":
+      return { ...base, targetNodeId: optionalId(value.nodeId) };
+    default:
+      return base;
+  }
+}
+
+function optionalIdBearingObject(
+  input: unknown,
+): Record<string, unknown> | null {
+  return input !== null && typeof input === "object" && !Array.isArray(input)
+    ? (input as Record<string, unknown>)
+    : null;
+}
+
+function optionalId(input: unknown): string | null {
+  return typeof input === "string" && input.length > 0 ? input : null;
 }
 
 function assertCanonicalCandidateInput(input: unknown): void {
@@ -462,43 +561,43 @@ function parseOperation(input: unknown, index: number): CandidateOperation {
       exact(value, ["kind", "nodeId", "patch"], label);
       return {
         kind: value.kind,
-        nodeId: nonEmpty(value.nodeId, `${label}.nodeId`),
+        nodeId: declaredId(value.nodeId, `${label}.nodeId`),
         patch: parseComponentPatch(value.patch, `${label}.patch`),
       };
     case "insertCollectionItem":
       exact(value, ["kind", "nodeId", "item"], label);
       return {
         kind: value.kind,
-        nodeId: nonEmpty(value.nodeId, `${label}.nodeId`),
+        nodeId: declaredId(value.nodeId, `${label}.nodeId`),
         item: parseCollectionItem(value.item, `${label}.item`),
       };
     case "updateCollectionItem":
       exact(value, ["kind", "nodeId", "itemId", "patch"], label);
       return {
         kind: value.kind,
-        nodeId: nonEmpty(value.nodeId, `${label}.nodeId`),
-        itemId: nonEmpty(value.itemId, `${label}.itemId`),
+        nodeId: declaredId(value.nodeId, `${label}.nodeId`),
+        itemId: declaredId(value.itemId, `${label}.itemId`),
         patch: parseCollectionPatch(value.patch, `${label}.patch`),
       };
     case "removeCollectionItem":
       exact(value, ["kind", "nodeId", "itemId"], label);
       return {
         kind: value.kind,
-        nodeId: nonEmpty(value.nodeId, `${label}.nodeId`),
-        itemId: nonEmpty(value.itemId, `${label}.itemId`),
+        nodeId: declaredId(value.nodeId, `${label}.nodeId`),
+        itemId: declaredId(value.itemId, `${label}.itemId`),
       };
     case "setTextContent":
       exact(value, ["kind", "nodeId", "document"], label);
       return {
         kind: value.kind,
-        nodeId: nonEmpty(value.nodeId, `${label}.nodeId`),
+        nodeId: declaredId(value.nodeId, `${label}.nodeId`),
         document: parseTextDocument(value.document, `${label}.document`),
       };
     case "applyTextMark":
       exact(value, ["kind", "nodeId", "range", "mark"], label);
       return {
         kind: value.kind,
-        nodeId: nonEmpty(value.nodeId, `${label}.nodeId`),
+        nodeId: declaredId(value.nodeId, `${label}.nodeId`),
         range: parseTextRange(value.range, `${label}.range`),
         mark: parseTextMark(value.mark, `${label}.mark`),
       };
@@ -506,7 +605,7 @@ function parseOperation(input: unknown, index: number): CandidateOperation {
       exact(value, ["kind", "nodeId", "paragraphId", "attr"], label);
       return {
         kind: value.kind,
-        nodeId: nonEmpty(value.nodeId, `${label}.nodeId`),
+        nodeId: declaredId(value.nodeId, `${label}.nodeId`),
         paragraphId: nonEmpty(value.paragraphId, `${label}.paragraphId`),
         attr: parseParagraphAttr(value.attr, `${label}.attr`),
       };
@@ -514,7 +613,7 @@ function parseOperation(input: unknown, index: number): CandidateOperation {
       exact(value, ["kind", "nodeId", "paragraphIds", "listKind"], label);
       return {
         kind: value.kind,
-        nodeId: nonEmpty(value.nodeId, `${label}.nodeId`),
+        nodeId: declaredId(value.nodeId, `${label}.nodeId`),
         paragraphIds: uniqueStringArray(
           value.paragraphIds,
           `${label}.paragraphIds`,
@@ -530,14 +629,14 @@ function parseOperation(input: unknown, index: number): CandidateOperation {
       exact(value, ["kind", "nodeId", "componentId"], label);
       return {
         kind: value.kind,
-        nodeId: nonEmpty(value.nodeId, `${label}.nodeId`),
-        componentId: nonEmpty(value.componentId, `${label}.componentId`),
+        nodeId: declaredId(value.nodeId, `${label}.nodeId`),
+        componentId: declaredId(value.componentId, `${label}.componentId`),
       };
     case "applyVariable":
       exact(value, ["kind", "nodeId", "binding"], label);
       return {
         kind: value.kind,
-        nodeId: nonEmpty(value.nodeId, `${label}.nodeId`),
+        nodeId: declaredId(value.nodeId, `${label}.nodeId`),
         binding: parseVariableBinding(value.binding, `${label}.binding`),
       };
     case "createVariableSet":
@@ -559,15 +658,15 @@ function parseOperation(input: unknown, index: number): CandidateOperation {
       exact(value, ["kind", "collectionId", "mode"], label);
       return {
         kind: value.kind,
-        collectionId: nonEmpty(value.collectionId, `${label}.collectionId`),
+        collectionId: declaredId(value.collectionId, `${label}.collectionId`),
         mode: parseVariableMode(value.mode, `${label}.mode`),
       };
     case "setActiveVariableMode":
       exact(value, ["kind", "collectionId", "modeId"], label);
       return {
         kind: value.kind,
-        collectionId: nonEmpty(value.collectionId, `${label}.collectionId`),
-        modeId: nonEmpty(value.modeId, `${label}.modeId`),
+        collectionId: declaredId(value.collectionId, `${label}.collectionId`),
+        modeId: declaredId(value.modeId, `${label}.modeId`),
       };
     default:
       throw new Error(`${label} has unknown operation kind`);
@@ -577,9 +676,9 @@ function parseOperation(input: unknown, index: number): CandidateOperation {
 function parseNode(input: unknown, label: string): CandidateNodeInput {
   const value = object(input, label);
   exact(value, ["id", "type", "name", "parentId", "components"], label);
-  const id = nonEmpty(value.id, `${label}.id`);
+  const id = declaredId(value.id, `${label}.id`);
   const name = plainString(value.name, `${label}.name`);
-  if (value.parentId !== null) nonEmpty(value.parentId, `${label}.parentId`);
+  if (value.parentId !== null) declaredId(value.parentId, `${label}.parentId`);
   const components = object(value.components, `${label}.components`);
   for (const key of Object.keys(components)) {
     if (!NODE_COMPONENT_KEYS.has(key)) {
@@ -727,7 +826,7 @@ function parseCollectionItem(
 ): CandidateCollectionItem {
   const value = object(input, label);
   exact(value, ["id", "collection", "value"], label);
-  const id = nonEmpty(value.id, `${label}.id`);
+  const id = declaredId(value.id, `${label}.id`);
   const collection = enumeration(
     value.collection,
     ["fills", "strokes", "effects"],
@@ -963,7 +1062,7 @@ function parseVariableBinding(
   const value = object(input, label);
   exact(value, ["setId", "path", "target"], label);
   return {
-    setId: nonEmpty(value.setId, `${label}.setId`),
+    setId: declaredId(value.setId, `${label}.setId`),
     path: nonEmpty(value.path, `${label}.path`),
     target: parseBindingTarget(value.target, `${label}.target`),
   };
@@ -1111,7 +1210,7 @@ function parseNamedId(
   const value = object(input, label);
   exact(value, ["id", "name"], label);
   return {
-    id: nonEmpty(value.id, `${label}.id`),
+    id: declaredId(value.id, `${label}.id`),
     name: nonEmpty(value.name, `${label}.name`),
   };
 }
@@ -1119,7 +1218,7 @@ function parseNamedId(
 function parseVariable(input: unknown, label: string): CandidateVariableInput {
   const value = object(input, label);
   exact(value, ["setId", "path", "definition"], label);
-  const setId = nonEmpty(value.setId, `${label}.setId`);
+  const setId = declaredId(value.setId, `${label}.setId`);
   const path = nonEmpty(value.path, `${label}.path`);
   const definition = object(value.definition, `${label}.definition`);
   hashNativeSceneResourceEntry("variable-set", {
@@ -1140,6 +1239,7 @@ function parseVariableMode(
 ): CandidateVariableModeInput {
   const value = object(input, label);
   exact(value, ["id", "name", "group", "selectedSets"], label);
+  declaredId(value.id, `${label}.id`);
   hashNativeSceneResourceEntry("variable-mode", value);
   return cloneJson(value) as unknown as CandidateVariableModeInput;
 }
@@ -1578,6 +1678,24 @@ function plainString(
 function nonEmpty(input: unknown, label: string): string {
   const value = plainString(input, label);
   if (value.length === 0) throw new Error(`${label} must be non-empty`);
+  return value;
+}
+
+/**
+ * Identifiers a candidate DECLARES or REFERENCES. Beyond `nonEmpty`, these
+ * reject the object-prototype key names: consumers legitimately index the
+ * batch's id maps by candidate id (`result.candidateToNativeId[id]`), and an id
+ * that collides with a prototype member turns such a lookup into an inherited
+ * value rather than a missing entry. The maps are also built prototype-less, so
+ * this is defence in depth on a boundary that hands ids back to callers.
+ */
+const RESERVED_ID_NAMES = new Set(["__proto__", "constructor", "prototype"]);
+
+function declaredId(input: unknown, label: string): string {
+  const value = nonEmpty(input, label);
+  if (RESERVED_ID_NAMES.has(value)) {
+    throw new Error(`${label} must not be the reserved name "${value}"`);
+  }
   return value;
 }
 
