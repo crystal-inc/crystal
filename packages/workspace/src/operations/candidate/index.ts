@@ -35,3 +35,11 @@ export {
   createCandidateInstance,
   type PreparedCandidateInstance,
 } from "./createCandidateInstance";
+export {
+  assertAuthority,
+  parseCandidateAuthority,
+  CandidateAuthorityError,
+  type CandidateAuthorityV1,
+  type NativePatchPreconditionV1,
+} from "./candidateAuthority";
+export { assertPatchPreconditions } from "./patchPreconditions";

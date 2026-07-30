@@ -58,6 +58,13 @@ import {
   type PreparedCandidateInstance,
 } from "./createCandidateInstance";
 import { buildCandidateNode } from "./buildCandidateNode";
+import {
+  assertAuthority,
+  CandidateAuthorityError,
+  parseCandidateAuthority,
+  type CandidateAuthorityV1,
+} from "./candidateAuthority";
+import { assertPatchPreconditions } from "./patchPreconditions";
 
 export interface CandidateImmutableResourceContext {
   readonly snapshot: NativeSceneSnapshotV1;
@@ -96,6 +103,18 @@ export interface ApplyCandidateOperationsInput {
   readonly operations: unknown;
   readonly resources: CandidateImmutableResourceContext;
   /**
+   * Which of the executor's closed authority modes this batch runs under
+   * (§16.1:2855-2866). Untrusted input — parsed by `parseCandidateAuthority`.
+   * Omitted means `candidate-create`.
+   */
+  readonly authority?: unknown;
+  /**
+   * The parent candidate's source map, required only when the authority carries
+   * `source-map` preconditions. F0 supplies this from a fixture; the §10.6
+   * compiler contract supplies it in F1.
+   */
+  readonly parentSourceMap?: ReadonlyMap<string, readonly string[]>;
+  /**
    * Action runner that owns the commit. Optional: a caller already running
    * workspace actions passes its own so candidate commits share that owner's
    * origin stream; otherwise the executor uses a private one.
@@ -110,6 +129,7 @@ export interface CandidateDiagnostic {
     | "frozen-definition"
     | "duplicate-id"
     | "incompatible-target"
+    | "authority-violation"
     | "apply-failed";
   readonly operationIndex: number | null;
   readonly message: string;
@@ -219,12 +239,15 @@ export async function applyCandidateOperations(
   });
   if (!commit.ok) {
     const cause = commit.error.cause ?? commit.error;
+    // An authority violation raised by the SECOND validation pass must keep its
+    // own code rather than collapsing into `apply-failed`, so it is unwrapped
+    // from the atomic exactly like a semantic error.
+    const raw = cause instanceof AtomicError ? cause.cause : cause;
     const semanticCause =
-      cause instanceof AtomicError && cause.cause instanceof CandidateSemanticError
-        ? cause.cause
-        : cause instanceof CandidateSemanticError
-          ? cause
-          : null;
+      raw instanceof CandidateSemanticError ||
+      raw instanceof CandidateAuthorityError
+        ? raw
+        : null;
     return failureFrom(
       semanticCause
         ? semanticCause
@@ -267,11 +290,20 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
   const graph = input.page.sceneGraph;
   const store = input.workspace.variableStore;
 
-  assertCandidateReferenceOrder(
-    readCandidateOperationEnvelopes(entries),
-    graph,
-    resources,
-  );
+  const envelopes = readCandidateOperationEnvelopes(entries);
+  // Authority first: it is O(n) over already-extracted ids and decides whether
+  // this batch may touch these nodes AT ALL, so it precedes every check that
+  // assumes the batch is in principle allowed to run.
+  const authority = parseCandidateAuthority(input.authority);
+  assertAuthority(envelopes, authority, resources.nodeIds);
+  if (authority.mode === "candidate-patch") {
+    assertPatchPreconditions(
+      graph,
+      authority.preconditions,
+      input.parentSourceMap ?? new Map(),
+    );
+  }
+  assertCandidateReferenceOrder(envelopes, graph, resources, authority);
   const operations = parseCandidateOperationBodies(entries);
 
   const createdNodes = new Map<string, BaseNode>();
@@ -1549,9 +1581,9 @@ function undeclaredTargetError(
  * snapshot parses on the commit thread just to be rejected at entry 0.
  *
  * The full pass re-checks all of this against its richer state; this is a
- * cost gate, not a replacement. An envelope whose id is not a usable string
- * ends the pass — the body parse owns the canonical message for a malformed
- * field, and every entry before it has already been checked.
+ * cost gate, not a replacement. An envelope whose id is not a usable string is
+ * SKIPPED, not fatal — the body parse owns the canonical message for a
+ * malformed field, and the remaining entries are still checked here.
  */
 /** Kinds that mutate an existing node and therefore must name a declared one. */
 const NODE_TARGETING_CANDIDATE_KINDS: ReadonlySet<CandidateOperation["kind"]> =
@@ -1571,12 +1603,24 @@ function assertCandidateReferenceOrder(
   envelopes: readonly CandidateOperationEnvelope[],
   graph: WorkspacePage["sceneGraph"],
   resources: Pick<ValidatedImmutableContext, "nodeIds">,
+  authority: CandidateAuthorityV1,
 ): void {
   const declared = new Set<string>();
+  // A patch batch legitimately references base nodes it did not declare — the
+  // mutable region its authority grants it. Authority has already proved every
+  // one of those ids is touchable.
+  const mutable = new Set<string>(
+    authority.mode === "candidate-patch" ? authority.mutableBaseNodeIds : [],
+  );
+  const resolvable = (id: string): boolean =>
+    declared.has(id) || mutable.has(id);
+
   for (const envelope of envelopes) {
     const { index } = envelope;
     if (envelope.kind === "insertNode" || envelope.kind === "createInstance") {
-      if (envelope.declaresNodeId === null) return;
+      // `continue`, not `return`: an unusable id is rejected by body parsing, but
+      // this check must not stop validating every LATER entry because of it.
+      if (envelope.declaresNodeId === null) continue;
       if (declared.has(envelope.declaresNodeId) || graph.getNode(envelope.declaresNodeId)) {
         throw new CandidateSemanticError(
           "duplicate-id",
@@ -1586,7 +1630,7 @@ function assertCandidateReferenceOrder(
       }
     }
     if (envelope.kind === "insertNode" && envelope.parentNodeId !== null) {
-      if (!declared.has(envelope.parentNodeId)) {
+      if (!resolvable(envelope.parentNodeId)) {
         throw new CandidateSemanticError(
           "invalid-reference",
           index,
@@ -1595,8 +1639,8 @@ function assertCandidateReferenceOrder(
       }
     }
     if (NODE_TARGETING_CANDIDATE_KINDS.has(envelope.kind)) {
-      if (envelope.targetNodeId === null) return;
-      if (!declared.has(envelope.targetNodeId)) {
+      if (envelope.targetNodeId === null) continue;
+      if (!resolvable(envelope.targetNodeId)) {
         throw undeclaredTargetError(envelope.targetNodeId, index, resources);
       }
     }
@@ -1890,7 +1934,8 @@ function variableKey(setId: string, path: string): string {
 
 function failureFrom(cause: unknown): CandidateApplyFailure {
   const diagnostic: CandidateDiagnostic =
-    cause instanceof CandidateSemanticError
+    cause instanceof CandidateSemanticError ||
+    cause instanceof CandidateAuthorityError
       ? {
           code: cause.code,
           operationIndex: cause.operationIndex,
