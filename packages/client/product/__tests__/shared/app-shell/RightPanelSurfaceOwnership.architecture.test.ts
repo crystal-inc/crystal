@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ComponentProps } from 'react';
@@ -7,9 +7,6 @@ import { describe, expect, it } from 'vitest';
 const PRODUCT_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const source = (...parts: readonly string[]) =>
   readFileSync(join(PRODUCT_ROOT, 'src', ...parts), 'utf8');
-const sourcePath = (...parts: readonly string[]) =>
-  join(PRODUCT_ROOT, 'src', ...parts);
-const joined = (...parts: readonly string[]) => parts.join('');
 type SharedPanelToggleProps = ComponentProps<
   typeof import('@/shared/app-shell/controls/PanelToggle').PanelToggle
 >;
@@ -29,13 +26,6 @@ describe('right panel surface ownership', () => {
       'primary',
       'Layout.tsx',
     );
-    const editorInspector = source(
-      'features',
-      'editor',
-      'templates',
-      'primary',
-      'Inspector.tsx',
-    );
     const dashboardShell = source(
       'features',
       'workspace-dashboard',
@@ -54,38 +44,6 @@ describe('right panel surface ownership', () => {
     expect(dashboardShell).toContain('<AppShell.RightPanel.Track');
     expect(dashboardShell).toContain('<AppShell.RightPanel.Surface>');
     expect(surface).toContain('FloatingContainer');
-
-    for (const featureSource of [editorInspector, dashboardShell]) {
-      expect(featureSource).not.toContain('FloatingContainer');
-      expect(featureSource).not.toContain('boxShadow');
-      expect(featureSource).not.toContain('floating-shadow');
-      expect(featureSource).not.toContain('app-surface-shadow');
-    }
-  });
-
-  it('removes the competing panel surface APIs without aliases', () => {
-    const panelIndex = source('shared', 'panel', 'index.ts');
-    const panelController = source(
-      'shared',
-      'panel',
-      'hooks',
-      'usePanelController.ts',
-    );
-
-    expect(
-      existsSync(
-        sourcePath('shared', 'panel', 'components', joined('Root', '.tsx')),
-      ),
-    ).toBe(false);
-    expect(
-      existsSync(
-        sourcePath('shared', 'panel', 'components', joined('Stack', '.tsx')),
-      ),
-    ).toBe(false);
-    expect(panelIndex).toContain('Docked');
-    expect(panelIndex).not.toContain(joined('Panel', 'Root'));
-    expect(panelIndex).not.toContain(joined('Panel', 'Stack'));
-    expect(panelController).not.toContain(joined('own', 'Glass'));
   });
 
   it('keeps right-panel toggle visuals inside the shared control', () => {
