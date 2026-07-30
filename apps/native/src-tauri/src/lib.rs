@@ -188,6 +188,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::apply_deltas,
+            commands::frame_commit,
             commands::set_chrome,
             commands::set_viewport,
             commands::resize_surface,
