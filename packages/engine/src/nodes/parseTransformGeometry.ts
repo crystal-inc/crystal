@@ -94,12 +94,7 @@ function inspectOwnEnumerableValue(
 ): TransformGeometryResult<unknown> {
   const inspected = inspectOwnPropertyDescriptor(candidate, field);
   if (!inspected.ok) return inspected;
-  return readEnumerableValue(
-    candidate,
-    field,
-    inspected.value,
-    missingMessage,
-  );
+  return readEnumerableValue(candidate, field, inspected.value, missingMessage);
 }
 
 function inspectOwnPropertyDescriptor(
@@ -184,9 +179,7 @@ export function parseTransformGeometry(
 export function parseTransformGeometry(
   transform: unknown,
   mode: TransformGeometryMode,
-): TransformGeometryResult<
-  TransformComponent | InsertPointTransformGeometry
-> {
+): TransformGeometryResult<TransformComponent | InsertPointTransformGeometry> {
   if (typeof transform !== 'object' || transform === null) {
     return invalid(
       mode === 'complete'
@@ -196,8 +189,7 @@ export function parseTransformGeometry(
   }
 
   const candidate = transform as Record<PropertyKey, unknown>;
-  const fields =
-    mode === 'complete' ? COMPLETE_FIELDS : INSERT_POINT_FIELDS;
+  const fields = mode === 'complete' ? COMPLETE_FIELDS : INSERT_POINT_FIELDS;
   const requiredGeometryMessage =
     mode === 'complete'
       ? 'Node requires complete transform geometry'
@@ -318,8 +310,8 @@ export function parseNodeTransformGeometry<TInput>(
   );
   if (!capturedComponents.ok) return capturedComponents;
   if (
-    typeof capturedComponents.value !== 'object'
-    || capturedComponents.value === null
+    typeof capturedComponents.value !== 'object' ||
+    capturedComponents.value === null
   ) {
     return invalid('Node requires geometry components');
   }
@@ -331,9 +323,10 @@ export function parseNodeTransformGeometry<TInput>(
     'Node requires transform geometry',
   );
   if (!capturedTransform.ok) return capturedTransform;
-  const parsed = mode === 'complete'
-    ? parseTransformGeometry(capturedTransform.value, 'complete')
-    : parseTransformGeometry(capturedTransform.value, 'insert-at-point');
+  const parsed =
+    mode === 'complete'
+      ? parseTransformGeometry(capturedTransform.value, 'complete')
+      : parseTransformGeometry(capturedTransform.value, 'insert-at-point');
   if (!parsed.ok) return parsed;
 
   return {

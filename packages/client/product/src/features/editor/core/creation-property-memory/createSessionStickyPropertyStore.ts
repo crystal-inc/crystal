@@ -71,10 +71,7 @@ function valuesEqual<Value extends object>(
     if (!Object.hasOwn(fields, key)) continue;
     const field = fields[key];
     if (
-      !field.equals(
-        Reflect.get(left, field.key),
-        Reflect.get(right, field.key),
-      )
+      !field.equals(Reflect.get(left, field.key), Reflect.get(right, field.key))
     ) {
       return false;
     }
@@ -96,7 +93,9 @@ export function createSessionStickyPropertyStore<Value extends object>({
     initialized = true;
 
     try {
-      current = parseStoredValue(storage.read(storageKey), baseline, fields) ?? baseline;
+      current =
+        parseStoredValue(storage.read(storageKey), baseline, fields) ??
+        baseline;
     } catch {
       current = baseline;
     }

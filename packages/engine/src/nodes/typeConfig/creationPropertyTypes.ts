@@ -1,8 +1,4 @@
-import type {
-  NodeComponents,
-  NodeType,
-  TransformComponent,
-} from '../types';
+import type { NodeComponents, NodeType, TransformComponent } from '../types';
 import type { TextCreationProperties } from '../text/textCreationProperties';
 import type { CreationPropertyFieldDefinitions } from './types';
 
@@ -89,7 +85,7 @@ export type NodeCreationContentDefinition<Type extends NodeType> =
 export interface NodeDefaultsContext<Type extends NodeType> {
   readonly transform: TransformComponent;
   readonly creationProperties: CreationPropertiesFor<Type>;
-  readonly content: NodeCreationContentByType[Type]| undefined;
+  readonly content: NodeCreationContentByType[Type] | undefined;
 }
 
 export interface WrappingDefinition {
