@@ -146,6 +146,50 @@ describe("candidate-patch placement", () => {
     }
   });
 
+  it("resolves a nested insert whose ancestor chain leaves the batch", async () => {
+    // Exercises the ancestor walk across the batch/graph seam: `mid`'s parent is
+    // the pre-existing `base-frame`, so validating `leaf` starts the chain in
+    // the batch (`mid` is batch-declared) and must continue into
+    // `graph.getAncestors` to see `base-frame` and `outer` above it.
+    //
+    // Honest scope: this asserts the traversal RUNS and the batch commits, not
+    // that a truncated chain is refused. It kills no mutant of the chaining —
+    // `instance.validate` is the only validator that reads the chain, and no
+    // `insertNode` payload can reach it (see the note on `requireLegalPlacement`).
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: `patch-placement-nested-${crypto.randomUUID()}`,
+    });
+    try {
+      const page = workspace.getPages()[0]!;
+      seedBaseNode(page, "outer");
+      const inner = createNode("frame");
+      inner.id = "base-frame";
+      page.sceneGraph.addNode(inner, "outer");
+
+      const result = await applyCandidateOperations({
+        workspace,
+        page,
+        resources: EMPTY_CONTEXT,
+        authority: patchAuthority(["base-frame"]),
+        operations: [
+          {
+            kind: "insertNode",
+            node: candidateNode("mid", "frame", "base-frame"),
+          },
+          { kind: "insertNode", node: candidateNode("leaf", "rect", "mid") },
+        ],
+      });
+
+      expect(result.ok).toBe(true);
+      expect(page.sceneGraph.getNode("leaf")?.parentId).toBe("mid");
+      expect(
+        page.sceneGraph.getAncestors("leaf").map(({ id }) => id),
+      ).toEqual(["mid", "base-frame", "outer"]);
+    } finally {
+      await workspace.destroy();
+    }
+  });
+
   it("still refuses a pre-existing parent under candidate-create", async () => {
     // Non-widening guard. Resolving a parent from the graph must stay a
     // RESOLUTION step, never a grant: a create batch has an empty mutable
