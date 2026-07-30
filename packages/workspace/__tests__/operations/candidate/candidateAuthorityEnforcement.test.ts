@@ -245,6 +245,64 @@ describe("applyCandidateOperations authority", () => {
     }
   });
 
+  it("feeds input.parentSourceMap to source-map preconditions", async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: `authority-source-map-${crypto.randomUUID()}`,
+    });
+    try {
+      const page = workspace.getPages()[0]!;
+      const authority = {
+        mode: "candidate-patch",
+        parentSourceMapHash: "sha256:p",
+        mutableBaseNodeIds: [],
+        protectedProjectNodeIds: [],
+        preconditions: [
+          {
+            kind: "source-map",
+            sourceNodeId: "source-a",
+            // Deliberately a different order from the map below: the
+            // precondition is set equality, not list equality.
+            expectedNativeNodeIds: ["native-2", "native-1"],
+          },
+        ],
+      };
+
+      // Supplied map satisfies the precondition, so the batch is admitted. This
+      // is the only path that proves the map is actually PLUMBED THROUGH — with
+      // the argument dropped, `assertPatchPreconditions` sees an empty map and
+      // the precondition fails as "no entry for …".
+      const satisfied = await applyCandidateOperations({
+        workspace,
+        page,
+        resources: EMPTY_CONTEXT,
+        authority,
+        operations: [],
+        parentSourceMap: new Map([["source-a", ["native-1", "native-2"]]]),
+      });
+      expect(satisfied.ok).toBe(true);
+
+      // Same authority, no map: the precondition can no longer be satisfied.
+      // Pins that the assertion above is about the map's CONTENT, not about
+      // source-map preconditions being vacuously true.
+      const unsatisfied = await applyCandidateOperations({
+        workspace,
+        page,
+        resources: EMPTY_CONTEXT,
+        authority,
+        operations: [],
+      });
+      expect(unsatisfied).toMatchObject({
+        ok: false,
+        diagnostics: [{ code: "authority-violation", operationIndex: null }],
+      });
+      expect(unsatisfied.diagnostics[0]!.message).toContain(
+        'the parent source map has no entry for "source-a"',
+      );
+    } finally {
+      await workspace.destroy();
+    }
+  });
+
   it("keeps reference-checking later entries after an unusable declared node id", async () => {
     // Regression: `assertCandidateReferenceOrder` used to `return` on a null
     // declared id, skipping validation of everything after it. The batch failed

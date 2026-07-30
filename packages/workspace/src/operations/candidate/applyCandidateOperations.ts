@@ -61,6 +61,8 @@ import { buildCandidateNode } from "./buildCandidateNode";
 import {
   assertAuthority,
   CandidateAuthorityError,
+  isTouchableNodeId,
+  mutableRegionOfAuthority,
   parseCandidateAuthority,
   type CandidateAuthorityV1,
 } from "./candidateAuthority";
@@ -1582,8 +1584,11 @@ function undeclaredTargetError(
  *
  * The full pass re-checks all of this against its richer state; this is a
  * cost gate, not a replacement. An envelope whose id is not a usable string is
- * SKIPPED, not fatal — the body parse owns the canonical message for a
- * malformed field, and the remaining entries are still checked here.
+ * SKIPPED, not fatal, so the remaining entries are still checked here. That is
+ * a deliberate trade, not a free win: a later entry's cheap-pass error can now
+ * preempt the body parse, and with it the canonical message the body parse
+ * would have produced for the malformed field. Continuing to validate is worth
+ * more than one specific message about a batch that is refused either way.
  */
 /** Kinds that mutate an existing node and therefore must name a declared one. */
 const NODE_TARGETING_CANDIDATE_KINDS: ReadonlySet<CandidateOperation["kind"]> =
@@ -1607,13 +1612,13 @@ function assertCandidateReferenceOrder(
 ): void {
   const declared = new Set<string>();
   // A patch batch legitimately references base nodes it did not declare — the
-  // mutable region its authority grants it. Authority has already proved every
-  // one of those ids is touchable.
-  const mutable = new Set<string>(
-    authority.mode === "candidate-patch" ? authority.mutableBaseNodeIds : [],
-  );
+  // mutable region its authority grants it. Both the region and the
+  // "may this batch touch it" predicate come from `candidateAuthority`, the
+  // module that ENFORCES them, so this pass cannot drift into being the
+  // stricter gate when a new authority mode widens either one.
+  const mutable = mutableRegionOfAuthority(authority);
   const resolvable = (id: string): boolean =>
-    declared.has(id) || mutable.has(id);
+    isTouchableNodeId(id, declared, mutable);
 
   for (const envelope of envelopes) {
     const { index } = envelope;

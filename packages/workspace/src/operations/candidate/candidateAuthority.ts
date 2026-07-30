@@ -199,6 +199,38 @@ export function parseCandidateAuthority(input: unknown): CandidateAuthorityV1 {
 }
 
 /**
+ * The mutable region an authority grants: base node ids the batch may touch
+ * WITHOUT having declared them. The one place a mode maps to its region, so
+ * when P4 adds `candidate-place` every consumer widens together instead of one
+ * of them being forgotten.
+ */
+export function mutableRegionOfAuthority(
+  authority: CandidateAuthorityV1,
+): ReadonlySet<string> {
+  return new Set(
+    authority.mode === "candidate-patch" ? authority.mutableBaseNodeIds : [],
+  );
+}
+
+/**
+ * The one definition of "this batch may touch this id": it either declared the
+ * id itself, or the id lies in the mutable region its authority granted.
+ *
+ * Shared on purpose. `assertAuthority` ENFORCES this predicate and
+ * `assertCandidateReferenceOrder` must agree with it exactly — the latter runs
+ * second, so if the two ever drifted it would silently become the stricter gate
+ * and reject, under a reference diagnostic, batches that authority had already
+ * approved. Reading the rule from one function makes that drift unexpressible.
+ */
+export function isTouchableNodeId(
+  id: string,
+  declared: ReadonlySet<string>,
+  mutableRegion: ReadonlySet<string>,
+): boolean {
+  return declared.has(id) || mutableRegion.has(id);
+}
+
+/**
  * Decide, from the cheap envelope pass alone, whether every id this batch
  * touches is one the batch is ALLOWED to touch.
  *
@@ -207,17 +239,15 @@ export function parseCandidateAuthority(input: unknown): CandidateAuthorityV1 {
  * authority by omitting an id from `protectedProjectNodeIds`, because anything
  * in the frozen snapshot and not in `mutableBaseNodeIds` is protected anyway.
  *
- * Never early-returns. `assertCandidateReferenceOrder` uses `return` on an
- * unusable id, which silently skips validation of every later entry; that is
- * only safe there because body parsing rejects the batch regardless. Authority
- * does not rely on a second gate.
+ * Never early-returns: every envelope is checked, so no entry can slip past
+ * because an earlier one was unusable. Authority does not rely on a second gate.
  */
 export function assertAuthority(
   envelopes: readonly CandidateOperationEnvelope[],
   authority: CandidateAuthorityV1,
   frozenNodeIds: ReadonlySet<string>,
 ): void {
-  const mutable = new Set<string>();
+  const mutable = mutableRegionOfAuthority(authority);
   const protectedIds = new Set<string>(frozenNodeIds);
 
   if (authority.mode === "candidate-patch") {
@@ -239,7 +269,6 @@ export function assertAuthority(
           `Node "${id}" is named in both mutableBaseNodeIds and protectedProjectNodeIds and cannot be both mutable and protected`,
         );
       }
-      mutable.add(id);
     }
     for (const id of claimedProtected) protectedIds.add(id);
   }
@@ -252,7 +281,7 @@ export function assertAuthority(
     role: string,
   ): void => {
     if (id === null) return;
-    if (declared.has(id) || mutable.has(id)) return;
+    if (isTouchableNodeId(id, declared, mutable)) return;
     if (protectedIds.has(id)) {
       throw new CandidateAuthorityError(
         index,
