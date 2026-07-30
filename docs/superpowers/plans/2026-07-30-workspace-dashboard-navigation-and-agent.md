@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Recompose the dashboard around shared editor-grade titlebar controls, route-owned topbar titles, hierarchical navigation, project-aware AI history, and a context-aware UI-only Agent composer.
+**Goal:** Recompose the dashboard around shared editor-grade titlebar controls, route-owned topbar titles, hierarchical navigation, static UI-only AI history, and a context-aware UI-only Agent composer.
 
 **Architecture:** `shared/app-shell` owns titlebar-control visuals and the coordinate conversion that keeps nested and overlay right panels at the same viewport gap. The dashboard shell supplies route context to its topbar, feature slices own their data/query containers, and presentational compound components own markup without backend behavior. Dashboard history remains a width-consuming track while the editor inspector remains an overlay.
 
@@ -45,14 +45,19 @@
 - Modify `packages/client/product/src/shared/app-shell/hooks/useAppShellLeftPanelController.ts`
   - Remove the retired `ownGlass` controller option.
 - Modify `packages/client/product/src/features/editor/templates/primary/Layout.tsx`
-  - Use the shared overlay controller and `AppShell.RightPanel` composition.
+  - Use the shared overlay controller and `AppShell.RightPanel` composition;
+    do not style the shared panel toggle locally.
 - Modify `packages/client/product/src/features/editor/templates/primary/Inspector.tsx`
   - Render inspector content only; remove `Panel.Stack` and direct
     `FloatingContainer`.
 - Modify `packages/client/product/src/features/editor/templates/primary/PropertiesPanel.tsx`
   - Remove stale comments describing retired surface ownership.
 - Modify `packages/client/product/src/features/workspace-dashboard/shell/WorkspaceAppShell.tsx`
-  - Use the shared track controller and the same right-panel surface.
+  - Use the shared track controller and the same right-panel surface; do not
+    style the shared panel toggle locally.
+- Modify `packages/client/product/src/shared/app-shell/controls/PanelToggle.tsx`
+  - Own the global expanded/collapsed fill, hover, focus, radius, transition,
+    icon color, and shadow states; exclude `className` and `style` from callers.
 - Modify shared panel/AppShell and editor/dashboard DOM tests
   - Cover the final primitives and real compositions.
 - Modify `packages/client/product/__tests__/editor/templates/primary/EditorPanelProvider.dom.test.tsx`
@@ -104,13 +109,14 @@
 ### AI history
 
 - Create `packages/client/product/src/features/workspace-dashboard/ai-history/historyFixtures.ts`
-  - Own temporary chat titles only.
+  - Own exactly two project groups in a 1+2 chat layout and two standalone
+    chats.
 - Create `packages/client/product/src/features/workspace-dashboard/ai-history/AiHistoryList.tsx`
   - Present project groups and standalone chats with no query dependency.
 - Modify `packages/client/product/src/features/workspace-dashboard/ai-history/AiHistoryPanel.tsx`
-  - Query current team/projects and map them into the presentational list.
+  - Pass the static fixture to the presentational list.
 - Modify `packages/client/product/__tests__/features/workspace-dashboard/ai-history/AiHistoryPanel.dom.test.tsx`
-  - Verify real project names, static chats, empty state, and absence of PR controls.
+  - Verify the exact 1+2+2 fixture shape and absence of PR controls.
 
 ### Agent composer
 
@@ -191,6 +197,13 @@ Assert:
   test sources after migration;
 - the editor uses `RightPanel.Overlay`, while the dashboard uses
   `RightPanel.Track`.
+
+Extend the ownership test to read `PanelToggle.tsx` plus both real call sites.
+Assert that `PanelToggle` omits `className` and `style` from its public props,
+while editor and dashboard supply labels only. Add a DOM test for the shared
+expanded/collapsed toggle behavior without asserting Tailwind classes or pixel
+values. Playwright MCP compares the two real compositions in both states and
+verifies equal computed fill, icon color, radius, and shadow behavior.
 
 - [ ] **Step 3: Run focused tests and verify RED**
 
@@ -291,7 +304,8 @@ Dashboard:
 
 Use `RightPanel.TrackControls` on the dashboard and `RightPanel.Controls` in
 the editor. No feature passes panel width, offset, top offset, radius, shadow,
-or surface background.
+surface background, toggle background, toggle shadow, `className`, or `style`.
+`AppShell.PanelToggle` owns its expanded and collapsed visual states.
 
 - [ ] **Step 8: Run the full focused migration suite and verify GREEN**
 
@@ -501,7 +515,7 @@ git add packages/client/product/src/features/workspace-dashboard/shell/Workspace
 git commit -m "feat(product): organize dashboard navigation hierarchy"
 ```
 
-## Task 4: Build project-aware AI history
+## Task 4: Build static AI history
 
 **Files:**
 - Create: `packages/client/product/src/features/workspace-dashboard/ai-history/historyFixtures.ts`
@@ -511,16 +525,16 @@ git commit -m "feat(product): organize dashboard navigation hierarchy"
 
 - [ ] **Step 1: Write failing history tests**
 
-Use the fake catalog to verify:
-
 - the `Projects` and `Chats` section labels;
-- real non-trashed project names;
-- nested static conversation rows under real projects;
-- static standalone chats;
-- an empty Projects message when there are no projects;
+- exactly two static project groups;
+- one nested chat under the first project and two under the second;
+- exactly two static standalone chats;
 - no button or label describing PR/branch actions.
 
 Tests assert named lists and text, not row backgrounds or indentation classes.
+An architecture/import-boundary assertion verifies that the AI-history slice
+does not import `@/features/workspace-catalog`, `useCurrentTeam`, or
+`useProjects`.
 
 - [ ] **Step 2: Run the history test and verify RED**
 
@@ -536,25 +550,24 @@ Expected: FAIL against the flat two-item history.
 
 - [ ] **Step 3: Add fixtures and presentational list**
 
-Fixtures contain only chat/source-independent text. `AiHistoryList` accepts:
+Fixtures contain the temporary project groups and standalone chat titles.
+`AiHistoryList` accepts:
 
 ```ts
 interface AiHistoryProject {
-  id: ProjectId;
+  id: string;
   name: string;
-  chats: readonly AiHistoryChat[];
+  chats: readonly string[];
 }
 ```
 
-It renders semantic named lists and UI-only buttons/rows. It imports no catalog
-hook.
+It renders semantic named lists and UI-only buttons/rows.
 
-- [ ] **Step 4: Wire the query container**
+- [ ] **Step 4: Wire the static container**
 
-`AiHistoryPanel` reads the current team, then uses a child component to call
-`useProjects(teamId)` without conditional hook calls. Filter trashed/wrong-team
-projects and assign temporary chats deterministically by visible project index.
-Preserve honest pending, error/retry, and empty states.
+`AiHistoryPanel` passes the static fixture directly to `AiHistoryList`. It does
+not read the workspace catalog; the fixture remains replaceable by a future
+chat-history repository.
 
 - [ ] **Step 5: Run the history and shell tests and verify GREEN**
 
@@ -574,7 +587,7 @@ Expected: PASS.
 ```bash
 git add packages/client/product/src/features/workspace-dashboard/ai-history \
   packages/client/product/__tests__/features/workspace-dashboard/ai-history
-git commit -m "feat(product): group AI history by project"
+git commit -m "feat(product): add static AI history fixture"
 ```
 
 ## Task 5: Build the context-aware Agent composer

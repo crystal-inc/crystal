@@ -117,6 +117,13 @@ Consequently the control and panel edges align at the same viewport coordinate
 in both compositions. Dashboard feature code does not pass either raw right
 inset.
 
+`AppShell.PanelToggle` is also the sole owner of the collapse control's visual
+states. Expanded right panels use the shared surface fill and elevation;
+collapsed panels use the shared control fill without elevation. Both states
+share the same hover, focus, icon color, radius, and transition treatment.
+Editor and dashboard call sites provide labels only and cannot override the
+toggle's class or inline style.
+
 Both editor and dashboard compose the same
 `AppShell.RightPanel.Surface`. The surface is the AppShell-owned adapter around
 the UI kit's opaque `FloatingContainer` and is the sole owner of:
@@ -189,25 +196,23 @@ without breaking the rest of the sidebar navigation.
 
 ### Projects
 
-- real, non-trashed projects come from the existing workspace catalog query;
+- two static project groups provide the temporary UI fixture;
+- the first project contains one conversation and the second contains two;
 - each project group uses a folder icon and project name;
-- static conversation titles provide the temporary history entries;
 - one temporary conversation may be visually selected;
 - no pull-request or branch icons are rendered.
 
 ### Chats
 
-- standalone conversation titles are static until a chat store exists;
+- exactly two standalone conversation titles are static until a chat store
+  exists;
 - rows use a chat icon;
 - all rows are UI-only in this iteration.
 
-The catalog query remains separate from the presentational list. This creates a
-clean replacement boundary for a future local/server chat-history repository
-without coupling the panel markup to TanStack Query.
-
-When no real projects exist, the Projects section renders an honest empty
-state instead of inventing persisted project entities. Static standalone chats
-still make the intended history UI visible.
+The temporary fixture remains separate from the presentational list. This
+creates a clean replacement boundary for a future local/server chat-history
+repository without coupling the panel markup to TanStack Query or the workspace
+catalog.
 
 ## Agent Composer
 
@@ -311,7 +316,8 @@ DOM tests cover:
 - both editor and dashboard composing the same titlebar-controls primitive;
 - dashboard route title and one-`h1` ownership;
 - sidebar ordering, active navigation, disabled placeholders, and team states;
-- project data reaching AI history plus static conversation rendering;
+- exact static AI-history rendering with two project groups in a 1+2 chat
+  layout, two standalone chats, and no workspace-catalog dependency;
 - Agent selector options, local selections, suggestion-to-input behavior, and
   lack of persistence/network/catalog mutations;
 - shared right-panel offset derivation, correct AppShell controller defaults,
@@ -331,5 +337,7 @@ Playwright MCP verifies:
 - dashboard content reflows around AI history;
 - editor canvas remains under an overlay inspector;
 - dashboard and editor panels have equal visible right and bottom gaps;
+- expanded and collapsed panel toggles have equal computed fill, icon color,
+  hover/focus treatment, radius, and shadow behavior in editor and dashboard;
 - the Agent composer and history panel match the approved composition at
   desktop and narrow widths.
