@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { usePrimaryNav } from './PrimaryNavContext';
 import { TOP_BAR_VIEWS, type SidebarView } from './sidebarViews';
-import { RIGHT_PANEL_WIDTH } from '@/shared/app-shell';
+import { PROPERTIES_PANEL_DEFAULT_WIDTH } from '@/shared/app-shell';
 
 /**
  * Right cluster of the top bar: one chip per resource view, sized to the
@@ -20,7 +20,7 @@ export function TopBarResources() {
     <div className='pointer-events-auto ml-auto flex items-center'>
       <div
         className='mr-3 flex h-full shrink-0 items-center justify-end gap-1.5'
-        style={{ width: RIGHT_PANEL_WIDTH }}
+        style={{ width: PROPERTIES_PANEL_DEFAULT_WIDTH }}
         onMouseLeave={() => setHovered(null)}
       >
         {TOP_BAR_VIEWS.map(({ key, label, Icon }) => {

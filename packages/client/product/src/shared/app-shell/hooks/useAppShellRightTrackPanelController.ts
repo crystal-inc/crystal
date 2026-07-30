@@ -4,7 +4,7 @@ import {
 } from '@/shared/panel';
 import {
   APP_SHELL_BAR_HEIGHT,
-  RIGHT_PANEL_WIDTH,
+  HISTORY_PANEL_DEFAULT_WIDTH,
   RIGHT_TRACK_PANEL_OFFSET,
 } from '../metrics';
 
@@ -17,7 +17,7 @@ export function useAppShellRightTrackPanelController({
 }: AppShellRightTrackPanelControllerOptions = {}) {
   return usePanelController({
     side: 'right',
-    defaultWidth: RIGHT_PANEL_WIDTH,
+    defaultWidth: HISTORY_PANEL_DEFAULT_WIDTH,
     minWidth: 200,
     maxWidth: 600,
     offset: RIGHT_TRACK_PANEL_OFFSET,

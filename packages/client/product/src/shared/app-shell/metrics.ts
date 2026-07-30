@@ -2,10 +2,12 @@ export const APP_SHELL_BAR_HEIGHT = 42;
 export const TRAFFIC_LIGHT_RESERVE = 112;
 export const TITLEBAR_CONTROLS_WIDTH = 84;
 
-export const SIDEBAR_WIDTH = 240;
+export const NAVIGATION_PANEL_DEFAULT_WIDTH = 208;
+export const CANVAS_SIDEBAR_DEFAULT_WIDTH = 240;
 export const SIDEBAR_MIN_WIDTH = 180;
 export const SIDEBAR_MAX_WIDTH = 400;
-export const RIGHT_PANEL_WIDTH = 264;
+export const HISTORY_PANEL_DEFAULT_WIDTH = 240;
+export const PROPERTIES_PANEL_DEFAULT_WIDTH = 264;
 export const SIDEBAR_OFFSET = 0;
 export const RIGHT_PANEL_OFFSET = 12;
 
