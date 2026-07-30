@@ -82,22 +82,23 @@ describe('WorkspaceSidebar', () => {
     expect(
       screen.getByRole('link', { name: 'Projects' }).getAttribute('href'),
     ).toBe('/projects');
+    const plugins = screen.getByRole('button', { name: 'Plugins' });
+    const sources = screen.getByRole('button', { name: 'Sources' });
+
     expect(screen.getByText('Plugins').closest('a')).toBeNull();
-    expect(
-      screen.getByText('Plugins').closest('[aria-disabled="true"]'),
-    ).toBeTruthy();
     expect(screen.getByText('Sources').closest('a')).toBeNull();
-    expect(
-      screen.getByText('Sources').closest('[aria-disabled="true"]'),
-    ).toBeTruthy();
 
     const navigationLabels = screen
       .getAllByRole('link')
       .map((link) => link.textContent);
     expect(navigationLabels).toEqual(['Recent', 'Agent', 'Drafts', 'Projects']);
 
-    await user.click(screen.getByRole('link', { name: 'Recent' }));
+    await user.click(plugins);
+    await user.click(sources);
 
+    expect(navigation.navigate).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('link', { name: 'Recent' }));
     expect(navigation.navigate).toHaveBeenCalledWith({ screen: 'recent' });
   });
 

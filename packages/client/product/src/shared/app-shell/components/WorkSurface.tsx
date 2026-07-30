@@ -11,6 +11,7 @@ interface WorkSurfaceStyle extends CSSProperties {
   '--app-surface-bg'?: string;
   '--app-control-bg'?: string;
   '--app-control-hover-bg'?: string;
+  '--app-menu-fg'?: string;
   '--app-menu-selected-bg'?: string;
   '--color-foreground'?: string;
   '--color-foreground-secondary'?: string;
@@ -20,6 +21,7 @@ interface WorkSurfaceStyle extends CSSProperties {
   '--color-app-surface'?: string;
   '--color-app-control'?: string;
   '--color-app-control-hover'?: string;
+  '--color-app-menu'?: string;
   '--color-app-menu-selected'?: string;
 }
 
@@ -40,6 +42,7 @@ export function AppShellWorkSurface({
     '--app-surface-bg': '#ffffff',
     '--app-control-bg': '#f3f3f3',
     '--app-control-hover-bg': '#ededed',
+    '--app-menu-fg': '#626262',
     '--app-menu-selected-bg': '#e8e8e8',
     '--color-foreground': 'var(--foreground)',
     '--color-foreground-secondary': 'var(--foreground-secondary)',
@@ -49,6 +52,7 @@ export function AppShellWorkSurface({
     '--color-app-surface': 'var(--app-surface-bg)',
     '--color-app-control': 'var(--app-control-bg)',
     '--color-app-control-hover': 'var(--app-control-hover-bg)',
+    '--color-app-menu': 'var(--app-menu-fg)',
     '--color-app-menu-selected': 'var(--app-menu-selected-bg)',
     ...style,
   };
