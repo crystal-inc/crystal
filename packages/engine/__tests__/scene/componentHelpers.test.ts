@@ -5,7 +5,12 @@ import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import { textSchema } from '../../src/nodes/text/schema';
 import { setIdGenerator } from '@repo/shared';
-import { resolveChildrenIds, isInsideComponent, deepCloneSubtree } from '../../src/scene/componentHelpers';
+import {
+  deepCloneSubtree,
+  isInsideComponent,
+  isValidInstanceParent,
+  resolveChildrenIds,
+} from '../../src/scene/componentHelpers';
 
 let counter = 0;
 beforeEach(() => {
@@ -102,6 +107,25 @@ describe('isInsideComponent', () => {
     g.addNode(comp);
     g.updateComponent(comp.id, 'component', { isComponent: true });
     expect(isInsideComponent(g, comp.id)).toBe(false);
+  });
+});
+
+describe('isValidInstanceParent', () => {
+  it('rejects a plain frame nested inside a component', () => {
+    const g = createStandaloneSceneGraph();
+    const component = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    g.addNode(component);
+    g.updateComponent(component.id, 'component', { isComponent: true });
+    const nestedFrame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    g.addNode(nestedFrame, component.id);
+
+    expect(
+      isValidInstanceParent(nestedFrame, (id) => g.getNode(id)),
+    ).toBe(false);
   });
 });
 
@@ -252,4 +276,3 @@ describe('deepCloneSubtree', () => {
     expect(origJson.content[0].content?.[0]?.text).toBe('Hello');
   });
 });
-

@@ -275,7 +275,7 @@ export function IntegrationSpikeScreen() {
       // Inject a drag-preview ghost so the overlay is non-empty →
       // serializeIncremental returns a full re-bulk every frame.
       const ghost = createNode('rect', {
-        transform: { x: 0, y: 0, width: 80, height: 80 },
+        transform: { x: 0, y: 0, width: 80, height: 80, rotation: 0 },
         fills: { fills: [solidFill({ r: 0.1, g: 0.8, b: 0.4, a: 1 })] },
       });
       const overlay = ls.forOwner(Symbol('integration-spike-c1'));

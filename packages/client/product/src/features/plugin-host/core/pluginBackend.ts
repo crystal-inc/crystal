@@ -1,7 +1,15 @@
 import type { WorkspaceSurface, WorkspaceActions } from '@repo/workspace/surface';
 import { AtomicError, type WorkspaceDoc } from '@repo/workspace';
-import type { BaseNode, CornerRadius, NodeComponents } from '@repo/engine/nodes';
-import { hasComponent } from '@repo/engine/nodes';
+import type {
+  BaseNode,
+  CornerRadius,
+  InvalidNodeGeometryError,
+  NodeComponents,
+} from '@repo/engine/nodes';
+import {
+  hasComponent,
+  parseNodeTransformGeometry,
+} from '@repo/engine/nodes';
 import { createVariableId } from '@repo/engine/variables';
 import {
   generateId,
@@ -194,6 +202,35 @@ function fromGlazeNodeComponents(
   return result as Partial<NodeComponents>;
 }
 
+type NormalizeGlazeInsertNodeResult =
+  | { ok: true; value: InsertNodeInput }
+  | { ok: false; error: InvalidNodeGeometryError };
+
+export function normalizeGlazeInsertNode(
+  input: Parameters<GlazeSurface['insertNode']>[0],
+): NormalizeGlazeInsertNodeResult {
+  const geometry = parseNodeTransformGeometry(input, 'complete');
+  if (!geometry.ok) return { ok: false, error: geometry.error };
+  const node = geometry.value.node;
+  const componentOverrides =
+    fromGlazeNodeComponents(geometry.value.componentOverrides) ?? {};
+  return {
+    ok: true,
+    value: {
+      parentId: input.parentId,
+      node: {
+        type: node.type,
+        ...(node.name === undefined ? {} : { name: node.name }),
+        components: {
+          ...componentOverrides,
+          transform: geometry.value.transform,
+        },
+      },
+      ...(input.index === undefined ? {} : { index: input.index }),
+    },
+  };
+}
+
 function baseNodeToGlazeRich(node: BaseNode, childrenIds: readonly string[]): GlazeRichNode {
   const scalar = baseNodeToScalar(node);
   return {
@@ -322,15 +359,9 @@ function createGlazeSurface(
       return result.ok ? { ok: true, data: { variableId: String(variableId) } } : { ok: false, error: result.error };
     },
     insertNode: (input) => {
-      const components = fromGlazeNodeComponents(input.node.components);
-      return getActions().insertNode({
-        parentId: input.parentId,
-        node: {
-          ...input.node,
-          ...(components ? { components } : {}),
-        } as InsertNodeInput['node'],
-        index: input.index,
-      });
+      const normalized = normalizeGlazeInsertNode(input);
+      if (!normalized.ok) return Promise.resolve(normalized);
+      return getActions().insertNode(normalized.value);
     },
     updateComponent: (input) => getActions().updateComponent(input.key === 'cornerRadius'
       ? {

@@ -639,7 +639,13 @@ export function FlipGateSpikeScreen() {
         if (graph.getRootIds().length === 0) {
           await opened.atomic('seed-text', () => {
             const node = createNode('text', {
-              transform: { x: 40, y: 40, width: 600, height: 80 },
+              transform: {
+                x: 40,
+                y: 40,
+                width: 600,
+                height: 80,
+                rotation: 0,
+              },
               text: textComponent('The quick brown fox'),
             });
             graph.addNode(node);

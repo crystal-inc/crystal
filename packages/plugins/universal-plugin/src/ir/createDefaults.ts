@@ -1,4 +1,4 @@
-import type { NodeKind } from '../../../ir/operation';
+import type { NodeKind } from './operation';
 
 /** The scalar defaults every created node starts from (defaults ⊕ user config). */
 export interface CreateDefaults {
@@ -13,7 +13,11 @@ export interface CreateDefaults {
   locked: boolean;
 }
 
-const base = (name: string, width: number, height: number): CreateDefaults => ({
+const base = (
+  name: string,
+  width: number,
+  height: number,
+): CreateDefaults => ({
   x: 0,
   y: 0,
   width,
@@ -25,7 +29,7 @@ const base = (name: string, width: number, height: number): CreateDefaults => ({
   locked: false,
 });
 
-/** Per-type sensible defaults, keyed by `NodeKind`. */
+/** Host-neutral per-kind creation defaults shared by frontends and adapters. */
 export const DEFAULTS: Record<NodeKind, CreateDefaults> = {
   rect: base('Rectangle', 100, 100),
   ellipse: base('Ellipse', 100, 100),

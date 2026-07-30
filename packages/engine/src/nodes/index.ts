@@ -6,6 +6,16 @@ export * from './presets';
 export * from './typeConfig';
 export { createNode, createImageNode } from './factory';
 export type { CreateNodeInit, CreateNodeOptions } from './factory';
+export {
+  parseFinitePoint,
+  parseNodeTransformGeometry,
+  parseTransformGeometry,
+  type FinitePoint,
+  type InsertPointTransformGeometry,
+  type InvalidNodeGeometryError,
+  type ParsedNodeTransformGeometry,
+  type TransformGeometryResult,
+} from './parseTransformGeometry';
 export { setIdGenerator, generateId } from '@repo/shared';
 export { roundTransform } from './roundTransform';
 export { normalizeTransformForWrite } from './normalizeTransformForWrite';

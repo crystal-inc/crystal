@@ -7,10 +7,11 @@ import {
   createNode,
   getAutoLayoutConfig,
   hasComponent,
+  parseFinitePoint,
+  parseNodeTransformGeometry,
   setPlainTextOnYFragment,
   type BaseNode,
   type NodeType,
-  type NodeComponents,
 } from '@repo/engine/nodes';
 import {
   deepCloneSubtree,
@@ -18,6 +19,7 @@ import {
   getVariantsOf,
   indexBetween,
   indicesBetween,
+  isValidInstanceParent,
   resolveDropPoint,
   resolveVariantId,
   type LocalSceneComponentPatch,
@@ -88,15 +90,18 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
     // ── Group A: new ghost node insertions ─────────────────────────────────
 
     case 'insertNode': {
-      const raw = op.input.node as {
-        id?: string;
-        type: NodeType;
-        name?: string;
-        components?: Partial<NodeComponents>;
-      };
-      const init = (raw.components ?? {}) as Parameters<typeof createNode>[1];
+      const geometry = parseNodeTransformGeometry(op.input, 'complete');
+      if (!geometry.ok) return;
+      const {
+        node: raw,
+        componentOverrides,
+        transform,
+      } = geometry.value;
       const parentId = op.input.parentId ?? null;
-      const created = createNode(raw.type, init);
+      const created = createNode(raw.type, {
+        ...componentOverrides,
+        transform,
+      });
       const base: BaseNode = {
         ...created,
         id: raw.id ?? created.id,
@@ -148,6 +153,19 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
         return;
       }
       const activeVariantId = op.input.variantId ?? setComponent.defaultVariantId;
+      const activeVariant = getEffectiveNode(
+        localScene,
+        mainScene,
+        activeVariantId,
+      );
+      if (!activeVariant) {
+        console.warn(
+          '[applyOpToLocalScene] createInstance: variant not found',
+          activeVariantId,
+        );
+        return;
+      }
+      const { width, height } = activeVariant.components.transform;
       // Real createInstance treats `position` as a WORLD point: it routes
       // through insertAtWorldPoint, which finds the frame at the world point,
       // skips component-system parents, and subtracts the parent's world
@@ -158,10 +176,20 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
         mainScene,
         op.input.position.x,
         op.input.position.y,
-        (parent) => !hasComponent(parent, 'componentSet') && !hasComponent(parent, 'component'),
+        (parent) => isValidInstanceParent(
+          parent,
+          (id) => getEffectiveNode(localScene, mainScene, id),
+          (id) => localScene.getEffectiveParent(id),
+        ),
       );
       const base = createNode('frame', {
-        transform: { x: localX, y: localY },
+        transform: {
+          x: localX,
+          y: localY,
+          width,
+          height,
+          rotation: 0,
+        },
         instance: {
           mainComponentId: op.input.componentSetId,
           activeVariantId,
@@ -182,7 +210,9 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
         console.warn('[applyOpToLocalScene] createComponent: empty nodeIds');
         return;
       }
-      const setBase = createNode('frame', {});
+      const setBase = createNode('frame', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      });
       const setNode: BaseNode = {
         ...setBase,
         name: 'Component',
@@ -397,20 +427,33 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
     // ── New ghost-node insertions resolved at a world point ───────────────
 
     case 'insertNodeAtPoint': {
-      const raw = op.input.node as {
-        type: NodeType;
-        name?: string;
-        components?: Partial<NodeComponents>;
-      };
+      const point = parseFinitePoint(op.input, {
+        x: 'worldX',
+        y: 'worldY',
+      });
+      if (!point.ok) return;
+      const geometry = parseNodeTransformGeometry(
+        op.input,
+        'insert-at-point',
+      );
+      if (!geometry.ok) return;
+      const {
+        node: raw,
+        componentOverrides,
+        transform,
+      } = geometry.value;
       // Same world-point → (parent, localXY) resolution the real
       // insertNodeAtPoint uses, so the ghost lands where the committed op
       // would. No componentSet/component skipping — bare insert finds the
       // deepest containing frame.
-      const { parentId, localX, localY } = resolveDropPoint(mainScene, op.input.worldX, op.input.worldY);
-      const init = (raw.components ?? {}) as Parameters<typeof createNode>[1];
+      const { parentId, localX, localY } = resolveDropPoint(
+        mainScene,
+        point.value.x,
+        point.value.y,
+      );
       const created = createNode(raw.type, {
-        ...init,
-        transform: { ...(init?.transform ?? {}), x: localX, y: localY },
+        ...componentOverrides,
+        transform: { x: localX, y: localY, ...transform },
       });
       const base: BaseNode = {
         ...created,
@@ -432,6 +475,7 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
           y: op.input.position.y,
           width: op.input.preset.width,
           height: op.input.preset.height,
+          rotation: 0,
         },
       });
       const named: BaseNode = {
@@ -692,8 +736,10 @@ function overrideLayout(localScene: OwnedLocalScene, nodeId: string, layout: Lay
   localScene.overrideNode(nodeId, { children: { layout } });
 }
 
-function bboxOf(nodes: readonly BaseNode[]): Partial<TransformComponent> {
-  if (nodes.length === 0) return { x: 0, y: 0, width: 100, height: 100 };
+function bboxOf(nodes: readonly BaseNode[]): TransformComponent {
+  if (nodes.length === 0) {
+    return { x: 0, y: 0, width: 100, height: 100, rotation: 0 };
+  }
   let minX = Infinity,
     minY = Infinity,
     maxX = -Infinity,
@@ -705,5 +751,11 @@ function bboxOf(nodes: readonly BaseNode[]): Partial<TransformComponent> {
     if (t.x + t.width > maxX) maxX = t.x + t.width;
     if (t.y + t.height > maxY) maxY = t.y + t.height;
   }
-  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+  return {
+    x: minX,
+    y: minY,
+    width: maxX - minX,
+    height: maxY - minY,
+    rotation: 0,
+  };
 }
