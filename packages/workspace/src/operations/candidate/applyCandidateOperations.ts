@@ -362,14 +362,27 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
     let parentId = createdNodes.get(nodeId)?.parentId ?? null;
     while (parentId !== null) {
       const parent = createdNodes.get(parentId);
-      if (!parent) break;
+      if (!parent) {
+        // Fell out of the batch. Under `candidate-patch` that means the chain
+        // has reached a PRE-EXISTING parent, and everything above it is real
+        // graph state — so the walk continues there instead of stopping. Ending
+        // here would hand the relational validators a truncated chain for every
+        // insert below the first level, which is the exact hole the graph-wired
+        // placement branch exists to close.
+        const existing = graph.getNode(parentId);
+        if (existing) chain.push(existing, ...graph.getAncestors(parentId));
+        break;
+      }
       chain.push(parent);
       parentId = parent.parentId;
     }
     return chain;
   };
   const batchDescendants = (nodeId: string): BaseNode[] => {
-    const out: BaseNode[] = [];
+    // The batch's own subtree UNION the committed one. Disjoint by
+    // construction: `rejectDuplicateNode` proves no batch id is already in the
+    // graph, and nothing this batch declares is committed until `executePlan`.
+    const out: BaseNode[] = [...graph.getDescendants(nodeId)];
     const queue = [...(childIdsByParent.get(nodeId) ?? [])];
     while (queue.length > 0) {
       const id = queue.pop()!;
@@ -411,21 +424,23 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
    * container, a child under any leaf type.
    *
    * Two ancestor/descendant sources, because the parent comes from two places.
-   * A parent DECLARED BY THIS BATCH is not in the graph yet, so its relations
-   * are answerable only from the batch. A PRE-EXISTING parent has its real
-   * subtree in the graph, and answering from the batch would hand the relational
-   * validators an empty chain — silently passing an instance-cycle or
-   * componentSet-ownership check that should have failed.
+   * A parent DECLARED BY THIS BATCH is not in the graph yet, so the walk has to
+   * start in the batch; a PRE-EXISTING parent is read from the graph directly.
+   * Either way the chain is COMPLETE — `batchAncestors` continues into
+   * `graph.getAncestors` the moment it falls out of `createdNodes`, and
+   * `batchDescendants` unions the committed subtree — so the relational
+   * validators see the whole path to the root at every depth, not just for a
+   * depth-1 insert. That completeness is the actual guarantee here; which of the
+   * two branches runs is only about where the walk begins.
    *
-   * That second branch has NO reachable failure through today's contract, and
-   * the reason is worth recording so it is not "simplified away" as dead code:
+   * Neither branch has a reachable failure through today's contract, and the
+   * reason is worth recording so this is not "simplified away" as dead code:
    * `instance.validate` is the only validator that consults the getters, it
    * early-returns unless the CHILD subtree carries an `instance` component, and
    * `NODE_COMPONENT_KEYS` forbids that component in an `insertNode` payload (a
    * fresh child also has no descendants under either source). The moment a
-   * candidate operation can introduce an instance-bearing subtree under a
-   * pre-existing parent, this branch is the only thing standing between a
-   * candidate and a component cycle.
+   * candidate operation can introduce an instance-bearing subtree, this is what
+   * stands between a candidate and a component cycle.
    */
   const requireLegalPlacement = (
     parent: BaseNode,
