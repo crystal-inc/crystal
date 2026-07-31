@@ -81,6 +81,7 @@ interface CatalogResource {
   listeners: Set<() => void>;
   visitMaxima: Map<string, WorkspaceVisit>;
   generateId: () => string;
+  generatePreviewLeaseNamespace: () => string;
   teardown(): Promise<void>;
 }
 
@@ -89,6 +90,8 @@ export interface LocalWorkspaceCatalogOptions {
   dbName?: string;
   /** Used only while seeding the first persisted local identity and Team. */
   generateId?: () => string;
+  /** Test/embedding seam; production uses a fresh random namespace per facade. */
+  generatePreviewLeaseNamespace?: () => string;
 }
 
 export async function createLocalWorkspaceCatalog(
@@ -96,7 +99,11 @@ export async function createLocalWorkspaceCatalog(
 ): Promise<WorkspaceCatalog> {
   const dbName = options.dbName ?? DEFAULT_DATABASE_NAME;
   const resource = await catalogPool.acquire(dbName, () =>
-    buildCatalogResource(dbName, options.generateId ?? defaultGenerateId),
+    buildCatalogResource(
+      dbName,
+      options.generateId ?? defaultGenerateId,
+      options.generatePreviewLeaseNamespace ?? defaultGenerateId,
+    ),
   );
   return buildCatalogFacade(dbName, resource);
 }
@@ -111,6 +118,7 @@ export function inspectLocalWorkspaceCatalogResourcesForTests(
 async function buildCatalogResource(
   dbName: string,
   generateId: () => string,
+  generatePreviewLeaseNamespace: () => string,
 ): Promise<CatalogResource> {
   const ydoc = new Y.Doc();
   let persistence: Persistence;
@@ -157,6 +165,7 @@ async function buildCatalogResource(
       listeners,
       visitMaxima,
       generateId,
+      generatePreviewLeaseNamespace,
       async teardown() {
         if (destroyed) return;
         destroyed = true;
@@ -267,6 +276,10 @@ function buildCatalogFacade(
     previews: roots.previews,
     workspaces: roots.workspaces,
     generateId: resource.generateId,
+    leaseNamespace: requireGeneratedId(
+      resource.generatePreviewLeaseNamespace(),
+      'Workspace preview namespace',
+    ),
     assertActive: () => assertActive(destroyed),
   });
 
