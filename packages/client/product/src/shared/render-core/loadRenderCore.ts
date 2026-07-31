@@ -319,17 +319,17 @@ export interface LoadedRenderCore {
    */
   layoutSnapshot: (nodeId: number) => Uint8Array | null;
   /**
-   * FULL-FRAME READ-BACK (9c.1 shadow-SSIM harness). Read the ENTIRE painted
+   * FULL-FRAME READ-BACK. Read the ENTIRE painted
    * surface — a `width × height` device-pixel rect at top-left (0, 0) — off the
    * Skia/GL surface as tightly-packed RGBA8888 (top-left origin; Skia auto-flips
    * the bottom-left GL framebuffer, the same property the 9b.7 eyedropper proved).
    * Reuses the SAME `sample_pixels` export `samplePixel` uses (its bounds-guard
    * allows `x + w == surface_w`, so a full-frame rect is valid). Returns a COPY
    * of the bytes (sliced off the live heap) + the dims, or `null` on a failed read
-   * (uninitialized / context lost). The verification harness diffs this against
-   * an approved golden via SSIM. Never used in production.
+   * (uninitialized / context lost). Production consumers can encode the result
+   * directly without touching the live WASM heap.
    */
-  sampleFrame: (
+  readFrame: (
     width: number,
     height: number,
   ) => { data: Uint8ClampedArray; width: number; height: number } | null;
@@ -603,12 +603,22 @@ export async function loadRenderCore(
       // overwritten by the next snapshot call.
       return module.HEAPU8.slice(ptr, ptr + len);
     },
-    sampleFrame: (width: number, height: number) => {
-      if (width <= 0 || height <= 0) return null;
+    readFrame: (width: number, height: number) => {
+      if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) {
+        return null;
+      }
       const ptr = module._sample_pixels(0, 0, width, height);
       const len = module._sample_pixels_len();
       const expected = width * height * 4;
-      if (ptr === 0 || len < expected) return null;
+      if (
+        !Number.isSafeInteger(expected) ||
+        !Number.isSafeInteger(ptr) ||
+        ptr <= 0 ||
+        len < expected ||
+        ptr + expected > module.HEAPU8.byteLength
+      ) {
+        return null;
+      }
       // Copy off the live heap into a standalone Uint8ClampedArray — the static
       // wasm buffer is overwritten by the next sample_pixels, and HEAPU8.buffer
       // can detach on a later memory grow.
