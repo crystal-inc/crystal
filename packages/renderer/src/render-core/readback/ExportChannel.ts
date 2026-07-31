@@ -113,6 +113,17 @@ export interface ExportNodeOptions {
   signal?: AbortSignal;
 }
 
+/** A fixed offscreen camera/output region. `viewport` is world-to-screen. */
+export interface ExportRegionOptions {
+  viewport: { readonly x: number; readonly y: number; readonly scale: number };
+  width: number;
+  height: number;
+  dpr: number;
+  background: number;
+  limits?: ExportResourceLimits;
+  signal?: AbortSignal;
+}
+
 export interface ExportChannel {
   /**
    * Render node `nodeId`'s subtree offscreen at `opts.scale`× its world visual
@@ -128,6 +139,7 @@ export interface ExportChannel {
     nodeId: string,
     opts: ExportNodeOptions,
   ): ExportResult | Promise<ExportResult>;
+  exportRegion?(opts: ExportRegionOptions): ExportResult | Promise<ExportResult>;
 }
 
 /**
@@ -140,6 +152,7 @@ export interface ExportChannel {
  */
 export interface SyncExportChannel {
   exportNode(nodeId: string, opts: ExportNodeOptions): ExportResult;
+  exportRegion(opts: ExportRegionOptions): ExportResult;
 }
 
 /** Wasm exports the export channel reaches (leading-underscore C ABI fns). */
@@ -152,6 +165,7 @@ export interface RenderCoreExportExports {
   _export_node(id: number, scale: number, format: number, quality: number, contentsOnly: number): number;
   /** Byte length of the last `_export_node` buffer (call AFTER it). */
   _export_node_len(): number;
+  _export_region?(viewportX: number, viewportY: number, scale: number, width: number, height: number, dpr: number, background: number): number;
   /**
    * Emit node `id`'s subtree as a VECTOR PDF (Task 5.6 — `export_node_pdf` in
    * `wasm_api.rs`), stash the bytes into a static buffer, and return its pointer.
@@ -261,6 +275,23 @@ function byteBudgetBlock(opts: ExportNodeOptions, byteLength: number): ExportRes
   return null;
 }
 
+function regionPlan(opts: ExportRegionOptions): ExportPlan {
+  return { format: 'png', scale: opts.dpr, contentsOnly: true, transparentBackground: false, limits: opts.limits, signal: opts.signal };
+}
+
+function regionPrecheck(opts: ExportRegionOptions): ExportResult | null {
+  if (opts.signal?.aborted) return exportError({ kind: 'cancelled' }, EMPTY_REPORT);
+  const { viewport } = opts;
+  if (![viewport.x, viewport.y, viewport.scale, opts.width, opts.height, opts.dpr, opts.background].every(Number.isFinite)
+    || viewport.scale <= 0 || opts.width <= 0 || opts.height <= 0 || opts.dpr <= 0 || opts.background < 0 || opts.background > 0xffffff) {
+    return exportError({ kind: 'failed', detail: 'invalid export region' }, EMPTY_REPORT);
+  }
+  if (!withinPixelBudget(regionPlan(opts), opts.width, opts.height)) {
+    return exportError({ kind: 'resource-limit', limit: 'pixels', detail: 'region exceeds maxPixels' }, EMPTY_REPORT);
+  }
+  return null;
+}
+
 /**
  * The real {@link ExportChannel} over a render-core wasm module. `idResolver`
  * maps string node ids to the interned numeric ids the wasm exports take.
@@ -319,6 +350,23 @@ export function createRenderCoreExportChannel(
         // throw that escapes as an unhandled rejection (the export op is called as
         // `void runExport(...)`). Symmetric with the async channel.
         return exportError({ kind: 'failed', detail: 'wasm export trapped' }, EMPTY_REPORT);
+      }
+    },
+    exportRegion(opts: ExportRegionOptions): ExportResult {
+      const blocked = regionPrecheck(opts);
+      if (blocked) return blocked;
+      try {
+        if (!mod._export_region) return exportError({ kind: 'failed', detail: 'render-core region export is unavailable' }, EMPTY_REPORT);
+        const ptr = mod._export_region(opts.viewport.x, opts.viewport.y, opts.viewport.scale, opts.width, opts.height, opts.dpr, opts.background);
+        const len = mod._export_node_len();
+        if (ptr === 0 || len === 0) return exportError({ kind: 'failed', detail: 'render-core produced an empty region buffer' }, EMPTY_REPORT);
+        const bytes = mod.HEAPU8.slice(ptr, ptr + len);
+        if (!withinByteBudget(regionPlan(opts), bytes.length)) {
+          return exportError({ kind: 'resource-limit', limit: 'bytes', detail: 'region exceeds maxBytes' }, EMPTY_REPORT);
+        }
+        return exportOk(bytes, EMPTY_REPORT);
+      } catch {
+        return exportError({ kind: 'failed', detail: 'wasm region export trapped' }, EMPTY_REPORT);
       }
     },
   };
@@ -417,6 +465,9 @@ export function createAsyncRenderCoreExportChannel(
 export function createStubExportChannel(): SyncExportChannel {
   return {
     exportNode(): ExportResult {
+      return exportError({ kind: 'failed', detail: 'no render-core export channel registered' }, EMPTY_REPORT);
+    },
+    exportRegion(): ExportResult {
       return exportError({ kind: 'failed', detail: 'no render-core export channel registered' }, EMPTY_REPORT);
     },
   };

@@ -157,6 +157,7 @@ export interface RenderCoreModule {
   // non-positive scale / over-cap size).
   _export_node: (id: number, scale: number, format: number, quality: number, contentsOnly: number) => number;
   _export_node_len: () => number;
+  _export_region: (viewportX: number, viewportY: number, scale: number, width: number, height: number, dpr: number, background: number) => number;
   // Vector PDF export (`export_node_pdf`). Emits node `id`'s subtree as
   // a resolution-independent PDF via krilla (no scale/format/quality), stashes the
   // bytes in a static buffer, and returns its pointer; `_export_node_pdf_len`
@@ -318,21 +319,6 @@ export interface LoadedRenderCore {
    * the live heap; `null` on a cache miss (len 0 / zero pointer).
    */
   layoutSnapshot: (nodeId: number) => Uint8Array | null;
-  /**
-   * FULL-FRAME READ-BACK. Read the ENTIRE painted
-   * surface — a `width × height` device-pixel rect at top-left (0, 0) — off the
-   * Skia/GL surface as tightly-packed RGBA8888 (top-left origin; Skia auto-flips
-   * the bottom-left GL framebuffer, the same property the 9b.7 eyedropper proved).
-   * Reuses the SAME `sample_pixels` export `samplePixel` uses (its bounds-guard
-   * allows `x + w == surface_w`, so a full-frame rect is valid). Returns a COPY
-   * of the bytes (sliced off the live heap) + the dims, or `null` on a failed read
-   * (uninitialized / context lost). Production consumers can encode the result
-   * directly without touching the live WASM heap.
-   */
-  readFrame: (
-    width: number,
-    height: number,
-  ) => { data: Uint8ClampedArray; width: number; height: number } | null;
   /**
    * `true` between a `webglcontextlost` event and a successful restore. While
    * lost, the WebGL2 context is dead: `render()` would silently no-op (NOT
@@ -602,28 +588,6 @@ export async function loadRenderCore(
       // detached/grown by a later wasm call, and the static return buffer is
       // overwritten by the next snapshot call.
       return module.HEAPU8.slice(ptr, ptr + len);
-    },
-    readFrame: (width: number, height: number) => {
-      if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) {
-        return null;
-      }
-      const ptr = module._sample_pixels(0, 0, width, height);
-      const len = module._sample_pixels_len();
-      const expected = width * height * 4;
-      if (
-        !Number.isSafeInteger(expected) ||
-        !Number.isSafeInteger(ptr) ||
-        ptr <= 0 ||
-        len < expected ||
-        ptr + expected > module.HEAPU8.byteLength
-      ) {
-        return null;
-      }
-      // Copy off the live heap into a standalone Uint8ClampedArray — the static
-      // wasm buffer is overwritten by the next sample_pixels, and HEAPU8.buffer
-      // can detach on a later memory grow.
-      const data = new Uint8ClampedArray(module.HEAPU8.slice(ptr, ptr + expected));
-      return { data, width, height };
     },
   };
 }

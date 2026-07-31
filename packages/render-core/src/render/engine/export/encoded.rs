@@ -11,7 +11,7 @@ use crate::render::engine::providers::{ExportAssets, ExportTextLayouts, Rendered
 use crate::render::engine::raster::ensure_cpu_source;
 use crate::render::engine::text_nodes::text_layout_job;
 use crate::render::engine::{alloc_render_target, RenderState};
-use crate::render::paint::paint_export_subtree;
+use crate::render::paint::paint_export_roots;
 use crate::render::text::{layout_text, CachedText};
 
 /// Encode a rendered surface `image` to `format` bytes (PNG or JPEG @ `quality`,
@@ -66,6 +66,57 @@ impl RenderState {
             return Vec::new();
         };
         let parent_world = parent_world_matrix(&self.pool, &self.modifiers, id);
+        let roots = [id];
+        let base = Matrix::scale((scale, scale))
+            * Matrix::translate((-origin_x, -origin_y))
+            * parent_world;
+        let clear = if format == EXPORT_FORMAT_JPEG { Color::WHITE } else { Color::TRANSPARENT };
+        self.export_roots(&roots, &self.modifiers.clone(), base, scale, dw, dh, clear, format, quality)
+    }
+
+    /// Export the complete ordered root list through the same resource preparation,
+    /// offscreen paint and encoder as node export. `viewport_*` is a world-to-screen
+    /// camera, so this never observes the live editor viewport or modifiers.
+    pub fn export_region(
+        &mut self,
+        viewport_x: f32,
+        viewport_y: f32,
+        scale: f32,
+        width: f32,
+        height: f32,
+        dpr: f32,
+        background_rgb: u32,
+    ) -> Vec<u8> {
+        if !viewport_x.is_finite() || !viewport_y.is_finite() || !scale.is_finite()
+            || scale <= 0.0 || !width.is_finite() || !height.is_finite() || !dpr.is_finite() || dpr <= 0.0
+        {
+            return Vec::new();
+        }
+        let Some((dw, dh)) = export_device_size(width, height, dpr) else { return Vec::new() };
+        if background_rgb > 0x00ff_ffff { return Vec::new() }
+        let roots = self.pool.roots().to_vec();
+        let factor = scale * dpr;
+        let base = Matrix::translate((viewport_x * dpr, viewport_y * dpr)) * Matrix::scale((factor, factor));
+        let clear = Color::from_rgb(
+            ((background_rgb >> 16) & 0xff) as u8,
+            ((background_rgb >> 8) & 0xff) as u8,
+            (background_rgb & 0xff) as u8,
+        );
+        self.export_roots(&roots, &crate::scene::modifiers::Modifiers::new(), base, factor, dw, dh, clear, EXPORT_FORMAT_PNG, 100)
+    }
+
+    fn export_roots(
+        &mut self,
+        roots: &[u32],
+        modifiers: &crate::scene::modifiers::Modifiers,
+        base: Matrix,
+        paint_scale: f32,
+        dw: i32,
+        dh: i32,
+        clear: Color,
+        format: u32,
+        quality: u32,
+    ) -> Vec<u8> {
 
         // Deliberately provide no viewport-step snapshots: export paints every
         // instance inline at requested scale so output cannot depend on canvas
@@ -85,7 +136,7 @@ impl RenderState {
         // and owns its `CachedText`, so it outlives the paint with no borrow clash.
         let mut subtree_text: std::collections::HashMap<u32, CachedText> =
             std::collections::HashMap::new();
-        let mut stack = vec![id];
+        let mut stack = roots.to_vec();
         let mut export_asset_ids = std::collections::HashSet::new();
         let mut hops = 0usize;
         while let Some(nid) = stack.pop() {
@@ -103,7 +154,7 @@ impl RenderState {
                 }
             }
             let Some((version, box_w, box_h, stroke)) =
-                text_layout_job(&self.pool, &self.modifiers, nid)
+                text_layout_job(&self.pool, modifiers, nid)
             else {
                 continue; // not a text node
             };
@@ -138,7 +189,7 @@ impl RenderState {
         let RenderState {
             ctx,
             pool,
-            modifiers,
+            modifiers: _,
             assets,
             fonts,
             text_layout,
@@ -149,36 +200,13 @@ impl RenderState {
         let Some(mut surface) = alloc_render_target(ctx, dw, dh) else {
             return Vec::new();
         };
-        let clear = if format == EXPORT_FORMAT_JPEG {
-            Color::WHITE
-        } else {
-            Color::TRANSPARENT
-        };
         let images = ExportAssets(assets);
         let instances = RenderedInstances(&instance_images, &instance_hashes);
         // Local-first text provider: the export subtree's freshly-laid-out text
         // (`subtree_text`), falling back to the frame cache for any still-hot
         // on-screen node; overrides delegate to the frame override cache.
         let text = ExportTextLayouts(&subtree_text, text_layout, text_override_layout);
-        // world → surface CTM: S(scale) · T(-origin) · parent_world. A world point
-        // p maps to (p - origin) · scale; `paint_subtree` concats `id`'s own local
-        // matrix on top of `parent_world`, landing the node at its world placement.
-        let base = Matrix::scale((scale, scale))
-            * Matrix::translate((-origin_x, -origin_y))
-            * parent_world;
-        paint_export_subtree(
-            surface.canvas(),
-            pool,
-            modifiers,
-            &images,
-            &instances,
-            fonts,
-            &text,
-            id,
-            &base,
-            scale,
-            clear,
-        );
+        paint_export_roots(surface.canvas(), pool, modifiers, &images, &instances, fonts, &text, roots, &base, paint_scale, clear);
         let image = surface.image_snapshot();
         encode_export(&image, Some(ctx), format, quality).unwrap_or_default()
     }

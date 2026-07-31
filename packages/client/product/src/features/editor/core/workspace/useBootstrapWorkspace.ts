@@ -44,7 +44,7 @@ import {
   createDocObserverHandle,
   type DocObserverHandle,
 } from '../fonts/bootstrapWebFonts';
-import { bootstrapBundledFonts } from '@/shared/render-core/bootstrapBundledFonts';
+import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapBundledFonts';
 import { seedManyNodes } from './devSeed';
 import { installDevDebug } from './devDebug';
 import { useWorkspaceCatalog } from '@/features/workspace-catalog';

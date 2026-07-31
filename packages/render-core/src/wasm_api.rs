@@ -891,6 +891,28 @@ pub extern "C" fn export_node_len() -> usize {
     unsafe { (*&raw const EXPORT_NODE_BUF).len() }
 }
 
+/// Export the ordered scene roots into an explicit world-to-screen region. This
+/// reuses the canonical offscreen export painter and never samples the live frame.
+#[no_mangle]
+pub extern "C" fn export_region(
+    viewport_x: f32,
+    viewport_y: f32,
+    scale: f32,
+    width: f32,
+    height: f32,
+    dpr: f32,
+    background_rgb: u32,
+) -> *const u8 {
+    STATE.with(|s| {
+        let buf = match s.borrow_mut().as_mut() {
+            Some(state) => state.export_region(viewport_x, viewport_y, scale, width, height, dpr, background_rgb),
+            None => Vec::new(),
+        };
+        unsafe { EXPORT_NODE_BUF = buf; }
+    });
+    unsafe { (*(&raw const EXPORT_NODE_BUF)).as_ptr() }
+}
+
 // ─────────────────────── OFFSCREEN NODE PDF EXPORT (5.6) ─────────────────────
 //
 // Emit node `id`'s subtree as a resolution-independent VECTOR PDF (`RenderState::

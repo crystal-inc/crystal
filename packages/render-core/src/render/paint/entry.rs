@@ -252,6 +252,24 @@ pub fn paint_export_subtree(
     factor: f32,
     clear: Color,
 ) {
+    paint_export_roots(canvas, pool, modifiers, images, instances, fonts, text_layout, &[id], base, factor, clear);
+}
+
+/// Paint ordered export roots with one clear and one shared full-fidelity pass.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_export_roots(
+    canvas: &Canvas,
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    images: &dyn ImageProvider,
+    instances: &dyn InstanceProvider,
+    fonts: &FontStore,
+    text_layout: &dyn TextLayoutProvider,
+    roots: &[u32],
+    base: &Matrix,
+    factor: f32,
+    clear: Color,
+) {
     canvas.clear(clear);
     let pass = PaintPass {
         pool,
@@ -298,6 +316,8 @@ pub fn paint_export_subtree(
     // parent_matrix, threaded self-consistently with the canvas (never to place a
     // draw). Its absolute value is therefore inert for an export; only the canvas
     // CTM positions the paint.
-    paint_subtree(canvas, &pass, id, base, 1.0, 0);
+    for &id in roots {
+        paint_subtree(canvas, &pass, id, base, 1.0, 0);
+    }
     canvas.restore();
 }

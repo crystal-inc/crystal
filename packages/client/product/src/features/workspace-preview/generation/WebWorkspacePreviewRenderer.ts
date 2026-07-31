@@ -1,13 +1,11 @@
 import { LocalScene } from '@repo/engine/scene';
 import { cssToRgb24 } from '@repo/paint';
+import { createRenderCoreExportChannel, type SyncExportChannel } from '@repo/renderer';
 import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
 import { registerAsset } from '@repo/renderer/render-core/channels/assetRegistry';
 import { createWorkspacePreviewPlan, type WorkspacePreviewPlan } from '@repo/renderer/render-core/preview/workspacePreviewPlan';
-import type { LoadedRenderCore } from '@/shared/render-core/loadRenderCore';
-import { loadRenderCore } from '@/shared/render-core/loadRenderCore';
-import { encodeRgbaPng } from '@/shared/render-core/encodeRgbaPng';
-import { bootstrapBundledFonts } from '@/shared/render-core/bootstrapBundledFonts';
-import { DEFAULT_WORK_SURFACE_COLOR } from '@/shared/work-surface';
+import type { LoadedRenderCore } from '@/features/editor/core/render-core/loadRenderCore';
+import { loadEditorRenderCoreForPreview } from '@/features/editor/core/render-core/previewRenderCoreAdapter';
 import {
   WorkspaceDoc,
   type WorkspaceDocumentSnapshot,
@@ -20,8 +18,6 @@ import {
 import { collectPreviewResources } from './collectPreviewResources';
 import type { PreviewResources, WorkspacePreviewRenderer } from './types';
 
-const WORKSPACE_PREVIEW_RENDER_BUDGET_MS = 8;
-const WORKSPACE_PREVIEW_MAX_RENDER_ATTEMPTS = 12;
 
 type PreviewClone = Pick<WorkspaceDoc, 'getPages' | 'destroy'>;
 type PreviewSerializer = Pick<
@@ -31,15 +27,10 @@ type PreviewSerializer = Pick<
 type PreviewHost = Pick<
   LoadedRenderCore,
   | 'applyDeltas'
-  | 'cleanModifiers'
   | 'isContextLost'
-  | 'readFrame'
   | 'registerAsset'
   | 'registerFont'
-  | 'render'
-  | 'setBackground'
-  | 'setChrome'
-  | 'setViewport'
+  | 'rasterExport'
   | 'teardown'
 >;
 
@@ -56,7 +47,6 @@ export interface WebWorkspacePreviewRendererDependencies {
   createLocalScene(graph: WorkspacePage['sceneGraph']): LocalScene;
   createSerializer(graph: WorkspacePage['sceneGraph'], localScene: LocalScene): PreviewSerializer;
   collectResources(document: WorkspaceDoc, page: WorkspacePage): PreviewResources;
-  bootstrapBundledFonts(): Promise<void>;
   createPlan(input: {
     graph: WorkspacePage['sceneGraph'];
     width: number;
@@ -65,8 +55,6 @@ export interface WebWorkspacePreviewRendererDependencies {
     maxScale: number;
     background: string;
   }): WorkspacePreviewPlan;
-  encodePng(data: Uint8ClampedArray, width: number, height: number): Promise<Uint8Array>;
-  now(): number;
 }
 
 /**
@@ -147,7 +135,6 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
       clone = await this.dependencies.createEphemeralFromSnapshot(input.snapshot);
       const page = clone.getPages()[0];
       if (!page) throw new Error('Workspace preview clone has no first page.');
-      await this.dependencies.bootstrapBundledFonts();
       const localScene = this.dependencies.createLocalScene(page.sceneGraph);
       serializer = this.dependencies.createSerializer(page.sceneGraph, localScene);
       const resources = this.dependencies.collectResources(clone as WorkspaceDoc, page);
@@ -169,24 +156,16 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
         maxScale: 2,
         background: input.background,
       });
-      const background = cssToRgb24(DEFAULT_WORK_SURFACE_COLOR);
-      host.setBackground(background, background, 1);
-      const scale = plan.viewport.scale;
-      host.setViewport(scale > 0 ? plan.viewport.x / scale : 0, scale > 0 ? plan.viewport.y / scale : 0, scale, input.width, input.height, 1);
-      host.setChrome(new Uint8Array());
-      host.cleanModifiers();
-      await this.renderToFull(host);
-
-      const frame = await host.readFrame(input.width, input.height);
-      if (
-        !frame ||
-        frame.width !== input.width ||
-        frame.height !== input.height ||
-        frame.data.byteLength !== input.width * input.height * 4
-      ) {
-        throw new Error('Workspace preview frame readback is unavailable.');
-      }
-      return { bytes: await this.dependencies.encodePng(frame.data, frame.width, frame.height), mimeType: 'image/png' };
+      const channel = this.createExportChannel(host);
+      const result = channel.exportRegion({
+        viewport: plan.viewport,
+        width: input.width,
+        height: input.height,
+        dpr: 1,
+        background: cssToRgb24(plan.background),
+      });
+      if (!result.ok) throw new Error(`Workspace preview region export failed: ${result.error.kind}.`);
+      return { bytes: result.bytes, mimeType: 'image/png' };
     } catch (error) {
       hasPrimaryError = true;
       throw error;
@@ -214,14 +193,9 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
     }
   }
 
-  private renderToFull(host: PreviewHost): void {
-    for (let attempt = 0; attempt < WORKSPACE_PREVIEW_MAX_RENDER_ATTEMPTS; attempt += 1) {
-      this.assertLiveContext(host);
-      const status = host.render(this.dependencies.now(), WORKSPACE_PREVIEW_RENDER_BUDGET_MS);
-      if (status === 0) return;
-      if (status < 0) throw new Error(`Workspace preview render failed with status ${status}.`);
-    }
-    throw new Error(`Workspace preview did not finish within ${WORKSPACE_PREVIEW_MAX_RENDER_ATTEMPTS} attempts.`);
+  private createExportChannel(host: PreviewHost): SyncExportChannel {
+    if (!host.rasterExport) throw new Error('Workspace preview region export is unavailable.');
+    return createRenderCoreExportChannel(host.rasterExport, () => undefined);
   }
 
   private assertLiveContext(host: PreviewHost): void {
@@ -231,13 +205,10 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
 
 const browserDependencies: WebWorkspacePreviewRendererDependencies = {
   createCanvas: () => document.createElement('canvas'),
-  loadRenderCore,
+  loadRenderCore: loadEditorRenderCoreForPreview,
   createEphemeralFromSnapshot: WorkspaceDoc.createEphemeralFromSnapshot,
   createLocalScene: (graph) => new LocalScene(graph),
   createSerializer: (graph, localScene) => new DeltaSerializerV2(graph, localScene),
   collectResources: collectPreviewResources,
-  bootstrapBundledFonts,
   createPlan: createWorkspacePreviewPlan,
-  encodePng: encodeRgbaPng,
-  now: () => performance.now(),
 };
