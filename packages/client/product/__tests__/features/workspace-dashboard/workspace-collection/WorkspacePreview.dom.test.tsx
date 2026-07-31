@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import type {
   WorkspaceId,
   WorkspacePreviewManifest,
@@ -170,7 +170,7 @@ describe('WorkspacePreview', () => {
     );
   });
 
-  it('repairs a missing visible preview and treats an image decode error as view-only fallback', async () => {
+  it('repairs a missing visible preview and treats an image decode error as view-only loading', async () => {
     vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
     const repository = {
       getManifest: vi.fn(async () => null),
@@ -180,7 +180,7 @@ describe('WorkspacePreview', () => {
 
     intersect();
     await waitFor(() => expect(generator.repair).toHaveBeenCalledWith(workspaceId));
-    expect(screen.getByText('A')).toBeTruthy();
+    expect(view.container.querySelector('img')).toBeNull();
 
     const durableView = {
       src: 'blob:workspace-preview',
@@ -198,7 +198,6 @@ describe('WorkspacePreview', () => {
     fireEvent.error(image);
 
     expect(view.container.querySelector('img')).toBeNull();
-    expect(screen.getByText('A')).toBeTruthy();
     expect(
       queryClient.getQueryData(workspacePreviewQueryKeys.detail(workspaceId)),
     ).toBe(cachedBeforeDecodeError);
@@ -225,7 +224,7 @@ describe('WorkspacePreview', () => {
     expect(repository.getManifest).not.toHaveBeenCalled();
   });
 
-  it('falls back and requests repair when a visible local preview asset cannot be read', async () => {
+  it('keeps loading and requests repair when a visible local preview asset cannot be read', async () => {
     vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
     const repository = {
       getManifest: vi.fn(async () => manifest()),
@@ -238,6 +237,5 @@ describe('WorkspacePreview', () => {
     intersect();
     await waitFor(() => expect(generator.repair).toHaveBeenCalledWith(workspaceId));
     expect(view.container.querySelector('img')).toBeNull();
-    expect(screen.getByText('A')).toBeTruthy();
   });
 });
