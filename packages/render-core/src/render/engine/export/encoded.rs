@@ -5,7 +5,7 @@ use skia_safe::{gpu, Color, Image, Matrix};
 
 use super::{
     export_bounds, export_device_size, export_encoded_format, parent_world_matrix,
-    EXPORT_FORMAT_JPEG,
+    EXPORT_FORMAT_JPEG, EXPORT_FORMAT_PNG,
 };
 use crate::render::engine::providers::{ExportAssets, ExportTextLayouts, RenderedInstances};
 use crate::render::engine::raster::ensure_cpu_source;
