@@ -193,8 +193,9 @@ describe('createRenderCoreExportChannel', () => {
     withoutLength._export_region = () => 128;
 
     for (const mod of [withoutBake, withoutLength]) {
-      const result = createRenderCoreExportChannel(mod, () => 1).exportRegion(options);
-      expect(errorOf(result).detail).toContain('region export is unavailable');
+      const error = errorOf(createRenderCoreExportChannel(mod, () => 1).exportRegion(options));
+      expect(error.kind).toBe('failed');
+      expect('detail' in error && error.detail).toContain('region export is unavailable');
     }
   });
 
@@ -355,6 +356,7 @@ describe('createAsyncRenderCoreExportChannel', () => {
         pdfCalls.push({ id, contentsOnly });
         return Promise.resolve(pdfPayload ? Uint8Array.from(pdfPayload) : null);
       },
+      exportRegion: () => Promise.resolve(payload ? Uint8Array.from(payload) : null),
     };
     return { host, calls, pdfCalls };
   }
@@ -380,6 +382,7 @@ describe('createAsyncRenderCoreExportChannel', () => {
         calls += 1;
         return pending;
       },
+      exportRegion: () => new Promise<Uint8Array | null>(() => {}),
     };
     return { host, resolve: (bytes) => resolveFn(bytes), get calls() { return calls; } };
   }
@@ -472,6 +475,7 @@ describe('createAsyncRenderCoreExportChannel', () => {
     const host: RenderCoreAsyncExport = {
       exportNode: () => Promise.reject(new Error('host dead')),
       exportNodePdf: () => Promise.reject(new Error('host dead')),
+      exportRegion: () => Promise.reject(new Error('host dead')),
     };
     const channel = createAsyncRenderCoreExportChannel(host, () => 1);
     const result = await channel.exportNode('n', { scale: 1, format: 'png' });

@@ -209,6 +209,20 @@ export interface RenderCoreAsyncExport {
    * so only `id` + `contentsOnly`. `null` = a hard `PdfExportError` on the Rust side.
    */
   exportNodePdf(id: number, contentsOnly: boolean): Promise<Uint8Array | null>;
+  /**
+   * The native counterpart of {@link RenderCoreExportExports._export_region} —
+   * one offscreen bake of the ordered scene roots through an explicit
+   * world-to-screen camera. `null` = the host produced no bytes.
+   */
+  exportRegion(
+    viewportX: number,
+    viewportY: number,
+    scale: number,
+    width: number,
+    height: number,
+    dpr: number,
+    background: number,
+  ): Promise<Uint8Array | null>;
 }
 
 /**
@@ -469,6 +483,32 @@ export function createAsyncRenderCoreExportChannel(
       } finally {
         if (timer !== undefined) clearTimeout(timer);
         if (onAbort && signal) signal.removeEventListener('abort', onAbort);
+      }
+    },
+
+    async exportRegion(opts: ExportRegionOptions): Promise<ExportResult> {
+      const blocked = regionPrecheck(opts);
+      if (blocked) return blocked;
+      try {
+        const bytes = await host.exportRegion(
+          opts.viewport.x,
+          opts.viewport.y,
+          opts.viewport.scale,
+          opts.width,
+          opts.height,
+          opts.dpr,
+          opts.background,
+        );
+        if (!bytes || bytes.length === 0) {
+          return exportError({ kind: 'failed', detail: 'native host produced an empty region buffer' }, EMPTY_REPORT);
+        }
+        if (!withinByteBudget(regionPlan(opts), bytes.length)) {
+          return exportError({ kind: 'resource-limit', limit: 'bytes', detail: 'region exceeds maxBytes' }, EMPTY_REPORT);
+        }
+        return exportOk(bytes, EMPTY_REPORT);
+      } catch {
+        // Dead host / IPC failure → typed `failed`, never a thrown export.
+        return exportError({ kind: 'failed', detail: 'native host rejected (dead host / IPC failure)' }, EMPTY_REPORT);
       }
     },
   };

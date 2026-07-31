@@ -44,6 +44,7 @@ use std::time::Duration;
 use skia_safe::gpu::DirectContext;
 use skia_safe::Surface;
 
+use crate::render::engine::RegionExportRequest;
 use crate::render::{InstantClock, RenderState, Viewport};
 use messages::{Msg, Reply};
 
@@ -413,6 +414,15 @@ impl RenderHost {
         })
     }
 
+    /// Raster-export the ordered scene roots through an explicit world-to-screen
+    /// camera (the native twin of the wasm `export_region` FFI). Like the other
+    /// exports this is a read-back, so the loop drains to `Full` first. The bake
+    /// ignores live gesture overlays and the on-screen viewport, so the bytes
+    /// depend only on the document and the request.
+    pub fn export_region(&self, request: RegionExportRequest) -> Result<Vec<u8>, HostDead> {
+        self.request(|reply| Msg::ExportRegion { request, reply })
+    }
+
     pub fn measure_label(&self, text: &str, font_size: f32) -> Result<f32, HostDead> {
         let text = text.to_string();
         self.request(|reply| Msg::MeasureLabel {
@@ -561,7 +571,8 @@ fn reply_empty_to_unready_readback(msg: Msg) -> Option<Msg> {
         | Msg::TextLayoutSnapshot { reply, .. }
         | Msg::SamplePixels { reply, .. }
         | Msg::ExportNode { reply, .. }
-        | Msg::ExportNodePdf { reply, .. } => {
+        | Msg::ExportNodePdf { reply, .. }
+        | Msg::ExportRegion { reply, .. } => {
             let _ = reply.send(Vec::new());
         }
         Msg::PmPosAtPoint { reply, .. } => {
@@ -794,6 +805,10 @@ fn handle(msg: Msg, state: &mut RenderState, resize: &mut ResizeFn) -> bool {
             reply,
         } => {
             let _ = reply.send(state.export_node(id, scale, format, quality, contents_only));
+            false
+        }
+        Msg::ExportRegion { request, reply } => {
+            let _ = reply.send(state.export_region(request));
             false
         }
         Msg::ExportNodePdf {
