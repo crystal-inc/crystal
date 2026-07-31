@@ -6,6 +6,7 @@ import {
   useWorkspacePreview,
   useWorkspacePreviewRepair,
   type WorkspacePreviewView,
+  debugWorkspacePreview,
 } from '@/features/workspace-preview';
 import { workspacePreviewQueryKeys } from '@/features/workspace-preview/queries/queryKeys';
 
@@ -17,6 +18,12 @@ export function useWorkspacePreviewVisibility(workspaceId: WorkspaceId) {
   const repair = useWorkspacePreviewRepair();
   const queryClient = useQueryClient();
   const requestRepair = (view: WorkspacePreviewView | undefined) => {
+    debugWorkspacePreview('visibility.repair-check', {
+      workspaceId,
+      status: view?.status ?? 'unresolved',
+      needsRepair: view?.needsRepair ?? false,
+      repairRequested: repairRequested.current,
+    });
     if (!view?.needsRepair || repairRequested.current) return;
     repairRequested.current = true;
     repair.mutate(workspaceId);
@@ -35,12 +42,20 @@ export function useWorkspacePreviewVisibility(workspaceId: WorkspaceId) {
   useMountEffect(() => {
     const target = targetRef.current;
     if (!target || !('IntersectionObserver' in globalThis)) {
+      debugWorkspacePreview('visibility.visible', {
+        workspaceId,
+        source: target ? 'observer-unavailable' : 'missing-target',
+      });
       setIsVisible(true);
       requestCachedRepair();
       return;
     }
     const observer = new IntersectionObserver((entries) => {
       if (!entries.some((entry) => entry.isIntersecting)) return;
+      debugWorkspacePreview('visibility.visible', {
+        workspaceId,
+        source: 'intersection-observer',
+      });
       setIsVisible(true);
       requestCachedRepair();
       observer.disconnect();

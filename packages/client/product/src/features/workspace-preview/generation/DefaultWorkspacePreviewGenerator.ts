@@ -22,6 +22,7 @@ import type {
   WorkspacePreviewRenderer,
   WorkspacePreviewSource,
 } from './types';
+import { debugWorkspacePreview } from '../debug';
 
 interface StaleObservation {
   checkpoint: WorkspacePreviewCheckpoint;
@@ -75,6 +76,12 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
       at: leaseAt,
       leaseMs: WORKSPACE_PREVIEW_LEASE_MS,
     });
+    debugWorkspacePreview('repository.lease', {
+      workspaceId,
+      acquired: lease !== null,
+      sourceRevision: checkpoint.snapshot.revision,
+      expiresAt: lease?.expiresAt ?? null,
+    });
     if (!lease) {
       const blockedAt = this.now();
       const current = await this.options.repository.getManifest(workspaceId, blockedAt);
@@ -97,8 +104,20 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
         asset,
         at: Math.max(this.now(), leaseAt),
       });
+      debugWorkspacePreview('repository.commit', {
+        workspaceId,
+        committed: committed !== null,
+        sourceRevision: checkpoint.snapshot.revision,
+        status: committed?.status ?? 'superseded',
+        hasReference: Boolean(committed?.reference),
+      });
       return committed ? { status: 'committed' } : { status: 'superseded' };
     } catch (error) {
+      debugWorkspacePreview('generation.failed', {
+        workspaceId,
+        sourceRevision: checkpoint.snapshot.revision,
+        error: error instanceof Error ? error.message : String(error),
+      });
       await this.options.repository
         .failGeneration({ lease, at: Math.max(this.now(), leaseAt) })
         .catch(() => undefined);
@@ -108,12 +127,18 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
 
   repair(workspaceId: WorkspaceId): Promise<void> {
     return this.repairs.run(async () => {
+      debugWorkspacePreview('repair.open', { workspaceId });
       const document = await this.options.source.open(workspaceId);
       try {
         const checkpoint: WorkspacePreviewCheckpoint = {
           snapshot: document.captureSnapshot(),
           firstPageId: document.getPages()[0]?.id ?? null,
         };
+        debugWorkspacePreview('repair.checkpoint', {
+          workspaceId,
+          sourceRevision: checkpoint.snapshot.revision,
+          firstPageId: checkpoint.firstPageId,
+        });
         await this.markSnapshotStale(checkpoint);
         await this.generateSnapshot(checkpoint);
       } finally {

@@ -9,6 +9,7 @@ import {
   useWorkspacePreviewRuntime,
 } from '../context/WorkspacePreviewContext';
 import { workspacePreviewQueryKeys } from './queryKeys';
+import { debugWorkspacePreview } from '../debug';
 
 interface UseWorkspacePreviewOptions {
   enabled?: boolean;
@@ -23,7 +24,15 @@ export function useWorkspacePreview(
   return useQuery({
     queryKey: workspacePreviewQueryKeys.detail(workspaceId),
     queryFn: async (): Promise<WorkspacePreviewView> => {
+      debugWorkspacePreview('query.start', { workspaceId });
       const manifest = await repository.getManifest(workspaceId, Date.now());
+      debugWorkspacePreview('query.manifest', {
+        workspaceId,
+        status: manifest?.status ?? 'missing',
+        targetRevision: manifest?.targetRevision ?? null,
+        renderedRevision: manifest?.renderedRevision ?? null,
+        hasReference: Boolean(manifest?.reference),
+      });
       if (!manifest) {
         urlRegistry.release(workspaceId);
         const preview = {
@@ -41,6 +50,12 @@ export function useWorkspacePreview(
         repository.readAsset,
         urlRegistry,
       );
+      debugWorkspacePreview('query.result', {
+        workspaceId,
+        status: preview.status,
+        hasPreview: preview.hasPreview,
+        needsRepair: preview.needsRepair,
+      });
       onPreview?.(preview);
       return preview;
     },

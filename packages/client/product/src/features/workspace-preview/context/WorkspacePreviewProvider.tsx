@@ -41,27 +41,35 @@ function createRuntime(
   return { value, renderer };
 }
 
-/** Creates exactly one preview runtime for the lifetime of a ready catalog. */
+/** Owns exactly one live preview runtime for each mounted ready catalog. */
 export function WorkspacePreviewProvider({
   service,
   children,
 }: WorkspacePreviewProviderProps) {
   const queryClient = useQueryClient();
   const { catalog } = useWorkspaceCatalog();
-  const [runtime] = useState(() => createRuntime(service, catalog));
+  const [runtime, setRuntime] = useState<WorkspacePreviewRuntime | null>(null);
 
   useMountEffect(() => {
-    const unsubscribe = runtime.value.repository.subscribe(() => {
+    // Runtime creation belongs to the effect setup so React StrictMode's
+    // synthetic cleanup tears down only that setup's instance. The following
+    // setup publishes a fresh, live renderer instead of reusing a destroyed
+    // lazy-state value (and discarded render initializers cannot leak one).
+    const ownedRuntime = createRuntime(service, catalog);
+    const unsubscribe = ownedRuntime.value.repository.subscribe(() => {
       void queryClient.invalidateQueries({
         queryKey: workspacePreviewQueryKeys.all,
       });
     });
+    setRuntime(ownedRuntime);
     return () => {
       unsubscribe();
-      runtime.value.urlRegistry.destroy();
-      void runtime.renderer.destroy().catch(() => undefined);
+      ownedRuntime.value.urlRegistry.destroy();
+      void ownedRuntime.renderer.destroy().catch(() => undefined);
     };
   });
+
+  if (!runtime) return null;
 
   return (
     <WorkspacePreviewContext value={runtime.value}>

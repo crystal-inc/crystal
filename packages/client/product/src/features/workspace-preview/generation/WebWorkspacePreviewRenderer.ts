@@ -17,6 +17,7 @@ import {
 } from '../config';
 import { collectPreviewResources } from './collectPreviewResources';
 import type { PreviewResources, WorkspacePreviewRenderer } from './types';
+import { debugWorkspacePreview } from '../debug';
 
 
 type PreviewClone = Pick<WorkspaceDoc, 'getPages' | 'destroy'>;
@@ -82,6 +83,11 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
       return Promise.reject(new Error(`Workspace previews require ${WORKSPACE_PREVIEW_WIDTH}×${WORKSPACE_PREVIEW_HEIGHT}.`));
     }
     return new Promise((resolve, reject) => {
+      debugWorkspacePreview('renderer.queued', {
+        workspaceId: input.snapshot.workspaceId,
+        sourceRevision: input.snapshot.revision,
+        queueDepth: this.jobs.length + 1,
+      });
       this.jobs.push({ input, resolve, reject });
       this.drain();
     });
@@ -137,6 +143,10 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
     let serializer: PreviewSerializer | null = null;
     let hasPrimaryError = false;
     try {
+      debugWorkspacePreview('renderer.start', {
+        workspaceId: input.snapshot.workspaceId,
+        sourceRevision: input.snapshot.revision,
+      });
       clone = await this.dependencies.createEphemeralFromSnapshot(input.snapshot);
       const page = clone.getPages()[0];
       if (!page) throw new Error('Workspace preview clone has no first page.');
@@ -161,6 +171,10 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
         maxScale: 2,
         background: input.background,
       });
+      debugWorkspacePreview('renderer.channel', {
+        workspaceId: input.snapshot.workspaceId,
+        hasRegionExport: typeof host.rasterExport?._export_region === 'function',
+      });
       const channel = this.createExportChannel(host);
       const result = channel.exportRegion({
         viewport: plan.viewport,
@@ -169,7 +183,16 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
         dpr: 1,
         background: cssToRgb24(plan.background),
       });
-      if (!result.ok) throw new Error(`Workspace preview region export failed: ${result.error.kind}.`);
+      if (!result.ok) {
+        throw new Error(
+          `Workspace preview region export failed: ${result.error.kind} (${result.error.detail}).`,
+        );
+      }
+      debugWorkspacePreview('renderer.export', {
+        workspaceId: input.snapshot.workspaceId,
+        sourceRevision: input.snapshot.revision,
+        byteLength: result.bytes.byteLength,
+      });
       return { bytes: result.bytes, mimeType: 'image/png' };
     } catch (error) {
       hasPrimaryError = true;
