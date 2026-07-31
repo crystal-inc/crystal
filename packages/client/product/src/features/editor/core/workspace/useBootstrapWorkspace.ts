@@ -46,7 +46,10 @@ import {
 } from '../fonts/bootstrapWebFonts';
 import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapBundledFonts';
 import { useWorkspacePreviewRuntime } from '@/features/workspace-preview';
-import { connectWorkspacePreviewLifecycle } from '@/features/workspace-preview/lifecycle/connectWorkspacePreviewLifecycle';
+import {
+  connectWorkspacePreviewLifecycle,
+  workspacePreviewCheckpoint,
+} from '@/features/workspace-preview/lifecycle/connectWorkspacePreviewLifecycle';
 import { WorkspacePreviewCheckpointScheduler } from '@/features/workspace-preview/lifecycle/WorkspacePreviewCheckpointScheduler';
 import { seedManyNodes } from './devSeed';
 import { installDevDebug } from './devDebug';
@@ -126,8 +129,8 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
           useActivePageStore.getState().setActivePageId(firstPageId);
         }
         const scheduler = new WorkspacePreviewCheckpointScheduler({
-          workspaceId: workspaceId as WorkspaceId,
           generator,
+          captureCheckpoint: () => workspacePreviewCheckpoint(boot.doc),
         });
         const disconnectPreviewLifecycle = connectWorkspacePreviewLifecycle({
           workspace: boot.doc,

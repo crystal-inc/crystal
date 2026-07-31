@@ -1,8 +1,11 @@
-import type { WorkspaceDoc, WorkspaceDocumentSnapshot } from '@repo/workspace';
+import type { WorkspaceDoc } from '@repo/workspace';
 import type { WorkspacePreviewCheckpoint } from '../generation/types';
 import type { WorkspacePreviewCheckpointScheduler } from './WorkspacePreviewCheckpointScheduler';
 
-type LifecycleWorkspace = Pick<WorkspaceDoc, 'captureSnapshot' | 'getPages' | 'subscribeRevision'>;
+type LifecycleWorkspace = Pick<
+  WorkspaceDoc,
+  'captureSnapshot' | 'getPages' | 'subscribeRevision'
+>;
 
 export interface ConnectWorkspacePreviewLifecycleOptions {
   workspace: LifecycleWorkspace;
@@ -11,26 +14,37 @@ export interface ConnectWorkspacePreviewLifecycleOptions {
   window?: Window;
 }
 
+/**
+ * Materialize the render payload plus the first-page identity observed with it.
+ * Keeping those together stops a later page reorder from being committed under
+ * bytes captured for an earlier document state.
+ */
+export function workspacePreviewCheckpoint(
+  workspace: LifecycleWorkspace,
+): WorkspacePreviewCheckpoint {
+  return {
+    snapshot: workspace.captureSnapshot(),
+    firstPageId: workspace.getPages()[0]?.id ?? null,
+  };
+}
+
 /** Attach a document to one scheduler without introducing a React lifecycle. */
-export function connectWorkspacePreviewLifecycle(options: ConnectWorkspacePreviewLifecycleOptions): () => void {
+export function connectWorkspacePreviewLifecycle(
+  options: ConnectWorkspacePreviewLifecycleOptions,
+): () => void {
   const document = options.document ?? globalThis.document;
   const window = options.window ?? globalThis.window;
-  const checkpoint = (snapshot: WorkspaceDocumentSnapshot = options.workspace.captureSnapshot()): WorkspacePreviewCheckpoint => ({
-    snapshot,
-    firstPageId: options.workspace.getPages()[0]?.id ?? null,
-  });
-  const onRevision = (snapshot: WorkspaceDocumentSnapshot) => options.scheduler.documentChanged(checkpoint(snapshot));
+
   const onVisibilityChange = () => {
-    const hidden = document.visibilityState === 'hidden';
-    options.scheduler.setCaptureAllowed(!hidden);
-    if (hidden) options.scheduler.documentChanged(checkpoint());
+    options.scheduler.setCaptureAllowed(document.visibilityState !== 'hidden');
   };
   const onPageHide = () => {
-    options.scheduler.documentChanged(checkpoint());
     void options.scheduler.flushBestEffort();
   };
 
-  const unsubscribe = options.workspace.subscribeRevision(onRevision);
+  const unsubscribe = options.workspace.subscribeRevision((revision) =>
+    options.scheduler.documentChanged(revision),
+  );
   document.addEventListener('visibilitychange', onVisibilityChange);
   window.addEventListener('pagehide', onPageHide);
   options.scheduler.setCaptureAllowed(document.visibilityState !== 'hidden');

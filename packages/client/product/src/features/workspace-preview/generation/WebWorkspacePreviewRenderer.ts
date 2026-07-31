@@ -168,7 +168,7 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
         width: input.width,
         height: input.height,
         fillRatio: input.fillRatio,
-        maxScale: 2,
+        maxScale: input.maxScale,
         background: input.background,
       });
       debugWorkspacePreview('renderer.channel', {
