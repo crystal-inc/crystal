@@ -30,13 +30,18 @@ export interface WorkspacePreviewRenderer {
   destroy(): Promise<void>;
 }
 
+export type WorkspacePreviewGenerationResult =
+  | { status: 'committed' }
+  | { status: 'superseded' }
+  | { status: 'up-to-date' }
+  | { status: 'retry'; retryAt: number };
+
 export interface WorkspacePreviewGenerator {
   markSnapshotStale(checkpoint: WorkspacePreviewCheckpoint): Promise<void>;
   generateSnapshot(
     checkpoint: WorkspacePreviewCheckpoint,
-    at: number,
-  ): Promise<'committed' | 'superseded' | 'busy'>;
-  repair(workspaceId: WorkspaceId, at: number): Promise<void>;
+  ): Promise<WorkspacePreviewGenerationResult>;
+  repair(workspaceId: WorkspaceId): Promise<void>;
 }
 
 export interface PreviewImageResource {

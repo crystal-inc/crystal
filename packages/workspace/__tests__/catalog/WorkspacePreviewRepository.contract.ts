@@ -128,6 +128,37 @@ export function defineWorkspacePreviewRepositoryContract(
       });
     });
 
+    it('keeps an active identical-target lease when stale is observed again', async () => {
+      await withRepository(factory, 'idempotent-stale-lease', async (catalog, previews) => {
+        const id = workspaceId('preview-idempotent-stale-lease');
+        await createWorkspace(catalog, id);
+        await markStale(previews, id, 'revision', 1);
+        const lease = await previews.beginGeneration({
+          workspaceId: id, sourceRevision: 'revision', firstPageId: 'first-page', at: 2, leaseMs: 10,
+        });
+        if (!lease) throw new Error('Expected a lease');
+
+        await expect(markStale(previews, id, 'revision', 3)).resolves.toMatchObject({
+          status: 'generating', lease,
+        });
+        await expect(previews.beginGeneration({
+          workspaceId: id, sourceRevision: 'revision', firstPageId: 'first-page', at: 3, leaseMs: 10,
+        })).resolves.toBeNull();
+      });
+    });
+
+    it('keeps a fresh identical-target reference when stale is observed again', async () => {
+      await withRepository(factory, 'idempotent-stale-fresh', async (catalog, previews) => {
+        const id = workspaceId('preview-idempotent-stale-fresh');
+        await createWorkspace(catalog, id);
+        const fresh = await commit(previews, id, 'revision', 1);
+
+        await expect(markStale(previews, id, 'revision', 3)).resolves.toMatchObject({
+          status: 'fresh', renderedRevision: 'revision', reference: fresh.reference,
+        });
+      });
+    });
+
     it('replaces an expired generation lease', async () => {
       await withRepository(factory, 'expired-lease', async (catalog, previews) => {
         const id = workspaceId('preview-expired-lease');
@@ -173,17 +204,19 @@ export function defineWorkspacePreviewRepositoryContract(
       await withRepository(factory, 'superseded-commit', async (catalog, previews) => {
         const id = workspaceId('preview-superseded-commit');
         await createWorkspace(catalog, id);
-        await markStale(previews, id, 'revision-1', 1);
+        const fresh = await commit(previews, id, 'revision-0', 1, asset(7));
+        await markStale(previews, id, 'revision-1', 3);
         const lease = await previews.beginGeneration({
-          workspaceId: id, sourceRevision: 'revision-1', firstPageId: 'first-page', at: 2, leaseMs: 20,
+          workspaceId: id, sourceRevision: 'revision-1', firstPageId: 'first-page', at: 4, leaseMs: 20,
         });
         if (!lease) throw new Error('Expected a lease');
-        await markStale(previews, id, 'revision-2', 3);
+        await markStale(previews, id, 'revision-2', 5);
 
-        await expect(previews.commitGeneration({ lease, asset: asset(9), at: 4 })).resolves.toBeNull();
-        await expect(previews.getManifest(id, 4)).resolves.toMatchObject({
-          targetRevision: 'revision-2', reference: null, status: 'stale',
+        await expect(previews.commitGeneration({ lease, asset: asset(9), at: 6 })).resolves.toBeNull();
+        await expect(previews.getManifest(id, 6)).resolves.toMatchObject({
+          targetRevision: 'revision-2', renderedRevision: 'revision-0', reference: fresh.reference, status: 'stale',
         });
+        await expect(previews.readAsset(fresh.reference!)).resolves.toEqual(asset(7));
       });
     });
 
