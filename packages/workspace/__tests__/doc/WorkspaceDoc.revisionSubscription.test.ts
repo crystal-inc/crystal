@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest';
+import { createTestNode } from '@repo/engine/testing';
+import { WorkspaceTesting } from '../../src/testing';
+
+describe('WorkspaceDoc revision subscriptions', () => {
+  it('observes scene, page, history, and resource changes from Yjs transaction boundaries', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'revision-observation' });
+    const snapshots = [] as ReturnType<typeof doc.captureSnapshot>[];
+    const unsubscribe = doc.subscribeRevision((snapshot) => snapshots.push(snapshot));
+    const expectNotification = (write: () => void): void => {
+      const before = snapshots.length;
+      const previousRevision = snapshots.at(-1)?.revision ?? doc.captureSnapshot().revision;
+      write();
+      expect(snapshots).toHaveLength(before + 1);
+      expect(snapshots.at(-1)?.workspaceId).toBe('revision-observation');
+      expect(snapshots.at(-1)?.revision).not.toBe(previousRevision);
+    };
+
+    const firstPage = doc.getPages()[0]!;
+    expectNotification(() => firstPage.sceneGraph.addNode(createTestNode('rect')));
+    expectNotification(() => doc.undo.undo());
+    expectNotification(() => doc.undo.redo());
+
+    let secondPageId = '';
+    expectNotification(() => { secondPageId = doc.addPage('Second'); });
+    expectNotification(() => doc.reorderPages([secondPageId, firstPage.id]));
+    expectNotification(() => doc.removePage(secondPageId));
+    expectNotification(() => doc.addImage('image-1', new Uint8Array([1, 2, 3])));
+    expectNotification(() => doc.addFont('font-1', new Uint8Array([4, 5, 6])));
+
+    unsubscribe();
+    const observedBeforeCleanup = snapshots.length;
+    doc.addImage('image-2', new Uint8Array([7, 8, 9]));
+    expect(snapshots).toHaveLength(observedBeforeCleanup);
+
+    await doc.destroy();
+  });
+
+  it('emits once for one outer transaction, even when several document fields change', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'revision-outer-transaction' });
+    const snapshots = [] as ReturnType<typeof doc.captureSnapshot>[];
+    const unsubscribe = doc.subscribeRevision((snapshot) => snapshots.push(snapshot));
+
+    doc.ydoc.transact(() => {
+      doc.addPage('Second');
+      doc.addImage('image-1', new Uint8Array([1, 2, 3]));
+      doc.addFont('font-1', new Uint8Array([4, 5, 6]));
+    });
+
+    expect(snapshots).toHaveLength(1);
+    unsubscribe();
+    await doc.destroy();
+  });
+});

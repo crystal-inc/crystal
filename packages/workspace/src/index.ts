@@ -64,7 +64,11 @@ export type {
   WorkspacePreviewStatus,
 } from './preview';
 
-export { WorkspaceDoc, type WorkspaceDocOptions } from './doc/WorkspaceDoc';
+export {
+  WorkspaceDoc,
+  type WorkspaceDocOptions,
+  type WorkspaceDocumentSnapshot,
+} from './doc/WorkspaceDoc';
 export {
   workspaceDbName,
   WorkspacePersistenceError,
