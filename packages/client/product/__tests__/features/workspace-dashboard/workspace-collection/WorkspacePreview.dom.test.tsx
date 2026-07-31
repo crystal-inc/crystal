@@ -9,6 +9,7 @@ import type {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   WorkspacePreviewContext,
+  type WorkspacePreviewView,
   type WorkspacePreviewContextValue,
 } from '@/features/workspace-preview/context/WorkspacePreviewContext';
 import { workspacePreviewQueryKeys } from '@/features/workspace-preview/queries/queryKeys';
@@ -17,6 +18,7 @@ import { WorkspacePreview } from '@/features/workspace-dashboard/workspace-colle
 
 const workspaceId = 'workspace-1' as WorkspaceId;
 const observers: FakeIntersectionObserver[] = [];
+let nextObjectUrl = 1;
 
 class FakeIntersectionObserver {
   readonly observe = vi.fn();
@@ -67,10 +69,19 @@ function manifest(
   };
 }
 
-function renderPreview(repository: WorkspacePreviewRepository) {
+function renderPreview(
+  repository: WorkspacePreviewRepository,
+  cachedPreview?: WorkspacePreviewView,
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  if (cachedPreview) {
+    queryClient.setQueryData(
+      workspacePreviewQueryKeys.detail(workspaceId),
+      cachedPreview,
+    );
+  }
   const generator = {
     markSnapshotStale: vi.fn(async () => undefined),
     generateSnapshot: vi.fn(async () => ({ status: 'committed' as const })),
@@ -80,7 +91,7 @@ function renderPreview(repository: WorkspacePreviewRepository) {
     repository,
     generator,
     urlRegistry: new WorkspacePreviewUrlRegistry({
-      createObjectUrl: vi.fn(() => 'blob:workspace-preview'),
+      createObjectUrl: vi.fn(() => `blob:workspace-preview-${nextObjectUrl++}`),
       revokeObjectUrl: vi.fn(),
     }),
     queryOptions: { networkMode: 'always', staleTime: Infinity, refetchOnWindowFocus: false, retry: false },
@@ -105,12 +116,13 @@ function intersect(index = 0) {
 afterEach(() => {
   cleanup();
   observers.length = 0;
+  nextObjectUrl = 1;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
 describe('WorkspacePreview', () => {
-  it('loads a valid preview only after its card becomes visible and retains it while stale', async () => {
+  it('loads a valid preview only after its card becomes visible, retains it while stale, generating, and failed, and swaps after a committed source changes', async () => {
     vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
     let current = manifest();
     const repository = {
@@ -123,15 +135,37 @@ describe('WorkspacePreview', () => {
     intersect();
     await waitFor(() =>
       expect(view.container.querySelector('img')?.getAttribute('src')).toBe(
-        'blob:workspace-preview',
+        'blob:workspace-preview-1',
       ),
     );
     expect(generator.repair).not.toHaveBeenCalled();
 
-    current = manifest({ status: 'stale' });
-    await queryClient.invalidateQueries({ queryKey: workspacePreviewQueryKeys.detail(workspaceId) });
-    await waitFor(() => expect(repository.getManifest).toHaveBeenCalledTimes(2));
-    expect(view.container.querySelector('img')?.getAttribute('src')).toBe('blob:workspace-preview');
+    for (const [index, status] of (
+      ['stale', 'generating', 'failed'] as const
+    ).entries()) {
+      current = manifest({ status });
+      await queryClient.invalidateQueries({
+        queryKey: workspacePreviewQueryKeys.detail(workspaceId),
+      });
+      await waitFor(() =>
+        expect(repository.getManifest).toHaveBeenCalledTimes(index + 2),
+      );
+      await waitFor(() =>
+        expect(view.container.querySelector('img')?.getAttribute('src')).toBe(
+          'blob:workspace-preview-1',
+        ),
+      );
+    }
+
+    current = manifest({ reference: 'preview-2', status: 'fresh' });
+    await queryClient.invalidateQueries({
+      queryKey: workspacePreviewQueryKeys.detail(workspaceId),
+    });
+    await waitFor(() =>
+      expect(view.container.querySelector('img')?.getAttribute('src')).toBe(
+        'blob:workspace-preview-2',
+      ),
+    );
   });
 
   it('repairs a missing visible preview and treats an image decode error as view-only fallback', async () => {
@@ -161,5 +195,42 @@ describe('WorkspacePreview', () => {
     expect(view.container.querySelector('img')).toBeNull();
     expect(screen.getByText('A')).toBeTruthy();
     expect(queryClient.getQueryData(workspacePreviewQueryKeys.detail(workspaceId))).toBe(durableView);
+  });
+
+  it('repairs a cached visible preview that needs repair without refetching or duplicating the request', async () => {
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+    const repository = {
+      getManifest: vi.fn(async () => null),
+      readAsset: vi.fn(),
+    } as unknown as WorkspacePreviewRepository;
+    const { generator } = renderPreview(repository, {
+      src: null,
+      hasPreview: false,
+      needsRepair: true,
+      status: 'missing',
+    });
+
+    expect(generator.repair).not.toHaveBeenCalled();
+    intersect();
+    intersect();
+    await waitFor(() => expect(generator.repair).toHaveBeenCalledOnce());
+    expect(generator.repair).toHaveBeenCalledWith(workspaceId);
+    expect(repository.getManifest).not.toHaveBeenCalled();
+  });
+
+  it('falls back and requests repair when a visible local preview asset cannot be read', async () => {
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+    const repository = {
+      getManifest: vi.fn(async () => manifest()),
+      readAsset: vi.fn(async () => {
+        throw new Error('preview asset is unavailable');
+      }),
+    } as unknown as WorkspacePreviewRepository;
+    const { generator, view } = renderPreview(repository);
+
+    intersect();
+    await waitFor(() => expect(generator.repair).toHaveBeenCalledWith(workspaceId));
+    expect(view.container.querySelector('img')).toBeNull();
+    expect(screen.getByText('A')).toBeTruthy();
   });
 });

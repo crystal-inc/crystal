@@ -59,9 +59,14 @@ async function readPreviewView(
     urlRegistry.release(consumer);
     return viewFor(manifest, null);
   }
-  const asset = manifest.reference.startsWith('https:')
-    ? null
-    : await readAsset(manifest.reference);
+  let asset = null;
+  if (!manifest.reference.startsWith('https:')) {
+    try {
+      asset = await readAsset(manifest.reference);
+    } catch {
+      urlRegistry.release(consumer);
+    }
+  }
   return viewFor(
     manifest,
     urlRegistry.resolve(manifest.reference, asset, consumer),
