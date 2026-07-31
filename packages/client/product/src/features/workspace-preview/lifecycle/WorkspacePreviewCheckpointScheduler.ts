@@ -1,8 +1,10 @@
-import {
-  WORKSPACE_PREVIEW_IDLE_MS,
-  WORKSPACE_PREVIEW_MIN_INTERVAL_MS,
-} from '../config';
-import type { WorkspacePreviewCheckpoint, WorkspacePreviewGenerator } from '../generation/types';
+import type { WorkspaceId } from '@repo/workspace';
+import { WORKSPACE_PREVIEW_IDLE_MS } from '../config';
+import type {
+  WorkspacePreviewCheckpoint,
+  WorkspacePreviewGenerationResult,
+  WorkspacePreviewGenerator,
+} from '../generation/types';
 
 export interface WorkspacePreviewTimers {
   setTimeout(callback: () => void, delayMs: number): ReturnType<typeof setTimeout>;
@@ -10,6 +12,7 @@ export interface WorkspacePreviewTimers {
 }
 
 export interface WorkspacePreviewCheckpointSchedulerOptions {
+  workspaceId: WorkspaceId;
   generator: WorkspacePreviewGenerator;
   now?: () => number;
   timers?: WorkspacePreviewTimers;
@@ -22,15 +25,24 @@ interface WorkspaceScheduleState {
   observation: Promise<void>;
   idleTimer: ReturnType<typeof setTimeout> | null;
   inFlight: Promise<void> | null;
-  lastSuccessAt: number | null;
   pending: boolean;
+  retryAt: number | null;
 }
 
-/** Imperative checkpoint policy; it has no React state and no browser globals. */
+/** Imperative, single-workspace checkpoint policy with no React state. */
 export class WorkspacePreviewCheckpointScheduler {
   private readonly now: () => number;
   private readonly timers: WorkspacePreviewTimers;
-  private readonly states = new Map<string, WorkspaceScheduleState>();
+  private readonly state: WorkspaceScheduleState = {
+    latest: null,
+    sequence: 0,
+    changedAt: 0,
+    observation: Promise.resolve(),
+    idleTimer: null,
+    inFlight: null,
+    pending: false,
+    retryAt: null,
+  };
   private captureAllowed = true;
   private disposed = false;
 
@@ -43,93 +55,98 @@ export class WorkspacePreviewCheckpointScheduler {
   }
 
   documentChanged(checkpoint: WorkspacePreviewCheckpoint): void {
+    if (checkpoint.snapshot.workspaceId !== this.options.workspaceId) {
+      throw new Error('WorkspacePreviewCheckpointScheduler accepts one workspace only.');
+    }
     if (this.disposed) return;
-    const state = this.stateFor(checkpoint.snapshot.workspaceId);
-    state.latest = checkpoint;
-    state.sequence += 1;
-    state.changedAt = this.now();
-    state.observation = state.observation.catch(() => undefined).then(() => this.options.generator.markSnapshotStale(checkpoint));
-    this.schedule(state, checkpoint.snapshot.workspaceId);
+    this.state.latest = checkpoint;
+    this.state.sequence += 1;
+    this.state.changedAt = this.now();
+    this.state.retryAt = null;
+    const attempt = this.state.observation.then(() =>
+      this.options.generator.markSnapshotStale(checkpoint),
+    );
+    // The barrier deliberately resolves after a rejected lightweight stale
+    // write: a capture can re-mark it later, and no rejection leaks from an
+    // event listener without an awaiting caller.
+    this.state.observation = attempt.catch(() => undefined);
+    this.schedule();
   }
 
   setCaptureAllowed(allowed: boolean): void {
     if (this.disposed || this.captureAllowed === allowed) return;
     this.captureAllowed = allowed;
-    for (const [workspaceId, state] of this.states) {
-      if (!allowed) this.clearTimer(state);
-      else this.schedule(state, workspaceId);
-    }
+    if (!allowed) this.clearTimer();
+    else this.schedule();
   }
 
-  /** Starts a current job if possible but never waits for renderer/GPU completion. */
+  /** Requests work but never waits for an export, GPU, or persistence promise. */
   flushBestEffort(): Promise<void> {
-    if (this.disposed || !this.captureAllowed) return Promise.resolve();
-    for (const [workspaceId, state] of this.states) this.startCapture(state, workspaceId, true);
+    if (!this.disposed && this.captureAllowed) this.startCapture(true);
     return Promise.resolve();
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    for (const state of this.states.values()) this.clearTimer(state);
+    this.clearTimer();
   }
 
-  private stateFor(workspaceId: string): WorkspaceScheduleState {
-    let state = this.states.get(workspaceId);
-    if (!state) {
-      state = { latest: null, sequence: 0, changedAt: 0, observation: Promise.resolve(), idleTimer: null, inFlight: null, lastSuccessAt: null, pending: false };
-      this.states.set(workspaceId, state);
-    }
-    return state;
+  private schedule(): void {
+    this.clearTimer();
+    if (this.disposed || !this.captureAllowed || !this.state.latest) return;
+    const idleDue = this.state.changedAt + WORKSPACE_PREVIEW_IDLE_MS;
+    const retryDue = this.state.retryAt ?? 0;
+    const delay = Math.max(0, idleDue - this.now(), retryDue - this.now());
+    this.state.idleTimer = this.timers.setTimeout(() => this.startCapture(false), delay);
   }
 
-  private schedule(state: WorkspaceScheduleState, workspaceId: string): void {
-    this.clearTimer(state);
-    if (this.disposed || !this.captureAllowed || !state.latest) return;
-    const idleDue = state.changedAt + WORKSPACE_PREVIEW_IDLE_MS;
-    const intervalDue = state.lastSuccessAt === null ? 0 : state.lastSuccessAt + WORKSPACE_PREVIEW_MIN_INTERVAL_MS;
-    const delay = Math.max(0, idleDue - this.now(), intervalDue - this.now());
-    state.idleTimer = this.timers.setTimeout(() => this.startCapture(state, workspaceId, false), delay);
-  }
-
-  private startCapture(state: WorkspaceScheduleState, workspaceId: string, force: boolean): void {
-    this.clearTimer(state);
-    if (this.disposed || !this.captureAllowed || !state.latest) return;
-    const intervalDue = state.lastSuccessAt === null ? 0 : state.lastSuccessAt + WORKSPACE_PREVIEW_MIN_INTERVAL_MS;
-    if (intervalDue > this.now()) {
-      this.schedule(state, workspaceId);
+  private startCapture(force: boolean): void {
+    this.clearTimer();
+    if (this.disposed || !this.captureAllowed || !this.state.latest) return;
+    if (this.state.retryAt !== null && this.state.retryAt > this.now()) {
+      this.schedule();
       return;
     }
-    if (state.inFlight) {
-      state.pending = true;
+    if (!force && this.state.changedAt + WORKSPACE_PREVIEW_IDLE_MS > this.now()) {
+      this.schedule();
       return;
     }
-    const checkpoint = state.latest;
-    const sequence = state.sequence;
-    const run = (async () => {
-      try {
-        await state.observation;
-        // A flush begins this job before route teardown. Let that one request
-        // finish its lease/CAS path even if dispose follows synchronously;
-        // ordinary idle work remains cancelled by dispose.
-        if ((!force && this.disposed) || !this.captureAllowed || state.sequence !== sequence) return;
-        const result = await this.options.generator.generateSnapshot(checkpoint, this.now());
-        if (result === 'committed') state.lastSuccessAt = this.now();
-      } catch {
-        // A later checkpoint (or explicit repair) may retry. A failed derived
-        // image must never block the editor's next checkpoint.
-      } finally {
-        state.inFlight = null;
-        const needsLatest = state.pending || state.sequence !== sequence;
-        state.pending = false;
-        if (needsLatest && !this.disposed) this.schedule(state, workspaceId);
+    if (this.state.inFlight) {
+      this.state.pending = true;
+      return;
+    }
+    const checkpoint = this.state.latest;
+    const sequence = this.state.sequence;
+    const run = this.capture(checkpoint, sequence, force);
+    this.state.inFlight = run;
+  }
+
+  private async capture(
+    checkpoint: WorkspacePreviewCheckpoint,
+    sequence: number,
+    force: boolean,
+  ): Promise<void> {
+    let result: WorkspacePreviewGenerationResult | null = null;
+    try {
+      await this.state.observation;
+      if ((!force && this.disposed) || !this.captureAllowed || this.state.sequence !== sequence) return;
+      result = await this.options.generator.generateSnapshot(checkpoint);
+      if (this.state.sequence === sequence) {
+        this.state.retryAt = result.status === 'retry' ? result.retryAt : null;
       }
-    })();
-    state.inFlight = run;
+    } catch {
+      // Future document observations and explicit repairs are retry paths.
+    } finally {
+      this.state.inFlight = null;
+      const needsLatest = this.state.pending || this.state.sequence !== sequence;
+      this.state.pending = false;
+      if (!this.disposed && (needsLatest || result?.status === 'retry')) this.schedule();
+    }
   }
 
-  private clearTimer(state: WorkspaceScheduleState): void {
-    if (state.idleTimer !== null) this.timers.clearTimeout(state.idleTimer);
-    state.idleTimer = null;
+  private clearTimer(): void {
+    if (this.state.idleTimer !== null) this.timers.clearTimeout(this.state.idleTimer);
+    this.state.idleTimer = null;
   }
 }

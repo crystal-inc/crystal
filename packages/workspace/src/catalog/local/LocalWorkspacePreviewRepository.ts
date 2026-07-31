@@ -87,8 +87,14 @@ export class LocalWorkspacePreviewRepository
     at: number;
   }): Promise<WorkspacePreviewManifest> {
     this.assertActive();
-    const manifest = await this.updateAuthority(input.workspaceId, (current) => {
-      const existing = current;
+    const result = await this.updateAuthority(input.workspaceId, (current) => {
+      const existing = current ? normalizeExpiredLease(current, input.at) : null;
+      if (existing && samePreviewTarget(existing, input)) {
+        return {
+          manifest: existing,
+          result: { manifest: existing, changed: existing !== current },
+        };
+      }
       const next = encodeWorkspacePreviewManifest({
         workspaceId: input.workspaceId,
         preset: input.preset,
@@ -104,10 +110,10 @@ export class LocalWorkspacePreviewRepository
         lastFailureAt: existing?.lastFailureAt ?? null,
         lease: null,
       });
-      return { manifest: next, result: next };
+      return { manifest: next, result: { manifest: next, changed: true } };
     });
-    this.emitInvalidation(input.workspaceId);
-    return manifest;
+    if (result.changed) this.emitInvalidation(input.workspaceId);
+    return result.manifest;
   }
 
   async beginGeneration(input: {
@@ -332,6 +338,27 @@ function sameLease(
     left.sourceRevision === right.sourceRevision &&
     left.firstPageId === right.firstPageId &&
     left.expiresAt === right.expiresAt
+  );
+}
+
+function samePreviewTarget(
+  manifest: WorkspacePreviewManifest,
+  input: {
+    sourceRevision: string;
+    firstPageId: string | null;
+    rendererVersion: string;
+    preset: 'workspace-card-v1';
+    width: number;
+    height: number;
+  },
+): boolean {
+  return (
+    manifest.targetRevision === input.sourceRevision &&
+    manifest.firstPageId === input.firstPageId &&
+    manifest.rendererVersion === input.rendererVersion &&
+    manifest.preset === input.preset &&
+    manifest.width === input.width &&
+    manifest.height === input.height
   );
 }
 
