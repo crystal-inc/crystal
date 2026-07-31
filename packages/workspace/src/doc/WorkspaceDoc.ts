@@ -27,7 +27,7 @@ import { VariableStore } from '@repo/engine/variables';
 import { WorkspacePage } from './WorkspacePage';
 import { WorkspacePages } from './WorkspacePages';
 import { PluginDataStore, assertPluginDataRoot } from '../plugin-data/PluginDataStore';
-import { createRefCountedPool } from '@repo/shared';
+import { computeImageHash, createRefCountedPool } from '@repo/shared';
 import { transact, type LocalOrigin } from '@repo/engine/scene';
 import { attachAtomic } from '../atomic/attachAtomic';
 import {
@@ -53,6 +53,14 @@ import {
 export interface WorkspaceDocOptions {
   workspaceId: string;
   workspaceName?: string;
+}
+
+/** An immutable, self-contained Yjs state capture suitable for rendering. */
+export interface WorkspaceDocumentSnapshot {
+  workspaceId: string;
+  update: Uint8Array;
+  stateVector: Uint8Array;
+  revision: string;
 }
 
 /** @internal Observable only through the test-only WorkspaceTesting seam. */
@@ -265,6 +273,26 @@ export class WorkspaceDoc {
   }
 
   /**
+   * Rebuild a fully initialized, unpersisted document from a state capture.
+   * The update is applied before schema validation and runtime attachment, so
+   * the clone follows the same hydration path as a persisted document without
+   * joining the shared pool or opening an IndexedDB provider.
+   */
+  static async createEphemeralFromSnapshot(
+    snapshot: WorkspaceDocumentSnapshot,
+  ): Promise<WorkspaceDoc> {
+    const doc = new WorkspaceDoc({ workspaceId: snapshot.workspaceId }, false);
+    try {
+      Y.applyUpdate(doc.ydoc, snapshot.update.slice());
+      await doc.initializeAfterHydration();
+      return doc;
+    } catch (error) {
+      await doc.teardown(error);
+      throw error;
+    }
+  }
+
+  /**
    * @internal
    *
    * Test-only factory. Attaches NO persistence — state lives in memory for
@@ -461,6 +489,34 @@ export class WorkspaceDoc {
    */
   ephemeralLive(fn: () => void): void {
     transact(this.ydoc, DRAG_ORIGIN, fn);
+  }
+
+  /**
+   * Capture a detached document state. Both byte arrays are owned by the
+   * result, and the revision is a deterministic hash of the copied full
+   * update. Unlike a state vector, the update also reflects delete sets.
+   */
+  captureSnapshot(): WorkspaceDocumentSnapshot {
+    const update = Y.encodeStateAsUpdate(this.ydoc).slice();
+    const stateVector = Y.encodeStateVector(this.ydoc).slice();
+    return {
+      workspaceId: this.workspaceId,
+      update,
+      stateVector,
+      revision: computeImageHash(update),
+    };
+  }
+
+  /**
+   * Notify after every committed Yjs transaction, including changes made by
+   * undo/redo, page/resource APIs, and future remote update application.
+   * Yjs flattens nested transactions before emitting `afterTransaction`, so
+   * an outer transaction yields exactly one snapshot notification.
+   */
+  subscribeRevision(listener: (snapshot: WorkspaceDocumentSnapshot) => void): () => void {
+    const afterTransaction = () => listener(this.captureSnapshot());
+    this.ydoc.on('afterTransaction', afterTransaction);
+    return () => this.ydoc.off('afterTransaction', afterTransaction);
   }
 
   // --- Pages (thin delegators over the WorkspacePages manager) ---
