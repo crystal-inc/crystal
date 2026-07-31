@@ -1,11 +1,10 @@
 import { useState, type ReactNode } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { useMountEffect } from '@repo/shared/react';
 import type { WorkspacePreviewService } from '@/composition';
 import { useWorkspaceCatalog } from '@/features/workspace-catalog';
 import { DefaultWorkspacePreviewGenerator } from '../generation/DefaultWorkspacePreviewGenerator';
 import type { WorkspacePreviewRenderer } from '../generation/types';
-import { workspacePreviewQueryKeys } from '../queries/queryKeys';
+import { useWorkspacePreviewInvalidation } from '../queries/useWorkspacePreviewInvalidation';
 import { WorkspacePreviewUrlRegistry } from '../storage/WorkspacePreviewUrlRegistry';
 import {
   WorkspacePreviewContext,
@@ -46,7 +45,7 @@ export function WorkspacePreviewProvider({
   service,
   children,
 }: WorkspacePreviewProviderProps) {
-  const queryClient = useQueryClient();
+  const invalidatePreviewQueries = useWorkspacePreviewInvalidation();
   const { catalog } = useWorkspaceCatalog();
   const [runtime, setRuntime] = useState<WorkspacePreviewRuntime | null>(null);
 
@@ -57,9 +56,7 @@ export function WorkspacePreviewProvider({
     // lazy-state value (and discarded render initializers cannot leak one).
     const ownedRuntime = createRuntime(service, catalog);
     const unsubscribe = ownedRuntime.value.repository.subscribe(() => {
-      void queryClient.invalidateQueries({
-        queryKey: workspacePreviewQueryKeys.all,
-      });
+      void invalidatePreviewQueries();
     });
     setRuntime(ownedRuntime);
     return () => {
