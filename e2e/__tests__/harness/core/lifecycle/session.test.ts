@@ -7,14 +7,27 @@ import { clearActionTrace } from "../../../../harness/core/input/actionTrace.ts"
 import { createInput } from "../../../../harness/core/input/input.ts";
 import {
   createSession,
-  prepareFixturePicker,
+  prepareWorkspacePicker,
+  recoverApplicationSurface,
 } from "../../../../harness/core/lifecycle/session.ts";
 import {
   MACOS_TARGET,
   WEB_TARGET,
 } from "../../../../harness/core/runtime/target.ts";
+import {
+  MACOS_EMBEDDED_PROFILE,
+  MACOS_MAC2_PROFILE,
+  WEB_CHROMIUM_PROFILE,
+} from "../../../../harness/core/runtime/automationProfile.ts";
+import { noopPointerInput } from "../input/_fakeInput.ts";
 
-const LAUNCHER = { elementId: "reset-launcher" } as const;
+const LAUNCHER = {
+  elementId: "reset-launcher",
+  async scrollIntoView() {},
+  async execute() {
+    return JSON.stringify({ x: 10, y: 20, width: 30, height: 40 });
+  },
+} as const;
 
 /**
  * A browser that records an ordered log of the driver operations a session
@@ -23,18 +36,59 @@ const LAUNCHER = { elementId: "reset-launcher" } as const;
  */
 function installSessionBrowser(): { readonly log: string[] } {
   const log: string[] = [];
+  let currentWindow = "window-1";
+  let nextWindow = 2;
   _setGlobal(
     "browser",
     {
       isBidi: true,
+      sessionId: "webdriver-session-1",
       async url(path: string) {
         log.push(`url:${path}`);
+      },
+      async getUrl() {
+        log.push("getUrl");
+        return "http://localhost:5173/";
+      },
+      async getWindowHandle() {
+        log.push("getWindowHandle");
+        return currentWindow;
+      },
+      async newWindow(url: string) {
+        currentWindow = `window-${nextWindow}`;
+        nextWindow += 1;
+        log.push(`newWindow:${url}`);
+        return { handle: currentWindow, type: "tab" };
+      },
+      async switchToWindow(id: string) {
+        currentWindow = id;
+        log.push(`switchToWindow:${id}`);
+      },
+      async closeWindow() {
+        log.push(`closeWindow:${currentWindow}`);
       },
       async refresh() {
         log.push("refresh");
       },
       async reloadSession() {
         log.push("reloadSession");
+      },
+      async glazeGetNativeRuntimeIdentity() {
+        log.push("runtimeIdentity");
+        return {
+          status: "success",
+          protocolVersion: 1,
+          command: "runtime_identity",
+          bootId: "boot-1",
+        };
+      },
+      async glazeReloadMainWebview() {
+        log.push("reloadMainWebview");
+        return {
+          status: "success",
+          protocolVersion: 1,
+          command: "reload_main_webview",
+        };
       },
       async deleteSession() {
         log.push("deleteSession");
@@ -71,49 +125,176 @@ function installSessionBrowser(): { readonly log: string[] } {
   return { log };
 }
 
-test("web session launch/reload/close each emit their single navigation command", async () => {
+test("web session launch/reload/close use the SPA entry point without replacing the session", async () => {
   const { log } = installSessionBrowser();
-  const session = createSession(WEB_TARGET, createInput(WEB_TARGET));
+  const session = createSession(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE),
+  );
 
   await session.launch();
-  await session.reload();
+  await session.reloadCurrentSession();
   await session.close();
 
-  assert.deepEqual(log, ["url:/", "refresh", "deleteSession"]);
+  assert.deepEqual(log, [
+    "url:/",
+    "url:/",
+    "waitUntil",
+    "$$:aria/E2E reset status",
+    "deleteSession",
+  ]);
 });
 
-test("native session launch/reload relaunch the app and close ends the session", async () => {
+test("Mac2 launch relaunches, but current-session reload preserves driver and native boot", async () => {
   const { log } = installSessionBrowser();
-  const session = createSession(MACOS_TARGET, createInput(MACOS_TARGET));
+  const session = createSession(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    createInput(MACOS_TARGET, MACOS_MAC2_PROFILE),
+  );
 
   await session.launch();
-  await session.reload();
+  await session.reloadCurrentSession();
   await session.close();
 
-  assert.deepEqual(log, ["reloadSession", "reloadSession", "deleteSession"]);
+  assert.deepEqual(log, [
+    "reloadSession",
+    "runtimeIdentity",
+    "reloadMainWebview",
+    "waitUntil",
+    "$$:-ios predicate string:title == 'E2E reset status'",
+    "runtimeIdentity",
+    "deleteSession",
+  ]);
 });
 
-test("fixture preparation navigates web and relaunches native at the picker", async () => {
+test("embedded current-session reload also preserves driver and native boot", async () => {
+  const { log } = installSessionBrowser();
+  const session = createSession(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    noopPointerInput(),
+  );
+
+  await session.reloadCurrentSession();
+
+  assert.deepEqual(log, [
+    "runtimeIdentity",
+    "reloadMainWebview",
+    "waitUntil",
+    "$$:aria/E2E reset status",
+    "runtimeIdentity",
+  ]);
+});
+
+test("workspace preparation navigates web while preserving the native driver session", async () => {
   const { log } = installSessionBrowser();
 
-  await prepareFixturePicker(WEB_TARGET);
-  await prepareFixturePicker(MACOS_TARGET);
+  await prepareWorkspacePicker(WEB_TARGET, WEB_CHROMIUM_PROFILE);
+  await prepareWorkspacePicker(MACOS_TARGET, MACOS_MAC2_PROFILE);
 
-  assert.deepEqual(log, ["url:/", "reloadSession"]);
+  assert.deepEqual(log, ["url:/"]);
 });
 
-test("web reset restarts to the picker then clears the fixture via its visible BiDi launcher", async () => {
+test("application recovery navigates web and relaunches both native profiles", async () => {
+  const { log } = installSessionBrowser();
+
+  await recoverApplicationSurface(WEB_TARGET, WEB_CHROMIUM_PROFILE);
+  await recoverApplicationSurface(MACOS_TARGET, MACOS_MAC2_PROFILE);
+  await recoverApplicationSurface(MACOS_TARGET, MACOS_EMBEDDED_PROFILE);
+
+  assert.deepEqual(log, [
+    "url:/",
+    "waitUntil",
+    "$$:aria/E2E reset status",
+    "reloadSession",
+    "waitUntil",
+    "$$:-ios predicate string:title == 'E2E reset status'",
+    "reloadSession",
+    "waitUntil",
+    "$$:aria/E2E reset status",
+  ]);
+});
+
+test("web fresh session replaces the old tab with a new sessionStorage context", async () => {
+  const { log } = installSessionBrowser();
+  const session = createSession(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE),
+  );
+
+  await session.startFresh();
+
+  assert.deepEqual(log, [
+    "getWindowHandle",
+    "getUrl",
+    "newWindow:http://localhost:5173/",
+    "getWindowHandle",
+    "switchToWindow:window-1",
+    "closeWindow:window-1",
+    "switchToWindow:window-2",
+    "waitUntil",
+    "$$:aria/E2E reset status",
+  ]);
+});
+
+test("web session contexts can open, select, and close an independent tab", async () => {
+  const { log } = installSessionBrowser();
+  const session = createSession(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE),
+  );
+
+  assert.equal(await session.contexts.current(), "window-1");
+  assert.equal(await session.contexts.openIndependent(), "window-2");
+  await session.contexts.switchTo("window-1");
+  await session.contexts.closeCurrent();
+
+  assert.deepEqual(log, [
+    "getWindowHandle",
+    "getUrl",
+    "newWindow:http://localhost:5173/",
+    "getWindowHandle",
+    "switchToWindow:window-1",
+    "closeWindow:window-1",
+  ]);
+});
+
+test("native fresh session replaces the driver session and waits for the relaunched app", async () => {
+  const { log } = installSessionBrowser();
+  const session = createSession(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    createInput(MACOS_TARGET, MACOS_MAC2_PROFILE),
+  );
+
+  await session.startFresh();
+
+  assert.deepEqual(log, [
+    "reloadSession",
+    "waitUntil",
+    "$$:-ios predicate string:title == 'E2E reset status'",
+  ]);
+});
+
+test("web reset restarts to the picker then rebuilds the workspace through its visible BiDi launcher", async () => {
   clearActionTrace();
   const { log } = installSessionBrowser();
-  const session = createSession(WEB_TARGET, createInput(WEB_TARGET));
+  const session = createSession(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE),
+  );
 
   await session.reset();
 
   assert.deepEqual(log, [
     "url:/",
     "waitUntil",
-    "$$:aria/Reset E2E fixture: single rectangle",
-    "getElementRect:reset-launcher",
+    "$$:aria/Open E2E workspace",
     "browsingContextGetTree",
     "inputPerformActions",
     "inputReleaseActions",
@@ -123,15 +304,35 @@ test("web reset restarts to the picker then clears the fixture via its visible B
 test("native reset relaunches then clicks the visible launcher via the Mac2 command", async () => {
   clearActionTrace();
   const { log } = installSessionBrowser();
-  const session = createSession(MACOS_TARGET, createInput(MACOS_TARGET));
+  const session = createSession(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    createInput(MACOS_TARGET, MACOS_MAC2_PROFILE),
+  );
 
   await session.reset();
 
   assert.deepEqual(log, [
     "reloadSession",
     "waitUntil",
-    "$$:-ios predicate string:title == 'Reset E2E fixture: single rectangle'",
+    "$$:-ios predicate string:title == 'Open E2E workspace'",
     "getElementRect:reset-launcher",
     "execute:macos: click",
   ]);
+});
+
+test("embedded reset preserves the running driver/app session and uses the visible web control", async () => {
+  clearActionTrace();
+  const { log } = installSessionBrowser();
+  const session = createSession(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    noopPointerInput(),
+  );
+
+  await session.reset();
+
+  assert.ok(!log.includes("reloadSession"));
+  assert.ok(!log.some((entry) => entry.startsWith("url:")));
+  assert.ok(log.includes("$$:aria/Open E2E workspace"));
 });

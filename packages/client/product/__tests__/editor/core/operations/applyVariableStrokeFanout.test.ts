@@ -48,7 +48,7 @@ describe('applyVariable — borderWidth fan-out over 2 UNSTAMPED strokes', () =>
     const { doc, graph } = await setup();
     // Two strokes with NO referenceId (fresh strokes, widths 1 and 3).
     const node = createNode('rect', {
-      transform: { width: 100 },
+      transform: { width: 100 , x: 0, y: 0, height: 100, rotation: 0 },
       strokes: { strokes: [createDefaultStroke(), { ...createDefaultStroke(), weight: uniformValue(3) }] },
     });
     await doc.atomic('add node', () => graph.addNode(node));
@@ -92,7 +92,7 @@ describe('applyVariable — borderWidth fan-out over 2 UNSTAMPED strokes', () =>
   it('removeVariable clears EVERY stroke binding, not just the first', async () => {
     const { doc, graph } = await setup();
     const node = createNode('rect', {
-      transform: { width: 100 },
+      transform: { width: 100 , x: 0, y: 0, height: 100, rotation: 0 },
       strokes: { strokes: [createDefaultStroke(), { ...createDefaultStroke(), weight: uniformValue(3) }] },
     });
     await doc.atomic('add node', () => graph.addNode(node));

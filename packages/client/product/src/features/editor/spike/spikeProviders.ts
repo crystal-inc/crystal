@@ -13,7 +13,13 @@ import type { SceneGraph } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 
 const SPIKE_WORKSPACE_ID = 'spike-skia';
-const SEED_RECT = { x: 100, y: 100, width: 120, height: 120 } as const;
+const SEED_RECT = {
+  x: 100,
+  y: 100,
+  width: 120,
+  height: 120,
+  rotation: 0,
+} as const;
 
 /** The minimal provider surface the spike drives. */
 export interface SpikeProvider {

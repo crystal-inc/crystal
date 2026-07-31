@@ -34,7 +34,7 @@ async function setupStroke() {
   attachSceneGraph(page.sceneGraph);
 
   const rect = createNode('rect', {
-    transform: { x: 0, y: 0, width: 100, height: 100 },
+    transform: { x: 0, y: 0, width: 100, height: 100 , rotation: 0 },
     strokes: { strokes: [createDefaultStroke()] }, // width 1, NO referenceId
   });
   page.sceneGraph.addNode(rect);
@@ -67,7 +67,7 @@ async function setupTwoStrokes() {
   attachSceneGraph(page.sceneGraph);
 
   const rect = createNode('rect', {
-    transform: { x: 0, y: 0, width: 100, height: 100 },
+    transform: { x: 0, y: 0, width: 100, height: 100 , rotation: 0 },
     strokes: {
       strokes: [
         { ...createDefaultStroke(), weight: uniformValue(1) },
@@ -169,7 +169,7 @@ describe('SourceablePropertyInput — stroke width scrub (onChange path)', () =>
       const page = doc.getPages()[0]!;
       attachSceneGraph(page.sceneGraph);
       const rect = createNode('rect', {
-        transform: { x: 0, y: 0, width: 100, height: 100 },
+        transform: { x: 0, y: 0, width: 100, height: 100 , rotation: 0 },
         strokes: { strokes: [createDefaultStroke()] },
       });
       page.sceneGraph.addNode(rect);

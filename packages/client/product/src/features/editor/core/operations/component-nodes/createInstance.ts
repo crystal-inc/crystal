@@ -5,7 +5,7 @@ import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { createNode, hasComponent } from '@repo/engine/nodes';
-import { isInsideComponent } from '@repo/engine/scene';
+import { isValidInstanceParent } from '@repo/engine/scene';
 import { insertAtWorldPoint } from '@repo/engine/operations';
 
 /**
@@ -46,7 +46,13 @@ export function createInstanceSync(
     const { width, height } = variant.components.transform;
 
     const instance = createNode('frame', {
-      transform: { x: input.position.x, y: input.position.y, width, height },
+      transform: {
+        x: input.position.x,
+        y: input.position.y,
+        width,
+        height,
+        rotation: 0,
+      },
       fills: { fills: [] },
     });
 
@@ -54,9 +60,7 @@ export function createInstanceSync(
     // descended from a component — would create a self-reference cycle.
     insertAtWorldPoint(graph, instance, input.position.x, input.position.y, {
       parentPredicate: (parent) =>
-        !hasComponent(parent, 'componentSet')
-        && !hasComponent(parent, 'component')
-        && !isInsideComponent(graph, parent.id),
+        isValidInstanceParent(parent, (id) => graph.getNode(id)),
     });
 
     scene.updateComponent(instance.id, 'instance', {

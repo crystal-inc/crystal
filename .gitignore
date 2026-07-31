@@ -2,6 +2,7 @@
 
 # Dependencies
 node_modules
+.pnpm-store/
 .pnp
 .pnp.js
 
@@ -63,8 +64,10 @@ test-results/
 /snapshot*.yml
 /spike-output/
 
-# AI submodule rule — kept local.
-.oneagent/rules/packages-ai-architecture.md
+# (No private-submodule rule entry needed: scripts/sync-readme-rules.ts refuses
+# to generate a rule for any package that resolves into a private submodule, and
+# deletes one a previous run left behind. The exclusion is derived from
+# scripts/links.manifest.sh, so it covers every submodule — not just one.)
 
 # Session-only debug artifacts at repo root (screenshots, raw LLM responses, error dumps)
 /*.png

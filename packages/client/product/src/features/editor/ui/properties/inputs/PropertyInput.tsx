@@ -1,7 +1,11 @@
 import { useId, type ReactNode } from 'react';
 import { Braces } from '@repo/ui-kit/icons';
 import { Input } from '@repo/ui-kit/inputs/Input';
-import { asPureReference, type BindingTarget } from '@repo/engine/variables';
+import {
+  asPureReference,
+  bindingTargetKey,
+  type BindingTarget,
+} from '@repo/engine/variables';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useVariablePicker } from '@/features/editor/core/values/hooks';
 import { VariableBindingPill } from '@/features/editor/ui/values/binding/VariableBindingPill';
@@ -58,6 +62,9 @@ export function PropertyInput({
   // the plain-number fast path stays.
   const sourceable = !!(nodeId && target);
   const boundPath = binding ? asPureReference(binding.source) : null;
+  const bindingAccessibleName = `Variable binding: ${
+    ariaLabel ?? stringLabel ?? (target ? bindingTargetKey(target) : 'property')
+  }`;
 
   // The variable picker affordance — a pill when a pure-reference binding
   // exists, else a hover-only `Braces` trigger. Rendered INSIDE the input row
@@ -65,11 +72,20 @@ export function PropertyInput({
   // via the `affordance` prop; the plain path renders it directly).
   const affordance =
     boundPath !== null ? (
-      <Input.Action onClick={openPicker} className="max-w-[60px]">
+      <Input.Action
+        aria-label={bindingAccessibleName}
+        value={boundPath}
+        onClick={openPicker}
+        className="max-w-[60px]"
+      >
         <VariableBindingPill path={boundPath} />
       </Input.Action>
     ) : (
-      <Input.HoverAction onClick={openPicker}>
+      <Input.HoverAction
+        aria-label={bindingAccessibleName}
+        value="unbound"
+        onClick={openPicker}
+      >
         <Braces size={10} />
       </Input.HoverAction>
     );

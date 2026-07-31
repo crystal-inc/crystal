@@ -11,7 +11,7 @@ describe('cornerSmoothing component', () => {
   });
 
   it('rect has cornerSmoothing defaulting to 0', () => {
-    const node = createNode('rect');
+    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(hasComponent(node, 'cornerSmoothing')).toBe(true);
     if (hasComponent(node, 'cornerSmoothing')) {
       expect(node.components.cornerSmoothing.cornerSmoothing).toBe(0);
@@ -19,7 +19,7 @@ describe('cornerSmoothing component', () => {
   });
 
   it('frame has cornerSmoothing defaulting to 0', () => {
-    const node = createNode('frame');
+    const node = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(hasComponent(node, 'cornerSmoothing')).toBe(true);
     if (hasComponent(node, 'cornerSmoothing')) {
       expect(node.components.cornerSmoothing.cornerSmoothing).toBe(0);
@@ -27,7 +27,7 @@ describe('cornerSmoothing component', () => {
   });
 
   it('image has cornerSmoothing defaulting to 0', () => {
-    const node = createNode('image');
+    const node = createNode('image', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(hasComponent(node, 'cornerSmoothing')).toBe(true);
     if (hasComponent(node, 'cornerSmoothing')) {
       expect(node.components.cornerSmoothing.cornerSmoothing).toBe(0);
@@ -35,17 +35,18 @@ describe('cornerSmoothing component', () => {
   });
 
   it('ellipse does not have cornerSmoothing', () => {
-    const node = createNode('ellipse');
+    const node = createNode('ellipse', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(hasComponent(node, 'cornerSmoothing')).toBe(false);
   });
 
   it('text does not have cornerSmoothing', () => {
-    const node = createNode('text');
+    const node = createNode('text', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(hasComponent(node, 'cornerSmoothing')).toBe(false);
   });
 
   it('accepts cornerSmoothing override', () => {
     const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       cornerSmoothing: { cornerSmoothing: 0.6 },
     });
     if (hasComponent(node, 'cornerSmoothing')) {

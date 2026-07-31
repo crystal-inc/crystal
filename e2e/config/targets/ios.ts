@@ -8,6 +8,10 @@ import {
   type BuildMode,
 } from "../../harness/core/runtime/target.ts";
 import { configureExecution } from "../../harness/core/runtime/execution.ts";
+import {
+  configureAutomationProfile,
+  IOS_APPIUM_PROFILE,
+} from "../../harness/core/runtime/automationProfile.ts";
 import { artifactPath, createWdioConfig } from "../createWdioConfig.ts";
 import {
   createExecutionContext,
@@ -42,12 +46,16 @@ interface XcuitestCapabilities extends WebdriverIO.Capabilities {
 }
 
 const target = configureTarget(IOS_TARGET);
+const automationProfile = configureAutomationProfile(
+  target,
+  IOS_APPIUM_PROFILE,
+);
 const remote = resolveRemoteSession();
 const deviceName = process.env.GLAZE_IOS_DEVICE ?? "iPad Pro 11-inch (M5)";
 const osVersion = process.env.GLAZE_IOS_VERSION ?? "managed";
 export const execution = configureExecution(
   createExecutionContext(
-    createTargetExecutionProfile(target, {
+    createTargetExecutionProfile(target, automationProfile, {
       deviceName,
       osVersion,
       execution: remote === null ? "local" : "remote",
@@ -56,7 +64,7 @@ export const execution = configureExecution(
 );
 const APP_BUILD_MODE: BuildMode = "debug";
 const appPath = packagedAppPath(target, { mode: APP_BUILD_MODE });
-const baseConfig = createWdioConfig(target, execution);
+const baseConfig = createWdioConfig(target, automationProfile, execution);
 const appiumServiceConfig = {
   command: "appium",
   logPath: artifactPath(execution, "appium"),

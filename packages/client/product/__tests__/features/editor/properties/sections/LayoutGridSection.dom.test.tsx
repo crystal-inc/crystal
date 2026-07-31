@@ -14,7 +14,7 @@ async function renderFrame() {
       const page = doc.getPages()[0];
       attachSceneGraph(page.sceneGraph);
       page.sceneGraph.addNode({
-        ...createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } }),
+        ...createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 , rotation: 0 } }),
         id: 'frame',
       });
     },
@@ -68,7 +68,7 @@ describe('LayoutGridSection', () => {
         const page = doc.getPages()[0];
         attachSceneGraph(page.sceneGraph);
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } }),
+          ...createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 , rotation: 0 } }),
           id: 'rect',
         });
       },

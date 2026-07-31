@@ -1,0 +1,597 @@
+import * as Y from 'yjs';
+import type { NodeType } from '../nodes/types';
+import {
+  createStandaloneTextFragment,
+  textFragmentToPmJson,
+  type TextDocJson,
+} from '../nodes/text/textDocFragment';
+import { SceneGraph } from '../scene/SceneGraph';
+import {
+  canonicalJsonByteLength,
+  canonicalJsonStringify,
+  cloneCanonicalJson,
+  hashCanonicalJsonValue,
+} from '@repo/shared';
+import {
+  assertExactKeys,
+  assertNonEmptyString,
+  assertPlainObject,
+  NODE_TYPES,
+  referencedNodeIds,
+  validateComponents,
+} from './nativeSceneComponentValidation';
+import {
+  NATIVE_SCENE_SNAPSHOT_LIMITS,
+  type NativeSceneNodeComponentsSnapshot,
+  type NativeSceneNodeSnapshot,
+  type NativeSceneSnapshotV1,
+  type NativeTextComponentSnapshot,
+} from './nativeSceneSnapshotTypes';
+import {
+  componentPropertyDefinitionOwnerOf,
+  indexComponentPropertyDefinitionOwners,
+  validateNativeSceneReferenceSemantics,
+} from './nativeSceneReferenceValidation';
+
+export {
+  NATIVE_SCENE_SNAPSHOT_LIMITS,
+  type NativeSceneNodeComponentsSnapshot,
+  type NativeSceneNodeSnapshot,
+  type NativeSceneReadonly,
+  type NativeSceneSnapshotV1,
+  type NativeTextComponentSnapshot,
+} from './nativeSceneSnapshotTypes';
+
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value as Record<string, unknown>))
+      deepFreeze(child);
+  }
+  return value;
+}
+
+function validateAndCloneSnapshot(input: unknown): NativeSceneSnapshotV1 {
+  canonicalJsonByteLength(
+    input,
+    NATIVE_SCENE_SNAPSHOT_LIMITS.maxCanonicalJsonBytes,
+    'snapshot',
+  );
+  assertPlainObject(input, 'snapshot');
+  assertExactKeys(
+    input,
+    new Set(['schemaVersion', 'nodes', 'rootIds']),
+    'snapshot',
+  );
+  if (input.schemaVersion !== 1)
+    throw new Error('Unsupported native scene snapshot schemaVersion');
+  if (!Array.isArray(input.nodes) || !Array.isArray(input.rootIds))
+    throw new Error('snapshot nodes/rootIds must be arrays');
+  if (input.nodes.length > NATIVE_SCENE_SNAPSHOT_LIMITS.maxNodes)
+    throw new Error('snapshot has too many nodes');
+  if (input.rootIds.length > NATIVE_SCENE_SNAPSHOT_LIMITS.maxRoots)
+    throw new Error('snapshot has too many roots');
+
+  const nodes = input.nodes as unknown[];
+  const rootIds = input.rootIds as unknown[];
+  const byId = new Map<string, NativeSceneNodeSnapshot>();
+  for (const [index, candidate] of nodes.entries()) {
+    assertPlainObject(candidate, `snapshot.nodes[${index}]`);
+    assertExactKeys(
+      candidate,
+      new Set(['id', 'type', 'name', 'parentId', 'components']),
+      `snapshot.nodes[${index}]`,
+    );
+    assertNonEmptyString(candidate.id, `snapshot.nodes[${index}].id`);
+    if (byId.has(candidate.id))
+      throw new Error(`Duplicate node id "${candidate.id}"`);
+    if (!NODE_TYPES.has(candidate.type as NodeType))
+      throw new Error(`Unknown node type for "${candidate.id}"`);
+    if (typeof candidate.name !== 'string')
+      throw new Error(`Node "${candidate.id}" has invalid name`);
+    if (candidate.parentId !== null && typeof candidate.parentId !== 'string')
+      throw new Error(`Node "${candidate.id}" has invalid parent`);
+    validateComponents(
+      candidate.components,
+      `snapshot.nodes[${index}].components`,
+    );
+    byId.set(candidate.id, candidate as unknown as NativeSceneNodeSnapshot);
+  }
+
+  const seenRoots = new Set<string>();
+  for (const [index, rootId] of rootIds.entries()) {
+    assertNonEmptyString(rootId, `snapshot.rootIds[${index}]`);
+    if (seenRoots.has(rootId)) throw new Error(`Duplicate root id "${rootId}"`);
+    seenRoots.add(rootId);
+    const root = byId.get(rootId);
+    if (!root) throw new Error(`Missing root "${rootId}"`);
+    if (root.parentId !== null) {
+      const parent = byId.get(root.parentId);
+      if (
+        !parent?.components.componentSet ||
+        root.components.component?.isComponent !== true ||
+        rootIds.includes(root.parentId)
+      ) {
+        throw new Error(`Non-canonical root "${rootId}" has a parent`);
+      }
+    }
+  }
+
+  const children = new Map<string, string[]>();
+  const detached: string[] = [];
+  for (const node of byId.values()) {
+    if (node.parentId === null) detached.push(node.id);
+    else {
+      if (!byId.has(node.parentId))
+        throw new Error(
+          `Node "${node.id}" has missing parent "${node.parentId}"`,
+        );
+      const list = children.get(node.parentId) ?? [];
+      list.push(node.id);
+      children.set(node.parentId, list);
+    }
+  }
+
+  const state = new Map<string, 0 | 1 | 2>();
+  const visitCycle = (id: string, depth = 0): void => {
+    if (depth > NATIVE_SCENE_SNAPSHOT_LIMITS.maxDepth)
+      throw new Error('Scene hierarchy exceeds maximum depth');
+    if (state.get(id) === 1)
+      throw new Error(`Scene hierarchy contains a cycle at "${id}"`);
+    if (state.get(id) === 2) return;
+    state.set(id, 1);
+    for (const childId of children.get(id) ?? [])
+      visitCycle(childId, depth + 1);
+    state.set(id, 2);
+  };
+  for (const id of byId.keys()) visitCycle(id);
+
+  const definitionOwners = indexComponentPropertyDefinitionOwners(
+    byId.values(),
+  );
+
+  for (const node of byId.values()) {
+    for (const ref of referencedNodeIds(
+      node,
+      (id) => byId.get(id),
+      (candidate, definitionId) =>
+        componentPropertyDefinitionOwnerOf(
+          candidate,
+          definitionId,
+          byId,
+          definitionOwners,
+        ),
+    )) {
+      if (!byId.has(ref))
+        throw new Error(
+          `Node "${node.id}" has missing component reference "${ref}"`,
+        );
+    }
+  }
+  validateNativeSceneReferenceSemantics(byId, children, definitionOwners);
+
+  const permitted = new Set<string>();
+  const dependencyQueue = [...(rootIds as string[])];
+  const enqueueDependencyRoot = (targetId: string): void => {
+    const target = byId.get(targetId)!;
+    const parent = target.parentId ? byId.get(target.parentId) : undefined;
+    dependencyQueue.push(
+      parent?.components.componentSet ? parent.id : target.id,
+    );
+  };
+  const permitSubtree = (id: string): void => {
+    if (permitted.has(id)) return;
+    permitted.add(id);
+    const node = byId.get(id)!;
+    for (const ref of referencedNodeIds(
+      node,
+      (candidateId) => byId.get(candidateId),
+      (candidate, definitionId) =>
+        componentPropertyDefinitionOwnerOf(
+          candidate,
+          definitionId,
+          byId,
+          definitionOwners,
+        ),
+    )) {
+      enqueueDependencyRoot(ref);
+    }
+    for (const childId of children.get(id) ?? []) permitSubtree(childId);
+  };
+  while (dependencyQueue.length > 0) permitSubtree(dependencyQueue.shift()!);
+  if (permitted.size !== byId.size) {
+    const unrelated = [...byId.keys()].find((id) => !permitted.has(id))!;
+    throw new Error(
+      `Snapshot contains unreferenced detached node "${unrelated}"`,
+    );
+  }
+
+  const expected: string[] = [];
+  const ordered = new Set<string>();
+  const append = (id: string, depth = 0): void => {
+    if (depth > NATIVE_SCENE_SNAPSHOT_LIMITS.maxDepth)
+      throw new Error('Scene hierarchy exceeds maximum depth');
+    if (ordered.has(id)) return;
+    ordered.add(id);
+    expected.push(id);
+    for (const child of children.get(id) ?? []) append(child, depth + 1);
+  };
+  for (const id of rootIds as string[]) {
+    const root = byId.get(id)!;
+    if (root.parentId) {
+      let retainedRoot = byId.get(root.parentId)!;
+      while (retainedRoot.parentId)
+        retainedRoot = byId.get(retainedRoot.parentId)!;
+      append(retainedRoot.id);
+    }
+    append(id);
+  }
+  for (const id of detached.filter((id) => !seenRoots.has(id)).sort())
+    append(id);
+  const actual = nodes.map(
+    (node) => (node as Record<string, unknown>).id as string,
+  );
+  if (
+    expected.length !== actual.length ||
+    expected.some((id, index) => id !== actual[index])
+  ) {
+    throw new Error(
+      'Snapshot nodes are not in canonical root/depth-first order',
+    );
+  }
+
+  return deepFreeze(
+    cloneCanonicalJson(input) as unknown as NativeSceneSnapshotV1,
+  );
+}
+
+function dependencyRoot(graph: SceneGraph, id: string): string {
+  const parent = graph.getParent(id);
+  return parent?.components.componentSet ? parent.id : id;
+}
+
+export function encodeNativeSceneSnapshot(
+  graph: SceneGraph,
+  rootIds: readonly string[],
+): NativeSceneSnapshotV1 {
+  if (rootIds.length > NATIVE_SCENE_SNAPSHOT_LIMITS.maxRoots)
+    throw new Error('Too many snapshot roots');
+  const selected = new Set<string>();
+  for (const id of rootIds) {
+    if (selected.has(id)) throw new Error(`Duplicate root id "${id}"`);
+    if (!graph.getNode(id)) throw new Error(`Missing root "${id}"`);
+    if (graph.getAncestors(id).some((ancestor) => selected.has(ancestor.id))) {
+      throw new Error(
+        `Non-canonical root "${id}" is already inside another selected root`,
+      );
+    }
+    selected.add(id);
+  }
+  for (const id of rootIds) {
+    if (
+      graph.getDescendants(id).some((descendant) => selected.has(descendant.id))
+    ) {
+      const redundant = graph
+        .getDescendants(id)
+        .find((descendant) => selected.has(descendant.id))!;
+      throw new Error(
+        `Non-canonical root "${redundant.id}" is already inside "${id}"`,
+      );
+    }
+  }
+
+  const included = new Set<string>();
+  const dependencyCandidates = new Set<string>();
+  const pending = [...rootIds];
+  const definitionOwner = (
+    snapshotNode: NativeSceneNodeSnapshot,
+    definitionId: string,
+  ): NativeSceneNodeSnapshot | undefined => {
+    let current = graph.getNode(snapshotNode.id);
+    while (current) {
+      if (
+        (current.components.component?.isComponent === true ||
+          current.components.componentSet) &&
+        current.components.componentPropertyDefs?.definitions.some(
+          ({ id }) => id === definitionId,
+        )
+      ) {
+        return runtimeNodeToSnapshot(current, current.parentId);
+      }
+      current = current.parentId ? graph.getNode(current.parentId) : undefined;
+    }
+    const detachedOwners = [...graph.getAllNodes().values()].filter(
+      (candidate) =>
+        (candidate.components.component?.isComponent === true ||
+          candidate.components.componentSet) &&
+        candidate.components.componentPropertyDefs?.definitions.some(
+          ({ id }) => id === definitionId,
+        ),
+    );
+    const owner = detachedOwners.length === 1 ? detachedOwners[0] : undefined;
+    return owner ? runtimeNodeToSnapshot(owner, owner.parentId) : undefined;
+  };
+  const includeSubtree = (rootId: string): void => {
+    const walk = (id: string, depth: number): void => {
+      if (depth > NATIVE_SCENE_SNAPSHOT_LIMITS.maxDepth)
+        throw new Error('Scene hierarchy exceeds maximum depth');
+      if (included.has(id)) return;
+      const runtime = graph.getNode(id);
+      if (!runtime) throw new Error(`Missing scene node "${id}"`);
+      included.add(id);
+      if (included.size > NATIVE_SCENE_SNAPSHOT_LIMITS.maxNodes)
+        throw new Error('Snapshot has too many nodes');
+      const snapshotNode = runtimeNodeToSnapshot(runtime, runtime.parentId);
+      const lookup = (nodeId: string): NativeSceneNodeSnapshot | undefined => {
+        const candidate = graph.getNode(nodeId);
+        return candidate
+          ? runtimeNodeToSnapshot(candidate, candidate.parentId)
+          : undefined;
+      };
+      for (const ref of referencedNodeIds(
+        snapshotNode,
+        lookup,
+        definitionOwner,
+      )) {
+        if (!graph.getNode(ref))
+          throw new Error(
+            `Node "${id}" has missing component reference "${ref}"`,
+          );
+        const root = dependencyRoot(graph, ref);
+        dependencyCandidates.add(root);
+        pending.push(root);
+      }
+      for (const childId of graph.getChildIds(id)) walk(childId, depth + 1);
+    };
+    walk(rootId, 0);
+  };
+  while (pending.length > 0) includeSubtree(pending.shift()!);
+  if (included.size > NATIVE_SCENE_SNAPSHOT_LIMITS.maxNodes)
+    throw new Error('Snapshot has too many nodes');
+
+  const selectedClosure = new Set<string>();
+  for (const rootId of rootIds) {
+    selectedClosure.add(rootId);
+    graph
+      .getDescendants(rootId)
+      .forEach((node) => selectedClosure.add(node.id));
+  }
+  const dependencies = [...dependencyCandidates]
+    .filter((id) => !selectedClosure.has(id))
+    .filter(
+      (id, _index, all) =>
+        !graph.getAncestors(id).some((ancestor) => all.includes(ancestor.id)),
+    )
+    .sort();
+  const dependencyIds = new Set(dependencies);
+  const selectedRootParentIds = new Map<string, string | null>();
+  const retainedDependencyRootIds = new Map<string, string>();
+  for (const id of rootIds) {
+    const runtime = graph.getNode(id)!;
+    const parent = graph.getParent(id);
+    const retainedDependencyRoot =
+      runtime.components.component?.isComponent === true &&
+      parent?.components.componentSet &&
+      [parent, ...graph.getAncestors(parent.id)].find((candidate) =>
+        dependencyIds.has(candidate.id),
+      );
+    selectedRootParentIds.set(id, retainedDependencyRoot ? parent.id : null);
+    if (retainedDependencyRoot)
+      retainedDependencyRootIds.set(id, retainedDependencyRoot.id);
+  }
+
+  const nodes: NativeSceneNodeSnapshot[] = [];
+  const emitted = new Set<string>();
+  const emit = (id: string, parentId: string | null, depth = 0): void => {
+    if (depth > NATIVE_SCENE_SNAPSHOT_LIMITS.maxDepth)
+      throw new Error('Scene hierarchy exceeds maximum depth');
+    if (
+      selectedRootParentIds.has(id) &&
+      selectedRootParentIds.get(id) !== parentId
+    )
+      return;
+    if (emitted.has(id)) return;
+    const runtime = graph.getNode(id);
+    if (!runtime) throw new Error(`Missing scene node "${id}"`);
+    emitted.add(id);
+    nodes.push(runtimeNodeToSnapshot(runtime, parentId));
+    for (const childId of graph.getChildIds(id)) emit(childId, id, depth + 1);
+  };
+  for (const id of rootIds) {
+    const retainedDependencyRootId = retainedDependencyRootIds.get(id);
+    if (retainedDependencyRootId) emit(retainedDependencyRootId, null);
+    emit(id, selectedRootParentIds.get(id)!);
+  }
+  for (const id of dependencies) emit(id, null);
+
+  return validateAndCloneSnapshot({
+    schemaVersion: 1,
+    nodes,
+    rootIds: [...rootIds],
+  });
+}
+
+function runtimeNodeToSnapshot(
+  node: ReturnType<SceneGraph['getNode']> & {},
+  parentId: string | null,
+): NativeSceneNodeSnapshot {
+  const components: Record<string, unknown> = {};
+  for (const [key, component] of Object.entries(node.components)) {
+    if (key === 'text') {
+      const text = component as NonNullable<typeof node.components.text>;
+      components.text = {
+        autoResize: text.autoResize,
+        verticalAlign: text.verticalAlign,
+        textTruncation: text.textTruncation,
+        maxLines: text.maxLines,
+        leadingTrim: text.leadingTrim,
+        hangingPunctuation: text.hangingPunctuation,
+        hangingList: text.hangingList,
+        doc: textFragmentToPmJson(text.doc),
+      };
+    } else {
+      components[key] = cloneCanonicalJson(component);
+    }
+  }
+  return {
+    id: node.id,
+    type: node.type,
+    name: node.name,
+    parentId,
+    components: components as unknown as NativeSceneNodeComponentsSnapshot,
+  };
+}
+
+export function decodeNativeSceneSnapshot(input: unknown): SceneGraph {
+  const snapshot = validateAndCloneSnapshot(input);
+  const ydoc = new Y.Doc();
+  const graph = new SceneGraph(ydoc, ydoc.getMap<Y.Map<unknown>>('nodes'), {
+    kind: 'native-scene-snapshot',
+  });
+  const byId = new Map(snapshot.nodes.map((node) => [node.id, node]));
+  const added = new Set<string>();
+  const add = (nodeId: string): void => {
+    if (added.has(nodeId)) return;
+    const node = byId.get(nodeId)!;
+    if (node.parentId) add(node.parentId);
+    const components: Record<string, unknown> = {};
+    for (const [key, component] of Object.entries(node.components)) {
+      if (key === 'text') {
+        const text = component as NativeTextComponentSnapshot;
+        components.text = {
+          ...cloneCanonicalJson(text),
+          doc: createStandaloneTextFragment(
+            cloneCanonicalJson(text.doc) as TextDocJson,
+          ),
+        };
+      } else {
+        components[key] = cloneCanonicalJson(component);
+      }
+    }
+    graph.addNode(
+      {
+        id: node.id,
+        type: node.type,
+        name: node.name,
+        parentId: node.parentId,
+        components: components as never,
+      },
+      node.parentId,
+    );
+    added.add(node.id);
+  };
+  for (const node of snapshot.nodes) add(node.id);
+  return graph;
+}
+
+/** The two places a `Paint` can sit on a snapshot node. */
+type NativeScenePaintItem =
+  | NonNullable<NativeSceneNodeComponentsSnapshot['fills']>['fills'][number]
+  | NonNullable<NativeSceneNodeComponentsSnapshot['strokes']>['strokes'][number];
+
+/** Drop `id` from every gradient stop of one fill/stroke item. */
+function paintItemWithoutStopIdentity(item: NativeScenePaintItem): unknown {
+  const { paint } = item;
+  if (!('stops' in paint)) return item;
+  return {
+    ...item,
+    paint: {
+      ...paint,
+      stops: paint.stops.map(({ id: _id, ...rest }) => rest),
+    },
+  };
+}
+
+/**
+ * The snapshot's hashing projection: gradient stop ids are removed.
+ *
+ * `ColorStop.id` is interaction-stable UI identity — a handle the picker drags
+ * a stop by — not visual content, so two visually identical gradients must hash
+ * the same or candidate comparison and deduplication break. The id itself stays
+ * in the snapshot and in `canonicalizeNativeSceneSnapshot`, which is a lossless
+ * encoding; only the identity hash drops it.
+ *
+ * Deliberately narrow: it walks only the two places a `Paint` can sit on a node
+ * (`components.fills.fills[].paint` and `components.strokes.strokes[].paint`)
+ * and only ever removes `id` from a stop of one of those paints. Node ids,
+ * `referenceId`s, component ids and every other identifier reach the hash
+ * untouched.
+ */
+function withoutGradientStopIdentity(snapshot: NativeSceneSnapshotV1): unknown {
+  return {
+    ...snapshot,
+    nodes: snapshot.nodes.map((node) => {
+      const { fills, strokes } = node.components;
+      if (!fills && !strokes) return node;
+      return {
+        ...node,
+        components: {
+          ...node.components,
+          ...(fills
+            ? {
+                fills: {
+                  ...fills,
+                  fills: fills.fills.map(paintItemWithoutStopIdentity),
+                },
+              }
+            : {}),
+          ...(strokes
+            ? {
+                strokes: {
+                  ...strokes,
+                  strokes: strokes.strokes.map(paintItemWithoutStopIdentity),
+                },
+              }
+            : {}),
+        },
+      };
+    }),
+  };
+}
+
+/**
+ * The value snapshot IDENTITY is computed over — the validated snapshot with
+ * every gradient stop id removed. Hash THIS (or call `hashNativeSceneSnapshot`)
+ * whenever you need a snapshot digest.
+ *
+ * Mirrors `payloadWithoutHash` in `nativeSceneResources.ts`: a projection the
+ * hash function is defined in terms of, exported so the projection and the
+ * digest can never drift apart.
+ */
+export function nativeSceneSnapshotIdentityValue(input: unknown): unknown {
+  return withoutGradientStopIdentity(validateAndCloneSnapshot(input));
+}
+
+/**
+ * The LOSSLESS canonical encoding of a snapshot. Every field survives,
+ * gradient stop ids included, so the string can reconstruct the snapshot.
+ *
+ * Deliberately NOT the hash pre-image: `hashNativeSceneSnapshot` hashes
+ * `nativeSceneSnapshotIdentityValue`, which drops stop ids, so
+ * `hashNativeSceneSnapshot(x) !== hashCanonicalJsonValue(canonicalize(x))`.
+ * Never derive a digest by hashing this string — hash the identity value.
+ * (The sibling resource-bundle pair IS symmetric; this one is not.)
+ */
+export function canonicalizeNativeSceneSnapshot(input: unknown): string {
+  return canonicalJsonStringify(validateAndCloneSnapshot(input));
+}
+
+/**
+ * The snapshot's identity digest — `hashCanonicalJsonValue` of
+ * `nativeSceneSnapshotIdentityValue`, so gradient stop ids are EXCLUDED and two
+ * visually identical gradients hash the same.
+ *
+ * This is why it is not `sha256(canonicalizeNativeSceneSnapshot(x))`:
+ * canonicalization is lossless and keeps stop ids. Reach for this function (or
+ * hash `nativeSceneSnapshotIdentityValue`) rather than hashing the canonical
+ * string, or the two digests disagree.
+ */
+export function hashNativeSceneSnapshot(input: unknown): string {
+  return hashCanonicalJsonValue(nativeSceneSnapshotIdentityValue(input));
+}
+
+export function parseNativeSceneSnapshot(
+  input: unknown,
+): NativeSceneSnapshotV1 {
+  return validateAndCloneSnapshot(input);
+}

@@ -9,7 +9,7 @@ import {
 
 describe('createNode("group")', () => {
   it('returns a group node with transform + appearance', () => {
-    const node = createNode('group');
+    const node = createNode('group', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(node.type).toBe('group');
     expect(node.name).toBe('Group');
     expect(node.components.transform).toBeDefined();
@@ -17,19 +17,19 @@ describe('createNode("group")', () => {
   });
 
   it('carries a children bag (container discriminator) that never clips', () => {
-    const node = createNode('group');
+    const node = createNode('group', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(node.components.children).toBeDefined();
     expect(node.components.children!.clipContent).toBe(false);
     expect(node.components.children!.layout).toBeNull();
   });
 
   it('owns an effects bag for subtree compositing', () => {
-    const node = createNode('group');
+    const node = createNode('group', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(node.components.effects).toEqual({ effects: [] });
   });
 
   it('does NOT carry paint-box geometry', () => {
-    const node = createNode('group');
+    const node = createNode('group', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(node.components.fills).toBeUndefined();
     expect(node.components.strokes).toBeUndefined();
     expect(node.components.cornerRadius).toBeUndefined();
@@ -39,7 +39,7 @@ describe('createNode("group")', () => {
 
 describe('group parenting config', () => {
   it('is a box-less, constraint-less, auto-fitting container', () => {
-    const node = createNode('group');
+    const node = createNode('group', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     const p = getParentingConfig(node);
     expect(p.acceptsChildren).toBe(true);
     expect(p.unwrappable).toBe(true);
@@ -82,25 +82,25 @@ describe('group parenting config', () => {
 
 describe('isAutoFittingContainer', () => {
   it('is true for a group (node-type flag)', () => {
-    expect(isAutoFittingContainer(createNode('group'))).toBe(true);
+    expect(isAutoFittingContainer(createNode('group', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }))).toBe(true);
   });
 
   it('is true for a componentSet-flagged frame (component flag)', () => {
-    const set = createNode('frame');
+    const set = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     set.components.componentSet = { defaultVariantId: 'v1' };
     set.components.component = { isComponent: true };
     expect(isAutoFittingContainer(set)).toBe(true);
   });
 
   it('is false for a plain frame / section', () => {
-    expect(isAutoFittingContainer(createNode('frame'))).toBe(false);
-    expect(isAutoFittingContainer(createNode('section'))).toBe(false);
+    expect(isAutoFittingContainer(createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }))).toBe(false);
+    expect(isAutoFittingContainer(createNode('section', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }))).toBe(false);
   });
 });
 
 describe('cloneNode("group")', () => {
   it('produces an independent clone (component-driven, no shared refs)', () => {
-    const node = createNode('group');
+    const node = createNode('group', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     const clone = cloneNode(node);
 
     expect(clone.type).toBe('group');

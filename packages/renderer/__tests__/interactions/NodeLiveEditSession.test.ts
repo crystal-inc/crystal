@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createNode } from '@repo/engine/nodes';
+
 import { LocalScene } from '@repo/engine/scene';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
 import type { GesturePresence, KeyedPresence, PresenceProvider } from '../../src/core/PresenceProvider';
 import { NodeLiveEditSession } from '../../src/interactions/NodeLiveEditSession';
 import type { CanvasStateProvider } from '../../src/types';
@@ -33,7 +36,7 @@ class FakePresence implements PresenceProvider {
 
 function setup(commit?: CanvasStateProvider['commit']) {
   const graph = createStandaloneSceneGraph();
-  graph.addNode({ ...createNode('rect'), id: 'rect' });
+  graph.addNode({ ...createTestNode('rect'), id: 'rect' });
   const localScene = new LocalScene(graph);
   const presence = new FakePresence();
   const state = {

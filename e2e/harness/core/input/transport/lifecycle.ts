@@ -1,9 +1,12 @@
-import type { InputSequence } from "../sequence.ts";
+import type { InputProgram } from "../program.ts";
+import type { AutomationProfile } from "../../runtime/automationProfile.ts";
+import { requireNativePointerCommand } from "../../../../services/nativeRuntime/pointerCommands.ts";
+import { currentWebTopLevelContext } from "./webContext.ts";
 
-export interface InputSequenceTransport {
-  readonly key: "web-bidi" | "macos-w3c";
+export interface InputProgramTransport {
+  readonly key: "web-bidi" | "macos-native-pointer" | "macos-w3c";
   perform(
-    sequence: InputSequence,
+    program: InputProgram,
     attempt?: InputReleaseFailureAttempt,
   ): Promise<void>;
 }
@@ -20,11 +23,16 @@ interface AttemptFailureState {
 
 export interface InputReleaseFailureAttempt {
   consume(thrown: unknown): InputReleaseFailureEvidence | undefined;
+  consumeNativeDispatchLog(): readonly string[] | undefined;
 }
 
 const ATTEMPT_FAILURES = new WeakMap<
   InputReleaseFailureAttempt,
   AttemptFailureState
+>();
+const ATTEMPT_NATIVE_DISPATCH_LOGS = new WeakMap<
+  InputReleaseFailureAttempt,
+  readonly string[]
 >();
 
 function releaseFailureEvidence(
@@ -58,8 +66,20 @@ export function createInputReleaseFailureAttempt(): InputReleaseFailureAttempt {
       ATTEMPT_FAILURES.delete(attempt);
       return state.evidence;
     },
+    consumeNativeDispatchLog(): readonly string[] | undefined {
+      const diagnostics = ATTEMPT_NATIVE_DISPATCH_LOGS.get(attempt);
+      ATTEMPT_NATIVE_DISPATCH_LOGS.delete(attempt);
+      return diagnostics;
+    },
   });
   return attempt;
+}
+
+export function recordNativeDispatchLog(
+  attempt: InputReleaseFailureAttempt,
+  diagnostics: readonly string[],
+): void {
+  ATTEMPT_NATIVE_DISPATCH_LOGS.set(attempt, [...diagnostics]);
 }
 
 function recordReleaseFailure(
@@ -70,6 +90,19 @@ function recordReleaseFailure(
   if (attempt !== undefined) {
     ATTEMPT_FAILURES.set(attempt, { thrown, evidence });
   }
+}
+
+/** Forward cleanup evidence from an inner transport without running cleanup again. */
+export function forwardInputReleaseFailureEvidence(
+  attempt: InputReleaseFailureAttempt,
+  thrown: unknown,
+  evidence: InputReleaseFailureEvidence,
+): void {
+  recordReleaseFailure(
+    attempt,
+    thrown,
+    releaseFailureEvidence(evidence.performFailure, evidence.releaseFailure),
+  );
 }
 
 function hasReferenceIdentity(value: unknown): boolean {
@@ -117,4 +150,70 @@ export async function performAndReleaseInputActions(
   }
 
   if (performFailed) throw performFailure;
+}
+
+async function releaseWebInputActions(
+  driver: WebdriverIO.Browser,
+): Promise<void> {
+  if (
+    typeof driver.browsingContextGetTree !== "function" ||
+    typeof driver.inputReleaseActions !== "function"
+  ) {
+    throw new Error("Web input driver cannot release BiDi actions");
+  }
+  const context = await currentWebTopLevelContext(driver);
+  await driver.inputReleaseActions({ context });
+}
+
+async function releaseW3cInputActions(
+  driver: WebdriverIO.Browser,
+): Promise<void> {
+  if (typeof driver.releaseActions !== "function") {
+    throw new Error("Input driver cannot release W3C actions");
+  }
+  await driver.releaseActions();
+}
+
+async function releaseNativePointer(
+  driver: WebdriverIO.Browser,
+): Promise<void> {
+  requireNativePointerCommand(driver, "glazeReleaseNativePointer");
+  await driver.glazeReleaseNativePointer();
+}
+
+async function releaseMac2InputActions(
+  driver: WebdriverIO.Browser,
+  attempt?: InputReleaseFailureAttempt,
+): Promise<void> {
+  await performAndReleaseInputActions(
+    async () => {
+      await releaseW3cInputActions(driver);
+    },
+    async () => {
+      await releaseNativePointer(driver);
+    },
+    attempt,
+  );
+}
+
+const RELEASE_ALL_BY_PROFILE: Record<
+  AutomationProfile["id"],
+  (
+    driver: WebdriverIO.Browser,
+    attempt?: InputReleaseFailureAttempt,
+  ) => Promise<void>
+> = {
+  "web-chromium": releaseWebInputActions,
+  "macos-embedded": releaseNativePointer,
+  "macos-mac2": releaseMac2InputActions,
+  "ios-appium": releaseW3cInputActions,
+  "android-appium": releaseW3cInputActions,
+};
+
+export async function releaseAllInputActions(
+  automationProfile: Readonly<AutomationProfile>,
+  driver: WebdriverIO.Browser,
+  attempt?: InputReleaseFailureAttempt,
+): Promise<void> {
+  await RELEASE_ALL_BY_PROFILE[automationProfile.id](driver, attempt);
 }

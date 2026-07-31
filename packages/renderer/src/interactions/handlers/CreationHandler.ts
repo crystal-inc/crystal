@@ -1,4 +1,6 @@
 import {
+  canonicalLinearSegment,
+  getNodeVisualBounds,
   screenToWorld,
   getParentWorldOffset,
   type Point,
@@ -7,28 +9,51 @@ import { findFrameAtPoint, type OwnedLocalScene } from '@repo/engine/scene';
 import {
   canAcceptChildInGraph,
   createNode as engineCreateNode,
-  getCreationConfigByType,
-  getEditingConfigByType,
+  getCreationDefinitionByType,
+  isTextEditable,
   type BaseNode,
+  type CreateNodeInit,
   type NodeType,
+  type TextCreationProperties,
 } from '@repo/engine/nodes';
 import {
   maybeAbsorbAfterPlace,
   maybeCleanupNode,
 } from '@repo/engine/operations';
-import type { InteractionMode } from '../../types';
+import type { InteractionMode, TextEditingEntrySelection } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import { NodeLiveEditSession } from '../NodeLiveEditSession';
 import { MIN_SIZE } from '../../config';
 import { isKey } from '../../shortcuts/matching';
 import { DragTracker } from '../helpers/DragTracker';
+import { calculateViewportBoxClickSize } from '../helpers/viewportBoxSize';
+import { createAutoBothTextSeed } from '../helpers/createAutoBothTextSeed';
 import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
+import { hitTestGrab } from '../helpers/hitTestGrab';
+import {
+  captureCreationPropertySession,
+  type CreationPropertySession,
+} from '../helpers/creationPropertySession';
 
-type CreationMode = 'drag' | 'point-to-point' | 'click';
+type StandardDirectCreationInteraction = Exclude<
+  NonNullable<ReturnType<typeof getCreationDefinitionByType>['interaction']>,
+  { kind: 'asset-placement' }
+>;
 
 interface ElementConfig {
   type: NodeType;
-  mode: CreationMode;
+  interaction: StandardDirectCreationInteraction;
+}
+
+interface DiscreteCreateOptions {
+  interactionId?: string | null;
+  preserveFractionalPosition?: boolean;
+  creationProperties?: TextCreationProperties;
+}
+
+interface ExistingTextEntry {
+  readonly nodeId: string;
+  readonly selection: TextEditingEntrySelection;
 }
 
 function getElementConfig(
@@ -37,7 +62,9 @@ function getElementConfig(
 ): ElementConfig | null {
   const type = resolveNodeType(tool, subTool);
   if (!type) return null;
-  return { type, mode: getCreationConfigByType(type).mode };
+  const interaction = getCreationDefinitionByType(type).interaction;
+  if (!interaction || interaction.kind === 'asset-placement') return null;
+  return { type, interaction };
 }
 
 function resolveNodeType(tool: string, subTool?: string): NodeType | null {
@@ -85,12 +112,12 @@ function resolveNodeType(tool: string, subTool?: string): NodeType | null {
  *   REAL final node (the node did NOT exist during the draw), then the ghost is
  *   removed. Timing-independent — there is exactly one write, so a >500ms pause
  *   mid-draw can never split the create from the resize.
- * - Escape / pointercancel / a bare click (threshold never crossed) cancel the
- *   gesture and drop the ghost — a plain click never stages a ghost, so nothing
- *   is left behind.
+ * - Escape / pointercancel cancel the gesture and drop the ghost. A bare
+ *   shape/container click never stages a ghost; pointer-up commits its dynamic,
+ *   centered box directly.
  *
- * `click` mode and the text-tool click-to-create fallback are discrete creates
- * (a default-sized node committed in one atomic) — not live-preview drags.
+ * Viewport-box, linear-segment, and text click fallbacks are discrete creates
+ * committed in one atomic — not live-preview drags.
  */
 export class CreationHandler extends BaseInputHandler {
   readonly name = 'creation';
@@ -108,7 +135,19 @@ export class CreationHandler extends BaseInputHandler {
   private parentOffset = { x: 0, y: 0 };
   private unsubEscape?: () => void;
   private interactionId: string | null = null;
+  /** Monotonic token used to suppress stale post-commit selection/tool UX. */
+  private interactionGeneration = 0;
   private pointerMoveCount = 0;
+  private creationPropertySession: CreationPropertySession | null = null;
+  private existingTextEntry: ExistingTextEntry | null = null;
+  private readonly createNodeFromDefinition: typeof engineCreateNode;
+
+  constructor(
+    createNodeFromDefinition: typeof engineCreateNode = engineCreateNode,
+  ) {
+    super();
+    this.createNodeFromDefinition = createNodeFromDefinition;
+  }
 
   isActiveInMode(mode: InteractionMode): boolean {
     return mode === 'draw' || mode === 'select';
@@ -133,10 +172,20 @@ export class CreationHandler extends BaseInputHandler {
       return;
     }
     const config = this.config;
+    const worldPoint = this.toWorld(event, canvas);
+    this.existingTextEntry =
+      config.interaction.kind === 'text-box'
+        ? this.resolveExistingTextEntry(worldPoint, event)
+        : null;
+    this.creationPropertySession = captureCreationPropertySession(
+      config.type,
+      this.context.state.getCreationProperties,
+      this.createNodeFromDefinition,
+    );
+    this.interactionGeneration += 1;
     this.interactionId = devTraceId('create');
     this.pointerMoveCount = 0;
 
-    const worldPoint = this.toWorld(event, canvas);
     this.startX = worldPoint.x;
     this.startY = worldPoint.y;
     devTrace('creation.pointer-down', () => ({
@@ -145,17 +194,12 @@ export class CreationHandler extends BaseInputHandler {
       activeTool,
       activeSubTool,
       type: config.type,
-      mode: config.mode,
+      interaction: config.interaction.kind,
       client: { x: event.clientX, y: event.clientY },
       world: worldPoint,
       graph: devTraceObjectId(this.context.state.getGraph() as object, 'graph'),
       activePageId: this.context.state.getActivePageId?.() ?? null,
     }));
-
-    if (config.mode === 'click') {
-      // Discrete create at a default size — no live preview.
-      return this.clickModeCreate(worldPoint);
-    }
 
     // Defer the ghost until the pointer actually crosses the drag threshold.
     // A plain click never stages a ghost, so nothing is left behind.
@@ -227,6 +271,9 @@ export class CreationHandler extends BaseInputHandler {
     const overlay = this.overlay;
     const ghostId = this.ghostId;
     const parentId = this.parentFrameId;
+    const session = this.creationPropertySession;
+    const creationProperties =
+      session?.type === 'text' ? session.properties : undefined;
 
     // pointercancel — abandon the gesture, drop the ghost, no commit.
     if (event.type === 'pointercancel') {
@@ -239,27 +286,58 @@ export class CreationHandler extends BaseInputHandler {
       return;
     }
 
-    // Threshold never crossed → plain click. Non-text tools create nothing.
-    // The text tool click-creates an auto-width text node at the click point.
+    // Threshold never crossed → plain click. Each interaction uses its configured
+    // discrete placement policy without staging a ghost.
     if (ghostId === null || gesture === null) {
       devTrace('creation.pointer-up-without-ghost', () => ({
         interactionId: this.interactionId,
         type: config.type,
-        textEditable: getEditingConfigByType(config.type).textEditable,
+        interaction: config.interaction.kind,
       }));
-      if (getEditingConfigByType(config.type).textEditable) {
-        await this.clickCreateText();
+      switch (config.interaction.kind) {
+        case 'text-box': {
+          const existingTextEntry = this.existingTextEntry;
+          if (existingTextEntry) {
+            this.reset();
+            const state = this.context.state;
+            state.select([existingTextEntry.nodeId]);
+            state.setActiveTool('move');
+            this.context.textEditing?.enterEditing(
+              existingTextEntry.nodeId,
+              undefined,
+              existingTextEntry.selection,
+            );
+            return;
+          }
+          await this.clickCreateText();
+          return;
+        }
+        case 'viewport-box':
+          await this.clickCreateViewportBox(
+            { x: this.startX, y: this.startY },
+            config.interaction,
+          );
+          return;
+        case 'linear-segment':
+          await this.clickCreateLinearSegment(
+            { x: this.startX, y: this.startY },
+            config.interaction,
+          );
+          return;
+        default: {
+          const exhaustiveCheck: never = config.interaction;
+          return exhaustiveCheck;
+        }
       }
-      this.reset();
-      return;
     }
 
     // Drag create — snapshot the ghost's final state, then land the REAL node in
     // a single atomic commit. The ghost's transform is already LOCAL.
     const ghost = overlay?.getEffectiveNode(ghostId);
-    const textEditable = getEditingConfigByType(config.type).textEditable;
+    const textEditable = config.interaction.kind === 'text-box';
     const label = `Create ${config.type}`;
     const interactionId = this.interactionId;
+    const interactionGeneration = this.interactionGeneration;
     devTrace('creation.ghost-snapshot', () => ({
       interactionId,
       ghostId,
@@ -281,7 +359,7 @@ export class CreationHandler extends BaseInputHandler {
       return;
     }
 
-    const realNode = this.buildFinalNode(ghost, textEditable);
+    const realNode = this.buildFinalNode(ghost, config.interaction);
     const state = this.context.state;
     devTrace('creation.commit-requested', () => ({
       interactionId,
@@ -331,10 +409,21 @@ export class CreationHandler extends BaseInputHandler {
       exists: state.getGraph().getNode(realNode.id) !== undefined,
       node: state.getGraph().getNode(realNode.id),
     }));
+    if (interactionGeneration !== this.interactionGeneration) {
+      devTrace('creation.post-commit-ux-skipped-stale', () => ({
+        interactionId,
+        interactionGeneration,
+        currentInteractionGeneration: this.interactionGeneration,
+        nodeId: realNode.id,
+      }));
+      return;
+    }
     // Session-state (not graph writes) — after the commit resolves.
     state.select([realNode.id]);
     state.setActiveTool('move');
-    if (textEditable) this.context.textEditing?.enterEditing(realNode.id);
+    if (textEditable) {
+      this.context.textEditing?.enterEditing(realNode.id, creationProperties);
+    }
   }
 
   /** Stage the LocalScene ghost + arm the gesture on the first threshold-cross. */
@@ -398,52 +487,57 @@ export class CreationHandler extends BaseInputHandler {
     const gesture = this.gesture;
     if (!config || ghostId === null || !gesture) return;
 
-    if (config.mode === 'drag') {
-      const x = Math.min(this.startX, worldPoint.x);
-      const y = Math.min(this.startY, worldPoint.y);
-      // Clamp to MIN_SIZE — guarantees a visible shape even on pure
-      // horizontal/vertical drags where one dimension would otherwise be 0.
-      const width = Math.max(MIN_SIZE, Math.abs(worldPoint.x - this.startX));
-      const height = Math.max(MIN_SIZE, Math.abs(worldPoint.y - this.startY));
+    switch (config.interaction.kind) {
+      case 'viewport-box':
+      case 'text-box': {
+        const x = Math.min(this.startX, worldPoint.x);
+        const y = Math.min(this.startY, worldPoint.y);
+        // Clamp to MIN_SIZE — guarantees a visible shape even on pure
+        // horizontal/vertical drags where one dimension would otherwise be 0.
+        const width = Math.max(MIN_SIZE, Math.abs(worldPoint.x - this.startX));
+        const height = Math.max(MIN_SIZE, Math.abs(worldPoint.y - this.startY));
 
-      gesture.preview({
-        kind: 'node',
-        id: ghostId,
-        patch: {
-          transform: {
-            x: x - this.parentOffset.x,
-            y: y - this.parentOffset.y,
-            width,
-            height,
-            rotation: 0,
+        gesture.preview({
+          kind: 'node',
+          id: ghostId,
+          patch: {
+            transform: {
+              x: x - this.parentOffset.x,
+              y: y - this.parentOffset.y,
+              width,
+              height,
+              rotation: 0,
+            },
           },
-        },
-      });
-    } else if (config.mode === 'point-to-point') {
-      const dx = worldPoint.x - this.startX;
-      const dy = worldPoint.y - this.startY;
-      const minX = Math.min(0, dx);
-      const minY = Math.min(0, dy);
+        });
+        return;
+      }
+      case 'linear-segment': {
+        const geometry = canonicalLinearSegment(
+          { x: this.startX, y: this.startY },
+          worldPoint,
+        );
 
-      gesture.preview({
-        kind: 'node',
-        id: ghostId,
-        patch: {
-          transform: {
-            x: this.startX + minX - this.parentOffset.x,
-            y: this.startY + minY - this.parentOffset.y,
-            width: Math.abs(dx),
-            height: Math.abs(dy),
-            rotation: 0,
+        gesture.preview({
+          kind: 'node',
+          id: ghostId,
+          patch: {
+            transform: {
+              ...geometry.transform,
+              x: geometry.transform.x - this.parentOffset.x,
+              y: geometry.transform.y - this.parentOffset.y,
+            },
+            points: {
+              points: geometry.points,
+            },
           },
-          points: {
-            points: [
-              [-minX, -minY],
-              [dx - minX, dy - minY],
-            ],
-          },
-        },
-      });
+        });
+        return;
+      }
+      default: {
+        const exhaustiveCheck: never = config.interaction;
+        return exhaustiveCheck;
+      }
     }
   }
 
@@ -452,40 +546,88 @@ export class CreationHandler extends BaseInputHandler {
    * converts it to LOCAL; the first `previewGeometry` overrides its geometry.
    */
   private buildCreationNode(): BaseNode {
-    const { type, mode } = this.config!;
-    if (mode === 'point-to-point') {
-      return engineCreateNode(type, {
-        transform: { x: this.startX, y: this.startY, width: 0, height: 0 },
-        points: {
-          points: [
-            [0, 0],
-            [0, 0],
-          ],
-        },
-      });
+    const { interaction } = this.config!;
+    switch (interaction.kind) {
+      case 'linear-segment':
+        return this.createNode({
+          transform: {
+            x: this.startX,
+            y: this.startY,
+            width: 0,
+            height: 0,
+            rotation: 0,
+          },
+          points: {
+            points: [
+              [0, 0],
+              [0, 0],
+            ],
+          },
+        });
+      case 'text-box':
+        // Text components are populated by the engine definition from the
+        // interaction-scoped property snapshot.
+        this.requireTextCreationProperties();
+        return this.createNode({
+          transform: {
+            x: this.startX,
+            y: this.startY,
+            width: 0,
+            height: 0,
+            rotation: 0,
+          },
+        });
+      case 'viewport-box':
+        return this.createNode({
+          transform: {
+            x: this.startX,
+            y: this.startY,
+            width: 0,
+            height: 0,
+            rotation: 0,
+          },
+        });
+      default: {
+        const exhaustiveCheck: never = interaction;
+        return exhaustiveCheck;
+      }
     }
-    if (getEditingConfigByType(type).textEditable) {
-      // Text-component defaults (preset-backed PM doc, autoResize, …) are
-      // populated by engineCreateNode via getNodeDefaults('text').
-      return engineCreateNode('text', {
-        transform: { x: this.startX, y: this.startY, width: 0, height: 0 },
-      });
+  }
+
+  private createNode(init: CreateNodeInit): BaseNode {
+    const session = this.creationPropertySession;
+    if (!session) {
+      throw new Error('Node creation requires a captured property session');
     }
-    return engineCreateNode(type, {
-      transform: { x: this.startX, y: this.startY, width: 0, height: 0 },
-    });
+    return session.createNode(init);
   }
 
   /**
    * Snapshot the ghost into the real final node (reusing the ghost id so the
    * handoff carries no id churn). Drag-created text locks its box size.
    */
-  private buildFinalNode(ghost: BaseNode, textEditable: boolean): BaseNode {
+  private buildFinalNode(
+    ghost: BaseNode,
+    interaction: StandardDirectCreationInteraction,
+  ): BaseNode {
     const node: BaseNode = { ...ghost, components: { ...ghost.components } };
-    if (textEditable && node.components.text) {
-      node.components.text = { ...node.components.text, autoResize: 'fixed' };
+    switch (interaction.kind) {
+      case 'text-box':
+        if (node.components.text) {
+          node.components.text = {
+            ...node.components.text,
+            autoResize: interaction.drag.autoResize,
+          };
+        }
+        return node;
+      case 'viewport-box':
+      case 'linear-segment':
+        return node;
+      default: {
+        const exhaustiveCheck: never = interaction;
+        return exhaustiveCheck;
+      }
     }
-    return node;
   }
 
   /**
@@ -521,47 +663,113 @@ export class CreationHandler extends BaseInputHandler {
     };
   }
 
-  /** Discrete `click`-mode create: a default-sized node committed in one atomic. */
-  private async clickModeCreate(worldPoint: Point): Promise<void> {
+  /**
+   * Shape/container click creation uses a screen-relative size converted to
+   * world units, clamped for usability, and centered on the pointer.
+   */
+  private async clickCreateViewportBox(
+    worldPoint: Point,
+    interaction: Extract<
+      StandardDirectCreationInteraction,
+      { kind: 'viewport-box' }
+    >,
+  ): Promise<void> {
     const interactionId = this.interactionId;
-    const type = this.config!.type;
-    const size = getCreationConfigByType(type).clickCreateSize;
-    const node = engineCreateNode(type, {
+    const view = this.context.canvas.ownerDocument.defaultView;
+    if (!view) {
+      throw new Error('Shape click creation requires an application window');
+    }
+    const viewport = this.context.state.getViewport();
+    const shortestApplicationSide = Math.min(view.innerWidth, view.innerHeight);
+    const { width, height } = calculateViewportBoxClickSize(
+      shortestApplicationSide,
+      viewport.scale,
+      interaction.click.maxSize,
+    );
+    const worldX = worldPoint.x - width / 2;
+    const worldY = worldPoint.y - height / 2;
+    const node = this.createNode({
       transform: {
-        x: worldPoint.x,
-        y: worldPoint.y,
-        width: size.width,
-        height: size.height,
+        x: worldX,
+        y: worldY,
+        width,
+        height,
+        rotation: 0,
+      },
+    });
+    // The general node factory pixel-snaps transforms. Restore only this
+    // discrete click's pointer-derived position; SceneGraph's matching add
+    // option persists x/y losslessly while size remains whole-world-pixel.
+    node.components.transform = {
+      ...node.components.transform,
+      x: worldX,
+      y: worldY,
+    };
+    const parentId = this.resolveParent(node);
+    const localNode = this.toLocalNode(node, parentId);
+    this.reset();
+    await this.discreteCreate(localNode, parentId, false, {
+      interactionId,
+      preserveFractionalPosition: true,
+    });
+  }
+
+  /** Linear-tool click placement: a fixed horizontal segment at the pointer. */
+  private async clickCreateLinearSegment(
+    worldPoint: Point,
+    interaction: Extract<
+      StandardDirectCreationInteraction,
+      { kind: 'linear-segment' }
+    >,
+  ): Promise<void> {
+    const interactionId = this.interactionId;
+    const { width, height } = interaction.click.size;
+    const geometry = canonicalLinearSegment(
+      { x: worldPoint.x - width / 2, y: worldPoint.y },
+      { x: worldPoint.x + width / 2, y: worldPoint.y },
+      height,
+    );
+    const node = this.createNode({
+      transform: geometry.transform,
+      points: {
+        points: geometry.points,
       },
     });
     const parentId = this.resolveParent(node);
     const localNode = this.toLocalNode(node, parentId);
-    const textEditable = getEditingConfigByType(type).textEditable;
     this.reset();
-    await this.discreteCreate(localNode, parentId, textEditable, interactionId);
+    await this.discreteCreate(localNode, parentId, false, {
+      interactionId,
+    });
   }
 
-  /** Text-tool click-to-create: an auto-width text node at the click point. */
+  /** Text-tool click-to-create: an auto-both text node at the click point. */
   private async clickCreateText(): Promise<void> {
-    const type = this.config!.type;
-    const size = getCreationConfigByType(type).clickCreateSize;
-    const node = engineCreateNode('text', {
-      transform: {
-        x: this.startX,
-        y: this.startY,
-        width: size.width,
-        height: size.height,
-      },
+    const config = this.config;
+    if (!config || config.interaction.kind !== 'text-box') {
+      throw new Error('Text click creation requires text-box interaction');
+    }
+    const creationProperties = this.requireTextCreationProperties();
+    const node = createAutoBothTextSeed({
+      x: this.startX,
+      y: this.startY,
+      creationProperties,
+      createNodeFromDefinition: this.createNodeFromDefinition,
     });
     if (node.components.text) {
       node.components.text = {
         ...node.components.text,
-        autoResize: 'auto-both',
+        autoResize: config.interaction.click.autoResize,
       };
     }
     const parentId = this.resolveParent(node);
     const localNode = this.toLocalNode(node, parentId);
-    await this.discreteCreate(localNode, parentId, true);
+    const interactionId = this.interactionId;
+    this.reset();
+    await this.discreteCreate(localNode, parentId, true, {
+      interactionId,
+      creationProperties,
+    });
   }
 
   /**
@@ -572,8 +780,10 @@ export class CreationHandler extends BaseInputHandler {
     localNode: BaseNode,
     parentId: string | null,
     textEditable: boolean,
-    interactionId = this.interactionId,
+    options: DiscreteCreateOptions = {},
   ): Promise<void> {
+    const interactionId = options.interactionId ?? this.interactionId;
+    const interactionGeneration = this.interactionGeneration;
     const state = this.context.state;
     const label = `Create ${localNode.type}`;
     devTrace('creation.discrete-commit-requested', () => ({
@@ -591,9 +801,11 @@ export class CreationHandler extends BaseInputHandler {
         nodeId: localNode.id,
         graph: devTraceObjectId(graph as object, 'graph'),
       }));
-      graph.addNode(localNode, parentId ?? undefined);
+      graph.addNode(localNode, parentId ?? undefined, undefined, {
+        preserveFractionalPosition: options.preserveFractionalPosition,
+      });
       // Defensive cleanup for a degenerate (zero width/height) create; text is
-      // legitimately auto-width so it's exempt.
+      // legitimately content-driven so it's exempt.
       if (!textEditable && maybeCleanupNode(graph, localNode.id)) {
         devTrace('creation.discrete-cleaned-up', () => ({
           interactionId,
@@ -611,9 +823,23 @@ export class CreationHandler extends BaseInputHandler {
       node: committedNode,
     }));
     if (!committedNode) return; // cleaned up
+    if (interactionGeneration !== this.interactionGeneration) {
+      devTrace('creation.discrete-post-commit-ux-skipped-stale', () => ({
+        interactionId,
+        interactionGeneration,
+        currentInteractionGeneration: this.interactionGeneration,
+        nodeId: localNode.id,
+      }));
+      return;
+    }
     state.select([localNode.id]);
     state.setActiveTool('move');
-    if (textEditable) this.context.textEditing?.enterEditing(localNode.id);
+    if (textEditable) {
+      this.context.textEditing?.enterEditing(
+        localNode.id,
+        options.creationProperties,
+      );
+    }
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
@@ -642,6 +868,52 @@ export class CreationHandler extends BaseInputHandler {
     );
   }
 
+  private resolveExistingTextEntry(
+    worldPoint: Point,
+    event: PointerEvent,
+  ): ExistingTextEntry | null {
+    const state = this.context.state;
+    const graph = state.getGraph();
+    const hitNodeId = hitTestGrab(
+      graph,
+      worldPoint,
+      state.getViewport(),
+      this.context.spatialIndex,
+      state.getSelection().selectedIds,
+    );
+    if (!hitNodeId || !isTextEditable(graph.getNode(hitNodeId))) return null;
+
+    // Creation-tool entry is intentional only over the node's real bounds.
+    // The shared grab resolver also has a small accessibility padding halo;
+    // that halo must not turn an empty-canvas creation click into editing.
+    const bounds = getNodeVisualBounds(graph, hitNodeId);
+    if (
+      worldPoint.x < bounds.x ||
+      worldPoint.x > bounds.x + bounds.width ||
+      worldPoint.y < bounds.y ||
+      worldPoint.y > bounds.y + bounds.height
+    ) {
+      return null;
+    }
+
+    return {
+      nodeId: hitNodeId,
+      selection: {
+        kind: 'screen-point',
+        x: event.clientX,
+        y: event.clientY,
+      },
+    };
+  }
+
+  private requireTextCreationProperties(): TextCreationProperties {
+    const session = this.creationPropertySession;
+    if (!session || session.type !== 'text') {
+      throw new Error('Text creation requires sampled creation properties');
+    }
+    return session.properties;
+  }
+
   private reset(): void {
     if (this.interactionId !== null) {
       devTrace('creation.reset', () => ({
@@ -664,6 +936,8 @@ export class CreationHandler extends BaseInputHandler {
     this.parentOffset = { x: 0, y: 0 };
     this.interactionId = null;
     this.pointerMoveCount = 0;
+    this.creationPropertySession = null;
+    this.existingTextEntry = null;
   }
 
   destroy(): void {

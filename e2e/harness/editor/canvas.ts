@@ -1,9 +1,19 @@
 import { browser } from "@wdio/globals";
 
 import type { ExecutionContext } from "../../config/executionProfile.ts";
-import { findUniqueByAccessibleName } from "../core/accessibility/element.ts";
+import {
+  elementBounds,
+  findAllElements,
+  findUniqueByAccessibleName,
+  readAccessibleName,
+  waitForUniqueByAccessibleName,
+} from "../core/accessibility/element.ts";
+import { readSerializedValue } from "../core/accessibility/serializedValue.ts";
+import type { Rect } from "../core/input/input.ts";
 import type { PointerInput } from "../core/input/input.ts";
 import type { E2ETarget } from "../core/runtime/target.ts";
+import type { AutomationProfile } from "../core/runtime/automationProfile.ts";
+import { accessibilityAdapterKey } from "../core/runtime/adapters.ts";
 import {
   createPointerTarget,
   type PointerTargetActions,
@@ -12,25 +22,142 @@ import { createCanvasViewport, type CanvasViewport } from "./viewport.ts";
 import { matchCanvasVisual } from "./visual/matchCanvasVisual.ts";
 
 const CANVAS_NAME = "Canvas";
+const CANVAS_VISIBLE_RECT_NAME = "E2E canvas visible rect";
 
-export async function resolveCanvasRoot(
+export function parseCanvasVisibleRect(serialized: string): Rect {
+  const parsed: unknown = JSON.parse(serialized);
+  if (parsed === null || typeof parsed !== "object") {
+    throw new Error("E2E canvas visible rect must be an object");
+  }
+  const candidate = parsed as Readonly<Record<string, unknown>>;
+  const { x, y, width, height } = candidate;
+  if (
+    typeof x !== "number" ||
+    typeof y !== "number" ||
+    typeof width !== "number" ||
+    typeof height !== "number" ||
+    !Number.isFinite(x) ||
+    !Number.isFinite(y) ||
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    x < 0 ||
+    y < 0 ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    throw new Error("E2E canvas visible rect must be a positive finite rectangle");
+  }
+  return Object.freeze({ x, y, width, height });
+}
+
+async function resolveCanvasVisibleBounds(
   target: Readonly<E2ETarget>,
-): Promise<WebdriverIO.Element> {
-  return findUniqueByAccessibleName(target, CANVAS_NAME, browser);
+  automationProfile: Readonly<AutomationProfile>,
+): Promise<Rect> {
+  const surface = await elementBounds(
+    await resolveCanvasRoot(target, automationProfile),
+  );
+  const reported = await readSerializedValue(
+    await waitForUniqueByAccessibleName(
+      target,
+      automationProfile,
+      CANVAS_VISIBLE_RECT_NAME,
+    ),
+    parseCanvasVisibleRect,
+  );
+  return Object.freeze({
+    x: surface.x + reported.x,
+    y: surface.y + reported.y,
+    width: reported.width,
+    height: reported.height,
+  });
 }
 
 /**
- * Resolve the single element with accessible `name` INSIDE the canvas root. The
- * one canvas-scoped lookup shared by scene nodes (`node.ts`) and on-canvas
- * contextual controls (`handles.ts`) so both use the exact same accessible-name
- * resolver, scoped identically.
+ * One immediate Canvas lookup for callers that already own an observable wait.
+ */
+export async function findCanvasRoot(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): Promise<WebdriverIO.Element> {
+  return findUniqueByAccessibleName(
+    target,
+    automationProfile,
+    CANVAS_NAME,
+    browser,
+  );
+}
+
+/**
+ * Resolve the Canvas as a stable action prerequisite, tolerating a transient
+ * empty accessibility snapshot after an editor transition.
+ */
+export async function resolveCanvasRoot(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): Promise<WebdriverIO.Element> {
+  return waitForUniqueByAccessibleName(
+    target,
+    automationProfile,
+    CANVAS_NAME,
+  );
+}
+
+/**
+ * Resolve the single contextual control with accessible `name` inside the
+ * canvas root.
  */
 export async function resolveCanvasNamed(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   name: string,
 ): Promise<WebdriverIO.Element> {
-  const root = await resolveCanvasRoot(target);
-  return findUniqueByAccessibleName(target, name, root);
+  const root = await resolveCanvasRoot(target, automationProfile);
+  return findUniqueByAccessibleName(target, automationProfile, name, root);
+}
+
+export async function resolveCanvasNode(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  name: string,
+): Promise<WebdriverIO.Element> {
+  const adapter = accessibilityAdapterKey(target, automationProfile);
+  if (adapter !== "web-aria") {
+    return findUniqueByAccessibleName(
+      target,
+      automationProfile,
+      name,
+      await resolveCanvasRoot(target, automationProfile),
+    );
+  }
+
+  // WebKit can return a fresh element reference for the same ARIA root and then
+  // inconsistently resolve its descendant query as empty. One document-scoped
+  // CSS query expresses the same Canvas → scene-tree relationship atomically.
+  const treeItems = await findAllElements<WebdriverIO.Element>(
+    browser,
+    '[role="main"][aria-label="Canvas"] [role="treeitem"]',
+  );
+  const names = await Promise.all(
+    treeItems.map((element) =>
+      readAccessibleName(target, automationProfile, element),
+    ),
+  );
+  const matches = treeItems.filter((_, index) => names[index] === name);
+
+  if (matches.length !== 1) {
+    throw new Error(
+      `Expected one accessible name ${JSON.stringify(name)}, found ${matches.length}`,
+    );
+  }
+
+  const match = matches[0];
+  if (match === undefined) {
+    throw new Error(
+      `Accessible-name query lost its sole match for ${JSON.stringify(name)}`,
+    );
+  }
+  return match;
 }
 
 export interface CanvasHarness extends CanvasViewport, PointerTargetActions {
@@ -39,18 +166,23 @@ export interface CanvasHarness extends CanvasViewport, PointerTargetActions {
 
 export function createEditorCanvas(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   input: PointerInput,
   execution: ExecutionContext,
 ): CanvasHarness {
-  const viewport = createCanvasViewport(() => resolveCanvasRoot(target));
+  const viewport = createCanvasViewport(
+    () => resolveCanvasRoot(target, automationProfile),
+    () => resolveCanvasVisibleBounds(target, automationProfile),
+  );
   return Object.freeze({
     ...viewport,
     ...createPointerTarget(viewport.bounds, input),
     async matchVisual(tag: string): Promise<void> {
       await matchCanvasVisual(
         target,
+        automationProfile,
         execution,
-        await resolveCanvasRoot(target),
+        await resolveCanvasRoot(target, automationProfile),
         tag,
       );
     },

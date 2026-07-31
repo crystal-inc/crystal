@@ -14,11 +14,11 @@ describe('effectiveBodyParentOffset', () => {
   function setup() {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', {
-      transform: { x: 360, y: 120, width: 320, height: 320 },
+      transform: { x: 360, y: 120, width: 320, height: 320, rotation: 0 },
     });
     frame.id = 'frame';
     const rect = createNode('rect', {
-      transform: { x: 80, y: 80, width: 80, height: 80 },
+      transform: { x: 80, y: 80, width: 80, height: 80, rotation: 0 },
     });
     rect.id = 'rect';
     graph.addNode(frame, null);

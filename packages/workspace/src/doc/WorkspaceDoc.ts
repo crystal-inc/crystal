@@ -198,9 +198,19 @@ export class WorkspaceDoc {
    * by design — no eviction / GC; the hash is computed by the caller.
    */
   private get yImages(): Y.Map<Uint8Array> { return this.requireRoots().images; }
+  /**
+   * Document font registry: resource id → raw font bytes. Same shape and
+   * lifetime rules as the image registry — the caller owns the id, Yjs owns
+   * the persistence. Read by the renderer's font push channel and by candidate
+   * execution, which must carry a document's exact fonts into an isolated
+   * clone rather than depending on ambient system fonts.
+   */
+  private get yFonts(): Y.Map<Uint8Array> { return this.requireRoots().fonts; }
   private get yPluginData(): Y.Map<unknown> { return this.requireRoots().pluginData; }
   private readonly workspaceId: string;
   private readonly workspaceName: string;
+  /** `true` when the shared document pool owns this instance's lifecycle. */
+  private readonly pooled: boolean;
   private persistence?: WorkspacePersistenceProvider;
   private destroyed = false;
   private runtimeInitialized = false;
@@ -221,7 +231,7 @@ export class WorkspaceDoc {
    */
   static open(opts: WorkspaceDocOptions): Promise<WorkspaceDoc> {
     return docPool.acquire(opts.workspaceId, async () => {
-      const doc = new WorkspaceDoc(opts);
+      const doc = new WorkspaceDoc(opts, true);
       try {
         await doc.attachPersistence(workspaceDbName(opts.workspaceId));
         await doc.initializeAfterHydration();
@@ -231,6 +241,27 @@ export class WorkspaceDoc {
         throw error;
       }
     });
+  }
+
+  /**
+   * Create an isolated production workspace with NO persistence and NO pool
+   * membership: two `createEphemeral` calls for the same `workspaceId` yield
+   * two independent documents, and `destroy()` tears the instance down at once
+   * instead of handing it back to the pool's deferred release.
+   *
+   * This is what candidate execution runs its dry run on — an isolated clone
+   * must never contend with the user's real document, nor attach IndexedDB.
+   * The caller owns the lifecycle: `destroy()` must be called explicitly.
+   */
+  static async createEphemeral(opts: WorkspaceDocOptions): Promise<WorkspaceDoc> {
+    const doc = new WorkspaceDoc(opts, false);
+    try {
+      await doc.initializeAfterHydration();
+      return doc;
+    } catch (error) {
+      await doc.teardown(error);
+      throw error;
+    }
   }
 
   /**
@@ -349,8 +380,12 @@ export class WorkspaceDoc {
    *
    * Direct construction yields an unseeded, schema-ungated doc. Async factory
    * initialization must complete before the instance can escape.
+   *
+   * `pooled` records whether this instance is owned by the shared document
+   * pool, which decides how `destroy()` releases it.
    */
-  private constructor(opts: WorkspaceDocOptions) {
+  private constructor(opts: WorkspaceDocOptions, pooled = false) {
+    this.pooled = pooled;
     this.ydoc = new Y.Doc();
     this.workspaceId = opts.workspaceId;
     this.workspaceName = opts.workspaceName ?? 'Untitled';
@@ -539,26 +574,57 @@ export class WorkspaceDoc {
    * Register image bytes under their content hash. The caller computes `hash`
    * (the render-agent facade uses the reference's deterministic hash so the
    * same bytes always map to the same key). Idempotent: re-adding the same
-   * hash overwrites with identical bytes. Written under the WorkspaceDoc
-   * tracked origin so the registry entry rides on the same undo step as the
-   * fill that references it.
+   * hash overwrites with identical bytes.
+   *
+   * The registry root is deliberately OUTSIDE the UndoManager scope: bytes are
+   * content-addressed, so undoing the fill that referenced them leaves a
+   * harmless dedup-forever orphan rather than dropping bytes another node may
+   * still reference. Pinned by `__tests__/import/finalizeSourceImport.test.ts`.
    */
   addImage(hash: string, bytes: Uint8Array): void {
     transact(this.ydoc, this, () => {
-      this.yImages.set(hash, bytes);
+      this.yImages.set(hash, bytes.slice());
     });
   }
 
-  /** Read image bytes by content hash, or `null` if unregistered. */
+  /**
+   * Read a defensive copy of image bytes by content hash, or `null` if
+   * unregistered. Yjs hands back the stored reference, so both the write and
+   * the read copy — otherwise a caller could mutate the document's bytes in
+   * place, behind the CRDT's back.
+   */
   getImage(hash: string): Uint8Array | null {
-    return this.yImages.get(hash) ?? null;
+    return this.yImages.get(hash)?.slice() ?? null;
+  }
+
+  // --- Font registry (resource id → bytes) ---
+
+  /**
+   * Register exact font bytes under the immutable resource id. Same tracked
+   * origin, defensive-copy and out-of-undo-scope rules as `addImage` — a
+   * resource registry is a keyed byte cache, not user-undoable state.
+   */
+  addFont(id: string, bytes: Uint8Array): void {
+    transact(this.ydoc, this, () => {
+      this.yFonts.set(id, bytes.slice());
+    });
+  }
+
+  /** Read a defensive copy of exact font bytes, or `null` when absent. */
+  getFont(id: string): Uint8Array | null {
+    return this.yFonts.get(id)?.slice() ?? null;
   }
 
   // --- Teardown ---
 
   destroy(): Promise<void> {
     if (this.destroyed) return Promise.resolve();
-    return docPool.release(this.workspaceId, () => this.teardown());
+    // Only pooled documents go back through the pool's ref-counted, deferred
+    // release. An ephemeral document has no pool entry — releasing its id
+    // would decrement a ref count that belongs to somebody else's instance.
+    return this.pooled
+      ? docPool.release(this.workspaceId, () => this.teardown())
+      : this.teardown();
   }
 
   private async teardown(primaryError?: unknown): Promise<void> {

@@ -96,7 +96,12 @@ export function LayersTree() {
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
     >
-      <div className="overflow-x-auto scrollbar-themed">
+      <div
+        role="tree"
+        aria-label="Layer tree"
+        aria-multiselectable="true"
+        className="overflow-x-auto scrollbar-themed"
+      >
         <div className="flex flex-col gap-0.5 px-5 w-max min-w-full">
         {flatItems.map(({ id, key, depth }, index) => {
           const node = allNodes.get(id)

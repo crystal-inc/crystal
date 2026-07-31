@@ -29,33 +29,49 @@ export function TextAlignButtons({
   onVerticalAlignChange: (value: VAlign) => void;
 }) {
   return (
-    <div className="flex gap-2 pt-1">
-      <div className="flex gap-0.5">
+    <div className='flex gap-2 pt-1'>
+      <div className='flex gap-0.5'>
         {TEXT_ALIGN.map(({ value, icon }) => (
           <IconButton
             key={value}
             icon={icon}
             size={14}
+            ariaLabel={`Horizontal alignment: ${value}`}
+            ariaPressed={textAlign !== MIXED && textAlign === value}
+            value={
+              textAlign !== MIXED && textAlign === value
+                ? 'selected'
+                : 'not-selected'
+            }
             onClick={() => onTextAlignChange(value)}
             active={textAlign !== MIXED && textAlign === value}
             className={`!w-7 !h-7 !rounded ${
-              textAlign !== MIXED && textAlign === value ? '' : '!text-foreground-muted hover:!text-foreground'
+              textAlign !== MIXED && textAlign === value
+                ? ''
+                : '!text-foreground-muted hover:!text-foreground'
             }`}
           />
         ))}
       </div>
-      <div className="flex gap-0.5">
+      <div className='flex gap-0.5'>
         {VERTICAL_ALIGN.map((value) => {
           const isActive = verticalAlign !== MIXED && verticalAlign === value;
           return (
             <button
               key={value}
-              type="button"
+              type='button'
+              aria-label={`Vertical alignment: ${value}`}
+              aria-pressed={isActive}
+              value={isActive ? 'selected' : 'not-selected'}
               onClick={() => onVerticalAlignChange(value)}
               className={`h-7 px-1.5 flex items-center justify-center rounded text-caption cursor-pointer transition-colors ${
-                isActive ? 'bg-primary/10 text-primary' : 'text-foreground-muted hover:text-foreground'
+                isActive
+                  ? 'bg-primary/10 text-primary'
+                  : 'text-foreground-muted hover:text-foreground'
               }`}
-              style={!isActive ? { background: 'var(--panel-input-bg)' } : undefined}
+              style={
+                !isActive ? { background: 'var(--panel-input-bg)' } : undefined
+              }
             >
               {value.charAt(0).toUpperCase()}
             </button>

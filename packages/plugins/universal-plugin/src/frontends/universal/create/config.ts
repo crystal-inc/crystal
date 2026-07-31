@@ -4,7 +4,7 @@ import type { Stroke } from '../../../stroke';
 import type { Effect } from '../../../effect';
 import { configFields } from '../../../capabilities/descriptor';
 import { InvalidConfigFieldError } from '../../../ir/route';
-import { DEFAULTS } from './defaults';
+import { DEFAULTS } from '../../../ir/createDefaults';
 
 /** Properties every node kind accepts on create. */
 export interface BaseConfig {

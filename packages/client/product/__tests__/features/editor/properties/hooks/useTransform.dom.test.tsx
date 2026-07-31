@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
+import {
+  canonicalLinearSegment,
+  computeCombinedPositionBounds,
+  getNodePointBoundsInParent,
+  getNodePositionBoundsInWorld,
+} from '@repo/engine/geometry';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { LocalScene } from '@repo/engine/scene';
@@ -35,7 +41,7 @@ describe('useTransform', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 10, y: 20, width: 30, height: 40 } }),
+      ...createNode('rect', { transform: { x: 10, y: 20, width: 30, height: 40 , rotation: 0 } }),
       id: 'a',
     });
 
@@ -47,15 +53,143 @@ describe('useTransform', () => {
     expect(result.current.exists).toBe(true);
   });
 
+  it('reads line position from the more-left and higher canonical endpoints', async () => {
+    const { doc, wrapper } = await setup();
+    const page = doc.getPages()[0];
+    const geometry = canonicalLinearSegment(
+      { x: 50.25, y: 40.75 },
+      { x: 20.5, y: 10.25 },
+    );
+    const line = {
+      ...createNode('line', {
+        transform: geometry.transform,
+        points: { points: geometry.points },
+      }),
+      id: 'a',
+    };
+    page.sceneGraph.addNode(line);
+
+    const { result } = renderHook(() => useTransform(['a']), { wrapper });
+
+    expect(result.current.x).toBeCloseTo(20.5, 12);
+    expect(result.current.y).toBeCloseTo(10.25, 12);
+    if (
+      typeof result.current.x !== 'number' ||
+      typeof result.current.y !== 'number'
+    ) {
+      throw new Error('A single line must expose numeric endpoint coordinates');
+    }
+    expect(Math.round(result.current.x)).toBe(21);
+    expect(Math.round(result.current.y)).toBe(10);
+    expect(result.current.width).toBeCloseTo(geometry.transform.width, 12);
+    expect(result.current.height).toBe(1);
+    expect(result.current.rotation).toBeCloseTo(
+      geometry.transform.rotation,
+      12,
+    );
+  });
+
+  it('line setX/setY translates endpoint bounds exactly without changing geometry', async () => {
+    const { doc, wrapper } = await setup();
+    const page = doc.getPages()[0];
+    const geometry = canonicalLinearSegment(
+      { x: 10.25, y: 20.75 },
+      { x: 40.25, y: 50.75 },
+    );
+    const line = {
+      ...createNode('line', {
+        transform: geometry.transform,
+        points: { points: geometry.points },
+      }),
+      id: 'a',
+    };
+    page.sceneGraph.addNode(line);
+
+    const { result } = renderHook(() => useTransform(['a']), { wrapper });
+    await act(async () => {
+      result.current.setX(100);
+    });
+    await act(async () => {
+      result.current.setY(200);
+    });
+
+    const updated = page.sceneGraph.getNode('a')!;
+    const endpointBounds = getNodePointBoundsInParent(
+      updated,
+      updated.components.points!.points,
+    );
+    expect(endpointBounds.x).toBeCloseTo(100, 12);
+    expect(endpointBounds.y).toBeCloseTo(200, 12);
+    expect(updated.components.transform.width).toBeCloseTo(
+      geometry.transform.width,
+      12,
+    );
+    expect(updated.components.transform.height).toBe(1);
+    expect(updated.components.transform.rotation).toBeCloseTo(
+      geometry.transform.rotation,
+      12,
+    );
+    expect(updated.components.points).toEqual({ points: geometry.points });
+  });
+
+  it('a line X scrub preserves its exact endpoint translation on commit', async () => {
+    const { doc, wrapper } = await setup();
+    const page = doc.getPages()[0];
+    const geometry = canonicalLinearSegment(
+      { x: 10.25, y: 20.75 },
+      { x: 40.25, y: 50.75 },
+    );
+    const line = {
+      ...createNode('line', {
+        transform: geometry.transform,
+        points: { points: geometry.points },
+      }),
+      id: 'a',
+    };
+    page.sceneGraph.addNode(line);
+
+    const { result } = renderHook(
+      () => ({ t: useTransform(['a']), g: useLiveEditSession() }),
+      { wrapper },
+    );
+    act(() => {
+      result.current.g.begin();
+      result.current.t.setX(100);
+    });
+    expect(
+      getNodePointBoundsInParent(
+        page.sceneGraph.getNode('a')!,
+        page.sceneGraph.getNode('a')!.components.points!.points,
+      ).x,
+    ).toBeCloseTo(10.25, 12);
+
+    await act(async () => {
+      await result.current.g.commit('X');
+    });
+
+    const updated = page.sceneGraph.getNode('a')!;
+    expect(
+      getNodePointBoundsInParent(updated, updated.components.points!.points).x,
+    ).toBeCloseTo(100, 12);
+    expect(updated.components.transform.width).toBeCloseTo(
+      geometry.transform.width,
+      12,
+    );
+    expect(updated.components.transform.rotation).toBeCloseTo(
+      geometry.transform.rotation,
+      12,
+    );
+  });
+
   it('returns MIXED when values differ across the selection', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } }),
+      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 , rotation: 0 } }),
       id: 'a',
     });
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 100, y: 100, width: 10, height: 10 } }),
+      ...createNode('rect', { transform: { x: 100, y: 100, width: 10, height: 10 , rotation: 0 } }),
       id: 'b',
     });
 
@@ -69,7 +203,7 @@ describe('useTransform', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } }),
+      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 , rotation: 0 } }),
       id: 'a',
     });
     doc.undo.stopCapturing();
@@ -89,11 +223,11 @@ describe('useTransform', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 10, y: 0, width: 10, height: 10 } }),
+      ...createNode('rect', { transform: { x: 10, y: 0, width: 10, height: 10 , rotation: 0 } }),
       id: 'a',
     });
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 30, y: 0, width: 10, height: 10 } }),
+      ...createNode('rect', { transform: { x: 30, y: 0, width: 10, height: 10 , rotation: 0 } }),
       id: 'b',
     });
     // bbox.x = 10 → setting X to 100 means dx = 90 → a.x=100, b.x=120.
@@ -116,11 +250,237 @@ describe('useTransform', () => {
     expect(page.sceneGraph.getNode('b')?.components.transform.x).toBe(30);
   });
 
+  it('multi line+arrow X/Y uses endpoint bounds across different parents', async () => {
+    const { doc, wrapper } = await setup();
+    const page = doc.getPages()[0];
+    const firstParent = {
+      ...createNode('frame', {
+        transform: { x: 100, y: 40, width: 300, height: 200 , rotation: 0 },
+      }),
+      id: 'parent-a',
+    };
+    const secondParent = {
+      ...createNode('frame', {
+        transform: { x: -50, y: 250, width: 300, height: 200 , rotation: 0 },
+      }),
+      id: 'parent-b',
+    };
+    page.sceneGraph.addNode(firstParent);
+    page.sceneGraph.addNode(secondParent);
+
+    const lineGeometry = canonicalLinearSegment(
+      { x: 10.25, y: 20.75 },
+      { x: 60.5, y: 70.25 },
+    );
+    const arrowGeometry = canonicalLinearSegment(
+      { x: 30.5, y: 100.75 },
+      { x: 30.5, y: 10.25 },
+    );
+    const line = {
+      ...createNode('line', {
+        transform: lineGeometry.transform,
+        points: { points: lineGeometry.points },
+      }),
+      id: 'line',
+    };
+    const arrow = {
+      ...createNode('arrow', {
+        transform: arrowGeometry.transform,
+        points: { points: arrowGeometry.points },
+      }),
+      id: 'arrow',
+    };
+    page.sceneGraph.addNode(line, firstParent.id);
+    page.sceneGraph.addNode(arrow, secondParent.id);
+
+    const { result } = renderHook(() => useTransform([line.id, arrow.id]), {
+      wrapper,
+    });
+    await act(async () => {
+      result.current.setX(500);
+    });
+    expect(
+      computeCombinedPositionBounds(
+        page.sceneGraph,
+        new Set([line.id, arrow.id]),
+      ).x,
+    ).toBeCloseTo(500, 12);
+
+    await act(async () => {
+      result.current.setY(-80);
+    });
+    const movedBounds = computeCombinedPositionBounds(
+      page.sceneGraph,
+      new Set([line.id, arrow.id]),
+    );
+    expect(movedBounds.x).toBeCloseTo(500, 12);
+    expect(movedBounds.y).toBeCloseTo(-80, 12);
+    expect(page.sceneGraph.getNode(line.id)!.components.transform.width)
+      .toBeCloseTo(lineGeometry.transform.width, 12);
+    expect(page.sceneGraph.getNode(line.id)!.components.transform.rotation)
+      .toBeCloseTo(lineGeometry.transform.rotation, 12);
+    expect(page.sceneGraph.getNode(arrow.id)!.components.transform.width)
+      .toBeCloseTo(arrowGeometry.transform.width, 12);
+    expect(page.sceneGraph.getNode(arrow.id)!.components.transform.rotation)
+      .toBeCloseTo(arrowGeometry.transform.rotation, 12);
+  });
+
+  it('multi line+arrow X/Y translates purely in world axes under differently rotated parents', async () => {
+    const { doc, wrapper } = await setup();
+    const page = doc.getPages()[0];
+    const firstParent = {
+      ...createNode('frame', {
+        transform: {
+          x: 100,
+          y: 40,
+          width: 300,
+          height: 200,
+          rotation: 31,
+        },
+      }),
+      id: 'rotated-parent-a',
+    };
+    const secondParent = {
+      ...createNode('frame', {
+        transform: {
+          x: -50,
+          y: 250,
+          width: 300,
+          height: 200,
+          rotation: -47,
+        },
+      }),
+      id: 'rotated-parent-b',
+    };
+    page.sceneGraph.addNode(firstParent);
+    page.sceneGraph.addNode(secondParent);
+
+    const lineGeometry = canonicalLinearSegment(
+      { x: 10.25, y: 20.75 },
+      { x: 60.5, y: 70.25 },
+    );
+    const arrowGeometry = canonicalLinearSegment(
+      { x: 30.5, y: 100.75 },
+      { x: 30.5, y: 10.25 },
+    );
+    const line = {
+      ...createNode('line', {
+        transform: lineGeometry.transform,
+        points: { points: lineGeometry.points },
+      }),
+      id: 'rotated-line',
+    };
+    const arrow = {
+      ...createNode('arrow', {
+        transform: arrowGeometry.transform,
+        points: { points: arrowGeometry.points },
+      }),
+      id: 'rotated-arrow',
+    };
+    page.sceneGraph.addNode(line, firstParent.id);
+    page.sceneGraph.addNode(arrow, secondParent.id);
+
+    const before = new Map(
+      [line.id, arrow.id].map((id) => [
+        id,
+        getNodePositionBoundsInWorld(page.sceneGraph, id),
+      ]),
+    );
+    const { result } = renderHook(() => useTransform([line.id, arrow.id]), {
+      wrapper,
+    });
+
+    await act(async () => {
+      result.current.setX(500);
+    });
+    const afterX = new Map(
+      [line.id, arrow.id].map((id) => [
+        id,
+        getNodePositionBoundsInWorld(page.sceneGraph, id),
+      ]),
+    );
+    expect(
+      computeCombinedPositionBounds(
+        page.sceneGraph,
+        new Set([line.id, arrow.id]),
+      ).x,
+    ).toBeCloseTo(500, 10);
+    for (const id of [line.id, arrow.id]) {
+      expect(afterX.get(id)!.y).toBeCloseTo(before.get(id)!.y, 10);
+    }
+
+    await act(async () => {
+      result.current.setY(-80);
+    });
+    const afterY = new Map(
+      [line.id, arrow.id].map((id) => [
+        id,
+        getNodePositionBoundsInWorld(page.sceneGraph, id),
+      ]),
+    );
+    const movedBounds = computeCombinedPositionBounds(
+      page.sceneGraph,
+      new Set([line.id, arrow.id]),
+    );
+    expect(movedBounds.x).toBeCloseTo(500, 10);
+    expect(movedBounds.y).toBeCloseTo(-80, 10);
+    for (const id of [line.id, arrow.id]) {
+      expect(afterY.get(id)!.x).toBeCloseTo(afterX.get(id)!.x, 10);
+    }
+  });
+
+  it('multi line+rect X/Y unions endpoint and transformed-box position geometry', async () => {
+    const { doc, wrapper } = await setup();
+    const page = doc.getPages()[0];
+    const geometry = canonicalLinearSegment(
+      { x: 25.25, y: 30.75 },
+      { x: 95.5, y: 80.25 },
+    );
+    const line = {
+      ...createNode('line', {
+        transform: geometry.transform,
+        points: { points: geometry.points },
+      }),
+      id: 'line',
+    };
+    const rect = {
+      ...createNode('rect', {
+        transform: {
+          x: -40,
+          y: 120,
+          width: 30,
+          height: 50,
+          rotation: 0,
+        },
+      }),
+      id: 'rect',
+    };
+    page.sceneGraph.addNode(line);
+    page.sceneGraph.addNode(rect);
+
+    const { result } = renderHook(() => useTransform([line.id, rect.id]), {
+      wrapper,
+    });
+    await act(async () => {
+      result.current.setX(250);
+    });
+    await act(async () => {
+      result.current.setY(400);
+    });
+
+    const bounds = computeCombinedPositionBounds(
+      page.sceneGraph,
+      new Set([line.id, rect.id]),
+    );
+    expect(bounds.x).toBeCloseTo(250, 12);
+    expect(bounds.y).toBeCloseTo(400, 12);
+  });
+
   it('a single-id X scrub previews on the overlay then collapses to ONE undo entry', async () => {
     const { doc, localScene, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } }),
+      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 , rotation: 0 } }),
       id: 'a',
     });
     doc.undo.stopCapturing();
@@ -159,11 +519,11 @@ describe('useTransform', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } }),
+      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 , rotation: 0 } }),
       id: 'a',
     });
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 20, y: 0, width: 10, height: 10 } }),
+      ...createNode('rect', { transform: { x: 20, y: 0, width: 10, height: 10 , rotation: 0 } }),
       id: 'b',
     });
     doc.undo.stopCapturing();
@@ -199,11 +559,11 @@ describe('useTransform', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } }),
+      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 , rotation: 0 } }),
       id: 'a',
     });
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 20, y: 0, width: 10, height: 10 } }),
+      ...createNode('rect', { transform: { x: 20, y: 0, width: 10, height: 10 , rotation: 0 } }),
       id: 'b',
     });
     // bbox starts as { x: 0, y: 0, width: 30, height: 10 }
@@ -227,11 +587,11 @@ describe('useTransform', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } }),
+      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 , rotation: 0 } }),
       id: 'a',
     });
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 100, y: 100, width: 10, height: 10 } }),
+      ...createNode('rect', { transform: { x: 100, y: 100, width: 10, height: 10 , rotation: 0 } }),
       id: 'b',
     });
 

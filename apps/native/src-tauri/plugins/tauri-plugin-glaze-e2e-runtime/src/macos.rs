@@ -1,0 +1,1076 @@
+use std::{
+    collections::HashMap,
+    mem,
+    sync::atomic::{AtomicUsize, Ordering},
+    sync::{Arc, Mutex as StdMutex, OnceLock},
+    time::{Duration, Instant},
+};
+
+use objc2::{
+    runtime::{AnyClass, Imp, Sel},
+    sel, ClassType, MainThreadMarker,
+};
+use objc2_app_kit::{
+    NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSScreen, NSView, NSWindow,
+};
+use objc2_core_graphics::{CGEvent, CGEventFlags};
+use objc2_foundation::{NSObjectNSDelayedPerforming, NSPoint, NSProcessInfo};
+use tauri::{
+    async_runtime::{channel, Mutex as AsyncMutex},
+    Runtime, Webview,
+};
+
+use crate::{
+    executor::{Clock, EventSink, NativePointerEvent, NativePointerPhase, SequenceExecutor},
+    protocol::{
+        CoordinateSpace, InputCommand, InputError, InputErrorCode, Modifier, PerformSuccess,
+        PointerButton, PointerPosition, PointerProgramRequest, PointerState, ReleaseSuccess,
+        PROTOCOL_VERSION,
+    },
+};
+
+type NativeExecutor<R> = SequenceExecutor<MonotonicClock, MacosEventSink<R>>;
+const APPKIT_ACTIVATION_TIMEOUT: Duration = Duration::from_secs(2);
+const APPKIT_ACTIVATION_POLL_INTERVAL: Duration = Duration::from_millis(10);
+const APPKIT_EVENT_SETTLE_INTERVAL: Duration = Duration::from_millis(16);
+static PRESSED_MOUSE_BUTTONS_OVERRIDE_INSTALLATION: OnceLock<Result<(), String>> = OnceLock::new();
+static PRESSED_MOUSE_BUTTONS_MASK: AtomicUsize = AtomicUsize::new(0);
+
+type PressedMouseButtonsImplementation = extern "C-unwind" fn(&AnyClass, Sel) -> usize;
+
+extern "C-unwind" fn pressed_mouse_buttons_override(_class: &AnyClass, _selector: Sel) -> usize {
+    PRESSED_MOUSE_BUTTONS_MASK.load(Ordering::SeqCst)
+}
+
+fn set_pressed_mouse_buttons_override(mask: usize) -> Result<(), Box<InputError>> {
+    let installation = PRESSED_MOUSE_BUTTONS_OVERRIDE_INSTALLATION.get_or_init(|| {
+        let method = NSEvent::class()
+            .class_method(sel!(pressedMouseButtons))
+            .ok_or_else(|| {
+                "Objective-C runtime did not expose +[NSEvent pressedMouseButtons]".to_owned()
+            })?;
+        let replacement = unsafe {
+            mem::transmute::<PressedMouseButtonsImplementation, Imp>(pressed_mouse_buttons_override)
+        };
+
+        unsafe {
+            method.set_implementation(replacement);
+        }
+        Ok(())
+    });
+
+    installation.as_ref().map_err(|reason| {
+        Box::new(dispatch_error(
+            InputErrorCode::NativeDispatchFailed,
+            "NSEvent pressedMouseButtons is unavailable",
+            reason.clone(),
+        ))
+    })?;
+    PRESSED_MOUSE_BUTTONS_MASK.store(mask, Ordering::SeqCst);
+    Ok(())
+}
+
+pub(crate) struct ExecutorRegistry<R: Runtime> {
+    executors: AsyncMutex<HashMap<String, Arc<NativeExecutor<R>>>>,
+}
+
+impl<R: Runtime> Default for ExecutorRegistry<R> {
+    fn default() -> Self {
+        Self {
+            executors: AsyncMutex::new(HashMap::new()),
+        }
+    }
+}
+
+impl<R: Runtime> ExecutorRegistry<R> {
+    async fn executor(&self, webview: &Webview<R>) -> Arc<NativeExecutor<R>> {
+        let mut executors = self.executors.lock().await;
+        executors
+            .entry(webview.label().to_owned())
+            .or_insert_with(|| {
+                Arc::new(SequenceExecutor::new(
+                    Arc::new(MonotonicClock::new()),
+                    Arc::new(MacosEventSink::new(webview.clone())),
+                ))
+            })
+            .clone()
+    }
+
+    pub(crate) async fn perform(
+        &self,
+        webview: &Webview<R>,
+        request: PointerProgramRequest,
+    ) -> Result<PerformSuccess, InputError> {
+        self.executor(webview).await.perform(request).await
+    }
+
+    pub(crate) async fn release_all(
+        &self,
+        webview: &Webview<R>,
+    ) -> Result<ReleaseSuccess, InputError> {
+        self.executor(webview).await.release_all().await
+    }
+}
+
+struct MonotonicClock {
+    origin: Instant,
+}
+
+impl MonotonicClock {
+    fn new() -> Self {
+        Self {
+            origin: Instant::now(),
+        }
+    }
+}
+
+impl Clock for MonotonicClock {
+    fn now(&self) -> Duration {
+        self.origin.elapsed()
+    }
+
+    async fn wait_until(&self, deadline: Duration) {
+        tokio::time::sleep(deadline.saturating_sub(self.now())).await;
+    }
+}
+
+struct MacosEventSink<R: Runtime> {
+    webview: Webview<R>,
+    responder_target: StdMutex<ResponderTargetSelection>,
+    diagnostics: StdMutex<Vec<String>>,
+}
+
+impl<R: Runtime> MacosEventSink<R> {
+    fn new(webview: Webview<R>) -> Self {
+        Self {
+            webview,
+            responder_target: StdMutex::new(ResponderTargetSelection::default()),
+            diagnostics: StdMutex::new(Vec::new()),
+        }
+    }
+
+    async fn wait_until_appkit_ready(&self) -> Result<(), InputError> {
+        let started_at = Instant::now();
+        loop {
+            let (sender, mut receiver) = channel(1);
+            self.webview
+                .with_webview(move |platform_webview| {
+                    let result = request_appkit_activation(&platform_webview);
+                    let _ = sender.try_send(result);
+                })
+                .map_err(|error| {
+                    dispatch_error(
+                        InputErrorCode::MissingWebview,
+                        "checking WKWebView activation is unavailable",
+                        error.to_string(),
+                    )
+                })?;
+            let state = receiver
+                .recv()
+                .await
+                .ok_or_else(|| {
+                    dispatch_error(
+                        InputErrorCode::NativeDispatchFailed,
+                        "AppKit activation check did not complete",
+                        "AppKit main-thread completion channel closed".to_owned(),
+                    )
+                })?
+                .map_err(|error| *error)?;
+            if state.application_active && state.window_key {
+                return Ok(());
+            }
+            if started_at.elapsed() >= APPKIT_ACTIVATION_TIMEOUT {
+                return Err(dispatch_error(
+                    InputErrorCode::NativeDispatchFailed,
+                    "AppKit activation timed out",
+                    format!(
+                        "applicationActive={}; windowKey={}",
+                        state.application_active, state.window_key
+                    ),
+                ));
+            }
+            tokio::time::sleep(APPKIT_ACTIVATION_POLL_INTERVAL).await;
+        }
+    }
+}
+
+impl<R: Runtime> EventSink for MacosEventSink<R> {
+    async fn emit(&self, event: NativePointerEvent) -> Result<(), InputError> {
+        self.wait_until_appkit_ready().await?;
+        let responder_position = self
+            .responder_target
+            .lock()
+            .map_err(|error| {
+                dispatch_error(
+                    InputErrorCode::NativeDispatchFailed,
+                    "native responder selection is unavailable",
+                    error.to_string(),
+                )
+            })?
+            .position_for(&event);
+        let (sender, mut receiver) = channel(1);
+        self.webview
+            .with_webview(move |platform_webview| {
+                let result = dispatch_event(&platform_webview, &event, &responder_position);
+                let _ = sender.try_send(result);
+            })
+            .map_err(|error| {
+                dispatch_error(
+                    InputErrorCode::MissingWebview,
+                    "invoking WKWebView is unavailable",
+                    error.to_string(),
+                )
+            })?;
+
+        let dispatched = receiver.recv().await.ok_or_else(|| {
+            dispatch_error(
+                InputErrorCode::NativeDispatchFailed,
+                "native pointer dispatch did not complete",
+                "AppKit main-thread completion channel closed".to_owned(),
+            )
+        })?;
+        let diagnostic = dispatched.map_err(|error| *error)?;
+        self.diagnostics
+            .lock()
+            .map_err(|error| {
+                dispatch_error(
+                    InputErrorCode::NativeDispatchFailed,
+                    "native dispatch diagnostics are unavailable",
+                    error.to_string(),
+                )
+            })?
+            .push(diagnostic);
+        // WKWebView may project an AppKit event into DOM pointer events on the
+        // next main-loop turn. Keep the synthetic pressed-button mask stable
+        // until that projection has had one display frame to settle.
+        tokio::time::sleep(APPKIT_EVENT_SETTLE_INTERVAL).await;
+        Ok(())
+    }
+
+    fn reset_diagnostics(&self) {
+        if let Ok(mut diagnostics) = self.diagnostics.lock() {
+            diagnostics.clear();
+        }
+    }
+
+    fn take_diagnostics(&self) -> Vec<String> {
+        self.diagnostics
+            .lock()
+            .map(|mut diagnostics| std::mem::take(&mut *diagnostics))
+            .unwrap_or_default()
+    }
+}
+
+#[derive(Debug, Default)]
+struct ResponderTargetSelection {
+    mouse_down_position: Option<PointerPosition>,
+}
+
+impl ResponderTargetSelection {
+    fn position_for(&mut self, event: &NativePointerEvent) -> PointerPosition {
+        match event.phase {
+            NativePointerPhase::Down => self
+                .mouse_down_position
+                .get_or_insert_with(|| event.position.clone())
+                .clone(),
+            NativePointerPhase::Drag => self
+                .mouse_down_position
+                .clone()
+                .unwrap_or_else(|| event.position.clone()),
+            NativePointerPhase::Up => {
+                let selected = self
+                    .mouse_down_position
+                    .clone()
+                    .unwrap_or_else(|| event.position.clone());
+                if event.pressed_buttons.is_empty() {
+                    self.mouse_down_position = None;
+                }
+                selected
+            }
+            NativePointerPhase::Move => event.position.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ViewBounds {
+    origin_x: f64,
+    origin_y: f64,
+    width: f64,
+    height: f64,
+    safe_top: f64,
+    safe_right: f64,
+    safe_bottom: f64,
+    safe_left: f64,
+    flipped: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ViewPoint {
+    x: f64,
+    y: f64,
+}
+
+fn viewport_to_view_point(
+    bounds: &ViewBounds,
+    position: &PointerPosition,
+) -> Result<ViewPoint, Box<InputError>> {
+    let x = position.x as f64;
+    let y = position.y as f64;
+    if x >= bounds.width || y >= bounds.height {
+        return Err(Box::new(dispatch_error(
+            InputErrorCode::ViewportOutOfBounds,
+            "viewport target is outside the live WKWebView bounds",
+            format!(
+                "target=({}, {}); webviewBounds=({}, {}); safeInsets=({}, {}, {}, {})",
+                position.x,
+                position.y,
+                bounds.width,
+                bounds.height,
+                bounds.safe_top,
+                bounds.safe_right,
+                bounds.safe_bottom,
+                bounds.safe_left,
+            ),
+        )));
+    }
+
+    Ok(ViewPoint {
+        x: bounds.origin_x + x,
+        y: bounds.origin_y + if bounds.flipped { y } else { bounds.height - y },
+    })
+}
+
+fn screen_to_appkit_screen_point(main_screen_top: f64, position: &PointerPosition) -> ViewPoint {
+    ViewPoint {
+        x: position.x as f64,
+        y: main_screen_top - position.y as f64,
+    }
+}
+
+fn view_content_contains(bounds: &ViewBounds, point: &ViewPoint) -> bool {
+    let min_x = bounds.origin_x;
+    let max_x = bounds.origin_x + bounds.width;
+    let min_y = bounds.origin_y;
+    let max_y = bounds.origin_y + bounds.height;
+    point.x >= min_x && point.x < max_x && point.y >= min_y && point.y < max_y
+}
+
+fn event_points(
+    coordinate_space: CoordinateSpace,
+    position: &PointerPosition,
+    bounds: &ViewBounds,
+    webview: &NSView,
+    window: &NSWindow,
+    main_screen_top: Option<f64>,
+) -> Result<(ViewPoint, NSPoint), Box<InputError>> {
+    match coordinate_space {
+        CoordinateSpace::ViewportCssPixels => {
+            let local = viewport_to_view_point(bounds, position)?;
+            let window_point = webview.convertPoint_toView(
+                NSPoint {
+                    x: local.x,
+                    y: local.y,
+                },
+                None,
+            );
+            Ok((local, window_point))
+        }
+        CoordinateSpace::ScreenPoints => {
+            let screen_top = main_screen_top.expect("screen coordinates require a live screen");
+            let appkit_screen = screen_to_appkit_screen_point(screen_top, position);
+            let window_point = window.convertPointFromScreen(NSPoint {
+                x: appkit_screen.x,
+                y: appkit_screen.y,
+            });
+            let local_point = webview.convertPoint_fromView(window_point, None);
+            let local = ViewPoint {
+                x: local_point.x,
+                y: local_point.y,
+            };
+            if !view_content_contains(bounds, &local) {
+                return Err(Box::new(dispatch_error(
+                    InputErrorCode::ViewportOutOfBounds,
+                    "screen target is outside the live WKWebView bounds",
+                    format!(
+                        "target=({}, {}); appkitScreen=({:.3}, {:.3}); viewPoint=({:.3}, {:.3}); webviewBounds=({:.3}, {:.3}, {:.3}, {:.3}); safeInsets=({:.3}, {:.3}, {:.3}, {:.3})",
+                        position.x,
+                        position.y,
+                        appkit_screen.x,
+                        appkit_screen.y,
+                        local.x,
+                        local.y,
+                        bounds.origin_x,
+                        bounds.origin_y,
+                        bounds.width,
+                        bounds.height,
+                        bounds.safe_top,
+                        bounds.safe_right,
+                        bounds.safe_bottom,
+                        bounds.safe_left,
+                    ),
+                )));
+            }
+            Ok((local, window_point))
+        }
+    }
+}
+
+fn event_type(event: &NativePointerEvent) -> Result<NSEventType, Box<InputError>> {
+    match event.phase {
+        NativePointerPhase::Move => Ok(NSEventType::MouseMoved),
+        NativePointerPhase::Drag => match event.pressed_buttons.last() {
+            Some(PointerButton::Primary) => Ok(NSEventType::LeftMouseDragged),
+            Some(PointerButton::Secondary) => Ok(NSEventType::RightMouseDragged),
+            Some(PointerButton::Auxiliary) => Ok(NSEventType::OtherMouseDragged),
+            None => Err(Box::new(dispatch_error(
+                InputErrorCode::NativeDispatchFailed,
+                "native drag requires a pressed pointer button",
+                "drag event carried no pressedButtons".to_owned(),
+            ))),
+        },
+        NativePointerPhase::Down => match event.button {
+            Some(PointerButton::Primary) => Ok(NSEventType::LeftMouseDown),
+            Some(PointerButton::Secondary) => Ok(NSEventType::RightMouseDown),
+            Some(PointerButton::Auxiliary) => Ok(NSEventType::OtherMouseDown),
+            None => Err(missing_event_button("down")),
+        },
+        NativePointerPhase::Up => match event.button {
+            Some(PointerButton::Primary) => Ok(NSEventType::LeftMouseUp),
+            Some(PointerButton::Secondary) => Ok(NSEventType::RightMouseUp),
+            Some(PointerButton::Auxiliary) => Ok(NSEventType::OtherMouseUp),
+            None => Err(missing_event_button("up")),
+        },
+    }
+}
+
+fn webview_responder_selector(native_type: NSEventType) -> Option<Sel> {
+    match native_type {
+        NSEventType::MouseMoved => Some(sel!(mouseMoved:)),
+        NSEventType::LeftMouseDragged => Some(sel!(mouseDragged:)),
+        NSEventType::RightMouseDragged => Some(sel!(rightMouseDragged:)),
+        NSEventType::OtherMouseDragged => Some(sel!(otherMouseDragged:)),
+        NSEventType::LeftMouseDown => Some(sel!(mouseDown:)),
+        NSEventType::RightMouseDown => Some(sel!(rightMouseDown:)),
+        NSEventType::OtherMouseDown => Some(sel!(otherMouseDown:)),
+        NSEventType::LeftMouseUp => Some(sel!(mouseUp:)),
+        NSEventType::RightMouseUp => Some(sel!(rightMouseUp:)),
+        NSEventType::OtherMouseUp => Some(sel!(otherMouseUp:)),
+        _ => None,
+    }
+}
+
+fn pressed_mouse_buttons_mask(pressed_buttons: &[PointerButton]) -> usize {
+    pressed_buttons.iter().fold(0, |mask, button| {
+        mask | match button {
+            PointerButton::Primary => 1,
+            PointerButton::Secondary => 2,
+            PointerButton::Auxiliary => 4,
+        }
+    })
+}
+
+fn missing_event_button(phase: &str) -> Box<InputError> {
+    Box::new(dispatch_error(
+        InputErrorCode::NativeDispatchFailed,
+        "native button event is incomplete",
+        format!("{phase} event carried no button"),
+    ))
+}
+
+fn event_timestamp() -> f64 {
+    NSProcessInfo::processInfo().systemUptime()
+}
+
+fn needs_appkit_activation(application_active: bool, window_key: bool) -> bool {
+    !application_active || !window_key
+}
+
+#[allow(
+    deprecated,
+    reason = "the E2E-only plugin must take focus from the WDIO runner; cooperative activate() was live-verified to remain inactive"
+)]
+fn ensure_appkit_activation(application: &NSApplication, window: &NSWindow) -> bool {
+    let requested = needs_appkit_activation(application.isActive(), window.isKeyWindow());
+    if requested {
+        window.makeKeyAndOrderFront(None);
+        application.activateIgnoringOtherApps(true);
+    }
+    requested
+}
+
+#[derive(Debug, Clone, Copy)]
+struct AppkitFocusState {
+    application_active: bool,
+    window_key: bool,
+}
+
+fn request_appkit_activation(
+    platform_webview: &tauri::webview::PlatformWebview,
+) -> Result<AppkitFocusState, Box<InputError>> {
+    let main_thread = MainThreadMarker::new().ok_or_else(|| {
+        Box::new(dispatch_error(
+            InputErrorCode::NativeDispatchFailed,
+            "AppKit activation is not on the main thread",
+            "Webview::with_webview did not execute on AppKit main thread".to_owned(),
+        ))
+    })?;
+    let window = unsafe { &*platform_webview.ns_window().cast::<NSWindow>() };
+    let application = NSApplication::sharedApplication(main_thread);
+    ensure_appkit_activation(&application, window);
+    Ok(AppkitFocusState {
+        application_active: application.isActive(),
+        window_key: window.isKeyWindow(),
+    })
+}
+
+fn modifier_flags(modifiers: &[Modifier]) -> NSEventModifierFlags {
+    modifiers
+        .iter()
+        .fold(NSEventModifierFlags::empty(), |flags, modifier| {
+            flags
+                | match modifier {
+                    Modifier::Shift => NSEventModifierFlags::Shift,
+                    Modifier::Control => NSEventModifierFlags::Control,
+                    Modifier::Alt => NSEventModifierFlags::Option,
+                    Modifier::Meta => NSEventModifierFlags::Command,
+                }
+        })
+}
+
+fn cg_modifier_flags(modifiers: &[Modifier]) -> CGEventFlags {
+    modifiers
+        .iter()
+        .fold(CGEventFlags::empty(), |flags, modifier| {
+            flags
+                | match modifier {
+                    Modifier::Shift => CGEventFlags::MaskShift,
+                    Modifier::Control => CGEventFlags::MaskControl,
+                    Modifier::Alt => CGEventFlags::MaskAlternate,
+                    Modifier::Meta => CGEventFlags::MaskCommand,
+                }
+        })
+}
+
+fn dispatch_event(
+    platform_webview: &tauri::webview::PlatformWebview,
+    event: &NativePointerEvent,
+    responder_position: &PointerPosition,
+) -> Result<String, Box<InputError>> {
+    let main_thread = MainThreadMarker::new().ok_or_else(|| {
+        Box::new(dispatch_error(
+            InputErrorCode::NativeDispatchFailed,
+            "AppKit dispatch is not on the main thread",
+            "Webview::with_webview did not execute on AppKit main thread".to_owned(),
+        ))
+    })?;
+
+    // Tauri documents `inner()` as the invoking WKWebView handle. WKWebView is
+    // an NSView subclass, which is the surface needed for live bounds and
+    // coordinate conversion.
+    let webview = unsafe { &*platform_webview.inner().cast::<NSView>() };
+    let window = unsafe { &*platform_webview.ns_window().cast::<NSWindow>() };
+    let application = NSApplication::sharedApplication(main_thread);
+    let activation_requested = ensure_appkit_activation(&application, window);
+    let bounds = webview.bounds();
+    let safe_area = webview.safeAreaInsets();
+    let view_bounds = ViewBounds {
+        origin_x: bounds.origin.x,
+        origin_y: bounds.origin.y,
+        width: bounds.size.width,
+        height: bounds.size.height,
+        safe_top: safe_area.top,
+        safe_right: safe_area.right,
+        safe_bottom: safe_area.bottom,
+        safe_left: safe_area.left,
+        flipped: webview.isFlipped(),
+    };
+    let main_screen_top = if event.coordinate_space == CoordinateSpace::ScreenPoints {
+        let screen = NSScreen::mainScreen(main_thread).ok_or_else(|| {
+            Box::new(dispatch_error(
+                InputErrorCode::NativeDispatchFailed,
+                "AppKit main screen is unavailable",
+                "NSScreen.mainScreen returned nil".to_owned(),
+            ))
+        })?;
+        let frame = screen.frame();
+        Some(frame.origin.y + frame.size.height)
+    } else {
+        None
+    };
+    let (local, window_point) = event_points(
+        event.coordinate_space,
+        &event.position,
+        &view_bounds,
+        webview,
+        window,
+        main_screen_top,
+    )?;
+    let (responder_local, _) = event_points(
+        event.coordinate_space,
+        responder_position,
+        &view_bounds,
+        webview,
+        window,
+        main_screen_top,
+    )?;
+    let native_type = event_type(event)?;
+    let click_count = isize::from(matches!(
+        event.phase,
+        NativePointerPhase::Down | NativePointerPhase::Up
+    ));
+    let pressure = if matches!(
+        event.phase,
+        NativePointerPhase::Down | NativePointerPhase::Drag
+    ) {
+        1.0
+    } else {
+        0.0
+    };
+    let timestamp = event_timestamp();
+    let modifiers = modifier_flags(&event.pressed_modifiers);
+    let native_event =
+        NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            native_type,
+            window_point,
+            modifiers,
+            timestamp,
+            window.windowNumber(),
+            None,
+            0,
+            click_count,
+            pressure,
+        )
+        .ok_or_else(|| {
+            Box::new(dispatch_error(
+                InputErrorCode::NativeDispatchFailed,
+                "AppKit refused to construct a pointer event",
+                format!("nativeType={:?}; window={}", native_type, window.windowNumber()),
+            ))
+        })?;
+    let cg_event = native_event.CGEvent().ok_or_else(|| {
+        Box::new(dispatch_error(
+            InputErrorCode::NativeDispatchFailed,
+            "AppKit pointer event has no Core Graphics backing event",
+            format!(
+                "nativeType={native_type:?}; window={}",
+                window.windowNumber()
+            ),
+        ))
+    })?;
+    let cg_modifiers = cg_modifier_flags(&event.pressed_modifiers);
+    CGEvent::set_flags(Some(&cg_event), cg_modifiers);
+    let native_event = NSEvent::eventWithCGEvent(&cg_event).ok_or_else(|| {
+        Box::new(dispatch_error(
+            InputErrorCode::NativeDispatchFailed,
+            "AppKit refused the modifier-synchronized Core Graphics event",
+            format!(
+                "nativeType={native_type:?}; window={}; cgModifierFlags={}",
+                window.windowNumber(),
+                cg_modifiers.0
+            ),
+        ))
+    })?;
+
+    let responder = webview
+        .hitTest(NSPoint {
+            x: responder_local.x,
+            y: responder_local.y,
+        })
+        .ok_or_else(|| {
+            Box::new(dispatch_error(
+                InputErrorCode::NativeDispatchFailed,
+                "WKWebView hit-test did not resolve an NSResponder",
+                format!(
+                    "phase={:?}; responderTarget=({}, {})",
+                    event.phase, responder_position.x, responder_position.y
+                ),
+            ))
+        })?;
+    let first_responder_set = window.makeFirstResponder(Some(webview));
+    let pressed_buttons_mask = pressed_mouse_buttons_mask(&event.pressed_buttons);
+    set_pressed_mouse_buttons_override(pressed_buttons_mask)?;
+    let selector = webview_responder_selector(native_type).ok_or_else(|| {
+        Box::new(dispatch_error(
+            InputErrorCode::NativeDispatchFailed,
+            "AppKit pointer event has no WKWebView responder selector",
+            format!("nativeType={native_type:?}"),
+        ))
+    })?;
+    // Both coordinate spaces target the same WKWebView. Screen-space programs
+    // are converted to view/window points above; delivery must then use the
+    // same responder path as viewport-space programs. Posting the synthetic
+    // event back to NSApplication only proved queue acceptance and could stop
+    // before WebKit projected a trusted DOM pointer stream.
+    //
+    // Schedule the responder call for the next main-run-loop turn so it cannot
+    // re-enter the Tauri command currently producing it. Foundation retains
+    // the argument until the delayed perform runs.
+    unsafe {
+        webview.performSelector_withObject_afterDelay(selector, Some(&native_event), 0.0);
+    }
+    let delivery = "webview-responder-run-loop";
+    let diagnostic = format!(
+        "delivery={delivery} phase={:?} eventType={:?} timestamp={timestamp:.6} systemUptime={:.6} activationRequested={activation_requested} activationPolicy={:?} appActive={} windowNumber={} eventWindowNumber={} windowCanBecomeKey={} windowKey={} windowMain={} firstResponderSet={first_responder_set} pressedButtonsMask={pressed_buttons_mask} modifierFlags={} cgModifierFlags={} coordinateSpace={:?} mainScreenTop={:?} webviewBounds=({:.3},{:.3},{:.3},{:.3}) safeAreaInsets=({:.3},{:.3},{:.3},{:.3}) input=({},{}) viewPoint=({:.3},{:.3}) windowPoint=({:.3},{:.3}) hitTestResponder={} responderTarget=({},{}) eventRefAvailable={} cgEventAvailable={}",
+        event.phase,
+        native_type,
+        event_timestamp(),
+        application.activationPolicy(),
+        application.isActive(),
+        window.windowNumber(),
+        native_event.windowNumber(),
+        window.canBecomeKeyWindow(),
+        window.isKeyWindow(),
+        window.isMainWindow(),
+        modifiers.0,
+        CGEvent::flags(Some(&cg_event)).0,
+        event.coordinate_space,
+        main_screen_top,
+        view_bounds.origin_x,
+        view_bounds.origin_y,
+        view_bounds.width,
+        view_bounds.height,
+        view_bounds.safe_top,
+        view_bounds.safe_right,
+        view_bounds.safe_bottom,
+        view_bounds.safe_left,
+        event.position.x,
+        event.position.y,
+        local.x,
+        local.y,
+        window_point.x,
+        window_point.y,
+        responder.class(),
+        responder_position.x,
+        responder_position.y,
+        !native_event.eventRef().is_null(),
+        native_event.CGEvent().is_some(),
+    );
+    Ok(diagnostic)
+}
+
+fn dispatch_error(code: InputErrorCode, message: &str, platform_reason: String) -> InputError {
+    InputError {
+        status: "error",
+        protocol_version: PROTOCOL_VERSION,
+        command: InputCommand::Perform,
+        code,
+        message: message.to_owned(),
+        program_id: None,
+        tick_index: None,
+        action_index: None,
+        platform_reason: Some(platform_reason),
+        executed_event_count: 0,
+        elapsed_duration_ms: 0,
+        final_pointer_state: PointerState::cleared(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        executor::NativeDispatchPhase,
+        protocol::{PointerButton, PointerPosition},
+    };
+
+    fn pointer_event(
+        phase: NativePointerPhase,
+        position: PointerPosition,
+        pressed_buttons: Vec<PointerButton>,
+    ) -> NativePointerEvent {
+        NativePointerEvent {
+            program_id: Some("candidate-2-selection".to_owned()),
+            tick_index: Some(0),
+            action_index: Some(0),
+            dispatch_phase: NativeDispatchPhase::Program,
+            coordinate_space: CoordinateSpace::ViewportCssPixels,
+            phase,
+            position,
+            button: None,
+            pressed_buttons,
+            pressed_modifiers: vec![],
+        }
+    }
+
+    #[test]
+    fn maps_protocol_modifier_state_to_exact_appkit_flags() {
+        assert_eq!(
+            modifier_flags(&[
+                Modifier::Shift,
+                Modifier::Control,
+                Modifier::Alt,
+                Modifier::Meta,
+            ]),
+            NSEventModifierFlags::Shift
+                | NSEventModifierFlags::Control
+                | NSEventModifierFlags::Option
+                | NSEventModifierFlags::Command
+        );
+        assert_eq!(modifier_flags(&[]), NSEventModifierFlags::empty());
+        assert_eq!(
+            cg_modifier_flags(&[
+                Modifier::Shift,
+                Modifier::Control,
+                Modifier::Alt,
+                Modifier::Meta,
+            ]),
+            CGEventFlags::MaskShift
+                | CGEventFlags::MaskControl
+                | CGEventFlags::MaskAlternate
+                | CGEventFlags::MaskCommand
+        );
+        assert_eq!(cg_modifier_flags(&[]), CGEventFlags::empty());
+    }
+
+    #[test]
+    fn maps_native_pointer_events_to_the_matching_webview_responder_selectors() {
+        assert_eq!(
+            webview_responder_selector(NSEventType::MouseMoved),
+            Some(sel!(mouseMoved:))
+        );
+        assert_eq!(
+            webview_responder_selector(NSEventType::LeftMouseDragged),
+            Some(sel!(mouseDragged:))
+        );
+        assert_eq!(
+            webview_responder_selector(NSEventType::RightMouseDragged),
+            Some(sel!(rightMouseDragged:))
+        );
+        assert_eq!(
+            webview_responder_selector(NSEventType::OtherMouseDragged),
+            Some(sel!(otherMouseDragged:))
+        );
+        assert_eq!(
+            webview_responder_selector(NSEventType::LeftMouseDown),
+            Some(sel!(mouseDown:))
+        );
+        assert_eq!(
+            webview_responder_selector(NSEventType::RightMouseDown),
+            Some(sel!(rightMouseDown:))
+        );
+        assert_eq!(
+            webview_responder_selector(NSEventType::OtherMouseDown),
+            Some(sel!(otherMouseDown:))
+        );
+        assert_eq!(
+            webview_responder_selector(NSEventType::LeftMouseUp),
+            Some(sel!(mouseUp:))
+        );
+        assert_eq!(
+            webview_responder_selector(NSEventType::RightMouseUp),
+            Some(sel!(rightMouseUp:))
+        );
+        assert_eq!(
+            webview_responder_selector(NSEventType::OtherMouseUp),
+            Some(sel!(otherMouseUp:))
+        );
+        assert_eq!(
+            webview_responder_selector(NSEventType::KeyDown),
+            None,
+            "non-pointer AppKit events must never be sent through the pointer responder path"
+        );
+    }
+
+    #[test]
+    fn viewport_coordinates_are_css_points_from_the_live_top_left() {
+        let bounds = ViewBounds {
+            origin_x: 12.0,
+            origin_y: 24.0,
+            width: 800.0,
+            height: 600.0,
+            safe_top: 0.0,
+            safe_right: 0.0,
+            safe_bottom: 0.0,
+            safe_left: 0.0,
+            flipped: false,
+        };
+
+        assert_eq!(
+            viewport_to_view_point(&bounds, &PointerPosition { x: 125, y: 75 }).unwrap(),
+            ViewPoint { x: 137.0, y: 549.0 }
+        );
+    }
+
+    #[test]
+    fn flipped_webview_coordinates_keep_the_top_left_y_direction() {
+        let bounds = ViewBounds {
+            origin_x: 0.0,
+            origin_y: 0.0,
+            width: 1200.0,
+            height: 800.0,
+            safe_top: 0.0,
+            safe_right: 0.0,
+            safe_bottom: 0.0,
+            safe_left: 0.0,
+            flipped: true,
+        };
+
+        assert_eq!(
+            viewport_to_view_point(&bounds, &PointerPosition { x: 300, y: 200 }).unwrap(),
+            ViewPoint { x: 300.0, y: 200.0 }
+        );
+    }
+
+    #[test]
+    fn viewport_conversion_rejects_points_outside_the_live_bounds() {
+        let bounds = ViewBounds {
+            origin_x: 0.0,
+            origin_y: 0.0,
+            width: 1200.0,
+            height: 800.0,
+            safe_top: 0.0,
+            safe_right: 0.0,
+            safe_bottom: 0.0,
+            safe_left: 0.0,
+            flipped: false,
+        };
+
+        assert!(viewport_to_view_point(&bounds, &PointerPosition { x: 1200, y: 799 }).is_err());
+        assert!(viewport_to_view_point(&bounds, &PointerPosition { x: 1199, y: 800 }).is_err());
+    }
+
+    #[test]
+    fn viewport_coordinates_span_the_full_webview_despite_safe_area_insets() {
+        let bounds = ViewBounds {
+            origin_x: 0.0,
+            origin_y: 0.0,
+            width: 1200.0,
+            height: 800.0,
+            safe_top: 32.0,
+            safe_right: 0.0,
+            safe_bottom: 0.0,
+            safe_left: 10.0,
+            flipped: true,
+        };
+
+        assert_eq!(
+            viewport_to_view_point(&bounds, &PointerPosition { x: 0, y: 0 }).unwrap(),
+            ViewPoint { x: 0.0, y: 0.0 }
+        );
+        assert_eq!(
+            viewport_to_view_point(&bounds, &PointerPosition { x: 1199, y: 799 }).unwrap(),
+            ViewPoint {
+                x: 1199.0,
+                y: 799.0
+            }
+        );
+        assert!(viewport_to_view_point(&bounds, &PointerPosition { x: 1200, y: 799 }).is_err());
+        assert!(viewport_to_view_point(&bounds, &PointerPosition { x: 1199, y: 800 }).is_err());
+    }
+
+    #[test]
+    fn screen_points_flip_the_global_y_axis_at_the_live_main_screen_top() {
+        assert_eq!(
+            screen_to_appkit_screen_point(900.0, &PointerPosition { x: 730, y: 330 }),
+            ViewPoint { x: 730.0, y: 570.0 }
+        );
+    }
+
+    #[test]
+    fn content_bounds_accept_a_point_from_a_nonzero_window_origin() {
+        let bounds = ViewBounds {
+            origin_x: 0.0,
+            origin_y: 0.0,
+            width: 1200.0,
+            height: 800.0,
+            safe_top: 32.0,
+            safe_right: 0.0,
+            safe_bottom: 0.0,
+            safe_left: 0.0,
+            flipped: false,
+        };
+
+        // A screen point (730, 330) in a window whose live content starts at
+        // (120, 80) resolves to the same local point as viewport (610, 250).
+        assert!(view_content_contains(
+            &bounds,
+            &ViewPoint { x: 610.0, y: 282.0 }
+        ));
+        assert!(view_content_contains(
+            &bounds,
+            &ViewPoint { x: 610.0, y: 799.0 }
+        ));
+        assert!(!view_content_contains(
+            &bounds,
+            &ViewPoint {
+                x: 1210.0,
+                y: 282.0
+            }
+        ));
+    }
+
+    #[test]
+    fn appkit_event_timestamp_uses_the_system_uptime_domain() {
+        let timestamp = event_timestamp();
+
+        assert!(
+            timestamp > 1.0,
+            "AppKit event timestamps are seconds since system startup, got {timestamp}"
+        );
+    }
+
+    #[test]
+    fn appkit_activation_policy_requires_both_an_active_app_and_key_window() {
+        assert!(needs_appkit_activation(false, false));
+        assert!(needs_appkit_activation(true, false));
+        assert!(needs_appkit_activation(false, true));
+        assert!(!needs_appkit_activation(true, true));
+    }
+
+    #[test]
+    fn appkit_pressed_mouse_button_mask_matches_dom_buttons() {
+        assert_eq!(pressed_mouse_buttons_mask(&[]), 0);
+        assert_eq!(pressed_mouse_buttons_mask(&[PointerButton::Primary]), 1);
+        assert_eq!(pressed_mouse_buttons_mask(&[PointerButton::Secondary]), 2);
+        assert_eq!(pressed_mouse_buttons_mask(&[PointerButton::Auxiliary]), 4);
+        assert_eq!(
+            pressed_mouse_buttons_mask(&[
+                PointerButton::Primary,
+                PointerButton::Secondary,
+                PointerButton::Auxiliary,
+            ]),
+            7
+        );
+    }
+
+    #[test]
+    fn responder_selection_keeps_the_mouse_down_target_until_release() {
+        let down_position = PointerPosition { x: 200, y: 150 };
+        let drag_position = PointerPosition { x: 500, y: 450 };
+        let mut selection = ResponderTargetSelection::default();
+
+        assert_eq!(
+            selection.position_for(&pointer_event(
+                NativePointerPhase::Down,
+                down_position.clone(),
+                vec![PointerButton::Primary],
+            )),
+            down_position
+        );
+        assert_eq!(
+            selection.position_for(&pointer_event(
+                NativePointerPhase::Drag,
+                drag_position.clone(),
+                vec![PointerButton::Primary],
+            )),
+            down_position
+        );
+        assert_eq!(
+            selection.position_for(&pointer_event(
+                NativePointerPhase::Up,
+                drag_position.clone(),
+                Vec::new(),
+            )),
+            down_position
+        );
+        assert_eq!(
+            selection.position_for(&pointer_event(
+                NativePointerPhase::Move,
+                drag_position.clone(),
+                Vec::new(),
+            )),
+            drag_position
+        );
+    }
+}

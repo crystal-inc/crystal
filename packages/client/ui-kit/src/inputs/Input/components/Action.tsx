@@ -1,15 +1,15 @@
-import { type ReactNode, type MouseEvent } from 'react';
+import { type ButtonHTMLAttributes } from 'react';
 import { cn } from '../../../utils/cn';
 
-interface ActionProps {
-  children: ReactNode;
-  onClick?: (e: MouseEvent) => void;
-  className?: string;
-}
+type ActionProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'type'>;
 
-export function Action({ children, onClick, className }: ActionProps) {
+export function Action({ children, className, ...props }: ActionProps) {
   return (
-    <button type="button" onClick={onClick} className={cn('shrink-0 flex items-center', className)}>
+    <button
+      type="button"
+      {...props}
+      className={cn('shrink-0 flex items-center', className)}
+    >
       {children}
     </button>
   );

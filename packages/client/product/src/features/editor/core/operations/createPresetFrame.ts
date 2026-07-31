@@ -23,6 +23,7 @@ async function _createPresetFrame(
         y: input.position.y,
         width: input.preset.width,
         height: input.preset.height,
+        rotation: 0,
       },
     });
     const named = { ...node, name: `${input.preset.name} ${existing + 1}` };

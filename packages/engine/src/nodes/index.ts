@@ -2,12 +2,23 @@ export * from './types';
 export * from './aliases';
 export * from './radialShape';
 export * from './guards';
-export * from './defaults';
 export * from './presets';
 export * from './typeConfig';
 export { createNode, createImageNode } from './factory';
+export type { CreateNodeInit, CreateNodeOptions } from './factory';
+export {
+  parseFinitePoint,
+  parseNodeTransformGeometry,
+  parseTransformGeometry,
+  type FinitePoint,
+  type InsertPointTransformGeometry,
+  type InvalidNodeGeometryError,
+  type ParsedNodeTransformGeometry,
+  type TransformGeometryResult,
+} from './parseTransformGeometry';
 export { setIdGenerator, generateId } from '@repo/shared';
 export { roundTransform } from './roundTransform';
+export { normalizeTransformForWrite } from './normalizeTransformForWrite';
 export { cloneNode, clonePaint } from './clone';
 export {
   parseLineHeight,
@@ -18,6 +29,7 @@ export {
 export { textSchema, buildMarkStyle } from './text/schema';
 export type { LineHeightValue, LetterSpacingValue } from './text/schema';
 export { buildTextDocFragment } from './text/buildTextDocFragment';
+export { buildTextCreationMarks } from './text/buildTextCreationMarks';
 export type { TextDocParagraph, TextDocRun } from './text/buildTextDocFragment';
 export { buildTextListDocFragment } from './text/buildTextListDocFragment';
 export type { LineMeta } from './text/buildTextListDocFragment';
@@ -54,6 +66,21 @@ export { setPlainTextOnYFragment, readPlainText, countTextBlocks } from './text/
 export { scanTextStyles, type TextStyleSample } from './text/scanTextStyles';
 export { scanDocFonts, type UsedFont } from './text/scanDocFonts';
 export { fontTupleKey } from './text/fontTupleKey';
+export {
+  DEFAULT_TEXT_CREATION_PROPERTIES,
+  DEFAULT_TEXT_FONT_SIZE,
+  TEXT_CREATION_PROPERTY_FIELD_CONFIG,
+  TEXT_CREATION_PROPERTY_FIELDS,
+  MIN_TEXT_FONT_SIZE,
+  MAX_TEXT_FONT_SIZE,
+  canonicalizeTextFontSize,
+  canonicalizeTextFontWeight,
+} from './text/textCreationProperties';
+export type {
+  TextCreationPropertyField,
+  TextCreationPropertyValueSource,
+  TextCreationProperties,
+} from './text/textCreationProperties';
 export {
   DEFAULT_FONT_FAMILY,
   DEFAULT_FONT_WEIGHT,

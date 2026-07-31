@@ -1,21 +1,24 @@
 import { lazy, Suspense, useRef, useMemo, type ReactNode } from 'react';
 import { useCanvasPreferences } from '@/features/editor/core/hooks/useCanvasPreferences';
 import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngine';
-import { CanvasContext, type CanvasContextValue } from '../canvas/CanvasContext';
+import {
+  CanvasContext,
+  type CanvasContextValue,
+} from '../canvas/CanvasContext';
 import { useImageDragDetection } from '../hooks/useImageDragDetection';
 import { EditorDevtools } from '@/features/editor/devtools/EditorDevtools';
 import { RendererFatalOverlay } from './RendererFatalOverlay';
 
 // Keep the build constant direct: the validated `env` object is runtime-created,
 // which prevents Rolldown from eliminating this lazy import from normal builds.
-const CanvasBackendDiagnostic = import.meta.env.VITE_E2E === 'true'
-  ? lazy(() => import('@/features/e2e-fixtures/CanvasBackendDiagnostic')
-      .then((module) => ({ default: module.CanvasBackendDiagnostic })))
-  : null;
-const E2EResetControls = import.meta.env.VITE_E2E === 'true'
-  ? lazy(() => import('@/features/e2e-fixtures/E2EResetControls')
-      .then((module) => ({ default: module.E2EResetControls })))
-  : null;
+const E2EBridge =
+  import.meta.env.MODE === 'e2e'
+    ? lazy(() =>
+        import('@/features/e2e-fixtures/E2EBridge').then((module) => ({
+          default: module.E2EBridge,
+        })),
+      )
+    : null;
 
 /** render-core canvas container — engine lifecycle, drag detection, provides CanvasContext. */
 export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
@@ -31,27 +34,25 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
   // container-mount concerns live behind this hook.
   useCanvasEngine(containerRef);
 
-  const value: CanvasContextValue = useMemo(() => ({
-    state: { isDraggingImage },
-    actions: {},
-    meta: {},
-  }), [isDraggingImage]);
+  const value: CanvasContextValue = useMemo(
+    () => ({
+      state: { isDraggingImage },
+      actions: {},
+      meta: {},
+    }),
+    [isDraggingImage],
+  );
 
   return (
     <CanvasContext value={value}>
-      {CanvasBackendDiagnostic ? (
+      {E2EBridge ? (
         <Suspense fallback={null}>
-          <CanvasBackendDiagnostic />
-        </Suspense>
-      ) : null}
-      {E2EResetControls ? (
-        <Suspense fallback={null}>
-          <E2EResetControls />
+          <E2EBridge />
         </Suspense>
       ) : null}
       <div
         ref={containerRef}
-        className="absolute inset-0"
+        className='absolute inset-0'
         style={{ backgroundColor: background.color }}
         onDragEnter={handlers.onDragEnter}
         onDragLeave={handlers.onDragLeave}

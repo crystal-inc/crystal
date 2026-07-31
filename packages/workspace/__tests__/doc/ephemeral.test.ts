@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import { createNode } from '@repo/engine/nodes';
+import { createTestNode } from '@repo/engine/testing';
 
 describe('WorkspaceDoc.ephemeral', () => {
   it('runs async writes that do NOT land on the undo stack', async () => {
@@ -9,7 +9,7 @@ describe('WorkspaceDoc.ephemeral', () => {
     const baseUndo = doc.undo.undoStackLength;
 
     const id = await doc.ephemeral(async () => {
-      const n = createNode('frame');
+      const n = createTestNode('frame');
       graph.addNode(n, null);
       return n.id;
     });
@@ -32,7 +32,7 @@ describe('WorkspaceDoc.ephemeral', () => {
     // normal atomic write MUST land on the undo stack.
     const before = doc.undo.undoStackLength;
     await doc.atomic('Add frame', () => {
-      graph.addNode(createNode('frame'), null);
+      graph.addNode(createTestNode('frame'), null);
     });
     expect(doc.undo.undoStackLength).toBe(before + 1);
   });
@@ -42,9 +42,9 @@ describe('WorkspaceDoc.ephemeral', () => {
     const graph = doc.getPages()[0]!.sceneGraph;
 
     await doc.ephemeral(async () => {
-      graph.addNode(createNode('frame'), null);
+      graph.addNode(createTestNode('frame'), null);
       await doc.ephemeral(async () => {
-        graph.addNode(createNode('frame'), null);
+        graph.addNode(createTestNode('frame'), null);
       });
     });
 
@@ -52,7 +52,7 @@ describe('WorkspaceDoc.ephemeral', () => {
     // outermost unwind, so a following atomic write still records one item.
     const before = doc.undo.undoStackLength;
     await doc.atomic('Add frame', () => {
-      graph.addNode(createNode('frame'), null);
+      graph.addNode(createTestNode('frame'), null);
     });
     expect(doc.undo.undoStackLength).toBe(before + 1);
   });
