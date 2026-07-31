@@ -88,7 +88,7 @@ interface CatalogResource {
 export interface LocalWorkspaceCatalogOptions {
   /** Test/embedding seam; production uses one fixed per-device catalog DB. */
   dbName?: string;
-  /** Used only while seeding the first persisted local identity and Team. */
+  /** Test/embedding seam for local identity, Team, and preview lease IDs. */
   generateId?: () => string;
   /** Test/embedding seam; production uses a fresh random namespace per facade. */
   generatePreviewLeaseNamespace?: () => string;
@@ -102,7 +102,7 @@ export async function createLocalWorkspaceCatalog(
     buildCatalogResource(
       dbName,
       options.generateId ?? defaultGenerateId,
-      options.generatePreviewLeaseNamespace ?? defaultGenerateId,
+      options.generatePreviewLeaseNamespace ?? createPreviewLeaseNamespace,
     ),
   );
   return buildCatalogFacade(dbName, resource);
@@ -274,7 +274,6 @@ function buildCatalogFacade(
     ydoc,
     persistence: resource.persistence,
     previews: roots.previews,
-    workspaces: roots.workspaces,
     generateId: resource.generateId,
     leaseNamespace: requireGeneratedId(
       resource.generatePreviewLeaseNamespace(),
@@ -305,7 +304,7 @@ function buildCatalogFacade(
 
     async listWorkspaces(query) {
       assertActive(destroyed);
-      return listWorkspaces(roots, query);
+      return listWorkspaces(roots, query, previews);
     },
 
     async createProject(input) {
@@ -498,38 +497,51 @@ function createCatalogSync(dbName: string, ydoc: Y.Doc): CatalogSync {
   };
 }
 
-function listWorkspaces(
+async function listWorkspaces(
   roots: CatalogRoots,
   query: WorkspaceQuery,
-): WorkspaceSummary[] {
+  previews: LocalWorkspacePreviewRepository,
+): Promise<WorkspaceSummary[]> {
   const workspaces = sortedRecords(roots.workspaces, decodeWorkspace);
+  let summaries: WorkspaceSummary[];
   if (query.kind === 'recent') {
     const visits = [...roots.visits.values()].map((value) =>
       readVisitRegister(value),
     );
-    return selectRecentWorkspaces(workspaces, visits, query);
+    summaries = selectRecentWorkspaces(workspaces, visits, query);
+  } else {
+    summaries = workspaces
+      .filter((workspace) => {
+        if (
+          workspace.trashedAt !== null ||
+          workspace.location.teamId !== query.teamId
+        ) {
+          return false;
+        }
+        if (query.kind === 'drafts') {
+          return (
+            workspace.location.kind === 'draft' &&
+            workspace.location.ownerId === query.userId
+          );
+        }
+        return (
+          workspace.location.kind === 'project' &&
+          workspace.location.projectId === query.projectId
+        );
+      })
+      .map((workspace) => ({ ...workspace, lastOpenedAt: null }));
   }
 
-  return workspaces
-    .filter((workspace) => {
-      if (
-        workspace.trashedAt !== null ||
-        workspace.location.teamId !== query.teamId
-      ) {
-        return false;
-      }
-      if (query.kind === 'drafts') {
-        return (
-          workspace.location.kind === 'draft' &&
-          workspace.location.ownerId === query.userId
-        );
-      }
-      return (
-        workspace.location.kind === 'project' &&
-        workspace.location.projectId === query.projectId
-      );
-    })
-    .map((workspace) => ({ ...workspace, lastOpenedAt: null }));
+  return Promise.all(
+    summaries.map(async (workspace) => {
+      const manifest = await previews.getManifest(workspace.id, Date.now());
+      return { ...workspace, thumbnail: manifest?.reference ?? null };
+    }),
+  );
+}
+
+function createPreviewLeaseNamespace(): string {
+  return globalThis.crypto.randomUUID();
 }
 
 function createVisitRegister(visit: WorkspaceVisit): Y.Map<unknown> {

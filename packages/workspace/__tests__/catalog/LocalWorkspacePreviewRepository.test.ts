@@ -1,9 +1,12 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as Y from 'yjs';
 import {
   createLocalWorkspaceCatalog,
+  WORKSPACE_CATALOG_ROOT_KEYS,
   type WorkspaceId,
 } from '../../src';
+import { Persistence } from '../../src/persistence/Persistence';
 import { defineWorkspacePreviewRepositoryContract } from './WorkspacePreviewRepository.contract';
 
 const workspaceId = (value: string) => value as WorkspaceId;
@@ -32,6 +35,135 @@ defineWorkspacePreviewRepositoryContract((scope) => {
 });
 
 describe('LocalWorkspacePreviewRepository', () => {
+  it('uses crypto UUID namespaces when no deterministic namespace is injected', async () => {
+    const dbName = 'designer-workspace-preview:test:crypto-namespace';
+    const randomUUID = vi
+      .spyOn(globalThis.crypto, 'randomUUID')
+      .mockReturnValue('crypto-namespace');
+    const catalog = await createLocalWorkspaceCatalog({
+      dbName,
+      generateId: vi.fn(() => 'collision'),
+    });
+    try {
+      const identity = await catalog.getLocalIdentity();
+      const team = await catalog.getCurrentTeam();
+      const id = workspaceId('crypto-namespace-workspace');
+      await catalog.createWorkspace({
+        id,
+        name: 'Crypto namespace',
+        location: { kind: 'draft', teamId: team.id, ownerId: identity.userId },
+        actorId: identity.userId,
+        at: 0,
+      });
+      await catalog.previews.markStale({
+        workspaceId: id,
+        sourceRevision: 'revision',
+        firstPageId: null,
+        rendererVersion: '1',
+        preset: 'workspace-card-v1',
+        width: 960,
+        height: 600,
+        at: 0,
+      });
+      const lease = await catalog.previews.beginGeneration({
+        workspaceId: id,
+        sourceRevision: 'revision',
+        firstPageId: null,
+        at: 1,
+        leaseMs: 10,
+      });
+
+      expect(lease?.id).toBe('crypto-namespace:collision');
+      expect(randomUUID).toHaveBeenCalledOnce();
+    } finally {
+      await catalog.destroy();
+      await deleteDatabase(dbName);
+      randomUUID.mockRestore();
+    }
+  });
+
+  it('ignores a delayed preview marker and overlays the authority reference on reopen', async () => {
+    const dbName = 'designer-workspace-preview:test:delayed-marker';
+    const catalog = await createLocalWorkspaceCatalog({
+      dbName,
+      generateId: vi
+        .fn<() => string>()
+        .mockReturnValueOnce('user')
+        .mockReturnValueOnce('team')
+        .mockReturnValueOnce('lease'),
+      generatePreviewLeaseNamespace: () => 'namespace',
+    });
+    let reference: string | undefined;
+    try {
+      const identity = await catalog.getLocalIdentity();
+      const team = await catalog.getCurrentTeam();
+      const id = workspaceId('delayed-marker-workspace');
+      await catalog.createWorkspace({
+        id,
+        name: 'Delayed marker',
+        location: { kind: 'draft', teamId: team.id, ownerId: identity.userId },
+        actorId: identity.userId,
+        at: 0,
+      });
+      await catalog.previews.markStale({
+        workspaceId: id,
+        sourceRevision: 'revision',
+        firstPageId: null,
+        rendererVersion: '1',
+        preset: 'workspace-card-v1',
+        width: 960,
+        height: 600,
+        at: 0,
+      });
+      const lease = await catalog.previews.beginGeneration({
+        workspaceId: id,
+        sourceRevision: 'revision',
+        firstPageId: null,
+        at: 1,
+        leaseMs: 10,
+      });
+      if (!lease) throw new Error('Expected a lease');
+      const manifest = await catalog.previews.commitGeneration({
+        lease,
+        asset: { bytes: new Uint8Array([7]), mimeType: 'image/png' },
+        at: 2,
+      });
+      reference = manifest?.reference ?? undefined;
+      if (!reference) throw new Error('Expected a preview reference');
+      await catalog.destroy();
+
+      const delayedDoc = new Y.Doc();
+      const delayedPersistence = new Persistence(dbName, delayedDoc);
+      try {
+        await delayedPersistence.whenSynced();
+        delayedDoc
+          .getMap(WORKSPACE_CATALOG_ROOT_KEYS.previews)
+          .set(id, 'delayed-marker');
+      } finally {
+        await delayedPersistence.destroy();
+        delayedDoc.destroy();
+      }
+
+      const reopened = await createLocalWorkspaceCatalog({ dbName });
+      try {
+        await expect(
+          reopened.listWorkspaces({
+            kind: 'drafts',
+            teamId: team.id,
+            userId: identity.userId,
+          }),
+        ).resolves.toEqual([
+          expect.objectContaining({ id, thumbnail: reference }),
+        ]);
+      } finally {
+        await reopened.destroy();
+      }
+    } finally {
+      await catalog.destroy();
+      await deleteDatabase(dbName);
+    }
+  });
+
   it('serializes isolated repository leases and retains the winning colliding-id asset', async () => {
     const dbName = 'designer-workspace-preview:test:cross-tab-authority';
     const first = await createLocalWorkspaceCatalog({
