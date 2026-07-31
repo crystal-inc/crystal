@@ -36,6 +36,7 @@ export { deepClone } from '../utils/clone';
 export { shallowEqual } from '../utils/equality';
 export { getOrCreateSet } from '../utils/collection';
 export { hitTest } from './traversal';
+export { getVisibleContentBounds } from './contentBounds';
 export { findClickTarget } from './findClickTarget';
 export {
   findFrameAtPoint,

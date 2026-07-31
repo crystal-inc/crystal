@@ -1,9 +1,9 @@
 import { LocalScene } from '@repo/engine/scene';
+import type { ViewportState } from '@repo/engine/geometry';
 import { cssToRgb24 } from '@repo/paint';
 import { createRenderCoreExportChannel, type SyncExportChannel } from '@repo/renderer';
 import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
 import { registerAsset } from '@repo/renderer/render-core/channels/assetRegistry';
-import { createWorkspacePreviewPlan, type WorkspacePreviewPlan } from '@repo/renderer/render-core/preview/workspacePreviewPlan';
 import type { LoadedRenderCore } from '@/features/editor/core/render-core/loadRenderCore';
 import { loadEditorRenderCoreForPreview } from '@/features/editor/core/render-core/previewRenderCoreAdapter';
 import {
@@ -16,6 +16,10 @@ import {
   WORKSPACE_PREVIEW_WIDTH,
 } from '../config';
 import { collectPreviewResources } from './collectPreviewResources';
+import {
+  workspacePreviewViewport,
+  type WorkspacePreviewFraming,
+} from './workspacePreviewViewport';
 import type { PreviewResources, WorkspacePreviewRenderer } from './types';
 import { debugWorkspacePreview } from '../debug';
 
@@ -48,14 +52,10 @@ export interface WebWorkspacePreviewRendererDependencies {
   createLocalScene(graph: WorkspacePage['sceneGraph']): LocalScene;
   createSerializer(graph: WorkspacePage['sceneGraph'], localScene: LocalScene): PreviewSerializer;
   collectResources(document: WorkspaceDoc, page: WorkspacePage): Promise<PreviewResources>;
-  createPlan(input: {
-    graph: WorkspacePage['sceneGraph'];
-    width: number;
-    height: number;
-    fillRatio: number;
-    maxScale: number;
-    background: string;
-  }): WorkspacePreviewPlan;
+  resolveViewport(
+    graph: WorkspacePage['sceneGraph'],
+    framing: WorkspacePreviewFraming,
+  ): ViewportState;
 }
 
 /**
@@ -163,13 +163,11 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
       this.pushResources(host, serializer, resources);
       if (await host.applyDeltas(delta) !== 0) throw new Error('Workspace preview bulk delta was rejected.');
 
-      const plan = this.dependencies.createPlan({
-        graph: page.sceneGraph,
+      const viewport = this.dependencies.resolveViewport(page.sceneGraph, {
         width: input.width,
         height: input.height,
         fillRatio: input.fillRatio,
         maxScale: input.maxScale,
-        background: input.background,
       });
       debugWorkspacePreview('renderer.channel', {
         workspaceId: input.snapshot.workspaceId,
@@ -177,11 +175,11 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
       });
       const channel = this.createExportChannel(host);
       const result = channel.exportRegion({
-        viewport: plan.viewport,
+        viewport,
         width: input.width,
         height: input.height,
         dpr: 1,
-        background: cssToRgb24(plan.background),
+        background: cssToRgb24(input.background),
       });
       if (!result.ok) {
         const detail =
@@ -240,5 +238,5 @@ const browserDependencies: WebWorkspacePreviewRendererDependencies = {
   createLocalScene: (graph) => new LocalScene(graph),
   createSerializer: (graph, localScene) => new DeltaSerializerV2(graph, localScene),
   collectResources: collectPreviewResources,
-  createPlan: createWorkspacePreviewPlan,
+  resolveViewport: workspacePreviewViewport,
 };
