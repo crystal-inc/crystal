@@ -10,13 +10,8 @@ import type {
   WorkspacePreviewManifest,
   WorkspacePreviewRepository,
 } from '../../preview/types';
-import {
-  decodeWorkspace,
-  encodeWorkspace,
-} from '../catalogCodec';
 import type { ThumbnailReference, WorkspaceId } from '../types';
 
-const RECORD = 'record';
 const LOCAL_REFERENCE_PREFIX = 'local-workspace-preview:';
 const ASSET_KEY_PREFIX = 'workspace-preview-asset:';
 const AUTHORITY_KEY_PREFIX = 'workspace-preview-authority:';
@@ -25,7 +20,6 @@ export interface LocalWorkspacePreviewRepositoryOptions {
   ydoc: Y.Doc;
   persistence: Persistence;
   previews: Y.Map<unknown>;
-  workspaces: Y.Map<Y.Map<unknown>>;
   generateId: () => string;
   leaseNamespace: string;
   assertActive: () => void;
@@ -38,7 +32,6 @@ export class LocalWorkspacePreviewRepository
   private readonly ydoc: Y.Doc;
   private readonly persistence: Persistence;
   private readonly previews: Y.Map<unknown>;
-  private readonly workspaces: Y.Map<Y.Map<unknown>>;
   private readonly generateId: () => string;
   private readonly leaseNamespace: string;
   private readonly assertActive: () => void;
@@ -47,7 +40,6 @@ export class LocalWorkspacePreviewRepository
     this.ydoc = options.ydoc;
     this.persistence = options.persistence;
     this.previews = options.previews;
-    this.workspaces = options.workspaces;
     this.generateId = options.generateId;
     assertNonEmptyString(options.leaseNamespace, 'lease namespace');
     this.leaseNamespace = options.leaseNamespace;
@@ -60,14 +52,17 @@ export class LocalWorkspacePreviewRepository
   ): Promise<WorkspacePreviewManifest | null> {
     this.assertActive();
     assertTimestamp(at, 'at');
-    const manifest = await this.updateAuthority(workspaceId, (current) => {
+    const result = await this.updateAuthority(workspaceId, (current) => {
       if (!current) return { manifest: undefined, result: null };
       const next = normalizeExpiredLease(current, at);
-      return { manifest: next, result: next };
+      return {
+        manifest: next,
+        result: { manifest: next, changed: next !== current },
+      };
     });
-    if (!manifest) return this.readManifest(workspaceId);
-    this.publishManifest(manifest);
-    return manifest;
+    if (!result) return null;
+    if (result.changed) this.emitInvalidation(workspaceId);
+    return result.manifest;
   }
 
   async readAsset(
@@ -93,7 +88,7 @@ export class LocalWorkspacePreviewRepository
   }): Promise<WorkspacePreviewManifest> {
     this.assertActive();
     const manifest = await this.updateAuthority(input.workspaceId, (current) => {
-      const existing = current ?? this.readManifest(input.workspaceId);
+      const existing = current;
       const next = encodeWorkspacePreviewManifest({
         workspaceId: input.workspaceId,
         preset: input.preset,
@@ -111,7 +106,7 @@ export class LocalWorkspacePreviewRepository
       });
       return { manifest: next, result: next };
     });
-    this.publishManifest(manifest);
+    this.emitInvalidation(input.workspaceId);
     return manifest;
   }
 
@@ -132,7 +127,7 @@ export class LocalWorkspacePreviewRepository
     const expiresAt = input.at + input.leaseMs;
     assertTimestamp(expiresAt, 'expiresAt');
     const result = await this.updateAuthority(input.workspaceId, (current) => {
-      const existing = current ?? this.readManifest(input.workspaceId);
+      const existing = current;
       if (
         !existing ||
         existing.targetRevision !== input.sourceRevision ||
@@ -168,7 +163,7 @@ export class LocalWorkspacePreviewRepository
       return { manifest: next, result: { manifest: next, lease } };
     });
     if (!result) return null;
-    this.publishManifest(result.manifest);
+    this.emitInvalidation(input.workspaceId);
     return result.lease;
   }
 
@@ -218,7 +213,7 @@ export class LocalWorkspacePreviewRepository
       await this.persistence.deleteCustomValue(assetKey).catch(() => undefined);
       return null;
     }
-    this.publishManifest(result.manifest);
+    this.emitInvalidation(input.lease.workspaceId);
     const staleAssetKey = result.oldReference
       ? assetKeyFromReference(result.oldReference)
       : null;
@@ -250,7 +245,7 @@ export class LocalWorkspacePreviewRepository
         return { manifest, result: manifest };
       },
     );
-    if (failed) this.publishManifest(failed);
+    if (failed) this.emitInvalidation(input.lease.workspaceId);
     return failed;
   }
 
@@ -259,11 +254,6 @@ export class LocalWorkspacePreviewRepository
     const observer = () => listener();
     this.previews.observeDeep(observer);
     return () => this.previews.unobserveDeep(observer);
-  }
-
-  private readManifest(workspaceId: WorkspaceId): WorkspacePreviewManifest | null {
-    const raw = this.previews.get(workspaceId);
-    return raw === undefined ? null : decodeWorkspacePreviewManifest(raw);
   }
 
   private async updateAuthority<Result>(
@@ -288,25 +278,14 @@ export class LocalWorkspacePreviewRepository
     );
   }
 
-  private publishManifest(manifest: WorkspacePreviewManifest): void {
+  private emitInvalidation(workspaceId: WorkspaceId): void {
     this.ydoc.transact(() => {
-      this.writeManifest(manifest);
-      if (manifest.status !== 'fresh' || manifest.reference === null) return;
-      const workspace = this.workspaces.get(manifest.workspaceId);
-      if (!workspace) return;
-      const current = decodeWorkspace(workspace.get(RECORD));
-      workspace.set(
-        RECORD,
-        encodeWorkspace({ ...current, thumbnail: manifest.reference }),
+      const previous = this.previews.get(workspaceId);
+      this.previews.set(
+        workspaceId,
+        typeof previous === 'number' ? previous + 1 : 1,
       );
     }, this);
-  }
-
-  private writeManifest(manifest: WorkspacePreviewManifest): void {
-    this.previews.set(
-      manifest.workspaceId,
-      encodeWorkspacePreviewManifest(manifest),
-    );
   }
 }
 
