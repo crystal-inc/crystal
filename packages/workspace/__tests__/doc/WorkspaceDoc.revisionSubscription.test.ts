@@ -26,7 +26,7 @@ describe('WorkspaceDoc revision subscriptions', () => {
     expectNotification(() => doc.reorderPages([secondPageId, firstPage.id]));
     expectNotification(() => doc.removePage(secondPageId));
     expectNotification(() => doc.addImage('image-1', new Uint8Array([1, 2, 3])));
-    expectNotification(() => doc.addFont('font-1', new Uint8Array([4, 5, 6])));
+    expectNotification(() => doc.addFont({ id: 'font-1', family: 'Inter', weight: 400, italic: false, bytes: new Uint8Array([4, 5, 6]) }));
 
     unsubscribe();
     const observedBeforeCleanup = snapshots.length;
@@ -44,7 +44,7 @@ describe('WorkspaceDoc revision subscriptions', () => {
     WorkspaceTesting.runYTransaction(doc, () => {
       doc.addPage('Second');
       doc.addImage('image-1', new Uint8Array([1, 2, 3]));
-      doc.addFont('font-1', new Uint8Array([4, 5, 6]));
+      doc.addFont({ id: 'font-1', family: 'Inter', weight: 400, italic: false, bytes: new Uint8Array([4, 5, 6]) });
     });
 
     expect(snapshots).toHaveLength(1);

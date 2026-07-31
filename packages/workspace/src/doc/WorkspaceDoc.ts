@@ -63,6 +63,18 @@ export interface WorkspaceDocumentSnapshot {
   revision: string;
 }
 
+/**
+ * Exact font bytes plus the text tuple they satisfy. Font resource ids are
+ * durable storage identities; renderers resolve the actual face by the tuple.
+ */
+export interface WorkspaceFontResource {
+  id: string;
+  family: string;
+  weight: number;
+  italic: boolean;
+  bytes: Uint8Array;
+}
+
 /** @internal Observable only through the test-only WorkspaceTesting seam. */
 export interface WorkspaceRuntimeAttachmentState {
   pageObserverAttached: boolean;
@@ -72,6 +84,16 @@ export interface WorkspaceRuntimeAttachmentState {
 }
 
 const DRAG_ORIGIN: LocalOrigin = { kind: 'drag' };
+
+function copyFontResource(resource: WorkspaceFontResource): WorkspaceFontResource {
+  return {
+    id: resource.id,
+    family: resource.family,
+    weight: resource.weight,
+    italic: resource.italic,
+    bytes: resource.bytes.slice(),
+  };
+}
 
 /**
  * Coalesces concurrent `WorkspaceDoc.open()` calls for the same workspace
@@ -213,7 +235,7 @@ export class WorkspaceDoc {
    * execution, which must carry a document's exact fonts into an isolated
    * clone rather than depending on ambient system fonts.
    */
-  private get yFonts(): Y.Map<Uint8Array> { return this.requireRoots().fonts; }
+  private get yFonts(): Y.Map<WorkspaceFontResource> { return this.requireRoots().fonts; }
   private get yPluginData(): Y.Map<unknown> { return this.requireRoots().pluginData; }
   private readonly workspaceId: string;
   private readonly workspaceName: string;
@@ -656,19 +678,25 @@ export class WorkspaceDoc {
   // --- Font registry (resource id → bytes) ---
 
   /**
-   * Register exact font bytes under the immutable resource id. Same tracked
-   * origin, defensive-copy and out-of-undo-scope rules as `addImage` — a
-   * resource registry is a keyed byte cache, not user-undoable state.
+   * Register an exact, tuple-addressable font resource. Same tracked origin,
+   * defensive-copy and out-of-undo-scope rules as `addImage` — a resource
+   * registry is a keyed byte cache, not user-undoable state.
    */
-  addFont(id: string, bytes: Uint8Array): void {
+  addFont(resource: WorkspaceFontResource): void {
     transact(this.ydoc, this, () => {
-      this.yFonts.set(id, bytes.slice());
+      this.yFonts.set(resource.id, copyFontResource(resource));
     });
   }
 
-  /** Read a defensive copy of exact font bytes, or `null` when absent. */
-  getFont(id: string): Uint8Array | null {
-    return this.yFonts.get(id)?.slice() ?? null;
+  /** Read an exact font resource with defensive bytes, or `null` when absent. */
+  getFont(id: string): WorkspaceFontResource | null {
+    const resource = this.yFonts.get(id);
+    return resource ? copyFontResource(resource) : null;
+  }
+
+  /** Every font resource with defensive byte copies, in document insertion order. */
+  getFonts(): readonly WorkspaceFontResource[] {
+    return [...this.yFonts.values()].map(copyFontResource);
   }
 
   // --- Teardown ---

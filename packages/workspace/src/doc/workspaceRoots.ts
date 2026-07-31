@@ -11,6 +11,7 @@
 
 import * as Y from 'yjs';
 import { WorkspaceSchemaVersionError } from './workspaceSchema';
+import type { WorkspaceFontResource } from './WorkspaceDoc';
 
 export const META = 'meta';
 export const PAGES = 'pages';
@@ -55,7 +56,7 @@ export interface WorkspaceRoots {
   readonly setStatuses: Y.Map<string>;
   readonly editingSessions: Y.Map<string | null>;
   readonly images: Y.Map<Uint8Array>;
-  readonly fonts: Y.Map<Uint8Array>;
+  readonly fonts: Y.Map<WorkspaceFontResource>;
   readonly pluginData: Y.Map<unknown>;
 }
 
@@ -92,7 +93,7 @@ export function bindWorkspaceRoots(doc: Y.Doc): WorkspaceRoots {
     setStatuses: bindRootMap<string>(doc, SET_STATUSES),
     editingSessions: bindRootMap<string | null>(doc, EDITING_SESSIONS),
     images: bindRootMap<Uint8Array>(doc, IMAGES),
-    fonts: bindRootMap<Uint8Array>(doc, FONTS),
+    fonts: bindRootMap<WorkspaceFontResource>(doc, FONTS),
     pluginData: bindRootMap<unknown>(doc, PLUGIN_DATA),
   };
 }

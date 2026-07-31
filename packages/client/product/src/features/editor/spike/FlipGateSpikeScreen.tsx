@@ -87,7 +87,7 @@ import {
   loadRenderCore,
   type LoadedRenderCore,
 } from '@/shared/render-core/loadRenderCore';
-import { bootstrapBundledFonts } from '../core/fonts/bootstrapWebFonts';
+import { bootstrapBundledFonts } from '@/shared/render-core/bootstrapBundledFonts';
 
 const getDefaultCreationProperties = createCreationPropertiesResolver({
   text: () => DEFAULT_TEXT_CREATION_PROPERTIES,
