@@ -1,5 +1,9 @@
 import type { ComponentType, LazyExoticComponent } from 'react';
 import type { WorkspaceCatalog } from '@repo/workspace';
+import type {
+  WorkspacePreviewRenderer,
+  WorkspacePreviewSource,
+} from './features/workspace-preview/generation/types';
 
 export type ProductScreen<Props> =
   | ComponentType<Props>
@@ -31,8 +35,28 @@ export interface WorkspaceCatalogService {
   mutationOptions: WorkspaceCatalogMutationOptions;
 }
 
+export interface WorkspacePreviewQueryOptions {
+  networkMode: 'online' | 'always' | 'offlineFirst';
+  staleTime: number;
+  refetchOnWindowFocus: boolean;
+  retry: boolean | number;
+}
+
+export interface WorkspacePreviewMutationOptions {
+  networkMode: 'online' | 'always' | 'offlineFirst';
+  retry: boolean | number;
+}
+
+export interface WorkspacePreviewService {
+  createRenderer(): WorkspacePreviewRenderer;
+  createSource(): WorkspacePreviewSource;
+  queryOptions: WorkspacePreviewQueryOptions;
+  mutationOptions: WorkspacePreviewMutationOptions;
+}
+
 export interface ProductServices {
   workspaceCatalog: WorkspaceCatalogService;
+  workspacePreview?: WorkspacePreviewService;
 }
 
 /**

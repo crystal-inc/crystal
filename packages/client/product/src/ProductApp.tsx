@@ -58,6 +58,7 @@ import { useMountEffect } from '@repo/shared/react';
 import { installEditorDevtools } from '@/features/editor/devtools/installEditorDevtools';
 import { ApiProvider } from '@/shared/api/ApiProvider';
 import { WorkspaceCatalogProvider } from '@/features/workspace-catalog';
+import { WorkspacePreviewProvider } from '@/features/workspace-preview';
 import { getClientHost } from '@/platform';
 import type { ProductComposition, ProductScreens } from './composition';
 import { assertNeverRoute, type DashboardRoute } from './navigation/routes';
@@ -188,19 +189,29 @@ export function ProductApp({ composition }: ProductAppProps) {
 
   useMountEffect(() => getClientHost().configureViewport(document));
 
+  const routes = (
+    <RouterProvider>
+      <AppRoutes screens={composition.screens} />
+      {/* Product-wide toast host for every dashboard, editor, and tool route. */}
+      <Toaster />
+      {DevAi && (
+        <Suspense fallback={null}>
+          <DevAi />
+        </Suspense>
+      )}
+    </RouterProvider>
+  );
+
   return (
     <ApiProvider>
       <WorkspaceCatalogProvider service={composition.services.workspaceCatalog}>
-        <RouterProvider>
-          <AppRoutes screens={composition.screens} />
-          {/* Product-wide toast host for every dashboard, editor, and tool route. */}
-          <Toaster />
-          {DevAi && (
-            <Suspense fallback={null}>
-              <DevAi />
-            </Suspense>
-          )}
-        </RouterProvider>
+        {composition.services.workspacePreview ? (
+          <WorkspacePreviewProvider service={composition.services.workspacePreview}>
+            {routes}
+          </WorkspacePreviewProvider>
+        ) : (
+          routes
+        )}
       </WorkspaceCatalogProvider>
     </ApiProvider>
   );
