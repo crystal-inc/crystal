@@ -77,12 +77,19 @@ describe('createWorkspacePreviewPlan properties', () => {
           expect(corner.y).toBeLessThanOrEqual(height + tolerance);
         }
 
-        const left = corners[0].x;
-        const right = width - corners[1].x;
-        const top = corners[0].y;
-        const bottom = height - corners[2].y;
-        expect(corners[1].x - corners[0].x).toBeLessThanOrEqual(width * fillRatio + tolerance);
-        expect(corners[2].y - corners[0].y).toBeLessThanOrEqual(height * fillRatio + tolerance);
+        const topLeft = corners[0]!;
+        const topRight = corners[1]!;
+        const bottomLeft = corners[2]!;
+        const left = topLeft.x;
+        const right = width - topRight.x;
+        const top = topLeft.y;
+        const bottom = height - bottomLeft.y;
+        expect(topRight.x - topLeft.x).toBeLessThanOrEqual(
+          width * fillRatio + tolerance,
+        );
+        expect(bottomLeft.y - topLeft.y).toBeLessThanOrEqual(
+          height * fillRatio + tolerance,
+        );
         if (plan.viewport.scale < maxScale - epsilon) {
           expect(Math.abs(left - right)).toBeLessThanOrEqual(tolerance);
           expect(Math.abs(top - bottom)).toBeLessThanOrEqual(tolerance);

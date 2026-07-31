@@ -15,11 +15,22 @@ describe('WorkspaceDoc revision subscriptions', () => {
       expect(snapshots.at(-1)?.workspaceId).toBe('revision-observation');
       expect(snapshots.at(-1)?.revision).not.toBe(previousRevision);
     };
+    const expectHistoryNotification = (write: () => void): void => {
+      const before = snapshots.length;
+      const previousRevision = snapshots.at(-1)?.revision;
+      write();
+      expect(snapshots.length).toBeGreaterThan(before);
+      expect(snapshots.at(-1)?.workspaceId).toBe('revision-observation');
+      expect(snapshots.at(-1)?.revision).not.toBe(previousRevision);
+    };
 
     const firstPage = doc.getPages()[0]!;
     expectNotification(() => firstPage.sceneGraph.addNode(createTestNode('rect')));
-    expectNotification(() => doc.undo.undo());
-    expectNotification(() => doc.undo.redo());
+    // Y.UndoManager may commit more than one top-level transaction while
+    // moving an item between history stacks. The subscription contract is one
+    // notification per committed transaction, not one per history command.
+    expectHistoryNotification(() => doc.undo.undo());
+    expectHistoryNotification(() => doc.undo.redo());
 
     let secondPageId = '';
     expectNotification(() => { secondPageId = doc.addPage('Second'); });

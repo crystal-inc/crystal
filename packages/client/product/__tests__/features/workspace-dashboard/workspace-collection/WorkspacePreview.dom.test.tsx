@@ -85,7 +85,9 @@ function renderPreview(
   const generator = {
     markSnapshotStale: vi.fn(async () => undefined),
     generateSnapshot: vi.fn(async () => ({ status: 'committed' as const })),
-    repair: vi.fn(async () => undefined),
+    // Keep repair in flight so preview rendering assertions are isolated from
+    // the mutation's eventual onSettled invalidation/refetch.
+    repair: vi.fn(() => new Promise<void>(() => undefined)),
   };
   const value: WorkspacePreviewContextValue = {
     repository,
@@ -187,6 +189,9 @@ describe('WorkspacePreview', () => {
       status: 'fresh' as const,
     };
     queryClient.setQueryData(workspacePreviewQueryKeys.detail(workspaceId), durableView);
+    const cachedBeforeDecodeError = queryClient.getQueryData(
+      workspacePreviewQueryKeys.detail(workspaceId),
+    );
     await waitFor(() => expect(view.container.querySelector('img')).not.toBeNull());
     const image = view.container.querySelector('img');
     if (!image) throw new Error('Expected a durable preview image');
@@ -194,7 +199,9 @@ describe('WorkspacePreview', () => {
 
     expect(view.container.querySelector('img')).toBeNull();
     expect(screen.getByText('A')).toBeTruthy();
-    expect(queryClient.getQueryData(workspacePreviewQueryKeys.detail(workspaceId))).toBe(durableView);
+    expect(
+      queryClient.getQueryData(workspacePreviewQueryKeys.detail(workspaceId)),
+    ).toBe(cachedBeforeDecodeError);
   });
 
   it('repairs a cached visible preview that needs repair without refetching or duplicating the request', async () => {

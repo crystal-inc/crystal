@@ -48,7 +48,7 @@ export class WorkspacePreviewUrlRegistry {
     if (!entry) {
       entry = {
         url: this.createObjectUrl(
-          new Blob([asset.bytes], { type: asset.mimeType }),
+          new Blob([Uint8Array.from(asset.bytes)], { type: asset.mimeType }),
         ),
         consumers: new Set(),
       };

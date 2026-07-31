@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
   createLocalWorkspaceCatalog,
-  WORKSPACE_CATALOG_ROOT_KEYS,
   type WorkspaceId,
 } from '../../src';
+import { WORKSPACE_CATALOG_ROOT_KEYS } from '../../src/catalog/catalogKeys';
 import { Persistence } from '../../src/persistence/Persistence';
 import { defineWorkspacePreviewRepositoryContract } from './WorkspacePreviewRepository.contract';
 
@@ -39,7 +39,7 @@ describe('LocalWorkspacePreviewRepository', () => {
     const dbName = 'designer-workspace-preview:test:crypto-namespace';
     const randomUUID = vi
       .spyOn(globalThis.crypto, 'randomUUID')
-      .mockReturnValue('crypto-namespace');
+      .mockReturnValue('00000000-0000-4000-8000-000000000001');
     const catalog = await createLocalWorkspaceCatalog({
       dbName,
       generateId: vi.fn(() => 'collision'),
@@ -73,7 +73,9 @@ describe('LocalWorkspacePreviewRepository', () => {
         leaseMs: 10,
       });
 
-      expect(lease?.id).toBe('crypto-namespace:collision');
+      expect(lease?.id).toBe(
+        '00000000-0000-4000-8000-000000000001:collision',
+      );
       expect(randomUUID).toHaveBeenCalledOnce();
     } finally {
       await catalog.destroy();
