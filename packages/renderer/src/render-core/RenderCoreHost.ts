@@ -15,7 +15,7 @@ import type { RenderCoreExportExports, RenderCoreAsyncExport } from './readback/
  *   - a future `TauriRenderCoreHost` (IPC to the native RenderHost — voids
  *     fire-and-forget, value reads answered from a background-warmed cache).
  *
- * Async tolerance: `applyDeltas` and `samplePixel` may return Promises on an IPC
+ * Async tolerance: `applyDeltas`, `samplePixel`, and optional `readFrame` may return Promises on an IPC
  * host; every other method is fire-and-forget (void) or sync-or-null by
  * contract. The engine treats a Promise `applyDeltas` as optimistic success for
  * the current frame and routes a LATE negative code into its recovery ladder on
@@ -126,6 +126,18 @@ export interface RenderCoreHost {
    * `Promise` (the eyedropper awaits it). `x` / `y` are DEVICE pixels.
    */
   samplePixel(x: number, y: number): RGBA | null | Promise<RGBA | null>;
+  /**
+   * Read the entire painted surface as tightly-packed top-left-origin RGBA.
+   * Optional because native hosts may omit the local preview readback path.
+   * Returned bytes must be independent of mutable backend storage.
+   */
+  readFrame?(
+    width: number,
+    height: number,
+  ):
+    | { data: Uint8ClampedArray; width: number; height: number }
+    | null
+    | Promise<{ data: Uint8ClampedArray; width: number; height: number } | null>;
   /** `true` between a context loss and a successful restore (render() no-ops). */
   isContextLost(): boolean;
   /**

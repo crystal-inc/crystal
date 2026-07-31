@@ -40,7 +40,7 @@ import {
 import { buildChromeState } from '@repo/renderer/render-core/chrome/ChromeStateBuilder';
 import { serializeChrome } from '@repo/renderer/render-core/chrome/encodeChrome';
 import { buildBenchScene } from '../bench/buildBenchScene';
-import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/engine/renderCore/loadRenderCore';
+import { loadRenderCore, type LoadedRenderCore } from '@/shared/render-core/loadRenderCore';
 import { installRenderCoreFontPush } from './installRenderCoreFontPush';
 import { bootstrapBundledFonts } from '../core/fonts/bootstrapWebFonts';
 

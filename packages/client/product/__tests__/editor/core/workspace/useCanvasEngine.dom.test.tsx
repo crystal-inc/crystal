@@ -40,7 +40,7 @@ vi.mock('@/features/editor/core/engine/setupEngine', () => ({
 const loadedCore = { teardown: vi.fn(), samplePixel: vi.fn(() => null) };
 const loadRenderCore = vi.fn(() => Promise.resolve(loadedCore));
 
-vi.mock('@/features/editor/core/engine/renderCore/loadRenderCore', () => ({
+vi.mock('@/shared/render-core/loadRenderCore', () => ({
   loadRenderCore: (...args: unknown[]) => loadRenderCore(...args),
 }));
 

@@ -86,7 +86,7 @@ import { presenceProvider } from '../core/engine/presenceProvider';
 import {
   loadRenderCore,
   type LoadedRenderCore,
-} from '@/features/editor/core/engine/renderCore/loadRenderCore';
+} from '@/shared/render-core/loadRenderCore';
 import { bootstrapBundledFonts } from '../core/fonts/bootstrapWebFonts';
 
 const getDefaultCreationProperties = createCreationPropertiesResolver({

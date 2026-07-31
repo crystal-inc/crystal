@@ -34,7 +34,7 @@ import { buildBenchScene } from '../bench/buildBenchScene';
 import {
   loadRenderCore,
   type LoadedRenderCore,
-} from '@/features/editor/core/engine/renderCore/loadRenderCore';
+} from '@/shared/render-core/loadRenderCore';
 import { bootstrapBundledFonts } from '../core/fonts/bootstrapWebFonts';
 
 const getDefaultCreationProperties = createCreationPropertiesResolver({
