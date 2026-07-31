@@ -47,7 +47,7 @@ export function useWorkspacePreview(
       const preview = await readPreviewView(
         manifest,
         workspaceId,
-        repository.readAsset,
+        repository,
         urlRegistry,
       );
       debugWorkspacePreview('query.result', {
@@ -67,7 +67,7 @@ export function useWorkspacePreview(
 async function readPreviewView(
   manifest: WorkspacePreviewManifest,
   consumer: string,
-  readAsset: WorkspacePreviewRepository['readAsset'],
+  repository: Pick<WorkspacePreviewRepository, 'readAsset'>,
   urlRegistry: ReturnType<typeof useWorkspacePreviewRuntime>['urlRegistry'],
 ): Promise<WorkspacePreviewView> {
   if (!manifest.reference) {
@@ -77,8 +77,17 @@ async function readPreviewView(
   let asset = null;
   if (!manifest.reference.startsWith('https:')) {
     try {
-      asset = await readAsset(manifest.reference);
-    } catch {
+      asset = await repository.readAsset(manifest.reference);
+      debugWorkspacePreview('query.asset', {
+        reference: manifest.reference,
+        found: asset !== null,
+        byteLength: asset?.bytes.byteLength ?? 0,
+      });
+    } catch (error) {
+      debugWorkspacePreview('query.asset.failed', {
+        reference: manifest.reference,
+        error: error instanceof Error ? error.message : String(error),
+      });
       urlRegistry.release(consumer);
     }
   }

@@ -186,4 +186,26 @@ describe('useWorkspacePreview', () => {
     );
     expect(repository.readAsset).not.toHaveBeenCalled();
   });
+
+  it('preserves the repository receiver when reading a committed local asset', async () => {
+    const asset = {
+      bytes: new Uint8Array([1]),
+      mimeType: 'image/png' as const,
+    };
+    const repository = {
+      asset,
+      getManifest: vi.fn(async () => manifest()),
+      readAsset: vi.fn(async function (this: { asset: typeof asset }) {
+        if (this !== repository) throw new Error('repository receiver was lost');
+        return this.asset;
+      }),
+    } as unknown as WorkspacePreviewRepository;
+    const harness = createHarness(repository);
+    const { result } = renderHook(() => useWorkspacePreview(workspaceId), {
+      wrapper: harness.wrapper,
+    });
+
+    await waitFor(() => expect(result.current.data?.src).toBe('blob:preview-1'));
+    expect(repository.readAsset).toHaveBeenCalledOnce();
+  });
 });
