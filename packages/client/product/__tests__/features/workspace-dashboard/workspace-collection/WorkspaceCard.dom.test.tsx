@@ -4,6 +4,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceCard, WorkspaceGrid } from '@/features/workspace-dashboard';
 import { workspace } from './collectionPageTestUtils';
 
+vi.mock('@/features/workspace-dashboard/workspace-collection/workspace-card/useWorkspacePreviewVisibility', () => ({
+  useWorkspacePreviewVisibility: () => ({
+    preview: undefined,
+    targetRef: { current: null },
+  }),
+}));
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -39,25 +46,15 @@ describe('WorkspaceCard', () => {
     expect(onNavigate).not.toHaveBeenCalled();
   });
 
-  it('falls back to the generated preview when a persisted thumbnail cannot load', () => {
+  it('uses the generated fallback when no preview is available', () => {
     const view = render(
       <WorkspaceGrid aria-label='Test workspaces'>
         <WorkspaceCard
-          workspace={workspace('thumbnail-workspace', 'Lost thumbnail', {
-            thumbnail: 'thumbnail:missing',
-          })}
+          workspace={workspace('thumbnail-workspace', 'Lost thumbnail')}
           onNavigate={vi.fn()}
         />
       </WorkspaceGrid>,
     );
-    const image = view.container.querySelector('img');
-    if (!image) throw new Error('WorkspaceCard did not use the thumbnail');
-
-    expect(image.getAttribute('loading')).toBe('lazy');
-    expect(image.getAttribute('decoding')).toBe('async');
-
-    fireEvent.error(image);
-
     expect(view.container.querySelector('img')).toBeNull();
     expect(screen.getByText('L')).toBeTruthy();
   });

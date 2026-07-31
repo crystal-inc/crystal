@@ -45,6 +45,9 @@ import {
   type DocObserverHandle,
 } from '../fonts/bootstrapWebFonts';
 import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapBundledFonts';
+import { useWorkspacePreviewRuntime } from '@/features/workspace-preview';
+import { connectWorkspacePreviewLifecycle } from '@/features/workspace-preview/lifecycle/connectWorkspacePreviewLifecycle';
+import { WorkspacePreviewCheckpointScheduler } from '@/features/workspace-preview/lifecycle/WorkspacePreviewCheckpointScheduler';
 import { seedManyNodes } from './devSeed';
 import { installDevDebug } from './devDebug';
 import { useWorkspaceCatalog } from '@/features/workspace-catalog';
@@ -74,6 +77,7 @@ interface BootContext {
 
 export function useBootstrapWorkspace(workspaceId: string): BootState {
   const { catalog, identity } = useWorkspaceCatalog();
+  const { generator } = useWorkspacePreviewRuntime();
   const [result, setResult] = useState<BootState>({
     state: 'loading',
     doc: null,
@@ -121,12 +125,21 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
         if (firstPageId !== undefined) {
           useActivePageStore.getState().setActivePageId(firstPageId);
         }
+        const scheduler = new WorkspacePreviewCheckpointScheduler({
+          workspaceId: workspaceId as WorkspaceId,
+          generator,
+        });
+        const disconnectPreviewLifecycle = connectWorkspacePreviewLifecycle({
+          workspace: boot.doc,
+          scheduler,
+        });
         dispose = () => {
           devTrace('bootstrap.winner-dispose.begin', () => ({
             bootAttemptId,
             doc: devTraceObjectId(boot.doc, 'doc'),
           }));
           setCurrentDoc(null);
+          disconnectPreviewLifecycle();
           boot.dispose();
           devTrace('bootstrap.winner-dispose.end', () => ({ bootAttemptId }));
         };

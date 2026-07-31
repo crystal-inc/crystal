@@ -62,6 +62,17 @@ class FakeDoc {
   subscribePages(_cb: () => void): () => void {
     return () => {};
   }
+  subscribeRevision(_cb: () => void): () => void {
+    return () => {};
+  }
+  captureSnapshot() {
+    return {
+      workspaceId: this.id,
+      update: new Uint8Array(),
+      stateVector: new Uint8Array(),
+      revision: `${this.id}/revision`,
+    };
+  }
   subscribeEditingSessions(_cb: () => void): () => void {
     return () => {};
   }
@@ -90,6 +101,16 @@ vi.mock('@/features/workspace-catalog', () => ({
   useWorkspaceCatalog: () => ({
     catalog: { recordVisit },
     identity: { userId: 'local-user' },
+  }),
+}));
+
+vi.mock('@/features/workspace-preview', () => ({
+  useWorkspacePreviewRuntime: () => ({
+    generator: {
+      markSnapshotStale: vi.fn(async () => undefined),
+      generateSnapshot: vi.fn(async () => ({ status: 'committed' as const })),
+      repair: vi.fn(async () => undefined),
+    },
   }),
 }));
 

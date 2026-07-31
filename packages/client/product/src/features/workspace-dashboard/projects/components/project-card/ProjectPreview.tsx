@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import type { Project, WorkspaceSummary } from '@repo/workspace';
 import { previewStyle } from '@/shared/utils/workspaceGradient';
+import { useWorkspacePreviewVisibility } from '../../../workspace-collection/workspace-card/useWorkspacePreviewVisibility';
 
 interface ProjectPreviewProps {
   error: boolean;
@@ -42,12 +44,7 @@ export function ProjectPreview({
           className='absolute inset-0 flex gap-px bg-app-surface p-2'
         >
           {workspaces.map((workspace) => (
-            <div
-              key={workspace.id}
-              aria-hidden='true'
-              className='min-w-0 flex-1 rounded-lg'
-              style={previewStyle(workspace.id)}
-            />
+            <ProjectWorkspacePreview key={workspace.id} workspace={workspace} />
           ))}
         </div>
       )}
@@ -55,6 +52,36 @@ export function ProjectPreview({
         aria-hidden='true'
         className='pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 to-transparent'
       />
+    </div>
+  );
+}
+
+function ProjectWorkspacePreview({
+  workspace,
+}: {
+  workspace: WorkspaceSummary;
+}) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const { preview, targetRef } = useWorkspacePreviewVisibility(workspace.id);
+  const src = preview?.src ?? null;
+
+  return (
+    <div
+      ref={targetRef}
+      aria-hidden='true'
+      className='min-w-0 flex-1 rounded-lg'
+      style={previewStyle(workspace.id)}
+    >
+      {src && failedSrc !== src ? (
+        <img
+          src={src}
+          alt=''
+          loading='lazy'
+          decoding='async'
+          onError={() => setFailedSrc(src)}
+          className='size-full object-cover'
+        />
+      ) : null}
     </div>
   );
 }
