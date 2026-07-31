@@ -147,6 +147,23 @@ describe('createRenderCoreExportChannel', () => {
     expect(errorOf(channel.exportNode('n', { scale: 1, format: 'png' })).kind).toBe('failed');
   });
 
+  it('fails rather than slicing a node export with an unsafe FFI pointer or length', () => {
+    const { mod } = mockModule(FAKE_PNG);
+    mod._export_node = () => 1020;
+    mod._export_node_len = () => 16;
+    expect(errorOf(createRenderCoreExportChannel(mod, () => 1).exportNode('n', { scale: 1, format: 'png' })).kind).toBe('failed');
+  });
+
+  it('fails rather than slicing a region export with an unsafe FFI pointer or length', () => {
+    const { mod } = mockModule(FAKE_PNG);
+    mod._export_region = () => 1020;
+    mod._export_node_len = () => 16;
+    const result = createRenderCoreExportChannel(mod, () => 1).exportRegion({
+      viewport: { x: 0, y: 0, scale: 1 }, width: 10, height: 10, dpr: 1, background: 0xffffff,
+    });
+    expect(errorOf(result).kind).toBe('failed');
+  });
+
   it('fails (never throws) when _export_node traps', () => {
     // A wasm abort/OOM in the FFI must degrade to a typed failure, not escape as an
     // unhandled rejection (the export op is called as `void runExport(...)`).

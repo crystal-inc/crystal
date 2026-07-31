@@ -1,24 +1,28 @@
 import { fontTupleKey, scanDocFonts, type UsedFont } from '@repo/engine/nodes';
 import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import { getAllRegistered, type RegisteredFont } from '@repo/renderer';
+import { getSharedFontLoader } from '@/features/editor/core/fonts/bootstrapWebFonts';
 import type { PreviewFontResource, PreviewImageResource, PreviewResources } from './types';
 
 type PreviewResourceDocument = Pick<WorkspaceDoc, 'getFonts' | 'getImage'>;
+type PreviewFontLoader = Pick<ReturnType<typeof getSharedFontLoader>, 'ensureFontLoaded'>;
 
 /**
  * Read only the cloned document's first-page resources. Images are required:
  * a preview that silently substitutes a missing bitmap is misleading. Fonts
  * are optional because render-core can use its bundled fallback face.
  */
-export function collectPreviewResources(
+export async function collectPreviewResources(
   document: PreviewResourceDocument,
   page: Pick<WorkspacePage, 'sceneGraph'>,
   usedFonts: readonly UsedFont[] = scanDocFonts(page.sceneGraph),
   cachedFonts: readonly Pick<RegisteredFont, 'family' | 'weight' | 'italic' | 'buffer'>[] =
     getAllRegistered(),
-): PreviewResources {
+  getFontLoader: () => PreviewFontLoader = getSharedFontLoader,
+  registeredFonts: () => readonly Pick<RegisteredFont, 'family' | 'weight' | 'italic' | 'buffer'>[] = getAllRegistered,
+): Promise<PreviewResources> {
   const images = collectImages(document, page);
-  const fonts = collectFonts(document, usedFonts, cachedFonts);
+  const fonts = await collectFonts(document, usedFonts, cachedFonts, getFontLoader, registeredFonts);
   return { images, fonts };
 }
 
@@ -49,11 +53,13 @@ function collectPaintImages(
   }
 }
 
-function collectFonts(
+async function collectFonts(
   document: PreviewResourceDocument,
   usedFonts: readonly UsedFont[],
   cachedFonts: readonly Pick<RegisteredFont, 'family' | 'weight' | 'italic' | 'buffer'>[],
-): readonly PreviewFontResource[] {
+  getFontLoader: () => PreviewFontLoader,
+  registeredFonts: () => readonly Pick<RegisteredFont, 'family' | 'weight' | 'italic' | 'buffer'>[],
+): Promise<readonly PreviewFontResource[]> {
   const cloneFonts = new Map<string, ReturnType<PreviewResourceDocument['getFonts']>[number]>();
   for (const font of document.getFonts()) {
     const key = fontTupleKey(font.family, font.weight, font.italic);
@@ -63,9 +69,8 @@ function collectFonts(
     }
     cloneFonts.set(key, font);
   }
-  const cache = new Map(
-    cachedFonts.map((font) => [fontTupleKey(font.family, font.weight, font.italic), font]),
-  );
+  const cachedFor = (fonts: readonly Pick<RegisteredFont, 'family' | 'weight' | 'italic' | 'buffer'>[], key: string) =>
+    fonts.find((font) => fontTupleKey(font.family, font.weight, font.italic) === key);
 
   const resolved: PreviewFontResource[] = [];
   for (const font of usedFonts) {
@@ -80,7 +85,16 @@ function collectFonts(
       });
       continue;
     }
-    const cached = cache.get(key);
+    let cached = cachedFor(cachedFonts, key);
+    if (!cached) {
+      try {
+        await getFontLoader().ensureFontLoaded(font.family, font.weight, font.italic);
+      } catch {
+        // Preview text intentionally falls back to bundled faces when an optional
+        // remote face is unavailable (including offline capture).
+      }
+      cached = cachedFor(registeredFonts(), key);
+    }
     if (cached) {
       resolved.push({
         family: font.family,

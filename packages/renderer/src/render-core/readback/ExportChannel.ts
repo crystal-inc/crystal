@@ -292,6 +292,16 @@ function regionPrecheck(opts: ExportRegionOptions): ExportResult | null {
   return null;
 }
 
+/** Copy a serialized export only after proving its pointer/length stays inside
+ * the current WASM heap. FFI numbers are untrusted: `slice` otherwise silently
+ * truncates an out-of-range read and can publish a corrupt partial image. */
+function copyWasmExportBuffer(mod: Pick<RenderCoreExportExports, 'HEAPU8'>, ptr: number, len: number): Uint8Array | null {
+  if (!Number.isSafeInteger(ptr) || !Number.isSafeInteger(len) || ptr <= 0 || len <= 0) return null;
+  const end = ptr + len;
+  if (!Number.isSafeInteger(end) || end > mod.HEAPU8.byteLength) return null;
+  return mod.HEAPU8.slice(ptr, end);
+}
+
 /**
  * The real {@link ExportChannel} over a render-core wasm module. `idResolver`
  * maps string node ids to the interned numeric ids the wasm exports take.
@@ -331,15 +341,10 @@ export function createRenderCoreExportChannel(
           ptr = mod._export_node(pre.id, opts.scale, code, quality, (opts.contentsOnly ?? true) ? 1 : 0);
           len = mod._export_node_len();
         }
-        if (ptr === 0 || len === 0) {
+        const bytes = copyWasmExportBuffer(mod, ptr, len);
+        if (!bytes) {
           return exportError({ kind: 'failed', detail: 'render-core produced an empty buffer' }, EMPTY_REPORT);
         }
-
-        // Copy the bytes off the heap before returning — `HEAPU8.buffer` can be
-        // detached/grown by a later wasm call, and the static return buffer is
-        // overwritten by the next `export_node` call. `.slice` copies into a fresh
-        // ArrayBuffer the caller owns.
-        const bytes = mod.HEAPU8.slice(ptr, ptr + len);
 
         const overByte = byteBudgetBlock(opts, bytes.length);
         if (overByte) return overByte;
@@ -359,8 +364,8 @@ export function createRenderCoreExportChannel(
         if (!mod._export_region) return exportError({ kind: 'failed', detail: 'render-core region export is unavailable' }, EMPTY_REPORT);
         const ptr = mod._export_region(opts.viewport.x, opts.viewport.y, opts.viewport.scale, opts.width, opts.height, opts.dpr, opts.background);
         const len = mod._export_node_len();
-        if (ptr === 0 || len === 0) return exportError({ kind: 'failed', detail: 'render-core produced an empty region buffer' }, EMPTY_REPORT);
-        const bytes = mod.HEAPU8.slice(ptr, ptr + len);
+        const bytes = copyWasmExportBuffer(mod, ptr, len);
+        if (!bytes) return exportError({ kind: 'failed', detail: 'render-core produced an invalid region buffer' }, EMPTY_REPORT);
         if (!withinByteBudget(regionPlan(opts), bytes.length)) {
           return exportError({ kind: 'resource-limit', limit: 'bytes', detail: 'region exceeds maxBytes' }, EMPTY_REPORT);
         }
