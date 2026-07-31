@@ -1,6 +1,6 @@
 import { cn } from '@repo/ui-kit/utils/cn';
 
-export type MenuCollectionInset = 'standard' | 'compact';
+export type MenuCollectionInset = 'none' | 'standard' | 'compact';
 
 export function menuCollectionClassName(
   inset: MenuCollectionInset,
@@ -8,7 +8,8 @@ export function menuCollectionClassName(
 ) {
   return cn(
     'flex flex-col gap-0.5',
-    inset === 'standard' ? 'px-2' : 'px-1',
+    inset === 'standard' && 'px-2',
+    inset === 'compact' && 'px-1',
     className,
   );
 }

@@ -9,7 +9,7 @@ export function MenuSectionHeader({
     <div
       {...props}
       className={cn(
-        'flex items-center px-4 py-2 mt-1.5 text-section-label font-normal leading-[1.3] text-foreground',
+        'flex items-center px-2 py-2 text-section-label font-normal leading-[1.3] text-foreground',
         className,
       )}
     />

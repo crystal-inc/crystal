@@ -24,6 +24,9 @@ import { MenuNav } from './menu/MenuNav';
 import { MenuList } from './menu/MenuList';
 import { MenuSectionLabel } from './menu/MenuSectionLabel';
 import { MenuSectionHeader } from './menu/MenuSectionHeader';
+import { MenuContainer } from './menu/MenuContainer';
+import { MenuIndent } from './menu/MenuIndent';
+import { MenuSection } from './menu/MenuSection';
 import { MenuDisclosure } from './menu/disclosure';
 
 const LeftPanel = Object.assign(AppShellLeftPanel, {
@@ -32,6 +35,9 @@ const LeftPanel = Object.assign(AppShellLeftPanel, {
 });
 
 const Menu = {
+  Container: MenuContainer,
+  Section: MenuSection,
+  Indent: MenuIndent,
   Nav: MenuNav,
   List: MenuList,
   Link: MenuLink,

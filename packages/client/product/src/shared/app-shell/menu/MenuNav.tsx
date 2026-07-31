@@ -9,7 +9,7 @@ interface MenuNavProps extends ComponentProps<'nav'> {
 }
 
 export function MenuNav({
-  inset = 'standard',
+  inset = 'none',
   className,
   ...props
 }: MenuNavProps) {

@@ -9,7 +9,7 @@ interface MenuListProps extends ComponentProps<'ol'> {
 }
 
 export function MenuList({
-  inset = 'standard',
+  inset = 'none',
   className,
   ...props
 }: MenuListProps) {
