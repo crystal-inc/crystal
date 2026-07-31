@@ -15,7 +15,10 @@ vi.mock('@/features/editor/ui/editor/hooks/useImageDragDetection', () => ({
 
 describe('EditorCanvasRoot', () => {
   afterEach(() => {
-    localStorage.clear();
+    // `vi.resetModules()` re-evaluates the preference store, so there is no
+    // persisted state to clear between cases. (This environment has no
+    // `localStorage` global at all: Node's experimental one stays undefined
+    // without `--localstorage-file`, and jsdom leaves the existing global.)
     vi.unstubAllEnvs();
     vi.resetModules();
   });
@@ -30,7 +33,14 @@ describe('EditorCanvasRoot', () => {
       </EditorCanvasRoot>,
     );
 
-    const diagnostic = await screen.findByLabelText('Canvas renderer: Loading');
+    // The bridge sits behind `lazy()`, and its first evaluation pulls the whole
+    // editor store graph through the transform pipeline — comfortably past the
+    // 1s default. Wait on the boundary explicitly rather than on module timing.
+    const diagnostic = await screen.findByLabelText(
+      'Canvas renderer: Loading',
+      {},
+      { timeout: 5_000 },
+    );
     expect(document.querySelector('[data-canvas-accessibility-root]')).not.toBeNull();
     expect(diagnostic.closest('[data-canvas-accessibility-root]')).toBeNull();
   });

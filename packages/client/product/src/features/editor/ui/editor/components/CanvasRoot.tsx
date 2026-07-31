@@ -12,7 +12,7 @@ import { RendererFatalOverlay } from './RendererFatalOverlay';
 // Keep the build constant direct: the validated `env` object is runtime-created,
 // which prevents Rolldown from eliminating this lazy import from normal builds.
 const E2EBridge =
-  import.meta.env.MODE === 'e2e'
+  import.meta.env.VITE_E2E === 'true'
     ? lazy(() =>
         import('@/features/e2e-fixtures/E2EBridge').then((module) => ({
           default: module.E2EBridge,

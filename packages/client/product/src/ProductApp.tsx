@@ -44,8 +44,13 @@ const FlipGateSpikeScreen = lazy(() =>
 // E2E builds still need the scenario launcher that used to live inside the
 // removed picker. Keep it on the dashboard composition boundary so `/` can be
 // the real Agent screen while normal production bundles eliminate this seam.
+//
+// `VITE_E2E` is a build-kind boolean statically defined by each app's Vite
+// config, so this folds to a constant and Rollup drops the dynamic import from
+// every non-E2E bundle. Branching on an app-level build mode NAME instead would
+// couple the shared product to one app's config — see the build-kind guard.
 const E2EWorkspaceLauncher =
-  import.meta.env.MODE === 'e2e'
+  import.meta.env.VITE_E2E === 'true'
     ? lazy(() =>
         import('@/features/e2e-fixtures/E2EWorkspaceLauncher').then(
           (module) => ({
