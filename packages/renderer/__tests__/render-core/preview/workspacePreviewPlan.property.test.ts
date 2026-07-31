@@ -10,12 +10,16 @@ const fillRatio = 0.8;
 const maxScale = 100;
 const epsilon = 1e-5;
 
-const finiteRect = fc.record({
-  x: fc.integer({ min: -1_000_000_000_000, max: 1_000_000_000_000 }),
-  y: fc.integer({ min: -1_000_000_000_000, max: 1_000_000_000_000 }),
-  width: fc.integer({ min: 0, max: 1_000_000 }),
-  height: fc.integer({ min: 0, max: 1_000_000 }),
-});
+const coordinate = fc.integer({ min: -1_000_000_000_000, max: 1_000_000_000_000 });
+const dimension = fc.integer({ min: 0, max: 1_000_000 });
+const positiveDimension = fc.integer({ min: 1, max: 1_000_000 });
+
+// Every generated node contributes a non-zero visual axis; this matches the
+// planner's intentional exclusion of completely degenerate 0×0 bounds.
+const finiteContentRect = fc.oneof(
+  fc.record({ x: coordinate, y: coordinate, width: positiveDimension, height: dimension }),
+  fc.record({ x: coordinate, y: coordinate, width: dimension, height: positiveDimension }),
+);
 
 function transform(plan: ReturnType<typeof createWorkspacePreviewPlan>, x: number, y: number) {
   return {
@@ -24,10 +28,28 @@ function transform(plan: ReturnType<typeof createWorkspacePreviewPlan>, x: numbe
   };
 }
 
+function screenTolerance(
+  plan: ReturnType<typeof createWorkspacePreviewPlan>,
+  bounds: NonNullable<ReturnType<typeof createWorkspacePreviewPlan>['contentBounds']>,
+): number {
+  const magnitude = Math.max(
+    1,
+    Math.abs(plan.viewport.x),
+    Math.abs(plan.viewport.y),
+    Math.abs(bounds.x * plan.viewport.scale),
+    Math.abs((bounds.x + bounds.width) * plan.viewport.scale),
+    Math.abs(bounds.y * plan.viewport.scale),
+    Math.abs((bounds.y + bounds.height) * plan.viewport.scale),
+  );
+  // A few ULPs at the largest addend leaves room for world→screen cancellation
+  // (±1e12 world coordinates × a capped scale), while remaining below 1px.
+  return Number.EPSILON * magnitude * 16;
+}
+
 describe('createWorkspacePreviewPlan properties', () => {
   it('I-P1: finite non-empty bounds are centered and fully visible after framing', () => {
     fc.assert(
-      fc.property(fc.array(finiteRect, { minLength: 1, maxLength: 6 }), (rects) => {
+      fc.property(fc.array(finiteContentRect, { minLength: 1, maxLength: 6 }), (rects) => {
         const graph = createStandaloneSceneGraph();
         for (const rect of rects) {
           graph.addNode(createNode('rect', { transform: { ...rect, rotation: 0 } }));
@@ -41,6 +63,7 @@ describe('createWorkspacePreviewPlan properties', () => {
         expect(Number.isFinite(plan.viewport.scale)).toBe(true);
 
         const nonNullBounds = bounds!;
+        const tolerance = screenTolerance(plan, nonNullBounds);
         const corners = [
           transform(plan, nonNullBounds.x, nonNullBounds.y),
           transform(plan, nonNullBounds.x + nonNullBounds.width, nonNullBounds.y),
@@ -48,21 +71,21 @@ describe('createWorkspacePreviewPlan properties', () => {
           transform(plan, nonNullBounds.x + nonNullBounds.width, nonNullBounds.y + nonNullBounds.height),
         ];
         for (const corner of corners) {
-          expect(corner.x).toBeGreaterThanOrEqual(-epsilon);
-          expect(corner.x).toBeLessThanOrEqual(width + epsilon);
-          expect(corner.y).toBeGreaterThanOrEqual(-epsilon);
-          expect(corner.y).toBeLessThanOrEqual(height + epsilon);
+          expect(corner.x).toBeGreaterThanOrEqual(-tolerance);
+          expect(corner.x).toBeLessThanOrEqual(width + tolerance);
+          expect(corner.y).toBeGreaterThanOrEqual(-tolerance);
+          expect(corner.y).toBeLessThanOrEqual(height + tolerance);
         }
 
         const left = corners[0].x;
         const right = width - corners[1].x;
         const top = corners[0].y;
         const bottom = height - corners[2].y;
-        expect(corners[1].x - corners[0].x).toBeLessThanOrEqual(width * fillRatio + epsilon);
-        expect(corners[2].y - corners[0].y).toBeLessThanOrEqual(height * fillRatio + epsilon);
+        expect(corners[1].x - corners[0].x).toBeLessThanOrEqual(width * fillRatio + tolerance);
+        expect(corners[2].y - corners[0].y).toBeLessThanOrEqual(height * fillRatio + tolerance);
         if (plan.viewport.scale < maxScale - epsilon) {
-          expect(Math.abs(left - right)).toBeLessThanOrEqual(epsilon);
-          expect(Math.abs(top - bottom)).toBeLessThanOrEqual(epsilon);
+          expect(Math.abs(left - right)).toBeLessThanOrEqual(tolerance);
+          expect(Math.abs(top - bottom)).toBeLessThanOrEqual(tolerance);
         }
       }),
       { numRuns: 200 },
