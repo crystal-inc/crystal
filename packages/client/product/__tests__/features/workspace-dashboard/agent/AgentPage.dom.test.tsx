@@ -138,7 +138,9 @@ describe('AgentPage', () => {
     const prompt = await screen.findByRole('textbox', {
       name: 'Ask Glaze',
     });
-    const history = screen.getByRole('navigation', {
+    // The composer renders before the team query settles, so the history has to
+    // be awaited on its own rather than inherited from the composer's wait.
+    const history = await screen.findByRole('navigation', {
       name: 'AI history navigation',
     });
     const historyItems = await within(history).findAllByRole('listitem');
