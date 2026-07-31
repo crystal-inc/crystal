@@ -1,14 +1,13 @@
 import { useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import type { WorkspaceId } from '@repo/workspace';
 import { useMountEffect } from '@repo/shared/react';
 import {
   useWorkspacePreview,
   useWorkspacePreviewRepair,
+  useWorkspacePreviewSnapshot,
   type WorkspacePreviewView,
   debugWorkspacePreview,
 } from '@/features/workspace-preview';
-import { workspacePreviewQueryKeys } from '@/features/workspace-preview/queries/queryKeys';
 
 /** Lazily reads and repairs a card preview once its own surface becomes visible. */
 export function useWorkspacePreviewVisibility(workspaceId: WorkspaceId) {
@@ -16,7 +15,7 @@ export function useWorkspacePreviewVisibility(workspaceId: WorkspaceId) {
   const [isVisible, setIsVisible] = useState(false);
   const repairRequested = useRef(false);
   const repair = useWorkspacePreviewRepair();
-  const queryClient = useQueryClient();
+  const readCachedPreview = useWorkspacePreviewSnapshot(workspaceId);
   const requestRepair = (view: WorkspacePreviewView | undefined) => {
     debugWorkspacePreview('visibility.repair-check', {
       workspaceId,
@@ -28,12 +27,7 @@ export function useWorkspacePreviewVisibility(workspaceId: WorkspaceId) {
     repairRequested.current = true;
     repair.mutate(workspaceId);
   };
-  const requestCachedRepair = () =>
-    requestRepair(
-      queryClient.getQueryData<WorkspacePreviewView>(
-        workspacePreviewQueryKeys.detail(workspaceId),
-      ),
-    );
+  const requestCachedRepair = () => requestRepair(readCachedPreview());
   const preview = useWorkspacePreview(workspaceId, {
     enabled: isVisible,
     onPreview: requestRepair,
