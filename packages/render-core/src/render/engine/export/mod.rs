@@ -25,6 +25,25 @@ use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
 pub(super) const EXPORT_FORMAT_PNG: u32 = 0;
 pub(super) const EXPORT_FORMAT_JPEG: u32 = 1;
 
+/// A fixed offscreen camera and output region — the request every host hands to
+/// `RenderState::export_region`, whether it arrives over the wasm FFI or the
+/// native IPC channel. Kept as one value so the two hosts cannot drift in
+/// argument order, and so neither call site needs seven positional floats.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RegionExportRequest {
+    /// World-to-screen camera translation, in CSS pixels.
+    pub viewport_x: f32,
+    pub viewport_y: f32,
+    /// World-to-screen camera scale. Must be positive and finite.
+    pub scale: f32,
+    /// Output size in CSS pixels, multiplied by `dpr` for the device surface.
+    pub width: f32,
+    pub height: f32,
+    pub dpr: f32,
+    /// Opaque background as `0x00RRGGBB`; the region export has no alpha.
+    pub background_rgb: u32,
+}
+
 /// The offscreen export texture cap — the same 4096² device limit the snapshot
 /// bake honors. A `bounds × scale` device size exceeding it in either axis is
 /// rejected (empty bytes → the TS caller reports), NEVER silently downscaled to a

@@ -165,7 +165,16 @@ export interface RenderCoreExportExports {
   _export_node(id: number, scale: number, format: number, quality: number, contentsOnly: number): number;
   /** Byte length of the last `_export_node` buffer (call AFTER it). */
   _export_node_len(): number;
+  /**
+   * Bake the ordered scene roots through an explicit world-to-screen camera and
+   * stash the encoded PNG in its OWN static buffer. Pair with
+   * `_export_region_len` (call AFTER) — the region export deliberately does not
+   * share `export_node`'s buffer, so its length never depends on an unrelated
+   * call's ordering.
+   */
   _export_region?(viewportX: number, viewportY: number, scale: number, width: number, height: number, dpr: number, background: number): number;
+  /** Byte length of the last `_export_region` buffer (call AFTER it). */
+  _export_region_len?(): number;
   /**
    * Emit node `id`'s subtree as a VECTOR PDF (Task 5.6 — `export_node_pdf` in
    * `wasm_api.rs`), stash the bytes into a static buffer, and return its pointer.
@@ -361,9 +370,13 @@ export function createRenderCoreExportChannel(
       const blocked = regionPrecheck(opts);
       if (blocked) return blocked;
       try {
-        if (!mod._export_region) return exportError({ kind: 'failed', detail: 'render-core region export is unavailable' }, EMPTY_REPORT);
+        if (!mod._export_region || !mod._export_region_len) {
+          return exportError({ kind: 'failed', detail: 'render-core region export is unavailable' }, EMPTY_REPORT);
+        }
         const ptr = mod._export_region(opts.viewport.x, opts.viewport.y, opts.viewport.scale, opts.width, opts.height, opts.dpr, opts.background);
-        const len = mod._export_node_len();
+        // ORDER CONTRACT: the length companion reports the length of THAT
+        // serialize, so it MUST be read after it.
+        const len = mod._export_region_len();
         const bytes = copyWasmExportBuffer(mod, ptr, len);
         if (!bytes) return exportError({ kind: 'failed', detail: 'render-core produced an invalid region buffer' }, EMPTY_REPORT);
         if (!withinByteBudget(regionPlan(opts), bytes.length)) {

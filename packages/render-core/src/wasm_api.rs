@@ -28,7 +28,9 @@ use skia_safe::gpu;
 // references the library crate by name (`render_core`), NOT as `crate::`. See
 // the comment in main.rs for why wasm_api lives in the bin.
 use render_core::metrics::frame_metrics;
-use render_core::render::engine::{pack_frame_metrics, RenderState, FRAME_METRICS_BYTES};
+use render_core::render::engine::{
+    pack_frame_metrics, RegionExportRequest, RenderState, FRAME_METRICS_BYTES,
+};
 use render_core::render::paint::save_layer_count;
 use render_core::render::{Clock, FrameType, Viewport};
 
@@ -891,8 +893,15 @@ pub extern "C" fn export_node_len() -> usize {
     unsafe { (*&raw const EXPORT_NODE_BUF).len() }
 }
 
+/// Serialized bytes of the last `export_region`. Deliberately its OWN buffer:
+/// sharing `EXPORT_NODE_BUF` would make `export_region` depend on
+/// `export_node_len` for its length, an invisible coupling across the FFI that
+/// nothing on the TS side could see.
+static mut EXPORT_REGION_BUF: Vec<u8> = Vec::new();
+
 /// Export the ordered scene roots into an explicit world-to-screen region. This
-/// reuses the canonical offscreen export painter and never samples the live frame.
+/// reuses the canonical offscreen export painter and never samples the live
+/// frame. Pair with `export_region_len` (call AFTER this).
 #[no_mangle]
 pub extern "C" fn export_region(
     viewport_x: f32,
@@ -903,14 +912,30 @@ pub extern "C" fn export_region(
     dpr: f32,
     background_rgb: u32,
 ) -> *const u8 {
+    let request = RegionExportRequest {
+        viewport_x,
+        viewport_y,
+        scale,
+        width,
+        height,
+        dpr,
+        background_rgb,
+    };
     STATE.with(|s| {
         let buf = match s.borrow_mut().as_mut() {
-            Some(state) => state.export_region(viewport_x, viewport_y, scale, width, height, dpr, background_rgb),
+            Some(state) => state.export_region(request),
             None => Vec::new(),
         };
-        unsafe { EXPORT_NODE_BUF = buf; }
+        unsafe { EXPORT_REGION_BUF = buf; }
     });
-    unsafe { (*(&raw const EXPORT_NODE_BUF)).as_ptr() }
+    unsafe { (*(&raw const EXPORT_REGION_BUF)).as_ptr() }
+}
+
+/// Byte length of the last `export_region` buffer (call AFTER it).
+#[no_mangle]
+pub extern "C" fn export_region_len() -> usize {
+    // SAFETY: single-threaded read of the static buffer's length.
+    unsafe { (*&raw const EXPORT_REGION_BUF).len() }
 }
 
 // ─────────────────────── OFFSCREEN NODE PDF EXPORT (5.6) ─────────────────────

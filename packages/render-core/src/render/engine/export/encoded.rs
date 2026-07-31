@@ -5,7 +5,7 @@ use skia_safe::{gpu, Color, Image, Matrix};
 
 use super::{
     export_bounds, export_device_size, export_encoded_format, parent_world_matrix,
-    EXPORT_FORMAT_JPEG, EXPORT_FORMAT_PNG,
+    RegionExportRequest, EXPORT_FORMAT_JPEG, EXPORT_FORMAT_PNG,
 };
 use crate::render::engine::providers::{ExportAssets, ExportTextLayouts, RenderedInstances};
 use crate::render::engine::raster::ensure_cpu_source;
@@ -28,6 +28,20 @@ pub(super) fn encode_export(
     let q = quality.clamp(1, 100);
     let data = image.encode(ctx, fmt, Some(q))?;
     Some(data.as_bytes().to_vec())
+}
+
+/// One offscreen bake of an ordered root list: which roots, whether live gesture
+/// overlays participate, the world-to-surface camera, and how to encode it.
+struct RootsExportJob<'a> {
+    roots: &'a [u32],
+    use_live_modifiers: bool,
+    base: Matrix,
+    paint_scale: f32,
+    /// Device surface size in pixels.
+    device: (i32, i32),
+    clear: Color,
+    format: u32,
+    quality: u32,
 }
 
 impl RenderState {
@@ -71,22 +85,25 @@ impl RenderState {
             * Matrix::translate((-origin_x, -origin_y))
             * parent_world;
         let clear = if format == EXPORT_FORMAT_JPEG { Color::WHITE } else { Color::TRANSPARENT };
-        self.export_roots(&roots, &self.modifiers.clone(), base, scale, dw, dh, clear, format, quality)
+        self.export_roots(RootsExportJob {
+            roots: &roots,
+            use_live_modifiers: true,
+            base,
+            paint_scale: scale,
+            device: (dw, dh),
+            clear,
+            format,
+            quality,
+        })
     }
 
     /// Export the complete ordered root list through the same resource preparation,
     /// offscreen paint and encoder as node export. `viewport_*` is a world-to-screen
     /// camera, so this never observes the live editor viewport or modifiers.
-    pub fn export_region(
-        &mut self,
-        viewport_x: f32,
-        viewport_y: f32,
-        scale: f32,
-        width: f32,
-        height: f32,
-        dpr: f32,
-        background_rgb: u32,
-    ) -> Vec<u8> {
+    pub fn export_region(&mut self, request: RegionExportRequest) -> Vec<u8> {
+        let RegionExportRequest {
+            viewport_x, viewport_y, scale, width, height, dpr, background_rgb,
+        } = request;
         if !viewport_x.is_finite() || !viewport_y.is_finite() || !scale.is_finite()
             || scale <= 0.0 || !width.is_finite() || !height.is_finite() || !dpr.is_finite() || dpr <= 0.0
         {
@@ -102,21 +119,40 @@ impl RenderState {
             ((background_rgb >> 8) & 0xff) as u8,
             (background_rgb & 0xff) as u8,
         );
-        self.export_roots(&roots, &crate::scene::modifiers::Modifiers::new(), base, factor, dw, dh, clear, EXPORT_FORMAT_PNG, 100)
+        self.export_roots(RootsExportJob {
+            roots: &roots,
+            use_live_modifiers: false,
+            base,
+            paint_scale: factor,
+            device: (dw, dh),
+            clear,
+            format: EXPORT_FORMAT_PNG,
+            quality: 100,
+        })
     }
 
-    fn export_roots(
-        &mut self,
-        roots: &[u32],
-        modifiers: &crate::scene::modifiers::Modifiers,
-        base: Matrix,
-        paint_scale: f32,
-        dw: i32,
-        dh: i32,
-        clear: Color,
-        format: u32,
-        quality: u32,
-    ) -> Vec<u8> {
+    fn export_roots(&mut self, job: RootsExportJob<'_>) -> Vec<u8> {
+        let RootsExportJob {
+            roots, use_live_modifiers, base, paint_scale, device: (dw, dh), clear, format, quality,
+        } = job;
+        // Split the disjoint field borrows ONCE, up front. The text pre-pass and
+        // the paint both need `pool`/`assets`/`fonts`/`text_layout` alongside a
+        // `&Modifiers`, and a region export must not observe live gesture
+        // overlays — selecting between the live map and a local empty one here
+        // keeps the export deterministic without cloning gesture state per call.
+        let RenderState {
+            ctx,
+            pool,
+            modifiers: live_modifiers,
+            assets,
+            fonts,
+            text_layout,
+            text_override_layout,
+            ..
+        } = self;
+        let no_modifiers = crate::scene::modifiers::Modifiers::new();
+        let modifiers: &crate::scene::modifiers::Modifiers =
+            if use_live_modifiers { live_modifiers } else { &no_modifiers };
 
         // Deliberately provide no viewport-step snapshots: export paints every
         // instance inline at requested scale so output cannot depend on canvas
@@ -144,8 +180,8 @@ impl RenderState {
             if hops > 100_000 {
                 break; // malformed parent-cycle guard (mirrors the crate's other walks)
             }
-            stack.extend(self.pool.children_of(nid).iter().copied());
-            if let Some(shape) = self.pool.get(nid) {
+            stack.extend(pool.children_of(nid).iter().copied());
+            if let Some(shape) = pool.get(nid) {
                 if let Some(image) = shape.image.as_ref() {
                     export_asset_ids.insert(image.asset_id);
                 }
@@ -154,23 +190,23 @@ impl RenderState {
                 }
             }
             let Some((version, box_w, box_h, stroke)) =
-                text_layout_job(&self.pool, modifiers, nid)
+                text_layout_job(pool, modifiers, nid)
             else {
                 continue; // not a text node
             };
             // Reuse a hot, same-box frame-cache entry — the common on-screen export
             // pays nothing (the provider falls back to `text_layout` for these).
-            if let Some(cached) = self.text_layout.get(&nid) {
+            if let Some(cached) = text_layout.get(&nid) {
                 if cached.version == version && cached.box_w == box_w && cached.box_h == box_h {
                     continue;
                 }
             }
-            let Some(text) = self.pool.get(nid).and_then(|s| s.text.as_ref()) else {
+            let Some(text) = pool.get(nid).and_then(|s| s.text.as_ref()) else {
                 continue;
             };
             subtree_text.insert(
                 nid,
-                layout_text(&self.fonts, text, box_w, box_h, version, stroke),
+                layout_text(fonts, text, box_w, box_h, version, stroke),
             );
         }
 
@@ -178,24 +214,10 @@ impl RenderState {
         // No viewport gate and no screen-sized GPU upload: ExportAssets below
         // samples these retained native rasters directly.
         for asset_id in export_asset_ids {
-            if let Some(entry) = self.assets.get_mut(&asset_id) {
+            if let Some(entry) = assets.get_mut(&asset_id) {
                 ensure_cpu_source(entry);
             }
         }
-
-        // Split disjoint field borrows so `alloc_render_target` / `encode` can hold
-        // `&mut ctx` while the paint holds `&pool`/`&assets`/… (mirrors the borrow
-        // split in `snapshot_referenced_variants` itself).
-        let RenderState {
-            ctx,
-            pool,
-            modifiers: _,
-            assets,
-            fonts,
-            text_layout,
-            text_override_layout,
-            ..
-        } = self;
 
         let Some(mut surface) = alloc_render_target(ctx, dw, dh) else {
             return Vec::new();

@@ -36,6 +36,7 @@ function createFixture(
       _export_node: vi.fn(() => 16),
       _export_node_len: vi.fn(() => 4),
       _export_region: vi.fn(() => 16),
+      _export_region_len: vi.fn(() => 4),
       _export_node_pdf: vi.fn(() => 16),
       _export_node_pdf_len: vi.fn(() => 4),
       HEAPU8: heap,
@@ -156,7 +157,7 @@ describe('WebWorkspacePreviewRenderer', () => {
 
   it('reports an empty export buffer instead of publishing a truncated image', async () => {
     const fixture = createFixture();
-    fixture.host.rasterExport._export_node_len.mockReturnValue(0);
+    fixture.host.rasterExport._export_region_len.mockReturnValue(0);
     const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
 
     await expect(renderer.render(request)).rejects.toThrow(

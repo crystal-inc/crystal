@@ -102,6 +102,7 @@ pub const MAX_SNAPSHOT_BAKES_PER_FRAME: u32 = 12;
 pub const MAX_TILE_BAKES_PER_FRAME: usize = 48;
 pub use text_nodes::MAX_TEXT_LAYOUTS_PER_FRAME;
 pub use metrics::{pack_frame_metrics, FRAME_METRICS_BYTES};
+pub use export::RegionExportRequest;
 
 
 /// Max LIVE layer-blur `save_layer`s baked per frame (the cost cap in `run_frame`).
