@@ -117,7 +117,6 @@ export interface CreateWorkspaceInput {
   location: WorkspaceLocation;
   actorId: UserId;
   at: number;
-  thumbnail?: ThumbnailReference | null;
 }
 
 export interface RenameWorkspaceInput {

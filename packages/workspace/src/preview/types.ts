@@ -1,0 +1,74 @@
+import type { ThumbnailReference, WorkspaceId } from '../catalog/types';
+
+export type WorkspacePreviewPreset = 'workspace-card-v1';
+export type WorkspacePreviewStatus =
+  | 'fresh'
+  | 'stale'
+  | 'generating'
+  | 'failed';
+
+export interface WorkspacePreviewLease {
+  id: string;
+  workspaceId: WorkspaceId;
+  sourceRevision: string;
+  firstPageId: string | null;
+  expiresAt: number;
+}
+
+export interface WorkspacePreviewManifest {
+  workspaceId: WorkspaceId;
+  preset: WorkspacePreviewPreset;
+  rendererVersion: string;
+  width: number;
+  height: number;
+  targetRevision: string | null;
+  renderedRevision: string | null;
+  firstPageId: string | null;
+  reference: ThumbnailReference | null;
+  status: WorkspacePreviewStatus;
+  generatedAt: number | null;
+  lastFailureAt: number | null;
+  lease: WorkspacePreviewLease | null;
+}
+
+export interface WorkspacePreviewAsset {
+  bytes: Uint8Array;
+  mimeType: 'image/png';
+}
+
+export interface WorkspacePreviewRepository {
+  getManifest(
+    workspaceId: WorkspaceId,
+    at: number,
+  ): Promise<WorkspacePreviewManifest | null>;
+  readAsset(
+    reference: ThumbnailReference,
+  ): Promise<WorkspacePreviewAsset | null>;
+  markStale(input: {
+    workspaceId: WorkspaceId;
+    sourceRevision: string;
+    firstPageId: string | null;
+    rendererVersion: string;
+    preset: WorkspacePreviewPreset;
+    width: number;
+    height: number;
+    at: number;
+  }): Promise<WorkspacePreviewManifest>;
+  beginGeneration(input: {
+    workspaceId: WorkspaceId;
+    sourceRevision: string;
+    firstPageId: string | null;
+    at: number;
+    leaseMs: number;
+  }): Promise<WorkspacePreviewLease | null>;
+  commitGeneration(input: {
+    lease: WorkspacePreviewLease;
+    asset: WorkspacePreviewAsset;
+    at: number;
+  }): Promise<WorkspacePreviewManifest | null>;
+  failGeneration(input: {
+    lease: WorkspacePreviewLease;
+    at: number;
+  }): Promise<WorkspacePreviewManifest | null>;
+  subscribe(listener: () => void): () => void;
+}

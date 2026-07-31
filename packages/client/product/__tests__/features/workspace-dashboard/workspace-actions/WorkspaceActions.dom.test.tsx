@@ -115,6 +115,7 @@ function createStatefulCatalog(options: {
       .map((item) => ({ ...item, location: { ...item.location } }));
 
   const catalog: WorkspaceCatalog = {
+    previews: {} as WorkspaceCatalog['previews'],
     getLocalIdentity: vi.fn(async () => ({ userId: fakeUserId })),
     getCurrentTeam: vi.fn(async () => ({
       id: fakeTeamId,

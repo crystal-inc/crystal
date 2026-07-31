@@ -6,6 +6,7 @@ export const WORKSPACE_CATALOG_ROOT_KEYS = {
   projects: 'projects',
   workspaces: 'workspaces',
   visits: 'visits',
+  previews: 'previews',
 } as const;
 
 /**

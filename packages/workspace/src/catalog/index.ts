@@ -1,4 +1,5 @@
 export type { WorkspaceCatalog } from './WorkspaceCatalog';
+export type { WorkspacePreviewRepository } from '../preview/types';
 export {
   createLocalWorkspaceCatalog,
   type LocalWorkspaceCatalogOptions,
@@ -53,3 +54,15 @@ export type {
   WorkspaceSummary,
   WorkspaceVisit,
 } from './types';
+export {
+  WorkspacePreviewCodecError,
+  decodeWorkspacePreviewManifest,
+  encodeWorkspacePreviewManifest,
+} from '../preview/previewCodec';
+export type {
+  WorkspacePreviewAsset,
+  WorkspacePreviewLease,
+  WorkspacePreviewManifest,
+  WorkspacePreviewPreset,
+  WorkspacePreviewStatus,
+} from '../preview/types';

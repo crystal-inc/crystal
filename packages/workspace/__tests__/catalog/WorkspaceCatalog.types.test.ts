@@ -14,12 +14,12 @@ import type {
   RecentWorkspaceQuery,
   RenameWorkspaceInput,
   TeamId,
-  ThumbnailReference,
   UserId,
   Workspace,
   WorkspaceCatalog,
   WorkspaceId,
   WorkspaceLocation,
+  WorkspacePreviewRepository,
   WorkspaceQuery,
   WorkspaceSummary,
   WorkspaceVisit,
@@ -116,7 +116,6 @@ describe('WorkspaceCatalog domain types', () => {
     expectTypeOf<WorkspaceSummary['lastOpenedAt']>().toEqualTypeOf<
       number | null
     >();
-    expectTypeOf<ThumbnailReference>().toEqualTypeOf<string>();
     expectTypeOf<LocalIdentity>().toEqualTypeOf<{ userId: UserId }>();
   });
 
@@ -137,6 +136,9 @@ describe('WorkspaceCatalog domain types', () => {
     expectTypeOf<CreateWorkspaceInput>()
       .toHaveProperty('at')
       .toEqualTypeOf<number>();
+    expectTypeOf<HasKey<CreateWorkspaceInput, 'thumbnail'>>().toEqualTypeOf<
+      false
+    >();
   });
 
   it('requires deterministic actor and timestamp metadata for rename and move', () => {
@@ -155,6 +157,9 @@ describe('WorkspaceCatalog domain types', () => {
   });
 
   it('defines the complete async port', () => {
+    expectTypeOf<WorkspaceCatalog['previews']>().toEqualTypeOf<
+      WorkspacePreviewRepository
+    >();
     expectTypeOf<
       ReturnType<WorkspaceCatalog['getLocalIdentity']>
     >().toEqualTypeOf<Promise<LocalIdentity>>();

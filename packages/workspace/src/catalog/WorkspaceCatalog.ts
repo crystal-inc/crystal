@@ -13,6 +13,7 @@ import type {
   WorkspaceQuery,
   WorkspaceSummary,
 } from './types';
+import type { WorkspacePreviewRepository } from '../preview/types';
 
 /**
  * Product-domain boundary for workspace metadata.
@@ -21,6 +22,7 @@ import type {
  * synchronization details through this port.
  */
 export interface WorkspaceCatalog {
+  readonly previews: WorkspacePreviewRepository;
   getLocalIdentity(): Promise<LocalIdentity>;
   getCurrentTeam(): Promise<Team>;
   listProjects(teamId: TeamId): Promise<readonly Project[]>;

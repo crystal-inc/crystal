@@ -9,6 +9,7 @@ import {
 } from '@repo/shared';
 import * as Y from 'yjs';
 import { Persistence } from '../persistence/Persistence';
+import { LocalWorkspacePreviewRepository } from './local/LocalWorkspacePreviewRepository';
 import type { WorkspaceCatalog } from './WorkspaceCatalog';
 import {
   decodeProject,
@@ -65,6 +66,7 @@ interface CatalogRoots {
   projects: Y.Map<Y.Map<unknown>>;
   workspaces: Y.Map<Y.Map<unknown>>;
   visits: Y.Map<Y.Map<unknown>>;
+  previews: Y.Map<unknown>;
 }
 
 interface CatalogBootstrap {
@@ -78,6 +80,7 @@ interface CatalogResource {
   roots: CatalogRoots;
   listeners: Set<() => void>;
   visitMaxima: Map<string, WorkspaceVisit>;
+  generateId: () => string;
   teardown(): Promise<void>;
 }
 
@@ -153,6 +156,7 @@ async function buildCatalogResource(
       roots,
       listeners,
       visitMaxima,
+      generateId,
       async teardown() {
         if (destroyed) return;
         destroyed = true;
@@ -182,6 +186,7 @@ function getCatalogRoots(ydoc: Y.Doc): CatalogRoots {
     projects: ydoc.getMap(WORKSPACE_CATALOG_ROOT_KEYS.projects),
     workspaces: ydoc.getMap(WORKSPACE_CATALOG_ROOT_KEYS.workspaces),
     visits: ydoc.getMap(WORKSPACE_CATALOG_ROOT_KEYS.visits),
+    previews: ydoc.getMap(WORKSPACE_CATALOG_ROOT_KEYS.previews),
   };
 }
 
@@ -256,8 +261,17 @@ function buildCatalogFacade(
   };
   resource.listeners.add(dispatch);
   let destroyed = false;
+  const previews = new LocalWorkspacePreviewRepository({
+    ydoc,
+    persistence: resource.persistence,
+    previews: roots.previews,
+    workspaces: roots.workspaces,
+    generateId: resource.generateId,
+    assertActive: () => assertActive(destroyed),
+  });
 
   const catalog: WorkspaceCatalog = {
+    previews,
     async getLocalIdentity() {
       assertActive(destroyed);
       return readIdentity(roots.identity);
@@ -323,7 +337,7 @@ function buildCatalogFacade(
         name,
         location: input.location,
         sortKey,
-        thumbnail: input.thumbnail ?? null,
+        thumbnail: null,
         createdBy: input.actorId,
         updatedBy: input.actorId,
         createdAt: input.at,
