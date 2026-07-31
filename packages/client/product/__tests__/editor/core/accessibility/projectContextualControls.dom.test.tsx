@@ -1,6 +1,7 @@
 import { createNode } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { createTestNode,
+  createStandaloneSceneGraph } from '@repo/engine/testing';
 import type { ViewportState } from '@repo/engine/geometry';
 import { SELECTION_HANDLE_SIZE } from '@repo/renderer/config';
 import { projectSelectionHandleControls } from '@repo/renderer/accessibility';
@@ -54,7 +55,7 @@ function curvedVertex(
 describe('projectContextualControls', () => {
   it('projects 8 resize + 4 rotation handles for a selected rectangle at the rendered handle size', () => {
     const graph = createStandaloneSceneGraph();
-    const rect = createNode('rect', { transform: { x: 100, y: 100, width: 120, height: 80 } });
+    const rect = createNode('rect', { transform: { x: 100, y: 100, width: 120, height: 80 , rotation: 0 } });
     rect.name = 'Card';
     graph.addNode(rect);
 
@@ -73,7 +74,7 @@ describe('projectContextualControls', () => {
   it('adds connector endpoints for a selected arrow (points component) without a node.type branch', () => {
     const graph = createStandaloneSceneGraph();
     const arrow = createNode('arrow', {
-      transform: { x: 0, y: 0, width: 100, height: 60 },
+      transform: { x: 0, y: 0, width: 100, height: 60 , rotation: 0 },
       points: { points: [[0, 0], [100, 60]] },
     });
     arrow.name = 'Arrow';
@@ -90,7 +91,7 @@ describe('projectContextualControls', () => {
   it('exposes only endpoints for a zero-height connector (degenerate box → no handles)', () => {
     const graph = createStandaloneSceneGraph();
     const line = createNode('line', {
-      transform: { x: 0, y: 0, width: 100, height: 0 },
+      transform: { x: 0, y: 0, width: 100, height: 0 , rotation: 0 },
       points: { points: [[0, 0], [100, 0]] },
     });
     line.name = 'Flat line';
@@ -107,10 +108,10 @@ describe('projectContextualControls', () => {
 
   it('projects combined-bounds handles for a multi-selection, keeping per-node controls', () => {
     const graph = createStandaloneSceneGraph();
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 , rotation: 0 } });
     rect.name = 'Rect';
     const line = createNode('line', {
-      transform: { x: 200, y: 0, width: 100, height: 20 },
+      transform: { x: 200, y: 0, width: 100, height: 20 , rotation: 0 },
       points: { points: [[0, 0], [100, 20]] },
     });
     line.name = 'Line';
@@ -152,7 +153,7 @@ describe('projectContextualControls', () => {
   it('adds all four corner-radius handles for a single node carrying the component', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
-      transform: { x: 100, y: 100, width: 120, height: 80 },
+      transform: { x: 100, y: 100, width: 120, height: 80 , rotation: 0 },
       cornerRadius: { cornerRadius: uniformValue(20) },
     });
     rect.name = 'Card';
@@ -177,7 +178,7 @@ describe('projectContextualControls', () => {
 
   it('omits a corner-radius handle for a node without the component', () => {
     const graph = createStandaloneSceneGraph();
-    const ellipse = createNode('ellipse', { transform: { x: 0, y: 0, width: 80, height: 80 } });
+    const ellipse = createNode('ellipse', { transform: { x: 0, y: 0, width: 80, height: 80 , rotation: 0 } });
     ellipse.name = 'Ellipse';
     graph.addNode(ellipse);
 
@@ -188,7 +189,7 @@ describe('projectContextualControls', () => {
 
   it('passes through the masked resize-handle set for a single text selection', () => {
     const graph = createStandaloneSceneGraph();
-    const text = createNode('text', { transform: { x: 100, y: 100, width: 160, height: 80 } });
+    const text = createNode('text', { transform: { x: 100, y: 100, width: 160, height: 80 , rotation: 0 } });
     text.name = 'Label';
     graph.addNode(text);
 
@@ -210,7 +211,7 @@ describe('projectContextualControls', () => {
 
   it('returns nothing when nothing is selected', () => {
     const graph = createStandaloneSceneGraph();
-    const rect = createNode('rect');
+    const rect = createTestNode('rect');
     graph.addNode(rect);
     expect(projectContextualControls(makeProvider(graph, []))).toEqual([]);
   });
@@ -218,7 +219,7 @@ describe('projectContextualControls', () => {
   it('exposes vertex controls for the path node in path-edit mode', () => {
     const graph = createStandaloneSceneGraph();
     const path = createNode('path', {
-      transform: { x: 100, y: 100, width: 120, height: 80 },
+      transform: { x: 100, y: 100, width: 120, height: 80 , rotation: 0 },
       path: {
         subPaths: [{ vertices: [straightVertex(0, 0), straightVertex(120, 80)], closed: false }],
         fillRule: 'nonzero',
@@ -240,7 +241,7 @@ describe('projectContextualControls', () => {
   it('exposes bezier handle controls for a curved vertex in path-edit mode', () => {
     const graph = createStandaloneSceneGraph();
     const path = createNode('path', {
-      transform: { x: 0, y: 0, width: 120, height: 80 },
+      transform: { x: 0, y: 0, width: 120, height: 80 , rotation: 0 },
       path: {
         subPaths: [
           {
@@ -274,7 +275,7 @@ describe('projectContextualControls', () => {
   it('omits vertex controls when no node is in path-edit mode', () => {
     const graph = createStandaloneSceneGraph();
     const path = createNode('path', {
-      transform: { x: 100, y: 100, width: 120, height: 80 },
+      transform: { x: 100, y: 100, width: 120, height: 80 , rotation: 0 },
       path: {
         subPaths: [{ vertices: [straightVertex(0, 0), straightVertex(120, 80)], closed: false }],
         fillRule: 'nonzero',
@@ -289,7 +290,7 @@ describe('projectContextualControls', () => {
 
   it('reconciles the projected controls into the mirror contextual layer by role + name', () => {
     const graph = createStandaloneSceneGraph();
-    const rect = createNode('rect', { transform: { x: 100, y: 100, width: 120, height: 80 } });
+    const rect = createNode('rect', { transform: { x: 100, y: 100, width: 120, height: 80 , rotation: 0 } });
     rect.name = 'Card';
     graph.addNode(rect);
     const host = document.createElement('div');

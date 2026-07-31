@@ -1,6 +1,14 @@
 // packages/renderer/src/index.ts
 // Types
-export type { CanvasStateProvider, DirtyFlags, InteractionMode, EditingState, CanvasBackgroundState } from './types';
+export type {
+  CanvasStateProvider,
+  DirtyFlags,
+  InteractionMode,
+  EditingState,
+  CanvasBackgroundState,
+  TextEditingEntrySelection,
+} from './types';
+export { createCreationPropertiesResolver } from './types';
 export type { Disposable, EnginePlugin, SharedEngineContext } from './core/EnginePlugin';
 export type {
   PresenceProvider,
@@ -120,7 +128,9 @@ export type {
 // (transform x/y world→local, collections item-wise). Reused by the product's
 // `useLiveEditSession` for the discrete typed-edit path so preview and typed edits
 // share ONE write model.
-export { writeOverridesToGraph } from './interactions/writeOverrides';
+export {
+  writeOverridesToGraph,
+} from './interactions/writeOverrides';
 
 export { calculateActiveFontCap } from './shapes/text/harfbuzzjs/calculateActiveFontCap';
 export { onFontRegistered, getAllRegistered } from './shapes/text/harfbuzzjs/fontRegistry';

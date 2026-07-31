@@ -9,6 +9,7 @@ import { SceneSchemaError } from '../../src/scene/errors';
 import type { BaseNode } from '@repo/engine/nodes';
 import { textSchema } from '@repo/engine/nodes';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { canonicalLinearSegment } from '@repo/engine/geometry';
 import { createNode } from '../../src/nodes/factory';
 import {
   APPEARANCE_BLEND_MODE,
@@ -80,6 +81,71 @@ describe('SceneGraph MVP', () => {
       });
     });
 
+    it('can preserve a click-created fractional position while rounding its size', () => {
+      const { graph } = freshGraph();
+      const node = makeRect('a');
+      node.components.transform = {
+        ...node.components.transform,
+        x: 10.25,
+        y: 20.75,
+        width: 100.4,
+        height: 50.6,
+      };
+
+      graph.addNode(node, null, undefined, {
+        preserveFractionalPosition: true,
+      });
+
+      expect(graph.getNode('a')?.components.transform).toEqual({
+        x: 10.25,
+        y: 20.75,
+        width: 100,
+        height: 51,
+        rotation: 0,
+      });
+    });
+
+    it('rounds fractional position and size for an ordinary add', () => {
+      const { graph } = freshGraph();
+      const node = makeRect('a');
+      node.components.transform = {
+        ...node.components.transform,
+        x: 10.25,
+        y: 20.75,
+        width: 100.4,
+        height: 50.6,
+      };
+
+      graph.addNode(node);
+
+      expect(graph.getNode('a')?.components.transform).toEqual({
+        x: 10,
+        y: 21,
+        width: 100,
+        height: 51,
+        rotation: 0,
+      });
+    });
+
+    it('preserves exact line transforms by node-type policy', () => {
+      const { graph } = freshGraph();
+      const geometry = canonicalLinearSegment(
+        { x: 10.25, y: 20.75 },
+        { x: 100.65, y: 66.2 },
+      );
+      const node = createNode('line', {
+        transform: geometry.transform,
+        points: { points: geometry.points },
+      });
+
+      expect(node.components.transform).toEqual(geometry.transform);
+      graph.addNode(node);
+
+      expect(graph.getNode(node.id)?.components.transform).toEqual(
+        geometry.transform,
+      );
+    });
+
     it('throws in dev on duplicate ids', () => {
       const { graph } = freshGraph();
       graph.addNode(makeRect('a'));
@@ -106,6 +172,50 @@ describe('SceneGraph MVP', () => {
       const second = graph.getNode('a')!;
       expect(Object.is(first, second)).toBe(false);
       expect(Object.is(first.components.appearance, second.components.appearance)).toBe(true);
+    });
+
+    it('rounds ordinary updates', () => {
+      const { graph } = freshGraph();
+      graph.addNode(makeRect('a'));
+
+      graph.updateComponent('a', 'transform', {
+        x: 10.25,
+        y: 20.75,
+        width: 100.4,
+        height: 50.6,
+      });
+      expect(graph.getNode('a')?.components.transform).toMatchObject({
+        x: 10,
+        y: 21,
+        width: 100,
+        height: 51,
+      });
+    });
+
+    it('preserves exact line transform updates by node-type policy', () => {
+      const { graph } = freshGraph();
+      const line = createNode('line', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+      graph.addNode(line);
+      graph.updateComponent(
+        line.id,
+        'transform',
+        {
+          x: 11.25,
+          y: 21.75,
+          width: 100.4,
+          height: 1.25,
+          rotation: 26.56505117707799,
+          flipHorizontal: true,
+        },
+      );
+      expect(graph.getNode(line.id)?.components.transform).toMatchObject({
+        x: 11.25,
+        y: 21.75,
+        width: 100.4,
+        height: 1.25,
+        rotation: 26.56505117707799,
+        flipHorizontal: true,
+      });
     });
   });
 
@@ -959,11 +1069,11 @@ describe('SceneGraph MVP', () => {
   describe('getChildEntries', () => {
     it('returns id + fractional index for each child, sorted by index', () => {
       const graph = createStandaloneSceneGraph();
-      const parent = createNode('frame');
+      const parent = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
       graph.addNode(parent);
-      const childA = createNode('rect');
-      const childB = createNode('rect');
-      const childC = createNode('rect');
+      const childA = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+      const childB = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+      const childC = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
       graph.addNode(childA, parent.id);
       graph.addNode(childB, parent.id);
       graph.addNode(childC, parent.id);
@@ -979,15 +1089,15 @@ describe('SceneGraph MVP', () => {
 
     it('returns empty array for a node with no children', () => {
       const graph = createStandaloneSceneGraph();
-      const leaf = createNode('rect');
+      const leaf = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
       graph.addNode(leaf);
       expect(graph.getChildEntries(leaf.id)).toEqual([]);
     });
 
     it('returns root entries when parentId is null', () => {
       const graph = createStandaloneSceneGraph();
-      const a = createNode('rect');
-      const b = createNode('rect');
+      const a = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+      const b = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
       graph.addNode(a);
       graph.addNode(b);
       const entries = graph.getChildEntries(null);
@@ -1034,7 +1144,7 @@ describe('computeIndexAt inside an outer transaction (bulk-insert scaling)', () 
     const t0 = performance.now();
     graph.batchUpdate(() => {
       for (let i = 0; i < 10_000; i++) {
-        graph.addNode(createNode('rect', { transform: { x: i, y: 0, width: 10, height: 10 } }), null);
+        graph.addNode(createNode('rect', { transform: { x: i, y: 0, width: 10, height: 10, rotation: 0 } }), null);
       }
     });
     const elapsed = performance.now() - t0;
@@ -1050,7 +1160,7 @@ describe('computeIndexAt inside an outer transaction (bulk-insert scaling)', () 
     const run = (batched: boolean) => {
       const g = createStandaloneSceneGraph();
       const node = (id: string) =>
-        ({ ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } }), id }) as BaseNode;
+        ({ ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 } }), id }) as BaseNode;
       const body = () => {
         g.addNode(node('a'), null);
         g.addNode(node('b'), null);

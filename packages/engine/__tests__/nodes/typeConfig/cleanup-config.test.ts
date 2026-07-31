@@ -4,28 +4,47 @@ import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import {
   createNode,
   getCleanupConfig,
-  getCreationConfigByType,
+  getCreationDefinitionByType,
   textSchema,
 } from '@repo/engine/nodes';
 
 describe('cleanup config', () => {
-  it('rect has no cleanup.validate by default', () => {
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 } });
-    expect(getCleanupConfig(node).validate).toBeUndefined();
+  it('rect has no cleanup.shouldRemove by default', () => {
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+    });
+    expect(getCleanupConfig(node).shouldRemove).toBeUndefined();
   });
 });
 
-describe('creation.clickCreateSize', () => {
-  it('rect defaults to 100x100', () => {
-    expect(getCreationConfigByType('rect').clickCreateSize).toEqual({ width: 100, height: 100 });
+describe('creation.interaction', () => {
+  it('rect has viewport-box creation behavior', () => {
+    expect(getCreationDefinitionByType('rect').interaction).toEqual({
+      kind: 'viewport-box',
+      click: {
+        maxSize: { width: 100, height: 100 },
+        anchor: 'center',
+      },
+      drag: { geometry: 'bounds' },
+    });
   });
 
-  it('frame defaults to 100x100', () => {
-    expect(getCreationConfigByType('frame').clickCreateSize).toEqual({ width: 100, height: 100 });
+  it('frame has viewport-box creation behavior', () => {
+    expect(getCreationDefinitionByType('frame').interaction).toEqual({
+      kind: 'viewport-box',
+      click: {
+        maxSize: { width: 100, height: 100 },
+        anchor: 'center',
+      },
+      drag: { geometry: 'bounds' },
+    });
   });
 });
 
-function writeFragment(fragment: Y.XmlFragment, content: { type: string; text?: string }[]): void {
+function writeFragment(
+  fragment: Y.XmlFragment,
+  content: { type: string; text?: string }[],
+): void {
   const docNode = textSchema.nodeFromJSON({
     type: 'doc',
     content: [
@@ -40,27 +59,41 @@ function writeFragment(fragment: Y.XmlFragment, content: { type: string; text?: 
 }
 
 describe('text typeConfig overrides', () => {
-  it('text clickCreateSize is 0x24', () => {
-    expect(getCreationConfigByType('text').clickCreateSize).toEqual({ width: 0, height: 24 });
+  it('text creation behavior is content-driven on click and fixed bounds on drag', () => {
+    expect(getCreationDefinitionByType('text').interaction).toEqual({
+      kind: 'text-box',
+      click: {
+        layout: 'content-driven',
+        autoResize: 'auto-both',
+      },
+      drag: {
+        geometry: 'bounds',
+        autoResize: 'fixed',
+      },
+    });
   });
 
-  it('text cleanup.validate returns true for empty doc', () => {
+  it('text cleanup.shouldRemove returns true for empty doc', () => {
     // createNode('text') seeds an empty paragraph by default — that's the
     // exact "empty" state cleanup must catch (an unedited just-created node).
-    const node = createNode('text', { transform: { x: 0, y: 0, width: 100, height: 24, rotation: 0 } });
-    const validate = getCleanupConfig(node).validate;
-    expect(validate).toBeDefined();
-    expect(validate!(node)).toBe(true);
+    const node = createNode('text', {
+      transform: { x: 0, y: 0, width: 100, height: 24, rotation: 0 },
+    });
+    const shouldRemove = getCleanupConfig(node).shouldRemove;
+    expect(shouldRemove).toBeDefined();
+    expect(shouldRemove!(node)).toBe(true);
   });
 
-  it('text cleanup.validate returns false for non-empty doc', () => {
-    const node = createNode('text', { transform: { x: 0, y: 0, width: 100, height: 24, rotation: 0 } });
+  it('text cleanup.shouldRemove returns false for non-empty doc', () => {
+    const node = createNode('text', {
+      transform: { x: 0, y: 0, width: 100, height: 24, rotation: 0 },
+    });
     // Overwrite the factory's empty fragment with one carrying real text.
     const ydoc = new Y.Doc();
     const fragment = ydoc.get('text-doc', Y.XmlFragment);
     writeFragment(fragment, [{ type: 'text', text: 'hi' }]);
     node.components.text!.doc = fragment;
 
-    expect(getCleanupConfig(node).validate!(node)).toBe(false);
+    expect(getCleanupConfig(node).shouldRemove!(node)).toBe(false);
   });
 });

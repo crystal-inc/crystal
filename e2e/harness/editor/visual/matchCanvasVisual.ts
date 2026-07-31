@@ -9,6 +9,7 @@ import {
   type VisualAdapterKey,
 } from "../../core/runtime/adapters.ts";
 import type { E2ETarget } from "../../core/runtime/target.ts";
+import type { AutomationProfile } from "../../core/runtime/automationProfile.ts";
 import { currentTestFile } from "../../core/runtime/testFile.ts";
 import { recordArtifactError } from "../../../reporting/failureArtifacts/state.ts";
 import { isVisualBaselineUpdate } from "../../../config/visualBaseline.ts";
@@ -37,6 +38,7 @@ function assertMismatch(tag: string, mismatch: number): void {
 
 async function matchMacOsCanvasVisual(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   execution: ExecutionContext,
   root: WebdriverIO.Element,
   tag: string,
@@ -44,6 +46,7 @@ async function matchMacOsCanvasVisual(
 ): Promise<void> {
   const baselinePath = macOsVisualBaselinePath(
     target,
+    automationProfile,
     execution,
     tag,
     specFile,
@@ -65,7 +68,12 @@ async function matchMacOsCanvasVisual(
     baselinePng = await readFile(baselinePath);
   } catch (error: unknown) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-      const { actual } = macOsVisualArtifactPaths(target, execution, tag);
+      const { actual } = macOsVisualArtifactPaths(
+        target,
+        automationProfile,
+        execution,
+        tag,
+      );
       await mkdir(dirname(actual), { recursive: true })
         .then(() => writeFile(actual, actualPng))
         .catch((writeError: unknown) => {
@@ -79,7 +87,12 @@ async function matchMacOsCanvasVisual(
     throw error;
   }
 
-  const artifacts = macOsVisualArtifactPaths(target, execution, tag);
+  const artifacts = macOsVisualArtifactPaths(
+    target,
+    automationProfile,
+    execution,
+    tag,
+  );
   const writeDiagnostics = async (diffPng?: Uint8Array): Promise<void> => {
     const files = [
       [artifacts.actual, actualPng],
@@ -116,14 +129,16 @@ async function matchMacOsCanvasVisual(
 
 export async function matchCanvasVisual(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   execution: ExecutionContext,
   root: WebdriverIO.Element,
   tag: string,
   specFile: string = currentTestFile(),
 ): Promise<void> {
   assertVisualTag(tag);
-  await VISUAL_ADAPTERS[visualAdapterKey(target)](
+  await VISUAL_ADAPTERS[visualAdapterKey(target, automationProfile)](
     target,
+    automationProfile,
     execution,
     root,
     tag,
@@ -133,6 +148,7 @@ export async function matchCanvasVisual(
 
 type VisualAdapter = (
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   execution: ExecutionContext,
   root: WebdriverIO.Element,
   tag: string,
@@ -140,7 +156,14 @@ type VisualAdapter = (
 ) => Promise<void>;
 
 const VISUAL_ADAPTERS: Record<VisualAdapterKey, VisualAdapter> = {
-  "web-wdio-visual": async (_target, execution, root, tag, specFile) => {
+  "web-wdio-visual": async (
+    _target,
+    _automationProfile,
+    execution,
+    root,
+    tag,
+    specFile,
+  ) => {
     const mismatch = await browser.checkElement(root, tag, {
       baselineFolder: visualBaselineDirectory(specFile, execution),
       ignoreAntialiasing: true,

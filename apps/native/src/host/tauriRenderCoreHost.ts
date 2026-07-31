@@ -154,6 +154,48 @@ function withHeader(header: number[], body: Uint8Array): Uint8Array {
   return out;
 }
 
+/**
+ * The COALESCING identity of a queued command, or `null` when the command must
+ * be delivered verbatim (a "barrier").
+ *
+ * WHY. Every RenderHost call is serialized through one FIFO with a single
+ * request in flight, so on a pan the queue grows whenever frames are produced
+ * faster than the IPC round-trip drains them — and the camera falls further
+ * behind the input for as long as the gesture lasts. The fix is not a bigger
+ * pipe but dropping work that is already dead: a `set_viewport` queued behind
+ * three newer ones describes a camera position the user has already left.
+ *
+ * COALESCABLE = a total-state push where the newest call fully describes the
+ * desired state (viewport / chrome / background / surface size are single
+ * fields on `RenderState`; a modifier is one overlay per node id). Replacing a
+ * queued push with a newer one is then indistinguishable from delivering both.
+ *
+ * BARRIER = everything else, most importantly `apply_deltas` (an incremental
+ * DIFF — dropping one loses those edits forever), `clean_modifiers` (ordering
+ * against it is the whole point), and the font/asset registrations a later
+ * delta references.
+ */
+function coalesceKey(cmd: string, args: unknown): string | null {
+  switch (cmd) {
+    case 'set_viewport':
+    case 'set_chrome':
+    case 'set_background':
+    case 'resize_surface':
+      return cmd;
+    // Per-NODE overlays: two nodes dragged at once are independent channels, so
+    // the id is part of the identity — collapsing across ids would drop a
+    // second node's live preview entirely.
+    case 'set_modifier':
+    case 'set_modifier_box':
+    case 'set_modifier_corner': {
+      const id = (args as { id?: unknown } | undefined)?.id;
+      return typeof id === 'number' ? `${cmd}:${id}` : null;
+    }
+    default:
+      return null;
+  }
+}
+
 /** An all-zero metrics snapshot — the read-back value returned on a cache miss. */
 const ZERO_FRAME_METRICS: FrameMetricsSnapshot = parseFrameMetrics(new ArrayBuffer(FRAME_METRICS_BYTES));
 
@@ -175,6 +217,8 @@ export function createTauriRenderCoreHost(
   type PendingInvoke = {
     cmd: string;
     args: unknown;
+    /** Coalescing identity — see {@link coalesceKey}. `null` = barrier. */
+    key: string | null;
     resolve: (value: unknown) => void;
     reject: (reason: unknown) => void;
   };
@@ -197,8 +241,28 @@ export function createTauriRenderCoreHost(
   }
   function orderedInvoke(cmd: string, args?: unknown): Promise<unknown> {
     if (dead) return Promise.reject(hostClosed);
+    const key = coalesceKey(cmd, args);
+    if (key !== null) {
+      // Scan back for a queued push this one supersedes. Entries still in
+      // `pendingInvokes` have NOT been sent (`drainInvokes` shifts before it
+      // invokes), so rewriting their args is safe.
+      for (let i = pendingInvokes.length - 1; i >= 0; i--) {
+        const queued = pendingInvokes[i]!;
+        if (queued.key === key) {
+          queued.args = args;
+          // The superseded caller RESOLVES (it was replaced, not failed) — a
+          // rejection here would spuriously latch the host dead. The surviving
+          // entry still carries the real transport outcome, so a genuine IPC
+          // failure is never swallowed.
+          return Promise.resolve(undefined);
+        }
+        // A barrier ahead of us: collapsing past it would reorder this push
+        // BEFORE a command that must observe the intermediate state.
+        if (queued.key === null) break;
+      }
+    }
     return new Promise((resolve, reject) => {
-      pendingInvokes.push({ cmd, args, resolve, reject });
+      pendingInvokes.push({ cmd, args, key, resolve, reject });
       drainInvokes();
     });
   }

@@ -1,0 +1,25 @@
+{
+  "app": {
+    "withGlobalTauri": true,
+    "security": {
+      "capabilities": [
+        {
+          "identifier": "e2e-main",
+          "description": "enables the E2E-only embedded WebDriver",
+          "windows": ["main"],
+          "permissions": [
+            "core:default",
+            "dialog:default",
+            "fs:allow-write-file",
+            "wdio:default",
+            "wdio-webdriver:default",
+            "glaze-e2e-runtime:allow-runtime-identity",
+            "glaze-e2e-runtime:allow-capabilities",
+            "glaze-e2e-runtime:allow-perform",
+            "glaze-e2e-runtime:allow-release-all"
+          ]
+        }
+      ]
+    }
+  }
+}

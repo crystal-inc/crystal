@@ -6,7 +6,7 @@ import { renderWithDoc } from '../../_test-utils';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { attachSceneGraph, useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionShortcuts } from '@/features/editor/core/hooks/useSelectionShortcuts';
-import { createNode } from '@repo/engine/nodes';
+import { createTestNode } from '@repo/engine/testing';
 
 function ShortcutHost() {
   useSelectionShortcuts();
@@ -28,8 +28,8 @@ describe('keyboard shortcuts: selection navigation', () => {
       setup: (d) => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'r1' });
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'r2' });
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'r1' });
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'r2' });
       },
     });
 
@@ -45,10 +45,10 @@ describe('keyboard shortcuts: selection navigation', () => {
       setup: (d) => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({ ...createNode('frame'), id: 'f1' });
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'a' }, 'f1');
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'b' }, 'f1');
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'root-r' });
+        page.sceneGraph.addNode({ ...createTestNode('frame'), id: 'f1' });
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'a' }, 'f1');
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'b' }, 'f1');
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'root-r' });
         useSelectionStore.setState({ selectedIds: new Set(['a']) });
       },
     });
@@ -65,9 +65,9 @@ describe('keyboard shortcuts: selection navigation', () => {
       setup: (d) => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({ ...createNode('frame'), id: 'f1' });
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'a' }, 'f1');
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'root-r' });
+        page.sceneGraph.addNode({ ...createTestNode('frame'), id: 'f1' });
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'a' }, 'f1');
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'root-r' });
         useSelectionStore.setState({ selectedIds: new Set(['a', 'root-r']) });
       },
     });
@@ -84,9 +84,9 @@ describe('keyboard shortcuts: selection navigation', () => {
       setup: (d) => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'a' });
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'b' });
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'c' });
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'a' });
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'b' });
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'c' });
         useSelectionStore.setState({ selectedIds: new Set(['a']) });
       },
     });
@@ -108,9 +108,9 @@ describe('keyboard shortcuts: selection navigation', () => {
       setup: (d) => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'a' });
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'b' });
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'c' });
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'a' });
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'b' });
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'c' });
         useSelectionStore.setState({ selectedIds: new Set(['b']) });
       },
     });
@@ -125,8 +125,8 @@ describe('keyboard shortcuts: selection navigation', () => {
       setup: (d) => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'a' });
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'b' });
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'a' });
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'b' });
         useSelectionStore.setState({ selectedIds: new Set(['a', 'b']) });
       },
     });
@@ -141,9 +141,9 @@ describe('keyboard shortcuts: selection navigation', () => {
       setup: (d) => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({ ...createNode('frame'), id: 'f1' });
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'a' }, 'f1');
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'b' }, 'f1');
+        page.sceneGraph.addNode({ ...createTestNode('frame'), id: 'f1' });
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'a' }, 'f1');
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'b' }, 'f1');
         useSelectionStore.setState({ selectedIds: new Set(['a', 'b']) });
       },
     });
@@ -158,8 +158,8 @@ describe('keyboard shortcuts: selection navigation', () => {
       setup: (d) => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'r1' });
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'r2' });
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'r1' });
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'r2' });
         useSelectionStore.setState({ selectedIds: new Set(['r1', 'r2']) });
       },
     });
@@ -174,8 +174,8 @@ describe('keyboard shortcuts: selection navigation', () => {
       setup: (d) => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'r1' });
-        page.sceneGraph.addNode({ ...createNode('rect'), id: 'r2' });
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'r1' });
+        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'r2' });
       },
     });
 

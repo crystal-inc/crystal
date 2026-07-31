@@ -41,7 +41,7 @@ export class PencilCreationHandler extends BaseInputHandler {
       ? getParentWorldOffset(graph, this.parentFrameId)
       : { x: 0, y: 0 };
     this.draftNode = createNode('path', {
-      transform: { x: 0, y: 0, width: 1, height: 1 },
+      transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
     });
     this.creation = new StagedPathCreation({
       localScene: this.context.localScene,

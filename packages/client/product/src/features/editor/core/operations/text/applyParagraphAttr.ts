@@ -4,6 +4,7 @@ import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { editLabelFor } from '@/features/editor/core/constants/editLabels';
+import { captureEditedTextCreationProperties } from '@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties';
 
 /**
  * Internal logic for applyParagraphAttr — pure work, no atomic boundary.
@@ -43,5 +44,16 @@ function _applyParagraphAttr(input: ApplyParagraphAttrInput): OperationResult {
 export async function applyParagraphAttr(input: ApplyParagraphAttrInput): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
-  return runWorkspaceAction(doc, editLabelFor(input.attrName), () => _applyParagraphAttr(input));
+  const result = await runWorkspaceAction(
+    doc,
+    editLabelFor(input.attrName),
+    () => _applyParagraphAttr(input),
+  );
+  if (result.ok) {
+    captureEditedTextCreationProperties(
+      input.nodeIds,
+      input.range === undefined ? 'canvas' : 'active-editor',
+    );
+  }
+  return result;
 }

@@ -2,23 +2,52 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { createInputSequenceTransport } from "../../../../harness/core/input/transport/transport.ts";
+import {
+  clearActionTrace,
+  readActionTrace,
+} from "../../../../harness/core/input/actionTrace.ts";
+import {
+  createInputProgramTransport,
+  performInputProgram,
+} from "../../../../harness/core/input/transport/transport.ts";
 import {
   InputPerformAndReleaseError,
   createInputReleaseFailureAttempt,
   performAndReleaseInputActions,
-  type InputSequenceTransport,
+  type InputProgramTransport,
 } from "../../../../harness/core/input/transport/lifecycle.ts";
 import {
-  compileInputSequence,
+  createInputProgram,
+  inputTick,
   keyDown,
   keyUp,
+  pointerDown,
   pointerMove,
-  tick,
+  pointerUp,
   viewportPoint,
+  waitTick,
   wheelScroll,
-  type InputSequence,
-} from "../../../../harness/core/input/sequence.ts";
+  type InputProgram,
+} from "../../../../harness/core/input/program.ts";
+import {
+  clickGesture,
+  doubleClickGesture,
+  dragAndCancelGesture,
+  dragGesture,
+  dragThroughGesture,
+  longPressGesture,
+  movePointerGesture,
+  rightClickGesture,
+  wheelGesture,
+} from "../../../../harness/core/input/gesture.ts";
+import { encodeW3cInputProgram } from "../../../../harness/core/input/encoding/w3c.ts";
+import { encodeNativePointerProgram } from "../../../../harness/core/input/encoding/nativePointer.ts";
+import { DOUBLE_CLICK_PAUSE_MS } from "../../../../harness/core/input/motionProfile.ts";
+import {
+  createMac2InputTransport,
+  UnsupportedMac2MixedInputError,
+} from "../../../../harness/core/input/transport/mac2.ts";
+import { createMacosEmbeddedInputTransport } from "../../../../harness/core/input/transport/macosEmbedded.ts";
 import { createMacosInputTransport } from "../../../../harness/core/input/transport/macos.ts";
 import {
   CapabilityUnavailableError,
@@ -27,20 +56,99 @@ import {
   WEB_TARGET,
   type E2ETarget,
 } from "../../../../harness/core/runtime/target.ts";
+import {
+  IOS_APPIUM_PROFILE,
+  MACOS_EMBEDDED_PROFILE,
+  MACOS_MAC2_PROFILE,
+  WEB_CHROMIUM_PROFILE,
+} from "../../../../harness/core/runtime/automationProfile.ts";
 import { createWebInputTransport } from "../../../../harness/core/input/transport/web.ts";
+import { GlazeNativeRuntimeService } from "../../../../services/nativeRuntime/GlazeNativeRuntimeService.ts";
+import {
+  NATIVE_POINTER_PROTOCOL_VERSION,
+  type NativePerformSuccess,
+} from "../../../../services/nativeRuntime/pointerProtocol.ts";
+
+type NativeRegisteredCommand = (...args: never[]) => unknown;
+
+class NativeDualFailureServiceBrowser {
+  readonly invokeCalls: string[] = [];
+  readonly tauri: {
+    readonly execute: (
+      script: string,
+      ...args: readonly unknown[]
+    ) => Promise<unknown>;
+  };
+
+  private readonly commands = new Map<string, NativeRegisteredCommand>();
+
+  constructor(
+    private readonly performFailure: Error,
+    private readonly cleanupFailure: Error,
+  ) {
+    this.tauri = {
+      execute: async (_script, ...args) => {
+        const command = args[0];
+        if (typeof command !== "string") {
+          throw new Error("Native pointer test execute requires a command");
+        }
+        const withPayload = args.length === 4;
+        const resolvedKind = args[withPayload ? 2 : 1];
+        const rejectedKind = args[withPayload ? 3 : 2];
+        this.invokeCalls.push(command);
+        try {
+          if (command.endsWith("|capabilities")) {
+            return {
+              kind: resolvedKind,
+              value: {
+                protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
+                platform: "macos",
+                supportedCoordinateSpaces: [
+                  "viewport-css-pixels",
+                  "screen-points",
+                ],
+                supportedDevices: ["pointer", "modifier-state"],
+              },
+            };
+          }
+          if (command.endsWith("|perform")) throw this.performFailure;
+          if (command.endsWith("|release_all")) throw this.cleanupFailure;
+          throw new Error(`Unexpected native pointer command ${command}`);
+        } catch (reason: unknown) {
+          return { kind: rejectedKind, reason };
+        }
+      },
+    };
+  }
+
+  addCommand(name: string, command: NativeRegisteredCommand): void {
+    this.commands.set(name, command);
+  }
+
+  async perform(request: unknown): Promise<unknown> {
+    const command = this.commands.get("glazePerformNativePointer");
+    if (command === undefined) {
+      throw new Error("Missing glazePerformNativePointer command");
+    }
+    return await Promise.resolve(Reflect.apply(command, undefined, [request]));
+  }
+}
 
 function browserDriver(driver: object): WebdriverIO.Browser {
   return driver as unknown as WebdriverIO.Browser;
 }
 
-function allSourceSequence(): InputSequence {
-  return compileInputSequence("all-sources", [
-    tick(
-      keyDown("Shift"),
-      pointerMove(viewportPoint(10, 20), 120),
-      wheelScroll(viewportPoint(30, 40), 5, -8, 100),
+function allSourceProgram(): InputProgram {
+  return createInputProgram("all-sources", [
+    inputTick(
+      [
+        keyDown("Shift"),
+        pointerMove(viewportPoint(10, 20)),
+        wheelScroll(viewportPoint(30, 40), 5, -8),
+      ],
+      120,
     ),
-    tick(keyUp("Shift")),
+    inputTick([keyUp("Shift")]),
   ]);
 }
 
@@ -73,7 +181,7 @@ test("last-mile transports depend on a neutral lifecycle leaf, not the resolver"
     ),
     "utf8",
   );
-  for (const file of ["web.ts", "macos.ts"]) {
+  for (const file of ["web.ts", "macos.ts", "mac2.ts", "macosEmbedded.ts"]) {
     const source = readFileSync(
       new URL(
         `../../../../harness/core/input/transport/${file}`,
@@ -87,11 +195,11 @@ test("last-mile transports depend on a neutral lifecycle leaf, not the resolver"
   assert.match(resolver, /from\s+["']\.\/lifecycle\.ts["']/);
   assert.doesNotMatch(
     resolver,
-    /export\s+(?:const|type)\s+(?:SEQUENCE_TRANSPORTS|InputSequenceTransportFactory)/,
+    /export\s+(?:const|type)\s+(?:PROGRAM_TRANSPORTS|InputProgramTransportFactory)/,
   );
 });
 
-test("resolves every web sequence capability once and selects one transport", async () => {
+test("resolves every web program capability once and selects one transport", async () => {
   const checks: string[] = [];
   const supports = new Proxy(WEB_TARGET.supports, {
     get(target, property, receiver) {
@@ -105,7 +213,7 @@ test("resolves every web sequence capability once and selects one transport", as
     },
   });
   const target = { ...WEB_TARGET, supports };
-  const sequence = allSourceSequence();
+  const program = allSourceProgram();
   const calls: unknown[] = [];
   const driver = browserDriver({
     isBidi: true,
@@ -120,45 +228,367 @@ test("resolves every web sequence capability once and selects one transport", as
     },
   });
 
-  const transport = createInputSequenceTransport(target, sequence, driver);
+  const transport = createInputProgramTransport(
+    target,
+    WEB_CHROMIUM_PROFILE,
+    program,
+    driver,
+  );
 
   assert.equal(transport.key, "web-bidi");
   assert.deepEqual(checks, ["pointer", "keyboard", "scrollWheel"]);
-  await transport.perform(sequence);
+  await transport.perform(program);
   assert.equal(calls.length, 2);
 });
 
-test("selects one macOS transport for a whole multi-source sequence", async () => {
-  const sequence = allSourceSequence();
+test("Mac2 routes a Shift click through the versioned native modifier transport", async () => {
+  const program = clickGesture(viewportPoint(10, 20), {
+    whileHolding: ["Shift"],
+  });
   const calls: unknown[] = [];
-  const transport = createInputSequenceTransport(
+  const transport = createInputProgramTransport(
     MACOS_TARGET,
-    sequence,
+    MACOS_MAC2_PROFILE,
+    program,
     browserDriver({
-      async performActions(sources: unknown) {
-        calls.push(sources);
-      },
-      async releaseActions() {
-        calls.push("release");
+      async glazePerformNativePointer(request: unknown) {
+        calls.push(request);
+        return {
+          status: "success",
+          protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
+          command: "perform",
+          programId: program.id,
+          executedEventCount: 3,
+          elapsedDurationMs: 0,
+          finalPointerState: {
+            position: { x: 10, y: 20 },
+            pressedButtons: [],
+            pressedModifiers: [],
+          },
+          nativeDispatchLog: [],
+        } as const;
       },
     }),
   );
 
+  assert.equal(transport.key, "macos-native-pointer");
+  await transport.perform(program);
+  assert.deepEqual(calls, [
+    encodeNativePointerProgram(program, "screen-points"),
+  ]);
+});
+
+test("Mac2 maps every XCTest modifier flag and combines them with bitwise OR", async () => {
+  const cases = [
+    { modifiers: ["Alt"], flags: 8 },
+    { modifiers: ["Control"], flags: 4 },
+    { modifiers: ["Meta"], flags: 16 },
+    {
+      modifiers: ["Shift", "Control", "Alt", "Meta"],
+      flags: 30,
+    },
+  ] as const;
+
+  for (const { modifiers, flags } of cases) {
+    const calls: unknown[] = [];
+    const program = clickGesture(viewportPoint(30, 40), {
+      whileHolding: modifiers,
+    });
+    const transport = createMac2InputTransport(
+      browserDriver({
+        async execute(command: string, parameters: unknown) {
+          calls.push([command, parameters]);
+        },
+      }),
+    );
+
+    await transport.perform(program);
+    assert.deepEqual(calls, [
+      ["macos: click", { x: 30, y: 40, keyModifierFlags: flags }],
+    ]);
+  }
+});
+
+test("Mac2 routes a modifier wheel through one atomic scroll extension", async () => {
+  const program = wheelGesture(viewportPoint(30, 40), {
+    deltaX: 5,
+    deltaY: -8,
+    whileHolding: ["Meta"],
+  });
+  const calls: unknown[] = [];
+  const transport = createMac2InputTransport(
+    browserDriver({
+      async execute(command: string, parameters: unknown) {
+        calls.push(["execute", command, parameters]);
+      },
+      async performActions() {
+        calls.push(["perform"]);
+      },
+      async releaseActions() {
+        calls.push(["release"]);
+      },
+    }),
+  );
+
+  await transport.perform(program);
+  assert.deepEqual(calls, [
+    [
+      "execute",
+      "macos: scroll",
+      {
+        x: 30,
+        y: 40,
+        deltaX: 5,
+        deltaY: -8,
+        keyModifierFlags: 16,
+      },
+    ],
+  ]);
+});
+
+test("Mac2 routes a simple modifier drag through clickAndDrag with an explicit XCTest hold duration", async () => {
+  const program = dragGesture(viewportPoint(10, 20), viewportPoint(80, 90), {
+    whileHolding: ["Shift", "Alt"],
+  });
+  const calls: unknown[] = [];
+  const transport = createMac2InputTransport(
+    browserDriver({
+      async execute(command: string, parameters: unknown) {
+        calls.push([command, parameters]);
+      },
+    }),
+  );
+
+  await transport.perform(program);
+  assert.deepEqual(calls, [
+    [
+      "macos: clickAndDrag",
+      {
+        startX: 10,
+        startY: 20,
+        endX: 80,
+        endY: 90,
+        duration: 0.1,
+        keyModifierFlags: 10,
+      },
+    ],
+  ]);
+});
+
+test("Mac2 structurally maps modifier hover, right-click, and double-click extensions", async () => {
+  const cases = [
+    {
+      program: movePointerGesture(viewportPoint(10, 20), {
+        whileHolding: ["Shift"],
+      }),
+      command: "macos: hover",
+      parameters: { x: 10, y: 20, keyModifierFlags: 2 },
+    },
+    {
+      program: rightClickGesture(viewportPoint(30, 40), {
+        whileHolding: ["Control"],
+      }),
+      command: "macos: rightClick",
+      parameters: { x: 30, y: 40, keyModifierFlags: 4 },
+    },
+    {
+      program: doubleClickGesture(viewportPoint(50, 60), {
+        whileHolding: ["Alt"],
+      }),
+      command: "macos: doubleClick",
+      parameters: { x: 50, y: 60, keyModifierFlags: 8 },
+    },
+  ] as const;
+
+  for (const { program, command, parameters } of cases) {
+    const calls: unknown[] = [];
+    const transport = createMac2InputTransport(
+      browserDriver({
+        async execute(receivedCommand: string, receivedParameters: unknown) {
+          calls.push([receivedCommand, receivedParameters]);
+        },
+      }),
+    );
+
+    await transport.perform(program);
+    assert.deepEqual(calls, [[command, parameters]]);
+  }
+});
+
+test("Mac2 rejects a double-click-shaped modifier program whose pause is not canonical", async () => {
+  const canonical = doubleClickGesture(viewportPoint(50, 60), {
+    whileHolding: ["Alt"],
+  });
+  const program = createInputProgram(
+    "non-canonical-double-click",
+    canonical.ticks.map((tick) =>
+      tick.durationMs === DOUBLE_CLICK_PAUSE_MS
+        ? { ...tick, durationMs: DOUBLE_CLICK_PAUSE_MS + 1 }
+        : tick,
+    ),
+  );
+  const recording = inaccessibleDriver();
+
+  await assert.rejects(
+    createMac2InputTransport(recording.driver).perform(program),
+    UnsupportedMac2MixedInputError,
+  );
+  assert.deepEqual(recording.accesses, []);
+});
+
+test("Mac2 routes an unmodified wheel through one atomic scroll extension without modifier flags", async () => {
+  const program = wheelGesture(viewportPoint(30, 40), {
+    deltaX: -3,
+    deltaY: 12,
+  });
+  const calls: unknown[] = [];
+  const transport = createMac2InputTransport(
+    browserDriver({
+      async execute(command: string, parameters: unknown) {
+        calls.push([command, parameters]);
+      },
+    }),
+  );
+
+  await transport.perform(program);
+  assert.deepEqual(calls, [
+    ["macos: scroll", { x: 30, y: 40, deltaX: -3, deltaY: 12 }],
+  ]);
+});
+
+test("Mac2 rejects modifier long-press, modifier multi-segment drag, and pointer-wheel mixtures before driver access", async () => {
+  const programs = [
+    longPressGesture(viewportPoint(10, 20), {
+      whileHolding: ["Shift"],
+    }),
+    dragThroughGesture(
+      [viewportPoint(10, 20), viewportPoint(30, 40), viewportPoint(50, 60)],
+      { whileHolding: ["Control"] },
+    ),
+    createInputProgram("custom-pointer-wheel", [
+      inputTick([
+        pointerMove(viewportPoint(10, 20)),
+        wheelScroll(viewportPoint(10, 20), 0, 20),
+      ]),
+    ]),
+  ];
+  const recording = inaccessibleDriver();
+  const transport = createMac2InputTransport(recording.driver);
+
+  for (const program of programs) {
+    await assert.rejects(
+      transport.perform(program),
+      UnsupportedMac2MixedInputError,
+    );
+  }
+  assert.deepEqual(recording.accesses, []);
+});
+
+test("selects native pointer transport for an embedded pointer-only program", () => {
+  const program = createInputProgram("embedded-pointer", [
+    inputTick([pointerMove(viewportPoint(10, 20))]),
+  ]);
+  const recording = inaccessibleDriver();
+
+  const transport = createInputProgramTransport(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    program,
+    recording.driver,
+  );
+
+  assert.equal(transport.key, "macos-native-pointer");
+  assert.deepEqual(recording.accesses, []);
+});
+
+test("selects native modifier transport for matched modifier drags on both macOS profiles", async () => {
+  const program = dragGesture(viewportPoint(10, 20), viewportPoint(80, 90), {
+    whileHolding: ["Shift"],
+  });
+
+  for (const profile of [MACOS_EMBEDDED_PROFILE, MACOS_MAC2_PROFILE]) {
+    const calls: unknown[] = [];
+    const transport = createInputProgramTransport(
+      MACOS_TARGET,
+      profile,
+      program,
+      browserDriver({
+        async glazePerformNativePointer(request: unknown) {
+          calls.push(request);
+          return {
+            status: "success",
+            protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
+            command: "perform",
+            programId: program.id,
+            executedEventCount: 4,
+            elapsedDurationMs: 180,
+            finalPointerState: {
+              position: { x: 80, y: 90 },
+              pressedButtons: [],
+              pressedModifiers: [],
+            },
+            nativeDispatchLog: [],
+          } as const;
+        },
+      }),
+    );
+
+    assert.equal(transport.key, "macos-native-pointer");
+    await transport.perform(program);
+    assert.deepEqual(calls, [
+      encodeNativePointerProgram(
+        program,
+        profile.id === "macos-mac2" ? "screen-points" : "viewport-css-pixels",
+      ),
+    ]);
+  }
+});
+
+test("keeps embedded keyboard-only programs on the macOS W3C transport", () => {
+  const program = createInputProgram("embedded-keyboard", [
+    inputTick([keyDown("A")]),
+    inputTick([keyUp("A")]),
+  ]);
+  const recording = inaccessibleDriver();
+
+  const transport = createInputProgramTransport(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    program,
+    recording.driver,
+  );
+
   assert.equal(transport.key, "macos-w3c");
-  await transport.perform(sequence);
-  assert.deepEqual(calls, [sequence.sources, "release"]);
+  assert.deepEqual(recording.accesses, []);
+});
+
+test("keeps embedded wheel-only programs on the macOS W3C transport", () => {
+  const program = createInputProgram("embedded-wheel", [
+    inputTick([wheelScroll(viewportPoint(10, 20), 0, 120)]),
+  ]);
+  const recording = inaccessibleDriver();
+
+  const transport = createInputProgramTransport(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    program,
+    recording.driver,
+  );
+
+  assert.equal(transport.key, "macos-w3c");
+  assert.deepEqual(recording.accesses, []);
 });
 
 test("fails unsupported and unregistered capabilities before driver access", () => {
-  const keyboard = compileInputSequence("keyboard", [
-    tick(keyDown("A")),
-    tick(keyUp("A")),
+  const keyboard = createInputProgram("keyboard", [
+    inputTick([keyDown("A")]),
+    inputTick([keyUp("A")]),
   ]);
-  const pointer = compileInputSequence("pointer", [
-    tick(pointerMove(viewportPoint(1, 2))),
+  const pointer = createInputProgram("pointer", [
+    inputTick([pointerMove(viewportPoint(1, 2))]),
   ]);
 
-  for (const [sequence, check] of [
+  for (const [program, check] of [
     [
       keyboard,
       (error: unknown) =>
@@ -168,63 +598,92 @@ test("fails unsupported and unregistered capabilities before driver access", () 
     [
       pointer,
       (error: unknown) =>
-        /appium-touch.*sequence transport/i.test(String(error)),
+        /appium-touch.*program transport/i.test(String(error)),
     ],
   ] as const) {
     const recording = inaccessibleDriver();
     assert.throws(
       () =>
-        createInputSequenceTransport(IOS_TARGET, sequence, recording.driver),
+        createInputProgramTransport(
+          IOS_TARGET,
+          IOS_APPIUM_PROFILE,
+          program,
+          recording.driver,
+        ),
       check,
     );
     assert.deepEqual(recording.accesses, []);
   }
 });
 
-test("rejects mixed adapter keys without splitting or accessing the driver", () => {
-  const sequence = compileInputSequence("mixed", [
-    tick(keyDown("Shift"), pointerMove(viewportPoint(1, 2))),
-    tick(keyUp("Shift")),
+test("explicitly rejects embedded native pointer plus W3C keyboard programs without driver access", () => {
+  const program = createInputProgram("mixed", [
+    inputTick([keyDown("Shift"), pointerMove(viewportPoint(1, 2))]),
+    inputTick([keyUp("Shift")]),
   ]);
-  const ids = [WEB_TARGET.id, MACOS_TARGET.id];
-  const mixedTarget = {
-    host: WEB_TARGET.host,
-    os: WEB_TARGET.os,
-    renderer: WEB_TARGET.renderer,
-    supports: WEB_TARGET.supports,
-    get id() {
-      return ids.shift() ?? MACOS_TARGET.id;
-    },
-  } as unknown as Readonly<E2ETarget>;
   const recording = inaccessibleDriver();
 
   assert.throws(
-    () => createInputSequenceTransport(mixedTarget, sequence, recording.driver),
-    /different input adapter|single sequence transport/i,
+    () =>
+      createInputProgramTransport(
+        MACOS_TARGET,
+        MACOS_EMBEDDED_PROFILE,
+        program,
+        recording.driver,
+      ),
+    /unsupported mixed embedded input transport.*pointer.*keyboard/i,
   );
   assert.deepEqual(recording.accesses, []);
 });
 
-test("rejects a sequence with no required capabilities before driver access", () => {
+test("explicitly rejects embedded native pointer plus W3C wheel programs without driver access", () => {
+  const program = createInputProgram("mixed-pointer-wheel", [
+    inputTick([
+      pointerMove(viewportPoint(1, 2)),
+      wheelScroll(viewportPoint(1, 2), 0, 120),
+    ]),
+  ]);
   const recording = inaccessibleDriver();
-  const sequence: InputSequence = Object.freeze({
-    id: "no-capabilities",
-    requiredCapabilities: Object.freeze([]),
-    sources: Object.freeze([]),
-  });
 
   assert.throws(
-    () => createInputSequenceTransport(WEB_TARGET, sequence, recording.driver),
-    /declares no capabilities/i,
+    () =>
+      createInputProgramTransport(
+        MACOS_TARGET,
+        MACOS_EMBEDDED_PROFILE,
+        program,
+        recording.driver,
+      ),
+    /unsupported mixed embedded input transport.*pointer.*wheel/i,
+  );
+  assert.deepEqual(recording.accesses, []);
+});
+
+test("rejects a program with no required capabilities before driver access", () => {
+  const recording = inaccessibleDriver();
+  const program: InputProgram = {
+    id: "no-capabilities",
+    ticks: [],
+  };
+
+  assert.throws(
+    () =>
+      createInputProgramTransport(
+        WEB_TARGET,
+        WEB_CHROMIUM_PROFILE,
+        program,
+        recording.driver,
+      ),
+    /requires no capabilities/i,
   );
   assert.deepEqual(recording.accesses, []);
 });
 
 interface TransportFixture {
   readonly label: string;
-  readonly key: InputSequenceTransport["key"];
+  readonly key: InputProgramTransport["key"];
   readonly calls: unknown[];
-  readonly transport: InputSequenceTransport;
+  readonly program: InputProgram;
+  readonly transport: InputProgramTransport;
   readonly performError?: Error;
   readonly releaseError?: Error;
 }
@@ -234,6 +693,7 @@ function webFixture(
     readonly performError?: Error;
     readonly releaseError?: Error;
     readonly contexts?: readonly string[];
+    readonly currentHandle?: string;
     readonly isBidi?: boolean;
   } = {},
 ): TransportFixture {
@@ -248,6 +708,10 @@ function webFixture(
         })),
       };
     },
+    async getWindowHandle() {
+      calls.push(["current-window"]);
+      return options.currentHandle ?? "web-context";
+    },
     async inputPerformActions(parameters: unknown) {
       calls.push(["perform", parameters]);
       if (options.performError !== undefined) throw options.performError;
@@ -261,6 +725,7 @@ function webFixture(
     label: "web",
     key: "web-bidi",
     calls,
+    program: allSourceProgram(),
     transport: createWebInputTransport(driver),
     ...options,
   };
@@ -287,42 +752,315 @@ function macosFixture(
     label: "macOS",
     key: "macos-w3c",
     calls,
+    program: allSourceProgram(),
     transport: createMacosInputTransport(driver),
     ...options,
   };
 }
 
-test("web sends the raw whole sequence once then releases its context", async () => {
-  const sequence = allSourceSequence();
+function mac2Fixture(
+  options: {
+    readonly performError?: Error;
+    readonly releaseError?: Error;
+  } = {},
+): TransportFixture {
+  const program = movePointerGesture(viewportPoint(10, 20));
+  const calls: unknown[] = [];
+  const driver = browserDriver({
+    async performActions(sources: unknown) {
+      calls.push(["perform", sources]);
+      if (options.performError !== undefined) throw options.performError;
+    },
+    async releaseActions() {
+      calls.push(["release"]);
+      if (options.releaseError !== undefined) throw options.releaseError;
+    },
+  });
+  return {
+    label: "Mac2",
+    key: "macos-w3c",
+    calls,
+    program,
+    transport: createInputProgramTransport(
+      MACOS_TARGET,
+      MACOS_MAC2_PROFILE,
+      program,
+      driver,
+    ),
+    ...options,
+  };
+}
+
+test("web encodes the whole program once then releases its context", async () => {
+  const program = allSourceProgram();
   const fixture = webFixture();
 
-  await fixture.transport.perform(sequence);
+  await fixture.transport.perform(program);
 
   assert.equal(fixture.transport.key, fixture.key);
   assert.deepEqual(fixture.calls, [
     ["tree", { maxDepth: 0 }],
-    ["perform", { context: "web-context", actions: sequence.sources }],
+    [
+      "perform",
+      { context: "web-context", actions: encodeW3cInputProgram(program) },
+    ],
     ["release", { context: "web-context" }],
   ]);
 });
 
-test("macOS sends the raw whole sequence once then releases actions", async () => {
-  const sequence = allSourceSequence();
+test("macOS encodes the whole program once then releases actions", async () => {
+  const program = allSourceProgram();
   const fixture = macosFixture();
 
-  await fixture.transport.perform(sequence);
+  await fixture.transport.perform(program);
 
   assert.equal(fixture.transport.key, fixture.key);
-  assert.deepEqual(fixture.calls, [["perform", sequence.sources], ["release"]]);
+  assert.deepEqual(fixture.calls, [
+    ["perform", encodeW3cInputProgram(program)],
+    ["release"],
+  ]);
 });
 
-for (const createFixture of [webFixture, macosFixture]) {
+test("Mac2 sends a pointer-only program as one complete canonical W3C payload and releases once", async () => {
+  const program = createInputProgram("mac2-timing", [
+    inputTick([pointerMove(viewportPoint(10, 20))], 120),
+    inputTick([pointerDown("left")]),
+    waitTick(400),
+    inputTick([pointerMove(viewportPoint(30, 40))], 240),
+    inputTick([pointerUp("left")], 50),
+  ]);
+  const calls: unknown[] = [];
+  const driver = browserDriver({
+    async performActions(sources: unknown) {
+      calls.push(["perform", sources]);
+    },
+    async releaseActions() {
+      calls.push(["release"]);
+    },
+  });
+  const transport = createInputProgramTransport(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    program,
+    driver,
+  );
+
+  await transport.perform(program);
+  assert.deepEqual(calls, [
+    ["perform", encodeW3cInputProgram(program)],
+    ["release"],
+  ]);
+});
+
+test("Mac2 sends a key-only program as one complete canonical W3C payload and releases once", async () => {
+  const program = createInputProgram("key-pair", [
+    inputTick([keyDown("A")]),
+    inputTick([keyUp("A")]),
+  ]);
+  const calls: unknown[] = [];
+  const transport = createMac2InputTransport(
+    browserDriver({
+      async performActions(sources: unknown) {
+        calls.push(["perform", sources]);
+      },
+      async releaseActions() {
+        calls.push(["release"]);
+      },
+    }),
+  );
+
+  await transport.perform(program);
+  assert.deepEqual(calls, [
+    ["perform", encodeW3cInputProgram(program)],
+    ["release"],
+  ]);
+});
+
+test("Mac2 rejects Space drag and Escape drag-and-cancel before driver access", async () => {
+  const programs = [
+    dragGesture(viewportPoint(10, 20), viewportPoint(30, 40), {
+      whileHolding: ["Space"],
+    }),
+    dragAndCancelGesture(viewportPoint(10, 20), viewportPoint(30, 40)),
+  ];
+  const recording = inaccessibleDriver();
+  const transport = createMac2InputTransport(recording.driver);
+
+  for (const program of programs) {
+    await assert.rejects(transport.perform(program), (error: unknown) => {
+      assert.ok(error instanceof UnsupportedMac2MixedInputError);
+      assert.equal(error.programId, program.id);
+      assert.match(error.reason, /Space|Escape/);
+      return true;
+    });
+  }
+  assert.deepEqual(recording.accesses, []);
+});
+
+test("Mac2 releases exactly once when a canonical W3C request fails", async () => {
+  const primary = new Error("canonical pointer request failed");
+  const program = createInputProgram("pointer-failure", [
+    inputTick([pointerMove(viewportPoint(10, 20))]),
+    inputTick([pointerDown("left")]),
+    inputTick([pointerUp("left")]),
+  ]);
+  const calls: string[] = [];
+  let performCalls = 0;
+  const transport = createInputProgramTransport(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    program,
+    browserDriver({
+      async performActions() {
+        performCalls += 1;
+        calls.push(`perform:${performCalls}`);
+        throw primary;
+      },
+      async releaseActions() {
+        calls.push("release");
+      },
+    }),
+  );
+
+  await assert.rejects(
+    transport.perform(program),
+    (error: unknown) => error === primary,
+  );
+  assert.deepEqual(calls, ["perform:1", "release"]);
+});
+
+test("Mac2 preserves extension failure and never runs W3C cleanup", async () => {
+  const primary = new Error("XCTest click failed");
+  const program = clickGesture(viewportPoint(10, 20), {
+    whileHolding: ["Shift"],
+  });
+  const calls: string[] = [];
+  const transport = createMac2InputTransport(
+    browserDriver({
+      async execute() {
+        calls.push("execute");
+        throw primary;
+      },
+      async performActions() {
+        calls.push("perform");
+      },
+      async releaseActions() {
+        calls.push("release");
+      },
+    }),
+  );
+
+  await assert.rejects(
+    transport.perform(program),
+    (error: unknown) => error === primary,
+  );
+  assert.deepEqual(calls, ["execute"]);
+});
+
+test("embedded macOS sends one encoded pointer program and leaves timing and cleanup to the native service", async () => {
+  clearActionTrace();
+  const program = createInputProgram("embedded-native-pointer", [
+    inputTick([pointerMove(viewportPoint(10, 20))], 120),
+    inputTick([pointerMove(viewportPoint(30, 40))], 240),
+  ]);
+  const calls: unknown[] = [];
+  const nativeDispatchLog = [
+    "delivery=window-send-event phase=Down responder=WKWebView eventDispatched=true",
+  ];
+  const transport = createMacosEmbeddedInputTransport(
+    browserDriver({
+      async glazePerformNativePointer(
+        request: unknown,
+      ): Promise<NativePerformSuccess> {
+        calls.push(request);
+        return {
+          status: "success",
+          protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
+          command: "perform",
+          programId: program.id,
+          executedEventCount: 2,
+          elapsedDurationMs: 360,
+          finalPointerState: {
+            position: { x: 30, y: 40 },
+            pressedButtons: [],
+            pressedModifiers: [],
+          },
+          nativeDispatchLog,
+        };
+      },
+      async glazeReleaseNativePointer() {
+        calls.push("unexpected-release");
+      },
+    }),
+  );
+
+  await performInputProgram(transport, program);
+
+  assert.equal(transport.key, "macos-native-pointer");
+  assert.deepEqual(calls, [encodeNativePointerProgram(program)]);
+  const [entry] = readActionTrace();
+  assert.deepEqual(
+    entry !== undefined && "sources" in entry
+      ? entry.nativeDispatchLog
+      : undefined,
+    nativeDispatchLog,
+  );
+});
+
+test("embedded native transport preserves primary failure identity and forwards service cleanup evidence to the action trace", async () => {
+  clearActionTrace();
+  const performFailure = Object.preventExtensions(
+    new Error("native perform failed", { cause: "existing cause" }),
+  );
+  const cleanupFailure = new Error("native cleanup failed");
+  const serviceBrowser = new NativeDualFailureServiceBrowser(
+    performFailure,
+    cleanupFailure,
+  );
+  new GlazeNativeRuntimeService().before({}, [], serviceBrowser);
+  const transport = createMacosEmbeddedInputTransport(
+    browserDriver({
+      async glazePerformNativePointer(request: unknown) {
+        return await serviceBrowser.perform(request);
+      },
+    }),
+  );
+  const program = createInputProgram("native-dual-failure", [
+    inputTick([pointerMove(viewportPoint(10, 20))]),
+  ]);
+
+  await assert.rejects(
+    performInputProgram(transport, program),
+    (error: unknown) => error === performFailure,
+  );
+
+  assert.equal(performFailure.cause, "existing cause");
+  const [entry] = readActionTrace();
+  assert.deepEqual(entry?.error, {
+    name: "Error",
+    message: "native perform failed",
+  });
+  assert.deepEqual(
+    entry !== undefined && "sources" in entry ? entry.cleanupError : undefined,
+    {
+      name: "Error",
+      message: "native cleanup failed",
+    },
+  );
+  assert.deepEqual(serviceBrowser.invokeCalls, [
+    "plugin:glaze-e2e-runtime|capabilities",
+    "plugin:glaze-e2e-runtime|perform",
+    "plugin:glaze-e2e-runtime|release_all",
+  ]);
+});
+
+for (const createFixture of [webFixture, macosFixture, mac2Fixture]) {
   test(`${createFixture().label} releases after perform failure and preserves the primary error`, async () => {
     const primary = new Error("perform failed");
     const fixture = createFixture({ performError: primary });
 
     await assert.rejects(
-      fixture.transport.perform(allSourceSequence()),
+      fixture.transport.perform(fixture.program),
       (error: unknown) => error === primary,
     );
     assert.equal(
@@ -337,7 +1075,7 @@ for (const createFixture of [webFixture, macosFixture]) {
     const fixture = createFixture({ releaseError: release });
 
     await assert.rejects(
-      fixture.transport.perform(allSourceSequence()),
+      fixture.transport.perform(fixture.program),
       (error: unknown) => error === release,
     );
   });
@@ -352,7 +1090,7 @@ for (const createFixture of [webFixture, macosFixture]) {
     const attempt = createInputReleaseFailureAttempt();
 
     await assert.rejects(
-      fixture.transport.perform(allSourceSequence(), attempt),
+      fixture.transport.perform(fixture.program, attempt),
       (error: unknown) => {
         assert.equal(error, primary);
         assert.deepEqual(attempt.consume(error), {
@@ -520,7 +1258,7 @@ test("web context validation fails before perform and does not release", async (
     webFixture({ contexts: [] }),
     webFixture({ contexts: ["one", "two"] }),
   ]) {
-    await assert.rejects(fixture.transport.perform(allSourceSequence()));
+    await assert.rejects(fixture.transport.perform(allSourceProgram()));
     assert.equal(
       fixture.calls.some((call) =>
         ["perform", "release"].includes(String((call as unknown[])[0])),
@@ -528,6 +1266,28 @@ test("web context validation fails before perform and does not release", async (
       false,
     );
   }
+});
+
+test("web input targets the currently selected top-level context when several are open", async () => {
+  const fixture = webFixture({
+    contexts: ["primary-context", "independent-context"],
+    currentHandle: "independent-context",
+  });
+
+  await fixture.transport.perform(fixture.program);
+
+  assert.deepEqual(fixture.calls, [
+    ["tree", { maxDepth: 0 }],
+    ["current-window"],
+    [
+      "perform",
+      {
+        context: "independent-context",
+        actions: encodeW3cInputProgram(fixture.program),
+      },
+    ],
+    ["release", { context: "independent-context" }],
+  ]);
 });
 
 test("missing driver commands fail before a perform attempt and do not release", async () => {
@@ -552,11 +1312,8 @@ test("missing driver commands fail before a perform attempt and do not release",
     }),
   );
 
-  await assert.rejects(
-    web.perform(allSourceSequence()),
-    /inputPerformActions/i,
-  );
-  await assert.rejects(macos.perform(allSourceSequence()), /performActions/i);
+  await assert.rejects(web.perform(allSourceProgram()), /inputPerformActions/i);
+  await assert.rejects(macos.perform(allSourceProgram()), /performActions/i);
   assert.equal(webReleases, 0);
   assert.equal(macosReleases, 0);
 });

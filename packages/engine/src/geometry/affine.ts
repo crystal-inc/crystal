@@ -80,3 +80,31 @@ export function mapAffinePoint(matrix: Affine2D, point: Point): Point {
     y: normalize(matrix.b * point.x + matrix.d * point.y + matrix.ty),
   };
 }
+
+/** Map a direction or translation vector, intentionally ignoring translation. */
+export function mapAffineVector(matrix: Affine2D, vector: Point): Point {
+  return {
+    x: normalize(matrix.a * vector.x + matrix.c * vector.y),
+    y: normalize(matrix.b * vector.x + matrix.d * vector.y),
+  };
+}
+
+/** Return the inverse of a non-singular affine transform. */
+export function invertAffine(matrix: Affine2D): Affine2D {
+  const determinant = matrix.a * matrix.d - matrix.b * matrix.c;
+  if (Math.abs(determinant) < 1e-12) {
+    throw new Error('invertAffine: matrix is singular');
+  }
+  const inverseA = matrix.d / determinant;
+  const inverseB = -matrix.b / determinant;
+  const inverseC = -matrix.c / determinant;
+  const inverseD = matrix.a / determinant;
+  return {
+    a: normalize(inverseA),
+    b: normalize(inverseB),
+    c: normalize(inverseC),
+    d: normalize(inverseD),
+    tx: normalize(-(inverseA * matrix.tx + inverseC * matrix.ty)),
+    ty: normalize(-(inverseB * matrix.tx + inverseD * matrix.ty)),
+  };
+}

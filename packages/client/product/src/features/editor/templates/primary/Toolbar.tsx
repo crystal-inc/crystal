@@ -41,7 +41,7 @@ export function PrimaryToolbar() {
 
   return (
     <Toolbar.Provider orientation="horizontal">
-      <div>
+      <div role="toolbar" aria-label="Editor tools">
         <Toolbar.Bar
           className="!px-2 !py-1 gap-0.5"
           style={TOOLBAR_SURFACE_STYLE}

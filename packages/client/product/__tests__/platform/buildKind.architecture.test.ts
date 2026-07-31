@@ -14,12 +14,15 @@ describe('product build-kind gates', () => {
     'features/editor/ui/editor/components/CanvasRoot.tsx',
   ];
 
-  it.each(gatedFiles)('%s uses Vite build-kind booleans instead of mode names', (path) => {
-    const source = readProductSource(path);
+  it.each(gatedFiles)(
+    '%s uses Vite build-kind booleans instead of mode names',
+    (path) => {
+      const source = readProductSource(path);
 
-    expect(source).not.toMatch(/env\.MODE|import\.meta\.env\.MODE/);
-    expect(source).toMatch(/import\.meta\.env\.(?:DEV|PROD)/);
-  });
+      expect(source).not.toMatch(/env\.MODE|import\.meta\.env\.MODE/);
+      expect(source).toMatch(/import\.meta\.env\.(?:DEV|PROD)/);
+    },
+  );
 
   it('does not expose MODE through the validated product environment', () => {
     const source = readProductSource('env.ts');
@@ -37,11 +40,17 @@ describe('product build-kind gates', () => {
     );
 
     expect(app).not.toMatch(/import\s+['"]@repo\/ai\/experiments['"]/);
-    expect(app).not.toMatch(/from\s+['"]@repo\/ai\/(?:devPanel|experiments|runtime)/);
-    expect(app).toMatch(/import\.meta\.env\.DEV\s*\?\s*lazy\s*\(\s*\(\)\s*=>\s*import\(/s);
+    expect(app).not.toMatch(
+      /from\s+['"]@repo\/ai\/(?:devPanel|experiments|runtime)/,
+    );
+    expect(app).toMatch(
+      /import\.meta\.env\.DEV\s*\?\s*lazy\s*\(\s*\(\)\s*=>\s*import\(/s,
+    );
 
     expect(bootstrap).not.toMatch(/from\s+['"]@repo\/ai(?:\/runtime)?['"]/);
-    expect(bootstrap).toMatch(/import\.meta\.env\.DEV[\s\S]*import\(['"]@\/dev\/DevAi['"]\)/);
+    expect(bootstrap).toMatch(
+      /import\.meta\.env\.DEV[\s\S]*import\(['"]@\/dev\/DevAi['"]\)/,
+    );
 
     expect(canvas).not.toContain('useAiPreviewStore');
   });
@@ -54,5 +63,16 @@ describe('product build-kind gates', () => {
     expect(source).toContain('AutocompleteExperiment');
     expect(source).toContain('startDevAi');
     expect(source).toContain('GLAZE_DEV_AI_EXPERIMENTS');
+  });
+
+  it('loads the optional profiler feed only when the URL requests it', () => {
+    const app = readProductSource('ProductApp.tsx');
+
+    expect(app).not.toMatch(
+      /^import .*\/(?:metricsStream|profilerFeed)['"];?$/m,
+    );
+    expect(app).toMatch(
+      /URLSearchParams\(window\.location\.search\)[\s\S]*has\(['"]stream['"]\)[\s\S]*import\(\s*['"]@\/features\/editor\/devtools\/tabs\/performance\/profilerFeed['"]\s*\)/,
+    );
   });
 });

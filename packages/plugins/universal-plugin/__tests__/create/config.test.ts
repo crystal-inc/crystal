@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { configToOps, resolveCreateConfig } from '../../src/frontends/universal/create/config';
 import { InvalidConfigFieldError } from '../../src/ir/route';
-import { DEFAULTS } from '../../src/frontends/universal/create/defaults';
+import { DEFAULTS } from '../../src/ir/createDefaults';
 import { nodeId } from '../../src/ir/operation';
 import { solid } from '../../src/paint';
 import { effect } from '../../src/effect';
@@ -74,6 +74,13 @@ describe('configToOps', () => {
 });
 
 describe('resolveCreateConfig', () => {
+  it.each(['rect', 'ellipse', 'frame', 'text', 'line'] as const)(
+    'resolves an empty %s config to the neutral defaults',
+    (kind) => {
+      expect(resolveCreateConfig(kind, {})).toEqual(DEFAULTS[kind]);
+    },
+  );
+
   it('merges a user config over its type defaults', () => {
     expect(resolveCreateConfig('text', { name: 'Heading' })).toMatchObject({
       ...DEFAULTS.text,

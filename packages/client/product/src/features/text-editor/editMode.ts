@@ -1,11 +1,14 @@
 import { create } from 'zustand';
-import type * as Y from 'yjs';
-import { mountTextEditor, type MountedEditor } from './EditorMount';
 import {
   setActiveTextEditingContext,
   clearActiveTextEditingContext,
 } from './activeContext';
-import type { TextPreset } from '@repo/engine/nodes';
+import {
+  mountTextEditor,
+  type MountTextEditorOptions,
+  type MountedEditor,
+} from './EditorMount';
+import { captureActiveTextCreationProperties } from '@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties';
 
 interface TextEditModeState {
   mountedEditor: MountedEditor | null;
@@ -14,25 +17,7 @@ interface TextEditModeState {
   /** handle returned by requestAnimationFrame for the pending focus call */
   pendingFocusRaf: number | null;
 
-  mount(
-    nodeId: string,
-    hostElement: HTMLElement,
-    fragment: Y.XmlFragment,
-    preset: TextPreset,
-    autoResize: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both',
-    onExit: () => void,
-    onUndo: () => void,
-    onRedo: () => void,
-    /** Shared workspace UndoManager — null only when no doc is available. */
-    undoManager: Y.UndoManager | null,
-    /**
-     * `'all'` (default) selects the whole doc on mount — text-tool / double-click
-     * UX. `'preserve'` leaves PM's default selection in place — used for
-     * Yjs-driven re-mount (undo restoring editing) so yUndoBridge can restore
-     * the typing-time caret without being stomped.
-     */
-    initialSelection?: 'all' | 'preserve',
-  ): void;
+  mount(options: MountTextEditorOptions): void;
 
   unmount(): void;
 }
@@ -42,12 +27,23 @@ export const useTextEditMode = create<TextEditModeState>((set, get) => ({
   editingNodeId: null,
   pendingFocusRaf: null,
 
-  mount(nodeId, hostElement, fragment, preset, autoResize, onExit, onUndo, onRedo, undoManager, initialSelection) {
+  mount(options) {
     // Clean up any previously mounted editor first (also cancels any pending RAF).
     get().unmount();
 
-    const editor = mountTextEditor({ nodeId, fragment, preset, autoResize, hostElement, onExit, onUndo, onRedo, undoManager, initialSelection });
-    setActiveTextEditingContext({ view: editor.view, fragment });
+    const editor = mountTextEditor(options);
+    const focusOwnerAtMount = document.activeElement;
+    setActiveTextEditingContext({
+      nodeId: options.nodeId,
+      view: editor.view,
+      fragment: options.fragment,
+    });
+    // Entering unchanged text through a user action is a valid source.
+    // History/Yjs re-mounts only restore context and must not rewind the
+    // snapshot captured before the editor was left.
+    if (options.entrySource === 'user') {
+      captureActiveTextCreationProperties();
+    }
 
     // Cancel any leftover RAF before scheduling a new one (defensive — unmount
     // above should have cleared it, but guard against re-entrancy).
@@ -66,13 +62,22 @@ export const useTextEditMode = create<TextEditModeState>((set, get) => ({
     // creating a focus-loss race when the user types immediately.
     const raf1 = requestAnimationFrame(() => {
       const raf2 = requestAnimationFrame(() => {
-        editor.view.focus();
+        // A property input or another control may be activated during the two
+        // stabilization frames. Focus the editor only while focus ownership
+        // is unchanged; never steal it back from a later user action.
+        if (document.activeElement === focusOwnerAtMount) {
+          editor.view.focus();
+        }
         set({ pendingFocusRaf: null });
       });
       set({ pendingFocusRaf: raf2 });
     });
 
-    set({ mountedEditor: editor, editingNodeId: nodeId, pendingFocusRaf: raf1 });
+    set({
+      mountedEditor: editor,
+      editingNodeId: options.nodeId,
+      pendingFocusRaf: raf1,
+    });
   },
 
   unmount() {

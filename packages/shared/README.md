@@ -5,7 +5,7 @@ Small shared utilities used by multiple packages. Zero-dependency TypeScript.
 ## Entry points
 
 ```
-@repo/shared          — framework-agnostic utilities and distributed values
+@repo/shared          — framework-agnostic utilities, distributed values, canonical JSON / hashing
 @repo/shared/react    — React hooks (useDebouncedCallback, useKeyDown, useMountEffect, useWindowEvent, useHoverIntent)
 ```
 
@@ -51,6 +51,34 @@ Tuples exist only at real external or wire boundaries through
 `cornersFromTuple` / `cornersToTuple`. Domain packages may define aliases such
 as `StrokeWeight`, but structural reads, writes, mapping, cloning, expansion,
 and equality stay here.
+
+**Canonical JSON — the ONE canonicalizer.** Deterministic, key-sorted JSON plus
+the content hash derived from it. Every content-addressed identity in the
+product — engine scene snapshots, resource bundles, backend run-event chains —
+goes through these functions, so a value has exactly one canonical byte string
+and exactly one digest across the whole monorepo:
+
+```ts
+import {
+  canonicalJsonStringify,
+  canonicalJsonByteLength,
+  hashCanonicalJsonValue,
+  sha256,
+  assertCanonicalJsonValue,
+  cloneCanonicalJson,
+  type CanonicalJsonValue,
+} from '@repo/shared';
+
+canonicalJsonStringify({ b: 1, a: 2 }); // '{"a":2,"b":1}'
+hashCanonicalJsonValue({ a: 2, b: 1 }); // 'sha256:…' — same digest either way
+```
+
+`assertCanonicalJsonValue` rejects anything that cannot round-trip through JSON
+(cycles, non-finite numbers, symbol keys, exotic prototypes, sparse arrays,
+getters), and `canonicalJsonByteLength` measures the canonical encoding against
+a byte budget without materializing the string. `sha256` is hand-rolled, so the
+module has zero imports — that is what lets it live in the zero-dependency
+package and be used by a backend that must not pull in the design engine.
 
 **React hooks:**
 

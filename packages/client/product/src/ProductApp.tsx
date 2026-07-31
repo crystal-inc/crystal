@@ -41,28 +41,26 @@ const FlipGateSpikeScreen = lazy(() =>
     default: m.FlipGateSpikeScreen,
   })),
 );
-// E2E builds still need the fixture launcher that used to live inside the
+// E2E builds still need the scenario launcher that used to live inside the
 // removed picker. Keep it on the dashboard composition boundary so `/` can be
 // the real Agent screen while normal production bundles eliminate this seam.
-const E2EFixtureLauncher =
-  import.meta.env.VITE_E2E === 'true'
+const E2EWorkspaceLauncher =
+  import.meta.env.MODE === 'e2e'
     ? lazy(() =>
-        import('@/features/e2e-fixtures/E2EFixtureLauncher').then((module) => ({
-          default: module.E2EFixtureLauncher,
-        })),
+        import('@/features/e2e-fixtures/E2EWorkspaceLauncher').then(
+          (module) => ({
+            default: module.E2EWorkspaceLauncher,
+          }),
+        ),
       )
     : null;
 import { useMountEffect } from '@repo/shared/react';
 import { installEditorDevtools } from '@/features/editor/devtools/installEditorDevtools';
-import { maybeStartMetricsStream } from '@/features/editor/devtools/tabs/performance/metricsStream';
 import { ApiProvider } from '@/shared/api/ApiProvider';
 import { WorkspaceCatalogProvider } from '@/features/workspace-catalog';
 import { getClientHost } from '@/platform';
 import type { ProductComposition, ProductScreens } from './composition';
-import {
-  assertNeverRoute,
-  type DashboardRoute,
-} from './navigation/routes';
+import { assertNeverRoute, type DashboardRoute } from './navigation/routes';
 
 // Keep the complete development-AI dependency graph out of production. Vite
 // statically replaces DEV; Rollup removes this branch and its dynamic import in
@@ -74,6 +72,16 @@ const DevAi = import.meta.env.DEV
   : null;
 
 if (import.meta.env.DEV) installEditorDevtools();
+
+function maybeInstallProfilerFeed(): void {
+  if (!import.meta.env.DEV) return;
+  const params = new URLSearchParams(window.location.search);
+  if (!params.has('stream')) return;
+  const port = params.get('stream') || '8787';
+  void import('@/features/editor/devtools/tabs/performance/profilerFeed').then(
+    ({ installProfilerFeed }) => installProfilerFeed(port),
+  );
+}
 
 function AppRoutes({ screens }: { screens: ProductScreens }) {
   const { route } = useNavigation();
@@ -138,10 +146,10 @@ function WorkspaceDashboard({ route }: { route: DashboardRoute }) {
       >
         <DashboardRouteContent route={route} />
       </WorkspaceAppShell>
-      {E2EFixtureLauncher ? (
+      {E2EWorkspaceLauncher ? (
         <div className='fixed bottom-0 left-0 z-[100]'>
           <Suspense fallback={null}>
-            <E2EFixtureLauncher />
+            <E2EWorkspaceLauncher />
           </Suspense>
         </div>
       ) : null}
@@ -175,7 +183,7 @@ export function ProductApp({ composition }: ProductAppProps) {
   // profiler snapshot to a local collector so it can be watched live. No-op
   // otherwise (and in production).
   useMountEffect(() => {
-    maybeStartMetricsStream();
+    maybeInstallProfilerFeed();
   });
 
   useMountEffect(() => getClientHost().configureViewport(document));

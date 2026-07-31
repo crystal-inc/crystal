@@ -6,6 +6,9 @@ import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { captureSelectionSnapshot } from '@/features/editor/core/workspace/captureSelection';
 import { atomicWithPreSelectionSnapshot } from '@/features/editor/core/workspace/atomicWithPreSelectionSnapshot';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import type { TextCreationProperties } from '@repo/engine/nodes';
+import type { TextEditingEntrySelection } from '@repo/renderer';
+import { captureActiveTextCreationProperties } from '@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties';
 
 /** Reset fields used by the live PM session — cursor + selection range. */
 const CLEAR_CURSOR = { cursorPos: 0, selectionStart: null, selectionEnd: null };
@@ -42,6 +45,16 @@ const CLEAR_CURSOR = { cursorPos: 0, selectionStart: null, selectionEnd: null };
  */
 let pendingCleanup: { nodeId: string; graph: SceneGraph; doc: WorkspaceDoc } | null = null;
 
+interface PendingTextCreationProperties {
+  readonly nodeId: string;
+  readonly value: TextCreationProperties;
+}
+
+interface PendingTextEntrySelection {
+  readonly nodeId: string;
+  readonly value: TextEditingEntrySelection;
+}
+
 // ---------------------------------------------------------------------------
 // Store
 // ---------------------------------------------------------------------------
@@ -53,18 +66,21 @@ interface EditingStoreState {
   selectionEnd: number | null;
 
   /**
-   * Transient marker — set whenever `nodeId` flips to a non-null value.
-   * `'user'` means the user initiated editing (text tool, double-click).
-   * `'yjs'` means a Yjs observer triggered the entry (undo/redo restoring
-   * a previously-open editing session, or a future remote multiplayer
-   * peer's edit). Consumed by `mountTextEditor` to decide whether to
-   * dispatch `AllSelection` (user entry only) or leave PM's default
-   * selection in place (yjs restore — yUndoBridge handles per-burst
-   * caret restore).
+   * Current exit ownership for the active editing session.
+   * `'user'` means the session was entered by the user (text tool,
+   * double-click) or a passively restored session was claimed by its first
+   * genuine local edit; tool changes use the normal tracked exit.
+   * `'yjs'` means a Yjs observer restored an editing shell (undo/redo or a
+   * future remote peer) that remains passive until a local edit; untouched
+   * shells are cleared silently. `mountTextEditor` also samples the initial
+   * value to decide whether to dispatch `AllSelection` or preserve the
+   * Yjs-restored selection/caret.
    *
    * `null` when not editing.
    */
   lastEntrySource: 'user' | 'yjs' | null;
+  pendingTextCreationProperties: PendingTextCreationProperties | null;
+  pendingTextEntrySelection: PendingTextEntrySelection | null;
 
   /**
    * User-driven entry into text editing for `nodeId`. Sync-flips Zustand
@@ -76,7 +92,17 @@ interface EditingStoreState {
    * `select([nodeId])` BEFORE entering editing — so pre and post
    * `selectedIds` are identical.
    */
-  enterEditing: (nodeId: string) => void;
+  enterEditing: (
+    nodeId: string,
+    initialTextCreationProperties?: TextCreationProperties,
+    entrySelection?: TextEditingEntrySelection,
+  ) => void;
+  consumeTextCreationProperties: (
+    nodeId: string,
+  ) => TextCreationProperties | undefined;
+  consumeTextEntrySelection: (
+    nodeId: string,
+  ) => TextEditingEntrySelection | undefined;
   /**
    * User-driven exit of text editing. Sync flips Zustand (so React unmounts
    * the PM EditorView and its observer detaches BEFORE we touch the Y.Doc
@@ -102,6 +128,8 @@ interface EditingStoreState {
    */
   exitEditingSilently: () => void;
   updateCursor: (pos: number, selStart: number | null, selEnd: number | null) => void;
+  /** Promote a passive Yjs-restored session after a genuine local edit. */
+  claimEditingOwnership: (nodeId: string) => void;
   /**
    * Direct Zustand setter used by the `yEditingSessions` → Zustand bridge.
    * The bridge subscribes to the Y.Map and forwards changes here so undo /
@@ -121,22 +149,42 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
   selectionStart: null,
   selectionEnd: null,
   lastEntrySource: null,
+  pendingTextCreationProperties: null,
+  pendingTextEntrySelection: null,
 
-  enterEditing: (nodeId) => {
+  enterEditing: (nodeId, initialTextCreationProperties, entrySelection) => {
     const graph = useSceneStore.getState().graph;
     const doc = getCurrentDoc();
+    const pendingTextCreationProperties = initialTextCreationProperties
+      ? { nodeId, value: initialTextCreationProperties }
+      : null;
+    const pendingTextEntrySelection = entrySelection
+      ? { nodeId, value: entrySelection }
+      : null;
     // Bootstrap / disconnected edge case — no doc means no atomic-tracked
     // edit history available. Fall back to a plain Zustand flip so the
     // canvas can still enter editing; the missing undo coverage is the
     // cost of editing pre-bootstrap.
     if (!doc || !graph) {
       pendingCleanup = null;
-      set({ nodeId, lastEntrySource: 'user', ...CLEAR_CURSOR });
+      set({
+        nodeId,
+        lastEntrySource: 'user',
+        pendingTextCreationProperties,
+        pendingTextEntrySelection,
+        ...CLEAR_CURSOR,
+      });
       return;
     }
 
     pendingCleanup = { nodeId, graph, doc };
-    set({ nodeId, lastEntrySource: 'user', ...CLEAR_CURSOR });
+    set({
+      nodeId,
+      lastEntrySource: 'user',
+      pendingTextCreationProperties,
+      pendingTextEntrySelection,
+      ...CLEAR_CURSOR,
+    });
 
     // Plain workspace action — the global selection sidecar's POST-write
     // snapshot is correct here (see contract above). No pre-state override
@@ -159,14 +207,38 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     });
   },
 
+  consumeTextCreationProperties: (nodeId) => {
+    const pending = get().pendingTextCreationProperties;
+    if (!pending || pending.nodeId !== nodeId) return undefined;
+    set({ pendingTextCreationProperties: null });
+    return pending.value;
+  },
+
+  consumeTextEntrySelection: (nodeId) => {
+    const pending = get().pendingTextEntrySelection;
+    if (!pending || pending.nodeId !== nodeId) return undefined;
+    set({ pendingTextEntrySelection: null });
+    return pending.value;
+  },
+
   exitEditing: () => {
+    // Sample while the PM view, cursor/range, and original page graph are
+    // still available. Exit is only a lifecycle boundary; resolution remains
+    // owned by the same central capture service as every live edit.
+    captureActiveTextCreationProperties();
     const ctx = pendingCleanup;
     pendingCleanup = null;
 
     const doc = getCurrentDoc();
     // No active editing session OR no doc — just clear local state.
     if (!ctx || !doc) {
-      set({ nodeId: null, lastEntrySource: null, ...CLEAR_CURSOR });
+      set({
+        nodeId: null,
+        lastEntrySource: null,
+        pendingTextCreationProperties: null,
+        pendingTextEntrySelection: null,
+        ...CLEAR_CURSOR,
+      });
       return;
     }
 
@@ -182,7 +254,13 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     // y-prosemirror observer detaches before we mutate the fragment in
     // the microtask atomic below. Without this gap, the observer would
     // briefly see a half-removed fragment.
-    set({ nodeId: null, lastEntrySource: null, ...CLEAR_CURSOR });
+    set({
+      nodeId: null,
+      lastEntrySource: null,
+      pendingTextCreationProperties: null,
+      pendingTextEntrySelection: null,
+      ...CLEAR_CURSOR,
+    });
 
     queueMicrotask(() => {
       atomicWithPreSelectionSnapshot(doc, 'Exit editing', preState, () => {
@@ -195,14 +273,37 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
   },
 
   exitEditingSilently: () => {
+    // A Yjs entry is a passively restored editing shell (for example,
+    // undoing a prior user exit), not a new user choice. Live local edits
+    // already flow through the central capture service, so only a user-owned
+    // session needs the lifecycle-boundary safety capture.
+    if (get().lastEntrySource === 'user') {
+      captureActiveTextCreationProperties();
+    }
     pendingCleanup = null;
     const doc = getCurrentDoc();
     doc?.setLocalEditingNodeIdSilently(null);
-    set({ nodeId: null, lastEntrySource: null, ...CLEAR_CURSOR });
+    set({
+      nodeId: null,
+      lastEntrySource: null,
+      pendingTextCreationProperties: null,
+      pendingTextEntrySelection: null,
+      ...CLEAR_CURSOR,
+    });
   },
 
   updateCursor: (cursorPos, selectionStart, selectionEnd) =>
-    set({ cursorPos, selectionStart, selectionEnd }),
+    set({
+      cursorPos,
+      selectionStart,
+      selectionEnd,
+    }),
+
+  claimEditingOwnership: (nodeId) => {
+    const state = get();
+    if (state.nodeId !== nodeId || state.lastEntrySource !== 'yjs') return;
+    set({ lastEntrySource: 'user' });
+  },
 
   _setNodeIdFromYjs: (nodeId) => {
     // Short-circuit when state is already consistent — avoids spurious
@@ -217,12 +318,24 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     // forever.
     if (nodeId === null) {
       pendingCleanup = null;
-      set({ nodeId: null, lastEntrySource: null, ...CLEAR_CURSOR });
+      set({
+        nodeId: null,
+        lastEntrySource: null,
+        pendingTextCreationProperties: null,
+        pendingTextEntrySelection: null,
+        ...CLEAR_CURSOR,
+      });
     } else {
       const graph = useSceneStore.getState().graph;
       const doc = getCurrentDoc();
       pendingCleanup = graph && doc ? { nodeId, graph, doc } : null;
-      set({ nodeId, lastEntrySource: 'yjs', ...CLEAR_CURSOR });
+      set({
+        nodeId,
+        lastEntrySource: 'yjs',
+        pendingTextCreationProperties: null,
+        pendingTextEntrySelection: null,
+        ...CLEAR_CURSOR,
+      });
     }
   },
 }));

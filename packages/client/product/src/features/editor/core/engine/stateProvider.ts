@@ -18,12 +18,17 @@ import { getCurrentDoc } from './currentDoc';
 import { toggleAutoLayoutFromSelection } from '@/features/editor/core/operations/interactive/toggleAutoLayoutFromSelection';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
+import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
 
 import { cssToRgb24, cssToRgba32 } from '@repo/paint';
 
 let cachedTheme: string | null = null;
 let cachedThemeResult: ReturnType<CanvasStateProvider['getTheme']> | null =
   null;
+
+const getCreationProperties: CanvasStateProvider['getCreationProperties'] = (
+  type,
+) => creationPropertyMemory.get(type);
 
 /**
  * The application owns an observable workspace SceneGraph even though the
@@ -70,6 +75,7 @@ export function createStateProvider(): AppCanvasStateProvider {
         activeSubTool,
       };
     },
+    getCreationProperties,
 
     getTheme: () => {
       const { theme } = useAppThemeStore.getState();
@@ -253,8 +259,10 @@ export function createStateProvider(): AppCanvasStateProvider {
         selectionEnd: s.selectionEnd,
       };
     },
-    enterEditing: (nodeId: string) =>
-      useEditingStore.getState().enterEditing(nodeId),
+    enterEditing: (nodeId, initialTextCreationProperties, entrySelection) =>
+      useEditingStore
+        .getState()
+        .enterEditing(nodeId, initialTextCreationProperties, entrySelection),
     exitEditing: () => useEditingStore.getState().exitEditing(),
     updateEditingCursor: (
       pos: number,

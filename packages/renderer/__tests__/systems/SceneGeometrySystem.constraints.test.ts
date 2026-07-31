@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { createStandaloneSceneGraph } from "@repo/engine/testing";
-import { createNode, type NodeComponents } from "@repo/engine/nodes";
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { createNode, type NodeComponents } from '@repo/engine/nodes';
 import { DEFAULT_LAYOUT_CONFIG } from "@repo/engine/layout";
 import { SceneGeometrySystem } from "../../src/systems/SceneGeometryProjection";
 import type { DirtyFlags } from "../../src/types";
@@ -36,11 +36,11 @@ function emptyDirty(): DirtyFlags {
 function seedFrameWithChild(childConstraints: NodeComponents["constraints"]) {
   const g = createStandaloneSceneGraph();
   const frame = createNode("frame", {
-    transform: { x: 0, y: 0, width: 100, height: 100 },
+    transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
   });
   g.addNode(frame);
   const child = createNode("rect", {
-    transform: { x: 10, y: 10, width: 20, height: 20 },
+    transform: { x: 10, y: 10, width: 20, height: 20, rotation: 0 },
   });
   g.addNode(child, frame.id);
   if (childConstraints)
@@ -119,12 +119,12 @@ describe("SceneGeometrySystem — mutual exclusivity with auto-layout", () => {
   it("skips an auto-layout frame (auto-layout owns its children)", () => {
     const g = createStandaloneSceneGraph();
     const frame = createNode("frame", {
-      transform: { x: 0, y: 0, width: 100, height: 100 },
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
     g.addNode(frame);
     g.updateComponent(frame.id, "children", { layout: DEFAULT_LAYOUT_CONFIG });
     const child = createNode("rect", {
-      transform: { x: 10, y: 10, width: 20, height: 20 },
+      transform: { x: 10, y: 10, width: 20, height: 20, rotation: 0 },
     });
     g.addNode(child, frame.id);
     g.updateComponent(child.id, "constraints", {
@@ -151,11 +151,11 @@ describe("SceneGeometrySystem — skips a constraint-less container (group)", ()
     // A group is `constrainsChildren: false` — it scales its children rigidly
     // with its box, so constraint resolution must never touch them.
     const group = createNode("group", {
-      transform: { x: 0, y: 0, width: 100, height: 100 },
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
     g.addNode(group);
     const child = createNode("rect", {
-      transform: { x: 10, y: 10, width: 20, height: 20 },
+      transform: { x: 10, y: 10, width: 20, height: 20, rotation: 0 },
     });
     g.addNode(child, group.id);
     // A `max` constraint would re-pin the child to the right IF constraints ran.
@@ -193,11 +193,11 @@ describe("SceneGeometrySystem — cache pruning + re-feed", () => {
     system.update(emptyDirty());
 
     const reFrame = createNode("frame", {
-      transform: { x: 0, y: 0, width: 100, height: 100 },
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
     g.addNode({ ...reFrame, id: frameId });
     const reChild = createNode("rect", {
-      transform: { x: 10, y: 10, width: 20, height: 20 },
+      transform: { x: 10, y: 10, width: 20, height: 20, rotation: 0 },
     });
     g.addNode({ ...reChild, id: childId }, frameId);
     g.updateComponent(childId, "constraints", {

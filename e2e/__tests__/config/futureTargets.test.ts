@@ -4,11 +4,7 @@ import test from "node:test";
 
 import { _setGlobal } from "@wdio/globals";
 
-import {
-  PRIMARY_SUITES,
-  e2eSpec,
-  wdioSuitesForTarget,
-} from "../../config/suites.ts";
+import { wdioSuitesForTarget } from "../../config/suites.ts";
 import { repoRoot } from "../../config/createWdioConfig.ts";
 import {
   composeSessionConfig,
@@ -29,6 +25,12 @@ import {
   supportsCapability,
   targetById,
 } from "../../harness/core/runtime/target.ts";
+import {
+  ANDROID_APPIUM_PROFILE,
+  IOS_APPIUM_PROFILE,
+  MACOS_MAC2_PROFILE,
+  WEB_CHROMIUM_PROFILE,
+} from "../../harness/core/runtime/automationProfile.ts";
 
 const BOUNDS = { x: 100, y: 200, width: 80, height: 40 } as const;
 
@@ -200,7 +202,12 @@ test("packagedAppPath rejects a target that has no packaged bundle (web)", () =>
 test("requirePackagedApp fails fast naming the path and the build script when the binary is absent", () => {
   assert.throws(
     () =>
-      requirePackagedApp(MACOS_TARGET, { mode: "debug", exists: () => false }),
+      requirePackagedApp(MACOS_TARGET, {
+        mode: "debug",
+        stat: () => {
+          throw Object.assign(new Error("missing"), { code: "ENOENT" });
+        },
+      }),
     (error: unknown) => {
       assert.ok(error instanceof Error);
       assert.match(error.message, /glaze\.app/);
@@ -213,7 +220,9 @@ test("requirePackagedApp fails fast naming the path and the build script when th
     () =>
       requirePackagedApp(ANDROID_TARGET, {
         mode: "debug",
-        exists: () => false,
+        stat: () => {
+          throw Object.assign(new Error("missing"), { code: "ENOENT" });
+        },
       }),
     /e2e:build:android/,
   );
@@ -223,9 +232,12 @@ test("requirePackagedApp returns the resolved build-output path when the binary 
   const probed: string[] = [];
   const path = requirePackagedApp(IOS_TARGET, {
     mode: "debug",
-    exists: (candidate) => {
+    stat: (candidate) => {
       probed.push(candidate);
-      return true;
+      return {
+        isFile: () => false,
+        isDirectory: () => true,
+      };
     },
   });
   assert.equal(path, packagedAppPath(IOS_TARGET, { mode: "debug" }));
@@ -238,7 +250,7 @@ test("requirePackagedApp returns the resolved build-output path when the binary 
 test("createInput binds a touch target to touch pointer taps mirroring the mouse trace", async () => {
   clearActionTrace();
   const { actionCalls, recorders } = installTouchBrowser();
-  const input = createInput(IOS_TARGET);
+  const input = createInput(IOS_TARGET, IOS_APPIUM_PROFILE);
 
   await input.clickBounds(BOUNDS);
 
@@ -259,7 +271,7 @@ test("createInput binds a touch target to touch pointer taps mirroring the mouse
 test("createInput touch drag emits a touch pointer drag mirroring the mouse trace", async () => {
   clearActionTrace();
   const { actionCalls, recorders } = installTouchBrowser();
-  const input = createInput(ANDROID_TARGET);
+  const input = createInput(ANDROID_TARGET, ANDROID_APPIUM_PROFILE);
 
   await input.dragBoundsBy(BOUNDS, { x: 120, y: 80 });
 
@@ -283,7 +295,7 @@ test("createInput touch drag emits a touch pointer drag mirroring the mouse trac
 
 test("createInput touch pinch drives two synchronized touch fingers", async () => {
   const { actionCalls, recorders, multiActions } = installTouchBrowser();
-  const input = createInput(IOS_TARGET);
+  const input = createInput(IOS_TARGET, IOS_APPIUM_PROFILE);
 
   await input.pinch(BOUNDS); // center (140,220), scale 0.5 → endSpread 40
 
@@ -329,32 +341,22 @@ test("createInput touch pinch drives two synchronized touch fingers", async () =
 // ── Config scaffold: touch targets resolve the shared suites ─────────────────
 
 test("a touch target resolves only shared specs whose capabilities it supports", () => {
-  const suites = wdioSuitesForTarget(IOS_TARGET);
+  const suites = wdioSuitesForTarget(IOS_TARGET, IOS_APPIUM_PROFILE);
 
   assert.ok(Array.isArray(suites.editor) && suites.editor.length > 0);
+  assert.ok(Array.isArray(suites.creation) && suites.creation.length > 0);
   assert.ok(Array.isArray(suites.smoke) && suites.smoke.length > 0);
   assert.ok(Array.isArray(suites.full) && suites.full.length > 0);
-  assert.equal(suites.renderer, undefined);
-  assert.equal(suites.performance, undefined);
-  assert.equal(
-    Object.prototype.hasOwnProperty.call(suites, "macos-shell"),
-    false,
-    "a mobile target must not pick up the macOS shell suite",
-  );
+  assert.deepEqual(Object.keys(suites), [
+    "full",
+    "editor",
+    "creation",
+    "smoke",
+  ]);
 
-  const shellGlob = e2eSpec(`${PRIMARY_SUITES["macos-shell"].dir}/**/*.e2e.ts`);
-  assert.ok(
-    !(suites.full ?? []).includes(shellGlob),
-    "a mobile target's full must not include the macOS shell glob",
-  );
-
-  // Android resolves the same way.
-  assert.equal(
-    Object.prototype.hasOwnProperty.call(
-      wdioSuitesForTarget(ANDROID_TARGET),
-      "macos-shell",
-    ),
-    false,
+  assert.deepEqual(
+    Object.keys(wdioSuitesForTarget(ANDROID_TARGET, ANDROID_APPIUM_PROFILE)),
+    ["full", "editor", "creation", "smoke"],
   );
 });
 
@@ -534,7 +536,7 @@ test("a remote packaged-app target requires a server-visible app reference", () 
 
 // ── Non-regression: the current-product targets are untouched ────────────────
 
-test("the existing web/macOS targets and their suite taxonomy are unaffected", () => {
+test("the existing web/macOS targets share the current product taxonomy", () => {
   assert.deepEqual(WEB_TARGET, {
     id: "web-chromium-wasm",
     host: "web",
@@ -546,10 +548,8 @@ test("the existing web/macOS targets and their suite taxonomy are unaffected", (
   assert.equal(supportsCapability(MACOS_TARGET, "scrollWheel"), true);
   assert.equal(MACOS_TARGET.renderer, "metal");
 
-  const web = wdioSuitesForTarget(WEB_TARGET);
-  const macos = wdioSuitesForTarget(MACOS_TARGET);
-  assert.equal(Object.prototype.hasOwnProperty.call(web, "macos-shell"), false);
-  assert.ok(
-    Array.isArray(macos["macos-shell"]) && macos["macos-shell"].length > 0,
-  );
+  const web = wdioSuitesForTarget(WEB_TARGET, WEB_CHROMIUM_PROFILE);
+  const macos = wdioSuitesForTarget(MACOS_TARGET, MACOS_MAC2_PROFILE);
+  assert.deepEqual(Object.keys(web), ["full", "editor", "creation", "smoke"]);
+  assert.deepEqual(Object.keys(macos), ["full", "editor", "creation", "smoke"]);
 });

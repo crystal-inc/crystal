@@ -3,6 +3,8 @@ export type {
   OperationResult,
   InsertNodeInput,
   InsertNodeAtPointInput,
+  InsertNodeAtPointGeometry,
+  InsertNodeComponents,
   CreatePresetFrameInput,
   MoveNodeInput,
   WrapInContainerInput,

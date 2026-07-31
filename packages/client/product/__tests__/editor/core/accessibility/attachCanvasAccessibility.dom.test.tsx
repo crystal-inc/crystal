@@ -1,5 +1,4 @@
-import { createNode } from '@repo/engine/nodes';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { createTestNode, createStandaloneSceneGraph } from '@repo/engine/testing';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '@repo/renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -28,7 +27,7 @@ describe('attachCanvasAccessibility', () => {
 
   it('gates all graph/provider work and maintains exactly one live controller across toggles', () => {
     const graph = createStandaloneSceneGraph();
-    graph.addNode({ ...createNode('rect'), id: 'rect', name: 'Rectangle' });
+    graph.addNode({ ...createTestNode('rect'), id: 'rect', name: 'Rectangle' });
     const subscribeToGraph = graph.subscribeAll.bind(graph);
     const graphUnsubscribe = vi.fn();
     const graphSubscribe = vi.spyOn(graph, 'subscribeAll').mockImplementation((listener) => {

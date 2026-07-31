@@ -21,6 +21,7 @@ export interface LiveEditProjection<
   preview(owner: OverlayOwner, intent: TIntent): void;
   prepareCommit(intent: TIntent, snapshot: TSnapshot, latest: TRead): TPlan;
   applyCommit(plan: TPlan, mutation: TMutation): void | Promise<void>;
+  afterCommit?(plan: TPlan): void;
   release(owner: OverlayOwner): void;
 }
 
@@ -197,6 +198,7 @@ export class LiveEditSession<TIntent, TSnapshot, TRead, TPlan, TMutation> {
               sessionId: this.debugId,
               label,
             }));
+            this.options.projection.afterCommit?.(plan);
           },
           (error) => {
             devTrace('live-edit.action-rejected', () => ({

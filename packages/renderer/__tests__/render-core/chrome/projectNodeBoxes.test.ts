@@ -8,7 +8,7 @@ describe('projectNodeBoxes', () => {
   it('projects a world AABB into device-pixel screen space (scale + pan + dpr)', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(
-      createNode('rect', { transform: { x: 100, y: 50, width: 40, height: 20 } }),
+      createNode('rect', { transform: { x: 100, y: 50, width: 40, height: 20, rotation: 0 } }),
       null,
     );
     const boxes = projectNodeBoxes(graph, {
@@ -35,7 +35,7 @@ describe('projectNodeBoxes', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(
       createNode('rect', {
-        transform: { x: 0, y: 0, width: 10, height: 10 },
+        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
         fills: {
           fills: [
             {
@@ -63,7 +63,7 @@ describe('projectNodeBoxes', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(
       createNode('rect', {
-        transform: { x: 0, y: 0, width: 10, height: 10 },
+        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
         fills: { fills: [solidFill({ r: 0.5, g: 0.5, b: 0.5, a: 1 })] },
         effects: {
           effects: [
@@ -81,7 +81,7 @@ describe('projectNodeBoxes', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(
       createNode('frame', {
-        transform: { x: 0, y: 0, width: 40, height: 40 },
+        transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
         instance: { mainComponentId: 'cs1', activeVariantId: 'v1' },
       }),
       null,
@@ -93,7 +93,7 @@ describe('projectNodeBoxes', () => {
   it('culls boxes fully outside the captured frame', () => {
     const graph = createStandaloneSceneGraph();
     // Way off to the right of a 100×100 device frame.
-    graph.addNode(createNode('rect', { transform: { x: 5000, y: 0, width: 10, height: 10 } }), null);
+    graph.addNode(createNode('rect', { transform: { x: 5000, y: 0, width: 10, height: 10, rotation: 0 } }), null);
     const boxes = projectNodeBoxes(graph, { x: 0, y: 0, scale: 1, dpr: 1, deviceWidth: 100, deviceHeight: 100 });
     expect(boxes).toHaveLength(0);
   });

@@ -143,7 +143,7 @@ describe('contextual control accessibility layer', () => {
   it("exposes a selected node's 8 resize + 4 rotation controls at their projected corners", () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
-      transform: { x: 120, y: 90, width: 200, height: 140 },
+      transform: { x: 120, y: 90, width: 200, height: 140 , rotation: 0 },
     });
     rect.name = 'Card';
     graph.addNode(rect);
@@ -178,7 +178,7 @@ describe('contextual control accessibility layer', () => {
   it('exposes start/end point controls for a selected arrow at its endpoints', () => {
     const graph = createStandaloneSceneGraph();
     const arrow = createNode('arrow', {
-      transform: { x: 200, y: 150, width: 160, height: 80 },
+      transform: { x: 200, y: 150, width: 160, height: 80 , rotation: 0 },
       points: {
         points: [
           [0, 0],
@@ -205,7 +205,7 @@ describe('contextual control accessibility layer', () => {
   it('removes every contextual control from the AX tree on deselect', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
-      transform: { x: 100, y: 100, width: 120, height: 80 },
+      transform: { x: 100, y: 100, width: 120, height: 80 , rotation: 0 },
     });
     rect.name = 'Card';
     graph.addNode(rect);
@@ -228,7 +228,7 @@ describe('contextual control accessibility layer', () => {
   it('exposes path-vertex controls for a node in path-edit mode and clears them on exit', () => {
     const graph = createStandaloneSceneGraph();
     const path = createNode('path', {
-      transform: { x: 140, y: 120, width: 160, height: 100 },
+      transform: { x: 140, y: 120, width: 160, height: 100 , rotation: 0 },
       path: {
         subPaths: [
           {
@@ -266,7 +266,7 @@ describe('contextual control accessibility layer', () => {
   it('exposes a corner-radius handle for a selected node carrying the component', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
-      transform: { x: 120, y: 90, width: 200, height: 140 },
+      transform: { x: 120, y: 90, width: 200, height: 140 , rotation: 0 },
       cornerRadius: { cornerRadius: uniformValue(24) },
     });
     rect.name = 'Card';
@@ -295,11 +295,11 @@ describe('contextual control accessibility layer', () => {
   it('exposes ONE combined-bounds handle set named "Selection" for a multi-selection', () => {
     const graph = createStandaloneSceneGraph();
     const a = createNode('rect', {
-      transform: { x: 100, y: 100, width: 100, height: 100 },
+      transform: { x: 100, y: 100, width: 100, height: 100 , rotation: 0 },
     });
     a.name = 'A';
     const b = createNode('rect', {
-      transform: { x: 300, y: 250, width: 100, height: 50 },
+      transform: { x: 300, y: 250, width: 100, height: 50 , rotation: 0 },
     });
     b.name = 'B';
     graph.addNode(a);
@@ -326,7 +326,7 @@ describe('contextual control accessibility layer', () => {
   it('re-anchors contextual controls on pan and zoom', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
-      transform: { x: 100, y: 100, width: 120, height: 80 },
+      transform: { x: 100, y: 100, width: 120, height: 80 , rotation: 0 },
     });
     rect.name = 'Card';
     graph.addNode(rect);

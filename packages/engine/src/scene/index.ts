@@ -6,6 +6,7 @@ export {
   type AllListener,
 } from './SceneGraph';
 export type {
+  AddNodeOptions,
   SceneGraphLike,
   CollectionKey,
   CollectionItem,
@@ -53,6 +54,8 @@ export {
 export {
   resolveChildrenIds,
   isInsideComponent,
+  isInsideComponentByLookup,
+  isValidInstanceParent,
   isComponentSetVariant,
   deepCloneSubtree,
   resolveComponentHitTarget,

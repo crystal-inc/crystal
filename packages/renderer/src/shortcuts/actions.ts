@@ -113,6 +113,7 @@ export function handleBooleanOp(context: SharedEngineContext, key: string): void
       y: bounds.minY,
       width: bounds.maxX - bounds.minX,
       height: bounds.maxY - bounds.minY,
+      rotation: 0,
     },
   });
   context.state.addNode(newNode);
@@ -205,10 +206,17 @@ export function handleFlatten(context: SharedEngineContext): void {
   if (subPaths.length === 0) return;
 
   const t = node.components.transform;
-  const newNode = createNode('path', { transform: { x: t.x, y: t.y, width: t.width, height: t.height } });
+  const newNode = createNode('path', {
+    transform: {
+      x: t.x,
+      y: t.y,
+      width: t.width,
+      height: t.height,
+      rotation: t.rotation,
+    },
+  });
   context.state.addNode(newNode);
   context.state.updateComponent(newNode.id, 'path', { subPaths, fillRule: 'nonzero' });
   context.state.removeNode(nodeId);
   context.state.select([newNode.id]);
 }
-

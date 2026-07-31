@@ -10,8 +10,9 @@ import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useEffects } from '@/features/editor/ui/properties/hooks/useEffects';
 import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
-import { createNode } from '@repo/engine/nodes';
 import { BLACK, type Effect } from '@repo/paint';
+
+import { createTestNode } from '@repo/engine/testing';
 
 async function setup(): Promise<{
   doc: WorkspaceDoc;
@@ -41,7 +42,7 @@ describe('useEffects', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { effects: { effects: [shadow] } }),
+      ...createTestNode('rect', { effects: { effects: [shadow] } }),
       id: 'a',
     });
 
@@ -52,8 +53,8 @@ describe('useEffects', () => {
   it('addEffect fans out across multi-selection ids', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
-    page.sceneGraph.addNode({ ...createNode('rect', { effects: { effects: [] } }), id: 'a' });
-    page.sceneGraph.addNode({ ...createNode('rect', { effects: { effects: [] } }), id: 'b' });
+    page.sceneGraph.addNode({ ...createTestNode('rect', { effects: { effects: [] } }), id: 'a' });
+    page.sceneGraph.addNode({ ...createTestNode('rect', { effects: { effects: [] } }), id: 'b' });
 
     const { result } = renderHook(() => useEffects(['a', 'b']), { wrapper });
     await act(async () => {
@@ -67,11 +68,11 @@ describe('useEffects', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { effects: { effects: [shadow] } }),
+      ...createTestNode('rect', { effects: { effects: [shadow] } }),
       id: 'a',
     });
     page.sceneGraph.addNode({
-      ...createNode('rect', { effects: { effects: [shadow] } }),
+      ...createTestNode('rect', { effects: { effects: [shadow] } }),
       id: 'b',
     });
 
@@ -110,8 +111,8 @@ async function setupGesture(): Promise<{
 }> {
   const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
   const page = doc.getPages()[0];
-  page.sceneGraph.addNode({ ...createNode('rect', { effects: { effects: [shadow] } }), id: 'a' });
-  page.sceneGraph.addNode({ ...createNode('rect', { effects: { effects: [shadow] } }), id: 'b' });
+  page.sceneGraph.addNode({ ...createTestNode('rect', { effects: { effects: [shadow] } }), id: 'a' });
+  page.sceneGraph.addNode({ ...createTestNode('rect', { effects: { effects: [shadow] } }), id: 'b' });
   attachSceneGraph(page.sceneGraph);
   setCurrentDoc(doc);
   const localScene = new LocalScene(page.sceneGraph);

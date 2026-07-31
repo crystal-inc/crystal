@@ -12,7 +12,11 @@ import type {
 } from '../types';
 import type { RGBA } from '@repo/paint';
 import type { EvalContext } from '../source/evalSource';
-import { resolveTokenSource, literalToResolvedValue } from './references';
+import {
+  resolveTokenSource,
+  literalToResolvedValue,
+  type VariableResolutionMemo,
+} from './references';
 import { makeEvalContext } from './context';
 import { parseSource } from '../source/parseSource';
 import { hasSource, hasParts, isMultiShadow } from '../predicates';
@@ -32,15 +36,22 @@ import {
  *    source first (must be a reference to another composite of the same type),
  *    then use that variable's parts.
  * 2. `{ parts: { ... } }` — flat string parts, each part resolved independently.
+ *
+ * @param visited BORROWED, not copied. Each referenced path is added before
+ *   descending into it and removed again on every exit path (return, early
+ *   return, throw), so the set is observably unchanged when this function
+ *   returns — but it IS mutated in between. Do not pass a frozen set, and do
+ *   not pass a set another observer reads concurrently.
  */
 export function resolveCompositeVariableValue(
   compositeValue: AnyVariableValue,
   type: CompositeVariableType,
   context: VariableResolutionContextInput,
   visited: Set<string>,
+  memo?: VariableResolutionMemo,
 ): ResolutionResult<ResolvedValue> {
   return freezeResolutionResult(
-    resolveCompositeVariableValueInternal(compositeValue, type, context, visited),
+    resolveCompositeVariableValueInternal(compositeValue, type, context, visited, memo),
   );
 }
 
@@ -49,6 +60,7 @@ function resolveCompositeVariableValueInternal(
   type: CompositeVariableType,
   context: VariableResolutionContextInput,
   visited: Set<string>,
+  memo?: VariableResolutionMemo,
 ): ResolutionResult<ResolvedValue> {
   if (hasSource(compositeValue)) {
     // Composite-as-reference: the source is "{path}" or similar.
@@ -65,18 +77,28 @@ function resolveCompositeVariableValueInternal(
         cycle: Object.freeze([...visited, refPath]),
       };
     }
-    const branch = new Set(visited);
-    branch.add(refPath);
-    const lookup = asVariableResolutionContext(context).lookup(refPath);
-    if (lookup.kind !== 'Found') return lookup;
-    if (lookup.variable.type !== type) {
-      return {
-        kind: 'Invalid',
-        path: refPath,
-        reason: `Expected ${type}, got ${lookup.variable.type}`,
-      };
+    // Mutable backtracking set — add before descending, delete on the way out.
+    visited.add(refPath);
+    try {
+      const lookup = asVariableResolutionContext(context).lookup(refPath);
+      if (lookup.kind !== 'Found') return lookup;
+      if (lookup.variable.type !== type) {
+        return {
+          kind: 'Invalid',
+          path: refPath,
+          reason: `Expected ${type}, got ${lookup.variable.type}`,
+        };
+      }
+      return resolveCompositeVariableValueInternal(
+        lookup.variable.value,
+        type,
+        context,
+        visited,
+        memo,
+      );
+    } finally {
+      visited.delete(refPath);
     }
-    return resolveCompositeVariableValueInternal(lookup.variable.value, type, context, branch);
   }
 
   if (!hasParts(compositeValue)) {
@@ -84,7 +106,7 @@ function resolveCompositeVariableValueInternal(
   }
   const parts = (compositeValue as { parts: unknown }).parts;
 
-  const ctx = makeEvalContext(context, visited);
+  const ctx = makeEvalContext(context, visited, memo);
 
   switch (type) {
     case 'typography':

@@ -171,6 +171,7 @@ describe('Component-system invariants (I-CS*)', () => {
     graph.addNode(makeFrame('set'))
     graph.updateComponent('set', 'children', { clipContent: false })
     graph.addNode(makeFrame('var1'), 'set')
+    graph.updateComponent('var1', 'transform', { width: 240, height: 72 })
     graph.updateComponent('var1', 'component', { isComponent: true })
     graph.updateComponent('set', 'componentSet', { defaultVariantId: 'var1' })
     graph.updateComponent('set', 'component', { isComponent: true })
@@ -184,6 +185,8 @@ describe('Component-system invariants (I-CS*)', () => {
     expect(hasComponent(inst, 'instance')).toBe(true)
     expect(inst.components.instance!.mainComponentId).toBe('set')
     expect(inst.components.instance!.activeVariantId).toBe('var1')
+    expect(inst.components.transform.width).toBe(240)
+    expect(inst.components.transform.height).toBe(72)
     assertComponentSystemInvariants(graph)
   })
 
@@ -202,6 +205,44 @@ describe('Component-system invariants (I-CS*)', () => {
     const inst = graph.getNode(result.data!.instanceId)!
     expect(inst.components.instance!.activeVariantId).toBe('var2')
     assertComponentSystemInvariants(graph)
+  })
+
+  it('createInstance nested-component drop chooses root world coordinates', () => {
+    graph.addNode(makeFrame('component'))
+    graph.updateComponent('component', 'transform', {
+      x: 50,
+      y: 50,
+      width: 200,
+      height: 200,
+    })
+    graph.updateComponent('component', 'component', { isComponent: true })
+    graph.addNode(makeFrame('nested'), 'component')
+    graph.updateComponent('nested', 'transform', {
+      x: 20,
+      y: 20,
+      width: 100,
+      height: 100,
+    })
+
+    graph.addNode(makeFrame('set'))
+    graph.updateComponent('set', 'transform', { x: 500, y: 500 })
+    graph.addNode(makeFrame('variant'), 'set')
+    graph.updateComponent('variant', 'component', { isComponent: true })
+    graph.updateComponent('set', 'componentSet', {
+      defaultVariantId: 'variant',
+    })
+    graph.updateComponent('set', 'component', { isComponent: true })
+
+    const result = createInstanceSync({
+      componentSetId: 'set',
+      position: { x: 100, y: 100 },
+    })
+
+    expect(result.ok).toBe(true)
+    const instance = graph.getNode(result.data!.instanceId)!
+    expect(instance.parentId).toBe(null)
+    expect(instance.components.transform.x).toBe(100)
+    expect(instance.components.transform.y).toBe(100)
   })
 
   it('I-CS5: addVariant appends a variant that lives under the componentSet', async () => {

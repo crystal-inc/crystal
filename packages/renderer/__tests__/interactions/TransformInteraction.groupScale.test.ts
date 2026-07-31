@@ -45,13 +45,13 @@ function setup(containerType: 'group' | 'frame') {
   const graph = createStandaloneSceneGraph();
   const container = {
     ...createNode(containerType, {
-      transform: { x: 100, y: 50, width: 100, height: 80 },
+      transform: { x: 100, y: 50, width: 100, height: 80, rotation: 0 },
     }),
     id: 'c',
   };
   graph.addNode(container);
   const child = {
-    ...createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 40 } }),
+    ...createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 40, rotation: 0 } }),
     id: 'k',
   };
   graph.addNode(child, 'c');

@@ -1,8 +1,11 @@
 import { uniformValue, perCornerValue } from '@repo/shared';
 import { describe, it, expect, vi } from 'vitest';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
-import { createNode, buildTextDocFragment } from '@repo/engine/nodes';
+import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
 import { solidFill } from '@repo/paint';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
 import { fontAlias } from '../../../src/render-core/channels/registerFont';
@@ -62,7 +65,7 @@ describe('DeltaSerializerV2', () => {
   it('serializes an ellipse with two fills (solid under linear gradient)', () => {
     const g = createStandaloneSceneGraph();
     g.addNode(
-      createNode('ellipse', {
+      createTestNode('ellipse', {
         fills: {
           fills: [
             solidFill({ r: 1, g: 0, b: 0, a: 1 }, { opacity: 0.5 }),
@@ -114,7 +117,7 @@ describe('DeltaSerializerV2', () => {
   it("fill blend 'linear-burn' encodes to wire byte 18 (mirrors linear-dodge → 17)", () => {
     const g = createStandaloneSceneGraph();
     g.addNode(
-      createNode('rect', {
+      createTestNode('rect', {
         fills: {
           fills: [
             { ...solidFill({ r: 0, g: 0, b: 0, a: 1 }), blendMode: 'linear-dodge' },
@@ -139,11 +142,11 @@ describe('DeltaSerializerV2', () => {
 
   it('REORDER: graph reorderChildren emits parent + full ordered child list', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame');
+    const frame = createTestNode('frame');
     g.addNode(frame, null);
-    const a = createNode('rect');
-    const b = createNode('rect');
-    const c = createNode('rect');
+    const a = createTestNode('rect');
+    const b = createTestNode('rect');
+    const c = createTestNode('rect');
     g.addNode(a, frame.id);
     g.addNode(b, frame.id);
     g.addNode(c, frame.id);
@@ -169,10 +172,10 @@ describe('DeltaSerializerV2', () => {
 
   it('insert-at-index emits a REORDER carrying the true mid-list order', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame');
+    const frame = createTestNode('frame');
     g.addNode(frame, null);
-    const a = createNode('rect');
-    const b = createNode('rect');
+    const a = createTestNode('rect');
+    const b = createTestNode('rect');
     g.addNode(a, frame.id);
     g.addNode(b, frame.id);
 
@@ -181,7 +184,7 @@ describe('DeltaSerializerV2', () => {
 
     // Insert mid-list: the mirror's upsert APPENDS, so [a, b, c] is what it
     // would predictably hold — the true order [a, c, b] needs a REORDER.
-    const c = createNode('rect');
+    const c = createTestNode('rect');
     g.addNode(c, frame.id, 1);
 
     const view = new DataView(s.serializeIncremental());
@@ -205,13 +208,13 @@ describe('DeltaSerializerV2', () => {
 
   it('append-at-end emits NO REORDER (mirror append already matches)', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame');
+    const frame = createTestNode('frame');
     g.addNode(frame, null);
-    g.addNode(createNode('rect'), frame.id);
+    g.addNode(createTestNode('rect'), frame.id);
 
     const s = new DeltaSerializerV2(g, new LocalScene(g));
     s.serializeBulk();
-    g.addNode(createNode('rect'), frame.id); // appended at the end
+    g.addNode(createTestNode('rect'), frame.id); // appended at the end
 
     const view = new DataView(s.serializeIncremental());
     const reorders = readRecords(view).filter((r) => r.op === OPS.REORDER);
@@ -220,7 +223,7 @@ describe('DeltaSerializerV2', () => {
 
   it('flipHorizontal sets CORE flag bit', () => {
     const g = createStandaloneSceneGraph();
-    g.addNode(createNode('rect', { transform: { flipHorizontal: true } }), null);
+    g.addNode(createTestNode('rect', { transform: { flipHorizontal: true } }), null);
     const view = new DataView(new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk());
     const flags = view.getUint8(FIRST_BODY_OFF + CORE_OFFSETS.flags);
     expect(flags & CORE_FLAGS.FLIP_HORIZONTAL).toBe(CORE_FLAGS.FLIP_HORIZONTAL);
@@ -229,8 +232,8 @@ describe('DeltaSerializerV2', () => {
 
   it('text node serializes as kind=text with a text section (phase 5)', () => {
     const g = createStandaloneSceneGraph();
-    g.addNode(createNode('rect'), null);
-    const text = createNode('text');
+    g.addNode(createTestNode('rect'), null);
+    const text = createTestNode('text');
     g.addNode(text, null);
 
     const s = new DeltaSerializerV2(g, new LocalScene(g));
@@ -256,13 +259,13 @@ describe('DeltaSerializerV2', () => {
 
   it('remove of a container retires interned ids of its emitted descendants (no leak)', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame');
+    const frame = createTestNode('frame');
     g.addNode(frame, null);
-    const child = createNode('rect');
+    const child = createTestNode('rect');
     g.addNode(child, frame.id);
-    const grandchild = createNode('frame');
+    const grandchild = createTestNode('frame');
     g.addNode(grandchild, frame.id);
-    const great = createNode('rect');
+    const great = createTestNode('rect');
     g.addNode(great, grandchild.id);
 
     const s = new DeltaSerializerV2(g, new LocalScene(g));
@@ -289,8 +292,8 @@ describe('DeltaSerializerV2', () => {
 
   it('root-level reorder emits a REORDER with parent encoded as 0', () => {
     const g = createStandaloneSceneGraph();
-    const a = createNode('rect');
-    const b = createNode('rect');
+    const a = createTestNode('rect');
+    const b = createTestNode('rect');
     g.addNode(a, null);
     g.addNode(b, null);
 
@@ -312,9 +315,9 @@ describe('DeltaSerializerV2', () => {
 
   it('double serializeBulk resets the intern space: counter restarts at 1, byte-identical output', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame');
+    const frame = createTestNode('frame');
     g.addNode(frame, null);
-    const child = createNode('rect');
+    const child = createTestNode('rect');
     g.addNode(child, frame.id);
 
     const s = new DeltaSerializerV2(g, new LocalScene(g));
@@ -332,7 +335,7 @@ describe('DeltaSerializerV2', () => {
   it('arrow: points section carries count, arrowheads and coordinates', () => {
     const g = createStandaloneSceneGraph();
     g.addNode(
-      createNode('arrow', {
+      createTestNode('arrow', {
         strokes: { strokes: [] }, // empty → points section starts right after CORE
         points: {
           points: [
@@ -363,7 +366,7 @@ describe('DeltaSerializerV2', () => {
   it('line without arrowheads encodes 0,0 arrowhead bytes', () => {
     const g = createStandaloneSceneGraph();
     g.addNode(
-      createNode('line', {
+      createTestNode('line', {
         strokes: { strokes: [] },
         points: {
           points: [
@@ -383,7 +386,7 @@ describe('DeltaSerializerV2', () => {
   it('path section: vertices, vertex types and a null handle clearing its flag bit', () => {
     const g = createStandaloneSceneGraph();
     g.addNode(
-      createNode('path', {
+      createTestNode('path', {
         strokes: { strokes: [] }, // empty → path section starts right after CORE
         path: {
           fillRule: 'evenodd',
@@ -443,7 +446,7 @@ describe('DeltaSerializerV2', () => {
   it('image: same src interns to the same assetId, distinct src gets a fresh one', () => {
     const g = createStandaloneSceneGraph();
     const mk = (src: string) =>
-      createNode('image', {
+      createTestNode('image', {
         strokes: { strokes: [] },
         image: { src, fit: 'cover' },
       });
@@ -468,7 +471,7 @@ describe('DeltaSerializerV2', () => {
   it('stroke section: visible, blendMode default, position, opacity, width, paint', () => {
     const g = createStandaloneSceneGraph();
     g.addNode(
-      createNode('rect', {
+      createTestNode('rect', {
         fills: { fills: [] }, // empty → strokes section starts right after CORE
         strokes: {
           strokes: [
@@ -509,7 +512,7 @@ describe('DeltaSerializerV2', () => {
   it('stroke section: dash pattern + cap + phase, then PAINT after the intervals', () => {
     const g = createStandaloneSceneGraph();
     g.addNode(
-      createNode('rect', {
+      createTestNode('rect', {
         fills: { fills: [] },
         strokes: {
           strokes: [
@@ -546,7 +549,7 @@ describe('DeltaSerializerV2', () => {
   it('effect: absent color/offset/spread encode as zero defaults', () => {
     const g = createStandaloneSceneGraph();
     g.addNode(
-      createNode('rect', {
+      createTestNode('rect', {
         fills: { fills: [] },
         effects: {
           effects: [{ type: 'blur', visible: true, radius: 6 }],
@@ -573,7 +576,7 @@ describe('DeltaSerializerV2', () => {
   it('effect: dropShadow encodes straight-alpha color, offset and spread', () => {
     const g = createStandaloneSceneGraph();
     g.addNode(
-      createNode('rect', {
+      createTestNode('rect', {
         fills: { fills: [] },
         effects: {
           effects: [
@@ -604,7 +607,7 @@ describe('DeltaSerializerV2', () => {
     const g = createStandaloneSceneGraph();
     // A node with multiple sections so the variable sizing is exercised.
     g.addNode(
-      createNode('rect', {
+      createTestNode('rect', {
         fills: {
           fills: [
             solidFill({ r: 1, g: 1, b: 1, a: 1 }),
@@ -655,7 +658,7 @@ describe('DeltaSerializerV2', () => {
   it('invisible fill and stroke are still emitted with visible byte 0 (bodyLen covers both)', () => {
     const g = createStandaloneSceneGraph();
     g.addNode(
-      createNode('rect', {
+      createTestNode('rect', {
         fills: {
           fills: [
             solidFill({ r: 1, g: 0, b: 0, a: 1 }),
@@ -702,18 +705,18 @@ describe('DeltaSerializerV2', () => {
 
   it('componentSet subtree is emitted in full: set/variant/rect as frame/frame/rect', () => {
     const g = createStandaloneSceneGraph();
-    const set = createNode('frame');
+    const set = createTestNode('frame');
     g.addNode(set, null);
     g.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
     g.updateComponent(set.id, 'component', { isComponent: true });
     g.updateComponent(set.id, 'children', {});
 
-    const variant = createNode('frame');
+    const variant = createTestNode('frame');
     g.addNode(variant, set.id);
     g.updateComponent(variant.id, 'component', { isComponent: true });
     g.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
 
-    const rect = createNode('rect');
+    const rect = createTestNode('rect');
     g.addNode(rect, variant.id);
 
     const s = new DeltaSerializerV2(g, new LocalScene(g));
@@ -730,10 +733,10 @@ describe('DeltaSerializerV2', () => {
 
   it("container blendMode 'normal' → 0 (pass-through) on a frame but → 1 on a rect", () => {
     const g = createStandaloneSceneGraph();
-    g.addNode(createNode('frame', { appearance: { blendMode: 'normal' } }), null);
-    g.addNode(createNode('rect', { appearance: { blendMode: 'normal' } }), null);
-    g.addNode(createNode('frame', { appearance: { blendMode: 'multiply' } }), null);
-    g.addNode(createNode('section', { appearance: { blendMode: 'normal' } }), null);
+    g.addNode(createTestNode('frame', { appearance: { blendMode: 'normal' } }), null);
+    g.addNode(createTestNode('rect', { appearance: { blendMode: 'normal' } }), null);
+    g.addNode(createTestNode('frame', { appearance: { blendMode: 'multiply' } }), null);
+    g.addNode(createTestNode('section', { appearance: { blendMode: 'normal' } }), null);
 
     const view = new DataView(new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk());
     const records = readRecords(view);
@@ -750,18 +753,18 @@ describe('DeltaSerializerV2', () => {
     // snapshots the variant — no own body), and its CORE _reserved carries the
     // interned variant id so the Rust mirror finds the subtree to snapshot.
     const g = createStandaloneSceneGraph();
-    const set = createNode('frame');
+    const set = createTestNode('frame');
     g.addNode(set, null);
     g.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
     g.updateComponent(set.id, 'component', { isComponent: true });
     g.updateComponent(set.id, 'children', {});
 
-    const variant = createNode('frame');
+    const variant = createTestNode('frame');
     g.addNode(variant, set.id);
     g.updateComponent(variant.id, 'component', { isComponent: true });
     g.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
 
-    const instance = createNode('frame', {
+    const instance = createTestNode('frame', {
       instance: { mainComponentId: set.id, activeVariantId: variant.id },
     });
     g.addNode(instance, null);
@@ -784,7 +787,7 @@ describe('DeltaSerializerV2', () => {
   it('instance with a missing variant serializes _reserved = 0 (paints nothing)', () => {
     const g = createStandaloneSceneGraph();
     g.addNode(
-      createNode('frame', {
+      createTestNode('frame', {
         instance: {
           mainComponentId: 'main',
           activeVariantId: 'no-such-variant',
@@ -809,14 +812,14 @@ describe('DeltaSerializerV2', () => {
     // match the child's `visible` ref against the instance's value.
     const g = createStandaloneSceneGraph();
     // Child: a rect with NO fills (empty) so its ONLY section is componentProps.
-    const child = createNode('rect', {
+    const child = createTestNode('rect', {
       fills: { fills: [] },
       componentPropertyRefs: { visible: 'p1' },
     });
     g.addNode(child, null);
     // Instance: a frame carrying the `instance` marker + a componentProperties
     // value for `p1`. An instance serializes as bare CORE + the values section.
-    const instance = createNode('frame', {
+    const instance = createTestNode('frame', {
       instance: { mainComponentId: 'set', activeVariantId: 'variant' },
       componentProperties: { values: { p1: false } },
     });
@@ -868,9 +871,9 @@ describe('DeltaSerializerV2', () => {
 
   it('component props serialize effective boolean/text defaults and re-emit instances when defaults change', () => {
     const g = createStandaloneSceneGraph();
-    const variant = createNode('frame');
+    const variant = createTestNode('frame');
     g.addNode(variant, null);
-    const set = createNode('frame', {
+    const set = createTestNode('frame', {
       componentSet: { defaultVariantId: variant.id },
       componentPropertyDefs: {
         definitions: [
@@ -885,7 +888,7 @@ describe('DeltaSerializerV2', () => {
       },
     });
     g.addNode(set, null);
-    const instance = createNode('frame', {
+    const instance = createTestNode('frame', {
       instance: { mainComponentId: set.id, activeVariantId: variant.id },
     });
     g.addNode(instance, null);
@@ -933,7 +936,7 @@ describe('DeltaSerializerV2', () => {
 
   it('ordinary incrementals do not scan all nodes for default dependents', () => {
     const g = createStandaloneSceneGraph();
-    const rect = createNode('rect');
+    const rect = createTestNode('rect');
     g.addNode(rect, null);
     const s = new DeltaSerializerV2(g, new LocalScene(g));
     s.serializeBulk();
@@ -953,15 +956,15 @@ describe('DeltaSerializerV2', () => {
     // Target set Y with a default variant (a plain serializable frame — the
     // serializer resolves set → defaultVariant → interned id; it needn't be a
     // structurally-valid variant for this wire test).
-    const targetVariant = createNode('frame');
+    const targetVariant = createTestNode('frame');
     g.addNode(targetVariant, null);
-    const targetSet = createNode('frame', {
+    const targetSet = createTestNode('frame', {
       componentSet: { defaultVariantId: targetVariant.id },
     });
     g.addNode(targetSet, null);
 
     // Source set S with an instanceSwap def `swap1`.
-    const sourceSet = createNode('frame', {
+    const sourceSet = createTestNode('frame', {
       componentSet: { defaultVariantId: targetVariant.id },
       componentPropertyDefs: {
         definitions: [
@@ -977,7 +980,7 @@ describe('DeltaSerializerV2', () => {
     g.addNode(sourceSet, null);
 
     // Nested instance: an instance carrying a mainComponent ref to `swap1`.
-    const nested = createNode('frame', {
+    const nested = createTestNode('frame', {
       instance: {
         mainComponentId: sourceSet.id,
         activeVariantId: targetVariant.id,
@@ -987,7 +990,7 @@ describe('DeltaSerializerV2', () => {
     g.addNode(nested, null);
 
     // Outer instance-of-S: swaps `swap1` to target set Y.
-    const outer = createNode('frame', {
+    const outer = createTestNode('frame', {
       instance: {
         mainComponentId: sourceSet.id,
         activeVariantId: targetVariant.id,
@@ -1037,7 +1040,7 @@ describe('DeltaSerializerV2', () => {
 
   it('incremental REMOVE: a deleted leaf emits one REMOVE and retires its id', () => {
     const g = createStandaloneSceneGraph();
-    const r = createNode('rect');
+    const r = createTestNode('rect');
     g.addNode(r, null);
     const s = new DeltaSerializerV2(g, new LocalScene(g));
     s.serializeBulk();
@@ -1068,7 +1071,7 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
     // LocalScene stores the reference), so ids and component data are
     // literally shared — the comparison is id-stable by construction.
     const frame = createNode('frame', {
-      transform: { x: 10, y: 20, width: 300, height: 200 },
+      transform: { x: 10, y: 20, width: 300, height: 200, rotation: 0 },
       children: { clipContent: true },
     });
     const child = createNode('rect', {
@@ -1079,11 +1082,11 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
       cornerRadius: { cornerRadius: perCornerValue({ topLeft: 1, topRight: 2, bottomRight: 3, bottomLeft: 4 }) },
     });
     const ellipse = createNode('ellipse', {
-      transform: { x: 60, y: 5, width: 30, height: 30 },
+      transform: { x: 60, y: 5, width: 30, height: 30, rotation: 0 },
       effects: { effects: [{ type: 'blur', visible: true, radius: 6 }] },
     });
     const rootRect = createNode('rect', {
-      transform: { x: 400, y: 0, width: 50, height: 50 },
+      transform: { x: 400, y: 0, width: 50, height: 50, rotation: 0 },
       strokes: {
         strokes: [
           {
@@ -1121,10 +1124,10 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
   it('golden §9a: overlay mechanics (override + hide + ghost) == the committed final state', () => {
     const mkFrame = () =>
       createNode('frame', {
-        transform: { x: 0, y: 0, width: 200, height: 100 },
+        transform: { x: 0, y: 0, width: 200, height: 100, rotation: 0 },
       });
     const mkRect = (x: number) =>
-      createNode('rect', {
+      createTestNode('rect', {
         transform: { x, y: 10, width: 50, height: 40 },
         fills: { fills: [solidFill({ r: 0, g: 1, b: 0, a: 1 })] },
       });
@@ -1136,7 +1139,7 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
     finalGraph.addNode(f1, null);
     finalGraph.addNode(mkRect(99), f1.id);
     const z1 = createNode('rect', {
-      transform: { x: 500, y: 0, width: 20, height: 20 },
+      transform: { x: 500, y: 0, width: 20, height: 20, rotation: 0 },
     });
     finalGraph.addNode(z1, null);
     const finalDump = dumpOf(new DeltaSerializerV2(finalGraph, new LocalScene(finalGraph)).serializeBulk());
@@ -1158,7 +1161,7 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
     // place it explicitly after the frame, matching the committed root order.
     overlay.forOwner('test').addGhost(
       createNode('rect', {
-        transform: { x: 500, y: 0, width: 20, height: 20 },
+        transform: { x: 500, y: 0, width: 20, height: 20, rotation: 0 },
       }),
       null,
       'zzzz',
@@ -1170,13 +1173,13 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
 
   it('bulk serializes a reparented real node under its ghost parent (entry.parentId, not node.parentId)', () => {
     const g = createStandaloneSceneGraph();
-    const committedParent = createNode('frame');
+    const committedParent = createTestNode('frame');
     g.addNode(committedParent, null);
-    const child = createNode('rect');
+    const child = createTestNode('rect');
     g.addNode(child, committedParent.id);
 
     const overlay = new LocalScene(g);
-    const ghostParent = createNode('frame');
+    const ghostParent = createTestNode('frame');
     overlay.forOwner('test').addGhost(ghostParent, null);
     overlay.forOwner('test').reparent(child.id, ghostParent.id);
 
@@ -1196,7 +1199,7 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
   it('an active overlay produces an O(overlay) incremental delta, never a re-bulk (9b.1)', () => {
     const g = createStandaloneSceneGraph();
     // Several committed roots, none of which the overlay touches.
-    for (let i = 0; i < 4; i++) g.addNode(createNode('rect'), null);
+    for (let i = 0; i < 4; i++) g.addNode(createTestNode('rect'), null);
     const overlay = new LocalScene(g);
     const s = new DeltaSerializerV2(g, overlay);
     s.serializeBulk();
@@ -1212,7 +1215,7 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
     // Ghost add → the next incremental is NOT a re-bulk: it carries only the
     // ghost's contribution (UPSERT) + a root REORDER — never the 4 untouched
     // committed roots.
-    overlay.forOwner('test').addGhost(createNode('rect'), null, 'zzz');
+    overlay.forOwner('test').addGhost(createTestNode('rect'), null, 'zzz');
     const activate = s.serializeIncremental();
     expect(bulkFlag(activate)).toBe(0);
     expect(count(activate)).toBeLessThanOrEqual(2);
@@ -1264,7 +1267,7 @@ describe('DeltaSerializerV2 font-id ↔ register_font alias round-trip (9b.6)', 
       },
     ]);
     const text = createNode('text', {
-      transform: { x: 0, y: 0, width: 200, height: 80 },
+      transform: { x: 0, y: 0, width: 200, height: 80, rotation: 0 },
       text: {
         autoResize: 'auto-height',
         verticalAlign: 'top',

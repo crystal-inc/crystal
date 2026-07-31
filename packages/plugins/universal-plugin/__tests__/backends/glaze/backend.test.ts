@@ -37,6 +37,30 @@ const SEED_RECT = {
 } as const;
 
 describe('createGlazeBackend — op stream → deferred surface.* (buffer-then-flush)', () => {
+  it.each([
+    ['rect', 100, 100],
+    ['text', 100, 20],
+    ['line', 100, 0],
+  ] as const)(
+    'materializes %s default transform geometry before insertNode',
+    async (nodeKind, width, height) => {
+      const fake = createFakeGlaze();
+      const backend = createGlazeBackend(fake.surface);
+
+      await backend.commit('raw create', [
+        { kind: 'create', ref: nodeId(nodeKind), nodeKind, config: {} },
+      ]);
+
+      expect(componentsOf(fake.nodes[0]!).transform).toEqual({
+        x: 0,
+        y: 0,
+        width,
+        height,
+        rotation: 0,
+      });
+    },
+  );
+
   it.each([numberVariable(8), colorVariable('#ff008080')])(
     'creates a host-identified variable set and exact literal variable',
     async (value) => {

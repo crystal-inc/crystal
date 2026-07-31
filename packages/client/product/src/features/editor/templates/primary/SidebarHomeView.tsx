@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { generateId } from '@repo/shared';
 import { ChatAdd, Store } from '@repo/ui-kit/icons';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
@@ -16,6 +16,7 @@ const COLLAPSED_TASK_COUNT = 5;
  */
 export function SidebarHomeView() {
   const { setView } = usePrimaryNav();
+  const layersScrollContainerRef = useRef<HTMLDivElement>(null);
   const [chats, setChats] = useState<
     ReadonlyArray<{ id: string; title: string }>
   >([]);
@@ -32,7 +33,7 @@ export function SidebarHomeView() {
   };
 
   return (
-    <Layers.Provider>
+    <Layers.Provider scrollContainerRef={layersScrollContainerRef}>
       {/* Only the layer tree scrolls. The actions and the task list are a fixed
           header above it, so scrolling a deep tree never pushes them out of
           reach — and the tree keeps the full remaining height to itself. */}
@@ -96,6 +97,7 @@ export function SidebarHomeView() {
         </div>
 
         <ScrollArea
+          ref={layersScrollContainerRef}
           role='region'
           aria-labelledby='sidebar-layers-heading'
           className='min-h-0 flex-1'

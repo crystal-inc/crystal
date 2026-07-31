@@ -8,7 +8,7 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useArrowheads } from '@/features/editor/ui/properties/hooks/useArrowheads';
 import { MIXED } from '@/features/editor/core/utils/mixed';
-import { createNode } from '@repo/engine/nodes';
+import { createTestNode } from '@repo/engine/testing';
 
 async function setup(): Promise<{
   doc: WorkspaceDoc;
@@ -29,7 +29,7 @@ describe('useArrowheads', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('arrow', { arrowheads: { startArrowhead: 'arrow', endArrowhead: 'circle' } }),
+      ...createTestNode('arrow', { arrowheads: { startArrowhead: 'arrow', endArrowhead: 'circle' } }),
       id: 'a',
     });
 
@@ -42,11 +42,11 @@ describe('useArrowheads', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('arrow', { arrowheads: { startArrowhead: 'arrow', endArrowhead: 'none' } }),
+      ...createTestNode('arrow', { arrowheads: { startArrowhead: 'arrow', endArrowhead: 'none' } }),
       id: 'a',
     });
     page.sceneGraph.addNode({
-      ...createNode('arrow', { arrowheads: { startArrowhead: 'arrow', endArrowhead: 'none' } }),
+      ...createTestNode('arrow', { arrowheads: { startArrowhead: 'arrow', endArrowhead: 'none' } }),
       id: 'b',
     });
 
@@ -58,11 +58,11 @@ describe('useArrowheads', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('arrow', { arrowheads: { startArrowhead: 'arrow', endArrowhead: 'none' } }),
+      ...createTestNode('arrow', { arrowheads: { startArrowhead: 'arrow', endArrowhead: 'none' } }),
       id: 'a',
     });
     page.sceneGraph.addNode({
-      ...createNode('arrow', { arrowheads: { startArrowhead: 'circle', endArrowhead: 'none' } }),
+      ...createTestNode('arrow', { arrowheads: { startArrowhead: 'circle', endArrowhead: 'none' } }),
       id: 'b',
     });
 
@@ -75,11 +75,11 @@ describe('useArrowheads', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('arrow', { arrowheads: { startArrowhead: 'none', endArrowhead: 'none' } }),
+      ...createTestNode('arrow', { arrowheads: { startArrowhead: 'none', endArrowhead: 'none' } }),
       id: 'a',
     });
     page.sceneGraph.addNode({
-      ...createNode('arrow', { arrowheads: { startArrowhead: 'none', endArrowhead: 'none' } }),
+      ...createTestNode('arrow', { arrowheads: { startArrowhead: 'none', endArrowhead: 'none' } }),
       id: 'b',
     });
 

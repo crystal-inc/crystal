@@ -3,10 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createLocalProductServices } from '@/createLocalProductServices';
 import { createFakeWorkspaceCatalog } from './features/workspace-catalog/fakeCatalog';
 
-vi.mock('@/features/e2e-fixtures/E2EFixtureLauncher', () => ({
-  E2EFixtureLauncher: () => (
-    <button type='button'>Open E2E fixture: single rectangle</button>
-  ),
+vi.mock('@/features/e2e-fixtures/E2EWorkspaceLauncher', () => ({
+  E2EWorkspaceLauncher: () => <button type='button'>Open E2E workspace</button>,
 }));
 
 afterEach(() => {
@@ -18,7 +16,7 @@ afterEach(() => {
 
 describe('ProductApp E2E fixture composition', () => {
   it('keeps the E2E launcher reachable from the default Agent route', async () => {
-    vi.stubEnv('VITE_E2E', 'true');
+    vi.stubEnv('MODE', 'e2e');
     window.history.replaceState(null, '', '/');
     const { ProductApp } = await import('@/ProductApp');
     const { catalog } = createFakeWorkspaceCatalog();
@@ -44,7 +42,7 @@ describe('ProductApp E2E fixture composition', () => {
     ).toBeTruthy();
     expect(
       await screen.findByRole('button', {
-        name: 'Open E2E fixture: single rectangle',
+        name: 'Open E2E workspace',
       }),
     ).toBeTruthy();
   }, 30_000);

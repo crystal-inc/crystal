@@ -14,7 +14,7 @@ async function renderRect() {
       const page = doc.getPages()[0];
       attachSceneGraph(page.sceneGraph);
       page.sceneGraph.addNode({
-        ...createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 40 } }),
+        ...createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 40 , rotation: 0 } }),
         id: 'rect',
       });
     },
