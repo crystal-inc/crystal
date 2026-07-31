@@ -34,6 +34,7 @@ const createdWorkspaceIds = new Set<string>();
 function makeCatalog() {
   const workspaces: Workspace[] = [];
   const catalog: WorkspaceCatalog = {
+    previews: {} as WorkspaceCatalog['previews'],
     getLocalIdentity: vi.fn(async () => identity),
     getCurrentTeam: vi.fn(async () => team),
     listProjects: vi.fn(async (): Promise<readonly Project[]> => []),
@@ -43,7 +44,7 @@ function makeCatalog() {
       const workspace: Workspace = {
         ...input,
         sortKey: 'a',
-        thumbnail: input.thumbnail ?? null,
+        thumbnail: null,
         createdBy: input.actorId,
         updatedBy: input.actorId,
         createdAt: input.at,

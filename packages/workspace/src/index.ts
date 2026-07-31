@@ -44,12 +44,25 @@ export type {
   WorkspaceQuery,
   WorkspaceSummary,
   WorkspaceVisit,
+  WorkspacePreviewRepository,
 } from './catalog';
 
 export {
   createLocalWorkspaceCatalog,
   type LocalWorkspaceCatalogOptions,
 } from './catalog';
+export {
+  WorkspacePreviewCodecError,
+  decodeWorkspacePreviewManifest,
+  encodeWorkspacePreviewManifest,
+} from './preview';
+export type {
+  WorkspacePreviewAsset,
+  WorkspacePreviewLease,
+  WorkspacePreviewManifest,
+  WorkspacePreviewPreset,
+  WorkspacePreviewStatus,
+} from './preview';
 
 export { WorkspaceDoc, type WorkspaceDocOptions } from './doc/WorkspaceDoc';
 export {

@@ -1,0 +1,355 @@
+import * as Y from 'yjs';
+import { Persistence } from '../../persistence/Persistence';
+import {
+  decodeWorkspacePreviewManifest,
+  encodeWorkspacePreviewManifest,
+} from '../../preview/previewCodec';
+import type {
+  WorkspacePreviewAsset,
+  WorkspacePreviewLease,
+  WorkspacePreviewManifest,
+  WorkspacePreviewRepository,
+} from '../../preview/types';
+import {
+  decodeWorkspace,
+  encodeWorkspace,
+} from '../catalogCodec';
+import type { ThumbnailReference, WorkspaceId } from '../types';
+
+const RECORD = 'record';
+const LOCAL_REFERENCE_PREFIX = 'local-workspace-preview:';
+const ASSET_KEY_PREFIX = 'workspace-preview-asset:';
+
+export interface LocalWorkspacePreviewRepositoryOptions {
+  ydoc: Y.Doc;
+  persistence: Persistence;
+  previews: Y.Map<unknown>;
+  workspaces: Y.Map<Y.Map<unknown>>;
+  generateId: () => string;
+  assertActive: () => void;
+}
+
+/** Local manifest/asset adapter; WorkspaceCatalog is the sole construction boundary. */
+export class LocalWorkspacePreviewRepository
+  implements WorkspacePreviewRepository
+{
+  private readonly ydoc: Y.Doc;
+  private readonly persistence: Persistence;
+  private readonly previews: Y.Map<unknown>;
+  private readonly workspaces: Y.Map<Y.Map<unknown>>;
+  private readonly generateId: () => string;
+  private readonly assertActive: () => void;
+
+  constructor(options: LocalWorkspacePreviewRepositoryOptions) {
+    this.ydoc = options.ydoc;
+    this.persistence = options.persistence;
+    this.previews = options.previews;
+    this.workspaces = options.workspaces;
+    this.generateId = options.generateId;
+    this.assertActive = options.assertActive;
+  }
+
+  async getManifest(
+    workspaceId: WorkspaceId,
+    at: number,
+  ): Promise<WorkspacePreviewManifest | null> {
+    this.assertActive();
+    assertTimestamp(at, 'at');
+    const manifest = this.readManifest(workspaceId);
+    if (!manifest) return null;
+    if (
+      manifest.status === 'generating' &&
+      manifest.lease !== null &&
+      manifest.lease.expiresAt <= at
+    ) {
+      const stale = { ...manifest, status: 'stale' as const, lease: null };
+      this.ydoc.transact(() => {
+        const current = this.readManifest(workspaceId);
+        if (
+          current?.status === 'generating' &&
+          current.lease !== null &&
+          current.lease.expiresAt <= at
+        ) {
+          this.writeManifest(stale);
+        }
+      }, this);
+      return this.readManifest(workspaceId) ?? stale;
+    }
+    return manifest;
+  }
+
+  async readAsset(
+    reference: ThumbnailReference,
+  ): Promise<WorkspacePreviewAsset | null> {
+    this.assertActive();
+    const key = assetKeyFromReference(reference);
+    if (!key) return null;
+    const value = await this.persistence.getCustomValue<unknown>(key);
+    if (!(value instanceof Uint8Array)) return null;
+    return { bytes: new Uint8Array(value), mimeType: 'image/png' };
+  }
+
+  async markStale(input: {
+    workspaceId: WorkspaceId;
+    sourceRevision: string;
+    firstPageId: string | null;
+    rendererVersion: string;
+    preset: 'workspace-card-v1';
+    width: number;
+    height: number;
+    at: number;
+  }): Promise<WorkspacePreviewManifest> {
+    this.assertActive();
+    let result: WorkspacePreviewManifest | undefined;
+    this.ydoc.transact(() => {
+      const existing = this.readManifest(input.workspaceId);
+      const next = encodeWorkspacePreviewManifest({
+        workspaceId: input.workspaceId,
+        preset: input.preset,
+        rendererVersion: input.rendererVersion,
+        width: input.width,
+        height: input.height,
+        targetRevision: input.sourceRevision,
+        renderedRevision: existing?.renderedRevision ?? null,
+        firstPageId: input.firstPageId,
+        reference: existing?.reference ?? null,
+        status: 'stale',
+        generatedAt: existing?.generatedAt ?? null,
+        lastFailureAt: existing?.lastFailureAt ?? null,
+        lease: null,
+      });
+      this.writeManifest(next);
+      result = next;
+    }, this);
+    return result!;
+  }
+
+  async beginGeneration(input: {
+    workspaceId: WorkspaceId;
+    sourceRevision: string;
+    firstPageId: string | null;
+    at: number;
+    leaseMs: number;
+  }): Promise<WorkspacePreviewLease | null> {
+    this.assertActive();
+    assertTimestamp(input.at, 'at');
+    assertDuration(input.leaseMs);
+    assertNonEmptyString(input.sourceRevision, 'sourceRevision');
+    if (input.firstPageId !== null) {
+      assertNonEmptyString(input.firstPageId, 'firstPageId');
+    }
+    const expiresAt = input.at + input.leaseMs;
+    assertTimestamp(expiresAt, 'expiresAt');
+    let issued: WorkspacePreviewLease | null = null;
+    this.ydoc.transact(() => {
+      const existing = this.readManifest(input.workspaceId);
+      if (
+        !existing ||
+        existing.targetRevision !== input.sourceRevision ||
+        existing.firstPageId !== input.firstPageId
+      ) {
+        return;
+      }
+      if (
+        existing.status === 'generating' &&
+        existing.lease !== null &&
+        existing.lease.expiresAt > input.at
+      ) {
+        return;
+      }
+      const lease: WorkspacePreviewLease = {
+        id: generatedLeaseId(this.generateId),
+        workspaceId: input.workspaceId,
+        sourceRevision: input.sourceRevision,
+        firstPageId: input.firstPageId,
+        expiresAt,
+      };
+      const next = encodeWorkspacePreviewManifest({
+        ...existing,
+        status: 'generating',
+        lease,
+      });
+      this.writeManifest(next);
+      issued = lease;
+    }, this);
+    return issued;
+  }
+
+  async commitGeneration(input: {
+    lease: WorkspacePreviewLease;
+    asset: WorkspacePreviewAsset;
+    at: number;
+  }): Promise<WorkspacePreviewManifest | null> {
+    this.assertActive();
+    assertLease(input.lease);
+    assertTimestamp(input.at, 'at');
+    if (input.asset.mimeType !== 'image/png' || !(input.asset.bytes instanceof Uint8Array)) {
+      throw new TypeError('Workspace preview assets must be PNG Uint8Array bytes');
+    }
+
+    const reference = localReference(input.lease);
+    const assetKey = localAssetKey(input.lease);
+    await this.persistence.putCustomValue(assetKey, new Uint8Array(input.asset.bytes));
+
+    let committed: WorkspacePreviewManifest | null = null;
+    let oldReference: ThumbnailReference | null = null;
+    this.ydoc.transact(() => {
+      const current = this.readManifest(input.lease.workspaceId);
+      if (!canSettleLease(current, input.lease, input.at)) return;
+      const workspace = this.workspaces.get(input.lease.workspaceId);
+      if (!workspace) return;
+
+      oldReference = current.reference;
+      committed = encodeWorkspacePreviewManifest({
+        ...current,
+        renderedRevision: input.lease.sourceRevision,
+        firstPageId: input.lease.firstPageId,
+        reference,
+        status: 'fresh',
+        generatedAt: input.at,
+        lastFailureAt: null,
+        lease: null,
+      });
+      this.writeManifest(committed);
+      const currentWorkspace = decodeWorkspace(workspace.get(RECORD));
+      workspace.set(
+        RECORD,
+        encodeWorkspace({ ...currentWorkspace, thumbnail: reference }),
+      );
+    }, this);
+
+    if (committed === null) {
+      await this.persistence.deleteCustomValue(assetKey).catch(() => undefined);
+      return null;
+    }
+    const staleAssetKey = oldReference ? assetKeyFromReference(oldReference) : null;
+    if (staleAssetKey && staleAssetKey !== assetKey) {
+      await this.persistence.deleteCustomValue(staleAssetKey).catch(() => undefined);
+    }
+    return committed;
+  }
+
+  async failGeneration(input: {
+    lease: WorkspacePreviewLease;
+    at: number;
+  }): Promise<WorkspacePreviewManifest | null> {
+    this.assertActive();
+    assertLease(input.lease);
+    assertTimestamp(input.at, 'at');
+    let failed: WorkspacePreviewManifest | null = null;
+    this.ydoc.transact(() => {
+      const current = this.readManifest(input.lease.workspaceId);
+      if (!canSettleLease(current, input.lease, input.at)) return;
+      failed = encodeWorkspacePreviewManifest({
+        ...current,
+        status: 'failed',
+        lastFailureAt: input.at,
+        lease: null,
+      });
+      this.writeManifest(failed);
+    }, this);
+    return failed;
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.assertActive();
+    const observer = () => listener();
+    this.previews.observeDeep(observer);
+    return () => this.previews.unobserveDeep(observer);
+  }
+
+  private readManifest(workspaceId: WorkspaceId): WorkspacePreviewManifest | null {
+    const raw = this.previews.get(workspaceId);
+    return raw === undefined ? null : decodeWorkspacePreviewManifest(raw);
+  }
+
+  private writeManifest(manifest: WorkspacePreviewManifest): void {
+    this.previews.set(
+      manifest.workspaceId,
+      encodeWorkspacePreviewManifest(manifest),
+    );
+  }
+}
+
+function canSettleLease(
+  manifest: WorkspacePreviewManifest | null,
+  lease: WorkspacePreviewLease,
+  at: number,
+): manifest is WorkspacePreviewManifest {
+  return (
+    manifest !== null &&
+    manifest.status === 'generating' &&
+    manifest.targetRevision === lease.sourceRevision &&
+    manifest.lease !== null &&
+    sameLease(manifest.lease, lease) &&
+    manifest.lease.expiresAt > at
+  );
+}
+
+function sameLease(
+  left: WorkspacePreviewLease,
+  right: WorkspacePreviewLease,
+): boolean {
+  return (
+    left.id === right.id &&
+    left.workspaceId === right.workspaceId &&
+    left.sourceRevision === right.sourceRevision &&
+    left.firstPageId === right.firstPageId &&
+    left.expiresAt === right.expiresAt
+  );
+}
+
+function localReference(lease: WorkspacePreviewLease): ThumbnailReference {
+  return `${LOCAL_REFERENCE_PREFIX}${lease.workspaceId}:${lease.sourceRevision}:${lease.id}`;
+}
+
+function localAssetKey(lease: WorkspacePreviewLease): string {
+  return `${ASSET_KEY_PREFIX}${lease.workspaceId}:${lease.sourceRevision}:${lease.id}`;
+}
+
+function assetKeyFromReference(reference: ThumbnailReference): string | null {
+  if (!reference.startsWith(LOCAL_REFERENCE_PREFIX)) return null;
+  return `${ASSET_KEY_PREFIX}${reference.slice(LOCAL_REFERENCE_PREFIX.length)}`;
+}
+
+function generatedLeaseId(generateId: () => string): string {
+  const id = generateId();
+  assertNonEmptyString(id, 'lease ID');
+  return id;
+}
+
+function assertLease(lease: WorkspacePreviewLease): void {
+  encodeWorkspacePreviewManifest({
+    workspaceId: lease.workspaceId,
+    preset: 'workspace-card-v1',
+    rendererVersion: 'validation',
+    width: 1,
+    height: 1,
+    targetRevision: lease.sourceRevision,
+    renderedRevision: null,
+    firstPageId: lease.firstPageId,
+    reference: null,
+    status: 'generating',
+    generatedAt: null,
+    lastFailureAt: null,
+    lease,
+  });
+}
+
+function assertNonEmptyString(value: unknown, name: string): asserts value is string {
+  if (typeof value !== 'string' || value.length === 0) {
+    throw new TypeError(`${name} must be a non-empty string`);
+  }
+}
+
+function assertTimestamp(value: unknown, name: string): asserts value is number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    throw new TypeError(`${name} must be a finite non-negative timestamp`);
+  }
+}
+
+function assertDuration(value: unknown): asserts value is number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    throw new TypeError('leaseMs must be a finite non-negative duration');
+  }
+}

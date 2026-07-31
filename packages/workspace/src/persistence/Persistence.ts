@@ -94,6 +94,40 @@ export class Persistence {
     });
   }
 
+  async getCustomValue<T>(key: string): Promise<T | undefined> {
+    const db = await this.provider._db;
+    return new Promise<T | undefined>((resolve, reject) => {
+      const transaction = db.transaction('custom', 'readonly');
+      const request = transaction.objectStore('custom').get(key);
+      request.onsuccess = () => resolve(request.result as T | undefined);
+      request.onerror = () => reject(request.error);
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+    });
+  }
+
+  async putCustomValue<T>(key: string, value: T): Promise<void> {
+    const db = await this.provider._db;
+    return new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction('custom', 'readwrite');
+      transaction.objectStore('custom').put(value, key);
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+    });
+  }
+
+  async deleteCustomValue(key: string): Promise<void> {
+    const db = await this.provider._db;
+    return new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction('custom', 'readwrite');
+      transaction.objectStore('custom').delete(key);
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+    });
+  }
+
   async destroy(): Promise<void> {
     if (this.destroyed) return;
     this.destroyed = true;
