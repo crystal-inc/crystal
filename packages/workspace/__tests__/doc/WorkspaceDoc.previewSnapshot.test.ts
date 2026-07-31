@@ -9,7 +9,7 @@ describe('WorkspaceDoc preview snapshots', () => {
     const sourcePage = source.getPages()[0]!;
     sourcePage.sceneGraph.addNode(createTestNode('rect'));
     source.addImage('image-1', new Uint8Array([1, 2, 3]));
-    source.addFont('font-1', new Uint8Array([4, 5, 6]));
+    source.addFont({ id: 'font-1', family: 'Inter', weight: 400, italic: false, bytes: new Uint8Array([4, 5, 6]) });
 
     const first = source.captureSnapshot();
     const second = source.captureSnapshot();
@@ -25,7 +25,9 @@ describe('WorkspaceDoc preview snapshots', () => {
     expect(clone.getPages().map((page) => page.id)).toEqual(source.getPages().map((page) => page.id));
     expect([...clonePage.sceneGraph.getAllNodes().keys()].sort()).toEqual(sourceNodeIds);
     expect(clone.getImage('image-1')).toEqual(new Uint8Array([1, 2, 3]));
-    expect(clone.getFont('font-1')).toEqual(new Uint8Array([4, 5, 6]));
+    expect(clone.getFont('font-1')).toEqual({
+      id: 'font-1', family: 'Inter', weight: 400, italic: false, bytes: new Uint8Array([4, 5, 6]),
+    });
 
     const sourceRevision = source.captureSnapshot().revision;
     const cloneStateVector = clone.captureSnapshot().stateVector;

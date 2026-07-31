@@ -239,7 +239,7 @@ The `WorkspaceDoc.open()` factory constructs `Persistence` and awaits `whenSynce
 
 `WorkspaceDoc.createEphemeral(opts)` creates an isolated document with no persistence and no pool membership. Calls using the same `workspaceId` still produce independent instances, and `destroy()` tears each one down immediately. Candidate dry runs and native-snapshot hydration use this path so they never contend with the user's persisted document or attach IndexedDB.
 
-`doc.addImage(hash, bytes)` / `getImage(hash)` and `doc.addFont(id, bytes)` / `getFont(id)` are document resource registries. Both copy on write and read so callers cannot mutate CRDT-owned byte arrays through shared references. The registries stay outside UndoManager scope: immutable, content-addressed resources may outlive the node that currently references them.
+`doc.addImage(hash, bytes)` / `getImage(hash)` and `doc.addFont({ id, family, weight, italic, bytes })` / `getFont(id)` / `getFonts()` are document resource registries. Font resources retain their exact text tuple, letting isolated renderers match cloned document bytes to serialized text runs without guessing from an opaque resource id. Both registries copy on write and read so callers cannot mutate CRDT-owned byte arrays through shared references. The registries stay outside UndoManager scope: immutable, content-addressed resources may outlive the node that currently references them.
 
 ## Editing sessions
 

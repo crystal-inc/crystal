@@ -40,11 +40,11 @@ import { attachSelectionPruning } from './selectionPruning';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
 import type { WorkspaceSurface } from '@repo/workspace/surface';
 import {
-  bootstrapBundledFonts,
   loadDocumentFonts,
   createDocObserverHandle,
   type DocObserverHandle,
 } from '../fonts/bootstrapWebFonts';
+import { bootstrapBundledFonts } from '@/shared/render-core/bootstrapBundledFonts';
 import { seedManyNodes } from './devSeed';
 import { installDevDebug } from './devDebug';
 import { useWorkspaceCatalog } from '@/features/workspace-catalog';

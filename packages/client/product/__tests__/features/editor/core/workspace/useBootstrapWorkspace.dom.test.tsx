@@ -134,8 +134,11 @@ vi.mock('@/features/editor/core/workspace/selectionPruning', () => ({
 // it to a resolved no-op so the bootstrap completes synchronously.
 // `loadDocumentFonts` also has to resolve (the bootstrap fires it
 // fire-and-forget), and the observer attach + dispose are no-ops here.
-vi.mock('@/features/editor/core/fonts/bootstrapWebFonts', () => ({
+vi.mock('@/shared/render-core/bootstrapBundledFonts', () => ({
   bootstrapBundledFonts: vi.fn(() => Promise.resolve()),
+}));
+
+vi.mock('@/features/editor/core/fonts/bootstrapWebFonts', () => ({
   loadDocumentFonts: vi.fn(() => Promise.resolve({ scanned: [], failed: [] })),
   createDocObserverHandle: vi.fn(() => ({
     rewireForScene: vi.fn(),
@@ -154,7 +157,7 @@ import {
   setCurrentDoc,
 } from '@/features/editor/core/engine/currentDoc';
 import { startDevAi } from '@/dev/DevAi';
-import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapWebFonts';
+import { bootstrapBundledFonts } from '@/shared/render-core/bootstrapBundledFonts';
 
 function flushMicrotasks(): Promise<void> {
   return new Promise((res) => setTimeout(res, 0));

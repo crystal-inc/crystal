@@ -68,6 +68,7 @@ export {
   WorkspaceDoc,
   type WorkspaceDocOptions,
   type WorkspaceDocumentSnapshot,
+  type WorkspaceFontResource,
 } from './doc/WorkspaceDoc';
 export {
   workspaceDbName,

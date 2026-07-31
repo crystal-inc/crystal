@@ -492,7 +492,7 @@ describe("applyCandidateOperations", () => {
       variableCollections: [],
       activeVariableModes: [],
     });
-    workspace.addFont("font-inter", new Uint8Array([1, 2, 3]));
+    workspace.addFont({ id: "font-inter", family: "Inter", weight: 400, italic: false, bytes: new Uint8Array([1, 2, 3]) });
     workspace.addImage("a".repeat(40), new Uint8Array([137, 80, 78, 71]));
     workspace.variableStore.addSet(
       variableSetFromPaths("frozen-vars", "frozen", {
