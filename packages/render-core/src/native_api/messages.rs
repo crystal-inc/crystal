@@ -19,6 +19,8 @@
 
 use std::sync::mpsc::SyncSender;
 
+use crate::render::engine::RegionExportRequest;
+
 /// A one-shot reply channel for a request-reply export. Built with
 /// `mpsc::sync_channel(1)` per call; the handler sends exactly one value.
 pub(crate) type Reply<T> = SyncSender<T>;
@@ -159,6 +161,10 @@ pub(crate) enum Msg {
         contents_only: bool,
         reply: Reply<Vec<u8>>,
     },
+    ExportRegion {
+        request: RegionExportRequest,
+        reply: Reply<Vec<u8>>,
+    },
 
     // ── lifecycle ────────────────────────────────────────────────────────────
     Shutdown,
@@ -189,6 +195,7 @@ impl Msg {
                 | Msg::MeasureLabel { .. }
                 | Msg::ExportNode { .. }
                 | Msg::ExportNodePdf { .. }
+                | Msg::ExportRegion { .. }
         )
     }
 }

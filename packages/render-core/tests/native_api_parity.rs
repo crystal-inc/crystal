@@ -26,9 +26,7 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     "text_layout_snapshot_len",
     "sample_pixels_len",
     "export_node_len",
-    // Region export is currently a browser-preview FFI; the native IPC host has
-    // no consumer yet and therefore intentionally has no Msg twin.
-    "export_region",
+    "export_region_len",
     "export_node_pdf_len",
     "unregister_font",
 ];
