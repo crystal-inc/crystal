@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Route } from '@/navigation/routes';
@@ -102,6 +108,21 @@ describe('WorkspaceSidebar', () => {
     expect(navigation.navigate).toHaveBeenCalledWith({ screen: 'recent' });
   });
 
+  it('renders the shared AI history in workspace navigation', () => {
+    renderSidebar({ screen: 'agent' });
+
+    const history = screen.getByRole('navigation', {
+      name: 'AI history navigation',
+    });
+
+    expect(
+      within(history).getByRole('heading', { name: 'Projects' }),
+    ).toBeTruthy();
+    expect(within(history).getByRole('heading', { name: 'Chats' })).toBeTruthy();
+    expect(within(history).getByText('Refactor button tokens')).toBeTruthy();
+    expect(within(history).getByText('Continue canvas testing')).toBeTruthy();
+  });
+
   it('leaves modified link clicks to the host navigation', () => {
     renderSidebar({ screen: 'agent' });
     const recentLink = screen.getByRole('link', { name: 'Recent' });
@@ -144,6 +165,30 @@ describe('WorkspaceSidebar', () => {
 
     expect(screen.getByText("Default's Team")).toBeTruthy();
     expect(screen.queryByText("Default's Team's Team")).toBeNull();
+  });
+
+  it('collapses and restores the team navigation from the team heading', async () => {
+    const user = userEvent.setup();
+    renderSidebar({ screen: 'agent' });
+
+    const teamToggle = screen.getByRole('button', {
+      name: "Default's Team",
+    });
+
+    expect(teamToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('link', { name: 'Drafts' })).toBeTruthy();
+
+    await user.click(teamToggle);
+
+    expect(teamToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('link', { name: 'Drafts' })).toBeNull();
+    expect(
+      screen.getByRole('navigation', { name: 'AI history navigation' }),
+    ).toBeTruthy();
+
+    await user.click(teamToggle);
+
+    expect(screen.getByRole('link', { name: 'Drafts' })).toBeTruthy();
   });
 
   it('announces the pending team state', () => {

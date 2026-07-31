@@ -22,6 +22,19 @@ describe('AppShell.Menu', () => {
     ).toBe('/recent');
   });
 
+  it('provides the shared list container for menu actions', () => {
+    render(
+      <AppShell.Menu.List aria-label='Chats'>
+        <li>
+          <AppShell.Menu.Button>Chat</AppShell.Menu.Button>
+        </li>
+      </AppShell.Menu.List>,
+    );
+
+    expect(screen.getByRole('list', { name: 'Chats' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Chat' })).toBeTruthy();
+  });
+
   it('renders the current destination as a link', () => {
     render(
       <AppShell.Menu.Link href='/recent' current>
@@ -110,5 +123,30 @@ describe('AppShell.Menu', () => {
     render(<AppShell.Menu.SectionLabel>Projects</AppShell.Menu.SectionLabel>);
 
     expect(screen.getByText('Projects')).toBeTruthy();
+  });
+
+  it('provides a shared disclosure for collapsible menu sections', async () => {
+    const user = userEvent.setup();
+    render(
+      <AppShell.Menu.Disclosure.Root defaultExpanded>
+        <AppShell.Menu.Disclosure.Trigger>
+          Projects
+          <AppShell.Menu.Disclosure.Indicator />
+        </AppShell.Menu.Disclosure.Trigger>
+        <AppShell.Menu.Disclosure.Content>
+          Project chats
+        </AppShell.Menu.Disclosure.Content>
+      </AppShell.Menu.Disclosure.Root>,
+    );
+
+    const trigger = screen.getByRole('button', { name: 'Projects' });
+
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('Project chats')).toBeTruthy();
+
+    await user.click(trigger);
+
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('Project chats')).toBeNull();
   });
 });

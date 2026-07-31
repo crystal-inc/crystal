@@ -1,85 +1,9 @@
-import type { ReactNode } from 'react';
-import type { TeamId } from '@repo/workspace';
-import {
-  useCurrentTeam,
-  useRecentWorkspaces,
-} from '@/features/workspace-catalog';
-import { useNavigation } from '@/navigation/RouterProvider';
-import { CollectionEmpty } from '../workspace-collection/CollectionEmpty';
+import { useCurrentTeam } from '@/features/workspace-catalog';
 import { CollectionError } from '../workspace-collection/CollectionError';
 import { CollectionLoading } from '../workspace-collection/CollectionLoading';
-import { CollectionPage } from '../workspace-collection/CollectionPage';
-import { WorkspaceCard } from '../workspace-collection/WorkspaceCard';
-import { WorkspaceGrid } from '../workspace-collection/WorkspaceGrid';
-
-function RecentFrame({ children }: { children: ReactNode }) {
-  return (
-    <CollectionPage.Frame aria-label='Recent workspace collection'>
-      <CollectionPage.Toolbar aria-label='Recent actions' />
-      {children}
-    </CollectionPage.Frame>
-  );
-}
-
-function RecentWorkspaces({ teamId }: { teamId: TeamId }) {
-  const { navigate } = useNavigation();
-  const recent = useRecentWorkspaces(teamId);
-
-  if (recent.isPending) {
-    return (
-      <RecentFrame>
-        <CollectionPage.Content>
-          <CollectionLoading name='Recent' />
-        </CollectionPage.Content>
-      </RecentFrame>
-    );
-  }
-
-  if (recent.isError) {
-    return (
-      <RecentFrame>
-        <CollectionPage.Content>
-          <CollectionError
-            title='Recent'
-            onRetry={() => void recent.refetch()}
-          />
-        </CollectionPage.Content>
-      </RecentFrame>
-    );
-  }
-
-  if (recent.data.length === 0) {
-    return (
-      <RecentFrame>
-        <CollectionPage.Empty>
-          <CollectionEmpty
-            title='No recently opened workspaces'
-            description='Workspaces you open will appear here.'
-          />
-        </CollectionPage.Empty>
-      </RecentFrame>
-    );
-  }
-
-  return (
-    <RecentFrame>
-      <CollectionPage.Content>
-        <WorkspaceGrid aria-label='Recent workspaces'>
-          {recent.data.map((workspace) => (
-            <WorkspaceCard
-              key={workspace.id}
-              workspace={workspace}
-              actionSurface={{ kind: 'recent' }}
-              onNavigate={(workspaceId) =>
-                navigate({ screen: 'editor', workspaceId })
-              }
-            />
-          ))}
-        </WorkspaceGrid>
-      </CollectionPage.Content>
-    </RecentFrame>
-  );
-}
+import { CollectionPage } from '../workspace-collection/collection-page';
+import { RecentFrame } from './components/RecentFrame';
+import { RecentWorkspaces } from './components/RecentWorkspaces';
 
 export function RecentPage() {
   const currentTeam = useCurrentTeam();

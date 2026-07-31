@@ -94,12 +94,13 @@ describe('AgentPage', () => {
     expect(examples.getAttribute('aria-labelledby')).toBe(examplesLabel.id);
   });
 
-  it('offers destination, source, model, attachment, and disabled execution controls', async () => {
+  it('offers destination, source, model, and disabled execution controls', async () => {
     renderAgent();
 
     expect(
       await screen.findByRole('region', { name: 'Start a chat' }),
     ).toBeTruthy();
+    expect(screen.getByText('Scope')).toBeTruthy();
     expect(
       screen.getByRole('textbox', { name: 'Ask Glaze' }),
     ).toBeTruthy();
@@ -107,8 +108,9 @@ describe('AgentPage', () => {
       name: 'Destination',
     });
     expect(
-      within(destination).getByRole('option', { name: 'Drafts' }),
+      within(destination).getByRole('option', { name: 'Website Redesign' }),
     ).toBeTruthy();
+    expect((destination as HTMLSelectElement).value).toBe('website-redesign');
     expect(
       await within(destination).findByRole('option', {
         name: 'Website Redesign',
@@ -117,8 +119,7 @@ describe('AgentPage', () => {
     expect(
       screen.getByRole('combobox', { name: 'Sources' }),
     ).toBeTruthy();
-    expect(screen.getByText('Agent Pro')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Attach file' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Opus 5.0' })).toBeTruthy();
     expect(
       (
         screen.getByRole('button', {
@@ -136,7 +137,9 @@ describe('AgentPage', () => {
     const prompt = await screen.findByRole('textbox', {
       name: 'Ask Glaze',
     });
-    const history = screen.getByRole('complementary', { name: 'AI history' });
+    const history = screen.getByRole('navigation', {
+      name: 'AI history navigation',
+    });
     const historyItems = await within(history).findAllByRole('listitem');
     const historyItemCount = historyItems.length;
     const example = screen.getByRole('button', {

@@ -45,110 +45,63 @@ afterEach(() => {
 
 describe('AiHistoryPanel', () => {
   it.each(['/', '/recent'])(
-    'renders the same shared history content on %s',
+    'renders the same shared history in workspace navigation on %s',
     async (path) => {
       renderDashboard(path);
 
-      const history = await screen.findByRole('complementary', {
-        name: 'AI history',
+      const sidebar = await screen.findByRole('complementary', {
+        name: 'Workspace navigation',
       });
-      const heading = screen.getByRole('heading', {
-        level: 2,
-        name: 'AI history',
+      const history = within(sidebar).getByRole('navigation', {
+        name: 'AI history navigation',
       });
-      const floatingPanel =
-        within(history).getByRole('separator').parentElement;
-      const pageHeader = screen
-        .getByRole('heading', { level: 1 })
-        .closest('header');
-      const rightControls = screen.getByRole('button', {
-        name: 'Hide AI history',
-      }).parentElement;
 
-      expect(floatingPanel?.contains(heading)).toBe(true);
-      expect(pageHeader?.contains(heading)).toBe(false);
-      expect(rightControls?.contains(heading)).toBe(false);
-      expect(rightControls?.children).toHaveLength(1);
-      const historyContent = within(history).getByRole('region', {
-        name: 'AI history content',
-      });
       expect(
-        await within(historyContent).findByRole('heading', {
+        within(sidebar).queryByRole('heading', {
+          level: 2,
+          name: 'AI history',
+        }),
+      ).toBeNull();
+      expect(
+        screen.queryByRole('complementary', { name: 'AI history' }),
+      ).toBeNull();
+      expect(
+        screen.getByRole('button', { name: 'Show AI history' }),
+      ).toBeTruthy();
+      expect(
+        within(history).getByRole('heading', {
           name: 'Projects',
         }),
       ).toBeTruthy();
       expect(
-        within(historyContent).getByRole('heading', { name: 'Chats' }),
+        within(history).getByRole('heading', { name: 'Chats' }),
       ).toBeTruthy();
-      expect(historyContent.textContent).toContain('Continue canvas testing');
+      expect(history.textContent).toContain('Continue canvas testing');
     },
   );
 
-  it('preserves the page and resized history state across collapse', async () => {
-    const user = userEvent.setup();
+  it('keeps sidebar history available while the empty right panel starts collapsed', async () => {
     renderDashboard('/');
 
     await screen.findByRole('region', { name: 'Start a chat' });
-    await screen.findByRole('heading', { name: 'Trace Core' });
-
-    const history = screen.getByRole('complementary', { name: 'AI history' });
-    const pageTitle = screen.getByRole('heading', {
-      level: 1,
-      name: 'Agent',
+    const history = await screen.findByRole('navigation', {
+      name: 'AI history navigation',
     });
-    const pageHeader = pageTitle.closest('header');
-    const resizeHandle = within(history).getByRole('separator', {
-      name: 'Resize panel',
-    });
-    const initialWidth = Number(resizeHandle.getAttribute('aria-valuenow'));
-    resizeHandle.focus();
-    await user.keyboard('{ArrowLeft}');
-
-    const resizedWidth = Number(resizeHandle.getAttribute('aria-valuenow'));
-    expect(resizedWidth).toBeGreaterThan(initialWidth);
-
-    await user.click(screen.getByRole('button', { name: 'Hide AI history' }));
 
     expect(
       screen.getByRole('button', { name: 'Show AI history' }),
     ).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1, name: 'Agent' })).toBe(
-      pageTitle,
-    );
-    expect(pageTitle.closest('header')).toBe(pageHeader);
     expect(
       screen.queryByRole('complementary', { name: 'AI history' }),
     ).toBeNull();
-    expect(screen.queryByRole('heading', { name: 'AI history' })).toBeNull();
-    expect(screen.queryByText('Landing page exploration')).toBeNull();
-
-    await user.click(screen.getByRole('button', { name: 'Show AI history' }));
-
-    const reopenedHistory = screen.getByRole('complementary', {
-      name: 'AI history',
-    });
-    const reopenedResizeHandle = within(reopenedHistory).getByRole(
-      'separator',
-      {
-        name: 'Resize panel',
-      },
-    );
-    expect(reopenedResizeHandle.getAttribute('aria-valuenow')).toBe(
-      String(resizedWidth),
-    );
-    expect(
-      await within(reopenedHistory).findByText('Landing page exploration'),
-    ).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1, name: 'Agent' })).toBe(
-      pageTitle,
-    );
+    expect(within(history).getByText('Landing page exploration')).toBeTruthy();
   });
 
   it('renders the exact static 1+2 project chats and two standalone chats', async () => {
     renderDashboard('/');
 
-    const history = await screen.findByRole('complementary', {
-      name: 'AI history',
+    const history = await screen.findByRole('navigation', {
+      name: 'AI history navigation',
     });
 
     const projectHeadings = await within(history).findAllByRole('heading', {
@@ -170,6 +123,42 @@ describe('AiHistoryPanel', () => {
     expect(within(traceChats).getAllByRole('listitem')).toHaveLength(1);
     expect(within(mobileChats).getAllByRole('listitem')).toHaveLength(2);
     expect(within(standaloneChats).getAllByRole('listitem')).toHaveLength(2);
+  });
+
+  it('collapses and restores chats for each concrete project', async () => {
+    const user = userEvent.setup();
+    renderDashboard('/');
+
+    const history = await screen.findByRole('navigation', {
+      name: 'AI history navigation',
+    });
+    const projectToggle = within(history).getByRole('button', {
+      name: 'Trace Core',
+    });
+
+    expect(
+      within(history).queryByRole('button', { name: 'Projects' }),
+    ).toBeNull();
+    expect(projectToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(
+      within(history).getByRole('list', { name: 'Trace Core chats' }),
+    ).toBeTruthy();
+
+    await user.click(projectToggle);
+
+    expect(projectToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(
+      within(history).queryByRole('list', { name: 'Trace Core chats' }),
+    ).toBeNull();
+    expect(
+      within(history).getByRole('list', { name: 'Mobile Kit chats' }),
+    ).toBeTruthy();
+
+    await user.click(projectToggle);
+
+    expect(
+      within(history).getByRole('list', { name: 'Trace Core chats' }),
+    ).toBeTruthy();
   });
 
 });

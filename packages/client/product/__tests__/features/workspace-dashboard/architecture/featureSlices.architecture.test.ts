@@ -38,10 +38,11 @@ const ALLOWED_DEPENDENCIES = {
   agent: ['shell'],
   'ai-history': [],
   drafts: ['workspace-actions', 'workspace-collection'],
-  projects: ['workspace-actions', 'workspace-collection'],
+  projects: ['shared', 'workspace-actions', 'workspace-collection'],
   recent: ['workspace-actions', 'workspace-collection'],
+  shared: [],
   shell: ['ai-history'],
-  'workspace-actions': [],
+  'workspace-actions': ['shared'],
   'workspace-collection': ['shell', 'workspace-actions'],
 } as const;
 const EXPECTED_SOURCE_DIRECTORIES = [
@@ -50,6 +51,7 @@ const EXPECTED_SOURCE_DIRECTORIES = [
   'drafts',
   'projects',
   'recent',
+  'shared',
   'shell',
   'workspace-actions',
   'workspace-collection',
@@ -464,7 +466,7 @@ describe('dashboard web-import path classification', () => {
       name: 'unrelated relative path',
       specifier: relative(
         dirname(sourceFile),
-        join(DASHBOARD_SRC, 'workspace-collection', 'CollectionPage'),
+        join(DASHBOARD_SRC, 'workspace-collection', 'collection-page'),
       ),
       expected: false,
     },
@@ -483,7 +485,7 @@ describe('dashboard dependency graph helpers', () => {
     const graph = dashboardDependencyGraph([
       {
         sourceFile,
-        source: "import '../workspace-collection/CollectionPage';",
+        source: "import '../workspace-collection/collection-page';",
       },
     ]);
 
@@ -502,7 +504,7 @@ describe('dashboard dependency graph helpers', () => {
       {
         sourceFile,
         source:
-          "import '@/features/workspace-dashboard/workspace-collection/CollectionPage';",
+          "import '@/features/workspace-dashboard/workspace-collection/collection-page';",
       },
     ]);
 
@@ -696,11 +698,10 @@ describe('workspace dashboard feature-slice architecture', () => {
         )
         .map((specifier) => ({ sourceFile, specifier })),
     );
-    const catalogHookReferences = sources.flatMap(
-      ({ sourceFile, source }) =>
-        [...source.matchAll(/\b(useCurrentTeam|useProjects)\b/g)].map(
-          ([hook]) => ({ sourceFile, hook }),
-        ),
+    const catalogHookReferences = sources.flatMap(({ sourceFile, source }) =>
+      [...source.matchAll(/\b(useCurrentTeam|useProjects)\b/g)].map(
+        ([hook]) => ({ sourceFile, hook }),
+      ),
     );
 
     expect(catalogImports).toEqual([]);

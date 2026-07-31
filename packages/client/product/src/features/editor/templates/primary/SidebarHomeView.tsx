@@ -41,7 +41,8 @@ export function SidebarHomeView() {
         <div className='shrink-0'>
           <AppShell.Menu.Nav
             aria-label='Workspace actions'
-            className='px-1 pb-1'
+            inset='compact'
+            className='pb-1'
           >
             <AppShell.Menu.Button onClick={createChat}>
               <ChatAdd aria-hidden='true' strokeWidth={1.5} />

@@ -9,7 +9,6 @@ import {
 } from '@/shared/app-shell';
 import { Panel } from '@/shared/panel';
 import { useNavigation } from '@/navigation/RouterProvider';
-import { AiHistoryPanel } from '../ai-history/AiHistoryPanel';
 
 interface WorkspaceAppShellProps {
   sidebar: ReactNode;
@@ -35,6 +34,7 @@ export function WorkspaceAppShell({
     },
   });
   const rightPanel = useAppShellRightTrackPanelController({
+    defaultCollapsed: true,
     persistence: {
       ...DASHBOARD_PANEL_PERSISTENCE,
       widthKey: APP_SHELL_STORAGE_KEYS.workspaceRightWidth,
@@ -63,21 +63,24 @@ export function WorkspaceAppShell({
           </AppShell.LeftPanel>
         </Panel.Provider>
 
-        {titlebar}
-
-        <AppShell.Main style={{ gridColumn: '2 / 4' }}>
+        <AppShell.Main
+          style={{ gridColumn: '2 / 4', gridRow: '1 / 3' }}
+        >
           <AppShell.WorkSurfaceFrame
             leftInset={leftPanel.state.collapsed ? WORK_SURFACE_GUTTER : 0}
+            topInset={WORK_SURFACE_GUTTER}
           >
             <AppShell.WorkSurface className='flex-row pointer-events-auto'>
               <div className='flex min-h-0 min-w-0 flex-1 flex-col'>
-                {children}
+                {titlebar}
+                <div className='flex min-h-0 flex-1 flex-col'>
+                  {children}
+                </div>
               </div>
 
               <Panel.Provider {...rightPanel}>
                 <AppShell.RightPanel.Track aria-label='AI history'>
                   <AppShell.RightPanel.Surface>
-                    <AiHistoryPanel />
                     <Panel.ResizeHandle />
                   </AppShell.RightPanel.Surface>
                 </AppShell.RightPanel.Track>

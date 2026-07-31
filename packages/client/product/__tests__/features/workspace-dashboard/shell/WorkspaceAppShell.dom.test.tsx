@@ -76,13 +76,13 @@ function DashboardShell() {
 }
 
 describe('WorkspaceAppShell', () => {
-  it('starts both dashboard panels at their compact defaults', () => {
+  it('starts with compact navigation and the empty right panel collapsed', async () => {
+    const user = userEvent.setup();
     render(<DashboardShell />);
 
     const left = screen.getByRole('complementary', {
       name: 'Workspace navigation',
     });
-    const right = screen.getByRole('complementary', { name: 'AI history' });
 
     expect(
       within(left)
@@ -90,20 +90,33 @@ describe('WorkspaceAppShell', () => {
         .getAttribute('aria-valuenow'),
     ).toBe(String(NAVIGATION_PANEL_DEFAULT_WIDTH));
     expect(
+      screen.queryByRole('complementary', { name: 'AI history' }),
+    ).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Show AI history' }));
+
+    const right = screen.getByRole('complementary', { name: 'AI history' });
+    expect(
       within(right)
         .getByRole('separator', { name: 'Resize panel' })
         .getAttribute('aria-valuenow'),
     ).toBe(String(HISTORY_PANEL_DEFAULT_WIDTH));
   });
 
-  it('composes the page and AI history inside one shared work surface', () => {
+  it('composes the page and empty right panel inside one shared work surface', async () => {
+    const user = userEvent.setup();
     const { container } = render(<DashboardShell />);
+
+    await user.click(screen.getByRole('button', { name: 'Show AI history' }));
 
     const main = screen.getByRole('main');
     const workSurfaces = main.querySelectorAll<HTMLElement>(
       '[data-work-surface]',
     );
     const workSurface = workSurfaces[0];
+    const titlebar = screen.getByRole('banner', {
+      name: 'Workspace titlebar',
+    });
     const right = screen.getByRole('complementary', { name: 'AI history' });
 
     expect(
@@ -112,9 +125,7 @@ describe('WorkspaceAppShell', () => {
     expect(
       screen.getByRole('complementary', { name: 'Workspace navigation' }),
     ).toBeTruthy();
-    expect(
-      screen.getByRole('banner', { name: 'Workspace titlebar' }),
-    ).toBeTruthy();
+    expect(titlebar).toBeTruthy();
     expect(workSurfaces).toHaveLength(1);
     expect(
       screen
@@ -122,17 +133,10 @@ describe('WorkspaceAppShell', () => {
         .contains(screen.getByRole('heading', { level: 1, name: 'Agent' })),
     ).toBe(true);
     expect(workSurface?.contains(screen.getByText('Agent content'))).toBe(true);
+    expect(workSurface?.contains(titlebar)).toBe(true);
     expect(workSurface?.contains(right)).toBe(true);
-    expect(
-      right.contains(
-        screen.getByRole('heading', { level: 2, name: 'AI history' }),
-      ),
-    ).toBe(true);
-    expect(
-      within(right)
-        .getByRole('region', { name: 'AI history content' })
-        .contains(screen.getByRole('heading', { name: 'Projects' })),
-    ).toBe(true);
+    expect(within(right).queryByRole('heading')).toBeNull();
+    expect(within(right).queryByRole('navigation')).toBeNull();
     expect(
       container.querySelectorAll('[data-work-surface-frame]'),
     ).toHaveLength(1);
@@ -163,6 +167,8 @@ describe('WorkspaceAppShell', () => {
   it('resizes AI history through its accessible handle and persists the width', async () => {
     const user = userEvent.setup();
     render(<DashboardShell />);
+
+    await user.click(screen.getByRole('button', { name: 'Show AI history' }));
 
     const right = screen.getByRole('complementary', { name: 'AI history' });
     const resizeHandle = within(right).getByRole('separator', {
@@ -202,13 +208,11 @@ describe('WorkspaceAppShell', () => {
     ).toBeTruthy();
   });
 
-  it('collapses and restores AI history without removing the page', async () => {
+  it('collapses and restores the empty right panel without removing the page', async () => {
     const user = userEvent.setup();
     render(<DashboardShell />);
     const page = screen.getByRole('region', { name: 'Agent' });
     const workSurface = page.closest('[data-work-surface]');
-
-    await user.click(screen.getByRole('button', { name: 'Hide AI history' }));
 
     expect(
       screen.getByRole('button', { name: 'Show AI history' }),
@@ -223,18 +227,22 @@ describe('WorkspaceAppShell', () => {
 
     await user.click(screen.getByRole('button', { name: 'Show AI history' }));
 
-    const history = screen.getByRole('complementary', {
+    const rightPanel = screen.getByRole('complementary', {
       name: 'AI history',
     });
     expect(
-      within(history).getByRole('heading', {
-        level: 2,
-        name: 'AI history',
-      }),
+      within(rightPanel).getByRole('separator', { name: 'Resize panel' }),
     ).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Agent' })).toBe(page);
     expect(page.closest('[data-work-surface]')).toBe(workSurface);
-    expect(workSurface?.contains(history)).toBe(true);
+    expect(workSurface?.contains(rightPanel)).toBe(true);
+
+    await user.click(screen.getByRole('button', { name: 'Hide AI history' }));
+
+    expect(
+      screen.queryByRole('complementary', { name: 'AI history' }),
+    ).toBeNull();
+    expect(screen.getByRole('region', { name: 'Agent' })).toBe(page);
   });
 
   it('resizes workspace navigation within app limits and persists its width', async () => {
@@ -295,6 +303,7 @@ describe('WorkspaceAppShell', () => {
     render(<DashboardShell />);
 
     await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
+    await user.click(screen.getByRole('button', { name: 'Show AI history' }));
     await user.click(screen.getByRole('button', { name: 'Hide AI history' }));
 
     expect(

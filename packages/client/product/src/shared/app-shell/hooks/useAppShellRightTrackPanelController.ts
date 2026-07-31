@@ -9,15 +9,18 @@ import {
 } from '../metrics';
 
 interface AppShellRightTrackPanelControllerOptions {
+  defaultCollapsed?: boolean;
   persistence?: PanelPersistence;
 }
 
 export function useAppShellRightTrackPanelController({
+  defaultCollapsed,
   persistence,
 }: AppShellRightTrackPanelControllerOptions = {}) {
   return usePanelController({
     side: 'right',
     defaultWidth: HISTORY_PANEL_DEFAULT_WIDTH,
+    defaultCollapsed,
     minWidth: 200,
     maxWidth: 600,
     offset: RIGHT_TRACK_PANEL_OFFSET,
