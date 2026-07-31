@@ -2,7 +2,6 @@ import { AppShell } from '@/shared/app-shell';
 import type { TeamId } from '@repo/workspace';
 
 export function HistoryRow({
-  teamId,
   title,
   selected = false,
 }: {
