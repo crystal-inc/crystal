@@ -21,12 +21,13 @@ describe('encodeRgbaPng', () => {
       0, 0, 255, 64, // bottom-left: translucent blue
       255, 255, 0, 0, // bottom-right: transparent yellow
     ]);
-    const { environment, putImageData } = createEnvironment();
+    const { environment, offscreenSize, putImageData } = createEnvironment();
 
     await expect(encodeRgbaPng(rgba, 2, 2, environment)).resolves.toEqual(PNG_BYTES);
 
     const [imageData, x, y] = putImageData.mock.calls[0]!;
     expect([x, y]).toEqual([0, 0]);
+    expect(offscreenSize()).toEqual({ width: 2, height: 2 });
     expect(imageData.width).toBe(2);
     expect(imageData.height).toBe(2);
     expect(Array.from(imageData.data.slice(0, 4))).toEqual([255, 0, 0, 255]);
@@ -46,12 +47,14 @@ describe('encodeRgbaPng', () => {
   });
 
   it('uses an unattached HTML canvas when OffscreenCanvas is unavailable', async () => {
-    const { environment, createElement, putImageData } = createEnvironment();
+    const { canvas, environment, createElement, putImageData } = createEnvironment();
     delete environment.OffscreenCanvas;
 
     await expect(encodeRgbaPng(new Uint8ClampedArray(4), 1, 1, environment)).resolves.toEqual(PNG_BYTES);
 
     expect(createElement).toHaveBeenCalledWith('canvas');
+    expect(canvas.width).toBe(1);
+    expect(canvas.height).toBe(1);
     expect(putImageData).toHaveBeenCalledOnce();
   });
 });
@@ -91,6 +94,8 @@ describe('loadRenderCore readFrame', () => {
 
 function createEnvironment(buffer: ArrayBuffer = PNG_BYTES.buffer.slice(0)): {
   environment: NonNullable<Parameters<typeof encodeRgbaPng>[3]>;
+  canvas: HTMLCanvasElement;
+  offscreenSize: () => { width: number; height: number } | null;
   putImageData: ReturnType<typeof vi.fn>;
   createElement: ReturnType<typeof vi.fn>;
 } {
@@ -101,8 +106,13 @@ function createEnvironment(buffer: ArrayBuffer = PNG_BYTES.buffer.slice(0)): {
     toBlob: (callback: BlobCallback) => callback({ arrayBuffer: async () => buffer } as Blob),
   } as unknown as HTMLCanvasElement;
   const createElement = vi.fn(() => canvas);
+  let encodedOffscreenSize: { width: number; height: number } | null = null;
 
   class FakeOffscreenCanvas {
+    constructor(width: number, height: number) {
+      encodedOffscreenSize = { width, height };
+    }
+
     getContext(): OffscreenCanvasRenderingContext2D {
       return context as unknown as OffscreenCanvasRenderingContext2D;
     }
@@ -118,6 +128,8 @@ function createEnvironment(buffer: ArrayBuffer = PNG_BYTES.buffer.slice(0)): {
       OffscreenCanvas: FakeOffscreenCanvas as unknown as typeof OffscreenCanvas,
       document: { createElement } as unknown as Document,
     },
+    canvas,
+    offscreenSize: () => encodedOffscreenSize,
     putImageData,
     createElement,
   };
