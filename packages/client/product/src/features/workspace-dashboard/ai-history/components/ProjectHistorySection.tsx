@@ -26,11 +26,9 @@ export function ProjectHistorySection({
           </AppShell.Menu.SectionHeader>
           <AppShell.Menu.Disclosure.Content>
             {projectGroups.length === 0 ? (
-              <AppShell.Menu.Indent>
-                <p className='px-2 py-3 text-section-label text-foreground-muted'>
-                  No project chats yet
-                </p>
-              </AppShell.Menu.Indent>
+              <p className='px-2 py-3 text-section-label text-foreground-muted'>
+                No project chats yet
+              </p>
             ) : (
               <div className='flex flex-col gap-0.5'>
                 {projectGroups.map((project) => (
