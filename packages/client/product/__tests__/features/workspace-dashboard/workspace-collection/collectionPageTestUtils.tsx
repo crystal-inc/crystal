@@ -65,6 +65,7 @@ export function renderCollection(
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog: async () => catalog,
           },
+          workspacePreview: localServices.workspacePreview,
         },
       }}
     />,

@@ -205,13 +205,9 @@ export function ProductApp({ composition }: ProductAppProps) {
   return (
     <ApiProvider>
       <WorkspaceCatalogProvider service={composition.services.workspaceCatalog}>
-        {composition.services.workspacePreview ? (
-          <WorkspacePreviewProvider service={composition.services.workspacePreview}>
-            {routes}
-          </WorkspacePreviewProvider>
-        ) : (
-          routes
-        )}
+        <WorkspacePreviewProvider service={composition.services.workspacePreview}>
+          {routes}
+        </WorkspacePreviewProvider>
       </WorkspaceCatalogProvider>
     </ApiProvider>
   );

@@ -32,6 +32,7 @@ describe('ProductApp E2E fixture composition', () => {
               ...localServices.workspaceCatalog,
               createWorkspaceCatalog: async () => catalog,
             },
+            workspacePreview: localServices.workspacePreview,
           },
         }}
       />,

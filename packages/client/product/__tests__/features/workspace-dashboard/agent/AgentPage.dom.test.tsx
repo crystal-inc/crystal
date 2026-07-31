@@ -48,6 +48,7 @@ function renderAgent() {
               ...localServices.workspaceCatalog,
               createWorkspaceCatalog: async () => catalog,
             },
+            workspacePreview: localServices.workspacePreview,
           },
         }}
       />,

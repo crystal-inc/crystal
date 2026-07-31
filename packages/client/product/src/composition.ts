@@ -56,7 +56,7 @@ export interface WorkspacePreviewService {
 
 export interface ProductServices {
   workspaceCatalog: WorkspaceCatalogService;
-  workspacePreview?: WorkspacePreviewService;
+  workspacePreview: WorkspacePreviewService;
 }
 
 /**

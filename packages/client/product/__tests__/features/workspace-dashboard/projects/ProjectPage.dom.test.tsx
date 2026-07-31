@@ -131,6 +131,7 @@ function renderProject(catalog: WorkspaceCatalog, id = projectId) {
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog: async () => catalog,
           },
+          workspacePreview: localServices.workspacePreview,
         },
       }}
     />,

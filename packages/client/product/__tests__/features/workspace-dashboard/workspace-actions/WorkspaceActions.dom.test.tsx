@@ -115,7 +115,9 @@ function createStatefulCatalog(options: {
       .map((item) => ({ ...item, location: { ...item.location } }));
 
   const catalog: WorkspaceCatalog = {
-    previews: {} as WorkspaceCatalog['previews'],
+    previews: {
+      subscribe: vi.fn(() => () => undefined),
+    } as WorkspaceCatalog['previews'],
     getLocalIdentity: vi.fn(async () => ({ userId: fakeUserId })),
     getCurrentTeam: vi.fn(async () => ({
       id: fakeTeamId,
@@ -193,6 +195,7 @@ function renderRoute(
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog: async () => catalog,
           },
+          workspacePreview: localServices.workspacePreview,
         },
       }}
     />,
