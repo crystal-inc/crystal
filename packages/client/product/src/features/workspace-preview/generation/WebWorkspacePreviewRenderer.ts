@@ -184,8 +184,10 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
         background: cssToRgb24(plan.background),
       });
       if (!result.ok) {
+        const detail =
+          'detail' in result.error ? result.error.detail : undefined;
         throw new Error(
-          `Workspace preview region export failed: ${result.error.kind} (${result.error.detail}).`,
+          `Workspace preview region export failed: ${result.error.kind}${detail ? ` (${detail})` : ''}.`,
         );
       }
       debugWorkspacePreview('renderer.export', {

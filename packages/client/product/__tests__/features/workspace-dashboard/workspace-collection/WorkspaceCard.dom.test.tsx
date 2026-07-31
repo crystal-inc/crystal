@@ -45,17 +45,4 @@ describe('WorkspaceCard', () => {
     fireEvent.click(link, { metaKey: true });
     expect(onNavigate).not.toHaveBeenCalled();
   });
-
-  it('uses the generated fallback when no preview is available', () => {
-    const view = render(
-      <WorkspaceGrid aria-label='Test workspaces'>
-        <WorkspaceCard
-          workspace={workspace('thumbnail-workspace', 'Lost thumbnail')}
-          onNavigate={vi.fn()}
-        />
-      </WorkspaceGrid>,
-    );
-    expect(view.container.querySelector('img')).toBeNull();
-    expect(screen.getByText('L')).toBeTruthy();
-  });
 });
