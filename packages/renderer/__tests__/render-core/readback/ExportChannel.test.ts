@@ -157,11 +157,45 @@ describe('createRenderCoreExportChannel', () => {
   it('fails rather than slicing a region export with an unsafe FFI pointer or length', () => {
     const { mod } = mockModule(FAKE_PNG);
     mod._export_region = () => 1020;
-    mod._export_node_len = () => 16;
+    mod._export_region_len = () => 16;
     const result = createRenderCoreExportChannel(mod, () => 1).exportRegion({
       viewport: { x: 0, y: 0, scale: 1 }, width: 10, height: 10, dpr: 1, background: 0xffffff,
     });
     expect(errorOf(result).kind).toBe('failed');
+  });
+
+  it('reads a region length from the region FFI, never from the node export', () => {
+    const REGION_PTR = 256;
+    const REGION_BYTES = [1, 2, 3, 4, 5, 6];
+    const { mod } = mockModule(FAKE_PNG);
+    (mod as { HEAPU8: Uint8Array }).HEAPU8.set(REGION_BYTES, REGION_PTR);
+    mod._export_region = () => REGION_PTR;
+    mod._export_region_len = () => REGION_BYTES.length;
+    // A shared buffer would make the region export silently inherit whatever the
+    // last node export happened to leave behind.
+    mod._export_node_len = () => 1;
+
+    const result = createRenderCoreExportChannel(mod, () => 1).exportRegion({
+      viewport: { x: 0, y: 0, scale: 1 }, width: 10, height: 10, dpr: 1, background: 0xffffff,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.ok && [...result.bytes]).toEqual(REGION_BYTES);
+  });
+
+  it('reports region export as unavailable when either half of its ABI is missing', () => {
+    const options = {
+      viewport: { x: 0, y: 0, scale: 1 }, width: 10, height: 10, dpr: 1, background: 0xffffff,
+    };
+    const withoutBake = mockModule(FAKE_PNG).mod;
+    withoutBake._export_region_len = () => 4;
+    const withoutLength = mockModule(FAKE_PNG).mod;
+    withoutLength._export_region = () => 128;
+
+    for (const mod of [withoutBake, withoutLength]) {
+      const result = createRenderCoreExportChannel(mod, () => 1).exportRegion(options);
+      expect(errorOf(result).detail).toContain('region export is unavailable');
+    }
   });
 
   it('fails (never throws) when _export_node traps', () => {

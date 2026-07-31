@@ -101,7 +101,7 @@ fn clamp_span(v: f32) -> f32 {
 }
 
 /// Gesture overlays keyed by shape id. All maps empty == no active gesture.
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub struct Modifiers {
     translations: HashMap<u32, (f32, f32)>,
     boxes: HashMap<u32, BoxOverride>,
