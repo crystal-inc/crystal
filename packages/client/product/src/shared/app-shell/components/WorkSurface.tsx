@@ -43,7 +43,7 @@ export function AppShellWorkSurface({
     '--app-control-bg': '#f3f3f3',
     '--app-control-hover-bg': '#ededed',
     '--app-menu-fg': '#626262',
-    '--app-menu-selected-bg': '#e8e8e8',
+    '--app-menu-selected-bg': '#e3e3e3',
     '--color-foreground': 'var(--foreground)',
     '--color-foreground-secondary': 'var(--foreground-secondary)',
     '--color-foreground-muted': 'var(--foreground-muted)',

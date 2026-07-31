@@ -1,11 +1,13 @@
-import { useState, type MouseEvent, type ReactNode } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import type { WorkspaceSummary } from '@repo/workspace';
 import { routeToPath } from '@/navigation/routes';
-import { previewStyle } from '@/shared/utils/workspaceGradient';
 import {
   WorkspaceActionsMenu,
   type WorkspaceActionSurface,
 } from '../workspace-actions/WorkspaceActionsMenu';
+import { workspaceLocationLabel } from './workspace-card/labels';
+import { WorkspaceMetadata } from './workspace-card/WorkspaceMetadata';
+import { WorkspacePreview } from './workspace-card/WorkspacePreview';
 
 interface WorkspaceCardProps {
   workspace: WorkspaceSummary;
@@ -14,27 +16,12 @@ interface WorkspaceCardProps {
   children?: ReactNode;
 }
 
-function locationLabel(workspace: WorkspaceSummary): string {
-  return workspace.location.kind === 'draft' ? 'Draft' : 'Project workspace';
-}
-
-function dateLabel(workspace: WorkspaceSummary): string {
-  const timestamp = workspace.lastOpenedAt ?? workspace.updatedAt;
-  return new Date(timestamp).toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-}
-
 export function WorkspaceCard({
   workspace,
   onNavigate,
   actionSurface,
   children,
 }: WorkspaceCardProps) {
-  const [thumbnailFailed, setThumbnailFailed] = useState(false);
-  const initial = workspace.name.trim().charAt(0).toUpperCase() || 'U';
   const editorRoute = {
     screen: 'editor' as const,
     workspaceId: workspace.id,
@@ -58,45 +45,11 @@ export function WorkspaceCard({
     <a
       href={routeToPath(editorRoute)}
       onClick={handleClick}
-      aria-label={`Open ${workspace.name}, ${locationLabel(workspace)}`}
+      aria-label={`Open ${workspace.name}, ${workspaceLocationLabel(workspace)}`}
       className='block min-w-0 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
     >
-      <div className='relative aspect-[16/10] overflow-hidden rounded-2xl bg-app-control ring-1 ring-foreground/[0.06] transition-[transform,box-shadow,--tw-ring-color] duration-200 group-hover:-translate-y-1 group-hover:ring-foreground/10 group-hover:shadow-[0_12px_32px_rgba(0,0,0,0.12)] motion-reduce:transition-none motion-reduce:group-hover:translate-y-0'>
-        {workspace.thumbnail && !thumbnailFailed ? (
-          <img
-            src={workspace.thumbnail}
-            alt=''
-            loading='lazy'
-            decoding='async'
-            onError={() => setThumbnailFailed(true)}
-            className='absolute inset-0 size-full object-cover'
-          />
-        ) : (
-          <>
-            <div
-              aria-hidden='true'
-              className='absolute inset-0'
-              style={previewStyle(workspace.id)}
-            />
-            <span className='absolute inset-0 flex select-none items-center justify-center font-display text-display-lg font-medium leading-none text-white/55'>
-              {initial}
-            </span>
-          </>
-        )}
-        <div
-          aria-hidden='true'
-          className='pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 to-transparent'
-        />
-      </div>
-
-      <div className='mt-2.5 min-w-0 px-0.5'>
-        <p className='truncate font-display text-title font-medium text-foreground'>
-          {workspace.name}
-        </p>
-        <p className='truncate text-label text-foreground-subtle'>
-          {`${locationLabel(workspace)} · ${dateLabel(workspace)}`}
-        </p>
-      </div>
+      <WorkspacePreview workspace={workspace} />
+      <WorkspaceMetadata workspace={workspace} />
     </a>
   );
 

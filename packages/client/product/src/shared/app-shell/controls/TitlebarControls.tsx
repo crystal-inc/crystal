@@ -1,8 +1,9 @@
-import type { ComponentPropsWithoutRef, ReactNode } from 'react';
+import type { ComponentPropsWithoutRef } from 'react';
 import { ArrowLeft, ArrowRight, PanelLeft } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useAppShellContext } from '../context/AppShellContext';
 import { APP_SHELL_BAR_HEIGHT, TRAFFIC_LIGHT_RESERVE } from '../metrics';
+import { TitlebarButton } from './TitlebarButton';
 
 type TitlebarControlsProps = Omit<ComponentPropsWithoutRef<'div'>, 'children'>;
 
@@ -44,26 +45,5 @@ export function TitlebarControls({
         <ArrowRight aria-hidden='true' size={16} strokeWidth={1.5} />
       </TitlebarButton>
     </div>
-  );
-}
-
-function TitlebarButton({
-  label,
-  onClick,
-  children,
-}: {
-  label: string;
-  onClick(): void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type='button'
-      aria-label={label}
-      onClick={onClick}
-      className='flex size-7 items-center justify-center rounded-[9px] text-foreground-muted transition-[color,background-color] hover:bg-app-control-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
-    >
-      {children}
-    </button>
   );
 }

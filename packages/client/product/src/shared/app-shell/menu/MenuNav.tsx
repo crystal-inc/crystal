@@ -1,11 +1,22 @@
 import type { ComponentProps } from 'react';
-import { cn } from '@repo/ui-kit/utils/cn';
+import {
+  menuCollectionClassName,
+  type MenuCollectionInset,
+} from './menuCollectionStyles';
 
-export function MenuNav({ className, ...props }: ComponentProps<'nav'>) {
+interface MenuNavProps extends ComponentProps<'nav'> {
+  inset?: MenuCollectionInset;
+}
+
+export function MenuNav({
+  inset = 'standard',
+  className,
+  ...props
+}: MenuNavProps) {
   return (
     <nav
       {...props}
-      className={cn('flex flex-col gap-0.5', className)}
+      className={menuCollectionClassName(inset, className)}
     />
   );
 }

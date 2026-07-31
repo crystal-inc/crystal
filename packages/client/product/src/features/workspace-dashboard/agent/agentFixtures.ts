@@ -1,4 +1,14 @@
-import { Folder, Braces, Search, type IconComponent } from '@repo/ui-kit/icons';
+import {
+  Bookshelf,
+  Folder,
+  Search,
+  type IconComponent,
+} from '@repo/ui-kit/icons';
+
+export const AGENT_DEFAULT_PROJECT = {
+  value: 'website-redesign',
+  label: 'Website Redesign',
+} as const;
 
 export const AGENT_SOURCES = [
   { value: 'all-sources', label: 'All sources' },
@@ -6,7 +16,7 @@ export const AGENT_SOURCES = [
   { value: 'web', label: 'Web' },
 ] as const;
 
-export const AGENT_MODEL_LABEL = 'Agent Pro';
+export const AGENT_MODEL_LABEL = 'Opus 5.0';
 
 export interface AgentSuggestion {
   title: string;
@@ -26,7 +36,7 @@ export const AGENT_SUGGESTIONS: readonly AgentSuggestion[] = [
     title: 'Organize sources',
     description: 'Collect references and connect them with project context.',
     prompt: 'Help me organize the sources for this workspace.',
-    icon: Braces,
+    icon: Bookshelf,
   },
   {
     title: 'Research a topic',

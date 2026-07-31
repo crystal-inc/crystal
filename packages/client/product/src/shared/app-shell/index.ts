@@ -19,9 +19,12 @@ import {
   MenuDisabled,
   MenuLink,
   MenuNestedButton,
-} from './menu/MenuItem';
+} from './menu/item';
 import { MenuNav } from './menu/MenuNav';
+import { MenuList } from './menu/MenuList';
 import { MenuSectionLabel } from './menu/MenuSectionLabel';
+import { MenuSectionHeader } from './menu/MenuSectionHeader';
+import { MenuDisclosure } from './menu/disclosure';
 
 const LeftPanel = Object.assign(AppShellLeftPanel, {
   Titlebar: LeftPanelTitlebar,
@@ -30,11 +33,14 @@ const LeftPanel = Object.assign(AppShellLeftPanel, {
 
 const Menu = {
   Nav: MenuNav,
+  List: MenuList,
   Link: MenuLink,
   Button: MenuButton,
   NestedButton: MenuNestedButton,
   Disabled: MenuDisabled,
+  SectionHeader: MenuSectionHeader,
   SectionLabel: MenuSectionLabel,
+  Disclosure: MenuDisclosure,
 } as const;
 
 export const AppShell = {

@@ -1,7 +1,13 @@
 import type { TeamId } from '@repo/workspace';
 import { useProjects } from '@/features/workspace-catalog';
 
-export function AgentProjectOptions({ teamId }: { teamId: TeamId }) {
+export function AgentProjectOptions({
+  teamId,
+  excludeProjectId,
+}: {
+  teamId: TeamId;
+  excludeProjectId?: string;
+}) {
   const projects = useProjects(teamId);
 
   if (projects.isPending) {
@@ -13,7 +19,10 @@ export function AgentProjectOptions({ teamId }: { teamId: TeamId }) {
   }
 
   return projects.data
-    .filter((project) => project.trashedAt === null)
+    .filter(
+      (project) =>
+        project.trashedAt === null && project.id !== excludeProjectId,
+    )
     .map((project) => (
       <option key={project.id} value={project.id}>
         {project.name}

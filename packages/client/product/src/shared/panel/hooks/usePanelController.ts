@@ -14,6 +14,7 @@ export interface PanelPersistence {
 export interface PanelControllerOptions {
   side: 'left' | 'right';
   defaultWidth: number;
+  defaultCollapsed?: boolean;
   minWidth?: number;
   maxWidth?: number;
   offset?: number;
@@ -69,6 +70,7 @@ function initialWidth(
 export function usePanelController({
   side,
   defaultWidth,
+  defaultCollapsed = false,
   minWidth = DEFAULT_MIN_WIDTH,
   maxWidth = DEFAULT_MAX_WIDTH,
   offset = DEFAULT_OFFSET,
@@ -80,7 +82,9 @@ export function usePanelController({
   const collapsedKey = persistence?.collapsedKey;
   const [state, dispatch] = useReducer(panelReducer, undefined, () => ({
     collapsed:
-      storage && collapsedKey ? storage.get(collapsedKey, false) : false,
+      storage && collapsedKey
+        ? storage.get(collapsedKey, defaultCollapsed)
+        : defaultCollapsed,
     width: initialWidth(storage, widthKey, defaultWidth, minWidth, maxWidth),
   }));
   const collapsedRef = useRef(state.collapsed);

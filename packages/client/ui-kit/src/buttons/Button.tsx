@@ -1,7 +1,7 @@
 import { type ButtonHTMLAttributes, type ReactNode, type JSX } from 'react';
 import { cn } from '../utils/cn';
 
-type ButtonVariant = 'default' | 'primary' | 'ghost';
+type ButtonVariant = 'default' | 'primary' | 'ghost' | 'menuGhost';
 
 interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
   /** Visual treatment. `primary` = filled accent, `ghost` = text-only with a
@@ -15,6 +15,8 @@ interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'chi
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary: 'bg-primary text-primary-foreground hover:bg-primary-hover',
   ghost: 'text-foreground-muted hover:bg-surface-hover hover:text-foreground',
+  menuGhost:
+    'text-app-menu hover:bg-surface-hover hover:text-foreground',
   default: 'bg-[var(--panel-input-bg)] text-foreground hover:bg-surface-hover',
 };
 

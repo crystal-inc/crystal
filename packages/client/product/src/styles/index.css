@@ -84,7 +84,7 @@
   --text-caption: 10px;
   --text-label: 11px;
   --text-section-label: 12px;
-  --text-menu-item: 13px;
+  --text-menu-item: 14px;
   --text-title: 14px;
   --text-display: 24px;
   --text-display-lg: 64px;
@@ -144,9 +144,11 @@
 
 @keyframes agent-context-bar-enter {
   from {
-    transform: translateY(100%);
+    opacity: 0;
+    transform: translateY(4px);
   }
   to {
+    opacity: 1;
     transform: translateY(0);
   }
 }
@@ -258,7 +260,7 @@
   --app-control-bg: #f3f3f3;
   --app-control-hover-bg: #ededed;
   --app-menu-fg: #626262;
-  --app-menu-selected-bg: #e8e8e8;
+  --app-menu-selected-bg: #e3e3e3;
   --app-row-hover-bg: #f0f0f0;
   --app-inverted-bg: #1f1f1f;
   --app-inverted-foreground: #ffffff;
@@ -441,7 +443,7 @@
   --app-control-bg: rgba(255, 255, 255, 0.06);
   --app-control-hover-bg: rgba(255, 255, 255, 0.1);
   --app-menu-fg: rgba(234, 237, 243, 0.68);
-  --app-menu-selected-bg: rgba(255, 255, 255, 0.14);
+  --app-menu-selected-bg: rgba(255, 255, 255, 0.18);
   --app-row-hover-bg: rgba(255, 255, 255, 0.08);
   --app-inverted-bg: #2b2b31;
   --app-inverted-foreground: #ffffff;
