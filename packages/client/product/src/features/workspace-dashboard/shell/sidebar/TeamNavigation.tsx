@@ -102,10 +102,15 @@ export function TeamNavigation() {
                 <PlaceholderNavigationButton key={item.label} item={item} />
               ))}
             </AppShell.Menu.Nav>
-            <AiHistoryPanel teamId={team.id} />
           </AppShell.Menu.Indent>
         </AppShell.Menu.Disclosure.Content>
       </AppShell.Menu.Disclosure.Root>
+
+      {/* Team-scoped, but a sibling of the disclosure: collapsing the team
+          section hides its navigation links, never the chat history. */}
+      <AppShell.Menu.Indent>
+        <AiHistoryPanel teamId={team.id} />
+      </AppShell.Menu.Indent>
     </AppShell.Menu.Section>
   );
 }

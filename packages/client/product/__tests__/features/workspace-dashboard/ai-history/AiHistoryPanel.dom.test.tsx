@@ -53,7 +53,10 @@ describe('AiHistoryPanel', () => {
       const sidebar = await screen.findByRole('complementary', {
         name: 'Workspace navigation',
       });
-      const history = within(sidebar).getByRole('navigation', {
+      // The sidebar landmark mounts immediately; its team-scoped history only
+      // after `useCurrentTeam` settles. Await inside the landmark so this pins
+      // "history renders in the sidebar", not "it happened to be there yet".
+      const history = await within(sidebar).findByRole('navigation', {
         name: 'AI history navigation',
       });
 
@@ -137,9 +140,14 @@ describe('AiHistoryPanel', () => {
       name: 'Trace Core',
     });
 
-    expect(
-      within(history).queryByRole('button', { name: 'Projects' }),
-    ).toBeNull();
+    // Every section in this menu is a disclosure (team, Projects, Chats, each
+    // project), so the group header is a heading wrapping its own toggle — the
+    // WAI-ARIA accordion shape. Collapsing "Projects" must not be confused with
+    // collapsing one project, so both toggles are asserted independently.
+    const groupToggle = within(history).getByRole('button', {
+      name: 'Projects',
+    });
+    expect(groupToggle).not.toBe(projectToggle);
     expect(projectToggle.getAttribute('aria-expanded')).toBe('true');
     expect(
       within(history).getByRole('list', { name: 'Trace Core chats' }),
