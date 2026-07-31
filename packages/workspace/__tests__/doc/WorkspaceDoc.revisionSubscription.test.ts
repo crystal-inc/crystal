@@ -41,7 +41,7 @@ describe('WorkspaceDoc revision subscriptions', () => {
     const snapshots = [] as ReturnType<typeof doc.captureSnapshot>[];
     const unsubscribe = doc.subscribeRevision((snapshot) => snapshots.push(snapshot));
 
-    doc.ydoc.transact(() => {
+    WorkspaceTesting.runYTransaction(doc, () => {
       doc.addPage('Second');
       doc.addImage('image-1', new Uint8Array([1, 2, 3]));
       doc.addFont('font-1', new Uint8Array([4, 5, 6]));
@@ -50,5 +50,24 @@ describe('WorkspaceDoc revision subscriptions', () => {
     expect(snapshots).toHaveLength(1);
     unsubscribe();
     await doc.destroy();
+  });
+
+  it('emits one changed revision for a remote update applied through the test seam', async () => {
+    const target = await WorkspaceTesting.open({ workspaceId: 'revision-remote-target' });
+    const source = await WorkspaceTesting.open({ workspaceId: 'revision-remote-source' });
+    source.addImage('remote-image', new Uint8Array([1, 2, 3]));
+
+    const snapshots = [] as ReturnType<typeof target.captureSnapshot>[];
+    const unsubscribe = target.subscribeRevision((snapshot) => snapshots.push(snapshot));
+    const previousRevision = target.captureSnapshot().revision;
+
+    WorkspaceTesting.applyYUpdate(target, source.captureSnapshot().update);
+
+    expect(snapshots).toHaveLength(1);
+    expect(snapshots[0]?.revision).not.toBe(previousRevision);
+
+    unsubscribe();
+    await source.destroy();
+    await target.destroy();
   });
 });
