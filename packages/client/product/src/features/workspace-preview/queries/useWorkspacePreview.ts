@@ -10,7 +10,15 @@ import {
 } from '../context/WorkspacePreviewContext';
 import { workspacePreviewQueryKeys } from './queryKeys';
 
-export function useWorkspacePreview(workspaceId: WorkspaceId) {
+interface UseWorkspacePreviewOptions {
+  enabled?: boolean;
+  onPreview?: (preview: WorkspacePreviewView) => void;
+}
+
+export function useWorkspacePreview(
+  workspaceId: WorkspaceId,
+  { enabled = true, onPreview }: UseWorkspacePreviewOptions = {},
+) {
   const { repository, urlRegistry, queryOptions } = useWorkspacePreviewRuntime();
   return useQuery({
     queryKey: workspacePreviewQueryKeys.detail(workspaceId),
@@ -18,16 +26,26 @@ export function useWorkspacePreview(workspaceId: WorkspaceId) {
       const manifest = await repository.getManifest(workspaceId, Date.now());
       if (!manifest) {
         urlRegistry.release(workspaceId);
-        return {
+        const preview = {
           src: null,
           hasPreview: false,
           needsRepair: true,
           status: 'missing',
-        };
+        } satisfies WorkspacePreviewView;
+        onPreview?.(preview);
+        return preview;
       }
-      return readPreviewView(manifest, workspaceId, repository.readAsset, urlRegistry);
+      const preview = await readPreviewView(
+        manifest,
+        workspaceId,
+        repository.readAsset,
+        urlRegistry,
+      );
+      onPreview?.(preview);
+      return preview;
     },
     ...queryOptions,
+    enabled,
   });
 }
 
