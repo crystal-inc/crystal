@@ -99,4 +99,24 @@ describe('WebWorkspacePreviewRenderer', () => {
     await expect(renderer.render({ snapshot, width: WORKSPACE_PREVIEW_WIDTH, height: WORKSPACE_PREVIEW_HEIGHT, fillRatio: 0.88, background: '#fafafa' })).rejects.toThrow();
     if (fixture.host.isContextLost()) expect(fixture.host.rasterExport._export_region).not.toHaveBeenCalled();
   });
+
+  it('preserves the canonical export-channel detail when the region ABI is unavailable', async () => {
+    const fixture = createFixture();
+    delete (
+      fixture.host.rasterExport as typeof fixture.host.rasterExport & {
+        _export_region?: typeof fixture.host.rasterExport._export_region;
+      }
+    )._export_region;
+    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+
+    await expect(
+      renderer.render({
+        snapshot,
+        width: WORKSPACE_PREVIEW_WIDTH,
+        height: WORKSPACE_PREVIEW_HEIGHT,
+        fillRatio: 0.88,
+        background: '#fafafa',
+      }),
+    ).rejects.toThrow('render-core region export is unavailable');
+  });
 });

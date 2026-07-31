@@ -8,3 +8,4 @@ export { WorkspacePreviewProvider } from './context/WorkspacePreviewProvider';
 export { workspacePreviewQueryKeys } from './queries/queryKeys';
 export { useWorkspacePreview } from './queries/useWorkspacePreview';
 export { useWorkspacePreviewRepair } from './queries/useWorkspacePreviewRepair';
+export { debugWorkspacePreview } from './debug';
