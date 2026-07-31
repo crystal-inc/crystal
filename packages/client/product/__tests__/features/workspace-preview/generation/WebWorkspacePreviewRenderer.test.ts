@@ -41,7 +41,7 @@ function createFixture(overrides: Partial<WebWorkspacePreviewRendererDependencie
     createEphemeralFromSnapshot: vi.fn(() => Promise.resolve(clone as never)),
     createLocalScene: vi.fn(() => ({} as never)),
     createSerializer: vi.fn(() => serializer as never),
-    collectResources: vi.fn(() => ({
+    collectResources: vi.fn(async () => ({
       images: [{ src: 'image-1', bytes: new Uint8Array([1]) }],
       fonts: [{ family: 'Inter', weight: 400, italic: false, bytes: new Uint8Array([2]) }],
     })),

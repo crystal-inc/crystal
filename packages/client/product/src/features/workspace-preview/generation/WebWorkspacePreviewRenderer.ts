@@ -46,7 +46,7 @@ export interface WebWorkspacePreviewRendererDependencies {
   createEphemeralFromSnapshot(snapshot: WorkspaceDocumentSnapshot): Promise<PreviewClone>;
   createLocalScene(graph: WorkspacePage['sceneGraph']): LocalScene;
   createSerializer(graph: WorkspacePage['sceneGraph'], localScene: LocalScene): PreviewSerializer;
-  collectResources(document: WorkspaceDoc, page: WorkspacePage): PreviewResources;
+  collectResources(document: WorkspaceDoc, page: WorkspacePage): Promise<PreviewResources>;
   createPlan(input: {
     graph: WorkspacePage['sceneGraph'];
     width: number;
@@ -137,7 +137,7 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
       if (!page) throw new Error('Workspace preview clone has no first page.');
       const localScene = this.dependencies.createLocalScene(page.sceneGraph);
       serializer = this.dependencies.createSerializer(page.sceneGraph, localScene);
-      const resources = this.dependencies.collectResources(clone as WorkspaceDoc, page);
+      const resources = await this.dependencies.collectResources(clone as WorkspaceDoc, page);
       const host = await this.ensureHost();
       this.assertLiveContext(host);
 
