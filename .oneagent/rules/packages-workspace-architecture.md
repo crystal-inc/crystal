@@ -246,7 +246,33 @@ The `WorkspaceDoc.open()` factory constructs `Persistence` and awaits `whenSynce
 
 `WorkspaceDoc.createEphemeral(opts)` creates an isolated document with no persistence and no pool membership. Calls using the same `workspaceId` still produce independent instances, and `destroy()` tears each one down immediately. Candidate dry runs and native-snapshot hydration use this path so they never contend with the user's persisted document or attach IndexedDB.
 
-`doc.addImage(hash, bytes)` / `getImage(hash)` and `doc.addFont(id, bytes)` / `getFont(id)` are document resource registries. Both copy on write and read so callers cannot mutate CRDT-owned byte arrays through shared references. The registries stay outside UndoManager scope: immutable, content-addressed resources may outlive the node that currently references them.
+`doc.addImage(hash, bytes)` / `getImage(hash)` and `doc.addFont({ id, family, weight, italic, bytes })` / `getFont(id)` / `getFonts()` are document resource registries. Font resources retain their exact text tuple, letting isolated renderers match cloned document bytes to serialized text runs without guessing from an opaque resource id. Both registries copy on write and read so callers cannot mutate CRDT-owned byte arrays through shared references. The registries stay outside UndoManager scope: immutable, content-addressed resources may outlive the node that currently references them.
+
+## Revisions and snapshots
+
+Two APIs answer two different questions, and mixing them up is expensive.
+
+| API | Cost | Use it for |
+| --- | --- | --- |
+| `doc.getRevision()` | flat in document size (~0.1–0.5ms) | "has the document moved, and is it the state a stored artifact was built from?" |
+| `doc.captureSnapshot()` | O(document size) | "give me bytes I can rebuild this document from" |
+
+`getRevision()` hashes an encoded Yjs snapshot — the state vector **plus** the delete set. That pair is a complete identity of document state (every item any client created, and which of them are deleted), it is stable across processes and tabs, and its encoding stays small no matter how much content the document holds. A plain state vector is not enough: a deletion would not move it.
+
+It deliberately does not reuse `computeImageHash` from `@repo/shared`. That digest is pinned byte-for-byte to the render agent's copy so identical image bytes collide to one registry key; a document identity must not inherit that compatibility contract.
+
+`captureSnapshot()` returns `{ workspaceId, update, revision }` — a full, self-contained serialization, so it belongs on deliberate capture paths (rendering a preview, handing a document to an isolated worker) and nowhere near a per-edit path. `WorkspaceDoc.createEphemeralFromSnapshot(snapshot)` rebuilds an unpersisted, fully initialized document from one.
+
+```ts
+// Cheap: fires once per committed Yjs transaction (every keystroke,
+// every layout frame, undo/redo, and applied remote updates).
+const stop = doc.subscribeRevision((revision) => scheduler.documentChanged(revision));
+
+// Expensive: only when something actually needs the bytes.
+const snapshot = doc.captureSnapshot();
+```
+
+`subscribeRevision` hands the listener a revision, never a snapshot — a subscription that materialized the document would make every keystroke cost the whole document. Yjs flattens nested transactions before emitting `afterTransaction`, so one outer transaction yields exactly one notification.
 
 ## Editing sessions
 
