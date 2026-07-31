@@ -41,12 +41,14 @@ export interface DefaultWorkspacePreviewGeneratorOptions {
 
 /** Coordinates durable preview CAS work, without owning browser event policy. */
 export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerator {
+  private readonly options: DefaultWorkspacePreviewGeneratorOptions;
   private readonly now: () => number;
   private readonly background: string;
   private readonly observations = new Map<string, StaleObservation>();
   private readonly repairs = new RepairQueue(WORKSPACE_PREVIEW_REPAIR_CONCURRENCY);
 
-  constructor(private readonly options: DefaultWorkspacePreviewGeneratorOptions) {
+  constructor(options: DefaultWorkspacePreviewGeneratorOptions) {
+    this.options = options;
     this.now = options.now ?? Date.now;
     this.background = options.background ?? DEFAULT_WORK_SURFACE_COLOR;
   }
@@ -220,10 +222,13 @@ function sameCheckpoint(a: WorkspacePreviewCheckpoint, b: WorkspacePreviewCheckp
 }
 
 class RepairQueue {
+  private readonly concurrency: number;
   private active = 0;
   private readonly queued: (() => Promise<void>)[] = [];
 
-  constructor(private readonly concurrency: number) {}
+  constructor(concurrency: number) {
+    this.concurrency = concurrency;
+  }
 
   run<T>(job: () => Promise<T>): Promise<T> {
     return new Promise<T>((resolve, reject) => {

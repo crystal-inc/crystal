@@ -1,4 +1,6 @@
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+// @vitest-environment jsdom
+
+import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkspacePreviewCheckpointScheduler } from '@/features/workspace-preview/lifecycle/WorkspacePreviewCheckpointScheduler';
 
@@ -106,6 +108,9 @@ vi.mock('@/features/editor/core/fonts/bootstrapWebFonts', () => ({
   loadDocumentFonts: vi.fn(async () => ({ scanned: [], failed: [] })),
   createDocObserverHandle: vi.fn(() => ({ rewireForScene: vi.fn(), dispose: vi.fn() })),
 }));
+vi.mock('@/dev/DevAi', () => ({
+  startDevAi: vi.fn(async () => undefined),
+}));
 
 import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBootstrapWorkspace';
 
@@ -134,7 +139,7 @@ describe('useBootstrapWorkspace preview lifecycle', () => {
     const hook = renderHook(() => useBootstrapWorkspace('workspace-1'));
 
     openResult.resolve(new FakeDoc());
-    await waitFor(() => expect(hook.result.current.state).toBe('ready'));
+    await vi.waitFor(() => expect(hook.result.current.state).toBe('ready'));
     expect(revisionListener).toBeTypeOf('function');
 
     const snapshot = {
@@ -147,7 +152,7 @@ describe('useBootstrapWorkspace preview lifecycle', () => {
       revisionListener?.(snapshot);
       vi.advanceTimersByTime(20_000);
     });
-    await waitFor(() =>
+    await vi.waitFor(() =>
       expect(previewGenerator.generateSnapshot).toHaveBeenCalledWith({
         snapshot,
         firstPageId: 'workspace-1/first',

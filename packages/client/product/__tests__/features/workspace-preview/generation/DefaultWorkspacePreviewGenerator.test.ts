@@ -145,7 +145,7 @@ describe('DefaultWorkspacePreviewGenerator', () => {
 
     const one = f.generator.repair('workspace-1' as never);
     const two = f.generator.repair('workspace-1' as never);
-    await Promise.resolve();
+    await vi.waitFor(() => expect(releaseFirst).toBeTypeOf('function'));
     expect(f.source.open).toHaveBeenCalledTimes(1);
     releaseFirst?.();
     await Promise.all([one, two]);

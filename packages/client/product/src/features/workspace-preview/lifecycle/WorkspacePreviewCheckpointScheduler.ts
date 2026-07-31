@@ -31,6 +31,7 @@ interface WorkspaceScheduleState {
 
 /** Imperative, single-workspace checkpoint policy with no React state. */
 export class WorkspacePreviewCheckpointScheduler {
+  private readonly options: WorkspacePreviewCheckpointSchedulerOptions;
   private readonly now: () => number;
   private readonly timers: WorkspacePreviewTimers;
   private readonly state: WorkspaceScheduleState = {
@@ -46,7 +47,8 @@ export class WorkspacePreviewCheckpointScheduler {
   private captureAllowed = true;
   private disposed = false;
 
-  constructor(private readonly options: WorkspacePreviewCheckpointSchedulerOptions) {
+  constructor(options: WorkspacePreviewCheckpointSchedulerOptions) {
+    this.options = options;
     this.now = options.now ?? Date.now;
     this.timers = options.timers ?? {
       setTimeout: (callback, delayMs) => globalThis.setTimeout(callback, delayMs),

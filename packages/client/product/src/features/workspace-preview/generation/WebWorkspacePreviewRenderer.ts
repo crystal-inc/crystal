@@ -63,13 +63,18 @@ export interface WebWorkspacePreviewRendererDependencies {
  * mount a canvas or allocate another WASM renderer.
  */
 export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
+  private readonly dependencies: WebWorkspacePreviewRendererDependencies;
   private readonly jobs: PreviewJob[] = [];
   private draining: Promise<void> | null = null;
   private canvas: HTMLCanvasElement | null = null;
   private host: PreviewHost | null = null;
   private destroyed = false;
 
-  constructor(private readonly dependencies: WebWorkspacePreviewRendererDependencies = browserDependencies) {}
+  constructor(
+    dependencies: WebWorkspacePreviewRendererDependencies = browserDependencies,
+  ) {
+    this.dependencies = dependencies;
+  }
 
   render(input: Parameters<WorkspacePreviewRenderer['render']>[0]): Promise<Awaited<ReturnType<WorkspacePreviewRenderer['render']>>> {
     if (this.destroyed) return Promise.reject(new Error('Workspace preview renderer is destroyed.'));
