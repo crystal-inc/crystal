@@ -10,11 +10,13 @@ import {
   TEAM_NAVIGATION_ITEMS,
   TEAM_PLACEHOLDER_ITEMS,
 } from './navigationItems';
+import { AiHistoryPanel } from '../../ai-history/AiHistoryPanel';
 
 export function TeamNavigation() {
   const { route, navigate } = useNavigation();
   const currentTeam = useCurrentTeam();
-  const teamName = currentTeam.data?.name;
+  const team = currentTeam.data;
+  const teamName = team?.name;
 
   const navigateTo =
     (nextRoute: Route) => (event: MouseEvent<HTMLAnchorElement>) => {
@@ -33,68 +35,77 @@ export function TeamNavigation() {
 
   if (currentTeam.isPending) {
     return (
-      <div className='mt-4 pb-2 pl-4 pr-3 pt-1'>
-        <p
-          role='status'
-          className='text-section-label font-medium text-foreground-muted'
-        >
-          Loading team…
-        </p>
-      </div>
+      <AppShell.Menu.Section>
+        <div className='px-2 py-2'>
+          <p
+            role='status'
+            className='text-section-label font-medium text-foreground-muted'
+          >
+            Loading team…
+          </p>
+        </div>
+      </AppShell.Menu.Section>
     );
   }
 
-  if (currentTeam.isError || !teamName) {
+  if (currentTeam.isError || !team || !teamName) {
     return (
-      <div className='mt-4 pb-2 pl-4 pr-3 pt-1'>
-        <div
-          role='alert'
-          className='flex items-center gap-2 text-section-label text-foreground-muted'
-        >
-          <span>Couldn’t load team.</span>
-          <button
-            type='button'
-            onClick={() => void currentTeam.refetch()}
-            className='font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+      <AppShell.Menu.Section>
+        <div className='px-2 py-2'>
+          <div
+            role='alert'
+            className='flex items-center gap-2 text-section-label text-foreground-muted'
           >
-            Try again
-          </button>
+            <span>Couldn’t load team.</span>
+            <button
+              type='button'
+              onClick={() => void currentTeam.refetch()}
+              className='font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+            >
+              Try again
+            </button>
+          </div>
         </div>
-      </div>
+      </AppShell.Menu.Section>
     );
   }
 
   return (
-    <AppShell.Menu.Disclosure.Root defaultExpanded>
-      <AppShell.Menu.SectionHeader role='heading' aria-level={2}>
-        <AppShell.Menu.Disclosure.Trigger>
-          <span className='truncate text-section-label font-normal text-foreground'>
-            {`${teamName}'s Team`}
-          </span>
-          <AppShell.Menu.Disclosure.Indicator />
-          <Plus
-            aria-hidden='true'
-            size={14}
-            className='pointer-events-none ml-auto shrink-0 text-foreground-subtle opacity-0 transition-opacity group-hover:opacity-100'
-          />
-        </AppShell.Menu.Disclosure.Trigger>
-      </AppShell.Menu.SectionHeader>
-
-      <AppShell.Menu.Disclosure.Content>
-        <AppShell.Menu.Nav aria-label='Team navigation' className='ml-2'>
-          {TEAM_NAVIGATION_ITEMS.map((item) => (
-            <NavigationLink
-              key={item.label}
-              item={item}
-              active={item.activeScreens.has(route.screen)}
-              onClick={navigateTo(item.route)}
+    <AppShell.Menu.Section>
+      <AppShell.Menu.Disclosure.Root defaultExpanded>
+        <AppShell.Menu.SectionHeader role='heading' aria-level={2}>
+          <AppShell.Menu.Disclosure.Trigger>
+            <span className='truncate text-section-label font-normal text-foreground'>
+              {`${teamName}'s Team`}
+            </span>
+            <AppShell.Menu.Disclosure.Indicator />
+            <Plus
+              aria-hidden='true'
+              size={14}
+              className='pointer-events-none ml-auto shrink-0 text-foreground-subtle opacity-0 transition-opacity group-hover:opacity-100'
             />
-          ))}
-          {TEAM_PLACEHOLDER_ITEMS.map((item) => (
-            <PlaceholderNavigationButton key={item.label} item={item} />
-          ))}
-        </AppShell.Menu.Nav>
-      </AppShell.Menu.Disclosure.Content>
-    </AppShell.Menu.Disclosure.Root>
+          </AppShell.Menu.Disclosure.Trigger>
+        </AppShell.Menu.SectionHeader>
+
+        <AppShell.Menu.Disclosure.Content>
+          <AppShell.Menu.Indent>
+            <AppShell.Menu.Nav aria-label='Team navigation'>
+              {TEAM_NAVIGATION_ITEMS.map((item) => (
+                <NavigationLink
+                  key={item.label}
+                  item={item}
+                  active={item.activeScreens.has(route.screen)}
+                  onClick={navigateTo(item.route)}
+                />
+              ))}
+              {TEAM_PLACEHOLDER_ITEMS.map((item) => (
+                <PlaceholderNavigationButton key={item.label} item={item} />
+              ))}
+            </AppShell.Menu.Nav>
+            <AiHistoryPanel teamId={team.id} />
+          </AppShell.Menu.Indent>
+        </AppShell.Menu.Disclosure.Content>
+      </AppShell.Menu.Disclosure.Root>
+    </AppShell.Menu.Section>
   );
 }
