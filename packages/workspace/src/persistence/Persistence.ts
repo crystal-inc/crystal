@@ -128,6 +128,43 @@ export class Persistence {
     });
   }
 
+  /**
+   * Applies a synchronous read-modify-write operation under IndexedDB's
+   * per-store transaction serialization. Callers use this for small authority
+   * records that must be compared and replaced across independent tabs.
+   */
+  async updateCustomValue<T, Result>(
+    key: string,
+    update: (current: T | undefined) => {
+      value: T | undefined;
+      result: Result;
+    },
+  ): Promise<Result> {
+    const db = await this.provider._db;
+    return new Promise<Result>((resolve, reject) => {
+      const transaction = db.transaction('custom', 'readwrite');
+      const store = transaction.objectStore('custom');
+      const request = store.get(key);
+      let result: Result;
+
+      request.onsuccess = () => {
+        try {
+          const next = update(request.result as T | undefined);
+          result = next.result;
+          if (next.value === undefined) store.delete(key);
+          else store.put(next.value, key);
+        } catch (error) {
+          transaction.abort();
+          reject(error);
+        }
+      };
+      request.onerror = () => reject(request.error);
+      transaction.oncomplete = () => resolve(result);
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+    });
+  }
+
   async destroy(): Promise<void> {
     if (this.destroyed) return;
     this.destroyed = true;

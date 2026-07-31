@@ -32,6 +32,108 @@ defineWorkspacePreviewRepositoryContract((scope) => {
 });
 
 describe('LocalWorkspacePreviewRepository', () => {
+  it('serializes isolated repository leases and retains the winning colliding-id asset', async () => {
+    const dbName = 'designer-workspace-preview:test:cross-tab-authority';
+    const first = await createLocalWorkspaceCatalog({
+      dbName,
+      generateId: vi.fn(() => 'collision'),
+      generatePreviewLeaseNamespace: () => 'first-repository',
+    });
+    vi.resetModules();
+    const isolatedModule =
+      await import('../../src/catalog/LocalWorkspaceCatalog');
+    const second = await isolatedModule.createLocalWorkspaceCatalog({
+      dbName,
+      generateId: vi.fn(() => 'collision'),
+      generatePreviewLeaseNamespace: () => 'second-repository',
+    });
+
+    try {
+      const identity = await first.getLocalIdentity();
+      const team = await first.getCurrentTeam();
+      const id = workspaceId('cross-tab-authority-workspace');
+      const workspaceSynced = new Promise<void>((resolve) => {
+        const unsubscribe = second.subscribe(() => {
+          unsubscribe();
+          resolve();
+        });
+      });
+      await first.createWorkspace({
+        id,
+        name: 'Cross-tab authority',
+        location: { kind: 'draft', teamId: team.id, ownerId: identity.userId },
+        actorId: identity.userId,
+        at: 0,
+      });
+      await workspaceSynced;
+      await first.previews.markStale({
+        workspaceId: id,
+        sourceRevision: 'revision',
+        firstPageId: null,
+        rendererVersion: '1',
+        preset: 'workspace-card-v1',
+        width: 960,
+        height: 600,
+        at: 0,
+      });
+
+      const [firstLease, secondLease] = await Promise.all([
+        first.previews.beginGeneration({
+          workspaceId: id,
+          sourceRevision: 'revision',
+          firstPageId: null,
+          at: 1,
+          leaseMs: 1,
+        }),
+        second.previews.beginGeneration({
+          workspaceId: id,
+          sourceRevision: 'revision',
+          firstPageId: null,
+          at: 1,
+          leaseMs: 1,
+        }),
+      ]);
+      expect([firstLease, secondLease].filter(Boolean)).toHaveLength(1);
+
+      const initial = firstLease
+        ? { repository: first.previews, lease: firstLease }
+        : { repository: second.previews, lease: secondLease! };
+      const replacementRepository = firstLease
+        ? second.previews
+        : first.previews;
+      const replacementLease = await replacementRepository.beginGeneration({
+        workspaceId: id,
+        sourceRevision: 'revision',
+        firstPageId: null,
+        at: 2,
+        leaseMs: 10,
+      });
+      if (!replacementLease) throw new Error('Expected expired lease replacement');
+      expect(replacementLease.id).not.toBe(initial.lease.id);
+
+      const fresh = await replacementRepository.commitGeneration({
+        lease: replacementLease,
+        asset: { bytes: new Uint8Array([2]), mimeType: 'image/png' },
+        at: 3,
+      });
+      if (!fresh?.reference) throw new Error('Expected winning preview reference');
+      await expect(
+        initial.repository.commitGeneration({
+          lease: initial.lease,
+          asset: { bytes: new Uint8Array([1]), mimeType: 'image/png' },
+          at: 3,
+        }),
+      ).resolves.toBeNull();
+      await expect(initial.repository.readAsset(fresh.reference)).resolves.toEqual({
+        bytes: new Uint8Array([2]),
+        mimeType: 'image/png',
+      });
+    } finally {
+      await Promise.all([first.destroy(), second.destroy()]);
+      await deleteDatabase(dbName);
+    }
+  });
+
   it('returns defensive asset copies after a fresh catalog instance opens', async () => {
     const dbName = 'designer-workspace-preview:test:asset-copies';
     const generateId = vi
