@@ -25,6 +25,7 @@ export interface WorkspacePreviewRenderer {
     width: number;
     height: number;
     fillRatio: number;
+    maxScale: number;
     background: string;
   }): Promise<WorkspacePreviewAsset>;
   destroy(): Promise<void>;
@@ -37,7 +38,6 @@ export type WorkspacePreviewGenerationResult =
   | { status: 'retry'; retryAt: number };
 
 export interface WorkspacePreviewGenerator {
-  markSnapshotStale(checkpoint: WorkspacePreviewCheckpoint): Promise<void>;
   generateSnapshot(
     checkpoint: WorkspacePreviewCheckpoint,
   ): Promise<WorkspacePreviewGenerationResult>;

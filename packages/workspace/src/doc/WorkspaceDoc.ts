@@ -27,7 +27,7 @@ import { VariableStore } from '@repo/engine/variables';
 import { WorkspacePage } from './WorkspacePage';
 import { WorkspacePages } from './WorkspacePages';
 import { PluginDataStore, assertPluginDataRoot } from '../plugin-data/PluginDataStore';
-import { computeImageHash, createRefCountedPool } from '@repo/shared';
+import { createRefCountedPool, sha256 } from '@repo/shared';
 import { transact, type LocalOrigin } from '@repo/engine/scene';
 import { attachAtomic } from '../atomic/attachAtomic';
 import {
@@ -59,7 +59,6 @@ export interface WorkspaceDocOptions {
 export interface WorkspaceDocumentSnapshot {
   workspaceId: string;
   update: Uint8Array;
-  stateVector: Uint8Array;
   revision: string;
 }
 
@@ -514,18 +513,37 @@ export class WorkspaceDoc {
   }
 
   /**
-   * Capture a detached document state. Both byte arrays are owned by the
-   * result, and the revision is a deterministic hash of the copied full
-   * update. Unlike a state vector, the update also reflects delete sets.
+   * A content-derived identity for the current document state.
+   *
+   * A Yjs snapshot is the state vector PLUS the delete set, which is exactly
+   * what identifies a document state: every item any client has created, and
+   * which of them are deleted. Its encoding is a few bytes for a fresh
+   * document and a few kilobytes after heavy delete churn — always independent
+   * of how much CONTENT the document holds, so this stays affordable on the
+   * per-transaction path where a full `encodeStateAsUpdate` (megabytes once
+   * images are registered) does not.
+   *
+   * Deliberately not the image content-hash: that digest is pinned byte-for-byte
+   * to the render agent's copy so identical image bytes collide to one registry
+   * key, and a document revision must not inherit that compatibility contract.
+   */
+  getRevision(): string {
+    return `yjs-state:${sha256(Y.encodeSnapshot(Y.snapshot(this.ydoc)))}`;
+  }
+
+  /**
+   * Capture a detached, self-contained document state — the render payload.
+   *
+   * The update is a full serialization of the document, so this is O(document
+   * size) and belongs on deliberate capture paths only. Observers that merely
+   * need to know the document moved take {@link getRevision} through
+   * {@link subscribeRevision} instead.
    */
   captureSnapshot(): WorkspaceDocumentSnapshot {
-    const update = Y.encodeStateAsUpdate(this.ydoc).slice();
-    const stateVector = Y.encodeStateVector(this.ydoc).slice();
     return {
       workspaceId: this.workspaceId,
-      update,
-      stateVector,
-      revision: computeImageHash(update),
+      update: Y.encodeStateAsUpdate(this.ydoc).slice(),
+      revision: this.getRevision(),
     };
   }
 
@@ -533,10 +551,14 @@ export class WorkspaceDoc {
    * Notify after every committed Yjs transaction, including changes made by
    * undo/redo, page/resource APIs, and future remote update application.
    * Yjs flattens nested transactions before emitting `afterTransaction`, so
-   * an outer transaction yields exactly one snapshot notification.
+   * an outer transaction yields exactly one notification.
+   *
+   * The listener receives the cheap revision, never a materialized snapshot:
+   * this fires on every keystroke and every layout frame, so it must not carry
+   * a cost proportional to the document.
    */
-  subscribeRevision(listener: (snapshot: WorkspaceDocumentSnapshot) => void): () => void {
-    const afterTransaction = () => listener(this.captureSnapshot());
+  subscribeRevision(listener: (revision: string) => void): () => void {
+    const afterTransaction = () => listener(this.getRevision());
     this.ydoc.on('afterTransaction', afterTransaction);
     return () => this.ydoc.off('afterTransaction', afterTransaction);
   }

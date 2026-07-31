@@ -184,8 +184,18 @@ export function hashCanonicalJsonValue(input: unknown): string {
   return `sha256:${sha256(canonicalJsonStringify(input))}`;
 }
 
-export function sha256(value: string): string {
-  const bytes = new TextEncoder().encode(value);
+/**
+ * SHA-256 over UTF-8 text or raw bytes.
+ *
+ * The byte overload exists so binary content identities (a CRDT state
+ * snapshot, an encoded resource) share the monorepo's one hashing primitive
+ * instead of reaching for a digest that carries an unrelated compatibility
+ * contract. Sync by design — Web Crypto's `subtle.digest` is async and cannot
+ * back a synchronous content address.
+ */
+export function sha256(value: string | Uint8Array): string {
+  const bytes =
+    typeof value === 'string' ? new TextEncoder().encode(value) : value;
   const bitLength = bytes.length * 8;
   const paddedLength = Math.ceil((bytes.length + 9) / 64) * 64;
   const data = new Uint8Array(paddedLength);

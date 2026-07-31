@@ -5,52 +5,109 @@ import type {
 } from '@repo/workspace';
 import { DefaultWorkspacePreviewGenerator } from '@/features/workspace-preview/generation/DefaultWorkspacePreviewGenerator';
 import type {
+  WorkspacePreviewCheckpoint,
   WorkspacePreviewRenderer,
   WorkspacePreviewSource,
 } from '@/features/workspace-preview/generation/types';
 
-const checkpoint = (revision = 'revision-1', firstPageId: string | null = 'page-1') => ({
-  snapshot: {
-    workspaceId: 'workspace-1', update: new Uint8Array(), stateVector: new Uint8Array(), revision,
-  },
+const checkpoint = (
+  revision = 'revision-1',
+  firstPageId: string | null = 'page-1',
+): WorkspacePreviewCheckpoint => ({
+  snapshot: { workspaceId: 'workspace-1', update: new Uint8Array(), revision },
   firstPageId,
 });
 
-function manifest(overrides: Partial<WorkspacePreviewManifest> = {}): WorkspacePreviewManifest {
+function manifest(
+  overrides: Partial<WorkspacePreviewManifest> = {},
+): WorkspacePreviewManifest {
   return {
     workspaceId: 'workspace-1' as never,
-    preset: 'workspace-card-v1', rendererVersion: '1', width: 960, height: 600,
-    targetRevision: 'revision-1', renderedRevision: null, firstPageId: 'page-1',
-    reference: 'old-reference' as never, status: 'stale', generatedAt: null,
-    lastFailureAt: null, lease: null,
+    preset: 'workspace-card-v1',
+    rendererVersion: '1',
+    width: 960,
+    height: 600,
+    targetRevision: 'revision-1',
+    renderedRevision: null,
+    firstPageId: 'page-1',
+    reference: 'old-reference' as never,
+    status: 'stale',
+    generatedAt: null,
+    lastFailureAt: null,
+    lease: null,
     ...overrides,
   };
 }
 
-function fixture(overrides: Partial<WorkspacePreviewRepository> = {}, now = () => 100) {
+function fixture(
+  overrides: Partial<WorkspacePreviewRepository> = {},
+  now = () => 100,
+) {
   const repository = {
-    getManifest: vi.fn(async () => null), readAsset: vi.fn(), subscribe: vi.fn(),
-    markStale: vi.fn(async () => manifest()),
+    // The real `markStale` settles the manifest on the requested target and
+    // returns it, so the generator reads the aimed state in one round trip.
+    markStale: vi.fn(async (input: { sourceRevision: string; firstPageId: string | null }) =>
+      manifest({
+        targetRevision: input.sourceRevision,
+        firstPageId: input.firstPageId,
+      }),
+    ),
+    getManifest: vi.fn(async () => null),
+    readAsset: vi.fn(),
+    subscribe: vi.fn(),
     beginGeneration: vi.fn(async (input) => ({
-      id: 'lease-1', workspaceId: input.workspaceId, sourceRevision: input.sourceRevision,
-      firstPageId: input.firstPageId, expiresAt: input.at + input.leaseMs,
+      id: 'lease-1',
+      workspaceId: input.workspaceId,
+      sourceRevision: input.sourceRevision,
+      firstPageId: input.firstPageId,
+      expiresAt: input.at + input.leaseMs,
     })),
     commitGeneration: vi.fn(async () => manifest({ status: 'fresh' })),
     failGeneration: vi.fn(async () => manifest({ status: 'failed' })),
     ...overrides,
   } as unknown as WorkspacePreviewRepository;
   const renderer: WorkspacePreviewRenderer = {
-    render: vi.fn(async () => ({ bytes: new Uint8Array([1]), mimeType: 'image/png' })),
+    render: vi.fn(async () => ({
+      bytes: new Uint8Array([1]),
+      mimeType: 'image/png' as const,
+    })),
     destroy: vi.fn(async () => undefined),
   };
   const source: WorkspacePreviewSource = { open: vi.fn() };
   return {
-    repository, renderer, source,
-    generator: new DefaultWorkspacePreviewGenerator({ repository, renderer, source, now }),
+    repository,
+    renderer,
+    source,
+    generator: new DefaultWorkspacePreviewGenerator({
+      repository,
+      renderer,
+      source,
+      now,
+    }),
   };
 }
 
 describe('DefaultWorkspacePreviewGenerator', () => {
+  it('aims the manifest and reads the settled state in one round trip', async () => {
+    const f = fixture();
+
+    await expect(f.generator.generateSnapshot(checkpoint())).resolves.toEqual({
+      status: 'committed',
+    });
+
+    // Restating the target is part of generating: `beginGeneration` only issues
+    // a lease for the manifest's CURRENT target, so a separate read would just
+    // repeat what `markStale` already returned.
+    expect(f.repository.markStale).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sourceRevision: 'revision-1',
+        firstPageId: 'page-1',
+        at: 100,
+      }),
+    );
+    expect(f.repository.getManifest).not.toHaveBeenCalled();
+  });
+
   it('owns lease and settlement timestamps through one injected clock', async () => {
     let now = 100;
     const f = fixture({}, () => now);
@@ -59,52 +116,106 @@ describe('DefaultWorkspacePreviewGenerator', () => {
       return { bytes: new Uint8Array([1]), mimeType: 'image/png' };
     });
 
-    await expect(f.generator.generateSnapshot(checkpoint())).resolves.toEqual({ status: 'committed' });
+    await expect(f.generator.generateSnapshot(checkpoint())).resolves.toEqual({
+      status: 'committed',
+    });
 
-    expect(f.repository.markStale).toHaveBeenCalledWith(expect.objectContaining({ at: 100 }));
-    expect(f.repository.beginGeneration).toHaveBeenCalledWith(expect.objectContaining({ at: 100, leaseMs: 45_000 }));
-    expect(f.repository.commitGeneration).toHaveBeenCalledWith(expect.objectContaining({ at: 100 }));
+    expect(f.repository.beginGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({ at: 100, leaseMs: 45_000 }),
+    );
+    expect(f.repository.commitGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({ at: 100 }),
+    );
   });
 
-  it('returns the durable throttle deadline from a persisted stale manifest', async () => {
-    const f = fixture({ getManifest: vi.fn(async () => manifest({ generatedAt: 50 })) });
+  it('returns the durable throttle deadline from a recently generated manifest', async () => {
+    const f = fixture({
+      markStale: vi.fn(async () => manifest({ generatedAt: 50 })),
+    });
 
     await expect(f.generator.generateSnapshot(checkpoint())).resolves.toEqual({
-      status: 'retry', retryAt: 60_050,
+      status: 'retry',
+      retryAt: 60_050,
     });
     expect(f.repository.beginGeneration).not.toHaveBeenCalled();
   });
 
-  it('returns an active persisted lease expiry and captures after simulated process-death expiry', async () => {
-    let now = 100;
-    const liveLease = {
-      id: 'other-tab', workspaceId: 'workspace-1' as never, sourceRevision: 'revision-1',
-      firstPageId: 'page-1', expiresAt: 45_100,
-    };
+  it('skips a manifest already rendered at this revision', async () => {
     const f = fixture({
-      getManifest: vi.fn(async () => now < liveLease.expiresAt
-        ? manifest({ status: 'generating', lease: liveLease })
-        : manifest({ status: 'stale', lease: null })),
-    }, () => now);
+      markStale: vi.fn(async () =>
+        manifest({ status: 'fresh', renderedRevision: 'revision-1' }),
+      ),
+    });
 
     await expect(f.generator.generateSnapshot(checkpoint())).resolves.toEqual({
-      status: 'retry', retryAt: liveLease.expiresAt,
+      status: 'up-to-date',
     });
     expect(f.renderer.render).not.toHaveBeenCalled();
-    now = liveLease.expiresAt;
-    await expect(f.generator.generateSnapshot(checkpoint())).resolves.toEqual({ status: 'committed' });
   });
 
-  it('treats superseded CAS as normal and preserves a failed generation for later work', async () => {
-    const superseded = fixture({ commitGeneration: vi.fn(async () => null) });
-    await expect(superseded.generator.generateSnapshot(checkpoint())).resolves.toEqual({ status: 'superseded' });
+  it('waits for a live lease and captures once it expires', async () => {
+    let now = 100;
+    const liveLease = {
+      id: 'other-tab',
+      workspaceId: 'workspace-1' as never,
+      sourceRevision: 'revision-1',
+      firstPageId: 'page-1',
+      expiresAt: 45_100,
+    };
+    const f = fixture(
+      {
+        markStale: vi.fn(async () =>
+          now < liveLease.expiresAt
+            ? manifest({ status: 'generating', lease: liveLease })
+            : manifest({ status: 'stale', lease: null }),
+        ),
+      },
+      () => now,
+    );
 
+    await expect(f.generator.generateSnapshot(checkpoint())).resolves.toEqual({
+      status: 'retry',
+      retryAt: liveLease.expiresAt,
+    });
+    expect(f.renderer.render).not.toHaveBeenCalled();
+
+    now = liveLease.expiresAt;
+    await expect(f.generator.generateSnapshot(checkpoint())).resolves.toEqual({
+      status: 'committed',
+    });
+  });
+
+  it('reports a lease lost to another writer as superseded, not as failure', async () => {
+    const f = fixture({ beginGeneration: vi.fn(async () => null) });
+
+    await expect(f.generator.generateSnapshot(checkpoint())).resolves.toEqual({
+      status: 'retry',
+      retryAt: 20_100,
+    });
+    expect(f.repository.getManifest).toHaveBeenCalledOnce();
+  });
+
+  it('treats a superseded commit as normal', async () => {
+    const f = fixture({ commitGeneration: vi.fn(async () => null) });
+
+    await expect(f.generator.generateSnapshot(checkpoint())).resolves.toEqual({
+      status: 'superseded',
+    });
+  });
+
+  it('releases the lease on a render failure and stays capturable afterwards', async () => {
     const f = fixture();
     vi.mocked(f.renderer.render).mockRejectedValueOnce(new Error('context lost'));
-    await expect(f.generator.generateSnapshot(checkpoint())).rejects.toThrow('context lost');
+
+    await expect(f.generator.generateSnapshot(checkpoint())).rejects.toThrow(
+      'context lost',
+    );
     expect(f.repository.failGeneration).toHaveBeenCalledOnce();
     expect(f.repository.commitGeneration).not.toHaveBeenCalled();
-    await expect(f.generator.generateSnapshot(checkpoint('revision-2'))).resolves.toEqual({ status: 'committed' });
+
+    await expect(
+      f.generator.generateSnapshot(checkpoint('revision-2')),
+    ).resolves.toEqual({ status: 'committed' });
   });
 
   it('never settles a failed lease before the generator clock used to acquire it', async () => {
@@ -115,37 +226,43 @@ describe('DefaultWorkspacePreviewGenerator', () => {
       throw new Error('context lost');
     });
 
-    await expect(f.generator.generateSnapshot(checkpoint())).rejects.toThrow('context lost');
-    expect(f.repository.failGeneration).toHaveBeenCalledWith(expect.objectContaining({ at: 100 }));
-  });
-
-  it('allows a later capture to re-mark stale work after an observation write fails', async () => {
-    const f = fixture({ markStale: vi.fn().mockRejectedValueOnce(new Error('idb')).mockResolvedValue(manifest()) });
-
-    await expect(f.generator.markSnapshotStale(checkpoint())).rejects.toThrow('idb');
-    await expect(f.generator.generateSnapshot(checkpoint())).resolves.toEqual({ status: 'committed' });
-    expect(f.repository.markStale).toHaveBeenCalledTimes(2);
+    await expect(f.generator.generateSnapshot(checkpoint())).rejects.toThrow(
+      'context lost',
+    );
+    expect(f.repository.failGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({ at: 100 }),
+    );
   });
 
   it('serializes repairs at concurrency one and always releases opened documents', async () => {
     let releaseFirst: (() => void) | undefined;
-    const first = {
-      captureSnapshot: vi.fn(() => checkpoint('one').snapshot), getPages: vi.fn(() => [{ id: 'page-1' }]),
+    const openedDocument = (revision: string) => ({
+      captureSnapshot: vi.fn(() => checkpoint(revision).snapshot),
+      getPages: vi.fn(() => [{ id: 'page-1' }]),
       destroy: vi.fn(async () => undefined),
-    };
-    const second = {
-      captureSnapshot: vi.fn(() => checkpoint('two').snapshot), getPages: vi.fn(() => [{ id: 'page-1' }]),
-      destroy: vi.fn(async () => undefined),
-    };
+    });
+    const first = openedDocument('one');
+    const second = openedDocument('two');
     const f = fixture();
     vi.mocked(f.renderer.render)
-      .mockImplementationOnce(() => new Promise((resolve) => { releaseFirst = () => resolve({ bytes: new Uint8Array([1]), mimeType: 'image/png' }); }))
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            releaseFirst = () =>
+              resolve({ bytes: new Uint8Array([1]), mimeType: 'image/png' });
+          }),
+      )
       .mockResolvedValueOnce({ bytes: new Uint8Array([2]), mimeType: 'image/png' });
-    vi.mocked(f.source.open).mockResolvedValueOnce(first as never).mockResolvedValueOnce(second as never);
+    vi.mocked(f.source.open)
+      .mockResolvedValueOnce(first as never)
+      .mockResolvedValueOnce(second as never);
 
     const one = f.generator.repair('workspace-1' as never);
     const two = f.generator.repair('workspace-1' as never);
     await vi.waitFor(() => expect(releaseFirst).toBeTypeOf('function'));
+
+    // A repair opens a second copy of a possibly-large document, so only one
+    // may be resident at a time.
     expect(f.source.open).toHaveBeenCalledTimes(1);
     releaseFirst?.();
     await Promise.all([one, two]);

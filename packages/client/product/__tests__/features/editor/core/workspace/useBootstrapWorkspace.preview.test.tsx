@@ -15,21 +15,13 @@ function deferred<T>(): Deferred<T> {
 }
 
 const previewGenerator = vi.hoisted(() => ({
-  markSnapshotStale: vi.fn(async () => undefined),
   generateSnapshot: vi.fn(async () => ({ status: 'committed' as const })),
   repair: vi.fn(async () => undefined),
 }));
 const recordVisit = vi.hoisted(() => vi.fn(async () => undefined));
 const openResult = vi.hoisted(() => deferred<FakeDoc>());
 const detachRevision = vi.hoisted(() => vi.fn());
-let revisionListener:
-  | ((snapshot: {
-      workspaceId: string;
-      update: Uint8Array;
-      stateVector: Uint8Array;
-      revision: string;
-    }) => void)
-  | undefined;
+let revisionListener: ((revision: string) => void) | undefined;
 
 class FakeDoc {
   readonly undo = {
@@ -60,9 +52,8 @@ class FakeDoc {
   captureSnapshot() {
     return {
       workspaceId: 'workspace-1',
-      update: new Uint8Array(),
-      stateVector: new Uint8Array(),
-      revision: 'captured',
+      update: new Uint8Array([7]),
+      revision: 'captured-at-capture-time',
     };
   }
   atomic<T>(_label: string, callback: () => T | Promise<T>) {
@@ -124,7 +115,6 @@ describe('useBootstrapWorkspace preview lifecycle', () => {
   beforeEach(() => {
     revisionListener = undefined;
     detachRevision.mockClear();
-    previewGenerator.markSnapshotStale.mockClear();
     previewGenerator.generateSnapshot.mockClear();
     previewGenerator.repair.mockClear();
   });
@@ -142,19 +132,20 @@ describe('useBootstrapWorkspace preview lifecycle', () => {
     await vi.waitFor(() => expect(hook.result.current.state).toBe('ready'));
     expect(revisionListener).toBeTypeOf('function');
 
-    const snapshot = {
-      workspaceId: 'workspace-1',
-      update: new Uint8Array([1]),
-      stateVector: new Uint8Array([2]),
-      revision: 'after-second-page-selected',
-    };
     act(() => {
-      revisionListener?.(snapshot);
+      revisionListener?.('observed-revision');
       vi.advanceTimersByTime(20_000);
     });
+    // The observation carries a revision only. What gets rendered is whatever
+    // the document holds when the idle window elapses, paired with the first
+    // page observed alongside those bytes — never the active page.
     await vi.waitFor(() =>
       expect(previewGenerator.generateSnapshot).toHaveBeenCalledWith({
-        snapshot,
+        snapshot: {
+          workspaceId: 'workspace-1',
+          update: new Uint8Array([7]),
+          revision: 'captured-at-capture-time',
+        },
         firstPageId: 'workspace-1/first',
       }),
     );

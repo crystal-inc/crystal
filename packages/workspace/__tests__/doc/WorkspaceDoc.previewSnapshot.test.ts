@@ -14,8 +14,9 @@ describe('WorkspaceDoc preview snapshots', () => {
     const first = source.captureSnapshot();
     const second = source.captureSnapshot();
 
-    expect(second.stateVector).toEqual(first.stateVector);
+    expect(second.update).toEqual(first.update);
     expect(second.revision).toBe(first.revision);
+    expect(second.revision).toBe(source.getRevision());
 
     const clone = await WorkspaceDoc.createEphemeralFromSnapshot(first);
     const clonePage = clone.getPage(sourcePage.id)!;
@@ -29,13 +30,14 @@ describe('WorkspaceDoc preview snapshots', () => {
       id: 'font-1', family: 'Inter', weight: 400, italic: false, bytes: new Uint8Array([4, 5, 6]),
     });
 
-    const sourceRevision = source.captureSnapshot().revision;
-    const cloneStateVector = clone.captureSnapshot().stateVector;
+    // The captured bytes are the caller's copy: corrupting them must not reach
+    // either document's own state.
+    const sourceRevision = source.getRevision();
+    const cloneUpdate = clone.captureSnapshot().update;
     first.update[0] = first.update[0]! ^ 0xff;
-    first.stateVector[0] = first.stateVector[0]! ^ 0xff;
 
-    expect(source.captureSnapshot().revision).toBe(sourceRevision);
-    expect(clone.captureSnapshot().stateVector).toEqual(cloneStateVector);
+    expect(source.getRevision()).toBe(sourceRevision);
+    expect(clone.captureSnapshot().update).toEqual(cloneUpdate);
 
     clone.addPage('Clone-only page');
     clone.addImage('image-1', new Uint8Array([7, 8, 9]));

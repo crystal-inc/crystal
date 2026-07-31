@@ -9,6 +9,7 @@ import {
   WORKSPACE_PREVIEW_HEIGHT,
   WORKSPACE_PREVIEW_IDLE_MS,
   WORKSPACE_PREVIEW_LEASE_MS,
+  WORKSPACE_PREVIEW_MAX_SCALE,
   WORKSPACE_PREVIEW_MIN_INTERVAL_MS,
   WORKSPACE_PREVIEW_PRESET,
   WORKSPACE_PREVIEW_REPAIR_CONCURRENCY,
@@ -24,14 +25,6 @@ import type {
 } from './types';
 import { debugWorkspacePreview } from '../debug';
 
-interface StaleObservation {
-  checkpoint: WorkspacePreviewCheckpoint;
-  sequence: number;
-  marked: boolean;
-  failed: boolean;
-  write: Promise<void>;
-}
-
 export interface DefaultWorkspacePreviewGeneratorOptions {
   repository: WorkspacePreviewRepository;
   renderer: WorkspacePreviewRenderer;
@@ -45,7 +38,6 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
   private readonly options: DefaultWorkspacePreviewGeneratorOptions;
   private readonly now: () => number;
   private readonly background: string;
-  private readonly observations = new Map<string, StaleObservation>();
   private readonly repairs = new RepairQueue(WORKSPACE_PREVIEW_REPAIR_CONCURRENCY);
 
   constructor(options: DefaultWorkspacePreviewGeneratorOptions) {
@@ -54,17 +46,31 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
     this.background = options.background ?? DEFAULT_WORK_SURFACE_COLOR;
   }
 
-  markSnapshotStale(checkpoint: WorkspacePreviewCheckpoint): Promise<void> {
-    return this.ensureStale(checkpoint, true);
-  }
-
+  /**
+   * Aim the durable manifest at `checkpoint` and render it when nothing
+   * persisted says otherwise.
+   *
+   * Restating the target is part of generating, not a separate observation
+   * step: `beginGeneration` only issues a lease for the manifest's current
+   * target, so the two have to move together anyway. `markStale` is idempotent
+   * and returns the manifest it settled on, which is exactly the state the
+   * persisted-outcome checks need — so aiming and reading are one round trip.
+   */
   async generateSnapshot(
     checkpoint: WorkspacePreviewCheckpoint,
   ): Promise<WorkspacePreviewGenerationResult> {
-    await this.ensureStale(checkpoint, false);
     const workspaceId = checkpoint.snapshot.workspaceId as WorkspaceId;
     const observedAt = this.now();
-    const manifest = await this.options.repository.getManifest(workspaceId, observedAt);
+    const manifest = await this.options.repository.markStale({
+      workspaceId,
+      sourceRevision: checkpoint.snapshot.revision,
+      firstPageId: checkpoint.firstPageId,
+      rendererVersion: WORKSPACE_PREVIEW_RENDERER_VERSION,
+      preset: WORKSPACE_PREVIEW_PRESET,
+      width: WORKSPACE_PREVIEW_WIDTH,
+      height: WORKSPACE_PREVIEW_HEIGHT,
+      at: observedAt,
+    });
     const persistedResult = this.persistedResult(manifest, checkpoint, observedAt);
     if (persistedResult) return persistedResult;
 
@@ -97,6 +103,7 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
         width: WORKSPACE_PREVIEW_WIDTH,
         height: WORKSPACE_PREVIEW_HEIGHT,
         fillRatio: WORKSPACE_PREVIEW_FILL_RATIO,
+        maxScale: WORKSPACE_PREVIEW_MAX_SCALE,
         background: this.background,
       });
       const committed = await this.options.repository.commitGeneration({
@@ -139,7 +146,6 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
           sourceRevision: checkpoint.snapshot.revision,
           firstPageId: checkpoint.firstPageId,
         });
-        await this.markSnapshotStale(checkpoint);
         await this.generateSnapshot(checkpoint);
       } finally {
         await document.destroy();
@@ -183,67 +189,6 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
     }
     return null;
   }
-
-  private ensureStale(
-    checkpoint: WorkspacePreviewCheckpoint,
-    observe: boolean,
-  ): Promise<void> {
-    const workspaceId = checkpoint.snapshot.workspaceId;
-    const current = this.observations.get(workspaceId);
-    if (current && sameCheckpoint(current.checkpoint, checkpoint)) {
-      if (current.marked) return current.write;
-      if (current.failed) return this.enqueueStale(checkpoint, current.sequence + 1);
-      return current.write;
-    }
-    if (current && !observe) {
-      // An older scheduled capture must not move a newer editor observation
-      // backwards. The persisted CAS check will report it as superseded.
-      return current.write;
-    }
-    return this.enqueueStale(checkpoint, (current?.sequence ?? 0) + 1);
-  }
-
-  private enqueueStale(
-    checkpoint: WorkspacePreviewCheckpoint,
-    sequence: number,
-  ): Promise<void> {
-    const workspaceId = checkpoint.snapshot.workspaceId;
-    const previous = this.observations.get(workspaceId)?.write ?? Promise.resolve();
-    const observation: StaleObservation = {
-      checkpoint,
-      sequence,
-      marked: false,
-      failed: false,
-      write: Promise.resolve(),
-    };
-    const write = previous.catch(() => undefined).then(async () => {
-      await this.options.repository.markStale({
-        workspaceId: checkpoint.snapshot.workspaceId as WorkspaceId,
-        sourceRevision: checkpoint.snapshot.revision,
-        firstPageId: checkpoint.firstPageId,
-        rendererVersion: WORKSPACE_PREVIEW_RENDERER_VERSION,
-        preset: WORKSPACE_PREVIEW_PRESET,
-        width: WORKSPACE_PREVIEW_WIDTH,
-        height: WORKSPACE_PREVIEW_HEIGHT,
-        at: this.now(),
-      });
-    });
-    observation.write = write;
-    this.observations.set(workspaceId, observation);
-    void write.then(
-      () => {
-        if (this.observations.get(workspaceId) === observation) observation.marked = true;
-      },
-      () => {
-        if (this.observations.get(workspaceId) === observation) observation.failed = true;
-      },
-    );
-    return write;
-  }
-}
-
-function sameCheckpoint(a: WorkspacePreviewCheckpoint, b: WorkspacePreviewCheckpoint): boolean {
-  return a.snapshot.revision === b.snapshot.revision && a.firstPageId === b.firstPageId;
 }
 
 class RepairQueue {

@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { WorkspacePreviewCheckpointScheduler } from '@/features/workspace-preview/lifecycle/WorkspacePreviewCheckpointScheduler';
-import type { WorkspacePreviewGenerator } from '@/features/workspace-preview/generation/types';
+import type {
+  WorkspacePreviewCheckpoint,
+  WorkspacePreviewGenerator,
+} from '@/features/workspace-preview/generation/types';
 
-const checkpoint = (workspaceId = 'workspace-1', revision = 'r1') => ({
-  snapshot: { workspaceId, update: new Uint8Array(), stateVector: new Uint8Array(), revision },
+const checkpointFor = (revision: string): WorkspacePreviewCheckpoint => ({
+  snapshot: { workspaceId: 'workspace-1', update: new Uint8Array(), revision },
   firstPageId: 'page-1',
 });
 
@@ -16,35 +19,67 @@ async function settle(): Promise<void> {
 
 function fixture() {
   let now = 0;
+  let documentRevision = 'r1';
   const generator: WorkspacePreviewGenerator = {
-    markSnapshotStale: vi.fn(async () => undefined),
     generateSnapshot: vi.fn(async () => ({ status: 'committed' as const })),
     repair: vi.fn(async () => undefined),
   };
+  const captureCheckpoint = vi.fn(() => checkpointFor(documentRevision));
   const scheduler = new WorkspacePreviewCheckpointScheduler({
-    workspaceId: 'workspace-1' as never,
     generator,
+    captureCheckpoint,
     now: () => now,
     timers: { setTimeout, clearTimeout },
   });
   return {
     generator,
     scheduler,
-    advance: (ms: number) => { now += ms; vi.advanceTimersByTime(ms); },
+    captureCheckpoint,
+    /** Move the document the way a real edit does: revision first, then notify. */
+    edit(revision: string) {
+      documentRevision = revision;
+      scheduler.documentChanged(revision);
+    },
+    advance: (ms: number) => {
+      now += ms;
+      vi.advanceTimersByTime(ms);
+    },
   };
 }
 
 describe('WorkspacePreviewCheckpointScheduler', () => {
-  it('keeps stale-write failure contained and lets the later capture retry', async () => {
+  it('never touches the document while observing, only when it captures', async () => {
     vi.useFakeTimers();
     const f = fixture();
-    vi.mocked(f.generator.markSnapshotStale).mockRejectedValueOnce(new Error('idb'));
 
-    f.scheduler.documentChanged(checkpoint());
+    f.edit('r1');
+    f.edit('r2');
+    f.edit('r3');
+    await settle();
+
+    // Observation is the per-keystroke path: materializing the render payload
+    // there is what made it cost the whole document.
+    expect(f.captureCheckpoint).not.toHaveBeenCalled();
+
     f.advance(20_000);
     await settle();
 
-    expect(f.generator.generateSnapshot).toHaveBeenCalledWith(checkpoint());
+    expect(f.captureCheckpoint).toHaveBeenCalledOnce();
+    vi.useRealTimers();
+  });
+
+  it('captures the document as it is at capture time, not as first observed', async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+
+    f.edit('r1');
+    f.advance(10_000);
+    f.edit('r2');
+    f.advance(20_000);
+    await settle();
+
+    expect(f.generator.generateSnapshot).toHaveBeenCalledOnce();
+    expect(f.generator.generateSnapshot).toHaveBeenCalledWith(checkpointFor('r2'));
     vi.useRealTimers();
   });
 
@@ -55,9 +90,9 @@ describe('WorkspacePreviewCheckpointScheduler', () => {
       .mockResolvedValueOnce({ status: 'retry', retryAt: 80_000 })
       .mockResolvedValueOnce({ status: 'committed' });
 
-    f.scheduler.documentChanged(checkpoint('workspace-1', 'r1'));
+    f.edit('r1');
     f.advance(10_000);
-    f.scheduler.documentChanged(checkpoint('workspace-1', 'r2'));
+    f.edit('r2');
     f.advance(19_999);
     await settle();
     expect(f.generator.generateSnapshot).not.toHaveBeenCalled();
@@ -73,46 +108,69 @@ describe('WorkspacePreviewCheckpointScheduler', () => {
     vi.useRealTimers();
   });
 
-  it('is explicitly single-workspace and never starts a second concurrent capture', async () => {
+  it('never starts a second concurrent capture and re-runs one that raced an edit', async () => {
     vi.useFakeTimers();
     let release: (() => void) | undefined;
     const f = fixture();
-    vi.mocked(f.generator.generateSnapshot).mockImplementationOnce(() =>
-      new Promise((resolve) => { release = () => resolve({ status: 'committed' }); }),
+    vi.mocked(f.generator.generateSnapshot).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({ status: 'committed' });
+        }),
     );
 
-    f.scheduler.documentChanged(checkpoint());
+    f.edit('r1');
     f.advance(20_000);
     await settle();
     expect(f.generator.generateSnapshot).toHaveBeenCalledOnce();
-    expect(() => f.scheduler.documentChanged(checkpoint('workspace-2'))).toThrow(
-      'WorkspacePreviewCheckpointScheduler accepts one workspace only.',
-    );
+
+    f.edit('r2');
+    f.advance(20_000);
+    await settle();
     expect(f.generator.generateSnapshot).toHaveBeenCalledOnce();
+
     release?.();
     await settle();
+    f.advance(20_000);
+    await settle();
+
+    // The bytes committed for `r1` are stale the moment `r2` lands mid-flight.
+    expect(f.generator.generateSnapshot).toHaveBeenCalledTimes(2);
+    expect(f.generator.generateSnapshot).toHaveBeenLastCalledWith(
+      checkpointFor('r2'),
+    );
     vi.useRealTimers();
   });
 
-  it('keeps hidden work stale-only and returns from final flush without waiting for rendering', async () => {
+  it('holds capture while hidden and still flushes on teardown', async () => {
     vi.useFakeTimers();
     const f = fixture();
-    let release: (() => void) | undefined;
-    vi.mocked(f.generator.generateSnapshot).mockImplementation(() =>
-      new Promise((resolve) => { release = () => resolve({ status: 'committed' }); }),
-    );
     f.scheduler.setCaptureAllowed(false);
-    f.scheduler.documentChanged(checkpoint());
+    f.edit('r1');
     f.advance(60_000);
     await settle();
     expect(f.generator.generateSnapshot).not.toHaveBeenCalled();
 
-    f.scheduler.setCaptureAllowed(true);
+    // `visibilitychange` → hidden fires BEFORE `pagehide`, so a teardown flush
+    // that respected the visibility gate could never run.
     await expect(f.scheduler.flushBestEffort()).resolves.toBeUndefined();
     await settle();
     expect(f.generator.generateSnapshot).toHaveBeenCalledOnce();
+
     f.scheduler.dispose();
-    release?.();
+    vi.useRealTimers();
+  });
+
+  it('ignores observations after dispose', async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+
+    f.scheduler.dispose();
+    f.edit('r1');
+    f.advance(60_000);
+    await settle();
+
+    expect(f.generator.generateSnapshot).not.toHaveBeenCalled();
     vi.useRealTimers();
   });
 });
