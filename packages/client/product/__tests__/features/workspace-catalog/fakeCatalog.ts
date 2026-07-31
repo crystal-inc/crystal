@@ -24,7 +24,9 @@ export function createFakeWorkspaceCatalog() {
   };
   const workspaces: Workspace[] = [];
   const catalog: WorkspaceCatalog = {
-    previews: {} as WorkspaceCatalog['previews'],
+    previews: {
+      subscribe: vi.fn(() => () => undefined),
+    } as WorkspaceCatalog['previews'],
     getLocalIdentity: vi.fn(async () => identity),
     getCurrentTeam: vi.fn(async () => team),
     listProjects: vi.fn(async (): Promise<readonly Project[]> => []),

@@ -66,7 +66,9 @@ function createFakeCatalog() {
   let listener: (() => void) | undefined;
   const unsubscribe = vi.fn();
   const catalog: WorkspaceCatalog = {
-    previews: {} as WorkspaceCatalog['previews'],
+    previews: {
+      subscribe: vi.fn(() => () => undefined),
+    } as WorkspaceCatalog['previews'],
     getLocalIdentity: vi.fn(async () => identity),
     getCurrentTeam: vi.fn(async () => team),
     listProjects: vi.fn(async (): Promise<readonly Project[]> => []),
@@ -159,6 +161,7 @@ describe('WorkspaceCatalogProvider', () => {
           screens: {},
           services: {
             workspaceCatalog: createService(createWorkspaceCatalog),
+            workspacePreview: createLocalProductServices().workspacePreview,
           },
         }}
       />,

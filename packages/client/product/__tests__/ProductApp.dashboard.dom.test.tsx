@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
@@ -24,7 +24,7 @@ function renderProduct(path: string) {
   catalog.destroy = vi.fn(async () => undefined);
   const localServices = createLocalProductServices();
 
-  return render(
+  const view = render(
     <ProductApp
       composition={{
         screens: { editor: editorScreen },
@@ -33,10 +33,12 @@ function renderProduct(path: string) {
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog: async () => catalog,
           },
+          workspacePreview: localServices.workspacePreview,
         },
       }}
     />,
   );
+  return { ...view, catalog };
 }
 
 afterEach(() => {
@@ -46,6 +48,14 @@ afterEach(() => {
 });
 
 describe('ProductApp dashboard routing', () => {
+  it('mounts the mandatory preview runtime for the ready catalog', async () => {
+    const { catalog } = renderProduct('/');
+
+    await waitFor(() =>
+      expect(catalog.previews.subscribe).toHaveBeenCalledOnce(),
+    );
+  });
+
   it.each([
     ['/', 'Agent'],
     ['/recent', 'Recent'],

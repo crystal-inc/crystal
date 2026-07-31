@@ -82,6 +82,7 @@ function renderRoute(
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog: async () => catalog,
           },
+          workspacePreview: localServices.workspacePreview,
         },
       }}
     />,
