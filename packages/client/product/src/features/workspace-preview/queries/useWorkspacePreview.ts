@@ -1,0 +1,64 @@
+import { useQuery } from '@tanstack/react-query';
+import type {
+  WorkspaceId,
+  WorkspacePreviewManifest,
+  WorkspacePreviewRepository,
+} from '@repo/workspace';
+import {
+  type WorkspacePreviewView,
+  useWorkspacePreviewRuntime,
+} from '../context/WorkspacePreviewContext';
+import { workspacePreviewQueryKeys } from './queryKeys';
+
+export function useWorkspacePreview(workspaceId: WorkspaceId) {
+  const { repository, urlRegistry, queryOptions } = useWorkspacePreviewRuntime();
+  return useQuery({
+    queryKey: workspacePreviewQueryKeys.detail(workspaceId),
+    queryFn: async (): Promise<WorkspacePreviewView> => {
+      const manifest = await repository.getManifest(workspaceId, Date.now());
+      if (!manifest) {
+        urlRegistry.release(workspaceId);
+        return {
+          src: null,
+          hasPreview: false,
+          needsRepair: true,
+          status: 'missing',
+        };
+      }
+      return readPreviewView(manifest, workspaceId, repository.readAsset, urlRegistry);
+    },
+    ...queryOptions,
+  });
+}
+
+async function readPreviewView(
+  manifest: WorkspacePreviewManifest,
+  consumer: string,
+  readAsset: WorkspacePreviewRepository['readAsset'],
+  urlRegistry: ReturnType<typeof useWorkspacePreviewRuntime>['urlRegistry'],
+): Promise<WorkspacePreviewView> {
+  if (!manifest.reference) {
+    urlRegistry.release(consumer);
+    return viewFor(manifest, null);
+  }
+  const asset = manifest.reference.startsWith('https:')
+    ? null
+    : await readAsset(manifest.reference);
+  return viewFor(
+    manifest,
+    urlRegistry.resolve(manifest.reference, asset, consumer),
+  );
+}
+
+function viewFor(
+  manifest: WorkspacePreviewManifest,
+  src: string | null,
+): WorkspacePreviewView {
+  const hasPreview = src !== null;
+  return {
+    src,
+    hasPreview,
+    needsRepair: !hasPreview || manifest.status !== 'fresh',
+    status: manifest.status,
+  };
+}
