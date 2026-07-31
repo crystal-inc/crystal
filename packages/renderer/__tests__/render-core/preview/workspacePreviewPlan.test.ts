@@ -115,9 +115,22 @@ describe('createWorkspacePreviewPlan', () => {
 
     const plan = createWorkspacePreviewPlan({ ...output, graph });
 
-    expect(plan.contentBounds).toEqual({ x: -10, y: 20, width: 0, height: 80 });
-    expect(plan.viewport.scale).toBe(2);
-    expect(plan.viewport.x).toBe(500);
-    expect(plan.viewport.y).toBe(200);
+    // A zero-width line is degenerate on one axis only, so it must still
+    // contribute — including the outset of the stroke every line is created
+    // with. Deriving the expectation keeps this pinned to "the line counts",
+    // not to today's default stroke weight.
+    const bounds = getNodeRotatedVisualBounds(graph, line.id);
+    expect(bounds.width).toBeGreaterThan(0);
+    expect(plan.contentBounds).toEqual(bounds);
+
+    // One thin line cannot fill the output, so the fit is capped rather than
+    // magnified without bound, and the content centre lands at the centre.
+    expect(plan.viewport.scale).toBe(output.maxScale);
+    expect(
+      (bounds.x + bounds.width / 2) * plan.viewport.scale + plan.viewport.x,
+    ).toBe(output.width / 2);
+    expect(
+      (bounds.y + bounds.height / 2) * plan.viewport.scale + plan.viewport.y,
+    ).toBe(output.height / 2);
   });
 });
