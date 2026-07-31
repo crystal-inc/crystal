@@ -38,7 +38,7 @@ import {
 } from '@/features/editor/core/engine/currentCanvasEngine';
 import { setActiveExportChannel } from '@/features/editor/core/engine/activeExportChannel';
 import { wireCanvasActive } from '@/features/editor/core/engine/hosts/wireCanvasActive';
-import { loadRenderCore, type LoadedRenderCore } from '@/shared/render-core/loadRenderCore';
+import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/render-core/loadRenderCore';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';

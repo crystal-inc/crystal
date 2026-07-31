@@ -60,6 +60,7 @@ export {
   type SyncExportChannel,
   type ExportFormat,
   type ExportNodeOptions,
+  type ExportRegionOptions,
   type ExportNodeIdResolver,
   type RenderCoreExportExports,
   type RenderCoreAsyncExport,

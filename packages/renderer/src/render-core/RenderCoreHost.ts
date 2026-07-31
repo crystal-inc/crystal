@@ -126,18 +126,6 @@ export interface RenderCoreHost {
    * `Promise` (the eyedropper awaits it). `x` / `y` are DEVICE pixels.
    */
   samplePixel(x: number, y: number): RGBA | null | Promise<RGBA | null>;
-  /**
-   * Read the entire painted surface as tightly-packed top-left-origin RGBA.
-   * Optional because native hosts may omit the local preview readback path.
-   * Returned bytes must be independent of mutable backend storage.
-   */
-  readFrame?(
-    width: number,
-    height: number,
-  ):
-    | { data: Uint8ClampedArray; width: number; height: number }
-    | null
-    | Promise<{ data: Uint8ClampedArray; width: number; height: number } | null>;
   /** `true` between a context loss and a successful restore (render() no-ops). */
   isContextLost(): boolean;
   /**
