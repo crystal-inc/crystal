@@ -93,8 +93,9 @@ fn a_rejected_request_yields_no_bytes_even_over_an_in_flight_export() {
     };
     let clock = InstantClock::default();
 
-    // Start an export and leave it IN FLIGHT: a zero budget is spent before the
-    // first advance, so the job is installed but has done no work.
+    // Start an export and leave it IN FLIGHT. A zero budget still advances once —
+    // every step makes progress before it checks the clock, so a caller handing out
+    // no budget cannot spin forever — and then yields, mid-Prepare.
     state.export_region(REQUEST);
     assert_eq!(state.export_step(0.0, &clock), FrameType::Partial);
 

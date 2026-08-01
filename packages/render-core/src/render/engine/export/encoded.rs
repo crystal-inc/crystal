@@ -15,11 +15,11 @@ use super::{
     RegionExportRequest, EXPORT_FORMAT_JPEG, PREVIEW_JPEG_QUALITY,
 };
 use crate::render::engine::frame::remaining_budget_ms;
-use crate::render::engine::providers::{ExportAssets, ExportTextLayouts, RenderedInstances};
+use crate::render::engine::providers::{ExportAssets, RenderedInstances, TextLayouts};
 use crate::render::engine::raster::ensure_cpu_source;
 use crate::render::engine::text_nodes::{layout_text_batch, TextLayoutBatch};
 use crate::render::engine::{
-    alloc_render_target, RenderState, TextLayoutCache, MAX_TEXT_LAYOUTS_PER_FRAME,
+    alloc_render_target, AssetStore, RenderState, TextLayoutCache, MAX_TEXT_LAYOUTS_PER_FRAME,
 };
 use crate::render::paint::paint_export_root_slice;
 use crate::render::{Clock, FrameType};
@@ -48,7 +48,9 @@ pub(super) fn encode_export(
 /// alloc failure, into no job at all).
 struct ExportStart {
     roots: Vec<u32>,
-    use_live_modifiers: bool,
+    /// The gesture-overlay SNAPSHOT the job paints against — the live map for a
+    /// node export, an empty one for a region (preview) export.
+    modifiers: Modifiers,
     base: Matrix,
     paint_scale: f32,
     /// Device surface size in pixels.
@@ -108,7 +110,10 @@ impl RenderState {
         let clear = if format == EXPORT_FORMAT_JPEG { Color::WHITE } else { Color::TRANSPARENT };
         self.start_export(ExportStart {
             roots: vec![id],
-            use_live_modifiers: true,
+            // A SNAPSHOT of the live overlays. `base` above was computed through
+            // them, so a job that re-read the live map would paint a gesture's
+            // later position against an earlier matrix.
+            modifiers: self.modifiers.clone(),
             base,
             paint_scale: scale,
             device: (dw, dh),
@@ -153,7 +158,8 @@ impl RenderState {
         );
         self.start_export(ExportStart {
             roots: self.pool.roots().to_vec(),
-            use_live_modifiers: false,
+            // The preview bake never observes live gesture overlays.
+            modifiers: Modifiers::new(),
             base,
             paint_scale: factor,
             device: (dw, dh),
@@ -169,7 +175,7 @@ impl RenderState {
     /// ("no job") instead of a `Done`-with-no-surface state nothing else needs.
     fn start_export(&mut self, start: ExportStart) {
         let ExportStart {
-            roots, use_live_modifiers, base, paint_scale, device: (dw, dh), clear, format, quality,
+            roots, modifiers, base, paint_scale, device: (dw, dh), clear, format, quality,
         } = start;
         let Some(surface) = alloc_render_target(&mut self.ctx, dw, dh) else {
             return;
@@ -179,7 +185,7 @@ impl RenderState {
             base,
             paint_scale,
             clear,
-            use_live_modifiers,
+            modifiers,
             format,
             quality,
             phase: ExportPhase::Prepare,
@@ -206,23 +212,36 @@ impl RenderState {
     /// Full/Partial contract — so a host that already drives frames drives exports
     /// with the machinery it has.
     ///
-    /// Every call advances at least one phase step before it can yield (the budget
-    /// is checked BEFORE the advance, and the first check of a fresh call always
-    /// passes), and every phase body makes progress before honouring the deadline.
-    /// That pair is what guarantees the drain converges under any budget, including
-    /// one that is already spent.
+    /// Every call ADVANCES BEFORE IT CHECKS the budget, and every phase body makes
+    /// progress before honouring its deadline. That pair is what guarantees the
+    /// drain converges under ANY budget — including `0.0` and `NaN`, both of which
+    /// leave nothing to spend, and either of which would otherwise return `Partial`
+    /// having done no work at all, forever.
     pub fn export_step(&mut self, budget_ms: f64, clock: &impl Clock) -> FrameType {
         let start_ms = clock.now_ms();
         loop {
-            match self.pending_export.as_ref().map(|job| job.phase) {
-                None | Some(ExportPhase::Done) => return FrameType::Full,
-                _ => {}
-            }
-            if remaining_budget_ms(budget_ms, start_ms, clock.now_ms()) <= 0.0 {
-                return FrameType::Partial;
+            if self.export_job_finished() {
+                return FrameType::Full;
             }
             self.advance_export_phase(budget_ms, start_ms, clock);
+            if remaining_budget_ms(budget_ms, start_ms, clock.now_ms()) <= 0.0 {
+                // Spent — but the advance just made may have been the last one.
+                return if self.export_job_finished() {
+                    FrameType::Full
+                } else {
+                    FrameType::Partial
+                };
+            }
         }
+    }
+
+    /// `true` when there is no job or the job has reached `Done` — the two states
+    /// `export_step` reports as `Full` and `take_export_bytes` answers from.
+    fn export_job_finished(&self) -> bool {
+        matches!(
+            self.pending_export.as_ref().map(|job| job.phase),
+            None | Some(ExportPhase::Done)
+        )
     }
 
     /// The encoded bytes, valid after `export_step` reported `Full`. Clears the
@@ -267,28 +286,28 @@ impl RenderState {
     /// 0.00 ms on every bench scene — a resume point there would be pure
     /// bookkeeping.
     fn advance_prepare(&mut self, job: &mut ExportJob, deadline_ms: f64, clock: &impl Clock) {
-        let RenderState {
-            pool, modifiers: live_modifiers, assets, fonts, text_layout, ..
-        } = self;
-        // A region (preview) export must not observe live gesture overlays, so it
-        // resolves against a local empty map instead — deterministic off the live
-        // editor without cloning gesture state.
-        let no_modifiers = Modifiers::new();
-        let modifiers: &Modifiers =
-            if job.use_live_modifiers { &*live_modifiers } else { &no_modifiers };
+        let RenderState { pool, assets, fonts, .. } = self;
+        // The job's OWN overlay snapshot, never the live map — see `ExportJob`.
+        let modifiers = &job.modifiers;
 
         // ── The walk ─────────────────────────────────────────────────────────
         let mut popped = 0usize;
         while let Some(nid) = job.stack.pop() {
             job.hops += 1;
             if job.hops > EXPORT_WALK_HOP_CAP {
-                // A malformed parent cycle FAILS CLOSED: no bytes rather than an
-                // image baked from an arbitrary prefix of a graph we could not
-                // finish reading. Resumed, this counter must live on the job — a
-                // per-call one would reset every step and never trip.
-                job.phase = ExportPhase::Done;
-                job.bytes = None;
-                return;
+                // The cap is a WORK BUDGET, not a cycle detector: `export_region`
+                // walks the whole document, so `hops` is simply the node count and
+                // a 100k-node scene sits right on it. So DEGRADE, exactly as the
+                // sibling walks in `export_bounds` and `export::pdf` do — drop the
+                // rest of the walk and paint with what was gathered. It cannot
+                // hang: `paint_subtree` carries its own `MAX_PAINT_DEPTH` cycle
+                // guard. Failing closed here would instead deny a 100_001-node
+                // document any preview at all, which is not a safety property.
+                //
+                // What the JOB must own is the counter itself — a per-call one
+                // would reset every step and so never trip.
+                job.stack.clear();
+                break;
             }
             job.stack.extend(pool.children_of(nid).iter().copied());
             if let Some(shape) = pool.get(nid) {
@@ -316,47 +335,58 @@ impl RenderState {
         }
 
         // ── The assets ───────────────────────────────────────────────────────
-        // Taken out of the job, so a resumed `Prepare` (the common case — the text
-        // drain takes many steps) does not re-sweep them. Deduplicated because
-        // one asset referenced by twenty nodes must be decoded once, not twenty
-        // times.
-        let mut asset_ids = std::mem::take(&mut job.asset_ids);
-        asset_ids.sort_unstable();
-        asset_ids.dedup();
-        for asset_id in asset_ids {
-            if let Some(entry) = assets.get_mut(&asset_id) {
-                ensure_cpu_source(entry);
-            }
-        }
+        // Decoded here so the cost lands inside the BUDGETED phase. `Paint` sweeps
+        // the SAME list again as the actual guarantee (see `materialize_assets`),
+        // which is why the id list is kept for the job's life rather than drained.
+        materialize_assets(assets, &mut job.asset_ids);
 
         // ── The text ─────────────────────────────────────────────────────────
-        // TEXT LAYOUT FOR THE EXPORT SUBTREE — laid out regardless of viewport
-        // visibility. The render pre-pass lays out and caches ONLY the text whose
-        // tiles are on-screen and EVICTS the rest, so exporting a node whose text
-        // is scrolled off-screen would find NO cached layout and paint the shape
-        // with no glyphs. The batch reuses a FRESH hot-cache entry when one exists
-        // (an on-screen export then pays nothing here) and writes everything else
-        // into the job's own map.
+        // THE JOB OWNS EVERY LAYOUT IT PAINTS. The frame cache is deliberately NOT
+        // consulted: `layout_text_nodes` retains it to the VISIBLE working set on
+        // every `render()`, so a pan between two steps could take the glyphs out of
+        // a node this job had already accounted for and the export would silently
+        // paint it blank. Owning the layouts makes that impossible rather than
+        // unlikely. It also means an off-screen node needs no special case, and a
+        // variant that several instances push onto the walk stack is laid out once
+        // (the accumulated map is the hot cache for every later batch).
         //
-        // The queue is SLICED, never re-handed whole: each batch walks its entire
-        // candidate slice to build its deferred list, so re-handing the remainder
-        // every step would cost O(n² / max_layouts) across the drain.
+        // The cost is the on-screen text the export used to get free — a good trade
+        // now that the cost is budgeted and spread, which is this model's premise.
+        //
+        // ONE BATCH SEES AT MOST `MAX_TEXT_LAYOUTS_PER_FRAME` CANDIDATES. A batch
+        // has no early break: once over budget it keeps walking to the end of its
+        // slice to build `deferred`, computing `text_layout_job` for every
+        // remaining candidate. Handing it the whole remainder would therefore cost
+        // O(n² / max_layouts) across the drain — ~195k probes on `text-5k` against
+        // ~5k when the export was one synchronous call. Bounding the slice to what
+        // one batch can actually lay out makes the total linear again.
         //
         // `min_progress: 1` + `hard_extra_ms: INFINITY` — the export keeps its own
         // queue and resumes, so it needs a PROGRESS guarantee, not the render
-        // pre-pass's eight-node floor (whose point is that a frame which defers
+        // pre-pass's eight-node floor (whose point is that a frame deferring
         // everything never converges). `deferred` is ignored: it is only the
         // cache-miss subset of the tail, and the resume point is `consumed`.
         // `overflowed` is ignored too — an export paints the whole subtree, so
         // there is no tile grid to re-index.
+        //
+        // Convergence: a batch that deferred anything laid out at least one node
+        // AND advanced `consumed`; a batch that deferred nothing consumed its whole
+        // slice. Hot and non-text candidates are consumed without counting toward
+        // the cap, so even a slice made entirely of them advances the drain.
+        let end = (job.laid_out_text + MAX_TEXT_LAYOUTS_PER_FRAME as usize)
+            .min(job.pending_text.len());
+        // A staging map: `layout_text_batch` reads the hot cache while writing its
+        // destination, so the two cannot be one map. Merged straight after, so the
+        // next batch sees this one's output as hot.
+        let mut fresh = TextLayoutCache::new();
         let result = layout_text_batch(
             pool,
             fonts,
             modifiers,
-            text_layout,
+            &job.subtree_text,
             TextLayoutBatch {
-                candidates: &job.pending_text[job.laid_out_text..],
-                destination: &mut job.subtree_text,
+                candidates: &job.pending_text[job.laid_out_text..end],
+                destination: &mut fresh,
                 deadline_ms,
                 max_layouts: MAX_TEXT_LAYOUTS_PER_FRAME,
                 min_progress: 1,
@@ -364,21 +394,33 @@ impl RenderState {
             },
             || clock.now_ms(),
         );
+        job.subtree_text.extend(fresh);
         job.laid_out_text += result.consumed;
         if job.laid_out_text >= job.pending_text.len() {
             job.phase = ExportPhase::Paint;
         }
     }
 
-    /// PAINT — one clear, then the roots a slice at a time.
+    /// PAINT — re-materialize the assets, one clear, then the roots a slice at a
+    /// time.
     fn advance_paint(&mut self, job: &mut ExportJob, deadline_ms: f64, clock: &impl Clock) {
         {
-            let RenderState {
-                pool, modifiers: live_modifiers, assets, fonts, text_layout, text_override_layout, ..
-            } = self;
-            let no_modifiers = Modifiers::new();
-            let modifiers: &Modifiers =
-                if job.use_live_modifiers { &*live_modifiers } else { &no_modifiers };
+            let RenderState { pool, assets, fonts, text_override_layout, .. } = self;
+            let ExportJob {
+                surface, roots, painted_roots, cleared, subtree_text, base, paint_scale, clear,
+                modifiers, asset_ids, ..
+            } = &mut *job;
+            // The job's OWN overlay snapshot, never the live map — see `ExportJob`.
+            let modifiers = &*modifiers;
+
+            // THE ASSET GUARANTEE. `Prepare` already decoded these, but
+            // `enforce_cpu_asset_budget` runs every frame and drops the
+            // `cpu_source` of any over-budget encoded-path asset that this frame
+            // did not touch — so an image the job prepared can be gone by the time
+            // it paints. Idempotent (each entry early-returns when still resident)
+            // and measured at 0.00 ms, so re-running it here is cheaper than any
+            // scheme for noticing the eviction.
+            materialize_assets(assets, asset_ids);
 
             // Deliberately provide no viewport-step snapshots: export paints every
             // instance inline at requested scale so output cannot depend on canvas
@@ -391,13 +433,19 @@ impl RenderState {
             // GPU working set, so export pixels are independent of pan/zoom/eviction.
             let images = ExportAssets(assets);
 
-            let ExportJob {
-                surface, roots, painted_roots, cleared, subtree_text, base, paint_scale, clear, ..
-            } = &mut *job;
-            // Local-first text provider: this export's freshly-laid-out text,
-            // falling back to the frame cache for any still-hot on-screen node;
-            // overrides delegate to the frame override cache.
-            let text = ExportTextLayouts(&*subtree_text, text_layout, text_override_layout);
+            // Base text comes ONLY from the job's own map (see `advance_prepare`).
+            //
+            // The characters-OVERRIDE cache is still the live one, and that is safe
+            // for a reason worth stating rather than assuming: its sole writer,
+            // `layout_override_text_nodes`, is a pure function of the POOL. Its
+            // retention set is built scene-wide from instances and their props with
+            // no viewport gate, and its staleness key is `version_of` plus a box
+            // computed with `None` for modifiers — so with no delta between two
+            // steps it prunes nothing and re-lays out nothing. The only two inputs
+            // that could move it are the scene and the font store, and both already
+            // cancel the job. Unlike the base cache, which a mere pan mutates, this
+            // one needs no snapshot.
+            let text = TextLayouts(&*subtree_text, text_override_layout);
             let canvas = surface.canvas();
 
             // THE ONE CLEAR. Split out of `paint_export_roots` precisely so a
@@ -437,5 +485,22 @@ impl RenderState {
         let image = job.surface.image_snapshot();
         job.bytes = encode_export(&image, Some(&mut self.ctx), job.format, job.quality);
         job.phase = ExportPhase::Done;
+    }
+}
+
+/// Decode every referenced asset to its retained CPU raster, in place.
+///
+/// `ids` is the job's own dependency list, deduplicated here (one asset referenced
+/// by twenty nodes must decode once, not twenty times) and KEPT, because both
+/// `Prepare` and `Paint` sweep it — the second sweep is what makes the job robust
+/// against an eviction landing between them. `ensure_cpu_source` early-returns for
+/// an entry that is still resident, so the repeat costs one hash lookup each.
+fn materialize_assets(assets: &mut AssetStore, ids: &mut Vec<u32>) {
+    ids.sort_unstable();
+    ids.dedup();
+    for &asset_id in ids.iter() {
+        if let Some(entry) = assets.get_mut(&asset_id) {
+            ensure_cpu_source(entry);
+        }
     }
 }
