@@ -859,6 +859,18 @@ pub extern "C" fn sample_pixels_len() -> usize {
 /// the call; overwritten on the next `export_node` (JS reads synchronously first).
 static mut EXPORT_NODE_BUF: Vec<u8> = Vec::new();
 
+/// Drive the in-flight export to completion and take its bytes.
+///
+/// An export is now a budgeted, resumable job, but this FFI does not yet EXPOSE
+/// the stepping: an unbounded step drains it inside the call, which is exactly
+/// the synchronous behaviour `export_node` / `export_region` had before the job
+/// existed, so the JS side is unchanged. Handing the step to JS — so the rAF loop
+/// spends a few ms per frame on it instead of blocking — is the FFI-side work.
+fn drain_export(state: &mut RenderState) -> Vec<u8> {
+    while state.export_step(f64::INFINITY, &MonotonicClock) == FrameType::Partial {}
+    state.take_export_bytes()
+}
+
 /// Render node `id`'s subtree offscreen at `scale`× its world visual bounds, encode
 /// it (`format` 0 = PNG, 1 = JPEG @ `quality`), stash the bytes into the static
 /// buffer, and return its pointer. Pair with `export_node_len` (call AFTER).
@@ -872,7 +884,10 @@ pub extern "C" fn export_node(
 ) -> *const u8 {
     STATE.with(|s| {
         let buf = match s.borrow_mut().as_mut() {
-            Some(state) => state.export_node(id, scale, format, quality, contents_only != 0),
+            Some(state) => {
+                state.export_node(id, scale, format, quality, contents_only != 0);
+                drain_export(state)
+            }
             None => Vec::new(),
         };
         unsafe {
@@ -923,7 +938,10 @@ pub extern "C" fn export_region(
     };
     STATE.with(|s| {
         let buf = match s.borrow_mut().as_mut() {
-            Some(state) => state.export_region(request),
+            Some(state) => {
+                state.export_region(request);
+                drain_export(state)
+            }
             None => Vec::new(),
         };
         unsafe { EXPORT_REGION_BUF = buf; }

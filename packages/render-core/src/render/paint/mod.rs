@@ -120,7 +120,9 @@ mod walk;
 mod tests;
 
 pub use cull::relevant_ids_for_tile;
-pub use entry::{paint_export_roots, paint_export_subtree, paint_tile, snapshot_variant};
+pub use entry::{
+    paint_export_root_slice, paint_export_roots, paint_export_subtree, paint_tile, snapshot_variant,
+};
 pub use telemetry::{reset_save_layer_count, save_layer_count};
 
 /// B.1a — the per-instance component-property OVERRIDE LENS threaded through an

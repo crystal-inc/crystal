@@ -84,6 +84,35 @@
         }
     }
 
+    /// Start a node export and drive it to completion, returning its bytes.
+    ///
+    /// TESTS ONLY. An export is a job the caller drives, exactly as a caller
+    /// wanting a frame drives `render`, so no such helper ships in production —
+    /// but six call sites here care about the BYTES, not about the stepping, and
+    /// six copies of the drive block would bury what each test is actually
+    /// asserting. An unbounded budget completes in one step.
+    fn export_node_bytes(
+        state: &mut RenderState,
+        id: u32,
+        scale: f32,
+        format: u32,
+        quality: u32,
+        contents_only: bool,
+    ) -> Vec<u8> {
+        let clock = InstantClock::default();
+        state.export_node(id, scale, format, quality, contents_only);
+        assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full);
+        state.take_export_bytes()
+    }
+
+    /// The region twin of [`export_node_bytes`].
+    fn export_region_bytes(state: &mut RenderState, request: RegionExportRequest) -> Vec<u8> {
+        let clock = InstantClock::default();
+        state.export_region(request);
+        assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full);
+        state.take_export_bytes()
+    }
+
     /// Count pixels in the encoded PNG whose alpha clears a small threshold — i.e.
     /// painted glyphs over the transparent export clear. Returns `(count, w, h)`.
     fn opaque_pixel_count(png: &[u8]) -> (u32, i32, i32) {
@@ -154,7 +183,7 @@
         // Pre-fix: `export_node` reads only the (empty-for-this-node) frame cache →
         // no glyphs → 0 opaque px → this assert FAILS. Post-fix: the local per-
         // subtree layout paints the glyphs → opaque px > 0 → PASSES.
-        let png = state.export_node(TEXT_ID, 2.0, EXPORT_FORMAT_PNG, 100, true);
+        let png = export_node_bytes(&mut state, TEXT_ID, 2.0, EXPORT_FORMAT_PNG, 100, true);
         assert!(!png.is_empty(), "export produced bytes");
         let (opaque, w, h) = opaque_pixel_count(&png);
         assert_eq!((w, h), (600, 80), "export device size is bounds×scale");
@@ -197,7 +226,7 @@
             .pool
             .upsert(solid_rect_shape(7, 400.0, 250.0, 300.0, 40.0, 0xFF0000FF));
 
-        let png = state.export_node(7, 2.0, EXPORT_FORMAT_PNG, 100, true);
+        let png = export_node_bytes(&mut state, 7, 2.0, EXPORT_FORMAT_PNG, 100, true);
         assert!(!png.is_empty(), "export produced bytes");
         let (opaque, w, h) = opaque_pixel_count(&png);
         assert_eq!((w, h), (600, 80), "export device size is bounds×scale");
@@ -248,7 +277,7 @@
             "the off-screen text node must be absent from the frame layout cache"
         );
 
-        let png = state.export_node(TEXT_ID, 2.0, EXPORT_FORMAT_PNG, 100, true);
+        let png = export_node_bytes(&mut state, TEXT_ID, 2.0, EXPORT_FORMAT_PNG, 100, true);
         assert!(!png.is_empty(), "export produced bytes");
         let (opaque, w, h) = opaque_pixel_count(&png);
         assert_eq!((w, h), (600, 80), "export device size is bounds×scale");
@@ -302,7 +331,7 @@
             ..Shape::default()
         });
 
-        let png = state.export_node(20, 4.0, EXPORT_FORMAT_PNG, 100, true);
+        let png = export_node_bytes(&mut state, 20, 4.0, EXPORT_FORMAT_PNG, 100, true);
         let (opaque, w, h) = opaque_pixel_count(&png);
         assert_eq!((w, h), (1200, 160));
         assert!(opaque > 300, "inline high-scale instance must paint variant text");
@@ -401,7 +430,7 @@
             "the nested-instance text must be absent from the frame layout cache"
         );
 
-        let png = state.export_node(20, 4.0, EXPORT_FORMAT_PNG, 100, true);
+        let png = export_node_bytes(&mut state, 20, 4.0, EXPORT_FORMAT_PNG, 100, true);
         assert!(!png.is_empty(), "export produced bytes");
         let (opaque, w, h) = opaque_pixel_count(&png);
         assert_eq!((w, h), (1200, 160), "export device size is bounds×scale");
@@ -470,7 +499,7 @@
             ..Shape::default()
         });
 
-        let png = state.export_node(30, 4.0, EXPORT_FORMAT_PNG, 100, true);
+        let png = export_node_bytes(&mut state, 30, 4.0, EXPORT_FORMAT_PNG, 100, true);
         let image = Image::from_encoded(Data::new_copy(&png)).unwrap();
         assert_eq!((image.width(), image.height()), (400, 320));
         let info = ImageInfo::new((1, 1), ColorType::RGBA8888, AlphaType::Unpremul, None);
@@ -494,7 +523,7 @@
             .pool
             .upsert(solid_rect_shape(7, 0.0, 0.0, 64.0, 64.0, 0xFF0000FF));
 
-        let region = state.export_region(RegionExportRequest {
+        let region = export_region_bytes(&mut state, RegionExportRequest {
             viewport_x: 0.0,
             viewport_y: 0.0,
             scale: 1.0,
@@ -506,6 +535,6 @@
         // JPEG's SOI marker. PNG would start with the 0x89 'P' 'N' 'G' signature.
         assert_eq!(&region[..2], &[0xff, 0xd8], "region export must be JPEG");
 
-        let png = state.export_node(7, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        let png = export_node_bytes(&mut state, 7, 1.0, EXPORT_FORMAT_PNG, 100, true);
         assert_eq!(&png[..4], b"\x89PNG", "node export must still honour PNG");
     }

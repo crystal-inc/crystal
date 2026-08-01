@@ -471,6 +471,14 @@ pub struct RenderState {
     /// referenced defs); cleared after the snapshot pre-pass rebuilds `variant_refs`.
     /// Starts TRUE so the first pass computes the cache.
     variant_refs_dirty: bool,
+    /// THE IN-FLIGHT OFFSCREEN EXPORT. An export is a job driven exactly like the
+    /// frame loop — `export_step(budget_ms, clock)` advances it within a deadline
+    /// and reports `Full`/`Partial` — so a long export never blocks the canvas.
+    /// `None` means "no job", which is also how a REJECTED request and a
+    /// delta-CANCELLED one read: `export_step` reports `Full` and
+    /// `take_export_bytes` returns empty bytes, the pre-existing "empty bytes = no
+    /// export" contract. Starting a second export replaces the first.
+    pending_export: Option<export::ExportJob>,
 }
 
 
@@ -580,6 +588,7 @@ impl RenderState {
             phantom_temp: None,
             variant_refs: std::collections::HashMap::new(),
             variant_refs_dirty: true,
+            pending_export: None,
         }
     }
 
