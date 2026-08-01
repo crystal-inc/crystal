@@ -57,7 +57,7 @@ export type {
 export {
   WorkspacePreviewCodecError,
   decodeWorkspacePreviewManifest,
-  encodeWorkspacePreviewManifest,
+  parseWorkspacePreviewLease,
 } from '../preview/previewCodec';
 export type {
   WorkspacePreviewAsset,

@@ -1,3 +1,12 @@
+import {
+  requireExactKeys,
+  requireNonEmptyString,
+  requireNullableString as requireNullableStringWith,
+  requireNullableTimestamp as requireNullableTimestampWith,
+  requireRecord as requireRecordWith,
+  requireString as requireStringWith,
+  requireTimestamp as requireTimestampWith,
+} from '../codec/primitives';
 import type {
   Project,
   ProjectId,
@@ -351,28 +360,15 @@ export function decodeWorkspaceVisit(raw: unknown): WorkspaceVisit {
   };
 }
 
-function requireRecord(raw: unknown): Record<string, unknown> {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-    throw new CatalogCodecError('expected a plain record');
-  }
-  return raw as Record<string, unknown>;
-}
+const fail = (message: string) => new CatalogCodecError(message);
+
+const requireRecord = (raw: unknown) => requireRecordWith(raw, fail);
 
 function requireExactRecord(
   raw: unknown,
   expectedKeys: readonly string[],
 ): Record<string, unknown> {
-  const record = requireRecord(raw);
-  const actualKeys = Object.keys(record);
-  if (
-    actualKeys.length !== expectedKeys.length ||
-    expectedKeys.some(
-      (key) => !Object.prototype.hasOwnProperty.call(record, key),
-    )
-  ) {
-    throw new CatalogCodecError(`unexpected fields: ${actualKeys.join(', ')}`);
-  }
-  return record;
+  return requireExactKeys(requireRecord(raw), expectedKeys, fail);
 }
 
 function requireHeader(
@@ -380,51 +376,23 @@ function requireHeader(
   recordType: string,
 ): void {
   if (record.schemaVersion !== SCHEMA_VERSION) {
-    throw new CatalogCodecError(
-      `unsupported schemaVersion ${String(record.schemaVersion)}`,
-    );
+    throw fail(`unsupported schemaVersion ${String(record.schemaVersion)}`);
   }
   if (record.recordType !== recordType) {
-    throw new CatalogCodecError(`expected recordType ${recordType}`);
+    throw fail(`expected recordType ${recordType}`);
   }
 }
 
-function requireString(value: unknown, field: string): string {
-  if (typeof value !== 'string') {
-    throw new CatalogCodecError(`${field} must be a string`);
-  }
-  return value;
-}
-
-function requireId(value: unknown, field: string): string {
-  const id = requireString(value, field);
-  if (id.length === 0) {
-    throw new CatalogCodecError(`${field} must not be empty`);
-  }
-  return id;
-}
-
-function requireNullableString(value: unknown, field: string): string | null {
-  if (value === null) return null;
-  return requireString(value, field);
-}
-
-function requireTimestamp(value: unknown, field: string): number {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-    throw new CatalogCodecError(
-      `${field} must be a finite non-negative number`,
-    );
-  }
-  return value;
-}
-
-function requireNullableTimestamp(
-  value: unknown,
-  field: string,
-): number | null {
-  if (value === null) return null;
-  return requireTimestamp(value, field);
-}
+const requireString = (value: unknown, field: string) =>
+  requireStringWith(value, field, fail);
+const requireId = (value: unknown, field: string) =>
+  requireNonEmptyString(value, field, fail);
+const requireNullableString = (value: unknown, field: string) =>
+  requireNullableStringWith(value, field, fail);
+const requireTimestamp = (value: unknown, field: string) =>
+  requireTimestampWith(value, field, fail);
+const requireNullableTimestamp = (value: unknown, field: string) =>
+  requireNullableTimestampWith(value, field, fail);
 
 /** True exactly when a placement can be written without violating Team ownership. */
 export function isWorkspaceLocationAllowed(
