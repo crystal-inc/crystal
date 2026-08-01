@@ -12,45 +12,68 @@
 //! the caller drives it across; what reaches a user is the LONGEST SINGLE
 //! `export_step`, because that is the frame the editor could not paint. Every
 //! sample is therefore driven at the same [`BUDGET_MS`] a host would use, and
-//! three stall columns are reported beside the total:
+//! each sample's own worst step — and own worst YIELDING step — is recorded, so
+//! every stall column comes in a median/max pair:
 //!
-//! - `worst_yield_ms` — the longest step that YIELDED (returned `Partial`).
-//!   Such a step stops at the first chunk boundary past the deadline, so this
-//!   column is exactly the chunk sizes' report card: budget + one chunk. `-`
-//!   when the export never yielded, i.e. it ran to completion in one call.
-//! - `worst_step_p50_ms` — the MEDIAN sample's own worst step. The steady-state
-//!   stall, immune to a single cold or descheduled sample.
-//! - `worst_step_ms` — the longest step over all samples, full stop. THE WORST
-//!   STALL, cold path included. The final step is unbounded by construction: it
-//!   runs the last of the work plus the atomic `Encode`, which is where Skia
-//!   flushes every command the paint phase merely recorded, so no CPU-side
-//!   deadline can cut it short.
+//! - `worst_yield_p50_ms` / `worst_yield_ms` — the longest step that YIELDED
+//!   (returned `Partial`). Such a step stops at the first chunk boundary past
+//!   the deadline, so the pair is the chunk sizes' report card: budget + one
+//!   chunk. `-` when no sample yielded, i.e. every one ran to completion in a
+//!   single call. `yields` counts the samples that contributed — a p50 over two
+//!   samples is not the same claim as a p50 over ten, and the column says which
+//!   you have.
+//! - `worst_step_p50_ms` / `worst_step_ms` — the longest step, full stop,
+//!   including the terminal one. THE STALL a user sees. The terminal step is
+//!   unbounded by construction: it runs the last of the work plus the atomic
+//!   `Encode`, which is where Skia flushes every command the paint phase merely
+//!   recorded, so no CPU-side deadline can cut it short.
 //!
-//! Read the last two TOGETHER. A max over ten samples lets one outlier define a
-//! row, so `worst_step_ms` alone is not reproducible run to run; the gap between
-//! it and `worst_step_p50_ms` is precisely how much of the row is cold path
-//! rather than steady state. And the gap between `worst_step_p50_ms` and
-//! `worst_yield_ms` is the part of the steady-state stall that chunking cannot
-//! fix — a big one is a flush problem, not a granularity problem.
+//! NEVER MIX A MEDIAN WITH A MAX. The documented reading is
+//! `worst_step_p50_ms - worst_yield_p50_ms`: both are medians of per-sample
+//! maxima, so their difference is the part of the STEADY-STATE stall that
+//! chunking cannot fix, and a big one is a flush problem rather than a
+//! granularity problem. Subtracting across the pair boundary is meaningless and
+//! can even go negative, because a max over ten samples and a median of ten
+//! per-sample maxima are not comparable quantities.
+//!
+//! Each `*_ms` max column is one outlier away from unreproducible — the same
+//! binary on the same box has produced yield maxima from 8.0 ms to 20.7 ms — so
+//! treat every max as a tail SAMPLE and every p50 as the measurement. The gap
+//! within a pair is how much of that row is cold path rather than steady state.
 //!
 //! The three chunk sizes in that loop — `EXPORT_PAINT_ROOTS_PER_SLICE = 16` and
 //! `EXPORT_WALK_POPS_PER_CHUNK = 256` (`src/render/engine/export/job.rs`) and
 //! `MAX_TEXT_LAYOUTS_PER_FRAME = 64` (`src/render/engine/text_nodes.rs`) — were
-//! all chosen by argument, with no measurement behind any of them, and
-//! `worst_yield_ms` is the first evidence about any of them.
+//! all chosen by argument, with no measurement behind any of them, and the yield
+//! pair is the first evidence about any of them.
 //!
-//! READ THAT COLUMN NARROWLY. It only reports chunks a scene actually REACHED
-//! while yielding. A scene that completes in one call (`steps = 1`) never
-//! yields, so it contributes nothing — and the scenes with the most expensive
-//! per-root paint are exactly the ones small enough to do that. The scenes that
-//! do yield inside the paint loop have roots so cheap that sixteen of them cost
-//! microseconds, so this harness CANNOT distinguish "16 is a good slice" from
-//! "16 of these roots are trivial". What it can say is the narrow thing: no
-//! chunk any bench scene reached overshot the budget by more than a fraction of
-//! a millisecond. Sizing the paint slice against heavy roots needs a fixture
-//! that yields mid-paint on them, which does not exist here. Either way this
-//! harness only REPORTS: retuning a constant is a separate change, with its own
-//! goldens and its own justification.
+//! READ THAT PAIR NARROWLY — it only reports chunks a scene actually REACHED
+//! while yielding, and that is a much smaller set than the table suggests:
+//!
+//! - A scene whose whole export fits in one call contributes nothing, and the
+//!   scenes with the most expensive per-root paint are exactly the ones small
+//!   enough to do that. `steps_p50 = 1` marks them; `yields` shows how few
+//!   samples (sometimes none, sometimes one slow one) got as far as a boundary.
+//! - A scene that yields many times inside the TEXT drain is exercising
+//!   `MAX_TEXT_LAYOUTS_PER_FRAME`, not the paint slice. `text-5k` and
+//!   `real-file` are that shape.
+//! - The scenes that do yield inside the PAINT loop are flat-rect fixtures whose
+//!   roots cost microseconds, so sixteen of them are trivial by construction.
+//!
+//! So this harness CANNOT distinguish "16 is a good slice" from "16 of these
+//! roots are trivial", and it should not be read as validating
+//! `EXPORT_PAINT_ROOTS_PER_SLICE`. What it does support is the narrow claim, in
+//! the median column and only where `yields` covers every sample: there,
+//! `worst_yield_p50_ms` has stayed inside 8.00–8.08 ms against an 8.00 ms budget
+//! over four runs. The MAX column is a different and much noisier story — a
+//! single cold or descheduled sample has been observed more than 12 ms past the
+//! budget — which is why the categorical claim is made about the median alone. A
+//! row with a low `yields` count carries a p50 over a handful of samples and
+//! deserves no such claim at all.
+//! Sizing the paint slice against heavy roots needs a fixture that yields
+//! mid-paint on them, and none exists here. Either way this harness only
+//! REPORTS: retuning a constant is a separate change, with its own goldens and
+//! its own justification.
 //!
 //! Three things this harness does not control for, stated so nobody reads more
 //! into a row than it carries:
@@ -142,7 +165,8 @@ fn preview_export_cost_on_the_live_instance() {
     );
     println!(
         "scene,nodes_bytes,warm_frame_ms,export_p50_ms,export_min_ms,export_max_ms,\
-         worst_yield_ms,worst_step_p50_ms,worst_step_ms,steps_p50,encoded_kb"
+         worst_yield_p50_ms,worst_yield_ms,yields,worst_step_p50_ms,worst_step_ms,\
+         steps_p50,encoded_kb"
     );
 
     for scene in [
@@ -190,13 +214,17 @@ fn preview_export_cost_on_the_live_instance() {
         // from unreproducible; a median of per-sample maxima is neither an
         // average of stalls nor hostage to a single cold run.
         let mut sample_worst_ms = Vec::with_capacity(SAMPLES as usize);
-        let mut worst_yield_ms: Option<f64> = None;
+        // Per-sample worst YIELD, collected the same way and for the same reason.
+        // Only samples that actually yielded contribute, so this is shorter than
+        // `sample_worst_ms` whenever a scene sometimes completes in one call.
+        let mut sample_worst_yield_ms = Vec::with_capacity(SAMPLES as usize);
         let mut encoded_len = 0usize;
         for _ in 0..SAMPLES {
             let started = Instant::now();
             state.export_region(request);
             let mut steps = 0u32;
             let mut worst_this_sample_ms = 0.0f64;
+            let mut worst_yield_this_sample_ms: Option<f64> = None;
             loop {
                 let step_started = Instant::now();
                 let frame_type = state.export_step(BUDGET_MS, &clock);
@@ -209,28 +237,42 @@ fn preview_export_cost_on_the_live_instance() {
                 // A step that got here yielded with work left, so it stopped at a
                 // chunk boundary — the granularity measurement, kept apart from
                 // the terminal step's unbounded flush.
-                worst_yield_ms = Some(worst_yield_ms.unwrap_or(0.0).max(step_ms));
+                worst_yield_this_sample_ms =
+                    Some(worst_yield_this_sample_ms.unwrap_or(0.0).max(step_ms));
             }
             let encoded = state.take_export_bytes();
             samples.push(started.elapsed().as_secs_f64() * 1000.0);
             step_counts.push(steps);
             sample_worst_ms.push(worst_this_sample_ms);
+            sample_worst_yield_ms.extend(worst_yield_this_sample_ms);
             encoded_len = encoded.len();
         }
         assert!(encoded_len > 0, "{scene}: export produced no bytes");
         samples.sort_by(|a, b| a.partial_cmp(b).unwrap());
         step_counts.sort_unstable();
         sample_worst_ms.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        sample_worst_yield_ms.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        // `-` when NO sample yielded. `yields` says how many did, because a p50
+        // over two samples is not the same claim as a p50 over ten.
+        let median_or_dash = |sorted: &[f64]| {
+            sorted
+                .get(sorted.len() / 2)
+                .map_or("-".to_string(), |ms| format!("{ms:.2}"))
+        };
 
         println!(
-            "{},{},{:.2},{:.2},{:.2},{:.2},{},{:.2},{:.2},{},{:.1}",
+            "{},{},{:.2},{:.2},{:.2},{:.2},{},{},{},{:.2},{:.2},{},{:.1}",
             scene,
             bytes.len(),
             warm_ms,
             samples[samples.len() / 2],
             samples[0],
             samples[samples.len() - 1],
-            worst_yield_ms.map_or("-".to_string(), |ms| format!("{ms:.2}")),
+            median_or_dash(&sample_worst_yield_ms),
+            sample_worst_yield_ms
+                .last()
+                .map_or("-".to_string(), |ms| format!("{ms:.2}")),
+            sample_worst_yield_ms.len(),
             sample_worst_ms[sample_worst_ms.len() / 2],
             sample_worst_ms[sample_worst_ms.len() - 1],
             step_counts[step_counts.len() / 2],
