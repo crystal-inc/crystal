@@ -1,4 +1,5 @@
 export {
+  useOptionalWorkspaceCatalog,
   WorkspaceCatalogContext,
   useWorkspaceCatalog,
   type WorkspaceCatalogContextValue,

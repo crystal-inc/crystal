@@ -1,5 +1,6 @@
 export {
   WorkspacePreviewContext,
+  useOptionalWorkspacePreviewRuntime,
   useWorkspacePreviewRuntime,
   type WorkspacePreviewContextValue,
   type WorkspacePreviewView,

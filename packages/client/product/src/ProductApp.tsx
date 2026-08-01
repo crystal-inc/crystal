@@ -65,7 +65,11 @@ import { ApiProvider } from '@/shared/api/ApiProvider';
 import { WorkspaceCatalogProvider } from '@/features/workspace-catalog';
 import { WorkspacePreviewProvider } from '@/features/workspace-preview';
 import { getClientHost } from '@/platform';
-import type { ProductComposition, ProductScreens } from './composition';
+import type {
+  ProductComposition,
+  ProductScreens,
+  ProductServices,
+} from './composition';
 import { assertNeverRoute, type DashboardRoute } from './navigation/routes';
 
 // Keep the complete development-AI dependency graph out of production. Vite
@@ -89,7 +93,13 @@ function maybeInstallProfilerFeed(): void {
   );
 }
 
-function AppRoutes({ screens }: { screens: ProductScreens }) {
+function AppRoutes({
+  screens,
+  services,
+}: {
+  screens: ProductScreens;
+  services: ProductServices;
+}) {
   const { route } = useNavigation();
   const EditorScreen = screens.editor ?? PrimaryLayout;
 
@@ -99,7 +109,7 @@ function AppRoutes({ screens }: { screens: ProductScreens }) {
     case 'drafts':
     case 'projects':
     case 'project':
-      return <WorkspaceDashboard route={route} />;
+      return <WorkspaceDashboard route={route} services={services} />;
     case 'editor':
       // `key` forces a clean remount when the user navigates to a
       // different workspace — `useBootstrapWorkspace` then runs its
@@ -143,23 +153,34 @@ function AppRoutes({ screens }: { screens: ProductScreens }) {
   return assertNeverRoute(route);
 }
 
-function WorkspaceDashboard({ route }: { route: DashboardRoute }) {
+function WorkspaceDashboard({
+  route,
+  services,
+}: {
+  route: DashboardRoute;
+  services: ProductServices;
+}) {
+  // Catalog and preview storage are DASHBOARD capabilities. Mounting them above
+  // the router made an unavailable IndexedDB — private browsing, an exhausted
+  // quota — replace the entire product, editor included, with a catalog error.
   return (
-    <>
-      <WorkspaceAppShell
-        sidebar={<WorkspaceSidebar />}
-        titlebar={<WorkspaceTopBar route={route} />}
-      >
-        <DashboardRouteContent route={route} />
-      </WorkspaceAppShell>
-      {E2EWorkspaceLauncher ? (
-        <div className='fixed bottom-0 left-0 z-[100]'>
-          <Suspense fallback={null}>
-            <E2EWorkspaceLauncher />
-          </Suspense>
-        </div>
-      ) : null}
-    </>
+    <WorkspaceCatalogProvider service={services.workspaceCatalog}>
+      <WorkspacePreviewProvider service={services.workspacePreview}>
+        <WorkspaceAppShell
+          sidebar={<WorkspaceSidebar />}
+          titlebar={<WorkspaceTopBar route={route} />}
+        >
+          <DashboardRouteContent route={route} />
+        </WorkspaceAppShell>
+        {E2EWorkspaceLauncher ? (
+          <div className='fixed bottom-0 left-0 z-[100]'>
+            <Suspense fallback={null}>
+              <E2EWorkspaceLauncher />
+            </Suspense>
+          </div>
+        ) : null}
+      </WorkspacePreviewProvider>
+    </WorkspaceCatalogProvider>
   );
 }
 
@@ -196,7 +217,10 @@ export function ProductApp({ composition }: ProductAppProps) {
 
   const routes = (
     <RouterProvider>
-      <AppRoutes screens={composition.screens} />
+      <AppRoutes
+        screens={composition.screens}
+        services={composition.services}
+      />
       {/* Product-wide toast host for every dashboard, editor, and tool route. */}
       <Toaster />
       {DevAi && (
@@ -207,13 +231,5 @@ export function ProductApp({ composition }: ProductAppProps) {
     </RouterProvider>
   );
 
-  return (
-    <ApiProvider>
-      <WorkspaceCatalogProvider service={composition.services.workspaceCatalog}>
-        <WorkspacePreviewProvider service={composition.services.workspacePreview}>
-          {routes}
-        </WorkspacePreviewProvider>
-      </WorkspaceCatalogProvider>
-    </ApiProvider>
-  );
+  return <ApiProvider>{routes}</ApiProvider>;
 }
