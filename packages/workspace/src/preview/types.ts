@@ -41,6 +41,15 @@ export interface WorkspacePreviewRepository {
     workspaceId: WorkspaceId,
     at: number,
   ): Promise<WorkspacePreviewManifest | null>;
+  /**
+   * Batch counterpart of {@link getManifest}, positional with `workspaceIds`.
+   * A collection screen resolves one preview per card, so the port offers the
+   * shape that lets an adapter answer them together.
+   */
+  getManifests(
+    workspaceIds: readonly WorkspaceId[],
+    at: number,
+  ): Promise<(WorkspacePreviewManifest | null)[]>;
   readAsset(
     reference: ThumbnailReference,
   ): Promise<WorkspacePreviewAsset | null>;
