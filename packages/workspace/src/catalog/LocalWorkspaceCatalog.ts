@@ -49,6 +49,7 @@ const RECORD = 'record';
 const VISIT_EVENTS = 'events';
 const BOOTSTRAP_CUSTOM_KEY = 'workspace-catalog-bootstrap-v1';
 const REMOTE_SYNC_ORIGIN = Symbol('workspace-catalog-remote-sync');
+const VISIT_RECONCILE_ORIGIN = Symbol('workspace-catalog-visit-reconcile');
 const catalogTabId = globalThis.crypto.randomUUID();
 const catalogPool = createRefCountedPool<CatalogResource>();
 /**
@@ -84,6 +85,7 @@ interface CatalogResource {
   persistence: Persistence;
   roots: CatalogRoots;
   listeners: Set<() => void>;
+  visitMaxima: Map<string, WorkspaceVisit>;
   generateId: () => string;
   generatePreviewLeaseNamespace: () => string;
   teardown(): Promise<void>;
@@ -146,11 +148,17 @@ async function buildCatalogResource(
     applyBootstrap(ydoc, roots, decodeBootstrap(bootstrap));
 
     const listeners = new Set<() => void>();
+    const visitMaxima = new Map<string, WorkspaceVisit>();
+    for (const [key, yVisit] of roots.visits) {
+      visitMaxima.set(key, readVisitRegister(yVisit));
+    }
     const notify = () => {
       for (const listener of [...listeners]) listener();
     };
     const observedRoots = Object.values(roots);
     observedRoots.forEach((root) => root.observeDeep(notify));
+    const reconcileVisits = createVisitReconciler(ydoc, roots.visits, visitMaxima);
+    ydoc.on('afterTransaction', reconcileVisits);
     let destroyed = false;
 
     const resource: CatalogResource = {
@@ -158,6 +166,7 @@ async function buildCatalogResource(
       persistence,
       roots,
       listeners,
+      visitMaxima,
       generateId,
       generatePreviewLeaseNamespace,
       async teardown() {
@@ -165,6 +174,7 @@ async function buildCatalogResource(
         destroyed = true;
         activeResourcesForTests.delete(dbName);
         observedRoots.forEach((root) => root.unobserveDeep(notify));
+        ydoc.off('afterTransaction', reconcileVisits);
         listeners.clear();
         sync?.destroy();
         await persistence.destroy();
@@ -398,6 +408,9 @@ function buildCatalogFacade(
       const yVisit = roots.visits.get(key);
       if (yVisit && readVisitRegister(yVisit).lastOpenedAt >= at) return;
       options?.signal?.throwIfAborted();
+      // Remembered so the reconciler can re-assert this observation if a
+      // concurrent realm's register replaces ours wholesale (see below).
+      resource.visitMaxima.set(key, visit);
 
       ydoc.transact(() => {
         if (yVisit) {
@@ -572,6 +585,52 @@ function readVisitRegister(yVisit: Y.Map<unknown>): WorkspaceVisit {
   }
   if (lastOpenedAt < 0) throw new Error('Workspace visit register is empty');
   return { ...record, lastOpenedAt };
+}
+
+/**
+ * Re-assert local observations after a remote merge.
+ *
+ * The timestamps INSIDE one register are a grow-only set, so merging them is a
+ * join and cannot regress. The register itself, however, is created with a
+ * plain `Y.Map.set` of a fresh container: two realms recording a workspace's
+ * FIRST visit concurrently each create one, Yjs keeps a single winner by client
+ * id, and the loser's timestamps disappear with its container. Replaying what
+ * this realm observed restores them.
+ */
+function createVisitReconciler(
+  ydoc: Y.Doc,
+  visits: Y.Map<Y.Map<unknown>>,
+  visitMaxima: Map<string, WorkspaceVisit>,
+): (transaction: Y.Transaction) => void {
+  return (transaction) => {
+    if (transaction.origin !== REMOTE_SYNC_ORIGIN) return;
+    for (const [key, localMaximum] of visitMaxima) {
+      const current = visits.get(key);
+      if (!current) continue;
+      mergeVisitIntoRegister(ydoc, current, localMaximum);
+      visitMaxima.set(key, readVisitRegister(current));
+    }
+  };
+}
+
+function mergeVisitIntoRegister(
+  ydoc: Y.Doc,
+  target: Y.Map<unknown>,
+  candidate: WorkspaceVisit,
+): void {
+  const targetVisit = readVisitRegister(target);
+  if (
+    targetVisit.userId !== candidate.userId ||
+    targetVisit.workspaceId !== candidate.workspaceId
+  ) {
+    throw new Error('Conflicting workspace visit register identities');
+  }
+  if (candidate.lastOpenedAt <= targetVisit.lastOpenedAt) return;
+  ydoc.transact(() => {
+    const events = readVisitEvents(target);
+    events.set(String(candidate.lastOpenedAt), candidate.lastOpenedAt);
+    compactVisitEvents(events, candidate.lastOpenedAt);
+  }, VISIT_RECONCILE_ORIGIN);
 }
 
 function compactVisitEvents(events: Y.Map<number>, maximum: number): void {
