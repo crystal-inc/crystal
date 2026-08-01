@@ -12,6 +12,11 @@
 //!   * `render` — the loop OWNS rendering (render-on-demand); TS never calls it.
 //!   * the `*_len` companions (`selection_rects_len`, …) — the reply `Vec<u8>`
 //!     already carries its own length, so no separate length message is needed.
+//!   * `export_step` / `export_take` — the render loop OWNS stepping the export,
+//!     for the same reason it owns rendering: the thread advances its own job
+//!     between frames and replies ONCE, on `ExportNode` / `ExportRegion`, with
+//!     the finished bytes. A per-step message would be a thread round-trip per
+//!     few milliseconds of work, and there is nothing left to take afterwards.
 //!   * `unregister_font` — a wasm no-op stub (no removal API on
 //!     `TypefaceFontProvider` in v1; a re-register replaces). It mutates no
 //!     `RenderState`, so there's nothing to marshal onto the render thread —

@@ -843,80 +843,54 @@ pub extern "C" fn sample_pixels_len() -> usize {
     unsafe { (*&raw const SAMPLE_PIXELS_BUF).len() }
 }
 
-// ─────────────────────── OFFSCREEN NODE EXPORT (X2) ─────────────────────────
+// ─────────────────────── OFFSCREEN EXPORT (X2) ──────────────────────────────
 //
-// Render a node's subtree to an offscreen Skia surface at `scale`× its world
-// visual bounds and encode it as PNG (`format` 0) or JPEG (`format` 1, `quality`
-// 1..=100). The encoded bytes go through the SAME static-Vec + pointer + `_len`
-// convention as `sample_pixels` / the text snapshots: call `export_node`
-// (serializes into the static buffer, returns the pointer) THEN `export_node_len`;
-// the JS side copies that many bytes off `HEAPU8` before the next call. An empty
-// buffer (`export_node_len == 0`) signals "no export" (unknown id / non-positive
-// scale / unknown format / over-cap size / alloc failure) — the TS caller reports
-// it rather than downloading a broken file (never-silent).
+// An export is a BUDGETED, RESUMABLE JOB, and JS drives it exactly the way JS
+// already drives `render`. Four exports, in call order:
+//
+//   1. `export_node` (a node's subtree at `scale`× its world visual bounds, as
+//      PNG `format` 0 / JPEG `format` 1 @ `quality`) or `export_region` (the
+//      ordered roots through an explicit world-to-screen camera) STARTS the job.
+//      Neither produces bytes.
+//   2. `export_step(budget_ms)` advances it: `0` = Full (finished), `1` =
+//      Partial (call again next frame), `-1` = the core is uninitialized.
+//   3. `export_take` stashes the finished bytes into the static buffer and
+//      returns its pointer; `export_take_len` reports that buffer's byte length
+//      (the same static-Vec + pointer + `_len` convention as `sample_pixels` /
+//      the text snapshots — JS copies that many bytes off `HEAPU8` before the
+//      next call).
+//
+// The step belongs to JS because JS owns the frame. Draining the job inside the
+// start call would block the canvas for the whole export — precisely what the
+// job exists to stop.
+//
+// Only ONE export is ever in flight (starting a second supersedes the first), so
+// the two entry points share one job, one take buffer and one length. An empty
+// buffer (`export_take_len() == 0`) signals "no export": a REJECTED request
+// (unknown id / non-positive scale / unknown format / over-cap size / GPU alloc
+// failure), a job CANCELLED mid-flight by an incoming delta or a newly
+// registered font, or no job at all. The TS caller reports that rather than
+// downloading a broken file (never-silent).
 
-/// Heap return buffer for `export_node`. Held in a static so the pointer outlives
-/// the call; overwritten on the next `export_node` (JS reads synchronously first).
-static mut EXPORT_NODE_BUF: Vec<u8> = Vec::new();
+/// Heap return buffer for `export_take`. Held in a static so the pointer outlives
+/// the call; overwritten on the next `export_take` (JS reads synchronously first).
+static mut EXPORT_BUF: Vec<u8> = Vec::new();
 
-/// Drive the in-flight export to completion and take its bytes.
-///
-/// An export is now a budgeted, resumable job, but this FFI does not yet EXPOSE
-/// the stepping: an unbounded step drains it inside the call, which is exactly
-/// the synchronous behaviour `export_node` / `export_region` had before the job
-/// existed, so the JS side is unchanged. Handing the step to JS — so the rAF loop
-/// spends a few ms per frame on it instead of blocking — is the FFI-side work.
-fn drain_export(state: &mut RenderState) -> Vec<u8> {
-    while state.export_step(f64::INFINITY, &MonotonicClock) == FrameType::Partial {}
-    state.take_export_bytes()
-}
-
-/// Render node `id`'s subtree offscreen at `scale`× its world visual bounds, encode
-/// it (`format` 0 = PNG, 1 = JPEG @ `quality`), stash the bytes into the static
-/// buffer, and return its pointer. Pair with `export_node_len` (call AFTER).
+/// START an offscreen export of node `id`'s subtree at `scale`× its world visual
+/// bounds, encoded as `format` (0 = PNG, 1 = JPEG @ `quality`). Produces no
+/// bytes — drive the job with `export_step`, then collect with `export_take`.
 #[no_mangle]
-pub extern "C" fn export_node(
-    id: u32,
-    scale: f32,
-    format: u32,
-    quality: u32,
-    contents_only: u32,
-) -> *const u8 {
+pub extern "C" fn export_node(id: u32, scale: f32, format: u32, quality: u32, contents_only: u32) {
     STATE.with(|s| {
-        let buf = match s.borrow_mut().as_mut() {
-            Some(state) => {
-                state.export_node(id, scale, format, quality, contents_only != 0);
-                drain_export(state)
-            }
-            None => Vec::new(),
-        };
-        unsafe {
-            EXPORT_NODE_BUF = buf;
+        if let Some(state) = s.borrow_mut().as_mut() {
+            state.export_node(id, scale, format, quality, contents_only != 0);
         }
     });
-    // SAFETY: single-threaded; the static Vec's buffer outlives the call, JS reads
-    // `export_node_len` bytes synchronously before the next call overwrites it.
-    // `&raw const` reads the data pointer without forming a reference to the mutable
-    // static (matches `sample_pixels`).
-    unsafe { (*(&raw const EXPORT_NODE_BUF)).as_ptr() }
 }
 
-/// Byte length of the last `export_node` buffer (call AFTER it).
-#[no_mangle]
-pub extern "C" fn export_node_len() -> usize {
-    // SAFETY: single-threaded read of the static buffer's length.
-    unsafe { (*&raw const EXPORT_NODE_BUF).len() }
-}
-
-/// Serialized bytes of the last `export_region`. Deliberately its OWN buffer:
-/// sharing `EXPORT_NODE_BUF` would make `export_region` depend on
-/// `export_node_len` for its length, an invisible coupling across the FFI that
-/// nothing on the TS side could see.
-static mut EXPORT_REGION_BUF: Vec<u8> = Vec::new();
-
-/// Export the ordered scene roots into an explicit world-to-screen region. This
-/// reuses the canonical offscreen export painter and never samples the live
-/// frame. Pair with `export_region_len` (call AFTER this).
+/// START an export of the ordered scene roots into an explicit world-to-screen
+/// region. Reuses the canonical offscreen export painter and never samples the
+/// live frame. Produces no bytes — see `export_node`.
 #[no_mangle]
 pub extern "C" fn export_region(
     viewport_x: f32,
@@ -926,7 +900,7 @@ pub extern "C" fn export_region(
     height: f32,
     dpr: f32,
     background_rgb: u32,
-) -> *const u8 {
+) {
     let request = RegionExportRequest {
         viewport_x,
         viewport_y,
@@ -937,37 +911,76 @@ pub extern "C" fn export_region(
         background_rgb,
     };
     STATE.with(|s| {
-        let buf = match s.borrow_mut().as_mut() {
-            Some(state) => {
-                state.export_region(request);
-                drain_export(state)
-            }
-            None => Vec::new(),
-        };
-        unsafe { EXPORT_REGION_BUF = buf; }
+        if let Some(state) = s.borrow_mut().as_mut() {
+            state.export_region(request);
+        }
     });
-    unsafe { (*(&raw const EXPORT_REGION_BUF)).as_ptr() }
 }
 
-/// Byte length of the last `export_region` buffer (call AFTER it).
+/// Advance the in-flight export within `budget_ms`. Returns `0` when the job is
+/// finished — the bytes are ready via `export_take` — or when there is no job at
+/// all; `1` when the budget was spent with work left (call again next frame);
+/// and `-1` when the core is uninitialized (`init_gl` not called / failed).
+/// Callers must treat a negative return as "not ready", NOT as a Partial to
+/// re-arm on — the same contract `render` carries.
+///
+/// The budget is measured by the internal `MonotonicClock`
+/// (`emscripten_get_now()`), which advances during this synchronous call. Every
+/// call advances BEFORE it checks the budget, so any budget — including `0.0` and
+/// `NaN` — still converges instead of spinning.
 #[no_mangle]
-pub extern "C" fn export_region_len() -> usize {
+pub extern "C" fn export_step(budget_ms: f64) -> i32 {
+    STATE.with(|s| match s.borrow_mut().as_mut() {
+        Some(state) => match state.export_step(budget_ms, &MonotonicClock) {
+            FrameType::Full => 0,
+            FrameType::Partial => 1,
+        },
+        None => -1,
+    })
+}
+
+/// Stash the finished export's bytes into the static buffer and return its
+/// pointer. Pair with `export_take_len` (call AFTER). Clears the job, so a second
+/// `export_take` without a new start reads an empty buffer.
+#[no_mangle]
+pub extern "C" fn export_take() -> *const u8 {
+    STATE.with(|s| {
+        let buf = match s.borrow_mut().as_mut() {
+            Some(state) => state.take_export_bytes(),
+            None => Vec::new(),
+        };
+        unsafe {
+            EXPORT_BUF = buf;
+        }
+    });
+    // SAFETY: single-threaded; the static Vec's buffer outlives the call, JS reads
+    // `export_take_len` bytes synchronously before the next call overwrites it.
+    // `&raw const` reads the data pointer without forming a reference to the mutable
+    // static (matches `sample_pixels`).
+    unsafe { (*(&raw const EXPORT_BUF)).as_ptr() }
+}
+
+/// Byte length of the last `export_take` buffer (call AFTER it).
+#[no_mangle]
+pub extern "C" fn export_take_len() -> usize {
     // SAFETY: single-threaded read of the static buffer's length.
-    unsafe { (*&raw const EXPORT_REGION_BUF).len() }
+    unsafe { (*&raw const EXPORT_BUF).len() }
 }
 
 // ─────────────────────── OFFSCREEN NODE PDF EXPORT (5.6) ─────────────────────
 //
 // Emit node `id`'s subtree as a resolution-independent VECTOR PDF (`RenderState::
 // export_node_pdf` → the `export::pdf` krilla emitter). Vector, so there is NO
-// scale/format/quality — only `id` + `contents_only`. Same static-Vec + pointer +
-// `_len` convention as `export_node`: call `export_node_pdf` (serializes into the
-// static buffer, returns the pointer) THEN `export_node_pdf_len`; the JS side
-// copies that many bytes off `HEAPU8` before the next call. An empty buffer
-// (`export_node_pdf_len == 0`) signals a HARD `PdfExportError` (unknown / hidden /
-// degenerate root) — the TS caller reports it rather than saving a broken file
-// (never-silent). This maps the emitter's report exactly onto the raster export's
-// bytes-or-empty path.
+// scale/format/quality — only `id` + `contents_only`. SYNCHRONOUS, unlike the
+// raster export above: emitting a vector page draws no pixels and runs no text
+// batches, so there is no divisible cost to budget and no job to step. One call
+// serializes into the static buffer and returns the pointer, THEN
+// `export_node_pdf_len`; the JS side copies that many bytes off `HEAPU8` before
+// the next call (the same static-Vec + pointer + `_len` convention the raster
+// export uses for `export_take`). An empty buffer (`export_node_pdf_len == 0`)
+// signals a HARD `PdfExportError` (unknown / hidden / degenerate root) — the TS
+// caller reports it rather than saving a broken file (never-silent). This maps
+// the emitter's report exactly onto the raster export's bytes-or-empty path.
 //
 // NOTE: the emitter ALSO returns an `ExportReport` of lossy-but-representable
 // degradations (angular/diamond flatten, effect rasterization, …); those are
@@ -1001,7 +1014,7 @@ pub extern "C" fn export_node_pdf(id: u32, contents_only: u32) -> *const u8 {
     // SAFETY: single-threaded; the static Vec's buffer outlives the call, JS reads
     // `export_node_pdf_len` bytes synchronously before the next call overwrites it.
     // `&raw const` reads the data pointer without forming a reference to the mutable
-    // static (matches `export_node`).
+    // static (matches `export_take`).
     unsafe { (*(&raw const EXPORT_NODE_PDF_BUF)).as_ptr() }
 }
 
