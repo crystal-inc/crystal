@@ -7,6 +7,57 @@
 //! only sound if the bake fits comfortably inside the idle window it is
 //! scheduled in — so this measures it against the real bench scenes.
 //!
+//! THE NUMBER THAT MATTERS IS THE STALL, NOT THE DURATION. An export is a
+//! budgeted, resumable job, so its total cost is spread over however many frames
+//! the caller drives it across; what reaches a user is the LONGEST SINGLE
+//! `export_step`, because that is the frame the editor could not paint. Every
+//! sample is therefore driven at the same [`BUDGET_MS`] a host would use, and
+//! the two stall columns are reported beside the total:
+//!
+//! - `worst_yield_ms` — the longest step that YIELDED (returned `Partial`).
+//!   Such a step stops at the first chunk boundary past the deadline, so this
+//!   column is exactly the chunk sizes' report card: budget + one chunk. `-`
+//!   when the export never yielded, i.e. it ran to completion in one call.
+//! - `worst_step_ms` — the longest step, full stop, including the final one.
+//!   THE STALL a user actually sees. The final step is unbounded by
+//!   construction: it runs the last of the work plus the atomic `Encode`, which
+//!   is where Skia flushes every command the paint phase merely recorded, so no
+//!   CPU-side deadline can cut it short.
+//!
+//! The gap between the two columns is therefore the part of the stall that
+//! chunking cannot fix, and the two must be read separately — a big
+//! `worst_step_ms` next to a `worst_yield_ms` sitting on the budget is a flush
+//! problem, not a granularity problem.
+//!
+//! The three chunk sizes in that loop — `EXPORT_PAINT_ROOTS_PER_SLICE = 16`,
+//! `EXPORT_WALK_POPS_PER_CHUNK = 256` (both `src/render/engine/export/job.rs`)
+//! and `MAX_TEXT_LAYOUTS_PER_FRAME = 64` — were all chosen by argument, with no
+//! measurement behind any of them. `worst_yield_ms` is the first evidence about
+//! whether they are sane for an 8 ms slice. This harness REPORTS that and
+//! nothing more: retuning a constant is a separate change, with its own goldens
+//! and its own justification.
+//!
+//! Three things this harness does not control for, stated so nobody reads more
+//! into a row than it carries:
+//!
+//! 1. ONE `RenderState` runs every scene, in table order. Each scene's deltas
+//!    land on the state the previous scene left behind, so `warm_frame_ms` is a
+//!    context (pipelines, glyph atlas, image textures) already warmed by the
+//!    PREVIOUS scene — the warm-editor case the preview design cares about, and
+//!    emphatically NOT the cost of the first preview after launch.
+//! 2. Nothing is interleaved between steps. A real host paints a frame between
+//!    two `export_step`s; here they run back to back, so `worst_step_ms` is the
+//!    export's own stall with no frame competing for the same GPU. Nor is the
+//!    first sample of a scene separated from the rest: it is the first export of
+//!    that scene on this context and can carry cold-path cost the other nine do
+//!    not, which `export_max_ms` and `worst_step_ms` both absorb.
+//! 3. The job holds its offscreen render target for its WHOLE life, not just for
+//!    the step that paints. At this 960×600 preset that is 2.20 MiB of RGBA8888
+//!    resident across every frame the export spans (printed with the table); a
+//!    user export at the 4096² `MAX_EXPORT_PX` cap is ~67 MB. It is budgeted to
+//!    Skia but sits outside the tile/VRAM sub-budgets, so priority eviction will
+//!    not shed it.
+//!
 //! Run: cargo test --features metal --test preview_export_cost_metal -- --nocapture
 //! Skipped (logged, not failed) on a box with no system-default Metal device,
 //! like the other native tests here.
@@ -26,6 +77,12 @@ const SURFACE_W: i32 = 1600;
 const SURFACE_H: i32 = 1000;
 const WARM_FRAMES: u32 = 8;
 const SAMPLES: u32 = 10;
+/// The per-step budget every sample is driven at — the slice a host scheduling
+/// the bake against a 120 Hz frame can hand over without dropping one.
+const BUDGET_MS: f64 = 8.0;
+/// Bytes of GPU render target the job holds for its whole life: the preview
+/// preset's device size (dpr 1.0, so device px == card px) at RGBA8888.
+const EXPORT_SURFACE_BYTES: f64 = CARD_W as f64 * CARD_H as f64 * 4.0;
 
 fn load_scene(scene: &str) -> Option<Vec<u8>> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -52,7 +109,18 @@ fn preview_export_cost_on_the_live_instance() {
     // The editor always supplies one; `render` refuses to paint without it.
     state.set_background(0x00fa_fafa, 0x00e0_e0e0, 0);
 
-    println!("scene,nodes_bytes,warm_frame_ms,export_p50_ms,export_min_ms,export_max_ms,encoded_kb");
+    println!(
+        "# budget {:.1} ms/step; job holds a {:.0}x{:.0} RGBA8888 render target \
+         ({:.2} MiB) for its whole life",
+        BUDGET_MS,
+        CARD_W,
+        CARD_H,
+        EXPORT_SURFACE_BYTES / (1024.0 * 1024.0),
+    );
+    println!(
+        "scene,nodes_bytes,warm_frame_ms,export_p50_ms,export_min_ms,export_max_ms,\
+         worst_yield_ms,worst_step_ms,steps_p50,encoded_kb"
+    );
 
     for scene in [
         "mixed-1k",
@@ -90,29 +158,50 @@ fn preview_export_cost_on_the_live_instance() {
         };
 
         let mut samples = Vec::with_capacity(SAMPLES as usize);
+        let mut step_counts = Vec::with_capacity(SAMPLES as usize);
+        // Worst over ALL samples, not a per-sample median: a stall sensor that
+        // averaged its stalls away would not be one.
+        let mut worst_step_ms = 0.0f64;
+        let mut worst_yield_ms: Option<f64> = None;
         let mut encoded_len = 0usize;
         for _ in 0..SAMPLES {
             let started = Instant::now();
-            // An unbounded budget, so the sample stays what this harness has always
-            // measured: the WHOLE cost of one export. What the budget does to the
-            // per-step STALL is a different measurement.
             state.export_region(request);
-            while state.export_step(f64::INFINITY, &clock) == FrameType::Partial {}
+            let mut steps = 0u32;
+            loop {
+                let step_started = Instant::now();
+                let frame_type = state.export_step(BUDGET_MS, &clock);
+                let step_ms = step_started.elapsed().as_secs_f64() * 1000.0;
+                steps += 1;
+                worst_step_ms = worst_step_ms.max(step_ms);
+                if frame_type == FrameType::Full {
+                    break;
+                }
+                // A step that got here yielded with work left, so it stopped at a
+                // chunk boundary — the granularity measurement, kept apart from
+                // the terminal step's unbounded flush.
+                worst_yield_ms = Some(worst_yield_ms.unwrap_or(0.0).max(step_ms));
+            }
             let encoded = state.take_export_bytes();
             samples.push(started.elapsed().as_secs_f64() * 1000.0);
+            step_counts.push(steps);
             encoded_len = encoded.len();
         }
         assert!(encoded_len > 0, "{scene}: export produced no bytes");
         samples.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        step_counts.sort_unstable();
 
         println!(
-            "{},{},{:.2},{:.2},{:.2},{:.2},{:.1}",
+            "{},{},{:.2},{:.2},{:.2},{:.2},{},{:.2},{},{:.1}",
             scene,
             bytes.len(),
             warm_ms,
             samples[samples.len() / 2],
             samples[0],
             samples[samples.len() - 1],
+            worst_yield_ms.map_or("-".to_string(), |ms| format!("{ms:.2}")),
+            worst_step_ms,
+            step_counts[step_counts.len() / 2],
             encoded_len as f64 / 1024.0,
         );
     }
