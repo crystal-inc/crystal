@@ -66,13 +66,13 @@ vi.mock('@repo/workspace', () => ({
   WorkspaceDoc: { open: vi.fn(() => openResult.promise) },
 }));
 vi.mock('@/features/workspace-catalog', () => ({
-  useWorkspaceCatalog: () => ({
+  useOptionalWorkspaceCatalog: () => ({
     catalog: { recordVisit },
     identity: { userId: 'local-user' },
   }),
 }));
 vi.mock('@/features/workspace-preview', () => ({
-  useWorkspacePreviewRuntime: () => ({ generator: previewGenerator }),
+  useOptionalWorkspacePreviewRuntime: () => ({ generator: previewGenerator }),
 }));
 vi.mock('@/features/workspace-surface', () => ({
   createWorkspaceSurface: vi.fn(() => ({})),

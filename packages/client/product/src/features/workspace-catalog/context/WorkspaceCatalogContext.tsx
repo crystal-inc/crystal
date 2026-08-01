@@ -15,6 +15,18 @@ export interface WorkspaceCatalogContextValue {
 export const WorkspaceCatalogContext =
   createContext<WorkspaceCatalogContextValue | null>(null);
 
+/**
+ * The catalog when one is mounted, otherwise `null`.
+ *
+ * Only the dashboard requires a catalog. The editor merely records a visit
+ * through it, so it must keep opening a document on a device where catalog
+ * storage is unavailable — private browsing, an exhausted quota — rather than
+ * refusing to start.
+ */
+export function useOptionalWorkspaceCatalog(): WorkspaceCatalogContextValue | null {
+  return use(WorkspaceCatalogContext);
+}
+
 export function useWorkspaceCatalog(): WorkspaceCatalogContextValue {
   const value = use(WorkspaceCatalogContext);
   if (!value) {

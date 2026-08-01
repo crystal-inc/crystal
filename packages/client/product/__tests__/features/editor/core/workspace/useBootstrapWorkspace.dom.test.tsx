@@ -98,14 +98,14 @@ vi.mock('@repo/workspace', () => ({
 }));
 
 vi.mock('@/features/workspace-catalog', () => ({
-  useWorkspaceCatalog: () => ({
+  useOptionalWorkspaceCatalog: () => ({
     catalog: { recordVisit },
     identity: { userId: 'local-user' },
   }),
 }));
 
 vi.mock('@/features/workspace-preview', () => ({
-  useWorkspacePreviewRuntime: () => ({
+  useOptionalWorkspacePreviewRuntime: () => ({
     generator: {
       markSnapshotStale: vi.fn(async () => undefined),
       generateSnapshot: vi.fn(async () => ({ status: 'committed' as const })),

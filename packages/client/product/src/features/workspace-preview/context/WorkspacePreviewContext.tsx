@@ -29,6 +29,11 @@ export interface WorkspacePreviewContextValue {
 export const WorkspacePreviewContext =
   createContext<WorkspacePreviewContextValue | null>(null);
 
+/** The preview runtime when one is mounted, otherwise `null`. */
+export function useOptionalWorkspacePreviewRuntime(): WorkspacePreviewContextValue | null {
+  return use(WorkspacePreviewContext);
+}
+
 export function useWorkspacePreviewRuntime(): WorkspacePreviewContextValue {
   const value = use(WorkspacePreviewContext);
   if (!value) {

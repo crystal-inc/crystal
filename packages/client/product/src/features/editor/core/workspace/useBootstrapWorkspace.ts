@@ -45,7 +45,7 @@ import {
   type DocObserverHandle,
 } from '../fonts/bootstrapWebFonts';
 import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapBundledFonts';
-import { useWorkspacePreviewRuntime } from '@/features/workspace-preview';
+import { useOptionalWorkspacePreviewRuntime } from '@/features/workspace-preview';
 import {
   connectWorkspacePreviewLifecycle,
   workspacePreviewCheckpoint,
@@ -53,7 +53,7 @@ import {
 import { WorkspacePreviewCheckpointScheduler } from '@/features/workspace-preview/lifecycle/WorkspacePreviewCheckpointScheduler';
 import { seedManyNodes } from './devSeed';
 import { installDevDebug } from './devDebug';
-import { useWorkspaceCatalog } from '@/features/workspace-catalog';
+import { useOptionalWorkspaceCatalog } from '@/features/workspace-catalog';
 
 type BootState =
   | { state: 'loading'; doc: null }
@@ -79,8 +79,11 @@ interface BootContext {
 }
 
 export function useBootstrapWorkspace(workspaceId: string): BootState {
-  const { catalog, identity } = useWorkspaceCatalog();
-  const { generator } = useWorkspacePreviewRuntime();
+  // Both are dashboard capabilities. A document opens without either — catalog
+  // storage can be unavailable on the device, and not every host can bake
+  // previews — so the editor treats them as optional rather than as a gate.
+  const catalogContext = useOptionalWorkspaceCatalog();
+  const generator = useOptionalWorkspacePreviewRuntime()?.generator ?? null;
   const [result, setResult] = useState<BootState>({
     state: 'loading',
     doc: null,
@@ -95,8 +98,7 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
     devTrace('bootstrap.hook-start', () => ({ bootAttemptId, workspaceId }));
     bootstrapWorkspace(
       workspaceId,
-      catalog,
-      identity.userId,
+      catalogContext,
       bootstrapController.signal,
       bootAttemptId,
     )
@@ -197,8 +199,7 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
  */
 async function bootstrapWorkspace(
   workspaceId: string,
-  catalog: WorkspaceCatalog,
-  userId: UserId,
+  catalogContext: { catalog: WorkspaceCatalog; identity: { userId: UserId } } | null,
   signal: AbortSignal,
   bootAttemptId: string,
 ): Promise<BootContext> {
@@ -310,9 +311,9 @@ async function bootstrapWorkspace(
     // (user, workspace) composite.
     signal.throwIfAborted();
     try {
-      await catalog.recordVisit(
+      await catalogContext?.catalog.recordVisit(
         workspaceId as WorkspaceId,
-        userId,
+        catalogContext.identity.userId,
         Date.now(),
         {
           signal,
