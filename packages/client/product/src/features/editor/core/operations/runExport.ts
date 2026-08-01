@@ -31,11 +31,13 @@ export interface RunExportInput {
  *  - `maxBytes` — a generous **256 MiB** cap on the encoded output. A worst-case
  *    4096² raster is ~67 MB uncompressed (encoders shrink it further), so 256 MiB
  *    clears any legitimate PNG/JPG/PDF while still catching a runaway encode.
- *  - `maxMs` — a **30 s** wall-clock timeout. Enforced on the async native (Tauri)
- *    path, where it races a hung `export_node` IPC round-trip; the sync wasm bake is
- *    a single non-preemptible call, so the signal is only honored at its boundary
- *    (see the ExportChannel TODO). 30 s is generous for one large node on a slow
- *    device yet bounds a wedged host.
+ *  - `maxMs` — a **30 s** wall-clock timeout. Enforced on the native (Tauri) path,
+ *    where it races a hung `export_node` IPC round-trip. The wasm bake is a
+ *    budgeted job stepped across the engine's frames, so it is preemptible (an
+ *    aborted signal drops it mid-flight) but carries no wall-clock ceiling of its
+ *    own — a stepped job only advances when a frame runs, so bounding it by time
+ *    needs a timer rather than the step loop. 30 s is generous for one large node
+ *    on a slow device yet bounds a wedged host.
  */
 export const DEFAULT_EXPORT_LIMITS: ExportResourceLimits = {
   maxPixels: 4096 * 4096,
@@ -197,9 +199,9 @@ async function runExportUnsafe(input: RunExportInput): Promise<OperationResult<E
     bounds = { width: visual.width, height: visual.height };
   }
 
-  // `await` covers both hosts: the wasm channel returns the result inline, the
-  // native (Tauri Metal) channel returns a Promise over the `export_node` /
-  // `export_node_pdf` IPC round-trip. The channel is BOUNDED + never-silent: it
+  // Both hosts resolve asynchronously: the wasm channel steps a budgeted job
+  // across the engine's frames, the native (Tauri Metal) channel awaits the
+  // `export_node` / `export_node_pdf` IPC round-trip. The channel is BOUNDED + never-silent: it
   // returns a typed `ExportResult`, so a failure names itself instead of a silent
   // null. Every export runs under the DEFAULT resource policy unless the setting
   // carries an explicit `limits` override.

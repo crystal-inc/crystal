@@ -31,13 +31,17 @@ function createFixture(
 ) {
   const heap = new Uint8Array(128);
   heap.set(JPEG_MAGIC, 16);
+  // A region bake is a budgeted job: the region call STARTS it, `_export_step`
+  // reports Full, and `_export_take` hands the encoded bytes over.
+  const takeLen = { value: JPEG_MAGIC.length };
   const host = {
     applyDeltas: vi.fn(() => 0),
     rasterExport: {
-      _export_node: vi.fn(() => 16),
-      _export_node_len: vi.fn(() => 4),
-      _export_region: vi.fn(() => 16),
-      _export_region_len: vi.fn(() => 4),
+      _export_node: vi.fn(),
+      _export_region: vi.fn(),
+      _export_step: vi.fn(() => 0),
+      _export_take: vi.fn(() => 16),
+      _export_take_len: vi.fn(() => takeLen.value),
       _export_node_pdf: vi.fn(() => 16),
       _export_node_pdf_len: vi.fn(() => 4),
       HEAPU8: heap,
@@ -72,7 +76,7 @@ function createFixture(
     resolveViewport: vi.fn(() => ({ x: 10, y: 20, scale: 2 })),
     ...overrides,
   };
-  return { host, serializer, clone, dependencies };
+  return { host, serializer, clone, dependencies, takeLen };
 }
 
 afterEach(() => {
@@ -98,7 +102,15 @@ describe('WebWorkspacePreviewRenderer', () => {
     const fixture = createFixture();
     const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
 
-    await renderer.render(request);
+    // The bake spends its budgeted steps on macrotasks, so a frozen clock has to
+    // be advanced for the render to finish at all.
+    const bake = async (): Promise<unknown> => {
+      const pending = renderer.render(request);
+      await vi.advanceTimersByTimeAsync(0);
+      return pending;
+    };
+
+    await bake();
     expect(fixture.host.teardown).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(WORKSPACE_PREVIEW_HOST_IDLE_MS);
@@ -107,7 +119,7 @@ describe('WebWorkspacePreviewRenderer', () => {
     // the rest of the session.
     expect(fixture.host.teardown).toHaveBeenCalledOnce();
 
-    await renderer.render(request);
+    await bake();
     expect(fixture.dependencies.loadRenderCore).toHaveBeenCalledTimes(2);
   });
 
@@ -193,12 +205,32 @@ describe('WebWorkspacePreviewRenderer', () => {
 
   it('reports an empty export buffer instead of publishing a truncated image', async () => {
     const fixture = createFixture();
-    fixture.host.rasterExport._export_region_len.mockReturnValue(0);
+    fixture.takeLen.value = 0;
     const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
 
     await expect(renderer.render(request)).rejects.toThrow(
-      'invalid region buffer',
+      'no export bytes',
     );
+  });
+
+  it('drives the budgeted bake to completion before publishing the frame', async () => {
+    // A region bake is resumable: render-core reports Partial until its work is
+    // spent. Publishing on the first step would ship a half-painted card.
+    const fixture = createFixture();
+    let remaining = 3;
+    fixture.host.rasterExport._export_step.mockImplementation(() => {
+      remaining -= 1;
+      return remaining > 0 ? 1 : 0;
+    });
+    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+
+    await expect(renderer.render(request)).resolves.toEqual({
+      bytes: new Uint8Array(JPEG_MAGIC),
+      mimeType: 'image/jpeg',
+    });
+    expect(fixture.host.rasterExport._export_step).toHaveBeenCalledTimes(3);
+    // The take is the cancel too — taking mid-job would drop the bake.
+    expect(fixture.host.rasterExport._export_take).toHaveBeenCalledTimes(1);
   });
 
   it('preserves the canonical export-channel detail when the region ABI is unavailable', async () => {
