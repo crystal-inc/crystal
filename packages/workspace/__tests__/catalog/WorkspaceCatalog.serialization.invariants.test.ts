@@ -1,5 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { CATALOG_SCHEMA_VERSION } from '../../src/catalog';
 import {
   CatalogCodecError,
   decodeProject,
@@ -80,7 +81,6 @@ const workspaceArbitrary: fc.Arbitrary<Workspace> = fc.record({
   name: text,
   location: locationArbitrary,
   sortKey: text,
-  thumbnail: fc.option(text, { nil: null }),
   createdBy: userIdArbitrary,
   updatedBy: userIdArbitrary,
   createdAt: timestamp,
@@ -102,7 +102,7 @@ const teamFixture: Team = {
   updatedAt: 11,
 };
 const persistedTeamFixture = {
-  schemaVersion: 1,
+  schemaVersion: CATALOG_SCHEMA_VERSION,
   recordType: 'team',
   id: 'team-fixture',
   name: 'Fixture team',
@@ -123,7 +123,7 @@ const projectFixture: Project = {
   trashedAt: 22,
 };
 const persistedProjectFixture = {
-  schemaVersion: 1,
+  schemaVersion: CATALOG_SCHEMA_VERSION,
   recordType: 'project',
   id: 'project-fixture',
   teamId: 'team-fixture',
@@ -142,7 +142,7 @@ const draftLocationFixture: WorkspaceLocation = {
   ownerId: asUserId('standalone-draft-owner'),
 };
 const persistedDraftLocationFixture = {
-  schemaVersion: 1,
+  schemaVersion: CATALOG_SCHEMA_VERSION,
   recordType: 'workspace-location',
   locationKind: 'draft',
   teamId: 'standalone-draft-team',
@@ -155,7 +155,7 @@ const projectLocationFixture: WorkspaceLocation = {
   projectId: asProjectId('standalone-project'),
 };
 const persistedProjectLocationFixture = {
-  schemaVersion: 1,
+  schemaVersion: CATALOG_SCHEMA_VERSION,
   recordType: 'workspace-location',
   locationKind: 'project',
   teamId: 'standalone-project-team',
@@ -171,7 +171,6 @@ const draftWorkspaceFixture: Workspace = {
     ownerId: asUserId('draft-owner'),
   },
   sortKey: 'draft-sort',
-  thumbnail: null,
   createdBy: asUserId('draft-creator'),
   updatedBy: asUserId('draft-editor'),
   createdAt: 30,
@@ -179,7 +178,7 @@ const draftWorkspaceFixture: Workspace = {
   trashedAt: null,
 };
 const persistedDraftWorkspaceFixture = {
-  schemaVersion: 1,
+  schemaVersion: CATALOG_SCHEMA_VERSION,
   recordType: 'workspace',
   id: 'draft-fixture',
   name: 'Fixture draft',
@@ -187,7 +186,6 @@ const persistedDraftWorkspaceFixture = {
   locationKind: 'draft',
   ownerId: 'draft-owner',
   sortKey: 'draft-sort',
-  thumbnail: null,
   createdBy: 'draft-creator',
   updatedBy: 'draft-editor',
   createdAt: 30,
@@ -204,7 +202,6 @@ const projectWorkspaceFixture: Workspace = {
     projectId: asProjectId('project-fixture'),
   },
   sortKey: 'workspace-sort',
-  thumbnail: 'thumbnail:fixture',
   createdBy: asUserId('workspace-creator'),
   updatedBy: asUserId('workspace-editor'),
   createdAt: 40,
@@ -212,7 +209,7 @@ const projectWorkspaceFixture: Workspace = {
   trashedAt: 42,
 };
 const persistedProjectWorkspaceFixture = {
-  schemaVersion: 1,
+  schemaVersion: CATALOG_SCHEMA_VERSION,
   recordType: 'workspace',
   id: 'project-workspace-fixture',
   name: 'Fixture project workspace',
@@ -220,7 +217,6 @@ const persistedProjectWorkspaceFixture = {
   locationKind: 'project',
   projectId: 'project-fixture',
   sortKey: 'workspace-sort',
-  thumbnail: 'thumbnail:fixture',
   createdBy: 'workspace-creator',
   updatedBy: 'workspace-editor',
   createdAt: 40,
@@ -234,7 +230,7 @@ const visitFixture: WorkspaceVisit = {
   lastOpenedAt: 50,
 };
 const persistedVisitFixture = {
-  schemaVersion: 1,
+  schemaVersion: CATALOG_SCHEMA_VERSION,
   recordType: 'workspace-visit',
   workspaceId: 'draft-fixture',
   userId: 'visitor-fixture',
@@ -343,7 +339,6 @@ describe('WorkspaceCatalog codec roundtrip invariants', () => {
         projectId: asProjectId('项目'),
       },
       sortKey: '',
-      thumbnail: 'data:image/svg+xml;utf8,🎨',
       createdBy: asUserId('用户'),
       updatedBy: asUserId('用户'),
       createdAt: 0,
@@ -379,7 +374,6 @@ describe('WorkspaceCatalog codec roundtrip invariants', () => {
         ownerId: asUserId('owner'),
       },
       sortKey: 'a0',
-      thumbnail: null,
       createdBy: asUserId('owner'),
       updatedBy: asUserId('owner'),
       createdAt: 1,
@@ -389,7 +383,7 @@ describe('WorkspaceCatalog codec roundtrip invariants', () => {
     const encoded = encodeWorkspace(workspace);
 
     expect(encoded).toMatchObject({
-      schemaVersion: 1,
+      schemaVersion: CATALOG_SCHEMA_VERSION,
       recordType: 'workspace',
     });
     expect(encoded).not.toHaveProperty('location');
@@ -419,10 +413,10 @@ describe('WorkspaceCatalog codec roundtrip invariants', () => {
     expect(() =>
       decodeTeam({
         ...persistedTeamFixture,
-        schemaVersion: 2,
+        schemaVersion: CATALOG_SCHEMA_VERSION + 1,
         extra: true,
       }),
-    ).toThrow('unsupported schemaVersion 2');
+    ).toThrow(`unsupported schemaVersion ${CATALOG_SCHEMA_VERSION + 1}`);
     expect(() =>
       decodeProject({
         ...persistedProjectFixture,
@@ -432,12 +426,12 @@ describe('WorkspaceCatalog codec roundtrip invariants', () => {
     ).toThrow('expected recordType project');
     expect(() =>
       decodeWorkspaceLocation({
-        schemaVersion: 2,
+        schemaVersion: CATALOG_SCHEMA_VERSION + 1,
         recordType: 'workspace-location',
         locationKind: 'invalid',
         extra: true,
       }),
-    ).toThrow('unsupported schemaVersion 2');
+    ).toThrow(`unsupported schemaVersion ${CATALOG_SCHEMA_VERSION + 1}`);
     expect(() =>
       decodeWorkspace({
         ...persistedDraftWorkspaceFixture,
@@ -493,7 +487,7 @@ describe('WorkspaceCatalog codec roundtrip invariants', () => {
   it('rejects invalid location discriminants', () => {
     expect(() =>
       decodeWorkspaceLocation({
-        schemaVersion: 1,
+        schemaVersion: CATALOG_SCHEMA_VERSION,
         recordType: 'workspace-location',
         locationKind: 'folder',
         teamId: 'team',

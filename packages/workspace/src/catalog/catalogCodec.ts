@@ -1,7 +1,6 @@
 import {
   requireExactKeys,
   requireNonEmptyString,
-  requireNullableString as requireNullableStringWith,
   requireNullableTimestamp as requireNullableTimestampWith,
   requireRecord as requireRecordWith,
   requireString as requireStringWith,
@@ -13,7 +12,6 @@ import type {
   RecentWorkspaceQuery,
   Team,
   TeamId,
-  ThumbnailReference,
   UserId,
   Workspace,
   WorkspaceId,
@@ -22,7 +20,12 @@ import type {
   WorkspaceVisit,
 } from './types';
 
-const SCHEMA_VERSION = 1 as const;
+/**
+ * Bumped to 2 when `thumbnail` left the workspace record: the decoder rejects
+ * unknown fields, so a v1 record carrying it is refused rather than half-read.
+ */
+export const CATALOG_SCHEMA_VERSION = 2 as const;
+const SCHEMA_VERSION = CATALOG_SCHEMA_VERSION;
 
 interface PersistedRecord {
   schemaVersion: typeof SCHEMA_VERSION;
@@ -75,7 +78,6 @@ interface PersistedWorkspaceBase extends PersistedRecord {
   name: string;
   teamId: string;
   sortKey: string;
-  thumbnail: string | null;
   createdBy: string;
   updatedBy: string;
   createdAt: number;
@@ -252,7 +254,6 @@ export function encodeWorkspace(workspace: Workspace): PersistedWorkspace {
     name: workspace.name,
     teamId: workspace.location.teamId,
     sortKey: workspace.sortKey,
-    thumbnail: workspace.thumbnail,
     createdBy: workspace.createdBy,
     updatedBy: workspace.updatedBy,
     createdAt: workspace.createdAt,
@@ -284,7 +285,6 @@ export function decodeWorkspace(raw: unknown): Workspace {
     'teamId',
     'locationKind',
     'sortKey',
-    'thumbnail',
     'createdBy',
     'updatedBy',
     'createdAt',
@@ -319,10 +319,6 @@ export function decodeWorkspace(raw: unknown): Workspace {
     name: requireString(workspace.name, 'name'),
     location,
     sortKey: requireString(workspace.sortKey, 'sortKey'),
-    thumbnail: requireNullableString(
-      workspace.thumbnail,
-      'thumbnail',
-    ) as ThumbnailReference | null,
     createdBy: requireId(workspace.createdBy, 'createdBy') as UserId,
     updatedBy: requireId(workspace.updatedBy, 'updatedBy') as UserId,
     createdAt: requireTimestamp(workspace.createdAt, 'createdAt'),
@@ -387,8 +383,6 @@ const requireString = (value: unknown, field: string) =>
   requireStringWith(value, field, fail);
 const requireId = (value: unknown, field: string) =>
   requireNonEmptyString(value, field, fail);
-const requireNullableString = (value: unknown, field: string) =>
-  requireNullableStringWith(value, field, fail);
 const requireTimestamp = (value: unknown, field: string) =>
   requireTimestampWith(value, field, fail);
 const requireNullableTimestamp = (value: unknown, field: string) =>
@@ -448,7 +442,7 @@ export function selectRecentWorkspaces(
     }
     const lastOpenedAt = latestVisitByWorkspace.get(workspace.id);
     if (lastOpenedAt === undefined) continue;
-    recent.push({ ...workspace, lastOpenedAt });
+    recent.push({ ...workspace, lastOpenedAt, thumbnail: null });
   }
   return sortRecentWorkspaces(recent);
 }

@@ -41,6 +41,30 @@ async function inspectPersistedRoot(
   }
 }
 
+/** Write a workspace row this build cannot decode, the way a newer build would. */
+async function writeUnreadableWorkspaceRecord(
+  dbName: string,
+  id: string,
+): Promise<void> {
+  const ydoc = new Y.Doc();
+  const persistence = new Persistence(dbName, ydoc);
+  try {
+    await persistence.whenSynced();
+    const row = new Y.Map<unknown>();
+    row.set('record', {
+      schemaVersion: 999,
+      recordType: 'workspace',
+      id,
+      unknownFutureField: true,
+    });
+    row.set('sys:index', 'zzz');
+    ydoc.getMap(WORKSPACE_CATALOG_ROOT_KEYS.workspaces).set(id, row);
+  } finally {
+    await persistence.destroy();
+    ydoc.destroy();
+  }
+}
+
 beforeEach(() => {
   vi.stubGlobal('indexedDB', new IDBFactory());
 });
@@ -645,6 +669,40 @@ describe('LocalWorkspaceCatalog', () => {
       await expect(catalog.listProjects(team.id)).resolves.toEqual([]);
     } finally {
       await catalog.destroy();
+      await deleteDatabase(dbName);
+    }
+  });
+
+  it('lists the readable records when one row cannot be decoded', async () => {
+    const dbName = `catalog-unreadable-${crypto.randomUUID()}`;
+    const catalog = await createLocalWorkspaceCatalog({ dbName });
+    try {
+      const team = await catalog.getCurrentTeam();
+      const identity = await catalog.getLocalIdentity();
+      const readable = await catalog.createWorkspace({
+        id: 'readable' as WorkspaceId,
+        name: 'Readable',
+        location: { kind: 'draft', teamId: team.id, ownerId: identity.userId },
+        actorId: identity.userId,
+        at: 1,
+      });
+      await catalog.destroy();
+      // A record written by a future build: the decoder rejects it outright,
+      // and one such row must not make the whole collection unreadable.
+      await writeUnreadableWorkspaceRecord(dbName, 'from-the-future');
+      const reopened = await createLocalWorkspaceCatalog({ dbName });
+
+      try {
+        const drafts = await reopened.listWorkspaces({
+          kind: 'drafts',
+          teamId: team.id,
+          userId: identity.userId,
+        });
+        expect(drafts.map((workspace) => workspace.id)).toEqual([readable.id]);
+      } finally {
+        await reopened.destroy();
+      }
+    } finally {
       await deleteDatabase(dbName);
     }
   });
