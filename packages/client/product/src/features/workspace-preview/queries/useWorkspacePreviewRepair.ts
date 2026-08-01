@@ -9,6 +9,10 @@ export function useWorkspacePreviewRepair() {
   const { generator, mutationOptions } = useWorkspacePreviewRuntime();
   return useMutation({
     mutationFn: async (workspaceId: WorkspaceId) => {
+      if (!generator) {
+        debugWorkspacePreview('repair.unavailable', { workspaceId });
+        return;
+      }
       debugWorkspacePreview('repair.start', { workspaceId });
       try {
         await generator.repair(workspaceId);

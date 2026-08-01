@@ -128,14 +128,17 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
         if (firstPageId !== undefined) {
           useActivePageStore.getState().setActivePageId(firstPageId);
         }
-        const scheduler = new WorkspacePreviewCheckpointScheduler({
-          generator,
-          captureCheckpoint: () => workspacePreviewCheckpoint(boot.doc),
-        });
-        const disconnectPreviewLifecycle = connectWorkspacePreviewLifecycle({
-          workspace: boot.doc,
-          scheduler,
-        });
+        // A host without a preview renderer observes nothing: there is no point
+        // paying for revision plumbing that can never produce a capture.
+        const disconnectPreviewLifecycle = generator
+          ? connectWorkspacePreviewLifecycle({
+              workspace: boot.doc,
+              scheduler: new WorkspacePreviewCheckpointScheduler({
+                generator,
+                captureCheckpoint: () => workspacePreviewCheckpoint(boot.doc),
+              }),
+            })
+          : () => {};
         dispose = () => {
           devTrace('bootstrap.winner-dispose.begin', () => ({
             bootAttemptId,

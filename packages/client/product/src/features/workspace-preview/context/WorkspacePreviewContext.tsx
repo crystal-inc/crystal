@@ -19,7 +19,8 @@ export interface WorkspacePreviewView {
 
 export interface WorkspacePreviewContextValue {
   repository: WorkspacePreviewRepository;
-  generator: WorkspacePreviewGenerator;
+  /** `null` when this host cannot bake previews — see `previewRenderer.ts`. */
+  generator: WorkspacePreviewGenerator | null;
   urlRegistry: WorkspacePreviewUrlRegistry;
   queryOptions: WorkspacePreviewQueryOptions;
   mutationOptions: WorkspacePreviewMutationOptions;

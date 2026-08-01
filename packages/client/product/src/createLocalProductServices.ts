@@ -1,6 +1,6 @@
 import { createLocalWorkspaceCatalog, WorkspaceDoc } from '@repo/workspace';
 import type { ProductServices } from './composition';
-import { WebWorkspacePreviewRenderer } from './features/workspace-preview/generation/WebWorkspacePreviewRenderer';
+import { createWorkspacePreviewRenderer } from './features/workspace-preview/generation/previewRenderer';
 
 export function createLocalProductServices(): ProductServices {
   return {
@@ -18,7 +18,9 @@ export function createLocalProductServices(): ProductServices {
       },
     },
     workspacePreview: {
-      createRenderer: () => new WebWorkspacePreviewRenderer(),
+      // Resolved per host: the browser variant allocates its own offscreen
+      // renderer, every other host reports the capability absent.
+      createRenderer: createWorkspacePreviewRenderer,
       createSource: () => ({
         open: (workspaceId) => WorkspaceDoc.open({ workspaceId }),
       }),
