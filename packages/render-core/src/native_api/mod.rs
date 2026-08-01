@@ -24,6 +24,15 @@
 //! a `wait_idle` API. Over-rendering one frame on a pure read-back is acceptable
 //! v1.
 //!
+//! ## Exports are DEFERRED, not waited out
+//! `Msg::ExportNode` / `Msg::ExportRegion` are the one pair of read-backs the
+//! loop does not answer from `handle`. An export is a budgeted, resumable job on
+//! `RenderState`, so the loop STARTS it, HOLDS the caller's `reply`, and steps
+//! the job between frames — answering once the job reports `Full`. The caller's
+//! blocking request simply takes longer while the canvas keeps painting, over
+//! the same one-shot channel every other request-reply export uses. Nothing
+//! above the boundary changes.
+//!
 //! ## Liveness
 //! Any channel error (thread panicked / dropped its receiver) surfaces as
 //! `Err(HostDead)` from every method — there is no `-9` "no state" path inside a
@@ -45,7 +54,7 @@ use skia_safe::gpu::DirectContext;
 use skia_safe::Surface;
 
 use crate::render::engine::RegionExportRequest;
-use crate::render::{InstantClock, RenderState, Viewport};
+use crate::render::{FrameType, InstantClock, RenderState, Viewport};
 use messages::{Msg, Reply};
 
 /// Rebuilds the screen surface at a new device size (the `resize_surface` twin).
@@ -79,6 +88,13 @@ pub struct BuiltTarget {
 
 const DRAWABLE_RETRY_INTERVAL: Duration = Duration::from_millis(16);
 
+/// The slice one loop turn gives an in-flight export, in milliseconds. A quarter
+/// of a 16 ms frame: small enough that a turn which also painted a full frame
+/// stays near the budget the canvas needs, large enough that a heavy export
+/// finishes in tens of turns rather than thousands. The web engine spends the
+/// same slice after its render call, so both hosts step an export at one rate.
+const EXPORT_STEP_BUDGET_MS: f64 = 4.0;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ReceiveStrategy {
     Block,
@@ -88,14 +104,25 @@ enum ReceiveStrategy {
 
 fn receive_strategy(
     dirty: bool,
+    pending_export: bool,
     has_background: bool,
     retry_after_missing_drawable: bool,
 ) -> ReceiveStrategy {
-    if !dirty || !has_background {
+    if !has_background || (!dirty && !pending_export) {
+        // Nothing owed to anyone — park until a message arrives.
+        //
+        // `!has_background` cannot hide an export: a job only starts through
+        // `Msg::ExportNode` / `Msg::ExportRegion`, which `reply_empty_to_unready_
+        // readback` answers empty until the background arrives, and a background
+        // is never taken back once set.
         ReceiveStrategy::Block
-    } else if retry_after_missing_drawable {
+    } else if retry_after_missing_drawable && !pending_export {
         ReceiveStrategy::Retry
     } else {
+        // A job in flight polls even on a clean canvas, and never waits out the
+        // frame's no-drawable back-off: an export paints offscreen and is never
+        // presented, so a missing drawable is not its problem — while a caller
+        // parked on its reply very much is.
         ReceiveStrategy::Poll
     }
 }
@@ -383,6 +410,12 @@ impl RenderHost {
     /// the wasm `export_node` FFI). A read-back — the loop renders-until-`Full`
     /// first when dirty, so an `apply_deltas` → `export_node` sequence exports
     /// the fresh frame. `format`/`quality` mirror the wasm contract.
+    ///
+    /// The call BLOCKS for as long as the export takes, but the render thread
+    /// does not: it steps the job between frames, so the canvas keeps painting
+    /// throughout. An EMPTY `Vec` is the long-standing "no export" answer — a
+    /// rejected request, a job a delta or a font registration cancelled, or a
+    /// second export request that superseded this one.
     pub fn export_node(
         &self,
         id: u32,
@@ -419,6 +452,9 @@ impl RenderHost {
     /// exports this is a read-back, so the loop drains to `Full` first. The bake
     /// ignores live gesture overlays and the on-screen viewport, so the bytes
     /// depend only on the document and the request.
+    ///
+    /// Stepped between frames like `export_node`, with the same empty-`Vec`
+    /// "no export" answer.
     pub fn export_region(&self, request: RegionExportRequest) -> Result<Vec<u8>, HostDead> {
         self.request(|reply| Msg::ExportRegion { request, reply })
     }
@@ -473,6 +509,10 @@ fn run_thread(
     let clock = InstantClock::new();
     let mut dirty = false;
     let mut retry_after_missing_drawable = false;
+    // The reply of the export currently in flight, held from the request that
+    // started the job until the job finishes. `Some` is what keeps the loop
+    // turning (and what a shutdown must drop) — see `step_export`.
+    let mut pending_export_reply: Option<Reply<Vec<u8>>> = None;
 
     loop {
         // Render-on-demand: when clean, PARK on `recv` (zero idle frames); when
@@ -480,6 +520,7 @@ fn run_thread(
         // responsive to newly-arrived messages (the "Partial → drain again" rule).
         let next = match receive_strategy(
             dirty,
+            pending_export_reply.is_some(),
             state.has_background(),
             retry_after_missing_drawable,
         ) {
@@ -522,32 +563,47 @@ fn run_thread(
                         dirty = false;
                     }
                 }
-                if handle(msg, &mut state, &mut resize) {
+                if handle(msg, &mut state, &mut resize, &mut pending_export_reply) {
                     dirty = true;
                 }
             }
-            // Dirty with no pending message → paint exactly ONE frame. A `Partial`
-            // leaves `dirty` set so the next turn (after a try_recv drain) resumes.
+            // Nothing queued → give the turn to the work the loop owes: paint ONE
+            // frame when dirty (a `Partial` leaves `dirty` set so the next turn,
+            // after a try_recv drain, resumes), then advance the export by one
+            // slice. The canvas goes first; the export takes what is left of the
+            // turn, which is what stops a long export costing frames.
             None => {
                 debug_assert!(state.has_background());
-                if target.begin_frame(&mut ctx, &mut state) {
-                    retry_after_missing_drawable = false;
-                    let ft = state.render(budget_ms, &clock);
-                    target.end_frame(&mut ctx);
-                    if ft == crate::render::FrameType::Full {
-                        dirty = false;
+                if dirty {
+                    if target.begin_frame(&mut ctx, &mut state) {
+                        retry_after_missing_drawable = false;
+                        let ft = state.render(budget_ms, &clock);
+                        target.end_frame(&mut ctx);
+                        if ft == FrameType::Full {
+                            dirty = false;
+                        }
+                    } else {
+                        // Keep the work armed, but wait before the next attempt so
+                        // a temporarily missing drawable neither loses the first
+                        // frame nor hot-spins. Incoming messages wake the wait
+                        // immediately.
+                        retry_after_missing_drawable = true;
                     }
-                } else {
-                    // Keep the work armed, but wait before the next attempt so a
-                    // temporarily missing drawable neither loses the first frame
-                    // nor hot-spins. Incoming messages wake the wait immediately.
-                    retry_after_missing_drawable = true;
+                }
+                if let Some(reply) = pending_export_reply.take() {
+                    pending_export_reply = step_export(&mut state, &clock, reply);
                 }
             }
         }
     }
 
-    // Shutdown: drop the thread-affine GPU resources here, on their own thread.
+    // Shutdown with a job still in flight: DROP the held reply rather than answer
+    // it. The caller is parked on its one-shot `recv`, and a dropped sender is
+    // exactly what turns that into the `HostDead` every twin reports once the
+    // thread is gone. Empty bytes would instead claim the export ran and produced
+    // nothing.
+    drop(pending_export_reply);
+    // Drop the thread-affine GPU resources here, on their own thread.
     drop(state);
     drop(target);
     drop(ctx);
@@ -610,32 +666,59 @@ fn render_until_full(
         }
         let ft = state.render(budget_ms, clock);
         target.end_frame(ctx);
-        if ft == crate::render::FrameType::Full {
+        if ft == FrameType::Full {
             return true;
         }
     }
 }
 
-/// Drive the in-flight export to completion and take its bytes.
+/// Take over `reply` until the loop finishes the job it belongs to.
 ///
-/// An export is now a budgeted, resumable job, but this host does not yet SPREAD
-/// one: an unbounded step drains it inside `handle`, which is exactly the
-/// blocking behaviour `Msg::ExportNode` / `Msg::ExportRegion` had before the job
-/// existed. Holding the `reply` and stepping the job between frames — so the
-/// canvas keeps painting while an export runs — is the loop's job and lands with
-/// the loop-side work.
-fn drain_export(state: &mut RenderState) -> Vec<u8> {
-    let clock = InstantClock::default();
-    while state.export_step(f64::INFINITY, &clock) == crate::render::FrameType::Partial {}
-    state.take_export_bytes()
+/// Starting an export REPLACES whatever job was in flight — `RenderState`'s
+/// starters take the last request — so the superseded job's caller would
+/// otherwise stay parked on a reply nothing can ever send. Answer it here with
+/// the empty buffer that already means "no export" on every other path.
+fn hold_export_reply(slot: &mut Option<Reply<Vec<u8>>>, reply: Reply<Vec<u8>>) {
+    if let Some(superseded) = slot.replace(reply) {
+        let _ = superseded.send(Vec::new());
+    }
+}
+
+/// Advance the in-flight export by one budgeted slice. Returns the reply STILL
+/// HELD while the job has work left, and `None` once the caller has been answered.
+///
+/// `take_export_bytes` is called only on `Full` because it takes the job
+/// unconditionally — reading it after a `Partial` would throw the export away.
+/// A job a delta or a font registration CANCELLED reports `Full` with no bytes,
+/// which releases its caller with the same "no export" empty buffer rather than
+/// leaving it parked on a job that no longer exists.
+fn step_export(
+    state: &mut RenderState,
+    clock: &InstantClock,
+    reply: Reply<Vec<u8>>,
+) -> Option<Reply<Vec<u8>>> {
+    if state.export_step(EXPORT_STEP_BUDGET_MS, clock) == FrameType::Partial {
+        return Some(reply);
+    }
+    let _ = reply.send(state.take_export_bytes());
+    None
 }
 
 /// Apply one message to `state`, sending any reply. Returns `true` if the message
 /// may have changed visible content (so the loop should render). Read-backs and
 /// pure queries return `false`.
 ///
+/// The two raster exports are the exception to "sending any reply": they START a
+/// job and park their `reply` in `pending_export_reply`, which the loop answers
+/// once it has stepped the job to completion.
+///
 /// `Shutdown` is handled by the loop, never here.
-fn handle(msg: Msg, state: &mut RenderState, resize: &mut ResizeFn) -> bool {
+fn handle(
+    msg: Msg,
+    state: &mut RenderState,
+    resize: &mut ResizeFn,
+    pending_export_reply: &mut Option<Reply<Vec<u8>>>,
+) -> bool {
     match msg {
         Msg::ApplyDeltas { buf, reply } => {
             // Mirror the wasm boundary: a null/empty buffer is a benign no-op (0),
@@ -819,12 +902,12 @@ fn handle(msg: Msg, state: &mut RenderState, resize: &mut ResizeFn) -> bool {
             reply,
         } => {
             state.export_node(id, scale, format, quality, contents_only);
-            let _ = reply.send(drain_export(state));
+            hold_export_reply(pending_export_reply, reply);
             false
         }
         Msg::ExportRegion { request, reply } => {
             state.export_region(request);
-            let _ = reply.send(drain_export(state));
+            hold_export_reply(pending_export_reply, reply);
             false
         }
         Msg::ExportNodePdf {
@@ -853,10 +936,70 @@ mod protocol_tests {
 
     #[test]
     fn missing_drawable_keeps_dirty_work_on_a_bounded_retry() {
-        assert_eq!(receive_strategy(false, false, false), ReceiveStrategy::Block);
-        assert_eq!(receive_strategy(true, false, false), ReceiveStrategy::Block);
-        assert_eq!(receive_strategy(true, true, false), ReceiveStrategy::Poll);
-        assert_eq!(receive_strategy(true, true, true), ReceiveStrategy::Retry);
+        assert_eq!(
+            receive_strategy(false, false, false, false),
+            ReceiveStrategy::Block
+        );
+        assert_eq!(
+            receive_strategy(true, false, false, false),
+            ReceiveStrategy::Block
+        );
+        assert_eq!(
+            receive_strategy(true, false, true, false),
+            ReceiveStrategy::Poll
+        );
+        assert_eq!(
+            receive_strategy(true, false, true, true),
+            ReceiveStrategy::Retry
+        );
+    }
+
+    /// A caller parked on an export's reply is work the loop owes, exactly like a
+    /// dirty scene: it must not block on `recv`, or the job never advances and the
+    /// reply never lands.
+    #[test]
+    fn an_export_in_flight_keeps_the_loop_turning() {
+        // Clean canvas, job in flight → poll anyway.
+        assert_eq!(
+            receive_strategy(false, true, true, false),
+            ReceiveStrategy::Poll
+        );
+        // ...and it does not wait out the frame's no-drawable back-off, which an
+        // offscreen, never-presented export has no reason to serve.
+        assert_eq!(
+            receive_strategy(false, true, true, true),
+            ReceiveStrategy::Poll
+        );
+        assert_eq!(
+            receive_strategy(true, true, true, true),
+            ReceiveStrategy::Poll
+        );
+    }
+
+    /// Starting a second export replaces the job, so the first caller's reply can
+    /// never be filled from the job it asked for. It is answered with the empty
+    /// "no export" buffer instead of being left parked forever.
+    #[test]
+    fn a_superseded_export_answers_its_caller_with_no_bytes() {
+        let mut held = None;
+
+        let (first, first_replies) = mpsc::sync_channel(1);
+        hold_export_reply(&mut held, first);
+        let (second, second_replies) = mpsc::sync_channel(1);
+        hold_export_reply(&mut held, second);
+
+        assert!(
+            first_replies
+                .recv()
+                .expect("the superseded caller is answered")
+                .is_empty(),
+            "a superseded export reports no bytes, never the next job's",
+        );
+        assert!(
+            second_replies.try_recv().is_err(),
+            "the live job's caller is still waiting for its bytes",
+        );
+        assert!(held.is_some(), "the loop now holds the live job's reply");
     }
 
     #[test]
@@ -897,6 +1040,9 @@ mod metal_tests {
     use super::*;
     use crate::platform::metal;
     use crate::render::{RenderState, Viewport};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use std::time::Instant;
 
     /// A `FrameTarget` whose `begin_frame` fails `fail` times (mimicking an
     /// on-screen target with no drawable this instant) then presents normally.
@@ -961,6 +1107,227 @@ mod metal_tests {
         assert!(
             render_until_full(&mut presenting, &mut ctx, &mut state, 16.0, &clock),
             "a presenting target drains to Full",
+        );
+    }
+
+    // ─────────────── an export runs ON the loop, not instead of it ───────────
+    //
+    // These tests drive `host.tx` directly instead of calling `RenderHost::
+    // export_region`. That method BLOCKS on the reply, and what is under test is
+    // precisely what the loop does WHILE a caller is still waiting — which a
+    // blocking call cannot observe from the one thread a `RenderHost` may be used
+    // from (it is `!Sync`).
+
+    const HOST_SIZE: i32 = 256;
+
+    /// A modest camera over the scene; the export's cost is dominated by laying
+    /// out the document's text, not by this region's pixels.
+    const EXPORT_REQUEST: RegionExportRequest = RegionExportRequest {
+        viewport_x: 480.0,
+        viewport_y: 300.0,
+        scale: 0.25,
+        width: 960.0,
+        height: 600.0,
+        dpr: 1.0,
+        background_rgb: 0x00FA_FAFA,
+    };
+
+    /// Frames that actually reached the surface.
+    struct CountingTarget {
+        frames: Arc<AtomicUsize>,
+    }
+
+    impl FrameTarget for CountingTarget {
+        fn begin_frame(&mut self, _ctx: &mut DirectContext, _state: &mut RenderState) -> bool {
+            true
+        }
+
+        fn end_frame(&mut self, ctx: &mut DirectContext) {
+            ctx.flush_and_submit();
+            self.frames.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// The text-heavy bench fixture (5000 text nodes). Its export is dominated by
+    /// text layout — the one large DIVISIBLE cost — so a stepped export spans
+    /// dozens of turns and what the loop does between them is observable. The
+    /// scene fixtures are generated rather than committed, so a tree without them
+    /// SKIPS, exactly like the sibling `export_resumable_metal` test.
+    fn text_heavy_scene() -> Option<Vec<u8>> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/scenes/text-5k.delta.bin");
+        std::fs::read(path).ok()
+    }
+
+    /// A live host over an offscreen Metal surface whose frames are counted.
+    fn spawn_counting_host(frames: Arc<AtomicUsize>) -> Option<RenderHost> {
+        // Availability probe: without a device the builder would fail thread-side.
+        metal::offscreen_pair(64, 64)?;
+        RenderHost::spawn(
+            move || {
+                let (ctx, screen) = metal::offscreen_pair(HOST_SIZE, HOST_SIZE)?;
+                Some(BuiltTarget {
+                    ctx,
+                    screen,
+                    target: Box::new(CountingTarget { frames }),
+                    resize: Box::new(metal::offscreen_surface),
+                })
+            },
+            HostConfig {
+                viewport: viewport(HOST_SIZE as f32, HOST_SIZE as f32),
+                budget: None,
+                frame_budget_ms: 16.0,
+            },
+        )
+        .ok()
+    }
+
+    /// A counting host carrying the text-heavy scene and PARKED: background set
+    /// and a read-back already drained the schedule to `Full`, so the loop is
+    /// asleep with nothing owed. Every frame counted afterwards is therefore one
+    /// the export did not stop.
+    fn parked_host_on_text_scene(frames: Arc<AtomicUsize>) -> Option<(RenderHost, Vec<u8>)> {
+        let scene = text_heavy_scene()?;
+        let host = spawn_counting_host(frames)?;
+        assert_eq!(
+            host.apply_deltas(scene.clone()).unwrap(),
+            0,
+            "fixture applies"
+        );
+        host.set_background(0x00FA_FAFA, 0x00E0_E0E0, 1).unwrap();
+        assert_eq!(host.sample_pixels(0, 0, 1, 1).unwrap().len(), 4, "drained");
+        Some((host, scene))
+    }
+
+    /// Generous: a debug build lays out 5000 text nodes one budgeted slice at a
+    /// time. It bounds a hang, it does not pace the test.
+    const EXPORT_DEADLINE: Duration = Duration::from_secs(300);
+
+    /// One frame already falsifies "the thread stopped"; a handful proves the loop
+    /// kept SERVICING the canvas rather than landing a single frame by accident.
+    const MIN_FRAMES_WHILE_EXPORTING: usize = 4;
+
+    /// THE POINT OF THE DEFERRED REPLY: the render thread keeps painting while an
+    /// export is in flight.
+    ///
+    /// An export is a budgeted job the LOOP owns — it starts the job, holds the
+    /// caller's reply, and steps the job between frames. Draining it inside
+    /// `handle` instead parks the thread for the export's whole duration: no
+    /// frame lands, and a canvas being panned freezes.
+    ///
+    /// The pan is what makes that visible. Each `set_viewport` marks the scene
+    /// dirty, so a live loop owes the canvas a frame; a blocked one cannot even
+    /// read the message. Frames are sampled BEFORE the reply is observed, so a
+    /// non-zero count can only have been produced while the export was still in
+    /// flight.
+    #[test]
+    fn an_export_does_not_stop_the_render_thread() {
+        let frames = Arc::new(AtomicUsize::new(0));
+        let Some((mut host, _scene)) = parked_host_on_text_scene(Arc::clone(&frames)) else {
+            eprintln!(
+                "an_export_does_not_stop_the_render_thread: no Metal device or no \
+                 text-5k fixture; skipping"
+            );
+            return;
+        };
+
+        let baseline = frames.load(Ordering::SeqCst);
+        let (reply, replies) = mpsc::sync_channel::<Vec<u8>>(1);
+        host.tx
+            .send(Msg::ExportRegion {
+                request: EXPORT_REQUEST,
+                reply,
+            })
+            .expect("live host");
+
+        let give_up_at = Instant::now() + EXPORT_DEADLINE;
+        let mut pan_x = 0.0f32;
+        let mut frames_while_exporting = 0usize;
+        let bytes = loop {
+            match replies.try_recv() {
+                Ok(bytes) => break bytes,
+                Err(mpsc::TryRecvError::Empty) => {}
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    panic!("the render thread dropped the export reply")
+                }
+            }
+            assert!(Instant::now() < give_up_at, "the export never replied");
+            frames_while_exporting = frames.load(Ordering::SeqCst) - baseline;
+            pan_x += 4.0;
+            host.set_viewport(pan_x, 0.0, 1.0, HOST_SIZE as f32, HOST_SIZE as f32, 1.0)
+                .expect("live host");
+            std::thread::sleep(Duration::from_millis(2));
+        };
+
+        assert!(!bytes.is_empty(), "the export still produced its bytes");
+        assert!(
+            frames_while_exporting >= MIN_FRAMES_WHILE_EXPORTING,
+            "the canvas must keep painting while an export is in flight; \
+             got {frames_while_exporting} frames before the reply",
+        );
+        host.shutdown();
+    }
+
+    /// A delta CANCELS an in-flight export, and the held reply must still be
+    /// released: the cancelled job reports `Full` with no bytes, so the caller
+    /// gets the empty buffer that already means "no export" everywhere else.
+    /// Without that release its blocking request would never return.
+    #[test]
+    fn a_cancelled_export_still_answers_its_caller() {
+        let frames = Arc::new(AtomicUsize::new(0));
+        let Some((mut host, scene)) = parked_host_on_text_scene(Arc::clone(&frames)) else {
+            eprintln!(
+                "a_cancelled_export_still_answers_its_caller: no Metal device or no \
+                 text-5k fixture; skipping"
+            );
+            return;
+        };
+
+        let (reply, replies) = mpsc::sync_channel::<Vec<u8>>(1);
+        host.tx
+            .send(Msg::ExportRegion {
+                request: EXPORT_REQUEST,
+                reply,
+            })
+            .expect("live host");
+        // Re-applying the scene cancels the job (`RenderState::apply_deltas`).
+        assert_eq!(host.apply_deltas(scene).unwrap(), 0);
+
+        let bytes = replies
+            .recv_timeout(EXPORT_DEADLINE)
+            .expect("a cancelled export still answers its caller");
+        assert!(bytes.is_empty(), "a cancelled export reports no bytes");
+        host.shutdown();
+    }
+
+    /// Shutdown with an export in flight must not strand its caller. The loop
+    /// exits still holding the reply; DROPPING it is what turns the caller's
+    /// parked `recv` into the `HostDead` every export twin reports once the
+    /// thread is gone. Answering with empty bytes would instead claim the export
+    /// ran and produced nothing.
+    #[test]
+    fn shutdown_with_an_export_in_flight_releases_its_caller() {
+        let frames = Arc::new(AtomicUsize::new(0));
+        let Some((mut host, _scene)) = parked_host_on_text_scene(Arc::clone(&frames)) else {
+            eprintln!(
+                "shutdown_with_an_export_in_flight_releases_its_caller: no Metal \
+                 device or no text-5k fixture; skipping"
+            );
+            return;
+        };
+
+        let (reply, replies) = mpsc::sync_channel::<Vec<u8>>(1);
+        host.tx
+            .send(Msg::ExportRegion {
+                request: EXPORT_REQUEST,
+                reply,
+            })
+            .expect("live host");
+        host.shutdown();
+
+        assert!(
+            replies.recv().is_err(),
+            "a shutdown must drop the held reply, not leave the caller parked",
         );
     }
 }
