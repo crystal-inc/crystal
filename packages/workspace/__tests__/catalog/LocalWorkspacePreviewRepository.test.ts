@@ -127,7 +127,7 @@ describe('LocalWorkspacePreviewRepository', () => {
       if (!lease) throw new Error('Expected a lease');
       const manifest = await catalog.previews.commitGeneration({
         lease,
-        asset: { bytes: new Uint8Array([7]), mimeType: 'image/png' },
+        asset: { bytes: new Uint8Array([7]), mimeType: 'image/jpeg' },
         at: 2,
       });
       reference = manifest?.reference ?? undefined;
@@ -247,20 +247,20 @@ describe('LocalWorkspacePreviewRepository', () => {
 
       const fresh = await replacementRepository.commitGeneration({
         lease: replacementLease,
-        asset: { bytes: new Uint8Array([2]), mimeType: 'image/png' },
+        asset: { bytes: new Uint8Array([2]), mimeType: 'image/jpeg' },
         at: 3,
       });
       if (!fresh?.reference) throw new Error('Expected winning preview reference');
       await expect(
         initial.repository.commitGeneration({
           lease: initial.lease,
-          asset: { bytes: new Uint8Array([1]), mimeType: 'image/png' },
+          asset: { bytes: new Uint8Array([1]), mimeType: 'image/jpeg' },
           at: 3,
         }),
       ).resolves.toBeNull();
       await expect(initial.repository.readAsset(fresh.reference)).resolves.toEqual({
         bytes: new Uint8Array([2]),
-        mimeType: 'image/png',
+        mimeType: 'image/jpeg',
       });
     } finally {
       await Promise.all([first.destroy(), second.destroy()]);
@@ -297,7 +297,7 @@ describe('LocalWorkspacePreviewRepository', () => {
       if (!lease) throw new Error('Expected a lease');
       const input = new Uint8Array([1, 2, 3]);
       const manifest = await first.previews.commitGeneration({
-        lease, asset: { bytes: input, mimeType: 'image/png' }, at: 3,
+        lease, asset: { bytes: input, mimeType: 'image/jpeg' }, at: 3,
       });
       if (!manifest?.reference) throw new Error('Expected a preview reference');
       input[0] = 9;
@@ -309,7 +309,7 @@ describe('LocalWorkspacePreviewRepository', () => {
       const reopened = await createLocalWorkspaceCatalog({ dbName, generateId });
       try {
         await expect(reopened.previews.readAsset(manifest.reference)).resolves.toEqual({
-          bytes: new Uint8Array([1, 2, 3]), mimeType: 'image/png',
+          bytes: new Uint8Array([1, 2, 3]), mimeType: 'image/jpeg',
         });
       } finally {
         await reopened.destroy();

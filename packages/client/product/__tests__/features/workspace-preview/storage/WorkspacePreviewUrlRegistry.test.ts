@@ -3,7 +3,7 @@ import { WorkspacePreviewUrlRegistry } from '@/features/workspace-preview/storag
 
 const asset = (byte: number) => ({
   bytes: new Uint8Array([byte]),
-  mimeType: 'image/png' as const,
+  mimeType: 'image/jpeg' as const,
 });
 
 describe('WorkspacePreviewUrlRegistry', () => {

@@ -88,7 +88,7 @@ export class LocalWorkspacePreviewRepository
     if (!key) return null;
     const value = await this.values.get<unknown>(key);
     if (!(value instanceof Uint8Array)) return null;
-    return { bytes: new Uint8Array(value), mimeType: 'image/png' };
+    return { bytes: new Uint8Array(value), mimeType: 'image/jpeg' };
   }
 
   async markStale(input: {
@@ -197,10 +197,12 @@ export class LocalWorkspacePreviewRepository
     assertLease(input.lease);
     assertTimestamp(input.at, 'at');
     if (
-      input.asset.mimeType !== 'image/png' ||
+      input.asset.mimeType !== 'image/jpeg' ||
       !(input.asset.bytes instanceof Uint8Array)
     ) {
-      throw new TypeError('Workspace preview assets must be PNG Uint8Array bytes');
+      throw new TypeError(
+        'Workspace preview assets must be JPEG Uint8Array bytes',
+      );
     }
 
     const reference = localReference(input.lease);

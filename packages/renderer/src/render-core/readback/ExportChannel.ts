@@ -167,7 +167,8 @@ export interface RenderCoreExportExports {
   _export_node_len(): number;
   /**
    * Bake the ordered scene roots through an explicit world-to-screen camera and
-   * stash the encoded PNG in its OWN static buffer. Pair with
+   * stash the encoded JPEG in its OWN static buffer (the region bake is opaque by
+   * contract and preview-sized, so render-core fixes its format). Pair with
    * `_export_region_len` (call AFTER) — the region export deliberately does not
    * share `export_node`'s buffer, so its length never depends on an unrelated
    * call's ordering.
@@ -299,7 +300,7 @@ function byteBudgetBlock(opts: ExportNodeOptions, byteLength: number): ExportRes
 }
 
 function regionPlan(opts: ExportRegionOptions): ExportPlan {
-  return { format: 'png', scale: opts.dpr, contentsOnly: true, transparentBackground: false, limits: opts.limits, signal: opts.signal };
+  return { format: 'jpg', scale: opts.dpr, contentsOnly: true, transparentBackground: false, limits: opts.limits, signal: opts.signal };
 }
 
 function regionPrecheck(opts: ExportRegionOptions): ExportResult | null {

@@ -51,7 +51,7 @@ describe('ProjectPreview', () => {
     vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
     const repository = {
       getManifest: vi.fn(async (id: WorkspaceId) => id === firstId ? manifest(id) : null),
-      readAsset: vi.fn(async () => ({ bytes: new Uint8Array([1]), mimeType: 'image/png' as const })),
+      readAsset: vi.fn(async () => ({ bytes: new Uint8Array([1]), mimeType: 'image/jpeg' as const })),
     } as unknown as WorkspacePreviewRepository;
     const generator = {
       markSnapshotStale: vi.fn(async () => undefined),

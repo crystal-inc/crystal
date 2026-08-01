@@ -2,7 +2,7 @@
 
 The image on a workspace card. It is **not** a screenshot of the editor — it is a
 second, offscreen bake of the document through the same Rust/Skia render-core,
-whose PNG output is cached. The picture is the result; the renderer is what
+whose JPEG output is cached. The picture is the result; the renderer is what
 produces it.
 
 ## The path a preview takes
@@ -22,7 +22,7 @@ editor open
                     renderer (offscreen)      rebuild → register resources → delta → export
                              │
                              ▼
-                      PNG ──► CustomValueStore + manifest reference
+                     JPEG ──► CustomValueStore + manifest reference
                              │
                              ▼
                     card: manifest → bytes → object URL → <img>

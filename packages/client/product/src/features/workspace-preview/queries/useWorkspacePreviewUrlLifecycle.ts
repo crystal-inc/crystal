@@ -9,7 +9,7 @@ import { workspacePreviewQueryKeys } from './queryKeys';
  *
  * A preview view holds an object URL for as long as something can render it,
  * which is exactly as long as its query entry exists. Without this, the URLs —
- * and the PNG blobs behind them — accumulate for every workspace scrolled past
+ * and the JPEG blobs behind them — accumulate for every workspace scrolled past
  * and are released only when the whole provider unmounts.
  *
  * Returns a connector rather than subscribing directly, because the registry is

@@ -118,7 +118,7 @@ describe('useWorkspacePreview', () => {
       getManifest: vi.fn(async () => current),
       readAsset: vi.fn(async () => ({
         bytes: new Uint8Array([1]),
-        mimeType: 'image/png' as const,
+        mimeType: 'image/jpeg' as const,
       })),
     } as unknown as WorkspacePreviewRepository;
     const harness = createHarness(repository);
@@ -149,7 +149,7 @@ describe('useWorkspacePreview', () => {
       getManifest: vi.fn(async () => current),
       readAsset: vi.fn(async (reference: string) => ({
         bytes: new Uint8Array([reference === 'preview-1' ? 1 : 2]),
-        mimeType: 'image/png' as const,
+        mimeType: 'image/jpeg' as const,
       })),
     } as unknown as WorkspacePreviewRepository;
     const harness = createHarness(repository);
@@ -190,7 +190,7 @@ describe('useWorkspacePreview', () => {
   it('preserves the repository receiver when reading a committed local asset', async () => {
     const asset = {
       bytes: new Uint8Array([1]),
-      mimeType: 'image/png' as const,
+      mimeType: 'image/jpeg' as const,
     };
     const repository = {
       asset,

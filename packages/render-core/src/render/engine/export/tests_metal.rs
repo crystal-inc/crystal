@@ -478,3 +478,34 @@
         assert!(image.read_pixels(&info, &mut pixel, 4, (200, 160), CachingHint::Allow));
         assert_eq!(pixel, [255, 0, 0, 255]);
     }
+
+    /// The region export is the PREVIEW bake: opaque by contract and displayed at
+    /// card size, so it encodes JPEG. The user's export (`export_node`) keeps the
+    /// caller's format — the two must never share a quality decision.
+    #[test]
+    fn the_region_export_encodes_jpeg_and_the_node_export_still_honours_its_format() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!("[skip] no system-default Metal device");
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        state.set_background(0x00ff_ffff, 0x00e0_e0e0, 0);
+        state
+            .pool
+            .upsert(solid_rect_shape(7, 0.0, 0.0, 64.0, 64.0, 0xFF0000FF));
+
+        let region = state.export_region(RegionExportRequest {
+            viewport_x: 0.0,
+            viewport_y: 0.0,
+            scale: 1.0,
+            width: 64.0,
+            height: 64.0,
+            dpr: 1.0,
+            background_rgb: 0x00ff_ffff,
+        });
+        // JPEG's SOI marker. PNG would start with the 0x89 'P' 'N' 'G' signature.
+        assert_eq!(&region[..2], &[0xff, 0xd8], "region export must be JPEG");
+
+        let png = state.export_node(7, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        assert_eq!(&png[..4], b"\x89PNG", "node export must still honour PNG");
+    }

@@ -25,6 +25,16 @@ use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
 pub(super) const EXPORT_FORMAT_PNG: u32 = 0;
 pub(super) const EXPORT_FORMAT_JPEG: u32 = 1;
 
+/// Encoder quality for the region (preview) bake. The region export is opaque by
+/// contract and is displayed at dashboard-card size, so it trades a lossless
+/// encoder for a frame: measured on the bench scenes, PNG deflate costs 15–19 ms
+/// and JPEG 2 ms on the identical image — and PNG's cost is the one phase of an
+/// export that cannot be divided across frames.
+///
+/// This constant must never be read by `export_node`: the user's export owns its
+/// own format and quality, and no preview decision may reach it.
+pub(super) const PREVIEW_JPEG_QUALITY: u32 = 85;
+
 /// A fixed offscreen camera and output region — the request every host hands to
 /// `RenderState::export_region`, whether it arrives over the wasm FFI or the
 /// native IPC channel. Kept as one value so the two hosts cannot drift in

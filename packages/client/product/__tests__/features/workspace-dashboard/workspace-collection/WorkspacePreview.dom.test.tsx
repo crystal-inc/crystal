@@ -129,7 +129,7 @@ describe('WorkspacePreview', () => {
     let current = manifest();
     const repository = {
       getManifest: vi.fn(async () => current),
-      readAsset: vi.fn(async () => ({ bytes: new Uint8Array([1]), mimeType: 'image/png' as const })),
+      readAsset: vi.fn(async () => ({ bytes: new Uint8Array([1]), mimeType: 'image/jpeg' as const })),
     } as unknown as WorkspacePreviewRepository;
     const { generator, queryClient, view } = renderPreview(repository);
 
