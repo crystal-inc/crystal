@@ -1,7 +1,6 @@
-import { useState } from 'react';
 import type { Project, WorkspaceSummary } from '@repo/workspace';
 import { previewStyle } from '@/shared/utils/workspaceGradient';
-import { useWorkspacePreviewVisibility } from '../../../workspace-collection/workspace-card/useWorkspacePreviewVisibility';
+import { WorkspacePreviewImage } from '../../../workspace-collection/workspace-card/WorkspacePreviewImage';
 
 interface ProjectPreviewProps {
   error: boolean;
@@ -61,27 +60,12 @@ function ProjectWorkspacePreview({
 }: {
   workspace: WorkspaceSummary;
 }) {
-  const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  const { preview, targetRef } = useWorkspacePreviewVisibility(workspace.id);
-  const src = preview?.src ?? null;
-
   return (
-    <div
-      ref={targetRef}
-      aria-hidden='true'
+    <WorkspacePreviewImage
+      workspaceId={workspace.id}
+      placeholder={previewStyle(workspace.id)}
       className='min-w-0 flex-1 rounded-lg'
-      style={previewStyle(workspace.id)}
-    >
-      {src && failedSrc !== src ? (
-        <img
-          src={src}
-          alt=''
-          loading='lazy'
-          decoding='async'
-          onError={() => setFailedSrc(src)}
-          className='size-full object-cover'
-        />
-      ) : null}
-    </div>
+      imageClassName='size-full object-cover'
+    />
   );
 }
