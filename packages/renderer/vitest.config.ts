@@ -10,6 +10,15 @@ export default defineConfig({
   test: {
     root: '.',
     include: ['__tests__/**/*.test.ts'],
+    exclude: [
+      '**/node_modules/**',
+      '**/dist/**',
+      '__tests__/**/*.types.test.ts',
+    ],
+    typecheck: {
+      enabled: true,
+      include: ['__tests__/**/*.types.test.ts'],
+    },
     environment: 'jsdom',
   },
 });
