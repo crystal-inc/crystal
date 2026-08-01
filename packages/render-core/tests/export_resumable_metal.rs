@@ -81,6 +81,112 @@ fn a_stepped_export_is_byte_identical_to_a_single_step_one() {
     }
 }
 
+/// THE SELF-CONTAINMENT PROOF, and the regression surface for the two tasks that
+/// make the hazard live (the native host steps between frames; the engine steps
+/// inside the rAF loop).
+///
+/// A resumable job reads state that keeps moving: `render()` retains the base-text
+/// cache to the VISIBLE working set, so a pan between two steps evicts exactly the
+/// entries an on-screen export used to lean on. The job therefore owns every
+/// layout it paints — and this test is what says so in behaviour rather than in a
+/// comment. It fails on the pre-fix code, where the export consulted the frame
+/// cache: the unbounded run finds those entries warm, the interleaved run finds
+/// them gone, and the text silently drops out of half the image.
+///
+/// The interleave is deliberately hostile: pan far enough that the visible set
+/// stops overlapping the old one, then run a FULL frame so the pre-pass actually
+/// performs its eviction (and `enforce_cpu_asset_budget` gets its chance).
+/// Park the editor camera over the region the export bakes and render until the
+/// per-frame text budget has made a large share of that text hot. Without this the
+/// export reuses nothing from the frame cache and an interleaved render has nothing
+/// to take away — the test would pass whether or not the job owned its layouts.
+fn warm_the_export_region(state: &mut RenderState) {
+    let clock = InstantClock::default();
+    state.set_viewport(REQUEST.viewport_x, REQUEST.viewport_y, REQUEST.scale, 1600.0, 1000.0, 1.0);
+    for _ in 0..40 {
+        state.render(16.0, &clock);
+    }
+}
+
+/// THE SELF-CONTAINMENT PROOF, and the regression surface for the two tasks that
+/// make the hazard live (the native host steps between frames; the engine steps
+/// inside the rAF loop).
+///
+/// A resumable job reads state that keeps moving: `render()` retains the base-text
+/// cache to the VISIBLE working set, so panning between two steps evicts exactly
+/// the entries an on-screen export would have leaned on. The job therefore owns
+/// every layout it paints — and this is what says so in behaviour rather than in a
+/// comment. On the pre-fix code, where the export consulted the frame cache, the
+/// unbounded run finds those entries warm and this one finds them gone, so text
+/// drops out of the image.
+#[test]
+fn an_interleaved_render_does_not_change_the_exported_bytes() {
+    // `text-5k` is the scene with enough text for the eviction to bite.
+    let Some(mut whole) = state_with("text-5k") else {
+        eprintln!("[skip] no Metal device or missing fixture");
+        return;
+    };
+    warm_the_export_region(&mut whole);
+    whole.export_region(REQUEST);
+    let (single, _) = drive(&mut whole, f64::INFINITY);
+    assert!(!single.is_empty(), "produced no bytes");
+
+    let mut stepped = state_with("text-5k").expect("second state");
+    warm_the_export_region(&mut stepped);
+    let clock = InstantClock::default();
+    stepped.export_region(REQUEST);
+
+    let mut steps = 0u32;
+    let mut panned = 0.0f32;
+    let chunked = loop {
+        let frame = stepped.export_step(2.0, &clock);
+        steps += 1;
+        assert!(steps < 100_000, "export never completed");
+        if frame == FrameType::Full {
+            break stepped.take_export_bytes();
+        }
+        // The user keeps working while the export runs, so TWO frames land between
+        // every two steps: one somewhere else, which retains the base-text cache to
+        // that view and so evicts the export's region, and one back over the
+        // export's own region, which re-warms part of it. Whatever the next batch
+        // reuses is therefore gone by the frame after it — which is the whole
+        // hazard, reproduced on every step instead of at a guessed one.
+        //
+        // Doing it EVERY step is deliberate. The text an export reuses sits at the
+        // END of its walk, so a single pan at any fixed step lands before reuse has
+        // begun (measured: it evicts the cache while the walk is still 160
+        // candidates short of the first reusable node) and the test would pass on
+        // broken code.
+        panned += 1200.0;
+        stepped.set_viewport(-panned, -panned, 1.0, 1600.0, 1000.0, 1.0);
+        stepped.render(16.0, &clock);
+        stepped.set_viewport(
+            REQUEST.viewport_x, REQUEST.viewport_y, REQUEST.scale, 1600.0, 1000.0, 1.0,
+        );
+        stepped.render(16.0, &clock);
+    };
+
+    assert!(steps > 1, "a 2ms budget must force at least one yield");
+    assert_eq!(single, chunked, "a render between steps changed the output");
+}
+
+/// A budget with NOTHING TO SPEND must still make progress. `NaN` leaves
+/// `remaining_budget_ms` at zero (`f64::max` discards the NaN), so a step that
+/// checked the clock BEFORE advancing would return `Partial` having done no work —
+/// and would do so forever. `drive`'s 100_000-step ceiling is what catches that;
+/// this trips it on the pre-fix code and completes on the current one.
+#[test]
+fn an_export_converges_on_a_budget_with_nothing_to_spend() {
+    let Some(mut state) = state_with("mixed-1k") else {
+        eprintln!("[skip] no Metal device or missing fixture");
+        return;
+    };
+    state.export_region(REQUEST);
+    let (bytes, steps) = drive(&mut state, f64::NAN);
+    assert!(steps > 1, "an unspendable budget must still yield between steps");
+    assert!(!bytes.is_empty(), "and must still finish");
+}
+
 /// "Empty bytes = no export" is the contract every host decodes, and a REJECTED
 /// request must honour it EVEN WHILE AN EARLIER EXPORT IS STILL IN FLIGHT.
 /// Otherwise the caller whose request was rejected drives the loop, is handed the

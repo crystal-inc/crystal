@@ -37,9 +37,15 @@ pub(super) const EXPORT_WALK_POPS_PER_CHUNK: usize = 256;
 /// granularity.
 pub(super) const EXPORT_PAINT_ROOTS_PER_SLICE: usize = 16;
 
-/// Malformed parent-cycle guard for the resource walk — the same cap the
-/// crate's other scene walks use. Resumed, it MUST live on the job: a per-call
-/// counter would reset every step and a cyclic graph would loop forever.
+/// WORK BUDGET for the resource walk — the same cap the crate's other scene walks
+/// use. Not a cycle detector: `export_region` walks the whole document, so `hops`
+/// is simply the node count, and `paint_subtree`'s `MAX_PAINT_DEPTH` is what
+/// actually makes a malformed graph terminate. Hitting this therefore DEGRADES
+/// (drop the rest of the walk, paint what was gathered) rather than failing the
+/// export, exactly as the sibling walks do — see `advance_prepare`.
+///
+/// Resumed, the counter MUST live on the job: a per-call one would reset every
+/// step and never trip at all.
 pub(super) const EXPORT_WALK_HOP_CAP: usize = 100_000;
 
 /// Which phase of the export runs next. Strictly forward: `Prepare` → `Paint` →
