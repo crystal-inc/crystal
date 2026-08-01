@@ -17,34 +17,23 @@ export interface ProductScreens {
   editor?: ProductScreen<EditorScreenProps>;
 }
 
-export interface WorkspaceCatalogQueryOptions {
+/** Data-layer policy a host injects; identical for every product service. */
+export interface ProductQueryOptions {
   networkMode: 'online' | 'always' | 'offlineFirst';
   staleTime: number;
   refetchOnWindowFocus: boolean;
   retry: boolean | number;
 }
 
-export interface WorkspaceCatalogMutationOptions {
+export interface ProductMutationOptions {
   networkMode: 'online' | 'always' | 'offlineFirst';
   retry: boolean | number;
 }
 
 export interface WorkspaceCatalogService {
   createWorkspaceCatalog(): Promise<WorkspaceCatalog>;
-  queryOptions: WorkspaceCatalogQueryOptions;
-  mutationOptions: WorkspaceCatalogMutationOptions;
-}
-
-export interface WorkspacePreviewQueryOptions {
-  networkMode: 'online' | 'always' | 'offlineFirst';
-  staleTime: number;
-  refetchOnWindowFocus: boolean;
-  retry: boolean | number;
-}
-
-export interface WorkspacePreviewMutationOptions {
-  networkMode: 'online' | 'always' | 'offlineFirst';
-  retry: boolean | number;
+  queryOptions: ProductQueryOptions;
+  mutationOptions: ProductMutationOptions;
 }
 
 export interface WorkspacePreviewService {
@@ -54,8 +43,8 @@ export interface WorkspacePreviewService {
    */
   createRenderer(): WorkspacePreviewRenderer | null;
   createSource(): WorkspacePreviewSource;
-  queryOptions: WorkspacePreviewQueryOptions;
-  mutationOptions: WorkspacePreviewMutationOptions;
+  queryOptions: ProductQueryOptions;
+  mutationOptions: ProductMutationOptions;
 }
 
 export interface ProductServices {

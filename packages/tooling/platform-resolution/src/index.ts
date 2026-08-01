@@ -13,3 +13,29 @@ export function viteExtensions(target: PlatformTarget): string[] {
     SOURCE_EXTENSIONS.map((extension) => `${suffix}${extension}`),
   );
 }
+
+/**
+ * Publish the E2E build kind as a statically-replaced boolean.
+ *
+ * Product code branches on `import.meta.env.VITE_E2E === 'true'`, which folds to
+ * a constant at build time so the bundler drops E2E-only dynamic imports from
+ * every normal bundle. Each application would otherwise inline its own copy of
+ * this, and the two would drift.
+ */
+export function e2eBuildFlagPlugin(): {
+  name: string;
+  config: (config: unknown, env: { mode: string }) => {
+    define: Record<string, string>;
+  };
+} {
+  return {
+    name: 'glaze:e2e-build-flag',
+    config: (_config, { mode }) => ({
+      define: {
+        'import.meta.env.VITE_E2E': JSON.stringify(
+          mode === 'e2e' ? 'true' : 'false',
+        ),
+      },
+    }),
+  };
+}

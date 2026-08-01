@@ -4,8 +4,8 @@ import type {
   WorkspacePreviewStatus,
 } from '@repo/workspace';
 import type {
-  WorkspacePreviewMutationOptions,
-  WorkspacePreviewQueryOptions,
+  ProductMutationOptions,
+  ProductQueryOptions,
 } from '@/composition';
 import type { WorkspacePreviewGenerator } from '../generation/types';
 import type { WorkspacePreviewUrlRegistry } from '../storage/WorkspacePreviewUrlRegistry';
@@ -22,8 +22,8 @@ export interface WorkspacePreviewContextValue {
   /** `null` when this host cannot bake previews — see `previewRenderer.ts`. */
   generator: WorkspacePreviewGenerator | null;
   urlRegistry: WorkspacePreviewUrlRegistry;
-  queryOptions: WorkspacePreviewQueryOptions;
-  mutationOptions: WorkspacePreviewMutationOptions;
+  queryOptions: ProductQueryOptions;
+  mutationOptions: ProductMutationOptions;
 }
 
 export const WorkspacePreviewContext =
