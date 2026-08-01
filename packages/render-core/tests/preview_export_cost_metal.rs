@@ -16,7 +16,7 @@
 use std::time::Instant;
 
 use render_core::render::engine::{RegionExportRequest, RenderState};
-use render_core::render::{InstantClock, Viewport};
+use render_core::render::{FrameType, InstantClock, Viewport};
 
 /// The workspace-card preset.
 const CARD_W: f32 = 960.0;
@@ -93,7 +93,12 @@ fn preview_export_cost_on_the_live_instance() {
         let mut encoded_len = 0usize;
         for _ in 0..SAMPLES {
             let started = Instant::now();
-            let encoded = state.export_region(request);
+            // An unbounded budget, so the sample stays what this harness has always
+            // measured: the WHOLE cost of one export. What the budget does to the
+            // per-step STALL is a different measurement.
+            state.export_region(request);
+            while state.export_step(f64::INFINITY, &clock) == FrameType::Partial {}
+            let encoded = state.take_export_bytes();
             samples.push(started.elapsed().as_secs_f64() * 1000.0);
             encoded_len = encoded.len();
         }

@@ -10,9 +10,14 @@
 //! through the wasm `export_node` FFI (`wasm_api.rs`). SVG export is a separate,
 //! pure-engine serialization path (X1) — this is ONLY the raster (PNG/JPG) half.
 //!
-//! Main-thread: the wasm call is synchronous; the async Promise wrapper lives at
-//! the SDK/renderer TS layer, so a future OffscreenCanvas/worker move is
-//! transparent to callers.
+//! BUDGETED AND RESUMABLE. `export_node` / `export_region` do not produce bytes —
+//! they START a job (`job::ExportJob`, held on `RenderState`). The caller then
+//! drives it exactly as it drives the frame loop: `export_step(budget_ms, clock)`
+//! advances the job within a deadline and reports `Full` (bytes ready via
+//! `take_export_bytes`) or `Partial` (call again), so a heavy export is spread
+//! across frames instead of blocking the canvas for a quarter of a second. A
+//! rejected request never creates a job and a delta cancels one in flight; both
+//! read as empty bytes, the long-standing "empty bytes = no export" contract.
 
 use skia_safe::{EncodedImageFormat, Matrix};
 
@@ -168,7 +173,10 @@ pub(super) fn parent_world_matrix(pool: &ShapesPool, modifiers: &Modifiers, id: 
 }
 
 mod encoded;
+mod job;
 mod pdf;
+
+pub(super) use job::ExportJob;
 
 #[cfg(test)]
 mod tests;

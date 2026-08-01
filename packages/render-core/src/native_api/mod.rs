@@ -616,6 +616,20 @@ fn render_until_full(
     }
 }
 
+/// Drive the in-flight export to completion and take its bytes.
+///
+/// An export is now a budgeted, resumable job, but this host does not yet SPREAD
+/// one: an unbounded step drains it inside `handle`, which is exactly the
+/// blocking behaviour `Msg::ExportNode` / `Msg::ExportRegion` had before the job
+/// existed. Holding the `reply` and stepping the job between frames — so the
+/// canvas keeps painting while an export runs — is the loop's job and lands with
+/// the loop-side work.
+fn drain_export(state: &mut RenderState) -> Vec<u8> {
+    let clock = InstantClock::default();
+    while state.export_step(f64::INFINITY, &clock) == crate::render::FrameType::Partial {}
+    state.take_export_bytes()
+}
+
 /// Apply one message to `state`, sending any reply. Returns `true` if the message
 /// may have changed visible content (so the loop should render). Read-backs and
 /// pure queries return `false`.
@@ -804,11 +818,13 @@ fn handle(msg: Msg, state: &mut RenderState, resize: &mut ResizeFn) -> bool {
             contents_only,
             reply,
         } => {
-            let _ = reply.send(state.export_node(id, scale, format, quality, contents_only));
+            state.export_node(id, scale, format, quality, contents_only);
+            let _ = reply.send(drain_export(state));
             false
         }
         Msg::ExportRegion { request, reply } => {
-            let _ = reply.send(state.export_region(request));
+            state.export_region(request);
+            let _ = reply.send(drain_export(state));
             false
         }
         Msg::ExportNodePdf {
