@@ -47,7 +47,6 @@ const summaryArbitrary: fc.Arbitrary<WorkspaceSummary> = fc
     teamId: fc.uuid(),
     ownerId: fc.uuid(),
     sortKey: fc.integer({ min: 0, max: 5 }).map(String),
-    thumbnail: fc.option(boundedString, { nil: null }),
     createdBy: fc.uuid(),
     updatedBy: fc.uuid(),
     createdAt: timestamp,
@@ -59,13 +58,13 @@ const summaryArbitrary: fc.Arbitrary<WorkspaceSummary> = fc
     (value): WorkspaceSummary => ({
       id: asWorkspaceId(value.id),
       name: value.name,
+      thumbnail: null,
       location: {
         kind: 'draft',
         teamId: asTeamId(value.teamId),
         ownerId: asUserId(value.ownerId),
       },
       sortKey: value.sortKey,
-      thumbnail: value.thumbnail,
       createdBy: asUserId(value.createdBy),
       updatedBy: asUserId(value.updatedBy),
       createdAt: value.createdAt,
@@ -149,7 +148,6 @@ const recentSelectionCaseArbitrary: fc.Arbitrary<RecentSelectionCase> = fc
                   : index === 1 || index === 2
                     ? 'tie-a'
                     : String(seed.sortKeySeed),
-              thumbnail: null,
               createdBy: currentUserId,
               updatedBy: currentUserId,
               createdAt: 0,
@@ -360,13 +358,13 @@ describe('WorkspaceCatalog pure invariants', () => {
     const base: WorkspaceSummary = {
       id: asWorkspaceId('b'),
       name: '',
+      thumbnail: null,
       location: {
         kind: 'draft',
         teamId: asTeamId('team'),
         ownerId: asUserId('user'),
       },
       sortKey: 'same',
-      thumbnail: null,
       createdBy: asUserId('user'),
       updatedBy: asUserId('user'),
       createdAt: 0,

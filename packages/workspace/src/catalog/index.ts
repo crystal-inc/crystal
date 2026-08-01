@@ -5,6 +5,7 @@ export {
   type LocalWorkspaceCatalogOptions,
 } from './LocalWorkspaceCatalog';
 export {
+  CATALOG_SCHEMA_VERSION,
   CatalogCodecError,
   decodeProject,
   decodeTeam,

@@ -61,7 +61,6 @@ export interface Workspace {
   name: string;
   location: WorkspaceLocation;
   sortKey: string;
-  thumbnail: ThumbnailReference | null;
   createdBy: UserId;
   updatedBy: UserId;
   createdAt: number;
@@ -78,6 +77,12 @@ export interface WorkspaceVisit {
 /** Catalog projection used by collection screens; document Pages stay elsewhere. */
 export interface WorkspaceSummary extends Workspace {
   lastOpenedAt: number | null;
+  /**
+   * Resolved from the preview manifest when the collection is read. The
+   * manifest is the authority for what a workspace's preview points at, so this
+   * is never stored on the workspace record itself.
+   */
+  thumbnail: ThumbnailReference | null;
 }
 
 export interface RecentWorkspaceQuery {

@@ -298,7 +298,7 @@ function buildCatalogFacade(
 
     async listProjects(teamId) {
       assertActive(destroyed);
-      return sortedRecords(roots.projects, decodeProject).filter(
+      return sortedRecords(roots.projects, decodeProject, 'project').filter(
         (project) => project.teamId === teamId && project.trashedAt === null,
       );
     },
@@ -350,7 +350,6 @@ function buildCatalogFacade(
         name,
         location: input.location,
         sortKey,
-        thumbnail: null,
         createdBy: input.actorId,
         updatedBy: input.actorId,
         createdAt: input.at,
@@ -503,7 +502,7 @@ async function listWorkspaces(
   query: WorkspaceQuery,
   previews: LocalWorkspacePreviewRepository,
 ): Promise<WorkspaceSummary[]> {
-  const workspaces = sortedRecords(roots.workspaces, decodeWorkspace);
+  const workspaces = sortedRecords(roots.workspaces, decodeWorkspace, 'workspace');
   let summaries: WorkspaceSummary[];
   if (query.kind === 'recent') {
     const visits = [...roots.visits.values()].map((value) =>
@@ -530,7 +529,7 @@ async function listWorkspaces(
           workspace.location.projectId === query.projectId
         );
       })
-      .map((workspace) => ({ ...workspace, lastOpenedAt: null }));
+      .map((workspace) => ({ ...workspace, lastOpenedAt: null, thumbnail: null }));
   }
 
   // One read for the whole collection: the manifest is the authority for a
@@ -711,13 +710,31 @@ function readRecord(yMap: Y.Map<unknown>): unknown {
   return yMap.get(RECORD);
 }
 
+/**
+ * Decode an ordered collection, skipping records this build cannot read.
+ *
+ * A single record written by a newer build — or corrupted — must not make every
+ * collection screen unusable. Reads that address ONE record
+ * (`readMutableWorkspace`, `readRequiredTeam`) stay strict and still throw: a
+ * caller asking for a specific workspace has to hear that it is unreadable.
+ */
 function sortedRecords<T>(
   records: Y.Map<Y.Map<unknown>>,
   decode: (raw: unknown) => T,
+  kind: string,
 ): T[] {
-  return sortedEntriesBySysIndex(records).map(([, yMap]) =>
-    decode(readRecord(yMap)),
-  );
+  const decoded: T[] = [];
+  for (const [key, yMap] of sortedEntriesBySysIndex(records)) {
+    try {
+      decoded.push(decode(readRecord(yMap)));
+    } catch (error) {
+      console.warn(
+        `[LocalWorkspaceCatalog] skipping unreadable ${kind} "${key}"`,
+        error,
+      );
+    }
+  }
+  return decoded;
 }
 
 function nextSortKey(records: Y.Map<Y.Map<unknown>>): string {
