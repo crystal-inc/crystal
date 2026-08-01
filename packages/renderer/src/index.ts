@@ -38,6 +38,19 @@ export {
   type FrameMetricsSample,
 } from './render-core/RenderCoreCanvasEngine';
 export type { RenderCoreHost } from './render-core/RenderCoreHost';
+export type {
+  CandidateRasterizerFailureV1,
+  CandidateRenderDegradationV1,
+  CandidateRenderDiagnosticV1,
+  CandidateRendererIdentityV1,
+  CandidateRenderReadinessFailureV1,
+  CandidateRenderRequiredResourceV1,
+  CandidateRenderResourceAcknowledgementV1,
+  CandidateRenderRootSelectionV1,
+  CandidateRenderSettleBudgetV1,
+  CandidateRenderSettleEvidenceV1,
+  CanonicalMaterializationForRenderV1,
+} from './render-core/candidateRenderContracts';
 // Raster-export channel (X2 → Phase-7 export layer E). `RenderCoreCanvasEngine
 // .getExportChannel()` returns an `ExportChannel`; the host registers it into its
 // export seam. `RenderCoreExportExports` is the wasm-export shape the host injects
