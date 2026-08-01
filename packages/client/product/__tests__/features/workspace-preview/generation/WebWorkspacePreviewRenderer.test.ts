@@ -24,13 +24,13 @@ const request = {
   maxScale: 2,
   background: BACKGROUND,
 };
-const PNG_MAGIC = [137, 80, 78, 71];
+const JPEG_MAGIC = [0xff, 0xd8, 0xff, 0xdb];
 
 function createFixture(
   overrides: Partial<WebWorkspacePreviewRendererDependencies> = {},
 ) {
   const heap = new Uint8Array(128);
-  heap.set(PNG_MAGIC, 16);
+  heap.set(JPEG_MAGIC, 16);
   const host = {
     applyDeltas: vi.fn(() => 0),
     rasterExport: {
@@ -111,13 +111,13 @@ describe('WebWorkspacePreviewRenderer', () => {
     expect(fixture.dependencies.loadRenderCore).toHaveBeenCalledTimes(2);
   });
 
-  it('renders the clone first page through one bulk delta and publishes one complete PNG frame', async () => {
+  it('renders the clone first page through one bulk delta and publishes one complete JPEG frame', async () => {
     const fixture = createFixture();
     const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
 
     await expect(renderer.render(request)).resolves.toEqual({
-      bytes: new Uint8Array(PNG_MAGIC),
-      mimeType: 'image/png',
+      bytes: new Uint8Array(JPEG_MAGIC),
+      mimeType: 'image/jpeg',
     });
 
     expect(fixture.clone.getPages).toHaveBeenCalledOnce();
@@ -176,8 +176,8 @@ describe('WebWorkspacePreviewRenderer', () => {
 
     await expect(first).rejects.toThrow('framing failed');
     await expect(second).resolves.toEqual({
-      bytes: new Uint8Array(PNG_MAGIC),
-      mimeType: 'image/png',
+      bytes: new Uint8Array(JPEG_MAGIC),
+      mimeType: 'image/jpeg',
     });
     expect(calls).toBe(2);
   });

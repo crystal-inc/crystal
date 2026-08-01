@@ -20,7 +20,7 @@ export type WorkspacePreviewRepositoryContractHarnessFactory = (
 const workspaceId = (value: string) => value as WorkspaceId;
 const asset = (...bytes: number[]): WorkspacePreviewAsset => ({
   bytes: new Uint8Array(bytes),
-  mimeType: 'image/png',
+  mimeType: 'image/jpeg',
 });
 
 async function withRepository(

@@ -5,7 +5,7 @@ use skia_safe::{gpu, Color, Image, Matrix};
 
 use super::{
     export_bounds, export_device_size, export_encoded_format, parent_world_matrix,
-    RegionExportRequest, EXPORT_FORMAT_JPEG, EXPORT_FORMAT_PNG,
+    RegionExportRequest, EXPORT_FORMAT_JPEG, PREVIEW_JPEG_QUALITY,
 };
 use crate::render::engine::providers::{ExportAssets, ExportTextLayouts, RenderedInstances};
 use crate::render::engine::raster::ensure_cpu_source;
@@ -100,6 +100,14 @@ impl RenderState {
     /// Export the complete ordered root list through the same resource preparation,
     /// offscreen paint and encoder as node export. `viewport_*` is a world-to-screen
     /// camera, so this never observes the live editor viewport or modifiers.
+    ///
+    /// Returns JPEG bytes at [`PREVIEW_JPEG_QUALITY`]. This is the PREVIEW bake:
+    /// `background_rgb` makes it opaque BY CONTRACT (there is no alpha to keep) and
+    /// it is displayed at dashboard-card size, so a lossless encoder would buy
+    /// nothing and cost 15–19 ms of deflate — in the one phase of an export that
+    /// cannot be divided across frames. The format is fixed HERE rather than taken
+    /// from the caller so no preview decision can reach `export_node`, where the
+    /// format and quality are the user's.
     pub fn export_region(&mut self, request: RegionExportRequest) -> Vec<u8> {
         let RegionExportRequest {
             viewport_x, viewport_y, scale, width, height, dpr, background_rgb,
@@ -126,8 +134,8 @@ impl RenderState {
             paint_scale: factor,
             device: (dw, dh),
             clear,
-            format: EXPORT_FORMAT_PNG,
-            quality: 100,
+            format: EXPORT_FORMAT_JPEG,
+            quality: PREVIEW_JPEG_QUALITY,
         })
     }
 

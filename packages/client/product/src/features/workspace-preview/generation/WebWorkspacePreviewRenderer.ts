@@ -221,7 +221,7 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
         sourceRevision: input.snapshot.revision,
         byteLength: result.bytes.byteLength,
       });
-      return { bytes: result.bytes, mimeType: 'image/png' };
+      return { bytes: result.bytes, mimeType: 'image/jpeg' };
     } catch (error) {
       hasPrimaryError = true;
       throw error;

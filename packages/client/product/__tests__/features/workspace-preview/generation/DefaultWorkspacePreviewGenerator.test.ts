@@ -69,7 +69,7 @@ function fixture(
   const renderer: WorkspacePreviewRenderer = {
     render: vi.fn(async () => ({
       bytes: new Uint8Array([1]),
-      mimeType: 'image/png' as const,
+      mimeType: 'image/jpeg' as const,
     })),
     destroy: vi.fn(async () => undefined),
   };
@@ -113,7 +113,7 @@ describe('DefaultWorkspacePreviewGenerator', () => {
     const f = fixture({}, () => now);
     vi.mocked(f.renderer.render).mockImplementation(async () => {
       now = 10;
-      return { bytes: new Uint8Array([1]), mimeType: 'image/png' };
+      return { bytes: new Uint8Array([1]), mimeType: 'image/jpeg' };
     });
 
     await expect(f.generator.generateSnapshot(checkpoint())).resolves.toEqual({
@@ -249,10 +249,10 @@ describe('DefaultWorkspacePreviewGenerator', () => {
         () =>
           new Promise((resolve) => {
             releaseFirst = () =>
-              resolve({ bytes: new Uint8Array([1]), mimeType: 'image/png' });
+              resolve({ bytes: new Uint8Array([1]), mimeType: 'image/jpeg' });
           }),
       )
-      .mockResolvedValueOnce({ bytes: new Uint8Array([2]), mimeType: 'image/png' });
+      .mockResolvedValueOnce({ bytes: new Uint8Array([2]), mimeType: 'image/jpeg' });
     vi.mocked(f.source.open)
       .mockResolvedValueOnce(first as never)
       .mockResolvedValueOnce(second as never);

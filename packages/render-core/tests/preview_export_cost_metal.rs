@@ -52,7 +52,7 @@ fn preview_export_cost_on_the_live_instance() {
     // The editor always supplies one; `render` refuses to paint without it.
     state.set_background(0x00fa_fafa, 0x00e0_e0e0, 0);
 
-    println!("scene,nodes_bytes,warm_frame_ms,export_p50_ms,export_min_ms,export_max_ms,png_kb");
+    println!("scene,nodes_bytes,warm_frame_ms,export_p50_ms,export_min_ms,export_max_ms,encoded_kb");
 
     for scene in [
         "mixed-1k",
@@ -90,14 +90,14 @@ fn preview_export_cost_on_the_live_instance() {
         };
 
         let mut samples = Vec::with_capacity(SAMPLES as usize);
-        let mut png_len = 0usize;
+        let mut encoded_len = 0usize;
         for _ in 0..SAMPLES {
             let started = Instant::now();
-            let png = state.export_region(request);
+            let encoded = state.export_region(request);
             samples.push(started.elapsed().as_secs_f64() * 1000.0);
-            png_len = png.len();
+            encoded_len = encoded.len();
         }
-        assert!(png_len > 0, "{scene}: export produced no bytes");
+        assert!(encoded_len > 0, "{scene}: export produced no bytes");
         samples.sort_by(|a, b| a.partial_cmp(b).unwrap());
 
         println!(
@@ -108,7 +108,7 @@ fn preview_export_cost_on_the_live_instance() {
             samples[samples.len() / 2],
             samples[0],
             samples[samples.len() - 1],
-            png_len as f64 / 1024.0,
+            encoded_len as f64 / 1024.0,
         );
     }
 }
