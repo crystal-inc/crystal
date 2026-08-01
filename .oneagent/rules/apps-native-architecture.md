@@ -15,6 +15,8 @@ The independent Tauri composition root for Glaze on macOS and iOS. It installs t
 
 `src-tauri/` is the native Rust application. It owns Tauri commands, native renderer integration, plugin services, and Apple-specific integration. It is built and run by the Tauri CLI; it is not a shared package.
 
+Workspace previews are a renderer capability, so they follow the same ownership rule. Baking a card means rendering a SECOND document offscreen, and this application drives a single Metal `RenderHost` that owns the live scene mirror — it has no offscreen host to bake into yet, so it reports the capability absent rather than loading a browser renderer inside the webview. Previews generated elsewhere still load and display. Render-core already exposes `Msg::ExportRegion`, so filling the gap is a native offscreen host plus a Tauri command, not a protocol change.
+
 ## Resolver and native targets
 
 The Tauri resolver uses `.tauri` before the shared implementation for both macOS and iOS:

@@ -18,21 +18,25 @@ interface WorkspacePreviewProviderProps {
 
 interface WorkspacePreviewRuntime {
   value: WorkspacePreviewContextValue;
-  renderer: WorkspacePreviewRenderer;
+  renderer: WorkspacePreviewRenderer | null;
 }
 
 function createRuntime(
   service: WorkspacePreviewService,
   catalog: ReturnType<typeof useWorkspaceCatalog>['catalog'],
 ): WorkspacePreviewRuntime {
+  // A host without a renderer still reads and displays previews another host
+  // generated; only the generator is absent.
   const renderer = service.createRenderer();
   const value: WorkspacePreviewContextValue = {
     repository: catalog.previews,
-    generator: new DefaultWorkspacePreviewGenerator({
-      repository: catalog.previews,
-      renderer,
-      source: service.createSource(),
-    }),
+    generator: renderer
+      ? new DefaultWorkspacePreviewGenerator({
+          repository: catalog.previews,
+          renderer,
+          source: service.createSource(),
+        })
+      : null,
     urlRegistry: new WorkspacePreviewUrlRegistry(),
     queryOptions: service.queryOptions,
     mutationOptions: service.mutationOptions,
@@ -62,7 +66,7 @@ export function WorkspacePreviewProvider({
     return () => {
       unsubscribe();
       ownedRuntime.value.urlRegistry.destroy();
-      void ownedRuntime.renderer.destroy().catch(() => undefined);
+      void ownedRuntime.renderer?.destroy().catch(() => undefined);
     };
   });
 

@@ -48,7 +48,11 @@ export interface WorkspacePreviewMutationOptions {
 }
 
 export interface WorkspacePreviewService {
-  createRenderer(): WorkspacePreviewRenderer;
+  /**
+   * `null` when this host cannot bake previews. Reading and displaying an
+   * already-generated preview stays available either way.
+   */
+  createRenderer(): WorkspacePreviewRenderer | null;
   createSource(): WorkspacePreviewSource;
   queryOptions: WorkspacePreviewQueryOptions;
   mutationOptions: WorkspacePreviewMutationOptions;
