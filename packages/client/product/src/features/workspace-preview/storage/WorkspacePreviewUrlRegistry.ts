@@ -34,7 +34,14 @@ export class WorkspacePreviewUrlRegistry {
     consumer: string,
   ): string | null {
     const current = this.consumerReferences.get(consumer);
-    if (current === reference) return this.entries.get(reference)?.url ?? reference;
+    if (current === reference) {
+      // A remote reference IS the URL; a local one is only ever usable through
+      // its object URL, so a missing entry means "no image", never the raw
+      // `local-workspace-preview:…` handle.
+      return isHttpsReference(reference)
+        ? reference
+        : (this.entries.get(reference)?.url ?? null);
+    }
     if (current) this.release(consumer);
 
     this.consumerReferences.set(consumer, reference);

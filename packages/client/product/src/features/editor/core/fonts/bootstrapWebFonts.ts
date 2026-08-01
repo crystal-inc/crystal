@@ -189,6 +189,27 @@ export async function loadDocumentFonts(
     setCurrentDocFontCount(fontCount);
   }
 
+  return ensureDocumentFontsResident(page, loader, scanned);
+}
+
+/**
+ * Make every font a page references resident in the harfbuzz registry.
+ *
+ * Cache-first: a tuple already in the IndexedDB font cache is registered from
+ * those bytes, so re-opening a document with non-bundled fonts costs zero CDN
+ * fetches; only the misses go through the loader. Failures are collected, never
+ * thrown — a document with one unreachable font still renders the rest.
+ *
+ * Deliberately free of shared-module writes, so callers that are NOT the open
+ * editor document (an offscreen preview bake, for example) can make a
+ * document's fonts resident without touching the editor's registry policy.
+ * `loadDocumentFonts` is the editor's wrapper that adds that policy.
+ */
+export async function ensureDocumentFontsResident(
+  page: Pick<WorkspacePage, 'sceneGraph'>,
+  loader: FontLoader = getSharedFontLoader(),
+  scanned: readonly UsedFont[] = scanDocFonts(page.sceneGraph),
+): Promise<DocumentFontBootstrapResult> {
   if (scanned.length === 0) return { scanned, failed: [] };
 
   // Hybrid lazy load: pull every font the IndexedDB cache already has

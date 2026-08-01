@@ -9,3 +9,11 @@ export const WORKSPACE_PREVIEW_IDLE_MS = 20_000;
 export const WORKSPACE_PREVIEW_MIN_INTERVAL_MS = 60_000;
 export const WORKSPACE_PREVIEW_LEASE_MS = 45_000;
 export const WORKSPACE_PREVIEW_REPAIR_CONCURRENCY = 1;
+/**
+ * How long the offscreen renderer stays warm after its queue drains.
+ *
+ * Long enough that scrolling a collection reuses one context, short enough that
+ * opening the dashboard once does not hold a WebGL context and a WASM heap for
+ * the rest of the session. Browsers cap live WebGL contexts per page.
+ */
+export const WORKSPACE_PREVIEW_HOST_IDLE_MS = 30_000;

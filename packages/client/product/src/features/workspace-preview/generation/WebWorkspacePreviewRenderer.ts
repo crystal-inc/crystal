@@ -13,6 +13,7 @@ import {
 } from '@repo/workspace';
 import {
   WORKSPACE_PREVIEW_HEIGHT,
+  WORKSPACE_PREVIEW_HOST_IDLE_MS,
   WORKSPACE_PREVIEW_WIDTH,
 } from '../config';
 import { collectPreviewResources } from './collectPreviewResources';
@@ -69,6 +70,7 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
   private draining: Promise<void> | null = null;
   private canvas: HTMLCanvasElement | null = null;
   private host: PreviewHost | null = null;
+  private idleTeardown: ReturnType<typeof setTimeout> | null = null;
   private destroyed = false;
 
   constructor(
@@ -99,17 +101,43 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
     const error = new Error('Workspace preview renderer is destroyed.');
     this.jobs.splice(0).forEach((job) => job.reject(error));
     await this.draining;
-    this.host?.teardown();
-    this.host = null;
-    this.canvas = null;
+    this.releaseHost();
   }
 
   private drain(): void {
     if (this.draining) return;
+    this.clearIdleTeardown();
     this.draining = this.drainJobs().finally(() => {
       this.draining = null;
       if (!this.destroyed && this.jobs.length > 0) this.drain();
+      else this.scheduleIdleTeardown();
     });
+  }
+
+  /**
+   * Give the context back once nothing is queued. Scrolling a collection keeps
+   * reusing one host; visiting the dashboard once does not pin a WebGL context
+   * and a WASM heap for the rest of the session.
+   */
+  private scheduleIdleTeardown(): void {
+    if (this.destroyed || !this.host) return;
+    this.clearIdleTeardown();
+    this.idleTeardown = setTimeout(() => {
+      this.idleTeardown = null;
+      if (this.jobs.length === 0 && !this.draining) this.releaseHost();
+    }, WORKSPACE_PREVIEW_HOST_IDLE_MS);
+  }
+
+  private clearIdleTeardown(): void {
+    if (this.idleTeardown !== null) clearTimeout(this.idleTeardown);
+    this.idleTeardown = null;
+  }
+
+  private releaseHost(): void {
+    this.clearIdleTeardown();
+    this.host?.teardown();
+    this.host = null;
+    this.canvas = null;
   }
 
   private async drainJobs(): Promise<void> {

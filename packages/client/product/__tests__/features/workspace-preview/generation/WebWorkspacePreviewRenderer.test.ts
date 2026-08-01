@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cssToRgb24 } from '@repo/paint';
 import {
   WebWorkspacePreviewRenderer,
@@ -6,6 +6,7 @@ import {
 } from '@/features/workspace-preview/generation/WebWorkspacePreviewRenderer';
 import {
   WORKSPACE_PREVIEW_HEIGHT,
+  WORKSPACE_PREVIEW_HOST_IDLE_MS,
   WORKSPACE_PREVIEW_WIDTH,
 } from '@/features/workspace-preview/config';
 
@@ -74,7 +75,42 @@ function createFixture(
   return { host, serializer, clone, dependencies };
 }
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('WebWorkspacePreviewRenderer', () => {
+  it('bakes every card through one drawing context', async () => {
+    const fixture = createFixture();
+    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+
+    await renderer.render(request);
+    await renderer.render(request);
+    await renderer.render(request);
+
+    // Scrolling a collection must not allocate a context per card.
+    expect(fixture.dependencies.loadRenderCore).toHaveBeenCalledOnce();
+    expect(fixture.host.teardown).not.toHaveBeenCalled();
+  });
+
+  it('gives the context back once it has been idle, and takes a fresh one later', async () => {
+    vi.useFakeTimers();
+    const fixture = createFixture();
+    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+
+    await renderer.render(request);
+    expect(fixture.host.teardown).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(WORKSPACE_PREVIEW_HOST_IDLE_MS);
+
+    // A visit to the dashboard must not pin a WebGL context and a WASM heap for
+    // the rest of the session.
+    expect(fixture.host.teardown).toHaveBeenCalledOnce();
+
+    await renderer.render(request);
+    expect(fixture.dependencies.loadRenderCore).toHaveBeenCalledTimes(2);
+  });
+
   it('renders the clone first page through one bulk delta and publishes one complete PNG frame', async () => {
     const fixture = createFixture();
     const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
