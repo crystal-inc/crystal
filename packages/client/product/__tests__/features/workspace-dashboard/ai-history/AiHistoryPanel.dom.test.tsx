@@ -67,10 +67,10 @@ describe('AiHistoryPanel', () => {
         }),
       ).toBeNull();
       expect(
-        screen.queryByRole('complementary', { name: 'AI history' }),
+        screen.queryByRole('complementary', { name: 'Side panel' }),
       ).toBeNull();
       expect(
-        screen.getByRole('button', { name: 'Show AI history' }),
+        screen.getByRole('button', { name: 'Show side panel' }),
       ).toBeTruthy();
       expect(
         within(history).getByRole('heading', {
@@ -93,10 +93,10 @@ describe('AiHistoryPanel', () => {
     });
 
     expect(
-      screen.getByRole('button', { name: 'Show AI history' }),
+      screen.getByRole('button', { name: 'Show side panel' }),
     ).toBeTruthy();
     expect(
-      screen.queryByRole('complementary', { name: 'AI history' }),
+      screen.queryByRole('complementary', { name: 'Side panel' }),
     ).toBeNull();
     expect(within(history).getByText('Landing page exploration')).toBeTruthy();
   });
