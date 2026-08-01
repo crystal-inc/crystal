@@ -72,11 +72,26 @@ in it.
 
 ## Host capability
 
-Baking needs a renderer that is not the one driving the screen. The browser has
-one for free; other hosts may not, so `createRenderer()` may return `null`. Then
-the provider publishes a runtime with no generator, the editor skips the
-revision plumbing entirely, and previews generated elsewhere still load and
-display. See `generation/previewRenderer.ts`.
+Baking needs a renderer that is not the one driving the screen, which is why the
+offscreen renderer allocates its own detached canvas. Every host that runs the
+product in a webview can use it, the Tauri application included — its build
+prepares the same WASM artifact.
+
+`createRenderer()` may still return `null`, for a host with genuinely no WebGL.
+The provider then publishes a runtime with no generator, the editor skips the
+revision plumbing entirely, and previews baked elsewhere still load and display.
+See `generation/previewRenderer.ts`.
+
+## Where this is heading
+
+Local baking is one implementation of a port, not the destination.
+`WorkspacePreviewRepository` is the boundary; `LocalWorkspacePreviewRepository`
+is the local-first adapter. The remote path is already wired: a
+`ThumbnailReference` is an opaque string, `useWorkspacePreview` skips
+`readAsset` entirely for an `https:` reference, and the URL registry passes it
+through as an image source with no blob and no object URL. A server-backed
+adapter therefore needs no client change — the manifest returns a URL and the
+card renders it, with no local bake at all.
 
 ## Correctness under concurrent tabs
 
