@@ -26,6 +26,43 @@ import type { CandidateRendererIdentityV1 as _ProductRendererIdentity } from '..
 type HasKey<Value, Key extends PropertyKey> = Key extends keyof Value
   ? true
   : false;
+type TypeFingerprint<Value> = <Candidate>() => Candidate extends Value ? 1 : 2;
+type IsExactly<Left, Right> =
+  TypeFingerprint<Left> extends TypeFingerprint<Right>
+    ? TypeFingerprint<Right> extends TypeFingerprint<Left>
+      ? true
+      : false
+    : false;
+type InvalidInputErrorContract = {
+  readonly kind: 'invalid-input';
+  readonly field: string;
+  readonly message: string;
+};
+type SnapshotHashMismatchErrorContract = {
+  readonly kind: 'snapshot-hash-mismatch';
+  readonly expected: string;
+  readonly actual: string;
+};
+type RasterizerFailedErrorContract = {
+  readonly kind: 'rasterizer-failed';
+  readonly stage:
+    | 'canonical-root'
+    | 'contact-sheet'
+    | 'responsive-variant'
+    | 'contextual';
+  readonly artifactId: string;
+  readonly failures: readonly CandidateRasterizerFailureV1[];
+};
+type BudgetExceededErrorContract = {
+  readonly kind: 'budget-exceeded';
+  readonly limit: 'artifact-count' | 'output-bytes' | 'wall-time';
+  readonly actual: number;
+  readonly maximum: number;
+};
+type CancelledErrorContract = {
+  readonly kind: 'cancelled';
+  readonly message: string;
+};
 type SuccessResult = Extract<CandidateRenderSetResultV1, { readonly ok: true }>;
 type FailureResult = Extract<
   CandidateRenderSetResultV1,
@@ -123,17 +160,61 @@ describe('candidate render-set public contracts', () => {
         )
     >();
     expectTypeOf<
-      Extract<CandidateRenderSetErrorV1, { readonly kind: 'rasterizer-failed' }>
-    >().toEqualTypeOf<{
-      readonly kind: 'rasterizer-failed';
-      readonly stage:
-        | 'canonical-root'
-        | 'contact-sheet'
-        | 'responsive-variant'
-        | 'contextual';
-      readonly artifactId: string;
-      readonly failures: readonly CandidateRasterizerFailureV1[];
-    }>();
+      IsExactly<
+        CandidateRenderSetErrorV1,
+        | InvalidInputErrorContract
+        | SnapshotHashMismatchErrorContract
+        | RasterizerFailedErrorContract
+        | BudgetExceededErrorContract
+        | CancelledErrorContract
+      >
+    >().toEqualTypeOf<true>();
+    expectTypeOf<CandidateRenderSetErrorV1['kind']>().toEqualTypeOf<
+      | 'invalid-input'
+      | 'snapshot-hash-mismatch'
+      | 'rasterizer-failed'
+      | 'budget-exceeded'
+      | 'cancelled'
+    >();
+    expectTypeOf<
+      IsExactly<
+        Extract<CandidateRenderSetErrorV1, { readonly kind: 'invalid-input' }>,
+        InvalidInputErrorContract
+      >
+    >().toEqualTypeOf<true>();
+    expectTypeOf<
+      IsExactly<
+        Extract<
+          CandidateRenderSetErrorV1,
+          { readonly kind: 'snapshot-hash-mismatch' }
+        >,
+        SnapshotHashMismatchErrorContract
+      >
+    >().toEqualTypeOf<true>();
+    expectTypeOf<
+      IsExactly<
+        Extract<
+          CandidateRenderSetErrorV1,
+          { readonly kind: 'rasterizer-failed' }
+        >,
+        RasterizerFailedErrorContract
+      >
+    >().toEqualTypeOf<true>();
+    expectTypeOf<
+      IsExactly<
+        Extract<
+          CandidateRenderSetErrorV1,
+          { readonly kind: 'budget-exceeded' }
+        >,
+        BudgetExceededErrorContract
+      >
+    >().toEqualTypeOf<true>();
+    expectTypeOf<
+      IsExactly<
+        Extract<CandidateRenderSetErrorV1, { readonly kind: 'cancelled' }>,
+        CancelledErrorContract
+      >
+    >().toEqualTypeOf<true>();
     expectTypeOf<SuccessResult>().toEqualTypeOf<{
       readonly ok: true;
       readonly artifacts: readonly CandidateRenderedArtifactV1[];
@@ -229,6 +310,12 @@ describe('candidate render-set public contracts', () => {
       failures: [],
     };
     void rasterizerErrorWithoutArtifactId;
+
+    const errorWithIllegalKind: CandidateRenderSetErrorV1 = {
+      // @ts-expect-error render-set errors have a closed kind discriminant
+      kind: 'renderer-unavailable',
+    };
+    void errorWithIllegalKind;
 
     const successWithErrorsSource = {
       ok: true as const,
