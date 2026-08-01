@@ -88,10 +88,13 @@ const workspaceArbitrary: fc.Arbitrary<Workspace> = fc.record({
   trashedAt: nullableTimestamp,
 });
 
-const visitArbitrary: fc.Arbitrary<WorkspaceVisit> = fc.record({
+// A persisted visit carries identity only; its timestamp lives in the
+// grow-only register the catalog derives `lastOpenedAt` from.
+const visitArbitrary: fc.Arbitrary<
+  Pick<WorkspaceVisit, 'workspaceId' | 'userId'>
+> = fc.record({
   workspaceId: workspaceIdArbitrary,
   userId: userIdArbitrary,
-  lastOpenedAt: timestamp,
 });
 
 const teamFixture: Team = {
@@ -224,17 +227,15 @@ const persistedProjectWorkspaceFixture = {
   trashedAt: 42,
 } as const;
 
-const visitFixture: WorkspaceVisit = {
+const visitFixture: Pick<WorkspaceVisit, 'workspaceId' | 'userId'> = {
   workspaceId: asWorkspaceId('draft-fixture'),
   userId: asUserId('visitor-fixture'),
-  lastOpenedAt: 50,
 };
 const persistedVisitFixture = {
   schemaVersion: CATALOG_SCHEMA_VERSION,
   recordType: 'workspace-visit',
   workspaceId: 'draft-fixture',
   userId: 'visitor-fixture',
-  lastOpenedAt: 50,
 } as const;
 
 describe('WorkspaceCatalog codec roundtrip invariants', () => {
@@ -477,11 +478,8 @@ describe('WorkspaceCatalog codec roundtrip invariants', () => {
       }),
     ).toThrow('trashedAt must be a finite non-negative number');
     expect(() =>
-      decodeWorkspaceVisit({
-        ...persistedVisitFixture,
-        lastOpenedAt: Number.NEGATIVE_INFINITY,
-      }),
-    ).toThrow('lastOpenedAt must be a finite non-negative number');
+      decodeWorkspaceVisit({ ...persistedVisitFixture, userId: '' }),
+    ).toThrow('userId must not be empty');
   });
 
   it('rejects invalid location discriminants', () => {

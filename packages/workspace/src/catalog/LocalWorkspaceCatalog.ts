@@ -49,7 +49,6 @@ const RECORD = 'record';
 const VISIT_EVENTS = 'events';
 const BOOTSTRAP_CUSTOM_KEY = 'workspace-catalog-bootstrap-v1';
 const REMOTE_SYNC_ORIGIN = Symbol('workspace-catalog-remote-sync');
-const VISIT_RECONCILE_ORIGIN = Symbol('workspace-catalog-visit-reconcile');
 const catalogTabId = `${Date.now()}:${Math.random()}`;
 const catalogPool = createRefCountedPool<CatalogResource>();
 const activeResourcesForTests = new Map<string, CatalogResource>();
@@ -79,7 +78,6 @@ interface CatalogResource {
   persistence: Persistence;
   roots: CatalogRoots;
   listeners: Set<() => void>;
-  visitMaxima: Map<string, WorkspaceVisit>;
   generateId: () => string;
   generatePreviewLeaseNamespace: () => string;
   teardown(): Promise<void>;
@@ -142,21 +140,11 @@ async function buildCatalogResource(
     applyBootstrap(ydoc, roots, decodeBootstrap(bootstrap));
 
     const listeners = new Set<() => void>();
-    const visitMaxima = new Map<string, WorkspaceVisit>();
-    for (const [key, yVisit] of roots.visits) {
-      visitMaxima.set(key, readVisitRegister(yVisit));
-    }
     const notify = () => {
       for (const listener of [...listeners]) listener();
     };
     const observedRoots = Object.values(roots);
     observedRoots.forEach((root) => root.observeDeep(notify));
-    const reconcileVisits = createVisitReconciler(
-      ydoc,
-      roots.visits,
-      visitMaxima,
-    );
-    ydoc.on('afterTransaction', reconcileVisits);
     let destroyed = false;
 
     const resource: CatalogResource = {
@@ -164,7 +152,6 @@ async function buildCatalogResource(
       persistence,
       roots,
       listeners,
-      visitMaxima,
       generateId,
       generatePreviewLeaseNamespace,
       async teardown() {
@@ -172,7 +159,6 @@ async function buildCatalogResource(
         destroyed = true;
         activeResourcesForTests.delete(dbName);
         observedRoots.forEach((root) => root.unobserveDeep(notify));
-        ydoc.off('afterTransaction', reconcileVisits);
         listeners.clear();
         sync?.destroy();
         await persistence.destroy();
@@ -404,21 +390,16 @@ function buildCatalogFacade(
       assertActive(destroyed);
       readMutableWorkspace(roots.workspaces, workspaceId);
       const visit = { workspaceId, userId, lastOpenedAt: at };
-      const persisted = encodeWorkspaceVisit(visit);
-      decodeWorkspaceVisit(persisted);
       const key = workspaceVisitKey(userId, workspaceId);
       const yVisit = roots.visits.get(key);
-      const existing = yVisit ? readVisitRegister(yVisit) : undefined;
-      if (existing !== undefined && existing.lastOpenedAt >= at) return;
+      if (yVisit && readVisitRegister(yVisit).lastOpenedAt >= at) return;
       options?.signal?.throwIfAborted();
-      resource.visitMaxima.set(key, visit);
 
       ydoc.transact(() => {
         if (yVisit) {
           const events = readVisitEvents(yVisit);
           events.set(String(at), at);
           compactVisitEvents(events, at);
-          yVisit.set(RECORD, persisted);
         } else {
           roots.visits.set(key, createVisitRegister(visit));
         }
@@ -549,6 +530,16 @@ function createPreviewLeaseNamespace(): string {
   return globalThis.crypto.randomUUID();
 }
 
+/**
+ * A visit is an identity plus a GROW-ONLY set of observed timestamps.
+ *
+ * Yjs resolves concurrent writes to one key by client id, not by value, so a
+ * plain last-opened register loses the later visit roughly half the time when
+ * two tabs record one. Taking the maximum over a grow-only set makes the merge
+ * a join: it cannot regress, which is why nothing has to reconcile it
+ * afterwards. Compaction only ever drops entries strictly below a value that is
+ * itself in the set, so it preserves the maximum under merge too.
+ */
 function createVisitRegister(visit: WorkspaceVisit): Y.Map<unknown> {
   const yVisit = new Y.Map<unknown>();
   const events = new Y.Map<number>();
@@ -568,56 +559,15 @@ function readVisitEvents(yVisit: Y.Map<unknown>): Y.Map<number> {
 
 function readVisitRegister(yVisit: Y.Map<unknown>): WorkspaceVisit {
   const record = decodeWorkspaceVisit(readRecord(yVisit));
-  let lastOpenedAt = record.lastOpenedAt;
+  let lastOpenedAt = -1;
   for (const at of readVisitEvents(yVisit).values()) {
     if (typeof at !== 'number' || !Number.isFinite(at) || at < 0) {
       throw new Error('Invalid workspace visit timestamp');
     }
     if (at > lastOpenedAt) lastOpenedAt = at;
   }
+  if (lastOpenedAt < 0) throw new Error('Workspace visit register is empty');
   return { ...record, lastOpenedAt };
-}
-
-function createVisitReconciler(
-  ydoc: Y.Doc,
-  visits: Y.Map<Y.Map<unknown>>,
-  visitMaxima: Map<string, WorkspaceVisit>,
-): (transaction: Y.Transaction) => void {
-  return (transaction) => {
-    if (transaction.origin !== REMOTE_SYNC_ORIGIN) return;
-    for (const [key, localMaximum] of visitMaxima) {
-      const current = visits.get(key);
-      if (!current) continue;
-      mergeVisitIntoRegister(ydoc, current, localMaximum);
-      visitMaxima.set(key, readVisitRegister(current));
-    }
-  };
-}
-
-function mergeVisitIntoRegister(
-  ydoc: Y.Doc,
-  target: Y.Map<unknown>,
-  candidate: WorkspaceVisit,
-): void {
-  const targetVisit = readVisitRegister(target);
-  if (
-    targetVisit.userId !== candidate.userId ||
-    targetVisit.workspaceId !== candidate.workspaceId
-  ) {
-    throw new Error('Conflicting workspace visit register identities');
-  }
-
-  const targetEvents = readVisitEvents(target);
-  const maxAt = Math.max(targetVisit.lastOpenedAt, candidate.lastOpenedAt);
-  if (maxAt === targetVisit.lastOpenedAt) return;
-  ydoc.transact(() => {
-    targetEvents.set(String(candidate.lastOpenedAt), candidate.lastOpenedAt);
-    compactVisitEvents(targetEvents, maxAt);
-    target.set(
-      RECORD,
-      encodeWorkspaceVisit({ ...targetVisit, lastOpenedAt: maxAt }),
-    );
-  }, VISIT_RECONCILE_ORIGIN);
 }
 
 function compactVisitEvents(events: Y.Map<number>, maximum: number): void {

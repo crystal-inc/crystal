@@ -99,11 +99,14 @@ export type PersistedWorkspace =
   | PersistedDraftWorkspace
   | PersistedProjectWorkspace;
 
+/**
+ * Identity only. `lastOpenedAt` is derived from the visit's grow-only timestamp
+ * register, so storing it here as well would be a second, regressable source.
+ */
 export interface PersistedWorkspaceVisit extends PersistedRecord {
   recordType: 'workspace-visit';
   workspaceId: string;
   userId: string;
-  lastOpenedAt: number;
 }
 
 export class CatalogCodecError extends TypeError {
@@ -328,18 +331,19 @@ export function decodeWorkspace(raw: unknown): Workspace {
 }
 
 export function encodeWorkspaceVisit(
-  visit: WorkspaceVisit,
+  visit: Pick<WorkspaceVisit, 'workspaceId' | 'userId'>,
 ): PersistedWorkspaceVisit {
   return {
     schemaVersion: SCHEMA_VERSION,
     recordType: 'workspace-visit',
     workspaceId: visit.workspaceId,
     userId: visit.userId,
-    lastOpenedAt: visit.lastOpenedAt,
   };
 }
 
-export function decodeWorkspaceVisit(raw: unknown): WorkspaceVisit {
+export function decodeWorkspaceVisit(
+  raw: unknown,
+): Pick<WorkspaceVisit, 'workspaceId' | 'userId'> {
   const header = requireRecord(raw);
   requireHeader(header, 'workspace-visit');
   const record = requireExactRecord(header, [
@@ -347,12 +351,10 @@ export function decodeWorkspaceVisit(raw: unknown): WorkspaceVisit {
     'recordType',
     'workspaceId',
     'userId',
-    'lastOpenedAt',
   ]);
   return {
     workspaceId: requireId(record.workspaceId, 'workspaceId') as WorkspaceId,
     userId: requireId(record.userId, 'userId') as UserId,
-    lastOpenedAt: requireTimestamp(record.lastOpenedAt, 'lastOpenedAt'),
   };
 }
 
