@@ -1,45 +1,12 @@
-import type { ComponentPropsWithoutRef } from 'react';
-import { cn } from '@repo/ui-kit/utils/cn';
-import { useAppShellContext } from '../context/AppShellContext';
-import { usePanelContext } from '@/shared/panel';
+import type { ComponentPropsWithoutRef, ReactNode } from 'react';
+import { AppShellRightPanelAside } from './RightPanelAside';
 
-interface AppShellRightOverlayProps extends Omit<
+type AppShellRightOverlayProps = Omit<
   ComponentPropsWithoutRef<'aside'>,
   'children'
-> {
-  children: React.ReactNode;
-}
+> & { children: ReactNode };
 
-export function AppShellRightOverlay({
-  children,
-  className,
-  style,
-  'aria-label': ariaLabel = 'Right overlay',
-  ...props
-}: AppShellRightOverlayProps) {
-  const {
-    state: { rightCollapsed },
-  } = useAppShellContext();
-  const {
-    state: { width, offset, topOffset },
-  } = usePanelContext();
-
-  return (
-    <aside
-      {...props}
-      aria-label={ariaLabel}
-      aria-hidden={rightCollapsed}
-      className={cn('z-40 min-h-0 overflow-hidden', className)}
-      style={{
-        ...style,
-        position: 'absolute',
-        top: topOffset,
-        right: offset,
-        bottom: offset,
-        width: rightCollapsed ? 0 : width,
-      }}
-    >
-      {rightCollapsed ? null : children}
-    </aside>
-  );
+/** A right panel that floats above the work surface. */
+export function AppShellRightOverlay(props: AppShellRightOverlayProps) {
+  return <AppShellRightPanelAside placement='overlay' {...props} />;
 }
