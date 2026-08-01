@@ -8,6 +8,10 @@ import {
   CandidateAuthorityError,
   type NativePatchPreconditionV1,
 } from "./candidateAuthority";
+import {
+  candidateSourceMapEntry,
+  type CandidateSourceMapProjectionV1,
+} from "./candidateSourceMap";
 
 /**
  * Set equality over two UNTRUSTED id lists. Both sides must be duplicate-free:
@@ -61,7 +65,7 @@ type IdentitySnapshot = { readonly nodes: readonly { readonly id: string }[] };
 export function assertPatchPreconditions(
   graph: SceneGraph,
   preconditions: readonly NativePatchPreconditionV1[],
-  sourceMap: ReadonlyMap<string, readonly string[]>,
+  sourceMap: CandidateSourceMapProjectionV1,
 ): void {
   if (preconditions.length === 0) return;
 
@@ -129,7 +133,10 @@ export function assertPatchPreconditions(
         break;
       }
       case "source-map": {
-        const actual = sourceMap.get(precondition.sourceNodeId);
+        const actual = candidateSourceMapEntry(
+          sourceMap,
+          precondition.sourceNodeId,
+        );
         if (actual === undefined) {
           throw new CandidateAuthorityError(
             null,

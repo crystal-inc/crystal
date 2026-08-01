@@ -6,6 +6,14 @@ import {
   type CandidateAuthorityV1,
 } from "../../../src/operations/candidate/candidateAuthority";
 import type { CandidateOperationEnvelope } from "../../../src/operations/candidate/candidateOperation";
+import {
+  hashCandidateSourceMapProjection,
+  snapshotCandidateSourceMap,
+} from "../../../src/operations/candidate/candidateSourceMap";
+
+const EMPTY_SOURCE_MAP_HASH = hashCandidateSourceMapProjection(
+  snapshotCandidateSourceMap(new Map()),
+);
 
 function envelope(
   index: number,
@@ -29,7 +37,7 @@ function patch(
 ): CandidateAuthorityV1 {
   return {
     mode: "candidate-patch",
-    parentSourceMapHash: "sha256:parent",
+    parentSourceMapHash: EMPTY_SOURCE_MAP_HASH,
     mutableBaseNodeIds: mutable,
     protectedProjectNodeIds: protectedIds,
     preconditions: [],
@@ -107,7 +115,10 @@ describe("assertAuthority", () => {
     // §20.3 — every patch operation targets the mutable set or creates a child
     // inside it. A parentless insert leaves that region entirely.
     const envelopes = [
-      envelope(0, "insertNode", { declaresNodeId: "new-1", parentNodeId: null }),
+      envelope(0, "insertNode", {
+        declaresNodeId: "new-1",
+        parentNodeId: null,
+      }),
     ];
 
     try {
@@ -122,7 +133,10 @@ describe("assertAuthority", () => {
 
   it("admits a root insert under candidate-create", () => {
     const envelopes = [
-      envelope(0, "insertNode", { declaresNodeId: "new-1", parentNodeId: null }),
+      envelope(0, "insertNode", {
+        declaresNodeId: "new-1",
+        parentNodeId: null,
+      }),
     ];
 
     expect(() => assertAuthority(envelopes, CREATE, new Set())).not.toThrow();
@@ -165,6 +179,38 @@ describe("assertAuthority", () => {
       expect((error as CandidateAuthorityError).operationIndex).toBe(1);
     }
   });
+
+  it.each([
+    "createVariableSet",
+    "setVariable",
+    "createVariableCollection",
+    "addVariableMode",
+    "setActiveVariableMode",
+  ] as const)(
+    "refuses global variable authoring kind %s under candidate-patch",
+    (kind) => {
+      try {
+        assertAuthority([envelope(7, kind)], patch([]), new Set());
+        expect.unreachable("expected an authority violation");
+      } catch (error) {
+        expect(error).toBeInstanceOf(CandidateAuthorityError);
+        expect((error as CandidateAuthorityError).operationIndex).toBe(7);
+        expect((error as CandidateAuthorityError).message).toContain(kind);
+      }
+    },
+  );
+
+  it("keeps global variable authoring available under candidate-create", () => {
+    const envelopes = [
+      envelope(0, "createVariableSet"),
+      envelope(1, "setVariable"),
+      envelope(2, "createVariableCollection"),
+      envelope(3, "addVariableMode"),
+      envelope(4, "setActiveVariableMode"),
+    ];
+
+    expect(() => assertAuthority(envelopes, CREATE, new Set())).not.toThrow();
+  });
 });
 
 describe("parseCandidateAuthority", () => {
@@ -187,9 +233,9 @@ describe("parseCandidateAuthority", () => {
   });
 
   it("rejects an array input", () => {
-    expect(() => parseCandidateAuthority([{ mode: "candidate-create" }])).toThrow(
-      /must be an object/,
-    );
+    expect(() =>
+      parseCandidateAuthority([{ mode: "candidate-create" }]),
+    ).toThrow(/must be an object/);
   });
 
   it("rejects extra keys on a create authority", () => {
@@ -202,7 +248,7 @@ describe("parseCandidateAuthority", () => {
     expect(() =>
       parseCandidateAuthority({
         mode: "candidate-patch",
-        parentSourceMapHash: "sha256:p",
+        parentSourceMapHash: EMPTY_SOURCE_MAP_HASH,
         mutableBaseNodeIds: [],
         protectedProjectNodeIds: [],
         preconditions: [],
@@ -214,12 +260,24 @@ describe("parseCandidateAuthority", () => {
   it("freezes the parsed result", () => {
     const parsed = parseCandidateAuthority({
       mode: "candidate-patch",
-      parentSourceMapHash: "sha256:p",
+      parentSourceMapHash: EMPTY_SOURCE_MAP_HASH,
       mutableBaseNodeIds: ["a"],
       protectedProjectNodeIds: [],
       preconditions: [],
     });
     expect(Object.isFrozen(parsed)).toBe(true);
+  });
+
+  it("rejects a parent source-map hash that is not lowercase sha256 hex", () => {
+    expect(() =>
+      parseCandidateAuthority({
+        mode: "candidate-patch",
+        parentSourceMapHash: "sha256:p",
+        mutableBaseNodeIds: [],
+        protectedProjectNodeIds: [],
+        preconditions: [],
+      }),
+    ).toThrow(/lowercase sha256 digest/);
   });
 });
 
@@ -227,7 +285,7 @@ describe("parseCandidateAuthority preconditions", () => {
   function withPreconditions(preconditions: unknown): unknown {
     return {
       mode: "candidate-patch",
-      parentSourceMapHash: "sha256:p",
+      parentSourceMapHash: EMPTY_SOURCE_MAP_HASH,
       mutableBaseNodeIds: [],
       protectedProjectNodeIds: [],
       preconditions,

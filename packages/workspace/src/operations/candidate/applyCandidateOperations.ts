@@ -68,6 +68,10 @@ import {
   type CandidateAuthorityV1,
 } from "./candidateAuthority";
 import { assertPatchPreconditions } from "./patchPreconditions";
+import {
+  hashCandidateSourceMapProjection,
+  snapshotCandidateSourceMap,
+} from "./candidateSourceMap";
 
 export interface CandidateImmutableResourceContext {
   readonly snapshot: NativeSceneSnapshotV1;
@@ -269,7 +273,10 @@ export async function applyCandidateOperations(
       plan.operationNativeIds.map((ids) => Object.freeze([...ids])),
     ),
     candidateToNativeId: Object.freeze(
-      Object.assign(Object.create(null) as Record<string, string>, plan.candidateToNativeId),
+      Object.assign(
+        Object.create(null) as Record<string, string>,
+        plan.candidateToNativeId,
+      ),
     ),
     diagnostics: Object.freeze([]),
   });
@@ -300,11 +307,22 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
   const authority = parseCandidateAuthority(input.authority);
   assertAuthority(envelopes, authority, resources.nodeIds);
   if (authority.mode === "candidate-patch") {
-    assertPatchPreconditions(
-      graph,
-      authority.preconditions,
+    // Snapshot the caller-owned Map once per validation pass. Both the global
+    // identity and every entry-level precondition below read this same frozen
+    // projection, so an in-pass caller mutation cannot split the two checks.
+    const parentSourceMap = snapshotCandidateSourceMap(
       input.parentSourceMap ?? new Map(),
     );
+    if (
+      hashCandidateSourceMapProjection(parentSourceMap) !==
+      authority.parentSourceMapHash
+    ) {
+      throw new CandidateAuthorityError(
+        null,
+        "Candidate patch parent source-map identity does not match the supplied mapping projection",
+      );
+    }
+    assertPatchPreconditions(graph, authority.preconditions, parentSourceMap);
   }
   assertCandidateReferenceOrder(envelopes, graph, resources, authority);
   const operations = parseCandidateOperationBodies(entries);
@@ -345,11 +363,87 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
   const finalCollectionModeIds = new Map<string, string[]>();
   const preparedInstances = new Map<number, PreparedCandidateInstance>();
   const preparedBindings = new Map<number, PreparedCandidateBinding>();
+  const mutableRegion = mutableRegionOfAuthority(authority);
+  const hydratedGraphTargets = new Set<string>();
 
-  const requireCreatedNode = (nodeId: string, index: number): void => {
-    if (!createdNodes.has(nodeId)) {
+  type CollectionName = "fills" | "strokes" | "effects";
+  type CollectionReference = { readonly referenceId?: string };
+
+  const replaceCollectionValidationState = (
+    nodeId: string,
+    collection: CollectionName,
+    entries: readonly CollectionReference[],
+    index: number,
+  ): void => {
+    const byId = getOrCreate(collectionItems, nodeId, () => new Map());
+    for (const [referenceId, existingCollection] of byId) {
+      if (existingCollection === collection) byId.delete(referenceId);
+    }
+    for (const entry of entries) {
+      if (!entry.referenceId) continue;
+      if (byId.has(entry.referenceId)) {
+        throw new CandidateSemanticError(
+          "duplicate-id",
+          index,
+          `Duplicate collection item id "${entry.referenceId}" on node "${nodeId}"`,
+        );
+      }
+      byId.set(entry.referenceId, collection);
+    }
+  };
+
+  const hydrateGraphTargetState = (node: BaseNode, index: number): void => {
+    if (hydratedGraphTargets.has(node.id)) return;
+    for (const collection of ["fills", "strokes", "effects"] as const) {
+      const component = node.components[collection] as
+        | Record<CollectionName, readonly CollectionReference[]>
+        | undefined;
+      replaceCollectionValidationState(
+        node.id,
+        collection,
+        component?.[collection] ?? [],
+        index,
+      );
+    }
+    createdNodeHasLayout.set(node.id, node.components.children?.layout != null);
+    hydratedGraphTargets.add(node.id);
+  };
+
+  /**
+   * The full-pass counterpart to the envelope authority check. Batch-created
+   * ids resolve from validation state; only graph ids in the parsed mutable
+   * region may fall through to live graph state. Every graph-backed target is
+   * hydrated once into the same collection/layout validation state the batch
+   * maintains for newly created nodes.
+   */
+  const resolveTargetNode = (nodeId: string, index: number): BaseNode => {
+    const created = createdNodes.get(nodeId);
+    if (created) return created;
+    if (authority.mode !== "candidate-patch" || !mutableRegion.has(nodeId)) {
       throw undeclaredTargetError(nodeId, index, resources);
     }
+    const existing = graph.getNode(nodeId);
+    if (!existing) {
+      throw new CandidateSemanticError(
+        "invalid-reference",
+        index,
+        `Authorized mutable node "${nodeId}" does not exist in the target graph`,
+      );
+    }
+    hydrateGraphTargetState(existing, index);
+    return existing;
+  };
+
+  const requireTextTarget = (nodeId: string, index: number): BaseNode => {
+    const node = resolveTargetNode(nodeId, index);
+    if (node.type !== "text") {
+      throw new CandidateSemanticError(
+        "incompatible-target",
+        index,
+        `Text operation target "${nodeId}" must be a text node`,
+      );
+    }
+    return node;
   };
 
   // The batch is a forest linked by `parentId`, and a parent is always created
@@ -497,29 +591,14 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
               }
             | undefined;
           const entries = component?.[collection] ?? [];
-          const byId = getOrCreate(collectionItems, id, () => new Map());
-          for (const entry of entries) {
-            if (!entry.referenceId) continue;
-            if (byId.has(entry.referenceId)) {
-              throw new CandidateSemanticError(
-                "duplicate-id",
-                index,
-                `Duplicate collection item id "${entry.referenceId}" on node "${id}"`,
-              );
-            }
-            byId.set(entry.referenceId, collection);
-          }
+          replaceCollectionValidationState(id, collection, entries, index);
         }
         operationNativeIds.push([id]);
         break;
       }
-      case "updateComponent":
-        requireCreatedNode(operation.nodeId, index);
-        requireComponentSupport(
-          createdNodes.get(operation.nodeId)!.type,
-          operation.patch.component,
-          index,
-        );
+      case "updateComponent": {
+        const target = resolveTargetNode(operation.nodeId, index);
+        requireComponentSupport(target.type, operation.patch.component, index);
         if (operation.patch.component === "children") {
           createdNodeHasLayout.set(
             operation.nodeId,
@@ -531,15 +610,12 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         }
         operationNativeIds.push([operation.nodeId]);
         break;
+      }
       case "insertCollectionItem": {
-        requireCreatedNode(operation.nodeId, index);
+        const target = resolveTargetNode(operation.nodeId, index);
         // Inserting the first item MATERIALIZES the component, so this is a
         // component write and takes the same type gate as `updateComponent`.
-        requireComponentSupport(
-          createdNodes.get(operation.nodeId)!.type,
-          operation.item.collection,
-          index,
-        );
+        requireComponentSupport(target.type, operation.item.collection, index);
         const byId = getOrCreate(
           collectionItems,
           operation.nodeId,
@@ -562,7 +638,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         break;
       }
       case "updateCollectionItem": {
-        requireCreatedNode(operation.nodeId, index);
+        resolveTargetNode(operation.nodeId, index);
         const byId = collectionItems.get(operation.nodeId);
         const collection = byId?.get(operation.itemId);
         if (!collection || collection !== operation.patch.collection) {
@@ -588,7 +664,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         break;
       }
       case "removeCollectionItem": {
-        requireCreatedNode(operation.nodeId, index);
+        resolveTargetNode(operation.nodeId, index);
         const byId = collectionItems.get(operation.nodeId);
         if (!byId?.delete(operation.itemId)) {
           throw new CandidateSemanticError(
@@ -601,12 +677,12 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         break;
       }
       case "setTextContent":
-        requireTextNode(operation.nodeId, index, createdNodes);
+        requireTextTarget(operation.nodeId, index);
         textDocuments.set(operation.nodeId, operation.document);
         operationNativeIds.push([operation.nodeId]);
         break;
       case "applyTextMark": {
-        requireTextNode(operation.nodeId, index, createdNodes);
+        requireTextTarget(operation.nodeId, index);
         const paragraph = requireParagraph(
           textDocuments,
           operation.nodeId,
@@ -663,7 +739,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         break;
       }
       case "applyParagraphAttr":
-        requireTextNode(operation.nodeId, index, createdNodes);
+        requireTextTarget(operation.nodeId, index);
         requireParagraph(
           textDocuments,
           operation.nodeId,
@@ -673,7 +749,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         operationNativeIds.push([operation.nodeId]);
         break;
       case "applyListKind":
-        requireTextNode(operation.nodeId, index, createdNodes);
+        requireTextTarget(operation.nodeId, index);
         {
           const document = textDocuments.get(operation.nodeId)!;
           const ordinals = operation.paragraphIds.map((paragraphId) => {
@@ -739,7 +815,10 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         // Register the INSTANCE node itself, not a bare `frame` — its
         // `instance` component is what makes it read-only, so a later
         // `insertNode` naming it as parent must see the real components bag.
-        createdNodes.set(operation.nodeId, buildCandidateInstanceNode(prepared));
+        createdNodes.set(
+          operation.nodeId,
+          buildCandidateInstanceNode(prepared),
+        );
         createdNodeHasLayout.set(operation.nodeId, false);
         candidateToNativeId[operation.nodeId] = operation.nodeId;
         preparedInstances.set(index, prepared);
@@ -748,7 +827,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         break;
       }
       case "applyVariable": {
-        requireCreatedNode(operation.nodeId, index);
+        const target = resolveTargetNode(operation.nodeId, index);
         const key = variableKey(
           operation.binding.setId,
           operation.binding.path,
@@ -797,7 +876,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         }
         validateBindingTarget(
           operation.nodeId,
-          createdNodes.get(operation.nodeId)!.type,
+          target.type,
           operation.binding.target,
           collectionItems.get(operation.nodeId),
           createdNodeHasLayout.get(operation.nodeId) ?? false,
@@ -1677,7 +1756,10 @@ function assertCandidateReferenceOrder(
       // `continue`, not `return`: an unusable id is rejected by body parsing, but
       // this check must not stop validating every LATER entry because of it.
       if (envelope.declaresNodeId === null) continue;
-      if (declared.has(envelope.declaresNodeId) || graph.getNode(envelope.declaresNodeId)) {
+      if (
+        declared.has(envelope.declaresNodeId) ||
+        graph.getNode(envelope.declaresNodeId)
+      ) {
         throw new CandidateSemanticError(
           "duplicate-id",
           index,
@@ -1715,20 +1797,6 @@ function rejectDuplicateNode(
       "duplicate-id",
       index,
       `Duplicate node id "${id}"`,
-    );
-  }
-}
-
-function requireTextNode(
-  nodeId: string,
-  index: number,
-  created: ReadonlyMap<string, BaseNode>,
-): void {
-  if (created.get(nodeId)?.type !== "text") {
-    throw new CandidateSemanticError(
-      "incompatible-target",
-      index,
-      `Text operation target "${nodeId}" must be a text node created earlier`,
     );
   }
 }

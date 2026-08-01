@@ -55,6 +55,17 @@ function requireString(value: unknown, label: string): string {
   return value;
 }
 
+function requireSha256(value: unknown, label: string): string {
+  const digest = requireString(value, label);
+  if (!/^sha256:[0-9a-f]{64}$/.test(digest)) {
+    throw new CandidateAuthorityError(
+      null,
+      `${label} must be a lowercase sha256 digest`,
+    );
+  }
+  return digest;
+}
+
 function requireStringArray(value: unknown, label: string): readonly string[] {
   if (!Array.isArray(value)) {
     throw new CandidateAuthorityError(null, `${label} must be an array`);
@@ -173,7 +184,7 @@ export function parseCandidateAuthority(input: unknown): CandidateAuthorityV1 {
     }
     return Object.freeze({
       mode: "candidate-patch" as const,
-      parentSourceMapHash: requireString(
+      parentSourceMapHash: requireSha256(
         record.parentSourceMapHash,
         "authority.parentSourceMapHash",
       ),
@@ -229,6 +240,16 @@ export function isTouchableNodeId(
 ): boolean {
   return declared.has(id) || mutableRegion.has(id);
 }
+
+const PATCH_VARIABLE_NAMESPACE_AUTHORING_KINDS: ReadonlySet<
+  CandidateOperationEnvelope["kind"]
+> = new Set([
+  "createVariableSet",
+  "setVariable",
+  "createVariableCollection",
+  "addVariableMode",
+  "setActiveVariableMode",
+]);
 
 /**
  * Decide, from the cheap envelope pass alone, whether every id this batch
@@ -295,6 +316,19 @@ export function assertAuthority(
   };
 
   for (const envelope of envelopes) {
+    // P3A defines authority over NODES only. These global variable-namespace
+    // writes carry no node target, so allowing them under patch would bypass
+    // the mutable/protected region entirely. Node-level `applyVariable` stays
+    // governed by `requireTouchable` below.
+    if (
+      authority.mode === "candidate-patch" &&
+      PATCH_VARIABLE_NAMESPACE_AUTHORING_KINDS.has(envelope.kind)
+    ) {
+      throw new CandidateAuthorityError(
+        envelope.index,
+        `Operation kind "${envelope.kind}" authors the global variable namespace and is not authorized under ${authority.mode}`,
+      );
+    }
     // §20.3 — a patch operation must target the mutable region or create a
     // child inside it. A parentless insert creates a new ROOT, which leaves
     // that region entirely, so `requireTouchable`'s null short-circuit would
