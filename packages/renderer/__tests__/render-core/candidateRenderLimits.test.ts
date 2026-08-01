@@ -117,6 +117,16 @@ describe('isCandidateScaledPixelCountWithinLimits', () => {
     ).toBe(false);
   });
 
+  it('accepts a subnormal axis in a passing scaled aggregate without rounding it down to zero', () => {
+    expect(isCandidateScaledPixelCountWithinLimits(Number.MIN_VALUE, 8_192, 1)).toBe(true);
+  });
+
+  it('rejects Number.MAX_VALUE times Number.MAX_VALUE before a scaled product can overflow', () => {
+    expect(isCandidateScaledPixelCountWithinLimits(Number.MAX_VALUE, Number.MAX_VALUE, 8)).toBe(
+      false,
+    );
+  });
+
   it('rejects invalid width and height classes independently under a valid scale', () => {
     for (const value of [0, -1, 8_192.000000000002, Number.NaN, Infinity, -Infinity]) {
       expect(isCandidateScaledPixelCountWithinLimits(value, 1, 1)).toBe(false);
@@ -146,6 +156,10 @@ describe('isCandidateScaledDimensionWithinLimits', () => {
       expect(isCandidateScaledDimensionWithinLimits(dimension, Number.MIN_VALUE)).toBe(false);
     }
   });
+
+  it('accepts a subnormal base dimension at maximum scale without treating it as zero', () => {
+    expect(isCandidateScaledDimensionWithinLimits(Number.MIN_VALUE, 8)).toBe(true);
+  });
 });
 
 describe('isCandidatePixelCountWithinLimits', () => {
@@ -160,6 +174,14 @@ describe('isCandidatePixelCountWithinLimits', () => {
 
   it('rejects a huge over-limit height even when a subnormal width prevents aggregate overflow', () => {
     expect(isCandidatePixelCountWithinLimits(Number.MIN_VALUE, Number.MAX_VALUE)).toBe(false);
+  });
+
+  it('accepts a subnormal axis in a passing raw aggregate without rounding it down to zero', () => {
+    expect(isCandidatePixelCountWithinLimits(Number.MIN_VALUE, 8_192)).toBe(true);
+  });
+
+  it('rejects Number.MAX_VALUE times Number.MAX_VALUE before the raw product can overflow', () => {
+    expect(isCandidatePixelCountWithinLimits(Number.MAX_VALUE, Number.MAX_VALUE)).toBe(false);
   });
 
   it('rejects invalid axes independently so zero, negative, and non-finite values cannot hide', () => {
@@ -275,6 +297,7 @@ describe('isCandidateDimensionWithinLimits', () => {
   });
 
   it('accepts fractional dimensions so subpixel bounds remain renderable', () => {
+    expect(isCandidateDimensionWithinLimits(Number.MIN_VALUE)).toBe(true);
     expect(isCandidateDimensionWithinLimits(0.5)).toBe(true);
     expect(isCandidateDimensionWithinLimits(8_191.5)).toBe(true);
   });
@@ -307,6 +330,7 @@ describe('isCandidateScaleWithinLimits', () => {
   });
 
   it('accepts fractional scales so valid downsampling is not mistaken for an integer-only axis', () => {
+    expect(isCandidateScaleWithinLimits(Number.MIN_VALUE)).toBe(true);
     expect(isCandidateScaleWithinLimits(0.5)).toBe(true);
     expect(isCandidateScaleWithinLimits(7.5)).toBe(true);
   });
