@@ -84,6 +84,14 @@ impl RenderState {
         );
         if registered {
             invalidate_text_tiles_for_family(self, &alias);
+            // AN IN-FLIGHT EXPORT IS CANCELLED BY A NEW FACE. The export lays its
+            // text out in budgeted batches spread over several frames, all shaping
+            // against THIS store — so a face registered mid-job would leave batch 1
+            // shaped with the fallback and batch 40 with the real font, in one
+            // image. The web host registers fonts as they load, so this is a live
+            // race, not a theoretical one. Gated on `registered` for the same
+            // reason the tile invalidation above is: nothing changed otherwise.
+            self.pending_export = None;
         }
     }
 

@@ -23,6 +23,7 @@
 use skia_safe::{Color, Matrix, Surface};
 
 use super::super::TextLayoutCache;
+use crate::scene::modifiers::Modifiers;
 
 /// Pops of the resource walk between deadline checks. The walk is ~0.1 ms per
 /// 1000 nodes, so a chunk is far below a frame even on the widest bench scene
@@ -64,10 +65,27 @@ pub(crate) enum ExportPhase {
 
 /// One in-flight offscreen export. The top block is captured at start and never
 /// changes for the job's life; the rest is the continuation.
+///
+/// SELF-CONTAINED BY CONSTRUCTION. A job outlives the call that started it, so
+/// anything it reads from `RenderState` mid-flight can be mutated underneath it by
+/// a `render()` in between — and a job that painted half against one state and
+/// half against another is precisely what the byte-identity guarantee forbids.
+/// Every input the phases need therefore lives HERE (the modifier snapshot, the
+/// laid-out text, the root list, the surface). The only inputs still read live are
+/// ones the job cannot own, and each has a cancel: the scene (`apply_deltas`) and
+/// the font store (`register_font`).
 pub(crate) struct ExportJob {
     // ── Captured at start, immutable for the job's life ──────────────────────
     /// The offscreen target, allocated UP FRONT (0.01 ms) so a GPU alloc failure
     /// is a rejected request — "no job" — rather than a phase that can fail.
+    ///
+    /// COST: this is a real GPU render target held across however many frames the
+    /// job takes — up to ~67 MB at the 4096² `MAX_EXPORT_PX` cap (RGBA8888), and
+    /// it is budgeted to Skia but sits OUTSIDE the tile/VRAM sub-budgets, so it is
+    /// not what `run_priority_eviction_if_over_target` sheds. It is released by
+    /// `take_export_bytes`, by a new request, or by a cancel — and by nothing
+    /// else, so a host that drives the job to `Full` and then never takes the
+    /// bytes keeps the surface resident indefinitely.
     pub surface: Surface,
     /// World → surface CTM.
     pub base: Matrix,
@@ -76,9 +94,11 @@ pub(crate) struct ExportJob {
     pub paint_scale: f32,
     /// The one clear, applied on entry to `Paint`.
     pub clear: Color,
-    /// Whether live gesture overlays participate. FALSE for the region (preview)
-    /// bake, so it is deterministic off the live editor state.
-    pub use_live_modifiers: bool,
+    /// A SNAPSHOT of the gesture overlays, not a live borrow. A node export takes
+    /// the live map (its `base` matrix was computed through it, so the paint must
+    /// agree with it however many frames later it runs); a region (preview) export
+    /// takes an empty one, which is what makes it deterministic off the editor.
+    pub modifiers: Modifiers,
     /// Encoder selection, carried from whichever starter created the job. The
     /// region bake fixes JPEG at the preview quality; the node export carries the
     /// USER's choice — the two must never share a quality decision.
@@ -106,12 +126,17 @@ pub(crate) struct ExportJob {
     /// build its deferred list, so re-handing the remainder would cost
     /// O(n² / max_layouts) across the drain.
     pub laid_out_text: usize,
-    /// Text laid out FOR THIS EXPORT (the export is not viewport-culled, so it
-    /// cannot rely on the frame cache). Read first by the export's text provider,
-    /// which falls back to the frame cache for anything still hot.
+    /// Text laid out FOR THIS EXPORT, and the ONLY base-text cache the paint
+    /// reads. The export is not viewport-culled, so the frame cache cannot cover
+    /// it; and the frame cache is evicted to the visible working set on every
+    /// `render()`, so consulting it as a fallback would let a pan between two
+    /// steps take the glyphs out of a node this job already accounted for. Owning
+    /// every layout makes that impossible rather than unlikely.
     pub subtree_text: TextLayoutCache,
-    /// Referenced image asset ids, deduplicated before they are materialized.
-    /// Drained when consumed, so a resumed `Prepare` does not re-sweep them.
+    /// Referenced image asset ids. KEPT (not drained) for the job's life: `Paint`
+    /// re-materializes them, because `enforce_cpu_asset_budget` can drop a
+    /// `cpu_source` between the two phases, and a job that forgot its own
+    /// dependency list could not recover it.
     pub asset_ids: Vec<u32>,
     /// The encoded bytes, set exactly once by `Encode`. `None` until then, and
     /// `None` forever if the job failed closed.

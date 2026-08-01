@@ -75,11 +75,19 @@ impl InstanceProvider for RenderedInstances<'_> {
     }
 }
 
-/// A read-only view over the `TextLayoutCache` (`.0`) + the CP-D per-(node,
-/// override-string) `OverrideTextLayoutCache` (`.1`), handed to the paint walk for
-/// one frame (mirrors `DecodedAssets` / `RenderedInstances`). Both pre-passes laid
-/// out their text BEFORE the tile walk, so a lookup is a pure `&CachedText` borrow —
+/// A read-only view over a base-text `TextLayoutCache` (`.0`) + the CP-D
+/// per-(node, override-string) `OverrideTextLayoutCache` (`.1`), handed to the
+/// paint walk (mirrors `DecodedAssets` / `RenderedInstances`). Whoever laid the
+/// text out did so BEFORE the walk, so a lookup is a pure `&CachedText` borrow —
 /// no `&mut` during paint.
+///
+/// The caller chooses which base cache `.0` is, and that choice is load-bearing:
+/// a FRAME passes `state.text_layout` (the viewport-culled cache its pre-pass just
+/// filled), while an OFFSCREEN EXPORT passes its OWN map. An export is not
+/// viewport-culled and — for the raster export — is resumable, so it must neither
+/// read text the frame cache never laid out nor depend on entries the next frame's
+/// pre-pass is free to evict. Passing the frame cache as a fallback would
+/// reintroduce exactly that dependency, which is why there is no such fallback.
 pub(super) struct TextLayouts<'a>(
     pub(super) &'a TextLayoutCache,
     pub(super) &'a OverrideTextLayoutCache,
@@ -95,32 +103,6 @@ impl TextLayoutProvider for TextLayouts<'_> {
     /// node's own base text — so an un-overridden node paints exactly as before.
     fn layout_override(&self, node_id: u32, text_hash: u64) -> Option<&CachedText> {
         self.1.get(&(node_id, text_hash))
-    }
-}
-
-/// A read-only text provider for the OFFSCREEN EXPORT (`RenderState::export_node`).
-/// Unlike the per-frame `TextLayouts`, `layout(id)` consults a LOCAL map FIRST
-/// (`.0`) — the export subtree's text, laid out ON DEMAND regardless of viewport
-/// visibility — then falls back to the frame cache (`.1`). The render pre-pass
-/// (`layout_text_nodes`) lays out + caches ONLY on-screen text and EVICTS the rest,
-/// so an export of a node whose text is scrolled off-screen would otherwise find no
-/// cached layout and paint the shape with NO glyphs; the local map fills exactly
-/// that gap while a still-hot on-screen node reuses the frame cache for free.
-/// `layout_override` delegates to the frame override cache (`.2`), so an exported
-/// instance's characters override still paints when it was baked this frame.
-pub(super) struct ExportTextLayouts<'a>(
-    pub(super) &'a std::collections::HashMap<u32, CachedText>,
-    pub(super) &'a TextLayoutCache,
-    pub(super) &'a OverrideTextLayoutCache,
-);
-
-impl TextLayoutProvider for ExportTextLayouts<'_> {
-    fn layout(&self, node_id: u32) -> Option<&CachedText> {
-        self.0.get(&node_id).or_else(|| self.1.get(&node_id))
-    }
-
-    fn layout_override(&self, node_id: u32, text_hash: u64) -> Option<&CachedText> {
-        self.2.get(&(node_id, text_hash))
     }
 }
 
