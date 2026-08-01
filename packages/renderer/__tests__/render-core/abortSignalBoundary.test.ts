@@ -23,20 +23,37 @@ describe('isGenuineAbortSignal', () => {
     expect(isGenuineAbortSignal(forgery)).toBe(false);
   });
 
+  it('rejects every primitive runtime value before any AbortSignal capability is granted', () => {
+    const primitives: ReadonlyArray<readonly [string, unknown]> = [
+      ['undefined', undefined],
+      ['null', null],
+      ['false', false],
+      ['true', true],
+      ['number', 1],
+      ['string', 'signal'],
+      ['symbol', Symbol('signal')],
+      ['bigint', 1n],
+      ['function', () => undefined],
+    ];
+
+    for (const [name, value] of primitives) {
+      expect(isGenuineAbortSignal(value), name).toBe(false);
+    }
+  });
+
   it('uses the Node proxy detector before brand checks so a rejected proxy triggers zero traps', async () => {
     const descriptor = Object.getOwnPropertyDescriptor(process, 'getBuiltinModule');
-    const originalGetBuiltinModule = process.getBuiltinModule;
-    const util = originalGetBuiltinModule('node:util') as typeof import('node:util');
+    const util = await import('node:util');
     let observedValue: unknown;
     const isProxy = vi.fn((value: unknown) => {
       observedValue = value;
       return util.types.isProxy(value);
     });
     const getBuiltinModule = vi.fn((specifier: string) => {
-      if (specifier === 'node:util') {
-        return { types: { isProxy } };
+      if (specifier !== 'node:util') {
+        throw new Error(`unexpected builtin request: ${specifier}`);
       }
-      return originalGetBuiltinModule(specifier);
+      return { types: { isProxy } };
     });
     const traps = {
       get: vi.fn(() => {
@@ -58,10 +75,13 @@ describe('isGenuineAbortSignal', () => {
     const proxy = new Proxy(new AbortController().signal, traps);
 
     try {
-      Object.defineProperty(process, 'getBuiltinModule', {
-        ...descriptor,
-        value: getBuiltinModule,
-      });
+      Object.defineProperty(
+        process,
+        'getBuiltinModule',
+        descriptor
+          ? { ...descriptor, value: getBuiltinModule }
+          : { configurable: true, enumerable: false, value: getBuiltinModule, writable: true },
+      );
       vi.resetModules();
       const freshBoundary = await import('../../src/render-core/abortSignalBoundary');
 
@@ -75,13 +95,17 @@ describe('isGenuineAbortSignal', () => {
     } finally {
       if (descriptor) {
         Object.defineProperty(process, 'getBuiltinModule', descriptor);
+      } else {
+        delete (process as unknown as { getBuiltinModule?: unknown }).getBuiltinModule;
       }
       vi.resetModules();
     }
   });
 
-  it('falls back when getBuiltinModule is unavailable and swallows a throwing proxy trap', async () => {
+  it('preserves genuine signal behavior without a detector and exercises the swallowed proxy trap path', async () => {
     const descriptor = Object.getOwnPropertyDescriptor(process, 'getBuiltinModule');
+    let iframe: HTMLIFrameElement | undefined;
+    let contentWindow: typeof window | undefined;
     const traps = {
       get: vi.fn(() => {
         throw new Error('browser fallback get trap');
@@ -102,17 +126,59 @@ describe('isGenuineAbortSignal', () => {
     const proxy = new Proxy(new AbortController().signal, traps);
 
     try {
-      Object.defineProperty(process, 'getBuiltinModule', {
-        ...descriptor,
-        value: undefined,
-      });
+      Object.defineProperty(
+        process,
+        'getBuiltinModule',
+        descriptor
+          ? { ...descriptor, value: undefined }
+          : { configurable: true, enumerable: false, value: undefined, writable: true },
+      );
       vi.resetModules();
       const freshBoundary = await import('../../src/render-core/abortSignalBoundary');
 
-      expect(freshBoundary.isGenuineAbortSignal(proxy)).toBe(false);
+      const controller = new AbortController();
+      const retainedListener = vi.fn();
+      const removedListener = vi.fn();
+      expect(freshBoundary.isGenuineAbortSignal(controller.signal)).toBe(true);
+      expect(freshBoundary.isAbortSignalAborted(controller.signal)).toBe(false);
+      freshBoundary.addAbortSignalListener(controller.signal, retainedListener);
+      freshBoundary.addAbortSignalListener(controller.signal, removedListener);
+      freshBoundary.removeAbortSignalListener(controller.signal, removedListener);
+      EventTarget.prototype.dispatchEvent.call(controller.signal, new Event('abort'));
+      EventTarget.prototype.dispatchEvent.call(controller.signal, new Event('abort'));
+      expect(retainedListener).toHaveBeenCalledTimes(1);
+      expect(removedListener).not.toHaveBeenCalled();
+      controller.abort();
+      expect(freshBoundary.isAbortSignalAborted(controller.signal)).toBe(true);
+      expect(retainedListener).toHaveBeenCalledTimes(1);
+
+      iframe = document.createElement('iframe');
+      document.body.append(iframe);
+      contentWindow = iframe.contentWindow as typeof window;
+      expect(contentWindow.AbortSignal).not.toBe(AbortSignal);
+      expect(contentWindow.EventTarget).not.toBe(EventTarget);
+      const iframeController = new contentWindow.AbortController();
+      const iframeListener = vi.fn();
+      expect(freshBoundary.isGenuineAbortSignal(iframeController.signal)).toBe(true);
+      expect(freshBoundary.isAbortSignalAborted(iframeController.signal)).toBe(false);
+      freshBoundary.addAbortSignalListener(iframeController.signal, iframeListener);
+      iframeController.abort();
+      expect(freshBoundary.isAbortSignalAborted(iframeController.signal)).toBe(true);
+      expect(iframeListener).toHaveBeenCalledTimes(1);
+
+      let proxyResult: boolean | undefined;
+      expect(() => {
+        proxyResult = freshBoundary.isGenuineAbortSignal(proxy);
+      }).not.toThrow();
+      expect(proxyResult).toBe(false);
+      expect(traps.getOwnPropertyDescriptor).toHaveBeenCalledTimes(1);
     } finally {
+      contentWindow?.close();
+      iframe?.remove();
       if (descriptor) {
         Object.defineProperty(process, 'getBuiltinModule', descriptor);
+      } else {
+        delete (process as unknown as { getBuiltinModule?: unknown }).getBuiltinModule;
       }
       vi.resetModules();
     }
