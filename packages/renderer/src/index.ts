@@ -51,6 +51,18 @@ export type {
   CandidateRenderSettleEvidenceV1,
   CanonicalMaterializationForRenderV1,
 } from './render-core/candidateRenderContracts';
+export {
+  CANDIDATE_RENDER_LIMITS,
+  isCandidateDimensionWithinLimits,
+  isCandidateOutputBytesWithinLimits,
+  isCandidatePixelCountWithinLimits,
+  isCandidateRootCountWithinLimits,
+  isCandidateResourceBudgetWithinLimits,
+  isCandidateScaleWithinLimits,
+  isCandidateScaledDimensionWithinLimits,
+  isCandidateScaledPixelCountWithinLimits,
+  isCandidateWallTimeWithinLimits,
+} from './render-core/candidateRenderLimits';
 // Raster-export channel (X2 → Phase-7 export layer E). `RenderCoreCanvasEngine
 // .getExportChannel()` returns an `ExportChannel`; the host registers it into its
 // export seam. `RenderCoreExportExports` is the wasm-export shape the host injects
