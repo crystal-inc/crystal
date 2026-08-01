@@ -5,6 +5,7 @@ import babel from '@rolldown/plugin-babel';
 import tailwindcss from '@tailwindcss/vite';
 import { aiProxy } from '@repo/ai/vite';
 import {
+  e2eBuildFlagPlugin,
   viteExtensions,
   type PlatformTarget,
 } from '@repo/platform-resolution';
@@ -26,16 +27,7 @@ export default defineConfig({
     extensions: viteExtensions(nativePlatformTarget),
   },
   plugins: [
-    {
-      name: 'glaze:e2e-build-flag',
-      config: (_config, { mode }) => ({
-        define: {
-          'import.meta.env.VITE_E2E': JSON.stringify(
-            mode === 'e2e' ? 'true' : 'false',
-          ),
-        },
-      }),
-    },
+    e2eBuildFlagPlugin(),
     tailwindcss(),
     react(),
     babel({ presets: [reactCompilerPreset()] }),

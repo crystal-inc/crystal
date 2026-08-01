@@ -4,7 +4,10 @@ import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import babel from '@rolldown/plugin-babel';
 import tailwindcss from '@tailwindcss/vite';
 import { aiProxy } from '@repo/ai/vite';
-import { viteExtensions } from '@repo/platform-resolution';
+import {
+  e2eBuildFlagPlugin,
+  viteExtensions,
+} from '@repo/platform-resolution';
 
 export default defineConfig({
   server: { host: '127.0.0.1' },
@@ -16,16 +19,7 @@ export default defineConfig({
     extensions: viteExtensions({ host: 'web' }),
   },
   plugins: [
-    {
-      name: 'glaze:e2e-build-flag',
-      config: (_config, { mode }) => ({
-        define: {
-          'import.meta.env.VITE_E2E': JSON.stringify(
-            mode === 'e2e' ? 'true' : 'false',
-          ),
-        },
-      }),
-    },
+    e2eBuildFlagPlugin(),
     tailwindcss(),
     react(),
     babel({ presets: [reactCompilerPreset()] }),

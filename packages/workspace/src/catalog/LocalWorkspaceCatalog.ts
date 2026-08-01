@@ -49,8 +49,14 @@ const RECORD = 'record';
 const VISIT_EVENTS = 'events';
 const BOOTSTRAP_CUSTOM_KEY = 'workspace-catalog-bootstrap-v1';
 const REMOTE_SYNC_ORIGIN = Symbol('workspace-catalog-remote-sync');
-const catalogTabId = `${Date.now()}:${Math.random()}`;
+const catalogTabId = globalThis.crypto.randomUUID();
 const catalogPool = createRefCountedPool<CatalogResource>();
+/**
+ * @internal Pool-lifecycle seam. Deliberately absent from the package barrel:
+ * refcounted teardown is only observable from inside the adapter, and the
+ * focused lifecycle tests need to see it. Mirrors `WorkspaceDoc`'s
+ * `__inspect*ForTesting` seams.
+ */
 const activeResourcesForTests = new Map<string, CatalogResource>();
 
 type CatalogRecord =
@@ -314,8 +320,7 @@ function buildCatalogFacade(
         updatedAt: input.at,
         trashedAt: null,
       };
-      const persisted = encodeProject(project);
-      decodeProject(persisted);
+      const persisted = assertRoundTrips(encodeProject(project), decodeProject);
       ydoc.transact(() => {
         roots.projects.set(project.id, createRecordMap(persisted, sortKey));
       }, catalog);
@@ -342,8 +347,7 @@ function buildCatalogFacade(
         updatedAt: input.at,
         trashedAt: null,
       };
-      const persisted = encodeWorkspace(workspace);
-      decodeWorkspace(persisted);
+      const persisted = assertRoundTrips(encodeWorkspace(workspace), decodeWorkspace);
       ydoc.transact(() => {
         roots.workspaces.set(workspace.id, createRecordMap(persisted, sortKey));
       }, catalog);
@@ -638,8 +642,7 @@ function writeWorkspace(
   workspaces: Y.Map<Y.Map<unknown>>,
   workspace: Workspace,
 ): void {
-  const persisted = encodeWorkspace(workspace);
-  decodeWorkspace(persisted);
+  const persisted = assertRoundTrips(encodeWorkspace(workspace), decodeWorkspace);
   const replacement = createRecordMap(persisted, workspace.sortKey);
   ydoc.transact(() => {
     workspaces.set(workspace.id, replacement);
@@ -707,6 +710,17 @@ function requireGeneratedId(value: string, kind: string): string {
     throw new Error(`${kind} ID generator returned an empty value`);
   }
   return value;
+}
+
+/**
+ * Refuse to persist a record this build could not read back.
+ *
+ * A writer that emits something the decoder rejects would leave a row every
+ * later read has to skip, so the contradiction is caught at the write.
+ */
+function assertRoundTrips<T>(persisted: T, decode: (raw: unknown) => unknown): T {
+  decode(persisted);
+  return persisted;
 }
 
 function assertActive(destroyed: boolean): void {

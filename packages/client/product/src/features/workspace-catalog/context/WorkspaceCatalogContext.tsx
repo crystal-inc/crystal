@@ -1,15 +1,15 @@
 import { createContext, use } from 'react';
 import type { LocalIdentity, WorkspaceCatalog } from '@repo/workspace';
 import type {
-  WorkspaceCatalogMutationOptions,
-  WorkspaceCatalogQueryOptions,
+  ProductMutationOptions,
+  ProductQueryOptions,
 } from '@/composition';
 
 export interface WorkspaceCatalogContextValue {
   catalog: WorkspaceCatalog;
   identity: LocalIdentity;
-  queryOptions: WorkspaceCatalogQueryOptions;
-  mutationOptions: WorkspaceCatalogMutationOptions;
+  queryOptions: ProductQueryOptions;
+  mutationOptions: ProductMutationOptions;
 }
 
 export const WorkspaceCatalogContext =
