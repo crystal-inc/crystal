@@ -1,20 +1,24 @@
 import type { WorkspacePreviewRenderer } from './types';
+import { WebWorkspacePreviewRenderer } from './WebWorkspacePreviewRenderer';
 
 /**
- * This host cannot bake workspace previews.
+ * The offscreen renderer that bakes workspace cards.
  *
- * Rendering a card means baking a SECOND document offscreen, which needs a
- * renderer that is not the one driving the on-screen scene. The browser gets
- * that for free — `previewRenderer.web.ts` allocates its own detached WebGL
- * canvas. The native host drives a single Metal `RenderHost` that owns the live
- * scene mirror, so it needs its own offscreen host before it can bake anything
- * without clobbering the document on screen. Loading a second WASM renderer
- * inside the webview would work and is exactly the kind of accident this file
- * exists to prevent.
+ * It is WebGL/WASM rather than web-only: it allocates its OWN detached canvas,
+ * so it never competes for the surface the editor draws on, and every host that
+ * runs the product in a webview can use it — including the Tauri application,
+ * whose build prepares the same WASM artifact.
  *
- * Absent means absent: existing previews still load and display, only
- * generation is unavailable.
+ * The cost is that a host already driving a native renderer ends up with a
+ * second one resident while previews are being baked. That is a real cost, not
+ * a correctness problem, and the fix is to bake the OPEN document through the
+ * renderer that host already has — see the preview fast-path spec — not to give
+ * that host no previews at all.
+ *
+ * `null` remains a legal answer for a host with no WebGL at all: the provider
+ * then publishes a runtime without a generator, and previews baked elsewhere
+ * still load and display.
  */
 export function createWorkspacePreviewRenderer(): WorkspacePreviewRenderer | null {
-  return null;
+  return new WebWorkspacePreviewRenderer();
 }
