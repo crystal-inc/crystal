@@ -12,7 +12,7 @@ import { E2EWorkspaceLauncher } from '@/features/e2e-fixtures/E2EWorkspaceLaunch
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { E2E_WORKSPACE } from '@/features/e2e-fixtures/scenarioCatalog';
 import { createTestNode } from '@repo/engine/testing';
-import { createFakeWorkspaceCatalog } from '../features/workspace-catalog/fakeCatalog';
+import { createFakeWorkspaceCatalog } from '../features/workspace-catalog/_fakeCatalog';
 
 function deleteWorkspaceDatabase(): Promise<void> {
   return new Promise((resolve, reject) => {

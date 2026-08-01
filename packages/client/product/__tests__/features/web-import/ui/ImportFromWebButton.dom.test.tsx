@@ -20,7 +20,7 @@ import {
 import {
   createFakeWorkspaceCatalog,
   fakeUserId,
-} from '../../workspace-catalog/fakeCatalog';
+} from '../../workspace-catalog/_fakeCatalog';
 
 // Mock ONLY the network I/O boundary (`renderWebLayers`). The real
 // `importWebPage` orchestration (convert → open WorkspaceDoc via

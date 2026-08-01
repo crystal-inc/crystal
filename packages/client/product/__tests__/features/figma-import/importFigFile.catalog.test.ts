@@ -7,7 +7,7 @@ import {
   createFakeWorkspaceCatalog,
   fakeTeamId,
   fakeUserId,
-} from '../workspace-catalog/fakeCatalog';
+} from '../workspace-catalog/_fakeCatalog';
 
 const ir: SourceImportIR = {
   pages: [

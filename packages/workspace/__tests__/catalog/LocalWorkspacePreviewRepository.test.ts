@@ -7,7 +7,7 @@ import {
 } from '../../src';
 import { WORKSPACE_CATALOG_ROOT_KEYS } from '../../src/catalog/catalogKeys';
 import { Persistence } from '../../src/persistence/Persistence';
-import { defineWorkspacePreviewRepositoryContract } from './WorkspacePreviewRepository.contract';
+import { defineWorkspacePreviewRepositoryContract } from './_WorkspacePreviewRepository.contract';
 
 const workspaceId = (value: string) => value as WorkspaceId;
 

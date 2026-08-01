@@ -20,7 +20,7 @@ import {
   usePanelController,
   type PanelControllerOptions,
 } from '@/shared/panel';
-import { createPanelStorage } from './testStorage';
+import { createPanelStorage } from './_testStorage';
 
 interface TestPanelProviderProps extends PanelControllerOptions {
   children: React.ReactNode;

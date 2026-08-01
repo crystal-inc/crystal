@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { CATALOG_SCHEMA_VERSION } from '../../src/catalog';
+import { CATALOG_SCHEMA_VERSION } from '../../../src/catalog';
 import {
   CatalogCodecError,
   decodeProject,
@@ -22,7 +22,7 @@ import {
   type WorkspaceId,
   type WorkspaceLocation,
   type WorkspaceVisit,
-} from '../../src/catalog';
+} from '../../../src/catalog';
 
 const asUserId = (value: string) => value as UserId;
 const asTeamId = (value: string) => value as TeamId;
