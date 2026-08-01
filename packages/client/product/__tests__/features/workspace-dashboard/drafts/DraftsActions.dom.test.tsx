@@ -14,7 +14,7 @@ import {
   createFakeWorkspaceCatalog,
   fakeTeamId,
   fakeUserId,
-} from '../../workspace-catalog/fakeCatalog';
+} from '../../workspace-catalog/_fakeCatalog';
 
 const mocks = vi.hoisted(() => ({
   importFigFile: vi.fn(),

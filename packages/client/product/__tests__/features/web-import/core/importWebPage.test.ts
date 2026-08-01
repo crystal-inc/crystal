@@ -10,7 +10,7 @@ import {
   createFakeWorkspaceCatalog,
   fakeTeamId,
   fakeUserId,
-} from '../../workspace-catalog/fakeCatalog';
+} from '../../workspace-catalog/_fakeCatalog';
 
 function captureResult(
   layerTree: WebImportLayerTree,

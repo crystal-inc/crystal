@@ -8,7 +8,7 @@ import {
   createFakeWorkspaceCatalog,
   fakeTeamId,
   fakeUserId,
-} from '../../workspace-catalog/fakeCatalog';
+} from '../../workspace-catalog/_fakeCatalog';
 
 const editorScreen = vi.hoisted(() =>
   vi.fn(({ workspaceId }: { workspaceId: string }) => (

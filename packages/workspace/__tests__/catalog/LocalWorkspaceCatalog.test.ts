@@ -10,7 +10,7 @@ import {
   type WorkspaceId,
 } from '../../src/catalog';
 import { Persistence } from '../../src/persistence/Persistence';
-import { defineWorkspaceCatalogContract } from './WorkspaceCatalog.contract';
+import { defineWorkspaceCatalogContract } from './_WorkspaceCatalog.contract';
 
 const projectId = (value: string) => value as ProjectId;
 const userId = (value: string) => value as UserId;

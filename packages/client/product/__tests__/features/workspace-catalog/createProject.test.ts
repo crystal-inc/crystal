@@ -10,7 +10,7 @@ import {
   createFakeWorkspaceCatalog,
   fakeTeamId,
   fakeUserId,
-} from './fakeCatalog';
+} from './_fakeCatalog';
 
 function project(input: CreateProjectInput, id = input.id): Project {
   return {

@@ -9,7 +9,7 @@ import {
   createFakeWorkspaceCatalog,
   fakeTeamId,
   fakeUserId,
-} from '../../../workspace-catalog/fakeCatalog';
+} from '../../../workspace-catalog/_fakeCatalog';
 import type { WorkspaceId, WorkspaceSummary } from '@repo/workspace';
 
 const queryClients = new Set<QueryClient>();

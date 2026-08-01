@@ -25,7 +25,7 @@ import {
   createFakeWorkspaceCatalog,
   fakeTeamId,
   fakeUserId,
-} from '../fakeCatalog';
+} from '../_fakeCatalog';
 
 const queryClients = new Set<QueryClient>();
 

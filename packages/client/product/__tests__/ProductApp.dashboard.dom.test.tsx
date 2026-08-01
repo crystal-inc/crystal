@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
-import { createFakeWorkspaceCatalog } from './features/workspace-catalog/fakeCatalog';
+import { createFakeWorkspaceCatalog } from './features/workspace-catalog/_fakeCatalog';
 
 const editorScreen = vi.hoisted(() =>
   vi.fn(({ workspaceId }: { workspaceId: string }) => (

@@ -14,7 +14,7 @@ import {
   type WorkspaceId,
   type WorkspaceSummary,
   type WorkspaceVisit,
-} from '../../src/catalog';
+} from '../../../src/catalog';
 
 const asTeamId = (value: string) => value as TeamId;
 const asProjectId = (value: string) => value as ProjectId;

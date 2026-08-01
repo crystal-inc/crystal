@@ -7,7 +7,7 @@ import type {
 } from '@repo/workspace';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
-import { fakeTeamId, fakeUserId } from '../../workspace-catalog/fakeCatalog';
+import { fakeTeamId, fakeUserId } from '../../workspace-catalog/_fakeCatalog';
 
 const editorScreen = vi.hoisted(() =>
   vi.fn(({ workspaceId }: { workspaceId: string }) => (

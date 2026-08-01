@@ -6,11 +6,11 @@ import {
   createFakeWorkspaceCatalog,
   fakeTeamId,
   fakeUserId,
-} from '../../workspace-catalog/fakeCatalog';
+} from '../../workspace-catalog/_fakeCatalog';
 import {
   renderCollection,
   workspace,
-} from '../workspace-collection/collectionPageTestUtils';
+} from '../workspace-collection/_collectionPageTestUtils';
 
 afterEach(() => {
   cleanup();
