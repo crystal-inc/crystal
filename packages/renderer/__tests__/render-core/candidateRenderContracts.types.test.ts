@@ -20,6 +20,128 @@ import type {
 type HasKey<Value, Key extends PropertyKey> = Key extends keyof Value
   ? true
   : false;
+type TypeFingerprint<Value> = <Candidate>() => Candidate extends Value ? 1 : 2;
+type IsExactly<Left, Right> =
+  TypeFingerprint<Left> extends TypeFingerprint<Right>
+    ? TypeFingerprint<Right> extends TypeFingerprint<Left>
+      ? true
+      : false
+    : false;
+
+type RequiredFontContract = {
+  readonly kind: 'font';
+  readonly id: string;
+  readonly contentHash: string;
+  readonly byteLength: number;
+  readonly family: string;
+  readonly weight: number;
+  readonly style: 'normal' | 'italic';
+};
+type RequiredImageContract = {
+  readonly kind: 'image';
+  readonly id: string;
+  readonly contentHash: string;
+  readonly byteLength: number;
+  readonly mimeType: 'image/png' | 'image/jpeg' | 'image/webp';
+  readonly declaredWidth: number;
+  readonly declaredHeight: number;
+};
+type ReadyFontContract = {
+  readonly status: 'ready';
+  readonly kind: 'font';
+  readonly id: string;
+  readonly contentHash: string;
+  readonly byteLength: number;
+};
+type ReadyImageContract = {
+  readonly status: 'ready';
+  readonly kind: 'image';
+  readonly id: string;
+  readonly contentHash: string;
+  readonly byteLength: number;
+  readonly decodedWidth: number;
+  readonly decodedHeight: number;
+};
+type UnsupportedResourceContract = {
+  readonly status: 'unsupported';
+  readonly kind: 'font' | 'image';
+  readonly id: string;
+  readonly contentHash: string;
+  readonly byteLength: number;
+  readonly reason: string;
+};
+type LayoutUnsettledFailureContract = {
+  readonly kind: 'layout-unsettled';
+  readonly passes: number;
+  readonly stages: readonly string[];
+};
+type MissingFontFailureContract = {
+  readonly kind: 'missing-font';
+  readonly resourceId: string;
+};
+type UnsupportedFontFailureContract = {
+  readonly kind: 'unsupported-font';
+  readonly resourceId: string;
+  readonly reason: string;
+};
+type InvalidAcknowledgementFailureContract = {
+  readonly kind: 'invalid-resource-acknowledgement';
+  readonly issue:
+    | 'missing'
+    | 'extra'
+    | 'duplicate'
+    | 'identity-mismatch'
+    | 'decoded-dimensions-mismatch';
+  readonly resourceKind: 'font' | 'image';
+  readonly resourceId: string;
+};
+type RenderIncompleteFailureContract = {
+  readonly kind: 'render-incomplete';
+  readonly frames: number;
+  readonly elapsedMs: number;
+};
+type ResourceLimitFailureContract = {
+  readonly kind: 'resource-limit';
+  readonly limit:
+    | 'root-count'
+    | 'node-count'
+    | 'resource-count'
+    | 'input-resource-bytes'
+    | 'scale'
+    | 'dimension'
+    | 'pixel-count'
+    | 'output-bytes'
+    | 'wall-time';
+  readonly actual: number;
+  readonly maximum: number;
+};
+type ReadinessFailureContract =
+  | LayoutUnsettledFailureContract
+  | MissingFontFailureContract
+  | UnsupportedFontFailureContract
+  | InvalidAcknowledgementFailureContract
+  | RenderIncompleteFailureContract
+  | ResourceLimitFailureContract;
+type OperationFailureContract = {
+  readonly kind: 'operation-failed';
+  readonly operation:
+    | 'create-session'
+    | 'register-resources'
+    | 'apply-snapshot'
+    | 'settle-render'
+    | 'export-root'
+    | 'encode-png'
+    | 'dispose-session';
+  readonly code:
+    | 'host-unavailable'
+    | 'host-rejected'
+    | 'export-failed'
+    | 'png-encode-failed'
+    | 'deadline-exceeded'
+    | 'internal-error';
+  readonly rootId: string | null;
+  readonly message: string;
+};
 
 type RequiredFont = Extract<
   CandidateRenderRequiredResourceV1,
@@ -76,49 +198,43 @@ describe('candidate render public contracts', () => {
       readonly rootIds: readonly string[];
     }>();
 
-    expectTypeOf<RequiredFont>().toEqualTypeOf<{
-      readonly kind: 'font';
-      readonly id: string;
-      readonly contentHash: string;
-      readonly byteLength: number;
-      readonly family: string;
-      readonly weight: number;
-      readonly style: 'normal' | 'italic';
-    }>();
-    expectTypeOf<RequiredImage>().toEqualTypeOf<{
-      readonly kind: 'image';
-      readonly id: string;
-      readonly contentHash: string;
-      readonly byteLength: number;
-      readonly mimeType: 'image/png' | 'image/jpeg' | 'image/webp';
-      readonly declaredWidth: number;
-      readonly declaredHeight: number;
-    }>();
+    expectTypeOf<
+      IsExactly<
+        CandidateRenderRequiredResourceV1,
+        RequiredFontContract | RequiredImageContract
+      >
+    >().toEqualTypeOf<true>();
+    expectTypeOf<CandidateRenderRequiredResourceV1['kind']>().toEqualTypeOf<
+      'font' | 'image'
+    >();
+    expectTypeOf<
+      IsExactly<RequiredFont, RequiredFontContract>
+    >().toEqualTypeOf<true>();
+    expectTypeOf<
+      IsExactly<RequiredImage, RequiredImageContract>
+    >().toEqualTypeOf<true>();
 
-    expectTypeOf<ReadyFont>().toEqualTypeOf<{
-      readonly status: 'ready';
-      readonly kind: 'font';
-      readonly id: string;
-      readonly contentHash: string;
-      readonly byteLength: number;
-    }>();
-    expectTypeOf<ReadyImage>().toEqualTypeOf<{
-      readonly status: 'ready';
-      readonly kind: 'image';
-      readonly id: string;
-      readonly contentHash: string;
-      readonly byteLength: number;
-      readonly decodedWidth: number;
-      readonly decodedHeight: number;
-    }>();
-    expectTypeOf<UnsupportedResource>().toEqualTypeOf<{
-      readonly status: 'unsupported';
-      readonly kind: 'font' | 'image';
-      readonly id: string;
-      readonly contentHash: string;
-      readonly byteLength: number;
-      readonly reason: string;
-    }>();
+    expectTypeOf<
+      IsExactly<
+        CandidateRenderResourceAcknowledgementV1,
+        ReadyFontContract | ReadyImageContract | UnsupportedResourceContract
+      >
+    >().toEqualTypeOf<true>();
+    expectTypeOf<
+      CandidateRenderResourceAcknowledgementV1['status']
+    >().toEqualTypeOf<'ready' | 'unsupported'>();
+    expectTypeOf<
+      CandidateRenderResourceAcknowledgementV1['kind']
+    >().toEqualTypeOf<'font' | 'image'>();
+    expectTypeOf<
+      IsExactly<ReadyFont, ReadyFontContract>
+    >().toEqualTypeOf<true>();
+    expectTypeOf<
+      IsExactly<ReadyImage, ReadyImageContract>
+    >().toEqualTypeOf<true>();
+    expectTypeOf<
+      IsExactly<UnsupportedResource, UnsupportedResourceContract>
+    >().toEqualTypeOf<true>();
 
     expectTypeOf<CandidateRenderSettleBudgetV1>().toEqualTypeOf<{
       readonly maxFrames: number;
@@ -143,71 +259,59 @@ describe('candidate render public contracts', () => {
       readonly colorProfile: string;
     }>();
 
-    expectTypeOf<InvalidAcknowledgement>().toEqualTypeOf<{
-      readonly kind: 'invalid-resource-acknowledgement';
-      readonly issue:
-        | 'missing'
-        | 'extra'
-        | 'duplicate'
-        | 'identity-mismatch'
-        | 'decoded-dimensions-mismatch';
-      readonly resourceKind: 'font' | 'image';
-      readonly resourceId: string;
-    }>();
-    expectTypeOf<ResourceLimit>().toEqualTypeOf<{
-      readonly kind: 'resource-limit';
-      readonly limit:
-        | 'root-count'
-        | 'node-count'
-        | 'resource-count'
-        | 'input-resource-bytes'
-        | 'scale'
-        | 'dimension'
-        | 'pixel-count'
-        | 'output-bytes'
-        | 'wall-time';
-      readonly actual: number;
-      readonly maximum: number;
-    }>();
     expectTypeOf<
-      Extract<
-        CandidateRenderReadinessFailureV1,
-        { readonly kind: 'layout-unsettled' }
-      >
-    >().toEqualTypeOf<{
-      readonly kind: 'layout-unsettled';
-      readonly passes: number;
-      readonly stages: readonly string[];
-    }>();
+      IsExactly<CandidateRenderReadinessFailureV1, ReadinessFailureContract>
+    >().toEqualTypeOf<true>();
+    expectTypeOf<CandidateRenderReadinessFailureV1['kind']>().toEqualTypeOf<
+      | 'layout-unsettled'
+      | 'missing-font'
+      | 'unsupported-font'
+      | 'invalid-resource-acknowledgement'
+      | 'render-incomplete'
+      | 'resource-limit'
+    >();
     expectTypeOf<
-      Extract<
-        CandidateRenderReadinessFailureV1,
-        { readonly kind: 'missing-font' }
-      >
-    >().toEqualTypeOf<{
-      readonly kind: 'missing-font';
-      readonly resourceId: string;
-    }>();
+      IsExactly<InvalidAcknowledgement, InvalidAcknowledgementFailureContract>
+    >().toEqualTypeOf<true>();
     expectTypeOf<
-      Extract<
-        CandidateRenderReadinessFailureV1,
-        { readonly kind: 'unsupported-font' }
-      >
-    >().toEqualTypeOf<{
-      readonly kind: 'unsupported-font';
-      readonly resourceId: string;
-      readonly reason: string;
-    }>();
+      IsExactly<ResourceLimit, ResourceLimitFailureContract>
+    >().toEqualTypeOf<true>();
     expectTypeOf<
-      Extract<
-        CandidateRenderReadinessFailureV1,
-        { readonly kind: 'render-incomplete' }
+      IsExactly<
+        Extract<
+          CandidateRenderReadinessFailureV1,
+          { readonly kind: 'layout-unsettled' }
+        >,
+        LayoutUnsettledFailureContract
       >
-    >().toEqualTypeOf<{
-      readonly kind: 'render-incomplete';
-      readonly frames: number;
-      readonly elapsedMs: number;
-    }>();
+    >().toEqualTypeOf<true>();
+    expectTypeOf<
+      IsExactly<
+        Extract<
+          CandidateRenderReadinessFailureV1,
+          { readonly kind: 'missing-font' }
+        >,
+        MissingFontFailureContract
+      >
+    >().toEqualTypeOf<true>();
+    expectTypeOf<
+      IsExactly<
+        Extract<
+          CandidateRenderReadinessFailureV1,
+          { readonly kind: 'unsupported-font' }
+        >,
+        UnsupportedFontFailureContract
+      >
+    >().toEqualTypeOf<true>();
+    expectTypeOf<
+      IsExactly<
+        Extract<
+          CandidateRenderReadinessFailureV1,
+          { readonly kind: 'render-incomplete' }
+        >,
+        RenderIncompleteFailureContract
+      >
+    >().toEqualTypeOf<true>();
     expectTypeOf<CandidateRenderDegradationV1>().toEqualTypeOf<{
       readonly kind: 'undecodable-image';
       readonly resourceId: string;
@@ -218,26 +322,78 @@ describe('candidate render public contracts', () => {
       readonly feature: string;
       readonly nodeId: string | null;
     }>();
-    expectTypeOf<OperationFailure>().toEqualTypeOf<{
-      readonly kind: 'operation-failed';
-      readonly operation:
-        | 'create-session'
-        | 'register-resources'
-        | 'apply-snapshot'
-        | 'settle-render'
-        | 'export-root'
-        | 'encode-png'
-        | 'dispose-session';
-      readonly code:
-        | 'host-unavailable'
-        | 'host-rejected'
-        | 'export-failed'
-        | 'png-encode-failed'
-        | 'deadline-exceeded'
-        | 'internal-error';
-      readonly rootId: string | null;
-      readonly message: string;
-    }>();
+    expectTypeOf<
+      IsExactly<
+        CandidateRasterizerFailureV1,
+        ReadinessFailureContract | OperationFailureContract
+      >
+    >().toEqualTypeOf<true>();
+    expectTypeOf<CandidateRasterizerFailureV1['kind']>().toEqualTypeOf<
+      | 'layout-unsettled'
+      | 'missing-font'
+      | 'unsupported-font'
+      | 'invalid-resource-acknowledgement'
+      | 'render-incomplete'
+      | 'resource-limit'
+      | 'operation-failed'
+    >();
+    expectTypeOf<
+      IsExactly<OperationFailure, OperationFailureContract>
+    >().toEqualTypeOf<true>();
+    expectTypeOf<
+      IsExactly<
+        Extract<
+          CandidateRasterizerFailureV1,
+          { readonly kind: 'layout-unsettled' }
+        >,
+        LayoutUnsettledFailureContract
+      >
+    >().toEqualTypeOf<true>();
+    expectTypeOf<
+      IsExactly<
+        Extract<
+          CandidateRasterizerFailureV1,
+          { readonly kind: 'missing-font' }
+        >,
+        MissingFontFailureContract
+      >
+    >().toEqualTypeOf<true>();
+    expectTypeOf<
+      IsExactly<
+        Extract<
+          CandidateRasterizerFailureV1,
+          { readonly kind: 'unsupported-font' }
+        >,
+        UnsupportedFontFailureContract
+      >
+    >().toEqualTypeOf<true>();
+    expectTypeOf<
+      IsExactly<
+        Extract<
+          CandidateRasterizerFailureV1,
+          { readonly kind: 'invalid-resource-acknowledgement' }
+        >,
+        InvalidAcknowledgementFailureContract
+      >
+    >().toEqualTypeOf<true>();
+    expectTypeOf<
+      IsExactly<
+        Extract<
+          CandidateRasterizerFailureV1,
+          { readonly kind: 'render-incomplete' }
+        >,
+        RenderIncompleteFailureContract
+      >
+    >().toEqualTypeOf<true>();
+    expectTypeOf<
+      IsExactly<
+        Extract<
+          CandidateRasterizerFailureV1,
+          { readonly kind: 'resource-limit' }
+        >,
+        ResourceLimitFailureContract
+      >
+    >().toEqualTypeOf<true>();
 
     expectTypeOf<
       HasKey<CanonicalMaterializationForRenderV1, 'registerResources'>
@@ -333,5 +489,11 @@ describe('candidate render public contracts', () => {
       message: 'failed',
     };
     void operationWithIllegalCode;
+
+    const failureWithIllegalKind: CandidateRasterizerFailureV1 = {
+      // @ts-expect-error rasterizer failures have a closed kind discriminant
+      kind: 'resource-unavailable',
+    };
+    void failureWithIllegalKind;
   });
 });
