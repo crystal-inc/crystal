@@ -491,10 +491,12 @@ impl RenderState {
 /// Decode every referenced asset to its retained CPU raster, in place.
 ///
 /// `ids` is the job's own dependency list, deduplicated here (one asset referenced
-/// by twenty nodes must decode once, not twenty times) and KEPT, because both
-/// `Prepare` and `Paint` sweep it — the second sweep is what makes the job robust
-/// against an eviction landing between them. `ensure_cpu_source` early-returns for
-/// an entry that is still resident, so the repeat costs one hash lookup each.
+/// by twenty nodes must decode once, not twenty times) and KEPT for the job's
+/// life. It is swept by EVERY `Prepare` step once the walk has drained, and again
+/// by every `Paint` step — that last sweep, immediately before pixels, is what
+/// makes the job robust against a `cpu_source` eviction landing between the two
+/// phases. `ensure_cpu_source` early-returns for an entry that is still resident,
+/// so every sweep after the first costs one hash lookup per asset.
 fn materialize_assets(assets: &mut AssetStore, ids: &mut Vec<u32>) {
     ids.sort_unstable();
     ids.dedup();
