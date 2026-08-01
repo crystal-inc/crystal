@@ -150,6 +150,16 @@ pub(super) fn layout_text_batch(
     batch: TextLayoutBatch<'_>,
     now_ms: impl Fn() -> f64,
 ) -> TextLayoutBatchResult {
+    // CONVERGENCE PRECONDITION. A batch that is allowed to lay out nothing returns
+    // `consumed == 0` on a blown deadline (gate 2 fires at `laid_out == 0`), so a
+    // caller draining until `consumed == candidates.len()` would spin forever. Both
+    // budgets must admit at least one layout — asserted HERE, at the definition, so it
+    // binds every caller rather than only the one in view.
+    debug_assert!(
+        batch.max_layouts >= 1 && batch.min_progress >= 1,
+        "a batch that can lay out nothing cannot converge"
+    );
+
     let mut laid_out: u32 = 0;
     let mut consumed = 0usize;
     let mut deferred = Vec::new();
@@ -212,7 +222,18 @@ pub(super) fn layout_text_batch(
         consumed = i + 1;
     }
 
-    TextLayoutBatchResult { consumed, deferred, overflowed }
+    let result = TextLayoutBatchResult { consumed, deferred, overflowed };
+    // PROGRESS POSTCONDITION (B#22), the other half of the precondition above. A batch
+    // that pushed work out must have laid out at least one node AND advanced its resume
+    // point — otherwise a caller draining `candidates[consumed..]` re-examines the same
+    // prefix forever and the text never appears. Delivered by the `laid_out >=` guard on
+    // every gate plus the `consumed = i + 1` after each layout; asserted so that dropping
+    // either one is caught here rather than as a scene that silently never finishes.
+    debug_assert!(
+        result.deferred.is_empty() || (laid_out >= 1 && result.consumed >= 1),
+        "a deferring batch laid out nothing — the text drain cannot converge"
+    );
+    result
 }
 
 pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_ms: impl Fn() -> f64) {
@@ -269,24 +290,12 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
         }
     }
 
-    // Build the layout inputs for the VISIBLE text only (immutable pool borrow),
-    // then build/refresh entries below (mutable cache borrow) — the two borrows
-    // don't overlap. `text_layout_job` is the single source of the staleness key
-    // (version + EFFECTIVE box, auto-resize + live-resize-modifier aware) and the
-    // v1 stroke; it returns `None` for a non-text node (`visible` only ever holds
-    // text ids, so every entry maps to a job). The SAME helper feeds the offscreen
-    // export path (`export_node`), so the two can't drift.
-    let jobs: Vec<(u32, u64, f32, f32, Option<TextStroke>)> = visible
-        .iter()
-        .filter_map(|&id| {
-            text_layout_job(&state.pool, &state.modifiers, id)
-                .map(|(version, box_w, box_h, stroke)| (id, version, box_w, box_h, stroke))
-        })
-        .collect();
-
     // TEXT PRE-PASS INSTRUMENTATION: the scan count (every text node iterated) — the
     // O(N) cost driver, set once here regardless of how many actually re-lay-out.
-    crate::metrics::set_text_scanned(jobs.len() as u32);
+    // `visible` IS the scanned set: it admits an id under exactly the predicate
+    // `text_layout_job` returns `Some` under (`pool.get(id)` present + `text` present),
+    // and the pool is not touched in between — so every visible id maps to a job.
+    crate::metrics::set_text_scanned(visible.len() as u32);
 
     // Drop cache entries for text NOT visible this frame (off-screen or removed) —
     // the cache now tracks the working set, re-laid-out on re-entry (the cache
@@ -311,7 +320,12 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
     // TEXTLESS in the waiting frames — the same overwrite-in-place model as a LOD
     // flip). The batch writes into a STAGING map rather than `state.text_layout`,
     // which it reads as the hot cache; both land below.
-    let candidates: Vec<u32> = jobs.iter().map(|&(id, ..)| id).collect();
+    //
+    // The batch computes each candidate's staleness key itself via `text_layout_job` —
+    // the single source of that key, shared with the offscreen export so the two can
+    // never drift. The pre-pass therefore hands it bare ids and never computes the key
+    // a second time.
+    let candidates: Vec<u32> = visible.iter().copied().collect();
     let mut fresh = TextLayoutCache::new();
     let result = layout_text_batch(
         &state.pool,
@@ -327,12 +341,6 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
             hard_extra_ms: MIN_PROGRESS_HARD_EXTRA_MS,
         },
         &now_ms,
-    );
-    // B#22 CONVERGENCE: a batch that deferred anything must have laid out at least
-    // one node, or the drain would never advance and text would never appear.
-    debug_assert!(
-        result.deferred.is_empty() || result.consumed > 0,
-        "a deferring batch made no progress — the text drain cannot converge"
     );
     for id in result.deferred {
         state.deferred_text_ids.insert(id);
@@ -653,7 +661,7 @@ mod layout_batch_tests {
     /// The cap bounds one batch and the caller resumes by slicing.
     #[test]
     fn the_cap_bounds_a_batch_and_the_caller_resumes_by_slicing() {
-        let (pool, fonts) = crate::render::engine::text_nodes::testing::five_text_nodes();
+        let (pool, fonts) = super::testing::five_text_nodes();
         let modifiers = Modifiers::new();
         let hot = TextLayoutCache::new();
         let ids = [1u32, 2, 3, 4, 5];
@@ -701,7 +709,7 @@ mod layout_batch_tests {
     /// or a heavy frame defers everything every frame and never converges.
     #[test]
     fn a_blown_deadline_still_makes_min_progress() {
-        let (pool, fonts) = crate::render::engine::text_nodes::testing::five_text_nodes();
+        let (pool, fonts) = super::testing::five_text_nodes();
         let modifiers = Modifiers::new();
         let hot = TextLayoutCache::new();
         let ids = [1u32, 2, 3, 4, 5];
@@ -729,7 +737,7 @@ mod layout_batch_tests {
     /// The hard extra caps the floor: past it, the loop yields after one node.
     #[test]
     fn the_hard_extra_caps_the_progress_floor_at_one_node() {
-        let (pool, fonts) = crate::render::engine::text_nodes::testing::five_text_nodes();
+        let (pool, fonts) = super::testing::five_text_nodes();
         let modifiers = Modifiers::new();
         let hot = TextLayoutCache::new();
         let ids = [1u32, 2, 3, 4, 5];
@@ -758,7 +766,7 @@ mod layout_batch_tests {
     /// deferred — the on-screen node that costs nothing.
     #[test]
     fn a_hot_cache_entry_is_consumed_without_laying_out() {
-        let (pool, fonts) = crate::render::engine::text_nodes::testing::five_text_nodes();
+        let (pool, fonts) = super::testing::five_text_nodes();
         let modifiers = Modifiers::new();
         let ids = [1u32, 2, 3, 4, 5];
 
@@ -804,11 +812,69 @@ mod layout_batch_tests {
         assert!(result.deferred.is_empty(), "a hot node is never deferred");
     }
 
+    /// THE ORDERING GUARD. A hot node sitting in the TAIL — past the point the budget
+    /// ran out — is skipped, never deferred: it owes no work, and reporting it would
+    /// tell the render pre-pass its tiles hold a textless bake, costing a spurious
+    /// `deferred_bake_ids` entry and a stale `deferred_text_ids` membership that only
+    /// clears on the node's next real re-layout. This is the one behaviour that breaks
+    /// if the `over_budget` short-circuit is ever hoisted above the hot-cache check.
+    #[test]
+    fn a_hot_node_in_the_deferred_tail_is_skipped_not_deferred() {
+        let (pool, fonts) = super::testing::five_text_nodes();
+        let modifiers = Modifiers::new();
+
+        // Warm ONLY id 3, so the candidate run is cold, cold, HOT, cold.
+        let mut hot = TextLayoutCache::new();
+        layout_text_batch(
+            &pool,
+            &fonts,
+            &modifiers,
+            &TextLayoutCache::new(),
+            TextLayoutBatch {
+                candidates: &[3u32],
+                destination: &mut hot,
+                deadline_ms: f64::INFINITY,
+                max_layouts: 64,
+                min_progress: 1,
+                hard_extra_ms: f64::INFINITY,
+            },
+            || 0.0,
+        );
+        assert_eq!(hot.len(), 1, "only id 3 is hot");
+
+        let mut out = TextLayoutCache::new();
+        let result = layout_text_batch(
+            &pool,
+            &fonts,
+            &modifiers,
+            &hot,
+            TextLayoutBatch {
+                candidates: &[1u32, 2, 3, 4],
+                destination: &mut out,
+                deadline_ms: f64::INFINITY,
+                max_layouts: 1, // spent on id 1 — ids 2, 3, 4 are all past the budget
+                min_progress: 1,
+                hard_extra_ms: f64::INFINITY,
+            },
+            || 0.0,
+        );
+        assert!(
+            !result.deferred.contains(&3),
+            "a hot node in the tail owes no layout, so it is never deferred"
+        );
+        assert_eq!(
+            result.deferred,
+            vec![2, 4],
+            "only the COLD tail entries are deferred"
+        );
+        assert_eq!(result.consumed, 1, "the resume point freezes at the first deferral");
+    }
+
     /// Text whose glyphs escape their box is reported so the caller can re-derive
     /// its grid range — the fix for the ragged bottom cut.
     #[test]
     fn glyphs_escaping_the_box_are_reported_as_overflowed() {
-        let (mut pool, fonts) = crate::render::engine::text_nodes::testing::five_text_nodes();
+        let (mut pool, fonts) = super::testing::five_text_nodes();
         let modifiers = Modifiers::new();
         // Squeeze node 1 to a box far shorter than one 24px line.
         let mut squeezed = pool.get(1).expect("node 1").clone();
@@ -843,7 +909,7 @@ mod layout_batch_tests {
     /// hand the batch a mixed candidate set.
     #[test]
     fn a_non_text_candidate_is_consumed_and_skipped() {
-        let (mut pool, fonts) = crate::render::engine::text_nodes::testing::five_text_nodes();
+        let (mut pool, fonts) = super::testing::five_text_nodes();
         let modifiers = Modifiers::new();
         pool.upsert(crate::scene::shape::Shape {
             id: 9,
