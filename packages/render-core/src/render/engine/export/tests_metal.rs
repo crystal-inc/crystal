@@ -88,8 +88,8 @@
     ///
     /// TESTS ONLY. An export is a job the caller drives, exactly as a caller
     /// wanting a frame drives `render`, so no such helper ships in production —
-    /// but six call sites here care about the BYTES, not about the stepping, and
-    /// six copies of the drive block would bury what each test is actually
+    /// but seven call sites here care about the BYTES, not about the stepping,
+    /// and seven copies of the drive block would bury what each test is actually
     /// asserting. An unbounded budget completes in one step.
     fn export_node_bytes(
         state: &mut RenderState,
