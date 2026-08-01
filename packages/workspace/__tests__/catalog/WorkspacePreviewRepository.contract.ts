@@ -181,6 +181,40 @@ export function defineWorkspacePreviewRepositoryContract(
       });
     });
 
+    it('reads many manifests positionally, without persisting the expiry it reports', async () => {
+      await withRepository(factory, 'batch-read', async (catalog, previews) => {
+        const withPreview = workspaceId('preview-batch-one');
+        const withoutPreview = workspaceId('preview-batch-two');
+        await createWorkspace(catalog, withPreview);
+        await createWorkspace(catalog, withoutPreview);
+        await commit(previews, withPreview, 'revision-1', 1);
+        await markStale(previews, withPreview, 'revision-2', 3);
+        await previews.beginGeneration({
+          workspaceId: withPreview, sourceRevision: 'revision-2', firstPageId: 'first-page', at: 4, leaseMs: 5,
+        });
+
+        // Positional, including the absent one — a caller pairs results with the
+        // ids it asked for.
+        const [leased, missing] = await previews.getManifests(
+          [withPreview, withoutPreview],
+          6,
+        );
+        expect(leased).toMatchObject({ status: 'generating' });
+        expect(missing).toBeNull();
+
+        // Past expiry the SAME record reads as stale...
+        await expect(previews.getManifests([withPreview], 9)).resolves.toMatchObject([
+          { status: 'stale' },
+        ]);
+        // ...but reading never wrote that back: asking again before expiry
+        // still reports the live lease.
+        await expect(previews.getManifests([withPreview], 6)).resolves.toMatchObject([
+          { status: 'generating' },
+        ]);
+        await expect(previews.getManifests([], 6)).resolves.toEqual([]);
+      });
+    });
+
     it('publishes a matching asset and updates the summary projection only on commit', async () => {
       await withRepository(factory, 'commit-projection', async (catalog, previews) => {
         const id = workspaceId('preview-commit-projection');

@@ -8,6 +8,7 @@
 
 import * as Y from 'yjs';
 import { IndexeddbPersistence } from 'y-indexeddb';
+import { CustomValueStore } from './CustomValueStore';
 
 export class WorkspaceDatabaseAlreadyExistsError extends Error {
   readonly code = 'WorkspaceDatabaseAlreadyExists' as const;
@@ -62,107 +63,12 @@ export class Persistence {
   }
 
   /**
-   * Atomically reads or initializes a value in y-indexeddb's existing custom
-   * store. Readwrite transactions against the same key serialize across tabs,
-   * so only the transaction that observes an absent value invokes `create`.
+   * Keyed storage in the same IndexedDB database, for records that must not
+   * live in the CRDT. Reaching `provider._db` is y-indexeddb's internal handle;
+   * this accessor is the one place that does it.
    */
-  async getOrCreateCustomValue<T>(key: string, create: () => T): Promise<T> {
-    const db = await this.provider._db;
-    return new Promise<T>((resolve, reject) => {
-      const transaction = db.transaction('custom', 'readwrite');
-      const store = transaction.objectStore('custom');
-      const request = store.get(key);
-      let value: T;
-
-      request.onsuccess = () => {
-        try {
-          if (request.result === undefined) {
-            value = create();
-            store.put(value, key);
-          } else {
-            value = request.result as T;
-          }
-        } catch (error) {
-          transaction.abort();
-          reject(error);
-        }
-      };
-      request.onerror = () => reject(request.error);
-      transaction.oncomplete = () => resolve(value);
-      transaction.onerror = () => reject(transaction.error);
-      transaction.onabort = () => reject(transaction.error);
-    });
-  }
-
-  async getCustomValue<T>(key: string): Promise<T | undefined> {
-    const db = await this.provider._db;
-    return new Promise<T | undefined>((resolve, reject) => {
-      const transaction = db.transaction('custom', 'readonly');
-      const request = transaction.objectStore('custom').get(key);
-      request.onsuccess = () => resolve(request.result as T | undefined);
-      request.onerror = () => reject(request.error);
-      transaction.onerror = () => reject(transaction.error);
-      transaction.onabort = () => reject(transaction.error);
-    });
-  }
-
-  async putCustomValue<T>(key: string, value: T): Promise<void> {
-    const db = await this.provider._db;
-    return new Promise<void>((resolve, reject) => {
-      const transaction = db.transaction('custom', 'readwrite');
-      transaction.objectStore('custom').put(value, key);
-      transaction.oncomplete = () => resolve();
-      transaction.onerror = () => reject(transaction.error);
-      transaction.onabort = () => reject(transaction.error);
-    });
-  }
-
-  async deleteCustomValue(key: string): Promise<void> {
-    const db = await this.provider._db;
-    return new Promise<void>((resolve, reject) => {
-      const transaction = db.transaction('custom', 'readwrite');
-      transaction.objectStore('custom').delete(key);
-      transaction.oncomplete = () => resolve();
-      transaction.onerror = () => reject(transaction.error);
-      transaction.onabort = () => reject(transaction.error);
-    });
-  }
-
-  /**
-   * Applies a synchronous read-modify-write operation under IndexedDB's
-   * per-store transaction serialization. Callers use this for small authority
-   * records that must be compared and replaced across independent tabs.
-   */
-  async updateCustomValue<T, Result>(
-    key: string,
-    update: (current: T | undefined) => {
-      value: T | undefined;
-      result: Result;
-    },
-  ): Promise<Result> {
-    const db = await this.provider._db;
-    return new Promise<Result>((resolve, reject) => {
-      const transaction = db.transaction('custom', 'readwrite');
-      const store = transaction.objectStore('custom');
-      const request = store.get(key);
-      let result: Result;
-
-      request.onsuccess = () => {
-        try {
-          const next = update(request.result as T | undefined);
-          result = next.result;
-          if (next.value === undefined) store.delete(key);
-          else store.put(next.value, key);
-        } catch (error) {
-          transaction.abort();
-          reject(error);
-        }
-      };
-      request.onerror = () => reject(request.error);
-      transaction.oncomplete = () => resolve(result);
-      transaction.onerror = () => reject(transaction.error);
-      transaction.onabort = () => reject(transaction.error);
-    });
+  customValues(): CustomValueStore {
+    return new CustomValueStore(() => this.provider._db);
   }
 
   async destroy(): Promise<void> {

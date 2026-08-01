@@ -1,5 +1,5 @@
 import * as Y from 'yjs';
-import { Persistence } from '../../persistence/Persistence';
+import type { CustomValueStore } from '../../persistence/CustomValueStore';
 import {
   decodeWorkspacePreviewManifest,
   encodeWorkspacePreviewManifest,
@@ -18,7 +18,7 @@ const AUTHORITY_KEY_PREFIX = 'workspace-preview-authority:';
 
 export interface LocalWorkspacePreviewRepositoryOptions {
   ydoc: Y.Doc;
-  persistence: Persistence;
+  values: CustomValueStore;
   previews: Y.Map<unknown>;
   generateId: () => string;
   leaseNamespace: string;
@@ -30,7 +30,7 @@ export class LocalWorkspacePreviewRepository
   implements WorkspacePreviewRepository
 {
   private readonly ydoc: Y.Doc;
-  private readonly persistence: Persistence;
+  private readonly values: CustomValueStore;
   private readonly previews: Y.Map<unknown>;
   private readonly generateId: () => string;
   private readonly leaseNamespace: string;
@@ -38,7 +38,7 @@ export class LocalWorkspacePreviewRepository
 
   constructor(options: LocalWorkspacePreviewRepositoryOptions) {
     this.ydoc = options.ydoc;
-    this.persistence = options.persistence;
+    this.values = options.values;
     this.previews = options.previews;
     this.generateId = options.generateId;
     assertNonEmptyString(options.leaseNamespace, 'lease namespace');
@@ -50,19 +50,34 @@ export class LocalWorkspacePreviewRepository
     workspaceId: WorkspaceId,
     at: number,
   ): Promise<WorkspacePreviewManifest | null> {
+    const [manifest] = await this.getManifests([workspaceId], at);
+    return manifest ?? null;
+  }
+
+  /**
+   * Read many manifests in one transaction.
+   *
+   * Reading is PURE: an expired lease is normalized in memory and never written
+   * back. Persisting that normalization would make a collection screen issue a
+   * readwrite transaction per card and publish a revision bump that invalidates
+   * the very query doing the reading. Nothing depends on the write either —
+   * `beginGeneration` re-checks lease expiry inside its own transaction, so a
+   * stale `generating` record on disk cannot block a capture.
+   */
+  async getManifests(
+    workspaceIds: readonly WorkspaceId[],
+    at: number,
+  ): Promise<(WorkspacePreviewManifest | null)[]> {
     this.assertActive();
     assertTimestamp(at, 'at');
-    const result = await this.updateAuthority(workspaceId, (current) => {
-      if (!current) return { manifest: undefined, result: null };
-      const next = normalizeExpiredLease(current, at);
-      return {
-        manifest: next,
-        result: { manifest: next, changed: next !== current },
-      };
-    });
-    if (!result) return null;
-    if (result.changed) this.emitInvalidation(workspaceId);
-    return result.manifest;
+    const raw = await this.values.getMany<unknown>(
+      workspaceIds.map((workspaceId) => authorityKey(workspaceId)),
+    );
+    return raw.map((value) =>
+      value === undefined
+        ? null
+        : normalizeExpiredLease(decodeWorkspacePreviewManifest(value), at),
+    );
   }
 
   async readAsset(
@@ -71,7 +86,7 @@ export class LocalWorkspacePreviewRepository
     this.assertActive();
     const key = assetKeyFromReference(reference);
     if (!key) return null;
-    const value = await this.persistence.getCustomValue<unknown>(key);
+    const value = await this.values.get<unknown>(key);
     if (!(value instanceof Uint8Array)) return null;
     return { bytes: new Uint8Array(value), mimeType: 'image/png' };
   }
@@ -190,7 +205,7 @@ export class LocalWorkspacePreviewRepository
 
     const reference = localReference(input.lease);
     const assetKey = localAssetKey(input.lease);
-    await this.persistence.putCustomValue(assetKey, new Uint8Array(input.asset.bytes));
+    await this.values.put(assetKey, new Uint8Array(input.asset.bytes));
 
     const result = await this.updateAuthority(
       input.lease.workspaceId,
@@ -216,7 +231,7 @@ export class LocalWorkspacePreviewRepository
     );
 
     if (result === null) {
-      await this.persistence.deleteCustomValue(assetKey).catch(() => undefined);
+      await this.values.delete(assetKey).catch(() => undefined);
       return null;
     }
     this.emitInvalidation(input.lease.workspaceId);
@@ -224,7 +239,7 @@ export class LocalWorkspacePreviewRepository
       ? assetKeyFromReference(result.oldReference)
       : null;
     if (staleAssetKey && staleAssetKey !== assetKey) {
-      await this.persistence.deleteCustomValue(staleAssetKey).catch(() => undefined);
+      await this.values.delete(staleAssetKey).catch(() => undefined);
     }
     return result.manifest;
   }
@@ -269,7 +284,7 @@ export class LocalWorkspacePreviewRepository
       result: Result;
     },
   ): Promise<Result> {
-    return this.persistence.updateCustomValue<WorkspacePreviewManifest, Result>(
+    return this.values.update<WorkspacePreviewManifest, Result>(
       authorityKey(workspaceId),
       (raw) => {
         const current = raw ? decodeWorkspacePreviewManifest(raw) : null;

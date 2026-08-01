@@ -133,10 +133,11 @@ async function buildCatalogResource(
   try {
     await persistence.whenSynced();
     const roots = getCatalogRoots(ydoc);
-    const bootstrap = await persistence.getOrCreateCustomValue(
-      BOOTSTRAP_CUSTOM_KEY,
-      () => createBootstrap(generateId, Date.now()),
-    );
+    const bootstrap = await persistence
+      .customValues()
+      .getOrCreate(BOOTSTRAP_CUSTOM_KEY, () =>
+        createBootstrap(generateId, Date.now()),
+      );
     sync = createCatalogSync(dbName, ydoc);
     applyBootstrap(ydoc, roots, decodeBootstrap(bootstrap));
 
@@ -272,7 +273,7 @@ function buildCatalogFacade(
   let destroyed = false;
   const previews = new LocalWorkspacePreviewRepository({
     ydoc,
-    persistence: resource.persistence,
+    values: resource.persistence.customValues(),
     previews: roots.previews,
     generateId: resource.generateId,
     leaseNamespace: requireGeneratedId(
@@ -532,12 +533,17 @@ async function listWorkspaces(
       .map((workspace) => ({ ...workspace, lastOpenedAt: null }));
   }
 
-  return Promise.all(
-    summaries.map(async (workspace) => {
-      const manifest = await previews.getManifest(workspace.id, Date.now());
-      return { ...workspace, thumbnail: manifest?.reference ?? null };
-    }),
+  // One read for the whole collection: the manifest is the authority for a
+  // workspace's preview reference, and resolving it per card would issue a
+  // transaction per row.
+  const manifests = await previews.getManifests(
+    summaries.map((workspace) => workspace.id),
+    Date.now(),
   );
+  return summaries.map((workspace, index) => ({
+    ...workspace,
+    thumbnail: manifests[index]?.reference ?? null,
+  }));
 }
 
 function createPreviewLeaseNamespace(): string {
