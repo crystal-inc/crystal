@@ -15,8 +15,10 @@
 //!   * `export_step` / `export_take` — the render loop OWNS stepping the export,
 //!     for the same reason it owns rendering: the thread advances its own job
 //!     between frames and replies ONCE, on `ExportNode` / `ExportRegion`, with
-//!     the finished bytes. A per-step message would be a thread round-trip per
-//!     few milliseconds of work, and there is nothing left to take afterwards.
+//!     the finished bytes (or with the empty "no export" buffer when a later
+//!     request superseded the job, or a delta / font registration cancelled it).
+//!     A per-step message would be a thread round-trip per few milliseconds of
+//!     work, and there is nothing left to take afterwards.
 //!   * `unregister_font` — a wasm no-op stub (no removal API on
 //!     `TypefaceFontProvider` in v1; a re-register replaces). It mutates no
 //!     `RenderState`, so there's nothing to marshal onto the render thread —
@@ -186,6 +188,11 @@ impl Msg {
     /// `ApplyDeltas` / `ResizeSurface` are NOT read-backs: they mutate and reply
     /// with a status code IMMEDIATELY (before the render pass), matching the wasm
     /// contract where the caller gets the code synchronously.
+    ///
+    /// `ExportNode` / `ExportRegion` are read-backs for the same reason as the
+    /// rest — the job must bake the LATEST scene, so the drain has to happen
+    /// before it STARTS. Their reply is the one the loop then defers, holding it
+    /// while it steps the job between frames.
     pub(crate) fn is_readback(&self) -> bool {
         matches!(
             self,
