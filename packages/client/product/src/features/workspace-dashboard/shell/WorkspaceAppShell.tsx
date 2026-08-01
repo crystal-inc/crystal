@@ -79,7 +79,10 @@ export function WorkspaceAppShell({
               </div>
 
               <Panel.Provider {...rightPanel}>
-                <AppShell.RightPanel.Track aria-label='AI history'>
+                {/* A reserved surface: it holds no content yet, so it is named
+                    for what it IS rather than for one feature that might land
+                    in it. The AI history lives in the sidebar. */}
+                <AppShell.RightPanel.Track aria-label='Side panel'>
                   <AppShell.RightPanel.Surface>
                     <Panel.ResizeHandle />
                   </AppShell.RightPanel.Surface>
@@ -89,8 +92,8 @@ export function WorkspaceAppShell({
               <AppShell.RightPanel.TrackControls>
                 <AppShell.PanelToggle
                   side='right'
-                  collapsedLabel='Show AI history'
-                  expandedLabel='Hide AI history'
+                  collapsedLabel='Show side panel'
+                  expandedLabel='Hide side panel'
                 />
               </AppShell.RightPanel.TrackControls>
             </AppShell.WorkSurface>

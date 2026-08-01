@@ -90,12 +90,12 @@ describe('WorkspaceAppShell', () => {
         .getAttribute('aria-valuenow'),
     ).toBe(String(NAVIGATION_PANEL_DEFAULT_WIDTH));
     expect(
-      screen.queryByRole('complementary', { name: 'AI history' }),
+      screen.queryByRole('complementary', { name: 'Side panel' }),
     ).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Show AI history' }));
+    await user.click(screen.getByRole('button', { name: 'Show side panel' }));
 
-    const right = screen.getByRole('complementary', { name: 'AI history' });
+    const right = screen.getByRole('complementary', { name: 'Side panel' });
     expect(
       within(right)
         .getByRole('separator', { name: 'Resize panel' })
@@ -107,7 +107,7 @@ describe('WorkspaceAppShell', () => {
     const user = userEvent.setup();
     const { container } = render(<DashboardShell />);
 
-    await user.click(screen.getByRole('button', { name: 'Show AI history' }));
+    await user.click(screen.getByRole('button', { name: 'Show side panel' }));
 
     const main = screen.getByRole('main');
     const workSurfaces = main.querySelectorAll<HTMLElement>(
@@ -117,7 +117,7 @@ describe('WorkspaceAppShell', () => {
     const titlebar = screen.getByRole('banner', {
       name: 'Workspace titlebar',
     });
-    const right = screen.getByRole('complementary', { name: 'AI history' });
+    const right = screen.getByRole('complementary', { name: 'Side panel' });
 
     expect(
       screen.getByRole('region', { name: 'Workspace dashboard' }),
@@ -164,13 +164,13 @@ describe('WorkspaceAppShell', () => {
     ).toBeTruthy();
   });
 
-  it('resizes AI history through its accessible handle and persists the width', async () => {
+  it('resizes the side panel through its accessible handle and persists the width', async () => {
     const user = userEvent.setup();
     render(<DashboardShell />);
 
-    await user.click(screen.getByRole('button', { name: 'Show AI history' }));
+    await user.click(screen.getByRole('button', { name: 'Show side panel' }));
 
-    const right = screen.getByRole('complementary', { name: 'AI history' });
+    const right = screen.getByRole('complementary', { name: 'Side panel' });
     const resizeHandle = within(right).getByRole('separator', {
       name: 'Resize panel',
     });
@@ -215,20 +215,20 @@ describe('WorkspaceAppShell', () => {
     const workSurface = page.closest('[data-work-surface]');
 
     expect(
-      screen.getByRole('button', { name: 'Show AI history' }),
+      screen.getByRole('button', { name: 'Show side panel' }),
     ).toBeTruthy();
     expect(
       screen
         .getByRole('heading', { level: 1, name: 'Agent' })
     ).toBeTruthy();
     expect(
-      screen.queryByRole('complementary', { name: 'AI history' }),
+      screen.queryByRole('complementary', { name: 'Side panel' }),
     ).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Show AI history' }));
+    await user.click(screen.getByRole('button', { name: 'Show side panel' }));
 
     const rightPanel = screen.getByRole('complementary', {
-      name: 'AI history',
+      name: 'Side panel',
     });
     expect(
       within(rightPanel).getByRole('separator', { name: 'Resize panel' }),
@@ -237,10 +237,10 @@ describe('WorkspaceAppShell', () => {
     expect(page.closest('[data-work-surface]')).toBe(workSurface);
     expect(workSurface?.contains(rightPanel)).toBe(true);
 
-    await user.click(screen.getByRole('button', { name: 'Hide AI history' }));
+    await user.click(screen.getByRole('button', { name: 'Hide side panel' }));
 
     expect(
-      screen.queryByRole('complementary', { name: 'AI history' }),
+      screen.queryByRole('complementary', { name: 'Side panel' }),
     ).toBeNull();
     expect(screen.getByRole('region', { name: 'Agent' })).toBe(page);
   });
@@ -303,8 +303,8 @@ describe('WorkspaceAppShell', () => {
     render(<DashboardShell />);
 
     await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
-    await user.click(screen.getByRole('button', { name: 'Show AI history' }));
-    await user.click(screen.getByRole('button', { name: 'Hide AI history' }));
+    await user.click(screen.getByRole('button', { name: 'Show side panel' }));
+    await user.click(screen.getByRole('button', { name: 'Hide side panel' }));
 
     expect(
       localStorage.getItem(

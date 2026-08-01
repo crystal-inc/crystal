@@ -76,13 +76,13 @@ describe('ProductApp dashboard routing', () => {
       ).toBeTruthy();
       expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
       // The right track is a reserved surface that starts collapsed on every
-      // dashboard route; the AI history itself lives in the sidebar. Only the
-      // control that opens the track is reachable up front.
+      // dashboard route and carries no feature yet, so only the control that
+      // opens it is reachable up front.
       expect(
-        screen.queryByRole('complementary', { name: 'AI history' }),
+        screen.queryByRole('complementary', { name: 'Side panel' }),
       ).toBeNull();
       expect(
-        screen.getByRole('button', { name: 'Show AI history' }),
+        screen.getByRole('button', { name: 'Show side panel' }),
       ).toBeTruthy();
       expect(
         screen.queryByRole('button', { name: /zoom|view options/i }),
@@ -139,8 +139,8 @@ describe('ProductApp dashboard routing', () => {
     });
     // The right track starts collapsed, so open it through its real control
     // before asserting what it may and may not carry.
-    await user.click(screen.getByRole('button', { name: 'Show AI history' }));
-    const right = screen.getByRole('complementary', { name: 'AI history' });
+    await user.click(screen.getByRole('button', { name: 'Show side panel' }));
+    const right = screen.getByRole('complementary', { name: 'Side panel' });
 
     expect(left.querySelector('[data-tauri-drag-region]')).not.toBeNull();
     expect(titlebar.querySelector('[data-tauri-drag-region]')).not.toBeNull();
