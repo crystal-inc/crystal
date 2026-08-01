@@ -57,7 +57,7 @@ export {
   EXPORT_FORMAT_CODE,
   DEFAULT_JPEG_QUALITY,
   type ExportChannel,
-  type SyncExportChannel,
+  type ExportStepScheduler,
   type ExportFormat,
   type ExportNodeOptions,
   type ExportRegionOptions,

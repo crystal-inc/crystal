@@ -148,16 +148,21 @@ export interface RenderCoreModule {
   _text_layout_snapshot_len: (id: number) => number;
   _text_extents: (id: number) => number;
   _measure_label: (ptr: number, len: number, fontSize: number) => number;
-  // Offscreen raster-export channel. `_export_node` renders
-  // node `id`'s subtree at `scale`× its world visual bounds, encodes it
-  // (`format` 0 = PNG, 1 = JPEG @ `quality`), stashes the bytes in a static
-  // buffer, and returns its pointer; `_export_node_len` reports that buffer's
+  // Offscreen raster-export channel — a BUDGETED, RESUMABLE job, not a single
+  // call. `_export_node` (a node's subtree at `scale`× its world visual bounds,
+  // encoded as `format` 0 = PNG / 1 = JPEG @ `quality`) and `_export_region`
+  // (the ordered roots through an explicit camera) START a job and produce no
+  // bytes; `_export_step(budgetMs)` advances it (0 = Full, 1 = Partial, negative
+  // = no state); `_export_take` stashes the finished bytes in a static buffer
+  // and returns its pointer, then `_export_take_len` reports that buffer's
   // length (call AFTER — the same order contract as `_sample_pixels` / the text
   // snapshots). A zero pointer / zero length signals "no export" (unknown id /
-  // non-positive scale / over-cap size).
-  _export_node: (id: number, scale: number, format: number, quality: number, contentsOnly: number) => number;
-  _export_node_len: () => number;
-  _export_region: (viewportX: number, viewportY: number, scale: number, width: number, height: number, dpr: number, background: number) => number;
+  // non-positive scale / over-cap size / a job something cancelled).
+  _export_node: (id: number, scale: number, format: number, quality: number, contentsOnly: number) => void;
+  _export_region: (viewportX: number, viewportY: number, scale: number, width: number, height: number, dpr: number, background: number) => void;
+  _export_step: (budgetMs: number) => number;
+  _export_take: () => number;
+  _export_take_len: () => number;
   // Vector PDF export (`export_node_pdf`). Emits node `id`'s subtree as
   // a resolution-independent PDF via krilla (no scale/format/quality), stashes the
   // bytes in a static buffer, and returns its pointer; `_export_node_pdf_len`
@@ -174,8 +179,8 @@ export interface LoadedRenderCore {
    * The raster-export functions export the
    * `RenderCoreCanvasEngine` builds its `ExportChannel` from (`getExportChannel`).
    * Identical to `module` (which satisfies `RenderCoreExportExports` via
-   * `_export_node` / `_export_node_len` / `HEAPU8`); exposed under the typed name
-   * the engine's `RenderCoreHandle.rasterExport` expects.
+   * `_export_node` / `_export_step` / `_export_take` / `HEAPU8`); exposed under
+   * the typed name the engine's `RenderCoreHandle.rasterExport` expects.
    */
   rasterExport: RenderCoreModule;
   /**
@@ -482,7 +487,10 @@ export async function loadRenderCore(
     module,
     // The raster-export exports the engine builds its `ExportChannel` from (X2).
     // `module` satisfies `RenderCoreExportExports` structurally (`_export_node` /
-    // `_export_node_len` / `HEAPU8`) — same object, different typed name.
+    // `_export_step` / `_export_take` / `HEAPU8`) — same object, different typed
+    // name. That structural check is what makes the ABI drift a TYPE error here:
+    // the interface is pinned against the Rust exports by a text guard in
+    // `packages/render-core/tests/wasm_exports_consistency.rs`.
     rasterExport: module,
     isContextLost: () => contextLost,
     teardown,

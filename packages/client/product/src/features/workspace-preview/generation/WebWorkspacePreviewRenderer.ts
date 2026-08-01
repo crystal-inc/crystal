@@ -1,7 +1,7 @@
 import { LocalScene } from '@repo/engine/scene';
 import type { ViewportState } from '@repo/engine/geometry';
 import { cssToRgb24 } from '@repo/paint';
-import { createRenderCoreExportChannel, type SyncExportChannel } from '@repo/renderer';
+import { createRenderCoreExportChannel, type ExportChannel } from '@repo/renderer';
 import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
 import { registerAsset } from '@repo/renderer/render-core/channels/assetRegistry';
 import type { LoadedRenderCore } from '@/features/editor/core/render-core/loadRenderCore';
@@ -202,7 +202,7 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
         hasRegionExport: typeof host.rasterExport?._export_region === 'function',
       });
       const channel = this.createExportChannel(host);
-      const result = channel.exportRegion({
+      const result = await channel.exportRegion({
         viewport,
         width: input.width,
         height: input.height,
@@ -249,9 +249,20 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
     }
   }
 
-  private createExportChannel(host: PreviewHost): SyncExportChannel {
+  /**
+   * A region bake is a budgeted, resumable render-core job. This renderer owns
+   * no frame loop — its host is a detached canvas nobody looks at — so it spends
+   * the steps on macrotasks: the dashboard keeps painting between slices, and a
+   * backgrounded tab still finishes the bake (a `requestAnimationFrame` driver
+   * would stall there until the tab came back).
+   */
+  private createExportChannel(host: PreviewHost): ExportChannel {
     if (!host.rasterExport) throw new Error('Workspace preview region export is unavailable.');
-    return createRenderCoreExportChannel(host.rasterExport, () => undefined);
+    return createRenderCoreExportChannel(host.rasterExport, () => undefined, {
+      scheduleStep: (step) => {
+        setTimeout(step, 0);
+      },
+    });
   }
 
   private assertLiveContext(host: PreviewHost): void {

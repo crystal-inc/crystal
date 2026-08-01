@@ -174,6 +174,15 @@ export class RenderCoreCanvasEngine {
   /** Re-arm the loop next frame to drain a timesliced (Partial) core render. */
   private corePartialPending = false;
   /**
+   * Export steps the active {@link ExportChannel} has queued but not yet spent.
+   * A raster export is a budgeted, resumable render-core job, and this loop owns
+   * the frame — so it owns the step cadence too (see `scheduleExportStep`). A
+   * non-empty queue keeps the loop awake exactly like `corePartialPending`.
+   */
+  private readonly exportStepQueue: Array<() => void> = [];
+  /** Re-entrance guard for the teardown drain (see `drainExportSteps`). */
+  private drainingExportSteps = false;
+  /**
    * WAKE-LOOP IN THE JS SHELL (7f.2). The wake sources (state / presence /
    * variable subscriptions + the explicit push paths: `requestRender`,
    * `markDirty`, resize) PUSH a change signal by setting this latch — the loop
@@ -575,16 +584,19 @@ export class RenderCoreCanvasEngine {
 
   private tick = (): void => {
     this.renderFrame();
-    if (!this.dirtyTracker) {
-      this.rafId = null;
-      return;
-    }
-    // Keep looping while the tracker has pending work OR the core's last render
-    // was timesliced (Partial) and still needs draining.
-    if (
-      this.scheduler.shouldKeepLooping(this.dirtyTracker.hasPending()) ||
-      this.corePartialPending
-    ) {
+    // ONE budgeted export step AFTER the frame, never inside it: the export is a
+    // resumable job and this loop is the only thing that owns the frame, so the
+    // canvas keeps painting while a big export drains across several frames.
+    this.exportStepQueue.shift()?.();
+    // Keep looping while the tracker has pending work, the core's last render was
+    // timesliced (Partial) and still needs draining, OR an export job is waiting
+    // for its next step — an export must not stall because the canvas went idle.
+    const keepLooping =
+      (this.dirtyTracker !== null &&
+        (this.scheduler.shouldKeepLooping(this.dirtyTracker.hasPending()) ||
+          this.corePartialPending)) ||
+      this.exportStepQueue.length > 0;
+    if (keepLooping) {
       this.rafId = requestAnimationFrame(this.tick);
     } else {
       this.rafId = null;
@@ -596,6 +608,36 @@ export class RenderCoreCanvasEngine {
       this.lastMetricsTimestamp = 0;
     }
   };
+
+  /**
+   * The {@link ExportStepScheduler} handed to every wasm export channel this
+   * engine builds. The channel never spins the step loop itself — it queues one
+   * step here and the rAF `tick` spends the slice after the rendered frame.
+   */
+  private scheduleExportStep = (step: () => void): void => {
+    this.exportStepQueue.push(step);
+    if (this.destroyed) {
+      // There are no frames left to spend on it. Drain inline so an export
+      // caught by teardown settles (with bytes, or with the core's "no state")
+      // instead of awaiting a loop that will never run again. The Rust step
+      // converges on any budget, so the drain terminates.
+      this.drainExportSteps();
+      return;
+    }
+    this.wake();
+  };
+
+  private drainExportSteps(): void {
+    if (this.drainingExportSteps) return;
+    this.drainingExportSteps = true;
+    try {
+      // A step that needs another one re-enters `scheduleExportStep`, which
+      // appends and returns (this guard) — the append lands in this same loop.
+      while (this.exportStepQueue.length > 0) this.exportStepQueue.shift()!();
+    } finally {
+      this.drainingExportSteps = false;
+    }
+  }
 
   private wake(): void {
     if (this.destroyed) return;
@@ -1068,6 +1110,11 @@ export class RenderCoreCanvasEngine {
    * degrades to `null` after `destroy` (the serializer is cleared). A
    * user-initiated ONE-SHOT read (an Export click), never per-frame.
    *
+   * The wasm channel is handed this engine's `scheduleExportStep`: an export is
+   * a budgeted, resumable render-core job, and this engine owns the frame loop
+   * that advances it (see `tick`). The native channel needs no stepping — its
+   * host defers the IPC reply until the bake is done.
+   *
    * The client product registers the returned channel into its module-level
    * export seam (`setActiveExportChannel`) on init + clears it on destroy — the
    * same lifecycle as the text-layout read-back source, but pulled from OUTSIDE
@@ -1085,9 +1132,11 @@ export class RenderCoreCanvasEngine {
     // The serializer is fork-owned (backend-agnostic), so this id resolution is
     // identical on the wasm and native hosts.
     const idResolver = (id: string) => this.serializer?.internedId(id);
-    const syncExports = this.core?.rasterExport;
-    if (syncExports)
-      return createRenderCoreExportChannel(syncExports, idResolver);
+    const wasmExports = this.core?.rasterExport;
+    if (wasmExports)
+      return createRenderCoreExportChannel(wasmExports, idResolver, {
+        scheduleStep: this.scheduleExportStep,
+      });
     // Native (Tauri/Metal) host: no shared heap → an async `export_node` IPC channel.
     const asyncExport = this.core?.asyncRasterExport;
     if (asyncExport)
@@ -1145,6 +1194,11 @@ export class RenderCoreCanvasEngine {
     // Release any decode acquirers parked on a slot — they re-check `isDestroyed`
     // after the await and bail, so no orphaned image-push runs post-teardown.
     this.assetPushChannel.releaseWaiters();
+
+    // Settle any export caught mid-flight while the core is still reachable —
+    // the rAF loop is about to stop, and an unsettled export would leave its
+    // caller awaiting forever.
+    this.drainExportSteps();
 
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
