@@ -9,7 +9,19 @@ import {
   type ApplyCandidateOperationsInput,
   type CandidateImmutableResourceContext,
 } from "../../../src/operations/candidate/applyCandidateOperations";
-import { candidateNode, EMPTY_CONTEXT, EMPTY_RESOURCE_BUNDLE } from "./_fixtures";
+import {
+  hashCandidateSourceMapProjection,
+  snapshotCandidateSourceMap,
+} from "../../../src/operations/candidate/candidateSourceMap";
+import {
+  candidateNode,
+  EMPTY_CONTEXT,
+  EMPTY_RESOURCE_BUNDLE,
+} from "./_fixtures";
+
+const EMPTY_SOURCE_MAP_HASH = hashCandidateSourceMapProjection(
+  snapshotCandidateSourceMap(new Map()),
+);
 
 /**
  * Seed a project node into the TARGET page and freeze it into the immutable
@@ -125,7 +137,7 @@ describe("applyCandidateOperations authority", () => {
         resources: freezeNodeInto(page, "project-root"),
         authority: {
           mode: "candidate-patch",
-          parentSourceMapHash: "sha256:p",
+          parentSourceMapHash: EMPTY_SOURCE_MAP_HASH,
           mutableBaseNodeIds: ["project-root"],
           protectedProjectNodeIds: [],
           preconditions: [],
@@ -240,7 +252,7 @@ describe("applyCandidateOperations authority", () => {
           resources: EMPTY_CONTEXT,
           authority: {
             mode: "candidate-patch",
-            parentSourceMapHash: "sha256:p",
+            parentSourceMapHash: EMPTY_SOURCE_MAP_HASH,
             mutableBaseNodeIds: ["base-parent"],
             protectedProjectNodeIds: [],
             preconditions: [
@@ -278,9 +290,12 @@ describe("applyCandidateOperations authority", () => {
     });
     try {
       const page = workspace.getPages()[0]!;
+      const parentSourceMap = new Map([["source-a", ["native-1", "native-2"]]]);
       const authority = {
         mode: "candidate-patch",
-        parentSourceMapHash: "sha256:p",
+        parentSourceMapHash: hashCandidateSourceMapProjection(
+          snapshotCandidateSourceMap(parentSourceMap),
+        ),
         mutableBaseNodeIds: [],
         protectedProjectNodeIds: [],
         preconditions: [
@@ -304,7 +319,7 @@ describe("applyCandidateOperations authority", () => {
         resources: EMPTY_CONTEXT,
         authority,
         operations: [],
-        parentSourceMap: new Map([["source-a", ["native-1", "native-2"]]]),
+        parentSourceMap,
       });
       expect(satisfied.ok).toBe(true);
 
@@ -323,8 +338,110 @@ describe("applyCandidateOperations authority", () => {
         diagnostics: [{ code: "authority-violation", operationIndex: null }],
       });
       expect(unsatisfied.diagnostics[0]!.message).toContain(
-        'the parent source map has no entry for "source-a"',
+        "parent source-map identity does not match",
       );
+    } finally {
+      await workspace.destroy();
+    }
+  });
+
+  it("refuses a parent source-map whose canonical identity changed", async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: `authority-source-map-hash-${crypto.randomUUID()}`,
+    });
+    try {
+      const expectedMap = new Map([["source-a", ["native-1"]]]);
+      const changedMap = new Map([["source-a", ["native-2"]]]);
+
+      const result = await applyCandidateOperations({
+        workspace,
+        page: workspace.getPages()[0]!,
+        resources: EMPTY_CONTEXT,
+        authority: {
+          mode: "candidate-patch",
+          parentSourceMapHash: hashCandidateSourceMapProjection(
+            snapshotCandidateSourceMap(expectedMap),
+          ),
+          mutableBaseNodeIds: [],
+          protectedProjectNodeIds: [],
+          preconditions: [],
+        },
+        operations: [],
+        parentSourceMap: changedMap,
+      });
+
+      expect(result).toMatchObject({
+        ok: false,
+        diagnostics: [{ code: "authority-violation", operationIndex: null }],
+      });
+      expect(result.diagnostics[0]!.message).toContain(
+        "parent source-map identity does not match",
+      );
+    } finally {
+      await workspace.destroy();
+    }
+  });
+
+  it("snapshots the caller-owned source map again in the commit pass", async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: `authority-source-map-race-${crypto.randomUUID()}`,
+    });
+    try {
+      const page = workspace.getPages()[0]!;
+      const parent = createNode("frame");
+      parent.id = "base-parent";
+      page.sceneGraph.addNode(parent, null);
+      const parentSourceMap = new Map<string, string[]>([
+        ["source-a", ["base-parent"]],
+      ]);
+      let targetOperations = 0;
+
+      const result = await applyCandidateOperations(
+        {
+          workspace,
+          page,
+          resources: EMPTY_CONTEXT,
+          authority: {
+            mode: "candidate-patch",
+            parentSourceMapHash: hashCandidateSourceMapProjection(
+              snapshotCandidateSourceMap(parentSourceMap),
+            ),
+            mutableBaseNodeIds: ["base-parent"],
+            protectedProjectNodeIds: [],
+            preconditions: [
+              {
+                kind: "source-map",
+                sourceNodeId: "source-a",
+                expectedNativeNodeIds: ["base-parent"],
+              },
+            ],
+          },
+          operations: [
+            {
+              kind: "insertNode",
+              node: candidateNode("child", "rect", "base-parent"),
+            },
+          ],
+          parentSourceMap,
+        },
+        {
+          beforeTargetCommit: () => {
+            // The named precondition still holds. Only the identity check over
+            // the WHOLE consumed map can catch this unrelated-entry mutation.
+            parentSourceMap.set("source-b", ["changed-native"]);
+          },
+          afterTargetOperationApplied: () => {
+            targetOperations += 1;
+          },
+        },
+      );
+
+      expect(result).toMatchObject({
+        ok: false,
+        diagnostics: [{ code: "authority-violation", operationIndex: null }],
+      });
+      expect(targetOperations).toBe(0);
+      expect(page.sceneGraph.getNode("child")).toBeUndefined();
     } finally {
       await workspace.destroy();
     }
@@ -416,7 +533,7 @@ describe("applyCandidateOperations authority", () => {
         resources: EMPTY_CONTEXT,
         authority: {
           mode: "candidate-patch",
-          parentSourceMapHash: "sha256:p",
+          parentSourceMapHash: EMPTY_SOURCE_MAP_HASH,
           mutableBaseNodeIds: ["base-node"],
           protectedProjectNodeIds: [],
           preconditions: [],
@@ -470,7 +587,7 @@ describe("applyCandidateOperations authority", () => {
         resources,
         authority: {
           mode: "candidate-patch",
-          parentSourceMapHash: "sha256:p",
+          parentSourceMapHash: EMPTY_SOURCE_MAP_HASH,
           mutableBaseNodeIds: [],
           protectedProjectNodeIds: [],
           preconditions: [],
@@ -549,7 +666,7 @@ describe("applyCandidateOperations authority", () => {
         resources: EMPTY_CONTEXT,
         authority: {
           mode: "candidate-patch",
-          parentSourceMapHash: "sha256:p",
+          parentSourceMapHash: EMPTY_SOURCE_MAP_HASH,
           mutableBaseNodeIds: ["base-parent"],
           protectedProjectNodeIds: [],
           preconditions: [
@@ -579,4 +696,43 @@ describe("applyCandidateOperations authority", () => {
       await workspace.destroy();
     }
   });
+
+  it.each([
+    "createVariableSet",
+    "setVariable",
+    "createVariableCollection",
+    "addVariableMode",
+    "setActiveVariableMode",
+  ] as const)(
+    "rejects patch variable authoring kind %s before its body is parsed",
+    async (kind) => {
+      const workspace = await WorkspaceTesting.open({
+        workspaceId: `authority-patch-variable-${kind}-${crypto.randomUUID()}`,
+      });
+      try {
+        const result = await applyCandidateOperations({
+          workspace,
+          page: workspace.getPages()[0]!,
+          resources: EMPTY_CONTEXT,
+          authority: {
+            mode: "candidate-patch",
+            parentSourceMapHash: EMPTY_SOURCE_MAP_HASH,
+            mutableBaseNodeIds: [],
+            protectedProjectNodeIds: [],
+            preconditions: [],
+          },
+          // Every body is deliberately incomplete. `authority-violation`
+          // proves the cheap envelope pass rejected it before body parsing.
+          operations: [{ kind }],
+        });
+
+        expect(result).toMatchObject({
+          ok: false,
+          diagnostics: [{ code: "authority-violation", operationIndex: 0 }],
+        });
+      } finally {
+        await workspace.destroy();
+      }
+    },
+  );
 });

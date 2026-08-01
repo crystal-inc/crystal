@@ -9,6 +9,13 @@ import { describe, expect, it } from "vitest";
 import { WorkspaceTesting } from "../../../src/testing";
 import { assertPatchPreconditions } from "../../../src/operations/candidate/patchPreconditions";
 import { CandidateAuthorityError } from "../../../src/operations/candidate/candidateAuthority";
+import { snapshotCandidateSourceMap } from "../../../src/operations/candidate/candidateSourceMap";
+
+function sourceMap(
+  entries: readonly (readonly [string, readonly string[]])[] = [],
+) {
+  return snapshotCandidateSourceMap(new Map(entries));
+}
 
 async function graphWithParentAndChild() {
   const workspace = await WorkspaceTesting.open({
@@ -47,7 +54,7 @@ describe("assertPatchPreconditions", () => {
               expectedHash: nodeHash(graph, childId),
             },
           ],
-          new Map(),
+          sourceMap(),
         ),
       ).not.toThrow();
     } finally {
@@ -65,12 +72,14 @@ describe("assertPatchPreconditions", () => {
         assertPatchPreconditions(
           graph,
           [{ kind: "node-hash", nodeId: childId, expectedHash: stale }],
-          new Map(),
+          sourceMap(),
         );
 
       expect(run).toThrow(CandidateAuthorityError);
       expect(run).toThrow(
-        new RegExp(`node "${childId}" has changed since the patch was authored`),
+        new RegExp(
+          `node "${childId}" has changed since the patch was authored`,
+        ),
       );
     } finally {
       await workspace.destroy();
@@ -83,8 +92,14 @@ describe("assertPatchPreconditions", () => {
       const run = () =>
         assertPatchPreconditions(
           graph,
-          [{ kind: "node-hash", nodeId: "ghost", expectedHash: "sha256:whatever" }],
-          new Map(),
+          [
+            {
+              kind: "node-hash",
+              nodeId: "ghost",
+              expectedHash: "sha256:whatever",
+            },
+          ],
+          sourceMap(),
         );
 
       expect(run).toThrow(CandidateAuthorityError);
@@ -103,7 +118,7 @@ describe("assertPatchPreconditions", () => {
         assertPatchPreconditions(
           graph,
           [{ kind: "parent", nodeId: childId, expectedParentId: parentId }],
-          new Map(),
+          sourceMap(),
         ),
       ).not.toThrow();
     } finally {
@@ -118,7 +133,7 @@ describe("assertPatchPreconditions", () => {
         assertPatchPreconditions(
           graph,
           [{ kind: "parent", nodeId: childId, expectedParentId: "elsewhere" }],
-          new Map(),
+          sourceMap(),
         );
 
       expect(run).toThrow(CandidateAuthorityError);
@@ -130,11 +145,9 @@ describe("assertPatchPreconditions", () => {
         assertPatchPreconditions(
           graph,
           [{ kind: "parent", nodeId: "ghost", expectedParentId: "elsewhere" }],
-          new Map(),
+          sourceMap(),
         ),
-      ).toThrow(
-        /Precondition node "ghost" does not exist in the frozen scene/,
-      );
+      ).toThrow(/Precondition node "ghost" does not exist in the frozen scene/);
     } finally {
       await workspace.destroy();
     }
@@ -153,7 +166,7 @@ describe("assertPatchPreconditions", () => {
               expectedNativeNodeIds: [childId],
             },
           ],
-          new Map([["src-1", [childId]]]),
+          sourceMap([["src-1", [childId]]]),
         ),
       ).not.toThrow();
     } finally {
@@ -164,8 +177,8 @@ describe("assertPatchPreconditions", () => {
   it("fails on a source-map mismatch regardless of ordering", async () => {
     const { workspace, graph, parentId, childId } =
       await graphWithParentAndChild();
-    const check = (actual: readonly string[], expected: readonly string[]) =>
-      () =>
+    const check =
+      (actual: readonly string[], expected: readonly string[]) => () =>
         assertPatchPreconditions(
           graph,
           [
@@ -175,7 +188,7 @@ describe("assertPatchPreconditions", () => {
               expectedNativeNodeIds: expected,
             },
           ],
-          new Map([["src-1", actual]]),
+          sourceMap([["src-1", actual]]),
         );
 
     try {
@@ -258,7 +271,7 @@ describe("assertPatchPreconditions", () => {
         assertPatchPreconditions(
           graph,
           [{ kind: "node-hash", nodeId: childId, expectedHash: before }],
-          new Map(),
+          sourceMap(),
         ),
       ).not.toThrow();
     } finally {
@@ -291,7 +304,7 @@ describe("assertPatchPreconditions", () => {
               expectedHash: "sha256:whatever",
             },
           ],
-          new Map(),
+          sourceMap(),
         );
 
       expect(run).toThrow(CandidateAuthorityError);
@@ -315,7 +328,7 @@ describe("assertPatchPreconditions", () => {
               expectedNativeNodeIds: [childId],
             },
           ],
-          new Map(),
+          sourceMap(),
         );
 
       expect(run).toThrow(CandidateAuthorityError);

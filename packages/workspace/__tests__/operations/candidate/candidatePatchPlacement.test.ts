@@ -3,7 +3,15 @@ import { describe, expect, it } from "vitest";
 import { WorkspaceTesting } from "../../../src/testing";
 import type { WorkspacePage } from "../../../src/doc/WorkspacePage";
 import { applyCandidateOperations } from "../../../src/operations/candidate/applyCandidateOperations";
+import {
+  hashCandidateSourceMapProjection,
+  snapshotCandidateSourceMap,
+} from "../../../src/operations/candidate/candidateSourceMap";
 import { candidateNode, EMPTY_CONTEXT } from "./_fixtures";
+
+const EMPTY_SOURCE_MAP_HASH = hashCandidateSourceMapProjection(
+  snapshotCandidateSourceMap(new Map()),
+);
 
 /**
  * Seed a node the batch did NOT declare and the frozen snapshot does NOT list.
@@ -25,7 +33,7 @@ function seedBaseNode(
 function patchAuthority(mutableBaseNodeIds: readonly string[]) {
   return {
     mode: "candidate-patch",
-    parentSourceMapHash: "sha256:p",
+    parentSourceMapHash: EMPTY_SOURCE_MAP_HASH,
     mutableBaseNodeIds: [...mutableBaseNodeIds],
     protectedProjectNodeIds: [],
     preconditions: [],
@@ -182,9 +190,11 @@ describe("candidate-patch placement", () => {
 
       expect(result.ok).toBe(true);
       expect(page.sceneGraph.getNode("leaf")?.parentId).toBe("mid");
-      expect(
-        page.sceneGraph.getAncestors("leaf").map(({ id }) => id),
-      ).toEqual(["mid", "base-frame", "outer"]);
+      expect(page.sceneGraph.getAncestors("leaf").map(({ id }) => id)).toEqual([
+        "mid",
+        "base-frame",
+        "outer",
+      ]);
     } finally {
       await workspace.destroy();
     }
