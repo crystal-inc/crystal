@@ -230,7 +230,10 @@ function decodeBootstrap(raw: unknown): {
   const bootstrap = raw as Partial<CatalogBootstrap>;
   const userId = requireGeneratedId(bootstrap.userId ?? '', 'User') as UserId;
   const team = decodeTeam(bootstrap.team);
-  if (team.createdBy !== userId || team.name !== 'Default') {
+  // Ownership, not presentation: a Team's NAME is display data a user may
+  // change, so pinning it here would make renaming the default Team break
+  // every later open.
+  if (team.createdBy !== userId) {
     throw new Error('Invalid local workspace catalog bootstrap ownership');
   }
   return { userId, team };
@@ -244,9 +247,8 @@ function applyBootstrap(
   ydoc.transact(() => {
     roots.identity.set(IDENTITY_USER_ID, bootstrap.userId);
     roots.identity.set(IDENTITY_CURRENT_TEAM_ID, bootstrap.team.id);
-    for (const teamId of roots.teams.keys()) {
-      if (teamId !== bootstrap.team.id) roots.teams.delete(teamId);
-    }
+    // Seed once. Opening a catalog must not remove Teams it did not create:
+    // this runs on EVERY open, against a document other realms replicate.
     if (!roots.teams.has(bootstrap.team.id)) {
       roots.teams.set(
         bootstrap.team.id,
