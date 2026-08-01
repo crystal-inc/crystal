@@ -5,6 +5,7 @@ import { useWorkspaceCatalog } from '@/features/workspace-catalog';
 import { DefaultWorkspacePreviewGenerator } from '../generation/DefaultWorkspacePreviewGenerator';
 import type { WorkspacePreviewRenderer } from '../generation/types';
 import { useWorkspacePreviewInvalidation } from '../queries/useWorkspacePreviewInvalidation';
+import { useWorkspacePreviewUrlLifecycle } from '../queries/useWorkspacePreviewUrlLifecycle';
 import { WorkspacePreviewUrlRegistry } from '../storage/WorkspacePreviewUrlRegistry';
 import {
   WorkspacePreviewContext,
@@ -50,6 +51,7 @@ export function WorkspacePreviewProvider({
   children,
 }: WorkspacePreviewProviderProps) {
   const invalidatePreviewQueries = useWorkspacePreviewInvalidation();
+  const connectUrlLifecycle = useWorkspacePreviewUrlLifecycle();
   const { catalog } = useWorkspaceCatalog();
   const [runtime, setRuntime] = useState<WorkspacePreviewRuntime | null>(null);
 
@@ -62,8 +64,11 @@ export function WorkspacePreviewProvider({
     const unsubscribe = ownedRuntime.value.repository.subscribe(() => {
       void invalidatePreviewQueries();
     });
+    // Object URLs live exactly as long as the query entry that can render them.
+    const releaseUrls = connectUrlLifecycle(ownedRuntime.value.urlRegistry);
     setRuntime(ownedRuntime);
     return () => {
+      releaseUrls();
       unsubscribe();
       ownedRuntime.value.urlRegistry.destroy();
       void ownedRuntime.renderer?.destroy().catch(() => undefined);

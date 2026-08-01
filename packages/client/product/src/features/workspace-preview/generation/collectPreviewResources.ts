@@ -1,29 +1,33 @@
-import { fontTupleKey, scanDocFonts, type UsedFont } from '@repo/engine/nodes';
+import { fontTupleKey, scanDocFonts } from '@repo/engine/nodes';
 import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
-import { getAllRegistered, type RegisteredFont } from '@repo/renderer';
-import { getSharedFontLoader } from '@/features/editor/core/fonts/bootstrapWebFonts';
+import {
+  editorPreviewFontSource,
+  type PreviewFontSource,
+} from './previewFontSource';
 import type { PreviewFontResource, PreviewImageResource, PreviewResources } from './types';
 
 type PreviewResourceDocument = Pick<WorkspaceDoc, 'getFonts' | 'getImage'>;
-type PreviewFontLoader = Pick<ReturnType<typeof getSharedFontLoader>, 'ensureFontLoaded'>;
 
 /**
- * Read only the cloned document's first-page resources. Images are required:
- * a preview that silently substitutes a missing bitmap is misleading. Fonts
- * are optional because render-core can use its bundled fallback face.
+ * Read the cloned document's first-page resources.
+ *
+ * Images are REQUIRED: a preview that silently substitutes a missing bitmap
+ * misrepresents the document. Fonts are optional — render-core falls back to a
+ * bundled face, which is a degraded but honest rendering.
+ *
+ * The clone's own fonts win over anything resident: a document carries the
+ * exact bytes its text was laid out with, and a same-tuple face registered by
+ * the open editor is not guaranteed to be the same binary.
  */
 export async function collectPreviewResources(
   document: PreviewResourceDocument,
   page: Pick<WorkspacePage, 'sceneGraph'>,
-  usedFonts: readonly UsedFont[] = scanDocFonts(page.sceneGraph),
-  cachedFonts: readonly Pick<RegisteredFont, 'family' | 'weight' | 'italic' | 'buffer'>[] =
-    getAllRegistered(),
-  getFontLoader: () => PreviewFontLoader = getSharedFontLoader,
-  registeredFonts: () => readonly Pick<RegisteredFont, 'family' | 'weight' | 'italic' | 'buffer'>[] = getAllRegistered,
+  fonts: PreviewFontSource = editorPreviewFontSource,
 ): Promise<PreviewResources> {
-  const images = collectImages(document, page);
-  const fonts = await collectFonts(document, usedFonts, cachedFonts, getFontLoader, registeredFonts);
-  return { images, fonts };
+  return {
+    images: collectImages(document, page),
+    fonts: await collectFonts(document, page, fonts),
+  };
 }
 
 function collectImages(
@@ -55,56 +59,46 @@ function collectPaintImages(
 
 async function collectFonts(
   document: PreviewResourceDocument,
-  usedFonts: readonly UsedFont[],
-  cachedFonts: readonly Pick<RegisteredFont, 'family' | 'weight' | 'italic' | 'buffer'>[],
-  getFontLoader: () => PreviewFontLoader,
-  registeredFonts: () => readonly Pick<RegisteredFont, 'family' | 'weight' | 'italic' | 'buffer'>[],
+  page: Pick<WorkspacePage, 'sceneGraph'>,
+  fonts: PreviewFontSource,
 ): Promise<readonly PreviewFontResource[]> {
-  const cloneFonts = new Map<string, ReturnType<PreviewResourceDocument['getFonts']>[number]>();
-  for (const font of document.getFonts()) {
-    const key = fontTupleKey(font.family, font.weight, font.italic);
-    const existing = cloneFonts.get(key);
-    if (existing && !equalBytes(existing.bytes, font.bytes)) {
-      throw new Error(`Workspace preview found conflicting font resources for "${font.family}" ${font.weight}${font.italic ? ' italic' : ''}.`);
-    }
-    cloneFonts.set(key, font);
-  }
-  const cachedFor = (fonts: readonly Pick<RegisteredFont, 'family' | 'weight' | 'italic' | 'buffer'>[], key: string) =>
-    fonts.find((font) => fontTupleKey(font.family, font.weight, font.italic) === key);
+  const embedded = embeddedFontsByTuple(document);
+  const used = scanDocFonts(page.sceneGraph);
+  const missing = used.filter(
+    (font) => !embedded.has(fontTupleKey(font.family, font.weight, font.italic)),
+  );
+  if (missing.length > 0) await fonts.ensureResident(page);
 
   const resolved: PreviewFontResource[] = [];
-  for (const font of usedFonts) {
+  for (const font of used) {
     const key = fontTupleKey(font.family, font.weight, font.italic);
-    const cloneFont = cloneFonts.get(key);
-    if (cloneFont) {
-      resolved.push({
-        family: font.family,
-        weight: font.weight,
-        italic: font.italic,
-        bytes: cloneFont.bytes,
-      });
-      continue;
-    }
-    let cached = cachedFor(cachedFonts, key);
-    if (!cached) {
-      try {
-        await getFontLoader().ensureFontLoaded(font.family, font.weight, font.italic);
-      } catch {
-        // Preview text intentionally falls back to bundled faces when an optional
-        // remote face is unavailable (including offline capture).
-      }
-      cached = cachedFor(registeredFonts(), key);
-    }
-    if (cached) {
-      resolved.push({
-        family: font.family,
-        weight: font.weight,
-        italic: font.italic,
-        bytes: new Uint8Array(cached.buffer.slice(0)),
-      });
+    const bytes =
+      embedded.get(key)?.bytes ?? fonts.find(font.family, font.weight, font.italic);
+    if (bytes) {
+      resolved.push({ family: font.family, weight: font.weight, italic: font.italic, bytes });
     }
   }
   return resolved;
+}
+
+function embeddedFontsByTuple(
+  document: PreviewResourceDocument,
+): Map<string, ReturnType<PreviewResourceDocument['getFonts']>[number]> {
+  const byTuple = new Map<
+    string,
+    ReturnType<PreviewResourceDocument['getFonts']>[number]
+  >();
+  for (const font of document.getFonts()) {
+    const key = fontTupleKey(font.family, font.weight, font.italic);
+    const existing = byTuple.get(key);
+    if (existing && !equalBytes(existing.bytes, font.bytes)) {
+      throw new Error(
+        `Workspace preview found conflicting font resources for "${font.family}" ${font.weight}${font.italic ? ' italic' : ''}.`,
+      );
+    }
+    byTuple.set(key, font);
+  }
+  return byTuple;
 }
 
 function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
