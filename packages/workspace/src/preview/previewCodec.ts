@@ -1,3 +1,12 @@
+import {
+  requireExactKeys as requireExactKeysWith,
+  requireNonEmptyString as requireNonEmptyStringWith,
+  requireNullableNonEmptyString as requireNullableNonEmptyStringWith,
+  requireNullableTimestamp as requireNullableTimestampWith,
+  requirePositiveInteger,
+  requireRecord as requireRecordWith,
+  requireTimestamp as requireTimestampWith,
+} from '../codec/primitives';
 import type { ThumbnailReference, WorkspaceId } from '../catalog/types';
 import type {
   WorkspacePreviewLease,
@@ -18,12 +27,6 @@ export class WorkspacePreviewCodecError extends TypeError {
     super(`Invalid workspace preview manifest: ${message}`);
     this.name = 'WorkspacePreviewCodecError';
   }
-}
-
-export function encodeWorkspacePreviewManifest(
-  manifest: WorkspacePreviewManifest,
-): WorkspacePreviewManifest {
-  return decodeWorkspacePreviewManifest(manifest);
 }
 
 export function decodeWorkspacePreviewManifest(
@@ -68,6 +71,19 @@ export function decodeWorkspacePreviewManifest(
   };
 }
 
+/**
+ * Parse a lease on its own — a caller holding one needs it validated without
+ * inventing a manifest to wrap it in.
+ */
+export function parseWorkspacePreviewLease(
+  value: unknown,
+  workspaceId: WorkspaceId,
+): WorkspacePreviewLease {
+  const lease = requireNullableLease(value, workspaceId);
+  if (lease === null) throw new WorkspacePreviewCodecError('lease must be present');
+  return lease;
+}
+
 function requireNullableLease(
   value: unknown,
   workspaceId: WorkspaceId,
@@ -101,49 +117,19 @@ function requireStatus(value: unknown): WorkspacePreviewStatus {
   return value as WorkspacePreviewStatus;
 }
 
-function requireRecord(
-  value: unknown,
-  name = 'manifest',
-): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new WorkspacePreviewCodecError(`${name} must be an object`);
-  }
-  return value as Record<string, unknown>;
-}
+const fail = (message: string) => new WorkspacePreviewCodecError(message);
 
-function requireExactKeys(record: Record<string, unknown>, keys: readonly string[]): void {
-  const actual = Object.keys(record).sort();
-  const expected = [...keys].sort();
-  if (actual.length !== expected.length || actual.some((key, index) => key !== expected[index])) {
-    throw new WorkspacePreviewCodecError('manifest has unexpected fields');
-  }
-}
-
-function requireNonEmptyString(value: unknown, name: string): string {
-  if (typeof value !== 'string' || value.length === 0) {
-    throw new WorkspacePreviewCodecError(`${name} must be a non-empty string`);
-  }
-  return value;
-}
-
-function requireNullableNonEmptyString(value: unknown, name: string): string | null {
-  return value === null ? null : requireNonEmptyString(value, name);
-}
-
-function requireDimension(value: unknown, name: string): number {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
-    throw new WorkspacePreviewCodecError(`${name} must be a positive integer`);
-  }
-  return value;
-}
-
-function requireTimestamp(value: unknown, name: string): number {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-    throw new WorkspacePreviewCodecError(`${name} must be a finite non-negative timestamp`);
-  }
-  return value;
-}
-
-function requireNullableTimestamp(value: unknown, name: string): number | null {
-  return value === null ? null : requireTimestamp(value, name);
-}
+const requireRecord = (value: unknown, name = 'manifest') =>
+  requireRecordWith(value, fail, name);
+const requireExactKeys = (record: Record<string, unknown>, keys: readonly string[]) =>
+  requireExactKeysWith(record, keys, fail);
+const requireNonEmptyString = (value: unknown, name: string) =>
+  requireNonEmptyStringWith(value, name, fail);
+const requireNullableNonEmptyString = (value: unknown, name: string) =>
+  requireNullableNonEmptyStringWith(value, name, fail);
+const requireDimension = (value: unknown, name: string) =>
+  requirePositiveInteger(value, name, fail);
+const requireTimestamp = (value: unknown, name: string) =>
+  requireTimestampWith(value, name, fail);
+const requireNullableTimestamp = (value: unknown, name: string) =>
+  requireNullableTimestampWith(value, name, fail);

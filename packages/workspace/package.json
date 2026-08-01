@@ -22,6 +22,7 @@
     "eslint": "catalog:eslint-9",
     "@repo/typescript-config": "workspace:*",
     "fake-indexeddb": "^6.0.0",
+    "@fast-check/vitest": "catalog:testing",
     "fast-check": "catalog:testing",
     "typescript": "catalog:typescript-5",
     "vitest": "catalog:testing"

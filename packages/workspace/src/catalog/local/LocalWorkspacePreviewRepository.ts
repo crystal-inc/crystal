@@ -2,7 +2,7 @@ import * as Y from 'yjs';
 import type { CustomValueStore } from '../../persistence/CustomValueStore';
 import {
   decodeWorkspacePreviewManifest,
-  encodeWorkspacePreviewManifest,
+  parseWorkspacePreviewLease,
 } from '../../preview/previewCodec';
 import type {
   WorkspacePreviewAsset,
@@ -110,7 +110,7 @@ export class LocalWorkspacePreviewRepository
           result: { manifest: existing, changed: existing !== current },
         };
       }
-      const next = encodeWorkspacePreviewManifest({
+      const next = decodeWorkspacePreviewManifest({
         workspaceId: input.workspaceId,
         preset: input.preset,
         rendererVersion: input.rendererVersion,
@@ -176,7 +176,7 @@ export class LocalWorkspacePreviewRepository
         firstPageId: input.firstPageId,
         expiresAt,
       };
-      const next = encodeWorkspacePreviewManifest({
+      const next = decodeWorkspacePreviewManifest({
         ...existing,
         status: 'generating',
         lease,
@@ -213,7 +213,7 @@ export class LocalWorkspacePreviewRepository
         if (!canSettleLease(current, input.lease, input.at)) {
           return { manifest: current ?? undefined, result: null };
         }
-        const manifest = encodeWorkspacePreviewManifest({
+        const manifest = decodeWorkspacePreviewManifest({
           ...current,
           renderedRevision: input.lease.sourceRevision,
           firstPageId: input.lease.firstPageId,
@@ -257,7 +257,7 @@ export class LocalWorkspacePreviewRepository
         if (!canSettleLease(current, input.lease, input.at)) {
           return { manifest: current ?? undefined, result: null };
         }
-        const manifest = encodeWorkspacePreviewManifest({
+        const manifest = decodeWorkspacePreviewManifest({
           ...current,
           status: 'failed',
           lastFailureAt: input.at,
@@ -291,7 +291,7 @@ export class LocalWorkspacePreviewRepository
         const next = update(current);
         return {
           value: next.manifest
-            ? encodeWorkspacePreviewManifest(next.manifest)
+            ? decodeWorkspacePreviewManifest(next.manifest)
             : undefined,
           result: next.result,
         };
@@ -336,7 +336,7 @@ function normalizeExpiredLease(
   ) {
     return manifest;
   }
-  return encodeWorkspacePreviewManifest({
+  return decodeWorkspacePreviewManifest({
     ...manifest,
     status: 'stale',
     lease: null,
@@ -401,21 +401,7 @@ function generatedLeaseId(namespace: string, generateId: () => string): string {
 }
 
 function assertLease(lease: WorkspacePreviewLease): void {
-  encodeWorkspacePreviewManifest({
-    workspaceId: lease.workspaceId,
-    preset: 'workspace-card-v1',
-    rendererVersion: 'validation',
-    width: 1,
-    height: 1,
-    targetRevision: lease.sourceRevision,
-    renderedRevision: null,
-    firstPageId: lease.firstPageId,
-    reference: null,
-    status: 'generating',
-    generatedAt: null,
-    lastFailureAt: null,
-    lease,
-  });
+  parseWorkspacePreviewLease(lease, lease.workspaceId);
 }
 
 function assertNonEmptyString(value: unknown, name: string): asserts value is string {
