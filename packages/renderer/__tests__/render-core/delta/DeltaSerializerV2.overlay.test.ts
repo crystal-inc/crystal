@@ -1,7 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
+
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
 import { DecodedPoolV2, applyDeltaV2ToPool } from './_deltaDecodeV2';
 
@@ -51,8 +55,7 @@ function dumpStreamByStringId(
         x: shape.x,
         y: shape.y,
         w: shape.w,
-        h: shape.h,
-        rotation: shape.rotation,
+        h: shape.h, rotation: shape.rotation,
         opacity: shape.opacity,
         visible: shape.visible,
         clipContent: shape.clipContent,
@@ -134,7 +137,7 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
         const graph = createStandaloneSceneGraph();
         graph.addNode(
           createNode('rect', {
-            transform: { x: 0, y: 0, width: 10, height: 10 },
+            transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
           }),
           null,
         );
@@ -143,7 +146,7 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
       (overlay) => {
         overlay.forOwner('test').addGhost(
           createNode('rect', {
-            transform: { x: 50, y: 50, width: 20, height: 20 },
+            transform: { x: 50, y: 50, width: 20, height: 20, rotation: 0 },
           }),
           null,
           'zzz',
@@ -159,13 +162,13 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
       () => {
         const graph = createStandaloneSceneGraph();
         const frame = createNode('frame', {
-          transform: { x: 0, y: 0, width: 200, height: 200 },
+          transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
         });
         frameId = frame.id;
         graph.addNode(frame, null);
         const overlay = new LocalScene(graph);
         const ghost = createNode('rect', {
-          transform: { x: 5, y: 5, width: 10, height: 10 },
+          transform: { x: 5, y: 5, width: 10, height: 10, rotation: 0 },
         });
         ghostId = ghost.id;
         overlay.forOwner('test').addGhost(ghost, null, 'mmm');
@@ -182,10 +185,10 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
     assertEquivalent(
       () => {
         const graph = createStandaloneSceneGraph();
-        graph.addNode(createNode('rect'), null);
+        graph.addNode(createTestNode('rect'), null);
         const overlay = new LocalScene(graph);
         const ghost = createNode('rect', {
-          transform: { x: 9, y: 9, width: 5, height: 5 },
+          transform: { x: 9, y: 9, width: 5, height: 5, rotation: 0 },
         });
         ghostId = ghost.id;
         overlay.forOwner('test').addGhost(ghost, null, 'zzz');
@@ -203,7 +206,7 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
       () => {
         const graph = createStandaloneSceneGraph();
         const r = createNode('rect', {
-          transform: { x: 0, y: 0, width: 10, height: 10 },
+          transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
         });
         realId = r.id;
         graph.addNode(r, null);
@@ -220,7 +223,7 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
     const { graph, overlay } = (() => {
       const graph = createStandaloneSceneGraph();
       const r = createNode('rect', {
-        transform: { x: 0, y: 0, width: 10, height: 10 },
+        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
       });
       realId = r.id;
       graph.addNode(r, null);
@@ -241,7 +244,7 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
     const { graph, overlay } = (() => {
       const graph = createStandaloneSceneGraph();
       const r = createNode('rect', {
-        transform: { x: 0, y: 0, width: 10, height: 10 },
+        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
       });
       realId = r.id;
       graph.addNode(r, null);
@@ -263,14 +266,14 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
     assertEquivalent(
       () => {
         const graph = createStandaloneSceneGraph();
-        const committedParent = createNode('frame');
+        const committedParent = createTestNode('frame');
         graph.addNode(committedParent, null);
-        const child = createNode('rect');
+        const child = createTestNode('rect');
         childId = child.id;
         graph.addNode(child, committedParent.id);
         const overlay = new LocalScene(graph);
         const ghostParent = createNode('frame', {
-          transform: { x: 300, y: 0, width: 100, height: 100 },
+          transform: { x: 300, y: 0, width: 100, height: 100, rotation: 0 },
         });
         ghostParentId = ghostParent.id;
         overlay.forOwner('test').addGhost(ghostParent, null, 'zzz');
@@ -287,14 +290,14 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
     let targetFrameId = '';
     const { graph, overlay } = (() => {
       const graph = createStandaloneSceneGraph();
-      const sourceFrame = createNode('frame');
+      const sourceFrame = createTestNode('frame');
       graph.addNode(sourceFrame, null);
       const targetFrame = createNode('frame', {
-        transform: { x: 300, y: 0, width: 100, height: 100 },
+        transform: { x: 300, y: 0, width: 100, height: 100, rotation: 0 },
       });
       targetFrameId = targetFrame.id;
       graph.addNode(targetFrame, null);
-      const child = createNode('rect');
+      const child = createTestNode('rect');
       childId = child.id;
       graph.addNode(child, sourceFrame.id);
       return { graph, overlay: new LocalScene(graph) };
@@ -313,13 +316,13 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
     let hiddenId = '';
     const { graph, overlay } = (() => {
       const graph = createStandaloneSceneGraph();
-      const frame = createNode('frame');
+      const frame = createTestNode('frame');
       graph.addNode(frame, null);
       const a = createNode('rect', {
-        transform: { x: 0, y: 0, width: 10, height: 10 },
+        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
       });
       const b = createNode('rect', {
-        transform: { x: 20, y: 0, width: 10, height: 10 },
+        transform: { x: 20, y: 0, width: 10, height: 10, rotation: 0 },
       });
       hiddenId = b.id;
       graph.addNode(a, frame.id);
@@ -343,11 +346,11 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
     assertEquivalent(
       () => {
         const graph = createStandaloneSceneGraph();
-        const frame = createNode('frame');
+        const frame = createTestNode('frame');
         graph.addNode(frame, null);
-        const a = createNode('rect');
-        const b = createNode('rect');
-        const c = createNode('rect');
+        const a = createTestNode('rect');
+        const b = createTestNode('rect');
+        const c = createTestNode('rect');
         aId = a.id;
         bId = b.id;
         cId = c.id;
@@ -367,7 +370,7 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
 
   it('overlay activate: first active frame emits the overlay contribution as a delta', () => {
     const graph = createStandaloneSceneGraph();
-    graph.addNode(createNode('rect'), null);
+    graph.addNode(createTestNode('rect'), null);
     const overlay = new LocalScene(graph);
     const s = new DeltaSerializerV2(graph, overlay);
     const buffers: ArrayBuffer[] = [s.serializeBulk()];
@@ -375,7 +378,7 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
     // Overlay activates after the committed bulk.
     overlay
       .forOwner('test')
-      .addGhost(createNode('rect', { transform: { x: 9, y: 9, width: 5, height: 5 } }), null, 'zzz');
+      .addGhost(createNode('rect', { transform: { x: 9, y: 9, width: 5, height: 5, rotation: 0 } }), null, 'zzz');
     buffers.push(s.serializeIncremental());
 
     assertStreamEqualsBulk(buffers, s, graph, overlay);
@@ -384,7 +387,7 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
   it('overlay clear: returns the mirror to the committed scene', () => {
     const graph = createStandaloneSceneGraph();
     const real = createNode('rect', {
-      transform: { x: 0, y: 0, width: 10, height: 10 },
+      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
     });
     graph.addNode(real, null);
     const overlay = new LocalScene(graph);
@@ -392,7 +395,7 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
     const buffers: ArrayBuffer[] = [s.serializeBulk()];
 
     const ghost = createNode('rect', {
-      transform: { x: 9, y: 9, width: 5, height: 5 },
+      transform: { x: 9, y: 9, width: 5, height: 5, rotation: 0 },
     });
     overlay.forOwner('test').addGhost(ghost, null, 'zzz');
     overlay.forOwner('test').overrideNode(real.id, { transform: { x: 88 } });
@@ -410,7 +413,7 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
     const { graph, overlay } = (() => {
       const graph = createStandaloneSceneGraph();
       const r = createNode('rect', {
-        transform: { x: 0, y: 0, width: 10, height: 10 },
+        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
       });
       realId = r.id;
       graph.addNode(r, null);
@@ -422,7 +425,7 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
     // Overlay active (a ghost), and ALSO a committed edit on a real node.
     overlay
       .forOwner('test')
-      .addGhost(createNode('rect', { transform: { x: 1, y: 1, width: 2, height: 2 } }), null, 'zzz');
+      .addGhost(createNode('rect', { transform: { x: 1, y: 1, width: 2, height: 2, rotation: 0 } }), null, 'zzz');
     graph.updateComponent(realId, 'transform', { x: 77 });
     buffers.push(s.serializeIncremental());
 
@@ -432,13 +435,13 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
   it('multi-frame drag-style override sequence stays equivalent each frame', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', {
-      transform: { x: 0, y: 0, width: 500, height: 500 },
+      transform: { x: 0, y: 0, width: 500, height: 500, rotation: 0 },
     });
     graph.addNode(frame, null);
     const ids: string[] = [];
     for (let i = 0; i < 5; i++) {
       const r = createNode('rect', {
-        transform: { x: i * 20, y: 0, width: 10, height: 10 },
+        transform: { x: i * 20, y: 0, width: 10, height: 10, rotation: 0 },
       });
       ids.push(r.id);
       graph.addNode(r, frame.id);
@@ -447,7 +450,7 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
     // A drag-preview ghost keeps the overlay active throughout.
     overlay
       .forOwner('test')
-      .addGhost(createNode('rect', { transform: { x: 0, y: 0, width: 5, height: 5 } }), null, 'zzz');
+      .addGhost(createNode('rect', { transform: { x: 0, y: 0, width: 5, height: 5, rotation: 0 } }), null, 'zzz');
 
     const s = new DeltaSerializerV2(graph, overlay);
     const buffers: ArrayBuffer[] = [s.serializeBulk()];
@@ -467,7 +470,7 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
     const graph = createStandaloneSceneGraph();
     // 50 committed roots, none touched by the overlay.
     for (let i = 0; i < 50; i++) {
-      graph.addNode(createNode('rect', { transform: { x: i, y: 0, width: 1, height: 1 } }), null);
+      graph.addNode(createNode('rect', { transform: { x: i, y: 0, width: 1, height: 1, rotation: 0 } }), null);
     }
     const overlay = new LocalScene(graph);
     const s = new DeltaSerializerV2(graph, overlay);
@@ -477,7 +480,7 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
     // (1 UPSERT) + the root REORDER — NOT all 51 nodes.
     overlay
       .forOwner('test')
-      .addGhost(createNode('rect', { transform: { x: 0, y: 0, width: 5, height: 5 } }), null, 'zzz');
+      .addGhost(createNode('rect', { transform: { x: 0, y: 0, width: 5, height: 5, rotation: 0 } }), null, 'zzz');
     const buf = s.serializeIncremental();
     const count = new DataView(buf).getUint32(6, true);
     // 1 ghost UPSERT (+ at most 1 root REORDER). Definitely not 51+ records.

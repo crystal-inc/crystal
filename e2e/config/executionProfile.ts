@@ -2,6 +2,15 @@ import { createHash, randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 
 import type { E2ETarget } from "../harness/core/runtime/target.ts";
+import {
+  assertAutomationProfileTargets,
+  type AutomationProfile,
+  type AutomationProfileId,
+} from "../harness/core/runtime/automationProfile.ts";
+import {
+  supportsAutomationCapability,
+  visualAdapterKey,
+} from "../harness/core/runtime/adapters.ts";
 
 export interface ExecutionViewport {
   readonly width: number;
@@ -57,6 +66,7 @@ export function executionDefaultsFor(
 
 export interface ExecutionProfileInput {
   readonly target: Readonly<E2ETarget>;
+  readonly automationProfile: Readonly<AutomationProfile>;
   readonly deviceName: string;
   readonly osVersion: string;
   readonly viewport: ExecutionViewport;
@@ -74,6 +84,7 @@ export interface TargetExecutionProfileOptions {
 
 export interface ExecutionProfile {
   readonly targetId: E2ETarget["id"];
+  readonly automationProfileId: AutomationProfileId;
   readonly deviceName: string;
   readonly osVersion: string;
   readonly viewport: ExecutionViewport;
@@ -83,8 +94,8 @@ export interface ExecutionProfile {
   readonly execution: "local" | "remote";
   /** Filesystem-safe identity of every deterministic execution invariant. */
   readonly key: string;
-  /** Baseline identity derived from the same verified pixel-affecting profile. */
-  readonly visualBaselineKey: string;
+  /** Pixel-affecting identity, or null when this profile has no visual adapter. */
+  readonly visualBaselineKey: string | null;
 }
 
 export interface ExecutionContext {
@@ -121,8 +132,10 @@ function positive(value: number, field: string): number {
 export function createExecutionProfile(
   input: ExecutionProfileInput,
 ): ExecutionProfile {
+  assertAutomationProfileTargets(input.automationProfile, input.target);
   const deterministic = {
     targetId: input.target.id,
+    automationProfileId: input.automationProfile.id,
     deviceName: nonEmpty(input.deviceName, "deviceName"),
     osVersion: nonEmpty(input.osVersion, "osVersion"),
     viewport: {
@@ -138,23 +151,50 @@ export function createExecutionProfile(
     .update(JSON.stringify(deterministic))
     .digest("hex")
     .slice(0, 16);
-  const key = `${input.target.id}-${digest}`;
+  const key = `${input.target.id}-${input.automationProfile.id}-${digest}`;
+  const visualAdapter = supportsAutomationCapability(
+    input.target,
+    input.automationProfile,
+    "visualComparison",
+  )
+    ? visualAdapterKey(input.target, input.automationProfile)
+    : null;
+  const visualBaselineKey =
+    visualAdapter === null
+      ? null
+      : `${input.target.id}-${visualAdapter}-${createHash("sha256")
+          .update(
+            JSON.stringify({
+              targetId: deterministic.targetId,
+              visualAdapter,
+              deviceName: deterministic.deviceName,
+              osVersion: deterministic.osVersion,
+              viewport: deterministic.viewport,
+              devicePixelRatio: deterministic.devicePixelRatio,
+              locale: deterministic.locale,
+              theme: deterministic.theme,
+            }),
+          )
+          .digest("hex")
+          .slice(0, 16)}`;
 
   return Object.freeze({
     ...deterministic,
     viewport: Object.freeze(deterministic.viewport),
     key,
-    visualBaselineKey: key,
+    visualBaselineKey,
   });
 }
 
 export function createTargetExecutionProfile(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   options: TargetExecutionProfileOptions,
 ): ExecutionProfile {
   const defaults = executionDefaultsFor(target);
   return createExecutionProfile({
     target,
+    automationProfile,
     deviceName: options.deviceName,
     osVersion: options.osVersion,
     viewport: defaults.viewport,

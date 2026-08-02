@@ -4,10 +4,11 @@ import { screen, waitFor, cleanup } from '@testing-library/react';
 import { renderWithDoc } from '../../../../_test-utils';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { AutoLayoutDetails } from '@/features/editor/ui/properties/sections/AutoLayoutSection';
-import { createNode } from '@repo/engine/nodes';
-import type { LayoutConfig } from '@repo/engine/layout';
+import  type { LayoutConfig } from '@repo/engine/layout';
 import { LocalScene } from '@repo/engine/scene';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
+
+import { createTestNode } from '@repo/engine/testing';
 
 const baseLayout: LayoutConfig = {
   mode: 'horizontal',
@@ -30,7 +31,7 @@ async function renderDetails() {
       attachSceneGraph(page.sceneGraph);
       setCurrentLocalScene(new LocalScene(page.sceneGraph));
       page.sceneGraph.addNode({
-        ...createNode('frame', { children: { clipContent: true, layout: baseLayout } }),
+        ...createTestNode('frame', { children: { clipContent: true, layout: baseLayout } }),
         id: 'a',
       });
     },

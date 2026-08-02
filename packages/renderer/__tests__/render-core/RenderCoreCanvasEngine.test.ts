@@ -41,6 +41,7 @@ type CoreCall =
   | { kind: 'setViewport'; x: number; y: number; scale: number }
   | { kind: 'setChrome'; len: number }
   | { kind: 'setBackground'; bg: number; dot: number; pattern: number }
+  | { kind: 'resizeSurface'; width: number; height: number }
   | { kind: 'render'; budget: number }
   | { kind: 'setModifier' }
   | { kind: 'cleanModifiers' };
@@ -85,6 +86,7 @@ function recordingCore(
     setViewport: (x, y, scale) => calls.push({ kind: 'setViewport', x, y, scale }),
     setChrome: (bytes) => calls.push({ kind: 'setChrome', len: bytes.length }),
     setBackground: (bg, dot, pattern) => calls.push({ kind: 'setBackground', bg, dot, pattern }),
+    resizeSurface: (width, height) => calls.push({ kind: 'resizeSurface', width, height }),
     setModifier: () => calls.push({ kind: 'setModifier' }),
     setModifierBox: () => {},
     setModifierCorner: () => {},
@@ -199,6 +201,7 @@ const RENDER_PARTIAL = 1;
 
 /** Capture rAF callbacks so the test drives frames deterministically. */
 let rafQueue: FrameRequestCallback[] = [];
+let resizeObserverCallback: ResizeObserverCallback | null = null;
 
 function flushFrames(n = 1): void {
   for (let i = 0; i < n; i++) {
@@ -211,15 +214,20 @@ function flushFrames(n = 1): void {
 beforeEach(() => {
   clearAssetRegistry();
   rafQueue = [];
+  resizeObserverCallback = null;
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
     rafQueue.push(cb);
     return rafQueue.length;
   });
   vi.stubGlobal('cancelAnimationFrame', () => {});
-  // jsdom lacks ResizeObserver — a no-op stub (the engine only needs construct).
+  // jsdom lacks ResizeObserver — capture its callback so sizing tests can drive
+  // an unchanged notification deterministically.
   vi.stubGlobal(
     'ResizeObserver',
     class {
+      constructor(callback: ResizeObserverCallback) {
+        resizeObserverCallback = callback;
+      }
       observe() {}
       unobserve() {}
       disconnect() {}
@@ -233,8 +241,8 @@ afterEach(() => {
 
 function seedGraph(): SceneGraph {
   const g = createStandaloneSceneGraph();
-  g.addNode(createNode('rect', { transform: { x: 10, y: 20, width: 100, height: 50 } }), null);
-  g.addNode(createNode('frame', { transform: { x: 200, y: 0, width: 300, height: 300 } }), null);
+  g.addNode(createNode('rect', { transform: { x: 10, y: 20, width: 100, height: 50, rotation: 0 } }), null);
+  g.addNode(createNode('frame', { transform: { x: 200, y: 0, width: 300, height: 300, rotation: 0 } }), null);
   return g;
 }
 
@@ -248,6 +256,34 @@ function makeCanvas(): HTMLCanvasElement {
   c.hasPointerCapture = () => false;
   return c;
 }
+
+describe('initial render-surface size', () => {
+  it('synchronizes the surface once when the DOM canvas already has the expected size', () => {
+    vi.stubGlobal('devicePixelRatio', 1);
+    const { core, calls } = recordingCore();
+    const graph = seedGraph();
+    const sp = makeStateProvider(graph);
+    const canvas = makeCanvas();
+    const engine = new RenderCoreCanvasEngine(core, canvas);
+    const container = document.createElement('div');
+    Object.defineProperty(container, 'clientWidth', { value: 800 });
+    Object.defineProperty(container, 'clientHeight', { value: 600 });
+
+    engine.init(container, sp.provider, makePresence());
+
+    expect(calls.filter((call) => call.kind === 'resizeSurface')).toEqual([
+      { kind: 'resizeSurface', width: 800, height: 600 },
+    ]);
+
+    resizeObserverCallback?.([], {} as ResizeObserver);
+
+    expect(calls.filter((call) => call.kind === 'resizeSurface')).toEqual([
+      { kind: 'resizeSurface', width: 800, height: 600 },
+    ]);
+
+    engine.destroy();
+  });
+});
 
 describe('device-pixel-ratio change without a container resize (monitor move)', () => {
   it('resizes the backing store when dpr changes even though the CSS size did not', () => {
@@ -272,9 +308,6 @@ describe('device-pixel-ratio change without a container resize (monitor move)', 
     }));
 
     const { core, calls } = recordingCore();
-    (core as { resizeSurface?: (w: number, h: number) => void }).resizeSurface = (w, h) => {
-      calls.push({ kind: 'resizeSurface', args: [w, h] } as never);
-    };
     const graph = seedGraph();
     const sp = makeStateProvider(graph);
     const canvas = makeCanvas();
@@ -292,11 +325,13 @@ describe('device-pixel-ratio change without a container resize (monitor move)', 
 
     expect(canvas.width).toBe(1600);
     expect(canvas.height).toBe(1200);
-    const resized = calls.find(
-      (c) => (c as { kind: string }).kind === 'resizeSurface',
-    ) as unknown as { args: [number, number] } | undefined;
-    expect(resized, 'the Skia surface re-wraps to the new density').toBeDefined();
-    expect(resized!.args).toEqual([1600, 1200]);
+    expect(
+      calls.filter((call) => call.kind === 'resizeSurface'),
+      'the Skia surface synchronizes initially and re-wraps at the new density',
+    ).toEqual([
+      { kind: 'resizeSurface', width: 800, height: 600 },
+      { kind: 'resizeSurface', width: 1600, height: 1200 },
+    ]);
 
     engine.destroy();
   });
@@ -448,7 +483,7 @@ describe('RenderCoreCanvasEngine', () => {
 
     // Swap the active graph (page switch): the scene-store shim re-points.
     const graph2 = createStandaloneSceneGraph();
-    graph2.addNode(createNode('ellipse', { transform: { x: 0, y: 0, width: 80, height: 80 } }), null);
+    graph2.addNode(createNode('ellipse', { transform: { x: 0, y: 0, width: 80, height: 80, rotation: 0 } }), null);
     sp.setGraph(graph2);
     engine.markDirty();
     flushFrames(1);
@@ -949,7 +984,7 @@ describe('RenderCoreCanvasEngine', () => {
       const g = createStandaloneSceneGraph();
       g.addNode(
         createNode('image', {
-          transform: { x: 0, y: 0, width: 100, height: 100 },
+          transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
           image: { src, fit: 'fill' },
         }),
         null,
@@ -1531,7 +1566,7 @@ describe('RenderCoreCanvasEngine', () => {
 
       const graph2 = createStandaloneSceneGraph();
       graph2.addNode(
-        createNode('ellipse', { transform: { x: 0, y: 0, width: 80, height: 80 } }),
+        createNode('ellipse', { transform: { x: 0, y: 0, width: 80, height: 80, rotation: 0 } }),
         null,
       );
       sp.setGraph(graph2);

@@ -22,12 +22,12 @@ function setup() {
   // A sibling target whose left edge sits at x=203. The moving node's right
   // edge (resized to 200, then dragged +3) lands within the 6px threshold.
   graph.addNode({
-    ...createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } }),
+    ...createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } }),
     id: 's1',
   });
   graph.addNode({
     ...createNode('rect', {
-      transform: { x: 100, y: 50, width: 100, height: 80 },
+      transform: { x: 100, y: 50, width: 100, height: 80, rotation: 0 },
     }),
     id: 'moving',
   });

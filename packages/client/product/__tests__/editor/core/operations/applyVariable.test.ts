@@ -7,7 +7,7 @@ import type { WorkspaceDoc } from '@repo/workspace';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { Variable, VariableSet } from '@repo/engine/variables';
 import { asPureReference } from '@repo/engine/variables';
-import { createNode, textSchema } from '@repo/engine/nodes';
+import { textSchema } from '@repo/engine/nodes';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { addTestSet, setTestVariable } from '../../../_variableTestUtils';
@@ -18,6 +18,8 @@ import {
   canApplyVariable,
   clearBindingAt,
 } from '@/features/editor/core/operations/values';
+
+import { createTestNode } from '@repo/engine/testing';
 
 /**
  * Integration tests for `applyVariable` and friends. Each test boots a
@@ -93,7 +95,7 @@ async function addVariable(doc: WorkspaceDoc, setId: string, variable: Variable)
 describe('applyVariable — atomic color → fill paint', () => {
   it('binds the fill paint and writes the resolved RGBA', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', {
+    const node = createTestNode('rect', {
       fills: {
         fills: [
           {
@@ -129,7 +131,7 @@ describe('applyVariable — atomic color → fill paint', () => {
 
   it('isVariableApplied / canApplyVariable behave correctly across the apply → remove cycle', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', {
+    const node = createTestNode('rect', {
       fills: {
         fills: [
           {
@@ -166,7 +168,7 @@ describe('applyVariable — atomic color → fill paint', () => {
 describe('applyVariable — typography (composite fanout)', () => {
   it('binds 8 text fields and writes the resolved sub-values to each', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('text');
+    const node = createTestNode('text');
     await doc.atomic('add node', () => graph.addNode(node));
 
     // Seed a text run so addMark has a non-zero range to stamp.
@@ -243,14 +245,14 @@ describe('applyVariable — typography (composite fanout)', () => {
 
   it('canApplyVariable returns false on non-text nodes', async () => {
     const { doc, graph } = await setup();
-    const rect = createNode('rect');
+    const rect = createTestNode('rect');
     await doc.atomic('add node', () => graph.addNode(rect));
     expect(canApplyVariable(rect.id, { name: 'typo.x', type: 'typography' })).toBe(false);
   });
 
   it('removeVariable unbinds every sub-field', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('text');
+    const node = createTestNode('text');
     await doc.atomic('add node', () => graph.addNode(node));
     await addVariable(doc, 'typo', {
       name: 't.x',
@@ -280,7 +282,7 @@ describe('applyVariable — typography (composite fanout)', () => {
 describe('applyVariable — border (composite fanout to first stroke)', () => {
   it('binds stroke paint + width and writes resolved values', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', {
+    const node = createTestNode('rect', {
       strokes: {
         strokes: [
           {
@@ -324,7 +326,7 @@ describe('applyVariable — border (composite fanout to first stroke)', () => {
 
   it('canApplyVariable returns false on a node with no strokes', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect');
+    const node = createTestNode('rect');
     await doc.atomic('add node', () => graph.addNode(node));
     expect(canApplyVariable(node.id, { name: 'b', type: 'border' })).toBe(false);
   });
@@ -333,7 +335,7 @@ describe('applyVariable — border (composite fanout to first stroke)', () => {
 describe('applyVariable — boxShadow (composite fanout to first effect)', () => {
   it('binds 5 effect fields and writes resolved sub-values', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', {
+    const node = createTestNode('rect', {
       effects: {
         effects: [
           {
@@ -381,7 +383,7 @@ describe('applyVariable — boxShadow (composite fanout to first effect)', () =>
 describe('clearBindingAt — atomic single-target detach', () => {
   it('drops a single binding without needing variable info', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', {
+    const node = createTestNode('rect', {
       fills: {
         fills: [
           {

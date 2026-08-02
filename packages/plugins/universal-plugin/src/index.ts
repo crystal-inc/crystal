@@ -50,5 +50,4 @@ export * from './frontends/universal/universal';
 export * from './frontends/universal/recorder';
 export * from './frontends/universal/shortcuts';
 export * from './frontends/universal/create/config';
-export * from './frontends/universal/create/defaults';
 export type { EditOpts, EditReturn } from './frontends/universal/edit';

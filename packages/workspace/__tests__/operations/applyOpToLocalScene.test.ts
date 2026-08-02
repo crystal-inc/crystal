@@ -1,8 +1,101 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { createNode } from '@repo/engine/nodes';
+import {
+  createNode as createEngineNode,
+  type CreateNodeInit,
+  type NodeType,
+  type TransformComponent,
+} from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
 import { applyOpToLocalScene } from '../../src/operations/applyOpToLocalScene';
+
+const TEST_TRANSFORM: TransformComponent = {
+  x: 0,
+  y: 0,
+  width: 100,
+  height: 100,
+  rotation: 0,
+};
+
+function createNode(
+  type: NodeType,
+  init?: Omit<Partial<CreateNodeInit>, 'transform'> & {
+    transform?: Partial<TransformComponent>;
+  },
+) {
+  return createEngineNode(type, {
+    ...init,
+    transform: { ...TEST_TRANSFORM, ...init?.transform },
+  });
+}
+
+const throwingTransformCases = [
+  ['throwing own getter', () => {
+    const transform = { ...TEST_TRANSFORM };
+    Object.defineProperty(transform, 'width', {
+      enumerable: true,
+      get: () => {
+        throw new Error('cannot read width');
+      },
+    });
+    return transform;
+  }],
+  ['throwing descriptor trap', () => new Proxy({ ...TEST_TRANSFORM }, {
+    getOwnPropertyDescriptor: () => {
+      throw new Error('cannot inspect transform');
+    },
+  })],
+  ['throwing get trap', () => new Proxy({ ...TEST_TRANSFORM }, {
+    get: () => {
+      throw new Error('cannot read transform');
+    },
+  })],
+] as const;
+
+const throwingNestedNodeCases = [
+  ['throwing components.transform getter', () => {
+    const components = {};
+    Object.defineProperty(components, 'transform', {
+      enumerable: true,
+      get: () => {
+        throw new Error('cannot read components.transform');
+      },
+    });
+    return { type: 'rect', components };
+  }],
+  ['throwing node descriptor trap', () => new Proxy({
+    type: 'rect',
+    components: { transform: TEST_TRANSFORM },
+  }, {
+    getOwnPropertyDescriptor: () => {
+      throw new Error('cannot inspect node');
+    },
+  })],
+  ['throwing node get trap', () => new Proxy({
+    type: 'rect',
+    components: { transform: TEST_TRANSFORM },
+  }, {
+    get: () => {
+      throw new Error('cannot read node');
+    },
+  })],
+  ['throwing components descriptor trap', () => ({
+    type: 'rect',
+    components: new Proxy({ transform: TEST_TRANSFORM }, {
+      getOwnPropertyDescriptor: () => {
+        throw new Error('cannot inspect components');
+      },
+    }),
+  })],
+  ['throwing components get trap', () => ({
+    type: 'rect',
+    components: new Proxy({ transform: TEST_TRANSFORM }, {
+      get: () => {
+        throw new Error('cannot read components');
+      },
+    }),
+  })],
+] as const;
 
 describe('applyOpToLocalScene', () => {
   describe('Group A — new ghost node insertions', () => {
@@ -15,7 +108,10 @@ describe('applyOpToLocalScene', () => {
       applyOpToLocalScene(
         {
           kind: 'insertNode',
-          input: { parentId: parent.id, node: { type: 'rect' } },
+          input: {
+            parentId: parent.id,
+            node: { type: 'rect', components: { transform: TEST_TRANSFORM } },
+          },
         },
         localScene.forOwner('test'),
         graph,
@@ -35,7 +131,14 @@ describe('applyOpToLocalScene', () => {
       applyOpToLocalScene(
         {
           kind: 'insertNode',
-          input: { parentId: null, node: { type: 'rect', name: 'Hero' } },
+          input: {
+            parentId: null,
+            node: {
+              type: 'rect',
+              name: 'Hero',
+              components: { transform: TEST_TRANSFORM },
+            },
+          },
         },
         localScene.forOwner('test'),
         graph,
@@ -60,7 +163,11 @@ describe('applyOpToLocalScene', () => {
       applyOpToLocalScene(
         {
           kind: 'insertNode',
-          input: { parentId: parent.id, node: { type: 'rect' }, index: 1 },
+          input: {
+            parentId: parent.id,
+            node: { type: 'rect', components: { transform: TEST_TRANSFORM } },
+            index: 1,
+          },
         },
         localScene.forOwner('test'),
         graph,
@@ -79,7 +186,10 @@ describe('applyOpToLocalScene', () => {
       applyOpToLocalScene(
         {
           kind: 'insertNode',
-          input: { parentId: 'missing', node: { type: 'rect' } },
+          input: {
+            parentId: 'missing',
+            node: { type: 'rect', components: { transform: TEST_TRANSFORM } },
+          },
         },
         localScene.forOwner('test'),
         graph,
@@ -88,6 +198,85 @@ describe('applyOpToLocalScene', () => {
       const ghostId = [...localScene.ghostIds()][0]!;
       expect(localScene.getNode(ghostId)!.parentId).toBe('missing');
     });
+
+    it.each([
+      ['missing geometry', { type: 'rect', components: {} }],
+      [
+        'non-finite geometry',
+        {
+          type: 'rect',
+          components: {
+            transform: {
+              x: 0,
+              y: 0,
+              width: Number.POSITIVE_INFINITY,
+              height: 100,
+              rotation: 0,
+            },
+          },
+        },
+      ],
+    ])('insertNode skips a ghost with %s from an untyped operation', (_label, node) => {
+      const graph = createStandaloneSceneGraph();
+      const localScene = new LocalScene(graph);
+      const operation: unknown = {
+        kind: 'insertNode',
+        input: { parentId: null, node },
+      };
+
+      expect(() =>
+        applyOpToLocalScene(operation as never, localScene.forOwner('test'), graph),
+      ).not.toThrow();
+      expect(localScene.size().ghosts).toBe(0);
+    });
+
+    it.each(throwingTransformCases)(
+      'insertNode skips a %s without throwing',
+      (_label, makeTransform) => {
+        const graph = createStandaloneSceneGraph();
+        const localScene = new LocalScene(graph);
+        const operation: unknown = {
+          kind: 'insertNode',
+          input: {
+            parentId: null,
+            node: {
+              type: 'rect',
+              components: { transform: makeTransform() },
+            },
+          },
+        };
+
+        expect(() =>
+          applyOpToLocalScene(
+            operation as never,
+            localScene.forOwner('test'),
+            graph,
+          ),
+        ).not.toThrow();
+        expect(localScene.size().ghosts).toBe(0);
+      },
+    );
+
+    it.each(throwingNestedNodeCases)(
+      'insertNode skips a %s without throwing',
+      (_label, makeNode) => {
+        const graph = createStandaloneSceneGraph();
+        const localScene = new LocalScene(graph);
+        const operation: unknown = {
+          kind: 'insertNode',
+          input: { parentId: null, node: makeNode() },
+        };
+
+        expect(() =>
+          applyOpToLocalScene(
+            operation as never,
+            localScene.forOwner('test'),
+            graph,
+          ),
+        ).not.toThrow();
+        expect(localScene.size().ghosts).toBe(0);
+      },
+    );
 
     it('addVariant clones the default variant of a ComponentSet and reparents the clone to the set', () => {
       const graph = createStandaloneSceneGraph();
@@ -124,7 +313,9 @@ describe('applyOpToLocalScene', () => {
 
     it('createInstance produces an instance ghost referencing the main component', () => {
       const graph = createStandaloneSceneGraph();
-      const variantBase = createNode('frame');
+      const variantBase = createNode('frame', {
+        transform: { x: 0, y: 0, width: 240, height: 72, rotation: 0 },
+      });
       const variant = {
         ...variantBase,
         components: {
@@ -164,6 +355,8 @@ describe('applyOpToLocalScene', () => {
       expect(ghost.components.instance?.activeVariantId).toBe(variant.id);
       expect(ghost.components.transform.x).toBe(100);
       expect(ghost.components.transform.y).toBe(50);
+      expect(ghost.components.transform.width).toBe(240);
+      expect(ghost.components.transform.height).toBe(72);
     });
 
     it('createInstance no-ops with a warning when the componentSet is missing', () => {
@@ -175,6 +368,33 @@ describe('applyOpToLocalScene', () => {
         {
           kind: 'createInstance',
           input: { componentSetId: 'missing', position: { x: 0, y: 0 } },
+        },
+        localScene.forOwner('test'),
+        graph,
+      );
+
+      expect(localScene.size().ghosts).toBe(0);
+      expect(warnSpy).toHaveBeenCalled();
+      warnSpy.mockRestore();
+    });
+
+    it('createInstance no-ops with a warning when the active variant is missing', () => {
+      const graph = createStandaloneSceneGraph();
+      const setBase = createNode('frame');
+      graph.addNode({
+        ...setBase,
+        components: {
+          ...setBase.components,
+          componentSet: { defaultVariantId: 'missing-variant' },
+        },
+      });
+      const localScene = new LocalScene(graph);
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      applyOpToLocalScene(
+        {
+          kind: 'createInstance',
+          input: { componentSetId: setBase.id, position: { x: 0, y: 0 } },
         },
         localScene.forOwner('test'),
         graph,
@@ -264,6 +484,121 @@ describe('applyOpToLocalScene', () => {
       expect(ghost.parentId).toBe(frame.id);
       expect(ghost.components.transform.x).toBe(100);
       expect(ghost.components.transform.y).toBe(50);
+    });
+
+    it('createInstance nested-component drop matches commit by choosing root world coordinates', () => {
+      const graph = createStandaloneSceneGraph();
+      const componentBase = createNode('frame', {
+        transform: { x: 50, y: 50, width: 200, height: 200 },
+      });
+      const component = {
+        ...componentBase,
+        components: {
+          ...componentBase.components,
+          component: { isComponent: true as const },
+        },
+      };
+      graph.addNode(component);
+      const nestedFrame = createNode('frame', {
+        transform: { x: 20, y: 20, width: 100, height: 100 },
+      });
+      graph.addNode(nestedFrame, component.id);
+
+      const variantBase = createNode('frame');
+      const variant = {
+        ...variantBase,
+        components: {
+          ...variantBase.components,
+          component: { isComponent: true as const },
+        },
+      };
+      graph.addNode(variant);
+      const setBase = createNode('frame', {
+        transform: { x: 500, y: 500, width: 100, height: 100 },
+      });
+      const set = {
+        ...setBase,
+        components: {
+          ...setBase.components,
+          componentSet: { defaultVariantId: variant.id },
+        },
+      };
+      graph.addNode(set);
+      graph.moveNode(variant.id, set.id);
+
+      const localScene = new LocalScene(graph);
+      applyOpToLocalScene(
+        {
+          kind: 'createInstance',
+          input: { componentSetId: set.id, position: { x: 100, y: 100 } },
+        },
+        localScene.forOwner('test'),
+        graph,
+      );
+
+      const ghost = localScene.getNode([...localScene.ghostIds()][0]!)!;
+      expect(ghost.parentId).toBe(null);
+      expect(ghost.components.transform.x).toBe(100);
+      expect(ghost.components.transform.y).toBe(100);
+    });
+
+    it('createInstance rejects a drop frame reparented under a staged component', () => {
+      const graph = createStandaloneSceneGraph();
+      const target = createNode('frame', {
+        transform: { x: 50, y: 50, width: 200, height: 200 },
+      });
+      graph.addNode(target);
+      const variantBase = createNode('frame');
+      const variant = {
+        ...variantBase,
+        components: {
+          ...variantBase.components,
+          component: { isComponent: true as const },
+        },
+      };
+      graph.addNode(variant);
+      const setBase = createNode('frame', {
+        transform: { x: 500, y: 500, width: 100, height: 100 },
+      });
+      const set = {
+        ...setBase,
+        components: {
+          ...setBase.components,
+          componentSet: { defaultVariantId: variant.id },
+        },
+      };
+      graph.addNode(set);
+      graph.moveNode(variant.id, set.id);
+
+      const localScene = new LocalScene(graph);
+      const owner = localScene.forOwner('test');
+      const stagedBase = createNode('frame', {
+        transform: { x: 0, y: 0, width: 10, height: 10 },
+      });
+      owner.addGhost({
+        ...stagedBase,
+        components: {
+          ...stagedBase.components,
+          component: { isComponent: true as const },
+        },
+      }, null);
+      owner.reparent(target.id, stagedBase.id);
+
+      applyOpToLocalScene(
+        {
+          kind: 'createInstance',
+          input: { componentSetId: set.id, position: { x: 100, y: 100 } },
+        },
+        owner,
+        graph,
+      );
+
+      const instanceGhost = [...localScene.ghostIds()]
+        .map((id) => localScene.getNode(id)!)
+        .find((node) => node.components.instance);
+      expect(instanceGhost?.parentId).toBe(null);
+      expect(instanceGhost?.components.transform.x).toBe(100);
+      expect(instanceGhost?.components.transform.y).toBe(100);
     });
   });
 
@@ -774,10 +1109,10 @@ describe('applyOpToLocalScene', () => {
   });
 
   describe('9h — remaining ops', () => {
-    it('insertNodeAtPoint ghosts a node parented into the frame at the world point', () => {
+    it('insertNodeAtPoint preview matches commit parent-local math for a valid point', () => {
       const graph = createStandaloneSceneGraph();
       const frame = createNode('frame', {
-        transform: { x: 50, y: 50, width: 200, height: 200 },
+        transform: { x: 100, y: 50, width: 500, height: 500 },
       });
       graph.addNode(frame);
       const localScene = new LocalScene(graph);
@@ -785,7 +1120,21 @@ describe('applyOpToLocalScene', () => {
       applyOpToLocalScene(
         {
           kind: 'insertNodeAtPoint',
-          input: { worldX: 150, worldY: 100, node: { type: 'rect' } },
+          input: {
+            worldX: 200,
+            worldY: 150,
+            node: {
+              type: 'rect',
+              components: {
+                transform: {
+                  width: 80,
+                  height: 40,
+                  rotation: 15,
+                  flipHorizontal: true,
+                },
+              },
+            },
+          },
         },
         localScene.forOwner('test'),
         graph,
@@ -796,8 +1145,167 @@ describe('applyOpToLocalScene', () => {
       expect(ghost.type).toBe('rect');
       expect(ghost.parentId).toBe(frame.id);
       expect(ghost.components.transform.x).toBe(100);
-      expect(ghost.components.transform.y).toBe(50);
+      expect(ghost.components.transform.y).toBe(100);
+      expect(ghost.components.transform.width).toBe(80);
+      expect(ghost.components.transform.height).toBe(40);
+      expect(ghost.components.transform.rotation).toBe(15);
+      expect(ghost.components.transform.flipHorizontal).toBe(true);
     });
+
+    it.each([
+      ['worldX', Number.NaN],
+      ['worldX', Number.POSITIVE_INFINITY],
+      ['worldX', Number.NEGATIVE_INFINITY],
+      ['worldX', '150'],
+      ['worldX', null],
+      ['worldY', Number.NaN],
+      ['worldY', Number.POSITIVE_INFINITY],
+      ['worldY', Number.NEGATIVE_INFINITY],
+      ['worldY', '100'],
+      ['worldY', false],
+    ] as const)(
+      'insertNodeAtPoint skips invalid %s (%s) without throwing',
+      (field, value) => {
+        const graph = createStandaloneSceneGraph();
+        const localScene = new LocalScene(graph);
+        const operation: unknown = {
+          kind: 'insertNodeAtPoint',
+          input: {
+            worldX: 150,
+            worldY: 100,
+            [field]: value,
+            node: {
+              type: 'rect',
+              components: {
+                transform: { width: 80, height: 40, rotation: 0 },
+              },
+            },
+          },
+        };
+
+        expect(() =>
+          applyOpToLocalScene(
+            operation as never,
+            localScene.forOwner('test'),
+            graph,
+          ),
+        ).not.toThrow();
+        expect(localScene.size().ghosts).toBe(0);
+      },
+    );
+
+    it.each([
+      ['missing geometry', { type: 'rect', components: {} }],
+      [
+        'non-finite geometry',
+        {
+          type: 'rect',
+          components: {
+            transform: {
+              width: 80,
+              height: Number.NaN,
+              rotation: 0,
+            },
+          },
+        },
+      ],
+    ])('insertNodeAtPoint skips a ghost with %s from an untyped operation', (_label, node) => {
+      const graph = createStandaloneSceneGraph();
+      const localScene = new LocalScene(graph);
+      const operation: unknown = {
+        kind: 'insertNodeAtPoint',
+        input: { worldX: 20, worldY: 30, node },
+      };
+
+      expect(() =>
+        applyOpToLocalScene(operation as never, localScene.forOwner('test'), graph),
+      ).not.toThrow();
+      expect(localScene.size().ghosts).toBe(0);
+    });
+
+    it.each(throwingTransformCases)(
+      'insertNodeAtPoint skips a %s without throwing',
+      (_label, makeTransform) => {
+        const graph = createStandaloneSceneGraph();
+        const localScene = new LocalScene(graph);
+        const operation: unknown = {
+          kind: 'insertNodeAtPoint',
+          input: {
+            worldX: 20,
+            worldY: 30,
+            node: {
+              type: 'rect',
+              components: { transform: makeTransform() },
+            },
+          },
+        };
+
+        expect(() =>
+          applyOpToLocalScene(
+            operation as never,
+            localScene.forOwner('test'),
+            graph,
+          ),
+        ).not.toThrow();
+        expect(localScene.size().ghosts).toBe(0);
+      },
+    );
+
+    it.each(throwingNestedNodeCases)(
+      'insertNodeAtPoint skips a %s without throwing',
+      (_label, makeNode) => {
+        const graph = createStandaloneSceneGraph();
+        const localScene = new LocalScene(graph);
+        const operation: unknown = {
+          kind: 'insertNodeAtPoint',
+          input: { worldX: 20, worldY: 30, node: makeNode() },
+        };
+
+        expect(() =>
+          applyOpToLocalScene(
+            operation as never,
+            localScene.forOwner('test'),
+            graph,
+          ),
+        ).not.toThrow();
+        expect(localScene.size().ghosts).toBe(0);
+      },
+    );
+
+    it.each([
+      ['throwing point descriptor trap', 'getOwnPropertyDescriptor'],
+      ['throwing point get trap', 'get'],
+    ] as const)(
+      'insertNodeAtPoint skips a %s without throwing',
+      (_label, trap) => {
+        const graph = createStandaloneSceneGraph();
+        const localScene = new LocalScene(graph);
+        const input = new Proxy({
+          worldX: 20,
+          worldY: 30,
+          node: {
+            type: 'rect',
+            components: {
+              transform: { width: 80, height: 40, rotation: 0 },
+            },
+          },
+        }, {
+          [trap]: () => {
+            throw new Error('cannot inspect point');
+          },
+        });
+        const operation: unknown = { kind: 'insertNodeAtPoint', input };
+
+        expect(() =>
+          applyOpToLocalScene(
+            operation as never,
+            localScene.forOwner('test'),
+            graph,
+          ),
+        ).not.toThrow();
+        expect(localScene.size().ghosts).toBe(0);
+      },
+    );
 
     it('createPresetFrame ghosts a frame at the resolved drop point with preset dimensions', () => {
       const graph = createStandaloneSceneGraph();

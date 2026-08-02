@@ -35,7 +35,11 @@ export function writeOverridesToGraph(
       const value = override[key];
       if (value === undefined) continue;
       if (key === 'transform') {
-        writeTransform(graph, node, value as TransformComponent);
+        writeTransform(
+          graph,
+          node,
+          value as TransformComponent,
+        );
       } else if (COLLECTION_KEY_SET.has(key)) {
         writeCollection(graph, id, key as CollectionKey, value);
       } else {
@@ -60,13 +64,18 @@ export function writeOverridesToGraph(
  * MATH lives in one place, so the merge and the write-back can't drift.
  * `width` / `height` / `rotation` are local, written verbatim.
  */
-function writeTransform(graph: SceneGraphLike, node: BaseNode, transform: TransformComponent): void {
+function writeTransform(
+  graph: SceneGraphLike,
+  node: BaseNode,
+  transform: TransformComponent,
+): void {
   const off = getParentWorldOffset(graph, node.parentId);
-  graph.updateComponent(node.id, 'transform', {
+  const localTransform = {
     ...transform,
     x: transform.x - off.x,
     y: transform.y - off.y,
-  });
+  };
+  graph.updateComponent(node.id, 'transform', localTransform);
 }
 
 /** Read the same-named `Item[]` slot from a `{ <key>: Item[] }` collection

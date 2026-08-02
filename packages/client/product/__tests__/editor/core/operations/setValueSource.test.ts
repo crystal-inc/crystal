@@ -59,7 +59,7 @@ const WIDTH = { kind: 'transform', field: 'width' } as const;
 describe('setValueSource', () => {
   it('expression "25 + 3" → width 28 + entry stored', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', { transform: { width: 10 } });
+    const node = createNode('rect', { transform: { width: 10 , x: 0, y: 0, height: 100, rotation: 0 } });
     await addNode(doc, graph, node);
     const res = await setValueSource({ nodeId: node.id, target: WIDTH, text: '25 + 3' });
 
@@ -71,7 +71,7 @@ describe('setValueSource', () => {
 
   it('unit literal "1rem" (base 16) → width 16 + entry stored', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', { transform: { width: 10 } });
+    const node = createNode('rect', { transform: { width: 10 , x: 0, y: 0, height: 100, rotation: 0 } });
     await addNode(doc, graph, node);
     const res = await setValueSource({ nodeId: node.id, target: WIDTH, text: '1rem' });
 
@@ -83,7 +83,7 @@ describe('setValueSource', () => {
 
   it('plain number "100" → width 100 + NO entry', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', { transform: { width: 10 } });
+    const node = createNode('rect', { transform: { width: 10 , x: 0, y: 0, height: 100, rotation: 0 } });
     await addNode(doc, graph, node);
     const res = await setValueSource({ nodeId: node.id, target: WIDTH, text: '100' });
 
@@ -95,7 +95,7 @@ describe('setValueSource', () => {
 
   it('plain number clears a pre-existing source entry', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', { transform: { width: 10 } });
+    const node = createNode('rect', { transform: { width: 10 , x: 0, y: 0, height: 100, rotation: 0 } });
     await addNode(doc, graph, node);
 
     // First set a non-trivial source so an entry exists.
@@ -112,7 +112,7 @@ describe('setValueSource', () => {
 
   it('reference "{spacing.base}" → entry + resolved px', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', { transform: { width: 10 } });
+    const node = createNode('rect', { transform: { width: 10 , x: 0, y: 0, height: 100, rotation: 0 } });
     await addNode(doc, graph, node);
     await addVariable(doc, 'spacing', {
       name: 'spacing.base',
@@ -130,7 +130,7 @@ describe('setValueSource', () => {
 
   it('invalid "abc" → ok:false, width unchanged, no entry', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', { transform: { width: 42 } });
+    const node = createNode('rect', { transform: { width: 42 , x: 0, y: 0, height: 100, rotation: 0 } });
     await addNode(doc, graph, node);
     const res = await setValueSource({ nodeId: node.id, target: WIDTH, text: 'abc' });
 
@@ -147,7 +147,7 @@ describe('setValueSource', () => {
     // not roll back → a dead `{does.not.exist}` entry would be committed. The
     // op must clear the just-written entry when resolve fails.
     const { doc, graph } = await setup();
-    const node = createNode('rect', { transform: { width: 42 } });
+    const node = createNode('rect', { transform: { width: 42 , x: 0, y: 0, height: 100, rotation: 0 } });
     await addNode(doc, graph, node);
 
     const res = await setValueSource({ nodeId: node.id, target: WIDTH, text: '{does.not.exist}' });
@@ -179,7 +179,7 @@ function firstStroke(graph: SceneGraph, id: string) {
 
 async function addRectWithStroke(doc: WorkspaceDoc, graph: SceneGraph): Promise<BaseNode> {
   const node = createNode('rect', {
-    transform: { width: 100 },
+    transform: { width: 100 , x: 0, y: 0, height: 100, rotation: 0 },
     strokes: { strokes: [createDefaultStroke()] }, // width 1, NO referenceId
   });
   await addNode(doc, graph, node);
@@ -257,7 +257,7 @@ describe('setValueSource — stroke width (collection target)', () => {
 describe('clearValueSource', () => {
   it('drops the entry after a "1rem" set, leaves width as resolved px', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', { transform: { width: 10 } });
+    const node = createNode('rect', { transform: { width: 10 , x: 0, y: 0, height: 100, rotation: 0 } });
     await addNode(doc, graph, node);
 
     await setValueSource({ nodeId: node.id, target: WIDTH, text: '1rem' });

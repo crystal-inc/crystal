@@ -71,7 +71,7 @@ async function setupBoundFill(): Promise<Seeded> {
   const page = doc.getPages()[0]!;
   attachSceneGraph(page.sceneGraph);
 
-  const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100 } });
+  const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100 , rotation: 0 } });
   page.sceneGraph.addNode(rect);
 
   // Bind fill[0]'s paint to {brand} — mirror useVariablePicker.bind.
@@ -97,7 +97,7 @@ async function setupPlainFill(): Promise<Seeded> {
   const page = doc.getPages()[0]!;
   attachSceneGraph(page.sceneGraph);
 
-  const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100 } });
+  const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100 , rotation: 0 } });
   page.sceneGraph.addNode(rect);
   // Give it a clearly-coloured plain fill.
   page.sceneGraph.updateCollectionItem(rect.id, 'fills', 0, {

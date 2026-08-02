@@ -2,23 +2,57 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import test from "node:test";
 
+import { _setGlobal } from "@wdio/globals";
+
 import {
   createWdioConfig,
   e2eRoot,
   repoRoot,
 } from "../../../../config/createWdioConfig.ts";
+import { createTargetExecutionPlan } from "../../../../config/executionPlan.ts";
+import {
+  e2eSpec,
+  isSpecProfileEligible,
+  resolveSpecSelection,
+} from "../../../../config/suites.ts";
+import {
+  MACOS_EMBEDDED_PROFILE,
+  MACOS_MAC2_PROFILE,
+} from "../../../../harness/core/runtime/automationProfile.ts";
 import {
   configureTarget,
   currentTarget,
   IOS_TARGET,
   MACOS_TARGET,
+  requireWebAppArtifact,
   setActiveTarget,
   supportsCapability,
   WEB_TARGET,
+  webAppArtifactPath,
+  webAppBuildOutputPath,
   targetById,
   type E2ETarget,
 } from "../../../../harness/core/runtime/target.ts";
-import { testExecution } from "../../../support/executionTestUtils.ts";
+import {
+  testAutomationProfile,
+  testExecution,
+} from "../../../support/executionTestUtils.ts";
+import { GlazeNativeRuntimeService } from "../../../../services/nativeRuntime/GlazeNativeRuntimeService.ts";
+import {
+  MAC2_NATIVE_RUNTIME_PORT,
+  mac2NativeRuntimeBaseUrl,
+} from "../../../../services/nativeRuntime/directEval.ts";
+
+function artifactStat(kind: "file" | "directory") {
+  return {
+    isFile: () => kind === "file",
+    isDirectory: () => kind === "directory",
+  };
+}
+
+function fileSystemError(code: string): Error & { readonly code: string } {
+  return Object.assign(new Error(`filesystem ${code}`), { code });
+}
 
 // This MUST stay the first test in the file: no target has been configured yet
 // (importing the modules above does not register one), so currentTarget() is
@@ -90,6 +124,78 @@ test("setActiveTarget makes currentTarget resolve that exact frozen target", () 
   assert.equal(Object.isFrozen(currentTarget()), true);
 });
 
+test("web build-output and entry-point paths have one canonical resolver", () => {
+  assert.equal(webAppBuildOutputPath(), resolve(repoRoot, "apps/web/dist"));
+  assert.equal(
+    webAppArtifactPath(),
+    resolve(webAppBuildOutputPath(), "index.html"),
+  );
+});
+
+test("requireWebAppArtifact accepts a regular index.html file", () => {
+  const expected = webAppArtifactPath();
+  const probed: string[] = [];
+
+  assert.equal(
+    requireWebAppArtifact({
+      stat: (candidate) => {
+        probed.push(candidate);
+        return artifactStat("file");
+      },
+    }),
+    expected,
+  );
+  assert.deepEqual(probed, [expected]);
+});
+
+test("requireWebAppArtifact rejects a directory named index.html with an actionable kind error", () => {
+  const expected = webAppArtifactPath();
+
+  assert.throws(
+    () =>
+      requireWebAppArtifact({
+        stat: () => artifactStat("directory"),
+      }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.match(error.message, new RegExp(expected.replaceAll(".", "\\.")));
+      assert.match(error.message, /regular file/);
+      assert.match(error.message, /pnpm e2e:build:web/);
+      return true;
+    },
+  );
+});
+
+test("requireWebAppArtifact translates only missing-path stat errors", () => {
+  const expected = webAppArtifactPath();
+  const denied = fileSystemError("EACCES");
+
+  assert.throws(
+    () =>
+      requireWebAppArtifact({
+        stat: () => {
+          throw fileSystemError("ENOENT");
+        },
+      }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.match(error.message, new RegExp(expected.replaceAll(".", "\\.")));
+      assert.match(error.message, /not found/);
+      assert.match(error.message, /pnpm e2e:build:web/);
+      return true;
+    },
+  );
+  assert.throws(
+    () =>
+      requireWebAppArtifact({
+        stat: () => {
+          throw denied;
+        },
+      }),
+    (error: unknown) => error === denied,
+  );
+});
+
 test("config and runtime share the same canonical frozen target", () => {
   const configTarget = configureTarget(MACOS_TARGET);
 
@@ -100,18 +206,29 @@ test("config and runtime share the same canonical frozen target", () => {
 
 test("base WDIO config pins serial execution, artifacts, and renderer baselines", () => {
   const execution = testExecution(WEB_TARGET);
-  const config = createWdioConfig(WEB_TARGET, execution);
+  const automationProfile = testAutomationProfile(WEB_TARGET);
+  const editorSpecs = resolveSpecSelection(
+    { kind: "suites", names: ["editor"] },
+    WEB_TARGET,
+  );
+  const expectedSpecs = createTargetExecutionPlan({
+    target: WEB_TARGET,
+    concreteSpecs: editorSpecs,
+    profileSelection: {
+      mode: "forced",
+      profile: automationProfile,
+    },
+  }).partitions[0]?.specs;
+  const config = createWdioConfig(
+    WEB_TARGET,
+    automationProfile,
+    execution,
+  );
 
   assert.equal(config.runner, "local");
   assert.equal(config.framework, "mocha");
   assert.equal(config.maxInstances, 1);
-  assert.deepEqual(config.specs, [
-    [
-      resolve(e2eRoot, "specs/editor/**/*.e2e.ts"),
-      `!${resolve(e2eRoot, "specs/editor/persistence.e2e.ts")}`,
-    ],
-    resolve(e2eRoot, "specs/editor/persistence.e2e.ts"),
-  ]);
+  assert.deepEqual(config.specs, expectedSpecs);
   assert.equal(config.waitforTimeout, 10_000);
   // Web inherits a per-test timeout floor above every harness wait
   // (READINESS_TIMEOUT_MS = 30s); native configs replace it with a higher one.
@@ -139,11 +256,282 @@ test("base WDIO config pins serial execution, artifacts, and renderer baselines"
   ]);
 });
 
+test("base WDIO config pins the initial web application viewport before specs run", async () => {
+  const application = {
+    innerWidth: 1180,
+    innerHeight: 760,
+    devicePixelRatio: 2,
+  };
+  const requestedViewports: Array<{
+    width: number;
+    height: number;
+    devicePixelRatio?: number;
+  }> = [];
+  _setGlobal(
+    "browser",
+    {
+      async setViewport(viewport: {
+        width: number;
+        height: number;
+        devicePixelRatio?: number;
+      }) {
+        requestedViewports.push(viewport);
+      },
+      async execute() {
+        return JSON.stringify(application);
+      },
+    },
+    false,
+  );
+
+  const config = createWdioConfig(
+    WEB_TARGET,
+    testAutomationProfile(WEB_TARGET),
+    testExecution(WEB_TARGET),
+  );
+  assert.equal(typeof config.before, "function");
+  await (config.before as unknown as () => Promise<void>)();
+
+  assert.deepEqual(requestedViewports, [
+    {
+      width: 1180,
+      height: 760,
+      devicePixelRatio: 2,
+    },
+  ]);
+});
+
+test("low-level WDIO config defaults to every profile-eligible selected spec", () => {
+  const creationSpecs = resolveSpecSelection(
+    { kind: "suites", names: ["creation"] },
+    MACOS_TARGET,
+  ).filter((spec) =>
+    isSpecProfileEligible(MACOS_TARGET, MACOS_MAC2_PROFILE, spec),
+  );
+  const config = createWdioConfig(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    testExecution(MACOS_TARGET, MACOS_MAC2_PROFILE),
+  );
+  const expectedSpecs = createTargetExecutionPlan({
+    target: MACOS_TARGET,
+    concreteSpecs: creationSpecs,
+    profileSelection: {
+      mode: "forced",
+      profile: MACOS_MAC2_PROFILE,
+    },
+  }).partitions[0]?.specs;
+
+  assert.deepEqual(config.suites?.creation, expectedSpecs);
+});
+
+test("owned WDIO creation belongs to one resettable Embedded group", () => {
+  const creationSpecs = resolveSpecSelection(
+    { kind: "suites", names: ["creation"] },
+    MACOS_TARGET,
+  );
+  const config = createWdioConfig(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    testExecution(MACOS_TARGET, MACOS_EMBEDDED_PROFILE),
+    "owned",
+  );
+  const expectedSpecs = createTargetExecutionPlan({
+    target: MACOS_TARGET,
+    concreteSpecs: creationSpecs,
+    profileSelection: { mode: "auto" },
+  }).partitions.find(
+    ({ profile }) => profile.id === MACOS_EMBEDDED_PROFILE.id,
+  )?.specs;
+
+  assert.deepEqual(config.suites?.creation, expectedSpecs);
+  assert.equal(creationSpecs.length, 20);
+});
+
+test("owned WDIO smoke runs only Frame on Embedded", () => {
+  const frameSpec = "specs/editor/creation/create-frame.e2e.ts";
+  const config = createWdioConfig(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    testExecution(MACOS_TARGET, MACOS_EMBEDDED_PROFILE),
+    "owned",
+  );
+
+  assert.deepEqual(config.suites?.smoke, [[e2eSpec(frameSpec)]]);
+});
+
+test("owned WDIO creation assigns the text domain to Mac2 while smoke stays Embedded-only", () => {
+  const creationSpecs = resolveSpecSelection(
+    { kind: "suites", names: ["creation"] },
+    MACOS_TARGET,
+  );
+  const config = createWdioConfig(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    testExecution(MACOS_TARGET, MACOS_MAC2_PROFILE),
+    "owned",
+  );
+  const expectedSpecs = createTargetExecutionPlan({
+    target: MACOS_TARGET,
+    concreteSpecs: creationSpecs,
+    profileSelection: { mode: "auto" },
+  }).partitions.find(
+    ({ profile }) => profile.id === MACOS_MAC2_PROFILE.id,
+  )?.specs;
+
+  assert.deepEqual(config.suites?.creation, expectedSpecs);
+  assert.ok(
+    (config.suites?.creation ?? [])
+      .flat()
+      .every((spec) => spec.includes("/creation/text/")),
+  );
+  assert.deepEqual(config.suites?.smoke, []);
+});
+
+test("owned Mac2 rejects an explicit spec assigned to Embedded before execution", () => {
+  assert.throws(
+    () =>
+      createWdioConfig(
+        MACOS_TARGET,
+        MACOS_MAC2_PROFILE,
+        testExecution(MACOS_TARGET, MACOS_MAC2_PROFILE),
+        "owned",
+        ["node", "wdio", "--spec", "specs/editor/creation/create-frame.e2e.ts"],
+      ),
+    /create-frame\.e2e\.ts.*not owned by automation profile "macos-mac2"/,
+  );
+});
+
+test("eligible Mac2 rejects an explicit Embedded-only native-pointer spec", () => {
+  assert.throws(
+    () =>
+      createWdioConfig(
+        MACOS_TARGET,
+        MACOS_MAC2_PROFILE,
+        testExecution(MACOS_TARGET, MACOS_MAC2_PROFILE),
+        "eligible",
+        [
+          "node",
+          "wdio",
+          "--spec",
+          "specs/editor/creation/native-pointer.gate.e2e.ts",
+        ],
+      ),
+    /native-pointer\.gate\.e2e\.ts.*unavailable.*"macos-mac2"/,
+  );
+});
+
+test("owned Embedded accepts its explicit spec as the exact planned WDIO selection", () => {
+  const spec = "specs/editor/creation/create-frame.e2e.ts";
+  const config = createWdioConfig(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    testExecution(MACOS_TARGET, MACOS_EMBEDDED_PROFILE),
+    "owned",
+    ["node", "wdio", "--spec", spec],
+  );
+
+  assert.deepEqual(config.specs, [[e2eSpec(spec)]]);
+});
+
+test("config rejects mixed explicit spec and suite routes before WDIO can concatenate them", () => {
+  assert.throws(
+    () =>
+      createWdioConfig(
+        MACOS_TARGET,
+        MACOS_EMBEDDED_PROFILE,
+        testExecution(MACOS_TARGET, MACOS_EMBEDDED_PROFILE),
+        "owned",
+        [
+          "node",
+          "wdio",
+          "--spec",
+          "specs/editor/creation/create-frame.e2e.ts",
+          "--suite",
+          "creation",
+        ],
+      ),
+    /WDIO --spec cannot be combined with WDIO --suite/,
+  );
+});
+
+test("explicit WDIO spec arguments cannot bypass config preflight", () => {
+  const invalidArgv = [
+    ["node", "wdio", "--spec"],
+    ["node", "wdio", "--spec=specs/editor/creation/create-frame.e2e.ts"],
+    [
+      "node",
+      "wdio",
+      "--spec",
+      "specs/editor/creation/create-frame.e2e.ts",
+      "--spec",
+      "specs/editor/creation/create-frame.e2e.ts",
+    ],
+    ["node", "wdio", "--spec", "../package.json"],
+  ] as const;
+
+  for (const argv of invalidArgv) {
+    assert.throws(() =>
+      createWdioConfig(
+        MACOS_TARGET,
+        MACOS_EMBEDDED_PROFILE,
+        testExecution(MACOS_TARGET, MACOS_EMBEDDED_PROFILE),
+        "owned",
+        argv,
+      ),
+    );
+  }
+});
+
+test("owned explicit WDIO spec arrays cannot hide an unowned spec after an owned one", () => {
+  assert.throws(
+    () =>
+      createWdioConfig(
+        MACOS_TARGET,
+        MACOS_EMBEDDED_PROFILE,
+        testExecution(MACOS_TARGET, MACOS_EMBEDDED_PROFILE),
+        "owned",
+        [
+          "node",
+          "wdio",
+          "--spec",
+          "specs/editor/creation/create-frame.e2e.ts",
+          "specs/editor/handles.e2e.ts",
+        ],
+      ),
+    /WDIO --spec requires exactly one path value/,
+  );
+});
+
+test("eligible explicit WDIO spec arrays cannot hide an ineligible spec after an eligible one", () => {
+  assert.throws(
+    () =>
+      createWdioConfig(
+        MACOS_TARGET,
+        MACOS_MAC2_PROFILE,
+        testExecution(MACOS_TARGET, MACOS_MAC2_PROFILE),
+        "eligible",
+        [
+          "node",
+          "wdio",
+          "--spec",
+          "specs/editor/creation/create-frame.e2e.ts",
+          "specs/editor/creation/native-pointer.gate.e2e.ts",
+        ],
+      ),
+    /WDIO --spec requires exactly one path value/,
+  );
+});
+
 test("web WDIO config enables baseline writes only for the explicit update flag", () => {
   process.argv.push("--update-visual-baseline");
   try {
     const execution = testExecution(WEB_TARGET);
-    const config = createWdioConfig(WEB_TARGET, execution);
+    const config = createWdioConfig(
+      WEB_TARGET,
+      testAutomationProfile(WEB_TARGET),
+      execution,
+    );
     assert.deepEqual(config.services, [
       [
         "visual",
@@ -169,7 +557,11 @@ test("web WDIO config enables baseline writes only for the explicit update flag"
 });
 
 test("native base WDIO config does not initialize the web visual service", () => {
-  const config = createWdioConfig(MACOS_TARGET, testExecution(MACOS_TARGET));
+  const config = createWdioConfig(
+    MACOS_TARGET,
+    testAutomationProfile(MACOS_TARGET),
+    testExecution(MACOS_TARGET),
+  );
 
   assert.deepEqual(config.services, []);
 });
@@ -184,7 +576,7 @@ test("web WDIO config binds the built app to a fixed Chromium window", async () 
       folders: [
         {
           mount: "/",
-          path: resolve(repoRoot, "apps/web/dist"),
+          path: webAppBuildOutputPath(),
         },
       ],
       port: 4173,
@@ -205,7 +597,7 @@ test("macOS WDIO config binds Appium Mac2 to the packaged Metal app derived from
   const { config, execution } =
     await import("../../../../config/targets/macos.ts");
 
-  assert.deepEqual(config.mochaOpts, { timeout: 60_000 });
+  assert.deepEqual(config.mochaOpts, { timeout: 120_000 });
   assert.deepEqual(config.services, [
     [
       "appium",
@@ -220,6 +612,10 @@ test("macOS WDIO config binds Appium Mac2 to the packaged Metal app derived from
         ),
       },
     ],
+    [
+      GlazeNativeRuntimeService,
+      { directEval: { baseUrl: mac2NativeRuntimeBaseUrl() } },
+    ],
   ]);
   assert.deepEqual(config.capabilities, [
     {
@@ -232,6 +628,9 @@ test("macOS WDIO config binds Appium Mac2 to the packaged Metal app derived from
       ),
       "appium:noReset": false,
       "appium:showServerLogs": true,
+      "appium:environment": {
+        TAURI_WEBDRIVER_PORT: String(MAC2_NATIVE_RUNTIME_PORT),
+      },
     },
   ]);
   // The packaged-app fail-fast is a run-time hook, not a module-load side

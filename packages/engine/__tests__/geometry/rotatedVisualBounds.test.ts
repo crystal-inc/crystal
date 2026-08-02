@@ -98,12 +98,13 @@ describe('getNodeRotatedVisualBounds', () => {
 
 describe('getEffectPadding', () => {
   it('returns 0 when there are no effects', () => {
-    const node = createNode('rect', {});
+    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(getEffectPadding(node)).toBe(0);
   });
 
   it('returns 0 when all effects are hidden', () => {
     const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       effects: {
         effects: [makeEffect({ radius: 20, visible: false })],
       },
@@ -113,6 +114,7 @@ describe('getEffectPadding', () => {
 
   it('returns radius + spread + max(|offset.x|,|offset.y|) for the largest visible effect', () => {
     const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       effects: {
         effects: [
           makeEffect({ radius: 4, spread: 1, offset: { x: 2, y: 2 } }),

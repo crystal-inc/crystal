@@ -12,7 +12,7 @@ import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocal
 import { useCornerRadius } from '@/features/editor/ui/properties/hooks/useCornerRadius';
 import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { MIXED } from '@/features/editor/core/utils/mixed';
-import { createNode } from '@repo/engine/nodes';
+import { createTestNode } from '@repo/engine/testing';
 
 async function setup(): Promise<{
   doc: WorkspaceDoc;
@@ -40,7 +40,7 @@ describe('useCornerRadius', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { cornerRadius: { cornerRadius: uniformValue(12) } }),
+      ...createTestNode('rect', { cornerRadius: { cornerRadius: uniformValue(12) } }),
       id: 'a',
     });
 
@@ -53,11 +53,11 @@ describe('useCornerRadius', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { cornerRadius: { cornerRadius: uniformValue(4) } }),
+      ...createTestNode('rect', { cornerRadius: { cornerRadius: uniformValue(4) } }),
       id: 'a',
     });
     page.sceneGraph.addNode({
-      ...createNode('rect', { cornerRadius: { cornerRadius: uniformValue(8) } }),
+      ...createTestNode('rect', { cornerRadius: { cornerRadius: uniformValue(8) } }),
       id: 'b',
     });
 
@@ -69,11 +69,11 @@ describe('useCornerRadius', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { cornerRadius: { cornerRadius: uniformValue(4) } }),
+      ...createTestNode('rect', { cornerRadius: { cornerRadius: uniformValue(4) } }),
       id: 'a',
     });
     page.sceneGraph.addNode({
-      ...createNode('rect', { cornerRadius: { cornerRadius: uniformValue(8) } }),
+      ...createTestNode('rect', { cornerRadius: { cornerRadius: uniformValue(8) } }),
       id: 'b',
     });
 
@@ -103,7 +103,7 @@ describe('useCornerRadius', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { cornerRadius: { cornerRadius: uniformValue(0) } }),
+      ...createTestNode('rect', { cornerRadius: { cornerRadius: uniformValue(0) } }),
       id: 'a',
     });
     // A live overlay + current doc so the scrub previews on LocalScene and the
@@ -155,7 +155,7 @@ describe('useCornerRadius', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { cornerRadius: { cornerRadius: uniformValue(6) } }),
+      ...createTestNode('rect', { cornerRadius: { cornerRadius: uniformValue(6) } }),
       id: 'a',
     });
 
@@ -188,9 +188,9 @@ describe('useCornerRadius', () => {
     // toggle for them — a tuple would silently drop all rounding.
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
-    page.sceneGraph.addNode({ ...createNode('rect', { cornerRadius: { cornerRadius: uniformValue(8) } }), id: 'r' });
-    page.sceneGraph.addNode({ ...createNode('star', { cornerRadius: { cornerRadius: uniformValue(8) } }), id: 's' });
-    page.sceneGraph.addNode({ ...createNode('polygon', { cornerRadius: { cornerRadius: uniformValue(8) } }), id: 'p' });
+    page.sceneGraph.addNode({ ...createTestNode('rect', { cornerRadius: { cornerRadius: uniformValue(8) } }), id: 'r' });
+    page.sceneGraph.addNode({ ...createTestNode('star', { cornerRadius: { cornerRadius: uniformValue(8) } }), id: 's' });
+    page.sceneGraph.addNode({ ...createTestNode('polygon', { cornerRadius: { cornerRadius: uniformValue(8) } }), id: 'p' });
 
     expect(renderHook(() => useCornerRadius(['r']), { wrapper }).result.current.supportsPerCorner).toBe(true);
     expect(renderHook(() => useCornerRadius(['s']), { wrapper }).result.current.supportsPerCorner).toBe(false);

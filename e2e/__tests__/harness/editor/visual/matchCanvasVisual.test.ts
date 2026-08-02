@@ -29,7 +29,10 @@ import {
   macOsVisualBaselinePath as macOsVisualBaselinePathCore,
 } from "../../../../harness/editor/visual/baselinePaths.ts";
 import { matchCanvasVisual as matchCanvasVisualCore } from "../../../../harness/editor/visual/matchCanvasVisual.ts";
-import { testExecution } from "../../../support/executionTestUtils.ts";
+import {
+  testAutomationProfile,
+  testExecution,
+} from "../../../support/executionTestUtils.ts";
 
 function matchCanvasVisual(
   target: typeof WEB_TARGET | typeof MACOS_TARGET,
@@ -39,6 +42,7 @@ function matchCanvasVisual(
 ) {
   return matchCanvasVisualCore(
     target,
+    testAutomationProfile(target),
     testExecution(target),
     element,
     tag,
@@ -47,7 +51,12 @@ function matchCanvasVisual(
 }
 
 function macOsVisualArtifactPaths(target: typeof MACOS_TARGET, tag: string) {
-  return macOsVisualArtifactPathsCore(target, testExecution(target), tag);
+  return macOsVisualArtifactPathsCore(
+    target,
+    testAutomationProfile(target),
+    testExecution(target),
+    tag,
+  );
 }
 
 function macOsVisualBaselinePath(
@@ -57,6 +66,7 @@ function macOsVisualBaselinePath(
 ) {
   return macOsVisualBaselinePathCore(
     target,
+    testAutomationProfile(target),
     testExecution(target),
     tag,
     specFile,
@@ -87,6 +97,7 @@ test("canvas visual uses the public element comparison with renderer baseline ta
   const specFile = join(tmpdir(), "glaze-e2e-specs", "move-node.e2e.ts");
   const beforeTest = createWdioConfig(
     WEB_TARGET,
+    testAutomationProfile(WEB_TARGET),
     testExecution(WEB_TARGET),
   ).beforeTest;
   assert.equal(typeof beforeTest, "function");
@@ -94,6 +105,11 @@ test("canvas visual uses the public element comparison with renderer baseline ta
   await beforeTest({ file: specFile } as never, {} as never);
 
   await matchCanvasVisual(WEB_TARGET, root, "rectangle-moved");
+  const visualBaselineKey = testExecution(WEB_TARGET).profile.visualBaselineKey;
+  assert.notEqual(visualBaselineKey, null);
+  if (visualBaselineKey === null) {
+    throw new Error("Web visual execution has no baseline identity");
+  }
 
   assert.deepEqual(recording.calls, [
     [
@@ -103,7 +119,7 @@ test("canvas visual uses the public element comparison with renderer baseline ta
         baselineFolder: join(
           dirname(specFile),
           "move-node.e2e.snapshots",
-          testExecution(WEB_TARGET).profile.visualBaselineKey,
+          visualBaselineKey,
         ),
         ignoreAntialiasing: true,
       },
@@ -292,7 +308,7 @@ test("macOS missing baseline preserves the renderer-keyed actual for review", as
     await withTempSpecFile(async (specFile) => {
       await assert.rejects(
         matchCanvasVisual(MACOS_TARGET, root, tag, specFile),
-        /Missing macos-metal-[a-f0-9]{16} visual baseline/,
+        /Missing macos-metal-macos-png-[a-f0-9]{16} visual baseline/,
       );
     });
     assert.deepEqual(await readFile(paths.actual), RED_PIXEL_PNG);
@@ -338,7 +354,7 @@ test("macOS missing-baseline write errors are registered without replacing the a
     await withTempSpecFile(async (specFile) => {
       await assert.rejects(
         matchCanvasVisual(MACOS_TARGET, root, tag, specFile),
-        /Missing macos-metal-[a-f0-9]{16} visual baseline/,
+        /Missing macos-metal-macos-png-[a-f0-9]{16} visual baseline/,
       );
     });
     assert.match(
@@ -377,15 +393,15 @@ test("macOS visual failure writes renderer-keyed actual and diff diagnostics", a
       assert.ok((await readFile(paths.diff)).length > 0);
       assert.match(
         paths.actual,
-        /artifacts\/macos-metal-[a-f0-9]{16}\/unit-run\/visual\/actual/,
+        /artifacts\/macos-metal-macos-mac2-[a-f0-9]{16}\/unit-run\/visual\/actual/,
       );
       assert.match(
         paths.expected,
-        /artifacts\/macos-metal-[a-f0-9]{16}\/unit-run\/visual\/expected/,
+        /artifacts\/macos-metal-macos-mac2-[a-f0-9]{16}\/unit-run\/visual\/expected/,
       );
       assert.match(
         paths.diff,
-        /artifacts\/macos-metal-[a-f0-9]{16}\/unit-run\/visual\/diff/,
+        /artifacts\/macos-metal-macos-mac2-[a-f0-9]{16}\/unit-run\/visual\/diff/,
       );
     });
   } finally {

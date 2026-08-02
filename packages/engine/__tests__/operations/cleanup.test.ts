@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
-import { maybeCleanupNode, shouldCleanupNode } from '../../src/operations/cleanup';
+import {
+  maybeCleanupNode,
+  shouldCleanupNode,
+} from '../../src/operations/cleanup';
 import { setPlainTextOnYFragment } from '../../src/nodes/text/plainText';
 
 describe('shouldCleanupNode', () => {
@@ -19,7 +22,7 @@ describe('shouldCleanupNode', () => {
     expect(shouldCleanupNode(node)).toBe(true);
   });
 
-  it('false when dimensions are positive and no validate', () => {
+  it('false when dimensions are positive and no per-type cleanup rule', () => {
     const node = createNode('rect', {
       transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
     });
@@ -30,13 +33,27 @@ describe('shouldCleanupNode', () => {
     const node = createNode('path', {
       transform: { x: 0, y: 0, width: 14, height: 0, rotation: 0 },
       path: {
-        subPaths: [{
-          vertices: [
-            { x: 0, y: -1, handleIn: null, handleOut: null, vertexType: 'straight' },
-            { x: 14, y: 1, handleIn: null, handleOut: null, vertexType: 'straight' },
-          ],
-          closed: true,
-        }],
+        subPaths: [
+          {
+            vertices: [
+              {
+                x: 0,
+                y: -1,
+                handleIn: null,
+                handleOut: null,
+                vertexType: 'straight',
+              },
+              {
+                x: 14,
+                y: 1,
+                handleIn: null,
+                handleOut: null,
+                vertexType: 'straight',
+              },
+            ],
+            closed: true,
+          },
+        ],
         fillRule: 'nonzero',
       },
     });
@@ -51,8 +68,8 @@ describe('shouldCleanupNode', () => {
     expect(shouldCleanupNode(node)).toBe(true);
   });
 
-  it('true when validate returns true even though dimensions are positive (text empty doc)', () => {
-    // Factory seeds an empty PM doc by default; text.cleanup.validate
+  it('true when the per-type rule returns true even though dimensions are positive', () => {
+    // Factory seeds an empty PM doc by default; text.cleanup.shouldRemove
     // returns true for that case.
     const node = createNode('text', {
       transform: { x: 0, y: 0, width: 100, height: 24, rotation: 0 },
@@ -63,7 +80,7 @@ describe('shouldCleanupNode', () => {
   it('false for a ZERO-size text node whose doc has content (autoresize race)', () => {
     // The text box is DERIVED (auto-resize) and the extents measure is async —
     // right after typing, the node can still carry width = 0 for a frame. The
-    // content validate must decide ALONE for such types: a non-empty doc is
+    // the content rule must decide ALONE for such types: a non-empty doc is
     // real content, and the exit-editing cleanup must never sweep it (the
     // type-then-Escape race found by the render-core audit's e2e pass).
     const node = createNode('text', {
@@ -73,7 +90,7 @@ describe('shouldCleanupNode', () => {
     expect(shouldCleanupNode(node)).toBe(false);
   });
 
-  it('true for a ZERO-size text node with an empty doc (content validate still cleans)', () => {
+  it('true for a ZERO-size text node with an empty doc', () => {
     const node = createNode('text', {
       transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
     });
@@ -117,9 +134,13 @@ describe('maybeCleanupNode', () => {
     // cleaning it would delete the whole subtree. This is the invariant an import
     // relies on — the page's root frame keeps everything dropped into it.
     const graph = createStandaloneSceneGraph();
-    const wrapper = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 100, rotation: 0 } });
+    const wrapper = createNode('frame', {
+      transform: { x: 0, y: 0, width: 200, height: 100, rotation: 0 },
+    });
     graph.addNode(wrapper);
-    const child = createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 } });
+    const child = createNode('rect', {
+      transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
+    });
     graph.addNode(child, wrapper.id);
     // Collapse the wrapper to zero size post-add (matches a captured 0-measured container).
     graph.updateComponent(wrapper.id, 'transform', { height: 0 });

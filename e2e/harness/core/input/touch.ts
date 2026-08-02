@@ -1,10 +1,6 @@
 import type { Point } from "./actionTrace.ts";
-import type {
-  InputBinding,
-  InputSource,
-  PinchGesture,
-  PointerInputSource,
-} from "./binding.ts";
+import type { InputBinding, PinchGesture } from "./binding.ts";
+import type { W3cPointerInputSource } from "./encoding/w3c.ts";
 
 /**
  * Touch input binding (Appium XCUITest / UiAutomator2, W3C touch actions).
@@ -21,9 +17,8 @@ import type {
  * `browser.actions([...])`; because this binding defines `pinch`, `Input.pinch`
  * works on a touch target instead of throwing `CapabilityUnavailableError`.
  *
- * There is no touch equivalent of a scroll wheel — a `wheel` source throws the
- * typed `CapabilityUnavailableError` (`scrollWheel`), the SAME shape a pinch on a
- * mouse target throws, rather than a plain `Error` or a silently-faked scroll.
+ * The binding accepts only an already encoded pointer source. Capability
+ * routing rejects keyboard and wheel programs before this boundary.
  */
 
 /** W3C pointer type for a finger contact — a real touch, not a mouse. */
@@ -53,7 +48,7 @@ const PINCH_START_SPREAD_PX = 80;
 
 function replayTouchPointer(
   driver: WebdriverIO.Browser,
-  source: PointerInputSource,
+  source: W3cPointerInputSource,
 ): Promise<void> {
   const action = driver.action("pointer", {
     parameters: { pointerType: TOUCH_POINTER_TYPE },
@@ -111,29 +106,11 @@ function fingerContact(
 export function createTouchInputBinding(
   driver: WebdriverIO.Browser,
 ): InputBinding {
-  return Object.freeze({
-    async perform(source: InputSource): Promise<void> {
-      switch (source.type) {
-        case "key": {
-          const action = driver.action("key");
-          for (const step of source.actions) {
-            if (step.type === "keyDown") action.down(step.value);
-            else action.up(step.value);
-          }
-          await action.perform();
-          return;
-        }
-        case "pointer":
-          await replayTouchPointer(driver, source);
-          return;
-        case "wheel":
-          // Capability routing rejects wheel use before a wheel source reaches
-          // this focused touch adapter. Keep the adapter itself fail-closed if
-          // it is ever called directly or wired incorrectly.
-          throw new Error("Touch input adapter cannot replay a wheel source");
-      }
+  return {
+    async perform(source: W3cPointerInputSource): Promise<void> {
+      await replayTouchPointer(driver, source);
     },
-    async performControlClick(source: PointerInputSource): Promise<void> {
+    async performControlClick(source: W3cPointerInputSource): Promise<void> {
       // A control tap is the coordinate tap the gesture already carries; the
       // touch transport has no element-scoped click command, so replay the
       // pointer sequence (elementId is redundant once coordinates are resolved).
@@ -160,5 +137,5 @@ export function createTouchInputBinding(
       // pinch pattern. Neither finger is `perform`ed on its own.
       await driver.actions([finger1, finger2]);
     },
-  });
+  };
 }

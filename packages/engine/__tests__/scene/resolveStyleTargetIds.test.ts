@@ -18,10 +18,10 @@ beforeEach(() => {
 
 function groupWithChildren(types: readonly NodeType[]) {
   const graph = createStandaloneSceneGraph();
-  const group = createNode('group');
+  const group = createNode('group', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
   graph.addNode(group);
   const children = types.map((type) => {
-    const child = createNode(type);
+    const child = createNode(type, { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     graph.addNode(child, group.id);
     return child;
   });
@@ -48,7 +48,7 @@ describe('style target policy', () => {
   it('fill and stroke target only compatible descendants and stop at a frame', () => {
     const { graph, group, children } = groupWithChildren(['rect', 'ellipse', 'frame', 'line', 'slice']);
     const [rect, ellipse, frame, line] = children;
-    const nestedRect = createNode('rect');
+    const nestedRect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     graph.addNode(nestedRect, frame!.id);
 
     expect(resolveStyleTargetIds(graph, [group.id], 'fill')).toEqual([
@@ -95,15 +95,15 @@ describe('style target policy', () => {
 
   it('recurses through nested groups, deduplicates explicit overlap, and preserves order', () => {
     const graph = createStandaloneSceneGraph();
-    const lead = createNode('rect');
+    const lead = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     graph.addNode(lead);
-    const outer = createNode('group');
+    const outer = createNode('group', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     graph.addNode(outer);
-    const inner = createNode('group');
+    const inner = createNode('group', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     graph.addNode(inner, outer.id);
-    const rect = createNode('rect');
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     graph.addNode(rect, inner.id);
-    const ellipse = createNode('ellipse');
+    const ellipse = createNode('ellipse', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     graph.addNode(ellipse, outer.id);
 
     expect(resolveStyleTargetIds(graph, [lead.id, outer.id, rect.id], 'fill')).toEqual([
@@ -151,7 +151,7 @@ describe('style target policy', () => {
   });
 
   it('a fresh group owns effects for subtree compositing but no paint box', () => {
-    const group = createNode('group');
+    const group = createNode('group', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(group.components.effects).toEqual({ effects: [] });
     expect(group.components.fills).toBeUndefined();
     expect(group.components.strokes).toBeUndefined();

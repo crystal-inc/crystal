@@ -9,9 +9,10 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useText } from '@/features/editor/ui/properties/hooks/useText';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { MIXED } from '@/features/editor/core/utils/mixed';
-import { createNode } from '@repo/engine/nodes';
 import { convertText } from '@/features/figma-import/convertText';
 import type { FigmaNodeChange } from '@/features/figma-import/parseFigFile';
+
+import { createTestNode } from '@repo/engine/testing';
 
 /**
  * E-verify (Rule 1, layer E) — the SEAM between `.fig` import and the existing
@@ -45,7 +46,7 @@ async function setup(): Promise<{
 
 /** Insert a text node whose doc comes straight from the `.fig` import path. */
 function addImportedTextNode(graph: SceneGraph, id: string, figmaNode: FigmaNodeChange): void {
-  const node = { ...createNode('text'), id };
+  const node = { ...createTestNode('text'), id };
   node.components.text = convertText(figmaNode);
   graph.addNode(node);
 }

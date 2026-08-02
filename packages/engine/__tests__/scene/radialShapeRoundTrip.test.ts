@@ -19,7 +19,7 @@ import { createNode, cloneNode } from '@repo/engine/nodes';
 describe('radial shape — native doc + clipboard round-trip', () => {
   it('preserves a polygon’s radialShape through the CRDT SceneGraph (native doc)', () => {
     const graph = createStandaloneSceneGraph();
-    const polygon = createNode('polygon', { radialShape: { pointCount: 7 } });
+    const polygon = createNode('polygon', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 }, radialShape: { pointCount: 7 } });
     graph.addNode(polygon);
 
     const read = graph.getNode(polygon.id);
@@ -31,7 +31,7 @@ describe('radial shape — native doc + clipboard round-trip', () => {
 
   it('preserves a star’s radialShape (pointCount + innerRatio) through the CRDT SceneGraph', () => {
     const graph = createStandaloneSceneGraph();
-    const star = createNode('star', { radialShape: { pointCount: 9, innerRatio: 0.3 } });
+    const star = createNode('star', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 }, radialShape: { pointCount: 9, innerRatio: 0.3 } });
     graph.addNode(star);
 
     const read = graph.getNode(star.id);
@@ -41,7 +41,7 @@ describe('radial shape — native doc + clipboard round-trip', () => {
 
   it('round-trips an updated radialShape param through updateComponent', () => {
     const graph = createStandaloneSceneGraph();
-    const star = createNode('star', { radialShape: { pointCount: 5, innerRatio: 0.382 } });
+    const star = createNode('star', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 }, radialShape: { pointCount: 5, innerRatio: 0.382 } });
     graph.addNode(star);
 
     graph.updateComponent(star.id, 'radialShape', { pointCount: 12 });
@@ -53,7 +53,7 @@ describe('radial shape — native doc + clipboard round-trip', () => {
   });
 
   it('preserves radialShape through cloneNode (clipboard / duplicate) as a distinct object', () => {
-    const star = createNode('star', { radialShape: { pointCount: 6, innerRatio: 0.45 } });
+    const star = createNode('star', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 }, radialShape: { pointCount: 6, innerRatio: 0.45 } });
     const clone = cloneNode(star);
 
     expect(clone.components.radialShape).toEqual({ pointCount: 6, innerRatio: 0.45 });

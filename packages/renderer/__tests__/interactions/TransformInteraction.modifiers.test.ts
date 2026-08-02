@@ -42,7 +42,7 @@ function setup() {
   // sits at world (200,90); its se corner at (200,130); nw corner at (100,50).
   graph.addNode({
     ...createNode('rect', {
-      transform: { x: 100, y: 50, width: 100, height: 80 },
+      transform: { x: 100, y: 50, width: 100, height: 80, rotation: 0 },
     }),
     id: 'a',
   });

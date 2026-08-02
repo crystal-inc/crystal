@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import * as Y from 'yjs';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
-import { createNode } from '../../../src/nodes/factory';
+import { createTestNode } from '../../../src/testing';
 import { textSchema } from '../../../src/nodes/text/schema';
 import type { BaseNode } from '../../../src/nodes/types';
 import { scanTextStyles } from '../../../src/nodes/text/scanTextStyles';
@@ -31,7 +31,7 @@ function makeTextNode(
   runs: Array<{ text: string; marks?: Record<string, unknown> }>,
   paragraphAttrs?: Record<string, unknown>,
 ): BaseNode {
-  const node = createNode('text');
+  const node = createTestNode('text');
   if (node.components.text) {
     node.components.text = { ...node.components.text, doc: makeTextFragment(runs, paragraphAttrs) };
   }
@@ -45,7 +45,7 @@ function makeScene(nodes: BaseNode[]): { getAllNodes(): ReadonlyMap<string, Base
 
 describe('scanTextStyles', () => {
   it('returns empty when no text nodes exist', () => {
-    expect(scanTextStyles(makeScene([createNode('rect')]))).toEqual([]);
+    expect(scanTextStyles(makeScene([createTestNode('rect')]))).toEqual([]);
   });
 
   it('extracts a per-run sample with family/weight/size/color/charCount', () => {

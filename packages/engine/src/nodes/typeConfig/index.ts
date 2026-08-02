@@ -5,10 +5,17 @@ export {
   getParentingConfig,
   getParentingConfigByType,
   getGeometryConfig,
+  getGeometryConfigByType,
   getAutoLayoutConfig,
   getAutoLayoutConfigByType,
   shouldAlwaysPixelSnap,
-  getCreationConfigByType,
+  shouldWriteExactTransform,
+  shouldWriteExactTransformByType,
+  getNodeDefaultsDefinition,
+  getCreationDefinitionByType,
+  parseNodeCreationContent,
+  resolveCreationPropertiesForType,
+  getWrappingDefinitionByType,
   getEditingConfig,
   getEditingConfigByType,
   getComponentSystemConfig,
@@ -22,9 +29,10 @@ export {
   isTextEditable,
   canAcceptChild,
   canAcceptChildInGraph,
+  canNodeTypeCarryComponent,
 } from './accessors';
 
-export { NODE_TYPES } from './typeRegistry';
+export { NODE_TYPES } from './nodeDefinitions';
 
 export type {
   AccessibilityConfig,
@@ -33,4 +41,25 @@ export type {
   DisplayConfig,
   SelectionConfig,
   SelectionVisualState,
+  CreationDefinition,
+  CreationPropertyFieldDefinition,
+  CreationPropertyFieldDefinitions,
+  DirectCreationInteraction,
+  NodeTypeDefinition,
+  NodeTypeDefinitionMap,
 } from './types';
+
+export type {
+  CreationPropertiesByNodeType,
+  CreationPropertiesFor,
+  CreationPropertyMemoryByNodeType,
+  CreationPropertyMemoryFor,
+  NodeCreationContentByType,
+  NodeCreationContentDefinition,
+  NodeDefaultsContext,
+  NodeDefaultsDefinition,
+  NodeTypeWithCreationContent,
+  NodeTypeWithoutCreationContent,
+  SessionStickyPropertyMemory,
+  WrappingDefinition,
+} from './creationPropertyTypes';

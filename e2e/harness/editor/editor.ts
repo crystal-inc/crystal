@@ -6,7 +6,8 @@ import {
   isRetryableElementLookupError,
 } from "../core/accessibility/element.ts";
 import type { E2ETarget } from "../core/runtime/target.ts";
-import type { Point, PointerInput } from "../core/input/input.ts";
+import type { AutomationProfile } from "../core/runtime/automationProfile.ts";
+import type { Input, Point } from "../core/input/input.ts";
 import {
   observedValue,
   retryableObservation,
@@ -14,17 +15,31 @@ import {
   type WaitObservation,
 } from "../core/wait.ts";
 import { createEditorCanvas, type CanvasHarness } from "./canvas.ts";
+import { createCreationActions, type CreationActions } from "./creation.ts";
 import { createEditorHandle, type EditorHandle } from "./handles.ts";
+import {
+  createLayerActions,
+  type LayerPath,
+} from "./layers.ts";
 import { createEditorNode, type EditorNode } from "./node.ts";
 import { createPropertyControl, type PropertyControl } from "./properties.ts";
-import { readSelectedNames } from "./selection.ts";
+import { createPageActions } from "./pages.ts";
+import {
+  readSelectedNames,
+  waitForSelectedNames,
+} from "./selection.ts";
+import { createTextEditor, type TextEditorHarness } from "./text.ts";
 
-export interface EditorHarness {
+export interface EditorHarness extends CreationActions {
   readonly canvas: CanvasHarness;
+  readonly text: TextEditorHarness;
   node(name: string): Promise<EditorNode>;
   handle(name: string): Promise<EditorHandle>;
   property(name: string): Promise<PropertyControl>;
+  selectLayerPath(path: LayerPath): Promise<void>;
+  selectPage(name: string): Promise<void>;
   selectedNames(): Promise<readonly string[]>;
+  waitForSelectedNames(expected: readonly string[]): Promise<void>;
   position(): Promise<Point>;
   waitForPosition(expected: Point): Promise<void>;
 }
@@ -47,13 +62,14 @@ export function parseVisiblePositionValue(
 
 async function observePosition(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
 ): Promise<WaitObservation<Point>> {
   let xInputs: readonly WebdriverIO.Element[];
   let yInputs: readonly WebdriverIO.Element[];
   try {
     [xInputs, yInputs] = await Promise.all([
-      findAllByAccessibleName(target, "X", browser),
-      findAllByAccessibleName(target, "Y", browser),
+      findAllByAccessibleName(target, automationProfile, "X", browser),
+      findAllByAccessibleName(target, automationProfile, "Y", browser),
     ]);
   } catch (error: unknown) {
     if (isRetryableElementLookupError(error))
@@ -94,31 +110,50 @@ async function observePosition(
   }
 }
 
-async function readPosition(target: Readonly<E2ETarget>): Promise<Point> {
-  const observation = await observePosition(target);
+async function readPosition(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): Promise<Point> {
+  const observation = await observePosition(target, automationProfile);
   if (observation.kind === "retryable") throw observation.error;
   return observation.value;
 }
 
 export function createEditor(
   target: Readonly<E2ETarget>,
-  input: PointerInput,
+  automationProfile: Readonly<AutomationProfile>,
+  input: Input,
   execution: ExecutionContext,
 ): EditorHarness {
-  const canvas = createEditorCanvas(target, input, execution);
+  const canvas = createEditorCanvas(
+    target,
+    automationProfile,
+    input,
+    execution,
+  );
+  const pageActions = createPageActions(target, automationProfile, input);
   return Object.freeze({
     canvas,
-    node: (name: string) => createEditorNode(target, input, name),
-    handle: (name: string) => createEditorHandle(target, input, name),
-    property: (name: string) => createPropertyControl(target, name),
-    selectedNames: () => readSelectedNames(target),
-    position: () => readPosition(target),
+    text: createTextEditor(target, automationProfile, input),
+    ...createCreationActions(target, automationProfile, input, canvas),
+    node: (name: string) =>
+      createEditorNode(target, automationProfile, input, name),
+    handle: (name: string) =>
+      createEditorHandle(target, automationProfile, input, name),
+    property: (name: string) =>
+      createPropertyControl(target, automationProfile, input, name),
+    ...createLayerActions(target, automationProfile, input),
+    ...pageActions,
+    selectedNames: () => readSelectedNames(target, automationProfile),
+    waitForSelectedNames: (expected: readonly string[]) =>
+      waitForSelectedNames(target, automationProfile, expected),
+    position: () => readPosition(target, automationProfile),
     async waitForPosition(expected: Point): Promise<void> {
       if (!Number.isFinite(expected.x) || !Number.isFinite(expected.y)) {
         throw new Error("Expected editor position must be finite");
       }
       await waitUntilValue(
-        () => observePosition(target),
+        () => observePosition(target, automationProfile),
         (position) => position.x === expected.x && position.y === expected.y,
         { description: `position ${JSON.stringify(expected)}` },
       );

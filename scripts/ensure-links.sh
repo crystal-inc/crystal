@@ -17,6 +17,8 @@ set -euo pipefail
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=scripts/links.manifest.sh
 source scripts/links.manifest.sh
+# shellcheck source=scripts/sub-git.sh
+source scripts/sub-git.sh
 
 restore_link() {
   local link="$1" target="$2"
@@ -45,31 +47,64 @@ restore_link() {
   echo "[links] restored $link -> $target"
 }
 
-# A symlink whose target lives inside a submodule dangles until the submodule
-# is initialized — fail fast with guidance rather than leave a broken link that
-# blows up cryptically later (e.g. a fresh clone/worktree before bootstrap).
+# A symlink whose target lives inside a submodule dangles until the submodule is
+# initialized — still report that loudly (non-zero exit + guidance), but do it
+# PER SUBMODULE and AFTER doing the work we can. With more than one submodule, a
+# single uninitialized one must not block every other package's link: an
+# inaccessible glaze-server would otherwise also cost you packages/ai.
 # (The `${#…}` count guard avoids `set -u` tripping on an empty array in bash 3.2.)
+uninitialized=()
 if [ "${#SUBMODULES[@]}" -gt 0 ]; then
   for sub in "${SUBMODULES[@]}"; do
-    if [ ! -e "$sub/.git" ]; then
-      echo "[links] submodule not initialized: $sub" >&2
-      echo "[links] run \`pnpm setup:submodules --bootstrap\` first." >&2
-      exit 1
-    fi
+    [ -e "$sub/.git" ] || uninitialized+=("$sub")
   done
 fi
+
+# Links whose PATH lives inside an uninitialized submodule are skipped: creating
+# them would `mkdir -p` content into the slot git still needs for the clone.
+# Links that merely POINT into one are created anyway — a dangling symlink is
+# harmless and self-heals the moment the submodule appears.
+link_blocked() {
+  local link="$1" sub
+  [ "${#uninitialized[@]}" -gt 0 ] || return 1
+  for sub in "${uninitialized[@]}"; do
+    case "$link" in "$sub"/*) return 0 ;; esac
+  done
+  return 1
+}
 
 status=0
 if [ "${#LINKS[@]}" -gt 0 ]; then
   for entry in "${LINKS[@]}"; do
+    link_blocked "${entry%%|*}" && continue
     restore_link "${entry%%|*}" "${entry##*|}" || status=1
   done
 fi
 
-# The nested back-link is a symlink locally but a gitlink in glaze-ai's index;
-# skip-worktree keeps `git status` inside glaze-ai from erroring on it.
-if [ -d ".private/glaze-ai" ]; then
-  (cd .private/glaze-ai && git update-index --skip-worktree .private/glaze 2>/dev/null) || true
+if [ "${#uninitialized[@]}" -gt 0 ]; then
+  for sub in "${uninitialized[@]}"; do
+    echo "[links] submodule not initialized: $sub" >&2
+  done
+  echo "[links] run \`pnpm setup:submodules --bootstrap\` first." >&2
+  status=1
+fi
+
+# A manifest link whose PATH lives inside a submodule (the nested back-link) is
+# a symlink locally but tracked — as a gitlink — in that submodule's own index;
+# skip-worktree keeps `git status` inside the submodule from erroring on it.
+# Derived from the manifest, so a new submodule's back-link is covered by its
+# data line alone. Untracked in-submodule links (node_modules) are skipped.
+if [ "${#SUBMODULES[@]}" -gt 0 ] && [ "${#LINKS[@]}" -gt 0 ]; then
+  for sub in "${SUBMODULES[@]}"; do
+    [ -e "$sub/.git" ] || continue
+    for entry in "${LINKS[@]}"; do
+      link="${entry%%|*}"
+      case "$link" in "$sub"/*) ;; *) continue ;; esac
+      rel="${link#"$sub"/}"
+      sub_git "$sub" ls-files --error-unmatch -- "$rel" >/dev/null 2>&1 || continue
+      sub_git "$sub" update-index --skip-worktree -- "$rel" 2>/dev/null || true
+    done
+  done
 fi
 
 exit "$status"

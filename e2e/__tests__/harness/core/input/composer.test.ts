@@ -1,19 +1,30 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { createInputComposer } from "../../../../harness/core/input/composer.ts";
 import {
+  requiredCapabilities,
   viewportPoint,
-  type InputSequence,
-} from "../../../../harness/core/input/sequence.ts";
+  type InputProgram,
+} from "../../../../harness/core/input/program.ts";
 import type {
   BoundsTarget,
   RelativePoint,
 } from "../../../../harness/core/input/geometry.ts";
 
-const W3C_SHIFT = "\uE008";
+test("builds composed input from canonical program ticks and wait ticks", () => {
+  const source = readFileSync(
+    new URL("../../../../harness/core/input/composer.ts", import.meta.url),
+    "utf8",
+  );
 
-test("composer resolves each referenced target once and executes one compiled sequence", async () => {
+  assert.match(source, /from "\.\/program\.ts"/);
+  assert.match(source, /\bcreateInputProgram\b/);
+  assert.match(source, /\bwaitTick\(intent\.durationMs\)/);
+});
+
+test("composer resolves each referenced target once and executes one canonical program", async () => {
   let boundsCalls = 0;
   const target: BoundsTarget = {
     async bounds() {
@@ -21,9 +32,9 @@ test("composer resolves each referenced target once and executes one compiled se
       return { x: 100, y: 200, width: 80, height: 40 };
     },
   };
-  const sequences: unknown[] = [];
-  const composer = createInputComposer(async (sequence) => {
-    sequences.push(sequence);
+  const programs: unknown[] = [];
+  const composer = createInputComposer(async (program) => {
+    programs.push(program);
   });
 
   await composer
@@ -37,50 +48,65 @@ test("composer resolves each referenced target once and executes one compiled se
     .perform();
 
   assert.equal(boundsCalls, 1);
-  assert.equal(sequences.length, 1);
-  assert.deepEqual(sequences, [
+  assert.equal(programs.length, 1);
+  assert.deepEqual(programs, [
     {
       id: "composed-input",
-      requiredCapabilities: ["pointer", "keyboard"],
-      sources: [
+      ticks: [
         {
-          type: "key",
-          id: "glaze-keyboard",
-          actions: [
-            { type: "pause", duration: 0 },
-            { type: "keyDown", value: W3C_SHIFT },
-            { type: "pause", duration: 0 },
-            { type: "pause", duration: 0 },
-            { type: "pause", duration: 37 },
-            { type: "pause", duration: 0 },
-            { type: "keyUp", value: W3C_SHIFT },
-          ],
-        },
-        {
-          type: "pointer",
-          id: "glaze-mouse",
-          parameters: { pointerType: "mouse" },
           actions: [
             {
+              device: "pointer",
               type: "pointerMove",
-              origin: "viewport",
+              coordinateSpace: "viewport",
               x: 120,
               y: 230,
-              duration: 0,
             },
-            { type: "pause", duration: 0 },
-            { type: "pointerDown", button: 0 },
+          ],
+          durationMs: 0,
+        },
+        {
+          actions: [
             {
+              device: "key",
+              kind: "physicalKey",
+              type: "keyDown",
+              key: "Shift",
+            },
+          ],
+          durationMs: 0,
+        },
+        {
+          actions: [{ device: "pointer", type: "pointerDown", button: "left" }],
+          durationMs: 0,
+        },
+        {
+          actions: [
+            {
+              device: "pointer",
               type: "pointerMove",
-              origin: "viewport",
+              coordinateSpace: "viewport",
               x: 180,
               y: 240,
-              duration: 0,
             },
-            { type: "pause", duration: 37 },
-            { type: "pointerUp", button: 0 },
-            { type: "pause", duration: 0 },
           ],
+          durationMs: 0,
+        },
+        { actions: [], durationMs: 37 },
+        {
+          actions: [{ device: "pointer", type: "pointerUp", button: "left" }],
+          durationMs: 0,
+        },
+        {
+          actions: [
+            {
+              device: "key",
+              kind: "physicalKey",
+              type: "keyUp",
+              key: "Shift",
+            },
+          ],
+          durationMs: 0,
         },
       ],
     },
@@ -107,7 +133,7 @@ test("composer caches an immutable bounds snapshot across repeated target uses",
       return { x: 200, y: 300, width: 20, height: 40 };
     },
   };
-  const executed: InputSequence[] = [];
+  const executed: InputProgram[] = [];
 
   await createInputComposer(async (sequence) => {
     executed.push(sequence);
@@ -120,38 +146,38 @@ test("composer caches an immutable bounds snapshot across repeated target uses",
   assert.equal(targetBoundsCalls, 1);
   assert.equal(mutatorBoundsCalls, 1);
   assert.equal(executed.length, 1);
-  const pointer = executed[0]?.sources.find(
-    (candidate) => candidate.type === "pointer",
+  const pointerActions = executed[0]?.ticks.flatMap((tick) =>
+    tick.actions.filter((action) => action.device === "pointer"),
   );
-  assert.deepEqual(pointer?.actions, [
+  assert.deepEqual(pointerActions, [
     {
+      device: "pointer",
       type: "pointerMove",
-      origin: "viewport",
+      coordinateSpace: "viewport",
       x: 60,
       y: 60,
-      duration: 0,
     },
     {
+      device: "pointer",
       type: "pointerMove",
-      origin: "viewport",
+      coordinateSpace: "viewport",
       x: 210,
       y: 320,
-      duration: 0,
     },
     {
+      device: "pointer",
       type: "pointerMove",
-      origin: "viewport",
+      coordinateSpace: "viewport",
       x: 60,
       y: 60,
-      duration: 0,
     },
   ]);
 });
 
 test("composer supports viewport moves, named buttons, physical keys, and wheel input", async () => {
-  const sequences: any[] = [];
-  await createInputComposer(async (sequence) => {
-    sequences.push(sequence);
+  const programs: InputProgram[] = [];
+  await createInputComposer(async (program) => {
+    programs.push(program);
   })
     .movePointerToViewport(viewportPoint(17, 23))
     .pointerDown("middle")
@@ -161,21 +187,28 @@ test("composer supports viewport moves, named buttons, physical keys, and wheel 
     .keyUp("Alt")
     .perform();
 
-  assert.equal(sequences.length, 1);
-  assert.deepEqual(sequences[0].requiredCapabilities, [
+  assert.equal(programs.length, 1);
+  const program = programs[0];
+  assert.ok(program);
+  assert.deepEqual(requiredCapabilities(program), [
     "pointer",
     "keyboard",
     "scrollWheel",
   ]);
-  assert.deepEqual(sequences[0].sources[2].actions[4], {
+  const wheelTick = program.ticks[4];
+  assert.ok(wheelTick);
+  const wheel = wheelTick?.actions.find((action) => action.device === "wheel");
+  assert.ok(wheel);
+  assert.deepEqual(wheel, {
+    device: "wheel",
     type: "scroll",
-    origin: "viewport",
+    coordinateSpace: "viewport",
     x: 17,
     y: 23,
     deltaX: 8,
     deltaY: -13,
-    duration: 100,
   });
+  assert.equal(wheelTick.durationMs, 100);
 });
 
 test("composer is single-use before driver input", async () => {
@@ -211,11 +244,17 @@ test("composer becomes single-use even when validation or execution fails", asyn
 
 test("composer validates exact pauses and viewport points before driver input", async () => {
   let executions = 0;
-  for (const duration of [-1, 0.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
+  for (const duration of [
+    -1,
+    0,
+    0.5,
+    Number.NaN,
+    Number.MAX_SAFE_INTEGER + 1,
+  ]) {
     const composer = createInputComposer(async () => {
       executions += 1;
     });
-    assert.throws(() => composer.pause(duration), /non-negative safe integer/i);
+    assert.throws(() => composer.pause(duration), /positive safe integer/i);
   }
   const composer = createInputComposer(async () => {
     executions += 1;

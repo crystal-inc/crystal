@@ -41,6 +41,11 @@ export function layoutTextDoc(fragment: Y.XmlFragment, options: LayoutOptions): 
   const wrapWidth = shouldWrap && validWrapWidth ? options.boxWidth : Number.POSITIVE_INFINITY;
 
   const paragraphs = collectParagraphs(json);
+  const documentIsEmpty = paragraphs.every(({ block }) =>
+    (block.content ?? []).every(
+      (child) => child.type !== 'text' || (child.text ?? '').length === 0,
+    ),
+  );
 
   let lines: LayoutLine[] = [];
   for (let pIdx = 0; pIdx < paragraphs.length; pIdx++) {
@@ -88,7 +93,12 @@ export function layoutTextDoc(fragment: Y.XmlFragment, options: LayoutOptions): 
       const lineInlineSize = wrappedLine.runs.reduce((sum, r) => sum + r.inlineSize, 0);
       const lineBlockSize = wrappedLine.runs.reduce(
         (max, r) => Math.max(max, r.blockSize),
-        wrappedLine.runs.length === 0 ? defaultEmptyLineHeight(block) : 0,
+        wrappedLine.runs.length === 0
+          ? defaultEmptyLineHeight(
+              block,
+              documentIsEmpty ? options.emptyDocumentStyle : undefined,
+            )
+          : 0,
       );
 
       const indentForLine = isFirst ? paragraphIndent : 0;
@@ -201,7 +211,10 @@ export function layoutTextDoc(fragment: Y.XmlFragment, options: LayoutOptions): 
   };
 }
 
-function defaultEmptyLineHeight(paragraph: Block): number {
+function defaultEmptyLineHeight(
+  paragraph: Block,
+  emptyDocumentStyle?: LayoutOptions['emptyDocumentStyle'],
+): number {
   // An empty paragraph still needs a caret-tall line. Honour the first run's
   // marks if present, otherwise fall back to DEFAULT_FONT_SIZE * AUTO_LINE_HEIGHT_MULTIPLIER.
   const first = (paragraph.content ?? [])[0];
@@ -209,6 +222,12 @@ function defaultEmptyLineHeight(paragraph: Block): number {
     const marks = Object.fromEntries((first.marks ?? []).map((m) => [m.type, m.attrs?.value]));
     const fontSize = (marks.fontSize as number) ?? DEFAULT_FONT_SIZE;
     return resolveLineHeight(marks.lineHeight as LineHeightValue | undefined, fontSize);
+  }
+  if (emptyDocumentStyle) {
+    return resolveLineHeight(
+      emptyDocumentStyle.lineHeight,
+      emptyDocumentStyle.fontSize,
+    );
   }
   return DEFAULT_FONT_SIZE * AUTO_LINE_HEIGHT_MULTIPLIER;
 }

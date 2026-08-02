@@ -1,6 +1,6 @@
 import type { InsertNodeInput, OperationResult } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
-import { createNode } from '@repo/engine/nodes';
+import { createNode, parseNodeTransformGeometry } from '@repo/engine/nodes';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
@@ -13,11 +13,18 @@ import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
 export async function _insertNode(
   input: InsertNodeInput,
 ): Promise<OperationResult<{ nodeId: NodeId }>> {
+  const geometry = parseNodeTransformGeometry(input, 'complete');
+  if (!geometry.ok) return { ok: false, error: geometry.error };
+
   try {
     const scene = useSceneStore.getState();
-    const node = createNode(input.node.type, input.node.components);
-    if (input.node.name) node.name = input.node.name;
-    if (input.node.id) node.id = input.node.id;
+    const { node: inputNode, componentOverrides, transform } = geometry.value;
+    const node = createNode(inputNode.type, {
+      ...componentOverrides,
+      transform,
+    });
+    if (inputNode.name !== undefined) node.name = inputNode.name;
+    if (inputNode.id) node.id = inputNode.id;
     scene.addNode(node, input.parentId ?? undefined, input.index);
     maybeAbsorbAfterPlace(requireGraph(), node.id);
     return { ok: true, data: { nodeId: node.id as NodeId } };

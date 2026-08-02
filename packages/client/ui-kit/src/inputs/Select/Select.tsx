@@ -134,7 +134,8 @@ export function Select({
     <>
       <button
         ref={refs.setReference}
-        type="button"
+        type='button'
+        value={value}
         role="combobox"
         aria-label={ariaLabel}
         aria-haspopup="listbox"

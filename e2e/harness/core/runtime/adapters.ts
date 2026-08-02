@@ -1,3 +1,10 @@
+import type { InputCapability } from "../input/program.ts";
+import {
+  AUTOMATION_PROFILES,
+  assertAutomationProfileTargets,
+  type AutomationProfile,
+  type AutomationProfileId,
+} from "./automationProfile.ts";
 import {
   CapabilityUnavailableError,
   E2E_TARGETS,
@@ -5,13 +12,13 @@ import {
   type E2ETarget,
   type HarnessCapability,
 } from "./target.ts";
-import type { SequenceCapability } from "../input/sequence.ts";
 
 export type AdapterSlot =
   | "accessibility"
   | "input"
   | "file"
   | "visual"
+  | "native"
   | "session"
   | "evidence";
 
@@ -19,13 +26,7 @@ type CapabilityDefinition =
   | Readonly<{ kind: "eligibility" }>
   | Readonly<{ kind: "adapter"; slot: AdapterSlot }>;
 
-/**
- * One exhaustive classification for every semantic capability. Adapter-backed
- * capabilities must resolve a concrete transport in `TARGET_ADAPTERS`;
- * eligibility-only capabilities describe which scenarios/features make sense
- * but do not own a driver boundary themselves.
- */
-export const CAPABILITY_DEFINITIONS = Object.freeze({
+export const CAPABILITY_DEFINITIONS = {
   accessibility: { kind: "adapter", slot: "accessibility" },
   pointer: { kind: "adapter", slot: "input" },
   touch: { kind: "eligibility" },
@@ -38,64 +39,74 @@ export const CAPABILITY_DEFINITIONS = Object.freeze({
   webPageExecution: { kind: "eligibility" },
   sessionLifecycle: { kind: "adapter", slot: "session" },
   failureEvidence: { kind: "adapter", slot: "evidence" },
-  macosShell: { kind: "eligibility" },
-  nativeWindow: { kind: "eligibility" },
-  nativeMenu: { kind: "eligibility" },
-  nativeClipboard: { kind: "eligibility" },
-  nativeDialog: { kind: "eligibility" },
-  deepLink: { kind: "eligibility" },
-  permissionPrompt: { kind: "eligibility" },
-} satisfies Record<HarnessCapability, CapabilityDefinition>);
+  macosShell: { kind: "adapter", slot: "native" },
+  nativeWindow: { kind: "adapter", slot: "native" },
+  nativeMenu: { kind: "adapter", slot: "native" },
+  nativeClipboard: { kind: "adapter", slot: "native" },
+  nativeDialog: { kind: "adapter", slot: "native" },
+  deepLink: { kind: "adapter", slot: "native" },
+  permissionPrompt: { kind: "adapter", slot: "native" },
+} satisfies Record<HarnessCapability, CapabilityDefinition>;
 
 export type InputAdapterCapability = Extract<
   HarnessCapability,
   "pointer" | "keyboard" | "multiTouch" | "scrollWheel"
 >;
+export type NativeAdapterCapability = Extract<
+  HarnessCapability,
+  | "macosShell"
+  | "nativeWindow"
+  | "nativeMenu"
+  | "nativeClipboard"
+  | "nativeDialog"
+  | "deepLink"
+  | "permissionPrompt"
+>;
 
-/**
- * Explicit bridge from the pure sequence compiler's capability vocabulary to
- * the wider input-adapter vocabulary. The total record makes a newly added
- * sequence capability a compile error until its adapter meaning is declared.
- */
-export const SEQUENCE_INPUT_ADAPTER_CAPABILITIES = Object.freeze({
+export const INPUT_PROGRAM_ADAPTER_CAPABILITIES = {
   pointer: "pointer",
   keyboard: "keyboard",
   scrollWheel: "scrollWheel",
-} satisfies Record<SequenceCapability, InputAdapterCapability>);
+} satisfies Record<InputCapability, InputAdapterCapability>;
 
 export type AccessibilityAdapterKey =
   | "web-aria"
   | "macos-xctest"
   | "ios-xctest"
   | "android-uiautomator";
-export type InputAdapterKey = "web-bidi" | "macos-w3c" | "appium-touch";
+export type InputAdapterKey =
+  | "web-bidi"
+  | "macos-native-pointer"
+  | "macos-w3c"
+  | "appium-touch";
 export type FileAdapterKey = "web-upload" | "macos-open-panel";
 export type VisualAdapterKey = "web-wdio-visual" | "macos-png";
-export type SessionAdapterKey = "web-navigation" | "appium-relaunch";
+export type NativeAdapterKey = "macos-xctest-shell";
+export type SessionAdapterKey =
+  | "web-navigation"
+  | "embedded-reset"
+  | "appium-relaunch";
 export type EvidenceAdapterKey =
   | "web-webdriver"
+  | "embedded-webdriver"
   | "macos-appium"
   | "ios-appium"
   | "android-appium";
 
-export interface TargetAdapterRegistration {
+export interface AutomationProfileAdapterRegistration {
   readonly accessibility: AccessibilityAdapterKey;
   readonly input: Partial<
     Readonly<Record<InputAdapterCapability, InputAdapterKey>>
   >;
   readonly file?: FileAdapterKey;
   readonly visual?: VisualAdapterKey;
+  readonly native?: NativeAdapterKey;
   readonly session: SessionAdapterKey;
   readonly evidence: EvidenceAdapterKey;
 }
 
-/**
- * The complete target-to-transport composition root. Focused implementation
- * modules own the code behind these keys; this registry is the only place that
- * decides which implementation a target receives.
- */
-export const TARGET_ADAPTERS = Object.freeze({
-  ["web-chromium-wasm"]: {
+export const AUTOMATION_PROFILE_ADAPTERS = {
+  "web-chromium": {
     accessibility: "web-aria",
     input: {
       pointer: "web-bidi",
@@ -107,7 +118,17 @@ export const TARGET_ADAPTERS = Object.freeze({
     session: "web-navigation",
     evidence: "web-webdriver",
   },
-  ["macos-metal"]: {
+  "macos-embedded": {
+    accessibility: "web-aria",
+    input: {
+      pointer: "macos-native-pointer",
+      keyboard: "macos-w3c",
+      scrollWheel: "macos-w3c",
+    },
+    session: "embedded-reset",
+    evidence: "embedded-webdriver",
+  },
+  "macos-mac2": {
     accessibility: "macos-xctest",
     input: {
       pointer: "macos-w3c",
@@ -116,10 +137,11 @@ export const TARGET_ADAPTERS = Object.freeze({
     },
     file: "macos-open-panel",
     visual: "macos-png",
+    native: "macos-xctest-shell",
     session: "appium-relaunch",
     evidence: "macos-appium",
   },
-  ["ios-simulator"]: {
+  "ios-appium": {
     accessibility: "ios-xctest",
     input: {
       pointer: "appium-touch",
@@ -128,7 +150,7 @@ export const TARGET_ADAPTERS = Object.freeze({
     session: "appium-relaunch",
     evidence: "ios-appium",
   },
-  ["android-emulator"]: {
+  "android-appium": {
     accessibility: "android-uiautomator",
     input: {
       pointer: "appium-touch",
@@ -137,23 +159,17 @@ export const TARGET_ADAPTERS = Object.freeze({
     session: "appium-relaunch",
     evidence: "android-appium",
   },
-} satisfies Record<E2ETarget["id"], TargetAdapterRegistration>);
+} satisfies Record<AutomationProfileId, AutomationProfileAdapterRegistration>;
 
 function registrationFor(
   target: Readonly<E2ETarget>,
-): TargetAdapterRegistration {
-  const registration = Reflect.get(TARGET_ADAPTERS, target.id) as
-    | TargetAdapterRegistration
-    | undefined;
-  if (registration === undefined) {
-    throw new Error(
-      `No platform adapter registration for target ${JSON.stringify(target.id)}`,
-    );
-  }
-  return registration;
+  profile: Readonly<AutomationProfile>,
+): AutomationProfileAdapterRegistration {
+  assertAutomationProfileTargets(profile, target);
+  return AUTOMATION_PROFILE_ADAPTERS[profile.id];
 }
 
-function requireCapability(
+function requireProductCapability(
   target: Readonly<E2ETarget>,
   capability: HarnessCapability,
 ): void {
@@ -162,67 +178,86 @@ function requireCapability(
   }
 }
 
+function missingAdapter(
+  slot: string,
+  target: Readonly<E2ETarget>,
+  profile: Readonly<AutomationProfile>,
+): Error {
+  return new Error(
+    `No ${slot} adapter registered for automation profile ${JSON.stringify(profile.id)} on target ${JSON.stringify(target.id)}`,
+  );
+}
+
 export function accessibilityAdapterKey(
   target: Readonly<E2ETarget>,
+  profile: Readonly<AutomationProfile>,
 ): AccessibilityAdapterKey {
-  requireCapability(target, "accessibility");
-  return registrationFor(target).accessibility;
+  requireProductCapability(target, "accessibility");
+  return registrationFor(target, profile).accessibility;
 }
 
 export function inputAdapterKey(
   target: Readonly<E2ETarget>,
+  profile: Readonly<AutomationProfile>,
   capability: InputAdapterCapability,
 ): InputAdapterKey {
-  requireCapability(target, capability);
-  const key = registrationFor(target).input[capability];
+  requireProductCapability(target, capability);
+  const key = registrationFor(target, profile).input[capability];
   if (key === undefined) {
-    throw new Error(
-      `No input adapter registered for capability ${JSON.stringify(capability)} on target ${JSON.stringify(target.id)}`,
-    );
+    throw missingAdapter(`${capability} input`, target, profile);
   }
   return key;
 }
 
-export function fileAdapterKey(target: Readonly<E2ETarget>): FileAdapterKey {
-  requireCapability(target, "fileImport");
-  const key = registrationFor(target).file;
-  if (key === undefined) {
-    throw new Error(
-      `No file adapter registered for target ${JSON.stringify(target.id)}`,
-    );
-  }
+export function fileAdapterKey(
+  target: Readonly<E2ETarget>,
+  profile: Readonly<AutomationProfile>,
+): FileAdapterKey {
+  requireProductCapability(target, "fileImport");
+  const key = registrationFor(target, profile).file;
+  if (key === undefined) throw missingAdapter("file", target, profile);
   return key;
 }
 
 export function visualAdapterKey(
   target: Readonly<E2ETarget>,
+  profile: Readonly<AutomationProfile>,
 ): VisualAdapterKey {
-  requireCapability(target, "visualComparison");
-  const key = registrationFor(target).visual;
-  if (key === undefined) {
-    throw new Error(
-      `No visual adapter registered for target ${JSON.stringify(target.id)}`,
-    );
-  }
+  requireProductCapability(target, "visualComparison");
+  const key = registrationFor(target, profile).visual;
+  if (key === undefined) throw missingAdapter("visual", target, profile);
+  return key;
+}
+
+export function nativeAdapterKey(
+  target: Readonly<E2ETarget>,
+  profile: Readonly<AutomationProfile>,
+  capability: NativeAdapterCapability,
+): NativeAdapterKey {
+  requireProductCapability(target, capability);
+  const key = registrationFor(target, profile).native;
+  if (key === undefined) throw missingAdapter("native", target, profile);
   return key;
 }
 
 export function sessionAdapterKey(
   target: Readonly<E2ETarget>,
+  profile: Readonly<AutomationProfile>,
 ): SessionAdapterKey {
-  requireCapability(target, "sessionLifecycle");
-  return registrationFor(target).session;
+  requireProductCapability(target, "sessionLifecycle");
+  return registrationFor(target, profile).session;
 }
 
 export function evidenceAdapterKey(
   target: Readonly<E2ETarget>,
+  profile: Readonly<AutomationProfile>,
 ): EvidenceAdapterKey {
-  requireCapability(target, "failureEvidence");
-  return registrationFor(target).evidence;
+  requireProductCapability(target, "failureEvidence");
+  return registrationFor(target, profile).evidence;
 }
 
 function registeredKey(
-  registration: TargetAdapterRegistration,
+  registration: AutomationProfileAdapterRegistration,
   capability: HarnessCapability,
 ): string | undefined {
   const definition = CAPABILITY_DEFINITIONS[capability];
@@ -236,6 +271,8 @@ function registeredKey(
       return registration.file;
     case "visual":
       return registration.visual;
+    case "native":
+      return registration.native;
     case "session":
       return registration.session;
     case "evidence":
@@ -243,25 +280,41 @@ function registeredKey(
   }
 }
 
-/** Runtime contract used by tests and startup validation; an empty list is valid. */
+export function supportsAutomationCapability(
+  target: Readonly<E2ETarget>,
+  profile: Readonly<AutomationProfile>,
+  capability: HarnessCapability,
+): boolean {
+  if (
+    profile.targetId !== target.id ||
+    !supportsCapability(target, capability)
+  ) {
+    return false;
+  }
+  const definition = CAPABILITY_DEFINITIONS[capability];
+  return (
+    definition.kind === "eligibility" ||
+    registeredKey(AUTOMATION_PROFILE_ADAPTERS[profile.id], capability) !==
+      undefined
+  );
+}
+
+/** Runtime registry contract; an empty list is valid. */
 export function adapterContractViolations(): readonly string[] {
   const violations: string[] = [];
-  const adapterCapabilities = Object.entries(CAPABILITY_DEFINITIONS)
-    .filter(([, definition]) => definition.kind === "adapter")
-    .map(([capability]) => capability as HarnessCapability);
-
-  for (const target of Object.values(E2E_TARGETS)) {
-    const registration = TARGET_ADAPTERS[target.id];
-    for (const capability of adapterCapabilities) {
-      const declared = supportsCapability(target, capability);
+  for (const profile of Object.values(AUTOMATION_PROFILES)) {
+    const target = E2E_TARGETS[profile.targetId];
+    const registration = AUTOMATION_PROFILE_ADAPTERS[profile.id];
+    for (const capability of Object.keys(
+      CAPABILITY_DEFINITIONS,
+    ) as HarnessCapability[]) {
       const registered = registeredKey(registration, capability) !== undefined;
-      if (declared && !registered) {
-        violations.push(`${target.id}: missing ${capability} adapter`);
-      } else if (!declared && registered) {
-        violations.push(`${target.id}: undeclared ${capability} adapter`);
+      if (registered && !supportsCapability(target, capability)) {
+        violations.push(
+          `${profile.id}: adapter for unsupported ${capability} capability`,
+        );
       }
     }
   }
-
-  return Object.freeze(violations);
+  return violations;
 }

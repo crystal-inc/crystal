@@ -20,12 +20,11 @@ import { DOUBLE_CLICK_THRESHOLD, MIN_DRAG_THRESHOLD } from '../../config';
  * - alt-click   → select(rawHitId), drill past component-set wrappers
  *                 (single-step, identical to double-click but on a single
  *                 click with alt held)
- * - shift-click → defer toggle to pointerup so a drag past
- *                 MIN_DRAG_THRESHOLD can transition into marquee-extend
- *                 instead of firing the toggle
- * - shift-drag (over hit) → start MarqueeInteraction with current selection
- *                           preserved as previousSelection (the toggle is
- *                           cancelled)
+ * - shift-click → defer toggle to pointerup
+ * - shift-drag on an already-selected node → drag that node with Shift
+ *                                             modifier semantics
+ * - shift-drag on an unselected hit → start MarqueeInteraction with current
+ *                                      selection preserved as previousSelection
  * - pointercancel → clear pending state without firing toggle or marquee
  */
 export class SelectionHandler extends BaseInputHandler {
@@ -40,9 +39,11 @@ export class SelectionHandler extends BaseInputHandler {
   private lastPointerDownNodeId: string | null = null;
   private clickCount = 0;
 
-  /** Set on shift-click over a hit node; consumed on pointerup (toggle) or pointermove past threshold (→ marquee). */
+  /** Set on shift-click over a hit node; consumed on pointerup or pointermove past the drag threshold. */
   private pendingShiftToggleId: string | null = null;
   private pendingShiftStartPoint: Point | null = null;
+  /** The already-selected node to drag if a pending Shift-click becomes a gesture. */
+  private pendingShiftDragTargetId: string | null = null;
 
   isActiveInMode(mode: InteractionMode): boolean { return mode === 'select' || mode === 'pathEdit'; }
 
@@ -97,6 +98,7 @@ export class SelectionHandler extends BaseInputHandler {
       if (event.shiftKey) {
         this.pendingShiftToggleId = labelHitId;
         this.pendingShiftStartPoint = worldPoint;
+        this.pendingShiftDragTargetId = selectedIds.has(labelHitId) ? labelHitId : null;
         return;
       }
       this.context.state.select([labelHitId]);
@@ -144,6 +146,7 @@ export class SelectionHandler extends BaseInputHandler {
     if (event.shiftKey && hitNodeId && this.clickCount === 1) {
       this.pendingShiftToggleId = hitNodeId;
       this.pendingShiftStartPoint = worldPoint;
+      this.pendingShiftDragTargetId = selectedIds.has(hitNodeId) ? hitNodeId : null;
       return;
     }
 
@@ -193,17 +196,27 @@ export class SelectionHandler extends BaseInputHandler {
     const worldPoint = screenToWorld(canvasX, canvasY, viewport);
 
     // Pending shift-click on a hit node: if the pointer moves past the drag
-    // threshold, cancel the toggle and hand off to MarqueeInteraction so the
-    // current selection is preserved as previousSelection (shift-drag marquee
-    // extends rather than replacing). Text-drag inside a text node is handled
-    // by PM natively in the editor overlay; no isDraggingText branch here.
+    // threshold, cancel the toggle. An already-selected node becomes a
+    // Shift-modified node drag; an unselected hit becomes marquee-extend with
+    // the current selection preserved as previousSelection. Text-drag inside a
+    // text node is handled by PM natively in the editor overlay.
     if (this.pendingShiftToggleId !== null && this.pendingShiftStartPoint !== null) {
       const dx = worldPoint.x - this.pendingShiftStartPoint.x;
       const dy = worldPoint.y - this.pendingShiftStartPoint.y;
       if (Math.hypot(dx, dy) > MIN_DRAG_THRESHOLD) {
         const startPoint = this.pendingShiftStartPoint;
+        const dragTargetId = this.pendingShiftDragTargetId;
         this.pendingShiftToggleId = null;
         this.pendingShiftStartPoint = null;
+        this.pendingShiftDragTargetId = null;
+
+        if (dragTargetId !== null) {
+          this.activeInteraction = this.nodeDrag;
+          this.nodeDrag.beginDragFor(event, dragTargetId, startPoint);
+          this.nodeDrag.onPointerMove(event, worldPoint, canvasRect);
+          return;
+        }
+
         this.activeInteraction = this.marqueeInteraction;
         this.marqueeInteraction.onPointerDown(event, startPoint, canvasRect);
         this.marqueeInteraction.onPointerMove(event, worldPoint, canvasRect);
@@ -272,6 +285,7 @@ export class SelectionHandler extends BaseInputHandler {
       const pendingId = this.pendingShiftToggleId;
       this.pendingShiftToggleId = null;
       this.pendingShiftStartPoint = null;
+      this.pendingShiftDragTargetId = null;
       if (event.type !== 'pointercancel') {
         this.context.state.toggleSelect(pendingId);
       }
