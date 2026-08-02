@@ -9,7 +9,7 @@ export type {
   ToolbarGlassMode,
   ToolbarGlassRect,
   ToolbarGlassRole,
-  WebRenderCoreCallbacksV1,
+  WebRenderCoreLoadCallbacksV1,
   WebRenderCoreHostV1,
 } from './ClientHost';
 export { getClientHost, installClientHost } from './clientHostRegistry';

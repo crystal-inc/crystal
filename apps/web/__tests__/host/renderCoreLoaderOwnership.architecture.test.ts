@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const root = join(process.cwd(), '../..');
@@ -14,14 +14,38 @@ const productDeclarationPath = join(
   'packages/client/product/src/features/editor/core/engine/renderCore/render-core.d.ts',
 );
 
+interface SourceFile {
+  readonly path: string;
+  readonly source: string;
+}
+
 function readIfPresent(path: string): string {
   return existsSync(path) ? readFileSync(path, 'utf8') : '';
 }
 
+function enumerateSourceFiles(directory: string): SourceFile[] {
+  return readdirSync(directory, { withFileTypes: true })
+    .flatMap((entry) => {
+      const path = join(directory, entry.name);
+      return entry.isDirectory()
+        ? enumerateSourceFiles(path)
+        : [{ path: relative(root, path).split(sep).join('/'), source: readFileSync(path, 'utf8') }];
+    })
+    .sort((left, right) => left.path.localeCompare(right.path));
+}
+
+function matchingPaths(pattern: RegExp): string[] {
+  return sourceFiles.flatMap(({ path, source }) =>
+    Array.from(source.matchAll(pattern), () => path),
+  );
+}
+
 const webLoader = readIfPresent(webLoaderPath);
-const webDeclaration = readIfPresent(webDeclarationPath);
 const productLoader = readFileSync(productLoaderPath, 'utf8');
-const productDeclaration = readIfPresent(productDeclarationPath);
+const sourceFiles = [
+  ...enumerateSourceFiles(join(root, 'apps/web/src')),
+  ...enumerateSourceFiles(join(root, 'packages/client/product/src')),
+];
 const webPackage = JSON.parse(
   readFileSync(join(process.cwd(), 'package.json'), 'utf8'),
 ) as {
@@ -48,15 +72,17 @@ const turbo = JSON.parse(readFileSync(join(root, 'turbo.json'), 'utf8')) as {
 describe('web host render-core loader ownership', () => {
   it('keeps the one concrete generated-module loader in the web host', () => {
     expect(existsSync(webLoaderPath)).toBe(true);
-    expect(webLoader).toContain("import('@repo/render-core/dist/render_core.js')");
+    expect(
+      matchingPaths(
+        /import\(\s*['"]@repo\/render-core\/dist\/render_core\.js['"]\s*\)/g,
+      ),
+    ).toEqual([
+      'apps/web/src/host/loadRenderCore.web.ts',
+    ]);
 
-    const dynamicGeneratedImports = [
-      ['web', webLoader],
-      ['product', productLoader],
-    ].filter(([, source]) =>
-      source!.includes("import('@repo/render-core/dist/render_core.js')"),
+    expect(webLoader).toContain(
+      "import('@repo/render-core/dist/render_core.js')",
     );
-    expect(dynamicGeneratedImports.map(([owner]) => owner)).toEqual(['web']);
 
     expect(productLoader).toContain('getClientHost().renderer');
     for (const concreteMarker of [
@@ -73,13 +99,11 @@ describe('web host render-core loader ownership', () => {
   it('keeps the one ambient generated-module declaration with the web loader', () => {
     expect(existsSync(webDeclarationPath)).toBe(true);
     expect(existsSync(productDeclarationPath)).toBe(false);
-    const declarationMarker = "declare module '@repo/render-core/dist/render_core.js'";
     expect(
-      [webDeclaration, productDeclaration].filter((source) =>
-        source.includes(declarationMarker),
+      matchingPaths(
+        /declare\s+module\s+['"]@repo\/render-core\/dist\/render_core\.js['"]/g,
       ),
-    ).toHaveLength(1);
-    expect(webDeclaration).toContain(declarationMarker);
+    ).toEqual(['apps/web/src/host/render-core.d.ts']);
   });
 
   it('assigns runtime dependencies and WASM preparation to web', () => {
@@ -91,6 +115,7 @@ describe('web host render-core loader ownership', () => {
     );
     for (const hook of ['predev', 'prebuild', 'prebuild:e2e']) {
       expect(webPackage.scripts[hook]).toContain('pnpm prepare:wasm');
+      expect(webPackage.scripts[hook]).toContain('scripts/ensure-links.sh');
     }
   });
 
