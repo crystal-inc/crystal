@@ -30,9 +30,7 @@ export function ExportSection({ ids }: { ids: readonly string[] }) {
           />
         ))}
         {settings.length === 0 && (
-          <div className="flex items-center h-7 text-label text-foreground-muted italic opacity-60">
-            No export settings
-          </div>
+          <Properties.EmptyState>No export settings</Properties.EmptyState>
         )}
       </Properties.Stack>
     </Properties.Section>

@@ -90,7 +90,7 @@ export function LayoutGridSection({ ids }: { ids: readonly string[] }) {
           />
         ))}
         {grids.length === 0 && (
-          <div className="flex items-center h-7 text-label text-foreground-muted italic opacity-60">No grids</div>
+          <Properties.EmptyState>No grids</Properties.EmptyState>
         )}
       </Properties.Stack>
     </Properties.Section>

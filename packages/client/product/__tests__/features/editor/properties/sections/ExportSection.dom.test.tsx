@@ -30,6 +30,16 @@ const addRow = (user: ReturnType<typeof userEvent.setup>) =>
 afterEach(() => cleanup());
 
 describe('ExportSection', () => {
+  it('uses the shared quiet inspector empty-state treatment', async () => {
+    await renderRect();
+
+    const empty = screen.getByText('No export settings');
+    expect(empty.classList.contains('h-7')).toBe(true);
+    expect(empty.classList.contains('text-editor-label-muted')).toBe(true);
+    expect(empty.classList.contains('italic')).toBe(false);
+    expect(empty.classList.contains('opacity-60')).toBe(false);
+  });
+
   it('adds a default PNG @1× export row to a node', async () => {
     const { user, readSettings } = await renderRect();
     await addRow(user);
