@@ -108,13 +108,19 @@ fn receive_strategy(
     has_background: bool,
     retry_after_missing_drawable: bool,
 ) -> ReceiveStrategy {
-    if !has_background || (!dirty && !pending_export) {
+    if !pending_export && (!has_background || !dirty) {
         // Nothing owed to anyone — park until a message arrives.
         //
-        // `!has_background` cannot hide an export: a job only starts through
-        // `Msg::ExportNode` / `Msg::ExportRegion`, which `reply_empty_to_unready_
-        // readback` answers empty until the background arrives, and a background
-        // is never taken back once set.
+        // A PENDING EXPORT NEVER PARKS, whatever the background says. It used to,
+        // and was safe only because `reply_empty_to_unready_readback` answers the
+        // export messages empty until a background arrives — an inclusion nothing
+        // tests, and one that is arguably wrong on the merits: an offscreen export
+        // supplies its own clear colour and never reads the canvas background, and
+        // the wasm host does not gate on it at all. Dropping the exports from that
+        // list would then be a reasonable parity fix that parks this loop on `recv`
+        // holding a reply, stranding the caller forever on an idle application.
+        // Reading the guarantee off THIS condition rather than off a list somewhere
+        // else costs nothing: with no job in flight the two are identical.
         ReceiveStrategy::Block
     } else if retry_after_missing_drawable && !pending_export {
         ReceiveStrategy::Retry
@@ -573,8 +579,11 @@ fn run_thread(
             // slice. The canvas goes first; the export takes what is left of the
             // turn, which is what stops a long export costing frames.
             None => {
-                debug_assert!(state.has_background());
                 if dirty {
+                    // `receive_strategy` only leaves `dirty` work for this branch
+                    // once the background has arrived — an export in flight is the
+                    // other reason it does not park, and that one paints offscreen.
+                    debug_assert!(state.has_background());
                     if target.begin_frame(&mut ctx, &mut state) {
                         retry_after_missing_drawable = false;
                         let ft = state.render(budget_ms, &clock);
@@ -962,6 +971,19 @@ mod protocol_tests {
         // Clean canvas, job in flight → poll anyway.
         assert_eq!(
             receive_strategy(false, true, true, false),
+            ReceiveStrategy::Poll
+        );
+        // ...and STILL polls with no background, which is the case that used to
+        // park. Nothing in the loop makes an offscreen export wait for a canvas
+        // background; the only thing that kept this safe was the export messages
+        // being on the unready-readback reply list, which is a coupling this
+        // condition no longer depends on.
+        assert_eq!(
+            receive_strategy(false, true, false, false),
+            ReceiveStrategy::Poll
+        );
+        assert_eq!(
+            receive_strategy(true, true, false, false),
             ReceiveStrategy::Poll
         );
         // ...and it does not wait out the frame's no-drawable back-off, which an
