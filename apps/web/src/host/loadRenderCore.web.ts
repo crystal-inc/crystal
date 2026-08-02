@@ -169,10 +169,30 @@ export interface RenderCoreModule {
   // degenerate root).
   _export_node_pdf: (id: number, contentsOnly: number) => number;
   _export_node_pdf_len: () => number;
+  /** Embedded lowercase SHA-256 build-input identity (pointer + byte length). */
+  _renderer_build_id: () => number;
+  _renderer_build_id_len: () => number;
+  /** Four signed LE i32s: device left, top, width, height. */
+  _node_export_geometry: (id: number, scale: number, contentsOnly: number) => number;
+}
+
+export interface NodeExportGeometry {
+  readonly deviceLeft: number;
+  readonly deviceTop: number;
+  readonly deviceWidth: number;
+  readonly deviceHeight: number;
 }
 
 export interface LoadedRenderCore extends WebRenderCoreHostV1 {
   module: RenderCoreModule;
+  /** SHA-256 identity embedded in this exact wasm module at compile time. */
+  readonly rendererBuildId: string;
+  /** Exact integer device placement shared with the Rust raster export. */
+  nodeExportGeometry: (
+    id: number,
+    scale: number,
+    contentsOnly: boolean,
+  ) => Readonly<NodeExportGeometry> | null;
   /**
    * The raster-export functions export the
    * `RenderCoreCanvasEngine` builds its `ExportChannel` from (`getExportChannel`).
@@ -202,7 +222,7 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
    * the GL context + caches. Called after resizing `canvas.width/height` on a
    * container resize so Skia's render target tracks the canvas.
    */
-  resizeSurface: (width: number, height: number) => void;
+  resizeSurface: (width: number, height: number) => number;
   /** Render one (possibly timesliced) frame. Returns 0 = Full, 1 = Partial. */
   render: (nowMs: number, budgetMs: number) => number;
   /** Set a per-node drag override (interned id, world-space translation). */
@@ -373,6 +393,25 @@ export async function loadRenderCore(
   ).default as unknown as (arg?: Record<string, unknown>) => Promise<RenderCoreModule>;
 
   const module = await createModule();
+  const buildIdPtr = module._renderer_build_id();
+  const buildIdLen = module._renderer_build_id_len();
+  let rendererBuildId = '';
+  try {
+    if (
+      buildIdPtr <= 0 ||
+      buildIdLen !== 64 ||
+      buildIdPtr + buildIdLen > module.HEAPU8.length
+    ) {
+      throw new Error('invalid build identity bounds');
+    }
+    const bytes = module.HEAPU8.slice(buildIdPtr, buildIdPtr + buildIdLen);
+    rendererBuildId = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error('Invalid render-core build identity.');
+  }
+  if (!/^[a-f0-9]{64}$/.test(rendererBuildId)) {
+    throw new Error('Invalid render-core build identity.');
+  }
 
   const GL_ATTRS: WebGLContextAttributes = {
     stencil: true, // REQUIRED — Ganesh surface uses 8 stencil bits.
@@ -380,6 +419,38 @@ export async function loadRenderCore(
     alpha: false,
     depth: false,
     preserveDrawingBuffer: false,
+  };
+
+  interface OwnedContext {
+    readonly context: WebGL2RenderingContext;
+    released: boolean;
+  }
+  const ownedContexts: OwnedContext[] = [];
+  const ownedContextByIdentity = new WeakMap<WebGL2RenderingContext, OwnedContext>();
+  const listenerCleanups: Array<() => void> = [];
+  let disposed = false;
+
+  const releaseContext = (owned: OwnedContext): void => {
+    if (owned.released) return;
+    owned.released = true;
+    try {
+      owned.context.getExtension('WEBGL_lose_context')?.loseContext();
+    } catch {
+      // Best-effort release: cleanup must continue through every owned context.
+    }
+  };
+
+  const cleanup = (): void => {
+    if (disposed) return;
+    disposed = true;
+    for (let index = listenerCleanups.length - 1; index >= 0; index -= 1) {
+      try {
+        listenerCleanups[index]!();
+      } catch {
+        // Best-effort listener cleanup; continue releasing remaining ownership.
+      }
+    }
+    for (const owned of ownedContexts) releaseContext(owned);
   };
 
   /**
@@ -393,18 +464,42 @@ export async function loadRenderCore(
     if (!ctx) {
       throw new Error('Failed to acquire a WebGL2 context (stencil required).');
     }
-    const handle = module.GL.registerContext(ctx, { majorVersion: 2 });
-    module.GL.makeContextCurrent(handle);
-    const rc = module.ccall(fn, 'number', ['number', 'number'], [canvas.width, canvas.height]);
-    if (rc !== 0) {
-      throw new Error(`${fn} returned ${rc} (expected 0).`);
+    let owned = ownedContextByIdentity.get(ctx);
+    if (!owned) {
+      owned = { context: ctx, released: false };
+      ownedContextByIdentity.set(ctx, owned);
+      ownedContexts.push(owned);
     }
-    return ctx;
+    try {
+      const handle = module.GL.registerContext(ctx, { majorVersion: 2 });
+      if (!Number.isFinite(handle) || handle <= 0) {
+        throw new Error(`GL.registerContext returned invalid handle ${handle}.`);
+      }
+      module.GL.makeContextCurrent(handle);
+      const rc = module.ccall(
+        fn,
+        'number',
+        ['number', 'number'],
+        [canvas.width, canvas.height],
+      );
+      if (rc !== 0) {
+        throw new Error(`${fn} returned ${rc} (expected 0).`);
+      }
+      return ctx;
+    } catch (error) {
+      releaseContext(owned);
+      throw error;
+    }
   };
 
-  let glContext = acquireAndInit('init_gl');
+  let glContext: WebGL2RenderingContext;
+  try {
+    glContext = acquireAndInit('init_gl');
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
   let contextLost = false;
-  let disposed = false;
 
   /**
    * WebGL context-loss handler. `preventDefault()` is mandatory —
@@ -460,31 +555,50 @@ export async function loadRenderCore(
     }
   };
 
-  canvas.addEventListener('webglcontextlost', onContextLost, false);
-  canvas.addEventListener('webglcontextrestored', onContextRestored, false);
-  document.addEventListener('visibilitychange', onVisibilityOrShow, false);
-  window.addEventListener('pageshow', onVisibilityOrShow, false);
+  const installListener = (
+    target: EventTarget,
+    type: string,
+    listener: EventListener,
+  ): void => {
+    target.addEventListener(type, listener, false);
+    listenerCleanups.push(() => target.removeEventListener(type, listener, false));
+  };
+
+  try {
+    installListener(canvas, 'webglcontextlost', onContextLost);
+    installListener(canvas, 'webglcontextrestored', onContextRestored);
+    installListener(document, 'visibilitychange', onVisibilityOrShow);
+    installListener(window, 'pageshow', onVisibilityOrShow);
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
 
   const teardown = (): void => {
-    if (disposed) return;
-    disposed = true;
-    canvas.removeEventListener('webglcontextlost', onContextLost, false);
-    canvas.removeEventListener('webglcontextrestored', onContextRestored, false);
-    document.removeEventListener('visibilitychange', onVisibilityOrShow, false);
-    window.removeEventListener('pageshow', onVisibilityOrShow, false);
-    // Force-release the GL context (frees it toward the ~16-per-page cap) so a
-    // StrictMode double-mount / page nav doesn't leak. The Rust `RenderState`
-    // is left to be reclaimed when the module is GC'd; the context is the scarce
-    // resource. `WEBGL_lose_context.loseContext()` is the canonical release.
-    try {
-      glContext.getExtension('WEBGL_lose_context')?.loseContext();
-    } catch {
-      // best-effort — observation only
-    }
+    cleanup();
   };
 
   return {
     module,
+    rendererBuildId,
+    nodeExportGeometry: (id, scale, contentsOnly) => {
+      const ptr = module._node_export_geometry(id, scale, contentsOnly ? 1 : 0);
+      if (ptr <= 0 || ptr + 16 > module.HEAPU8.length) return null;
+      // The wasm static is overwritten by the next ABI call and memory growth
+      // can detach the live heap, so copy all 16 bytes before decoding.
+      const view = new DataView(module.HEAPU8.slice(ptr, ptr + 16).buffer);
+      const deviceLeft = view.getInt32(0, true);
+      const deviceTop = view.getInt32(4, true);
+      const deviceWidth = view.getInt32(8, true);
+      const deviceHeight = view.getInt32(12, true);
+      if (deviceWidth <= 0 || deviceHeight <= 0) return null;
+      return Object.freeze({
+        deviceLeft,
+        deviceTop,
+        deviceWidth,
+        deviceHeight,
+      });
+    },
     // The raster-export exports the engine builds its `ExportChannel` from (X2).
     // `module` satisfies `RenderCoreExportExports` structurally (`_export_node` /
     // `_export_node_len` / `HEAPU8`) — same object, different typed name.

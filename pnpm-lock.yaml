@@ -351,6 +351,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@repo/engine':
+        specifier: workspace:*
+        version: link:../../packages/engine
       '@repo/product':
         specifier: workspace:*
         version: link:../../packages/client/product
@@ -424,6 +427,9 @@ importers:
       eslint-plugin-react-refresh:
         specifier: catalog:eslint-9
         version: 0.5.2(eslint@9.39.4(jiti@2.6.1))
+      fast-check:
+        specifier: catalog:testing
+        version: 4.7.0
       globals:
         specifier: ^17.4.0
         version: 17.4.0

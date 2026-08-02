@@ -82,11 +82,11 @@ export default defineConfig({
       : []),
   ],
   webServer: {
-    // Web app only (no backend) on render-core. `--host` so the server binds
-    // predictably; `reuseExistingServer` lets a pre-started dev server be used.
-    command: 'pnpm --filter web exec vite --port 5173 --strictPort',
+    // Run the package's `dev` lifecycle so `predev` always rebuilds/validates
+    // the exact WASM fingerprint under test. Never attach to a stale server.
+    command: 'pnpm --filter web dev -- --port 5173 --strictPort',
     url: BASE_URL,
-    reuseExistingServer: true,
+    reuseExistingServer: false,
     timeout: 120_000,
     env: {
       VITE_RENDER_CORE: '1',

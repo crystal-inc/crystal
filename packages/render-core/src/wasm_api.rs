@@ -46,9 +46,48 @@ extern "C" {
 /// JS-side WebGL context creation (`getContext('webgl2', { stencil: true })` —
 /// see `loadRenderCore.ts`), or `wrap_backend_render_target` fails.
 const SCREEN_STENCIL_BITS: usize = 8;
+const RENDERER_BUILD_ID: &str = match option_env!("RENDER_CORE_BUILD_ID") {
+    Some(value) => value,
+    None => "",
+};
 
 thread_local! {
     static STATE: RefCell<Option<RenderState>> = const { RefCell::new(None) };
+}
+
+/// Build-input identity embedded by `scripts/build-wasm.sh` before compilation.
+/// JS copies exactly `renderer_build_id_len` bytes immediately after module load.
+#[no_mangle]
+pub extern "C" fn renderer_build_id() -> *const u8 {
+    RENDERER_BUILD_ID.as_ptr()
+}
+
+#[no_mangle]
+pub extern "C" fn renderer_build_id_len() -> usize {
+    RENDERER_BUILD_ID.len()
+}
+
+/// Fixed return buffer for the integer compositor placement ABI. The browser
+/// copies all four signed little-endian i32s before the next wasm call.
+static mut NODE_EXPORT_GEOMETRY: [i32; 4] = [0; 4];
+
+#[no_mangle]
+pub extern "C" fn node_export_geometry(id: u32, scale: f32, contents_only: u32) -> *const i32 {
+    let geometry = STATE.with(|state| {
+        state
+            .borrow()
+            .as_ref()
+            .and_then(|state| state.node_export_geometry(id, scale, contents_only != 0))
+    });
+    let Some((left, top, width, height)) = geometry else {
+        return std::ptr::null();
+    };
+    // SAFETY: wasm is single-threaded and JS copies the fixed buffer
+    // synchronously before making another ABI call.
+    unsafe {
+        NODE_EXPORT_GEOMETRY = [left, top, width, height];
+        (&raw const NODE_EXPORT_GEOMETRY).cast::<i32>()
+    }
 }
 
 /// A `Clock` backed by Emscripten's monotonic `emscripten_get_now()` (a

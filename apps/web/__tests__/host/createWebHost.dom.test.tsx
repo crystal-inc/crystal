@@ -1,12 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
 
-const { concreteLoadRenderCore } = vi.hoisted(() => ({
-  concreteLoadRenderCore: vi.fn(),
-}));
+const { concreteLoadRenderCore, productionDetachedRenderer, createProductionDetachedRenderer } =
+  vi.hoisted(() => {
+    const productionDetachedRenderer = Object.freeze({
+      createSession: vi.fn(),
+    });
+    return {
+      concreteLoadRenderCore: vi.fn(),
+      productionDetachedRenderer,
+      createProductionDetachedRenderer: vi.fn(() => productionDetachedRenderer),
+    };
+  });
 
 vi.mock('../../src/host/loadRenderCore.web', () => ({
   loadRenderCore: concreteLoadRenderCore,
+}));
+
+vi.mock('../../src/host/detached-renderer/createDetachedRenderCoreHost.web', () => ({
+  createDetachedRenderCoreHost: createProductionDetachedRenderer,
 }));
 
 import { createWebHost } from '../../src/host/createWebHost';
@@ -32,15 +44,13 @@ describe('createWebHost', () => {
     expect(host.configureViewport(document)).toBeTypeOf('function');
   });
 
-  it('fails closed before creating a detached web session', () => {
+  it('installs the production detached web renderer by default', () => {
     const host = createWebHost();
 
+    expect(host.detachedRenderer).toBe(productionDetachedRenderer);
     expect(Object.isFrozen(host.detachedRenderer)).toBe(true);
     expect(host.detachedRenderer).not.toHaveProperty('session');
     expect(host.detachedRenderer).not.toHaveProperty('renderer');
-    expect(() =>
-      host.detachedRenderer.createSession(new AbortController().signal),
-    ).toThrow('Detached web renderer is unavailable');
   });
 
   it('preserves a focused detached-renderer override by reference', () => {
