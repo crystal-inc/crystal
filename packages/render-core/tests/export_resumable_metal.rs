@@ -336,6 +336,32 @@ fn an_asset_arriving_mid_export_cancels_it() {
 }
 
 #[test]
+fn a_font_arriving_mid_export_cancels_it() {
+    let Some(mut state) = state_with("text-5k") else {
+        eprintln!("[skip] no Metal device or missing fixture");
+        return;
+    };
+    let clock = InstantClock::default();
+    state.export_region(REQUEST);
+    assert_eq!(state.export_step(1.0, &clock), FrameType::Partial);
+
+    // The export lays its text out in budgeted batches spread over several steps,
+    // all shaping against THIS store — so a face registered mid-job would leave
+    // one batch shaped with the fallback and the next with the real font, in one
+    // image. The web host registers fonts as they load, so this is a live race.
+    // Real Inter bytes: `register_font` only cancels when the face DECODES, for
+    // the same reason it only invalidates tiles then — nothing changed otherwise.
+    let inter = include_bytes!("../src/text/text_fonts/Inter-Regular.ttf");
+    state.register_font(4242, inter, 400, 0, 0);
+
+    assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full);
+    assert!(
+        state.take_export_bytes().is_empty(),
+        "an export a new face landed under must yield no bytes",
+    );
+}
+
+#[test]
 fn a_delta_arriving_mid_export_cancels_it() {
     let Some(mut state) = state_with("text-5k") else {
         eprintln!("[skip] no Metal device or missing fixture");
