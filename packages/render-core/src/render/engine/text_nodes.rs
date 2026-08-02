@@ -110,8 +110,11 @@ pub(super) struct TextLayoutBatch<'a> {
     /// Hard cap on layouts in this batch, whatever the clock says.
     pub max_layouts: u32,
     /// Lay out at least this many before the deadline may stop the loop. The render
-    /// pre-pass passes `MIN_TEXT_LAYOUT_PROGRESS`; the export passes 1 (it keeps its
-    /// own queue, so it needs only a progress guarantee).
+    /// pre-pass passes `MIN_TEXT_LAYOUT_PROGRESS`; the export passes
+    /// `EXPORT_TEXT_LAYOUTS_PER_STEP` (it keeps its own queue, so it needs only a
+    /// progress guarantee). Past a SPENT deadline this is also the ceiling — the
+    /// gate below fires the moment `laid_out` reaches it — which is what makes it
+    /// the caller's indivisible unit of text, not `max_layouts`.
     pub min_progress: u32,
     /// Past `deadline_ms + this`, stop even under `min_progress` — but never before
     /// ONE node has been laid out, so the drain always converges.

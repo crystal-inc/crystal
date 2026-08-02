@@ -653,13 +653,25 @@
                     "step {steps} popped {chunk} nodes past a spent deadline, \
                      over the EXPORT_WALK_POPS_PER_CHUNK of {EXPORT_WALK_POPS_PER_CHUNK}",
                 );
-                // THE TEXT UNIT. `layouts` is the one that carries the deadline —
-                // the batch's gate fires the moment it reaches
-                // EXPORT_TEXT_LAYOUTS_PER_STEP — and `batch` is the one that
-                // carries the slice cap. Both are asserted because they fail to
-                // different defects: drop the batch's deadline gate and `layouts`
-                // runs to the cap while `batch` never moves; unbound the slice and
-                // `batch` runs to the whole queue.
+                // THE TEXT UNIT is `layouts`: the batch's gate fires the moment it
+                // reaches EXPORT_TEXT_LAYOUTS_PER_STEP, so that is the arm carrying
+                // the DEADLINE, and it is the mutation-verified one — removing only
+                // the gate makes it report 64 layouts in one step.
+                //
+                // `batch` states the queue-consumption unit (a step consumes at
+                // most one slice) and is NOT an independent guard on the slice cap:
+                // unbinding the slice alone leaves it passing, because past a spent
+                // deadline `consumed` freezes at the first deferred candidate and
+                // an unbounded slice consumes as little as a bounded one. It is
+                // falsified only by the COMBINED defect — slice cap and deadline
+                // both gone — where the layout arm catches it as well.
+                //
+                // `layouts` counts DISTINCT ids (`subtree_text` is a map), not
+                // layout calls. `pending_text` can hold the same id twice, since the
+                // walk pushes an `instance_variant` once per referencing instance,
+                // so a defect laying one id out repeatedly inside a single batch
+                // would under-report here. Immaterial at a guarantee of one — the
+                // first layout already trips the assertion.
                 assert!(
                     layouts <= EXPORT_TEXT_LAYOUTS_PER_STEP as usize,
                     "step {steps} laid out {layouts} text nodes past a spent deadline, \
@@ -716,8 +728,12 @@
             widest_layouts, EXPORT_TEXT_LAYOUTS_PER_STEP as usize,
             "a text batch must lay out its progress guarantee and then stop",
         );
-        // The candidate arm has no two-sided twin: how many HOT or non-text
+        // The candidate arm gets no two-sided twin: how many HOT or non-text
         // candidates a batch sweeps past before it reaches one that owes a layout
         // is a property of the document's walk order, not of any constant here.
-        assert!(widest_batch >= widest_layouts, "a batch consumes what it lays out");
+        // These are maxima taken over DIFFERENT steps, so this is not "a batch
+        // consumes what it lays out" — with `widest_layouts` pinned just above it
+        // says only that the text drain ran at all, which is what keeps the
+        // candidate assertion inside the loop from having been vacuous.
+        assert!(widest_batch >= widest_layouts, "the text drain consumed no candidates");
     }
