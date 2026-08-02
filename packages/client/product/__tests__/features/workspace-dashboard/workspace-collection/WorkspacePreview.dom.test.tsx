@@ -8,10 +8,10 @@ import type {
 } from '@repo/workspace';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  WorkspacePreviewContext,
+  WorkspacePreviewRuntimeContext,
   type WorkspacePreviewView,
-  type WorkspacePreviewContextValue,
-} from '@/features/workspace-preview/context/WorkspacePreviewContext';
+  type WorkspacePreviewRuntime,
+} from '@/features/workspace-preview/context/WorkspacePreviewRuntimeContext';
 import { workspacePreviewQueryKeys } from '@/features/workspace-preview/queries/queryKeys';
 import { WorkspacePreviewUrlRegistry } from '@/features/workspace-preview/storage/WorkspacePreviewUrlRegistry';
 import { WorkspacePreview } from '@/features/workspace-dashboard/workspace-collection/workspace-card/WorkspacePreview';
@@ -89,7 +89,7 @@ function renderPreview(
     // the mutation's eventual onSettled invalidation/refetch.
     repair: vi.fn(() => new Promise<void>(() => undefined)),
   };
-  const value: WorkspacePreviewContextValue = {
+  const value: WorkspacePreviewRuntime = {
     repository,
     generator,
     urlRegistry: new WorkspacePreviewUrlRegistry({
@@ -101,9 +101,9 @@ function renderPreview(
   };
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <WorkspacePreviewContext value={value}>
+      <WorkspacePreviewRuntimeContext value={{ status: 'ready', value }}>
         <WorkspacePreview workspace={workspace()} />
-      </WorkspacePreviewContext>
+      </WorkspacePreviewRuntimeContext>
     </QueryClientProvider>,
   );
   return { generator, queryClient, view };

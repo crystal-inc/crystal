@@ -10,12 +10,12 @@ import {
   type WorkspaceCatalogContextValue,
   type WorkspaceCatalogState,
 } from '@/features/workspace-catalog';
-import { WorkspacePreviewProvider } from '@/features/workspace-preview/context/WorkspacePreviewProvider';
-import { RequireWorkspacePreviewRuntime } from '@/features/workspace-preview/context/RequireWorkspacePreviewRuntime';
+import { WorkspacePreviewRuntimeProvider } from '@/features/workspace-preview/context/WorkspacePreviewRuntimeProvider';
 import {
+  RequireWorkspacePreviewRuntime,
   useOptionalWorkspacePreviewRuntime,
   useWorkspacePreviewRuntime,
-} from '@/features/workspace-preview/context/WorkspacePreviewContext';
+} from '@/features/workspace-preview/context/WorkspacePreviewRuntimeContext';
 import type {
   WorkspacePreviewGenerator,
   WorkspacePreviewRenderer,
@@ -68,9 +68,9 @@ function fixture(createRenderer: () => WorkspacePreviewRenderer | null) {
     <StrictMode>
       <QueryClientProvider client={queryClient}>
         <WorkspaceCatalogContext value={catalogState}>
-          <WorkspacePreviewProvider service={service}>
+          <WorkspacePreviewRuntimeProvider service={service}>
             {children}
-          </WorkspacePreviewProvider>
+          </WorkspacePreviewRuntimeProvider>
         </WorkspaceCatalogContext>
       </QueryClientProvider>
     </StrictMode>
@@ -104,7 +104,7 @@ function PassThroughProbe() {
   return <p>{runtime ? 'Runtime published' : 'No runtime'}</p>;
 }
 
-describe('WorkspacePreviewProvider', () => {
+describe('WorkspacePreviewRuntimeProvider', () => {
   it('keeps the published StrictMode runtime live and destroys every owned renderer on real unmount', async () => {
     const renderers: WorkspacePreviewRenderer[] = [];
     const f = fixture(() => {

@@ -31,7 +31,7 @@ export function createFakeWorkspaceCatalog() {
     getCurrentTeam: vi.fn(async () => team),
     listProjects: vi.fn(async (): Promise<readonly Project[]> => []),
     listWorkspaces: vi.fn(async (): Promise<readonly WorkspaceSummary[]> => []),
-    createProject: vi.fn(),
+    createProject: vi.fn(async () => undefined as never),
     createWorkspace: vi.fn(async (input): Promise<Workspace> => {
       const workspace: Workspace = {
         ...input,
@@ -46,12 +46,15 @@ export function createFakeWorkspaceCatalog() {
       workspaces.push(workspace);
       return workspace;
     }),
-    renameWorkspace: vi.fn(),
-    moveWorkspace: vi.fn(),
-    trashWorkspace: vi.fn(),
-    recordVisit: vi.fn(),
+    renameWorkspace: vi.fn(async () => undefined as never),
+    moveWorkspace: vi.fn(async () => undefined as never),
+    trashWorkspace: vi.fn(async () => undefined),
+    // Every one of these is awaited — and `recordVisit` / `destroy` have their
+    // rejection handled — so a fixture that returned `undefined` would report
+    // a shape the catalog contract does not allow.
+    recordVisit: vi.fn(async () => undefined),
     subscribe: vi.fn(() => () => undefined),
-    destroy: vi.fn(),
+    destroy: vi.fn(async () => undefined),
   };
   return { catalog, workspaces, identity, team };
 }

@@ -1,9 +1,12 @@
-import { createContext, use } from 'react';
 import type { LocalIdentity, WorkspaceCatalog } from '@repo/workspace';
 import type {
   ProductMutationOptions,
   ProductQueryOptions,
 } from '@/composition';
+import {
+  createAcquisitionContext,
+  type AcquisitionState,
+} from '@/shared/acquisition/createAcquisitionContext';
 
 export interface WorkspaceCatalogContextValue {
   catalog: WorkspaceCatalog;
@@ -13,7 +16,8 @@ export interface WorkspaceCatalogContextValue {
 }
 
 /**
- * The catalog acquisition, published from the moment the provider mounts.
+ * The catalog acquisition — one instance, published from the moment the
+ * provider mounts.
  *
  * The provider sits above the router and never withholds its children, so the
  * two pre-ready states are part of the contract rather than something only the
@@ -21,13 +25,13 @@ export interface WorkspaceCatalogContextValue {
  * blocking UI, and the editor — which needs a catalog for its name but not for
  * its document — degrades on them instead of being taken down by them.
  */
-export type WorkspaceCatalogState =
-  | { status: 'loading' }
-  | { status: 'error'; error: Error }
-  | { status: 'ready'; value: WorkspaceCatalogContextValue };
+export const workspaceCatalogAcquisition =
+  createAcquisitionContext<WorkspaceCatalogContextValue>('WorkspaceCatalog');
 
-export const WorkspaceCatalogContext =
-  createContext<WorkspaceCatalogState | null>(null);
+export type WorkspaceCatalogState =
+  AcquisitionState<WorkspaceCatalogContextValue>;
+
+export const WorkspaceCatalogContext = workspaceCatalogAcquisition.Context;
 
 /**
  * The raw acquisition when a provider is mounted, otherwise `null`.
@@ -35,9 +39,7 @@ export const WorkspaceCatalogContext =
  * For consumers that must tell "still opening" from "will never open" — a UI
  * that degrades has to say WHICH degradation it is showing.
  */
-export function useWorkspaceCatalogState(): WorkspaceCatalogState | null {
-  return use(WorkspaceCatalogContext);
-}
+export const useWorkspaceCatalogState = workspaceCatalogAcquisition.useState;
 
 /**
  * The catalog once it is ready, otherwise `null` — while it is still opening,
@@ -48,24 +50,21 @@ export function useWorkspaceCatalogState(): WorkspaceCatalogState | null {
  * storage is unavailable — private browsing, an exhausted quota — rather than
  * refusing to start.
  */
-export function useOptionalWorkspaceCatalog(): WorkspaceCatalogContextValue | null {
-  const state = use(WorkspaceCatalogContext);
-  return state?.status === 'ready' ? state.value : null;
-}
+export const useOptionalWorkspaceCatalog =
+  workspaceCatalogAcquisition.useOptionalValue;
 
-export function useWorkspaceCatalog(): WorkspaceCatalogContextValue {
-  const state = use(WorkspaceCatalogContext);
-  if (!state) {
-    throw new Error(
-      'useWorkspaceCatalog must be used within WorkspaceCatalogProvider',
-    );
-  }
-  if (state.status !== 'ready') {
-    throw new Error(
-      `useWorkspaceCatalog requires a ready catalog, but the catalog is '${state.status}'. ` +
-        'Render this consumer under RequireWorkspaceCatalog, or read ' +
-        'useOptionalWorkspaceCatalog if it should degrade instead.',
-    );
-  }
-  return state.value;
-}
+export const useWorkspaceCatalog = workspaceCatalogAcquisition.useValue;
+
+/**
+ * Withholds its subtree until the catalog is ready.
+ *
+ * `WorkspaceCatalogProvider` is deliberately non-blocking, so this is where a
+ * consumer declares that it cannot function without a catalog. Keeping the two
+ * apart is what bounds the blast radius: the blocking UI is passed in by the
+ * screen that needs it, rather than sitting in front of every route.
+ *
+ * A consumer that is a side effect rather than a screen — the editor's visit
+ * recorder — passes no slots and gets the other half of the same guarantee: it
+ * mounts, and therefore runs, exactly when the catalog arrives.
+ */
+export const RequireWorkspaceCatalog = workspaceCatalogAcquisition.Require;

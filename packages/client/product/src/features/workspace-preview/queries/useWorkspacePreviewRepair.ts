@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { WorkspaceId } from '@repo/workspace';
-import { useWorkspacePreviewRuntime } from '../context/WorkspacePreviewContext';
+import { useWorkspacePreviewRuntime } from '../context/WorkspacePreviewRuntimeContext';
 import { workspacePreviewQueryKeys } from './queryKeys';
 import { debugWorkspacePreview } from '../debug';
 

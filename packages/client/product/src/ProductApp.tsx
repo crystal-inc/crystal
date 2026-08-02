@@ -68,7 +68,7 @@ import {
 } from '@/features/workspace-catalog';
 import {
   RequireWorkspacePreviewRuntime,
-  WorkspacePreviewProvider,
+  WorkspacePreviewRuntimeProvider,
 } from '@/features/workspace-preview';
 import { getClientHost } from '@/platform';
 import type { ProductComposition, ProductScreens } from './composition';
@@ -155,8 +155,14 @@ function WorkspaceDashboard({ route }: { route: DashboardRoute }) {
   // rather than in front of the router. An unavailable IndexedDB — private
   // browsing, an exhausted quota — then reports in place of the screens it
   // actually stops, instead of replacing the whole product, editor included.
+  // The waiting and failure copy is passed in here because it is dashboard UI:
+  // the same gates carry no slots where the editor mounts a side effect on the
+  // acquisition rather than a screen.
   return (
-    <RequireWorkspaceCatalog>
+    <RequireWorkspaceCatalog
+      pending={<p role='status'>Loading workspace catalog…</p>}
+      failed={(error) => <p role='alert'>{error.message}</p>}
+    >
       <RequireWorkspacePreviewRuntime>
         <WorkspaceAppShell
           sidebar={<WorkspaceSidebar />}
@@ -228,11 +234,11 @@ export function ProductApp({ composition }: ProductAppProps) {
   return (
     <ApiProvider>
       <WorkspaceCatalogProvider service={composition.services.workspaceCatalog}>
-        <WorkspacePreviewProvider
+        <WorkspacePreviewRuntimeProvider
           service={composition.services.workspacePreview}
         >
           {routes}
-        </WorkspacePreviewProvider>
+        </WorkspacePreviewRuntimeProvider>
       </WorkspaceCatalogProvider>
     </ApiProvider>
   );

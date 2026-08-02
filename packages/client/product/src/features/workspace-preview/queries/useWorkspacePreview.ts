@@ -7,7 +7,7 @@ import type {
 import {
   type WorkspacePreviewView,
   useWorkspacePreviewRuntime,
-} from '../context/WorkspacePreviewContext';
+} from '../context/WorkspacePreviewRuntimeContext';
 import { workspacePreviewQueryKeys } from './queryKeys';
 import { debugWorkspacePreview } from '../debug';
 
