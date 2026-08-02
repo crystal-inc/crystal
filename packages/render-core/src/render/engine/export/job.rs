@@ -28,18 +28,21 @@
 //! `flat-100k`, while the widest SINGLE slice any of them produces is 0.04–0.54
 //! ms. The slice is thus comfortably sub-frame on every scene we have, and the
 //! risk is not that it is mis-sized: it is that a one-root document makes ONE
-//! STEP cost what the whole phase costs above — 35.2 ms rather than 0.06 ms on
-//! that scene's worth of content — and no slice size can divide a unit that is
-//! already one root.
+//! STEP cost what the whole phase costs above — on `flat-100k`'s worth of
+//! content, 35.2 ms in a single step rather than the 0.06 ms its widest slice
+//! actually takes — and no slice size can divide a unit that is already one root.
 //!
 //! TO RE-MEASURE (the numbers above are one box's, and belong to a build): load a
 //! bench fixture from `tests/fixtures/scenes`, warm it with eight `render` calls,
 //! `export_region` the 960×600 preview preset, then step it at a budget of `0.0`
 //! and sum the wall time of the steps taken while `phase == ExportPhase::Paint`.
-//! One step is exactly one slice at that budget (which is what
+//! Each such step paints exactly one slice at that budget (which is what
 //! `no_step_advances_more_than_one_unit_of_work_past_a_spent_deadline` pins), so
-//! the sum is the phase and the max is the widest slice. Build in RELEASE — the
-//! debug figures are several times larger and not comparable.
+//! the sum is the phase and the max is the widest slice — with one caveat on the
+//! max: the FIRST paint step also carries the one `canvas.clear` and a
+//! `materialize_assets` sweep, so it is a slice plus phase entry, not a slice.
+//! Build in RELEASE — the debug figures are several times larger and not
+//! comparable.
 //!
 //! No measured document exhibits the one-root shape, so nothing is built for it.
 //! IF one ever does, the fix is to split `paint_subtree`'s recursion into an
