@@ -7,6 +7,7 @@ import type {
   ToolbarGlassHost,
   ToolbarGlassMode,
 } from '@repo/product/platform';
+import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
 import { createTauriRenderCoreHost } from './tauriRenderCoreHost';
 import { applyNativePlatformClass } from './nativePlatformClass';
 import { configureTauriViewport } from './tauriViewportLock';
@@ -52,7 +53,17 @@ async function toBytes(data: Blob | Uint8Array | string): Promise<Uint8Array> {
   return data;
 }
 
-export function createNativeHost(): ClientHost {
+interface CreateNativeHostOptions {
+  readonly detachedRenderer?: SceneRasterizerHostFactoryV1;
+}
+
+const unavailableDetachedRenderer: SceneRasterizerHostFactoryV1 = Object.freeze({
+  createSession(): never {
+    throw new Error('Detached native renderer is unavailable');
+  },
+});
+
+export function createNativeHost(options: CreateNativeHostOptions = {}): ClientHost {
   return {
     navigation: createWebviewNavigation(),
     files: {
@@ -78,6 +89,8 @@ export function createNativeHost(): ClientHost {
           onHostDead,
         }),
     },
+    detachedRenderer:
+      options.detachedRenderer ?? unavailableDetachedRenderer,
     toolbarGlass: createToolbarGlassHost(),
     configureViewport(document) {
       const restoreViewport = configureTauriViewport(document);

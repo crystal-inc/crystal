@@ -354,6 +354,12 @@ importers:
       '@repo/product':
         specifier: workspace:*
         version: link:../../packages/client/product
+      '@repo/render-core':
+        specifier: workspace:*
+        version: link:../../packages/render-core
+      '@repo/renderer':
+        specifier: workspace:*
+        version: link:../../packages/renderer
       '@repo/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -632,9 +638,6 @@ importers:
       '@repo/paint':
         specifier: workspace:*
         version: link:../../paint
-      '@repo/render-core':
-        specifier: workspace:*
-        version: link:../../render-core
       '@repo/renderer':
         specifier: workspace:*
         version: link:../../renderer

@@ -1,4 +1,8 @@
-import type { RenderCoreHost } from '@repo/renderer';
+import type {
+  FrameMetricsSnapshot,
+  RenderCoreHost,
+  SceneRasterizerHostFactoryV1,
+} from '@repo/renderer';
 
 export type SaveResult = 'saved' | 'cancelled' | 'failed';
 
@@ -50,8 +54,27 @@ export interface NativeRenderCoreHost extends RenderCoreHost {
   teardown(): void;
 }
 
+export interface WebRenderCoreCallbacksV1 {
+  onContextLost?: () => void;
+  onContextRestored?: (reinitOk: boolean) => void;
+}
+
+export interface WebRenderCoreHostV1 extends RenderCoreHost {
+  readFrameMetrics(): FrameMetricsSnapshot;
+  samplePixel(
+    x: number,
+    y: number,
+  ): Awaited<ReturnType<RenderCoreHost['samplePixel']>>;
+}
+
 export type RendererHost =
-  | { kind: 'wasm' }
+  | {
+      kind: 'wasm';
+      load(
+        canvas: HTMLCanvasElement,
+        callbacks?: WebRenderCoreCallbacksV1,
+      ): Promise<WebRenderCoreHostV1>;
+    }
   | {
       kind: 'native';
       createHost(options: {
@@ -64,6 +87,7 @@ export interface ClientHost {
   navigation: NavigationHost;
   files: FileHost;
   renderer: RendererHost;
+  detachedRenderer: SceneRasterizerHostFactoryV1;
   configureViewport(document: Document): () => void;
   /** Present only when the shell can place native glass below the webview. */
   toolbarGlass?: ToolbarGlassHost;

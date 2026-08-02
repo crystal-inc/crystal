@@ -4,13 +4,25 @@ const cleanupHost = installClientHost({
   navigation: {
     currentPath: () => window.location.pathname,
     push: (path) => window.history.pushState(null, '', path),
+    back: () => window.history.back(),
+    forward: () => window.history.forward(),
     subscribe(listener) {
       window.addEventListener('popstate', listener);
       return () => window.removeEventListener('popstate', listener);
     },
   },
   files: { save: async () => 'saved' },
-  renderer: { kind: 'wasm' },
+  renderer: {
+    kind: 'wasm',
+    load: async () => {
+      throw new Error('Render core is unavailable in the product DOM test host');
+    },
+  },
+  detachedRenderer: {
+    createSession(): never {
+      throw new Error('Detached renderer is unavailable in the product DOM test host');
+    },
+  },
   configureViewport: () => () => {},
 });
 
