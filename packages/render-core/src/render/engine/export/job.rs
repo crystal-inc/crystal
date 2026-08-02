@@ -150,14 +150,16 @@ pub(crate) struct ExportJob {
     /// The offscreen target, allocated UP FRONT (0.01 ms) so a GPU alloc failure
     /// is a rejected request — "no job" — rather than a phase that can fail.
     ///
-    /// COST: this is a real GPU render target held across however many frames the
-    /// job takes — up to ~67 MB at the 4096² `MAX_EXPORT_PX` cap (RGBA8888), and
-    /// it is budgeted to Skia but sits OUTSIDE the tile/VRAM sub-budgets, so it is
-    /// not what `run_priority_eviction_if_over_target` sheds. It is released by
-    /// `take_export_bytes`, by a new request, or by a cancel — and by nothing
-    /// else, so a host that drives the job to `Full` and then never takes the
-    /// bytes keeps the surface resident indefinitely.
-    pub surface: Surface,
+    /// `None` from `Encode` onwards. COST is why: this is a real GPU render target
+    /// held across however many frames the job takes — up to ~67 MB at the 4096²
+    /// `MAX_EXPORT_PX` cap (RGBA8888) — allocated `Budgeted::Yes`, so it counts in
+    /// the `resource_bytes` that `run_priority_eviction_if_over_target` sizes its
+    /// eviction against WITHOUT ever being a candidate for it. Every byte of it is
+    /// therefore charged to the tile pool, which sheds and re-bakes tiles around
+    /// it — the very jank a budgeted export exists to remove. So it is dropped the
+    /// moment the encoded bytes exist rather than when the caller gets round to
+    /// taking them; a `Done` job nobody collects then pins nothing but its bytes.
+    pub surface: Option<Surface>,
     /// World → surface CTM.
     pub base: Matrix,
     /// The export device factor, driving the pass's per-shape sub-pixel and
