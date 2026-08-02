@@ -251,15 +251,10 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
         </Properties.Stack>
       </Properties.Section>
       <Properties.Section label='Layout'>
-        <Properties.Stack>
-          {supportsAutoLayout && (
-            <div className='mb-2'>
-              <AutoLayoutModeSelector ids={layoutModeIds} />
-            </div>
-          )}
-          <div className={supportsAutoLayout ? 'mb-2' : undefined}>
-            <Properties.Field>
-              <Properties.Grid>
+        <Properties.Stack gap='2'>
+          {supportsAutoLayout && <AutoLayoutModeSelector ids={layoutModeIds} />}
+          <Properties.Field>
+            <Properties.Grid>
                 <PropertyInput
                   nodeId={firstId}
                   target={{ kind: 'transform', field: 'width' }}
@@ -282,9 +277,8 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
                   mixed={isMixed(height)}
                   mixedDetails={popover('height')}
                 />
-              </Properties.Grid>
-            </Properties.Field>
-          </div>
+            </Properties.Grid>
+          </Properties.Field>
           {supportsAutoLayout && <AutoLayoutDetails ids={layoutModeIds} />}
         </Properties.Stack>
       </Properties.Section>
