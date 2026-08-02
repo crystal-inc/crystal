@@ -1,6 +1,11 @@
 import { useDraftEditor, type ParseResult } from '@repo/ui-kit/hooks';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
-import { parseLineHeight, formatLineHeight, type LineHeightValue, type ValueSource } from '@repo/engine/nodes';
+import {
+  parseLineHeight,
+  formatLineHeight,
+  type LineHeightValue,
+  type ValueSource,
+} from '@repo/engine/nodes';
 import type { BindingTarget } from '@repo/engine/variables';
 import { VariableBindTrigger } from '@/features/editor/ui/values/binding/VariableBindTrigger';
 import type { TextFieldValue } from '../../hooks/useText';
@@ -25,7 +30,9 @@ export function LineHeightInput({
   binding?: ValueSource;
 }) {
   const isMixed = lineHeight === MIXED;
-  const externalValue: LineHeightValue = isMixed ? { unit: 'auto' } : lineHeight;
+  const externalValue: LineHeightValue = isMixed
+    ? { unit: 'auto' }
+    : lineHeight;
 
   const { bindings } = useDraftEditor<LineHeightValue, LineHeightValue>({
     external: externalValue,
@@ -33,23 +40,32 @@ export function LineHeightInput({
     parse: (input): ParseResult<LineHeightValue> => {
       const parsed = parseLineHeight(input);
       if (parsed === null) {
-        return { ok: false, error: 'Expected a non-negative number, "<n>%", or "auto"' };
+        return {
+          ok: false,
+          error: 'Expected a non-negative number, "<n>%", or "auto"',
+        };
       }
       return { ok: true, value: parsed };
     },
     onCommit,
   });
   return (
-    <InputRow className="group">
-      <span className="text-foreground-muted shrink-0 text-label">Line</span>
+    <InputRow className='group'>
+      <span className='text-foreground-muted shrink-0 text-label'>Line</span>
       <input
-        type="text"
+        type='text'
+        aria-label='Line height'
         placeholder={isMixed ? 'Mixed' : ''}
         {...bindings}
-        className="flex-1 min-w-0 bg-transparent border-none focus:outline-none text-right text-label text-foreground-secondary"
+        className='flex-1 min-w-0 bg-transparent border-none focus:outline-none text-right text-label text-foreground-secondary'
       />
       {nodeId && target && (
-        <VariableBindTrigger nodeId={nodeId} target={target} binding={binding} />
+        <VariableBindTrigger
+          nodeId={nodeId}
+          target={target}
+          binding={binding}
+          ariaLabel="Variable binding: Line height"
+        />
       )}
     </InputRow>
   );

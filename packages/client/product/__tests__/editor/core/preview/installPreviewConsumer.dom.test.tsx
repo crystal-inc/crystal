@@ -16,6 +16,27 @@ const realNode = {
   },
 };
 
+function insertRectPreviewOp(): PreviewPayload['ops'][number] {
+  return {
+    kind: 'insertNode',
+    input: {
+      parentId: 'pframe',
+      node: {
+        type: 'rect',
+        components: {
+          transform: {
+            x: 0,
+            y: 0,
+            width: 100,
+            height: 100,
+            rotation: 0,
+          },
+        },
+      },
+    },
+  };
+}
+
 function fakeMainScene(): SceneGraphLike {
   return {
     getNode: (id: string) => (id === 'pframe' ? realNode : undefined),
@@ -84,7 +105,7 @@ describe('installPreviewConsumer', () => {
 
     const payload: PreviewPayload = {
       experimentId: 'test',
-      ops: [{ kind: 'insertNode', input: { parentId: 'pframe', node: { type: 'rect' } } }],
+      ops: [insertRectPreviewOp()],
     };
     expect(() => cb('local', 'ai/preview/run-1', payload)).not.toThrow();
   });
@@ -94,7 +115,7 @@ describe('installPreviewConsumer', () => {
     const cb = subscribers.get('ai/preview/*')!;
     const payload: PreviewPayload = {
       experimentId: 'test',
-      ops: [{ kind: 'insertNode', input: { parentId: 'pframe', node: { type: 'rect' } } }],
+      ops: [insertRectPreviewOp()],
     };
     cb('local', 'ai/preview/run-1', payload);
     expect(localScene.size().ghosts).toBe(1);
@@ -111,13 +132,13 @@ describe('installPreviewConsumer', () => {
     const cb = subscribers.get('ai/preview/*')!;
     cb('local', 'ai/preview/run-1', {
       experimentId: 't',
-      ops: [{ kind: 'insertNode', input: { parentId: 'pframe', node: { type: 'rect' } } }],
+      ops: [insertRectPreviewOp()],
     });
     expect(localScene.size().ghosts).toBe(1);
     // Second payload — first ghost dropped before second is applied.
     cb('local', 'ai/preview/run-2', {
       experimentId: 't',
-      ops: [{ kind: 'insertNode', input: { parentId: 'pframe', node: { type: 'rect' } } }],
+      ops: [insertRectPreviewOp()],
     });
     expect(localScene.size().ghosts).toBe(1);
   });
@@ -128,7 +149,7 @@ describe('installPreviewConsumer', () => {
     // Install a live preview.
     cb('local', 'ai/preview/run-1', {
       experimentId: 't',
-      ops: [{ kind: 'insertNode', input: { parentId: 'pframe', node: { type: 'rect' } } }],
+      ops: [insertRectPreviewOp()],
     });
     expect(localScene.size().ghosts).toBe(1);
     // Now an in-progress status push / malformed payload arrives — must NOT
@@ -144,7 +165,7 @@ describe('installPreviewConsumer', () => {
     const cb = subscribers.get('ai/preview/*')!;
     cb('local', 'ai/preview/run-1', {
       experimentId: 't',
-      ops: [{ kind: 'insertNode', input: { parentId: 'pframe', node: { type: 'rect' } } }],
+      ops: [insertRectPreviewOp()],
     });
     expect(localScene.size().ghosts).toBe(1);
 
@@ -159,7 +180,7 @@ describe('installPreviewConsumer', () => {
     const cb = subscribers.get('ai/preview/*')!;
     cb('local', 'ai/preview/run-1', {
       experimentId: 't',
-      ops: [{ kind: 'insertNode', input: { parentId: 'pframe', node: { type: 'rect' } } }],
+      ops: [insertRectPreviewOp()],
     });
     expect(onPreviewActiveChange).toHaveBeenLastCalledWith(true);
   });
@@ -197,7 +218,7 @@ describe('installPreviewConsumer', () => {
     // Install an override on the real id `pframe`.
     cb('local', 'ai/preview/run-1', {
       experimentId: 't',
-      ops: [{ kind: 'insertNode', input: { parentId: 'pframe', node: { type: 'rect' } } }],
+      ops: [insertRectPreviewOp()],
     });
     // A second producer owns an override on pframe. The root removal cascade
     // must clear affected state regardless of which owner wrote it.

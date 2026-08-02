@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { renderHook } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
+import { EditorState } from 'prosemirror-state';
+import type { EditorView } from 'prosemirror-view';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -10,12 +12,29 @@ import { useText } from '@/features/editor/ui/properties/hooks/useText';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { MIXED } from '@/features/editor/core/utils/mixed';
 import {
-  createNode,
+
   applyMarkToYFragment,
   applyParagraphAttrToYFragment,
   textSchema,
 } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/workspace';
+import {
+  clearActiveTextEditingContext,
+  notifyActiveTextEditingContextChanged,
+  setActiveTextEditingContext,
+} from '@/features/text-editor/activeContext';
+
+import { createTestNode } from '@repo/engine/testing';
+
+afterEach(() => {
+  clearActiveTextEditingContext();
+  useEditingStore.setState({
+    nodeId: null,
+    cursorPos: 0,
+    selectionStart: null,
+    selectionEnd: null,
+  });
+});
 
 async function setup(): Promise<{
   doc: WorkspaceDoc;
@@ -82,23 +101,69 @@ function makeWithinNodeMixed(doc: WorkspaceDoc, graph: SceneGraph, id: string, m
 describe('useText', () => {
   it('returns null when no selected node has a text component', async () => {
     const { graph, wrapper } = await setup();
-    graph.addNode({ ...createNode('rect'), id: 'r1' });
+    graph.addNode({ ...createTestNode('rect'), id: 'r1' });
     const { result } = renderHook(() => useText(['r1']), { wrapper });
     expect(result.current).toBeNull();
   });
 
   it('returns the common value for a single text node with uniform marks', async () => {
     const { graph, wrapper } = await setup();
-    graph.addNode({ ...createNode('text'), id: 't1' });
+    graph.addNode({ ...createTestNode('text'), id: 't1' });
     const { result } = renderHook(() => useText(['t1']), { wrapper });
     expect(result.current).not.toBeNull();
     expect(result.current!.fontSize).toBe(16);
     expect(result.current!.textAlign).toBe('left');
   });
 
+  it('re-reads live cursor marks when the active ProseMirror context changes', async () => {
+    const { graph, wrapper } = await setup();
+    graph.addNode({ ...createTestNode('text'), id: 't1' });
+    const node = graph.getNode('t1');
+    if (!node?.components.text) throw new Error('no text on t1');
+
+    const pmDoc = textSchema.nodes.doc!.create(null, [
+      textSchema.nodes.paragraph!.create(),
+    ]);
+    let editorState = EditorState.create({ schema: textSchema, doc: pmDoc });
+    const view = {
+      get state() {
+        return editorState;
+      },
+    } as unknown as EditorView;
+
+    useEditingStore.setState({
+      nodeId: 't1',
+      cursorPos: 1,
+      selectionStart: null,
+      selectionEnd: null,
+    });
+    setActiveTextEditingContext({
+      nodeId: 't1',
+      view,
+      fragment: node.components.text.doc,
+    });
+
+    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    expect(result.current!.fontSize).toBe(16);
+
+    act(() => {
+      editorState = editorState.apply(
+        editorState.tr.setStoredMarks([
+          textSchema.marks.fontSize.create({
+            value: 30,
+            variableRef: null,
+          }),
+        ]),
+      );
+      notifyActiveTextEditingContextChanged();
+    });
+
+    expect(result.current!.fontSize).toBe(30);
+  });
+
   it('within-node MIXED: differing marks across runs of one node surface MIXED', async () => {
     const { doc, graph, wrapper } = await setup();
-    graph.addNode({ ...createNode('text'), id: 't1' });
+    graph.addNode({ ...createTestNode('text'), id: 't1' });
     seedText(doc, graph, 't1', 'hello world');
     makeWithinNodeMixed(doc, graph, 't1', 'fontSize', 24);
 
@@ -106,10 +171,33 @@ describe('useText', () => {
     expect(result.current!.fontSize).toBe(MIXED);
   });
 
+  it('treats an absent letterSpacing mark as the canonical explicit zero percent', async () => {
+    const { doc, graph, wrapper } = await setup();
+    graph.addNode({ ...createTestNode('text'), id: 't1' });
+    seedText(doc, graph, 't1', 'ab');
+    doc.ephemeralLive(() => {
+      const node = graph.getNode('t1');
+      if (!node?.components.text) throw new Error('no text on t1');
+      applyMarkToYFragment(
+        node.components.text.doc,
+        'letterSpacing',
+        { unit: 'percent', value: 0 },
+        { range: { from: 2, to: 3 } },
+      );
+    });
+
+    const { result } = renderHook(() => useText(['t1']), { wrapper });
+
+    expect(result.current!.letterSpacing).toEqual({
+      unit: 'percent',
+      value: 0,
+    });
+  });
+
   it('cross-node common: two text nodes with the same mark value give a common result', async () => {
     const { doc, graph, wrapper } = await setup();
-    graph.addNode({ ...createNode('text'), id: 't1' });
-    graph.addNode({ ...createNode('text'), id: 't2' });
+    graph.addNode({ ...createTestNode('text'), id: 't1' });
+    graph.addNode({ ...createTestNode('text'), id: 't2' });
     seedText(doc, graph, 't1', 'hello');
     seedText(doc, graph, 't2', 'world');
     setMarkOnAll(doc, graph, 't1', 'fontSize', 24);
@@ -121,8 +209,8 @@ describe('useText', () => {
 
   it('cross-node MIXED: two text nodes with different mark values surface MIXED', async () => {
     const { doc, graph, wrapper } = await setup();
-    graph.addNode({ ...createNode('text'), id: 't1' });
-    graph.addNode({ ...createNode('text'), id: 't2' });
+    graph.addNode({ ...createTestNode('text'), id: 't1' });
+    graph.addNode({ ...createTestNode('text'), id: 't2' });
     seedText(doc, graph, 't1', 'hello');
     seedText(doc, graph, 't2', 'world');
     setMarkOnAll(doc, graph, 't1', 'fontSize', 16);
@@ -134,8 +222,8 @@ describe('useText', () => {
 
   it('within-node MIXED propagates across selection: one MIXED node forces the whole selection to MIXED', async () => {
     const { doc, graph, wrapper } = await setup();
-    graph.addNode({ ...createNode('text'), id: 't1' });
-    graph.addNode({ ...createNode('text'), id: 't2' });
+    graph.addNode({ ...createTestNode('text'), id: 't1' });
+    graph.addNode({ ...createTestNode('text'), id: 't2' });
     seedText(doc, graph, 't1', 'hello');
     seedText(doc, graph, 't2', 'world');
     setMarkOnAll(doc, graph, 't1', 'fontSize', 16);
@@ -147,8 +235,8 @@ describe('useText', () => {
 
   it('paragraph attrs: cross-node MIXED for textAlign', async () => {
     const { doc, graph, wrapper } = await setup();
-    graph.addNode({ ...createNode('text'), id: 't1' });
-    graph.addNode({ ...createNode('text'), id: 't2' });
+    graph.addNode({ ...createTestNode('text'), id: 't1' });
+    graph.addNode({ ...createTestNode('text'), id: 't2' });
     setParagraphAttrOnAll(doc, graph, 't1', 'textAlign', 'left');
     setParagraphAttrOnAll(doc, graph, 't2', 'textAlign', 'right');
 
@@ -158,8 +246,8 @@ describe('useText', () => {
 
   it('container fields: differing autoResize across nodes surface MIXED', async () => {
     const { graph, wrapper } = await setup();
-    graph.addNode({ ...createNode('text'), id: 't1' });
-    graph.addNode({ ...createNode('text'), id: 't2' });
+    graph.addNode({ ...createTestNode('text'), id: 't1' });
+    graph.addNode({ ...createTestNode('text'), id: 't2' });
     graph.updateComponent('t1', 'text', { autoResize: 'auto-width' });
     graph.updateComponent('t2', 'text', { autoResize: 'fixed' });
 
@@ -170,7 +258,7 @@ describe('useText', () => {
   describe('PM-selection-scoped reads (active editing)', () => {
     it('non-empty PM selection narrows the read to the selected range', async () => {
       const { doc, graph, wrapper } = await setup();
-      graph.addNode({ ...createNode('text'), id: 't1' });
+      graph.addNode({ ...createTestNode('text'), id: 't1' });
       seedText(doc, graph, 't1', 'hello world');
       // Bold (fontWeight 700) just "hello" (positions 1..6 in doc with one paragraph wrapper).
       doc.ephemeralLive(() => {
@@ -201,7 +289,7 @@ describe('useText', () => {
 
     it('collapsed PM selection (cursor only) reads marks at the cursor position', async () => {
       const { doc, graph, wrapper } = await setup();
-      graph.addNode({ ...createNode('text'), id: 't1' });
+      graph.addNode({ ...createTestNode('text'), id: 't1' });
       seedText(doc, graph, 't1', 'hello world');
       doc.ephemeralLive(() => {
         const node = graph.getNode('t1');
@@ -224,8 +312,8 @@ describe('useText', () => {
 
     it('editing a different node than the panel selection is ignored', async () => {
       const { doc, graph, wrapper } = await setup();
-      graph.addNode({ ...createNode('text'), id: 't1' });
-      graph.addNode({ ...createNode('text'), id: 't2' });
+      graph.addNode({ ...createTestNode('text'), id: 't1' });
+      graph.addNode({ ...createTestNode('text'), id: 't2' });
       seedText(doc, graph, 't1', 'hello world');
       doc.ephemeralLive(() => {
         const node = graph.getNode('t1');
@@ -242,8 +330,8 @@ describe('useText', () => {
 
   it('skips non-text nodes — selection mixing a rect and a text node reads only the text', async () => {
     const { doc, graph, wrapper } = await setup();
-    graph.addNode({ ...createNode('rect'), id: 'r1' });
-    graph.addNode({ ...createNode('text'), id: 't1' });
+    graph.addNode({ ...createTestNode('rect'), id: 'r1' });
+    graph.addNode({ ...createTestNode('text'), id: 't1' });
     seedText(doc, graph, 't1', 'hello');
     setMarkOnAll(doc, graph, 't1', 'fontSize', 24);
 

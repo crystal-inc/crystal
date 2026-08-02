@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import * as Y from 'yjs';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
-import { createNode } from '../../../src/nodes/factory';
+import { createTestNode } from '../../../src/testing';
 import { textSchema } from '../../../src/nodes/text/schema';
 import type { BaseNode } from '../../../src/nodes/types';
 import { scanDocFonts } from '../../../src/nodes/text/scanDocFonts';
@@ -31,8 +31,8 @@ function makeTextFragment(
 function makeTextNode(
   runs: Array<{ text: string; marks?: Record<string, unknown> }>,
 ): BaseNode {
-  const node = createNode('text');
-  // createNode wires a fresh Y.XmlFragment under text.doc; swap in ours.
+  const node = createTestNode('text');
+  // createTestNode wires a fresh Y.XmlFragment under text.doc; swap in ours.
   if (node.components.text) {
     node.components.text = {
       ...node.components.text,
@@ -49,7 +49,7 @@ function makeScene(nodes: BaseNode[]): { getAllNodes(): ReadonlyMap<string, Base
 
 describe('scanDocFonts', () => {
   it('returns empty when no text nodes exist', () => {
-    const rect = createNode('rect');
+    const rect = createTestNode('rect');
     const scene = makeScene([rect]);
     expect(scanDocFonts(scene)).toEqual([]);
   });
@@ -114,8 +114,8 @@ describe('scanDocFonts', () => {
 
   it('skips non-text nodes mixed in with text nodes', () => {
     const text = makeTextNode([{ text: 'x', marks: { fontFamily: 'Inter' } }]);
-    const rect = createNode('rect');
-    const frame = createNode('frame');
+    const rect = createTestNode('rect');
+    const frame = createTestNode('frame');
     const scene = makeScene([text, rect, frame]);
     const used = scanDocFonts(scene);
     expect(used).toEqual([{ family: 'Inter', weight: 400, italic: false }]);

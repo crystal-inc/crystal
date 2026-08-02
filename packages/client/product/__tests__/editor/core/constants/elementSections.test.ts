@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { createNode } from '@repo/engine/nodes'
-import type { BaseNode } from '@repo/engine/nodes'
+import  type { BaseNode } from '@repo/engine/nodes'
 import {
   ELEMENT_SECTIONS,
   hasFill,
@@ -12,6 +11,8 @@ import {
   hasImage,
 } from '@/features/editor/core/constants/elementSections'
 import { hasAutoLayout } from '@repo/engine/layout'
+
+import { createTestNode } from '@repo/engine/testing';
 
 function fakeNode(type: string): BaseNode {
   return { id: 'test', type, name: 'Test', parentId: null, components: {} } as BaseNode
@@ -107,11 +108,11 @@ describe('node type discriminators', () => {
 
 describe('hasAutoLayout', () => {
   it('returns false for non-frame nodes', () => {
-    expect(hasAutoLayout(createNode('rect'))).toBe(false)
+    expect(hasAutoLayout(createTestNode('rect'))).toBe(false)
   })
 
   it('returns false for frames without children.layout', () => {
-    const base = createNode('frame')
+    const base = createTestNode('frame')
     const frame: BaseNode = {
       ...base,
       components: { ...base.components, children: { clipContent: true } },
@@ -120,7 +121,7 @@ describe('hasAutoLayout', () => {
   })
 
   it('returns true for frames with children.layout set', () => {
-    const base = createNode('frame')
+    const base = createTestNode('frame')
     const frame: BaseNode = {
       ...base,
       components: {

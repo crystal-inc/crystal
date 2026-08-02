@@ -17,8 +17,18 @@ LINKS=(
   # glaze-ai resolves @repo/{engine,workspace,shared,paint} back through the
   # superproject root (its committed @repo/* resolve via this back-link)
   ".private/glaze-ai/.private/glaze|../../.."
+
+  # glaze's pnpm workspace sees the server through this link
+  "apps/server|../.private/glaze-server/apps/server"
+  # mirror root node_modules into the physical submodule path so pnpm's
+  # package-local links resolve after traversing the workspace symlink
+  ".private/glaze-server/node_modules|../../node_modules"
+  # glaze-server resolves @repo/{api-contracts,shared} + @glaze/plugin-runtime
+  # back through the superproject root
+  ".private/glaze-server/.private/glaze|../../.."
 )
 
 SUBMODULES=(
   ".private/glaze-ai"
+  ".private/glaze-server"
 )

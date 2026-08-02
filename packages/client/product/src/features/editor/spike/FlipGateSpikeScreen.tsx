@@ -61,13 +61,17 @@ import { useMountEffect } from '@repo/shared/react';
 import { WorkspaceDoc } from '@repo/workspace';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { ViewportState } from '@repo/engine/geometry';
-import type { CanvasStateProvider } from '@repo/renderer';
-import type { RenderCoreCanvasEngine } from '@repo/renderer';
+import {
+  createCreationPropertiesResolver,
+  type CanvasStateProvider,
+  type RenderCoreCanvasEngine,
+} from '@repo/renderer';
 import {
   createNode,
   buildTextDocFragment,
   textFragmentToPmJson,
   hydrateTextFragment,
+  DEFAULT_TEXT_CREATION_PROPERTIES,
 } from '@repo/engine/nodes';
 import type { TextComponent } from '@repo/engine/nodes';
 import {
@@ -79,8 +83,15 @@ import {
 } from '@repo/renderer/render-core/instrumentation/flipGateMetrics';
 import { createRenderCoreEngine } from '../core/engine/setupEngine';
 import { presenceProvider } from '../core/engine/presenceProvider';
-import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/engine/renderCore/loadRenderCore';
+import {
+  loadRenderCore,
+  type LoadedRenderCore,
+} from '@/features/editor/core/engine/renderCore/loadRenderCore';
 import { bootstrapBundledFonts } from '../core/fonts/bootstrapWebFonts';
+
+const getDefaultCreationProperties = createCreationPropertiesResolver({
+  text: () => DEFAULT_TEXT_CREATION_PROPERTIES,
+});
 
 const CANVAS_W = 900;
 const CANVAS_H = 400;
@@ -93,7 +104,10 @@ const PACING_FRAMES = 120;
 const IDLE_WINDOW_MS = 600;
 
 /** The single typography mark every harness run carries (Inter 28px). */
-const FONT_SIZE_MARK = { type: 'fontSize', attrs: { value: 28, variableRef: null } } as const;
+const FONT_SIZE_MARK = {
+  type: 'fontSize',
+  attrs: { value: 28, variableRef: null },
+} as const;
 
 /** A complete, valid TextComponent over a single-paragraph doc fragment. */
 function textComponent(text: string): TextComponent {
@@ -114,7 +128,9 @@ interface FlipGateGlobal {
   /** Run all three measured axes, assemble + stash the scorecard, resolve it. */
   runGate?: () => Promise<FlipGateScorecard>;
   /** Diagnostics probe — set a text, settle, return the painted-region luma sig. */
-  probeText?: (text: string) => Promise<{ text: string; lumaSig: number; nonZeroSamples: number }>;
+  probeText?: (
+    text: string,
+  ) => Promise<{ text: string; lumaSig: number; nonZeroSamples: number }>;
   /** Diagnostics — raw text setter (no settle, no pixel sampling); lets an external
    *  profiler replicate the pacing axis's exact edit cadence in isolation. */
   setText?: (text: string) => void;
@@ -197,7 +213,11 @@ export function FlipGateSpikeScreen() {
         rootIds: activeGraph?.getRootIds() ?? [],
       }),
       getGraph: () => activeGraph!,
-      getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
+      getSelection: () => ({
+        selectedIds,
+        hoveredId: null,
+        dropTargetFrameId: null,
+      }),
       getViewport: () => viewport,
       getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
       getTheme: () => ({
@@ -210,9 +230,13 @@ export function FlipGateSpikeScreen() {
         canvasColor: '#1e1e1e',
       }),
       getEditingPathId: () => null,
-      getPages: () => doc?.getPages().map((p) => ({ id: p.id, name: p.name })) ?? [],
+      getPages: () =>
+        doc?.getPages().map((p) => ({ id: p.id, name: p.name })) ?? [],
       getActivePageId: () => activePageId,
-      getLocks: () => ({ isEscapeLocked: () => false, isEnterLocked: () => false }),
+      getLocks: () => ({
+        isEscapeLocked: () => false,
+        isEnterLocked: () => false,
+      }),
       addNode: () => {},
       removeNode: () => {},
       moveNode: () => {},
@@ -222,7 +246,8 @@ export function FlipGateSpikeScreen() {
       updateCollectionItem: () => {},
       insertCollectionItem: () => {},
       removeCollectionItem: () => {},
-      commit: (_label, fn) => Promise.resolve(fn(doc!.getPage(activePageId)!.sceneGraph)),
+      commit: (_label, fn) =>
+        Promise.resolve(fn(doc!.getPage(activePageId)!.sceneGraph)),
       commitEphemeral: (fn) => fn(),
       select: (ids) => {
         selectedIds.clear();
@@ -249,7 +274,13 @@ export function FlipGateSpikeScreen() {
       clearLock: () => {},
       tryReleaseLock: () => {},
       setEditingPathId: () => {},
-      getEditingState: () => ({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null }),
+      getEditingState: () => ({
+        nodeId: null,
+        cursorPos: 0,
+        selectionStart: null,
+        selectionEnd: null,
+      }),
+      getCreationProperties: getDefaultCreationProperties,
       enterEditing: () => {},
       exitEditing: () => {},
       updateEditingCursor: () => {},
@@ -291,7 +322,9 @@ export function FlipGateSpikeScreen() {
           content: [
             {
               type: 'paragraph',
-              content: text ? [{ type: 'text', text, marks: [FONT_SIZE_MARK] }] : [],
+              content: text
+                ? [{ type: 'text', text, marks: [FONT_SIZE_MARK] }]
+                : [],
             },
           ],
         });
@@ -330,7 +363,11 @@ export function FlipGateSpikeScreen() {
           if (!px) continue;
           const lum = px.r + px.g + px.b;
           sig += lum * (xScreen + 1); // position-weighted so a SHIFT changes the sig
-          if (Math.abs(px.r - 30) > 24 || Math.abs(px.g - 30) > 24 || Math.abs(px.b - 30) > 24) {
+          if (
+            Math.abs(px.r - 30) > 24 ||
+            Math.abs(px.g - 30) > 24 ||
+            Math.abs(px.b - 30) > 24
+          ) {
             nonZero++;
           }
         }
@@ -347,11 +384,18 @@ export function FlipGateSpikeScreen() {
      * renderFrame → `core.render` painted). The gesture axis (also a synchronous
      * write) is the control that shows the true input→paint floor.
      */
-    const measureOneEdit = async (text: string): Promise<{ ms: number; repainted: boolean }> => {
+    const measureOneEdit = async (
+      text: string,
+    ): Promise<{ ms: number; repainted: boolean }> => {
       const t0 = performance.now();
       // A real keypress fires through the contenteditable; we dispatch one so the
       // input path is exercised, then apply the model edit.
-      ce.dispatchEvent(new KeyboardEvent('keydown', { key: text.slice(-1) || 'a', bubbles: true }));
+      ce.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: text.slice(-1) || 'a',
+          bubbles: true,
+        }),
+      );
       const baseline = renderLog.length;
       // Synchronous fragment write — the SceneGraph observer fires + wakes the
       // engine in this same task; the next rAF paints. This is the keystroke path.
@@ -365,7 +409,9 @@ export function FlipGateSpikeScreen() {
         const after = renderLog.slice(baseline);
         const rec = after.find((r) => r.at >= t0);
         if (rec) {
-          const repainted = after.some((r) => r.at >= t0 && r.tilesRerastered > 0);
+          const repainted = after.some(
+            (r) => r.at >= t0 && r.tilesRerastered > 0,
+          );
           return { ms: rec.at - t0, repainted };
         }
       }
@@ -375,7 +421,10 @@ export function FlipGateSpikeScreen() {
     };
 
     /** AXIS 2 — caret latency + first-frame correctness. */
-    const measureCaret = async (): Promise<{ latencies: number[]; firstFrameCorrect: boolean }> => {
+    const measureCaret = async (): Promise<{
+      latencies: number[];
+      firstFrameCorrect: boolean;
+    }> => {
       logging = true;
       renderLog = [];
       // Settle to a known baseline text first.
@@ -439,11 +488,13 @@ export function FlipGateSpikeScreen() {
           const m = core?.readFrameMetrics();
           frames.push({
             deltaMs: delta,
-            frameType: lastRender ? lastRender.code : (m ? m.frameType : null),
+            frameType: lastRender ? lastRender.code : m ? m.frameType : null,
             instanceRebakes: m?.instanceRebakes ?? 0,
             // PRACA klatki (nie timestamp callbacku): TS-etapy + wasm render —
             // bezpośredni pomiar "czy robota mieści się w budżecie" (gate p95).
-            workMs: lastRender ? lastRender.wasmRenderMs + lastTsEngineTotalMs : undefined,
+            workMs: lastRender
+              ? lastRender.wasmRenderMs + lastTsEngineTotalMs
+              : undefined,
           });
           // Drive an edit every other frame to keep the engine busy.
           if (editN < PACING_FRAMES && frames.length % 2 === 0) {
@@ -491,14 +542,19 @@ export function FlipGateSpikeScreen() {
      * hostage to this minimal harness's font-atlas wiring; the metric is not.
      */
     const measureIme = async (): Promise<ImePathResult[]> => {
-      const cases: Array<{ path: string; updates: string[]; commit: string }> = [
-        // CJK: pinyin "ni hao" composing to 你好.
-        { path: 'cjk', updates: ['n', 'ni', 'ni h', 'ni ha', 'ni hao'], commit: '你好' },
-        // Dead-key: ´ + e → é.
-        { path: 'dead-key', updates: ['´', '´e'], commit: 'é' },
-        // Emoji: ":grin" picker → 😀 (a multi-byte astral commit).
-        { path: 'emoji', updates: [':grin'], commit: '😀' },
-      ];
+      const cases: Array<{ path: string; updates: string[]; commit: string }> =
+        [
+          // CJK: pinyin "ni hao" composing to 你好.
+          {
+            path: 'cjk',
+            updates: ['n', 'ni', 'ni h', 'ni ha', 'ni hao'],
+            commit: '你好',
+          },
+          // Dead-key: ´ + e → é.
+          { path: 'dead-key', updates: ['´', '´e'], commit: 'é' },
+          // Emoji: ":grin" picker → 😀 (a multi-byte astral commit).
+          { path: 'emoji', updates: [':grin'], commit: '😀' },
+        ];
       logging = true;
       const out: ImePathResult[] = [];
       for (const c of cases) {
@@ -507,11 +563,23 @@ export function FlipGateSpikeScreen() {
         setText('seed-' + c.path);
         for (let i = 0; i < 6; i++) await nextFrame();
 
-        ce.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+        ce.dispatchEvent(
+          new CompositionEvent('compositionstart', { bubbles: true }),
+        );
         for (const u of c.updates) {
-          ce.dispatchEvent(new CompositionEvent('compositionupdate', { data: u, bubbles: true }));
+          ce.dispatchEvent(
+            new CompositionEvent('compositionupdate', {
+              data: u,
+              bubbles: true,
+            }),
+          );
         }
-        ce.dispatchEvent(new CompositionEvent('compositionend', { data: c.commit, bubbles: true }));
+        ce.dispatchEvent(
+          new CompositionEvent('compositionend', {
+            data: c.commit,
+            bubbles: true,
+          }),
+        );
 
         // Commit lands in the doc (the production editor's compositionend handler
         // writes the resolved string to the fragment), then confirm the repaint.
@@ -546,15 +614,26 @@ export function FlipGateSpikeScreen() {
       let loafObserver: PerformanceObserver | null = null;
       const loafSupported =
         typeof PerformanceObserver !== 'undefined' &&
-        PerformanceObserver.supportedEntryTypes?.includes('long-animation-frame');
+        PerformanceObserver.supportedEntryTypes?.includes(
+          'long-animation-frame',
+        );
       if (loafSupported) {
         loafObserver = new PerformanceObserver((list) => {
           for (const entry of list.getEntries() as PerformanceEntry[]) {
-            const e = entry as PerformanceEntry & { duration: number; blockingDuration?: number };
-            loaf.push({ durationMs: e.duration, blockingDurationMs: e.blockingDuration ?? 0 });
+            const e = entry as PerformanceEntry & {
+              duration: number;
+              blockingDuration?: number;
+            };
+            loaf.push({
+              durationMs: e.duration,
+              blockingDurationMs: e.blockingDuration ?? 0,
+            });
           }
         });
-        loafObserver.observe({ type: 'long-animation-frame', buffered: true } as PerformanceObserverInit);
+        loafObserver.observe({
+          type: 'long-animation-frame',
+          buffered: true,
+        } as PerformanceObserverInit);
       }
 
       const caret = await measureCaret();
@@ -593,7 +672,10 @@ export function FlipGateSpikeScreen() {
               if (ok) engine?.reapplyAfterRestore();
             },
           }),
-          WorkspaceDoc.open({ workspaceId: 'flip-gate-spike', workspaceName: 'flip-gate' }),
+          WorkspaceDoc.open({
+            workspaceId: 'flip-gate-spike',
+            workspaceName: 'flip-gate',
+          }),
           bootstrapBundledFonts(),
         ]);
         if (cancelled) {
@@ -637,7 +719,13 @@ export function FlipGateSpikeScreen() {
         if (graph.getRootIds().length === 0) {
           await opened.atomic('seed-text', () => {
             const node = createNode('text', {
-              transform: { x: 40, y: 40, width: 600, height: 80 },
+              transform: {
+                x: 40,
+                y: 40,
+                width: 600,
+                height: 80,
+                rotation: 0,
+              },
               text: textComponent('The quick brown fox'),
             });
             graph.addNode(node);
@@ -680,7 +768,11 @@ export function FlipGateSpikeScreen() {
           setText(text);
           for (let i = 0; i < 8; i++) await nextFrame();
           const r = sampleTextRegion();
-          return { text: currentText(), lumaSig: r.sig, nonZeroSamples: r.nonZero };
+          return {
+            text: currentText(),
+            lumaSig: r.sig,
+            nonZeroSamples: r.nonZero,
+          };
         };
         global.ready = true;
         setStatus('ready — click RUN GATE');
@@ -717,7 +809,13 @@ export function FlipGateSpikeScreen() {
   const axisRow = (label: string, pass: boolean, detail: string) => (
     <tr>
       <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>{label}</td>
-      <td style={{ border: '1px solid #ccc', padding: '2px 6px', color: pass ? '#080' : '#c00' }}>
+      <td
+        style={{
+          border: '1px solid #ccc',
+          padding: '2px 6px',
+          color: pass ? '#080' : '#c00',
+        }}
+      >
         {pass ? 'PASS' : 'FAIL'}
       </td>
       <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>{detail}</td>
@@ -725,23 +823,41 @@ export function FlipGateSpikeScreen() {
   );
 
   return (
-    <div style={{ padding: 16, fontFamily: 'monospace', background: '#fff', minHeight: '100vh' }}>
-      <h1 style={{ fontSize: 16 }}>Flip gate harness (9d.1) — latency / pacing / IME on render-core</h1>
+    <div
+      style={{
+        padding: 16,
+        fontFamily: 'monospace',
+        background: '#fff',
+        minHeight: '100vh',
+      }}
+    >
+      <h1 style={{ fontSize: 16 }}>
+        Flip gate harness (9d.1) — latency / pacing / IME on render-core
+      </h1>
       <p style={{ fontSize: 12, color: '#555', maxWidth: 900 }}>
-        <b>RenderCoreCanvasEngine</b> driving a real doc with a text node. Measures the
-        3 non-SSIM flip axes: caret input→paint latency (p95 &lt; 20ms + first-frame correctness),
-        frame-pacing (% &lt; 16.7ms, LoAF, Partial-ratio carve-out, idle=0), and the IME matrix
-        (CJK / dead-key / emoji — composition events simulated; the IME axis verifies the
-        composition→doc→repaint PIPELINE only, NOT glyph-correctness: a tile re-rasters even
-        when render-core draws tofu for an unbundled script, so glyphs need a font + OS-IME
-        hand-verify).
+        <b>RenderCoreCanvasEngine</b> driving a real doc with a text node.
+        Measures the 3 non-SSIM flip axes: caret input→paint latency (p95 &lt;
+        20ms + first-frame correctness), frame-pacing (% &lt; 16.7ms, LoAF,
+        Partial-ratio carve-out, idle=0), and the IME matrix (CJK / dead-key /
+        emoji — composition events simulated; the IME axis verifies the
+        composition→doc→repaint PIPELINE only, NOT glyph-correctness: a tile
+        re-rasters even when render-core draws tofu for an unbundled script, so
+        glyphs need a font + OS-IME hand-verify).
       </p>
       <div style={{ display: 'flex', gap: 8, marginBottom: 8, fontSize: 12 }}>
-        <button type="button" data-run="gate" onClick={() => void runAll()} disabled={running || !!error}>
+        <button
+          type='button'
+          data-run='gate'
+          onClick={() => void runAll()}
+          disabled={running || !!error}
+        >
           {running ? 'running…' : 'RUN GATE'}
         </button>
       </div>
-      <div ref={containerRef} style={{ width: CANVAS_W, height: CANVAS_H, outline: '1px solid #ccc' }} />
+      <div
+        ref={containerRef}
+        style={{ width: CANVAS_W, height: CANVAS_H, outline: '1px solid #ccc' }}
+      />
       {/* Hidden contenteditable — the IME / keypress input surface the harness
           dispatches composition + keydown events to (mirrors the production
           transparent PM contenteditable over a render-core-painted text node). */}
@@ -749,18 +865,36 @@ export function FlipGateSpikeScreen() {
         ref={ceRef}
         contentEditable
         suppressContentEditableWarning
-        style={{ position: 'absolute', left: -100000, top: 0, width: 10, height: 10 }}
+        style={{
+          position: 'absolute',
+          left: -100000,
+          top: 0,
+          width: 10,
+          height: 10,
+        }}
       />
-      <div style={{ marginTop: 12, fontSize: 13, color: error ? '#c00' : '#080' }}>
+      <div
+        style={{ marginTop: 12, fontSize: 13, color: error ? '#c00' : '#080' }}
+      >
         status: {status}
         {error ? ` — ${error}` : ''}
       </div>
       {card && (
-        <table style={{ marginTop: 12, fontSize: 12, borderCollapse: 'collapse' }} data-scorecard>
+        <table
+          style={{ marginTop: 12, fontSize: 12, borderCollapse: 'collapse' }}
+          data-scorecard
+        >
           <thead>
             <tr>
               {['axis', 'verdict', 'detail'].map((h) => (
-                <th key={h} style={{ border: '1px solid #ccc', padding: '2px 6px', textAlign: 'left' }}>
+                <th
+                  key={h}
+                  style={{
+                    border: '1px solid #ccc',
+                    padding: '2px 6px',
+                    textAlign: 'left',
+                  }}
+                >
                   {h}
                 </th>
               ))}
@@ -778,7 +912,9 @@ export function FlipGateSpikeScreen() {
               `${(card.pacing.stats.onTimeRatio * 100).toFixed(1)}% <16.7ms (gate ${(card.pacing.passRatioGate * 100).toFixed(0)}%); partial=${(card.pacing.stats.partialRatio * 100).toFixed(1)}% (ceiling ${(card.pacing.partialRatioCeiling * 100).toFixed(0)}%); maxPartialΔ=${card.pacing.stats.maxPartialDeltaMs.toFixed(1)}ms (gate <${card.pacing.partialMaxDeltaGateMs}ms); LoAF ${card.pacing.loaf.count}; idle ${card.pacing.idleFrames}; maxRebakes ${card.pacing.stats.maxInstanceRebakes}`,
             )}
             {axisRow(
-              card.ime.glyphCorrectnessAsserted ? '3 — IME (glyph-verified)' : '3 — IME (pipeline only)',
+              card.ime.glyphCorrectnessAsserted
+                ? '3 — IME (glyph-verified)'
+                : '3 — IME (pipeline only)',
               card.ime.pass,
               // B#6 — be explicit that a headless PASS verifies the composition→doc→
               // repaint PIPELINE, NOT glyph-correctness (render-core draws tofu for an
@@ -786,9 +922,18 @@ export function FlipGateSpikeScreen() {
               // alongside the per-path verdicts so the green checkmark can't be read
               // as "the right glyphs drew".
               `${card.ime.glyphCorrectnessAsserted ? 'glyphs verified' : 'PIPELINE verified; glyph-correctness NOT asserted (needs font + OS-IME hand-verify)'}; ` +
-                card.ime.paths.map((p) => `${p.path}:${p.pass ? 'OK' : 'FAIL'}(${p.committed || '∅'})`).join('  '),
+                card.ime.paths
+                  .map(
+                    (p) =>
+                      `${p.path}:${p.pass ? 'OK' : 'FAIL'}(${p.committed || '∅'})`,
+                  )
+                  .join('  '),
             )}
-            {axisRow('GATE', card.pass, card.pass ? 'all measured axes pass' : 'one or more axes FAIL')}
+            {axisRow(
+              'GATE',
+              card.pass,
+              card.pass ? 'all measured axes pass' : 'one or more axes FAIL',
+            )}
           </tbody>
         </table>
       )}

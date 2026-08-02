@@ -20,6 +20,7 @@ import {
   applyMarkAtScope,
   applyParagraphAttrAtScope,
   applyListKindAtScope,
+  applyTextVerticalAlign,
 } from '@/features/editor/core/text/applyTextEdit';
 import type { ListKind } from '@repo/engine/nodes';
 import type { BindingTarget } from '@repo/engine/variables';
@@ -76,17 +77,19 @@ const LIST_STYLE_OPTIONS: ToggleOption<ListKind>[] = [
  * if MIXED) renders un-active so multi-selection doesn't visually pick one.
  */
 function ToggleGroup<T extends string>({
+  label,
   options,
   value,
   onChange,
 }: {
+  label: string;
   options: ToggleOption<T>[];
   value: TextFieldValue<T>;
   onChange: (v: T) => void;
 }) {
   const active = value === MIXED ? null : value;
   return (
-    <div className="flex gap-0.5">
+    <div role="group" aria-label={label} className="flex gap-0.5">
       {options.map((o) => {
         const isActive = active === o.value;
         return (
@@ -94,6 +97,9 @@ function ToggleGroup<T extends string>({
             key={o.value}
             type="button"
             title={o.title}
+            aria-label={`${label}: ${o.title}`}
+            aria-pressed={isActive}
+            value={isActive ? 'selected' : 'not-selected'}
             onClick={() => onChange(o.value)}
             className={`h-7 min-w-7 px-1.5 flex items-center justify-center rounded text-caption cursor-pointer transition-colors ${
               isActive ? 'bg-primary/10 text-primary' : 'text-foreground-muted hover:text-foreground'
@@ -281,6 +287,7 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
               editBinding={fontSizeEdit}
               mixed={isMixed(fontSize)}
               min={1}
+              precision={2}
             />
           </Properties.Grid>
         </Properties.Field>
@@ -314,7 +321,9 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
             verticalAlign={verticalAlign}
             onTextAlignChange={(v) => paragraph('textAlign', v)}
             onVerticalAlignChange={(v) => {
-              edit(EDIT_LABEL.verticalAlign, (id) => updateComponent(id, 'text', { verticalAlign: v }));
+              applyTextVerticalAlign(ids, v).catch((error: unknown) => {
+                console.error('Edit text failed:', error);
+              });
             }}
           />
         </Properties.Field>
@@ -323,6 +332,7 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
             <Properties.Field>
               <Properties.Row label="Decoration">
                 <ToggleGroup
+                  label="Decoration"
                   options={DECORATION_OPTIONS}
                   value={textDecoration}
                   onChange={(v) => { detach(TEXT_DECORATION_TARGET); mark('textDecoration', v); }}
@@ -332,6 +342,7 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
             <Properties.Field>
               <Properties.Row label="Case">
                 <ToggleGroup
+                  label="Case"
                   options={CASE_OPTIONS}
                   value={textCase}
                   onChange={(v) => { detach(TEXT_CASE_TARGET); mark('textCase', v); }}
@@ -342,6 +353,7 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
             <Properties.Field>
               <Properties.Row label="Vertical trim">
                 <ToggleGroup
+                  label="Vertical trim"
                   options={TRIM_OPTIONS}
                   value={leadingTrim}
                   onChange={(v) => edit(EDIT_LABEL.leadingTrim, (id) => updateComponent(id, 'text', { leadingTrim: v as 'none' | 'cap-height' }))}
@@ -351,6 +363,7 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
             <Properties.Field>
               <Properties.Row label="List style">
                 <ToggleGroup
+                  label="List style"
                   options={LIST_STYLE_OPTIONS}
                   value={listStyle}
                   onChange={(v) => list(v)}
@@ -364,6 +377,7 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
                     nodeId={firstId}
                     target={PARAGRAPH_SPACING_TARGET}
                     value={valueOrFallback<number>(paragraphSpacing, 0)}
+                    ariaLabel="Paragraph spacing"
                     onChange={(v) => { detach(PARAGRAPH_SPACING_TARGET); paragraph('paragraphSpacing', v); }}
                     mixed={isMixed(paragraphSpacing)}
                     min={0}
@@ -374,6 +388,7 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
             <Properties.Field>
               <Properties.Row label="Truncate text">
                 <ToggleGroup
+                  label="Truncate text"
                   options={TRUNCATE_OPTIONS}
                   value={textTruncation}
                   onChange={(v) => edit(EDIT_LABEL.textTruncation, (id) => updateComponent(id, 'text', { textTruncation: v as 'none' | 'ending' }))}

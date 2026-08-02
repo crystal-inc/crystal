@@ -9,6 +9,10 @@ import {
   IOS_TARGET,
   WEB_TARGET,
 } from "../../../harness/core/runtime/target.ts";
+import {
+  IOS_APPIUM_PROFILE,
+  WEB_CHROMIUM_PROFILE,
+} from "../../../harness/core/runtime/automationProfile.ts";
 
 test("web file import uses the registered upload adapter", async () => {
   const values: string[] = [];
@@ -30,7 +34,9 @@ test("web file import uses the registered upload adapter", async () => {
     false,
   );
 
-  await createFileTransport(WEB_TARGET).importDocument("clean-import.fig");
+  await createFileTransport(WEB_TARGET, WEB_CHROMIUM_PROFILE).importDocument(
+    "clean-import.fig",
+  );
   assert.deepEqual(values, ["remote://clean-import.fig"]);
 });
 
@@ -38,7 +44,9 @@ test("a target without file-import capability fails before choosing an OS fallba
   _setGlobal("browser", {}, false);
 
   await assert.rejects(
-    createFileTransport(IOS_TARGET).importDocument("clean-import.fig"),
+    createFileTransport(IOS_TARGET, IOS_APPIUM_PROFILE).importDocument(
+      "clean-import.fig",
+    ),
     (error: unknown) =>
       error instanceof CapabilityUnavailableError &&
       error.capability === "fileImport" &&

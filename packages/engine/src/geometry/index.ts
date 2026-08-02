@@ -5,6 +5,8 @@ export {
   nodeLocalAffine,
   nodeWorldAffine,
   mapAffinePoint,
+  mapAffineVector,
+  invertAffine,
   type Affine2D,
 } from './affine';
 export { getWorldTransform, getParentWorldOffset } from './worldTransform';
@@ -58,6 +60,16 @@ export {
   type PathEditVertexWorld,
   type PathEditWorldFrame,
 } from './pathEditGeometry';
+export {
+  canonicalLinearSegment,
+  getNodePointBoundsInParent,
+  type CanonicalLinearSegment,
+} from './linearSegment';
+export {
+  computeCombinedPositionBounds,
+  getNodePositionBoundsInParent,
+  getNodePositionBoundsInWorld,
+} from './positionBounds';
 export {
   roundedRectContour,
   borderRegion,

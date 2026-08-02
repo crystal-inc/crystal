@@ -1,17 +1,13 @@
-import { type ReactNode, type MouseEvent } from 'react';
+import { type ButtonHTMLAttributes } from 'react';
 import { cn } from '../../../utils/cn';
 
-interface HoverActionProps {
-  children: ReactNode;
-  onClick?: (e: MouseEvent) => void;
-  className?: string;
-}
+type HoverActionProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'type'>;
 
-export function HoverAction({ children, onClick, className }: HoverActionProps) {
+export function HoverAction({ children, className, ...props }: HoverActionProps) {
   return (
     <button
       type="button"
-      onClick={onClick}
+      {...props}
       className={cn(
         // Collapsed to zero width while idle so it doesn't steal space from the
         // value (it slides in on hover). Without this a hidden bind affordance

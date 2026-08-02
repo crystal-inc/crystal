@@ -14,14 +14,14 @@ async function renderChildInFrame(opts: { autoLayoutParent?: boolean; parentType
       const page = doc.getPages()[0];
       attachSceneGraph(page.sceneGraph);
       page.sceneGraph.addNode({
-        ...createNode(opts.parentType ?? 'frame', { transform: { x: 0, y: 0, width: 200, height: 200 } }),
+        ...createNode(opts.parentType ?? 'frame', { transform: { x: 0, y: 0, width: 200, height: 200 , rotation: 0 } }),
         id: 'parent',
       });
       if (opts.autoLayoutParent) {
         page.sceneGraph.updateComponent('parent', 'children', { layout: DEFAULT_LAYOUT_CONFIG });
       }
       page.sceneGraph.addNode(
-        { ...createNode('rect', { transform: { x: 10, y: 10, width: 20, height: 20 } }), id: 'child' },
+        { ...createNode('rect', { transform: { x: 10, y: 10, width: 20, height: 20 , rotation: 0 } }), id: 'child' },
         'parent',
       );
     },
@@ -68,15 +68,15 @@ describe('ConstraintsSection', () => {
         const page = doc.getPages()[0];
         attachSceneGraph(page.sceneGraph);
         page.sceneGraph.addNode({
-          ...createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } }),
+          ...createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 , rotation: 0 } }),
           id: 'parent',
         });
         page.sceneGraph.addNode(
-          { ...createNode('rect', { transform: { x: 10, y: 10, width: 20, height: 20 } }), id: 'a' },
+          { ...createNode('rect', { transform: { x: 10, y: 10, width: 20, height: 20 , rotation: 0 } }), id: 'a' },
           'parent',
         );
         page.sceneGraph.addNode(
-          { ...createNode('rect', { transform: { x: 40, y: 40, width: 20, height: 20 } }), id: 'b' },
+          { ...createNode('rect', { transform: { x: 40, y: 40, width: 20, height: 20 , rotation: 0 } }), id: 'b' },
           'parent',
         );
         page.sceneGraph.updateComponent('a', 'constraints', { horizontal: 'min', vertical: 'min' });

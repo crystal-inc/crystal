@@ -14,7 +14,7 @@ import { GRAB_HIT_PADDING } from '../../src/config';
 
 function setup() {
   const graph = createStandaloneSceneGraph();
-  graph.addNode({ ...createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100 } }), id: 'a' });
+  graph.addNode({ ...createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }), id: 'a' });
   const spatialIndex = new SpatialIndex();
   reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
   return { graph, spatialIndex };
@@ -64,8 +64,8 @@ describe('hitTestGrab — the NEAREST element wins where two paddings overlap', 
   // for ANY point in the overlap. The nearest-wins logic must beat that.
   function twoRects() {
     const graph = createStandaloneSceneGraph();
-    graph.addNode({ ...createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100 } }), id: 'A' });
-    graph.addNode({ ...createNode('rect', { transform: { x: 106, y: 0, width: 100, height: 100 } }), id: 'B' });
+    graph.addNode({ ...createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }), id: 'A' });
+    graph.addNode({ ...createNode('rect', { transform: { x: 106, y: 0, width: 100, height: 100, rotation: 0 } }), id: 'B' });
     const spatialIndex = new SpatialIndex();
     reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
     return { graph, spatialIndex };
@@ -92,10 +92,10 @@ describe('hitTestGrab — the NEAREST element wins where two paddings overlap', 
   it('skips a NEARER non-grabbable (invisible) element and grabs the farther visible one', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode({
-      ...createNode('rect', { transform: { x: 104, y: 0, width: 100, height: 100 }, appearance: { visible: false } }),
+      ...createNode('rect', { transform: { x: 104, y: 0, width: 100, height: 100, rotation: 0 }, appearance: { visible: false } }),
       id: 'inv',
     });
-    graph.addNode({ ...createNode('rect', { transform: { x: 106, y: 0, width: 100, height: 100 } }), id: 'vis' });
+    graph.addNode({ ...createNode('rect', { transform: { x: 106, y: 0, width: 100, height: 100, rotation: 0 } }), id: 'vis' });
     const spatialIndex = new SpatialIndex();
     reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
     // x=103: 1px from 'inv' (invisible → hitTest skips it), 3px from 'vis' → the
@@ -112,8 +112,8 @@ describe('hitTestGrab — padding does not reach a child through its frame body'
   // a regression to a blanket full-pad hit that would grab the child.
   it('grabs the frame, not the child just beside the pointer inside it', () => {
     const graph = createStandaloneSceneGraph();
-    graph.addNode({ ...createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } }), id: 'f' });
-    graph.addNode({ ...createNode('rect', { transform: { x: 20, y: 20, width: 20, height: 20 } }), id: 'c' }, 'f');
+    graph.addNode({ ...createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 } }), id: 'f' });
+    graph.addNode({ ...createNode('rect', { transform: { x: 20, y: 20, width: 20, height: 20, rotation: 0 } }), id: 'c' }, 'f');
     const spatialIndex = new SpatialIndex();
     reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
     // (43,30): 3px right of 'c'’s right edge (40), well inside 'f'.
@@ -129,9 +129,9 @@ describe('hitTestGrab — a frame with a child, beside a rect: nearest OUTER edg
   // also confirms nearest beats z-order across a frame/rect pair.
   function frameBesideRect() {
     const graph = createStandaloneSceneGraph();
-    graph.addNode({ ...createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100 } }), id: 'f' });
-    graph.addNode({ ...createNode('rect', { transform: { x: 20, y: 20, width: 60, height: 60 } }), id: 'c' }, 'f');
-    graph.addNode({ ...createNode('rect', { transform: { x: 106, y: 0, width: 100, height: 100 } }), id: 'r' });
+    graph.addNode({ ...createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }), id: 'f' });
+    graph.addNode({ ...createNode('rect', { transform: { x: 20, y: 20, width: 60, height: 60, rotation: 0 } }), id: 'c' }, 'f');
+    graph.addNode({ ...createNode('rect', { transform: { x: 106, y: 0, width: 100, height: 100, rotation: 0 } }), id: 'r' });
     const spatialIndex = new SpatialIndex();
     reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
     return { graph, spatialIndex };

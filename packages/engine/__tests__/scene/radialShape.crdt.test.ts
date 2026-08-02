@@ -26,7 +26,7 @@ function freshGraph() {
 describe('radialShape — CRDT round-trip', () => {
   it('polygon round-trips pointCount with no innerRatio', () => {
     const { graph } = freshGraph();
-    const node = createNode('polygon', { radialShape: { pointCount: 7 } });
+    const node = createNode('polygon', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 }, radialShape: { pointCount: 7 } });
     graph.addNode(node);
     const read = graph.getNode(node.id)!;
     expect(hasComponent(read, 'radialShape')).toBe(true);
@@ -38,7 +38,7 @@ describe('radialShape — CRDT round-trip', () => {
 
   it('star round-trips pointCount + innerRatio', () => {
     const { graph } = freshGraph();
-    const node = createNode('star', { radialShape: { pointCount: 6, innerRatio: 0.4 } });
+    const node = createNode('star', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 }, radialShape: { pointCount: 6, innerRatio: 0.4 } });
     graph.addNode(node);
     const read = graph.getNode(node.id)!;
     if (hasComponent(read, 'radialShape')) {
@@ -49,7 +49,7 @@ describe('radialShape — CRDT round-trip', () => {
 
   it('persists an exact-zero innerRatio (persisted model allows 0)', () => {
     const { graph } = freshGraph();
-    const node = createNode('star', { radialShape: { pointCount: 5, innerRatio: 0 } });
+    const node = createNode('star', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 }, radialShape: { pointCount: 5, innerRatio: 0 } });
     graph.addNode(node);
     const read = graph.getNode(node.id)!;
     if (hasComponent(read, 'radialShape')) {
@@ -59,7 +59,7 @@ describe('radialShape — CRDT round-trip', () => {
 
   it('updateComponent changes pointCount and toggles polygon↔star via innerRatio', () => {
     const { graph } = freshGraph();
-    const node = createNode('polygon', { radialShape: { pointCount: 3 } });
+    const node = createNode('polygon', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 }, radialShape: { pointCount: 3 } });
     graph.addNode(node);
 
     graph.updateComponent(node.id, 'radialShape', { pointCount: 8 });
@@ -80,14 +80,14 @@ describe('radialShape — CRDT round-trip', () => {
 
 describe('radialShape — clone', () => {
   it('deep-clones the radialShape bag independently', () => {
-    const star = createNode('star', { radialShape: { pointCount: 5, innerRatio: 0.3 } });
+    const star = createNode('star', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 }, radialShape: { pointCount: 5, innerRatio: 0.3 } });
     const clone = cloneNode(star);
     expect(clone.components.radialShape).toEqual({ pointCount: 5, innerRatio: 0.3 });
     expect(clone.components.radialShape).not.toBe(star.components.radialShape);
   });
 
   it('deep-clones a polygon (no innerRatio) independently', () => {
-    const poly = createNode('polygon', { radialShape: { pointCount: 6 } });
+    const poly = createNode('polygon', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 }, radialShape: { pointCount: 6 } });
     const clone = cloneNode(poly);
     expect(clone.components.radialShape).toEqual({ pointCount: 6 });
     expect(clone.components.radialShape).not.toBe(poly.components.radialShape);
@@ -121,7 +121,7 @@ describe('radialShape — typed corrupt-decode failure (never clamps)', () => {
   it('addNode rejects a corrupt radialShape before mutating Yjs state', () => {
     const { ydoc, yNodes, graph } = freshGraph();
     const before = Y.encodeStateVector(ydoc);
-    const seed = createNode('polygon');
+    const seed = createNode('polygon', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     const bad = {
       ...seed,
       components: { ...seed.components, radialShape: { pointCount: 100 } },
@@ -134,7 +134,7 @@ describe('radialShape — typed corrupt-decode failure (never clamps)', () => {
 
   it('updateComponent fails closed on an out-of-range pointCount', () => {
     const { graph } = freshGraph();
-    const node = createNode('polygon', { radialShape: { pointCount: 5 } });
+    const node = createNode('polygon', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 }, radialShape: { pointCount: 5 } });
     graph.addNode(node);
     expect(() => graph.updateComponent(node.id, 'radialShape', { pointCount: 1 })).toThrow(
       SceneSchemaError,
@@ -148,7 +148,7 @@ describe('radialShape — undo', () => {
   it('undo restores the previous pointCount', () => {
     const { yNodes, graph } = freshGraph();
     const undo = new Y.UndoManager(yNodes, { trackedOrigins: new Set([ORIGIN]) });
-    const node = createNode('polygon', { radialShape: { pointCount: 3 } });
+    const node = createNode('polygon', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 }, radialShape: { pointCount: 3 } });
     graph.addNode(node);
     undo.stopCapturing();
 
@@ -166,6 +166,7 @@ describe('radialShape — variable bindings on radial params + corner radius / s
   it('carries + round-trips + clones valueSources bindings targeting radial params, cornerRadius, and cornerSmoothing', () => {
     const { graph } = freshGraph();
     const node = createNode('star', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       radialShape: { pointCount: 5, innerRatio: 0.382 },
       valueSources: {
         sources: {

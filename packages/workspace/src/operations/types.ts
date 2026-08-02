@@ -10,7 +10,15 @@
  * consumers. The interpreter that walks an `Operation` and applies it to a
  * `LocalScene` overlay lives here too (see `./applyOpToLocalScene`).
  */
-import type { BaseNode, NodeComponents, NodeId, ListKind, ComponentPropertyType } from '@repo/engine/nodes';
+import type {
+  BaseNode,
+  ComponentPropertyType,
+  ListKind,
+  NodeComponents,
+  NodeId,
+  TransformComponent,
+  InsertPointTransformGeometry,
+} from '@repo/engine/nodes';
 import type { AlignAxis, AlignAnchor } from '@repo/engine/operations';
 import type { Variable, VariableId, VariableSet, VariableMode, VariableCollection } from '@repo/engine/variables';
 
@@ -25,16 +33,36 @@ export interface OperationResult<T = unknown> {
 }
 
 // ── Per-kind input shapes ──────────────────────────────────────
+export type InsertNodeComponents = Partial<
+  Omit<NodeComponents, 'transform'>
+> & {
+  transform: TransformComponent;
+};
+
+export type InsertNodeAtPointGeometry = InsertPointTransformGeometry;
+
+type InsertNodeSpec<Components> = Omit<
+  Partial<BaseNode>,
+  'components' | 'type'
+> & {
+  type: BaseNode['type'];
+  components: Components;
+};
+
 export interface InsertNodeInput {
   parentId: string | null;
-  node: Omit<Partial<BaseNode>, 'components'> & { type: BaseNode['type']; components?: Partial<NodeComponents> };
+  node: InsertNodeSpec<InsertNodeComponents>;
   index?: number;
 }
 
 export interface InsertNodeAtPointInput {
   worldX: number;
   worldY: number;
-  node: Omit<Partial<BaseNode>, 'components'> & { type: BaseNode['type']; components?: Partial<NodeComponents> };
+  node: InsertNodeSpec<
+    Partial<Omit<NodeComponents, 'transform'>> & {
+      transform: InsertNodeAtPointGeometry;
+    }
+  >;
 }
 
 export interface CreatePresetFrameInput {
@@ -52,9 +80,10 @@ export interface WrapInContainerInput {
   nodeIds: readonly NodeId[];
   // 'group' is the Cmd+G wrap path. The engine's `wrapInContainer` accepts all
   // three container types, and the LocalScene preview interpreter
-  // (`applyOpToLocalScene`) builds the ghost via `createNode(type)`, so a group
-  // wrap previews generically. This is a TS-only Operation shape — it never
-  // crosses the delta wire to render-core, so widening it has no Rust impact.
+  // (`applyOpToLocalScene`) builds the ghost with explicit bbox geometry, so a
+  // group wrap previews generically. This is a TS-only Operation shape — it
+  // never crosses the delta wire to render-core, so widening it has no Rust
+  // impact.
   type?: 'frame' | 'section' | 'group';
 }
 

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import type { Rect } from "../../../harness/core/input/input.ts";
 import type { E2ETarget } from "../../../harness/core/runtime/target.ts";
 import type { ExecutionContext } from "../../../config/executionProfile.ts";
+import type { AutomationProfile } from "../../../harness/core/runtime/automationProfile.ts";
 import type { Harness } from "../../../harness/index.ts";
 import { parseVisiblePositionValue } from "../../../harness/editor/editor.ts";
 
@@ -13,9 +14,35 @@ const harnessRoot = fileURLToPath(
   new URL("../../../harness/", import.meta.url),
 );
 const configRoot = fileURLToPath(new URL("../../../config/", import.meta.url));
-const sharedSpec = fileURLToPath(
-  new URL("../../../specs/editor/move-node.e2e.ts", import.meta.url),
+const creationRoot = fileURLToPath(
+  new URL("../../../specs/editor/creation/", import.meta.url),
 );
+const ordinaryCreationSources = [
+  "_runLinearCreationScenario.ts",
+  "_runShapeCreationScenario.ts",
+  "create-arrow.e2e.ts",
+  "create-ellipse.e2e.ts",
+  "create-frame.e2e.ts",
+  "create-line.e2e.ts",
+  "create-polygon.e2e.ts",
+  "create-rectangle.e2e.ts",
+  "create-section.e2e.ts",
+  "create-slice.e2e.ts",
+  "create-star.e2e.ts",
+  'text/_textPropertiesTestKit.ts',
+  "text/text-creation.e2e.ts",
+  'text/text-properties.bindings.e2e.ts',
+  'text/text-properties.capture.e2e.ts',
+  'text/text-properties.contexts.e2e.ts',
+  'text/text-properties.lifecycle.e2e.ts',
+  'text/text-properties.selection.e2e.ts',
+  'text/text-properties.session-fresh.e2e.ts',
+  'text/text-properties.session-parallel.e2e.ts',
+  'text/text-properties.session-reload.e2e.ts',
+  'text/text-properties.session-storage.e2e.ts',
+  'text/text-properties.transfer.e2e.ts',
+  'text/text-properties.values.e2e.ts',
+] as const;
 
 type AssertTrue<Value extends true> = Value;
 type Exact<Actual, Expected> =
@@ -26,9 +53,21 @@ type Exact<Actual, Expected> =
     : false;
 
 type AuthorSurface = AssertTrue<
-  Exact<keyof Harness, "app" | "editor" | "execution" | "input" | "target">
+  Exact<
+    keyof Harness,
+    | "app"
+    | "automationProfile"
+    | "clipboard"
+    | "editor"
+    | "execution"
+    | "input"
+    | "target"
+  >
 >;
 type TargetSurface = AssertTrue<Exact<Harness["target"], Readonly<E2ETarget>>>;
+type AutomationProfileSurface = AssertTrue<
+  Exact<Harness["automationProfile"], Readonly<AutomationProfile>>
+>;
 type ExecutionSurface = AssertTrue<
   Exact<Harness["execution"], ExecutionContext>
 >;
@@ -42,9 +81,10 @@ type BoundsSurface = AssertTrue<
 const AUTHOR_SURFACE_PROOF: readonly [
   AuthorSurface,
   TargetSurface,
+  AutomationProfileSurface,
   ExecutionSurface,
   BoundsSurface,
-] = [true, true, true, true];
+] = [true, true, true, true, true];
 
 test("core source cannot depend on editor harness code", async () => {
   const coreRoot = `${harnessRoot}core`;
@@ -83,16 +123,19 @@ test("general platform configuration cannot depend on editor harness code", asyn
   }
 });
 
-test("shared author spec contains no transport, raw selector, or product node id", async () => {
-  assert.deepEqual(AUTHOR_SURFACE_PROOF, [true, true, true, true]);
-  const source = await readFile(sharedSpec, "utf8");
+test("shared creation author sources contain no transport, raw selector, or product node id", async () => {
+  assert.deepEqual(AUTHOR_SURFACE_PROOF, [true, true, true, true, true]);
+  for (const name of ordinaryCreationSources) {
+    const source = await readFile(`${creationRoot}${name}`, "utf8");
 
-  assert.doesNotMatch(source, /\bbrowser\s*\./);
-  assert.doesNotMatch(source, /\bcapabilit(?:y|ies)\b/i);
-  assert.doesNotMatch(
-    source,
-    /(?:aria\/|-ios predicate|data-node-id|nodeId|\$\$?\s*\()/,
-  );
+    assert.doesNotMatch(source, /\bbrowser\s*\./, name);
+    assert.doesNotMatch(source, /\bcapabilit(?:y|ies)\b/i, name);
+    assert.doesNotMatch(
+      source,
+      /(?:aria\/|-ios predicate|data-node-id|nodeId|\$\$?\s*\()/,
+      name,
+    );
+  }
 });
 
 test("visible position values accept only non-empty finite numbers", () => {

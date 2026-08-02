@@ -41,6 +41,7 @@ export function ToolbarButton({
     return (
       <button
         type="button"
+        aria-label={label ?? title}
         onClick={() => {
           onClick?.();
           menuCtx.closeMenu();
@@ -73,6 +74,7 @@ export function ToolbarButton({
       }
       onClick={onClick}
       title={title}
+      aria-label={label ?? title}
       icon={
         <>
           {ownsSelection ? <SelectionBubble /> : null}

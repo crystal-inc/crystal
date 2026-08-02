@@ -41,7 +41,21 @@ export function resolveAutoLayout(
   const hugWidth = layout.widthSizing === 'hug' && !(isHorizontal ? hasFillPrimary : hasFillCross);
   const hugHeight = layout.heightSizing === 'hug' && !(isHorizontal ? hasFillCross : hasFillPrimary);
 
-  const hug = computeHugSize(layout, childInputs);
+  // A wrapping container breaks against its CONSTRAINED primary extent. When
+  // that axis hugs there is nothing to break against, so the hug pass gets no
+  // extent and resolves to one line — which is also what `computeLayout` will
+  // then produce against the hugged frame, so the two passes agree.
+  const primaryHugs = isHorizontal ? hugWidth : hugHeight;
+  const availablePrimary = primaryHugs
+    ? undefined
+    : Math.max(
+        0,
+        isHorizontal
+          ? frameTransform.width - layout.paddingLeft - layout.paddingRight
+          : frameTransform.height - layout.paddingTop - layout.paddingBottom,
+      );
+
+  const hug = computeHugSize(layout, childInputs, availablePrimary);
   const frameSize = {
     width: hugWidth ? hug.width : frameTransform.width,
     height: hugHeight ? hug.height : frameTransform.height,

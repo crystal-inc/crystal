@@ -97,7 +97,7 @@ function stubHostGeometry(host: HTMLElement, dom: HTMLElement): void {
   Object.defineProperty(dom, 'offsetWidth', { configurable: true, value: DOM_WIDTH });
 }
 
-function firePointer(target: HTMLElement, type: string, x: number, y: number, opts: PointerEventInit = {}): void {
+function firePointer(target: HTMLElement, type: string, x: number, y: number, opts: PointerEventInit = {}): Event {
   // jsdom has no native PointerEvent constructor in some configurations —
   // fall back to a plain Event with the relevant fields tacked on.
   const PE = (globalThis as { PointerEvent?: typeof PointerEvent }).PointerEvent;
@@ -121,6 +121,7 @@ function firePointer(target: HTMLElement, type: string, x: number, y: number, op
     });
   }
   target.dispatchEvent(event);
+  return event;
 }
 
 beforeEach(() => {
@@ -161,6 +162,33 @@ describe('text editor pointer hit-testing', () => {
     expect(from).toBe(to);
     // pmPos 1 is the start of paragraph 1's text content.
     expect(from).toBe(1);
+  });
+
+  it('pointer hit-testing includes the editor shell offset around the canvas', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedTextNode(doc, 'hello');
+    useEditingStore.getState().enterEditing(nodeId);
+    await findProseMirror();
+
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    const host = view.dom.parentElement as HTMLElement;
+    const shellOffset = 280;
+    host.getBoundingClientRect = () =>
+      ({
+        ...HOST_RECT,
+        left: shellOffset,
+        right: shellOffset + HOST_RECT.width,
+        x: shellOffset,
+      }) as DOMRect;
+    Object.defineProperty(view.dom, 'offsetWidth', {
+      configurable: true,
+      value: DOM_WIDTH,
+    });
+
+    firePointer(view.dom, 'pointerdown', shellOffset + 1, 5);
+
+    expect(view.state.selection.from).toBe(1);
+    expect(view.state.selection.to).toBe(1);
   });
 
   it('pointerdown then pointermove extends selection', async () => {
@@ -210,12 +238,55 @@ describe('text editor pointer hit-testing', () => {
     expect(view.state.selection.to).toBe(beforeTo);
   });
 
+  it('a real drag owns pointer selection and suppresses the compatibility mouse sequence', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedTextNode(doc, 'hello world');
+    useEditingStore.getState().enterEditing(nodeId);
+    await findProseMirror();
+
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    const host = view.dom.parentElement as HTMLElement;
+    stubHostGeometry(host, view.dom as HTMLElement);
+
+    const pointerDown = firePointer(view.dom, 'pointerdown', 1, 5);
+    firePointer(host, 'pointermove', 150, 5);
+    const expectedAnchor = view.state.selection.anchor;
+    const expectedHead = view.state.selection.head;
+    expect(expectedAnchor).not.toBe(expectedHead);
+
+    firePointer(host, 'pointerup', 150, 5);
+
+    expect(pointerDown.defaultPrevented).toBe(true);
+    expect(view.state.selection.anchor).toBe(expectedAnchor);
+    expect(view.state.selection.head).toBe(expectedHead);
+  });
+
+  it('double pointerdown uses the engine word expansion without ProseMirror private click state', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedTextNode(doc, 'hello world');
+    useEditingStore.getState().enterEditing(nodeId);
+    await findProseMirror();
+
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    const host = view.dom.parentElement as HTMLElement;
+    stubHostGeometry(host, view.dom as HTMLElement);
+
+    const pointerDown = firePointer(view.dom, 'pointerdown', 20, 5, {
+      detail: 2,
+    });
+
+    expect(pointerDown.defaultPrevented).toBe(true);
+    expect(view.state.selection.empty).toBe(false);
+    expect(view.state.doc.textBetween(
+      view.state.selection.from,
+      view.state.selection.to,
+    )).toMatch(/hello|world/);
+  });
+
   it('rotated text node: pointerdown at the rotated local origin sets caret at line start', async () => {
     // Seed a 90° CW rotated text node at world (100, 100). The
-    // selectionDecoration's screenToLocal callback inverts the host's
-    // CSS transform analytically — it does NOT read host.getBoundingClientRect()
-    // anymore (which would return the AABB of the rotated host and produce
-    // wrong local coords).
+    // selectionDecoration's screenToLocal callback recovers the transform
+    // origin from the host AABB and analytically inverts scale + rotation.
     //
     // Default viewport: { x: 0, y: 0, scale: 1.25 } (see DEFAULT_VIEWPORT).
     // Forward projection for a 90° CW rotation around screen origin
@@ -257,7 +328,22 @@ describe('text editor pointer hit-testing', () => {
 
     const view = useTextEditMode.getState().mountedEditor!.view;
     const host = view.dom.parentElement as HTMLElement;
-    stubHostGeometry(host, view.dom as HTMLElement);
+    host.getBoundingClientRect = () =>
+      ({
+        left: 62.5,
+        top: 125,
+        width: 62.5,
+        height: 250,
+        right: 125,
+        bottom: 375,
+        x: 62.5,
+        y: 125,
+        toJSON() {},
+      }) as DOMRect;
+    Object.defineProperty(view.dom, 'offsetWidth', {
+      configurable: true,
+      value: DOM_WIDTH,
+    });
 
     // Click at screen (125, 126.25) → local (1, 0) → line 0 start (pmPos 1).
     firePointer(view.dom, 'pointerdown', 125, 126.25);

@@ -13,16 +13,31 @@ import {
   type VisualAdapterKey,
 } from "../harness/core/runtime/adapters.ts";
 import { createFailureArtifactHooks } from "../reporting/failureArtifacts/hooks.ts";
-import {
-  supportsCapability,
-  type E2ETarget,
-} from "../harness/core/runtime/target.ts";
+import { type E2ETarget } from "../harness/core/runtime/target.ts";
+import type { AutomationProfile } from "../harness/core/runtime/automationProfile.ts";
+import { supportsAutomationCapability } from "../harness/core/runtime/adapters.ts";
 import {
   beginTestFile,
   endTestFile,
 } from "../harness/core/runtime/testFile.ts";
+import { createTargetExecutionPlan } from "./executionPlan.ts";
+import type { ProfileScope } from "./profileScope.ts";
 import { isVisualBaselineUpdate } from "./visualBaseline.ts";
-import { wdioSuitesForTarget } from "./suites.ts";
+import {
+  QUARANTINE,
+  SUITE_NAMES,
+  UnavailableSuiteError,
+  isSpecProfileEligible,
+  resolveSpecSelection,
+  type SuiteName,
+  type WdioSuiteSpecs,
+} from "./suites.ts";
+import {
+  filterWdioSuiteSelection,
+  parseExplicitWdioSpecSelection,
+} from "./wdioSelection.ts";
+import { parseWdioSpecPlan, WDIO_SPEC_PLAN_ENV } from "./wdioSpecPlan.ts";
+import { initializeApplicationViewport } from "../harness/core/viewport.ts";
 
 export const e2eRoot = fileURLToPath(new URL("..", import.meta.url));
 export const repoRoot = resolve(e2eRoot, "..");
@@ -46,22 +61,148 @@ export function artifactPath(
   return resolve(executionArtifactRoot(e2eRoot, execution), ...segments);
 }
 
+function concreteSpecsForSuite(
+  name: SuiteName,
+  target: Readonly<E2ETarget>,
+): readonly string[] {
+  try {
+    return filterWdioSuiteSelection(
+      name,
+      resolveSpecSelection({ kind: "suites", names: [name] }, target),
+      QUARANTINE,
+    );
+  } catch (error) {
+    if (error instanceof UnavailableSuiteError) return [];
+    throw error;
+  }
+}
+
+function planSpecsForProfile(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  concreteSpecs: readonly string[],
+  profileScope: ProfileScope,
+  explicitSelection: boolean = false,
+): WdioSuiteSpecs {
+  const eligibleSpecs =
+    profileScope === "eligible" && !explicitSelection
+      ? concreteSpecs.filter((spec) =>
+          isSpecProfileEligible(target, automationProfile, spec),
+        )
+      : concreteSpecs;
+  const plan = createTargetExecutionPlan({
+    target,
+    concreteSpecs: eligibleSpecs,
+    profileSelection:
+      profileScope === "owned"
+        ? { mode: "auto" }
+        : { mode: "forced", profile: automationProfile },
+  });
+  const partition = plan.partitions.find(
+    (candidate) => candidate.profile.id === automationProfile.id,
+  );
+  if (partition === undefined) {
+    throw new Error(
+      `Execution plan for target ${JSON.stringify(target.id)} has no partition for automation profile ${JSON.stringify(automationProfile.id)}`,
+    );
+  }
+  if (
+    explicitSelection &&
+    partition.concreteSpecs.length !== concreteSpecs.length
+  ) {
+    const unownedSpec = concreteSpecs.find(
+      (spec) => !partition.concreteSpecs.includes(spec),
+    );
+    throw new Error(
+      `Explicit WDIO spec ${JSON.stringify(unownedSpec)} is not owned by automation profile ${JSON.stringify(automationProfile.id)} for target ${JSON.stringify(target.id)}`,
+    );
+  }
+  return partition.specs;
+}
+
+function planSuitesForProfile(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  profileScope: ProfileScope,
+): Record<SuiteName, WdioSuiteSpecs> {
+  return Object.fromEntries(
+    SUITE_NAMES.map((name) => [
+      name,
+      planSpecsForProfile(
+        target,
+        automationProfile,
+        concreteSpecsForSuite(name, target),
+        profileScope,
+      ),
+    ]),
+  ) as Record<SuiteName, WdioSuiteSpecs>;
+}
+
 export function createWdioConfig(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   execution: ExecutionContext,
+  profileScope: ProfileScope = "eligible",
+  argv: readonly string[] = process.argv,
+  environment: Readonly<Record<string, string | undefined>> = process.env,
 ): Options.Testrunner {
   if (execution.profile.targetId !== target.id) {
     throw new Error(
       `Execution profile ${JSON.stringify(execution.profile.key)} does not belong to target ${JSON.stringify(target.id)}`,
     );
   }
-  const targetSuites = wdioSuitesForTarget(target);
-  const artifactHooks = createFailureArtifactHooks(target, execution, {
-    webdriverLogPath: process.env.WDIO_LOG_PATH,
-    // Opt-in native screen recording for retried/failing macOS attempts; the
-    // per-attempt manifest is written unconditionally by the collector.
-    captureNativeVideo: isNativeVideoCapture(),
-  });
+  if (execution.profile.automationProfileId !== automationProfile.id) {
+    throw new Error(
+      `Execution profile ${JSON.stringify(execution.profile.key)} does not belong to automation profile ${JSON.stringify(automationProfile.id)}`,
+    );
+  }
+  const serializedSpecPlan = environment[WDIO_SPEC_PLAN_ENV];
+  const publicSelectionArgument = argv.find(
+    (argument) =>
+      argument === "--suite" ||
+      argument.startsWith("--suite=") ||
+      argument === "--spec" ||
+      argument.startsWith("--spec="),
+  );
+  if (
+    serializedSpecPlan !== undefined &&
+    publicSelectionArgument !== undefined
+  ) {
+    throw new Error(
+      `The internal WDIO spec plan cannot be combined with public ${JSON.stringify(publicSelectionArgument)} selection`,
+    );
+  }
+  const internalSpecs =
+    serializedSpecPlan === undefined
+      ? undefined
+      : parseWdioSpecPlan(serializedSpecPlan, {
+          target,
+          automationProfile,
+        });
+  const explicitSpecPath =
+    internalSpecs === undefined
+      ? parseExplicitWdioSpecSelection(argv)
+      : undefined;
+  const explicitConcreteSpecs =
+    explicitSpecPath === undefined
+      ? undefined
+      : resolveSpecSelection({ kind: "spec", path: explicitSpecPath }, target);
+  const targetSuites = planSuitesForProfile(
+    target,
+    automationProfile,
+    profileScope,
+  );
+  const artifactHooks = createFailureArtifactHooks(
+    target,
+    automationProfile,
+    execution,
+    {
+      webdriverLogPath: process.env.WDIO_LOG_PATH,
+      // Opt-in native screen recording for retried/failing macOS attempts; the
+      // per-attempt manifest is written unconditionally by the collector.
+      captureNativeVideo: isNativeVideoCapture(),
+    },
+  );
   const visualServiceOptions = {
     screenshotPath: artifactPath(execution, "visual"),
     formatImageName: "{tag}",
@@ -78,32 +219,46 @@ export function createWdioConfig(
   return {
     runner: "local",
     framework: "mocha",
-    // TODO(e2e): Boot the app once per WDIO worker and replace per-test web
-    // navigation/native relaunch with one shared, test-build-only in-memory
-    // reset. It must clear the document, selection, undo/redo, viewport, active
-    // tool, and any in-flight interaction while every `it(...)` remains isolated
-    // and independently runnable.
+    // Resettable specs share one app boot in this worker and use the visible
+    // test-build reset between independently reported `it(...)` cases.
     maxInstances: 1,
-    // The default (no `--suite`) run stays the cheap editor gate. Every other
-    // suite is reachable through `suites` below — WDIO's `--suite` REPLACES this
-    // glob, so suites need not be listed here to be discoverable. See suites.ts.
-    specs: targetSuites.editor ?? [],
-    // The explicit suite taxonomy (smoke / app / editor / renderer / performance
-    // / macos-shell / full / future / quarantine), capability-scoped to target.
+    // The default (no `--suite`) run stays the editor gate. Every other suite is
+    // reachable through `suites` below — WDIO's `--suite` REPLACES `specs`.
+    specs:
+      internalSpecs ??
+      (explicitConcreteSpecs === undefined
+        ? targetSuites.editor
+        : planSpecsForProfile(
+            target,
+            automationProfile,
+            explicitConcreteSpecs,
+            profileScope,
+            true,
+          )),
+    // Concrete resettable/isolated entries for this profile's execution-plan
+    // partition. Empty owned partitions stay empty so orchestration can skip
+    // launching a profile instead of widening the run back to a broad glob.
     suites: targetSuites,
     waitforTimeout: 10_000,
     // Per-test timeout floor. WDIO's Mocha default is 10s — SHORTER than the
     // harness's own longest single waits (performance.ts `READINESS_TIMEOUT_MS`
     // = 30s cold-build readiness; `SCALE_MATERIALIZATION_BUDGET_MS["100k"]` =
     // 10s), so a legitimate wait would abort the test before its own timeout.
-    // 60s sits above every harness wait. The native configs REPLACE this with
-    // their own higher floor (macOS 60s, iOS/Android 120s for device latency).
+    // 60s sits above every harness wait. Mobile configs replace this with a
+    // higher floor for device latency.
     mochaOpts: { timeout: 60_000 },
     reporters: ["spec"],
     outputDir: executionArtifactRoot(e2eRoot, execution),
-    services: supportsCapability(target, "visualComparison")
-      ? visualServices[visualAdapterKey(target)]
+    services: supportsAutomationCapability(
+      target,
+      automationProfile,
+      "visualComparison",
+    )
+      ? visualServices[visualAdapterKey(target, automationProfile)]
       : [],
+    async before(): Promise<void> {
+      await initializeApplicationViewport(target);
+    },
     beforeTest(test, context): void {
       beginTestFile(test);
       artifactHooks.beforeTest(test, context);

@@ -9,5 +9,7 @@ import type { ReactNode } from 'react'
  * that takes input opts back in with `pointer-events-auto`.
  */
 export function EditorContent({ children }: { children: ReactNode }) {
-  return <div className="flex flex-1 pointer-events-none">{children}</div>
+  return (
+    <div className="flex min-h-0 flex-1 pointer-events-none">{children}</div>
+  )
 }

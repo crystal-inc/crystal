@@ -1,19 +1,36 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { createNode } from '@repo/engine/nodes';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
+import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+
+import { createTestNode } from '@repo/engine/testing';
+import { DEFAULT_TEXT_CREATION_PROPERTIES } from '@repo/engine/nodes';
 
 afterEach(() => {
   setCurrentDoc(null);
   useActivePageStore.getState().setActivePageId(null);
+creationPropertyMemory.resetAll();
 });
 
-describe('CanvasStateProvider.commit', () => {
+describe('CanvasStateProvider', () => {
+  it('projects generic creation properties by node type', () => {
+    const properties = {
+      ...DEFAULT_TEXT_CREATION_PROPERTIES,
+      fontSize: 30,
+    };
+    creationPropertyMemory.capture('text', properties);
+
+    const state = createStateProvider();
+
+    expect(state.getCreationProperties('text')).toBe(properties);
+    expect(state.getCreationProperties('rect')).toBeNull();
+  });
+
   it('runs through WorkspaceActionRunner with the active-page scene capability', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'state-provider-action' });
     const page = doc.getPages()[0]!;
@@ -23,7 +40,7 @@ describe('CanvasStateProvider.commit', () => {
     const state = createStateProvider();
 
     await state.commit('Canvas action', (scene) => {
-      scene.addNode({ ...createNode('rect'), id: 'from-capability' });
+      scene.addNode({ ...createTestNode('rect'), id: 'from-capability' });
     });
 
     expect(page.sceneGraph.getNode('from-capability')).toBeDefined();

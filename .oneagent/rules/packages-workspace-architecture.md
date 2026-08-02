@@ -45,6 +45,24 @@ src/
 │   ├── applyOpToLocalScene.ts — preview interpreter (Operation → LocalScene ghosts), consumed by apps/web preview consumer
 │   ├── insertNodeForest.ts   — insertNodeForest(doc, pageId, nodes, { label, parentId? }): one doc.atomic → batchUpdate → parents-first addNode → maybeCleanupNode sweep = a forest of pre-built nodes inserted as ONE undo. The shared "bulk import" insert step; both importers (web-import + .fig) route through it (callers sort to parents-first first).
 │   └── createImportedWorkspace.ts — createImportedWorkspace({ workspaceName }, populate): the shared "import → NEW workspace" orchestration. Owns the parts every bulk importer repeats — id generation, the pooled WorkspaceDoc.open, and the handle LIFECYCLE — and takes a `populate(doc)` callback for the feature-specific insert (web: one page; .fig: many pages, one outer atomic). Returns just `{ workspaceId }`. After populate it RELEASES the import's pool handle fire-and-forget (`void doc.destroy()`), so the editor's navigation re-open coalesces onto the warm instance (or reloads from IDB) instead of the import pinning the doc + its IDB provider for the session — NOT awaited, since awaiting would block on the teardown-defer and tear the doc down before the re-open could coalesce.
+│   └── candidate/            — the candidate-operation contract: a validated, replayable
+│                                batch a generator may apply to a page
+│       ├── candidateOperation.ts — the 16-member `CandidateOperation` union +
+│                                   `parseCandidateOperations` (a trust boundary: exact keys,
+│                                   byte/depth budgets, deep freeze; component payloads are
+│                                   validated by the engine snapshot codec, not re-implemented)
+│       ├── applyCandidateOperations.ts — validate → dry run on an isolated ephemeral clone →
+│                                   re-validate → commit through `WorkspaceActionRunner` as ONE
+│                                   labeled undo step; frozen resources are re-hashed before use
+│       ├── createCandidateInstance.ts / nodeForestToCandidateOperations.ts — producers
+│       └── index.ts
+│
+├── snapshots/                — canonical native scene data ⇄ a workspace
+│   ├── createWorkspaceFromNativeSnapshot.ts — decode-before-write hydration into a fresh
+│                                ephemeral doc + `validateNativeSnapshotResourceClosure`
+│   └── variableSetResourceShape.ts — the ONE mapping between a portable, path-keyed variable
+│                                set (what a resource bundle hashes) and the store's
+│                                identity-keyed one
 │
 ├── undo/Undo.ts              — Y.UndoManager wrapper with labeled stack items
 └── persistence/Persistence.ts — y-indexeddb wrapper with StrictMode safety
@@ -85,6 +103,8 @@ Barrel exports from `./src/index.ts`:
 | `atomicWithStackItemMeta(doc, label, patchMeta, fn)` | atomic + caller-controlled stack-item meta patch (see Undo §) |
 | `Persistence` | y-indexeddb wrapper |
 | `createWorkspaceIndex`, `WorkspaceIndex`, `WorkspaceIndexEntry` | cross-workspace listing |
+| `createWorkspaceFromNativeSnapshot`, `identityKeyedVariableSet`, `resourceShapeFromSet` | native snapshot hydration + the portable ⇄ canonical variable-set mapping |
+| `parseCandidateOperations`, `applyCandidateOperations`, `createCandidateImmutableResourceContext`, `createCandidateInstance`, `nodeForestToCandidateOperations` | the candidate-operation contract |
 
 `SceneGraph`, `VariableStore`, `transact`, `NodeLifecycleHooks`, and the subscription listener types come from `@repo/engine/scene` / `@repo/engine/variables` directly — consumers import them from there, not from this barrel. The barrel currently also re-exports `SceneGraph` + `transact` + listener types for transitional compatibility; new code should import from engine.
 
@@ -231,6 +251,12 @@ Both are wired in `WorkspaceDoc.bootstrapPage`: each page gets merged hooks from
 
 The `WorkspaceDoc.open()` factory constructs `Persistence` and awaits `whenSynced()` before handing the doc out — hooks and seeding run on a hydrated document, never a half-loaded one.
 
+## Ephemeral documents and the resource registries
+
+`WorkspaceDoc.createEphemeral(opts)` is the production factory for an isolated document with **no persistence and no pool membership**: two calls for the same `workspaceId` yield two independent instances, and `destroy()` tears the instance down immediately rather than handing it to the pool's deferred release. Candidate execution runs its dry run on one of these, and native-snapshot hydration builds one — neither may contend with the user's real document, and neither may attach IndexedDB. The caller owns the lifecycle.
+
+`doc.addImage(hash, bytes)` / `getImage(hash)` and `doc.addFont(id, bytes)` / `getFont(id)` are the two document resource registries. Both copy on write and on read — Yjs hands back the stored reference, so without the copy a caller could mutate the document's bytes behind the CRDT's back. Both roots stay **outside** the UndoManager scope: bytes are keyed by an immutable id, so undoing the fill (or text run) that referenced them leaves a harmless dedup-forever orphan instead of dropping bytes another node may still reference.
+
 ## Editing sessions
 
 `doc.setLocalEditingNodeId(nodeId | null)` writes the local client's slot of `editingSessions` under the WorkspaceDoc-as-tracked-origin, so it lands on the undo stack when wrapped in `doc.atomic(...)`. `doc.setLocalEditingNodeIdSilently(nodeId | null)` writes the same slot through `ephemeralLive` (untracked), used by system-driven exits — page switch, selection pruning on external node removal — where layering an "Exit editing" undo entry on top of the source action would create noise. `doc.getLocalEditingNodeId()` reads the local slot; `doc.subscribeEditingSessions(cb)` fans Y.Map changes out for consumers (the apps/web editing-store bridge plus future multiplayer awareness UI).
@@ -248,7 +274,7 @@ The `WorkspaceDoc.open()` factory constructs `Persistence` and awaits `whenSynce
 
 ```bash
 pnpm workspace:test
-pnpm workspace:test:watch
+pnpm --filter @repo/workspace test:watch
 pnpm workspace:check-types
 ```
 

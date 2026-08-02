@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createNode } from '@repo/engine/nodes';
+import { createTestNode } from '@repo/engine/testing';
 import { WorkspaceTesting } from '../../src/testing';
 import { PluginDataSchemaError } from '../../src/plugin-data/PluginDataStore';
 import * as Y from 'yjs';
@@ -46,7 +46,7 @@ describe('PluginDataStore', () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'plugin-data-isolation',
     });
-    const node = createNode('rect');
+    const node = createTestNode('rect');
     doc.getPages()[0]!.sceneGraph.addNode(node);
 
     expect(
@@ -137,7 +137,7 @@ describe('PluginDataStore', () => {
       workspaceId: 'plugin-data-cascade',
     });
     const graph = doc.getPages()[0]!.sceneGraph;
-    const node = createNode('rect');
+    const node = createTestNode('rect');
     graph.addNode(node);
     doc.pluginData.writePrivate({
       targetId: node.id,

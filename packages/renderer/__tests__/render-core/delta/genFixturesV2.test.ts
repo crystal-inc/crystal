@@ -123,12 +123,12 @@ function buildMixedKinds(): Fixture {
   const g = createStandaloneSceneGraph();
 
   const frame = createNode('frame', {
-    transform: { x: 0, y: 0, width: 400, height: 300 },
+    transform: { x: 0, y: 0, width: 400, height: 300, rotation: 0 },
     children: { clipContent: true },
   });
   g.addNode(frame, null);
   const frameChild = createNode('rect', {
-    transform: { x: 10, y: 10, width: 50, height: 50 },
+    transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
     fills: {
       fills: [
         {
@@ -199,7 +199,7 @@ function buildMixedKinds(): Fixture {
   g.addNode(rect, null);
 
   const ellipse = createNode('ellipse', {
-    transform: { x: 200, y: 120, width: 90, height: 70, flipHorizontal: true },
+    transform: { x: 200, y: 120, width: 90, height: 70, flipHorizontal: true, rotation: 0 },
     fills: {
       fills: [
         {
@@ -237,17 +237,17 @@ function buildMixedKinds(): Fixture {
   g.addNode(ellipse, null);
 
   const line = createNode('line', {
-    transform: { x: 300, y: 10, width: 120, height: 20 },
+    transform: { x: 300, y: 10, width: 120, height: 20, rotation: 0 },
     points: { points: [[0, 0], [60.5, 20.25], [120, 0]] },
     arrowheads: { startArrowhead: 'circle', endArrowhead: 'arrow' },
   });
   g.addNode(line, null);
 
-  const arrow = createNode('arrow', { transform: { x: 300, y: 60, width: 100, height: 1 } });
+  const arrow = createNode('arrow', { transform: { x: 300, y: 60, width: 100, height: 1, rotation: 0 } });
   g.addNode(arrow, null);
 
   const path = createNode('path', {
-    transform: { x: 10, y: 400, width: 100, height: 100 },
+    transform: { x: 10, y: 400, width: 100, height: 100, rotation: 0 },
     path: {
       fillRule: 'evenodd',
       subPaths: [
@@ -288,16 +288,16 @@ function buildMixedKinds(): Fixture {
   });
   g.addNode(path, null);
 
-  const slice = createNode('slice', { transform: { x: 0, y: 600, width: 200, height: 100 } });
+  const slice = createNode('slice', { transform: { x: 0, y: 600, width: 200, height: 100, rotation: 0 } });
   g.addNode(slice, null);
 
   const section = createNode('section', {
-    transform: { x: 500, y: 0, width: 300, height: 200 },
+    transform: { x: 500, y: 0, width: 300, height: 200, rotation: 0 },
     effects: { effects: [{ type: 'backgroundBlur', visible: true, radius: 12 }] },
   });
   g.addNode(section, null);
   const image = createNode('image', {
-    transform: { x: 20, y: 20, width: 64, height: 48 },
+    transform: { x: 20, y: 20, width: 64, height: 48, rotation: 0 },
     // fit 'crop' with a non-identity cropTransform AND non-neutral tone
     // adjustments — exercises the P2/P3 variable-length ImageRef (ADJUST|CROP
     // flags → a 60-byte record) through the REAL Rust reader in
@@ -350,25 +350,25 @@ function buildMixedKinds(): Fixture {
 function buildReorderAfterBulk(): Fixture {
   const g = createStandaloneSceneGraph();
   const frame = createNode('frame', {
-    transform: { x: 0, y: 0, width: 300, height: 300 },
+    transform: { x: 0, y: 0, width: 300, height: 300, rotation: 0 },
     children: { clipContent: true },
   });
   g.addNode(frame, null);
   const rootSibling = createNode('rect', {
-    transform: { x: 400, y: 0, width: 30, height: 30 },
+    transform: { x: 400, y: 0, width: 30, height: 30, rotation: 0 },
     fills: { fills: [solidFill({ r: 1, g: 1, b: 0, a: 1 }, { opacity: 1 })] },
   });
   g.addNode(rootSibling, null);
   const a = createNode('rect', {
-    transform: { x: 10, y: 10, width: 40, height: 40 },
+    transform: { x: 10, y: 10, width: 40, height: 40, rotation: 0 },
     fills: { fills: [solidFill({ r: 1, g: 0, b: 0, a: 1 }, { opacity: 1 })] },
   });
   const b = createNode('rect', {
-    transform: { x: 60, y: 10, width: 40, height: 40 },
+    transform: { x: 60, y: 10, width: 40, height: 40, rotation: 0 },
     fills: { fills: [solidFill({ r: 0, g: 1, b: 0, a: 1 }, { opacity: 1 })] },
   });
   const c = createNode('ellipse', {
-    transform: { x: 110, y: 10, width: 40, height: 40 },
+    transform: { x: 110, y: 10, width: 40, height: 40, rotation: 0 },
     fills: { fills: [solidFill({ r: 0, g: 0, b: 1, a: 1 }, { opacity: 1 })] },
   });
   g.addNode(a, frame.id);
@@ -403,12 +403,12 @@ function buildReorderAfterBulk(): Fixture {
 function buildRemoveCascadeWithSections(): Fixture {
   const g = createStandaloneSceneGraph();
   const frame = createNode('frame', {
-    transform: { x: 0, y: 0, width: 300, height: 300 },
+    transform: { x: 0, y: 0, width: 300, height: 300, rotation: 0 },
     children: { clipContent: true },
   });
   g.addNode(frame, null);
   const filled = createNode('rect', {
-    transform: { x: 10, y: 10, width: 50, height: 50 },
+    transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
     fills: {
       fills: [
         solidFill({ r: 0, g: 1, b: 0, a: 1 }, { opacity: 1 }),
@@ -441,14 +441,14 @@ function buildRemoveCascadeWithSections(): Fixture {
   });
   g.addNode(filled, frame.id);
   const polyline = createNode('line', {
-    transform: { x: 80, y: 80, width: 100, height: 30 },
+    transform: { x: 80, y: 80, width: 100, height: 30, rotation: 0 },
     points: { points: [[0, 0], [50, 30], [100, 0]] },
     arrowheads: { startArrowhead: 'none', endArrowhead: 'circle' },
   });
   g.addNode(polyline, frame.id);
 
   const survivor = createNode('rect', {
-    transform: { x: 400, y: 0, width: 60, height: 60 },
+    transform: { x: 400, y: 0, width: 60, height: 60, rotation: 0 },
     fills: { fills: [solidFill({ r: 0.5, g: 0.5, b: 0.5, a: 1 }, { opacity: 1 })] },
     cornerRadius: { cornerRadius: uniformValue(5) },
   });
@@ -483,7 +483,7 @@ function buildInstanceSnapshot(): Fixture {
   const g = createStandaloneSceneGraph();
 
   const set = createNode('frame', {
-    transform: { x: 0, y: 0, width: 100, height: 100 },
+    transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     children: {},
   });
   g.addNode(set, null);
@@ -491,7 +491,7 @@ function buildInstanceSnapshot(): Fixture {
   g.updateComponent(set.id, 'component', { isComponent: true });
 
   const variant = createNode('frame', {
-    transform: { x: 0, y: 0, width: 80, height: 60 },
+    transform: { x: 0, y: 0, width: 80, height: 60, rotation: 0 },
     children: {},
   });
   g.addNode(variant, set.id);
@@ -499,13 +499,13 @@ function buildInstanceSnapshot(): Fixture {
   g.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
 
   const variantChild = createNode('rect', {
-    transform: { x: 10, y: 10, width: 40, height: 30 },
+    transform: { x: 10, y: 10, width: 40, height: 30, rotation: 0 },
     fills: { fills: [solidFill({ r: 0, g: 0.8, b: 0.4, a: 1 }, { opacity: 1 })] },
   });
   g.addNode(variantChild, variant.id);
 
   const instance = createNode('frame', {
-    transform: { x: 300, y: 200, width: 80, height: 60 },
+    transform: { x: 300, y: 200, width: 80, height: 60, rotation: 0 },
     instance: { mainComponentId: set.id, activeVariantId: variant.id },
   });
   g.addNode(instance, null);
@@ -562,7 +562,7 @@ function buildText(): Fixture {
   ]);
 
   const text = createNode('text', {
-    transform: { x: 40, y: 40, width: 200, height: 80 },
+    transform: { x: 40, y: 40, width: 200, height: 80, rotation: 0 },
     text: {
       autoResize: 'auto-height',
       verticalAlign: 'top',
@@ -605,7 +605,7 @@ function buildAdvancedSections(): Fixture {
 
   // 1. Dashed stroke (round cap, [6,3] pattern, phase 2) + a linear-dodge shadow.
   const dashed = createNode('rect', {
-    transform: { x: 0, y: 0, width: 100, height: 40 },
+    transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
     strokes: {
       strokes: [
         {
@@ -638,23 +638,23 @@ function buildAdvancedSections(): Fixture {
 
   // 2. Image with fit 'tile' + a non-default tileScale (→ the TILE flag block).
   const tiled = createNode('image', {
-    transform: { x: 0, y: 60, width: 120, height: 90 },
+    transform: { x: 0, y: 60, width: 120, height: 90, rotation: 0 },
     image: { src: 'https://example.com/pattern.png', fit: 'tile', tileScale: 2.5 },
   });
   g.addNode(tiled, null);
 
   // 3. Swap target: a componentSet with a default variant (the instanceSwap points here).
-  const swapVariant = createNode('frame', { transform: { x: 500, y: 0, width: 20, height: 20 } });
+  const swapVariant = createNode('frame', { transform: { x: 500, y: 0, width: 20, height: 20, rotation: 0 } });
   g.addNode(swapVariant, null);
   const swapTarget = createNode('frame', {
-    transform: { x: 500, y: 0, width: 20, height: 20 },
+    transform: { x: 500, y: 0, width: 20, height: 20, rotation: 0 },
     componentSet: { defaultVariantId: swapVariant.id },
   });
   g.addNode(swapTarget, null);
 
   // 4. Source componentSet with three property defs (boolean, text, instanceSwap).
   const set = createNode('frame', {
-    transform: { x: 200, y: 0, width: 80, height: 60 },
+    transform: { x: 200, y: 0, width: 80, height: 60, rotation: 0 },
     componentSet: { defaultVariantId: '' },
     componentPropertyDefs: {
       definitions: [
@@ -667,14 +667,14 @@ function buildAdvancedSections(): Fixture {
   g.addNode(set, null);
   g.updateComponent(set.id, 'component', { isComponent: true });
 
-  const variant = createNode('frame', { transform: { x: 200, y: 0, width: 80, height: 60 } });
+  const variant = createNode('frame', { transform: { x: 200, y: 0, width: 80, height: 60, rotation: 0 } });
   g.addNode(variant, set.id);
   g.updateComponent(variant.id, 'component', { isComponent: true });
   g.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
 
   // Variant-CHILD binding its visibility to `showLabel` → the componentProps REFS role.
   const variantChild = createNode('rect', {
-    transform: { x: 10, y: 10, width: 30, height: 20 },
+    transform: { x: 10, y: 10, width: 30, height: 20, rotation: 0 },
     fills: { fills: [solidFill({ r: 0, g: 0.6, b: 1, a: 1 }, { opacity: 1 })] },
     componentPropertyRefs: { visible: 'showLabel' },
   });
@@ -682,7 +682,7 @@ function buildAdvancedSections(): Fixture {
 
   // INSTANCE carrying values for all three defs — bool + text + swap (→ ref).
   const instance = createNode('frame', {
-    transform: { x: 300, y: 200, width: 80, height: 60 },
+    transform: { x: 300, y: 200, width: 80, height: 60, rotation: 0 },
     instance: { mainComponentId: set.id, activeVariantId: variant.id },
     componentProperties: { values: { showLabel: false, label: 'Hi', icon: swapTarget.id } },
   });
@@ -763,7 +763,7 @@ function buildPerSideStroke(): Fixture {
   const g = createStandaloneSceneGraph();
 
   const rect = createNode('rect', {
-    transform: { x: 0, y: 0, width: 120, height: 80 },
+    transform: { x: 0, y: 0, width: 120, height: 80, rotation: 0 },
     cornerRadius: { cornerRadius: uniformValue(16) },
     strokes: {
       strokes: [
@@ -825,8 +825,7 @@ function buildChromeState(): FlatChromeState {
         x: 1,
         y: 2,
         w: 3,
-        h: 4,
-        rotation: 0,
+        h: 4, rotation: 0,
         fontSize: 11,
         color: 0xffffffff,
         selected: true,

@@ -18,9 +18,10 @@ import { renderWithDoc } from '../../../../_test-utils';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { RadialShapeInputs } from '@/features/editor/ui/properties/sections/RadialShapeInputs';
-import { createNode } from '@repo/engine/nodes';
-import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
+import  type { BaseNode, NodeComponents } from '@repo/engine/nodes';
 import type { WorkspaceDoc } from '@repo/workspace';
+
+import { createTestNode } from '@repo/engine/testing';
 
 async function setup(...nodes: BaseNode[]) {
   const rendered = await renderWithDoc(<div />);
@@ -40,9 +41,9 @@ function nodeType(doc: WorkspaceDoc, id: string): string | undefined {
   return doc.getPages()[0]!.sceneGraph.getNode(id)?.type;
 }
 
-const polygon = (pointCount = 3) => createNode('polygon', { radialShape: { pointCount } });
+const polygon = (pointCount = 3) => createTestNode('polygon', { radialShape: { pointCount } });
 const star = (pointCount = 5, innerRatio = 0.382) =>
-  createNode('star', { radialShape: { pointCount, innerRatio } });
+  createTestNode('star', { radialShape: { pointCount, innerRatio } });
 
 /**
  * Enter editing, flush the plain-input mount rAF (which focuses + selects the

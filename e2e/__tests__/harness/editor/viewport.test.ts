@@ -4,8 +4,9 @@ import test from "node:test";
 import { _setGlobal } from "@wdio/globals";
 
 import type { Rect } from "../../../harness/core/input/input.ts";
-import type { HeldKey } from "../../../harness/core/input/sequence.ts";
+import type { HeldKey } from "../../../harness/core/input/program.ts";
 import { WEB_TARGET } from "../../../harness/core/runtime/target.ts";
+import { WEB_CHROMIUM_PROFILE } from "../../../harness/core/runtime/automationProfile.ts";
 import { createEditorCanvas } from "../../../harness/editor/canvas.ts";
 import { createPointerTarget } from "../../../harness/editor/pointerTarget.ts";
 import { createCanvasViewport } from "../../../harness/editor/viewport.ts";
@@ -18,6 +19,12 @@ import {
 import { testExecution } from "../../support/executionTestUtils.ts";
 
 const CANVAS_BOUNDS: Rect = { x: 0, y: 0, width: 1000, height: 800 };
+const VISIBLE_CANVAS_BOUNDS: Rect = {
+  x: 240,
+  y: 42,
+  width: 748,
+  height: 752,
+};
 
 function deferredPointerTarget(
   input: ReturnType<typeof recordingPointerInput>["input"],
@@ -94,12 +101,31 @@ test("canvas re-resolves bounds once for every shared physical action", async ()
     "browser",
     {
       async $$(selector: string) {
-        assert.equal(selector, "aria/Canvas");
-        return [{ elementId: `canvas-${rootResolutions++}` }];
+        if (selector === "aria/Canvas") {
+          return [{ elementId: `canvas-${rootResolutions++}` }];
+        }
+        assert.equal(selector, "aria/E2E canvas visible rect");
+        return [
+          {
+            async getAttribute(name: string) {
+              assert.equal(name, "value");
+              return JSON.stringify({
+                x: VISIBLE_CANVAS_BOUNDS.x,
+                y: VISIBLE_CANVAS_BOUNDS.y,
+                width: VISIBLE_CANVAS_BOUNDS.width,
+                height: VISIBLE_CANVAS_BOUNDS.height,
+              });
+            },
+          },
+        ];
       },
       async getElementRect(elementId: string) {
         const index = Number(elementId.replace("canvas-", ""));
         return expectedBounds[index];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
       },
     },
     false,
@@ -107,6 +133,7 @@ test("canvas re-resolves bounds once for every shared physical action", async ()
   const { calls, input } = recordingPointerInput();
   const canvas = createEditorCanvas(
     WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
     input,
     testExecution(WEB_TARGET),
   );
@@ -114,7 +141,17 @@ test("canvas re-resolves bounds once for every shared physical action", async ()
   await exercisePointerTarget(canvas);
 
   assert.equal(rootResolutions, POINTER_TARGET_ACTION_COUNT);
-  assert.deepEqual(calls, expectedPointerTargetCalls(expectedBounds));
+  assert.deepEqual(
+    calls,
+    expectedPointerTargetCalls(
+      expectedBounds.map((surface) => ({
+        x: surface.x + VISIBLE_CANVAS_BOUNDS.x,
+        y: surface.y + VISIBLE_CANVAS_BOUNDS.y,
+        width: VISIBLE_CANVAS_BOUNDS.width,
+        height: VISIBLE_CANVAS_BOUNDS.height,
+      })),
+    ),
+  );
 });
 
 test("pointer target snapshots nested click options before awaiting bounds", async () => {

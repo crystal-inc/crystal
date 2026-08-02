@@ -33,7 +33,7 @@ From the repository root:
 pnpm web:dev          # web and server
 pnpm web:dev:only     # Vite only
 pnpm web:test
-pnpm web:test:watch
+pnpm --filter web test:watch
 pnpm web:check-types
 pnpm --filter web lint
 pnpm --filter web build

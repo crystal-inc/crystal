@@ -1,16 +1,19 @@
-import { browser } from "@wdio/globals";
+import { browser } from '@wdio/globals';
 
 import {
   findAllByAccessibleName,
   isRetryableElementLookupError,
-} from "../core/accessibility/element.ts";
-import type { E2ETarget } from "../core/runtime/target.ts";
+} from '../core/accessibility/element.ts';
+import type { E2ETarget } from '../core/runtime/target.ts';
+import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
+import type { Input } from '../core/input/input.ts';
 import {
   observedValue,
   retryableObservation,
   waitUntilValue,
   type WaitObservation,
-} from "../core/wait.ts";
+} from '../core/wait.ts';
+import { requireNativeRuntimeCommand } from '../../services/nativeRuntime/runtimeCommands.ts';
 
 /**
  * A property-panel control observed purely through its accessible role/name and
@@ -22,15 +25,72 @@ export interface PropertyControl {
   value(): Promise<string>;
   /** Wait until the visible value equals `expected` (stale-retry tolerant). */
   waitForValue(expected: string): Promise<void>;
+  /** Activate a button-like property control as a user. */
+  click(): Promise<void>;
+  /** Replace an editable value while preserving units and other syntax. */
+  setValue(value: string): Promise<void>;
+  /** Replace the numeric value using the same focus/edit/commit flow as a user. */
+  setNumber(value: number): Promise<void>;
+}
+
+export type PropertyControlInput = Pick<Input, 'clickControl' | 'keyboard'>;
+
+const WEB_PROPERTY_CONTROL_TAGS = new Set([
+  'button',
+  'input',
+  'select',
+  'textarea',
+]);
+
+const WEB_PROPERTY_CONTROL_ROLES = new Set([
+  'button',
+  'checkbox',
+  'combobox',
+  'listbox',
+  'radio',
+  'slider',
+  'spinbutton',
+  'switch',
+  'textbox',
+]);
+
+async function findPropertyControls(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  name: string,
+): Promise<readonly WebdriverIO.Element[]> {
+  const matches = await findAllByAccessibleName(
+    target,
+    automationProfile,
+    name,
+    browser,
+  );
+  if (target.os !== 'web') return matches;
+  if (matches.length <= 1) return matches;
+
+  const isControl = await Promise.all(
+    matches.map(async (element) => {
+      const tagName = (await element.getTagName()).toLowerCase();
+      if (WEB_PROPERTY_CONTROL_TAGS.has(tagName)) return true;
+      const role = await element.getAttribute('role');
+      return typeof role === 'string' && WEB_PROPERTY_CONTROL_ROLES.has(role);
+    }),
+  );
+  return matches.filter((_, index) => isControl[index] === true);
 }
 
 async function observeValue(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   name: string,
 ): Promise<WaitObservation<string>> {
   let matches: readonly WebdriverIO.Element[];
   try {
-    matches = await findAllByAccessibleName(target, name, browser);
+    matches = await findPropertyControls(
+      target,
+      automationProfile,
+      name,
+    );
   } catch (error: unknown) {
     if (isRetryableElementLookupError(error))
       return retryableObservation(error);
@@ -50,6 +110,14 @@ async function observeValue(
   }
 
   try {
+    if (automationProfile.id === 'macos-mac2') {
+      requireNativeRuntimeCommand(
+        browser,
+        'glazeReadAccessibleControlValue',
+      );
+      const result = await browser.glazeReadAccessibleControlValue(name);
+      return observedValue(result.value);
+    }
     return observedValue(await control.getValue());
   } catch (error: unknown) {
     if (isRetryableElementLookupError(error))
@@ -60,32 +128,77 @@ async function observeValue(
 
 async function readValue(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   name: string,
 ): Promise<string> {
-  const observation = await observeValue(target, name);
-  if (observation.kind === "retryable") throw observation.error;
+  const observation = await observeValue(target, automationProfile, name);
+  if (observation.kind === 'retryable') throw observation.error;
   return observation.value;
+}
+
+async function requireUniqueControl(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  name: string,
+): Promise<WebdriverIO.Element> {
+  const controls = await findPropertyControls(
+    target,
+    automationProfile,
+    name,
+  );
+  if (controls.length !== 1 || controls[0] === undefined) {
+    throw new Error(
+      `Expected one property control ${JSON.stringify(name)}, found ${controls.length}`,
+    );
+  }
+  return controls[0];
 }
 
 export async function createPropertyControl(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  input: PropertyControlInput,
   name: string,
 ): Promise<PropertyControl> {
   if (name.trim().length === 0) {
-    throw new Error("Property accessible name cannot be empty");
+    throw new Error('Property accessible name cannot be empty');
   }
-  await readValue(target, name);
+  await readValue(target, automationProfile, name);
+
+  const setValue = async (value: string): Promise<void> => {
+    if (value.length === 0) {
+      throw new Error('Property value cannot be empty');
+    }
+    await input.clickControl(
+      await requireUniqueControl(target, automationProfile, name),
+    );
+    await input.keyboard.press('Meta+a');
+    await input.keyboard.type(value);
+    await input.keyboard.press('Enter');
+  };
 
   return Object.freeze({
-    value: () => readValue(target, name),
+    value: () => readValue(target, automationProfile, name),
     async waitForValue(expected: string): Promise<void> {
       await waitUntilValue(
-        () => observeValue(target, name),
+        () => observeValue(target, automationProfile, name),
         (value) => value === expected,
         {
           description: `property ${JSON.stringify(name)} to equal ${JSON.stringify(expected)}`,
         },
       );
+    },
+    async click(): Promise<void> {
+      await input.clickControl(
+        await requireUniqueControl(target, automationProfile, name),
+      );
+    },
+    setValue,
+    async setNumber(value: number): Promise<void> {
+      if (!Number.isFinite(value)) {
+        throw new Error('Property numeric value must be finite');
+      }
+      await setValue(String(value));
     },
   });
 }

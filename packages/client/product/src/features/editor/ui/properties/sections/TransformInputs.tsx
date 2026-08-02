@@ -17,6 +17,7 @@ import type { ConstraintValue } from '@repo/engine/nodes';
 import { isMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
 import { useSceneNodes } from '@/features/editor/core/stores/scene';
 import { MixedValuesPopover, type MixedValueItem } from '../components/MixedValuesPopover';
+import { getNodePanelPosition } from '../utils/nodePanelPosition';
 
 /**
  * One-shot flip action button. Intentionally has NO active/toggled state —
@@ -136,8 +137,8 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
     const make = (display: (n: typeof nodes[number]) => ReactNode): MixedValueItem[] =>
       nodes.map((n) => ({ id: n.id, name: n.name, display: display(n) }));
     return {
-      x: make((n) => Math.round(n.components.transform.x)),
-      y: make((n) => Math.round(n.components.transform.y)),
+      x: make((n) => Math.round(getNodePanelPosition(n).x)),
+      y: make((n) => Math.round(getNodePanelPosition(n).y)),
       width: make((n) => Math.round(n.components.transform.width)),
       height: make((n) => Math.round(n.components.transform.height)),
       rotation: make((n) => `${Math.round(n.components.transform.rotation)}°`),
@@ -226,6 +227,7 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
             <Properties.Grid>
               <PropertyInput
                 label={<RotateCw size={12} />}
+                ariaLabel='Rotation'
                 value={valueOrFallback<number>(rotation, 0)}
                 onChange={setRotation}
                 suffix='°'

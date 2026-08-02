@@ -10,7 +10,7 @@ import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useFill } from '@/features/editor/ui/properties/hooks/useFill';
 import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
-import { createNode } from '@repo/engine/nodes';
+import { createTestNode } from '@repo/engine/testing';
 import { createDefaultFill, type Fill } from '@repo/paint';
 
 const solid = (r: number, g: number, b: number): Fill => ({
@@ -41,7 +41,7 @@ describe('useFill', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { fills: { fills: [createDefaultFill()] } }),
+      ...createTestNode('rect', { fills: { fills: [createDefaultFill()] } }),
       id: 'a',
     });
 
@@ -52,8 +52,8 @@ describe('useFill', () => {
   it('addFill fans out across multi-selection ids', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
-    page.sceneGraph.addNode({ ...createNode('rect', { fills: { fills: [] } }), id: 'a' });
-    page.sceneGraph.addNode({ ...createNode('rect', { fills: { fills: [] } }), id: 'b' });
+    page.sceneGraph.addNode({ ...createTestNode('rect', { fills: { fills: [] } }), id: 'a' });
+    page.sceneGraph.addNode({ ...createTestNode('rect', { fills: { fills: [] } }), id: 'b' });
 
     const { result } = renderHook(() => useFill(['a', 'b']), { wrapper });
     await act(async () => {
@@ -67,11 +67,11 @@ describe('useFill', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { fills: { fills: [createDefaultFill()] } }),
+      ...createTestNode('rect', { fills: { fills: [createDefaultFill()] } }),
       id: 'a',
     });
     page.sceneGraph.addNode({
-      ...createNode('rect', { fills: { fills: [createDefaultFill()] } }),
+      ...createTestNode('rect', { fills: { fills: [createDefaultFill()] } }),
       id: 'b',
     });
 
@@ -102,8 +102,8 @@ describe('useFill — mixed (whole-section)', () => {
   it('reports mixed=true and empty fills when nodes carry different fill lists', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
-    page.sceneGraph.addNode({ ...createNode('rect', { fills: { fills: [RED] } }), id: 'a' });
-    page.sceneGraph.addNode({ ...createNode('rect', { fills: { fills: [BLUE] } }), id: 'b' });
+    page.sceneGraph.addNode({ ...createTestNode('rect', { fills: { fills: [RED] } }), id: 'a' });
+    page.sceneGraph.addNode({ ...createTestNode('rect', { fills: { fills: [BLUE] } }), id: 'b' });
 
     const { result } = renderHook(() => useFill(['a', 'b']), { wrapper });
     expect(result.current.mixed).toBe(true);
@@ -116,8 +116,8 @@ describe('useFill — mixed (whole-section)', () => {
     // multi-selection touched by a bind / modifier would falsely read Mixed).
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
-    page.sceneGraph.addNode({ ...createNode('rect', { fills: { fills: [{ ...RED, referenceId: 'r1' }] } }), id: 'a' });
-    page.sceneGraph.addNode({ ...createNode('rect', { fills: { fills: [{ ...RED, referenceId: 'r2' }] } }), id: 'b' });
+    page.sceneGraph.addNode({ ...createTestNode('rect', { fills: { fills: [{ ...RED, referenceId: 'r1' }] } }), id: 'a' });
+    page.sceneGraph.addNode({ ...createTestNode('rect', { fills: { fills: [{ ...RED, referenceId: 'r2' }] } }), id: 'b' });
 
     const { result } = renderHook(() => useFill(['a', 'b']), { wrapper });
     expect(result.current.mixed).toBe(false);
@@ -127,7 +127,7 @@ describe('useFill — mixed (whole-section)', () => {
   it('a single selection is never mixed', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
-    page.sceneGraph.addNode({ ...createNode('rect', { fills: { fills: [RED, BLUE] } }), id: 'a' });
+    page.sceneGraph.addNode({ ...createTestNode('rect', { fills: { fills: [RED, BLUE] } }), id: 'a' });
 
     const { result } = renderHook(() => useFill(['a']), { wrapper });
     expect(result.current.mixed).toBe(false);
@@ -138,8 +138,8 @@ describe('useFill — mixed (whole-section)', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     // Uneven, genuinely-mixed selection: a has TWO fills, b has one different.
-    page.sceneGraph.addNode({ ...createNode('rect', { fills: { fills: [RED, BLUE] } }), id: 'a' });
-    page.sceneGraph.addNode({ ...createNode('rect', { fills: { fills: [GREEN] } }), id: 'b' });
+    page.sceneGraph.addNode({ ...createTestNode('rect', { fills: { fills: [RED, BLUE] } }), id: 'a' });
+    page.sceneGraph.addNode({ ...createTestNode('rect', { fills: { fills: [GREEN] } }), id: 'b' });
 
     doc.undo.stopCapturing();
     const baseline = doc.undo.undoStackLength;
@@ -170,8 +170,8 @@ describe('useFill — mixed (whole-section)', () => {
   it('clearAll removes every fill from every selected node', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
-    page.sceneGraph.addNode({ ...createNode('rect', { fills: { fills: [RED, BLUE] } }), id: 'a' });
-    page.sceneGraph.addNode({ ...createNode('rect', { fills: { fills: [GREEN] } }), id: 'b' });
+    page.sceneGraph.addNode({ ...createTestNode('rect', { fills: { fills: [RED, BLUE] } }), id: 'a' });
+    page.sceneGraph.addNode({ ...createTestNode('rect', { fills: { fills: [GREEN] } }), id: 'b' });
 
     const { result } = renderHook(() => useFill(['a', 'b']), { wrapper });
     await act(async () => {
@@ -197,8 +197,8 @@ async function setupGesture(): Promise<{
 }> {
   const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
   const page = doc.getPages()[0];
-  page.sceneGraph.addNode({ ...createNode('rect', { fills: { fills: [RED] } }), id: 'a' });
-  page.sceneGraph.addNode({ ...createNode('rect', { fills: { fills: [RED] } }), id: 'b' });
+  page.sceneGraph.addNode({ ...createTestNode('rect', { fills: { fills: [RED] } }), id: 'a' });
+  page.sceneGraph.addNode({ ...createTestNode('rect', { fills: { fills: [RED] } }), id: 'b' });
   attachSceneGraph(page.sceneGraph);
   setCurrentDoc(doc);
   const localScene = new LocalScene(page.sceneGraph);

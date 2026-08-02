@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextZoomLevel, zoomViewportToPoint } from '@repo/engine/geometry';
-import { createNode } from '@repo/engine/nodes';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { focusNodes } from '@/features/editor/core/operations/interactive';
 import { attachSceneGraph, useSceneStore } from '@/features/editor/core/stores/scene';
@@ -14,6 +13,8 @@ import {
   zoomOut,
   zoomTo100,
 } from '@/features/editor/core/operations/viewport/zoomActions';
+
+import { createTestNode } from '@repo/engine/testing';
 
 vi.mock('@/features/editor/core/operations/interactive', () => ({
   focusNodes: vi.fn(),
@@ -44,8 +45,8 @@ describe('zoom actions', () => {
     });
     doc = openedDoc;
     const page = openedDoc.getPages()[0]!;
-    page.sceneGraph.addNode({ ...createNode('rect'), id: 'root-a' });
-    page.sceneGraph.addNode({ ...createNode('rect'), id: 'root-b' });
+    page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'root-a' });
+    page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'root-b' });
     detachScene = attachSceneGraph(page.sceneGraph);
   });
 

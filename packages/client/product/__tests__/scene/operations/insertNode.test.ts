@@ -21,7 +21,7 @@ describe('insertNodeAtPoint', () => {
     const result = await insertNodeAtPoint({
       worldX: 200,
       worldY: 150,
-      node: { type: 'rect', components: { transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 } } },
+      node: { type: 'rect', components: { transform: { width: 100, height: 80, rotation: 0 } } },
     })
 
     expect(result.ok).toBe(true)
@@ -34,13 +34,13 @@ describe('insertNodeAtPoint', () => {
   })
 
   it('inserts into frame and adjusts position by frame offset', async () => {
-    const frame = createNode('frame', { transform: { x: 100, y: 50, width: 500, height: 500 } })
+    const frame = createNode('frame', { transform: { x: 100, y: 50, width: 500, height: 500, rotation: 0 } })
     graph.addNode(frame)
 
     const result = await insertNodeAtPoint({
       worldX: 200,
       worldY: 150,
-      node: { type: 'rect', components: { transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 } } },
+      node: { type: 'rect', components: { transform: { width: 100, height: 80, rotation: 0 } } },
     })
 
     expect(result.ok).toBe(true)
@@ -51,13 +51,13 @@ describe('insertNodeAtPoint', () => {
   })
 
   it('preserves other node properties when inserting into frame', async () => {
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 500, height: 500 } })
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 500, height: 500, rotation: 0 } })
     graph.addNode(frame)
 
     const result = await insertNodeAtPoint({
       worldX: 50,
       worldY: 50,
-      node: { type: 'rect', name: 'MyRect', components: { transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 } } },
+      node: { type: 'rect', name: 'MyRect', components: { transform: { width: 100, height: 80, rotation: 0 } } },
     })
 
     expect(result.ok).toBe(true)
@@ -69,13 +69,13 @@ describe('insertNodeAtPoint', () => {
   })
 
   it('uses worldX/worldY to determine the parent frame (not the node position)', async () => {
-    const frame = createNode('frame', { transform: { x: 950, y: 950, width: 100, height: 100 } })
+    const frame = createNode('frame', { transform: { x: 950, y: 950, width: 100, height: 100, rotation: 0 } })
     graph.addNode(frame)
 
     const result = await insertNodeAtPoint({
       worldX: 999,
       worldY: 999,
-      node: { type: 'rect', components: { transform: { x: 0, y: 0, width: 5, height: 5, rotation: 0 } } },
+      node: { type: 'rect', components: { transform: { width: 5, height: 5, rotation: 0 } } },
     })
 
     expect(result.ok).toBe(true)

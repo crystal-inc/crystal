@@ -1,1 +1,0 @@
-../../.oneagent/rules/packages-ai-architecture.md

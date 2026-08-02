@@ -31,13 +31,22 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('PrimaryToolbar', () => {
+  it('exposes one named toolbar as the scope for tool controls', () => {
+    render(<PrimaryToolbar />);
+
+    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
+    expect(
+      screen.getByRole('button', { name: 'Text' }).closest('[role="toolbar"]'),
+    ).toBe(toolbar);
+  });
+
   it('names every icon-only menu so tools are reachable without sighted queries', () => {
     render(<PrimaryToolbar />);
 
     for (const label of ['Move', 'Frame', 'Shapes', 'Pen']) {
       expect(screen.getByRole('button', { name: label })).toBeTruthy();
       expect(
-        screen.getByRole('button', { name: `${label} options` }),
+        screen.getByRole('button', { name: `${label} menu` }),
       ).toBeTruthy();
     }
   });
@@ -51,7 +60,7 @@ describe('PrimaryToolbar', () => {
       menuGroup('Move')?.querySelector('[data-toolbar-selection-bubble]'),
     ).not.toBeNull();
 
-    const textButton = screen.getByRole('button', { name: 'Text (T)' });
+    const textButton = screen.getByRole('button', { name: 'Text' });
     await user.click(textButton);
 
     expect(useToolStore.getState().activeTool).toBe('text');
@@ -76,11 +85,11 @@ describe('PrimaryToolbar', () => {
     const user = userEvent.setup();
     const { container } = render(<PrimaryToolbar />);
 
-    await user.click(screen.getByRole('button', { name: 'Move options' }));
+    await user.click(screen.getByRole('button', { name: 'Move menu' }));
     await user.click(screen.getByRole('button', { name: /Hand/ }));
     expect(useToolStore.getState().activeSubTools.move).toBe('hand');
 
-    await user.click(screen.getByRole('button', { name: 'Frame options' }));
+    await user.click(screen.getByRole('button', { name: 'Frame menu' }));
     await user.click(screen.getByRole('button', { name: /Section/ }));
 
     expect(useToolStore.getState().activeTool).toBe('section');

@@ -18,7 +18,7 @@ import { createNode } from '@repo/engine/nodes';
 describe('getRecentTouchedComponents', () => {
   it('a transform edit reports exactly {transform}', () => {
     const graph = createStandaloneSceneGraph();
-    const node = createNode('rect');
+    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     graph.addNode(node);
     // Drain the structural "added" change first.
     graph.getRecentChangedNodeIds();
@@ -33,7 +33,7 @@ describe('getRecentTouchedComponents', () => {
 
   it('a fills edit reports {fills} and NOT transform', () => {
     const graph = createStandaloneSceneGraph();
-    const node = createNode('rect');
+    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     graph.addNode(node);
     graph.getRecentChangedNodeIds();
     graph.getRecentTouchedComponents();
@@ -49,7 +49,7 @@ describe('getRecentTouchedComponents', () => {
 
   it('unions component keys across multiple batches before a single drain', () => {
     const graph = createStandaloneSceneGraph();
-    const node = createNode('rect');
+    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     graph.addNode(node);
     graph.getRecentChangedNodeIds();
     graph.getRecentTouchedComponents();
@@ -65,7 +65,7 @@ describe('getRecentTouchedComponents', () => {
 
   it('a freshly ADDED node is in changed-ids but ABSENT from touched (structural = full)', () => {
     const graph = createStandaloneSceneGraph();
-    const node = createNode('rect');
+    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     graph.addNode(node);
 
     const changed = graph.getRecentChangedNodeIds();
@@ -77,7 +77,7 @@ describe('getRecentTouchedComponents', () => {
 
   it('drain clears: a second immediate read returns empty', () => {
     const graph = createStandaloneSceneGraph();
-    const node = createNode('rect');
+    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     graph.addNode(node);
     graph.getRecentChangedNodeIds();
     graph.getRecentTouchedComponents();
@@ -93,7 +93,7 @@ describe('getRecentTouchedComponents', () => {
 
   it('draining changed-ids also drains the touched map (lockstep / no stale leak)', () => {
     const graph = createStandaloneSceneGraph();
-    const node = createNode('rect');
+    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     graph.addNode(node);
     graph.getRecentChangedNodeIds();
     graph.getRecentTouchedComponents();

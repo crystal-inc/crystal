@@ -5,7 +5,12 @@ export {
   type StructureListener,
   type AllListener,
 } from './SceneGraph';
-export type { SceneGraphLike, CollectionKey, CollectionItem } from './SceneGraphLike';
+export type {
+  SceneGraphLike,
+  CollectionKey,
+  CollectionItem,
+  AddNodeOptions,
+} from './SceneGraphLike';
 export type { NodeLifecycleHooks } from './NodeLifecycleHooks';
 export { transact, type LocalOrigin, type LocalOriginKind } from '../crdt/transact';
 export { rebuildShadow } from './shadow';
@@ -45,6 +50,8 @@ export {
 export {
   resolveChildrenIds,
   isInsideComponent,
+  isInsideComponentByLookup,
+  isValidInstanceParent,
   isComponentSetVariant,
   deepCloneSubtree,
   resolveComponentHitTarget,

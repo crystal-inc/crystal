@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { createNode } from '@repo/engine/nodes';
+import { createTestNode,
+  createStandaloneSceneGraph } from '@repo/engine/testing';
 import { DEFAULT_LAYOUT_CONFIG } from '@repo/engine/layout';
 import { getMultiSelectionSections } from '@/features/editor/core/utils/getMultiSelectionSections';
 
 function setup() {
   const graph = createStandaloneSceneGraph();
-  graph.addNode({ ...createNode('rect'), id: 'r1' });
-  graph.addNode({ ...createNode('rect'), id: 'r2' });
-  graph.addNode({ ...createNode('text'), id: 't1' });
-  graph.addNode({ ...createNode('line'), id: 'l1' });
+  graph.addNode({ ...createTestNode('rect'), id: 'r1' });
+  graph.addNode({ ...createTestNode('rect'), id: 'r2' });
+  graph.addNode({ ...createTestNode('text'), id: 't1' });
+  graph.addNode({ ...createTestNode('line'), id: 'l1' });
   // f1: frame with layout
-  const f1Base = createNode('frame');
+  const f1Base = createTestNode('frame');
   graph.addNode({
     ...f1Base,
     id: 'f1',
@@ -21,7 +21,7 @@ function setup() {
     },
   });
   // f2: frame without layout
-  const f2Base = createNode('frame');
+  const f2Base = createTestNode('frame');
   graph.addNode({
     ...f2Base,
     id: 'f2',
@@ -68,7 +68,7 @@ describe('getMultiSelectionSections', () => {
 
   it('two frames both with autoLayout → autoLayout included', () => {
     const graph = createStandaloneSceneGraph();
-    const aBase = createNode('frame');
+    const aBase = createTestNode('frame');
     graph.addNode({
       ...aBase,
       id: 'a',
@@ -77,7 +77,7 @@ describe('getMultiSelectionSections', () => {
         children: { clipContent: true, layout: { ...DEFAULT_LAYOUT_CONFIG } },
       },
     });
-    const bBase = createNode('frame');
+    const bBase = createTestNode('frame');
     graph.addNode({
       ...bBase,
       id: 'b',
