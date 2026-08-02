@@ -107,6 +107,7 @@ pub(crate) enum Msg {
     },
     CleanModifiers,
 
+    // ── mutations that return a status code (request-reply) ──────────────────
     /// NATIVE-ONLY (no wasm twin — see the module doc's exclusion list): one
     /// engine frame's whole command log, applied indivisibly. The wasm host needs
     /// no equivalent because its calls already land inside a single synchronous JS
@@ -117,8 +118,6 @@ pub(crate) enum Msg {
         buf: Vec<u8>,
         reply: Reply<i32>,
     },
-
-    // ── mutations that return a status code (request-reply) ──────────────────
     ApplyDeltas {
         buf: Vec<u8>,
         reply: Reply<i32>,
@@ -203,9 +202,12 @@ impl Msg {
     /// BEFORE answering these when the state is dirty — that is what makes the
     /// integration tests deterministic without a `wait_idle` API.
     ///
-    /// `ApplyDeltas` / `ResizeSurface` are NOT read-backs: they mutate and reply
-    /// with a status code IMMEDIATELY (before the render pass), matching the wasm
-    /// contract where the caller gets the code synchronously.
+    /// `FrameCommit` / `ApplyDeltas` / `ResizeSurface` are NOT read-backs: they
+    /// mutate and reply with a status code IMMEDIATELY (before the render pass),
+    /// matching the wasm contract where the caller gets the code synchronously.
+    /// Listing `FrameCommit` would additionally force a render-until-`Full` of the
+    /// PREVIOUS frame ahead of every commit — a whole drain per engine frame, for
+    /// a status that does not read the surface.
     ///
     /// `ExportNode` / `ExportRegion` are read-backs for the same reason as the
     /// rest — the job must bake the LATEST scene, so the drain has to happen
