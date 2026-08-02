@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
 import {
   canonicalizeNativeSceneResourceBundle,
@@ -14,6 +14,7 @@ import type {
   SceneResourceCollectionDiagnosticV1,
   SceneResourceReferenceV1,
 } from '../../src';
+import * as sceneResourceSource from '../../src/render-core/SceneResourceSource';
 
 import {
   collectSceneResources,
@@ -751,6 +752,71 @@ function variableModeFixture() {
   return { snapshot, bundle };
 }
 
+function overrideModeMembershipMismatchFixture() {
+  const graph = createStandaloneSceneGraph();
+  graph.addNode(
+    node('rect', 'override-membership-root', {
+      variableModeOverrides: {
+        overrides: { 'collection-a': 'mode-b' },
+      },
+    }),
+  );
+  return {
+    snapshot: encodeNativeSceneSnapshot(graph, ['override-membership-root']),
+    bundle: createNativeSceneResourceBundle({
+      schemaVersion: 1,
+      fonts: [],
+      images: [],
+      variableSets: [
+        {
+          id: 'set-a',
+          name: 'Set A',
+          variables: {
+            a: {
+              name: 'A',
+              type: 'number',
+              value: { type: 'number', source: '1' },
+            },
+          },
+        },
+        {
+          id: 'set-b',
+          name: 'Set B',
+          variables: {
+            b: {
+              name: 'B',
+              type: 'number',
+              value: { type: 'number', source: '2' },
+            },
+          },
+        },
+      ],
+      variableModes: [
+        {
+          id: 'mode-a',
+          name: 'Mode A',
+          group: 'A',
+          selectedSets: [{ setId: 'set-a', status: 'enabled' }],
+        },
+        {
+          id: 'mode-b',
+          name: 'Mode B',
+          group: 'B',
+          selectedSets: [{ setId: 'set-b', status: 'enabled' }],
+        },
+      ],
+      variableCollections: [
+        { id: 'collection-a', name: 'Collection A', modeIds: ['mode-a'] },
+        { id: 'collection-b', name: 'Collection B', modeIds: ['mode-b'] },
+      ],
+      activeVariableModes: [
+        { collectionId: 'collection-a', modeId: 'mode-a' },
+        { collectionId: 'collection-b', modeId: 'mode-b' },
+      ],
+    }),
+  };
+}
+
 function malformedClosureFixture() {
   const graph = createStandaloneSceneGraph();
   graph.addNode(
@@ -933,6 +999,52 @@ function expectOrdinaryGraphFrozen(value: unknown): void {
   for (const child of Object.values(value as Record<string, unknown>)) {
     expectOrdinaryGraphFrozen(child);
   }
+}
+
+function highCardinalityMissingImageFixture(referenceCount: number) {
+  const graph = createStandaloneSceneGraph();
+  graph.addNode(node('frame', 'work-root'));
+  for (let index = 0; index < referenceCount; index += 1) {
+    const text = node('text', `work-${index}`, {
+      fills: {
+        fills: [
+          {
+            paint: {
+              type: 'image',
+              imageHash: (index + 1).toString(16).padStart(40, '0'),
+              scaleMode: 'fill',
+            },
+            opacity: 1,
+            visible: true,
+          },
+        ],
+      },
+    });
+    text.components.text!.doc = buildTextDocFragment([
+      { runs: [{ text: 'Shared font', marks: [] }] },
+    ]);
+    graph.addNode(text, 'work-root');
+  }
+  return {
+    snapshot: encodeNativeSceneSnapshot(graph, ['work-root']),
+    bundle: createNativeSceneResourceBundle({
+      schemaVersion: 1,
+      fonts: [
+        {
+          id: 'shared-font',
+          family: 'Inter',
+          weight: 400,
+          style: 'normal',
+          bytes: [1, 2, 3],
+        },
+      ],
+      images: [],
+      variableSets: [],
+      variableModes: [],
+      variableCollections: [],
+      activeVariableModes: [],
+    }),
+  };
 }
 
 describe('collectSceneResources', () => {
@@ -1249,6 +1361,28 @@ describe('collectSceneResources', () => {
     ]);
   });
 
+  it('W5 diagnoses a globally existing override mode outside its collection', () => {
+    // Mutation caught: validate an override mode only against the global mode
+    // index instead of the referenced collection's modeIds membership.
+    const { snapshot, bundle } = overrideModeMembershipMismatchFixture();
+    const result = collectSceneResources(snapshot, bundle, {
+      rootIds: ['override-membership-root'],
+    });
+
+    expect(result.resources.variableModes.map(({ id }) => id)).toEqual([
+      'mode-a',
+      'mode-b',
+    ]);
+    expect(result.diagnostics).toEqual([
+      {
+        kind: 'missing-resource',
+        resourceKind: 'variable-mode',
+        resourceId: 'mode-b',
+        referencedBy: { kind: 'node', id: 'override-membership-root' },
+      },
+    ]);
+  });
+
   it('W6 exposes the exact frozen current-component traversal policy only at the deep seam', () => {
     // Mutation caught: add/remove/rename a NativeSceneNodeComponentsSnapshot key
     // without making an explicit resource traversal decision.
@@ -1426,5 +1560,70 @@ describe('collectSceneResources', () => {
           modeId === variableModeResult.resources.activeVariableModes[0]?.modeId,
       ),
     );
+  });
+
+  it('W8 bounds reference work and resolves each unique resource key once', () => {
+    // Mutations caught: restore growing-array `.some` dedup, resolve before
+    // grouping, or call source getters again while producing diagnostics.
+    const referenceCount = 256;
+    const { snapshot, bundle } =
+      highCardinalityMissingImageFixture(referenceCount);
+    const originalCreateSource =
+      sceneResourceSource.createFrozenSceneResourceSource;
+    let fontLookupCount = 0;
+    let imageLookupCount = 0;
+    const sourceSpy = vi
+      .spyOn(sceneResourceSource, 'createFrozenSceneResourceSource')
+      .mockImplementation((input) => {
+        const source = originalCreateSource(input);
+        return Object.freeze({
+          ...source,
+          getFont: (key: sceneResourceSource.SceneFontKeyV1) => {
+            fontLookupCount += 1;
+            return source.getFont(key);
+          },
+          getImage: (id: string) => {
+            imageLookupCount += 1;
+            return source.getImage(id);
+          },
+        });
+      });
+    const originalSome = Array.prototype.some;
+    let somePredicateCalls = 0;
+    const countedSome: typeof Array.prototype.some = function (
+      this: unknown[],
+      predicate,
+      thisArg,
+    ) {
+      return originalSome.call(
+        this,
+        (value, index, values) => {
+          somePredicateCalls += 1;
+          return predicate.call(thisArg, value, index, values);
+        },
+      );
+    };
+    let result!: CollectedSceneResourcesV1;
+    try {
+      Array.prototype.some = countedSome;
+      result = collectSceneResources(snapshot, bundle, {
+        rootIds: ['work-root'],
+      });
+    } finally {
+      Array.prototype.some = originalSome;
+      sourceSpy.mockRestore();
+    }
+
+    expect.soft(somePredicateCalls).toBeLessThanOrEqual(
+      referenceCount * 50 + 100,
+    );
+    expect.soft(fontLookupCount).toBe(1);
+    expect.soft(imageLookupCount).toBe(referenceCount);
+    expect(result.resources.fonts.map(({ id }) => id)).toEqual([
+      'shared-font',
+    ]);
+    expect(result.resources.images).toEqual([]);
+    expect(result.requiredResources).toHaveLength(1);
+    expect(result.diagnostics).toHaveLength(referenceCount);
   });
 });

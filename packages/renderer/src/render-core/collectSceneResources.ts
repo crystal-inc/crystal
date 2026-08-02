@@ -92,8 +92,8 @@ export const NATIVE_SCENE_RESOURCE_COMPONENT_POLICY_V1 = Object.freeze({
   Record<keyof NativeSceneNodeComponentsSnapshot, SceneResourceTraversalPolicyV1>
 >);
 
-interface FontReferenceV1 extends SceneFontKeyV1 {
-  readonly nodeId: string;
+interface FontReferenceGroupV1 extends SceneFontKeyV1 {
+  readonly nodeIds: Set<string>;
 }
 
 interface VariableReferenceV1 {
@@ -101,37 +101,58 @@ interface VariableReferenceV1 {
   readonly referencedBy: SceneResourceReferenceV1;
 }
 
-interface VariableModeOverrideReferenceV1 {
-  readonly collectionId: string;
-  readonly modeId: string;
-  readonly nodeId: string;
-}
+type FontReferenceIndexV1 = Map<
+  string,
+  Map<number, Map<SceneFontKeyV1['style'], FontReferenceGroupV1>>
+>;
+type ImageReferenceIndexV1 = Map<string, Set<string>>;
+type VariableReferenceIdentityIndexV1 = Map<
+  string,
+  Map<SceneResourceReferenceV1['kind'], Set<string>>
+>;
+type DiagnosticIdentityIndexV1 = Map<
+  SceneResourceCollectionDiagnosticV1['resourceKind'],
+  Map<string, Map<SceneResourceReferenceV1['kind'], Set<string>>>
+>;
+type VariableModeOverrideIndexV1 = Map<
+  string,
+  Map<string, Set<string>>
+>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+function getOrCreate<K, V>(
+  map: Map<K, V>,
+  key: K,
+  create: () => V,
+): V {
+  const existing = map.get(key);
+  if (existing !== undefined) return existing;
+  const created = create();
+  map.set(key, created);
+  return created;
+}
+
 function addFontReference(
-  references: FontReferenceV1[],
-  reference: FontReferenceV1,
+  references: FontReferenceIndexV1,
+  key: SceneFontKeyV1,
+  nodeId: string,
 ): void {
-  if (
-    !references.some(
-      (candidate) =>
-        candidate.family === reference.family &&
-        candidate.weight === reference.weight &&
-        candidate.style === reference.style &&
-        candidate.nodeId === reference.nodeId,
-    )
-  ) {
-    references.push(reference);
-  }
+  const weights = getOrCreate(references, key.family, () => new Map());
+  const styles = getOrCreate(weights, key.weight, () => new Map());
+  const group = getOrCreate(styles, key.style, () => ({
+    ...key,
+    nodeIds: new Set<string>(),
+  }));
+  group.nodeIds.add(nodeId);
 }
 
 function scanTextFonts(
   value: unknown,
   nodeId: string,
-  references: FontReferenceV1[],
+  references: FontReferenceIndexV1,
 ): void {
   if (!isRecord(value)) return;
   if (value.type === 'text') {
@@ -163,7 +184,7 @@ function scanTextFonts(
         }
       }
     }
-    addFontReference(references, { family, weight, style, nodeId });
+    addFontReference(references, { family, weight, style }, nodeId);
     return;
   }
   if (Array.isArray(value.content)) {
@@ -175,6 +196,7 @@ function scanTextVariableReferences(
   value: unknown,
   nodeId: string,
   references: VariableReferenceV1[],
+  identities: VariableReferenceIdentityIndexV1,
 ): void {
   if (!isRecord(value)) return;
   if (Array.isArray(value.marks)) {
@@ -182,7 +204,7 @@ function scanTextVariableReferences(
       if (!isRecord(mark) || !isRecord(mark.attrs)) continue;
       const variableRef = mark.attrs.variableRef;
       if (typeof variableRef === 'string' && variableRef.length > 0) {
-        addVariableReference(references, variableRef, {
+        addVariableReference(references, identities, variableRef, {
           kind: 'node',
           id: nodeId,
         });
@@ -191,46 +213,37 @@ function scanTextVariableReferences(
   }
   if (Array.isArray(value.content)) {
     for (const child of value.content) {
-      scanTextVariableReferences(child, nodeId, references);
+      scanTextVariableReferences(child, nodeId, references, identities);
     }
   }
 }
 
 function addImageReference(
-  references: Array<{ readonly id: string; readonly nodeId: string }>,
+  references: ImageReferenceIndexV1,
   id: string,
   nodeId: string,
 ): void {
-  if (
-    id.length > 0 &&
-    !references.some(
-      (candidate) => candidate.id === id && candidate.nodeId === nodeId,
-    )
-  ) {
-    references.push({ id, nodeId });
-  }
+  if (id.length === 0) return;
+  getOrCreate(references, id, () => new Set()).add(nodeId);
 }
 
 function addVariableReference(
   references: VariableReferenceV1[],
+  identities: VariableReferenceIdentityIndexV1,
   path: string,
   referencedBy: SceneResourceReferenceV1,
 ): void {
-  if (
-    !references.some(
-      (candidate) =>
-        candidate.path === path &&
-        candidate.referencedBy.kind === referencedBy.kind &&
-        candidate.referencedBy.id === referencedBy.id,
-    )
-  ) {
-    references.push({ path, referencedBy });
-  }
+  const byKind = getOrCreate(identities, path, () => new Map());
+  const ids = getOrCreate(byKind, referencedBy.kind, () => new Set());
+  if (ids.has(referencedBy.id)) return;
+  ids.add(referencedBy.id);
+  references.push({ path, referencedBy });
 }
 
 function scanNodeVariableSources(
   node: NativeSceneSnapshotV1['nodes'][number],
   references: VariableReferenceV1[],
+  identities: VariableReferenceIdentityIndexV1,
 ): void {
   for (const entry of Object.values(node.components.valueSources?.sources ?? {})) {
     const sources = [entry.source, entry.modifier?.value];
@@ -238,7 +251,10 @@ function scanNodeVariableSources(
     for (const source of sources) {
       if (source === undefined) continue;
       for (const path of findReferences(source)) {
-        addVariableReference(references, path, { kind: 'node', id: node.id });
+        addVariableReference(references, identities, path, {
+          kind: 'node',
+          id: node.id,
+        });
       }
     }
   }
@@ -246,22 +262,20 @@ function scanNodeVariableSources(
 
 function addDiagnostic(
   diagnostics: SceneResourceCollectionDiagnosticV1[],
+  identities: DiagnosticIdentityIndexV1,
   resourceKind: SceneResourceCollectionDiagnosticV1['resourceKind'],
   resourceId: string,
   referencedBy: SceneResourceReferenceV1,
 ): void {
-  if (
-    diagnostics.some(
-      (candidate) =>
-        candidate.kind === 'missing-resource' &&
-        candidate.resourceKind === resourceKind &&
-        candidate.resourceId === resourceId &&
-        candidate.referencedBy.kind === referencedBy.kind &&
-        candidate.referencedBy.id === referencedBy.id,
-    )
-  ) {
-    return;
-  }
+  const byId = getOrCreate(identities, resourceKind, () => new Map());
+  const byReferenceKind = getOrCreate(byId, resourceId, () => new Map());
+  const referenceIds = getOrCreate(
+    byReferenceKind,
+    referencedBy.kind,
+    () => new Set(),
+  );
+  if (referenceIds.has(referencedBy.id)) return;
+  referenceIds.add(referencedBy.id);
   diagnostics.push({
     kind: 'missing-resource',
     resourceKind,
@@ -287,44 +301,27 @@ function compareCodeUnits(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
-function compareFontReferences(
-  left: FontReferenceV1,
-  right: FontReferenceV1,
+function compareFontReferenceGroups(
+  left: FontReferenceGroupV1,
+  right: FontReferenceGroupV1,
 ): number {
   return (
     compareCodeUnits(left.family, right.family) ||
     left.weight - right.weight ||
-    (left.style === right.style ? 0 : left.style === 'normal' ? -1 : 1) ||
-    compareCodeUnits(left.nodeId, right.nodeId)
+    (left.style === right.style ? 0 : left.style === 'normal' ? -1 : 1)
   );
 }
 
-function uniqueFontResources(
-  references: readonly FontReferenceV1[],
-  lookup: (key: SceneFontKeyV1) => FrozenSceneFontResourceV1 | undefined,
-): FrozenSceneFontResourceV1[] {
-  const resources: FrozenSceneFontResourceV1[] = [];
-  for (const reference of references) {
-    const resource = lookup(reference);
-    if (resource && !resources.some(({ id }) => id === resource.id)) {
-      resources.push(resource);
+function fontReferenceGroups(
+  references: FontReferenceIndexV1,
+): FontReferenceGroupV1[] {
+  const groups: FontReferenceGroupV1[] = [];
+  for (const weights of references.values()) {
+    for (const styles of weights.values()) {
+      for (const group of styles.values()) groups.push(group);
     }
   }
-  return resources;
-}
-
-function uniqueImageResources(
-  references: readonly { readonly id: string }[],
-  lookup: (id: string) => FrozenSceneImageResourceV1 | undefined,
-): FrozenSceneImageResourceV1[] {
-  const resources: FrozenSceneImageResourceV1[] = [];
-  for (const { id } of references) {
-    const resource = lookup(id);
-    if (resource && !resources.some((candidate) => candidate.id === id)) {
-      resources.push(resource);
-    }
-  }
-  return resources.sort((left, right) => compareCodeUnits(left.id, right.id));
+  return groups.sort(compareFontReferenceGroups);
 }
 
 export function collectSceneResources(
@@ -341,11 +338,12 @@ export function collectSceneResources(
       a < b ? -1 : a > b ? 1 : 0,
     ),
   );
-  const fontReferences: FontReferenceV1[] = [];
-  const imageReferences: Array<{ readonly id: string; readonly nodeId: string }> =
-    [];
+  const fontReferences: FontReferenceIndexV1 = new Map();
+  const imageReferences: ImageReferenceIndexV1 = new Map();
   const variableReferences: VariableReferenceV1[] = [];
-  const modeOverrideReferences: VariableModeOverrideReferenceV1[] = [];
+  const variableReferenceIdentities: VariableReferenceIdentityIndexV1 =
+    new Map();
+  const modeOverrideReferences: VariableModeOverrideIndexV1 = new Map();
   for (const node of selectedSnapshot.nodes) {
     if (node.components.text) {
       scanTextFonts(node.components.text.doc, node.id, fontReferences);
@@ -353,6 +351,7 @@ export function collectSceneResources(
         node.components.text.doc,
         node.id,
         variableReferences,
+        variableReferenceIdentities,
       );
     }
     const imageId = node.components.image?.src;
@@ -367,162 +366,230 @@ export function collectSceneResources(
         addImageReference(imageReferences, item.paint.imageHash, node.id);
       }
     }
-    scanNodeVariableSources(node, variableReferences);
+    scanNodeVariableSources(
+      node,
+      variableReferences,
+      variableReferenceIdentities,
+    );
     for (const [collectionId, modeId] of Object.entries(
       node.components.variableModeOverrides?.overrides ?? {},
     )) {
-      if (
-        !modeOverrideReferences.some(
-          (reference) =>
-            reference.collectionId === collectionId &&
-            reference.modeId === modeId &&
-            reference.nodeId === node.id,
-        )
-      ) {
-        modeOverrideReferences.push({ collectionId, modeId, nodeId: node.id });
+      const byMode = getOrCreate(
+        modeOverrideReferences,
+        collectionId,
+        () => new Map(),
+      );
+      getOrCreate(byMode, modeId, () => new Set()).add(node.id);
+    }
+  }
+  const source = createFrozenSceneResourceSource(bundle);
+  const fontResolutions = fontReferenceGroups(fontReferences).map((group) => ({
+    group,
+    resource: source.getFont(group),
+  }));
+  const fontsById = new Map<string, FrozenSceneFontResourceV1>();
+  for (const { resource } of fontResolutions) {
+    if (resource && !fontsById.has(resource.id)) {
+      fontsById.set(resource.id, resource);
+    }
+  }
+  const fonts = [...fontsById.values()];
+  const imageResolutions = [...imageReferences.entries()]
+    .sort(([left], [right]) => compareCodeUnits(left, right))
+    .map(([id, nodeIds]) => ({ id, nodeIds, resource: source.getImage(id) }));
+  const images: FrozenSceneImageResourceV1[] = [];
+  for (const { resource } of imageResolutions) {
+    if (resource) images.push(resource);
+  }
+  const diagnostics: SceneResourceCollectionDiagnosticV1[] = [];
+  const diagnosticIdentities: DiagnosticIdentityIndexV1 = new Map();
+  for (const { group, resource } of fontResolutions) {
+    if (!resource) {
+      const resourceId = JSON.stringify([
+        group.family,
+        group.weight,
+        group.style,
+      ]);
+      for (const nodeId of group.nodeIds) {
+        addDiagnostic(
+          diagnostics,
+          diagnosticIdentities,
+          'font',
+          resourceId,
+          { kind: 'node', id: nodeId },
+        );
       }
     }
   }
-  fontReferences.sort(compareFontReferences);
-  imageReferences.sort(
-    (left, right) =>
-      compareCodeUnits(left.id, right.id) ||
-      compareCodeUnits(left.nodeId, right.nodeId),
+  for (const { id, nodeIds, resource } of imageResolutions) {
+    if (!resource) {
+      for (const nodeId of nodeIds) {
+        addDiagnostic(diagnostics, diagnosticIdentities, 'image', id, {
+          kind: 'node',
+          id: nodeId,
+        });
+      }
+    }
+  }
+  const variableSetById = new Map(
+    bundle.variableSets.map((set) => [set.id, set] as const),
   );
-  const source = createFrozenSceneResourceSource(bundle);
-  const fonts = uniqueFontResources(fontReferences, (key) =>
-    source.getFont(key),
+  const variableModeById = new Map(
+    bundle.variableModes.map((mode) => [mode.id, mode] as const),
   );
-  const images = uniqueImageResources(imageReferences, (id) =>
-    source.getImage(id),
+  const variableCollectionById = new Map(
+    bundle.variableCollections.map(
+      (collection) => [collection.id, collection] as const,
+    ),
   );
-  const diagnostics: SceneResourceCollectionDiagnosticV1[] = [];
-  for (const reference of fontReferences) {
-    if (!source.getFont(reference)) {
-      addDiagnostic(
-        diagnostics,
-        'font',
-        JSON.stringify([
-          reference.family,
-          reference.weight,
-          reference.style,
-        ]),
-        { kind: 'node', id: reference.nodeId },
+  const variableOwnerSetIdsByPath = new Map<string, Set<string>>();
+  for (const set of bundle.variableSets) {
+    for (const path of Object.keys(set.variables)) {
+      getOrCreate(variableOwnerSetIdsByPath, path, () => new Set()).add(
+        set.id,
       );
     }
   }
-  for (const reference of imageReferences) {
-    if (!source.getImage(reference.id)) {
-      addDiagnostic(diagnostics, 'image', reference.id, {
-        kind: 'node',
-        id: reference.nodeId,
-      });
+  const variableModeIdsBySetId = new Map<string, Set<string>>();
+  for (const mode of bundle.variableModes) {
+    for (const { setId } of mode.selectedSets) {
+      getOrCreate(variableModeIdsBySetId, setId, () => new Set()).add(mode.id);
+    }
+  }
+  const variableCollectionIdsByModeId = new Map<string, Set<string>>();
+  const variableModeIdsByCollectionId = new Map<string, Set<string>>();
+  for (const collection of bundle.variableCollections) {
+    const collectionModeIds = getOrCreate(
+      variableModeIdsByCollectionId,
+      collection.id,
+      () => new Set(),
+    );
+    for (const modeId of collection.modeIds) {
+      collectionModeIds.add(modeId);
+      getOrCreate(variableCollectionIdsByModeId, modeId, () => new Set()).add(
+        collection.id,
+      );
     }
   }
   const selectedVariableSetIds = new Set<string>();
-  const scannedVariableSetIds = new Set<string>();
   const selectedVariableModeIds = new Set<string>();
   const selectedVariableCollectionIds = new Set<string>();
-  const selectVariableSet = (setId: string): boolean => {
-    const added = !selectedVariableSetIds.has(setId);
+  const pendingVariableSetIds: string[] = [];
+  const pendingVariableModeIds: string[] = [];
+  const pendingVariableCollectionIds: string[] = [];
+  const selectVariableSet = (setId: string): void => {
+    if (selectedVariableSetIds.has(setId)) return;
     selectedVariableSetIds.add(setId);
-    if (scannedVariableSetIds.has(setId)) return added;
-    const set = bundle.variableSets.find(({ id }) => id === setId);
-    if (!set) return added;
-    scannedVariableSetIds.add(setId);
-    for (const [sourcePath, variable] of Object.entries(set.variables)) {
-      forEachSource(variable.value, (source) => {
-        for (const dependencyPath of findReferences(source)) {
-          addVariableReference(variableReferences, dependencyPath, {
-            kind: 'variable',
-            id: sourcePath,
-          });
-        }
-      });
-    }
-    return added;
+    pendingVariableSetIds.push(setId);
+  };
+  const selectVariableMode = (modeId: string): void => {
+    if (selectedVariableModeIds.has(modeId)) return;
+    selectedVariableModeIds.add(modeId);
+    pendingVariableModeIds.push(modeId);
+  };
+  const selectVariableCollection = (collectionId: string): void => {
+    if (selectedVariableCollectionIds.has(collectionId)) return;
+    selectedVariableCollectionIds.add(collectionId);
+    pendingVariableCollectionIds.push(collectionId);
   };
 
-  for (const override of modeOverrideReferences) {
-    if (
-      bundle.variableCollections.some(
-        ({ id }) => id === override.collectionId,
-      )
-    ) {
-      selectedVariableCollectionIds.add(override.collectionId);
-    } else {
-      addDiagnostic(
-        diagnostics,
-        'variable-collection',
-        override.collectionId,
-        { kind: 'node', id: override.nodeId },
-      );
-    }
-    if (bundle.variableModes.some(({ id }) => id === override.modeId)) {
-      selectedVariableModeIds.add(override.modeId);
-    } else {
-      addDiagnostic(diagnostics, 'variable-mode', override.modeId, {
-        kind: 'node',
-        id: override.nodeId,
-      });
+  for (const [collectionId, byMode] of modeOverrideReferences) {
+    const collectionExists = variableCollectionById.has(collectionId);
+    if (collectionExists) selectVariableCollection(collectionId);
+    for (const [modeId, nodeIds] of byMode) {
+      const modeExists = variableModeById.has(modeId);
+      const modeBelongsToCollection =
+        variableModeIdsByCollectionId.get(collectionId)?.has(modeId) === true;
+      if (modeExists) selectVariableMode(modeId);
+      for (const nodeId of nodeIds) {
+        if (!collectionExists) {
+          addDiagnostic(
+            diagnostics,
+            diagnosticIdentities,
+            'variable-collection',
+            collectionId,
+            { kind: 'node', id: nodeId },
+          );
+        }
+        if (!modeExists || (collectionExists && !modeBelongsToCollection)) {
+          addDiagnostic(
+            diagnostics,
+            diagnosticIdentities,
+            'variable-mode',
+            modeId,
+            { kind: 'node', id: nodeId },
+          );
+        }
+      }
     }
   }
 
   let variableReferenceIndex = 0;
-  let changed = true;
-  while (changed || variableReferenceIndex < variableReferences.length) {
-    changed = false;
+  let variableSetIndex = 0;
+  let variableModeIndex = 0;
+  let variableCollectionIndex = 0;
+  while (
+    variableReferenceIndex < variableReferences.length ||
+    variableSetIndex < pendingVariableSetIds.length ||
+    variableModeIndex < pendingVariableModeIds.length ||
+    variableCollectionIndex < pendingVariableCollectionIds.length
+  ) {
     while (variableReferenceIndex < variableReferences.length) {
       const reference = variableReferences[variableReferenceIndex++]!;
-      const owners = bundle.variableSets.filter((set) =>
-        Object.hasOwn(set.variables, reference.path),
-      );
-      if (owners.length === 0) {
+      const ownerIds = variableOwnerSetIdsByPath.get(reference.path);
+      if (!ownerIds || ownerIds.size === 0) {
         addDiagnostic(
           diagnostics,
+          diagnosticIdentities,
           'variable',
           reference.path,
           reference.referencedBy,
         );
       }
-      for (const owner of owners) {
-        if (selectVariableSet(owner.id)) changed = true;
+      for (const ownerId of ownerIds ?? []) {
+        selectVariableSet(ownerId);
       }
     }
-
-    for (const mode of bundle.variableModes) {
-      if (
-        mode.selectedSets.some(({ setId }) =>
-          selectedVariableSetIds.has(setId),
-        ) &&
-        !selectedVariableModeIds.has(mode.id)
-      ) {
-        selectedVariableModeIds.add(mode.id);
-        changed = true;
+    while (variableSetIndex < pendingVariableSetIds.length) {
+      const setId = pendingVariableSetIds[variableSetIndex++]!;
+      const set = variableSetById.get(setId);
+      if (set) {
+        for (const [sourcePath, variable] of Object.entries(set.variables)) {
+          forEachSource(variable.value, (source) => {
+            for (const dependencyPath of findReferences(source)) {
+              addVariableReference(
+                variableReferences,
+                variableReferenceIdentities,
+                dependencyPath,
+                { kind: 'variable', id: sourcePath },
+              );
+            }
+          });
+        }
+      }
+      for (const modeId of variableModeIdsBySetId.get(setId) ?? []) {
+        selectVariableMode(modeId);
       }
     }
-    for (const mode of bundle.variableModes) {
-      if (!selectedVariableModeIds.has(mode.id)) continue;
+    while (variableModeIndex < pendingVariableModeIds.length) {
+      const modeId = pendingVariableModeIds[variableModeIndex++]!;
+      const mode = variableModeById.get(modeId);
+      if (!mode) continue;
       for (const { setId } of mode.selectedSets) {
-        if (selectVariableSet(setId)) changed = true;
+        selectVariableSet(setId);
       }
-      for (const collection of bundle.variableCollections) {
-        if (
-          collection.modeIds.includes(mode.id) &&
-          !selectedVariableCollectionIds.has(collection.id)
-        ) {
-          selectedVariableCollectionIds.add(collection.id);
-          changed = true;
-        }
+      for (const collectionId of
+        variableCollectionIdsByModeId.get(modeId) ?? []) {
+        selectVariableCollection(collectionId);
       }
     }
-    for (const collection of bundle.variableCollections) {
-      if (!selectedVariableCollectionIds.has(collection.id)) continue;
+    while (variableCollectionIndex < pendingVariableCollectionIds.length) {
+      const collectionId =
+        pendingVariableCollectionIds[variableCollectionIndex++]!;
+      const collection = variableCollectionById.get(collectionId);
+      if (!collection) continue;
       for (const modeId of collection.modeIds) {
-        if (!selectedVariableModeIds.has(modeId)) {
-          selectedVariableModeIds.add(modeId);
-          changed = true;
-        }
+        selectVariableMode(modeId);
       }
     }
   }
@@ -531,12 +598,15 @@ export function collectSceneResources(
     if (!selectedVariableModeIds.has(mode.id)) continue;
     let valid = true;
     for (const { setId } of mode.selectedSets) {
-      if (!bundle.variableSets.some(({ id }) => id === setId)) {
+      if (!variableSetById.has(setId)) {
         valid = false;
-        addDiagnostic(diagnostics, 'variable-set', setId, {
-          kind: 'variable-mode',
-          id: mode.id,
-        });
+        addDiagnostic(
+          diagnostics,
+          diagnosticIdentities,
+          'variable-set',
+          setId,
+          { kind: 'variable-mode', id: mode.id },
+        );
       }
     }
     if (valid) validVariableModeIds.add(mode.id);
@@ -548,10 +618,13 @@ export function collectSceneResources(
     for (const modeId of collection.modeIds) {
       if (!validVariableModeIds.has(modeId)) {
         valid = false;
-        addDiagnostic(diagnostics, 'variable-mode', modeId, {
-          kind: 'variable-collection',
-          id: collection.id,
-        });
+        addDiagnostic(
+          diagnostics,
+          diagnosticIdentities,
+          'variable-mode',
+          modeId,
+          { kind: 'variable-collection', id: collection.id },
+        );
       }
     }
     if (valid) validVariableCollectionIds.add(collection.id);
