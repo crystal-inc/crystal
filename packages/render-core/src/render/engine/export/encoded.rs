@@ -4,8 +4,7 @@
 use skia_safe::{gpu, Color, Image, Matrix};
 
 use super::{
-    export_bounds, export_device_size, export_encoded_format, parent_world_matrix,
-    EXPORT_FORMAT_JPEG,
+    compute_node_export_geometry, export_encoded_format, parent_world_matrix, EXPORT_FORMAT_JPEG,
 };
 use crate::render::engine::providers::{ExportAssets, ExportTextLayouts, RenderedInstances};
 use crate::render::engine::raster::ensure_cpu_source;
@@ -31,6 +30,18 @@ pub(super) fn encode_export(
 }
 
 impl RenderState {
+    /// Return the exact outward-aligned device rectangle used by raster export.
+    /// Consumers must place the encoded bitmap at `(device_left, device_top)`;
+    /// recomputing placement from world floats would reintroduce seams.
+    pub fn node_export_geometry(
+        &self,
+        id: u32,
+        scale: f32,
+        contents_only: bool,
+    ) -> Option<(i32, i32, i32, i32)> {
+        compute_node_export_geometry(&self.pool, &self.modifiers, id, scale, contents_only)
+    }
+
     /// Render node `id`'s subtree to an OFFSCREEN Skia surface at `scale`× its
     /// world visual bounds, encode it (`format`: 0 = PNG, 1 = JPEG @ `quality`),
     /// and return the encoded bytes. The bake REUSES `paint_export_subtree` (the
@@ -57,14 +68,13 @@ impl RenderState {
         if scale <= 0.0 || export_encoded_format(format).is_none() {
             return Vec::new();
         }
-        let Some((origin_x, origin_y, w, h)) =
-            export_bounds(&self.pool, &self.modifiers, id, contents_only)
+        let Some((device_left, device_top, dw, dh)) =
+            self.node_export_geometry(id, scale, contents_only)
         else {
             return Vec::new();
         };
-        let Some((dw, dh)) = export_device_size(w, h, scale) else {
-            return Vec::new();
-        };
+        let origin_x = device_left as f32 / scale;
+        let origin_y = device_top as f32 / scale;
         let parent_world = parent_world_matrix(&self.pool, &self.modifiers, id);
 
         // Deliberately provide no viewport-step snapshots: export paints every

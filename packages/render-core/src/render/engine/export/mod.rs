@@ -91,16 +91,70 @@ pub(super) fn export_bounds(
     union.map(|(l, t, r, b)| (l, t, r - l, b - t))
 }
 
-/// The offscreen device size `(dw, dh) = ceil(bounds × scale)`. `None` when the
-/// result is non-positive OR exceeds the texture cap in either axis (over-cap →
-/// empty export, never a truncated/wrong-scale image).
-pub(super) fn export_device_size(w: f32, h: f32, scale: f32) -> Option<(i32, i32)> {
-    let dw = (w * scale).ceil() as i32;
-    let dh = (h * scale).ceil() as i32;
-    if dw <= 0 || dh <= 0 || dw > MAX_EXPORT_PX || dh > MAX_EXPORT_PX {
+/// Outward-align a WORLD bounds box to integer device pixels. Returning the
+/// integer left/top as well as width/height preserves fractional world origins:
+/// the compositor and raster export use the same device-space footprint, with
+/// transparent/partially covered edge pixels retained instead of rounded away.
+fn outward_device_geometry(
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    scale: f32,
+) -> Option<(i32, i32, i32, i32)> {
+    if !x.is_finite()
+        || !y.is_finite()
+        || !w.is_finite()
+        || !h.is_finite()
+        || !scale.is_finite()
+        || w <= 0.0
+        || h <= 0.0
+        || scale <= 0.0
+    {
         return None;
     }
-    Some((dw, dh))
+
+    let scale = f64::from(scale);
+    let left = (f64::from(x) * scale).floor();
+    let top = (f64::from(y) * scale).floor();
+    let right = ((f64::from(x) + f64::from(w)) * scale).ceil();
+    let bottom = ((f64::from(y) + f64::from(h)) * scale).ceil();
+    let in_i32 = |value: f64| {
+        value.is_finite() && value >= f64::from(i32::MIN) && value <= f64::from(i32::MAX)
+    };
+    if !in_i32(left) || !in_i32(top) || !in_i32(right) || !in_i32(bottom) {
+        return None;
+    }
+
+    let left = left as i32;
+    let top = top as i32;
+    let right = right as i32;
+    let bottom = bottom as i32;
+    let width = right.checked_sub(left)?;
+    let height = bottom.checked_sub(top)?;
+    if width <= 0 || height <= 0 || width > MAX_EXPORT_PX || height > MAX_EXPORT_PX {
+        return None;
+    }
+    Some((left, top, width, height))
+}
+
+pub(super) fn compute_node_export_geometry(
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    id: u32,
+    scale: f32,
+    contents_only: bool,
+) -> Option<(i32, i32, i32, i32)> {
+    let (x, y, w, h) = export_bounds(pool, modifiers, id, contents_only)?;
+    outward_device_geometry(x, y, w, h, scale)
+}
+
+/// The offscreen device size `(dw, dh)` using the same outward-alignment source
+/// as node geometry. `None` when the result is non-positive or over the cap.
+#[cfg(test)]
+pub(super) fn export_device_size(w: f32, h: f32, scale: f32) -> Option<(i32, i32)> {
+    let (_, _, width, height) = outward_device_geometry(0.0, 0.0, w, h, scale)?;
+    Some((width, height))
 }
 
 /// The composed WORLD matrix of `id`'s PARENT chain (root-down, EXCLUDING `id`'s
