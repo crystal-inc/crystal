@@ -217,8 +217,10 @@ export class RenderCoreCanvasEngine {
    *
    * WHY IT MATTERS ONLY ON NATIVE. Under the WASM host these are direct function
    * calls into the same module, so the redundancy was invisible and free. Under
-   * the Tauri host each one is a SERIALIZED IPC round-trip, and every wasted
-   * round-trip is one more the live pan camera queues behind. The camera also had
+   * the Tauri host each one is a record in the frame the boundary then ships, so a
+   * frame that pushed nothing sends NO message at all — which is the steady state
+   * on a settled canvas, and the difference between an idle IPC channel and one
+   * the live pan camera has to queue behind. The camera also had
    * TWO push sites per frame (`ViewportManager.update` inside `systems.update`,
    * plus the explicit `pushViewport` that covers a systems-less drain frame) —
    * deduping here collapses them without either site having to know about the
@@ -968,6 +970,12 @@ export class RenderCoreCanvasEngine {
    * dependency: it repeats the SAME per-frame push-and-render work back-to-back,
    * with no rAF in between, until the frame is Full — so a capture afterwards sits
    * on a fully-painted framebuffer.
+   *
+   * IN-PROCESS ONLY, by construction. `core.render` reports a drained schedule
+   * because the WASM host paints inside that call. An IPC host answers the frame
+   * boundary, not the schedule, and always reports Full — so this loop settles
+   * after one pass there and the guarantee it exists to give is a WASM-host
+   * guarantee (see `RenderCoreHost.render`).
    *
    * It does NOT touch the rAF loop or the scheduler's wake discipline (`rafId`,
    * `corePartialPending`, `scheduler` are left untouched), so the natural
