@@ -10,6 +10,7 @@
 
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
+use render_core::metrics::frame_metrics;
 use render_core::render::engine::{RegionExportRequest, RenderState};
 use render_core::render::{FrameType, InstantClock, Viewport};
 
@@ -358,6 +359,50 @@ fn a_font_arriving_mid_export_cancels_it() {
     assert!(
         state.take_export_bytes().is_empty(),
         "an export a new face landed under must yield no bytes",
+    );
+}
+
+/// THE FRAME COUNTERS BELONG TO A FRAME. `reset_frame_metrics()` runs in
+/// `render()` and nowhere else, and `export_step` runs BETWEEN frames — so an
+/// export that writes to them piles its own work onto whichever frame ran last.
+/// It is not a rounding error either: this scene's export lays out thousands of
+/// nodes, which is enough to push `text_nodes_laid_out` past `text_nodes_scanned`
+/// and falsify the relation the wasm frame-metrics wire documents ("scanned >>
+/// laid_out = pure scan") on a field a profiler HUD reads.
+///
+/// The counter is shared because the budgeted layout loop is shared, which is the
+/// point of that loop — so the batch REPORTS what it laid out and only the frame
+/// pre-pass counts it.
+#[test]
+fn an_export_does_not_write_to_the_frame_text_counters() {
+    let Some(mut state) = state_with("text-5k") else {
+        eprintln!("[skip] no Metal device or missing fixture");
+        return;
+    };
+    let clock = InstantClock::default();
+    // One more frame, so the tally on the counters is a real frame's and the
+    // export below is unambiguously the only thing that ran after it.
+    state.render(16.0, &clock);
+    let framed = frame_metrics();
+    assert!(
+        framed.text_nodes_scanned > 0,
+        "the frame must have scanned text, or the counters carry nothing to corrupt",
+    );
+
+    state.export_region(REQUEST);
+    let (bytes, steps) = drive(&mut state, 2.0);
+    assert!(!bytes.is_empty() && steps > 1, "the export must have run, and yielded");
+
+    let after = frame_metrics();
+    assert_eq!(
+        after.text_nodes_laid_out, framed.text_nodes_laid_out,
+        "the export laid text out onto the last frame's tally",
+    );
+    assert!(
+        after.text_nodes_laid_out <= after.text_nodes_scanned,
+        "laid_out ({}) exceeded scanned ({}) — the counters no longer describe a frame",
+        after.text_nodes_laid_out,
+        after.text_nodes_scanned,
     );
 }
 
