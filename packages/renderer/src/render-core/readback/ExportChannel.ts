@@ -11,8 +11,9 @@
  *
  * The wasm ABI (`wasm_api.rs`) is four exports driven in this order:
  *   - `_export_node(...)` / `_export_region(...)` START the job. Neither produces
- *     bytes, and only ONE job exists at a time (starting a second supersedes the
- *     first);
+ *     bytes, and render-core holds only ONE job at a time — so this channel
+ *     serializes requests rather than letting a second one displace the first
+ *     (see {@link ExportConcurrency});
  *   - `_export_step(budgetMs)` advances it: `0` = Full (bytes ready), `1` =
  *     Partial (call again), a NEGATIVE code = the core has no state;
  *   - `_export_take()` stashes the finished bytes into a static buffer and
@@ -182,9 +183,31 @@ export interface ExportStep {
  */
 export type ExportStepScheduler = (step: ExportStep) => void;
 
+/**
+ * What a SECOND export request does to one already in flight.
+ *
+ * render-core holds exactly one job, so two requests cannot both be served at
+ * once — but which of them loses is a PRODUCT decision, not a render-core one,
+ * and getting it wrong turns a legitimate second click into a failed file:
+ *
+ * - **`'queue'`** (the default) — the newcomer waits for the running job and
+ *   then starts. Two clicks on two Export rows produce two files, and a plugin
+ *   doing `await Promise.all(frames.map((f) => f.exportAsync(...)))` gets N
+ *   results rather than N-1 failures. Nothing in `@glaze/universal-plugin`
+ *   serializes exports, so this side must.
+ * - **`'supersede'`** — the running job is dropped and settles `failed`.
+ *   Newest-wins is right when the output is a REGENERATED artifact of a moving
+ *   document (the workspace-preview baker: a bake of a revision that has since
+ *   changed is worthless the moment a newer one is asked for) and wrong for
+ *   anything a user or a plugin is waiting on a file for.
+ */
+export type ExportConcurrency = 'queue' | 'supersede';
+
 /** Everything the wasm channel needs beyond the module + id resolver. */
 export interface RenderCoreExportChannelOptions {
   scheduleStep: ExportStepScheduler;
+  /** Defaults to `'queue'` — see {@link ExportConcurrency}. */
+  concurrency?: ExportConcurrency;
 }
 
 /**
@@ -425,22 +448,47 @@ function jobFailure(outcome: Exclude<ExportJobOutcome, { kind: 'bytes' }>): Expo
  * the host's {@link ExportStepScheduler}.
  *
  * It owns the ONE-JOB invariant on the TS side. render-core holds a single
- * `pending_export`, so starting a second export supersedes the first; without a
- * matching hand-off here the superseded job's queued step would keep running and
- * could take the NEWER job's bytes — two exports silently swapping files. The
- * superseded job is therefore settled before the new one starts, which also
- * turns its already-queued steps into no-ops.
+ * `pending_export`, so a second `_export_node` displaces the first; without a
+ * hand-off here the displaced job's queued step would keep running and could
+ * take the NEWER job's bytes — two exports silently swapping files.
+ *
+ * There are two correct hand-offs and they are NOT interchangeable, so the
+ * caller picks (see {@link ExportConcurrency}): `'queue'` holds the newcomer
+ * until the running job has released the slot, so N requests produce N files;
+ * `'supersede'` settles the running one `failed` first, so the newest request
+ * wins. `'queue'` is the default because both live product callers — the Export
+ * row button and the plugin `ExportPort` — are fire-and-forget and each expects
+ * its own bytes.
  */
 function createWasmExportDriver(
   mod: RenderCoreExportExports,
   scheduleStep: ExportStepScheduler,
+  concurrency: ExportConcurrency,
 ): (start: () => void, signal: AbortSignal | undefined) => Promise<ExportJobOutcome> {
   let settleActive: ((outcome: ExportJobOutcome) => void) | null = null;
+  /**
+   * The TAIL of the FIFO chain — the job currently holding render-core's one
+   * slot, or `null` when it is free. A queued request hangs its WHOLE job,
+   * `start()` included, off this, because the slot is only free once the job
+   * ahead has taken (or dropped) its bytes. `runJob` resolves every outcome and
+   * never rejects, so the chain cannot break on a failing export.
+   */
+  let pending: Promise<ExportJobOutcome> | null = null;
 
-  return (start, signal) => {
-    settleActive?.({ kind: 'failed', detail: 'superseded by a newer export' });
-
-    return new Promise<ExportJobOutcome>((resolve) => {
+  const runJob = (
+    start: () => void,
+    signal: AbortSignal | undefined,
+  ): Promise<ExportJobOutcome> =>
+    new Promise<ExportJobOutcome>((resolve) => {
+      // Aborted WHILE QUEUED — settle without starting. Registering the abort
+      // listener below would otherwise leave a job that never touched the core
+      // able to `_export_take()`, dropping whichever export currently owns the
+      // slot. (`precheck` covers the already-aborted-at-call-time case; this is
+      // the window the queue opened.)
+      if (signal?.aborted) {
+        resolve({ kind: 'cancelled' });
+        return;
+      }
       let settled = false;
       const settle = (outcome: ExportJobOutcome): void => {
         if (settled) return;
@@ -511,6 +559,22 @@ function createWasmExportDriver(
       }
       scheduleStep(step);
     });
+
+  return (start, signal) => {
+    if (concurrency === 'supersede') {
+      settleActive?.({ kind: 'failed', detail: 'superseded by a newer export' });
+      return runJob(start, signal);
+    }
+    // AN IDLE SLOT IS TAKEN IN THIS TURN, not a microtask later: deferring the
+    // first request too would make `start()` observably async for every export
+    // and buy nothing — there is nobody to wait for.
+    const job =
+      pending === null ? runJob(start, signal) : pending.then(() => runJob(start, signal));
+    pending = job;
+    void job.then(() => {
+      if (pending === job) pending = null;
+    });
+    return job;
   };
 }
 
@@ -546,9 +610,9 @@ function finishNodeExport(
 export function createRenderCoreExportChannel(
   mod: RenderCoreExportExports,
   idResolver: ExportNodeIdResolver,
-  { scheduleStep }: RenderCoreExportChannelOptions,
+  { scheduleStep, concurrency = 'queue' }: RenderCoreExportChannelOptions,
 ): ExportChannel {
-  const driveJob = createWasmExportDriver(mod, scheduleStep);
+  const driveJob = createWasmExportDriver(mod, scheduleStep, concurrency);
 
   return {
     async exportNode(nodeId: string, opts: ExportNodeOptions): Promise<ExportResult> {

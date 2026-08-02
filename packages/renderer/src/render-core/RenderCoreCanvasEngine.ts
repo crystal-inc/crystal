@@ -1122,8 +1122,8 @@ export class RenderCoreCanvasEngine {
    *
    * STABLE means the same instance every call, and that is load-bearing now that
    * the channel holds state: render-core keeps ONE export job, and the wasm
-   * channel's driver enforces that by settling a superseded job before starting
-   * the next. Two channels over the same module would each think they owned the
+   * channel's driver enforces that by QUEUEING each request behind the one in
+   * flight. Two channels over the same module would each think they owned the
    * slot, and one job's step would take the other's bytes.
    *
    * The client product registers the returned channel into its module-level
