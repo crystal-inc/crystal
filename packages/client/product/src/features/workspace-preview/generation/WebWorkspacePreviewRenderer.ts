@@ -1,7 +1,7 @@
 import { LocalScene } from '@repo/engine/scene';
 import type { ViewportState } from '@repo/engine/geometry';
 import { cssToRgb24 } from '@repo/paint';
-import { createRenderCoreExportChannel, type ExportChannel } from '@repo/renderer';
+import { createRenderCoreExportChannel, type ExportChannel, type ExportStep } from '@repo/renderer';
 import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
 import { registerAsset } from '@repo/renderer/render-core/channels/assetRegistry';
 import type { LoadedRenderCore } from '@/features/editor/core/render-core/loadRenderCore';
@@ -70,6 +70,15 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
   private draining: Promise<void> | null = null;
   private canvas: HTMLCanvasElement | null = null;
   private host: PreviewHost | null = null;
+  /**
+   * One channel per HOST, not per job. render-core keeps a single export slot,
+   * and the channel is what owns it on this side; a channel per job would leave
+   * two of them believing they held it.
+   */
+  private channel: ExportChannel | null = null;
+  /** The bake step this renderer has handed to a macrotask but not yet run. */
+  private pendingStep: ExportStep | null = null;
+  private stepTimeout: ReturnType<typeof setTimeout> | null = null;
   private idleTeardown: ReturnType<typeof setTimeout> | null = null;
   private destroyed = false;
 
@@ -100,6 +109,12 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
     this.destroyed = true;
     const error = new Error('Workspace preview renderer is destroyed.');
     this.jobs.splice(0).forEach((job) => job.reject(error));
+    // ABANDON THE BAKE IN FLIGHT rather than stepping it out. `draining` only
+    // settles once the running job's export does, and the steps that would
+    // finish it are ~1 s-clamped macrotasks in a hidden tab — so without this
+    // the teardown holds a second WebGL context and a WASM heap for however
+    // long the rest of a bake nobody is waiting for takes.
+    this.abandonPendingStep();
     await this.draining;
     this.releaseHost();
   }
@@ -138,6 +153,16 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
     this.host?.teardown();
     this.host = null;
     this.canvas = null;
+    this.channel = null;
+  }
+
+  /** Drop the queued step and the job behind it — O(1), see {@link ExportStep.abandon}. */
+  private abandonPendingStep(): void {
+    if (this.stepTimeout !== null) clearTimeout(this.stepTimeout);
+    this.stepTimeout = null;
+    const step = this.pendingStep;
+    this.pendingStep = null;
+    step?.abandon();
   }
 
   private async drainJobs(): Promise<void> {
@@ -151,8 +176,10 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
     }
   }
 
-  private async ensureHost(): Promise<PreviewHost> {
-    if (this.host && this.canvas) return this.host;
+  private async ensureHost(): Promise<{ host: PreviewHost; channel: ExportChannel }> {
+    if (this.host && this.canvas && this.channel) {
+      return { host: this.host, channel: this.channel };
+    }
     const canvas = this.dependencies.createCanvas();
     canvas.width = WORKSPACE_PREVIEW_WIDTH;
     canvas.height = WORKSPACE_PREVIEW_HEIGHT;
@@ -161,9 +188,20 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
       host.teardown();
       throw new Error('Workspace preview renderer is destroyed.');
     }
+    // Built BEFORE the host is adopted: a host whose export ABI this renderer
+    // cannot drive is no use to the next job either, so it is given straight
+    // back rather than parked in `this.host` for every later job to retry.
+    let channel: ExportChannel;
+    try {
+      channel = this.createExportChannel(host);
+    } catch (error) {
+      host.teardown();
+      throw error;
+    }
     this.canvas = canvas;
     this.host = host;
-    return host;
+    this.channel = channel;
+    return { host, channel };
   }
 
   private async renderJob(input: Parameters<WorkspacePreviewRenderer['render']>[0]): Promise<Awaited<ReturnType<WorkspacePreviewRenderer['render']>>> {
@@ -181,7 +219,7 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
       const localScene = this.dependencies.createLocalScene(page.sceneGraph);
       serializer = this.dependencies.createSerializer(page.sceneGraph, localScene);
       const resources = await this.dependencies.collectResources(clone as WorkspaceDoc, page);
-      const host = await this.ensureHost();
+      const { host, channel } = await this.ensureHost();
       this.assertLiveContext(host);
 
       // Register clone bytes before bulk serialization. The shared asset
@@ -201,7 +239,6 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
         workspaceId: input.snapshot.workspaceId,
         hasRegionExport: typeof host.rasterExport?._export_region === 'function',
       });
-      const channel = this.createExportChannel(host);
       const result = await channel.exportRegion({
         viewport,
         width: input.width,
@@ -253,17 +290,30 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
    * A region bake is a budgeted, resumable render-core job. This renderer owns
    * no frame loop — its host is a detached canvas nobody looks at — so it spends
    * the steps on macrotasks, leaving the dashboard free to paint between slices.
+   * The pending step is TRACKED so a teardown can abandon it (see `destroy`);
+   * dropping the handle would make the bake un-cancellable.
    *
    * A hidden tab still finishes the bake, which a `requestAnimationFrame` driver
    * would not — but browsers clamp background timers to ~1s, so a bake that
    * needs many steps finishes in minutes there, not milliseconds. That is the
    * right trade for a cache-filling background job: late beats never.
+   *
+   * `supersede`, not the channel's queued default: a preview is a regenerated
+   * artifact of a document that keeps moving, so a bake of a revision a newer
+   * request has already replaced is worthless. A user's or a plugin's export is
+   * the opposite case, which is why the default is the other way round.
    */
   private createExportChannel(host: PreviewHost): ExportChannel {
     if (!host.rasterExport) throw new Error('Workspace preview region export is unavailable.');
     return createRenderCoreExportChannel(host.rasterExport, () => undefined, {
+      concurrency: 'supersede',
       scheduleStep: (step) => {
-        setTimeout(() => step.run(), 0);
+        this.pendingStep = step;
+        this.stepTimeout = setTimeout(() => {
+          this.stepTimeout = null;
+          this.pendingStep = null;
+          step.run();
+        }, 0);
       },
     });
   }

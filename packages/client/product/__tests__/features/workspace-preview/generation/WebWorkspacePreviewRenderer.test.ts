@@ -247,6 +247,34 @@ describe('WebWorkspacePreviewRenderer', () => {
     );
   });
 
+  it('abandons the bake in flight on destroy instead of stepping it out', async () => {
+    const fixture = createFixture();
+    // A bake with steps left to spend — each one a macrotask that a hidden tab
+    // clamps to ~1 s. `destroy` must not wait them out while holding a WebGL
+    // context and a WASM heap; `_export_take` is render-core's cancel, and O(1).
+    fixture.host.rasterExport._export_step.mockReturnValue(1);
+    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+
+    const pending = renderer.render(request);
+    const steps = fixture.host.rasterExport._export_step;
+    while (steps.mock.calls.length === 0) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    const stepsBeforeDestroy = steps.mock.calls.length;
+
+    const destroyed = renderer.destroy();
+    await expect(pending).rejects.toThrow('region export failed');
+    await destroyed;
+
+    expect(fixture.host.rasterExport._export_take).toHaveBeenCalledTimes(1);
+    expect(fixture.host.teardown).toHaveBeenCalledOnce();
+    // The abandoned steps are never spent — the teardown did not drain them, and
+    // the macrotask that would have run the next one is gone.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(steps).toHaveBeenCalledTimes(stepsBeforeDestroy);
+  });
+
   it('rejects a request that does not match the card preset', async () => {
     const fixture = createFixture();
     const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
