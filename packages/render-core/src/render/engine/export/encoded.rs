@@ -7,8 +7,8 @@
 use skia_safe::{gpu, Color, Image, Matrix};
 
 use super::job::{
-    ExportJob, ExportPhase, EXPORT_PAINT_ROOTS_PER_SLICE, EXPORT_WALK_HOP_CAP,
-    EXPORT_WALK_POPS_PER_CHUNK,
+    ExportJob, ExportPhase, EXPORT_PAINT_ROOTS_PER_SLICE, EXPORT_TEXT_LAYOUTS_PER_STEP,
+    EXPORT_WALK_HOP_CAP, EXPORT_WALK_POPS_PER_CHUNK,
 };
 use super::{
     export_bounds, export_device_size, export_encoded_format, parent_world_matrix,
@@ -361,10 +361,12 @@ impl RenderState {
         // ~5k when the export was one synchronous call. Bounding the slice to what
         // one batch can actually lay out makes the total linear again.
         //
-        // `min_progress: 1` + `hard_extra_ms: INFINITY` — the export keeps its own
-        // queue and resumes, so it needs a PROGRESS guarantee, not the render
-        // pre-pass's eight-node floor (whose point is that a frame deferring
-        // everything never converges). `deferred` is ignored: it is only the
+        // [`EXPORT_TEXT_LAYOUTS_PER_STEP`] + `hard_extra_ms: INFINITY` — the export
+        // keeps its own queue and resumes, so it needs a PROGRESS guarantee rather
+        // than the render pre-pass's eight-node floor. Past a spent deadline that
+        // floor is also the CEILING, which is what makes one layout — not the
+        // 64-candidate slice — the export's indivisible unit of text.
+        // `deferred` is ignored: it is only the
         // cache-miss subset of the tail, and the resume point is `consumed`.
         // `overflowed` is ignored too — an export paints the whole subtree, so
         // there is no tile grid to re-index.
@@ -389,7 +391,7 @@ impl RenderState {
                 destination: &mut fresh,
                 deadline_ms,
                 max_layouts: MAX_TEXT_LAYOUTS_PER_FRAME,
-                min_progress: 1,
+                min_progress: EXPORT_TEXT_LAYOUTS_PER_STEP,
                 hard_extra_ms: f64::INFINITY,
             },
             || clock.now_ms(),
