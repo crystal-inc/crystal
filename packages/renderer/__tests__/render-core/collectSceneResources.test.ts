@@ -1,0 +1,1430 @@
+import { describe, expect, it } from 'vitest';
+import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
+import {
+  canonicalizeNativeSceneResourceBundle,
+  createNativeSceneResourceBundle,
+  decodeNativeSceneResourceBundle,
+  encodeNativeSceneSnapshot,
+} from '@repo/engine/serialization';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { uniformValue } from '@repo/shared';
+import * as rendererPublicApi from '../../src';
+import type {
+  CollectedSceneResourcesV1,
+  SceneResourceCollectionDiagnosticV1,
+  SceneResourceReferenceV1,
+} from '../../src';
+
+import {
+  collectSceneResources,
+  NATIVE_SCENE_RESOURCE_COMPONENT_POLICY_V1,
+} from '../../src/render-core/collectSceneResources';
+
+const NODE_IMAGE_RESOURCE_ID = '1'.repeat(40);
+const FILL_IMAGE_RESOURCE_ID = '2'.repeat(40);
+const STROKE_IMAGE_RESOURCE_ID = '3'.repeat(40);
+const UNUSED_IMAGE_RESOURCE_ID = '4'.repeat(40);
+const POLYGON_IMAGE_RESOURCE_ID = '5'.repeat(40);
+const STAR_IMAGE_RESOURCE_ID = '6'.repeat(40);
+const MISSING_IMAGE_RESOURCE_ID = '9'.repeat(40);
+
+function node(
+  type: Parameters<typeof createNode>[0],
+  id: string,
+  init?: Parameters<typeof createNode>[1],
+) {
+  const value = createNode(type, init);
+  value.id = id;
+  value.name = id;
+  return value;
+}
+
+function emptyBundle() {
+  return createNativeSceneResourceBundle({
+    schemaVersion: 1,
+    fonts: [],
+    images: [],
+    variableSets: [],
+    variableModes: [],
+    variableCollections: [],
+    activeVariableModes: [],
+  });
+}
+
+function selectedRootFixture() {
+  const graph = createStandaloneSceneGraph();
+  graph.addNode(node('frame', 'root-a'));
+  graph.addNode(node('rect', 'child-a'), 'root-a');
+  graph.addNode(
+    node('frame', 'instance-a', {
+      instance: {
+        mainComponentId: 'component-a',
+        activeVariantId: 'component-a',
+      },
+    }),
+    'root-a',
+  );
+  graph.addNode(node('frame', 'root-b'));
+  graph.addNode(node('ellipse', 'child-b'), 'root-b');
+  graph.addNode(
+    node('frame', 'instance-b', {
+      instance: {
+        mainComponentId: 'component-b',
+        activeVariantId: 'component-b',
+      },
+    }),
+    'root-b',
+  );
+  graph.addNode(
+    node('frame', 'component-a', { component: { isComponent: true } }),
+  );
+  graph.addNode(
+    node('frame', 'component-b', { component: { isComponent: true } }),
+  );
+  return encodeNativeSceneSnapshot(graph, ['root-a', 'root-b']);
+}
+
+function fontImageFixture() {
+  const graph = createStandaloneSceneGraph();
+  graph.addNode(node('frame', 'root'));
+
+  const text = node('text', 'text');
+  text.components.text!.doc = buildTextDocFragment([
+    { runs: [{ text: 'Default', marks: [] }] },
+    {
+      runs: [
+        {
+          text: 'Custom',
+          marks: [
+            { type: 'fontFamily', attrs: { value: 'Custom' } },
+            { type: 'fontWeight', attrs: { value: 700 } },
+            { type: 'fontStyle', attrs: { value: 'italic' } },
+          ],
+        },
+        {
+          text: 'Empty family',
+          marks: [
+            { type: 'fontFamily', attrs: { value: '' } },
+            { type: 'fontWeight', attrs: { value: 500 } },
+          ],
+        },
+      ],
+    },
+  ]);
+  graph.addNode(text, 'root');
+  graph.addNode(
+    node('image', 'node-image', {
+      image: { src: NODE_IMAGE_RESOURCE_ID, fit: 'contain' },
+    }),
+    'root',
+  );
+  graph.addNode(
+    node('rect', 'paint-images', {
+      fills: {
+        fills: [
+          {
+            referenceId: 'fill-1',
+            paint: {
+              type: 'image',
+              imageHash: FILL_IMAGE_RESOURCE_ID,
+              scaleMode: 'fill',
+            },
+            opacity: 1,
+            visible: true,
+          },
+          {
+            referenceId: 'fill-2',
+            paint: {
+              type: 'image',
+              imageHash: FILL_IMAGE_RESOURCE_ID,
+              scaleMode: 'fit',
+            },
+            opacity: 0.5,
+            visible: true,
+          },
+        ],
+      },
+      strokes: {
+        strokes: [
+          {
+            referenceId: 'stroke-1',
+            paint: {
+              type: 'image',
+              imageHash: STROKE_IMAGE_RESOURCE_ID,
+              scaleMode: 'tile',
+            },
+            weight: uniformValue(2),
+            opacity: 1,
+            position: 'inside',
+            visible: true,
+          },
+        ],
+      },
+    }),
+    'root',
+  );
+
+  const snapshot = encodeNativeSceneSnapshot(graph, ['root']);
+  const bundle = createNativeSceneResourceBundle({
+    schemaVersion: 1,
+    fonts: [
+      {
+        id: 'font-inter-400',
+        family: 'Inter',
+        weight: 400,
+        style: 'normal',
+        bytes: [1, 2],
+      },
+      {
+        id: 'font-inter-500',
+        family: 'Inter',
+        weight: 500,
+        style: 'normal',
+        bytes: [3, 4, 5],
+      },
+      {
+        id: 'z-custom',
+        family: 'Custom',
+        weight: 700,
+        style: 'italic',
+        bytes: [6],
+      },
+      {
+        id: 'a-custom',
+        family: 'Custom',
+        weight: 700,
+        style: 'italic',
+        bytes: [7, 8, 9, 10],
+      },
+      {
+        id: 'unused-font',
+        family: 'Unused',
+        weight: 400,
+        style: 'normal',
+        bytes: [11],
+      },
+    ],
+    images: [
+      {
+        id: NODE_IMAGE_RESOURCE_ID,
+        mimeType: 'image/png',
+        width: 10,
+        height: 20,
+        bytes: [20],
+      },
+      {
+        id: FILL_IMAGE_RESOURCE_ID,
+        mimeType: 'image/jpeg',
+        width: 30,
+        height: 40,
+        bytes: [21, 22],
+      },
+      {
+        id: STROKE_IMAGE_RESOURCE_ID,
+        mimeType: 'image/webp',
+        width: 50,
+        height: 60,
+        bytes: [23, 24, 25],
+      },
+      {
+        id: UNUSED_IMAGE_RESOURCE_ID,
+        mimeType: 'image/png',
+        width: 1,
+        height: 1,
+        bytes: [26],
+      },
+    ],
+    variableSets: [],
+    variableModes: [],
+    variableCollections: [],
+    activeVariableModes: [],
+  });
+
+  return { snapshot, bundle };
+}
+
+function missingDiagnosticsFixture() {
+  const graph = createStandaloneSceneGraph();
+  graph.addNode(node('frame', 'root'));
+
+  for (const id of ['text-a', 'text-b']) {
+    const text = node('text', id);
+    text.components.text!.doc = buildTextDocFragment([
+      {
+        runs: [
+          {
+            text: 'Missing twice',
+            marks: [
+              { type: 'fontFamily', attrs: { value: 'Missing\u0000Family' } },
+              { type: 'fontWeight', attrs: { value: 600 } },
+              { type: 'fontStyle', attrs: { value: 'italic' } },
+            ],
+          },
+          {
+            text: 'Again',
+            marks: [
+              { type: 'fontFamily', attrs: { value: 'Missing\u0000Family' } },
+              { type: 'fontWeight', attrs: { value: 600 } },
+              { type: 'fontStyle', attrs: { value: 'italic' } },
+            ],
+          },
+        ],
+      },
+    ]);
+    graph.addNode(text, 'root');
+  }
+
+  graph.addNode(
+    node('rect', 'image-a', {
+      fills: {
+        fills: [
+          {
+            paint: {
+              type: 'image',
+              imageHash: MISSING_IMAGE_RESOURCE_ID,
+              scaleMode: 'fill',
+            },
+            opacity: 1,
+            visible: true,
+          },
+          {
+            paint: {
+              type: 'image',
+              imageHash: MISSING_IMAGE_RESOURCE_ID,
+              scaleMode: 'fit',
+            },
+            opacity: 1,
+            visible: true,
+          },
+        ],
+      },
+    }),
+    'root',
+  );
+  graph.addNode(
+    node('image', 'image-b', {
+      image: { src: MISSING_IMAGE_RESOURCE_ID, fit: 'fill' },
+    }),
+    'root',
+  );
+  graph.addNode(
+    node('image', 'x', { image: { src: 'img\u0000node', fit: 'fill' } }),
+    'root',
+  );
+  graph.addNode(
+    node('image', 'node\u0000x', { image: { src: 'img', fit: 'fill' } }),
+    'root',
+  );
+
+  for (const id of ['variable-a', 'variable-b']) {
+    graph.addNode(
+      node('rect', id, {
+        valueSources: {
+          sources: {
+            first: { source: '{missing.var} + {missing.var}' },
+            second: { source: '{missing.var}' },
+          },
+        },
+      }),
+      'root',
+    );
+  }
+  return encodeNativeSceneSnapshot(graph, ['root']);
+}
+
+function componentClosureFixture() {
+  const graph = createStandaloneSceneGraph();
+  graph.addNode(node('frame', 'screen'));
+  graph.addNode(
+    node('frame', 'screen-instance', {
+      instance: {
+        mainComponentId: 'button-set',
+        activeVariantId: 'button-active',
+      },
+      componentProperties: {
+        values: {
+          'icon-swap': 'overridden-icon-set',
+          label: 'ignored-component',
+        },
+      },
+    }),
+    'screen',
+  );
+  graph.addNode(
+    node('frame', 'button-set', {
+      component: { isComponent: true },
+      componentSet: { defaultVariantId: 'button-default' },
+      componentPropertyDefs: {
+        definitions: [
+          {
+            id: 'icon-swap',
+            name: 'Icon',
+            type: 'instanceSwap',
+            defaultValue: 'default-icon-set',
+            preferredValues: ['preferred-icon-set'],
+          },
+          {
+            id: 'label',
+            name: 'Label',
+            type: 'text',
+            defaultValue: 'Default',
+          },
+        ],
+      },
+    }),
+  );
+  graph.addNode(
+    node('frame', 'button-default', { component: { isComponent: true } }),
+    'button-set',
+  );
+  graph.addNode(
+    node('frame', 'button-active', { component: { isComponent: true } }),
+    'button-set',
+  );
+  graph.addNode(
+    node('frame', 'nested-instance', {
+      instance: {
+        mainComponentId: 'default-icon-set',
+        activeVariantId: 'default-icon',
+      },
+      componentPropertyRefs: { mainComponent: 'icon-swap' },
+    }),
+    'button-active',
+  );
+
+  for (const [setId, variantId] of [
+    ['default-icon-set', 'default-icon'],
+    ['preferred-icon-set', 'preferred-icon'],
+    ['overridden-icon-set', 'overridden-icon'],
+  ] as const) {
+    graph.addNode(
+      node('frame', setId, {
+        component: { isComponent: true },
+        componentSet: { defaultVariantId: variantId },
+      }),
+    );
+    graph.addNode(
+      node('frame', variantId, { component: { isComponent: true } }),
+      setId,
+    );
+  }
+
+  graph.addNode(node('frame', 'disconnected-root'));
+  graph.addNode(
+    node('frame', 'ignored-component', { component: { isComponent: true } }),
+    'disconnected-root',
+  );
+  return encodeNativeSceneSnapshot(graph, ['screen', 'disconnected-root']);
+}
+
+function variableReferenceFixture() {
+  const graph = createStandaloneSceneGraph();
+  graph.addNode(node('frame', 'root'));
+  graph.addNode(
+    node('rect', 'bindings', {
+      valueSources: {
+        sources: {
+          direct: { source: '{root.color}' },
+          expression: { source: 'calc({expression.number} + 1)' },
+          modifier: {
+            source: '#ffffff',
+            modifier: {
+              type: 'mix',
+              value: '{modifier.amount}',
+              color: '{modifier.color}',
+              space: 'srgb',
+            },
+          },
+          composite: { source: '{composite.shadow}' },
+          transitive: { source: '{transitive.start}' },
+        },
+      },
+    }),
+    'root',
+  );
+  const text = node('text', 'bound-text');
+  text.components.text!.doc = buildTextDocFragment([
+    {
+      runs: [
+        {
+          text: 'Bound',
+          marks: [
+            {
+              type: 'fontSize',
+              attrs: { value: 16, variableRef: 'text.size' },
+            },
+          ],
+        },
+      ],
+    },
+  ]);
+  graph.addNode(text, 'root');
+
+  const snapshot = encodeNativeSceneSnapshot(graph, ['root']);
+  const bundle = createNativeSceneResourceBundle({
+    schemaVersion: 1,
+    fonts: [
+      {
+        id: 'inter',
+        family: 'Inter',
+        weight: 400,
+        style: 'normal',
+        bytes: [1],
+      },
+    ],
+    images: [],
+    variableSets: [
+      {
+        id: 'set-root-a',
+        name: 'Root A',
+        variables: {
+          'root.color': {
+            name: 'Root color',
+            type: 'color',
+            value: {
+              type: 'color',
+              source: '{dep.color}',
+              modifier: {
+                type: 'mix',
+                value: '{dep.amount}',
+                color: '{dep.mix}',
+                space: 'srgb',
+              },
+            },
+          },
+          'expression.number': {
+            name: 'Expression',
+            type: 'number',
+            value: { type: 'number', source: '{dep.number} + 1' },
+          },
+        },
+      },
+      {
+        id: 'set-root-b',
+        name: 'Root B',
+        variables: {
+          'root.color': {
+            name: 'Alternate root color',
+            type: 'color',
+            value: { type: 'color', source: '#ffffff' },
+          },
+        },
+      },
+      {
+        id: 'set-deps',
+        name: 'Dependencies',
+        variables: {
+          'dep.color': {
+            name: 'Color',
+            type: 'color',
+            value: { type: 'color', source: '#112233' },
+          },
+          'dep.amount': {
+            name: 'Amount',
+            type: 'number',
+            value: { type: 'number', source: '0.5' },
+          },
+          'dep.mix': {
+            name: 'Mix',
+            type: 'color',
+            value: { type: 'color', source: '#445566' },
+          },
+          'dep.number': {
+            name: 'Number',
+            type: 'number',
+            value: { type: 'number', source: '1' },
+          },
+          'modifier.amount': {
+            name: 'Modifier amount',
+            type: 'number',
+            value: { type: 'number', source: '0.25' },
+          },
+          'modifier.color': {
+            name: 'Modifier color',
+            type: 'color',
+            value: { type: 'color', source: '#abcdef' },
+          },
+          'text.size': {
+            name: 'Text size',
+            type: 'fontSize',
+            value: { type: 'fontSize', source: '16' },
+          },
+        },
+      },
+      {
+        id: 'set-composite',
+        name: 'Composite',
+        variables: {
+          'composite.shadow': {
+            name: 'Shadow',
+            type: 'boxShadow',
+            value: {
+              type: 'boxShadow',
+              parts: {
+                type: 'dropShadow',
+                color: '{dep.color}',
+                x: '0',
+                y: '0',
+                blur: '4',
+                spread: '0',
+              },
+            },
+          },
+        },
+      },
+      {
+        id: 'set-start',
+        name: 'Start',
+        variables: {
+          'transitive.start': {
+            name: 'Start',
+            type: 'number',
+            value: { type: 'number', source: '{transitive.middle} + 1' },
+          },
+        },
+      },
+      {
+        id: 'set-middle',
+        name: 'Middle',
+        variables: {
+          'transitive.middle': {
+            name: 'Middle',
+            type: 'number',
+            value: { type: 'number', source: '{transitive.end} + 1' },
+          },
+          'transitive.end': {
+            name: 'End',
+            type: 'number',
+            value: { type: 'number', source: '1' },
+          },
+        },
+      },
+      {
+        id: 'unused-set',
+        name: 'Unused',
+        variables: {
+          unused: {
+            name: 'Unused',
+            type: 'number',
+            value: { type: 'number', source: '1' },
+          },
+        },
+      },
+    ],
+    variableModes: [],
+    variableCollections: [],
+    activeVariableModes: [],
+  });
+  return { snapshot, bundle };
+}
+
+function variableModeFixture() {
+  const graph = createStandaloneSceneGraph();
+  graph.addNode(node('frame', 'root'));
+  graph.addNode(
+    node('rect', 'override-node', {
+      valueSources: { sources: { theme: { source: '{theme.value}' } } },
+      variableModeOverrides: {
+        overrides: {
+          'collection-theme': 'missing-mode',
+          'missing-collection': 'mode-light',
+        },
+      },
+    }),
+    'root',
+  );
+  const snapshot = encodeNativeSceneSnapshot(graph, ['root']);
+  const bundle = createNativeSceneResourceBundle({
+    schemaVersion: 1,
+    fonts: [],
+    images: [],
+    variableSets: [
+      {
+        id: 'set-theme-a',
+        name: 'Theme A',
+        variables: {
+          'theme.value': {
+            name: 'Theme value A',
+            type: 'number',
+            value: { type: 'number', source: '1' },
+          },
+        },
+      },
+      {
+        id: 'set-theme-b',
+        name: 'Theme B',
+        variables: {
+          'theme.value': {
+            name: 'Theme value B',
+            type: 'number',
+            value: { type: 'number', source: '2' },
+          },
+        },
+      },
+      {
+        id: 'set-extra',
+        name: 'Extra',
+        variables: {
+          extra: {
+            name: 'Extra',
+            type: 'number',
+            value: { type: 'number', source: '3' },
+          },
+        },
+      },
+      {
+        id: 'set-disabled',
+        name: 'Disabled',
+        variables: {
+          'disabled.start': {
+            name: 'Disabled start',
+            type: 'number',
+            value: { type: 'number', source: '{missing.transitive}' },
+          },
+        },
+      },
+      {
+        id: 'set-unused',
+        name: 'Unused',
+        variables: {
+          unused: {
+            name: 'Unused',
+            type: 'number',
+            value: { type: 'number', source: '4' },
+          },
+        },
+      },
+    ],
+    variableModes: [
+      {
+        id: 'mode-light',
+        name: 'Light',
+        group: 'Theme',
+        selectedSets: [
+          { setId: 'set-theme-a', status: 'enabled' },
+          { setId: 'set-theme-b', status: 'disabled' },
+          { setId: 'set-extra', status: 'source' },
+          { setId: 'set-disabled', status: 'disabled' },
+        ],
+      },
+      {
+        id: 'mode-dark',
+        name: 'Dark',
+        group: 'Theme',
+        selectedSets: [
+          { setId: 'set-theme-a', status: 'disabled' },
+          { setId: 'set-theme-b', status: 'enabled' },
+          { setId: 'set-extra', status: 'source' },
+          { setId: 'set-disabled', status: 'disabled' },
+        ],
+      },
+      {
+        id: 'mode-other',
+        name: 'Other',
+        group: 'Other',
+        selectedSets: [{ setId: 'set-unused', status: 'enabled' }],
+      },
+    ],
+    variableCollections: [
+      {
+        id: 'collection-theme',
+        name: 'Theme',
+        modeIds: ['mode-light', 'mode-dark'],
+      },
+      {
+        id: 'collection-secondary',
+        name: 'Secondary',
+        modeIds: ['mode-dark'],
+      },
+      {
+        id: 'collection-unselected',
+        name: 'Unselected',
+        modeIds: ['mode-other'],
+      },
+    ],
+    activeVariableModes: [
+      { collectionId: 'collection-theme', modeId: 'mode-light' },
+      { collectionId: 'collection-secondary', modeId: 'mode-dark' },
+      { collectionId: 'collection-unselected', modeId: 'mode-other' },
+    ],
+  });
+  return { snapshot, bundle };
+}
+
+function malformedClosureFixture() {
+  const graph = createStandaloneSceneGraph();
+  graph.addNode(
+    node('rect', 'root', {
+      valueSources: { sources: { root: { source: '{root.value}' } } },
+    }),
+  );
+  const snapshot = encodeNativeSceneSnapshot(graph, ['root']);
+  const bundle = createNativeSceneResourceBundle({
+    schemaVersion: 1,
+    fonts: [],
+    images: [],
+    variableSets: [
+      {
+        id: 'set-valid',
+        name: 'Valid',
+        variables: {
+          'root.value': {
+            name: 'Root',
+            type: 'number',
+            value: { type: 'number', source: '1' },
+          },
+        },
+      },
+    ],
+    variableModes: [
+      {
+        id: 'mode-broken',
+        name: 'Broken',
+        group: 'Theme',
+        selectedSets: [{ setId: 'set-valid', status: 'enabled' }],
+      },
+      {
+        id: 'mode-valid',
+        name: 'Valid',
+        group: 'Theme',
+        selectedSets: [{ setId: 'set-valid', status: 'enabled' }],
+      },
+    ],
+    variableCollections: [
+      {
+        id: 'collection-broken',
+        name: 'Broken',
+        modeIds: ['mode-valid'],
+      },
+      {
+        id: 'collection-valid',
+        name: 'Valid',
+        modeIds: ['mode-valid'],
+      },
+    ],
+    activeVariableModes: [
+      { collectionId: 'collection-broken', modeId: 'mode-valid' },
+      { collectionId: 'collection-valid', modeId: 'mode-valid' },
+    ],
+  });
+  const malformed = {
+    ...bundle,
+    variableModes: bundle.variableModes.map((mode) =>
+      mode.id === 'mode-broken'
+        ? {
+            ...mode,
+            selectedSets: [
+              ...mode.selectedSets,
+              { setId: 'missing-set', status: 'disabled' as const },
+            ],
+          }
+        : mode,
+    ),
+    variableCollections: bundle.variableCollections.map((collection) =>
+      collection.id === 'collection-broken'
+        ? { ...collection, modeIds: [...collection.modeIds, 'missing-mode'] }
+        : collection,
+    ),
+  };
+  return { snapshot, malformed };
+}
+
+function radialCurrentSchemaFixture() {
+  const graph = createStandaloneSceneGraph();
+  graph.addNode(node('frame', 'radial-root'));
+  graph.addNode(
+    node('polygon', 'polygon', {
+      radialShape: { pointCount: 7 },
+      fills: {
+        fills: [
+          {
+            paint: {
+              type: 'image',
+              imageHash: POLYGON_IMAGE_RESOURCE_ID,
+              scaleMode: 'fill',
+            },
+            opacity: 1,
+            visible: true,
+          },
+        ],
+      },
+      valueSources: {
+        sources: { points: { source: '{radial.polygonPoints}' } },
+      },
+    }),
+    'radial-root',
+  );
+  graph.addNode(
+    node('star', 'star', {
+      radialShape: { pointCount: 9, innerRatio: 0.35 },
+      strokes: {
+        strokes: [
+          {
+            paint: {
+              type: 'image',
+              imageHash: STAR_IMAGE_RESOURCE_ID,
+              scaleMode: 'fit',
+            },
+            weight: uniformValue(1),
+            opacity: 1,
+            position: 'inside',
+            visible: true,
+          },
+        ],
+      },
+      valueSources: {
+        sources: { ratio: { source: '{radial.starRatio}' } },
+      },
+    }),
+    'radial-root',
+  );
+  graph.addNode(node('ellipse', 'ellipse-control'), 'radial-root');
+
+  return {
+    snapshot: encodeNativeSceneSnapshot(graph, ['radial-root']),
+    bundle: createNativeSceneResourceBundle({
+      schemaVersion: 1,
+      fonts: [],
+      images: [
+        {
+          id: STAR_IMAGE_RESOURCE_ID,
+          mimeType: 'image/png',
+          width: 20,
+          height: 20,
+          bytes: [2],
+        },
+        {
+          id: POLYGON_IMAGE_RESOURCE_ID,
+          mimeType: 'image/png',
+          width: 10,
+          height: 10,
+          bytes: [1],
+        },
+      ],
+      variableSets: [
+        {
+          id: 'radial-set',
+          name: 'Radial controls',
+          variables: {
+            'radial.polygonPoints': {
+              name: 'Polygon points',
+              type: 'number',
+              value: { type: 'number', source: '7' },
+            },
+            'radial.starRatio': {
+              name: 'Star ratio',
+              type: 'number',
+              value: { type: 'number', source: '0.35' },
+            },
+          },
+        },
+      ],
+      variableModes: [],
+      variableCollections: [],
+      activeVariableModes: [],
+    }),
+  };
+}
+
+function expectOrdinaryGraphFrozen(value: unknown): void {
+  if (value === null || typeof value !== 'object') return;
+  if (ArrayBuffer.isView(value)) return;
+  expect(Object.isFrozen(value)).toBe(true);
+  for (const child of Object.values(value as Record<string, unknown>)) {
+    expectOrdinaryGraphFrozen(child);
+  }
+}
+
+describe('collectSceneResources', () => {
+  it('W1 exposes the selected-root resource collector', () => {
+    // Mutation caught: remove or rename the collector module or symbol.
+    expect(collectSceneResources).toBeTypeOf('function');
+  });
+
+  it('W1 reuses the codec closure for selected roots and canonicalizes set-like output', () => {
+    // Mutations caught: traverse snapshot.rootIds or preserve selection iteration order.
+    const snapshot = selectedRootFixture();
+    const bundle = emptyBundle();
+
+    const onlyA = collectSceneResources(snapshot, bundle, {
+      rootIds: ['root-a'],
+    });
+    expect(onlyA.nodeIds).toEqual([
+      'child-a',
+      'component-a',
+      'instance-a',
+      'root-a',
+    ]);
+    expect(onlyA.resources).toEqual(emptyBundle());
+    expect(onlyA.requiredResources).toEqual([]);
+    expect(onlyA.diagnostics).toEqual([]);
+
+    const bothAB = collectSceneResources(snapshot, bundle, {
+      rootIds: ['root-a', 'root-b'],
+    });
+    const bothBA = collectSceneResources(snapshot, bundle, {
+      rootIds: ['root-b', 'root-a'],
+    });
+    expect(bothBA).toEqual(bothAB);
+    expect(bothAB.nodeIds).toEqual([
+      'child-a',
+      'child-b',
+      'component-a',
+      'component-b',
+      'instance-a',
+      'instance-b',
+      'root-a',
+      'root-b',
+    ]);
+  });
+
+  it('W2 collects default/marked fonts plus node/fill/stroke images exactly once', () => {
+    // Mutations caught: skip defaults/empty-family inheritance, choose the high
+    // font id, omit an image surface, duplicate repeated paints, or reorder DTOs.
+    const { snapshot, bundle } = fontImageFixture();
+    const result = collectSceneResources(snapshot, bundle, {
+      rootIds: ['root'],
+    });
+    const selectedFontIds = [
+      'a-custom',
+      'font-inter-400',
+      'font-inter-500',
+    ];
+    const selectedImageIds = [
+      NODE_IMAGE_RESOURCE_ID,
+      FILL_IMAGE_RESOURCE_ID,
+      STROKE_IMAGE_RESOURCE_ID,
+    ];
+
+    expect(result.resources.fonts.map(({ id }) => id)).toEqual(
+      [...selectedFontIds].sort(),
+    );
+    expect(result.resources.images.map(({ id }) => id)).toEqual(
+      selectedImageIds,
+    );
+    expect(result.resources.variableSets).toEqual([]);
+    expect(result.resources.variableModes).toEqual([]);
+    expect(result.resources.variableCollections).toEqual([]);
+    expect(result.resources.activeVariableModes).toEqual([]);
+
+    const fontById = new Map(bundle.fonts.map((font) => [font.id, font]));
+    const imageById = new Map(bundle.images.map((image) => [image.id, image]));
+    expect(result.requiredResources).toEqual([
+      ...selectedFontIds.map((id) => {
+        const font = fontById.get(id)!;
+        return {
+          kind: 'font' as const,
+          id,
+          contentHash: font.contentHash,
+          byteLength: font.bytes.length,
+          family: font.family,
+          weight: font.weight,
+          style: font.style,
+        };
+      }),
+      ...selectedImageIds.map((id) => {
+        const image = imageById.get(id)!;
+        return {
+          kind: 'image' as const,
+          id,
+          contentHash: image.contentHash,
+          byteLength: image.bytes.length,
+          mimeType: image.mimeType,
+          declaredWidth: image.width,
+          declaredHeight: image.height,
+        };
+      }),
+    ]);
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  it('W3 emits collision-free, deduplicated, canonically ordered missing diagnostics', () => {
+    // Mutations caught: delimiter-concatenate diagnostic identity, drop distinct
+    // referrers, retain duplicate references, or change canonical field order.
+    const result = collectSceneResources(
+      missingDiagnosticsFixture(),
+      emptyBundle(),
+      { rootIds: ['root'] },
+    );
+    const missingFontId = JSON.stringify([
+      'Missing\u0000Family',
+      600,
+      'italic',
+    ]);
+
+    expect(result.requiredResources).toEqual([]);
+    expect(result.resources).toEqual(emptyBundle());
+    expect(result.diagnostics).toEqual([
+      {
+        kind: 'missing-resource',
+        resourceKind: 'font',
+        resourceId: missingFontId,
+        referencedBy: { kind: 'node', id: 'text-a' },
+      },
+      {
+        kind: 'missing-resource',
+        resourceKind: 'font',
+        resourceId: missingFontId,
+        referencedBy: { kind: 'node', id: 'text-b' },
+      },
+      {
+        kind: 'missing-resource',
+        resourceKind: 'image',
+        resourceId: MISSING_IMAGE_RESOURCE_ID,
+        referencedBy: { kind: 'node', id: 'image-a' },
+      },
+      {
+        kind: 'missing-resource',
+        resourceKind: 'image',
+        resourceId: MISSING_IMAGE_RESOURCE_ID,
+        referencedBy: { kind: 'node', id: 'image-b' },
+      },
+      {
+        kind: 'missing-resource',
+        resourceKind: 'image',
+        resourceId: 'img',
+        referencedBy: { kind: 'node', id: 'node\u0000x' },
+      },
+      {
+        kind: 'missing-resource',
+        resourceKind: 'image',
+        resourceId: 'img\u0000node',
+        referencedBy: { kind: 'node', id: 'x' },
+      },
+      {
+        kind: 'missing-resource',
+        resourceKind: 'variable',
+        resourceId: 'missing.var',
+        referencedBy: { kind: 'node', id: 'variable-a' },
+      },
+      {
+        kind: 'missing-resource',
+        resourceKind: 'variable',
+        resourceId: 'missing.var',
+        referencedBy: { kind: 'node', id: 'variable-b' },
+      },
+    ]);
+  });
+
+  it('W4 inherits the codec component closure and ignores ordinary text property values', () => {
+    // Mutation caught: scan all snapshot nodes or reimplement only a subset of
+    // main/active/default/preferred/overridden/definition-owner dependencies.
+    const result = collectSceneResources(
+      componentClosureFixture(),
+      emptyBundle(),
+      { rootIds: ['screen'] },
+    );
+
+    expect(result.nodeIds).toEqual([
+      'button-active',
+      'button-default',
+      'button-set',
+      'default-icon',
+      'default-icon-set',
+      'nested-instance',
+      'overridden-icon',
+      'overridden-icon-set',
+      'preferred-icon',
+      'preferred-icon-set',
+      'screen',
+      'screen-instance',
+    ]);
+    expect(result.nodeIds).not.toContain('disconnected-root');
+    expect(result.nodeIds).not.toContain('ignored-component');
+  });
+
+  it('W5 follows direct, expression, modifier, composite, text-mark, and transitive variable paths', () => {
+    // Mutations caught: cast ValueSource into AnyVariableValue, omit modifier
+    // color/value, skip PM variableRef, scan only direct values, or choose one owner.
+    const { snapshot, bundle } = variableReferenceFixture();
+    const result = collectSceneResources(snapshot, bundle, {
+      rootIds: ['root'],
+    });
+
+    expect(result.resources.variableSets.map(({ id }) => id)).toEqual([
+      'set-composite',
+      'set-deps',
+      'set-middle',
+      'set-root-a',
+      'set-root-b',
+      'set-start',
+    ]);
+    expect(result.resources.variableModes).toEqual([]);
+    expect(result.resources.variableCollections).toEqual([]);
+    expect(result.resources.activeVariableModes).toEqual([]);
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  it('W5 closes sets, modes, collections, active modes, overrides, and transitive misses', () => {
+    // Mutations caught: omit either direction of set↔mode↔collection closure,
+    // copy all active modes, accept missing overrides, or blame a node for a
+    // variable-to-variable miss.
+    const { snapshot, bundle } = variableModeFixture();
+    const result = collectSceneResources(snapshot, bundle, {
+      rootIds: ['root'],
+    });
+
+    expect(result.resources.variableSets.map(({ id }) => id)).toEqual([
+      'set-disabled',
+      'set-extra',
+      'set-theme-a',
+      'set-theme-b',
+    ]);
+    expect(result.resources.variableModes.map(({ id }) => id)).toEqual([
+      'mode-dark',
+      'mode-light',
+    ]);
+    expect(result.resources.variableCollections.map(({ id }) => id)).toEqual([
+      'collection-secondary',
+      'collection-theme',
+    ]);
+    expect(
+      result.resources.activeVariableModes.map(
+        ({ collectionId, modeId }) => `${collectionId}:${modeId}`,
+      ),
+    ).toEqual([
+      'collection-secondary:mode-dark',
+      'collection-theme:mode-light',
+    ]);
+    expect(result.diagnostics).toEqual([
+      {
+        kind: 'missing-resource',
+        resourceKind: 'variable',
+        resourceId: 'missing.transitive',
+        referencedBy: { kind: 'variable', id: 'disabled.start' },
+      },
+      {
+        kind: 'missing-resource',
+        resourceKind: 'variable-collection',
+        resourceId: 'missing-collection',
+        referencedBy: { kind: 'node', id: 'override-node' },
+      },
+      {
+        kind: 'missing-resource',
+        resourceKind: 'variable-mode',
+        resourceId: 'missing-mode',
+        referencedBy: { kind: 'node', id: 'override-node' },
+      },
+    ]);
+  });
+
+  it('W5 deterministically excludes malformed mode/collection parents before rebuilding the codec bundle', () => {
+    // Mutations caught: return a selected mode with a missing set or a selected
+    // collection with a missing mode and let createNativeSceneResourceBundle throw.
+    const { snapshot, malformed } = malformedClosureFixture();
+    const result = collectSceneResources(snapshot, malformed, {
+      rootIds: ['root'],
+    });
+
+    expect(result.resources.variableSets.map(({ id }) => id)).toEqual([
+      'set-valid',
+    ]);
+    expect(result.resources.variableModes.map(({ id }) => id)).toEqual([
+      'mode-valid',
+    ]);
+    expect(result.resources.variableCollections.map(({ id }) => id)).toEqual([
+      'collection-valid',
+    ]);
+    expect(result.resources.activeVariableModes).toHaveLength(1);
+    expect(result.resources.activeVariableModes[0]).toMatchObject({
+      collectionId: 'collection-valid',
+      modeId: 'mode-valid',
+    });
+    expect(result.diagnostics).toEqual([
+      {
+        kind: 'missing-resource',
+        resourceKind: 'variable-mode',
+        resourceId: 'missing-mode',
+        referencedBy: {
+          kind: 'variable-collection',
+          id: 'collection-broken',
+        },
+      },
+      {
+        kind: 'missing-resource',
+        resourceKind: 'variable-set',
+        resourceId: 'missing-set',
+        referencedBy: { kind: 'variable-mode', id: 'mode-broken' },
+      },
+    ]);
+  });
+
+  it('W6 exposes the exact frozen current-component traversal policy only at the deep seam', () => {
+    // Mutation caught: add/remove/rename a NativeSceneNodeComponentsSnapshot key
+    // without making an explicit resource traversal decision.
+    expect(NATIVE_SCENE_RESOURCE_COMPONENT_POLICY_V1).toEqual({
+      transform: 'none',
+      appearance: 'none',
+      fills: 'image',
+      strokes: 'image',
+      effects: 'none',
+      cornerRadius: 'none',
+      cornerSmoothing: 'none',
+      radialShape: 'none',
+      children: 'none',
+      layoutChild: 'none',
+      constraints: 'none',
+      layoutGrids: 'none',
+      text: 'font-variable',
+      points: 'none',
+      arrowheads: 'none',
+      image: 'image',
+      path: 'none',
+      exportSettings: 'none',
+      component: 'none',
+      componentSet: 'component-reference',
+      instance: 'component-reference',
+      componentPropertyDefs: 'component-reference',
+      componentPropertyRefs: 'component-reference',
+      componentProperties: 'component-reference',
+      valueSources: 'variable',
+      variableModeOverrides: 'variable-mode',
+    });
+    expect(Object.isFrozen(NATIVE_SCENE_RESOURCE_COMPONENT_POLICY_V1)).toBe(
+      true,
+    );
+  });
+
+  it('W6 collects generic resources from codec-produced polygon and star snapshots', () => {
+    // Mutations caught: add polygon/star node-type dispatch that skips generic
+    // fill, stroke, or value-source components; omit radial nodes from closure.
+    const { snapshot, bundle } = radialCurrentSchemaFixture();
+    const result = collectSceneResources(snapshot, bundle, {
+      rootIds: ['radial-root'],
+    });
+
+    expect(snapshot.nodes.find(({ id }) => id === 'polygon')?.components)
+      .toMatchObject({ radialShape: { pointCount: 7 } });
+    expect(snapshot.nodes.find(({ id }) => id === 'star')?.components)
+      .toMatchObject({ radialShape: { pointCount: 9, innerRatio: 0.35 } });
+    expect(result.nodeIds).toEqual([
+      'ellipse-control',
+      'polygon',
+      'radial-root',
+      'star',
+    ]);
+    expect(result.resources.images.map(({ id }) => id)).toEqual([
+      POLYGON_IMAGE_RESOURCE_ID,
+      STAR_IMAGE_RESOURCE_ID,
+    ]);
+    expect(result.resources.variableSets.map(({ id }) => id)).toEqual([
+      'radial-set',
+    ]);
+    expect(result.requiredResources.map(({ kind, id }) => ({ kind, id })))
+      .toEqual([
+        { kind: 'image', id: POLYGON_IMAGE_RESOURCE_ID },
+        { kind: 'image', id: STAR_IMAGE_RESOURCE_ID },
+      ]);
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  it('W6 root-exports only the collector public API, not its traversal policy', () => {
+    // Mutation caught: omit a public collector contract or leak the deep-only
+    // schema-drift sentinel through the package barrel.
+    const result: CollectedSceneResourcesV1 =
+      rendererPublicApi.collectSceneResources(
+        selectedRootFixture(),
+        emptyBundle(),
+        { rootIds: ['root-a'] },
+      );
+    const reference: SceneResourceReferenceV1 = { kind: 'node', id: 'root-a' };
+    const diagnostic: SceneResourceCollectionDiagnosticV1 = {
+      kind: 'missing-resource',
+      resourceKind: 'image',
+      resourceId: 'missing',
+      referencedBy: reference,
+    };
+
+    expect(result.nodeIds).toContain('root-a');
+    expect(diagnostic.referencedBy).toEqual(reference);
+    expect('NATIVE_SCENE_RESOURCE_COMPONENT_POLICY_V1' in rendererPublicApi)
+      .toBe(false);
+  });
+
+  it('W7 returns a canonical, deeply frozen, detached, deterministic result without mutating inputs', () => {
+    // Mutations caught: return ad-hoc bundle DTOs, omit a freeze, retain an input
+    // array/entry, mutate input data, or make repeated collection nondeterministic.
+    const fontImage = fontImageFixture();
+    const variableMode = variableModeFixture();
+    const fontImageBefore = JSON.stringify(fontImage);
+    const variableModeBefore = JSON.stringify(variableMode);
+
+    const fontImageResult = collectSceneResources(
+      fontImage.snapshot,
+      fontImage.bundle,
+      { rootIds: ['root'] },
+    );
+    const variableModeResult = collectSceneResources(
+      variableMode.snapshot,
+      variableMode.bundle,
+      { rootIds: ['root'] },
+    );
+    const repeat = collectSceneResources(
+      variableMode.snapshot,
+      variableMode.bundle,
+      { rootIds: ['root'] },
+    );
+
+    expect(decodeNativeSceneResourceBundle(fontImageResult.resources))
+      .toEqual(fontImageResult.resources);
+    expect(decodeNativeSceneResourceBundle(variableModeResult.resources))
+      .toEqual(variableModeResult.resources);
+    expect(canonicalizeNativeSceneResourceBundle(variableModeResult.resources))
+      .toBe(canonicalizeNativeSceneResourceBundle(repeat.resources));
+    expect(repeat).toEqual(variableModeResult);
+    expect(repeat).not.toBe(variableModeResult);
+    expectOrdinaryGraphFrozen(fontImageResult);
+    expectOrdinaryGraphFrozen(variableModeResult);
+
+    expect(JSON.stringify(fontImage)).toBe(fontImageBefore);
+    expect(JSON.stringify(variableMode)).toBe(variableModeBefore);
+    expect(fontImageResult.resources.fonts).not.toBe(fontImage.bundle.fonts);
+    expect(fontImageResult.resources.images).not.toBe(fontImage.bundle.images);
+    expect(fontImageResult.resources.fonts[0]).not.toBe(
+      fontImage.bundle.fonts.find(
+        ({ id }) => id === fontImageResult.resources.fonts[0]?.id,
+      ),
+    );
+    expect(fontImageResult.resources.images[0]).not.toBe(
+      fontImage.bundle.images.find(
+        ({ id }) => id === fontImageResult.resources.images[0]?.id,
+      ),
+    );
+    expect(variableModeResult.resources.variableSets).not.toBe(
+      variableMode.bundle.variableSets,
+    );
+    expect(variableModeResult.resources.variableModes).not.toBe(
+      variableMode.bundle.variableModes,
+    );
+    expect(variableModeResult.resources.variableCollections).not.toBe(
+      variableMode.bundle.variableCollections,
+    );
+    expect(variableModeResult.resources.activeVariableModes).not.toBe(
+      variableMode.bundle.activeVariableModes,
+    );
+    expect(variableModeResult.resources.variableSets[0]).not.toBe(
+      variableMode.bundle.variableSets.find(
+        ({ id }) => id === variableModeResult.resources.variableSets[0]?.id,
+      ),
+    );
+    expect(variableModeResult.resources.variableModes[0]).not.toBe(
+      variableMode.bundle.variableModes.find(
+        ({ id }) => id === variableModeResult.resources.variableModes[0]?.id,
+      ),
+    );
+    expect(variableModeResult.resources.variableCollections[0]).not.toBe(
+      variableMode.bundle.variableCollections.find(
+        ({ id }) =>
+          id === variableModeResult.resources.variableCollections[0]?.id,
+      ),
+    );
+    expect(variableModeResult.resources.activeVariableModes[0]).not.toBe(
+      variableMode.bundle.activeVariableModes.find(
+        ({ collectionId, modeId }) =>
+          collectionId ===
+            variableModeResult.resources.activeVariableModes[0]?.collectionId &&
+          modeId === variableModeResult.resources.activeVariableModes[0]?.modeId,
+      ),
+    );
+  });
+});
