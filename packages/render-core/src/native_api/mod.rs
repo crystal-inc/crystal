@@ -641,6 +641,23 @@ fn run_thread(
 /// Before the product-owned background arrives, surface-derived read-backs are
 /// explicitly unavailable. Reply with each API's empty value instead of exposing
 /// bytes from a GPU surface that has never been painted.
+///
+/// EVERY MUTATION FALLS THROUGH, AND `FrameCommit` MUST. It is the channel the
+/// background actually arrives on: the native TS host does not send
+/// `Msg::SetBackground` at all — its `setBackground` buffers a
+/// `TAG_SET_BACKGROUND` record into the frame like every other per-frame push
+/// (`apps/native/src/host/tauriRenderCoreHost.ts`), so in production a frame
+/// commit is the ONLY thing that can make `has_background()` true. Adding
+/// `FrameCommit` to the list below — a plausible "read-backs must not run before
+/// the background" tidy-up — therefore does not delay the background, it
+/// PERMANENTLY WITHHOLDS it: `receive_strategy` parks the loop on `recv`, no
+/// frame is ever painted, and every read-back keeps answering its empty value.
+/// Nothing errors and no metric moves; the window is simply blank. That is the
+/// shape of the field report this batching landed for.
+///
+/// Pinned from both ends: `every_background_carrying_message_falls_through`
+/// (device-free) and `a_frame_commit_delivers_the_background_that_unblocks_the_loop`
+/// (the causal chain, through a live loop).
 fn reply_empty_to_unready_readback(msg: Msg) -> Option<Msg> {
     match msg {
         Msg::SavedLayerCount { reply } => {
@@ -1050,6 +1067,43 @@ mod protocol_tests {
             Some(Msg::SetViewport { .. })
         ));
     }
+
+    /// A message that can DELIVER the background must never be answered off the
+    /// "no background yet" list — intercepting one withholds the very thing the
+    /// list is waiting for, and the loop then parks forever on a blank canvas
+    /// (see `reply_empty_to_unready_readback`).
+    ///
+    /// Two messages carry a background: `SetBackground`, and `FrameCommit` via a
+    /// `TAG_SET_BACKGROUND` record — which is the only one the native TS host
+    /// actually sends. This is the DEVICE-FREE half of the guard; its metal twin
+    /// `a_frame_commit_delivers_the_background_that_unblocks_the_loop` proves the
+    /// same thing through a live loop but skips where there is no GPU.
+    #[test]
+    fn every_background_carrying_message_falls_through() {
+        let (reply, _keep_alive) = mpsc::sync_channel(1);
+        assert!(
+            matches!(
+                reply_empty_to_unready_readback(Msg::FrameCommit {
+                    buf: Vec::new(),
+                    reply,
+                }),
+                Some(Msg::FrameCommit { .. })
+            ),
+            "a frame commit carries the background; intercepting it strands the loop",
+        );
+
+        assert!(
+            matches!(
+                reply_empty_to_unready_readback(Msg::SetBackground {
+                    bg_color: 0x00FA_FAFA,
+                    dot_color: 0x00E0_E0E0,
+                    pattern: 1,
+                }),
+                Some(Msg::SetBackground { .. })
+            ),
+            "the direct background push must reach the handler too",
+        );
+    }
 }
 
 #[cfg(all(test, feature = "metal"))]
@@ -1127,27 +1181,7 @@ mod metal_tests {
         );
     }
 
-    // ─────────────── an export runs ON the loop, not instead of it ───────────
-    //
-    // These tests drive `host.tx` directly instead of calling `RenderHost::
-    // export_region`. That method BLOCKS on the reply, and what is under test is
-    // precisely what the loop does WHILE a caller is still waiting — which a
-    // blocking call cannot observe from the one thread a `RenderHost` may be used
-    // from (it is `!Sync`).
-
     const HOST_SIZE: i32 = 256;
-
-    /// A modest camera over the scene; the export's cost is dominated by laying
-    /// out the document's text, not by this region's pixels.
-    const EXPORT_REQUEST: RegionExportRequest = RegionExportRequest {
-        viewport_x: 480.0,
-        viewport_y: 300.0,
-        scale: 0.25,
-        width: 960.0,
-        height: 600.0,
-        dpr: 1.0,
-        background_rgb: 0x00FA_FAFA,
-    };
 
     /// Frames that actually reached the surface.
     struct CountingTarget {
@@ -1164,6 +1198,100 @@ mod metal_tests {
             self.frames.fetch_add(1, Ordering::SeqCst);
         }
     }
+
+    /// The bytes `tauriRenderCoreHost.ts` produces for a frame whose only push was
+    /// `setBackground`: one `TAG_SET_BACKGROUND` record inside a frame envelope.
+    /// Written out here rather than borrowed from the decoder's own test helper so
+    /// the guard below exercises the wire, not the decoder's idea of it.
+    fn background_frame(bg_color: u32, dot_color: u32, pattern: u32) -> Vec<u8> {
+        let body: Vec<u8> = [bg_color, dot_color, pattern]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        let mut out = Vec::new();
+        out.extend_from_slice(&frame_commit::FRAME_MAGIC.to_le_bytes());
+        out.extend_from_slice(&frame_commit::FRAME_VERSION.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes()); // one record
+        out.extend_from_slice(&0u32.to_le_bytes()); // reserved header pad
+        out.push(frame_commit::TAG_SET_BACKGROUND);
+        out.extend_from_slice(&[0, 0, 0]); // record pad
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        out.extend_from_slice(&body);
+        out
+    }
+
+    /// THE BACKGROUND ARRIVES INSIDE A FRAME COMMIT, and everything the loop is
+    /// allowed to do is gated on having one. `setBackground` on the native TS host
+    /// buffers a record into the frame instead of sending `Msg::SetBackground`, so
+    /// a frame commit is the only production channel that can lift that gate.
+    ///
+    /// This walks the whole chain from outside the thread: before the frame the
+    /// loop refuses surface-derived read-backs AND paints nothing; the frame alone
+    /// flips both. Intercepting `FrameCommit` in `reply_empty_to_unready_readback`
+    /// leaves both halves stuck where they started — which is a blank window, with
+    /// no error and no metric to find it by.
+    ///
+    /// The counts are direction-only (`is_empty` / non-zero), never a frame budget:
+    /// how MANY frames a drain takes is the scheduler's business.
+    #[test]
+    fn a_frame_commit_delivers_the_background_that_unblocks_the_loop() {
+        let frames = Arc::new(AtomicUsize::new(0));
+        let Some(host) = spawn_counting_host(Arc::clone(&frames)) else {
+            eprintln!(
+                "a_frame_commit_delivers_the_background_that_unblocks_the_loop: \
+                 no Metal device; skipping"
+            );
+            return;
+        };
+
+        assert!(
+            host.sample_pixels(0, 0, 1, 1).unwrap().is_empty(),
+            "with no background the surface has never been painted, so a read-back \
+             answers empty",
+        );
+        assert_eq!(
+            frames.load(Ordering::SeqCst),
+            0,
+            "and the loop must not paint before the product owns the background",
+        );
+
+        assert_eq!(
+            host.frame_commit(background_frame(0x00FA_FAFA, 0x00E0_E0E0, 1))
+                .unwrap(),
+            0,
+            "the frame applies cleanly",
+        );
+
+        assert_eq!(
+            host.sample_pixels(0, 0, 1, 1).unwrap().len(),
+            4,
+            "the background rode in on the frame commit, so read-backs are live",
+        );
+        assert!(
+            frames.load(Ordering::SeqCst) > 0,
+            "...and the loop is painting",
+        );
+    }
+
+    // ─────────────── an export runs ON the loop, not instead of it ───────────
+    //
+    // These tests drive `host.tx` directly instead of calling `RenderHost::
+    // export_region`. That method BLOCKS on the reply, and what is under test is
+    // precisely what the loop does WHILE a caller is still waiting — which a
+    // blocking call cannot observe from the one thread a `RenderHost` may be used
+    // from (it is `!Sync`).
+
+    /// A modest camera over the scene; the export's cost is dominated by laying
+    /// out the document's text, not by this region's pixels.
+    const EXPORT_REQUEST: RegionExportRequest = RegionExportRequest {
+        viewport_x: 480.0,
+        viewport_y: 300.0,
+        scale: 0.25,
+        width: 960.0,
+        height: 600.0,
+        dpr: 1.0,
+        background_rgb: 0x00FA_FAFA,
+    };
 
     /// The text-heavy bench fixture (5000 text nodes). Its export is dominated by
     /// text layout — the one large DIVISIBLE cost — so a stepped export spans
