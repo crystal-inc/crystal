@@ -207,10 +207,12 @@ pub(crate) struct ExportJob {
     /// steps take the glyphs out of a node this job already accounted for. Owning
     /// every layout makes that impossible rather than unlikely.
     pub subtree_text: TextLayoutCache,
-    /// Referenced image asset ids. KEPT (not drained) for the job's life: `Paint`
-    /// re-materializes them, because `enforce_cpu_asset_budget` can drop a
-    /// `cpu_source` between the two phases, and a job that forgot its own
-    /// dependency list could not recover it.
+    /// Referenced image asset ids, SORTED AND UNIQUE — the walk maintains that on
+    /// insertion so the sweeps that read the list on every step re-establish
+    /// nothing. KEPT (not drained) for the job's life: `Paint` re-materializes
+    /// them, because `enforce_cpu_asset_budget` can drop a `cpu_source` between
+    /// the two phases, and a job that forgot its own dependency list could not
+    /// recover it.
     pub asset_ids: Vec<u32>,
     /// The encoded bytes, set exactly once by `Encode`. `None` until then, and
     /// `None` forever if the job failed closed.
