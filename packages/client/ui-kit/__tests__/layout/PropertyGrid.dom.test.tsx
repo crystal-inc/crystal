@@ -27,6 +27,8 @@ describe('property layouts', () => {
       </PropertyGrid>,
     );
 
-    expect(container.firstElementChild!.classList.contains('gap-0.5')).toBe(true);
+    expect(container.firstElementChild!.classList.contains('gap-0.5')).toBe(
+      true,
+    );
   });
 });

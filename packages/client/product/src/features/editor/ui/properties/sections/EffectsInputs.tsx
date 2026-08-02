@@ -6,7 +6,12 @@ import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import type { Effect } from '@repo/paint';
 import { EffectRow, EFFECT_LABELS } from './EffectRow';
 
-const EFFECT_TYPES: Effect['type'][] = ['dropShadow', 'innerShadow', 'blur', 'backgroundBlur'];
+const EFFECT_TYPES: Effect['type'][] = [
+  'dropShadow',
+  'innerShadow',
+  'blur',
+  'backgroundBlur',
+];
 
 /** Displays the list of effects applied to a node and provides an add-effect picker. */
 export function EffectsInputs({ ids }: { ids: readonly string[] }) {
@@ -16,7 +21,9 @@ export function EffectsInputs({ ids }: { ids: readonly string[] }) {
 
   const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
     open: showPicker,
-    onOpenChange: (o) => { if (!o) setShowPicker(false); },
+    onOpenChange: (o) => {
+      if (!o) setShowPicker(false);
+    },
     anchor: triggerEl,
     placement: 'bottom-end',
     role: 'menu',
@@ -26,25 +33,35 @@ export function EffectsInputs({ ids }: { ids: readonly string[] }) {
 
   return (
     <Properties.Section
-      label="Effects"
+      label='Effects'
       action={
         ids.length >= 1 ? (
-          <div className="relative" ref={setTriggerEl}>
-            <SectionAddButton label="Add effect" onClick={() => setShowPicker((v) => !v)} />
+          <div className='relative' ref={setTriggerEl}>
+            <SectionAddButton
+              label='Add effect'
+              onClick={() => setShowPicker((v) => !v)}
+            />
             {showPicker && (
               <FloatingPortal>
                 <div
                   ref={setFloating}
                   {...getFloatingProps()}
-                  className="z-50 rounded shadow-lg py-1 min-w-[140px]"
-                  style={{ ...floatingStyles, background: 'var(--panel-bg)', border: '0.5px solid var(--panel-separator)' }}
+                  className='z-50 rounded shadow-lg py-1 min-w-[140px]'
+                  style={{
+                    ...floatingStyles,
+                    background: 'var(--panel-bg)',
+                    border: '0.5px solid var(--panel-separator)',
+                  }}
                 >
                   {EFFECT_TYPES.map((type) => (
                     <button
                       key={type}
-                      type="button"
-                      onClick={() => { addEffect(type); setShowPicker(false); }}
-                      className="w-full text-left px-3 py-1.5 text-label text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
+                      type='button'
+                      onClick={() => {
+                        addEffect(type);
+                        setShowPicker(false);
+                      }}
+                      className='w-full text-left px-3 py-1.5 text-label text-foreground-secondary hover:text-foreground transition-colors cursor-pointer'
                       style={{ background: 'transparent' }}
                     >
                       {EFFECT_LABELS[type]}

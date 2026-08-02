@@ -45,8 +45,8 @@ export function PrimaryPropertiesPanel() {
   // only has to supply the silhouette. `min-h-0` lets the scroll container
   // shrink in the flex column (scrolls instead of clipping).
   return (
-    <PanelCard className="flex flex-col flex-1 min-h-0">
-      <ScrollArea className="flex-1 min-h-0">
+    <PanelCard className='flex flex-col flex-1 min-h-0'>
+      <ScrollArea className='flex-1 min-h-0'>
         <PropertiesPanelContent />
       </ScrollArea>
     </PanelCard>
@@ -141,7 +141,9 @@ function SelectionInspector() {
       {singleNode && <LayoutChildInputs ids={ids} />}
       {has('fill') && <FillInputs ids={styleTargetIds.fill} />}
       {has('stroke') && <StrokeInputs ids={styleTargetIds.stroke} />}
-      {has('cornerRadius') && <CornerRadiusInputs ids={styleTargetIds.cornerRadius} />}
+      {has('cornerRadius') && (
+        <CornerRadiusInputs ids={styleTargetIds.cornerRadius} />
+      )}
       {has('text') && <TextInputs ids={ids} />}
       {has('effects') && <EffectsInputs ids={styleTargetIds.effect} />}
       {singleNode && hasComponent(singleNode, 'children') && (

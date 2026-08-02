@@ -54,8 +54,8 @@ export function NodeNameInput({ nodeId }: { nodeId: string }) {
             inputRef={inputRef}
             name={nodeName}
             onCommit={(next) => {
-              renameComponentNode({ nodeId, name: next }).catch((err: unknown) =>
-                console.error('Failed to rename node', err),
+              renameComponentNode({ nodeId, name: next }).catch(
+                (err: unknown) => console.error('Failed to rename node', err),
               );
               setIsEditing(false);
             }}
@@ -95,7 +95,11 @@ function ShapePreview({ type }: { type: NodeType | undefined }) {
   if (!Icon) return <div className='size-6 shrink-0' />;
 
   return (
-    <Icon size={24} strokeWidth={2.5} className='shrink-0 text-editor-label-muted' />
+    <Icon
+      size={24}
+      strokeWidth={2.5}
+      className='shrink-0 text-editor-label-muted'
+    />
   );
 }
 

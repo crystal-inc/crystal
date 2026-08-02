@@ -12,14 +12,15 @@ import { ExportRow } from './ExportRow';
  * selected node's `exportSettings` component.
  */
 export function ExportSection({ ids }: { ids: readonly string[] }) {
-  const { settings, addExport, updateExport, removeExport, runExport } = useExportSettings(ids);
+  const { settings, addExport, updateExport, removeExport, runExport } =
+    useExportSettings(ids);
 
   return (
     <Properties.Section
-      label="Export"
-      action={<SectionAddButton label="Add export" onClick={addExport} />}
+      label='Export'
+      action={<SectionAddButton label='Add export' onClick={addExport} />}
     >
-      <Properties.Stack gap="1.5">
+      <Properties.Stack gap='1.5'>
         {settings.map((setting, i) => (
           <ExportRow
             key={i}

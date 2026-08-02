@@ -32,7 +32,11 @@ describe('<Section>', () => {
     render(
       <Section
         label='Stroke'
-        action={<button aria-label='Add stroke' onClick={onAdd}>+</button>}
+        action={
+          <button aria-label='Add stroke' onClick={onAdd}>
+            +
+          </button>
+        }
       >
         <div>Stroke controls</div>
       </Section>,
@@ -40,7 +44,11 @@ describe('<Section>', () => {
 
     await user.click(screen.getByRole('button', { name: 'Add stroke' }));
     expect(onAdd).toHaveBeenCalledOnce();
-    expect(screen.getByRole('button', { name: 'Stroke' }).getAttribute('aria-expanded')).toBe('true');
+    expect(
+      screen
+        .getByRole('button', { name: 'Stroke' })
+        .getAttribute('aria-expanded'),
+    ).toBe('true');
 
     await user.click(screen.getByRole('button', { name: 'Stroke' }));
     expect(screen.queryByText('Stroke controls')).toBeNull();

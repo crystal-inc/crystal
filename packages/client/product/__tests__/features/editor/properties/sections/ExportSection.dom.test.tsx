@@ -14,13 +14,16 @@ async function renderRect() {
       const page = doc.getPages()[0];
       attachSceneGraph(page.sceneGraph);
       page.sceneGraph.addNode({
-        ...createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 40 , rotation: 0 } }),
+        ...createNode('rect', {
+          transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
+        }),
         id: 'rect',
       });
     },
   });
   const page = utils.doc.getPages()[0];
-  const readSettings = () => page.sceneGraph.getNode('rect')?.components.exportSettings?.settings ?? [];
+  const readSettings = () =>
+    page.sceneGraph.getNode('rect')?.components.exportSettings?.settings ?? [];
   return { ...utils, readSettings };
 }
 
@@ -76,7 +79,9 @@ describe('ExportSection', () => {
     await user.click(screen.getByRole('combobox', { name: 'Export format' }));
     await user.click(await screen.findByRole('option', { name: 'SVG' }));
 
-    await waitFor(() => expect(readSettings()[0]).toMatchObject({ format: 'svg', scale: 1 }));
+    await waitFor(() =>
+      expect(readSettings()[0]).toMatchObject({ format: 'svg', scale: 1 }),
+    );
     expect(screen.queryByLabelText('Scale')).toBeNull();
   });
 

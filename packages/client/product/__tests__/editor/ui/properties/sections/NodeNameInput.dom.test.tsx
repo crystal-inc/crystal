@@ -29,14 +29,18 @@ describe('NodeNameInput visual contract', () => {
 
     const name = screen.getByText('Rectangle');
     const identity = name.parentElement?.parentElement;
-    const createComponent = screen.getByRole('button', { name: 'Create component' });
+    const createComponent = screen.getByRole('button', {
+      name: 'Create component',
+    });
 
     expect(identity).not.toBeNull();
     expect(identity!.classList.contains('gap-3')).toBe(true);
     expect(identity!.classList.contains('px-3')).toBe(true);
     expect(identity!.classList.contains('py-2.5')).toBe(true);
     expect(identity!.querySelector('svg[width="24"]')).not.toBeNull();
-    expect(createComponent.classList.contains('text-editor-label-muted')).toBe(true);
+    expect(createComponent.classList.contains('text-editor-label-muted')).toBe(
+      true,
+    );
     expect(createComponent.classList.contains('opacity-50')).toBe(false);
   });
 });

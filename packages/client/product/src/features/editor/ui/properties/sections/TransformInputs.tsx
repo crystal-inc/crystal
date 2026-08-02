@@ -16,7 +16,10 @@ import { useConstraints } from '../hooks/useConstraints';
 import type { ConstraintValue } from '@repo/engine/nodes';
 import { isMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
 import { useSceneNodes } from '@/features/editor/core/stores/scene';
-import { MixedValuesPopover, type MixedValueItem } from '../components/MixedValuesPopover';
+import {
+  MixedValuesPopover,
+  type MixedValueItem,
+} from '../components/MixedValuesPopover';
 import { getNodePanelPosition } from '../utils/nodePanelPosition';
 
 /**
@@ -107,25 +110,55 @@ function ConstraintsToggleButton({
       aria-label='Toggle constraints'
       aria-pressed={open}
       className='flex items-center justify-center h-7 w-7 shrink-0 rounded-md transition-colors cursor-pointer hover:bg-surface-hover'
-      style={open ? { background: 'color-mix(in srgb, var(--primary) 12%, transparent)' } : undefined}
+      style={
+        open
+          ? {
+              background: 'color-mix(in srgb, var(--primary) 12%, transparent)',
+            }
+          : undefined
+      }
     >
-      <ConstraintsMiniIcon horizontal={horizontal} vertical={vertical} size={14} />
+      <ConstraintsMiniIcon
+        horizontal={horizontal}
+        vertical={vertical}
+        size={14}
+      />
     </button>
   );
 }
 
 export function TransformInputs({ ids }: { ids: readonly string[] }) {
   const {
-    x, y, width, height, rotation, isLineOrArrow, exists,
-    setX, setY, setWidth, setHeight, setRotation, toggleFlipHorizontal, toggleFlipVertical,
+    x,
+    y,
+    width,
+    height,
+    rotation,
+    isLineOrArrow,
+    exists,
+    setX,
+    setY,
+    setWidth,
+    setHeight,
+    setRotation,
+    toggleFlipHorizontal,
+    toggleFlipVertical,
   } = useTransform(ids);
   const { layout, setWidthSizing, setHeightSizing } = useAutoLayout(ids);
   // Constraints are rarely changed, so they hide behind a toggle beside X/Y.
   // `canConstrain` gates the toggle; the open-state is LOCAL because both the
   // toggle AND the revealed section live here — nothing to lift or prop-drill.
-  const { canConstrain, horizontal: hRaw, vertical: vRaw } = useConstraints(ids);
-  const constraintH = isMixed(hRaw) ? undefined : (hRaw as ConstraintValue | undefined);
-  const constraintV = isMixed(vRaw) ? undefined : (vRaw as ConstraintValue | undefined);
+  const {
+    canConstrain,
+    horizontal: hRaw,
+    vertical: vRaw,
+  } = useConstraints(ids);
+  const constraintH = isMixed(hRaw)
+    ? undefined
+    : (hRaw as ConstraintValue | undefined);
+  const constraintV = isMixed(vRaw)
+    ? undefined
+    : (vRaw as ConstraintValue | undefined);
   const [constraintsOpen, setConstraintsOpen] = useState(false);
   const firstId = ids.length === 1 ? ids[0] : undefined;
   const nodes = useSceneNodes(ids);
@@ -134,7 +167,9 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
   // and the field is MIXED — empty array when not needed.
   const mixedItems = useMemo(() => {
     if (ids.length < 2) return null;
-    const make = (display: (n: typeof nodes[number]) => ReactNode): MixedValueItem[] =>
+    const make = (
+      display: (n: (typeof nodes)[number]) => ReactNode,
+    ): MixedValueItem[] =>
       nodes.map((n) => ({ id: n.id, name: n.name, display: display(n) }));
     return {
       x: make((n) => Math.round(getNodePanelPosition(n).x)),
@@ -162,7 +197,9 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
     <SizingToggle
       axis='W'
       mode={layout.widthSizing}
-      onCycle={() => setWidthSizing(layout.widthSizing === 'hug' ? 'fixed' : 'hug')}
+      onCycle={() =>
+        setWidthSizing(layout.widthSizing === 'hug' ? 'fixed' : 'hug')
+      }
     />
   ) : (
     'W'
@@ -171,7 +208,9 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
     <SizingToggle
       axis='H'
       mode={layout.heightSizing}
-      onCycle={() => setHeightSizing(layout.heightSizing === 'hug' ? 'fixed' : 'hug')}
+      onCycle={() =>
+        setHeightSizing(layout.heightSizing === 'hug' ? 'fixed' : 'hug')
+      }
     />
   ) : (
     'H'
@@ -255,28 +294,28 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
           {supportsAutoLayout && <AutoLayoutModeSelector ids={layoutModeIds} />}
           <Properties.Field>
             <Properties.Grid>
-                <PropertyInput
-                  nodeId={firstId}
-                  target={{ kind: 'transform', field: 'width' }}
-                  label={wLabel}
-                  value={valueOrFallback<number>(width, 0)}
-                  onChange={setWidth}
-                  readOnly={isLineOrArrow}
-                  min={1}
-                  mixed={isMixed(width)}
-                  mixedDetails={popover('width')}
-                />
-                <PropertyInput
-                  nodeId={firstId}
-                  target={{ kind: 'transform', field: 'height' }}
-                  label={hLabel}
-                  value={valueOrFallback<number>(height, 0)}
-                  onChange={setHeight}
-                  readOnly={isLineOrArrow}
-                  min={1}
-                  mixed={isMixed(height)}
-                  mixedDetails={popover('height')}
-                />
+              <PropertyInput
+                nodeId={firstId}
+                target={{ kind: 'transform', field: 'width' }}
+                label={wLabel}
+                value={valueOrFallback<number>(width, 0)}
+                onChange={setWidth}
+                readOnly={isLineOrArrow}
+                min={1}
+                mixed={isMixed(width)}
+                mixedDetails={popover('width')}
+              />
+              <PropertyInput
+                nodeId={firstId}
+                target={{ kind: 'transform', field: 'height' }}
+                label={hLabel}
+                value={valueOrFallback<number>(height, 0)}
+                onChange={setHeight}
+                readOnly={isLineOrArrow}
+                min={1}
+                mixed={isMixed(height)}
+                mixedDetails={popover('height')}
+              />
             </Properties.Grid>
           </Properties.Field>
           {supportsAutoLayout && <AutoLayoutDetails ids={layoutModeIds} />}
