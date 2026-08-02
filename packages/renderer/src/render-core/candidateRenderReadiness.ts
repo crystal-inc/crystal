@@ -27,7 +27,14 @@ export interface CandidateRenderResourceReadinessV1 {
   readonly degradations: readonly CandidateRenderDegradationV1[];
 }
 
-class CandidateRenderHostFactError extends Error {}
+const candidateRenderHostFactErrors = new WeakSet<object>();
+
+class CandidateRenderHostFactError extends Error {
+  constructor(message: string) {
+    super(message);
+    candidateRenderHostFactErrors.add(this);
+  }
+}
 
 const HASH_PATTERN = /^sha256:[a-f0-9]{64}$/;
 const MAX_REASON_CODE_UNITS = 1_024;
@@ -36,8 +43,21 @@ function hostFactError(message: string): never {
   throw new CandidateRenderHostFactError(message);
 }
 
+function isObjectLike(value: unknown): value is object {
+  return (
+    (typeof value === 'object' && value !== null) || typeof value === 'function'
+  );
+}
+
+function isCandidateRenderHostFactError(
+  value: unknown,
+): value is CandidateRenderHostFactError {
+  return isObjectLike(value) && candidateRenderHostFactErrors.has(value);
+}
+
 function captureRecord(
   value: unknown,
+  maximumKeys: number,
   label: string,
 ): Readonly<Record<string, unknown>> {
   try {
@@ -49,6 +69,9 @@ function captureRecord(
       return hostFactError(`${label} must have an ordinary prototype`);
     }
     const keys = Reflect.ownKeys(value);
+    if (keys.length > maximumKeys) {
+      return hostFactError(`${label} exceeds its key-count bound`);
+    }
     const output: Record<string, unknown> = Object.create(null) as Record<
       string,
       unknown
@@ -69,7 +92,7 @@ function captureRecord(
     }
     return Object.freeze(output);
   } catch (error) {
-    if (error instanceof CandidateRenderHostFactError) throw error;
+    if (isCandidateRenderHostFactError(error)) throw error;
     return hostFactError(`${label} reflection failed`);
   }
 }
@@ -126,7 +149,7 @@ function captureDenseArray(
     }
     return Object.freeze(output);
   } catch (error) {
-    if (error instanceof CandidateRenderHostFactError) throw error;
+    if (isCandidateRenderHostFactError(error)) throw error;
     return hostFactError(`${label} reflection failed`);
   }
 }
@@ -162,7 +185,7 @@ function snapshotDiagnostic(
   value: unknown,
   label: string,
 ): CandidateRenderDiagnosticV1 {
-  const record = captureRecord(value, label);
+  const record = captureRecord(value, 3, label);
   exactKeys(record, ['kind', 'feature', 'nodeId'], label);
   if (record.kind !== 'lossy-rendering') {
     return hostFactError(`${label}.kind is invalid`);
@@ -181,7 +204,7 @@ export function snapshotCandidateRenderApplySnapshotResult(
   value: unknown,
   prepared: PreparedSceneRasterizerRequestV1,
 ): SceneRasterizerApplySnapshotResultV1 {
-  const record = captureRecord(value, 'apply snapshot result');
+  const record = captureRecord(value, 2, 'apply snapshot result');
   exactKeys(record, ['rootBounds', 'diagnostics'], 'apply snapshot result');
   const rawBounds = captureDenseArray(
     record.rootBounds,
@@ -195,7 +218,7 @@ export function snapshotCandidateRenderApplySnapshotResult(
   }
   const rootBounds = rawBounds.map((entry, index) => {
     const label = `apply snapshot result.rootBounds[${index}]`;
-    const item = captureRecord(entry, label);
+    const item = captureRecord(entry, 2, label);
     exactKeys(item, ['rootId', 'bounds'], label);
     const rootId = nonEmptyString(item.rootId, `${label}.rootId`);
     if (rootId !== prepared.selection.rootIds[index]) {
@@ -203,7 +226,7 @@ export function snapshotCandidateRenderApplySnapshotResult(
         'apply snapshot root bounds order is not a bijection',
       );
     }
-    const bounds = captureRecord(item.bounds, `${label}.bounds`);
+    const bounds = captureRecord(item.bounds, 2, `${label}.bounds`);
     exactKeys(bounds, ['width', 'height'], `${label}.bounds`);
     const width = finiteNumber(bounds.width, `${label}.bounds.width`);
     const height = finiteNumber(bounds.height, `${label}.bounds.height`);
@@ -245,7 +268,7 @@ export function snapshotCandidateRenderSettleEvidence(
   value: unknown,
   budget: CandidateRenderSettleBudgetV1,
 ): CandidateRenderSettleEvidenceV1 {
-  const record = captureRecord(value, 'settle evidence');
+  const record = captureRecord(value, 3, 'settle evidence');
   exactKeys(record, ['status', 'frames', 'elapsedMs'], 'settle evidence');
   if (record.status !== 'full' && record.status !== 'exhausted') {
     return hostFactError('settle evidence.status is invalid');
@@ -291,7 +314,7 @@ function snapshotAcknowledgement(
   index: number,
 ): CandidateRenderResourceAcknowledgementV1 {
   const label = `resource acknowledgements[${index}]`;
-  const record = captureRecord(value, label);
+  const record = captureRecord(value, 7, label);
   const status = record.status;
   const kind = record.kind;
   if (status !== 'ready' && status !== 'unsupported') {

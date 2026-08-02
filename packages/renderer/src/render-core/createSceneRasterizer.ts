@@ -11,6 +11,7 @@ import { sha256Bytes } from '@repo/shared';
 import type {
   CandidateRasterizerFailureV1,
   CandidateRenderDiagnosticV1,
+  CandidateRenderRequiredResourceV1,
   CandidateRendererIdentityV1,
 } from './candidateRenderContracts';
 import type { ExportChannel } from './readback/ExportChannel';
@@ -70,6 +71,8 @@ type LifecycleOperation = Extract<
 
 class HostContractError extends Error {}
 
+const measuredCandidateLimitErrors = new WeakSet<object>();
+
 class MeasuredCandidateLimitError extends Error {
   readonly limit: 'dimension' | 'pixel-count' | 'output-bytes';
   readonly actual: number;
@@ -84,7 +87,41 @@ class MeasuredCandidateLimitError extends Error {
     this.limit = limit;
     this.actual = actual;
     this.maximum = maximum;
+    measuredCandidateLimitErrors.add(this);
   }
+}
+
+const MAX_ERROR_MESSAGE_CODE_UNITS = 1_024;
+
+function isObjectLike(value: unknown): value is object {
+  return (
+    (typeof value === 'object' && value !== null) || typeof value === 'function'
+  );
+}
+
+function isMeasuredCandidateLimitError(
+  value: unknown,
+): value is MeasuredCandidateLimitError {
+  return isObjectLike(value) && measuredCandidateLimitErrors.has(value);
+}
+
+function safeErrorMessage(value: unknown, fallback: string): string {
+  if (!isObjectLike(value)) return fallback;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(value, 'message');
+    if (
+      descriptor !== undefined &&
+      'value' in descriptor &&
+      typeof descriptor.value === 'string' &&
+      descriptor.value.length > 0 &&
+      descriptor.value.length <= MAX_ERROR_MESSAGE_CODE_UNITS
+    ) {
+      return descriptor.value;
+    }
+  } catch {
+    // Hostile error descriptors use the deterministic fallback.
+  }
+  return fallback;
 }
 
 function strictRecord(
@@ -322,6 +359,23 @@ function operationFailure(
     rootId,
     message,
   });
+}
+
+const GRAPH_MUTATION_MESSAGE = 'Host mutated the geometry-prepared scene graph';
+
+function graphMutationFailure(
+  graph: SceneGraph,
+  preparedVersion: number,
+  operation: LifecycleOperation,
+  rootId: string | null = null,
+): CandidateRasterizerFailureV1 | undefined {
+  if (graph.getVersion() === preparedVersion) return undefined;
+  return operationFailure(
+    operation,
+    'host-rejected',
+    GRAPH_MUTATION_MESSAGE,
+    rootId,
+  );
 }
 
 function failedResult(
@@ -756,67 +810,104 @@ type StageResult<T> =
   | { readonly status: 'cancelled' }
   | { readonly status: 'deadline' };
 
+const promiseThen = Promise.prototype.then;
+const stageResultPromises = new WeakSet<object>();
+
+function captureGenuinePromise<T>(value: unknown): Promise<T> | undefined {
+  let resolveOwned!: (resolved: T | PromiseLike<T>) => void;
+  let rejectOwned!: (reason?: unknown) => void;
+  const owned = new Promise<T>((resolve, reject) => {
+    resolveOwned = resolve;
+    rejectOwned = reject;
+  });
+  try {
+    Reflect.apply(promiseThen, value, [resolveOwned, rejectOwned]);
+  } catch {
+    return undefined;
+  }
+  return owned;
+}
+
+function markStageResultPromise<T>(
+  value: Promise<StageResult<T>>,
+): Promise<StageResult<T>> {
+  stageResultPromises.add(value);
+  return value;
+}
+
+function isStageResultPromise<T>(
+  value: StageResult<T> | Promise<StageResult<T>>,
+): value is Promise<StageResult<T>> {
+  return isObjectLike(value) && stageResultPromises.has(value);
+}
+
 function awaitStage<T>(
   value: T | Promise<T>,
   context: LifecycleContext,
   onLateValue?: (value: T) => void,
 ): StageResult<T> | Promise<StageResult<T>> {
-  if (!(value instanceof Promise)) {
+  const promisedValue = captureGenuinePromise<T>(value);
+  if (!promisedValue) {
     const status = boundaryStatus(context);
-    return status === 'ok' ? { status: 'value', value } : { status };
+    if (status !== 'ok') onLateValue?.(value as T);
+    return status === 'ok'
+      ? { status: 'value', value: value as T }
+      : { status };
   }
   const initialStatus = boundaryStatus(context);
   if (initialStatus !== 'ok') {
-    value.then(
+    void promisedValue.then(
       (resolved) => onLateValue?.(resolved),
       () => undefined,
     );
     return { status: initialStatus };
   }
   const remaining = context.deadline - context.lastNow;
-  return new Promise<StageResult<T>>((resolve) => {
-    let settled = false;
-    const finish = (result: StageResult<T>): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      removeAbortSignalListener(context.controller.signal, onAbort);
-      resolve(result);
-    };
-    const onAbort = (): void => {
-      finish({
-        status:
-          context.deadlineExceeded && !context.callerCancelled
-            ? 'deadline'
-            : 'cancelled',
-      });
-    };
-    const timer = setTimeout(() => {
-      context.deadlineExceeded = true;
-      context.controller.abort();
-      finish({ status: 'deadline' });
-    }, remaining);
-    addAbortSignalListener(context.controller.signal, onAbort);
-    value.then(
-      (resolved) => {
-        if (settled) {
-          onLateValue?.(resolved);
-          return;
-        }
-        const status = boundaryStatus(context);
-        if (status === 'ok') {
-          finish({ status: 'value', value: resolved });
-        } else {
-          onLateValue?.(resolved);
-          finish({ status });
-        }
-      },
-      (error) => {
-        const status = boundaryStatus(context);
-        finish(status === 'ok' ? { status: 'rejected', error } : { status });
-      },
-    );
-  });
+  return markStageResultPromise(
+    new Promise<StageResult<T>>((resolve) => {
+      let settled = false;
+      const finish = (result: StageResult<T>): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        removeAbortSignalListener(context.controller.signal, onAbort);
+        resolve(result);
+      };
+      const onAbort = (): void => {
+        finish({
+          status:
+            context.deadlineExceeded && !context.callerCancelled
+              ? 'deadline'
+              : 'cancelled',
+        });
+      };
+      const timer = setTimeout(() => {
+        context.deadlineExceeded = true;
+        context.controller.abort();
+        finish({ status: 'deadline' });
+      }, remaining);
+      addAbortSignalListener(context.controller.signal, onAbort);
+      void promisedValue.then(
+        (resolved) => {
+          if (settled) {
+            onLateValue?.(resolved);
+            return;
+          }
+          const status = boundaryStatus(context);
+          if (status === 'ok') {
+            finish({ status: 'value', value: resolved });
+          } else {
+            onLateValue?.(resolved);
+            finish({ status });
+          }
+        },
+        (error) => {
+          const status = boundaryStatus(context);
+          finish(status === 'ok' ? { status: 'rejected', error } : { status });
+        },
+      );
+    }),
+  );
 }
 
 function cancelledFailure(message: string) {
@@ -843,7 +934,7 @@ function stageFailure(
   return operationFailure(
     operation,
     'host-rejected',
-    error instanceof Error ? error.message : 'Host stage rejected',
+    safeErrorMessage(error, 'Host stage rejected'),
     rootId,
   );
 }
@@ -855,7 +946,8 @@ function bestEffortDisposeRaw(value: unknown): void {
     if (descriptor === undefined || !('value' in descriptor)) return;
     if (typeof descriptor.value !== 'function') return;
     const result = Reflect.apply(descriptor.value, value, []);
-    if (result instanceof Promise) result.catch(() => undefined);
+    const promise = captureGenuinePromise(result);
+    if (promise) void promise.then(undefined, () => undefined);
   } catch {
     // Late/hostile cleanup is intentionally absorbed.
   }
@@ -882,11 +974,12 @@ async function cleanupAllocated(
     return operationFailure(
       'dispose-session',
       'host-rejected',
-      error instanceof Error ? error.message : 'Session disposal failed',
+      safeErrorMessage(error, 'Session disposal failed'),
     );
   }
   if (graph) graph.destroy();
-  if (!(cleanup instanceof Promise)) {
+  const cleanupPromise = captureGenuinePromise<void>(cleanup);
+  if (!cleanupPromise) {
     if (wait) {
       const status = boundaryStatus(context);
       if (status !== 'ok') {
@@ -896,12 +989,13 @@ async function cleanupAllocated(
     return undefined;
   }
   if (!wait) {
-    cleanup.catch(() => undefined);
+    void cleanupPromise.then(undefined, () => undefined);
     return undefined;
   }
-  const pendingStage = awaitStage(cleanup, context);
-  const stage =
-    pendingStage instanceof Promise ? await pendingStage : pendingStage;
+  const pendingStage = awaitStage(cleanupPromise, context);
+  const stage = isStageResultPromise(pendingStage)
+    ? await pendingStage
+    : pendingStage;
   if (stage.status === 'value') return undefined;
   return stageFailure(
     stage.status,
@@ -939,6 +1033,42 @@ function candidateLimitFailure(
   });
 }
 
+function candidateImageLimitFailure(
+  requiredResources: readonly CandidateRenderRequiredResourceV1[],
+): CandidateRasterizerFailureV1 | undefined {
+  let maximumDimension = 0;
+  let maximumPixels = 0;
+  for (const resource of requiredResources) {
+    if (resource.kind !== 'image') continue;
+    maximumDimension = Math.max(
+      maximumDimension,
+      resource.declaredWidth,
+      resource.declaredHeight,
+    );
+    maximumPixels = Math.max(
+      maximumPixels,
+      resource.declaredWidth * resource.declaredHeight,
+    );
+  }
+  if (maximumDimension > CANDIDATE_RENDER_LIMITS.maxDimension) {
+    return Object.freeze({
+      kind: 'resource-limit',
+      limit: 'dimension',
+      actual: maximumDimension,
+      maximum: CANDIDATE_RENDER_LIMITS.maxDimension,
+    });
+  }
+  if (maximumPixels > CANDIDATE_RENDER_LIMITS.maxPixels) {
+    return Object.freeze({
+      kind: 'resource-limit',
+      limit: 'pixel-count',
+      actual: maximumPixels,
+      maximum: CANDIDATE_RENDER_LIMITS.maxPixels,
+    });
+  }
+  return undefined;
+}
+
 function createSceneRasterizerLifecycle(
   hostFactory: SceneRasterizerHostFactoryV1,
   hooks?: CreateSceneRasterizerTestingHooksV1,
@@ -962,7 +1092,7 @@ function createSceneRasterizerLifecycle(
           operationFailure(
             'create-session',
             'internal-error',
-            error instanceof Error ? error.message : 'Clock failed',
+            safeErrorMessage(error, 'Clock failed'),
           ),
         ]);
       }
@@ -1006,6 +1136,9 @@ function createSceneRasterizerLifecycle(
         graph = undefined;
         return failedResult(failures);
       };
+      const imageLimitFailure = candidateImageLimitFailure(
+        prepared.requiredResources,
+      );
 
       try {
         const beforeDecode = boundaryStatus(context);
@@ -1013,6 +1146,9 @@ function createSceneRasterizerLifecycle(
           return await finishFailure([
             stageFailure(beforeDecode, 'create-session', null),
           ]);
+        }
+        if (imageLimitFailure) {
+          return await finishFailure([imageLimitFailure]);
         }
         try {
           graph = decodeNativeSceneSnapshot(prepared.snapshot);
@@ -1027,7 +1163,7 @@ function createSceneRasterizerLifecycle(
             operationFailure(
               'create-session',
               'internal-error',
-              error instanceof Error ? error.message : 'Snapshot decode failed',
+              safeErrorMessage(error, 'Snapshot decode failed'),
             ),
           ]);
         }
@@ -1038,9 +1174,9 @@ function createSceneRasterizerLifecycle(
           ]);
         }
 
+        let geometry: ReturnType<typeof prepareCandidateRenderGeometry>;
         try {
-          const geometry = prepareCandidateRenderGeometry(graph, projection);
-          if (!geometry.ok) return await finishFailure([geometry.failure]);
+          geometry = prepareCandidateRenderGeometry(graph, projection);
         } catch (error) {
           const status = boundaryStatus(context);
           if (status !== 'ok') {
@@ -1052,9 +1188,7 @@ function createSceneRasterizerLifecycle(
             operationFailure(
               'create-session',
               'internal-error',
-              error instanceof Error
-                ? error.message
-                : 'Geometry projection failed',
+              safeErrorMessage(error, 'Geometry projection failed'),
             ),
           ]);
         }
@@ -1064,19 +1198,20 @@ function createSceneRasterizerLifecycle(
             stageFailure(afterGeometry, 'create-session', null),
           ]);
         }
+        if (!geometry.ok) return await finishFailure([geometry.failure]);
+        const preparedGraphVersion = graph.getVersion();
 
         const collectionReadiness = reduceCandidateRenderCollectionDiagnostics(
           prepared.collectionDiagnostics,
         );
+        const afterCollection = boundaryStatus(context);
+        if (afterCollection !== 'ok') {
+          return await finishFailure([
+            stageFailure(afterCollection, 'create-session', null),
+          ]);
+        }
         if (collectionReadiness.failures.length > 0) {
           return await finishFailure(collectionReadiness.failures);
-        }
-
-        const beforeSource = boundaryStatus(context);
-        if (beforeSource !== 'ok') {
-          return await finishFailure([
-            stageFailure(beforeSource, 'create-session', null),
-          ]);
         }
         let source;
         try {
@@ -1092,9 +1227,7 @@ function createSceneRasterizerLifecycle(
             operationFailure(
               'create-session',
               'internal-error',
-              error instanceof Error
-                ? error.message
-                : 'Resource source creation failed',
+              safeErrorMessage(error, 'Resource source creation failed'),
             ),
           ]);
         }
@@ -1121,9 +1254,7 @@ function createSceneRasterizerLifecycle(
             operationFailure(
               'create-session',
               'host-rejected',
-              error instanceof Error
-                ? error.message
-                : 'Session creation failed',
+              safeErrorMessage(error, 'Session creation failed'),
             ),
           ]);
         }
@@ -1132,14 +1263,10 @@ function createSceneRasterizerLifecycle(
           context,
           bestEffortDisposeRaw,
         );
-        const sessionStage =
-          pendingSessionStage instanceof Promise
-            ? await pendingSessionStage
-            : pendingSessionStage;
+        const sessionStage = isStageResultPromise(pendingSessionStage)
+          ? await pendingSessionStage
+          : pendingSessionStage;
         if (sessionStage.status !== 'value') {
-          if (!(rawSessionValue instanceof Promise)) {
-            bestEffortDisposeRaw(rawSessionValue);
-          }
           return await finishFailure([
             stageFailure(
               sessionStage.status,
@@ -1167,7 +1294,7 @@ function createSceneRasterizerLifecycle(
             operationFailure(
               'create-session',
               'host-rejected',
-              error instanceof Error ? error.message : 'Malformed host session',
+              safeErrorMessage(error, 'Malformed host session'),
             ),
           ]);
         }
@@ -1198,17 +1325,14 @@ function createSceneRasterizerLifecycle(
             operationFailure(
               'register-resources',
               'host-rejected',
-              error instanceof Error
-                ? error.message
-                : 'Resource registration threw',
+              safeErrorMessage(error, 'Resource registration threw'),
             ),
           ]);
         }
         const pendingRegisterStage = awaitStage(rawAcknowledgements, context);
-        const registerStage =
-          pendingRegisterStage instanceof Promise
-            ? await pendingRegisterStage
-            : pendingRegisterStage;
+        const registerStage = isStageResultPromise(pendingRegisterStage)
+          ? await pendingRegisterStage
+          : pendingRegisterStage;
         if (registerStage.status !== 'value') {
           return await finishFailure([
             stageFailure(
@@ -1238,9 +1362,7 @@ function createSceneRasterizerLifecycle(
             operationFailure(
               'register-resources',
               'host-rejected',
-              error instanceof Error
-                ? error.message
-                : 'Malformed resource acknowledgements',
+              safeErrorMessage(error, 'Malformed resource acknowledgements'),
             ),
           ]);
         }
@@ -1281,17 +1403,14 @@ function createSceneRasterizerLifecycle(
             operationFailure(
               'apply-snapshot',
               'host-rejected',
-              error instanceof Error
-                ? error.message
-                : 'Snapshot application threw',
+              safeErrorMessage(error, 'Snapshot application threw'),
             ),
           ]);
         }
         const pendingApplyStage = awaitStage(rawApplied, context);
-        const applyStage =
-          pendingApplyStage instanceof Promise
-            ? await pendingApplyStage
-            : pendingApplyStage;
+        const applyStage = isStageResultPromise(pendingApplyStage)
+          ? await pendingApplyStage
+          : pendingApplyStage;
         if (applyStage.status !== 'value') {
           return await finishFailure([
             stageFailure(
@@ -1302,6 +1421,12 @@ function createSceneRasterizerLifecycle(
             ),
           ]);
         }
+        const applyMutation = graphMutationFailure(
+          graph,
+          preparedGraphVersion,
+          'apply-snapshot',
+        );
+        if (applyMutation) return await finishFailure([applyMutation]);
         let applied: SceneRasterizerApplySnapshotResultV1;
         try {
           applied = snapshotCandidateRenderApplySnapshotResult(
@@ -1319,7 +1444,7 @@ function createSceneRasterizerLifecycle(
             operationFailure(
               'apply-snapshot',
               'host-rejected',
-              error instanceof Error ? error.message : 'Malformed apply result',
+              safeErrorMessage(error, 'Malformed apply result'),
             ),
           ]);
         }
@@ -1329,6 +1454,12 @@ function createSceneRasterizerLifecycle(
             stageFailure(afterApplyFacts, 'apply-snapshot', null),
           ]);
         }
+        const applyFactMutation = graphMutationFailure(
+          graph,
+          preparedGraphVersion,
+          'apply-snapshot',
+        );
+        if (applyFactMutation) return await finishFailure([applyFactMutation]);
 
         const beforeSettle = boundaryStatus(context);
         if (beforeSettle !== 'ok') {
@@ -1358,15 +1489,14 @@ function createSceneRasterizerLifecycle(
             operationFailure(
               'settle-render',
               'host-rejected',
-              error instanceof Error ? error.message : 'Render settling threw',
+              safeErrorMessage(error, 'Render settling threw'),
             ),
           ]);
         }
         const pendingSettleStage = awaitStage(rawSettle, context);
-        const settleStage =
-          pendingSettleStage instanceof Promise
-            ? await pendingSettleStage
-            : pendingSettleStage;
+        const settleStage = isStageResultPromise(pendingSettleStage)
+          ? await pendingSettleStage
+          : pendingSettleStage;
         if (settleStage.status !== 'value') {
           return await finishFailure([
             stageFailure(
@@ -1377,6 +1507,12 @@ function createSceneRasterizerLifecycle(
             ),
           ]);
         }
+        const settleMutation = graphMutationFailure(
+          graph,
+          preparedGraphVersion,
+          'settle-render',
+        );
+        if (settleMutation) return await finishFailure([settleMutation]);
         let settleEvidence;
         try {
           settleEvidence = snapshotCandidateRenderSettleEvidence(
@@ -1394,9 +1530,7 @@ function createSceneRasterizerLifecycle(
             operationFailure(
               'settle-render',
               'host-rejected',
-              error instanceof Error
-                ? error.message
-                : 'Malformed settle evidence',
+              safeErrorMessage(error, 'Malformed settle evidence'),
             ),
           ]);
         }
@@ -1405,6 +1539,14 @@ function createSceneRasterizerLifecycle(
           return await finishFailure([
             stageFailure(afterSettleFacts, 'settle-render', null),
           ]);
+        }
+        const settleFactMutation = graphMutationFailure(
+          graph,
+          preparedGraphVersion,
+          'settle-render',
+        );
+        if (settleFactMutation) {
+          return await finishFailure([settleFactMutation]);
         }
         if (settleEvidence.status === 'exhausted') {
           return await finishFailure([
@@ -1454,16 +1596,15 @@ function createSceneRasterizerLifecycle(
               operationFailure(
                 'export-root',
                 'host-rejected',
-                error instanceof Error ? error.message : 'Root export threw',
+                safeErrorMessage(error, 'Root export threw'),
                 rootId,
               ),
             ]);
           }
           const pendingExportStage = awaitStage(rawExport, context);
-          const exportStage =
-            pendingExportStage instanceof Promise
-              ? await pendingExportStage
-              : pendingExportStage;
+          const exportStage = isStageResultPromise(pendingExportStage)
+            ? await pendingExportStage
+            : pendingExportStage;
           if (exportStage.status !== 'value') {
             return await finishFailure([
               stageFailure(
@@ -1476,6 +1617,13 @@ function createSceneRasterizerLifecycle(
               ),
             ]);
           }
+          const exportMutation = graphMutationFailure(
+            graph,
+            preparedGraphVersion,
+            'export-root',
+            rootId,
+          );
+          if (exportMutation) return await finishFailure([exportMutation]);
           let exported: OwnedExportResult;
           try {
             exported = snapshotExportResult(
@@ -1492,19 +1640,26 @@ function createSceneRasterizerLifecycle(
                 stageFailure(status, 'export-root', rootId),
               ]);
             }
-            if (error instanceof MeasuredCandidateLimitError) {
+            if (isMeasuredCandidateLimitError(error)) {
               return await finishFailure([candidateLimitFailure(error)]);
             }
             return await finishFailure([
               operationFailure(
                 'export-root',
                 'host-rejected',
-                error instanceof Error
-                  ? error.message
-                  : 'Malformed export result',
+                safeErrorMessage(error, 'Malformed export result'),
                 rootId,
               ),
             ]);
+          }
+          const exportFactMutation = graphMutationFailure(
+            graph,
+            preparedGraphVersion,
+            'export-root',
+            rootId,
+          );
+          if (exportFactMutation) {
+            return await finishFailure([exportFactMutation]);
           }
           retainedOutcomeCount += exported.report.outcomes.length;
           exportDiagnostics.push(...reportDiagnostics(exported.report));
@@ -1563,15 +1718,14 @@ function createSceneRasterizerLifecycle(
             operationFailure(
               'encode-png',
               'png-encode-failed',
-              error instanceof Error ? error.message : 'PNG composition threw',
+              safeErrorMessage(error, 'PNG composition threw'),
             ),
           ]);
         }
         const pendingCompositionStage = awaitStage(rawComposition, context);
-        const compositionStage =
-          pendingCompositionStage instanceof Promise
-            ? await pendingCompositionStage
-            : pendingCompositionStage;
+        const compositionStage = isStageResultPromise(pendingCompositionStage)
+          ? await pendingCompositionStage
+          : pendingCompositionStage;
         if (compositionStage.status !== 'value') {
           return await finishFailure([
             stageFailure(
@@ -1583,6 +1737,14 @@ function createSceneRasterizerLifecycle(
                 : undefined,
             ),
           ]);
+        }
+        const compositionMutation = graphMutationFailure(
+          graph,
+          preparedGraphVersion,
+          'encode-png',
+        );
+        if (compositionMutation) {
+          return await finishFailure([compositionMutation]);
         }
         let composition: SceneRasterizerComposeResultV1;
         try {
@@ -1597,16 +1759,24 @@ function createSceneRasterizerLifecycle(
               stageFailure(status, 'encode-png', null),
             ]);
           }
-          if (error instanceof MeasuredCandidateLimitError) {
+          if (isMeasuredCandidateLimitError(error)) {
             return await finishFailure([candidateLimitFailure(error)]);
           }
           return await finishFailure([
             operationFailure(
               'encode-png',
               'png-encode-failed',
-              error instanceof Error ? error.message : 'Malformed PNG result',
+              safeErrorMessage(error, 'Malformed PNG result'),
             ),
           ]);
+        }
+        const compositionFactMutation = graphMutationFailure(
+          graph,
+          preparedGraphVersion,
+          'encode-png',
+        );
+        if (compositionFactMutation) {
+          return await finishFailure([compositionFactMutation]);
         }
 
         const beforeHash = boundaryStatus(context);
@@ -1657,7 +1827,7 @@ function createSceneRasterizerLifecycle(
           operationFailure(
             'create-session',
             'internal-error',
-            error instanceof Error ? error.message : 'Rasterizer failed',
+            safeErrorMessage(error, 'Rasterizer failed'),
           ),
         ]);
       } finally {

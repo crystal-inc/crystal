@@ -106,6 +106,51 @@ it('converges geometry before host creation and refuses the final oscillating pa
   expect(observedBaseWidths).toEqual(new Array(8).fill(10));
 });
 
+it('gives the global deadline precedence over non-convergence reported during projection', async () => {
+  let clock = 0;
+  const oscillating: GeometryStage = {
+    name: 'deadline-oscillation',
+    project({ read }) {
+      clock = 6;
+      const transform = read.getNode('root')!.components.transform;
+      return new Map([
+        [
+          'root',
+          {
+            transform: {
+              ...transform,
+              width: transform.width === 10 ? 20 : 10,
+            },
+          },
+        ],
+      ]);
+    },
+  };
+  const createSession = vi.fn<SceneRasterizerHostFactoryV1['createSession']>();
+  const result = await createSceneRasterizerForTesting(
+    { createSession },
+    {
+      now: () => clock,
+      projection: new SceneGeometryProjection({
+        stages: [oscillating],
+        maxPasses: 8,
+      }),
+    },
+  ).rasterize({ ...oscillatingRequest(), timeoutMs: 5 });
+
+  expect(result).toMatchObject({
+    ok: false,
+    failures: [
+      {
+        kind: 'operation-failed',
+        operation: 'create-session',
+        code: 'deadline-exceeded',
+      },
+    ],
+  });
+  expect(createSession).not.toHaveBeenCalled();
+});
+
 it('projects a real auto-layout graph, commits the converged plan once, and leaves source DTOs unchanged', () => {
   const source = createStandaloneSceneGraph();
   const frame = createNode('frame', {

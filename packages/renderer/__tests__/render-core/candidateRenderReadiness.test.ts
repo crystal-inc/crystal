@@ -7,7 +7,10 @@ import {
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { expect, it, vi } from 'vitest';
-import { createSceneRasterizer } from '../../src/render-core/createSceneRasterizer';
+import {
+  createSceneRasterizer,
+  createSceneRasterizerForTesting,
+} from '../../src/render-core/createSceneRasterizer';
 import type {
   CandidateRenderRequiredResourceV1,
   CandidateRenderResourceAcknowledgementV1,
@@ -127,6 +130,38 @@ it('reduces a collected missing font to a fatal failure before host allocation',
     ok: false,
     failures: [{ kind: 'missing-font', resourceId: '["Inter",400,"normal"]' }],
   });
+  expect(createSession).not.toHaveBeenCalled();
+});
+
+it('gives the global deadline precedence before inspecting a collected missing-font failure', async () => {
+  let nowCalls = 0;
+  const createSession = vi.fn<SceneRasterizerHostFactoryV1['createSession']>();
+  const rasterizer = createSceneRasterizerForTesting(
+    { createSession },
+    {
+      now: () => {
+        nowCalls += 1;
+        return nowCalls >= 5 ? 6 : 0;
+      },
+    },
+  );
+
+  const result = await rasterizer.rasterize({
+    ...requestWithMissingDefaultFont(),
+    timeoutMs: 5,
+  });
+
+  expect(result).toMatchObject({
+    ok: false,
+    failures: [
+      {
+        kind: 'operation-failed',
+        operation: 'create-session',
+        code: 'deadline-exceeded',
+      },
+    ],
+  });
+  expect(nowCalls).toBe(5);
   expect(createSession).not.toHaveBeenCalled();
 });
 
@@ -496,6 +531,30 @@ it('hostile-snapshots acknowledgement shapes and bounds count before entry refle
     reduceCandidateRenderResourceAcknowledgements([], oversized),
   ).toThrow();
   expect(getter).not.toHaveBeenCalled();
+
+  const hostileReason = new Proxy(Object.create(null) as object, {
+    getPrototypeOf() {
+      throw new Error('hostile reason prototype trap');
+    },
+  });
+  const hostileReflection = new Proxy(readyFont(), {
+    getPrototypeOf() {
+      throw hostileReason;
+    },
+  });
+  let caught: unknown;
+  try {
+    reduceCandidateRenderResourceAcknowledgements(
+      [requiredFont],
+      [hostileReflection],
+    );
+  } catch (error) {
+    caught = error;
+  }
+  expect(caught).not.toBe(hostileReason);
+  expect(
+    Object.getOwnPropertyDescriptor(caught as object, 'message')?.value,
+  ).toBe('resource acknowledgements[0] reflection failed');
 });
 
 it('accepts exactly 1,024 reason code units and rejects 1,025 without aliasing', () => {
