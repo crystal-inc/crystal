@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
 import {
@@ -17,6 +18,7 @@ import type {
 import * as sceneResourceSource from '../../src/render-core/SceneResourceSource';
 
 import {
+  collectOwnedSceneResources,
   collectSceneResources,
   NATIVE_SCENE_RESOURCE_COMPONENT_POLICY_V1,
 } from '../../src/render-core/collectSceneResources';
@@ -28,6 +30,15 @@ const UNUSED_IMAGE_RESOURCE_ID = '4'.repeat(40);
 const POLYGON_IMAGE_RESOURCE_ID = '5'.repeat(40);
 const STAR_IMAGE_RESOURCE_ID = '6'.repeat(40);
 const MISSING_IMAGE_RESOURCE_ID = '9'.repeat(40);
+
+it('does not reintroduce the non-preemptible snapshot decode/encode round-trip', () => {
+  const source = readFileSync(
+    'src/render-core/collectSceneResources.ts',
+    'utf8',
+  );
+  expect(source).not.toMatch(/decodeNativeSceneSnapshot/);
+  expect(source).not.toMatch(/encodeNativeSceneSnapshot/);
+});
 
 function node(
   type: Parameters<typeof createNode>[0],
@@ -1148,6 +1159,40 @@ describe('collectSceneResources', () => {
       }),
     ]);
     expect(result.diagnostics).toEqual([]);
+  });
+
+  it('keeps owned and detached duplicate-font tie-breaking identical while only the owned path reuses codec bytes', () => {
+    const { snapshot, bundle } = fontImageFixture();
+    const selection = { rootIds: ['root'] };
+
+    const detached = collectSceneResources(snapshot, bundle, selection);
+    const owned = collectOwnedSceneResources(snapshot, bundle, selection);
+
+    expect(owned.resources).toEqual(detached.resources);
+    expect(owned.requiredResources).toEqual(detached.requiredResources);
+    expect(owned.diagnostics).toEqual(detached.diagnostics);
+    expect(owned.resources.fonts.map(({ id }) => id)).toContain('a-custom');
+    expect(owned.resources.fonts.map(({ id }) => id)).not.toContain('z-custom');
+    for (const resource of owned.resources.fonts) {
+      const input = bundle.fonts.find(({ id }) => id === resource.id)!;
+      const detachedResource = detached.resources.fonts.find(
+        ({ id }) => id === resource.id,
+      )!;
+      expect(resource).toBe(input);
+      expect(resource.bytes).toBe(input.bytes);
+      expect(detachedResource).not.toBe(input);
+      expect(detachedResource.bytes).not.toBe(input.bytes);
+    }
+    for (const resource of owned.resources.images) {
+      const input = bundle.images.find(({ id }) => id === resource.id)!;
+      const detachedResource = detached.resources.images.find(
+        ({ id }) => id === resource.id,
+      )!;
+      expect(resource).toBe(input);
+      expect(resource.bytes).toBe(input.bytes);
+      expect(detachedResource).not.toBe(input);
+      expect(detachedResource.bytes).not.toBe(input.bytes);
+    }
   });
 
   it('W3 emits collision-free, deduplicated, canonically ordered missing diagnostics', () => {

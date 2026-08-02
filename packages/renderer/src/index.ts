@@ -65,6 +65,17 @@ export type {
   CanonicalMaterializationForRenderV1,
 } from './render-core/candidateRenderContracts';
 export {
+  preflightSceneRasterizerRequest,
+  type PreparedSceneRasterizerRequestV1,
+  type PreflightSceneRasterizerResultV1,
+  type SceneRasterizerArtifactV1,
+  type SceneRasterizerBackgroundV1,
+  type SceneRasterizerBoundaryFailureV1,
+  type SceneRasterizerRequestV1,
+  type SceneRasterizerResultV1,
+  type SceneRasterizerViewportV1,
+} from './render-core/SceneRasterizer';
+export {
   CANDIDATE_RENDER_LIMITS,
   isCandidateDimensionWithinLimits,
   isCandidateOutputBytesWithinLimits,
