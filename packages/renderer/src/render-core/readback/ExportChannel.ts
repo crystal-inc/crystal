@@ -154,14 +154,33 @@ export interface ExportChannel {
 }
 
 /**
- * How the host schedules ONE budgeted `_export_step`. The channel hands over a
- * step callback whenever the job needs advancing; the driver decides WHEN it
- * runs (`RenderCoreCanvasEngine` queues it onto its rAF loop and runs it after
- * the rendered frame; a headless baker can use a timer). Calling `step`
- * synchronously is legal but collapses the export back into a blocking loop, so
- * only a driver that owns no visible frame should do it.
+ * One pending advance of a budgeted export job, handed to the host's
+ * {@link ExportStepScheduler}. The host decides which of the two it does — but
+ * it must do exactly one, or the export never settles.
  */
-export type ExportStepScheduler = (step: () => void) => void;
+export interface ExportStep {
+  /**
+   * Advance the job by one {@link EXPORT_STEP_BUDGET_MS} slice. Running it
+   * synchronously the moment it arrives is legal but collapses the export back
+   * into a blocking loop, so only a driver that owns no visible frame should.
+   */
+  run(): void;
+  /**
+   * The driver can no longer schedule steps — its frame loop is going away. The
+   * job is DROPPED (through `_export_take`, the only cancel render-core has) and
+   * the export settles `cancelled`. O(1): a teardown must not pay for the
+   * remainder of a bake the user is walking away from.
+   */
+  abandon(): void;
+}
+
+/**
+ * How the host schedules ONE budgeted `_export_step`. The channel hands over a
+ * step whenever the job needs advancing; the driver decides WHEN it runs
+ * (`RenderCoreCanvasEngine` queues it onto its rAF loop and runs it after the
+ * rendered frame; a headless baker can use a timer).
+ */
+export type ExportStepScheduler = (step: ExportStep) => void;
 
 /** Everything the wasm channel needs beyond the module + id resolver. */
 export interface RenderCoreExportChannelOptions {
@@ -431,9 +450,11 @@ function createWasmExportDriver(
         resolve(outcome);
       };
       // `_export_take` IS the cancel (see its doc): taking an unfinished job
-      // abandons it, so an aborted export stops pinning its offscreen surface
-      // immediately instead of at the next start.
-      const onAbort = (): void => {
+      // abandons it, so a dropped export stops pinning its offscreen surface
+      // immediately instead of at the next start. Shared by the abort signal and
+      // by a driver that can no longer step (`ExportStep.abandon`).
+      const dropJob = (): void => {
+        if (settled) return;
         try {
           mod._export_take();
         } catch {
@@ -441,41 +462,45 @@ function createWasmExportDriver(
         }
         settle({ kind: 'cancelled' });
       };
+      const onAbort = (): void => dropJob();
       signal?.addEventListener('abort', onAbort, { once: true });
       settleActive = settle;
 
-      const step = (): void => {
-        // A step queued before this job was cancelled/superseded must NOT touch
-        // the core — the job slot may already belong to someone else.
-        if (settled) return;
-        try {
-          const code = mod._export_step(EXPORT_STEP_BUDGET_MS);
-          if (isPartial(code)) {
-            scheduleStep(step);
-            return;
+      const step: ExportStep = {
+        run: () => {
+          // A step queued before this job was cancelled/superseded must NOT
+          // touch the core — the job slot may already belong to someone else.
+          if (settled) return;
+          try {
+            const code = mod._export_step(EXPORT_STEP_BUDGET_MS);
+            if (isPartial(code)) {
+              scheduleStep(step);
+              return;
+            }
+            if (code < 0) {
+              settle({ kind: 'failed', detail: 'render-core has no export state (uninitialized core)' });
+              return;
+            }
+            // ORDER CONTRACT (render-core `wasm_api.rs`): the take stashes the
+            // encoded bytes into a static buffer and returns its pointer; the
+            // `_len` companion reports the length of THAT take — it MUST be read
+            // AFTER. Reading it first returns the PREVIOUS export's length
+            // (mirrors the text-snapshot / sample-pixels order bug).
+            const ptr = mod._export_take();
+            const len = mod._export_take_len();
+            const bytes = copyWasmExportBuffer(mod, ptr, len);
+            if (!bytes) {
+              // An empty take means "no export": a rejected request, an encoder
+              // failure, or a job an incoming delta / font registration cancelled.
+              settle({ kind: 'failed', detail: 'render-core produced an empty buffer' });
+              return;
+            }
+            settle({ kind: 'bytes', bytes });
+          } catch (error) {
+            settle({ kind: 'failed', detail: threwDetail(error) });
           }
-          if (code < 0) {
-            settle({ kind: 'failed', detail: 'render-core has no export state (uninitialized core)' });
-            return;
-          }
-          // ORDER CONTRACT (render-core `wasm_api.rs`): the take stashes the
-          // encoded bytes into a static buffer and returns its pointer; the
-          // `_len` companion reports the length of THAT take — it MUST be read
-          // AFTER. Reading it first returns the PREVIOUS export's length
-          // (mirrors the text-snapshot / sample-pixels order bug).
-          const ptr = mod._export_take();
-          const len = mod._export_take_len();
-          const bytes = copyWasmExportBuffer(mod, ptr, len);
-          if (!bytes) {
-            // An empty take means "no export": a rejected request, an encoder
-            // failure, or a job an incoming delta / font registration cancelled.
-            settle({ kind: 'failed', detail: 'render-core produced no export bytes' });
-            return;
-          }
-          settle({ kind: 'bytes', bytes });
-        } catch (error) {
-          settle({ kind: 'failed', detail: threwDetail(error) });
-        }
+        },
+        abandon: dropJob,
       };
 
       try {

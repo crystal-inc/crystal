@@ -209,7 +209,7 @@ describe('WebWorkspacePreviewRenderer', () => {
     const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
 
     await expect(renderer.render(request)).rejects.toThrow(
-      'no export bytes',
+      'produced an empty buffer',
     );
   });
 

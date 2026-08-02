@@ -252,15 +252,18 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
   /**
    * A region bake is a budgeted, resumable render-core job. This renderer owns
    * no frame loop — its host is a detached canvas nobody looks at — so it spends
-   * the steps on macrotasks: the dashboard keeps painting between slices, and a
-   * backgrounded tab still finishes the bake (a `requestAnimationFrame` driver
-   * would stall there until the tab came back).
+   * the steps on macrotasks, leaving the dashboard free to paint between slices.
+   *
+   * A hidden tab still finishes the bake, which a `requestAnimationFrame` driver
+   * would not — but browsers clamp background timers to ~1s, so a bake that
+   * needs many steps finishes in minutes there, not milliseconds. That is the
+   * right trade for a cache-filling background job: late beats never.
    */
   private createExportChannel(host: PreviewHost): ExportChannel {
     if (!host.rasterExport) throw new Error('Workspace preview region export is unavailable.');
     return createRenderCoreExportChannel(host.rasterExport, () => undefined, {
       scheduleStep: (step) => {
-        setTimeout(step, 0);
+        setTimeout(() => step.run(), 0);
       },
     });
   }

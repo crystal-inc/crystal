@@ -1422,13 +1422,13 @@ describe('RenderCoreCanvasEngine', () => {
     function exportRecordingCore(payload: number[], stepsToFull = 1): {
       core: RenderCoreHandle;
       calls: { id: number; scale: number; format: number; quality: number }[];
-      counts: { steps: number };
+      counts: { steps: number; renders: number };
     } {
       const PTR = 64;
       const heap = new Uint8Array(512);
       heap.set(payload, PTR);
       const calls: { id: number; scale: number; format: number; quality: number }[] = [];
-      const counts = { steps: 0 };
+      const counts = { steps: 0, renders: 0 };
       let remaining = 0;
       let takeLen = 0;
       const rasterExport: RenderCoreExportExports = {
@@ -1463,7 +1463,10 @@ describe('RenderCoreCanvasEngine', () => {
         registerFont: () => {},
         registerAsset: () => {},
         cleanModifiers: () => {},
-        render: () => 0,
+        render: () => {
+          counts.renders += 1;
+          return 0;
+        },
         isContextLost: () => false,
         textExtents: () => null,
         layoutSnapshot: () => null,
@@ -1633,18 +1636,69 @@ describe('RenderCoreCanvasEngine', () => {
       engine.destroy();
     });
 
-    it('settles an export caught by teardown instead of leaving its caller awaiting forever', async () => {
-      const { core } = exportRecordingCore(FAKE_PNG, 3);
+    it('cancels an export caught by teardown rather than stepping the bake out', async () => {
+      // 100 steps left: finishing them inline would block `destroy()` for the
+      // rest of a bake the user is walking away from. Dropping the job is one
+      // `_export_take`, and the caller gets a named outcome instead of a
+      // promise that never settles.
+      const { core, counts } = exportRecordingCore(FAKE_PNG, 100);
       const { engine, graph } = initExportEngine(core);
       const nodeId = graph.getRootIds()[0]!;
       const channel = engine.getExportChannel()!;
 
       const pending = channel.exportNode(nodeId, { scale: 1, format: 'png' });
-      flushFrames(1); // one step in, two to go
+      flushFrames(1); // one step in, 99 to go
       engine.destroy(); // the rAF loop is gone — nothing else will ever step it
 
-      // Whatever the outcome, it must BE an outcome.
-      await expect(pending).resolves.toHaveProperty('ok');
+      const result = await pending;
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error.kind).toBe('cancelled');
+      expect(counts.steps).toBe(1);
+    });
+
+    it('hands out ONE channel per engine, so the single export job has a single owner', () => {
+      // render-core keeps one export job and the channel's driver enforces that.
+      // A second channel over the same module would not know about the first's
+      // job, and one job's step would take the other's bytes.
+      const { core } = exportRecordingCore(FAKE_PNG);
+      const { engine } = initExportEngine(core);
+
+      expect(engine.getExportChannel()).toBe(engine.getExportChannel());
+
+      engine.destroy();
+      expect(engine.getExportChannel()).toBeNull();
+    });
+
+    it('keeps the render loop alive when an export step throws', () => {
+      // The step is FOREIGN code (the channel's). A throw escaping it must not
+      // skip the re-arm — that would leave `rafId` set with no frame queued, and
+      // the canvas would stop repainting entirely, not just the export.
+      const { core, counts } = exportRecordingCore(FAKE_PNG);
+      const { engine } = initExportEngine(core);
+      // Reach the scheduler directly: the channel catches its own FFI throws, so
+      // the only way to exercise the engine's guard is a step that misbehaves.
+      const scheduleStep = (
+        engine as unknown as { scheduleExportStep: (step: { run: () => void; abandon: () => void }) => void }
+      ).scheduleExportStep;
+      scheduleStep.call(engine, {
+        run: () => {
+          throw new Error('a step that misbehaves');
+        },
+        abandon: () => {},
+      });
+
+      // The error still surfaces (a browser reports a throwing rAF callback
+      // rather than swallowing it) — what must NOT happen is the loop being left
+      // inconsistent behind it.
+      expect(() => flushFrames(1)).toThrow('a step that misbehaves');
+
+      // The loop is still serviceable: a fresh invalidation still reaches render.
+      const before = counts.renders;
+      engine.markDirty();
+      flushFrames(1);
+      expect(counts.renders).toBeGreaterThan(before);
+
+      engine.destroy();
     });
   });
 });
