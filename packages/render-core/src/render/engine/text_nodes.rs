@@ -134,6 +134,17 @@ pub(super) struct TextLayoutBatchResult {
     pub deferred: Vec<u32>,
     /// Ids laid out whose glyphs overflow their box (`total_height > box_h`).
     pub overflowed: Vec<u32>,
+    /// How many candidates this batch actually laid out (cache misses that got
+    /// through the budget gates).
+    ///
+    /// REPORTED rather than counted into `FrameMetrics` here, because this loop
+    /// has two callers and only one of them is a frame. `reset_frame_metrics()`
+    /// runs in `render()` alone, and `export_step` runs BETWEEN frames — so an
+    /// export bumping the shared counter would pile its layouts onto the last
+    /// frame's tally and make `laid_out` exceed `scanned`, falsifying the relation
+    /// the wasm frame-metrics wire documents. The frame pre-pass adds this to the
+    /// counter; the export does not.
+    pub laid_out: u32,
 }
 
 /// The BUDGETED LAYOUT LOOP, shared by the render pre-pass and the offscreen export.
@@ -214,8 +225,6 @@ pub(super) fn layout_text_batch(
             consumed = i + 1;
             continue;
         };
-        // INSTRUMENTATION: count only nodes that reach the actual layout (cache-miss).
-        crate::metrics::bump_text_laid_out();
         laid_out += 1;
         let cached = layout_text(fonts, text, box_w, box_h, version, stroke);
         if cached.total_height > box_h {
@@ -225,7 +234,7 @@ pub(super) fn layout_text_batch(
         consumed = i + 1;
     }
 
-    let result = TextLayoutBatchResult { consumed, deferred, overflowed };
+    let result = TextLayoutBatchResult { consumed, deferred, overflowed, laid_out };
     // PROGRESS POSTCONDITION (B#22), the other half of the precondition above. A batch
     // that pushed work out must have laid out at least one node AND advanced its resume
     // point — otherwise a caller draining `candidates[consumed..]` re-examines the same
@@ -345,6 +354,14 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
         },
         &now_ms,
     );
+    // INSTRUMENTATION: count only nodes that reached the actual layout (cache
+    // miss). Bumped HERE rather than inside the shared batch, because the batch's
+    // other caller is the offscreen export, which runs between frames and would
+    // otherwise attribute its layouts to whichever frame ran last (see
+    // `TextLayoutBatchResult::laid_out`).
+    for _ in 0..result.laid_out {
+        crate::metrics::bump_text_laid_out();
+    }
     for id in result.deferred {
         state.deferred_text_ids.insert(id);
         state.deferred_bake_ids.push(id); // force Partial → the loop drains
