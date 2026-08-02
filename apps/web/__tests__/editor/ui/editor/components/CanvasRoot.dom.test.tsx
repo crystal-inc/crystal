@@ -2,6 +2,12 @@ import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import React from 'react';
 
+const rendererKind = vi.hoisted(() => ({ value: 'wasm' as 'wasm' | 'native' }));
+
+vi.mock('@/platform', () => ({
+  getClientHost: () => ({ renderer: { kind: rendererKind.value } }),
+}));
+
 vi.mock('@/features/editor/core/workspace/useCanvasEngine', () => ({
   useCanvasEngine: vi.fn(),
 }));
@@ -21,6 +27,7 @@ describe('EditorCanvasRoot', () => {
     // without `--localstorage-file`, and jsdom leaves the existing global.)
     vi.unstubAllEnvs();
     vi.resetModules();
+    rendererKind.value = 'wasm';
   });
 
   it('mounts the E2E renderer diagnostic beside the canvas accessibility root', async () => {
@@ -57,13 +64,30 @@ describe('EditorCanvasRoot', () => {
       '@/features/editor/ui/editor/components/CanvasRoot'
     );
 
-    render(
+    const { container } = render(
       <EditorCanvasRoot>
         <div data-canvas-probe='' />
       </EditorCanvasRoot>,
     );
 
-    const root = document.querySelector('[data-canvas-probe]')?.parentElement;
+    const root = container.querySelector('[data-canvas-probe]')?.parentElement;
     expect(root?.style.backgroundColor).toBe('rgb(17, 34, 51)');
+  });
+
+  it('keeps the native renderer host transparent', async () => {
+    vi.stubEnv('VITE_E2E', 'false');
+    rendererKind.value = 'native';
+    const { EditorCanvasRoot } = await import(
+      '@/features/editor/ui/editor/components/CanvasRoot'
+    );
+
+    const { container } = render(
+      <EditorCanvasRoot>
+        <div data-canvas-probe='' />
+      </EditorCanvasRoot>,
+    );
+
+    const root = container.querySelector('[data-canvas-probe]')?.parentElement;
+    expect(root?.style.backgroundColor).toBe('');
   });
 });
