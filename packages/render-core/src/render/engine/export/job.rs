@@ -143,8 +143,9 @@ pub(crate) enum ExportPhase {
 /// half against another is precisely what the byte-identity guarantee forbids.
 /// Every input the phases need therefore lives HERE (the modifier snapshot, the
 /// laid-out text, the root list, the surface). The only inputs still read live are
-/// ones the job cannot own, and each has a cancel: the scene (`apply_deltas`) and
-/// the font store (`register_font`).
+/// ones the job cannot own, and each has a cancel: the scene (`apply_deltas`), the
+/// font store (`register_font`) and the asset store (`register_asset`,
+/// `register_asset_rgba`, `unregister_asset`).
 pub(crate) struct ExportJob {
     // ── Captured at start, immutable for the job's life ──────────────────────
     /// The offscreen target, allocated UP FRONT (0.01 ms) so a GPU alloc failure

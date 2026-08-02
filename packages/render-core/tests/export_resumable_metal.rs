@@ -286,6 +286,55 @@ fn a_newer_request_supersedes_the_one_in_flight() {
     }
 }
 
+/// THE ASSET STORE IS A LIVE INPUT, and every way of moving it cancels.
+///
+/// The export paints its roots a slice at a time against the live store, so an
+/// image that lands, changes or disappears between two slices gives the early
+/// roots one picture and the later ones another — inside ONE image. The three
+/// entry points are not variations on a theme: `register_asset` on a NEW id is a
+/// late arrival, on an EXISTING id it swaps the bytes and drops the cached decode
+/// (so the job's own re-materialize sweep faithfully decodes a different image
+/// under an id it has already painted), and `unregister_asset` removes the bytes
+/// the sweep would have recovered from. The web host registers images as they
+/// load, exactly as it does fonts, so this is a live race rather than a
+/// theoretical one — and before the export became resumable it was impossible,
+/// because the whole bake ran inside one call.
+#[test]
+fn an_asset_arriving_mid_export_cancels_it() {
+    // A 1×1 opaque RGBA pixel — the registration is what matters here, not what
+    // it draws, and the RGBA path needs no decodable container.
+    const PIXEL: [u8; 4] = [255, 0, 0, 255];
+
+    for (label, mutate) in [
+        ("register_asset", &(|state: &mut RenderState| state.register_asset(1, vec![0u8; 8]))
+            as &dyn Fn(&mut RenderState)),
+        ("register_asset_rgba", &|state: &mut RenderState| {
+            state.register_asset_rgba(1, PIXEL.to_vec(), 1, 1)
+        }),
+        ("unregister_asset", &|state: &mut RenderState| state.unregister_asset(1)),
+    ] {
+        let Some(mut state) = state_with("text-5k") else {
+            eprintln!("[skip] no Metal device or missing fixture");
+            return;
+        };
+        let clock = InstantClock::default();
+        state.export_region(REQUEST);
+        assert_eq!(
+            state.export_step(1.0, &clock),
+            FrameType::Partial,
+            "{label}: the job must still be in flight when the store moves",
+        );
+
+        mutate(&mut state);
+
+        assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full);
+        assert!(
+            state.take_export_bytes().is_empty(),
+            "{label}: an export the asset store moved under must yield no bytes",
+        );
+    }
+}
+
 #[test]
 fn a_delta_arriving_mid_export_cancels_it() {
     let Some(mut state) = state_with("text-5k") else {

@@ -465,8 +465,8 @@ impl RenderState {
             // retention set is built scene-wide from instances and their props with
             // no viewport gate, and its staleness key is `version_of` plus a box
             // computed with `None` for modifiers — so with no delta between two
-            // steps it prunes nothing and re-lays out nothing. The only two inputs
-            // that could move it are the scene and the font store, and both already
+            // steps it prunes nothing and re-lays out nothing. The only inputs that
+            // could move it are the scene and the font store, and both already
             // cancel the job. Unlike the base cache, which a mere pan mutates, this
             // one needs no snapshot.
             let text = TextLayouts(&*subtree_text, text_override_layout);
