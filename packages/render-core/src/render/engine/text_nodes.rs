@@ -359,9 +359,7 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
     // other caller is the offscreen export, which runs between frames and would
     // otherwise attribute its layouts to whichever frame ran last (see
     // `TextLayoutBatchResult::laid_out`).
-    for _ in 0..result.laid_out {
-        crate::metrics::bump_text_laid_out();
-    }
+    crate::metrics::bump_text_laid_out(result.laid_out);
     for id in result.deferred {
         state.deferred_text_ids.insert(id);
         state.deferred_bake_ids.push(id); // force Partial → the loop drains
