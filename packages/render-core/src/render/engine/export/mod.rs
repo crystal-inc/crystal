@@ -189,5 +189,12 @@ mod tests;
 ///     reached the canvas, so the node painted off the `dw × dh` surface).
 /// Each test builds a `RenderState`, drives the scene, calls `export_node`, and
 /// counts opaque pixels in the decoded PNG — a blank export is ~0 opaque px.
+///
+/// It also carries the job's BUDGET INVARIANT — that no step advances more than
+/// one indivisible unit of work past a spent deadline. That one lives here rather
+/// than beside its siblings in `tests/export_resumable_metal.rs` because it is
+/// stated in units: it reads the chunk sizes in `job.rs` and the job's own work
+/// counters, and neither is (or should become) public surface just to be
+/// measurable from outside the crate.
 #[cfg(all(test, feature = "metal", target_os = "macos"))]
 mod tests_metal;
