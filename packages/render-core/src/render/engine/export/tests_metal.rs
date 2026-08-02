@@ -514,6 +514,83 @@
         assert_eq!(pixel, [255, 0, 0, 255]);
     }
 
+    /// THE MODIFIER SNAPSHOT, stepped. `ExportJob` documents its overlay map as a
+    /// snapshot rather than a live borrow, because a node export's `base` matrix
+    /// was computed THROUGH the overlays at start — so a job that re-read the live
+    /// map would paint a gesture's later position against an earlier matrix, and
+    /// half the image would disagree with the other half.
+    ///
+    /// Every other resumable test drives `export_region`, which hands the job an
+    /// EMPTY `Modifiers` by construction, so nothing was stepping the snapshot at
+    /// all. This drives the node starter, which takes the live map.
+    ///
+    /// The moved node is a CHILD of the exported frame, deliberately: translating
+    /// the exported root itself moves its own export bounds with it, so the image
+    /// is identical either way and the test would prove nothing. The `assert_ne!`
+    /// is what makes the equality a claim — the two overlay positions must be
+    /// tellable apart in the bytes before "it painted the snapshot" means anything.
+    #[test]
+    fn a_modifier_moved_between_two_steps_does_not_reach_the_job() {
+        /// The overlay the export starts with, and the one a live read would find.
+        const AT_START: (f32, f32) = (100.0, 100.0);
+        const MOVED: (f32, f32) = (200.0, 200.0);
+
+        let build = || -> Option<RenderState> {
+            let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE)?;
+            let mut state = RenderState::new(ctx, screen, Viewport::default());
+            crate::testing::configure_test_background(&mut state);
+            let mut frame = solid_rect_shape(1, 0.0, 0.0, 300.0, 300.0, 0xFFFFFFFF);
+            frame.kind = Kind::Frame;
+            state.pool.upsert(frame);
+            let mut child = solid_rect_shape(2, 10.0, 10.0, 50.0, 50.0, 0xFF0000FF);
+            child.parent = 1;
+            state.pool.upsert(child);
+            Some(state)
+        };
+        let Some(mut reference) = build() else {
+            eprintln!("[skip] no system-default Metal device");
+            return;
+        };
+
+        reference.set_modifier(2, AT_START.0, AT_START.1);
+        let expected = export_node_bytes(&mut reference, 1, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        assert!(!expected.is_empty(), "the reference export produced no bytes");
+
+        let mut control = build().expect("a state for the moved overlay");
+        control.set_modifier(2, MOVED.0, MOVED.1);
+        let moved = export_node_bytes(&mut control, 1, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        assert_ne!(
+            moved, expected,
+            "the two overlay positions must produce different bytes, or comparing \
+             them proves nothing",
+        );
+
+        let mut stepped = build().expect("a state to step across the move");
+        let clock = InstantClock::default();
+        stepped.set_modifier(2, AT_START.0, AT_START.1);
+        stepped.export_node(1, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        assert_eq!(
+            stepped.export_step(0.0, &clock),
+            FrameType::Partial,
+            "the job must still be in flight when the overlay moves",
+        );
+
+        // The gesture continues while the export runs — the live case the native
+        // host and the engine's rAF loop both create.
+        stepped.set_modifier(2, MOVED.0, MOVED.1);
+
+        let mut steps = 1usize;
+        while stepped.export_step(f64::INFINITY, &clock) != FrameType::Full {
+            steps += 1;
+            assert!(steps < 100_000, "export never completed");
+        }
+        assert_eq!(
+            stepped.take_export_bytes(),
+            expected,
+            "the job must paint the overlays it snapshotted, not the live map",
+        );
+    }
+
     /// A small PNG of one solid colour — real ENCODED bytes, so registering it
     /// takes the `Image::from_encoded` path the export's asset pass runs.
     fn tiny_png(rgba: u32) -> Vec<u8> {
