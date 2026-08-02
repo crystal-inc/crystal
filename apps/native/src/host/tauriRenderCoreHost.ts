@@ -2,21 +2,28 @@
  * `TauriRenderCoreHost` — the IPC transport implementation of `RenderCoreHost`
  * (`@repo/renderer`) that drives the NATIVE Metal
  * render-core across the Tauri v2 command boundary. The `RenderCoreCanvasEngine`
- * engine holds this instead of the in-process WASM handle; every method it calls
- * becomes a Tauri `invoke(...)`.
+ * engine holds this instead of the in-process WASM handle.
  *
  * DESIGN (mirrors the Rust `RenderHost`):
- *   - VOID methods are FIRE-AND-FORGET — `invoke` is issued synchronously and the
- *     returned promise is NOT awaited. The FIRST rejection LATCHES the host DEAD:
- *     `onHostDead(reason)` fires ONCE and every later call is a no-op. The mount
- *     (`useCanvasEngine`) uses `onHostDead` to surface a fatal renderer state.
- *   - `applyDeltas` returns the invoke promise mapped to render-core's i32 status:
- *     resolve → `Number(result)`, reject → latch dead + `-100`. CRUCIAL bounded
- *     contract: once DEAD, `applyDeltas` returns a resolved
+ *   - PER-FRAME methods DO NOT INVOKE. `applyDeltas`, `setViewport`, `setChrome`,
+ *     `setBackground` and the three `setModifier*` plus `cleanModifiers` buffer a
+ *     record, and `render()` — the frame boundary — ships the accumulated frame as
+ *     ONE `frame_commit`. That indivisibility is the whole point: see the
+ *     FRAME-COMMIT WIRE FORMAT block below.
+ *   - The REMAINING VOID methods are FIRE-AND-FORGET — `invoke` is issued
+ *     synchronously and the returned promise is NOT awaited. The FIRST rejection
+ *     LATCHES the host DEAD: `onHostDead(reason)` fires ONCE and every later call
+ *     is a no-op. The mount (`useCanvasEngine`) uses `onHostDead` to surface a
+ *     fatal renderer state.
+ *   - `applyDeltas` returns a promise settled by the FRAME's reply, not by an
+ *     invoke of its own: `flushFrame` resolves every delta buffered into the frame
+ *     with the frame's i32 status, and maps a rejected frame to latch-dead +
+ *     `-100`. CRUCIAL bounded contract: once DEAD, `applyDeltas` returns a resolved
  *     `0` (no-op success) — NOT a rejection or a negative code — so the engine's
  *     `recoverFromLateDeltaError` does NOT re-arm a BULK every frame against a
  *     permanently-failing transport; it idles while `onHostDead` surfaces the
- *     terminal renderer failure.
+ *     terminal renderer failure. A frame abandoned by teardown settles the same
+ *     way, so a buffered delta promise never dangles.
  *   - VALUE reads (`textExtents` / `layoutSnapshot` / `readFrameMetrics`) are
  *     SYNC-OR-CACHED: a miss returns null (or a zero snapshot for metrics) AND
  *     fires ONE background `invoke` (in-flight-deduped per key) that warms the
@@ -33,14 +40,19 @@
  *     injected `CAMetalLayer` on the main thread (never the RenderHost), so it
  *     stays valid after render-thread death — the dispose `false` must still
  *     reach native or a stale Metal frame remains visible after renderer death.
- *   - `render` never invokes (the native side self-schedules its own frame loop);
- *     `isContextLost` is always false (no GL context to lose on the TS side).
+ *   - `render` does not RENDER — the native side schedules its own frames. It is
+ *     the frame boundary, and the one place a `frame_commit` is issued. It always
+ *     reports Full (`0`): the render thread owns its own timeslicing, so there is
+ *     no Partial for it to hand back.
+ *   - `isContextLost` is always false (no GL context to lose on the TS side).
  *
  * ═══════════════════════════════════════════════════════════════════════════
  * COMMAND PROTOCOL (the Rust side implements the same names and layouts)
  * ═══════════════════════════════════════════════════════════════════════════
  * Command names are the wasm export names WITHOUT the leading underscore
- * (snake_case). Binary payloads travel as the raw invoke BODY (a `Uint8Array` —
+ * (snake_case). `frame_commit` is the one exception — it has no wasm twin,
+ * because batching is a native TRANSPORT concern the browser host does not have.
+ * Binary payloads travel as the raw invoke BODY (a `Uint8Array` —
  * Tauri v2 carries an `ArrayBuffer`/`Uint8Array` argument as a raw request body).
  * Scalar companions that must ride WITH a binary body are packed as a fixed
  * little-endian `u32` HEADER PREFIXED to the bytes — chosen over "JSON args + raw
@@ -52,28 +64,45 @@
  * UNITS below are exactly what the WASM path sends at each call site — the Rust
  * side must interpret them identically. Citations point at the wasm caller.
  *
- *   method              | command             | payload
+ * ── PER-FRAME STATE: no command of its own ─────────────────────────────────
+ * These do NOT invoke. Each buffers one little-endian RECORD into the frame
+ * (see FRAME-COMMIT WIRE FORMAT below), and `render()` ships the whole frame as
+ * ONE `frame_commit` — a raw body, replying with the frame's delta status. The
+ * units are unchanged from the per-command era; only the carrier moved.
+ *
+ *   method              | frame record        | record body
  *   --------------------|---------------------|----------------------------------
- *   applyDeltas         | apply_deltas        | body: delta bytes
- *   setChrome           | set_chrome          | body: chrome bytes
- *   setViewport         | set_viewport        | { x, y, scale, w, h, dpr }
+ *   applyDeltas         | APPLY_DELTAS        | delta bytes (variable)
+ *   setChrome           | SET_CHROME          | chrome bytes (variable)
+ *   setViewport         | SET_VIEWPORT        | f32 × 6: x, y, scale, w, h, dpr
  *                       |                     |   x,y = WORLD-units pan (screen px ÷ scale);
  *                       |                     |   scale = unitless zoom; w,h = DEVICE px
  *                       |                     |   (canvas.width/height); dpr = devicePixelRatio.
- *                       |                     |   (RenderCoreCanvasEngine.pushCamera, L1173-1175)
- *   resizeSurface       | resize_surface      | { width, height } — DEVICE px (clientW/H × dpr)
- *                       |                     |   (RenderCoreCanvasEngine.applyDensity, L294-303)
- *   setBackground       | set_background      | { bgColor, dotColor, pattern }
+ *                       |                     |   (RenderCoreCanvasEngine.pushCamera)
+ *   setBackground       | SET_BACKGROUND      | u32 × 3: bgColor, dotColor, pattern
  *                       |                     |   bgColor,dotColor = 0xRRGGBB u32; pattern u32
- *                       |                     |   = 1 plain / 0 dots (RenderCoreCanvasEngine L955)
- *   setModifier         | set_modifier        | { id, tx, ty } — tx,ty = WORLD-units LOCAL delta
- *                       |                     |   (PresenceModifierBridge L287-289)
- *   setModifierBox      | set_modifier_box    | { id, x, y, w, h, rotation }
+ *                       |                     |   = 1 plain / 0 dots (RenderCoreCanvasEngine)
+ *   setModifier         | SET_MODIFIER        | u32 id ++ f32 × 2: tx, ty
+ *                       |                     |   tx,ty = WORLD-units LOCAL delta
+ *                       |                     |   (PresenceModifierBridge)
+ *   setModifierBox      | SET_MODIFIER_BOX    | u32 id ++ f32 × 5: x, y, w, h, rotation
  *                       |                     |   x,y,w,h = LOCAL world-units box; rotation = DEGREES
- *                       |                     |   (engine passthrough; PresenceModifierBridge L16,L305)
- *   setModifierCorner   | set_modifier_corner | { id, r0, r1, r2, r3 } — world-units radii
- *                       |                     |   [tl,tr,br,bl] (PresenceModifierBridge L276)
- *   cleanModifiers      | clean_modifiers     | (none)
+ *                       |                     |   (engine passthrough; PresenceModifierBridge)
+ *   setModifierCorner   | SET_MODIFIER_CORNER | u32 id ++ f32 × 4: world-units radii
+ *                       |                     |   [tl,tr,br,bl] (PresenceModifierBridge)
+ *   cleanModifiers      | CLEAN_MODIFIERS     | (empty)
+ *
+ * ── STANDALONE COMMANDS: one invoke each ───────────────────────────────────
+ * Everything whose timing is NOT the frame's — resources a later frame's delta
+ * references, OS-driven resize, read-backs, exports, layer lifecycle.
+ *
+ *   method              | command             | payload
+ *   --------------------|---------------------|----------------------------------
+ *   render              | frame_commit        | body: the buffered frame (above)
+ *                       |                     |   → i32: the frame's delta status, or a
+ *                       |                     |   FRAME_ERROR code (terminal protocol skew)
+ *   resizeSurface       | resize_surface      | { width, height } — DEVICE px (clientW/H × dpr)
+ *                       |                     |   (RenderCoreCanvasEngine.applyDensity)
  *   setDebugTiles       | set_debug_tiles     | { on } — bool
  *   setPhantomCheck     | set_phantom_check   | { on } — bool
  *   registerFont        | register_font       | body: [u32 id, u32 weight,
@@ -88,11 +117,22 @@
  *   readFrameMetrics    | read_frame_metrics  | (none) → 308-byte metrics buffer
  *   samplePixel         | sample_pixels       | { x, y, w:1, h:1 } → 4 RGBA bytes
  *                       |                     |   x,y = DEVICE px, top-left origin
+ *   exportNode          | export_node         | { id, scale, format, quality, contentsOnly }
+ *                       |                     |   → encoded raster bytes (empty = no export)
+ *   exportNodePdf       | export_node_pdf     | { id, contentsOnly } → PDF bytes
+ *   exportRegion        | export_region       | { viewportX, viewportY, scale, width, height,
+ *                       |                     |   dpr, backgroundRgb } — an EXPLICIT camera in
+ *                       |                     |   the same units as setViewport, so the bake
+ *                       |                     |   ignores the on-screen viewport entirely
  *   setCanvasActive     | set_canvas_active   | { active }
  *                       |                     |   LIFECYCLE only — no geometry. The layer spans
  *                       |                     |   the window and the OS keeps it sized, so the
  *                       |                     |   webview never reports a rect (its layout trails
  *                       |                     |   a live resize). See wireCanvasActive.ts
+ *
+ * The three exports block their caller for as long as the job runs, but they do
+ * NOT block the render thread: it holds the reply and steps the job between
+ * frames, so the canvas keeps painting throughout (`native_api::step_export`).
  * ═══════════════════════════════════════════════════════════════════════════
  */
 import type { RGBA } from '@repo/paint';
@@ -176,7 +216,7 @@ function withHeader(header: number[], body: Uint8Array): Uint8Array {
  *
  * Outside `frame_commit`, only `resize_surface` qualifies today.
  */
-function coalesceKey(cmd: string, _args: unknown): string | null {
+function coalesceKey(cmd: string): string | null {
   return cmd === 'resize_surface' ? cmd : null;
 }
 
@@ -346,7 +386,7 @@ export function createTauriRenderCoreHost(
     explicitKey?: string | null,
   ): Promise<unknown> {
     if (dead) return Promise.reject(hostClosed);
-    const key = explicitKey === undefined ? coalesceKey(cmd, args) : explicitKey;
+    const key = explicitKey === undefined ? coalesceKey(cmd) : explicitKey;
     if (key !== null) {
       // Scan back for a queued push this one supersedes. Entries still in
       // `pendingInvokes` have NOT been sent (`drainInvokes` shifts before it
