@@ -5,13 +5,27 @@
 //! reports `Full` (bytes ready) or `Partial` (call again), and every piece of
 //! state the next step needs lives HERE rather than on a call stack.
 //!
-//! THREE phases, not five. The cost breakdown is unambiguous: the asset pass
-//! costs 0.00 ms and the surface alloc 0.01 ms on every bench scene, so neither
-//! earns a phase or a resume point; the walk costs 0.1–6.0 ms and is folded into
-//! the phase whose data it produces. What is left is one large divisible cost
-//! (text layout, 198 of 245 ms on `text-5k`), one medium divisible cost (paint),
-//! and one atomic tail (encode — 2–4 ms as JPEG, 15–19 ms if a user asked for
-//! PNG).
+//! THREE phases, not five. The surface alloc costs 0.01 ms on every bench scene,
+//! so it earns neither a phase nor a resume point; the walk costs 0.1–6.0 ms and
+//! is folded into the phase whose data it produces. What is left is one large
+//! divisible cost (text layout, 198 of 245 ms on `text-5k`), one medium divisible
+//! cost (paint), and one atomic tail (encode — 2–4 ms as JPEG, 15–19 ms if a user
+//! asked for PNG).
+//!
+//! THE ASSET PASS IS BUDGETED INSIDE `Prepare` AND `Paint` — it has no phase, but
+//! it does have a deadline. It measures 0.00 ms on every bench scene, and that
+//! figure is worth nothing: NO bench fixture registers an asset (the fixtures are
+//! scene deltas; image bytes travel a separate registration channel), so the
+//! measurement is a failed hash lookup per id, not a decode. What the pass
+//! actually does is `ensure_cpu_source` — `Image::from_encoded`, the crate's ONLY
+//! decode site, 60–326 ms per image — and it is reached with everything to decode
+//! on this branch's headline caller every time: the web preview baker registers
+//! ENCODED bytes and starts the region export without a `render()` in between, so
+//! the first `Prepare` step that gets past the walk faces a whole workspace of
+//! undecoded images. `materialize_assets` therefore bounds itself the way the
+//! render path's own decode loop does (`upgrade_budget_exhausted`, FIX #22):
+//! first decode of a call always proceeds, the rest are deadline-gated, and the
+//! phase does not advance while any remain.
 //!
 //! PAINT DIVISIBILITY IS A PROPERTY OF THE DOCUMENT, NOT A GUARANTEE THIS CODE
 //! MAKES. The paint phase yields between ROOTS — [`EXPORT_PAINT_ROOTS_PER_SLICE`]
@@ -31,6 +45,9 @@
 //! STEP cost what the whole phase costs above — on `flat-100k`'s worth of
 //! content, 35.2 ms in a single step rather than the 0.06 ms its widest slice
 //! actually takes — and no slice size can divide a unit that is already one root.
+//!
+//! TO RE-MEASURE THE ASSET PASS, register real encoded bytes first — every figure
+//! taken over the fixtures alone measures the absence of assets.
 //!
 //! TO RE-MEASURE (the numbers above are one box's, and belong to a build): load a
 //! bench fixture from `tests/fixtures/scenes`, warm it with eight `render` calls,
