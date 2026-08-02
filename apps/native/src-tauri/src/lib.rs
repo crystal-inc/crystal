@@ -52,15 +52,19 @@ fn sync_canvas_surface(app: &tauri::AppHandle, scale: Option<f64>) {
     let size = {
         let guard = state.main_layer.lock().unwrap_or_else(|e| e.into_inner());
         guard.as_ref().and_then(|layer| {
+            // SAFETY: `sync_canvas_surface` is dispatched from the native main
+            // thread. This is the main-role handle; scale updates and bounds/
+            // scale reads are exactly its audited layer-tree operations.
+            let layer = unsafe { layer.as_raw_unchecked() };
             // Keep density current: the device size below is `bounds ×
             // contentsScale`, and the web side derives the same size from
             // `devicePixelRatio`. A stale scale (window moved to a display of
             // another density) makes the two disagree, and both push
             // `resize_surface`.
             if let Some(scale) = scale {
-                platform::apple::layer::set_layer_scale(&layer.0, scale);
+                platform::apple::layer::set_layer_scale(layer, scale);
             }
-            platform::apple::layer::canvas_device_size(&layer.0)
+            platform::apple::layer::canvas_device_size(layer)
         })
     };
     let Some((width, height)) = size else { return };
@@ -163,7 +167,9 @@ pub fn run() {
                         // zero-size layer would be orphaned in the view. Remove it
                         // (main-thread-safe here — setup runs on the main thread) so
                         // nothing remains visible behind the product canvas.
-                        main_layer.0.removeFromSuperlayer();
+                        // SAFETY: setup and this failure cleanup both run on the
+                        // main thread; removal is a main-role layer-tree mutation.
+                        unsafe { main_layer.as_raw_unchecked() }.removeFromSuperlayer();
                     }
                 }
             }

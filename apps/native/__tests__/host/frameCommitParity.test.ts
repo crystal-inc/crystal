@@ -45,6 +45,28 @@ function rustTags(): Record<string, number> {
   return out;
 }
 
+/** `MAGIC: -20,` → `{ MAGIC: -20 }` from the TS `FRAME_ERROR` object. */
+function tsErrors(): Record<string, number> {
+  const block = /const FRAME_ERROR = \{([\s\S]*?)\} as const;/.exec(tsSource);
+  expect(block, 'the TS FRAME_ERROR map is still shaped as expected').not.toBeNull();
+  const out: Record<string, number> = {};
+  for (const [, name, value] of block![1]!.matchAll(/(\w+):\s*(-?\d+)/g)) {
+    out[name!] = Number(value);
+  }
+  return out;
+}
+
+/** `FRAME_ERR_MAGIC: i32 = -20;` → `{ MAGIC: -20 }`. */
+function rustErrors(): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [, name, value] of rustSource.matchAll(
+    /const FRAME_ERR_(\w+):\s*i32\s*=\s*(-?\d+);/g,
+  )) {
+    out[name!] = Number(value);
+  }
+  return out;
+}
+
 describe('frame-commit wire parity (TS encoder ↔ Rust decoder)', () => {
   it('agrees on every record tag', () => {
     const ts = tsTags();
@@ -76,5 +98,13 @@ describe('frame-commit wire parity (TS encoder ↔ Rust decoder)', () => {
     const tsRecord = /const FRAME_RECORD_TAG_SIZE = (\d+)/.exec(tsSource)?.[1];
     const rustRecord = /const FRAME_RECORD_TAG_SIZE: usize = (\d+)/.exec(rustSource)?.[1];
     expect(Number(tsRecord)).toBe(Number(rustRecord));
+  });
+
+  it('agrees on every frame-level error status', () => {
+    const ts = tsErrors();
+    const rust = rustErrors();
+
+    expect(Object.keys(ts).length, 'parsed TS errors').toBeGreaterThan(3);
+    expect(ts).toEqual(rust);
   });
 });

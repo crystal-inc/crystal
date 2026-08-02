@@ -169,14 +169,12 @@ function withHeader(header: number[], body: Uint8Array): Uint8Array {
  * desired state. Replacing a queued push with a newer one is then
  * indistinguishable from delivering both.
  *
- * BARRIER = everything else, most importantly `frame_commit` (it carries an
- * incremental delta — dropping a frame loses those edits forever) and the
- * font/asset registrations a later frame's delta references.
+ * BARRIER = everything else, most importantly a `frame_commit` carrying an
+ * incremental delta (dropping it loses edits forever) and the font/asset
+ * registrations a later frame's delta references. `flushFrame` explicitly
+ * opts an all-viewport frame into coalescing because it is total camera state.
  *
- * Only `resize_surface` qualifies today: every OTHER per-frame push now travels
- * inside `frame_commit` (see {@link FRAME_RECORD}), where the frame buffer
- * already keeps just the latest value per channel, so there is nothing left in
- * the queue for this to collapse.
+ * Outside `frame_commit`, only `resize_surface` qualifies today.
  */
 function coalesceKey(cmd: string, _args: unknown): string | null {
   return cmd === 'resize_surface' ? cmd : null;
@@ -227,6 +225,22 @@ const FRAME_RECORD = {
   SET_MODIFIER_CORNER: 7,
   CLEAN_MODIFIERS: 8,
 } as const;
+
+/** Frame-decoder failures. Mirrored by Rust's `FRAME_ERR_*` constants. */
+const FRAME_ERROR = {
+  MAGIC: -20,
+  VERSION: -21,
+  TRUNCATED: -22,
+  UNKNOWN_TAG: -23,
+  BODY_LEN: -24,
+} as const;
+
+const FRAME_ERROR_STATUSES = new Set<number>(Object.values(FRAME_ERROR));
+
+/** Accept only the integer JSON number promised by the Tauri command. */
+function frameReplyStatus(reply: unknown): number | null {
+  return typeof reply === 'number' && Number.isInteger(reply) ? reply : null;
+}
 
 /** One buffered per-frame command. */
 interface FrameRecord {
@@ -305,6 +319,7 @@ export function createTauriRenderCoreHost(
     args: unknown;
     /** Coalescing identity — see {@link coalesceKey}. `null` = barrier. */
     key: string | null;
+    promise: Promise<unknown>;
     resolve: (value: unknown) => void;
     reject: (reason: unknown) => void;
   };
@@ -325,9 +340,13 @@ export function createTauriRenderCoreHost(
       drainInvokes();
     });
   }
-  function orderedInvoke(cmd: string, args?: unknown): Promise<unknown> {
+  function orderedInvoke(
+    cmd: string,
+    args?: unknown,
+    explicitKey?: string | null,
+  ): Promise<unknown> {
     if (dead) return Promise.reject(hostClosed);
-    const key = coalesceKey(cmd, args);
+    const key = explicitKey === undefined ? coalesceKey(cmd, args) : explicitKey;
     if (key !== null) {
       // Scan back for a queued push this one supersedes. Entries still in
       // `pendingInvokes` have NOT been sent (`drainInvokes` shifts before it
@@ -336,21 +355,25 @@ export function createTauriRenderCoreHost(
         const queued = pendingInvokes[i]!;
         if (queued.key === key) {
           queued.args = args;
-          // The superseded caller RESOLVES (it was replaced, not failed) — a
-          // rejection here would spuriously latch the host dead. The surviving
-          // entry still carries the real transport outcome, so a genuine IPC
-          // failure is never swallowed.
-          return Promise.resolve(undefined);
+          // Both callers observe the surviving request's real outcome. This is
+          // important for frame reply validation: a replaced camera frame is
+          // skipped, not acknowledged with a fabricated `undefined` status.
+          return queued.promise;
         }
         // A barrier ahead of us: collapsing past it would reorder this push
         // BEFORE a command that must observe the intermediate state.
         if (queued.key === null) break;
       }
     }
-    return new Promise((resolve, reject) => {
-      pendingInvokes.push({ cmd, args, key, resolve, reject });
-      drainInvokes();
+    let resolve!: (value: unknown) => void;
+    let reject!: (reason: unknown) => void;
+    const promise = new Promise<unknown>((resolvePromise, rejectPromise) => {
+      resolve = resolvePromise;
+      reject = rejectPromise;
     });
+    pendingInvokes.push({ cmd, args, key, promise, resolve, reject });
+    drainInvokes();
+    return promise;
   }
 
   function cancelPendingInvokes(): void {
@@ -433,20 +456,36 @@ export function createTauriRenderCoreHost(
       if (pendingFrameDeltas.length > 0) abandonFrame(0);
       return;
     }
+    const frameKey = frameRecords.every((record) => record.tag === FRAME_RECORD.SET_VIEWPORT)
+      ? 'frame_commit:viewport'
+      : null;
     const body = encodeFrame(frameRecords);
     const resolvers = pendingFrameDeltas;
     frameRecords = [];
     pendingFrameDeltas = [];
-    void orderedInvoke('frame_commit', body).then(
+    void orderedInvoke('frame_commit', body, frameKey).then(
       (r) => {
         if (!isHostAlive()) {
           for (const resolve of resolvers) resolve(0);
           return;
         }
-        // The reply is the frame's delta status: the FIRST rejecting code, else 0
-        // (the Rust decoder's contract). Every delta buffered into this frame
-        // settles on it.
-        const status = Number(r);
+        // Frame-decoder failures are terminal protocol skew/corruption, not delta
+        // rejections. Resolving them as a delta status would make the engine
+        // retry BULK forever against a decoder that cannot read the envelope.
+        const status = frameReplyStatus(r);
+        if (status === null) {
+          latchDead(`frame_commit: invalid frame reply ${String(r)}`);
+          for (const resolve of resolvers) resolve(0);
+          return;
+        }
+        if (FRAME_ERROR_STATUSES.has(status)) {
+          latchDead(`frame_commit: frame protocol status ${status}`);
+          for (const resolve of resolvers) resolve(0);
+          return;
+        }
+        // Otherwise the reply is the frame's delta status: the FIRST rejecting
+        // code, else 0 (the Rust decoder's contract). Every delta buffered into
+        // this frame settles on it.
         if (status >= 0 && !ready) {
           ready = true;
           onReady?.();
