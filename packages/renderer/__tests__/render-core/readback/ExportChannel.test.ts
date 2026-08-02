@@ -7,6 +7,7 @@ import {
   EXPORT_FORMAT_CODE,
   EXPORT_STEP_BUDGET_MS,
   DEFAULT_JPEG_QUALITY,
+  type ExportStep,
   type ExportStepScheduler,
   type RenderCoreExportExports,
   type RenderCoreAsyncExport,
@@ -105,20 +106,28 @@ function mockModule(
 
 /** Drives every queued step the moment it is handed over — the shape a driver
  *  that owns no visible frame (the workspace-preview baker) uses. */
-const immediate: ExportStepScheduler = (step) => step();
+const immediate: ExportStepScheduler = (step) => step.run();
 
-/** Collects steps so a test can advance the export one "frame" at a time. */
-function frameScheduler(): { scheduleStep: ExportStepScheduler; pump(max?: number): number } {
-  const queue: Array<() => void> = [];
+/** Collects steps so a test can advance the export one "frame" at a time, or
+ *  abandon what is still queued the way a torn-down driver does. */
+function frameScheduler(): {
+  scheduleStep: ExportStepScheduler;
+  pump(max?: number): number;
+  abandonQueued(): void;
+} {
+  const queue: ExportStep[] = [];
   return {
     scheduleStep: (step) => queue.push(step),
     pump(max = 32): number {
       let ran = 0;
       while (queue.length > 0 && ran < max) {
-        queue.shift()!();
+        queue.shift()!.run();
         ran += 1;
       }
       return ran;
+    },
+    abandonQueued(): void {
+      for (const step of queue.splice(0)) step.abandon();
     },
   };
 }
@@ -233,6 +242,24 @@ describe('createRenderCoreExportChannel', () => {
     expect(errorOf(await channel.exportNode('n', { scale: 1, format: 'png' })).kind).toBe('failed');
   });
 
+  it('fails when the pointer is 0 even though the length looks valid', async () => {
+    // A null pointer with a positive length is the shape that slices
+    // `HEAPU8[0..len]` and hands back the head of the heap AS A SUCCESSFUL
+    // export — the one way this channel could ever publish a placeholder image.
+    const { mod } = mockModule(FAKE_PNG);
+    mod._export_take = () => 0;
+    mod._export_take_len = () => 4;
+    const channel = createRenderCoreExportChannel(mod, () => 9, { scheduleStep: immediate });
+    expect(errorOf(await channel.exportNode('n', { scale: 1, format: 'png' })).kind).toBe('failed');
+  });
+
+  it('fails when the PDF pointer is 0 even though the length looks valid', async () => {
+    const { mod } = mockModule(FAKE_PNG, { pdfPayload: FAKE_PDF });
+    mod._export_node_pdf = () => 0;
+    const channel = createRenderCoreExportChannel(mod, () => 9, { scheduleStep: immediate });
+    expect(errorOf(await channel.exportNode('n', { scale: 1, format: 'pdf' })).kind).toBe('failed');
+  });
+
   it('reads the region bytes through the same take, after the job reports Full', async () => {
     const REGION_BYTES = [1, 2, 3, 4, 5, 6];
     const { mod, regionCalls } = mockModule(REGION_BYTES);
@@ -336,6 +363,23 @@ describe('createRenderCoreExportChannel', () => {
 
       expect(errorOf(await pending).kind).toBe('failed');
       expect(counts.steps).toBe(1);
+    });
+
+    it('drops the job in O(1) when the driver abandons it, instead of stepping it out', async () => {
+      // A teardown must not pay for the remainder of a bake nobody is waiting
+      // for: abandoning takes the job (render-core's only cancel) and settles.
+      const { mod, counts } = mockModule(FAKE_PNG, { steps: 100 });
+      const frames = frameScheduler();
+      const channel = createRenderCoreExportChannel(mod, () => 1, frames);
+
+      const pending = channel.exportNode('n', { scale: 1, format: 'png' });
+      frames.pump(1);
+      frames.abandonQueued();
+
+      expect(errorOf(await pending).kind).toBe('cancelled');
+      // One step ran before the abandon; the other 99 were never spent.
+      expect(counts.steps).toBe(1);
+      expect(counts.takes).toBe(1);
     });
 
     it('abandons an aborted job mid-flight and reports it cancelled', async () => {

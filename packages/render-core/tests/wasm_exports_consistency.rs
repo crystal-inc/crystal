@@ -1,7 +1,7 @@
 //! GUARD: everything that NAMES a wasm export must stay in lockstep with the
 //! actual `#[no_mangle] pub extern "C"` exports in `src/wasm_api.rs` — both
 //! `scripts/build-wasm.sh`'s `-sEXPORTED_FUNCTIONS` list and the TypeScript
-//! interface the browser host calls those exports through.
+//! interfaces the browser host calls those exports through.
 //!
 //! WHY THIS EXISTS: neither `cargo check`/`cargo test` nor even
 //! `cargo check --target wasm32-unknown-emscripten` runs the emscripten LINK step.
@@ -109,15 +109,28 @@ fn exported_functions_match_wasm_api_no_mangle_exports() {
     );
 }
 
-/// The TypeScript interface the browser host reaches the raster export through.
-/// One file covers both declaration sites: `apps/web`'s loader declares its
-/// module and hands it over as this interface, so TypeScript checks the loader's
-/// members against these structurally. Pinning the loader too would drag this
-/// test into another package for no extra coverage.
-const TS_EXPORT_INTERFACE: (&str, &str) = (
-    "../renderer/src/render-core/readback/ExportChannel.ts",
-    "RenderCoreExportExports",
-);
+/// Every TypeScript interface that NAMES wasm exports, with the members whose
+/// presence proves the parser actually read the interface (rather than silently
+/// matching nothing after a formatting change).
+///
+/// Both sites need pinning. Structural assignability only ties the loader's SEVEN
+/// export members to `RenderCoreExportExports`; the loader declares 36
+/// `_`-prefixed members in total, and the other 29 (`_apply_deltas`,
+/// `_text_extents`, `_sample_pixels`, `_measure_label`, …) are called as
+/// `module._x(...)` with nothing checking they exist — the identical
+/// invisible-break class, one folder over.
+const TS_EXPORT_INTERFACES: &[(&str, &str, &[&str])] = &[
+    (
+        "../renderer/src/render-core/readback/ExportChannel.ts",
+        "RenderCoreExportExports",
+        &["_export_node", "_export_step", "_export_take", "_export_take_len"],
+    ),
+    (
+        "../client/product/src/features/editor/core/render-core/loadRenderCore.ts",
+        "RenderCoreModule",
+        &["_apply_deltas", "_render", "_export_step", "_sample_pixels"],
+    ),
+];
 
 /// Every `_foo` member declared inside `interface <name>` in a TypeScript file.
 ///
@@ -162,27 +175,43 @@ fn ts_interface_underscore_members(path: &str, interface: &str) -> BTreeSet<Stri
 
 #[test]
 fn ts_export_declarations_match_wasm_api_exports() {
-    let (path, interface) = TS_EXPORT_INTERFACE;
-    let declared = ts_interface_underscore_members(path, interface);
-    assert!(
-        declared.len() >= 5,
-        "parsed only {} `_`-prefixed members from {interface} — the parser likely broke",
-        declared.len()
-    );
-
     let api = wasm_api_exports();
-    // Direction is TS ⊆ Rust. The interface legitimately omits exports it does
-    // not use (it is the EXPORT channel, not the whole ABI), but every member it
-    // DOES declare must be a symbol the wasm build actually produces.
-    let missing: Vec<String> = declared
-        .iter()
-        .filter(|name| !api.contains(name.trim_start_matches('_')))
-        .cloned()
-        .collect();
-    assert!(
-        missing.is_empty(),
-        "{interface} ({path}) declares wasm exports that do NOT exist in wasm_api.rs: {missing:?}\n\
-         Nothing in the TypeScript toolchain catches this — the call is `undefined` only at \
-         runtime, in the browser. Update the interface (and its callers) or restore the export."
-    );
+    // `_malloc` / `_free` are the emscripten runtime allocator, not wasm_api
+    // exports — the loader legitimately declares them to move delta bytes.
+    let runtime: BTreeSet<String> = RUNTIME_EXPORTS.iter().map(|s| s.to_string()).collect();
+
+    for (path, interface, expected) in TS_EXPORT_INTERFACES {
+        let declared = ts_interface_underscore_members(path, interface);
+        // Name the members the parse MUST have found. A count would let a
+        // partial parse that silently dropped two members still pass.
+        let unparsed: Vec<&&str> = expected
+            .iter()
+            .filter(|name| !declared.contains(**name))
+            .collect();
+        assert!(
+            unparsed.is_empty(),
+            "the parser did not find {unparsed:?} in {interface} ({path}) — it read {} members, \
+             so the interface's formatting probably changed under it",
+            declared.len()
+        );
+
+        // Direction is TS ⊆ Rust. An interface legitimately omits exports it does
+        // not use, but every member it DOES declare must be a symbol the wasm
+        // build actually produces.
+        let missing: Vec<String> = declared
+            .iter()
+            .filter(|name| {
+                let bare = name.trim_start_matches('_');
+                !api.contains(bare) && !runtime.contains(bare)
+            })
+            .cloned()
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "{interface} ({path}) declares wasm exports that do NOT exist in wasm_api.rs: \
+             {missing:?}\n\
+             Nothing in the TypeScript toolchain catches this — the call is `undefined` only at \
+             runtime, in the browser. Update the interface (and its callers) or restore the export."
+        );
+    }
 }
