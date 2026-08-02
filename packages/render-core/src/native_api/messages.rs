@@ -25,6 +25,11 @@
 //!     `TypefaceFontProvider` in v1; a re-register replaces). It mutates no
 //!     `RenderState`, so there's nothing to marshal onto the render thread —
 //!     unlike `unregister_asset`, which DOES evict and so carries `UnregisterAsset`.
+//!
+//! And the one VARIANT with no export twin (besides the lifecycle-only
+//! `Shutdown`): `FrameCommit`. It is a native TRANSPORT concern — the wasm host's
+//! calls are already atomic within one JS tick, so it has nothing to batch.
+//! `tests/native_api_parity.rs` exempts it explicitly.
 
 use std::sync::mpsc::SyncSender;
 
@@ -101,6 +106,17 @@ pub(crate) enum Msg {
         radii: [f32; 4],
     },
     CleanModifiers,
+
+    /// NATIVE-ONLY (no wasm twin — see the module doc's exclusion list): one
+    /// engine frame's whole command log, applied indivisibly. The wasm host needs
+    /// no equivalent because its calls already land inside a single synchronous JS
+    /// tick; here they would otherwise be separate messages the loop can paint
+    /// BETWEEN, making a half-applied frame observable. Replies with the frame's
+    /// delta status (see `frame_commit::apply_frame`).
+    FrameCommit {
+        buf: Vec<u8>,
+        reply: Reply<i32>,
+    },
 
     // ── mutations that return a status code (request-reply) ──────────────────
     ApplyDeltas {

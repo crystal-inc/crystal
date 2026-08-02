@@ -45,6 +45,7 @@
 //! before the host handle exists). The shell maps `HostDead` to the wasm-fallback
 //! path (Phase 2/3).
 
+mod frame_commit;
 mod frame_target;
 mod messages;
 
@@ -248,6 +249,13 @@ impl RenderHost {
 
     pub fn apply_deltas(&self, buf: Vec<u8>) -> Result<i32, HostDead> {
         self.request(|reply| Msg::ApplyDeltas { buf, reply })
+    }
+
+    /// Apply one engine frame's whole command log indivisibly (native-only — see
+    /// `Msg::FrameCommit`). Request/reply so the caller gets the frame's delta
+    /// status, exactly as the unbatched `apply_deltas` did.
+    pub fn frame_commit(&self, buf: Vec<u8>) -> Result<i32, HostDead> {
+        self.request(|reply| Msg::FrameCommit { buf, reply })
     }
 
     pub fn register_asset(&self, id: u32, bytes: Vec<u8>) -> Result<(), HostDead> {
@@ -734,6 +742,14 @@ fn handle(
     export_replies: &mut VecDeque<Reply<Vec<u8>>>,
 ) -> bool {
     match msg {
+        Msg::FrameCommit { buf, reply } => {
+            // The WHOLE frame lands inside this one `handle` call, so the loop
+            // cannot paint a half-applied frame — that indivisibility is the
+            // entire reason this message exists.
+            let code = frame_commit::apply_frame(state, &buf);
+            let _ = reply.send(code);
+            true
+        }
         Msg::ApplyDeltas { buf, reply } => {
             // Mirror the wasm boundary: a null/empty buffer is a benign no-op (0),
             // never reaching the delta parser (so it can't produce a `DeltaError`).
