@@ -181,7 +181,7 @@ impl RenderState {
             return;
         };
         self.pending_export = Some(ExportJob {
-            surface,
+            surface: Some(surface),
             base,
             paint_scale,
             clear,
@@ -427,10 +427,20 @@ impl RenderState {
                 return;
             }
         }
+        // TAKEN for the paint and put back after — the canvas and the rest of the
+        // job's fields need disjoint mutable borrows at the same time.
+        let Some(mut surface) = job.surface.take() else {
+            // `Encode` takes the surface and the phases run strictly forward, so a
+            // `Paint` without one is unreachable. Fail CLOSED regardless: a phase
+            // the step loop cannot advance would spin it under an unbounded
+            // budget, and "no bytes = no export" is the contract every host reads.
+            job.phase = ExportPhase::Done;
+            return;
+        };
         {
             let RenderState { pool, assets, fonts, text_override_layout, .. } = self;
             let ExportJob {
-                surface, roots, painted_roots, cleared, subtree_text, base, paint_scale, clear,
+                roots, painted_roots, cleared, subtree_text, base, paint_scale, clear,
                 modifiers, ..
             } = &mut *job;
             // The job's OWN overlay snapshot, never the live map — see `ExportJob`.
@@ -488,6 +498,7 @@ impl RenderState {
                 }
             }
         }
+        job.surface = Some(surface);
         if job.painted_roots >= job.roots.len() {
             job.phase = ExportPhase::Encode;
         }
@@ -495,9 +506,17 @@ impl RenderState {
 
     /// ENCODE — atomic. A codec cannot be divided, which is exactly why the
     /// preview bake encodes JPEG (2–4 ms) rather than PNG (15–19 ms).
+    ///
+    /// The surface is TAKEN, so it is released here rather than at
+    /// `take_export_bytes`: it is budgeted GPU memory the tile pool is charged for
+    /// (see `ExportJob::surface`), and once the bytes exist nothing reads it. An
+    /// absent surface means `Encode` already ran; the job fails closed (`bytes`
+    /// stays `None` → empty bytes → "no export") rather than re-encoding nothing.
     fn advance_encode(&mut self, job: &mut ExportJob) {
-        let image = job.surface.image_snapshot();
-        job.bytes = encode_export(&image, Some(&mut self.ctx), job.format, job.quality);
+        if let Some(mut surface) = job.surface.take() {
+            let image = surface.image_snapshot();
+            job.bytes = encode_export(&image, Some(&mut self.ctx), job.format, job.quality);
+        }
         job.phase = ExportPhase::Done;
     }
 }
