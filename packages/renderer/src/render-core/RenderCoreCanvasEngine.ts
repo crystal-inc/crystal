@@ -183,10 +183,11 @@ export class RenderCoreCanvasEngine {
   private readonly exportStepQueue: ExportStep[] = [];
   /**
    * The ONE export channel this engine hands out (see `getExportChannel`).
-   * render-core keeps a single export job, and the channel's driver enforces
-   * that on the TS side — so a second channel over the same module would
-   * reintroduce exactly the cross-job byte swap the driver exists to prevent.
-   * One channel per engine keeps that invariant whole.
+   * render-core answers its export queue one request at a time, and the channel's
+   * driver is what keeps each answer attached to the request that asked for it —
+   * so a second channel over the same module would each collect takes the other
+   * was owed, swapping bytes between two exports. One channel per engine keeps
+   * that hand-off whole.
    */
   private exportChannel: ExportChannel | null = null;
   /**
@@ -1121,10 +1122,10 @@ export class RenderCoreCanvasEngine {
    * host defers the IPC reply until the bake is done.
    *
    * STABLE means the same instance every call, and that is load-bearing now that
-   * the channel holds state: render-core keeps ONE export job, and the wasm
-   * channel's driver enforces that by QUEUEING each request behind the one in
-   * flight. Two channels over the same module would each think they owned the
-   * slot, and one job's step would take the other's bytes.
+   * the channel holds state: render-core QUEUES export requests and answers them
+   * one at a time, and the wasm channel's driver holds the matching order on this
+   * side. Two channels over the same module would each collect takes the other
+   * was owed, and one export's bytes would land on the other's caller.
    *
    * The client product registers the returned channel into its module-level
    * export seam (`setActiveExportChannel`) on init + clears it on destroy — the
@@ -1210,8 +1211,9 @@ export class RenderCoreCanvasEngine {
 
     // Drop any export caught mid-flight while the core is still reachable — the
     // rAF loop is about to stop, and an unsettled export would leave its caller
-    // awaiting forever. Each abandon is one `_export_take`, so teardown stays
-    // O(1) instead of finishing a bake the user is walking away from.
+    // awaiting forever. An abandon is one `_export_take` per request the core
+    // still owes, so teardown costs the queue's length rather than the rest of a
+    // bake the user is walking away from.
     for (const step of this.exportStepQueue.splice(0)) step.abandon();
     this.exportChannel = null;
 

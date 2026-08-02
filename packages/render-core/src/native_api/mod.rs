@@ -27,11 +27,16 @@
 //! ## Exports are DEFERRED, not waited out
 //! `Msg::ExportNode` / `Msg::ExportRegion` are the one pair of read-backs the
 //! loop does not answer from `handle`. An export is a budgeted, resumable job on
-//! `RenderState`, so the loop STARTS it, HOLDS the caller's `reply`, and steps
+//! `RenderState`, so the loop ENQUEUES it, HOLDS the caller's `reply`, and steps
 //! the job between frames — answering once the job reports `Full`. The caller's
 //! blocking request simply takes longer while the canvas keeps painting, over
 //! the same one-shot channel every other request-reply export uses. Nothing
 //! above the boundary changes.
+//!
+//! `RenderState` runs its export queue oldest-first, so the held replies are a
+//! deque answered from the front. That order is the only export policy this
+//! driver owns — whether a second request waits or displaces the first is decided
+//! once, in the renderer both hosts share.
 //!
 //! ## Liveness
 //! Any channel error (thread panicked / dropped its receiver) surfaces as
@@ -46,6 +51,7 @@ mod messages;
 pub use frame_target::{FrameTarget, OffscreenTarget};
 
 use std::cell::Cell;
+use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -419,9 +425,11 @@ impl RenderHost {
     ///
     /// The call BLOCKS for as long as the export takes, but the render thread
     /// does not: it steps the job between frames, so the canvas keeps painting
-    /// throughout. An EMPTY `Vec` is the long-standing "no export" answer — a
-    /// rejected request, a job a delta or a font registration cancelled, or a
-    /// second export request that superseded this one.
+    /// throughout. A request made while another export is unanswered WAITS its
+    /// turn in render-core's export queue and then runs — it is not displaced,
+    /// and it displaces nothing. An EMPTY `Vec` is the long-standing "no export"
+    /// answer — a rejected request, or a job a delta / a font registration
+    /// cancelled.
     pub fn export_node(
         &self,
         id: u32,
@@ -515,10 +523,14 @@ fn run_thread(
     let clock = InstantClock::new();
     let mut dirty = false;
     let mut retry_after_missing_drawable = false;
-    // The reply of the export currently in flight, held from the request that
-    // started the job until the job finishes. `Some` is what keeps the loop
-    // turning (and what a shutdown must drop) — see `step_export`.
-    let mut pending_export_reply: Option<Reply<Vec<u8>>> = None;
+    // The replies of the exports render-core has been asked for and not yet
+    // answered, IN THE ORDER IT WILL ANSWER THEM. render-core runs its export
+    // queue oldest-first and each `take_export_bytes` answers exactly one
+    // request, so popping the front on every `Full` is the whole hand-off — the
+    // TRANSPORT half of a policy that lives in the renderer both hosts share.
+    // A non-empty deque is what keeps the loop turning (and what a shutdown must
+    // drop) — see `step_export`.
+    let mut export_replies: VecDeque<Reply<Vec<u8>>> = VecDeque::new();
 
     loop {
         // Render-on-demand: when clean, PARK on `recv` (zero idle frames); when
@@ -526,7 +538,7 @@ fn run_thread(
         // responsive to newly-arrived messages (the "Partial → drain again" rule).
         let next = match receive_strategy(
             dirty,
-            pending_export_reply.is_some(),
+            !export_replies.is_empty(),
             state.has_background(),
             retry_after_missing_drawable,
         ) {
@@ -569,7 +581,7 @@ fn run_thread(
                         dirty = false;
                     }
                 }
-                if handle(msg, &mut state, &mut resize, &mut pending_export_reply) {
+                if handle(msg, &mut state, &mut resize, &mut export_replies) {
                     dirty = true;
                 }
             }
@@ -599,19 +611,19 @@ fn run_thread(
                         retry_after_missing_drawable = true;
                     }
                 }
-                if let Some(reply) = pending_export_reply.take() {
-                    pending_export_reply = step_export(&mut state, &clock, reply);
+                if !export_replies.is_empty() {
+                    step_export(&mut state, &clock, &mut export_replies);
                 }
             }
         }
     }
 
-    // Shutdown with a job still in flight: DROP the held reply rather than answer
-    // it. The caller is parked on its one-shot `recv`, and a dropped sender is
+    // Shutdown with exports still owed: DROP every held reply rather than answer
+    // it. Each caller is parked on its one-shot `recv`, and a dropped sender is
     // exactly what turns that into the `HostDead` every twin reports once the
     // thread is gone. Empty bytes would instead claim the export ran and produced
     // nothing.
-    drop(pending_export_reply);
+    drop(export_replies);
     // Drop the thread-affine GPU resources here, on their own thread.
     drop(state);
     drop(target);
@@ -681,52 +693,45 @@ fn render_until_full(
     }
 }
 
-/// Take over `reply` until the loop finishes the job it belongs to.
-///
-/// Starting an export REPLACES whatever job was in flight — `RenderState`'s
-/// starters take the last request — so the superseded job's caller would
-/// otherwise stay parked on a reply nothing can ever send. Answer it here with
-/// the empty buffer that already means "no export" on every other path.
-fn hold_export_reply(slot: &mut Option<Reply<Vec<u8>>>, reply: Reply<Vec<u8>>) {
-    if let Some(superseded) = slot.replace(reply) {
-        let _ = superseded.send(Vec::new());
-    }
-}
-
-/// Advance the in-flight export by one budgeted slice. Returns the reply STILL
-/// HELD while the job has work left, and `None` once the caller has been answered.
+/// Advance the export render-core is currently running by one budgeted slice,
+/// and answer its caller once it is done.
 ///
 /// `take_export_bytes` is called only on `Full` because it takes the job
 /// unconditionally — reading it after a `Partial` would throw the export away.
 /// A job a delta or a font registration CANCELLED reports `Full` with no bytes,
 /// which releases its caller with the same "no export" empty buffer rather than
 /// leaving it parked on a job that no longer exists.
+///
+/// The FRONT reply is the one answered, because the take is also what retires
+/// that request inside render-core and starts the next: one take, one answer,
+/// same order on both sides. The next turn is then advanced by the next call.
 fn step_export(
     state: &mut RenderState,
     clock: &InstantClock,
-    reply: Reply<Vec<u8>>,
-) -> Option<Reply<Vec<u8>>> {
+    replies: &mut VecDeque<Reply<Vec<u8>>>,
+) {
     if state.export_step(EXPORT_STEP_BUDGET_MS, clock) == FrameType::Partial {
-        return Some(reply);
+        return;
     }
-    let _ = reply.send(state.take_export_bytes());
-    None
+    if let Some(reply) = replies.pop_front() {
+        let _ = reply.send(state.take_export_bytes());
+    }
 }
 
 /// Apply one message to `state`, sending any reply. Returns `true` if the message
 /// may have changed visible content (so the loop should render). Read-backs and
 /// pure queries return `false`.
 ///
-/// The two raster exports are the exception to "sending any reply": they START a
-/// job and park their `reply` in `pending_export_reply`, which the loop answers
-/// once it has stepped the job to completion.
+/// The two raster exports are the exception to "sending any reply": they ENQUEUE
+/// a request and park their `reply` in `export_replies`, which the loop answers
+/// once it has stepped that request's job to completion.
 ///
 /// `Shutdown` is handled by the loop, never here.
 fn handle(
     msg: Msg,
     state: &mut RenderState,
     resize: &mut ResizeFn,
-    pending_export_reply: &mut Option<Reply<Vec<u8>>>,
+    export_replies: &mut VecDeque<Reply<Vec<u8>>>,
 ) -> bool {
     match msg {
         Msg::ApplyDeltas { buf, reply } => {
@@ -911,12 +916,12 @@ fn handle(
             reply,
         } => {
             state.export_node(id, scale, format, quality, contents_only);
-            hold_export_reply(pending_export_reply, reply);
+            export_replies.push_back(reply);
             false
         }
         Msg::ExportRegion { request, reply } => {
             state.export_region(request);
-            hold_export_reply(pending_export_reply, reply);
+            export_replies.push_back(reply);
             false
         }
         Msg::ExportNodePdf {
@@ -996,32 +1001,6 @@ mod protocol_tests {
             receive_strategy(true, true, true, true),
             ReceiveStrategy::Poll
         );
-    }
-
-    /// Starting a second export replaces the job, so the first caller's reply can
-    /// never be filled from the job it asked for. It is answered with the empty
-    /// "no export" buffer instead of being left parked forever.
-    #[test]
-    fn a_superseded_export_answers_its_caller_with_no_bytes() {
-        let mut held = None;
-
-        let (first, first_replies) = mpsc::sync_channel(1);
-        hold_export_reply(&mut held, first);
-        let (second, second_replies) = mpsc::sync_channel(1);
-        hold_export_reply(&mut held, second);
-
-        assert!(
-            first_replies
-                .recv()
-                .expect("the superseded caller is answered")
-                .is_empty(),
-            "a superseded export reports no bytes, never the next job's",
-        );
-        assert!(
-            second_replies.try_recv().is_err(),
-            "the live job's caller is still waiting for its bytes",
-        );
-        assert!(held.is_some(), "the loop now holds the live job's reply");
     }
 
     #[test]
@@ -1319,6 +1298,76 @@ mod metal_tests {
             .recv_timeout(EXPORT_DEADLINE)
             .expect("a cancelled export still answers its caller");
         assert!(bytes.is_empty(), "a cancelled export reports no bytes");
+        host.shutdown();
+    }
+
+    /// TWO EXPORTS, TWO ANSWERS, EACH ITS OWN.
+    ///
+    /// render-core queues the requests; this loop holds their replies in the same
+    /// order and answers the FRONT one on every `Full`. That pairing is the host's
+    /// own half of the contract — the one part of "a second export waits its turn"
+    /// that is not shared code — so it gets its own test: an answer taken from the
+    /// wrong end of the deque hands a caller somebody else's image, and nothing
+    /// about the bytes would look wrong to them.
+    ///
+    /// The oracle is the DECODED HEIGHT, which is the one thing each request
+    /// decides and the other cannot: a swapped pair fails it, and no assumption
+    /// about encoder determinism is needed to say so.
+    #[test]
+    fn two_exports_are_answered_in_the_order_they_were_asked_for() {
+        const SHORT: RegionExportRequest = RegionExportRequest {
+            height: 120.0,
+            ..EXPORT_REQUEST
+        };
+        const TALL: RegionExportRequest = RegionExportRequest {
+            height: 400.0,
+            ..EXPORT_REQUEST
+        };
+
+        let frames = Arc::new(AtomicUsize::new(0));
+        let Some(mut host) = spawn_counting_host(Arc::clone(&frames)) else {
+            eprintln!(
+                "two_exports_are_answered_in_the_order_they_were_asked_for: no Metal \
+                 device; skipping"
+            );
+            return;
+        };
+        assert!(host.apply_deltas(crate::testing::tiny_scene_delta_v2().0).unwrap() >= 0);
+        host.set_background(0x00FA_FAFA, 0x00E0_E0E0, 1).unwrap();
+
+        // Asked for back to back, so the second is enqueued while the first is
+        // still running — the window the deque exists for.
+        let (short_reply, short_replies) = mpsc::sync_channel::<Vec<u8>>(1);
+        let (tall_reply, tall_replies) = mpsc::sync_channel::<Vec<u8>>(1);
+        host.tx
+            .send(Msg::ExportRegion {
+                request: SHORT,
+                reply: short_reply,
+            })
+            .expect("live host");
+        host.tx
+            .send(Msg::ExportRegion {
+                request: TALL,
+                reply: tall_reply,
+            })
+            .expect("live host");
+
+        let decoded_height = |bytes: Vec<u8>| -> i32 {
+            assert!(!bytes.is_empty(), "an export answered with no bytes");
+            skia_safe::Image::from_encoded(skia_safe::Data::new_copy(&bytes))
+                .expect("decode the exported image")
+                .height()
+        };
+        assert_eq!(
+            decoded_height(short_replies.recv_timeout(EXPORT_DEADLINE).expect("the first export answers")),
+            SHORT.height as i32,
+            "the first caller was handed the other export's image",
+        );
+        assert_eq!(
+            decoded_height(tall_replies.recv_timeout(EXPORT_DEADLINE).expect("the second export answers")),
+            TALL.height as i32,
+            "the second caller was handed the other export's image",
+        );
         host.shutdown();
     }
 

@@ -59,6 +59,32 @@ pub struct RegionExportRequest {
     pub background_rgb: u32,
 }
 
+/// A raster export AS IT WAS ASKED FOR — what `RenderState` holds in its export
+/// queue between the call that enqueued it and the turn that runs it.
+///
+/// THE REQUEST IS DEFERRED, NOT THE JOB. Everything the job needs — the root
+/// list, the overlay snapshot, the world-to-surface matrix, the surface itself —
+/// is derived from the LIVE state at the moment the turn starts, never captured
+/// here. That is what makes waiting harmless: a request that had been captured
+/// against an older scene would either paint a document that no longer exists or
+/// have to be cancelled by every delta that landed while it waited, and neither
+/// is what a caller asking for an export of "the document" means. Deferring the
+/// whole request instead makes a queued export identical to the same export asked
+/// for a moment later.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum ExportRequest {
+    /// `RenderState::export_node`'s arguments, unvalidated.
+    Node {
+        id: u32,
+        scale: f32,
+        format: u32,
+        quality: u32,
+        contents_only: bool,
+    },
+    /// `RenderState::export_region`'s request, unvalidated.
+    Region(RegionExportRequest),
+}
+
 /// The offscreen export texture cap — the same 4096² device limit the snapshot
 /// bake honors. A `bounds × scale` device size exceeding it in either axis is
 /// rejected (empty bytes → the TS caller reports), NEVER silently downscaled to a

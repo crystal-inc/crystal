@@ -1004,3 +1004,166 @@
         // candidate assertion inside the loop from having been vacuous.
         assert!(widest_batch >= widest_layouts, "the text drain consumed no candidates");
     }
+
+    /// Two root rects of different sizes, so exporting each one produces
+    /// unmistakably different bytes — the oracle every queue test below compares
+    /// against.
+    fn two_rect_state() -> Option<RenderState> {
+        let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE)?;
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+        state
+            .pool
+            .upsert(solid_rect_shape(1, 0.0, 0.0, 32.0, 32.0, 0xFF0000FF));
+        state
+            .pool
+            .upsert(solid_rect_shape(2, 0.0, 0.0, 64.0, 64.0, 0x00FF00FF));
+        Some(state)
+    }
+
+    /// TWO REQUESTS, TWO EXPORTS. Both callers get the bytes of the node THEY
+    /// asked for — the second waits for the first rather than displacing it.
+    ///
+    /// The oracle is each request's output WITH THE SLOT TO ITSELF, so one
+    /// assertion covers both halves of the claim: that the request ran at all,
+    /// and that it ran as if nothing else had (a queued job inheriting any part
+    /// of its predecessor's continuation — surface, `painted_roots`, `cleared`,
+    /// `roots` — changes the image). The `assert_ne!` is what makes that
+    /// comparison mean anything: the two requests must be tellable apart first.
+    ///
+    /// Before the queue moved into render-core this was a HOST concern, written
+    /// twice: the wasm channel chained its requests in TypeScript and the native
+    /// host superseded, so one interface had two behaviours.
+    #[test]
+    fn a_second_export_waits_for_the_first_rather_than_displacing_it() {
+        let Some(mut state) = two_rect_state() else {
+            eprintln!(
+                "a_second_export_waits_for_the_first_rather_than_displacing_it: no \
+                 system-default Metal device available; skipping"
+            );
+            return;
+        };
+        let clock = InstantClock::default();
+
+        let alone_1 = export_node_bytes(&mut state, 1, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        let alone_2 = export_node_bytes(&mut state, 2, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        assert!(
+            !alone_1.is_empty() && !alone_2.is_empty(),
+            "both nodes must export on their own, or the oracle is empty",
+        );
+        assert_ne!(
+            alone_1, alone_2,
+            "the two requests must produce different bytes, or comparing them proves nothing",
+        );
+
+        state.export_node(1, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        state.export_node(2, 1.0, EXPORT_FORMAT_PNG, 100, true);
+
+        assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full);
+        let first = state.take_export_bytes();
+        assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full);
+        let second = state.take_export_bytes();
+
+        assert_eq!(
+            first, alone_1,
+            "the first caller was displaced by the request behind it",
+        );
+        assert_eq!(
+            second, alone_2,
+            "the second request must run after the first, and inherit nothing from it",
+        );
+    }
+
+    /// A REJECTED REQUEST STILL OWNS A TURN. It is answered with the empty bytes
+    /// that mean "no export" everywhere else — AFTER the export ahead of it has
+    /// been answered with its own, never instead of it.
+    ///
+    /// Both halves matter. Answering it out of turn would hand this caller the
+    /// other export's bytes, and it would write them to a file; never answering
+    /// it at all would park a caller on a turn that can no longer come.
+    #[test]
+    fn a_rejected_request_takes_its_turn_without_displacing_the_running_export() {
+        let Some(mut state) = two_rect_state() else {
+            eprintln!(
+                "a_rejected_request_takes_its_turn_without_displacing_the_running_export: \
+                 no system-default Metal device available; skipping"
+            );
+            return;
+        };
+        let clock = InstantClock::default();
+        let alone_1 = export_node_bytes(&mut state, 1, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        assert!(!alone_1.is_empty(), "the oracle export produced no bytes");
+
+        state.export_node(1, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        // Leave it IN FLIGHT: a zero budget still advances once — every step makes
+        // progress before it checks the clock — and then yields.
+        assert_eq!(state.export_step(0.0, &clock), FrameType::Partial);
+        // A non-positive scale is rejected before anything is allocated.
+        state.export_node(2, 0.0, EXPORT_FORMAT_PNG, 100, true);
+
+        assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full);
+        assert_eq!(
+            state.take_export_bytes(),
+            alone_1,
+            "a rejected request must not disturb the export it queued behind",
+        );
+        assert_eq!(
+            state.export_step(f64::INFINITY, &clock),
+            FrameType::Full,
+            "a rejected request's turn has no work to do",
+        );
+        assert!(
+            state.take_export_bytes().is_empty(),
+            "a rejected request must yield no bytes",
+        );
+    }
+
+    /// CANCELLING THE RUNNING JOB CANCELS ONE REQUEST, not the queue behind it.
+    ///
+    /// A live input (here the asset store) drops the job in flight, and its own
+    /// caller is released with the empty "no export" bytes. The request queued
+    /// behind it never started, so it captured nothing that a moving store could
+    /// tear — it runs afterwards against the state as it now is, exactly as if it
+    /// had been asked for a moment later.
+    ///
+    /// The oracle is again the queued request's output with the slot to itself:
+    /// a cancel that consumed ITS turn instead would leave it empty, and one that
+    /// left the job half-alive would change its bytes.
+    #[test]
+    fn a_cancelled_export_answers_its_own_caller_and_leaves_the_next_turn_intact() {
+        let Some(mut state) = two_rect_state() else {
+            eprintln!(
+                "a_cancelled_export_answers_its_own_caller_and_leaves_the_next_turn_intact: \
+                 no system-default Metal device available; skipping"
+            );
+            return;
+        };
+        let clock = InstantClock::default();
+        let alone_2 = export_node_bytes(&mut state, 2, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        assert!(!alone_2.is_empty(), "the oracle export produced no bytes");
+
+        state.export_node(1, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        state.export_node(2, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        assert_eq!(
+            state.export_step(0.0, &clock),
+            FrameType::Partial,
+            "the first job must still be in flight when the store moves",
+        );
+
+        // Registering an image cancels the job in flight — the export paints its
+        // roots a slice at a time against the LIVE asset store (see
+        // `register_asset`).
+        state.register_asset(9, tiny_png(0xFF0000FF));
+
+        assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full);
+        assert!(
+            state.take_export_bytes().is_empty(),
+            "the cancelled export must answer its OWN caller with no bytes",
+        );
+        assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full);
+        assert_eq!(
+            state.take_export_bytes(),
+            alone_2,
+            "the request queued behind the cancelled one kept its turn and ran clean",
+        );
+    }

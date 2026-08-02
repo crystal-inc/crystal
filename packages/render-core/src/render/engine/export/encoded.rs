@@ -1,5 +1,6 @@
-//! Raster (PNG/JPEG) export entry: the two job STARTERS (`RenderState::export_node`
-//! / `export_region`), the step loop that drives a job (`export_step` /
+//! Raster (PNG/JPEG) export entry: the two request ENTRY POINTS
+//! (`RenderState::export_node` / `export_region`), the queue that gives each one
+//! its turn, the step loop that drives a job (`export_step` /
 //! `take_export_bytes`), the three phase bodies, and `encode_export`. Shares the
 //! bounds/size/matrix helpers in the parent `export` module and the continuation
 //! types in `export::job`.
@@ -11,7 +12,7 @@ use super::job::{
     EXPORT_WALK_HOP_CAP, EXPORT_WALK_POPS_PER_CHUNK,
 };
 use super::{
-    export_bounds, export_device_size, export_encoded_format, parent_world_matrix,
+    export_bounds, export_device_size, export_encoded_format, parent_world_matrix, ExportRequest,
     RegionExportRequest, EXPORT_FORMAT_JPEG, PREVIEW_JPEG_QUALITY,
 };
 use crate::render::engine::frame::remaining_budget_ms;
@@ -43,9 +44,9 @@ pub(super) fn encode_export(
 
 /// Everything a validated export request has settled by the time it becomes a
 /// job: which roots, whether live gesture overlays participate, the
-/// world-to-surface camera, the surface size, and how to encode it. Both starters
-/// build one of these; `start_export` turns it into an `ExportJob` (or, on a GPU
-/// alloc failure, into no job at all).
+/// world-to-surface camera, the surface size, and how to encode it. A request
+/// starting its turn builds one of these; `build_export_job` turns it into an
+/// `ExportJob` (or, on a GPU alloc failure, into no job at all).
 struct ExportStart {
     roots: Vec<u32>,
     /// The gesture-overlay SNAPSHOT the job paints against — the live map for a
@@ -61,7 +62,7 @@ struct ExportStart {
 }
 
 impl RenderState {
-    /// START an offscreen export of node `id`'s subtree at `scale`× its world
+    /// ENQUEUE an offscreen export of node `id`'s subtree at `scale`× its world
     /// visual bounds, encoded as `format` (0 = PNG, 1 = JPEG @ `quality`). The
     /// bake REUSES the same `paint_subtree` walk the tile raster runs, with the
     /// LIVE image / instance / text providers so images, component instances and
@@ -72,8 +73,14 @@ impl RenderState {
     /// [`RenderState::take_export_bytes`], exactly as a caller wanting a frame
     /// drives `render`. This is what stops a heavy export blocking the canvas.
     ///
-    /// The request is REJECTED — no job, so the caller reads empty bytes and
-    /// reports "no export", never a truncated/placeholder image — on: a
+    /// It also does not necessarily START one: a request asked for while another
+    /// export is unanswered WAITS its turn (see [`RenderState::export_queue`]) and
+    /// is built from the live state when that turn comes. Two clicks on two Export
+    /// rows therefore produce two files, on every host, with nothing in a host to
+    /// arrange it.
+    ///
+    /// The request is REJECTED — no job, so the caller reads empty bytes on its
+    /// turn and reports "no export", never a truncated/placeholder image — on: a
     /// non-positive `scale`, an unknown `format` code, an unknown id / degenerate
     /// box, an over-cap device size (`> 4096` px in either axis), or a GPU
     /// surface-alloc failure.
@@ -88,27 +95,97 @@ impl RenderState {
         quality: u32,
         contents_only: bool,
     ) {
-        // LAST REQUEST WINS, including a rejected one. Leaving an earlier job in
-        // flight here would hand this caller the PREVIOUS export's bytes — worse
-        // than the empty bytes a rejection is supposed to produce.
-        self.pending_export = None;
-        if scale <= 0.0 || export_encoded_format(format).is_none() {
-            return;
+        self.enqueue_export(ExportRequest::Node {
+            id,
+            scale,
+            format,
+            quality,
+            contents_only,
+        });
+    }
+
+    /// ENQUEUE an export of the complete ordered root list through the same
+    /// resource preparation, offscreen paint and encoder as node export.
+    /// `viewport_*` is a world-to-screen camera, so this never observes the live
+    /// editor viewport or modifiers. Like `export_node` it produces no bytes and
+    /// waits its turn — drive the job with [`RenderState::export_step`].
+    ///
+    /// Encodes JPEG at [`PREVIEW_JPEG_QUALITY`]. This is the PREVIEW bake:
+    /// `background_rgb` makes it opaque BY CONTRACT (there is no alpha to keep) and
+    /// it is displayed at dashboard-card size, so a lossless encoder would buy
+    /// nothing and cost 15–19 ms of deflate — in the one phase of an export that
+    /// cannot be divided across frames. The format is fixed HERE rather than taken
+    /// from the caller so no preview decision can reach `export_node`, where the
+    /// format and quality are the user's.
+    pub fn export_region(&mut self, request: RegionExportRequest) {
+        self.enqueue_export(ExportRequest::Region(request));
+    }
+
+    /// Put `request` at the back of the export queue — and, when nothing is ahead
+    /// of it, give it its turn in this very call.
+    ///
+    /// STARTING THE FIRST ONE EAGERLY IS THE WHOLE DIFFERENCE between "no job
+    /// yet" and "no job at all", and hosts read them the same way: an idle core
+    /// reports `Full` and hands out empty bytes, so a request that only started on
+    /// the next take would be answered before it ever ran.
+    fn enqueue_export(&mut self, request: ExportRequest) {
+        let idle = self.export_queue.is_empty();
+        self.export_queue.push_back(request);
+        if idle {
+            self.start_front_export();
         }
-        let Some((origin_x, origin_y, w, h)) =
-            export_bounds(&self.pool, &self.modifiers, id, contents_only)
-        else {
+    }
+
+    /// Give the request at the front of the queue its turn: validate it against
+    /// the state AS IT IS NOW and install the job it produces.
+    ///
+    /// A rejected request installs NO job, and that is not a hole — the request
+    /// keeps its place at the front, so `export_step` reports `Full` immediately
+    /// and the one `take_export_bytes` that answers it hands back the empty bytes
+    /// that mean "no export" and moves on to the next. Every enqueued request
+    /// therefore gets exactly one turn and exactly one answer, valid or not; a
+    /// rejection that skipped its turn would park its caller forever, and one that
+    /// answered out of turn would hand it somebody else's image.
+    fn start_front_export(&mut self) {
+        let Some(&request) = self.export_queue.front() else {
             return;
         };
-        let Some((dw, dh)) = export_device_size(w, h, scale) else {
-            return;
+        let start = match request {
+            ExportRequest::Node {
+                id,
+                scale,
+                format,
+                quality,
+                contents_only,
+            } => self.node_export_start(id, scale, format, quality, contents_only),
+            ExportRequest::Region(request) => self.region_export_start(request),
         };
+        self.pending_export = start.and_then(|start| self.build_export_job(start));
+    }
+
+    /// Validate a node request and settle everything the job paints with. Reads
+    /// the pool and the overlays AS THEY ARE NOW, which is why the queue holds
+    /// requests rather than plans (see [`ExportRequest`]).
+    fn node_export_start(
+        &self,
+        id: u32,
+        scale: f32,
+        format: u32,
+        quality: u32,
+        contents_only: bool,
+    ) -> Option<ExportStart> {
+        if scale <= 0.0 || export_encoded_format(format).is_none() {
+            return None;
+        }
+        let (origin_x, origin_y, w, h) =
+            export_bounds(&self.pool, &self.modifiers, id, contents_only)?;
+        let (dw, dh) = export_device_size(w, h, scale)?;
         let parent_world = parent_world_matrix(&self.pool, &self.modifiers, id);
         let base = Matrix::scale((scale, scale))
             * Matrix::translate((-origin_x, -origin_y))
             * parent_world;
         let clear = if format == EXPORT_FORMAT_JPEG { Color::WHITE } else { Color::TRANSPARENT };
-        self.start_export(ExportStart {
+        Some(ExportStart {
             roots: vec![id],
             // A SNAPSHOT of the live overlays. `base` above was computed through
             // them, so a job that re-read the live map would paint a gesture's
@@ -120,35 +197,21 @@ impl RenderState {
             clear,
             format,
             quality,
-        });
+        })
     }
 
-    /// START an export of the complete ordered root list through the same resource
-    /// preparation, offscreen paint and encoder as node export. `viewport_*` is a
-    /// world-to-screen camera, so this never observes the live editor viewport or
-    /// modifiers. Like `export_node` it produces no bytes — drive the job with
-    /// [`RenderState::export_step`].
-    ///
-    /// Encodes JPEG at [`PREVIEW_JPEG_QUALITY`]. This is the PREVIEW bake:
-    /// `background_rgb` makes it opaque BY CONTRACT (there is no alpha to keep) and
-    /// it is displayed at dashboard-card size, so a lossless encoder would buy
-    /// nothing and cost 15–19 ms of deflate — in the one phase of an export that
-    /// cannot be divided across frames. The format is fixed HERE rather than taken
-    /// from the caller so no preview decision can reach `export_node`, where the
-    /// format and quality are the user's.
-    pub fn export_region(&mut self, request: RegionExportRequest) {
-        // Last request wins — see `export_node`.
-        self.pending_export = None;
+    /// The region twin of [`RenderState::node_export_start`].
+    fn region_export_start(&self, request: RegionExportRequest) -> Option<ExportStart> {
         let RegionExportRequest {
             viewport_x, viewport_y, scale, width, height, dpr, background_rgb,
         } = request;
         if !viewport_x.is_finite() || !viewport_y.is_finite() || !scale.is_finite()
             || scale <= 0.0 || !width.is_finite() || !height.is_finite() || !dpr.is_finite() || dpr <= 0.0
         {
-            return;
+            return None;
         }
-        let Some((dw, dh)) = export_device_size(width, height, dpr) else { return };
-        if background_rgb > 0x00ff_ffff { return }
+        let (dw, dh) = export_device_size(width, height, dpr)?;
+        if background_rgb > 0x00ff_ffff { return None }
         let factor = scale * dpr;
         let base = Matrix::translate((viewport_x * dpr, viewport_y * dpr)) * Matrix::scale((factor, factor));
         let clear = Color::from_rgb(
@@ -156,7 +219,7 @@ impl RenderState {
             ((background_rgb >> 8) & 0xff) as u8,
             (background_rgb & 0xff) as u8,
         );
-        self.start_export(ExportStart {
+        Some(ExportStart {
             roots: self.pool.roots().to_vec(),
             // The preview bake never observes live gesture overlays.
             modifiers: Modifiers::new(),
@@ -166,21 +229,25 @@ impl RenderState {
             clear,
             format: EXPORT_FORMAT_JPEG,
             quality: PREVIEW_JPEG_QUALITY,
-        });
+        })
     }
 
     /// Turn a validated request into the in-flight job. The surface is allocated
     /// UP FRONT — it measures 0.01 ms, so it earns neither a phase nor a resume
     /// point, and doing it here makes a GPU alloc failure one more rejection
     /// ("no job") instead of a `Done`-with-no-surface state nothing else needs.
-    fn start_export(&mut self, start: ExportStart) {
+    ///
+    /// It is allocated when the turn STARTS rather than when the request was made,
+    /// so a queue of exports holds one offscreen target at a time, not one per
+    /// waiting caller — at the 4096² cap that is the difference between 67 MB and
+    /// 67 MB per queued request, all of it charged to the tile pool (see
+    /// `ExportJob::surface`).
+    fn build_export_job(&mut self, start: ExportStart) -> Option<ExportJob> {
         let ExportStart {
             roots, modifiers, base, paint_scale, device: (dw, dh), clear, format, quality,
         } = start;
-        let Some(surface) = alloc_render_target(&mut self.ctx, dw, dh) else {
-            return;
-        };
-        self.pending_export = Some(ExportJob {
+        let surface = alloc_render_target(&mut self.ctx, dw, dh)?;
+        Some(ExportJob {
             surface: Some(surface),
             base,
             paint_scale,
@@ -203,7 +270,7 @@ impl RenderState {
             subtree_text: TextLayoutCache::new(),
             asset_ids: Vec::new(),
             bytes: None,
-        });
+        })
     }
 
     /// Advance the in-flight export within `budget_ms`. `Full` means the bytes are
@@ -249,11 +316,26 @@ impl RenderState {
     /// cancelled it, or the encoder failed — the long-standing "empty bytes = no
     /// export" contract, which the caller reports rather than writing a broken
     /// file.
+    ///
+    /// THIS IS ALSO WHERE THE QUEUE MOVES, and the only place it does: the answer
+    /// retires the request that was owed one and the next request takes its turn
+    /// in the same call. A host that already drives one export — step until `Full`,
+    /// take — therefore drains any number of them with no further API, and one
+    /// take can only ever answer one request.
+    ///
+    /// It takes UNCONDITIONALLY, which is what makes it the cancel as well: taking
+    /// a job that has not finished drops it (releasing its offscreen surface),
+    /// answers its caller with the empty bytes, and starts the next request. The
+    /// wasm host's abort path is exactly that call.
     pub fn take_export_bytes(&mut self) -> Vec<u8> {
-        self.pending_export
+        let bytes = self
+            .pending_export
             .take()
             .and_then(|job| job.bytes)
-            .unwrap_or_default()
+            .unwrap_or_default();
+        self.export_queue.pop_front();
+        self.start_front_export();
+        bytes
     }
 
     /// Run ONE phase body against what is left of this step's budget.

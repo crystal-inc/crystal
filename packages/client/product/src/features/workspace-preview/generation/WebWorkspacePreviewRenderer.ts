@@ -298,15 +298,14 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
    * needs many steps finishes in minutes there, not milliseconds. That is the
    * right trade for a cache-filling background job: late beats never.
    *
-   * `supersede`, not the channel's queued default: a preview is a regenerated
-   * artifact of a document that keeps moving, so a bake of a revision a newer
-   * request has already replaced is worthless. A user's or a plugin's export is
-   * the opposite case, which is why the default is the other way round.
+   * There is no concurrency policy to choose: `drainJobs` runs one bake at a
+   * time and awaits it, so this renderer never has a second export for a newer
+   * one to overtake. What it does need is the cancel — `destroy` abandons the
+   * bake in flight rather than stepping it out.
    */
   private createExportChannel(host: PreviewHost): ExportChannel {
     if (!host.rasterExport) throw new Error('Workspace preview region export is unavailable.');
     return createRenderCoreExportChannel(host.rasterExport, () => undefined, {
-      concurrency: 'supersede',
       scheduleStep: (step) => {
         if (this.destroyed) {
           // A teardown that landed BETWEEN the export starting and its first step

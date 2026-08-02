@@ -71,7 +71,10 @@
 //! `pending_export = None`; both then read as "no job", which `export_step`
 //! reports as `Full` and `take_export_bytes` as empty bytes — exactly the
 //! pre-existing "empty bytes = no export" contract, with no new state to reason
-//! about.
+//! about. What says WHO those empty bytes belong to is not the job but the
+//! export queue (`RenderState::export_queue`): the request stays at its front
+//! until one `take_export_bytes` answers it, so "no job" never means "no caller
+//! waiting".
 
 use skia_safe::{Color, Matrix, Surface};
 

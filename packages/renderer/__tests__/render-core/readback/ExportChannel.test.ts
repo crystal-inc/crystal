@@ -34,17 +34,28 @@ interface RegionCall {
 }
 
 /**
- * A miniature render-core export engine: one job slot, a step that reports
- * Partial until its work is spent, and a take that ALWAYS clears the slot.
+ * A miniature render-core export engine: a QUEUE of requests, a step that
+ * advances the front one and reports Partial until its work is spent, and a take
+ * that ALWAYS retires the front request and starts the next.
  *
- * The fidelity that matters is the job model, not the pixels — `take` clearing
- * an unfinished job is how render-core's `take_export_bytes` behaves, and it is
- * the whole cancellation ABI, so a mock that only modelled the happy path would
- * let the abort path pass while doing nothing.
+ * The fidelity that matters is the job model, not the pixels. Two pieces of it
+ * are load-bearing here and both are render-core's actual behaviour: a second
+ * request WAITS rather than displacing the first (`RenderState::export_queue`),
+ * and a take on an unfinished job drops it and yields nothing — which is the
+ * whole cancellation ABI, so a mock that only modelled the happy path would let
+ * the abort path pass while doing nothing.
+ *
+ * `jobPayloads` gives request `i` its own bytes, which is what lets a test say
+ * "this caller got ITS export" rather than "a caller got bytes".
  */
 function mockModule(
   payload: number[],
-  options: { pdfPayload?: number[]; steps?: number; budgets?: number[] } = {},
+  options: {
+    pdfPayload?: number[];
+    steps?: number;
+    budgets?: number[];
+    jobPayloads?: number[][];
+  } = {},
 ): {
   mod: RenderCoreExportExports;
   calls: NodeCall[];
@@ -60,11 +71,16 @@ function mockModule(
   const counts = { steps: 0, takes: 0 };
   const totalSteps = options.steps ?? 1;
 
-  let job: { remaining: number } | null = null;
+  const queue: { remaining: number; bytes: number[] }[] = [];
+  let started = 0;
   let takeLen = 0;
 
   const start = (): void => {
-    job = { remaining: totalSteps };
+    queue.push({
+      remaining: totalSteps,
+      bytes: options.jobPayloads?.[started] ?? payload,
+    });
+    started += 1;
   };
 
   const mod: RenderCoreExportExports = {
@@ -79,6 +95,7 @@ function mockModule(
     _export_step: (budgetMs) => {
       counts.steps += 1;
       options.budgets?.push(budgetMs);
+      const job = queue[0];
       if (!job) return 0; // no job → Full, exactly like the Rust step
       job.remaining -= 1;
       return job.remaining > 0 ? 1 : 0;
@@ -86,11 +103,12 @@ function mockModule(
     _export_take: () => {
       counts.takes += 1;
       // Unconditional take: a finished job yields its bytes, an unfinished one is
-      // dropped and yields nothing.
-      const finished = job !== null && job.remaining <= 0;
-      job = null;
-      takeLen = finished ? payload.length : 0;
-      if (finished) heap.set(payload, PTR);
+      // dropped and yields nothing. Either way the request is retired and the
+      // next one is now the job being served.
+      const job = queue.shift();
+      const finished = job !== undefined && job.remaining <= 0;
+      takeLen = finished ? job.bytes.length : 0;
+      if (finished) heap.set(job.bytes, PTR);
       return PTR;
     },
     _export_take_len: () => takeLen,
@@ -403,77 +421,80 @@ describe('createRenderCoreExportChannel', () => {
       expect(counts.steps).toBe(stepsBeforeAbort);
     });
 
-    it('queues a second export behind the one in flight so both callers get their bytes', async () => {
-      // THE DEFAULT. render-core keeps ONE job, but both live product callers are
-      // fire-and-forget (the Export row button, the plugin `ExportPort`), and a
-      // plugin doing `Promise.all(frames.map(f => f.exportAsync(...)))` has
-      // nothing serializing it. Displacing the first request would report a
-      // failure for an export the user asked for and never cancelled.
-      const { mod, calls, counts } = mockModule(FAKE_PNG, { steps: 2 });
+    it('hands each of two concurrent exports the bytes of the request it made', async () => {
+      // BOTH live product callers are fire-and-forget (the Export row button, the
+      // plugin `ExportPort`), and a plugin doing
+      // `Promise.all(frames.map(f => f.exportAsync(...)))` has nothing serializing
+      // it. render-core queues them, so both requests reach it at once; what this
+      // side owes them is the ORDER — each take answers one request, oldest first,
+      // and a driver that lost that order would swap two exports' files while
+      // reporting success to both.
+      const [FIRST_BYTES, SECOND_BYTES] = [FAKE_PNG, FAKE_JPG];
+      const { mod, calls, counts } = mockModule(FAKE_PNG, {
+        steps: 2,
+        jobPayloads: [FIRST_BYTES, SECOND_BYTES],
+      });
       const frames = frameScheduler();
       const channel = createRenderCoreExportChannel(mod, () => 1, frames);
 
       const first = channel.exportNode('a', { scale: 1, format: 'png' });
       const second = channel.exportNode('b', { scale: 2, format: 'png' });
 
-      // The queued request must not touch the single job slot while it is taken.
-      expect(calls.map((call) => call.scale)).toEqual([1]);
-
-      frames.pump();
-      expect((await first).ok).toBe(true);
-      await Promise.resolve();
-      // Only now — with the slot released by the first job's take — does it start.
+      // Nothing is deferred here any more: the queue that decides which runs
+      // first lives in render-core, so both requests are enqueued in this turn.
       expect(calls.map((call) => call.scale)).toEqual([1, 2]);
 
       frames.pump();
-      expect((await second).ok).toBe(true);
-      // Two jobs, two takes: neither export was handed the other's bytes.
+      expect([...okBytes(await first)]).toEqual(FIRST_BYTES);
+      expect([...okBytes(await second)]).toEqual(SECOND_BYTES);
+      // Two requests, two takes: exactly one answer each.
       expect(counts.takes).toBe(2);
     });
 
-    it('fails a superseded job instead of handing it the newer export bytes', async () => {
-      // THE OPT-IN, for a caller whose output is a regenerated artifact of a
-      // moving document (the workspace-preview baker). Superseding settles the
-      // running job before the new one starts, which also turns its already-queued
-      // steps into no-ops — without that hand-off the loser's step would take the
-      // winner's bytes and the two exports would swap files.
-      const { mod } = mockModule(FAKE_PNG, { steps: 2 });
-      const frames = frameScheduler();
-      const channel = createRenderCoreExportChannel(mod, () => 1, {
-        ...frames,
-        concurrency: 'supersede',
+    it('cancels a waiting export without dropping the one being served', async () => {
+      // A request can abort while it is still WAITING for its turn. Taking is
+      // render-core's only cancel and it answers whichever request is being
+      // served, so a waiting request that took would drop somebody else's job —
+      // and then collect their bytes as its own.
+      const [FIRST_BYTES, SECOND_BYTES] = [FAKE_PNG, FAKE_JPG];
+      const { mod, counts } = mockModule(FAKE_PNG, {
+        steps: 2,
+        jobPayloads: [FIRST_BYTES, SECOND_BYTES],
       });
-
-      const first = channel.exportNode('a', { scale: 1, format: 'png' });
-      const second = channel.exportNode('b', { scale: 2, format: 'png' });
-      frames.pump();
-
-      const firstResult = await first;
-      expect(errorOf(firstResult).kind).toBe('failed');
-      expect(detailOf(firstResult)).toContain('superseded');
-      expect((await second).ok).toBe(true);
-    });
-
-    it('cancels a queued export without dropping the job that owns the slot', async () => {
-      // The queue opened a new window: a request can abort BEFORE it ever starts.
-      // A cancel that ran the abandon path there would `_export_take()` the job
-      // currently in flight — killing somebody else's export.
-      const { mod, calls, counts } = mockModule(FAKE_PNG, { steps: 2 });
       const frames = frameScheduler();
       const channel = createRenderCoreExportChannel(mod, () => 1, frames);
       const controller = new AbortController();
 
       const first = channel.exportNode('a', { scale: 1, format: 'png' });
-      const queued = channel.exportNode('b', { scale: 2, format: 'png', signal: controller.signal });
+      const waiting = channel.exportNode('b', { scale: 2, format: 'png', signal: controller.signal });
       controller.abort();
 
       frames.pump();
-      expect((await first).ok).toBe(true);
-      expect(errorOf(await queued).kind).toBe('cancelled');
-      // The cancelled request never reached the core, and the one take that ran
-      // belongs to the job that finished.
-      expect(calls.map((call) => call.scale)).toEqual([1]);
-      expect(counts.takes).toBe(1);
+      expect([...okBytes(await first)]).toEqual(FIRST_BYTES);
+      expect(errorOf(await waiting).kind).toBe('cancelled');
+      // Both turns are still collected — the cancelled one's bytes are discarded,
+      // not left for the next request to mistake for its own.
+      expect(counts.takes).toBe(2);
+    });
+
+    it('drops every outstanding export when the driver abandons, not just the one being served', async () => {
+      // A teardown settles the whole queue. A request left waiting would await
+      // forever: its driver has no frames left to reach its turn with.
+      const { mod, counts } = mockModule(FAKE_PNG, { steps: 100 });
+      const frames = frameScheduler();
+      const channel = createRenderCoreExportChannel(mod, () => 1, frames);
+
+      const first = channel.exportNode('a', { scale: 1, format: 'png' });
+      const waiting = channel.exportNode('b', { scale: 2, format: 'png' });
+      frames.pump(1);
+      frames.abandonQueued();
+
+      expect(errorOf(await first).kind).toBe('cancelled');
+      expect(errorOf(await waiting).kind).toBe('cancelled');
+      // One take per outstanding request — never the 200 steps the two bakes
+      // would have cost.
+      expect(counts.takes).toBe(2);
+      expect(counts.steps).toBe(1);
     });
 
     it('discards the bytes when the interned id changed while the job was in flight', async () => {
