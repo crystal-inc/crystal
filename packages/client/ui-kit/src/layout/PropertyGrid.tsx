@@ -24,16 +24,14 @@ export function PropertyGrid({
 
 interface PropertyStackProps {
   children: React.ReactNode;
-  gap?: '0.5' | '1' | '1.5' | '2';
+  gap?: '0' | '0.5' | '1' | '1.5' | '2';
   className?: string;
 }
 
-/**
- * Vertical stack layout for property sections. Default 2px gap.
- */
+/** Vertical stack for related property rows. Defaults to a 6px gap. */
 export function PropertyStack({
   children,
-  gap = '0.5',
+  gap = '1.5',
   className,
 }: PropertyStackProps): JSX.Element {
   return (
