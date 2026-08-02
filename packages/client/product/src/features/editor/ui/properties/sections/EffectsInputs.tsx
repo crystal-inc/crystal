@@ -57,7 +57,7 @@ export function EffectsInputs({ ids }: { ids: readonly string[] }) {
         ) : null
       }
     >
-      <div className="flex flex-col gap-2 pt-1.5">
+      <Properties.Stack>
         {effects.map((effect, i) => (
           <EffectRow
             key={effect.referenceId ?? i}
@@ -70,7 +70,7 @@ export function EffectsInputs({ ids }: { ids: readonly string[] }) {
         {effects.length === 0 && (
           <Properties.EmptyState>No effects</Properties.EmptyState>
         )}
-      </div>
+      </Properties.Stack>
     </Properties.Section>
   );
 }

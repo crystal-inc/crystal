@@ -13,7 +13,7 @@ export function ModeOverrideSection({ nodeId }: ModeOverrideSectionProps) {
 
   return (
     <Properties.Section label="Mode Overrides">
-      <div className="flex flex-col gap-1 px-3 pb-2">
+      <Properties.Stack>
         {[...collections.values()].map((collection) => {
           const collectionModes = collection.modeIds
             .map((id) => modes.get(id))
@@ -22,7 +22,7 @@ export function ModeOverrideSection({ nodeId }: ModeOverrideSectionProps) {
           return (
             <Properties.Field key={collection.id}>
               <div className="flex items-center gap-2">
-                <span className="text-label text-[var(--foreground-muted)] w-20 shrink-0 truncate">
+                <span className="w-20 shrink-0 truncate text-label text-editor-label-muted">
                   {collection.name}
                 </span>
                 <select
@@ -41,7 +41,7 @@ export function ModeOverrideSection({ nodeId }: ModeOverrideSectionProps) {
             </Properties.Field>
           );
         })}
-      </div>
+      </Properties.Stack>
     </Properties.Section>
   );
 }
