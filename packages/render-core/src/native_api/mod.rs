@@ -1,11 +1,19 @@
 //! Native driver: a render thread that OWNS a `RenderState` behind a channel
 //! that mirrors the wasm export surface (`wasm_api.rs`). The Tauri/native shell
 //! constructs a `RenderHost`, then calls the export-twin methods — fire-and-forget
-//! for the void exports (`set_viewport`, `register_font`, …) and blocking
-//! request-reply for the value-returning ones (`apply_deltas`, `sample_pixels`,
+//! for the void exports (`register_font`, `set_debug_tiles`, …) and blocking
+//! request-reply for the value-returning ones (`resize_surface`, `sample_pixels`,
 //! the text read-backs, …). The loop is render-on-demand: it parks on `recv`
-//! when idle (zero frames) and renders only after a message implies a possible
-//! visual change.
+//! when idle and renders only after a message implies a possible visual change.
+//!
+//! ## One frame, one message
+//! The per-frame state (`apply_deltas`, `set_viewport`, `set_chrome`,
+//! `set_background`, the modifiers) has a twin here for wasm parity, but the
+//! shell does not push it a message at a time. It sends [`Msg::FrameCommit`] —
+//! the whole frame's command log in one message, applied inside one `handle`
+//! call, because this loop arms a repaint on every message and its queue drains
+//! BETWEEN two messages of the same frame. See `frame_commit.rs`; the wasm host
+//! needs no equivalent, its calls being atomic within one JS tick already.
 //!
 //! Design mirrors the wasm shim's split of responsibility: this module owns the
 //! thread + channel boundary; every `RenderState` method it calls is the SAME
@@ -120,14 +128,21 @@ fn receive_strategy(
         //
         // A PENDING EXPORT NEVER PARKS, whatever the background says. It used to,
         // and was safe only because `reply_empty_to_unready_readback` answers the
-        // export messages empty until a background arrives — an inclusion nothing
-        // tests, and one that is arguably wrong on the merits: an offscreen export
-        // supplies its own clear colour and never reads the canvas background, and
-        // the wasm host does not gate on it at all. Dropping the exports from that
-        // list would then be a reasonable parity fix that parks this loop on `recv`
-        // holding a reply, stranding the caller forever on an idle application.
-        // Reading the guarantee off THIS condition rather than off a list somewhere
-        // else costs nothing: with no job in flight the two are identical.
+        // export messages empty until a background arrives — an inclusion that is
+        // arguably wrong on the merits: an offscreen export supplies its own clear
+        // colour and never reads the canvas background, and the wasm host does not
+        // gate on it at all. Reading the guarantee off THIS condition instead means
+        // a job in flight cannot strand its caller on an idle application however
+        // that list is later trimmed.
+        //
+        // THAT DOES NOT MAKE THE LIST FREE TO TRIM. The export entries are also
+        // what keeps `pending_export` implying `has_background` — no export can be
+        // enqueued before a background arrives, and a background never goes away —
+        // and the idle branch's `debug_assert!(state.has_background())` (plus
+        // `RenderState::render`'s own precondition) is written against exactly
+        // that. Drop the exports from the list and `SetViewport` + `ExportRegion`
+        // before the first background reach a `dirty` paint with no background.
+        // A parity fix there has to relax that branch in the same change.
         ReceiveStrategy::Block
     } else if retry_after_missing_drawable && !pending_export {
         ReceiveStrategy::Retry
@@ -541,9 +556,10 @@ fn run_thread(
     let mut export_replies: VecDeque<Reply<Vec<u8>>> = VecDeque::new();
 
     loop {
-        // Render-on-demand: when clean, PARK on `recv` (zero idle frames); when
-        // dirty, poll so we can render one frame per loop turn while still staying
-        // responsive to newly-arrived messages (the "Partial → drain again" rule).
+        // Render-on-demand: with nothing owed, PARK on `recv` (zero idle frames);
+        // with a dirty canvas or an export in flight, poll so we can give the turn
+        // one frame / one export slice while staying responsive to newly-arrived
+        // messages (the "Partial → drain again" rule).
         let next = match receive_strategy(
             dirty,
             !export_replies.is_empty(),
@@ -601,8 +617,12 @@ fn run_thread(
             None => {
                 if dirty {
                     // `receive_strategy` only leaves `dirty` work for this branch
-                    // once the background has arrived — an export in flight is the
-                    // other reason it does not park, and that one paints offscreen.
+                    // once the background has arrived. An export in flight is the
+                    // other reason it does not park, and it cannot bring `dirty`
+                    // here without one either: enqueueing an export ALREADY needs a
+                    // background (`reply_empty_to_unready_readback` answers it empty
+                    // otherwise), and a background never goes away. That coupling is
+                    // spelled out where it could be broken — see `receive_strategy`.
                     debug_assert!(state.has_background());
                     if target.begin_frame(&mut ctx, &mut state) {
                         retry_after_missing_drawable = false;
@@ -641,6 +661,13 @@ fn run_thread(
 /// Before the product-owned background arrives, surface-derived read-backs are
 /// explicitly unavailable. Reply with each API's empty value instead of exposing
 /// bytes from a GPU surface that has never been painted.
+///
+/// THE THREE EXPORTS ARE ON THE LIST FOR A DIFFERENT REASON, and it is not that
+/// they read the screen surface — they bake offscreen against their own clear
+/// colour, and the wasm host does not gate them at all. What their presence buys
+/// is the implication `pending_export → has_background`, which the loop's idle
+/// branch is written against. `receive_strategy` carries that note, because it is
+/// the place someone would go to remove them.
 ///
 /// EVERY MUTATION FALLS THROUGH, AND `FrameCommit` MUST. It is the channel the
 /// background actually arrives on: the native TS host does not send
