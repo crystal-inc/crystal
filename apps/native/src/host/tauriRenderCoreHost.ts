@@ -166,34 +166,134 @@ function withHeader(header: number[], body: Uint8Array): Uint8Array {
  * three newer ones describes a camera position the user has already left.
  *
  * COALESCABLE = a total-state push where the newest call fully describes the
- * desired state (viewport / chrome / background / surface size are single
- * fields on `RenderState`; a modifier is one overlay per node id). Replacing a
- * queued push with a newer one is then indistinguishable from delivering both.
+ * desired state. Replacing a queued push with a newer one is then
+ * indistinguishable from delivering both.
  *
- * BARRIER = everything else, most importantly `apply_deltas` (an incremental
- * DIFF — dropping one loses those edits forever), `clean_modifiers` (ordering
- * against it is the whole point), and the font/asset registrations a later
- * delta references.
+ * BARRIER = everything else, most importantly a `frame_commit` carrying an
+ * incremental delta (dropping it loses edits forever) and the font/asset
+ * registrations a later frame's delta references. `flushFrame` explicitly
+ * opts an all-viewport frame into coalescing because it is total camera state.
+ *
+ * Outside `frame_commit`, only `resize_surface` qualifies today.
  */
-function coalesceKey(cmd: string, args: unknown): string | null {
-  switch (cmd) {
-    case 'set_viewport':
-    case 'set_chrome':
-    case 'set_background':
-    case 'resize_surface':
-      return cmd;
-    // Per-NODE overlays: two nodes dragged at once are independent channels, so
-    // the id is part of the identity — collapsing across ids would drop a
-    // second node's live preview entirely.
-    case 'set_modifier':
-    case 'set_modifier_box':
-    case 'set_modifier_corner': {
-      const id = (args as { id?: unknown } | undefined)?.id;
-      return typeof id === 'number' ? `${cmd}:${id}` : null;
-    }
-    default:
-      return null;
+function coalesceKey(cmd: string, _args: unknown): string | null {
+  return cmd === 'resize_surface' ? cmd : null;
+}
+
+/**
+ * FRAME-COMMIT WIRE FORMAT — the ordered command log of ONE engine frame.
+ *
+ * WHY A BATCH AT ALL. Each command used to be its own IPC message, and the Rust
+ * render loop arms a repaint on every message it handles, painting as soon as its
+ * queue drains — which it does in the gap between two messages, since the TS
+ * queue only sends the next one after the previous round-trip settles. So a frame
+ * could be observed HALF-APPLIED. At the end of a drag that meant the committed
+ * transform had advanced to the drop position while the gesture overlay still
+ * carried the full drag delta: the node drew at `target + delta` for one frame,
+ * then snapped back. Swapping the order does not help (it jumps to the START
+ * position instead) — the frame has to arrive as one indivisible message.
+ *
+ * WHY A COMMAND LOG AND NOT A STATE SNAPSHOT. Replaying the exact call sequence
+ * keeps the semantics identical to the WASM path and leaves the modifier diffing
+ * where it already lives (`PresenceModifierBridge`, which deliberately avoids
+ * re-sending unchanged overlays — a declarative "here is the whole modifier set"
+ * frame would have to re-apply them every frame and lose that).
+ *
+ * LAYOUT. A 12-byte header, then `recordCount` records. The record framing
+ * (`tag u8 + pad u8×3 + bodyLen u32`) mirrors the scene-delta format's record tag
+ * so both wires read the same way. All little-endian.
+ *
+ *   header:  magic u32 'GLZF' | version u16 | recordCount u16
+ *   record:  tag u8 | pad u8×3 | bodyLen u32 | body[bodyLen]
+ *
+ * The Rust decoder (`native_api::frame_commit`) mirrors these tags; the
+ * `frame_commit_parity` guard test fails if the two drift.
+ */
+const FRAME_MAGIC = 0x465a4c47; // 'GLZF' read LE
+const FRAME_VERSION = 1;
+const FRAME_HEADER_SIZE = 12;
+const FRAME_RECORD_TAG_SIZE = 8;
+
+/** Record tags. Mirrored by the Rust decoder — keep the two in lockstep. */
+const FRAME_RECORD = {
+  APPLY_DELTAS: 1,
+  SET_VIEWPORT: 2,
+  SET_CHROME: 3,
+  SET_BACKGROUND: 4,
+  SET_MODIFIER: 5,
+  SET_MODIFIER_BOX: 6,
+  SET_MODIFIER_CORNER: 7,
+  CLEAN_MODIFIERS: 8,
+} as const;
+
+/** Frame-decoder failures. Mirrored by Rust's `FRAME_ERR_*` constants. */
+const FRAME_ERROR = {
+  MAGIC: -20,
+  VERSION: -21,
+  TRUNCATED: -22,
+  UNKNOWN_TAG: -23,
+  BODY_LEN: -24,
+} as const;
+
+const FRAME_ERROR_STATUSES = new Set<number>(Object.values(FRAME_ERROR));
+
+/** Accept only the integer JSON number promised by the Tauri command. */
+function frameReplyStatus(reply: unknown): number | null {
+  return typeof reply === 'number' && Number.isInteger(reply) ? reply : null;
+}
+
+/** One buffered per-frame command. */
+interface FrameRecord {
+  tag: number;
+  body: Uint8Array;
+}
+
+/** Pack f32 values into a fresh little-endian body. */
+function f32Body(values: readonly number[]): Uint8Array {
+  const out = new Uint8Array(values.length * 4);
+  const dv = new DataView(out.buffer);
+  values.forEach((v, i) => dv.setFloat32(i * 4, v, true));
+  return out;
+}
+
+/** Pack a u32 id followed by f32 values (the modifier record shape). */
+function idF32Body(id: number, values: readonly number[]): Uint8Array {
+  const out = new Uint8Array(4 + values.length * 4);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(0, id >>> 0, true);
+  values.forEach((v, i) => dv.setFloat32(4 + i * 4, v, true));
+  return out;
+}
+
+/** Pack u32 values into a fresh little-endian body. */
+function u32Body(values: readonly number[]): Uint8Array {
+  const out = new Uint8Array(values.length * 4);
+  const dv = new DataView(out.buffer);
+  values.forEach((v, i) => dv.setUint32(i * 4, v >>> 0, true));
+  return out;
+}
+
+/** Serialize a frame's buffered records into one `frame_commit` body. */
+function encodeFrame(records: readonly FrameRecord[]): Uint8Array {
+  const total = records.reduce(
+    (n, r) => n + FRAME_RECORD_TAG_SIZE + r.body.length,
+    FRAME_HEADER_SIZE,
+  );
+  const out = new Uint8Array(total);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(0, FRAME_MAGIC, true);
+  dv.setUint16(4, FRAME_VERSION, true);
+  dv.setUint16(6, records.length, true);
+  // Bytes 8..12 are reserved padding, keeping the header a round 12 like the
+  // scene delta's and every record body 4-byte aligned.
+  let off = FRAME_HEADER_SIZE;
+  for (const record of records) {
+    dv.setUint8(off, record.tag);
+    dv.setUint32(off + 4, record.body.length, true);
+    out.set(record.body, off + FRAME_RECORD_TAG_SIZE);
+    off += FRAME_RECORD_TAG_SIZE + record.body.length;
   }
+  return out;
 }
 
 /** An all-zero metrics snapshot — the read-back value returned on a cache miss. */
@@ -219,6 +319,7 @@ export function createTauriRenderCoreHost(
     args: unknown;
     /** Coalescing identity — see {@link coalesceKey}. `null` = barrier. */
     key: string | null;
+    promise: Promise<unknown>;
     resolve: (value: unknown) => void;
     reject: (reason: unknown) => void;
   };
@@ -239,9 +340,13 @@ export function createTauriRenderCoreHost(
       drainInvokes();
     });
   }
-  function orderedInvoke(cmd: string, args?: unknown): Promise<unknown> {
+  function orderedInvoke(
+    cmd: string,
+    args?: unknown,
+    explicitKey?: string | null,
+  ): Promise<unknown> {
     if (dead) return Promise.reject(hostClosed);
-    const key = coalesceKey(cmd, args);
+    const key = explicitKey === undefined ? coalesceKey(cmd, args) : explicitKey;
     if (key !== null) {
       // Scan back for a queued push this one supersedes. Entries still in
       // `pendingInvokes` have NOT been sent (`drainInvokes` shifts before it
@@ -250,21 +355,25 @@ export function createTauriRenderCoreHost(
         const queued = pendingInvokes[i]!;
         if (queued.key === key) {
           queued.args = args;
-          // The superseded caller RESOLVES (it was replaced, not failed) — a
-          // rejection here would spuriously latch the host dead. The surviving
-          // entry still carries the real transport outcome, so a genuine IPC
-          // failure is never swallowed.
-          return Promise.resolve(undefined);
+          // Both callers observe the surviving request's real outcome. This is
+          // important for frame reply validation: a replaced camera frame is
+          // skipped, not acknowledged with a fabricated `undefined` status.
+          return queued.promise;
         }
         // A barrier ahead of us: collapsing past it would reorder this push
         // BEFORE a command that must observe the intermediate state.
         if (queued.key === null) break;
       }
     }
-    return new Promise((resolve, reject) => {
-      pendingInvokes.push({ cmd, args, key, resolve, reject });
-      drainInvokes();
+    let resolve!: (value: unknown) => void;
+    let reject!: (reason: unknown) => void;
+    const promise = new Promise<unknown>((resolvePromise, rejectPromise) => {
+      resolve = resolvePromise;
+      reject = rejectPromise;
     });
+    pendingInvokes.push({ cmd, args, key, promise, resolve, reject });
+    drainInvokes();
+    return promise;
   }
 
   function cancelPendingInvokes(): void {
@@ -280,6 +389,10 @@ export function createTauriRenderCoreHost(
     if (dead) return;
     dead = true;
     cancelPendingInvokes();
+    // A frame buffered but never shipped must not strand the engine's delta
+    // promises. `0` matches the dead-path contract (a no-op success, never a
+    // negative that would re-arm a BULK against a dead transport).
+    abandonFrame(0);
     onHostDead?.(reason);
   }
 
@@ -306,6 +419,90 @@ export function createTauriRenderCoreHost(
     // each `readFrameMetrics()` call (below) at the poll cadence instead.
   }
 
+  // ── frame buffer (see the FRAME-COMMIT WIRE FORMAT doc above) ──────────────
+  // The engine drives a frame as a sequence of pushes ending in `render()`. We
+  // accumulate them here and ship the whole frame on that `render()`, so the
+  // render thread can never observe a partially-applied frame.
+  let frameRecords: FrameRecord[] = [];
+  /**
+   * Resolvers for `applyDeltas` promises buffered into the CURRENT frame. The
+   * engine tracks each one for its delta-recovery ladder, so a buffered delta
+   * must still settle — it does, from the frame reply (or with `0` if the host
+   * dies or is torn down first, matching the dead-path contract).
+   */
+  let pendingFrameDeltas: Array<(status: number) => void> = [];
+
+  function bufferFrameRecord(tag: number, body: Uint8Array): void {
+    if (dead) return;
+    frameRecords.push({ tag, body });
+  }
+
+  /** Settle every buffered delta promise and drop the frame. */
+  function abandonFrame(status: number): void {
+    const resolvers = pendingFrameDeltas;
+    frameRecords = [];
+    pendingFrameDeltas = [];
+    for (const resolve of resolvers) resolve(status);
+  }
+
+  /**
+   * Ship the buffered frame as ONE `frame_commit`. A frame that pushed no state
+   * (the engine's per-frame dedup makes this the steady state on a settled
+   * canvas) sends nothing rather than an empty round-trip.
+   */
+  function flushFrame(): void {
+    if (dead || frameRecords.length === 0) {
+      // Nothing to send, but any buffered delta promise must still settle.
+      if (pendingFrameDeltas.length > 0) abandonFrame(0);
+      return;
+    }
+    const frameKey = frameRecords.every((record) => record.tag === FRAME_RECORD.SET_VIEWPORT)
+      ? 'frame_commit:viewport'
+      : null;
+    const body = encodeFrame(frameRecords);
+    const resolvers = pendingFrameDeltas;
+    frameRecords = [];
+    pendingFrameDeltas = [];
+    void orderedInvoke('frame_commit', body, frameKey).then(
+      (r) => {
+        if (!isHostAlive()) {
+          for (const resolve of resolvers) resolve(0);
+          return;
+        }
+        // Frame-decoder failures are terminal protocol skew/corruption, not delta
+        // rejections. Resolving them as a delta status would make the engine
+        // retry BULK forever against a decoder that cannot read the envelope.
+        const status = frameReplyStatus(r);
+        if (status === null) {
+          latchDead(`frame_commit: invalid frame reply ${String(r)}`);
+          for (const resolve of resolvers) resolve(0);
+          return;
+        }
+        if (FRAME_ERROR_STATUSES.has(status)) {
+          latchDead(`frame_commit: frame protocol status ${status}`);
+          for (const resolve of resolvers) resolve(0);
+          return;
+        }
+        // Otherwise the reply is the frame's delta status: the FIRST rejecting
+        // code, else 0 (the Rust decoder's contract). Every delta buffered into
+        // this frame settles on it.
+        if (status >= 0 && !ready) {
+          ready = true;
+          onReady?.();
+        }
+        for (const resolve of resolvers) resolve(status);
+      },
+      (err) => {
+        if (err === hostClosed) {
+          for (const resolve of resolvers) resolve(0);
+          return;
+        }
+        latchDead(`frame_commit: ${errMessage(err)}`);
+        for (const resolve of resolvers) resolve(-100);
+      },
+    );
+  }
+
   /** Background refresh for a read key, deduped in-flight and epoch-guarded. */
   function refresh(key: string, run: (isRefreshCurrent: () => boolean) => Promise<void>): void {
     if (dead || inflight.has(key)) return;
@@ -326,48 +523,42 @@ export function createTauriRenderCoreHost(
       // every frame. The scene stops updating; onHostDead surfaces the failure.
       if (dead) return 0;
       invalidateCaches();
-      return orderedInvoke('apply_deltas', new Uint8Array(buf)).then(
-        (r) => {
-          if (!isHostAlive()) return 0;
-          const status = Number(r);
-          if (status >= 0 && !ready) {
-            ready = true;
-            onReady?.();
-          }
-          return status;
-        },
-        (err) => {
-          if (err === hostClosed) return 0;
-          latchDead(`apply_deltas: ${errMessage(err)}`);
-          return -100;
-        },
-      );
+      // Buffered into the frame, NOT sent now — the status arrives with the
+      // frame reply (see `flushFrame`).
+      bufferFrameRecord(FRAME_RECORD.APPLY_DELTAS, new Uint8Array(buf));
+      return new Promise<number>((resolve) => {
+        pendingFrameDeltas.push(resolve);
+      });
     },
 
-    // ── fire-and-forget void channel ─────────────────────────────────────────
+    // ── per-frame state channel (buffered into the frame) ────────────────────
     setViewport(x, y, scale, w, h, dpr): void {
-      fireVoid('set_viewport', { x, y, scale, w, h, dpr });
-    },
-    resizeSurface(width, height): void {
-      fireVoid('resize_surface', { width, height });
+      bufferFrameRecord(FRAME_RECORD.SET_VIEWPORT, f32Body([x, y, scale, w, h, dpr]));
     },
     setChrome(bytes): void {
-      fireVoid('set_chrome', bytes);
+      bufferFrameRecord(FRAME_RECORD.SET_CHROME, bytes);
     },
     setBackground(bgColor, dotColor, pattern): void {
-      fireVoid('set_background', { bgColor, dotColor, pattern });
+      bufferFrameRecord(FRAME_RECORD.SET_BACKGROUND, u32Body([bgColor, dotColor, pattern]));
     },
     setModifier(id, tx, ty): void {
-      fireVoid('set_modifier', { id, tx, ty });
+      bufferFrameRecord(FRAME_RECORD.SET_MODIFIER, idF32Body(id, [tx, ty]));
     },
     setModifierBox(id, x, y, w, h, rotation): void {
-      fireVoid('set_modifier_box', { id, x, y, w, h, rotation });
+      bufferFrameRecord(FRAME_RECORD.SET_MODIFIER_BOX, idF32Body(id, [x, y, w, h, rotation]));
     },
     setModifierCorner(id, r0, r1, r2, r3): void {
-      fireVoid('set_modifier_corner', { id, r0, r1, r2, r3 });
+      bufferFrameRecord(FRAME_RECORD.SET_MODIFIER_CORNER, idF32Body(id, [r0, r1, r2, r3]));
     },
     cleanModifiers(): void {
-      fireVoid('clean_modifiers');
+      bufferFrameRecord(FRAME_RECORD.CLEAN_MODIFIERS, new Uint8Array(0));
+    },
+
+    // ── out-of-band commands (NOT part of a frame) ───────────────────────────
+    // The surface size is OS-driven since the full-window layer landed: it must
+    // repaint DURING a window drag rather than wait for a TS frame.
+    resizeSurface(width, height): void {
+      fireVoid('resize_surface', { width, height });
     },
     setDebugTiles(on): void {
       fireVoid('set_debug_tiles', { on });
@@ -389,8 +580,16 @@ export function createTauriRenderCoreHost(
       fireVoid('register_asset_rgba', withHeader([assetId, width, height], rgba));
     },
 
-    // ── render loop / context (native self-schedules) ────────────────────────
+    // ── frame boundary ───────────────────────────────────────────────────────
+    /**
+     * The engine's end-of-frame call. On the WASM host this is where the core
+     * actually paints; here it is the FRAME BOUNDARY — the buffered per-frame
+     * commands ship as one `frame_commit` and the native loop paints on its own
+     * schedule once it has applied them. Returns `0` (Full) as before: the native
+     * loop owns its own timeslicing, so there is no Partial to report back.
+     */
     render(): number {
+      flushFrame();
       return 0;
     },
     isContextLost(): boolean {
@@ -534,6 +733,7 @@ export function createTauriRenderCoreHost(
       disposed = true;
       dead = true;
       cancelPendingInvokes();
+      abandonFrame(0);
       extentsCache.clear();
       snapshotCache.clear();
       frameMetricsCache = null;

@@ -184,6 +184,12 @@ fn every_wasm_export_has_a_msg_twin_or_is_allow_listed() {
         if variant == "Shutdown" {
             continue; // lifecycle-only; no wasm export
         }
+        if variant == "FrameCommit" {
+            // Native-only TRANSPORT batching: the wasm host's calls are already
+            // atomic within one JS tick, so it needs nothing to batch. See the
+            // variant's doc comment in messages.rs.
+            continue;
+        }
         let has_export = exports.iter().any(|e| &snake_to_camel(e) == variant);
         if !has_export {
             orphan_variants.push(variant.clone());
