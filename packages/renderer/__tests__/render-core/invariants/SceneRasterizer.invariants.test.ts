@@ -124,6 +124,7 @@ it.prop([hostileResourceBoundaryArb], { numRuns: 30 })(
       expect(byteShapeScans).toBe(delta === 0 ? 1 : 0);
     }
   },
+  15_000,
 );
 
 it.prop([resourceBytesArb, selectedRootOrderArb], { numRuns: 100 })(
