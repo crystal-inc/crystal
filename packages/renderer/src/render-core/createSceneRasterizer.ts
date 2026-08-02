@@ -10,108 +10,57 @@ import type { SceneGraph } from '@repo/engine/scene';
 import { sha256Bytes } from '@repo/shared';
 import type {
   CandidateRasterizerFailureV1,
-  CandidateRenderDegradationV1,
   CandidateRenderDiagnosticV1,
   CandidateRendererIdentityV1,
-  CandidateRenderRequiredResourceV1,
 } from './candidateRenderContracts';
 import type { ExportChannel } from './readback/ExportChannel';
-import type { FrozenSceneResourceSourceV1 } from './SceneResourceSource';
 import { createFrozenSceneResourceSource } from './SceneResourceSource';
 import type {
-  PreparedSceneRasterizerRequestV1,
   SceneRasterizerRequestV1,
   SceneRasterizerResultV1,
-  SceneRasterizerViewportV1,
 } from './SceneRasterizer';
 import { preflightSceneRasterizerRequest } from './SceneRasterizer';
 import {
   CANDIDATE_RENDER_LIMITS,
   isCandidateDimensionWithinLimits,
   isCandidatePixelCountWithinLimits,
-  isCandidateScaledDimensionWithinLimits,
-  isCandidateScaledPixelCountWithinLimits,
 } from './candidateRenderLimits';
 import {
   addAbortSignalListener,
   isAbortSignalAborted,
   removeAbortSignalListener,
 } from './abortSignalBoundary';
+import { SceneGeometryProjection } from '../systems/SceneGeometryProjection';
+import {
+  CANDIDATE_RENDER_READINESS_LIMITS,
+  prepareCandidateRenderGeometry,
+} from './candidateRenderGeometry';
+import {
+  mergeCandidateRenderDegradations,
+  reduceCandidateRenderCollectionDiagnostics,
+  reduceCandidateRenderResourceAcknowledgements,
+  snapshotCandidateRenderApplySnapshotResult,
+  snapshotCandidateRenderSettleEvidence,
+} from './candidateRenderReadiness';
+import type {
+  SceneRasterizerApplySnapshotResultV1,
+  SceneRasterizerCaptureV1,
+  SceneRasterizerComposeResultV1,
+  SceneRasterizerHostFactoryV1,
+  SceneRasterizerHostReadinessV1,
+  SceneRasterizerHostSessionV1,
+  SceneRasterizerOrderedRootExportV1,
+} from './candidateRenderHost';
 
-export interface SceneRasterizerRootBoundsV1 {
-  readonly rootId: string;
-  readonly bounds: { readonly width: number; readonly height: number };
-}
-
-export interface SceneRasterizerReadinessInputV1 {
-  readonly graph: SceneGraph;
-  readonly prepared: PreparedSceneRasterizerRequestV1;
-  readonly selection: PreparedSceneRasterizerRequestV1['selection'];
-  readonly requiredResources: readonly CandidateRenderRequiredResourceV1[];
-  readonly source: FrozenSceneResourceSourceV1;
-  readonly signal: AbortSignal;
-  readonly remainingMs: number;
-}
-
-export type SceneRasterizerReadinessResultV1 =
-  | {
-      readonly ok: true;
-      readonly rootBounds: readonly SceneRasterizerRootBoundsV1[];
-      readonly diagnostics: readonly CandidateRenderDiagnosticV1[];
-      readonly degradations: readonly CandidateRenderDegradationV1[];
-    }
-  | {
-      readonly ok: false;
-      readonly failures: readonly CandidateRasterizerFailureV1[];
-    };
-
-export interface SceneRasterizerReadinessV1 {
-  prepare(
-    input: SceneRasterizerReadinessInputV1,
-  ):
-    | SceneRasterizerReadinessResultV1
-    | Promise<SceneRasterizerReadinessResultV1>;
-}
-
-export interface SceneRasterizerOrderedRootExportV1 {
-  readonly rootId: string;
-  readonly pngBytes: Uint8Array;
-  readonly report: ExportReport;
-}
-
-export interface SceneRasterizerComposeResultV1 {
-  readonly pngBytes: Uint8Array;
-  readonly width: number;
-  readonly height: number;
-  readonly diagnostics: readonly CandidateRenderDiagnosticV1[];
-}
-
-export interface SceneRasterizerCaptureV1 {
-  readonly exportChannel: ExportChannel;
-  composePng(
-    roots: readonly SceneRasterizerOrderedRootExportV1[],
-    viewport: SceneRasterizerViewportV1,
-    signal: AbortSignal,
-  ): SceneRasterizerComposeResultV1 | Promise<SceneRasterizerComposeResultV1>;
-}
-
-export interface SceneRasterizerHostSessionV1 {
-  readonly renderer: CandidateRendererIdentityV1;
-  readonly capture: SceneRasterizerCaptureV1;
-  dispose(): void | Promise<void>;
-}
-
-export interface CreateSceneRasterizerDependenciesV1 {
-  createSession(
-    graph: SceneGraph,
-    signal: AbortSignal,
-  ): SceneRasterizerHostSessionV1 | Promise<SceneRasterizerHostSessionV1>;
-  readonly readiness: SceneRasterizerReadinessV1;
+export interface CreateSceneRasterizerTestingHooksV1 {
   readonly now?: () => number;
+  readonly projection?: SceneGeometryProjection;
 }
 
 export interface SceneRasterizerV1 {
-  rasterize(request: SceneRasterizerRequestV1 | unknown): Promise<SceneRasterizerResultV1>;
+  rasterize(
+    request: SceneRasterizerRequestV1 | unknown,
+  ): Promise<SceneRasterizerResultV1>;
 }
 
 type LifecycleOperation = Extract<
@@ -214,14 +163,21 @@ function strictRecordWithOptional(
   return output;
 }
 
-function strictFunction(value: unknown, label: string): (...args: never[]) => unknown {
+function strictFunction(
+  value: unknown,
+  label: string,
+): (...args: never[]) => unknown {
   if (typeof value !== 'function') {
     throw new HostContractError(`${label} must be a function`);
   }
   return value as (...args: never[]) => unknown;
 }
 
-function strictArrayLength(value: unknown, maximum: number, label: string): number {
+function strictArrayLength(
+  value: unknown,
+  maximum: number,
+  label: string,
+): number {
   if (!Array.isArray(value)) {
     throw new HostContractError(`${label} must be an array`);
   }
@@ -232,7 +188,9 @@ function strictArrayLength(value: unknown, maximum: number, label: string): numb
     throw new HostContractError(`${label} prototype must be inspectable`);
   }
   if (prototype !== Array.prototype) {
-    throw new HostContractError(`${label} must have the ordinary array prototype`);
+    throw new HostContractError(
+      `${label} must have the ordinary array prototype`,
+    );
   }
   const descriptor = Object.getOwnPropertyDescriptor(value, 'length');
   if (descriptor === undefined || !('value' in descriptor)) {
@@ -245,7 +203,11 @@ function strictArrayLength(value: unknown, maximum: number, label: string): numb
   return length;
 }
 
-function strictArray(value: unknown, maximum: number, label: string): unknown[] {
+function strictArray(
+  value: unknown,
+  maximum: number,
+  label: string,
+): unknown[] {
   const length = strictArrayLength(value, maximum, label);
   const keys = Reflect.ownKeys(value as object);
   if (keys.length !== length + 1) {
@@ -280,15 +242,9 @@ function finiteNumber(value: unknown, label: string): number {
   return value;
 }
 
-function nonNegativeInteger(value: unknown, label: string): number {
-  const number = finiteNumber(value, label);
-  if (!Number.isInteger(number) || number < 0) {
-    throw new HostContractError(`${label} must be a non-negative integer`);
-  }
-  return number;
-}
-
-const typedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype) as object;
+const typedArrayPrototype = Object.getPrototypeOf(
+  Uint8Array.prototype,
+) as object;
 const typedArrayByteLengthGetter = Object.getOwnPropertyDescriptor(
   typedArrayPrototype,
   'byteLength',
@@ -345,11 +301,7 @@ function snapshotBytes(
   const inspected = inspectBytes(value, label);
   const { byteLength } = inspected;
   if (byteLength > maximum) {
-    throw new MeasuredCandidateLimitError(
-      'output-bytes',
-      byteLength,
-      maximum,
-    );
+    throw new MeasuredCandidateLimitError('output-bytes', byteLength, maximum);
   }
   return copyInspectedBytes(inspected);
 }
@@ -388,7 +340,10 @@ function cloneIdentity(value: unknown): CandidateRendererIdentityV1 {
     'session.renderer',
   );
   return Object.freeze({
-    rendererId: nonEmptyString(record.rendererId, 'session.renderer.rendererId'),
+    rendererId: nonEmptyString(
+      record.rendererId,
+      'session.renderer.rendererId',
+    ),
     buildId: nonEmptyString(record.buildId, 'session.renderer.buildId'),
     backend: nonEmptyString(record.backend, 'session.renderer.backend'),
     colorProfile: nonEmptyString(
@@ -398,12 +353,11 @@ function cloneIdentity(value: unknown): CandidateRendererIdentityV1 {
   });
 }
 
-function cloneDiagnostic(value: unknown, label: string): CandidateRenderDiagnosticV1 {
-  const record = strictRecord(
-    value,
-    ['kind', 'feature', 'nodeId'],
-    label,
-  );
+function cloneDiagnostic(
+  value: unknown,
+  label: string,
+): CandidateRenderDiagnosticV1 {
+  const record = strictRecord(value, ['kind', 'feature', 'nodeId'], label);
   if (record.kind !== 'lossy-rendering') {
     throw new HostContractError(`${label}.kind is invalid`);
   }
@@ -426,37 +380,6 @@ function cloneDiagnostics(
   return Object.freeze(
     strictArray(value, maximum, label).map((entry, index) =>
       cloneDiagnostic(entry, `${label}[${index}]`),
-    ),
-  );
-}
-
-function cloneDegradation(
-  value: unknown,
-  label: string,
-): CandidateRenderDegradationV1 {
-  const record = strictRecord(
-    value,
-    ['kind', 'resourceId', 'reason'],
-    label,
-  );
-  if (record.kind !== 'undecodable-image') {
-    throw new HostContractError(`${label}.kind is invalid`);
-  }
-  return Object.freeze({
-    kind: 'undecodable-image',
-    resourceId: nonEmptyString(record.resourceId, `${label}.resourceId`),
-    reason: nonEmptyString(record.reason, `${label}.reason`),
-  });
-}
-
-function cloneDegradations(
-  value: unknown,
-  maximum: number,
-  label: string,
-): readonly CandidateRenderDegradationV1[] {
-  return Object.freeze(
-    strictArray(value, maximum, label).map((entry, index) =>
-      cloneDegradation(entry, `${label}[${index}]`),
     ),
   );
 }
@@ -487,7 +410,9 @@ function cloneOutcome(
   );
   const nodeId = nonEmptyString(kindRecord.nodeId, `${label}.nodeId`);
   if (!nodeIds.has(nodeId)) {
-    throw new HostContractError(`${label}.nodeId is outside the selected closure`);
+    throw new HostContractError(
+      `${label}.nodeId is outside the selected closure`,
+    );
   }
   if (kindRecord.kind === 'vector') {
     if (kindRecord.reason !== undefined) {
@@ -517,9 +442,12 @@ function cloneReport(
   label: string,
 ): ExportReport {
   const record = strictRecord(value, ['outcomes'], label);
-  const outcomes = strictArray(record.outcomes, maximum, `${label}.outcomes`).map(
-    (outcome, index) =>
-      cloneOutcome(outcome, nodeIds, `${label}.outcomes[${index}]`),
+  const outcomes = strictArray(
+    record.outcomes,
+    maximum,
+    `${label}.outcomes`,
+  ).map((outcome, index) =>
+    cloneOutcome(outcome, nodeIds, `${label}.outcomes[${index}]`),
   );
   return Object.freeze({ outcomes: Object.freeze(outcomes) });
 }
@@ -572,8 +500,16 @@ function cloneExportError(value: unknown, label: string): ExportError {
 }
 
 type OwnedExportResult =
-  | { readonly ok: true; readonly bytes: Uint8Array; readonly report: ExportReport }
-  | { readonly ok: false; readonly error: ExportError; readonly report: ExportReport };
+  | {
+      readonly ok: true;
+      readonly bytes: Uint8Array;
+      readonly report: ExportReport;
+    }
+  | {
+      readonly ok: false;
+      readonly error: ExportError;
+      readonly report: ExportReport;
+    };
 
 function snapshotExportResult(
   value: unknown,
@@ -594,7 +530,11 @@ function snapshotExportResult(
     throw new HostContractError('export result.ok must be enumerable data');
   }
   if (okDescriptor.value === true) {
-    const record = strictRecord(value, ['ok', 'bytes', 'report'], 'export result');
+    const record = strictRecord(
+      value,
+      ['ok', 'bytes', 'report'],
+      'export result',
+    );
     const inspectedBytes = inspectBytes(record.bytes, 'export result.bytes');
     if (inspectedBytes.byteLength > maximumBytes - retainedBytes) {
       throw new MeasuredCandidateLimitError(
@@ -616,7 +556,11 @@ function snapshotExportResult(
     });
   }
   if (okDescriptor.value === false) {
-    const record = strictRecord(value, ['ok', 'error', 'report'], 'export result');
+    const record = strictRecord(
+      value,
+      ['ok', 'error', 'report'],
+      'export result',
+    );
     return Object.freeze({
       ok: false,
       error: cloneExportError(record.error, 'export result.error'),
@@ -631,11 +575,15 @@ function snapshotExportResult(
   throw new HostContractError('export result.ok must be boolean');
 }
 
-function reportDiagnostics(report: ExportReport): readonly CandidateRenderDiagnosticV1[] {
+function reportDiagnostics(
+  report: ExportReport,
+): readonly CandidateRenderDiagnosticV1[] {
   return Object.freeze(
     report.outcomes
       .filter(
-        (outcome): outcome is Exclude<ExportElementOutcome, { kind: 'vector' }> =>
+        (
+          outcome,
+        ): outcome is Exclude<ExportElementOutcome, { kind: 'vector' }> =>
           outcome.kind !== 'vector',
       )
       .map((outcome) =>
@@ -648,290 +596,11 @@ function reportDiagnostics(report: ExportReport): readonly CandidateRenderDiagno
   );
 }
 
-function cloneCandidateFailure(
-  value: unknown,
-  label: string,
-): CandidateRasterizerFailureV1 {
-  if (value === null || typeof value !== 'object') {
-    throw new HostContractError(`${label} must be an object`);
-  }
-  const kindDescriptor = Object.getOwnPropertyDescriptor(value, 'kind');
-  if (
-    kindDescriptor === undefined ||
-    !('value' in kindDescriptor) ||
-    kindDescriptor.enumerable !== true
-  ) {
-    throw new HostContractError(`${label}.kind must be enumerable data`);
-  }
-  switch (kindDescriptor.value) {
-    case 'layout-unsettled': {
-      const record = strictRecord(value, ['kind', 'passes', 'stages'], label);
-      const stages = strictArray(
-        record.stages,
-        CANDIDATE_RENDER_LIMITS.maxNodes,
-        `${label}.stages`,
-      ).map((stage, index) => nonEmptyString(stage, `${label}.stages[${index}]`));
-      return Object.freeze({
-        kind: 'layout-unsettled',
-        passes: nonNegativeInteger(record.passes, `${label}.passes`),
-        stages: Object.freeze(stages),
-      });
-    }
-    case 'missing-font': {
-      const record = strictRecord(value, ['kind', 'resourceId'], label);
-      return Object.freeze({
-        kind: 'missing-font',
-        resourceId: nonEmptyString(record.resourceId, `${label}.resourceId`),
-      });
-    }
-    case 'unsupported-font': {
-      const record = strictRecord(
-        value,
-        ['kind', 'resourceId', 'reason'],
-        label,
-      );
-      return Object.freeze({
-        kind: 'unsupported-font',
-        resourceId: nonEmptyString(record.resourceId, `${label}.resourceId`),
-        reason: nonEmptyString(record.reason, `${label}.reason`),
-      });
-    }
-    case 'invalid-resource-acknowledgement': {
-      const record = strictRecord(
-        value,
-        ['kind', 'issue', 'resourceKind', 'resourceId'],
-        label,
-      );
-      if (
-        record.issue !== 'missing' &&
-        record.issue !== 'extra' &&
-        record.issue !== 'duplicate' &&
-        record.issue !== 'identity-mismatch' &&
-        record.issue !== 'decoded-dimensions-mismatch'
-      ) {
-        throw new HostContractError(`${label}.issue is invalid`);
-      }
-      if (record.resourceKind !== 'font' && record.resourceKind !== 'image') {
-        throw new HostContractError(`${label}.resourceKind is invalid`);
-      }
-      return Object.freeze({
-        kind: 'invalid-resource-acknowledgement',
-        issue: record.issue,
-        resourceKind: record.resourceKind,
-        resourceId: nonEmptyString(record.resourceId, `${label}.resourceId`),
-      });
-    }
-    case 'render-incomplete': {
-      const record = strictRecord(
-        value,
-        ['kind', 'frames', 'elapsedMs'],
-        label,
-      );
-      return Object.freeze({
-        kind: 'render-incomplete',
-        frames: nonNegativeInteger(record.frames, `${label}.frames`),
-        elapsedMs: finiteNumber(record.elapsedMs, `${label}.elapsedMs`),
-      });
-    }
-    case 'resource-limit': {
-      const record = strictRecord(
-        value,
-        ['kind', 'limit', 'actual', 'maximum'],
-        label,
-      );
-      const limits = [
-        'root-count',
-        'node-count',
-        'resource-count',
-        'input-resource-bytes',
-        'scale',
-        'dimension',
-        'pixel-count',
-        'output-bytes',
-        'wall-time',
-      ] as const;
-      if (!limits.includes(record.limit as never)) {
-        throw new HostContractError(`${label}.limit is invalid`);
-      }
-      return Object.freeze({
-        kind: 'resource-limit',
-        limit: record.limit as (typeof limits)[number],
-        actual: finiteNumber(record.actual, `${label}.actual`),
-        maximum: finiteNumber(record.maximum, `${label}.maximum`),
-      });
-    }
-    case 'operation-failed': {
-      const record = strictRecord(
-        value,
-        ['kind', 'operation', 'code', 'rootId', 'message'],
-        label,
-      );
-      const operations = [
-        'create-session',
-        'register-resources',
-        'apply-snapshot',
-        'settle-render',
-        'export-root',
-        'encode-png',
-        'dispose-session',
-      ] as const;
-      const codes = [
-        'host-unavailable',
-        'host-rejected',
-        'export-failed',
-        'png-encode-failed',
-        'deadline-exceeded',
-        'internal-error',
-      ] as const;
-      if (!operations.includes(record.operation as never)) {
-        throw new HostContractError(`${label}.operation is invalid`);
-      }
-      if (!codes.includes(record.code as never)) {
-        throw new HostContractError(`${label}.code is invalid`);
-      }
-      return Object.freeze({
-        kind: 'operation-failed',
-        operation: record.operation as (typeof operations)[number],
-        code: record.code as (typeof codes)[number],
-        rootId:
-          record.rootId === null
-            ? null
-            : nonEmptyString(record.rootId, `${label}.rootId`),
-        message: nonEmptyString(record.message, `${label}.message`),
-      });
-    }
-    default:
-      throw new HostContractError(`${label}.kind is invalid`);
-  }
-}
-
-interface OwnedReadinessSuccess {
-  readonly ok: true;
-  readonly rootBounds: readonly SceneRasterizerRootBoundsV1[];
-  readonly diagnostics: readonly CandidateRenderDiagnosticV1[];
-  readonly degradations: readonly CandidateRenderDegradationV1[];
-}
-
-type OwnedReadinessResult =
-  | OwnedReadinessSuccess
-  | { readonly ok: false; readonly failures: readonly CandidateRasterizerFailureV1[] };
-
-function snapshotReadinessResult(
-  value: unknown,
-  prepared: PreparedSceneRasterizerRequestV1,
-): OwnedReadinessResult {
-  if (value === null || typeof value !== 'object') {
-    throw new HostContractError('readiness result must be an object');
-  }
-  const okDescriptor = Object.getOwnPropertyDescriptor(value, 'ok');
-  if (
-    okDescriptor === undefined ||
-    !('value' in okDescriptor) ||
-    okDescriptor.enumerable !== true
-  ) {
-    throw new HostContractError('readiness result.ok must be enumerable data');
-  }
-  if (okDescriptor.value === false) {
-    const record = strictRecord(value, ['ok', 'failures'], 'readiness result');
-    const failures = strictArray(
-      record.failures,
-      CANDIDATE_RENDER_LIMITS.maxNodes,
-      'readiness result.failures',
-    );
-    if (failures.length === 0) {
-      throw new HostContractError('readiness failures must not be empty');
-    }
-    return Object.freeze({
-      ok: false,
-      failures: Object.freeze(
-        failures.map((failure, index) =>
-          cloneCandidateFailure(failure, `readiness result.failures[${index}]`),
-        ),
-      ),
-    });
-  }
-  if (okDescriptor.value !== true) {
-    throw new HostContractError('readiness result.ok must be boolean');
-  }
-  const record = strictRecord(
-    value,
-    ['ok', 'rootBounds', 'diagnostics', 'degradations'],
-    'readiness result',
-  );
-  const rootBounds = strictArray(
-    record.rootBounds,
-    prepared.selection.rootIds.length,
-    'readiness result.rootBounds',
-  );
-  if (rootBounds.length !== prepared.selection.rootIds.length) {
-    throw new HostContractError('readiness root bounds must match selection count');
-  }
-  const ownedBounds = rootBounds.map((entry, index) => {
-    const item = strictRecord(
-      entry,
-      ['rootId', 'bounds'],
-      `readiness result.rootBounds[${index}]`,
-    );
-    const rootId = nonEmptyString(
-      item.rootId,
-      `readiness result.rootBounds[${index}].rootId`,
-    );
-    if (rootId !== prepared.selection.rootIds[index]) {
-      throw new HostContractError('readiness root bounds order is not a bijection');
-    }
-    const bounds = strictRecord(
-      item.bounds,
-      ['width', 'height'],
-      `readiness result.rootBounds[${index}].bounds`,
-    );
-    const width = finiteNumber(
-      bounds.width,
-      `readiness result.rootBounds[${index}].bounds.width`,
-    );
-    const height = finiteNumber(
-      bounds.height,
-      `readiness result.rootBounds[${index}].bounds.height`,
-    );
-    if (
-      !isCandidateScaledDimensionWithinLimits(
-        width,
-        prepared.viewport.scale,
-      ) ||
-      !isCandidateScaledDimensionWithinLimits(
-        height,
-        prepared.viewport.scale,
-      ) ||
-      !isCandidateScaledPixelCountWithinLimits(
-        width,
-        height,
-        prepared.viewport.scale,
-      )
-    ) {
-      throw new HostContractError('readiness root bounds exceed candidate limits');
-    }
-    return Object.freeze({
-      rootId,
-      bounds: Object.freeze({ width, height }),
-    });
-  });
-  return Object.freeze({
-    ok: true,
-    rootBounds: Object.freeze(ownedBounds),
-    diagnostics: cloneDiagnostics(
-      record.diagnostics,
-      CANDIDATE_RENDER_LIMITS.maxNodes,
-      'readiness result.diagnostics',
-    ),
-    degradations: cloneDegradations(
-      record.degradations,
-      prepared.requiredResources.length,
-      'readiness result.degradations',
-    ),
-  });
-}
-
 interface OwnedSession {
   readonly renderer: CandidateRendererIdentityV1;
+  readonly registerResources: SceneRasterizerHostReadinessV1['registerResources'];
+  readonly applySnapshot: SceneRasterizerHostReadinessV1['applySnapshot'];
+  readonly settleRender: SceneRasterizerHostReadinessV1['settleRender'];
   readonly exportNode: ExportChannel['exportNode'];
   readonly composePng: SceneRasterizerCaptureV1['composePng'];
   readonly dispose: SceneRasterizerHostSessionV1['dispose'];
@@ -940,8 +609,13 @@ interface OwnedSession {
 function snapshotSession(value: unknown): OwnedSession {
   const session = strictRecord(
     value,
-    ['renderer', 'capture', 'dispose'],
+    ['renderer', 'readiness', 'capture', 'dispose'],
     'session',
+  );
+  const readiness = strictRecord(
+    session.readiness,
+    ['registerResources', 'applySnapshot', 'settleRender'],
+    'session.readiness',
   );
   const capture = strictRecord(
     session.capture,
@@ -962,10 +636,35 @@ function snapshotSession(value: unknown): OwnedSession {
     'session.capture.composePng',
   );
   const dispose = strictFunction(session.dispose, 'session.dispose');
+  const registerResources = strictFunction(
+    readiness.registerResources,
+    'session.readiness.registerResources',
+  );
+  const applySnapshot = strictFunction(
+    readiness.applySnapshot,
+    'session.readiness.applySnapshot',
+  );
+  const settleRender = strictFunction(
+    readiness.settleRender,
+    'session.readiness.settleRender',
+  );
   return Object.freeze({
     renderer: cloneIdentity(session.renderer),
-    exportNode: exportNode.bind(capture.exportChannel) as ExportChannel['exportNode'],
-    composePng: composePng.bind(session.capture) as SceneRasterizerCaptureV1['composePng'],
+    registerResources: registerResources.bind(
+      session.readiness,
+    ) as SceneRasterizerHostReadinessV1['registerResources'],
+    applySnapshot: applySnapshot.bind(
+      session.readiness,
+    ) as SceneRasterizerHostReadinessV1['applySnapshot'],
+    settleRender: settleRender.bind(
+      session.readiness,
+    ) as SceneRasterizerHostReadinessV1['settleRender'],
+    exportNode: exportNode.bind(
+      capture.exportChannel,
+    ) as ExportChannel['exportNode'],
+    composePng: composePng.bind(
+      session.capture,
+    ) as SceneRasterizerCaptureV1['composePng'],
     dispose: dispose.bind(value) as SceneRasterizerHostSessionV1['dispose'],
   });
 }
@@ -1002,7 +701,11 @@ function snapshotComposeResult(
     );
   }
   return Object.freeze({
-    pngBytes: snapshotBytes(record.pngBytes, maximumBytes, 'compose result.pngBytes'),
+    pngBytes: snapshotBytes(
+      record.pngBytes,
+      maximumBytes,
+      'compose result.pngBytes',
+    ),
     width,
     height,
     diagnostics: cloneDiagnostics(
@@ -1060,9 +763,7 @@ function awaitStage<T>(
 ): StageResult<T> | Promise<StageResult<T>> {
   if (!(value instanceof Promise)) {
     const status = boundaryStatus(context);
-    return status === 'ok'
-      ? { status: 'value', value }
-      : { status };
+    return status === 'ok' ? { status: 'value', value } : { status };
   }
   const initialStatus = boundaryStatus(context);
   if (initialStatus !== 'ok') {
@@ -1112,11 +813,7 @@ function awaitStage<T>(
       },
       (error) => {
         const status = boundaryStatus(context);
-        finish(
-          status === 'ok'
-            ? { status: 'rejected', error }
-            : { status },
-        );
+        finish(status === 'ok' ? { status: 'rejected', error } : { status });
       },
     );
   });
@@ -1243,13 +940,16 @@ function candidateLimitFailure(
 }
 
 function createSceneRasterizerLifecycle(
-  dependencies: CreateSceneRasterizerDependenciesV1,
+  hostFactory: SceneRasterizerHostFactoryV1,
+  hooks?: CreateSceneRasterizerTestingHooksV1,
 ): SceneRasterizerV1 {
-  const createSession = dependencies.createSession.bind(dependencies);
-  const prepareReadiness = dependencies.readiness.prepare.bind(
-    dependencies.readiness,
-  );
-  const now = dependencies.now ?? (() => performance.now());
+  const createSession = hostFactory.createSession.bind(hostFactory);
+  const now = hooks?.now ?? (() => performance.now());
+  const projection =
+    hooks?.projection ??
+    new SceneGeometryProjection({
+      maxPasses: CANDIDATE_RENDER_READINESS_LIMITS.maxGeometryPasses,
+    });
 
   return Object.freeze({
     rasterize: async (request: unknown): Promise<SceneRasterizerResultV1> => {
@@ -1286,7 +986,8 @@ function createSceneRasterizerLifecycle(
           controller.abort();
         };
         addAbortSignalListener(prepared.signal, callerListener);
-        if (isAbortSignalAborted(prepared.signal)) callerListener(new Event('abort'));
+        if (isAbortSignalAborted(prepared.signal))
+          callerListener(new Event('abort'));
       }
 
       let graph: SceneGraph | undefined;
@@ -1337,11 +1038,78 @@ function createSceneRasterizerLifecycle(
           ]);
         }
 
+        try {
+          const geometry = prepareCandidateRenderGeometry(graph, projection);
+          if (!geometry.ok) return await finishFailure([geometry.failure]);
+        } catch (error) {
+          const status = boundaryStatus(context);
+          if (status !== 'ok') {
+            return await finishFailure([
+              stageFailure(status, 'create-session', null),
+            ]);
+          }
+          return await finishFailure([
+            operationFailure(
+              'create-session',
+              'internal-error',
+              error instanceof Error
+                ? error.message
+                : 'Geometry projection failed',
+            ),
+          ]);
+        }
+        const afterGeometry = boundaryStatus(context);
+        if (afterGeometry !== 'ok') {
+          return await finishFailure([
+            stageFailure(afterGeometry, 'create-session', null),
+          ]);
+        }
+
+        const collectionReadiness = reduceCandidateRenderCollectionDiagnostics(
+          prepared.collectionDiagnostics,
+        );
+        if (collectionReadiness.failures.length > 0) {
+          return await finishFailure(collectionReadiness.failures);
+        }
+
+        const beforeSource = boundaryStatus(context);
+        if (beforeSource !== 'ok') {
+          return await finishFailure([
+            stageFailure(beforeSource, 'create-session', null),
+          ]);
+        }
+        let source;
+        try {
+          source = createFrozenSceneResourceSource(prepared.selectedResources);
+        } catch (error) {
+          const status = boundaryStatus(context);
+          if (status !== 'ok') {
+            return await finishFailure([
+              stageFailure(status, 'create-session', null),
+            ]);
+          }
+          return await finishFailure([
+            operationFailure(
+              'create-session',
+              'internal-error',
+              error instanceof Error
+                ? error.message
+                : 'Resource source creation failed',
+            ),
+          ]);
+        }
+        const afterSource = boundaryStatus(context);
+        if (afterSource !== 'ok') {
+          return await finishFailure([
+            stageFailure(afterSource, 'create-session', null),
+          ]);
+        }
+
         let rawSessionValue:
           | SceneRasterizerHostSessionV1
           | Promise<SceneRasterizerHostSessionV1>;
         try {
-          rawSessionValue = createSession(graph, controller.signal);
+          rawSessionValue = createSession(controller.signal);
         } catch (error) {
           const status = boundaryStatus(context);
           if (status !== 'ok') {
@@ -1353,7 +1121,9 @@ function createSceneRasterizerLifecycle(
             operationFailure(
               'create-session',
               'host-rejected',
-              error instanceof Error ? error.message : 'Session creation failed',
+              error instanceof Error
+                ? error.message
+                : 'Session creation failed',
             ),
           ]);
         }
@@ -1402,36 +1172,181 @@ function createSceneRasterizerLifecycle(
           ]);
         }
 
-        const beforeSource = boundaryStatus(context);
-        if (beforeSource !== 'ok') {
+        const beforeRegister = boundaryStatus(context);
+        if (beforeRegister !== 'ok') {
           return await finishFailure([
-            stageFailure(beforeSource, 'settle-render', null),
+            stageFailure(beforeRegister, 'register-resources', null),
           ]);
         }
-        const source = createFrozenSceneResourceSource(
-          prepared.selectedResources,
-        );
-        const beforeReadiness = boundaryStatus(context);
-        if (beforeReadiness !== 'ok') {
-          return await finishFailure([
-            stageFailure(beforeReadiness, 'settle-render', null),
-          ]);
-        }
-        const readinessRemaining = context.deadline - context.lastNow;
-        const readinessInput = Object.freeze({
-          graph,
-          prepared,
-          selection: prepared.selection,
+        const registerInput = Object.freeze({
           requiredResources: prepared.requiredResources,
           source,
           signal: controller.signal,
-          remainingMs: readinessRemaining,
+          remainingMs: context.deadline - context.lastNow,
         });
-        let readinessValue:
-          | SceneRasterizerReadinessResultV1
-          | Promise<SceneRasterizerReadinessResultV1>;
+        let rawAcknowledgements: ReturnType<OwnedSession['registerResources']>;
         try {
-          readinessValue = prepareReadiness(readinessInput);
+          rawAcknowledgements = session.registerResources(registerInput);
+        } catch (error) {
+          const status = boundaryStatus(context);
+          if (status !== 'ok') {
+            return await finishFailure([
+              stageFailure(status, 'register-resources', null),
+            ]);
+          }
+          return await finishFailure([
+            operationFailure(
+              'register-resources',
+              'host-rejected',
+              error instanceof Error
+                ? error.message
+                : 'Resource registration threw',
+            ),
+          ]);
+        }
+        const pendingRegisterStage = awaitStage(rawAcknowledgements, context);
+        const registerStage =
+          pendingRegisterStage instanceof Promise
+            ? await pendingRegisterStage
+            : pendingRegisterStage;
+        if (registerStage.status !== 'value') {
+          return await finishFailure([
+            stageFailure(
+              registerStage.status,
+              'register-resources',
+              null,
+              registerStage.status === 'rejected'
+                ? registerStage.error
+                : undefined,
+            ),
+          ]);
+        }
+        let resourceReadiness;
+        try {
+          resourceReadiness = reduceCandidateRenderResourceAcknowledgements(
+            prepared.requiredResources,
+            registerStage.value,
+          );
+        } catch (error) {
+          const status = boundaryStatus(context);
+          if (status !== 'ok') {
+            return await finishFailure([
+              stageFailure(status, 'register-resources', null),
+            ]);
+          }
+          return await finishFailure([
+            operationFailure(
+              'register-resources',
+              'host-rejected',
+              error instanceof Error
+                ? error.message
+                : 'Malformed resource acknowledgements',
+            ),
+          ]);
+        }
+        const afterRegisterFacts = boundaryStatus(context);
+        if (afterRegisterFacts !== 'ok') {
+          return await finishFailure([
+            stageFailure(afterRegisterFacts, 'register-resources', null),
+          ]);
+        }
+        if (resourceReadiness.failures.length > 0) {
+          return await finishFailure(resourceReadiness.failures);
+        }
+
+        const beforeApply = boundaryStatus(context);
+        if (beforeApply !== 'ok') {
+          return await finishFailure([
+            stageFailure(beforeApply, 'apply-snapshot', null),
+          ]);
+        }
+        const applyInput = Object.freeze({
+          graph,
+          selection: prepared.selection,
+          viewport: prepared.viewport,
+          signal: controller.signal,
+          remainingMs: context.deadline - context.lastNow,
+        });
+        let rawApplied: ReturnType<OwnedSession['applySnapshot']>;
+        try {
+          rawApplied = session.applySnapshot(applyInput);
+        } catch (error) {
+          const status = boundaryStatus(context);
+          if (status !== 'ok') {
+            return await finishFailure([
+              stageFailure(status, 'apply-snapshot', null),
+            ]);
+          }
+          return await finishFailure([
+            operationFailure(
+              'apply-snapshot',
+              'host-rejected',
+              error instanceof Error
+                ? error.message
+                : 'Snapshot application threw',
+            ),
+          ]);
+        }
+        const pendingApplyStage = awaitStage(rawApplied, context);
+        const applyStage =
+          pendingApplyStage instanceof Promise
+            ? await pendingApplyStage
+            : pendingApplyStage;
+        if (applyStage.status !== 'value') {
+          return await finishFailure([
+            stageFailure(
+              applyStage.status,
+              'apply-snapshot',
+              null,
+              applyStage.status === 'rejected' ? applyStage.error : undefined,
+            ),
+          ]);
+        }
+        let applied: SceneRasterizerApplySnapshotResultV1;
+        try {
+          applied = snapshotCandidateRenderApplySnapshotResult(
+            applyStage.value,
+            prepared,
+          );
+        } catch (error) {
+          const status = boundaryStatus(context);
+          if (status !== 'ok') {
+            return await finishFailure([
+              stageFailure(status, 'apply-snapshot', null),
+            ]);
+          }
+          return await finishFailure([
+            operationFailure(
+              'apply-snapshot',
+              'host-rejected',
+              error instanceof Error ? error.message : 'Malformed apply result',
+            ),
+          ]);
+        }
+        const afterApplyFacts = boundaryStatus(context);
+        if (afterApplyFacts !== 'ok') {
+          return await finishFailure([
+            stageFailure(afterApplyFacts, 'apply-snapshot', null),
+          ]);
+        }
+
+        const beforeSettle = boundaryStatus(context);
+        if (beforeSettle !== 'ok') {
+          return await finishFailure([
+            stageFailure(beforeSettle, 'settle-render', null),
+          ]);
+        }
+        const settleBudget = Object.freeze({
+          maxFrames: CANDIDATE_RENDER_READINESS_LIMITS.maxSettleFrames,
+          maxWallTimeMs: context.deadline - context.lastNow,
+        });
+        const settleInput = Object.freeze({
+          budget: settleBudget,
+          signal: controller.signal,
+        });
+        let rawSettle: ReturnType<OwnedSession['settleRender']>;
+        try {
+          rawSettle = session.settleRender(settleInput);
         } catch (error) {
           const status = boundaryStatus(context);
           if (status !== 'ok') {
@@ -1443,32 +1358,30 @@ function createSceneRasterizerLifecycle(
             operationFailure(
               'settle-render',
               'host-rejected',
-              error instanceof Error ? error.message : 'Readiness failed',
+              error instanceof Error ? error.message : 'Render settling threw',
             ),
           ]);
         }
-        const pendingReadinessStage = awaitStage(readinessValue, context);
-        const readinessStage =
-          pendingReadinessStage instanceof Promise
-            ? await pendingReadinessStage
-            : pendingReadinessStage;
-        if (readinessStage.status !== 'value') {
+        const pendingSettleStage = awaitStage(rawSettle, context);
+        const settleStage =
+          pendingSettleStage instanceof Promise
+            ? await pendingSettleStage
+            : pendingSettleStage;
+        if (settleStage.status !== 'value') {
           return await finishFailure([
             stageFailure(
-              readinessStage.status,
+              settleStage.status,
               'settle-render',
               null,
-              readinessStage.status === 'rejected'
-                ? readinessStage.error
-                : undefined,
+              settleStage.status === 'rejected' ? settleStage.error : undefined,
             ),
           ]);
         }
-        let readiness: OwnedReadinessResult;
+        let settleEvidence;
         try {
-          readiness = snapshotReadinessResult(
-            readinessStage.value,
-            prepared,
+          settleEvidence = snapshotCandidateRenderSettleEvidence(
+            settleStage.value,
+            settleBudget,
           );
         } catch (error) {
           const status = boundaryStatus(context);
@@ -1481,11 +1394,27 @@ function createSceneRasterizerLifecycle(
             operationFailure(
               'settle-render',
               'host-rejected',
-              error instanceof Error ? error.message : 'Malformed readiness result',
+              error instanceof Error
+                ? error.message
+                : 'Malformed settle evidence',
             ),
           ]);
         }
-        if (!readiness.ok) return await finishFailure(readiness.failures);
+        const afterSettleFacts = boundaryStatus(context);
+        if (afterSettleFacts !== 'ok') {
+          return await finishFailure([
+            stageFailure(afterSettleFacts, 'settle-render', null),
+          ]);
+        }
+        if (settleEvidence.status === 'exhausted') {
+          return await finishFailure([
+            Object.freeze({
+              kind: 'render-incomplete',
+              frames: settleEvidence.frames,
+              elapsedMs: settleEvidence.elapsedMs,
+            }),
+          ]);
+        }
 
         const nodeIds = new Set(prepared.nodeIds);
         const rootExports: SceneRasterizerOrderedRootExportV1[] = [];
@@ -1506,7 +1435,7 @@ function createSceneRasterizerLifecycle(
               scale: prepared.viewport.scale,
               format: 'png',
               contentsOnly: prepared.viewport.contentsOnly,
-              bounds: readiness.rootBounds[index]!.bounds,
+              bounds: applied.rootBounds[index]!.bounds,
               limits: {
                 maxBytes: prepared.viewport.maxOutputBytes,
                 maxPixels: CANDIDATE_RENDER_LIMITS.maxPixels,
@@ -1570,7 +1499,9 @@ function createSceneRasterizerLifecycle(
               operationFailure(
                 'export-root',
                 'host-rejected',
-                error instanceof Error ? error.message : 'Malformed export result',
+                error instanceof Error
+                  ? error.message
+                  : 'Malformed export result',
                 rootId,
               ),
             ]);
@@ -1701,11 +1632,15 @@ function createSceneRasterizerLifecycle(
           height: composition.height,
           renderer: session.renderer,
           diagnostics: Object.freeze([
-            ...readiness.diagnostics,
+            ...collectionReadiness.diagnostics,
+            ...applied.diagnostics,
             ...exportDiagnostics,
             ...composition.diagnostics,
           ]),
-          degradations: Object.freeze([...readiness.degradations]),
+          degradations: mergeCandidateRenderDegradations(
+            collectionReadiness.degradations,
+            resourceReadiness.degradations,
+          ),
         });
         const cleanupFailure = await cleanupAllocated(
           session,
@@ -1735,7 +1670,14 @@ function createSceneRasterizerLifecycle(
 }
 
 export function createSceneRasterizer(
-  dependencies: CreateSceneRasterizerDependenciesV1,
+  hostFactory: SceneRasterizerHostFactoryV1,
 ): SceneRasterizerV1 {
-  return createSceneRasterizerLifecycle(dependencies);
+  return createSceneRasterizerLifecycle(hostFactory);
+}
+
+export function createSceneRasterizerForTesting(
+  hostFactory: SceneRasterizerHostFactoryV1,
+  hooks: CreateSceneRasterizerTestingHooksV1,
+): SceneRasterizerV1 {
+  return createSceneRasterizerLifecycle(hostFactory, hooks);
 }

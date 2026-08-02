@@ -1,24 +1,99 @@
 import { fc, it } from '@fast-check/vitest';
 import { sha256Bytes } from '@repo/shared';
 import { expect, vi } from 'vitest';
+import type { SceneGraph } from '@repo/engine/scene';
 import type { ExportChannel } from '../../../src/render-core/readback/ExportChannel';
 import {
-  createSceneRasterizer,
-  type CreateSceneRasterizerDependenciesV1,
+  createSceneRasterizerForTesting as createProductionSceneRasterizerForTesting,
+  type SceneRasterizerV1,
 } from '../../../src/render-core/createSceneRasterizer';
+import type {
+  SceneRasterizerApplySnapshotInputV1,
+  SceneRasterizerHostFactoryV1,
+  SceneRasterizerHostSessionV1,
+} from '../../../src/render-core/candidateRenderHost';
+import type { CandidateRenderDiagnosticV1 } from '../../../src/render-core/candidateRenderContracts';
 import {
   asyncDeadlineStageArb,
   cancellationStageArb,
+  createRasterizerRequestWithImages,
   createRasterizerRequest,
   cumulativeRootPngBudgetArb,
   deadlineStageArb,
   lifecycleViewportArb,
   lateSettlementArb,
   malformedHostSurfaceArb,
+  readinessStateMachineArb,
   selectedRootOrderArb,
 } from './_sceneRasterizerArbitraries';
 
 const textEncoder = new TextEncoder();
+
+interface TestApplyFacts {
+  readonly rootBounds: readonly {
+    readonly rootId: string;
+    readonly bounds: { readonly width: number; readonly height: number };
+  }[];
+  readonly diagnostics: readonly CandidateRenderDiagnosticV1[];
+}
+
+interface TestDependencies {
+  createSession: (
+    graph: SceneGraph | undefined,
+    signal: AbortSignal,
+  ) => TestSession | Promise<TestSession>;
+  applyFacts: {
+    readonly create: (
+      input: SceneRasterizerApplySnapshotInputV1,
+    ) => TestApplyFacts | Promise<TestApplyFacts>;
+  };
+  readonly now?: () => number;
+}
+
+type TestSession = Omit<SceneRasterizerHostSessionV1, 'readiness'>;
+
+function adaptDependencies(
+  dependencies: TestDependencies,
+): SceneRasterizerHostFactoryV1 {
+  return {
+    createSession(signal) {
+      const attachReadiness = (
+        raw: TestSession,
+      ): SceneRasterizerHostSessionV1 => ({
+        ...raw,
+        readiness: {
+          registerResources: () => [],
+          applySnapshot: (input) => {
+            const ownFacts = (facts: TestApplyFacts) => ({
+              rootBounds: facts.rootBounds,
+              diagnostics: facts.diagnostics,
+            });
+            const facts = dependencies.applyFacts.create(input);
+            return facts instanceof Promise
+              ? facts.then(ownFacts)
+              : ownFacts(facts);
+          },
+          settleRender: () => ({ status: 'full', frames: 1, elapsedMs: 0 }),
+        },
+      });
+      const raw = dependencies.createSession(undefined, signal);
+      return raw instanceof Promise
+        ? raw.then(attachReadiness)
+        : attachReadiness(raw);
+    },
+  };
+}
+
+function createSceneRasterizer(
+  dependencies: TestDependencies,
+): SceneRasterizerV1 {
+  return createProductionSceneRasterizerForTesting(
+    adaptDependencies(dependencies),
+    {
+      now: dependencies.now,
+    },
+  );
+}
 
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -34,7 +109,7 @@ async function flushMicrotasks(count = 12): Promise<void> {
   for (let index = 0; index < count; index += 1) await Promise.resolve();
 }
 
-function deterministicDependencies(): CreateSceneRasterizerDependenciesV1 {
+function deterministicDependencies(): TestDependencies {
   return {
     createSession: () => ({
       renderer: {
@@ -60,15 +135,18 @@ function deterministicDependencies(): CreateSceneRasterizerDependenciesV1 {
           width: viewport.width,
           height: viewport.height,
           diagnostics: [
-            { kind: 'lossy-rendering', feature: 'deterministic-compose', nodeId: null },
+            {
+              kind: 'lossy-rendering',
+              feature: 'deterministic-compose',
+              nodeId: null,
+            },
           ],
         }),
       },
       dispose: () => undefined,
     }),
-    readiness: {
-      prepare: ({ selection }) => ({
-        ok: true,
+    applyFacts: {
+      create: ({ selection }) => ({
         rootBounds: selection.rootIds.map((rootId, index) => ({
           rootId,
           bounds: { width: index + 1, height: index + 2 },
@@ -80,7 +158,6 @@ function deterministicDependencies(): CreateSceneRasterizerDependenciesV1 {
             nodeId: selection.rootIds[0] ?? null,
           },
         ],
-        degradations: [],
       }),
     },
   };
@@ -184,15 +261,13 @@ it.prop([cumulativeRootPngBudgetArb], { numRuns: 48 })(
         },
         dispose,
       }),
-      readiness: {
-        prepare: ({ selection }) => ({
-          ok: true,
+      applyFacts: {
+        create: ({ selection }) => ({
           rootBounds: selection.rootIds.map((rootId) => ({
             rootId,
             bounds: { width: 1, height: 1 },
           })),
           diagnostics: [],
-          degradations: [],
         }),
       },
     });
@@ -214,18 +289,24 @@ it.prop([cumulativeRootPngBudgetArb], { numRuns: 48 })(
 
     expect(result).toMatchObject({
       ok: false,
-      failures: [{
-        kind: 'resource-limit',
-        limit: 'output-bytes',
-        actual: cumulative,
-        maximum: budget,
-      }],
+      failures: [
+        {
+          kind: 'resource-limit',
+          limit: 'output-bytes',
+          actual: cumulative,
+          maximum: budget,
+        },
+      ],
     });
     expect(composePng).not.toHaveBeenCalled();
     expect(dispose).toHaveBeenCalledTimes(1);
     expect(exportLimits).toHaveLength(crossingIndex + 1);
-    expect(exportLimits.every((limits) => limits.maxBytes === budget)).toBe(true);
-    expect(exportLimits.every((limits) => limits.maxPixels === 64_000_000)).toBe(true);
+    expect(exportLimits.every((limits) => limits.maxBytes === budget)).toBe(
+      true,
+    );
+    expect(
+      exportLimits.every((limits) => limits.maxPixels === 64_000_000),
+    ).toBe(true);
     expect(exportLimits.every((limits) => limits.maxMs > 0)).toBe(true);
     for (let index = 1; index < exportLimits.length; index += 1) {
       expect(exportLimits[index]!.maxMs).toBeLessThan(
@@ -235,10 +316,9 @@ it.prop([cumulativeRootPngBudgetArb], { numRuns: 48 })(
   },
 );
 
-it.prop(
-  [cancellationStageArb, selectedRootOrderArb, fc.nat()],
-  { numRuns: 48 },
-)(
+it.prop([cancellationStageArb, selectedRootOrderArb, fc.nat()], {
+  numRuns: 48,
+})(
   'cancels generated lifecycle schedules without late publication or double disposal',
   async (stage, rootIds, generatedIndex) => {
     const controller = new AbortController();
@@ -305,16 +385,14 @@ it.prop(
         return 0;
       },
       createSession,
-      readiness: {
-        prepare: ({ selection }) => {
+      applyFacts: {
+        create: ({ selection }) => {
           const value = {
-            ok: true as const,
             rootBounds: selection.rootIds.map((rootId) => ({
               rootId,
               bounds: { width: 1, height: 1 },
             })),
             diagnostics: [],
-            degradations: [],
           };
           return stage === 'readiness' ? abortBeforeResolve(value) : value;
         },
@@ -325,8 +403,13 @@ it.prop(
     const result = await rasterizer.rasterize(input);
     await flushMicrotasks();
 
-    expect(result).toMatchObject({ ok: false, failures: [{ kind: 'cancelled' }] });
-    expect(disposeCount).toBe(stage === 'preflight' || stage === 'decode-adjacent' ? 0 : 1);
+    expect(result).toMatchObject({
+      ok: false,
+      failures: [{ kind: 'cancelled' }],
+    });
+    expect(disposeCount).toBe(
+      stage === 'preflight' || stage === 'decode-adjacent' ? 0 : 1,
+    );
     expect(disposeCount).toBeLessThanOrEqual(1);
     if (
       stage === 'preflight' ||
@@ -336,6 +419,153 @@ it.prop(
       stage === 'export'
     ) {
       expect(composeCount).toBe(0);
+    }
+  },
+);
+
+it.prop([readinessStateMachineArb], { numRuns: 48 })(
+  'never captures before one successful register, apply, and Full event',
+  async ({ outcome, reverseAcknowledgements, stage }) => {
+    const useFakeTime = outcome === 'hang';
+    if (useFakeTime) {
+      vi.useFakeTimers();
+      vi.setSystemTime(0);
+    }
+    const controller = new AbortController();
+    const hanging = new Promise<never>(() => undefined);
+    const events: string[] = [];
+    const dispose = vi.fn(() => {
+      events.push('dispose');
+    });
+    const captureEvent = (event: 'export' | 'compose'): void => {
+      const prefix = events;
+      const registerIndex = prefix.lastIndexOf('register');
+      const applyIndex = prefix.lastIndexOf('apply');
+      const fullIndex = prefix.lastIndexOf('full');
+      expect(registerIndex).toBeGreaterThanOrEqual(0);
+      expect(applyIndex).toBeGreaterThan(registerIndex);
+      expect(fullIndex).toBeGreaterThan(applyIndex);
+      events.push(event);
+    };
+    const targetOutcome = <T>(
+      candidate: typeof stage,
+      valid: T,
+    ): T | Promise<T> => {
+      if (candidate !== stage || outcome === 'success') return valid;
+      if (outcome === 'hang') return hanging;
+      if (outcome === 'cancel') {
+        controller.abort();
+        return hanging;
+      }
+      if (candidate === 'apply-snapshot')
+        throw new Error('generated apply failure');
+      return valid;
+    };
+    const rasterizer = createProductionSceneRasterizerForTesting(
+      {
+        createSession: () => {
+          events.push('create');
+          return {
+            renderer: {
+              rendererId: 'property-host',
+              buildId: 'state-machine-v1',
+              backend: 'fake',
+              colorProfile: 'srgb',
+            },
+            readiness: {
+              registerResources: ({ requiredResources }) => {
+                events.push('register-attempt');
+                const acknowledgements = requiredResources.map((resource) => ({
+                  status: 'ready' as const,
+                  kind: 'image' as const,
+                  id: resource.id,
+                  contentHash: resource.contentHash,
+                  byteLength: resource.byteLength,
+                  decodedWidth:
+                    resource.kind === 'image' ? resource.declaredWidth : 1,
+                  decodedHeight:
+                    resource.kind === 'image' ? resource.declaredHeight : 1,
+                }));
+                if (reverseAcknowledgements) acknowledgements.reverse();
+                if (stage === 'register-resources' && outcome === 'failure') {
+                  return [];
+                }
+                const result = targetOutcome(
+                  'register-resources',
+                  acknowledgements,
+                );
+                if (!(result instanceof Promise)) events.push('register');
+                return result;
+              },
+              applySnapshot: ({ selection }) => {
+                events.push('apply-attempt');
+                const result = targetOutcome('apply-snapshot', {
+                  rootBounds: selection.rootIds.map((rootId) => ({
+                    rootId,
+                    bounds: { width: 1, height: 1 },
+                  })),
+                  diagnostics: [],
+                });
+                if (!(result instanceof Promise)) events.push('apply');
+                return result;
+              },
+              settleRender: () => {
+                events.push('settle-attempt');
+                if (stage === 'settle-render' && outcome === 'failure') {
+                  return { status: 'exhausted', frames: 240, elapsedMs: 1 };
+                }
+                const result = targetOutcome('settle-render', {
+                  status: 'full' as const,
+                  frames: 1,
+                  elapsedMs: 0,
+                });
+                if (!(result instanceof Promise)) events.push('full');
+                return result;
+              },
+            },
+            capture: {
+              exportChannel: {
+                exportNode: () => {
+                  captureEvent('export');
+                  return {
+                    ok: true,
+                    bytes: new Uint8Array([1]),
+                    report: { outcomes: [] },
+                  };
+                },
+              },
+              composePng: () => {
+                captureEvent('compose');
+                return {
+                  pngBytes: new Uint8Array([1]),
+                  width: 1,
+                  height: 1,
+                  diagnostics: [],
+                };
+              },
+            },
+            dispose,
+          };
+        },
+      },
+      { now: () => (useFakeTime ? Date.now() : 0) },
+    );
+    try {
+      const pending = rasterizer.rasterize({
+        ...createRasterizerRequestWithImages(),
+        signal: controller.signal,
+      });
+      if (useFakeTime) await vi.advanceTimersByTimeAsync(5);
+      const result = await pending;
+
+      expect(result.ok).toBe(outcome === 'success');
+      if (outcome !== 'success') {
+        expect(events).not.toContain('export');
+        expect(events).not.toContain('compose');
+      }
+      expect(dispose).toHaveBeenCalledTimes(1);
+    } finally {
+      if (useFakeTime) vi.useRealTimers();
     }
   },
 );
@@ -364,7 +594,7 @@ it.prop([deadlineStageArb], { numRuns: 36 })(
     const rasterizer = createSceneRasterizer({
       now: () => {
         nowCount += 1;
-        if (stage === 'hash' && nowCount >= 11) return 6;
+        if (stage === 'hash' && nowCount >= 22) return 6;
         return clock;
       },
       createSession: () => {
@@ -382,14 +612,12 @@ it.prop([deadlineStageArb], { numRuns: 36 })(
           },
         };
       },
-      readiness: {
-        prepare: () => {
+      applyFacts: {
+        create: () => {
           overrun('readiness');
           return {
-            ok: true,
             rootBounds: [{ rootId: 'root-a', bounds: { width: 1, height: 1 } }],
             diagnostics: [],
-            degradations: [],
           };
         },
       },
@@ -402,7 +630,7 @@ it.prop([deadlineStageArb], { numRuns: 36 })(
 
     const operation = {
       create: 'create-session',
-      readiness: 'settle-render',
+      readiness: 'apply-snapshot',
       export: 'export-root',
       compose: 'encode-png',
       hash: 'encode-png',
@@ -410,7 +638,9 @@ it.prop([deadlineStageArb], { numRuns: 36 })(
     }[stage];
     expect(result).toMatchObject({
       ok: false,
-      failures: [{ kind: 'operation-failed', operation, code: 'deadline-exceeded' }],
+      failures: [
+        { kind: 'operation-failed', operation, code: 'deadline-exceeded' },
+      ],
     });
   },
 );
@@ -433,10 +663,15 @@ it.prop([malformedHostSurfaceArb], { numRuns: 60 })(
       colorProfile: 'srgb',
     };
     if (variant === 'identity-accessor') {
-      renderer = { buildId: 'malformed-v1', backend: 'fake', colorProfile: 'srgb' };
+      renderer = {
+        buildId: 'malformed-v1',
+        backend: 'fake',
+        colorProfile: 'srgb',
+      };
       Object.defineProperty(renderer, 'rendererId', accessor);
     }
-    if (variant === 'identity-extra') renderer = { ...renderer as object, extra: true };
+    if (variant === 'identity-extra')
+      renderer = { ...(renderer as object), extra: true };
 
     const oversized = new Array(10_001);
     Object.defineProperty(oversized, '0', accessor);
@@ -446,24 +681,25 @@ it.prop([malformedHostSurfaceArb], { numRuns: 60 })(
       return array;
     };
     let readinessResult: unknown = {
-      ok: true,
       rootBounds: [{ rootId: 'root-a', bounds: { width: 1, height: 1 } }],
       diagnostics: [],
-      degradations: [],
     };
     if (variant === 'readiness-accessor') {
-      readinessResult = {
-        rootBounds: [], diagnostics: [], degradations: [],
-      };
-      Object.defineProperty(readinessResult, 'ok', accessor);
+      readinessResult = { diagnostics: [] };
+      Object.defineProperty(readinessResult, 'rootBounds', accessor);
     }
     if (variant === 'readiness-array') {
-      readinessResult = { ...readinessResult as object, diagnostics: oversized };
+      readinessResult = {
+        ...(readinessResult as object),
+        diagnostics: oversized,
+      };
     } else if (variant === 'readiness-array-prototype') {
       readinessResult = {
-        ...readinessResult as object,
+        ...(readinessResult as object),
         diagnostics: exoticArrayOf({
-          kind: 'lossy-rendering', feature: 'exotic', nodeId: null,
+          kind: 'lossy-rendering',
+          feature: 'exotic',
+          nodeId: null,
         }),
       };
     }
@@ -492,16 +728,23 @@ it.prop([malformedHostSurfaceArb], { numRuns: 60 })(
       const outcome = { nodeId: 'root-a' };
       Object.defineProperty(outcome, 'kind', accessor);
       exportResult = {
-        ok: true, bytes: new Uint8Array([1]), report: { outcomes: [outcome] },
+        ok: true,
+        bytes: new Uint8Array([1]),
+        report: { outcomes: [outcome] },
       };
     } else if (variant === 'reason-accessor') {
       const outcome = { kind: 'rasterized', nodeId: 'root-a' };
       Object.defineProperty(outcome, 'reason', accessor);
       exportResult = {
-        ok: true, bytes: new Uint8Array([1]), report: { outcomes: [outcome] },
+        ok: true,
+        bytes: new Uint8Array([1]),
+        report: { outcomes: [outcome] },
       };
     } else if (variant === 'export-prototype') {
-      exportResult = Object.assign(Object.create({ inherited: true }), exportResult);
+      exportResult = Object.assign(
+        Object.create({ inherited: true }),
+        exportResult,
+      );
     } else if (variant === 'export-symbol') {
       (exportResult as Record<PropertyKey, unknown>)[Symbol('extra')] = true;
     } else if (variant === 'export-proxy-trap') {
@@ -510,7 +753,10 @@ it.prop([malformedHostSurfaceArb], { numRuns: 60 })(
           throw new Error('host reflection trap');
         },
       });
-    } else if (variant === 'shared-bytes' && typeof SharedArrayBuffer !== 'undefined') {
+    } else if (
+      variant === 'shared-bytes' &&
+      typeof SharedArrayBuffer !== 'undefined'
+    ) {
       exportResult = {
         ok: true,
         bytes: new Uint8Array(new SharedArrayBuffer(1)),
@@ -528,37 +774,58 @@ it.prop([malformedHostSurfaceArb], { numRuns: 60 })(
       composeResult = { width: 1, height: 1, diagnostics: [] };
       Object.defineProperty(composeResult, 'pngBytes', accessor);
     } else if (variant === 'composer-diagnostics-array') {
-      composeResult = { ...composeResult as object, diagnostics: oversized };
+      composeResult = { ...(composeResult as object), diagnostics: oversized };
     } else if (variant === 'composer-array-prototype') {
       composeResult = {
-        ...composeResult as object,
+        ...(composeResult as object),
         diagnostics: exoticArrayOf({
-          kind: 'lossy-rendering', feature: 'exotic', nodeId: null,
+          kind: 'lossy-rendering',
+          feature: 'exotic',
+          nodeId: null,
         }),
       };
     } else if (variant === 'composer-prototype') {
-      composeResult = Object.assign(Object.create({ inherited: true }), composeResult);
+      composeResult = Object.assign(
+        Object.create({ inherited: true }),
+        composeResult,
+      );
     }
 
-    const exportNode = vi.fn<ExportChannel['exportNode']>(() => exportResult as never);
+    const exportNode = vi.fn<ExportChannel['exportNode']>(
+      () => exportResult as never,
+    );
     const composePng = vi.fn(() => composeResult as never);
-    const rasterizer = createSceneRasterizer({
-      createSession: () => ({
-        renderer: renderer as never,
-        capture: { exportChannel: { exportNode }, composePng },
-        dispose: () => undefined,
-      }),
-      readiness: { prepare: () => readinessResult as never },
-    });
+    const rasterizer = createProductionSceneRasterizerForTesting(
+      {
+        createSession: () => ({
+          renderer: renderer as never,
+          readiness: {
+            registerResources: () => [],
+            applySnapshot: () => readinessResult as never,
+            settleRender: () => ({
+              status: 'full' as const,
+              frames: 1,
+              elapsedMs: 0,
+            }),
+          },
+          capture: { exportChannel: { exportNode }, composePng },
+          dispose: () => undefined,
+        }),
+      },
+      {},
+    );
 
-    const result = await rasterizer.rasterize(createRasterizerRequest(['root-a']));
+    const result = await rasterizer.rasterize(
+      createRasterizerRequest(['root-a']),
+    );
 
     expect(result.ok).toBe(false);
     expect(getterCalls).toBe(0);
     if (variant.startsWith('identity') || variant.startsWith('readiness')) {
       expect(composePng).not.toHaveBeenCalled();
     }
-    if (!variant.startsWith('composer')) expect(composePng).not.toHaveBeenCalled();
+    if (!variant.startsWith('composer'))
+      expect(composePng).not.toHaveBeenCalled();
   },
 );
 
@@ -581,14 +848,17 @@ it.prop([asyncDeadlineStageArb, lateSettlementArb], { numRuns: 30 })(
         exportChannel: {
           exportNode: (() =>
             stage === 'export'
-              ? pending.promise as never
-              : { ok: true, bytes: new Uint8Array([1]), report: { outcomes: [] } }
-          ) satisfies ExportChannel['exportNode'],
+              ? (pending.promise as never)
+              : {
+                  ok: true,
+                  bytes: new Uint8Array([1]),
+                  report: { outcomes: [] },
+                }) satisfies ExportChannel['exportNode'],
         },
         composePng: () => {
           composeCount += 1;
           return stage === 'compose'
-            ? pending.promise as never
+            ? (pending.promise as never)
             : {
                 pngBytes: new Uint8Array([1]),
                 width: 1,
@@ -599,23 +869,25 @@ it.prop([asyncDeadlineStageArb, lateSettlementArb], { numRuns: 30 })(
       },
       dispose: () => {
         disposeCount += 1;
-        return stage === 'cleanup' ? pending.promise as Promise<never> : undefined;
+        return stage === 'cleanup'
+          ? (pending.promise as Promise<never>)
+          : undefined;
       },
     };
     const rasterizer = createSceneRasterizer({
       now: () => Date.now(),
-      createSession: () => stage === 'create' ? pending.promise as never : session,
-      readiness: {
-        prepare: () => stage === 'readiness'
-          ? pending.promise as never
-          : {
-              ok: true,
-              rootBounds: [
-                { rootId: 'root-a', bounds: { width: 1, height: 1 } },
-              ],
-              diagnostics: [],
-              degradations: [],
-            },
+      createSession: () =>
+        stage === 'create' ? (pending.promise as never) : session,
+      applyFacts: {
+        create: () =>
+          stage === 'readiness'
+            ? (pending.promise as never)
+            : {
+                rootBounds: [
+                  { rootId: 'root-a', bounds: { width: 1, height: 1 } },
+                ],
+                diagnostics: [],
+              },
       },
     });
     try {
@@ -637,10 +909,8 @@ it.prop([asyncDeadlineStageArb, lateSettlementArb], { numRuns: 30 })(
         pending.resolve(session);
       } else if (stage === 'readiness') {
         pending.resolve({
-          ok: true,
           rootBounds: [{ rootId: 'root-a', bounds: { width: 1, height: 1 } }],
           diagnostics: [],
-          degradations: [],
         });
       } else if (stage === 'export') {
         pending.resolve({
@@ -650,7 +920,10 @@ it.prop([asyncDeadlineStageArb, lateSettlementArb], { numRuns: 30 })(
         });
       } else if (stage === 'compose') {
         pending.resolve({
-          pngBytes: new Uint8Array([1]), width: 1, height: 1, diagnostics: [],
+          pngBytes: new Uint8Array([1]),
+          width: 1,
+          height: 1,
+          diagnostics: [],
         });
       } else {
         pending.resolve(undefined);
@@ -688,36 +961,40 @@ it.prop(
         : { ok: true, bytes: new Uint8Array([1]), report: { outcomes: [] } };
     });
     const composePng = vi.fn(() => ({
-      pngBytes: new Uint8Array([1]), width: 1, height: 1, diagnostics: [],
+      pngBytes: new Uint8Array([1]),
+      width: 1,
+      height: 1,
+      diagnostics: [],
     }));
-    const rasterizer = createSceneRasterizer({
-      createSession: () => ({
-        renderer: {
-          rendererId: 'property-host',
-          buildId: 'guard-v1',
-          backend: 'fake',
-          colorProfile: 'srgb',
-        },
-        capture: { exportChannel: { exportNode }, composePng },
-        dispose: () => undefined,
-      }),
-      readiness: {
-        prepare: ({ selection }) => failureStage === 'readiness'
-          ? {
-              ok: false,
-              failures: [{ kind: 'missing-font', resourceId: 'generated-font' }],
-            }
-          : {
-              ok: true,
+    const rasterizer = createProductionSceneRasterizerForTesting(
+      {
+        createSession: () => ({
+          renderer: {
+            rendererId: 'property-host',
+            buildId: 'guard-v1',
+            backend: 'fake',
+            colorProfile: 'srgb',
+          },
+          readiness: {
+            registerResources: () => [],
+            applySnapshot: ({ selection }) => ({
               rootBounds: selection.rootIds.map((rootId) => ({
                 rootId,
                 bounds: { width: 1, height: 1 },
               })),
               diagnostics: [],
-              degradations: [],
-            },
+            }),
+            settleRender: () =>
+              failureStage === 'readiness'
+                ? { status: 'exhausted' as const, frames: 240, elapsedMs: 1 }
+                : { status: 'full' as const, frames: 1, elapsedMs: 0 },
+          },
+          capture: { exportChannel: { exportNode }, composePng },
+          dispose: () => undefined,
+        }),
       },
-    });
+      {},
+    );
 
     const result = await rasterizer.rasterize({
       ...createRasterizerRequest(),
