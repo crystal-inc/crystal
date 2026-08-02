@@ -403,13 +403,46 @@ describe('createRenderCoreExportChannel', () => {
       expect(counts.steps).toBe(stepsBeforeAbort);
     });
 
-    it('fails a superseded job instead of handing it the newer export bytes', async () => {
-      // render-core keeps ONE job: starting a second supersedes the first. Without
-      // a matching hand-off here the superseded job's queued step would take the
-      // newer job's bytes and the two exports would swap files.
-      const { mod } = mockModule(FAKE_PNG, { steps: 2 });
+    it('queues a second export behind the one in flight so both callers get their bytes', async () => {
+      // THE DEFAULT. render-core keeps ONE job, but both live product callers are
+      // fire-and-forget (the Export row button, the plugin `ExportPort`), and a
+      // plugin doing `Promise.all(frames.map(f => f.exportAsync(...)))` has
+      // nothing serializing it. Displacing the first request would report a
+      // failure for an export the user asked for and never cancelled.
+      const { mod, calls, counts } = mockModule(FAKE_PNG, { steps: 2 });
       const frames = frameScheduler();
       const channel = createRenderCoreExportChannel(mod, () => 1, frames);
+
+      const first = channel.exportNode('a', { scale: 1, format: 'png' });
+      const second = channel.exportNode('b', { scale: 2, format: 'png' });
+
+      // The queued request must not touch the single job slot while it is taken.
+      expect(calls.map((call) => call.scale)).toEqual([1]);
+
+      frames.pump();
+      expect((await first).ok).toBe(true);
+      await Promise.resolve();
+      // Only now — with the slot released by the first job's take — does it start.
+      expect(calls.map((call) => call.scale)).toEqual([1, 2]);
+
+      frames.pump();
+      expect((await second).ok).toBe(true);
+      // Two jobs, two takes: neither export was handed the other's bytes.
+      expect(counts.takes).toBe(2);
+    });
+
+    it('fails a superseded job instead of handing it the newer export bytes', async () => {
+      // THE OPT-IN, for a caller whose output is a regenerated artifact of a
+      // moving document (the workspace-preview baker). Superseding settles the
+      // running job before the new one starts, which also turns its already-queued
+      // steps into no-ops — without that hand-off the loser's step would take the
+      // winner's bytes and the two exports would swap files.
+      const { mod } = mockModule(FAKE_PNG, { steps: 2 });
+      const frames = frameScheduler();
+      const channel = createRenderCoreExportChannel(mod, () => 1, {
+        ...frames,
+        concurrency: 'supersede',
+      });
 
       const first = channel.exportNode('a', { scale: 1, format: 'png' });
       const second = channel.exportNode('b', { scale: 2, format: 'png' });
@@ -419,6 +452,28 @@ describe('createRenderCoreExportChannel', () => {
       expect(errorOf(firstResult).kind).toBe('failed');
       expect(detailOf(firstResult)).toContain('superseded');
       expect((await second).ok).toBe(true);
+    });
+
+    it('cancels a queued export without dropping the job that owns the slot', async () => {
+      // The queue opened a new window: a request can abort BEFORE it ever starts.
+      // A cancel that ran the abandon path there would `_export_take()` the job
+      // currently in flight — killing somebody else's export.
+      const { mod, calls, counts } = mockModule(FAKE_PNG, { steps: 2 });
+      const frames = frameScheduler();
+      const channel = createRenderCoreExportChannel(mod, () => 1, frames);
+      const controller = new AbortController();
+
+      const first = channel.exportNode('a', { scale: 1, format: 'png' });
+      const queued = channel.exportNode('b', { scale: 2, format: 'png', signal: controller.signal });
+      controller.abort();
+
+      frames.pump();
+      expect((await first).ok).toBe(true);
+      expect(errorOf(await queued).kind).toBe('cancelled');
+      // The cancelled request never reached the core, and the one take that ran
+      // belongs to the job that finished.
+      expect(calls.map((call) => call.scale)).toEqual([1]);
+      expect(counts.takes).toBe(1);
     });
 
     it('discards the bytes when the interned id changed while the job was in flight', async () => {
