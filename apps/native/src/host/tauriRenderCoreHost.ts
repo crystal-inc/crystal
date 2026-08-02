@@ -476,6 +476,38 @@ export function createTauriRenderCoreHost(
           () => null,
         );
       },
+      // Region bake: an EXPLICIT world-to-screen camera instead of a node id, so
+      // the result ignores the on-screen viewport and live gesture overlays —
+      // this is what the workspace-preview bake goes through. Same non-fatal
+      // failure model as the two above (null, never a dead-latch); `background`
+      // rides as `backgroundRgb` to reach the Rust `background_rgb` param.
+      exportRegion(
+        viewportX,
+        viewportY,
+        scale,
+        width,
+        height,
+        dpr,
+        background,
+      ): Promise<Uint8Array | null> {
+        if (dead) return Promise.resolve(null);
+        return orderedInvoke('export_region', {
+          viewportX,
+          viewportY,
+          scale,
+          width,
+          height,
+          dpr,
+          backgroundRgb: background,
+        }).then(
+          (r) => {
+            if (!isHostAlive()) return null;
+            const bytes = toBytes(r);
+            return bytes && bytes.length > 0 ? bytes : null;
+          },
+          () => null,
+        );
+      },
     },
 
     // ── native layer lifecycle ───────────────────────────────────────────────

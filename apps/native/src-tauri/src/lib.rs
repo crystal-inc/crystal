@@ -215,6 +215,7 @@ pub fn run() {
             commands::sample_pixels,
             commands::export_node,
             commands::export_node_pdf,
+            commands::export_region,
             commands::set_canvas_active,
             commands::set_toolbar_glass_rects,
             commands::host_platform,
