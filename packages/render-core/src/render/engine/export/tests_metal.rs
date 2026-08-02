@@ -1,6 +1,8 @@
     use super::*;
     use skia_safe::{image::CachingHint, AlphaType, ColorType, Data, Image, ImageInfo};
 
+    use super::job::{EXPORT_PAINT_ROOTS_PER_SLICE, EXPORT_WALK_POPS_PER_CHUNK};
+    use crate::render::engine::MAX_TEXT_LAYOUTS_PER_FRAME;
     use crate::render::{FrameType, InstantClock, RenderState, Viewport};
     use crate::scene::paint_data::{
         BlendMode, Fill, ImageFit, ImageRef, LetterSpacingUnit, LineHeightUnit, ListStyle, Paint as PaintData,
@@ -537,4 +539,155 @@
 
         let png = export_node_bytes(&mut state, 7, 1.0, EXPORT_FORMAT_PNG, 100, true);
         assert_eq!(&png[..4], b"\x89PNG", "node export must still honour PNG");
+    }
+
+    /// A bench scene, warmed the way an editor session warms one. `None` when the
+    /// box has no Metal device or the fixture is missing — both are skips, never
+    /// failures, like every other test in this file.
+    fn bench_scene_state(scene: &str) -> Option<RenderState> {
+        let (ctx, screen) = crate::platform::metal::offscreen_pair(1600, 1000)?;
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/scenes")
+            .join(format!("{scene}.delta.bin"));
+        let bytes = std::fs::read(&path).ok()?;
+        let mut state = RenderState::new(
+            ctx,
+            screen,
+            Viewport { surface_w: 1600.0, surface_h: 1000.0, ..Viewport::default() },
+        );
+        state.set_background(0x00fa_fafa, 0x00e0_e0e0, 0);
+        assert_eq!(state.apply_deltas(&bytes), 0, "{scene}: bulk delta rejected");
+        let clock = InstantClock::default();
+        for _ in 0..8 {
+            state.render(16.0, &clock);
+        }
+        Some(state)
+    }
+
+    /// THE BUDGET INVARIANT, stated in UNITS OF WORK rather than in milliseconds:
+    /// no step overruns its budget by more than ONE indivisible unit.
+    ///
+    /// A unit is whatever a phase body refuses to split — one walk chunk
+    /// ([`EXPORT_WALK_POPS_PER_CHUNK`] pops), one text batch (at most
+    /// [`MAX_TEXT_LAYOUTS_PER_FRAME`] candidates), one paint slice
+    /// ([`EXPORT_PAINT_ROOTS_PER_SLICE`] roots). The bound is therefore those three
+    /// constants and nothing else: retuning one retunes this test with it, and no
+    /// number below was read off a run.
+    ///
+    /// WHY THERE IS NO MILLISECOND CEILING HERE. "A step never exceeds its budget
+    /// by more than N ms" needs a per-UNIT COST, and a unit's cost is a property of
+    /// the document and the box, not of this code: a paint slice is microseconds of
+    /// flat rects on one page, while a page authored as a single frame spends its
+    /// whole ~35 ms paint in one unit (see `job.rs`'s divisibility note, where that
+    /// figure comes from). A wall-clock ceiling would pin the fixture and
+    /// the machine its number came from, which is a threshold that gets falsified
+    /// rather than an invariant that holds.
+    ///
+    /// THE INSTRUMENT IS A BUDGET WITH NOTHING TO SPEND. Every deadline check
+    /// inside every phase is then already past, so a step is exactly one
+    /// `advance_export_phase` and EVERYTHING that advance does is by definition
+    /// work done past the deadline. Each work counter's per-step delta IS the
+    /// overrun, and each must fit inside its own unit. Under a positive budget the
+    /// very same checks run; the extra work a step does there is what the budget
+    /// paid for, which is not a bound this test can state without the per-unit cost
+    /// it deliberately refuses to assume.
+    ///
+    /// The walk and paint bounds are asserted TWO-SIDED — a step yields only after
+    /// a FULL unit, so the largest delta must be exactly the constant, never less
+    /// and never more. The text bound is one-sided by nature: a batch that has
+    /// already blown its deadline stops at its own `min_progress` floor of one
+    /// layout, far under the cap, and the cap is what binds a batch whose budget
+    /// was merely small rather than absent.
+    #[test]
+    fn no_step_advances_more_than_one_unit_of_work_past_a_spent_deadline() {
+        // `real-file` is the fixture that exercises all THREE units at once: its
+        // export walks ~10k nodes, lays out ~2k text nodes and paints ~2k roots,
+        // so every constant is crossed dozens of times. The adequacy assertions at
+        // the end say so in the test, so swapping the fixture for a smaller one
+        // cannot quietly turn any of this vacuous.
+        let Some(mut state) = bench_scene_state("real-file") else {
+            eprintln!("[skip] no Metal device or missing fixture: real-file");
+            return;
+        };
+        let clock = InstantClock::default();
+        state.export_region(RegionExportRequest {
+            viewport_x: 480.0,
+            viewport_y: 300.0,
+            scale: 0.25,
+            width: 960.0,
+            height: 600.0,
+            dpr: 1.0,
+            background_rgb: 0x00fa_fafa,
+        });
+
+        let mut steps = 0usize;
+        let (mut widest_chunk, mut widest_batch, mut widest_slice) = (0usize, 0usize, 0usize);
+        loop {
+            let before = state
+                .pending_export
+                .as_ref()
+                .map(|job| (job.hops, job.laid_out_text, job.painted_roots));
+            let frame = state.export_step(0.0, &clock);
+            steps += 1;
+            assert!(steps < 100_000, "export never completed");
+            if let (Some((hops, text, roots)), Some(job)) =
+                (before, state.pending_export.as_ref())
+            {
+                let (chunk, batch, slice) = (
+                    job.hops - hops,
+                    job.laid_out_text - text,
+                    job.painted_roots - roots,
+                );
+                assert!(
+                    chunk <= EXPORT_WALK_POPS_PER_CHUNK,
+                    "step {steps} popped {chunk} nodes past a spent deadline, \
+                     over the EXPORT_WALK_POPS_PER_CHUNK of {EXPORT_WALK_POPS_PER_CHUNK}",
+                );
+                assert!(
+                    batch <= MAX_TEXT_LAYOUTS_PER_FRAME as usize,
+                    "step {steps} consumed {batch} text candidates past a spent deadline, \
+                     over the MAX_TEXT_LAYOUTS_PER_FRAME of {MAX_TEXT_LAYOUTS_PER_FRAME}",
+                );
+                assert!(
+                    slice <= EXPORT_PAINT_ROOTS_PER_SLICE,
+                    "step {steps} painted {slice} roots past a spent deadline, \
+                     over the EXPORT_PAINT_ROOTS_PER_SLICE of {EXPORT_PAINT_ROOTS_PER_SLICE}",
+                );
+                widest_chunk = widest_chunk.max(chunk);
+                widest_batch = widest_batch.max(batch);
+                widest_slice = widest_slice.max(slice);
+            }
+            if frame == FrameType::Full {
+                break;
+            }
+        }
+
+        let job = state.pending_export.as_ref().expect("the finished job");
+        let (pops, candidates, roots) =
+            (job.hops, job.pending_text.len(), job.roots.len());
+        assert!(!state.take_export_bytes().is_empty(), "the export produced no bytes");
+
+        // FIXTURE ADEQUACY: each unit must have been crossed more than once, or the
+        // bound it carries was never tested.
+        assert!(
+            pops > EXPORT_WALK_POPS_PER_CHUNK
+                && candidates > MAX_TEXT_LAYOUTS_PER_FRAME as usize
+                && roots > EXPORT_PAINT_ROOTS_PER_SLICE,
+            "the fixture must exercise every unit: {pops} pops, {candidates} text \
+             candidates, {roots} roots against chunk sizes \
+             {EXPORT_WALK_POPS_PER_CHUNK} / {MAX_TEXT_LAYOUTS_PER_FRAME} / \
+             {EXPORT_PAINT_ROOTS_PER_SLICE}",
+        );
+        // And a step yields only AFTER a full unit, so the widest one is the unit
+        // itself — a smaller figure would mean a phase gave up mid-unit and paid
+        // for a resume it did not need.
+        assert_eq!(
+            widest_chunk, EXPORT_WALK_POPS_PER_CHUNK,
+            "the walk must yield on a full chunk, not inside one",
+        );
+        assert_eq!(
+            widest_slice, EXPORT_PAINT_ROOTS_PER_SLICE,
+            "the paint must yield on a full slice, not inside one",
+        );
+        assert!(widest_batch >= 1, "every text step must lay out at least one node");
     }

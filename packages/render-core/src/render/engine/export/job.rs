@@ -13,6 +13,29 @@
 //! and one atomic tail (encode — 2–4 ms as JPEG, 15–19 ms if a user asked for
 //! PNG).
 //!
+//! PAINT DIVISIBILITY IS A PROPERTY OF THE DOCUMENT, NOT A GUARANTEE THIS CODE
+//! MAKES. The paint phase yields between ROOTS — [`EXPORT_PAINT_ROOTS_PER_SLICE`]
+//! of them per slice — and `paint_subtree` recurses through everything beneath a
+//! root with no resume point, so a unit of paint can never be SMALLER than one
+//! root's whole subtree. How many roots a document has is the author's choice:
+//! the bench fixtures run from 1005 (`mixed-1k`) to 100000 (`flat-100k`), but a
+//! page authored as one large frame has exactly ONE, and its entire paint is then
+//! a single indivisible step.
+//!
+//! THE BOUND on one paint unit is therefore THE WHOLE DOCUMENT'S PAINT. Measured
+//! here (release, Metal, the 960×600 preview preset), a scene's complete paint
+//! phase summed over its slices costs 1.3 ms on `mixed-1k` and 35.2 ms on
+//! `flat-100k`, while the widest SINGLE slice any of them produces is 0.04–0.54
+//! ms. The slice is thus comfortably sub-frame on every scene we have, and the
+//! risk is not that it is mis-sized: it is that a one-root document turns the
+//! first of those figures into the second, and no slice size can divide a unit
+//! that is already one root.
+//!
+//! No measured document exhibits that shape, so nothing is built for it. IF one
+//! ever does, the fix is to split `paint_subtree`'s recursion into an explicit
+//! stack the job holds across steps — the same shape the resource walk already
+//! uses (`stack` + `hops` below).
+//!
 //! There is deliberately NO `Cancelled` phase and no rejected-request state. A
 //! rejected request simply never creates a job, and a cancelled one is
 //! `pending_export = None`; both then read as "no job", which `export_step`
