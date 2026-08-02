@@ -2317,33 +2317,34 @@ pub fn configure_test_background(state: &mut crate::render::RenderState) {
 /// (not whole-pixel) is the simpler budget for GPU rasterization that isn't
 /// bit-exact across drivers; note it is mildly LOOSER per-pixel than a
 /// whole-pixel count (each bad channel counts against a 4× denominator).
+pub fn decode_png_rgba(bytes: &[u8]) -> (u32, u32, Vec<u8>) {
+    let image = Image::from_encoded(Data::new_copy(bytes)).expect("decode png");
+    let width = image.width();
+    let height = image.height();
+    let info = skia_safe::ImageInfo::new(
+        (width, height),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Unpremul,
+        None,
+    );
+    let row_bytes = (width * 4) as usize;
+    let mut rgba = vec![0u8; row_bytes * height as usize];
+    assert!(
+        image.read_pixels(
+            &info,
+            &mut rgba,
+            row_bytes,
+            (0, 0),
+            skia_safe::image::CachingHint::Allow
+        ),
+        "read_pixels"
+    );
+    (width as u32, height as u32, rgba)
+}
+
 pub fn assert_image_close(actual_png: &[u8], expected_png: &[u8], tol: u8, max_frac: f64) {
-    let dec = |b: &[u8]| {
-        let img = Image::from_encoded(Data::new_copy(b)).expect("decode png");
-        let w = img.width();
-        let h = img.height();
-        let info = skia_safe::ImageInfo::new(
-            (w, h),
-            skia_safe::ColorType::RGBA8888,
-            skia_safe::AlphaType::Unpremul,
-            None,
-        );
-        let row_bytes = (w * 4) as usize;
-        let mut buf = vec![0u8; row_bytes * h as usize];
-        assert!(
-            img.read_pixels(
-                &info,
-                &mut buf,
-                row_bytes,
-                (0, 0),
-                skia_safe::image::CachingHint::Allow
-            ),
-            "read_pixels"
-        );
-        (w, h, buf)
-    };
-    let (aw, ah, a) = dec(actual_png);
-    let (ew, eh, e) = dec(expected_png);
+    let (aw, ah, a) = decode_png_rgba(actual_png);
+    let (ew, eh, e) = decode_png_rgba(expected_png);
     assert_eq!((aw, ah), (ew, eh), "image dimensions differ");
     let mut diff = 0usize;
     for (x, y) in a.iter().zip(e.iter()) {

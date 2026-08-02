@@ -20,11 +20,9 @@ import {
   createCandidateResourceDecoder,
   type CandidateResourceDecoder,
   type DecodedCandidateResources,
-} from './candidateResourceDecoder.web';
-import {
   createDetachedPngComposer,
   type DetachedPngComposer,
-} from './detachedPngComposer.web';
+} from '@repo/renderer/render-core/browserCandidateRuntime';
 import {
   loadRenderCore,
   type LoadedRenderCore,

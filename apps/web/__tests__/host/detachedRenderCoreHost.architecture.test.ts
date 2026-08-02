@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -100,6 +100,46 @@ describe('detached render-core host architecture', () => {
     expect(packageJson.devDependencies['fast-check']).toBe('catalog:testing');
     expect(packageJson.dependencies).not.toHaveProperty('fast-check');
     expect(production).not.toMatch(/from ['"]fast-check['"]/);
+  });
+
+  it('owns one private shared browser candidate runtime and removes app-local copies', () => {
+    const rendererPackage = JSON.parse(
+      read('packages/renderer/package.json'),
+    ) as {
+      exports: Record<string, string>;
+    };
+    const sharedEntry =
+      'packages/renderer/src/render-core/browserCandidateRuntime/index.ts';
+    const webHost = read(
+      'apps/web/src/host/detached-renderer/createDetachedRenderCoreHost.web.ts',
+    );
+
+    expect(
+      rendererPackage.exports['./render-core/browserCandidateRuntime'],
+    ).toBe('./src/render-core/browserCandidateRuntime/index.ts');
+    expect(existsSync(join(root, sharedEntry))).toBe(true);
+    expect(webHost).toContain(
+      "from '@repo/renderer/render-core/browserCandidateRuntime'",
+    );
+    expect(
+      existsSync(
+        join(
+          root,
+          'apps/web/src/host/detached-renderer/candidateResourceDecoder.web.ts',
+        ),
+      ),
+    ).toBe(false);
+    expect(
+      existsSync(
+        join(
+          root,
+          'apps/web/src/host/detached-renderer/detachedPngComposer.web.ts',
+        ),
+      ),
+    ).toBe(false);
+    expect(sourceFiles('apps/native/src').map(read).join('\n')).not.toContain(
+      'class CandidateResourceDeadlineError',
+    );
   });
 
   it('forces Playwright through predev with a fresh server and keeps generated WASM untracked', () => {

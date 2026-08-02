@@ -64,3 +64,6 @@ objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["objc2
 # The plugin network broker (`native-host`) — `plugin_network` is available on iOS too;
 # the sandbox `macos-host` embedding is macOS-only, so iOS enables only the broker.
 glaze-plugin-runtime-native = { path = "../../../packages/plugins/plugin-runtime-native", features = ["native-host"] }
+
+[dev-dependencies]
+render-core = { path = "../../../packages/render-core", features = ["metal", "test-seams"] }

@@ -151,23 +151,6 @@ pub struct Shape {
     pub component_props: Option<Vec<(u32, PropValue)>>,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::Kind;
-    use crate::delta::generated_layout_v2::{KIND_PATH, KIND_POLYGON, KIND_STAR};
-
-    #[test]
-    fn polygon_and_star_kind_bytes_map_to_their_variants() {
-        // Task 4.3 — the wire carries polygon=13 / star=14; the reader must map
-        // them (never fail-fast as UnknownKind) so their transported contour is
-        // decoded and rendered like a path.
-        assert_eq!(Kind::from_byte(KIND_POLYGON), Some(Kind::Polygon));
-        assert_eq!(Kind::from_byte(KIND_STAR), Some(Kind::Star));
-        // Sanity: the existing path kind is unchanged.
-        assert_eq!(Kind::from_byte(KIND_PATH), Some(Kind::Path));
-    }
-}
-
 impl Default for Shape {
     /// A neutral base shape for construction sites that only care about a few
     /// fields (`..Shape::default()`): visible, fully opaque, normal blend,
@@ -200,5 +183,22 @@ impl Default for Shape {
             component_prop_refs: None,
             component_props: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Kind;
+    use crate::delta::generated_layout_v2::{KIND_PATH, KIND_POLYGON, KIND_STAR};
+
+    #[test]
+    fn polygon_and_star_kind_bytes_map_to_their_variants() {
+        // Task 4.3 — the wire carries polygon=13 / star=14; the reader must map
+        // them (never fail-fast as UnknownKind) so their transported contour is
+        // decoded and rendered like a path.
+        assert_eq!(Kind::from_byte(KIND_POLYGON), Some(Kind::Polygon));
+        assert_eq!(Kind::from_byte(KIND_STAR), Some(Kind::Star));
+        // Sanity: the existing path kind is unchanged.
+        assert_eq!(Kind::from_byte(KIND_PATH), Some(Kind::Path));
     }
 }

@@ -1,13 +1,17 @@
 import { hashNativeSceneResourceEntry } from '@repo/engine/serialization';
 import {
-  CANDIDATE_RENDER_LIMITS,
-  isCandidatePixelCountWithinLimits,
   type CandidateRenderRequiredResourceV1,
   type CandidateRenderResourceAcknowledgementV1,
-  type FrozenSceneFontResourceV1,
-  type FrozenSceneImageResourceV1,
-  type SceneRasterizerRegisterResourcesInputV1,
-} from '@repo/renderer';
+} from '../candidateRenderContracts';
+import {
+  CANDIDATE_RENDER_LIMITS,
+  isCandidatePixelCountWithinLimits,
+} from '../candidateRenderLimits';
+import type {
+  FrozenSceneFontResourceV1,
+  FrozenSceneImageResourceV1,
+} from '../SceneResourceSource';
+import type { SceneRasterizerRegisterResourcesInputV1 } from '../candidateRenderHost';
 
 const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10] as const;
 const MAX_JPEG_SEGMENTS = 1_024;
@@ -62,7 +66,10 @@ export interface CandidateResourceDecoderDependencies {
   readonly createFontFace: (
     family: string,
     bytes: ArrayBuffer,
-    descriptors: { readonly weight: string; readonly style: 'normal' | 'italic' },
+    descriptors: {
+      readonly weight: string;
+      readonly style: 'normal' | 'italic';
+    },
   ) => CandidateDecoderFontFace;
   readonly createImageBitmap: (
     blob: CandidateDecoderBlob,
@@ -103,7 +110,9 @@ export interface DecodedCandidateResources {
 }
 
 export interface CandidateResourceDecoder {
-  decode(input: SceneRasterizerRegisterResourcesInputV1): Promise<DecodedCandidateResources>;
+  decode(
+    input: SceneRasterizerRegisterResourcesInputV1,
+  ): Promise<DecodedCandidateResources>;
   dispose(): void;
 }
 
@@ -124,7 +133,11 @@ function invalidImageHeader(message: string): never {
   throw new Error(`Invalid candidate image header: ${message}`);
 }
 
-function byteStringEquals(bytes: Uint8Array, offset: number, expected: string): boolean {
+function byteStringEquals(
+  bytes: Uint8Array,
+  offset: number,
+  expected: string,
+): boolean {
   if (offset < 0 || offset + expected.length > bytes.length) return false;
   for (let index = 0; index < expected.length; index += 1) {
     if (bytes[offset + index] !== expected.charCodeAt(index)) return false;
@@ -132,7 +145,10 @@ function byteStringEquals(bytes: Uint8Array, offset: number, expected: string): 
   return true;
 }
 
-function validDimensions(width: number, height: number): CandidateImageDimensions {
+function validDimensions(
+  width: number,
+  height: number,
+): CandidateImageDimensions {
   if (
     !Number.isSafeInteger(width) ||
     !Number.isSafeInteger(height) ||
@@ -147,7 +163,8 @@ function validDimensions(width: number, height: number): CandidateImageDimension
 function parsePngDimensions(bytes: Uint8Array): CandidateImageDimensions {
   if (bytes.length < 24) invalidImageHeader('truncated PNG IHDR');
   for (let index = 0; index < PNG_SIGNATURE.length; index += 1) {
-    if (bytes[index] !== PNG_SIGNATURE[index]) invalidImageHeader('PNG signature mismatch');
+    if (bytes[index] !== PNG_SIGNATURE[index])
+      invalidImageHeader('PNG signature mismatch');
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (view.getUint32(8, false) !== 13 || !byteStringEquals(bytes, 12, 'IHDR')) {
@@ -168,13 +185,18 @@ function parseJpegDimensions(bytes: Uint8Array): CandidateImageDimensions {
   let offset = 2;
   let segments = 0;
   while (offset < limit && segments < MAX_JPEG_SEGMENTS) {
-    if (bytes[offset] !== 0xff) invalidImageHeader('JPEG marker prefix missing');
+    if (bytes[offset] !== 0xff)
+      invalidImageHeader('JPEG marker prefix missing');
     while (offset < limit && bytes[offset] === 0xff) offset += 1;
     if (offset >= limit) invalidImageHeader('truncated JPEG marker');
     const marker = bytes[offset]!;
     offset += 1;
     if (marker === 0xd9 || marker === 0xda) break;
-    if (marker === 0x01 || marker === 0xd8 || (marker >= 0xd0 && marker <= 0xd7)) {
+    if (
+      marker === 0x01 ||
+      marker === 0xd8 ||
+      (marker >= 0xd0 && marker <= 0xd7)
+    ) {
       continue;
     }
     segments += 1;
@@ -195,7 +217,9 @@ function parseJpegDimensions(bytes: Uint8Array): CandidateImageDimensions {
 }
 
 function readUint24Le(bytes: Uint8Array, offset: number): number {
-  return bytes[offset]! | (bytes[offset + 1]! << 8) | (bytes[offset + 2]! << 16);
+  return (
+    bytes[offset]! | (bytes[offset + 1]! << 8) | (bytes[offset + 2]! << 16)
+  );
 }
 
 function parseWebpDimensions(bytes: Uint8Array): CandidateImageDimensions {
@@ -208,7 +232,8 @@ function parseWebpDimensions(bytes: Uint8Array): CandidateImageDimensions {
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const riffEnd = view.getUint32(4, true) + 8;
-  if (riffEnd < 20 || riffEnd > bytes.length) invalidImageHeader('truncated WebP RIFF');
+  if (riffEnd < 20 || riffEnd > bytes.length)
+    invalidImageHeader('truncated WebP RIFF');
   let offset = 12;
   while (offset + 8 <= riffEnd) {
     const chunkLength = view.getUint32(offset + 4, true);
@@ -358,20 +383,25 @@ function imageContentHash(stored: FrozenSceneImageResourceV1): string {
   });
 }
 
-type DecodedEntry =
-  | {
-      readonly acknowledgement: CandidateRenderResourceAcknowledgementV1;
-      readonly font?: RetainedCandidateFont;
-      readonly image?: RetainedCandidateImage;
-    };
+type DecodedEntry = {
+  readonly acknowledgement: CandidateRenderResourceAcknowledgementV1;
+  readonly font?: RetainedCandidateFont;
+  readonly image?: RetainedCandidateImage;
+};
 
-type ImageRequirement = Extract<CandidateRenderRequiredResourceV1, { kind: 'image' }>;
+type ImageRequirement = Extract<
+  CandidateRenderRequiredResourceV1,
+  { kind: 'image' }
+>;
 
 type PreparedEntry =
   | { readonly kind: 'decoded'; readonly entry: DecodedEntry }
   | {
       readonly kind: 'font';
-      readonly required: Extract<CandidateRenderRequiredResourceV1, { kind: 'font' }>;
+      readonly required: Extract<
+        CandidateRenderRequiredResourceV1,
+        { kind: 'font' }
+      >;
     }
   | {
       readonly kind: 'image';
@@ -392,7 +422,8 @@ export function createCandidateResourceDecoder(
     const deadline = dependencies.now() + input.remainingMs;
     let reservedDecodedPixels = 0;
     const checkBoundary = (): void => {
-      if (disposed || lifetime.signal.aborted || input.signal.aborted) throw abortError();
+      if (disposed || lifetime.signal.aborted || input.signal.aborted)
+        throw abortError();
       if (
         !Number.isFinite(deadline) ||
         !Number.isFinite(input.remainingMs) ||
@@ -414,7 +445,8 @@ export function createCandidateResourceDecoder(
         const cleanup = (): void => {
           input.signal.removeEventListener('abort', onAbort);
           lifetime.signal.removeEventListener('abort', onAbort);
-          if (timeoutState.handle !== undefined) clearTimeout(timeoutState.handle);
+          if (timeoutState.handle !== undefined)
+            clearTimeout(timeoutState.handle);
         };
         const settleFailure = (error: unknown): void => {
           if (settled) return;
@@ -462,25 +494,39 @@ export function createCandidateResourceDecoder(
     ): Promise<DecodedEntry> => {
       checkBoundary();
       const stored = input.source.getFontById(required.id);
-      if (!stored) return { acknowledgement: unsupported(required, 'missing-source') };
+      if (!stored)
+        return { acknowledgement: unsupported(required, 'missing-source') };
       if (!fontMetadataMatches(required, stored)) {
-        return { acknowledgement: unsupported(required, 'resource-identity-mismatch') };
+        return {
+          acknowledgement: unsupported(required, 'resource-identity-mismatch'),
+        };
       }
-      if (stored.byteLength !== required.byteLength || stored.bytes.length !== required.byteLength) {
-        return { acknowledgement: unsupported(required, 'byte-length-mismatch') };
+      if (
+        stored.byteLength !== required.byteLength ||
+        stored.bytes.length !== required.byteLength
+      ) {
+        return {
+          acknowledgement: unsupported(required, 'byte-length-mismatch'),
+        };
       }
       const actualHash = fontContentHash(stored);
       checkBoundary();
       if (actualHash !== required.contentHash) {
-        return { acknowledgement: unsupported(required, 'content-hash-mismatch') };
+        return {
+          acknowledgement: unsupported(required, 'content-hash-mismatch'),
+        };
       }
       const bytes = new Uint8Array(stored.bytes);
       try {
         checkBoundary();
-        const face = dependencies.createFontFace(required.family, bytes.buffer, {
-          weight: String(required.weight),
-          style: required.style,
-        });
+        const face = dependencies.createFontFace(
+          required.family,
+          bytes.buffer,
+          {
+            weight: String(required.weight),
+            style: required.style,
+          },
+        );
         checkBoundary();
         await awaitBoundary(Promise.resolve(face.load()));
         checkBoundary();
@@ -520,13 +566,23 @@ export function createCandidateResourceDecoder(
       if (!imageMetadataMatches(required, stored)) {
         return {
           kind: 'decoded',
-          entry: { acknowledgement: unsupported(required, 'resource-identity-mismatch') },
+          entry: {
+            acknowledgement: unsupported(
+              required,
+              'resource-identity-mismatch',
+            ),
+          },
         };
       }
-      if (stored.byteLength !== required.byteLength || stored.bytes.length !== required.byteLength) {
+      if (
+        stored.byteLength !== required.byteLength ||
+        stored.bytes.length !== required.byteLength
+      ) {
         return {
           kind: 'decoded',
-          entry: { acknowledgement: unsupported(required, 'byte-length-mismatch') },
+          entry: {
+            acknowledgement: unsupported(required, 'byte-length-mismatch'),
+          },
         };
       }
       if (
@@ -537,7 +593,12 @@ export function createCandidateResourceDecoder(
       ) {
         return {
           kind: 'decoded',
-          entry: { acknowledgement: unsupported(required, 'invalid-declared-dimensions') },
+          entry: {
+            acknowledgement: unsupported(
+              required,
+              'invalid-declared-dimensions',
+            ),
+          },
         };
       }
       const actualHash = imageContentHash(stored);
@@ -545,7 +606,9 @@ export function createCandidateResourceDecoder(
       if (actualHash !== required.contentHash) {
         return {
           kind: 'decoded',
-          entry: { acknowledgement: unsupported(required, 'content-hash-mismatch') },
+          entry: {
+            acknowledgement: unsupported(required, 'content-hash-mismatch'),
+          },
         };
       }
       checkBoundary();
@@ -557,7 +620,9 @@ export function createCandidateResourceDecoder(
         checkBoundary();
         return {
           kind: 'decoded',
-          entry: { acknowledgement: unsupported(required, 'image-header-invalid') },
+          entry: {
+            acknowledgement: unsupported(required, 'image-header-invalid'),
+          },
         };
       }
       checkBoundary();
@@ -570,7 +635,9 @@ export function createCandidateResourceDecoder(
       ) {
         return {
           kind: 'decoded',
-          entry: { acknowledgement: unsupported(required, 'image-limits-exceeded') },
+          entry: {
+            acknowledgement: unsupported(required, 'image-limits-exceeded'),
+          },
         };
       }
       const reservedPixels = Math.max(
@@ -580,11 +647,14 @@ export function createCandidateResourceDecoder(
       if (
         !Number.isSafeInteger(reservedPixels) ||
         reservedPixels <= 0 ||
-        reservedDecodedPixels > CANDIDATE_RENDER_LIMITS.maxPixels - reservedPixels
+        reservedDecodedPixels >
+          CANDIDATE_RENDER_LIMITS.maxPixels - reservedPixels
       ) {
         return {
           kind: 'decoded',
-          entry: { acknowledgement: unsupported(required, 'image-limits-exceeded') },
+          entry: {
+            acknowledgement: unsupported(required, 'image-limits-exceeded'),
+          },
         };
       }
       reservedDecodedPixels += reservedPixels;
@@ -598,7 +668,9 @@ export function createCandidateResourceDecoder(
       let bitmap: CandidateDecoderBitmap;
       try {
         checkBoundary();
-        const blob = dependencies.createBlob([bytes], { type: required.mimeType });
+        const blob = dependencies.createBlob([bytes], {
+          type: required.mimeType,
+        });
         checkBoundary();
         bitmap = await awaitBoundary(
           Promise.resolve(
@@ -612,7 +684,9 @@ export function createCandidateResourceDecoder(
         );
       } catch (error) {
         if (isBoundaryError(error)) throw error;
-        return { acknowledgement: unsupported(required, 'image-decode-failed') };
+        return {
+          acknowledgement: unsupported(required, 'image-decode-failed'),
+        };
       }
 
       try {
@@ -623,34 +697,59 @@ export function createCandidateResourceDecoder(
           bitmap.width <= 0 ||
           bitmap.height <= 0
         ) {
-          return { acknowledgement: unsupported(required, 'invalid-decoded-dimensions') };
+          return {
+            acknowledgement: unsupported(
+              required,
+              'invalid-decoded-dimensions',
+            ),
+          };
         }
         if (!isCandidatePixelCountWithinLimits(bitmap.width, bitmap.height)) {
-          return { acknowledgement: unsupported(required, 'image-limits-exceeded') };
+          return {
+            acknowledgement: unsupported(required, 'image-limits-exceeded'),
+          };
         }
         if (
           bitmap.width !== required.declaredWidth ||
           bitmap.height !== required.declaredHeight
         ) {
           return {
-            acknowledgement: unsupported(required, 'decoded-dimensions-mismatch'),
+            acknowledgement: unsupported(
+              required,
+              'decoded-dimensions-mismatch',
+            ),
           };
         }
         const rgbaLength = bitmap.width * bitmap.height * 4;
         if (!Number.isSafeInteger(rgbaLength) || rgbaLength <= 0) {
-          return { acknowledgement: unsupported(required, 'image-limits-exceeded') };
+          return {
+            acknowledgement: unsupported(required, 'image-limits-exceeded'),
+          };
         }
         checkBoundary();
-        const canvas = dependencies.createOffscreenCanvas(bitmap.width, bitmap.height);
+        const canvas = dependencies.createOffscreenCanvas(
+          bitmap.width,
+          bitmap.height,
+        );
         checkBoundary();
         const context = canvas.getContext('2d');
-        if (!context) return { acknowledgement: unsupported(required, 'rgba-readback-failed') };
+        if (!context)
+          return {
+            acknowledgement: unsupported(required, 'rgba-readback-failed'),
+          };
         checkBoundary();
         context.drawImage(bitmap, 0, 0);
         checkBoundary();
-        const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+        const pixels = context.getImageData(
+          0,
+          0,
+          bitmap.width,
+          bitmap.height,
+        ).data;
         if (pixels.length !== rgbaLength) {
-          return { acknowledgement: unsupported(required, 'rgba-length-mismatch') };
+          return {
+            acknowledgement: unsupported(required, 'rgba-length-mismatch'),
+          };
         }
         checkBoundary();
         const rgba = new Uint8Array(pixels);
@@ -675,17 +774,20 @@ export function createCandidateResourceDecoder(
         };
       } catch (error) {
         if (isBoundaryError(error)) throw error;
-        return { acknowledgement: unsupported(required, 'rgba-readback-failed') };
+        return {
+          acknowledgement: unsupported(required, 'rgba-readback-failed'),
+        };
       } finally {
         bitmap.close();
       }
     };
 
     checkBoundary();
-    const prepared = input.requiredResources.map((required): PreparedEntry =>
-      required.kind === 'font'
-        ? { kind: 'font', required }
-        : prepareImage(required),
+    const prepared = input.requiredResources.map(
+      (required): PreparedEntry =>
+        required.kind === 'font'
+          ? { kind: 'font', required }
+          : prepareImage(required),
     );
     const entries = new Array<DecodedEntry>(prepared.length);
     let nextIndex = 0;
@@ -696,11 +798,12 @@ export function createCandidateResourceDecoder(
         if (index >= prepared.length) return;
         nextIndex += 1;
         const item = prepared[index]!;
-        entries[index] = item.kind === 'decoded'
-          ? item.entry
-          : item.kind === 'font'
-            ? await decodeFont(item.required)
-            : await decodeImage(item);
+        entries[index] =
+          item.kind === 'decoded'
+            ? item.entry
+            : item.kind === 'font'
+              ? await decodeFont(item.required)
+              : await decodeImage(item);
       }
     };
     await Promise.all(
@@ -711,7 +814,9 @@ export function createCandidateResourceDecoder(
     );
     checkBoundary();
     return Object.freeze({
-      acknowledgements: Object.freeze(entries.map(({ acknowledgement }) => acknowledgement)),
+      acknowledgements: Object.freeze(
+        entries.map(({ acknowledgement }) => acknowledgement),
+      ),
       fonts: Object.freeze(
         entries.flatMap(({ font }) => (font === undefined ? [] : [font])),
       ),

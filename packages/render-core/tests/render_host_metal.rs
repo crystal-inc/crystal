@@ -3,7 +3,10 @@
 //! device is available (mirrors `golden_metal`'s behavior) so headless CI stays
 //! green. Grown further in Task 7 (the on-screen present loop).
 
-use render_core::native_api::{BuiltTarget, HostConfig, HostDead, OffscreenTarget, RenderHost};
+use render_core::native_api::{
+    BuiltTarget, FrameTarget, HostConfig, HostDead, OffscreenTarget, RenderDrivePolicy, RenderHost,
+    RenderSettleError, RenderSettleStatus,
+};
 use render_core::platform::metal;
 use render_core::render::{FrameType, InstantClock, RenderState, Viewport};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -72,7 +75,11 @@ fn swap_screen_keeps_composition() {
     render_to_full(&mut state);
     let before = state.sample_pixels(128, 128, 1, 1);
     assert!(!before.is_empty(), "the first frame read back a pixel");
-    assert_ne!(before, vec![0, 0, 0, 0], "background composed (non-zero pixel)");
+    assert_ne!(
+        before,
+        vec![0, 0, 0, 0],
+        "background composed (non-zero pixel)"
+    );
 
     // Swap to a FRESH surface of the SAME size and re-render: the composition must
     // repaint fully onto the new target (tiles recompose every frame). A same-value
@@ -113,6 +120,7 @@ fn spawn_offscreen_host() -> Option<RenderHost> {
             viewport: viewport(SIZE as f32, SIZE as f32),
             budget: None,
             frame_budget_ms: 16.0,
+            render_drive: RenderDrivePolicy::Autonomous,
         },
     )
     .ok()
@@ -175,6 +183,7 @@ fn host_retries_first_frame_after_a_missing_drawable() {
             viewport: viewport(SIZE as f32, SIZE as f32),
             budget: None,
             frame_budget_ms: 16.0,
+            render_drive: RenderDrivePolicy::Autonomous,
         },
     ) else {
         eprintln!("host_retries_first_frame_after_a_missing_drawable: no Metal device; skipping");
@@ -205,9 +214,139 @@ fn spawn_failure_reports_error() {
             viewport: viewport(64.0, 64.0),
             budget: None,
             frame_budget_ms: 16.0,
+            render_drive: RenderDrivePolicy::Autonomous,
         },
     );
     assert!(err.is_err());
+}
+
+fn spawn_explicit_offscreen_host() -> Option<RenderHost> {
+    metal::offscreen_pair(1, 1)?;
+    RenderHost::spawn(
+        || OffscreenTarget::build_metal(SIZE, SIZE),
+        HostConfig {
+            viewport: viewport(SIZE as f32, SIZE as f32),
+            budget: None,
+            frame_budget_ms: 16.0,
+            render_drive: RenderDrivePolicy::Explicit,
+        },
+    )
+    .ok()
+}
+
+struct PanickingTarget;
+
+impl FrameTarget for PanickingTarget {
+    fn begin_frame(
+        &mut self,
+        _ctx: &mut skia_safe::gpu::DirectContext,
+        _state: &mut RenderState,
+    ) -> bool {
+        panic!("injected frame panic");
+    }
+
+    fn end_frame(&mut self, _ctx: &mut skia_safe::gpu::DirectContext) {}
+}
+
+fn spawn_panicking_explicit_offscreen_host() -> Option<RenderHost> {
+    RenderHost::spawn(
+        || {
+            let built = OffscreenTarget::build_metal(SIZE, SIZE)?;
+            Some(BuiltTarget {
+                target: Box::new(PanickingTarget),
+                ..built
+            })
+        },
+        HostConfig {
+            viewport: viewport(SIZE as f32, SIZE as f32),
+            budget: None,
+            frame_budget_ms: 16.0,
+            render_drive: RenderDrivePolicy::Explicit,
+        },
+    )
+    .ok()
+}
+
+#[test]
+fn explicit_host_requires_bounded_wait_and_exposes_geometry_without_hidden_render() {
+    let Some(mut host) = spawn_explicit_offscreen_host() else {
+        eprintln!("explicit_host_requires_bounded_wait: no Metal device; skipping");
+        return;
+    };
+    let (delta, id) = render_core::testing::tiny_scene_delta_v2();
+    assert_eq!(host.apply_deltas(delta).unwrap(), 0);
+    assert_eq!(
+        host.node_export_geometry(id, 1.0, true).unwrap(),
+        Some([10, 10, 80, 60])
+    );
+    assert_eq!(
+        host.wait_until_full(1, 10.0),
+        Err(RenderSettleError::BackgroundUnready)
+    );
+    host.set_background(0xF6F7F8, 0xE0E0E0, 1).unwrap();
+    assert_eq!(
+        host.wait_until_full(0, 10.0),
+        Err(RenderSettleError::InvalidBudget)
+    );
+    assert_eq!(
+        host.wait_until_full(1, f64::NAN),
+        Err(RenderSettleError::InvalidBudget)
+    );
+    let evidence = host.wait_until_full(240, 30_000.0).unwrap();
+    assert_eq!(evidence.status, RenderSettleStatus::Full);
+    assert!(evidence.frames >= 1);
+    let already_clean = host.wait_until_full(1, 1.0).unwrap();
+    assert_eq!(already_clean.status, RenderSettleStatus::Full);
+    assert_eq!((already_clean.frames, already_clean.elapsed_ms), (0, 0.0));
+    host.shutdown();
+}
+
+#[test]
+fn autonomous_wait_is_rejected_and_cancellation_is_out_of_lock_and_permanent() {
+    let Some(mut autonomous) = spawn_offscreen_host() else {
+        eprintln!("autonomous_wait_is_rejected: no Metal device; skipping");
+        return;
+    };
+    assert_eq!(
+        autonomous.wait_until_full(1, 10.0),
+        Err(RenderSettleError::WrongDrivePolicy),
+    );
+    autonomous.shutdown();
+
+    let Some(mut explicit) = spawn_explicit_offscreen_host() else {
+        return;
+    };
+    let cancellation = explicit.cancellation_handle();
+    cancellation.request_cancel();
+    cancellation.wait_until_quiescent();
+    assert!(cancellation.is_cancelled());
+    assert_eq!(
+        explicit.wait_until_full(1, 10.0),
+        Err(RenderSettleError::Cancelled)
+    );
+    assert_eq!(explicit.set_background(0, 0, 1), Err(HostDead));
+    explicit.shutdown();
+}
+
+#[test]
+fn guarded_frame_panic_releases_barrier_reports_host_dead_and_joins() {
+    let Some(mut host) = spawn_panicking_explicit_offscreen_host() else {
+        eprintln!("guarded_frame_panic: no Metal device; skipping");
+        return;
+    };
+    let cancellation = host.cancellation_handle();
+    assert_eq!(host.apply_deltas(tiny_scene_delta()).unwrap(), 0);
+    host.set_background(0, 0, 1).unwrap();
+
+    assert_eq!(
+        host.wait_until_full(2, 100.0),
+        Err(RenderSettleError::HostDead),
+    );
+    cancellation.wait_until_quiescent();
+    assert!(!host.is_alive());
+    assert_eq!(host.set_background(0, 0, 1), Err(HostDead));
+    host.shutdown();
+    host.shutdown();
 }
 
 // ──────────────────── TASK 7: export-parity + error semantics ────────────────
@@ -248,10 +387,14 @@ fn host_export_parity_smoke() {
     // ── font channel: garbage TTF bytes are TOLERATED (the decode fails and is
     // dropped — never a panic), mirroring the wasm path. The host must stay live. ─
     host.register_font(7, vec![0xAB; 32], 400, 0, 0).unwrap();
-    assert!(host.is_alive(), "a bad-font register must not kill the host");
+    assert!(
+        host.is_alive(),
+        "a bad-font register must not kill the host"
+    );
 
     // ── asset channel ────────────────────────────────────────────────────────
-    host.register_asset(1, vec![0x89, 0x50, 0x4E, 0x47]).unwrap(); // PNG-ish stub
+    host.register_asset(1, vec![0x89, 0x50, 0x4E, 0x47])
+        .unwrap(); // PNG-ish stub
     host.unregister_asset(1).unwrap();
     // 2×2 opaque-white RGBA raster (w*h*4 = 16 bytes).
     host.register_asset_rgba(2, vec![0xFF; 16], 2, 2).unwrap();
@@ -262,7 +405,11 @@ fn host_export_parity_smoke() {
     // ── telemetry read-backs ─────────────────────────────────────────────────
     let _layers = host.saved_layer_count().unwrap(); // any value; just exercises it
     let metrics = host.read_frame_metrics().unwrap();
-    assert_eq!(metrics.len(), 308, "frame-metrics buffer is the fixed 308-byte wire");
+    assert_eq!(
+        metrics.len(),
+        308,
+        "frame-metrics buffer is the fixed 308-byte wire"
+    );
 
     // ── text read-backs on a MISSING id → documented wasm miss conventions ────
     let missing = 999u32;
@@ -284,7 +431,10 @@ fn host_export_parity_smoke() {
     // RenderState (FontStore::with_bundled), so a real single-line width comes
     // back > 0.0 (the container-label collision-avoidance read-back). ──────────
     let w = host.measure_label("Hi", 12.0).unwrap();
-    assert!(w > 0.0, "bundled Inter measures a non-zero label width, got {w}");
+    assert!(
+        w > 0.0,
+        "bundled Inter measures a non-zero label width, got {w}"
+    );
 
     host.shutdown();
 }
@@ -300,7 +450,11 @@ fn apply_deltas_error_codes_match_wasm_contract() {
     // but `apply_delta_v2` checks `buf.len() < HEADER_SIZE` (12) BEFORE the magic,
     // so a 2-byte buffer is TRUNCATED (-5), not MAGIC (-1). We pin both:
     //   * a too-short buffer → -5 (Truncated), documenting the length-first order.
-    assert_eq!(host.apply_deltas(vec![0xDE, 0xAD]).unwrap(), -5, "too short → Truncated");
+    assert_eq!(
+        host.apply_deltas(vec![0xDE, 0xAD]).unwrap(),
+        -5,
+        "too short → Truncated"
+    );
 
     //   * a full-length buffer with a corrupted magic byte → -1 (Magic).
     let mut bad_magic = tiny_scene_delta();
@@ -310,13 +464,25 @@ fn apply_deltas_error_codes_match_wasm_contract() {
     // Version error: corrupt the version field (u16 LE at header offset 4) → -2.
     let mut bad_version = tiny_scene_delta();
     bad_version[4] = 0xFF; // version becomes 255 ≠ DELTA_V2_VERSION (2)
-    assert_eq!(host.apply_deltas(bad_version).unwrap(), -2, "foreign version");
+    assert_eq!(
+        host.apply_deltas(bad_version).unwrap(),
+        -2,
+        "foreign version"
+    );
 
     // A null/empty buffer is a benign no-op (0), same as the wasm boundary.
-    assert_eq!(host.apply_deltas(Vec::new()).unwrap(), 0, "empty buffer no-ops");
+    assert_eq!(
+        host.apply_deltas(Vec::new()).unwrap(),
+        0,
+        "empty buffer no-ops"
+    );
 
     // After the errors, a BULK buffer must RECOVER the pool cleanly.
-    assert_eq!(host.apply_deltas(tiny_scene_delta()).unwrap(), 0, "BULK recovery");
+    assert_eq!(
+        host.apply_deltas(tiny_scene_delta()).unwrap(),
+        0,
+        "BULK recovery"
+    );
 
     host.shutdown();
 }

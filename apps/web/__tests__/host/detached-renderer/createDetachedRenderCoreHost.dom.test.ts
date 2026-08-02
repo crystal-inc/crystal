@@ -19,7 +19,7 @@ import {
   createDetachedRenderCoreHost,
   type DetachedRenderCoreHostDependencies,
 } from '../../../src/host/detached-renderer/createDetachedRenderCoreHost.web';
-import type { DecodedCandidateResources } from '../../../src/host/detached-renderer/candidateResourceDecoder.web';
+import type { DecodedCandidateResources } from '@repo/renderer/render-core/browserCandidateRuntime';
 
 const EMPTY_SOURCE = Object.freeze({
   kind: 'frozen',

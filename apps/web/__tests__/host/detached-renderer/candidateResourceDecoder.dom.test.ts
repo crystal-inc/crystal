@@ -15,7 +15,7 @@ import {
   createCandidateResourceDecoder,
   parseCandidateImageDimensions,
   type CandidateResourceDecoderDependencies,
-} from '../../../src/host/detached-renderer/candidateResourceDecoder.web';
+} from '@repo/renderer/render-core/browserCandidateRuntime';
 
 function deferred<T>(): {
   readonly promise: Promise<T>;

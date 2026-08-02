@@ -27,6 +27,7 @@
     "check-types:ios": "tsc -b --noEmit"
   },
   "dependencies": {
+    "@repo/engine": "workspace:*",
     "@repo/paint": "workspace:*",
     "@repo/product": "workspace:*",
     "@repo/renderer": "workspace:*",
@@ -52,6 +53,7 @@
     "@vitejs/plugin-react": "catalog:vite-8",
     "babel-plugin-react-compiler": "catalog:react-19",
     "eslint": "catalog:eslint-9",
+    "fast-check": "catalog:testing",
     "jsdom": "catalog:testing",
     "tailwindcss": "catalog:tailwind-4",
     "typescript": "catalog:typescript-5",

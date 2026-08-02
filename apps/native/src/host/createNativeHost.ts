@@ -11,6 +11,7 @@ import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
 import { createTauriRenderCoreHost } from './tauriRenderCoreHost';
 import { applyNativePlatformClass } from './nativePlatformClass';
 import { configureTauriViewport } from './tauriViewportLock';
+import { createDetachedRenderCoreHostNative } from './detached-renderer/createDetachedRenderCoreHost.native';
 
 function createWebviewNavigation(): NavigationHost {
   return {
@@ -57,12 +58,6 @@ interface CreateNativeHostOptions {
   readonly detachedRenderer?: SceneRasterizerHostFactoryV1;
 }
 
-const unavailableDetachedRenderer: SceneRasterizerHostFactoryV1 = Object.freeze({
-  createSession(): never {
-    throw new Error('Detached native renderer is unavailable');
-  },
-});
-
 export function createNativeHost(options: CreateNativeHostOptions = {}): ClientHost {
   return {
     navigation: createWebviewNavigation(),
@@ -90,7 +85,7 @@ export function createNativeHost(options: CreateNativeHostOptions = {}): ClientH
         }),
     },
     detachedRenderer:
-      options.detachedRenderer ?? unavailableDetachedRenderer,
+      options.detachedRenderer ?? createDetachedRenderCoreHostNative(),
     toolbarGlass: createToolbarGlassHost(),
     configureViewport(document) {
       const restoreViewport = configureTauriViewport(document);

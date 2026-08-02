@@ -8,7 +8,7 @@ import {
   type DetachedPngBitmap,
   type DetachedPngComposerDependencies,
   type DetachedPngRoot,
-} from '../../../src/host/detached-renderer/detachedPngComposer.web';
+} from '@repo/renderer/render-core/browserCandidateRuntime';
 
 function png(width: number, height: number, extraBytes = 0): Uint8Array {
   const bytes = new Uint8Array(24 + extraBytes);

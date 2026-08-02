@@ -28,7 +28,11 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     "export_node_len",
     "export_node_pdf_len",
     "unregister_font",
+    "renderer_build_id",
+    "renderer_build_id_len",
 ];
+
+const NATIVE_ONLY_MSG_VARIANTS: &[&str] = &["WaitUntilFull"];
 
 /// Every `#[no_mangle] pub extern "C" fn <name>` in `src/wasm_api.rs` (the same
 /// parse `tests/wasm_exports_consistency.rs` uses).
@@ -170,7 +174,7 @@ fn every_wasm_export_has_a_msg_twin_or_is_allow_listed() {
     // export — catches a variant with no export twin.
     let mut orphan_variants = Vec::new();
     for variant in &variants {
-        if variant == "Shutdown" {
+        if variant == "Shutdown" || NATIVE_ONLY_MSG_VARIANTS.contains(&variant.as_str()) {
             continue; // lifecycle-only; no wasm export
         }
         let has_export = exports.iter().any(|e| &snake_to_camel(e) == variant);
