@@ -665,26 +665,33 @@ describe('createTauriRenderCoreHost — teardown', () => {
   });
 
   it('does not dispatch queued commands after teardown and settles queued reads', async () => {
-    let releaseFirst!: (value: unknown) => void;
-    const first = new Promise((resolve) => {
-      releaseFirst = resolve;
+    // The command that holds the FIFO has to be one the host actually issues.
+    // Per-frame pushes buffer instead of invoking, so the in-flight request is
+    // the frame itself — and everything asked for after `render()` queues behind
+    // it, unsent, which is exactly what teardown must not let out.
+    let releaseFrame!: (value: unknown) => void;
+    const frame = new Promise((resolve) => {
+      releaseFrame = resolve;
     });
     const invoke = vi.fn<TauriInvoke>((command) =>
-      command === 'apply_deltas' ? first : Promise.resolve(new Uint8Array([255, 0, 0, 255])),
+      command === 'frame_commit' ? frame : Promise.resolve(new Uint8Array([255, 0, 0, 255])),
     );
     const host = make(invoke);
 
     const delta = host.applyDeltas(new Uint8Array([1]).buffer);
+    host.render();
     const pixel = host.samplePixel(3, 4);
-    host.setViewport(1, 2, 3, 4, 5, 6);
+    host.setDebugTiles(true);
 
     expect(invoke).toHaveBeenCalledOnce();
+    expect(invoke).toHaveBeenCalledWith('frame_commit', expect.anything());
     host.teardown();
-    releaseFirst(0);
+    releaseFrame(0);
 
     expect(await delta).toBe(0);
     await expect(pixel).resolves.toBeNull();
     await flush();
+    // The queued read and toggle were dropped, not dispatched.
     expect(invoke).toHaveBeenCalledOnce();
   });
 

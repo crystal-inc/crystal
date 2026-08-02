@@ -201,16 +201,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            commands::apply_deltas,
             commands::frame_commit,
-            commands::set_chrome,
-            commands::set_viewport,
             commands::resize_surface,
-            commands::set_background,
-            commands::set_modifier,
-            commands::set_modifier_box,
-            commands::set_modifier_corner,
-            commands::clean_modifiers,
             commands::set_debug_tiles,
             commands::set_phantom_check,
             commands::register_font,
