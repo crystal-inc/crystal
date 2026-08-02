@@ -32,6 +32,7 @@
 use std::sync::{Arc, Mutex};
 
 use render_core::native_api::{HostDead, RenderHost};
+use render_core::render::engine::RegionExportRequest;
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{Manager, State};
 
@@ -426,6 +427,45 @@ pub async fn export_node(
     let bytes = tauri::async_runtime::spawn_blocking(move || {
         with_host_arc(&host, |rh| {
             rh.export_node(id, scale, format, quality, contents_only)
+        })
+    })
+    .await
+    .map_err(|_| "host dead".to_string())??;
+    Ok(Response::new(bytes))
+}
+
+/// `export_region` — `{ viewportX, viewportY, scale, width, height, dpr,
+/// backgroundRgb }` → encoded image bytes. Bakes the ordered scene roots through
+/// an EXPLICIT world-to-screen camera rather than a node subtree, so it ignores
+/// live gesture overlays and the on-screen viewport entirely — the bytes depend
+/// only on the document and the request. The native twin of the wasm
+/// `export_region` FFI, and what the workspace-preview bake goes through. A
+/// read-back like `export_node`: the loop renders-until-`Full` first, and an
+/// empty response means "no export" (rejected camera / over the texture cap).
+#[tauri::command]
+pub async fn export_region(
+    state: State<'_, AppState>,
+    viewport_x: f32,
+    viewport_y: f32,
+    scale: f32,
+    width: f32,
+    height: f32,
+    dpr: f32,
+    background_rgb: u32,
+) -> Result<Response, String> {
+    log_first_command("export_region");
+    let host = state.host.clone();
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        with_host_arc(&host, |rh| {
+            rh.export_region(RegionExportRequest {
+                viewport_x,
+                viewport_y,
+                scale,
+                width,
+                height,
+                dpr,
+                background_rgb,
+            })
         })
     })
     .await

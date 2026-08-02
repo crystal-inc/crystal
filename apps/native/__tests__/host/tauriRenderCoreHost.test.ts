@@ -362,6 +362,61 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
   });
 });
 
+describe('createTauriRenderCoreHost — region export', () => {
+  it('sends the camera as camelCase args the Rust snake_case params receive', async () => {
+    const invoke = vi.fn<TauriInvoke>().mockResolvedValue(new Uint8Array([1, 2, 3]));
+    const host = make(invoke);
+
+    const bytes = await host.asyncRasterExport!.exportRegion(10, 20, 2, 300, 150, 3, 0xff00ff);
+
+    // The Tauri command macro maps these keys onto `viewport_x`, `background_rgb`,
+    // …; a rename on either side silently drops the argument, so pin the shape.
+    expect(invoke).toHaveBeenCalledWith('export_region', {
+      viewportX: 10,
+      viewportY: 20,
+      scale: 2,
+      width: 300,
+      height: 150,
+      dpr: 3,
+      backgroundRgb: 0xff00ff,
+    });
+    expect(bytes).toEqual(new Uint8Array([1, 2, 3]));
+  });
+
+  it('reports an empty host response as "no export" rather than empty bytes', async () => {
+    const invoke = vi.fn<TauriInvoke>().mockResolvedValue(new Uint8Array([]));
+    const host = make(invoke);
+    await expect(host.asyncRasterExport!.exportRegion(0, 0, 1, 10, 10, 1, 0)).resolves.toBeNull();
+  });
+
+  it('resolves null on a rejected export WITHOUT latching the host dead', async () => {
+    const onHostDead = vi.fn();
+    const invoke = vi.fn<TauriInvoke>().mockRejectedValue(new Error('export blew up'));
+    const host = make(invoke, onHostDead);
+
+    await expect(host.asyncRasterExport!.exportRegion(0, 0, 1, 10, 10, 1, 0)).resolves.toBeNull();
+    await flush();
+    // An export is a one-shot user action, not a render fault (mirrors samplePixel).
+    expect(onHostDead).not.toHaveBeenCalled();
+
+    invoke.mockResolvedValue(new Uint8Array([7]));
+    await expect(host.asyncRasterExport!.exportRegion(0, 0, 1, 10, 10, 1, 0)).resolves.toEqual(
+      new Uint8Array([7]),
+    );
+  });
+
+  it('returns null without invoking once the host is dead', async () => {
+    const invoke = vi.fn<TauriInvoke>().mockRejectedValue(new Error('ipc down'));
+    const host = make(invoke);
+    host.setBackground(0, 0, 1); // a void rejection latches dead
+    await flush();
+
+    invoke.mockClear();
+    await expect(host.asyncRasterExport!.exportRegion(0, 0, 1, 10, 10, 1, 0)).resolves.toBeNull();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+});
+
 describe('createTauriRenderCoreHost — teardown', () => {
   it('teardown clears caches + latches dead WITHOUT calling onHostDead', async () => {
     const onHostDead = vi.fn();
