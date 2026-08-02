@@ -187,7 +187,12 @@ function requestForRoots(rootIds: readonly string[], maxOutputBytes = 1_024) {
   };
 }
 
-function requestWithMixedResources() {
+function requestWithMixedResources(
+  imageDimensions: { readonly width: number; readonly height: number } = {
+    width: 2,
+    height: 2,
+  },
+) {
   const graph = createStandaloneSceneGraph();
   const root = createNode('text');
   root.id = 'root';
@@ -221,8 +226,8 @@ function requestWithMixedResources() {
           {
             id: imageId,
             mimeType: 'image/png',
-            width: 2,
-            height: 2,
+            width: imageDimensions.width,
+            height: imageDimensions.height,
             bytes: [4, 5, 6, 7],
           },
         ],
@@ -633,6 +638,264 @@ describe('createSceneRasterizer', () => {
     expect(input.materialization.resources).toBe(resourceBundle);
   });
 
+  it('rejects referenced image dimensions and pixels by deterministic candidate precedence before host allocation', async () => {
+    const cases = [
+      {
+        dimensions: { width: 8_193, height: 1 },
+        failure: {
+          kind: 'resource-limit',
+          limit: 'dimension',
+          actual: 8_193,
+          maximum: CANDIDATE_RENDER_LIMITS.maxDimension,
+        },
+      },
+      {
+        dimensions: { width: 8_001, height: 8_000 },
+        failure: {
+          kind: 'resource-limit',
+          limit: 'pixel-count',
+          actual: 64_008_000,
+          maximum: CANDIDATE_RENDER_LIMITS.maxPixels,
+        },
+      },
+      {
+        dimensions: { width: 8_193, height: 8_194 },
+        failure: {
+          kind: 'resource-limit',
+          limit: 'dimension',
+          actual: 8_194,
+          maximum: CANDIDATE_RENDER_LIMITS.maxDimension,
+        },
+      },
+    ] as const;
+
+    for (const { dimensions, failure } of cases) {
+      const createSession = vi.fn(() => concreteSession());
+      const result = await createProductionSceneRasterizer({
+        createSession,
+      }).rasterize(requestWithMixedResources(dimensions));
+
+      expect(result, JSON.stringify(dimensions)).toEqual({
+        ok: false,
+        failures: [failure],
+      });
+      expect(createSession).not.toHaveBeenCalled();
+    }
+  });
+
+  it('rejects synchronous and retained asynchronous scene mutation at every graph-bearing host boundary', async () => {
+    const cases = [
+      {
+        mode: 'apply-sync',
+        operation: 'apply-snapshot',
+        rootId: null,
+      },
+      {
+        mode: 'apply-async',
+        operation: 'apply-snapshot',
+        rootId: null,
+      },
+      {
+        mode: 'settle-sync',
+        operation: 'settle-render',
+        rootId: null,
+      },
+      {
+        mode: 'settle-async',
+        operation: 'settle-render',
+        rootId: null,
+      },
+      { stage: 'export-root', operation: 'export-root', rootId: 'root' },
+      { stage: 'encode-png', operation: 'encode-png', rootId: null },
+    ] as const;
+
+    for (const testCase of cases) {
+      const mode = 'mode' in testCase ? testCase.mode : testCase.stage;
+      const { operation, rootId } = testCase;
+      let retainedGraph: SceneGraph | undefined;
+      const exportNode = vi.fn<ExportChannel['exportNode']>(() => {
+        if (mode === 'export-root') {
+          retainedGraph!.updateComponent('root', 'transform', { x: 3 });
+        }
+        return {
+          ok: true,
+          bytes: new Uint8Array([1]),
+          report: { outcomes: [] },
+        };
+      });
+      const composePng = vi.fn(() => {
+        if (mode === 'encode-png') {
+          retainedGraph!.updateComponent('root', 'transform', { x: 4 });
+        }
+        return {
+          pngBytes: new Uint8Array([1]),
+          width: 1,
+          height: 1,
+          diagnostics: [],
+        };
+      });
+      const dispose = vi.fn();
+      const rasterizer = createProductionSceneRasterizer({
+        createSession: () =>
+          concreteSession(
+            {
+              applySnapshot: ({ graph, selection }) => {
+                retainedGraph = graph;
+                const facts = {
+                  rootBounds: selection.rootIds.map((rootId) => ({
+                    rootId,
+                    bounds: { width: 1, height: 1 },
+                  })),
+                  diagnostics: [],
+                };
+                if (mode === 'apply-sync') {
+                  graph.updateComponent('root', 'transform', { x: 1 });
+                }
+                if (mode === 'apply-async') {
+                  return Promise.resolve().then(() => {
+                    graph.updateComponent('root', 'transform', { x: 2 });
+                    return facts;
+                  });
+                }
+                return facts;
+              },
+              settleRender: () => {
+                if (mode === 'settle-sync') {
+                  retainedGraph!.updateComponent('root', 'transform', { x: 5 });
+                }
+                if (mode === 'settle-async') {
+                  return Promise.resolve().then(() => {
+                    retainedGraph!.updateComponent('root', 'transform', {
+                      x: 6,
+                    });
+                    return { status: 'full' as const, frames: 1, elapsedMs: 0 };
+                  });
+                }
+                return { status: 'full' as const, frames: 1, elapsedMs: 0 };
+              },
+            },
+            { exportNode, composePng, dispose },
+          ),
+      });
+
+      const result = await rasterizer.rasterize(request());
+
+      expect(result, mode).toEqual({
+        ok: false,
+        failures: [
+          {
+            kind: 'operation-failed',
+            operation,
+            code: 'host-rejected',
+            rootId,
+            message: 'Host mutated the geometry-prepared scene graph',
+          },
+        ],
+      });
+      expect('artifact' in result, mode).toBe(false);
+      if (mode.startsWith('apply-') || mode.startsWith('settle-')) {
+        expect(exportNode).not.toHaveBeenCalled();
+      }
+      if (mode !== 'encode-png') expect(composePng).not.toHaveBeenCalled();
+      expect(dispose).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('rejects scene mutation triggered while snapshotting every graph-bearing host fact', async () => {
+    const cases = [
+      { stage: 'apply-snapshot', operation: 'apply-snapshot', rootId: null },
+      { stage: 'settle-render', operation: 'settle-render', rootId: null },
+      { stage: 'export-root', operation: 'export-root', rootId: 'root' },
+      { stage: 'encode-png', operation: 'encode-png', rootId: null },
+    ] as const;
+
+    for (const { operation, rootId, stage } of cases) {
+      let retainedGraph: SceneGraph | undefined;
+      let mutationCount = 0;
+      const mutateDuringFactSnapshot = <T extends object>(value: T): T =>
+        new Proxy(value, {
+          getOwnPropertyDescriptor(target, property) {
+            if (mutationCount === 0) {
+              mutationCount += 1;
+              retainedGraph!.updateComponent('root', 'transform', { x: 9 });
+            }
+            return Reflect.getOwnPropertyDescriptor(target, property);
+          },
+        });
+      const exportNode = vi.fn<ExportChannel['exportNode']>(() => {
+        const fact = {
+          ok: true as const,
+          bytes: new Uint8Array([1]),
+          report: { outcomes: [] },
+        };
+        return stage === 'export-root' ? mutateDuringFactSnapshot(fact) : fact;
+      });
+      const composePng = vi.fn(() => {
+        const fact = {
+          pngBytes: new Uint8Array([1]),
+          width: 1,
+          height: 1,
+          diagnostics: [],
+        };
+        return stage === 'encode-png' ? mutateDuringFactSnapshot(fact) : fact;
+      });
+      const dispose = vi.fn();
+      const rasterizer = createProductionSceneRasterizer({
+        createSession: () =>
+          concreteSession(
+            {
+              applySnapshot: ({ graph, selection }) => {
+                retainedGraph = graph;
+                const fact = {
+                  rootBounds: selection.rootIds.map((rootId) => ({
+                    rootId,
+                    bounds: { width: 1, height: 1 },
+                  })),
+                  diagnostics: [],
+                };
+                return stage === 'apply-snapshot'
+                  ? mutateDuringFactSnapshot(fact)
+                  : fact;
+              },
+              settleRender: () => {
+                const fact = {
+                  status: 'full' as const,
+                  frames: 1,
+                  elapsedMs: 0,
+                };
+                return stage === 'settle-render'
+                  ? mutateDuringFactSnapshot(fact)
+                  : fact;
+              },
+            },
+            { exportNode, composePng, dispose },
+          ),
+      });
+
+      const result = await rasterizer.rasterize(request());
+
+      expect(result, stage).toEqual({
+        ok: false,
+        failures: [
+          {
+            kind: 'operation-failed',
+            operation,
+            code: 'host-rejected',
+            rootId,
+            message: 'Host mutated the geometry-prepared scene graph',
+          },
+        ],
+      });
+      expect(mutationCount).toBe(1);
+      expect('artifact' in result, stage).toBe(false);
+      if (stage === 'apply-snapshot' || stage === 'settle-render') {
+        expect(exportNode).not.toHaveBeenCalled();
+      }
+      if (stage !== 'encode-png') expect(composePng).not.toHaveBeenCalled();
+      expect(dispose).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it('maps every readiness-stage synchronous throw and rejected promise without capture', async () => {
     for (const stage of READINESS_STAGES) {
       for (const mode of ['throw', 'reject'] as const) {
@@ -674,6 +937,114 @@ describe('createSceneRasterizer', () => {
         expect(composePng).not.toHaveBeenCalled();
         expect(dispose).toHaveBeenCalledTimes(1);
       }
+    }
+  });
+
+  it('maps hostile proxy throws and rejections to the exact readiness stage without unsafe error access', async () => {
+    for (const stage of READINESS_STAGES) {
+      for (const mode of ['throw', 'reject'] as const) {
+        const prototypeTrap = vi.fn(() => {
+          throw new Error('prototype trap must not run');
+        });
+        const messageTrap = vi.fn(() => {
+          throw new Error('message getter trap must not run');
+        });
+        const descriptorTrap = vi.fn(() => {
+          throw new Error('message descriptor is hostile');
+        });
+        const reason = new Proxy(
+          { message: `${stage}-safe-message` },
+          {
+            getPrototypeOf: prototypeTrap,
+            get: (target, key, receiver) =>
+              key === 'message'
+                ? messageTrap()
+                : Reflect.get(target, key, receiver),
+            ...(mode === 'reject'
+              ? { getOwnPropertyDescriptor: descriptorTrap }
+              : {}),
+          },
+        );
+        const exportNode = vi.fn<ExportChannel['exportNode']>();
+        const composePng = vi.fn();
+        const dispose = vi.fn();
+        const rasterizer = createProductionSceneRasterizer({
+          createSession: () =>
+            stagedSession(
+              stage,
+              () => {
+                if (mode === 'throw') throw reason;
+                return Promise.reject(reason);
+              },
+              [],
+              { exportNode, composePng, dispose },
+            ),
+        });
+
+        const result = await rasterizer.rasterize(request());
+
+        expect(result, `${stage}/${mode}`).toEqual({
+          ok: false,
+          failures: [
+            {
+              kind: 'operation-failed',
+              operation: stage,
+              code: 'host-rejected',
+              rootId: null,
+              message:
+                mode === 'throw'
+                  ? `${stage}-safe-message`
+                  : 'Host stage rejected',
+            },
+          ],
+        });
+        expect(prototypeTrap).not.toHaveBeenCalled();
+        expect(messageTrap).not.toHaveBeenCalled();
+        expect(descriptorTrap).toHaveBeenCalledTimes(mode === 'reject' ? 1 : 0);
+        expect(exportNode).not.toHaveBeenCalled();
+        expect(composePng).not.toHaveBeenCalled();
+        expect(dispose).toHaveBeenCalledTimes(1);
+      }
+    }
+  });
+
+  it('keeps hostile readiness return-proxy classification inside the exact stage', async () => {
+    for (const stage of READINESS_STAGES) {
+      const prototypeTrap = vi.fn(() => {
+        throw new Error('promise classification prototype trap');
+      });
+      const exportNode = vi.fn<ExportChannel['exportNode']>();
+      const composePng = vi.fn();
+      const dispose = vi.fn();
+      const rasterizer = createProductionSceneRasterizer({
+        createSession: () =>
+          stagedSession(
+            stage,
+            (validFact) =>
+              new Proxy(validFact as object, {
+                getPrototypeOf: prototypeTrap,
+              }),
+            [],
+            { exportNode, composePng, dispose },
+          ),
+      });
+
+      const result = await rasterizer.rasterize(request());
+
+      expect(result, stage).toMatchObject({
+        ok: false,
+        failures: [
+          {
+            kind: 'operation-failed',
+            operation: stage,
+            code: 'host-rejected',
+          },
+        ],
+      });
+      expect(prototypeTrap).toHaveBeenCalledTimes(1);
+      expect(exportNode).not.toHaveBeenCalled();
+      expect(composePng).not.toHaveBeenCalled();
+      expect(dispose).toHaveBeenCalledTimes(1);
     }
   });
 
@@ -773,6 +1144,114 @@ describe('createSceneRasterizer', () => {
           },
         ],
       });
+      expect(exportNode).not.toHaveBeenCalled();
+      expect(composePng).not.toHaveBeenCalled();
+      expect(dispose).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('bounds every readiness record key set before descriptor reflection', async () => {
+    const cases = [
+      {
+        stage: 'register-resources',
+        createFact: (overKeyed: (record: object) => object) => [
+          overKeyed({
+            status: 'ready',
+            kind: 'image',
+            id: 'unexpected-image',
+            contentHash: `sha256:${'a'.repeat(64)}`,
+            byteLength: 1,
+            decodedWidth: 1,
+            decodedHeight: 1,
+          }),
+        ],
+      },
+      {
+        stage: 'apply-snapshot',
+        createFact: (overKeyed: (record: object) => object) =>
+          overKeyed({
+            rootBounds: [{ rootId: 'root', bounds: { width: 1, height: 1 } }],
+            diagnostics: [],
+          }),
+      },
+      {
+        stage: 'apply-snapshot',
+        createFact: (overKeyed: (record: object) => object) => ({
+          rootBounds: [
+            overKeyed({
+              rootId: 'root',
+              bounds: { width: 1, height: 1 },
+            }),
+          ],
+          diagnostics: [],
+        }),
+      },
+      {
+        stage: 'apply-snapshot',
+        createFact: (overKeyed: (record: object) => object) => ({
+          rootBounds: [
+            {
+              rootId: 'root',
+              bounds: overKeyed({ width: 1, height: 1 }),
+            },
+          ],
+          diagnostics: [],
+        }),
+      },
+      {
+        stage: 'apply-snapshot',
+        createFact: (overKeyed: (record: object) => object) => ({
+          rootBounds: [{ rootId: 'root', bounds: { width: 1, height: 1 } }],
+          diagnostics: [
+            overKeyed({
+              kind: 'lossy-rendering',
+              feature: 'generated',
+              nodeId: 'root',
+            }),
+          ],
+        }),
+      },
+      {
+        stage: 'settle-render',
+        createFact: (overKeyed: (record: object) => object) =>
+          overKeyed({ status: 'full', frames: 1, elapsedMs: 0 }),
+      },
+    ] as const;
+
+    for (const [index, { createFact, stage }] of cases.entries()) {
+      const descriptorTrap = vi.fn(() => {
+        throw new Error('descriptor trap must not run');
+      });
+      const overKeyed = (record: object): object =>
+        new Proxy(record, {
+          ownKeys: (target) => [...Reflect.ownKeys(target), 'extra'],
+          getOwnPropertyDescriptor: descriptorTrap,
+        });
+      const exportNode = vi.fn<ExportChannel['exportNode']>();
+      const composePng = vi.fn();
+      const dispose = vi.fn();
+      const rasterizer = createProductionSceneRasterizer({
+        createSession: () =>
+          stagedSession(stage, () => createFact(overKeyed), [], {
+            exportNode,
+            composePng,
+            dispose,
+          }),
+      });
+
+      const result = await rasterizer.rasterize(request());
+
+      expect(result, `${stage}/${index}`).toMatchObject({
+        ok: false,
+        failures: [
+          {
+            kind: 'operation-failed',
+            operation: stage,
+            code: 'host-rejected',
+          },
+        ],
+      });
+      expect(descriptorTrap).not.toHaveBeenCalled();
       expect(exportNode).not.toHaveBeenCalled();
       expect(composePng).not.toHaveBeenCalled();
       expect(dispose).toHaveBeenCalledTimes(1);
