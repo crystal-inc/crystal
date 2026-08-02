@@ -307,6 +307,63 @@ describe('createTauriRenderCoreHost — applyDeltas i32 mapping', () => {
     expect(await Promise.resolve(afterDeath)).toBe(0);
     expect(invoke).not.toHaveBeenCalled();
   });
+
+  it.each([-20, -21, -22, -23, -24])(
+    'treats frame protocol status %i as fatal and settles deltas without recovery',
+    async (frameStatus) => {
+      const onHostDead = vi.fn();
+      const invoke = vi.fn<TauriInvoke>().mockResolvedValue(frameStatus);
+      const host = make(invoke, onHostDead);
+
+      const delta = host.applyDeltas(new Uint8Array([1]).buffer);
+      host.render(0, 16);
+
+      await expect(Promise.resolve(delta)).resolves.toBe(0);
+      expect(onHostDead).toHaveBeenCalledTimes(1);
+      expect(onHostDead).toHaveBeenCalledWith(
+        expect.stringContaining(`frame protocol status ${frameStatus}`),
+      );
+
+      invoke.mockClear();
+      const afterDeath = host.applyDeltas(new Uint8Array([2]).buffer);
+      host.render(0, 16);
+      expect(await Promise.resolve(afterDeath)).toBe(0);
+      expect(invoke).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([undefined, Number.NaN, Number.POSITIVE_INFINITY, 0.5, '0'])(
+    'treats invalid frame reply %s as fatal',
+    async (reply) => {
+      const onHostDead = vi.fn();
+      const invoke = vi.fn<TauriInvoke>().mockResolvedValue(reply);
+      const host = make(invoke, onHostDead);
+
+      const delta = host.applyDeltas(new Uint8Array([1]).buffer);
+      host.render(0, 16);
+
+      await expect(Promise.resolve(delta)).resolves.toBe(0);
+      expect(onHostDead).toHaveBeenCalledTimes(1);
+      expect(onHostDead).toHaveBeenCalledWith(
+        expect.stringContaining('invalid frame reply'),
+      );
+    },
+  );
+
+  it('surfaces a protocol error from a viewport-only frame with no delta resolver', async () => {
+    const onHostDead = vi.fn();
+    const invoke = vi.fn<TauriInvoke>().mockResolvedValue(-20);
+    const host = make(invoke, onHostDead);
+
+    host.setViewport(1, 2, 3, 800, 600, 2);
+    host.render(0, 16);
+    await flush();
+
+    expect(onHostDead).toHaveBeenCalledTimes(1);
+    expect(onHostDead).toHaveBeenCalledWith(
+      expect.stringContaining('frame protocol status -20'),
+    );
+  });
 });
 
 describe('createTauriRenderCoreHost — acknowledged readiness', () => {
@@ -447,9 +504,11 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
   it('applyDeltas invalidates the TEXT read caches but RETAINS frame metrics', async () => {
     const metricsBuf = new ArrayBuffer(308);
     new DataView(metricsBuf).setUint32(4, 9, true); // tilesPainted @ offset 4
-    const invoke = vi.fn<TauriInvoke>((cmd) =>
-      Promise.resolve(cmd === 'read_frame_metrics' ? metricsBuf : [120, 40]),
-    );
+    const invoke = vi.fn<TauriInvoke>((cmd) => {
+      if (cmd === 'read_frame_metrics') return Promise.resolve(metricsBuf);
+      if (cmd === 'frame_commit') return Promise.resolve(0);
+      return Promise.resolve([120, 40]);
+    });
     const host = make(invoke);
     host.textExtents(1);
     host.readFrameMetrics!(); // prime both text + metrics caches
@@ -660,12 +719,11 @@ describe('createTauriRenderCoreHost — layer lifecycle', () => {
 
 describe('createTauriRenderCoreHost — queue coalescing', () => {
   /**
-   * Coalescing survives only for `resize_surface`. Every other per-frame push now
-   * travels inside `frame_commit`, where the frame buffer already keeps just the
-   * latest value per channel — so there is nothing left in the QUEUE to collapse.
+   * `resize_surface` and viewport-only frames are total-state pushes, so a newer
+   * queued value can replace an older one without changing the final state.
    *
-   * And a queued `frame_commit` must never be collapsed: it carries an
-   * incremental delta, so dropping a frame loses those edits permanently.
+   * Every other `frame_commit` remains a barrier: it may carry an incremental
+   * delta, chrome, background, or modifiers whose ordering must be preserved.
    */
   function withBlockedQueue() {
     let release!: (value: unknown) => void;
@@ -680,7 +738,7 @@ describe('createTauriRenderCoreHost — queue coalescing', () => {
         blockedOnce = true;
         return blocked;
       }
-      return Promise.resolve(undefined);
+      return Promise.resolve(cmd === 'frame_commit' ? 0 : undefined);
     });
     const host = make(invoke);
     // Ship a frame that blocks the queue; everything after it waits behind.
@@ -702,6 +760,27 @@ describe('createTauriRenderCoreHost — queue coalescing', () => {
     expect(calls.filter(([c]) => c === 'resize_surface').map(([, a]) => a)).toEqual([
       { width: 300, height: 300 },
     ]);
+  });
+
+  it('collapses queued viewport-only frames into the newest camera state', async () => {
+    const { host, calls, release } = withBlockedQueue();
+
+    host.setViewport(1, 10, 1, 800, 600, 2);
+    host.render(0, 16);
+    host.setViewport(2, 20, 1, 800, 600, 2);
+    host.render(0, 16);
+    host.setViewport(3, 30, 1, 800, 600, 2);
+    host.render(0, 16);
+
+    release(0);
+    await flush();
+    await flush();
+
+    const frames = calls.filter(([c]) => c === 'frame_commit');
+    expect(frames).toHaveLength(2);
+    const [viewport] = decodeFrame(frames[1]?.[1]);
+    expect(viewport?.tag).toBe(FRAME_RECORD.SET_VIEWPORT);
+    expect(f32s(viewport!)).toEqual([3, 30, 1, 800, 600, 2]);
   });
 
   it('never collapses frame_commit — each frame carries unique edits', async () => {
