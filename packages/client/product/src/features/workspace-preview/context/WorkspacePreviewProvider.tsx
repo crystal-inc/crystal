@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
+import type { WorkspaceCatalog } from '@repo/workspace';
 import type { WorkspacePreviewService } from '@/composition';
-import { useWorkspaceCatalog } from '@/features/workspace-catalog';
+import { useOptionalWorkspaceCatalog } from '@/features/workspace-catalog';
 import { DefaultWorkspacePreviewGenerator } from '../generation/DefaultWorkspacePreviewGenerator';
 import type { WorkspacePreviewRenderer } from '../generation/types';
 import { useWorkspacePreviewInvalidation } from '../queries/useWorkspacePreviewInvalidation';
@@ -24,7 +25,7 @@ interface WorkspacePreviewRuntime {
 
 function createRuntime(
   service: WorkspacePreviewService,
-  catalog: ReturnType<typeof useWorkspaceCatalog>['catalog'],
+  catalog: WorkspaceCatalog,
 ): WorkspacePreviewRuntime {
   // A host without a renderer still reads and displays previews another host
   // generated; only the generator is absent.
@@ -45,15 +46,60 @@ function createRuntime(
   return { value, renderer };
 }
 
-/** Owns exactly one live preview runtime for each mounted ready catalog. */
+/**
+ * Publishes the preview runtime for whichever catalog is ready, without ever
+ * withholding its children.
+ *
+ * The runtime belongs above the router because the EDITOR is what drives a
+ * bake: opening a document is what subscribes the checkpoint scheduler to the
+ * document's revision (see the feature README). A provider scoped to the
+ * dashboard would leave the cards it draws with nothing to draw.
+ */
 export function WorkspacePreviewProvider({
   service,
   children,
 }: WorkspacePreviewProviderProps) {
+  const catalog = useOptionalWorkspaceCatalog()?.catalog ?? null;
+  const [runtime, setRuntime] = useState<WorkspacePreviewRuntime | null>(null);
+
+  return (
+    <WorkspacePreviewContext value={runtime?.value ?? null}>
+      {/*
+        The owner mounts on the catalog's single ready transition —
+        `WorkspaceCatalogProvider` acquires exactly one catalog per lifetime, so
+        this is a one-way null → catalog edge, never a swap.
+      */}
+      {catalog ? (
+        <WorkspacePreviewRuntimeOwner
+          service={service}
+          catalog={catalog}
+          onRuntime={setRuntime}
+        />
+      ) : null}
+      {children}
+    </WorkspacePreviewContext>
+  );
+}
+
+/**
+ * Owns exactly one live preview runtime for the catalog it was mounted for.
+ *
+ * It renders nothing and sits BESIDE the provider's children rather than around
+ * them: the provider is above the router, so wrapping children here would
+ * remount the whole routed subtree — an open editor included — at the moment
+ * the catalog resolves.
+ */
+function WorkspacePreviewRuntimeOwner({
+  service,
+  catalog,
+  onRuntime,
+}: {
+  service: WorkspacePreviewService;
+  catalog: WorkspaceCatalog;
+  onRuntime: (runtime: WorkspacePreviewRuntime | null) => void;
+}) {
   const invalidatePreviewQueries = useWorkspacePreviewInvalidation();
   const connectUrlLifecycle = useWorkspacePreviewUrlLifecycle();
-  const { catalog } = useWorkspaceCatalog();
-  const [runtime, setRuntime] = useState<WorkspacePreviewRuntime | null>(null);
 
   useMountEffect(() => {
     // Runtime creation belongs to the effect setup so React StrictMode's
@@ -66,8 +112,11 @@ export function WorkspacePreviewProvider({
     });
     // Object URLs live exactly as long as the query entry that can render them.
     const releaseUrls = connectUrlLifecycle(ownedRuntime.value.urlRegistry);
-    setRuntime(ownedRuntime);
+    onRuntime(ownedRuntime);
     return () => {
+      // Retract before tearing down, so a consumer can never be handed a
+      // runtime whose renderer this cleanup has already destroyed.
+      onRuntime(null);
       releaseUrls();
       unsubscribe();
       ownedRuntime.value.urlRegistry.destroy();
@@ -75,11 +124,5 @@ export function WorkspacePreviewProvider({
     };
   });
 
-  if (!runtime) return null;
-
-  return (
-    <WorkspacePreviewContext value={runtime.value}>
-      {children}
-    </WorkspacePreviewContext>
-  );
+  return null;
 }

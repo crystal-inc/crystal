@@ -5,6 +5,7 @@ import { WorkspaceDoc, workspaceDbName } from '@repo/workspace';
 import { RouterProvider } from '@/navigation/RouterProvider';
 import { ApiProvider } from '@/shared/api/ApiProvider';
 import {
+  RequireWorkspaceCatalog,
   WorkspaceCatalogProvider,
   type WorkspaceCatalogContextValue,
 } from '@/features/workspace-catalog';
@@ -56,9 +57,11 @@ function renderLauncher() {
           mutationOptions,
         }}
       >
-        <RouterProvider>
-          <E2EWorkspaceLauncher />
-        </RouterProvider>
+        <RequireWorkspaceCatalog>
+          <RouterProvider>
+            <E2EWorkspaceLauncher />
+          </RouterProvider>
+        </RequireWorkspaceCatalog>
       </WorkspaceCatalogProvider>
     </ApiProvider>,
   );

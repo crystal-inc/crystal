@@ -8,9 +8,14 @@ import type { WorkspacePreviewService } from '@/composition';
 import {
   WorkspaceCatalogContext,
   type WorkspaceCatalogContextValue,
+  type WorkspaceCatalogState,
 } from '@/features/workspace-catalog';
 import { WorkspacePreviewProvider } from '@/features/workspace-preview/context/WorkspacePreviewProvider';
-import { useWorkspacePreviewRuntime } from '@/features/workspace-preview/context/WorkspacePreviewContext';
+import { RequireWorkspacePreviewRuntime } from '@/features/workspace-preview/context/RequireWorkspacePreviewRuntime';
+import {
+  useOptionalWorkspacePreviewRuntime,
+  useWorkspacePreviewRuntime,
+} from '@/features/workspace-preview/context/WorkspacePreviewContext';
 import type {
   WorkspacePreviewGenerator,
   WorkspacePreviewRenderer,
@@ -49,21 +54,36 @@ function fixture(createRenderer: () => WorkspacePreviewRenderer | null) {
     mutationOptions: service.mutationOptions,
   } as unknown as WorkspaceCatalogContextValue;
 
+  const readyState: WorkspaceCatalogState = {
+    status: 'ready',
+    value: catalogValue,
+  };
+  // One QueryClient for the whole fixture, so a rerender is an update rather
+  // than a fresh provider tree.
+  const queryClient = new QueryClient();
+  const tree = (
+    children: ReactNode,
+    catalogState: WorkspaceCatalogState | null = readyState,
+  ) => (
+    <StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <WorkspaceCatalogContext value={catalogState}>
+          <WorkspacePreviewProvider service={service}>
+            {children}
+          </WorkspacePreviewProvider>
+        </WorkspaceCatalogContext>
+      </QueryClientProvider>
+    </StrictMode>
+  );
+
   return {
     service,
     subscriptions: () => activeSubscriptions,
-    renderTree: (children: ReactNode) =>
-      render(
-        <StrictMode>
-          <QueryClientProvider client={new QueryClient()}>
-            <WorkspaceCatalogContext value={catalogValue}>
-              <WorkspacePreviewProvider service={service}>
-                {children}
-              </WorkspacePreviewProvider>
-            </WorkspaceCatalogContext>
-          </QueryClientProvider>
-        </StrictMode>,
-      ),
+    tree,
+    renderTree: (
+      children: ReactNode,
+      catalogState: WorkspaceCatalogState | null = readyState,
+    ) => render(tree(children, catalogState)),
   };
 }
 
@@ -75,6 +95,13 @@ function RuntimeProbe({
   const runtime = useWorkspacePreviewRuntime();
   useMountEffect(() => onRuntime(runtime.generator));
   return <p>Preview runtime ready</p>;
+}
+
+/** Renders regardless of the runtime, so it can witness what the provider lets
+ *  through before one exists. */
+function PassThroughProbe() {
+  const runtime = useOptionalWorkspacePreviewRuntime();
+  return <p>{runtime ? 'Runtime published' : 'No runtime'}</p>;
 }
 
 describe('WorkspacePreviewProvider', () => {
@@ -91,11 +118,13 @@ describe('WorkspacePreviewProvider', () => {
     let publishedGenerator: WorkspacePreviewGenerator | null = null;
 
     const view = f.renderTree(
-      <RuntimeProbe
-        onRuntime={(generator) => {
-          publishedGenerator = generator;
-        }}
-      />,
+      <RequireWorkspacePreviewRuntime>
+        <RuntimeProbe
+          onRuntime={(generator) => {
+            publishedGenerator = generator;
+          }}
+        />
+      </RequireWorkspacePreviewRuntime>,
     );
 
     await screen.findByText('Preview runtime ready');
@@ -119,11 +148,13 @@ describe('WorkspacePreviewProvider', () => {
     let publishedGenerator: WorkspacePreviewGenerator | null | undefined;
 
     f.renderTree(
-      <RuntimeProbe
-        onRuntime={(generator) => {
-          publishedGenerator = generator;
-        }}
-      />,
+      <RequireWorkspacePreviewRuntime>
+        <RuntimeProbe
+          onRuntime={(generator) => {
+            publishedGenerator = generator;
+          }}
+        />
+      </RequireWorkspacePreviewRuntime>,
     );
 
     await screen.findByText('Preview runtime ready');
@@ -133,5 +164,54 @@ describe('WorkspacePreviewProvider', () => {
     expect(publishedGenerator).toBeNull();
     expect(f.subscriptions()).toBe(1);
     expect(f.service.createSource).not.toHaveBeenCalled();
+  });
+
+  // The provider sits above the router, so withholding children would blank
+  // every route — the editor included — for as long as the catalog takes to
+  // open, and forever when it never does.
+  it.each([
+    { label: 'no catalog provider', state: null },
+    { label: 'a catalog still opening', state: { status: 'loading' } as const },
+    {
+      label: 'a catalog that failed to open',
+      state: { status: 'error', error: new Error('blocked') } as const,
+    },
+  ])('renders its children through $label', async ({ state }) => {
+    const f = fixture(() => ({
+      render: vi.fn(),
+      destroy: vi.fn(async () => undefined),
+    }));
+
+    f.renderTree(<PassThroughProbe />, state);
+
+    expect(await screen.findByText('No runtime')).not.toBeNull();
+    expect(f.service.createRenderer).not.toHaveBeenCalled();
+    expect(f.subscriptions()).toBe(0);
+  });
+
+  it('publishes the runtime once a catalog arrives, without remounting children', async () => {
+    const f = fixture(() => ({
+      render: vi.fn(),
+      destroy: vi.fn(async () => undefined),
+    }));
+    let mounts = 0;
+
+    function MountCountingProbe() {
+      useMountEffect(() => {
+        mounts += 1;
+      });
+      return <PassThroughProbe />;
+    }
+
+    const view = f.renderTree(<MountCountingProbe />, { status: 'loading' });
+    expect(await screen.findByText('No runtime')).not.toBeNull();
+    const mountsBeforeCatalog = mounts;
+
+    view.rerender(f.tree(<MountCountingProbe />));
+
+    expect(await screen.findByText('Runtime published')).not.toBeNull();
+    // A catalog resolving is not a reason to tear down whatever is on screen.
+    expect(mounts).toBe(mountsBeforeCatalog);
+    expect(f.subscriptions()).toBe(1);
   });
 });

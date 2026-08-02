@@ -62,14 +62,16 @@ const E2EWorkspaceLauncher =
 import { useMountEffect } from '@repo/shared/react';
 import { installEditorDevtools } from '@/features/editor/devtools/installEditorDevtools';
 import { ApiProvider } from '@/shared/api/ApiProvider';
-import { WorkspaceCatalogProvider } from '@/features/workspace-catalog';
-import { WorkspacePreviewProvider } from '@/features/workspace-preview';
+import {
+  RequireWorkspaceCatalog,
+  WorkspaceCatalogProvider,
+} from '@/features/workspace-catalog';
+import {
+  RequireWorkspacePreviewRuntime,
+  WorkspacePreviewProvider,
+} from '@/features/workspace-preview';
 import { getClientHost } from '@/platform';
-import type {
-  ProductComposition,
-  ProductScreens,
-  ProductServices,
-} from './composition';
+import type { ProductComposition, ProductScreens } from './composition';
 import { assertNeverRoute, type DashboardRoute } from './navigation/routes';
 
 // Keep the complete development-AI dependency graph out of production. Vite
@@ -93,13 +95,7 @@ function maybeInstallProfilerFeed(): void {
   );
 }
 
-function AppRoutes({
-  screens,
-  services,
-}: {
-  screens: ProductScreens;
-  services: ProductServices;
-}) {
+function AppRoutes({ screens }: { screens: ProductScreens }) {
   const { route } = useNavigation();
   const EditorScreen = screens.editor ?? PrimaryLayout;
 
@@ -109,7 +105,7 @@ function AppRoutes({
     case 'drafts':
     case 'projects':
     case 'project':
-      return <WorkspaceDashboard route={route} services={services} />;
+      return <WorkspaceDashboard route={route} />;
     case 'editor':
       // `key` forces a clean remount when the user navigates to a
       // different workspace — `useBootstrapWorkspace` then runs its
@@ -153,19 +149,15 @@ function AppRoutes({
   return assertNeverRoute(route);
 }
 
-function WorkspaceDashboard({
-  route,
-  services,
-}: {
-  route: DashboardRoute;
-  services: ProductServices;
-}) {
-  // Catalog and preview storage are DASHBOARD capabilities. Mounting them above
-  // the router made an unavailable IndexedDB — private browsing, an exhausted
-  // quota — replace the entire product, editor included, with a catalog error.
+function WorkspaceDashboard({ route }: { route: DashboardRoute }) {
+  // Catalog and preview storage are dashboard PRECONDITIONS — every screen
+  // below reads them through hooks that require them, so they are stated here
+  // rather than in front of the router. An unavailable IndexedDB — private
+  // browsing, an exhausted quota — then reports in place of the screens it
+  // actually stops, instead of replacing the whole product, editor included.
   return (
-    <WorkspaceCatalogProvider service={services.workspaceCatalog}>
-      <WorkspacePreviewProvider service={services.workspacePreview}>
+    <RequireWorkspaceCatalog>
+      <RequireWorkspacePreviewRuntime>
         <WorkspaceAppShell
           sidebar={<WorkspaceSidebar />}
           titlebar={<WorkspaceTopBar route={route} />}
@@ -179,8 +171,8 @@ function WorkspaceDashboard({
             </Suspense>
           </div>
         ) : null}
-      </WorkspacePreviewProvider>
-    </WorkspaceCatalogProvider>
+      </RequireWorkspacePreviewRuntime>
+    </RequireWorkspaceCatalog>
   );
 }
 
@@ -217,10 +209,7 @@ export function ProductApp({ composition }: ProductAppProps) {
 
   const routes = (
     <RouterProvider>
-      <AppRoutes
-        screens={composition.screens}
-        services={composition.services}
-      />
+      <AppRoutes screens={composition.screens} />
       {/* Product-wide toast host for every dashboard, editor, and tool route. */}
       <Toaster />
       {DevAi && (
@@ -231,5 +220,20 @@ export function ProductApp({ composition }: ProductAppProps) {
     </RouterProvider>
   );
 
-  return <ApiProvider>{routes}</ApiProvider>;
+  // Both providers are non-blocking and sit ABOVE the router, because both
+  // capabilities are read from both sides of it: the dashboard lists and renames
+  // workspaces, and the editor names the open one, records its visit and drives
+  // its preview bakes. Neither one is allowed to gate a route — the screens that
+  // cannot work without them say so themselves (see `WorkspaceDashboard`).
+  return (
+    <ApiProvider>
+      <WorkspaceCatalogProvider service={composition.services.workspaceCatalog}>
+        <WorkspacePreviewProvider
+          service={composition.services.workspacePreview}
+        >
+          {routes}
+        </WorkspacePreviewProvider>
+      </WorkspaceCatalogProvider>
+    </ApiProvider>
+  );
 }

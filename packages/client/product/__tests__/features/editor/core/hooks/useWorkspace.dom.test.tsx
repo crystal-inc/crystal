@@ -2,9 +2,15 @@ import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { WorkspaceCatalogContextValue } from '@/features/workspace-catalog';
+import type {
+  WorkspaceCatalogContextValue,
+  WorkspaceCatalogState,
+} from '@/features/workspace-catalog';
 import { WorkspaceCatalogContext } from '@/features/workspace-catalog';
-import { useWorkspaceName } from '@/features/editor/core/hooks/useWorkspace';
+import {
+  useWorkspaceName,
+  useWorkspaceNameAvailability,
+} from '@/features/editor/core/hooks/useWorkspace';
 import {
   createFakeWorkspaceCatalog,
   fakeTeamId,
@@ -38,13 +44,25 @@ function wrapperFor(
   function CatalogTestWrapper({ children }: { children: ReactNode }) {
     return (
       <QueryClientProvider client={queryClient}>
-        <WorkspaceCatalogContext value={value}>
+        <WorkspaceCatalogContext value={{ status: 'ready', value }}>
           {children}
         </WorkspaceCatalogContext>
       </QueryClientProvider>
     );
   }
   return CatalogTestWrapper;
+}
+
+function stateWrapper(
+  state: WorkspaceCatalogState | null,
+): ({ children }: { children: ReactNode }) => ReactNode {
+  return function CatalogStateWrapper({ children }: { children: ReactNode }) {
+    return (
+      <WorkspaceCatalogContext value={state}>
+        {children}
+      </WorkspaceCatalogContext>
+    );
+  };
 }
 
 afterEach(() => {
@@ -116,5 +134,39 @@ describe('useWorkspaceName', () => {
     expect(result.current.name).toBe('Untitled');
     expect(fake.catalog.getCurrentTeam).not.toHaveBeenCalled();
     expect(fake.catalog.listWorkspaces).not.toHaveBeenCalled();
+  });
+});
+
+describe('useWorkspaceNameAvailability', () => {
+  // The editor opens before the catalog resolves and keeps running when it
+  // never does, so every state the provider can publish — including no provider
+  // at all — must map to a presentation the top bar can render.
+  it.each([
+    { label: 'no provider', state: null, expected: 'unavailable' },
+    {
+      label: 'still opening',
+      state: { status: 'loading' } as const,
+      expected: 'loading',
+    },
+    {
+      label: 'failed to open',
+      state: { status: 'error', error: new Error('blocked') } as const,
+      expected: 'unavailable',
+    },
+  ])('reports $label as $expected', ({ state, expected }) => {
+    const { result } = renderHook(() => useWorkspaceNameAvailability(), {
+      wrapper: stateWrapper(state),
+    });
+
+    expect(result.current).toBe(expected);
+  });
+
+  it('reports a ready catalog as ready', () => {
+    const fake = createFakeWorkspaceCatalog();
+    const { result } = renderHook(() => useWorkspaceNameAvailability(), {
+      wrapper: wrapperFor(fake.catalog),
+    });
+
+    expect(result.current).toBe('ready');
   });
 });

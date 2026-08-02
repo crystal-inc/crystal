@@ -22,7 +22,11 @@ export { useViewport, useViewportActions } from './useViewport';
 export { useTheme } from './useTheme';
 export { usePageActions, usePages } from './usePage';
 export { useIsEditing, useEditingNodeId, useEditingState } from './useEditing';
-export { useWorkspaceName } from './useWorkspace';
+export {
+  useWorkspaceName,
+  useWorkspaceNameAvailability,
+  type WorkspaceNameAvailability,
+} from './useWorkspace';
 export { useDisableBrowserZoom } from './useDisableBrowserZoom';
 export { useZoomKeyboard } from './useZoomKeyboard';
 export { useAiMode } from './useAiMode';

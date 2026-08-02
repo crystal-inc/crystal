@@ -23,6 +23,7 @@ import type {
 import type { WorkspaceCatalogService } from '@/composition';
 import { createLocalProductServices } from '@/createLocalProductServices';
 import {
+  RequireWorkspaceCatalog,
   WorkspaceCatalogProvider,
   useCurrentTeam,
   useProjects,
@@ -156,7 +157,7 @@ function renderCatalog(
     ...render(
       <QueryClientProvider client={queryClient}>
         <WorkspaceCatalogProvider service={service}>
-          {children}
+          <RequireWorkspaceCatalog>{children}</RequireWorkspaceCatalog>
         </WorkspaceCatalogProvider>
       </QueryClientProvider>,
     ),
@@ -272,7 +273,9 @@ describe('workspace catalog hooks', () => {
     view.rerender(
       <QueryClientProvider client={view.queryClient}>
         <WorkspaceCatalogProvider service={view.service}>
-          <Collection label='First' query={query} />
+          <RequireWorkspaceCatalog>
+            <Collection label='First' query={query} />
+          </RequireWorkspaceCatalog>
         </WorkspaceCatalogProvider>
       </QueryClientProvider>,
     );

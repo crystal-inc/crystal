@@ -6,6 +6,7 @@ export {
   type WorkspacePreviewView,
 } from './context/WorkspacePreviewContext';
 export { WorkspacePreviewProvider } from './context/WorkspacePreviewProvider';
+export { RequireWorkspacePreviewRuntime } from './context/RequireWorkspacePreviewRuntime';
 export { workspacePreviewQueryKeys } from './queries/queryKeys';
 export { useWorkspacePreview } from './queries/useWorkspacePreview';
 export { useWorkspacePreviewInvalidation } from './queries/useWorkspacePreviewInvalidation';

@@ -46,7 +46,9 @@ import { ProductApp } from '@/ProductApp';
 import type { WorkspaceCatalogService } from '@/composition';
 import { createLocalProductServices } from '@/createLocalProductServices';
 import {
+  RequireWorkspaceCatalog,
   WorkspaceCatalogProvider,
+  useOptionalWorkspaceCatalog,
   useWorkspaceCatalog,
 } from '@/features/workspace-catalog';
 
@@ -104,6 +106,15 @@ function createFakeCatalog() {
   };
 }
 
+/** Subscriptions taken minus subscriptions released — the count that must be
+ *  1 while a catalog is published and 0 once it is gone. */
+function liveSubscriptions(fake: ReturnType<typeof createFakeCatalog>): number {
+  return (
+    vi.mocked(fake.catalog.subscribe).mock.calls.length -
+    fake.unsubscribe.mock.calls.length
+  );
+}
+
 function createService(
   createWorkspaceCatalog: () => Promise<WorkspaceCatalog>,
 ): WorkspaceCatalogService {
@@ -129,7 +140,7 @@ function renderProvider(
   const tree = (
     <QueryClientProvider client={queryClient}>
       <WorkspaceCatalogProvider service={service}>
-        {children}
+        <RequireWorkspaceCatalog>{children}</RequireWorkspaceCatalog>
       </WorkspaceCatalogProvider>
     </QueryClientProvider>
   );
@@ -137,9 +148,37 @@ function renderProvider(
   return render(strict ? <StrictMode>{tree}</StrictMode> : tree);
 }
 
+function renderProviderUngated(
+  service: WorkspaceCatalogService,
+  children: ReactNode,
+) {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: false },
+    },
+  });
+  queryClients.add(queryClient);
+
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <WorkspaceCatalogProvider service={service}>
+        {children}
+      </WorkspaceCatalogProvider>
+    </QueryClientProvider>,
+  );
+}
+
 function CatalogReady() {
   useWorkspaceCatalog();
   return <p role='status'>Catalog ready</p>;
+}
+
+/** Renders regardless of the catalog, so it can witness what the provider lets
+ *  through before one is ready. */
+function CatalogProbe() {
+  const catalog = useOptionalWorkspaceCatalog();
+  return <p>{catalog ? 'Catalog present' : 'Catalog absent'}</p>;
 }
 
 afterEach(() => {
@@ -244,16 +283,51 @@ describe('WorkspaceCatalogProvider', () => {
     expect(await screen.findByText('Catalog ready')).not.toBeNull();
     await waitFor(() => {
       expect(createWorkspaceCatalog).toHaveBeenCalledTimes(2);
+      // The discarded setup destroys its own instance and never subscribes to
+      // it; the published one stays alive with exactly one live subscription.
       expect(first.catalog.destroy).toHaveBeenCalledOnce();
       expect(first.catalog.subscribe).not.toHaveBeenCalled();
       expect(second.catalog.destroy).not.toHaveBeenCalled();
-      expect(second.catalog.subscribe).toHaveBeenCalledTimes(2);
-      expect(second.unsubscribe).toHaveBeenCalledOnce();
+      expect(liveSubscriptions(second)).toBe(1);
     });
 
     view.unmount();
 
     await waitFor(() => expect(second.catalog.destroy).toHaveBeenCalledOnce());
-    expect(second.unsubscribe).toHaveBeenCalledTimes(2);
+    expect(liveSubscriptions(second)).toBe(0);
+    expect(liveSubscriptions(first)).toBe(0);
+  });
+
+  // The provider is mounted above the router, so withholding children would put
+  // catalog storage in front of routes that do not need it — an editor whose own
+  // database is healthy included.
+  it('renders its children while the catalog is still opening', async () => {
+    const fake = createFakeCatalog();
+    let resolveCatalog!: (catalog: WorkspaceCatalog) => void;
+    const pendingCatalog = new Promise<WorkspaceCatalog>((resolve) => {
+      resolveCatalog = resolve;
+    });
+    renderProviderUngated(
+      createService(() => pendingCatalog),
+      <CatalogProbe />,
+    );
+
+    expect(screen.getByText('Catalog absent')).not.toBeNull();
+
+    resolveCatalog(fake.catalog);
+
+    expect(await screen.findByText('Catalog present')).not.toBeNull();
+  });
+
+  it('renders its children after the catalog fails to open', async () => {
+    renderProviderUngated(
+      createService(async () => {
+        throw new Error('IndexedDB unavailable');
+      }),
+      <CatalogProbe />,
+    );
+
+    expect(await screen.findByText('Catalog absent')).not.toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
