@@ -15,8 +15,10 @@
 //!   * `export_step` / `export_take` — the render loop OWNS stepping the export,
 //!     for the same reason it owns rendering: the thread advances its own job
 //!     between frames and replies ONCE, on `ExportNode` / `ExportRegion`, with
-//!     the finished bytes (or with the empty "no export" buffer when a later
-//!     request superseded the job, or a delta / font registration cancelled it).
+//!     the finished bytes (or with the empty "no export" buffer when the request
+//!     was rejected, or a delta / font / asset registration cancelled its job).
+//!     A later request never displaces an earlier one — `RenderState` queues them, so
+//!     every `ExportNode` / `ExportRegion` gets its own turn and its own reply.
 //!     A per-step message would be a thread round-trip per few milliseconds of
 //!     work, and there is nothing left to take afterwards.
 //!   * `unregister_font` — a wasm no-op stub (no removal API on

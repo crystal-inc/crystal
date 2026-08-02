@@ -873,7 +873,7 @@ pub extern "C" fn sample_pixels_len() -> usize {
 // to the request that asked for them, in order. An empty buffer
 // (`export_take_len() == 0`) signals "no export": a REJECTED request (unknown id
 // / non-positive scale / unknown format / over-cap size / GPU alloc failure), a
-// job CANCELLED mid-flight by an incoming delta or a newly registered font, or no
+// job CANCELLED mid-flight by an incoming delta or a font / asset registration, or no
 // job at all. The TS caller reports that rather than downloading a broken file
 // (never-silent).
 

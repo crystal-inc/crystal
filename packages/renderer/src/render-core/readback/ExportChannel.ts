@@ -489,7 +489,8 @@ function createWasmExportDriver(
       bytes
         ? { kind: 'bytes', bytes }
         // An empty take means "no export": a rejected request, an encoder
-        // failure, or a job an incoming delta / font registration cancelled.
+        // failure, or a job an incoming delta / font / asset registration
+        // cancelled.
         : { kind: 'failed', detail: 'render-core produced an empty buffer' },
     );
   };
@@ -502,6 +503,25 @@ function createWasmExportDriver(
    * later by whichever request came next, and answered with somebody else's
    * bytes. It costs one take per request, never the time the bakes would have
    * taken.
+   *
+   * WHICH IS ALSO THE STANDING RISK OF THIS DESIGN, stated once here because this
+   * is where takes are made without bytes being wanted: `_export_take` retires a
+   * queue slot as well as dropping a job, so the pairing everything here rests on
+   * — waiter `i` answers request `i` — holds only while every take is matched by
+   * a shift. A STRAY OR DUPLICATED take pops a slot with no shift behind it, and
+   * from then on each caller collects the bytes of the request BEHIND it — and
+   * reports SUCCESS, because `collect` settles `bytes` and `finishNodeExport`'s
+   * only guard catches a changed interned id, not a swapped image. The offset
+   * lasts as long as requests keep overlapping: once the queue drains, the last
+   * caller takes an empty buffer, fails cleanly, and the two lists re-align. A
+   * MISSED take is the mirror image, and is the fault described just above. With
+   * a single outstanding request either one merely fails that export.
+   *
+   * Two things keep it from happening and neither is checked at runtime:
+   * `getExportChannel` memoizes one channel per engine, and the preview baker gets
+   * its own render-core module (`loadRenderCore` builds a fresh instance per
+   * call), so no two drivers ever take from one queue. A third driver over an
+   * existing module would break both.
    */
   const giveUpAll = (outcome: ExportJobOutcome): void => {
     for (const waiter of waiting.splice(0)) {
@@ -552,6 +572,21 @@ function createWasmExportDriver(
    * nobody else's: taking on behalf of a request still waiting would drop
    * somebody else's job. A waiting request therefore settles here and leaves a
    * tombstone, whose turn is collected and discarded when it comes.
+   *
+   * CANCELLING A WAITING REQUEST DOES NOT SAVE ITS WORK, and that is a real cost
+   * to state rather than discover. The request is already in render-core's queue
+   * when the abort lands, and there is no way to withdraw it — so on its turn the
+   * core still builds the job, paints it and encodes it in full, with this driver
+   * pumping steps and the host's loop kept awake for all of it, before
+   * {@link collect} throws the bytes away. The caller's promise settles
+   * immediately; the machine does not. (The chain this replaced short-circuited
+   * an abort that arrived before `start()`, because it had not enqueued yet.)
+   *
+   * Nothing reaches this today — no production caller passes `signal` on the
+   * raster path — but {@link ExportNodeOptions.signal} is public surface, so the
+   * first `AbortController` consumer pays a whole bake per cancelled request. The
+   * fix, if that day comes, is a withdraw on the render-core queue rather than
+   * anything on this side.
    */
   const cancel = (waiter: ExportWaiter): void => {
     if (waiting[0] === waiter) {
@@ -563,7 +598,9 @@ function createWasmExportDriver(
       waiting.shift();
     }
     waiter.settle({ kind: 'cancelled' });
-    // The take above started whatever was behind it; that job needs a step.
+    // Only the front branch took, and that take started whatever was behind it,
+    // so that job needs a step. A tombstone cancel took nothing and finds a step
+    // already armed, which `pump` treats as a no-op — correct either way.
     pump();
   };
 

@@ -239,8 +239,8 @@ impl RenderState {
     ///
     /// It is allocated when the turn STARTS rather than when the request was made,
     /// so a queue of exports holds one offscreen target at a time, not one per
-    /// waiting caller — at the 4096² cap that is the difference between 67 MB and
-    /// 67 MB per queued request, all of it charged to the tile pool (see
+    /// waiting caller — at the 4096² cap, 67 MB in total rather than 67 MB times
+    /// the queue's length, all of it charged to the tile pool (see
     /// `ExportJob::surface`).
     fn build_export_job(&mut self, start: ExportStart) -> Option<ExportJob> {
         let ExportStart {
