@@ -79,7 +79,7 @@ function PropertiesPanelContent() {
       );
     case 'default':
       return (
-        <Properties.Stack className='pt-3'>
+        <Properties.Stack gap='0' className='pt-3'>
           <PageSection />
           <PreferencesSection />
         </Properties.Stack>
@@ -131,7 +131,7 @@ function SelectionInspector() {
   if (ids.length >= 2 && sectionTypes.length === 0) return null;
 
   return (
-    <Properties.Stack>
+    <Properties.Stack gap='0'>
       {ids.length >= 2 && <AlignDistributeSection ids={ids} />}
       {singleNode && <NodeNameInput nodeId={singleNode.id} />}
       {singleNode && <ComponentSection nodeId={singleNode.id} />}
