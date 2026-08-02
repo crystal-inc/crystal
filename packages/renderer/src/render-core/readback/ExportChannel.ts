@@ -184,7 +184,9 @@ export interface ExportStep {
 export type ExportStepScheduler = (step: ExportStep) => void;
 
 /**
- * What a SECOND export request does to one already in flight.
+ * What a SECOND export request does to one already in flight, ON THE WASM
+ * CHANNEL — see {@link createAsyncRenderCoreExportChannel} for what the native
+ * host does instead, which is NOT this and is not selectable.
  *
  * render-core holds exactly one job, so two requests cannot both be served at
  * once — but which of them loses is a PRODUCT decision, not a render-core one,
@@ -674,6 +676,17 @@ export function createRenderCoreExportChannel(
  * done. NEVER rejects — a dead host / IPC failure resolves to `failed`; an
  * aborted signal / elapsed `maxMs` races the in-flight reply to `cancelled` /
  * `resource-limit(time)`.
+ *
+ * CONCURRENCY IS NOT THE WASM CHANNEL'S. There is no queue here and
+ * {@link ExportConcurrency} does not reach this host: the render thread holds one
+ * job and one held reply, so a second request supersedes the first and the
+ * displaced caller is answered with the empty "no export" buffer, which this
+ * channel reports as `failed`. Two exports fired in one turn — the Export row
+ * button, a plugin's `Promise.all` — therefore still lose all but the last one on
+ * Tauri. Closing that gap means queueing on the native side (the reply is held
+ * there, not here), which is a separate change; until then the guarantee the wasm
+ * channel gives is a WASM guarantee and this comment is the whole story on the
+ * other host.
  */
 export function createAsyncRenderCoreExportChannel(
   host: RenderCoreAsyncExport,
