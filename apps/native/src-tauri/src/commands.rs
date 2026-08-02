@@ -165,6 +165,32 @@ pub async fn apply_deltas(state: State<'_, AppState>, request: Request<'_>) -> R
         .map_err(|_| "host dead".to_string())?
 }
 
+/// `frame_commit` — ONE engine frame's whole command log, applied indivisibly.
+/// Raw body (the frame wire format; see `render_core::native_api::frame_commit`).
+///
+/// WHY IT IS ONE COMMAND. Every per-frame push used to be its own command, and
+/// the render loop repaints as soon as its queue drains — which it does between
+/// two commands of the same frame, since the webview sends the next only after
+/// the previous reply. A half-applied frame was therefore observable: at the end
+/// of a drag the committed transform had advanced to the drop position while the
+/// gesture overlay still carried the full drag delta, so the node painted at
+/// `target + delta` for one frame and snapped back.
+///
+/// BLOCKING: replies with the frame's delta status (the first rejecting code,
+/// else 0), so it runs on the blocking pool exactly like `apply_deltas`.
+#[tauri::command]
+pub async fn frame_commit(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<i32, String> {
+    log_first_command("frame_commit");
+    let bytes = raw_body(&request)?;
+    let host = state.host.clone();
+    tauri::async_runtime::spawn_blocking(move || with_host_arc(&host, |h| h.frame_commit(bytes)))
+        .await
+        .map_err(|_| "host dead".to_string())?
+}
+
 /// `set_chrome` — screen-space chrome bytes (selection plan, labels). Raw body.
 /// Fire-and-forget (channel `send`), so it stays sync — no blocking round-trip.
 #[tauri::command]
@@ -555,7 +581,10 @@ pub fn set_canvas_active(app: tauri::AppHandle, active: bool) {
             let state = handle.state::<AppState>();
             let guard = state.main_layer.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(layer) = guard.as_ref() {
-                crate::platform::apple::layer::set_layer_active(&layer.0, active);
+                // SAFETY: this closure is executing through `run_on_main_thread`;
+                // visibility is a main-role layer-tree mutation.
+                let layer = unsafe { layer.as_raw_unchecked() };
+                crate::platform::apple::layer::set_layer_active(layer, active);
             }
         }
         #[cfg(not(any(target_os = "macos", target_os = "ios")))]
