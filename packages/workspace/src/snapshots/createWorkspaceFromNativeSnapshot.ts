@@ -61,7 +61,13 @@ export async function createWorkspaceFromNativeSnapshot(
       }
 
       for (const font of resources.fonts) {
-        workspace.addFont(font.id, Uint8Array.from(font.bytes));
+        workspace.addFont({
+          id: font.id,
+          family: font.family,
+          weight: font.weight,
+          italic: font.style === 'italic',
+          bytes: Uint8Array.from(font.bytes),
+        });
       }
       for (const image of resources.images) {
         workspace.addImage(image.id, Uint8Array.from(image.bytes));

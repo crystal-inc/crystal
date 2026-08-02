@@ -1,23 +1,25 @@
-import { useRef, useSyncExternalStore } from "react";
-import { useMountEffect } from "@repo/shared/react";
+import { useRef, useSyncExternalStore } from 'react';
+import { useMountEffect } from '@repo/shared/react';
 import {
   WorkspaceDoc,
-  createWorkspaceIndex,
   workspaceDbName,
-} from "@repo/workspace";
-import { useNavigation } from "@/navigation/RouterProvider";
-import { useViewportStore } from "@/features/editor/core/stores/viewport";
-import { runWorkspaceAction } from "@/features/editor/core/workspace/workspaceActions";
+  type UserId,
+  type WorkspaceCatalog,
+  type WorkspaceId,
+} from '@repo/workspace';
+import { useNavigation } from '@/navigation/RouterProvider';
+import { useViewportStore } from '@/features/editor/core/stores/viewport';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { useWorkspaceCatalog } from '@/features/workspace-catalog';
 import {
   E2E_WORKSPACE,
   INITIAL_E2E_SCENARIO,
   type E2EScenarioEntry,
-} from "./scenarioCatalog";
-import { rebuildE2EScenario } from "./scenarioWorkspace";
+} from './scenarioCatalog';
+import { rebuildE2EScenario } from './scenarioWorkspace';
 
-const OPERATION_CANCELLED = Symbol("E2E workspace operation cancelled");
+const OPERATION_CANCELLED = Symbol('E2E workspace operation cancelled');
 
-type WorkspaceIndex = Awaited<ReturnType<typeof createWorkspaceIndex>>;
 type OpenWorkspaceDoc = Awaited<ReturnType<typeof WorkspaceDoc.open>>;
 type OwnerToken = symbol;
 
@@ -30,16 +32,19 @@ interface LauncherSnapshot {
 
 interface LauncherOwner {
   navigate: (workspaceId: string) => void;
+  catalog: WorkspaceCatalog;
+  userId: UserId;
 }
 
 interface WorkspaceOperation {
   readonly owner: OwnerToken;
   readonly scenario: E2EScenarioEntry;
+  readonly catalog: WorkspaceCatalog;
+  readonly userId: UserId;
   promise: Promise<void> | null;
 }
 
 interface WorkspaceResources {
-  index: WorkspaceIndex | null;
   staleDoc: OpenWorkspaceDoc | null;
   doc: OpenWorkspaceDoc | null;
 }
@@ -79,11 +84,13 @@ function publish(next: Partial<LauncherSnapshot>): void {
 function registerOwner(
   owner: OwnerToken,
   navigate: (workspaceId: string) => void,
+  catalog: WorkspaceCatalog,
+  userId: UserId,
 ): () => void {
-  owners.set(owner, { navigate });
+  owners.set(owner, { navigate, catalog, userId });
   return () => {
-    // Removing the only component-owned callback is synchronous. The operation
-    // record retains just this opaque token while any non-cancellable IDB request
+    // Removing the component-owned navigation callback is synchronous. The
+    // operation retains only catalog data while a non-cancellable IDB request
     // settles, so blocked work cannot retain an unmounted component closure.
     owners.delete(owner);
     if (snapshot.errorOwner === owner)
@@ -112,27 +119,19 @@ function deleteWorkspaceDatabase(operation: WorkspaceOperation): Promise<void> {
     };
     request.onerror = () =>
       reject(
-        request.error ?? new Error("Failed to delete E2E workspace database"),
+        request.error ?? new Error('Failed to delete E2E workspace database'),
       );
-    // `blocked` is a progress notification, not a terminal result. Only the
-    // module coordinator is retained until this browser-owned request settles.
     request.onblocked = () => setBlocked(operation, true);
   });
 }
 
 async function releaseDoc(
   resources: WorkspaceResources,
-  key: "staleDoc" | "doc",
+  key: 'staleDoc' | 'doc',
 ): Promise<void> {
   const doc = resources[key];
   resources[key] = null;
   await doc?.destroy();
-}
-
-async function releaseIndex(resources: WorkspaceResources): Promise<void> {
-  const index = resources.index;
-  resources.index = null;
-  await index?.destroy();
 }
 
 async function compensate(
@@ -148,22 +147,8 @@ async function compensate(
     }
   };
 
-  await safely(() => releaseDoc(resources, "doc"));
-  await safely(() => releaseDoc(resources, "staleDoc"));
-
-  let cleanupIndex = resources.index;
-  resources.index = null;
-  if (!cleanupIndex) {
-    try {
-      cleanupIndex = await createWorkspaceIndex();
-    } catch (error) {
-      cleanupErrors.push(error);
-    }
-  }
-  if (cleanupIndex) {
-    await safely(() => cleanupIndex.removeWorkspace(E2E_WORKSPACE.id));
-    await safely(() => cleanupIndex.destroy());
-  }
+  await safely(() => releaseDoc(resources, 'doc'));
+  await safely(() => releaseDoc(resources, 'staleDoc'));
   await safely(() => deleteWorkspaceDatabase(operation));
 
   return cleanupErrors;
@@ -172,7 +157,34 @@ async function compensate(
 function errorMessage(error: unknown): string {
   return error instanceof Error
     ? error.message
-    : "Failed to prepare E2E workspace";
+    : 'Failed to prepare E2E workspace';
+}
+
+async function ensureCatalogEntry(
+  operation: WorkspaceOperation,
+): Promise<void> {
+  const team = await operation.catalog.getCurrentTeam();
+  assertActiveOwner(operation);
+  const drafts = await operation.catalog.listWorkspaces({
+    kind: 'drafts',
+    teamId: team.id,
+    userId: operation.userId,
+  });
+  assertActiveOwner(operation);
+  if (drafts.some((workspace) => workspace.id === E2E_WORKSPACE.id)) return;
+
+  await operation.catalog.createWorkspace({
+    id: E2E_WORKSPACE.id as WorkspaceId,
+    name: E2E_WORKSPACE.name,
+    location: {
+      kind: 'draft',
+      teamId: team.id,
+      ownerId: operation.userId,
+    },
+    actorId: operation.userId,
+    at: Date.now(),
+  });
+  assertActiveOwner(operation);
 }
 
 async function runWorkspaceOperation(
@@ -180,31 +192,24 @@ async function runWorkspaceOperation(
 ): Promise<void> {
   const { scenario } = operation;
   const resources: WorkspaceResources = {
-    index: null,
     staleDoc: null,
     doc: null,
   };
   let destructiveWorkStarted = false;
 
   try {
-    resources.index = await createWorkspaceIndex();
-    assertActiveOwner(operation);
-    // Mark before the mutation because an implementation may mutate and then
-    // throw. Acquisition failure alone must preserve an existing workspace.
-    destructiveWorkStarted = true;
-    resources.index.removeWorkspace(E2E_WORKSPACE.id);
-
     resources.staleDoc = await WorkspaceDoc.open({
       workspaceId: E2E_WORKSPACE.id,
       workspaceName: E2E_WORKSPACE.name,
     });
     assertActiveOwner(operation);
-    await releaseDoc(resources, "staleDoc");
+
+    destructiveWorkStarted = true;
+    await releaseDoc(resources, 'staleDoc');
     assertActiveOwner(operation);
     await deleteWorkspaceDatabase(operation);
     assertActiveOwner(operation);
 
-    resources.index.addWorkspace(E2E_WORKSPACE);
     resources.doc = await WorkspaceDoc.open({
       workspaceId: E2E_WORKSPACE.id,
       workspaceName: E2E_WORKSPACE.name,
@@ -212,20 +217,17 @@ async function runWorkspaceOperation(
     assertActiveOwner(operation);
     await runWorkspaceAction(
       resources.doc,
-      "Prepare E2E scenario",
+      'Prepare E2E scenario',
       (mutation) => {
         rebuildE2EScenario(resources.doc!, mutation, scenario);
       },
     );
     assertActiveOwner(operation);
 
-    await releaseDoc(resources, "doc");
-    assertActiveOwner(operation);
-    await releaseIndex(resources);
+    await ensureCatalogEntry(operation);
+    await releaseDoc(resources, 'doc');
     assertActiveOwner(operation);
 
-    // Resolve navigation permission only at the final boundary. A remount owns
-    // a different token and therefore cannot inherit the old click's success.
     const owner = owners.get(operation.owner);
     if (!owner) throw OPERATION_CANCELLED;
     useViewportStore.getState().setViewport(scenario.viewport);
@@ -239,7 +241,7 @@ async function runWorkspaceOperation(
         : [];
     if (cleanupErrors.length > 0) {
       console.error(
-        "[E2EWorkspaceLauncher] cleanup failed after workspace preparation error",
+        '[E2EWorkspaceLauncher] cleanup failed after workspace preparation error',
         new AggregateError(cleanupErrors),
       );
     }
@@ -253,11 +255,15 @@ async function runWorkspaceOperation(
 }
 
 function startWorkspace(owner: OwnerToken): void {
-  if (activeOperation || !owners.has(owner)) return;
+  if (activeOperation) return;
+  const launcherOwner = owners.get(owner);
+  if (!launcherOwner) return;
 
   const operation: WorkspaceOperation = {
     owner,
     scenario: INITIAL_E2E_SCENARIO,
+    catalog: launcherOwner.catalog,
+    userId: launcherOwner.userId,
     promise: null,
   };
   activeOperation = operation;
@@ -271,14 +277,18 @@ function startWorkspace(owner: OwnerToken): void {
 
 export function E2EWorkspaceLauncher() {
   const { navigate } = useNavigation();
+  const { catalog, identity } = useWorkspaceCatalog();
   const owner = useRef<OwnerToken>(
-    Symbol("E2E workspace launcher owner"),
+    Symbol('E2E workspace launcher owner'),
   ).current;
   const launcher = useSyncExternalStore(subscribe, getSnapshot);
 
   useMountEffect(() =>
-    registerOwner(owner, (workspaceId) =>
-      navigate({ screen: "editor", workspaceId }),
+    registerOwner(
+      owner,
+      (workspaceId) => navigate({ screen: 'editor', workspaceId }),
+      catalog,
+      identity.userId,
     ),
   );
 
@@ -287,18 +297,18 @@ export function E2EWorkspaceLauncher() {
   return (
     <>
       <button
-        type="button"
+        type='button'
         disabled={launcher.busy}
         onClick={() => startWorkspace(owner)}
       >
         Open E2E workspace
       </button>
       {launcher.blocked && (
-        <p role="status">
+        <p role='status'>
           Waiting for E2E workspace database deletion to finish…
         </p>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <p role='alert'>{error}</p>}
     </>
   );
 }

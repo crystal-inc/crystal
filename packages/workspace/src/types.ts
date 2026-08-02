@@ -4,5 +4,5 @@
  * (presence/awareness internals, undo attribution, multiplayer cursors).
  */
 
-/** Identifier of a user within a workspace session. Alias for string. */
-export type UserId = string;
+/** Identifier of a user within a workspace session and catalog domain. */
+export type { UserId } from './catalog/types';

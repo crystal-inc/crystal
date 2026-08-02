@@ -27,7 +27,7 @@ import { VariableStore } from '@repo/engine/variables';
 import { WorkspacePage } from './WorkspacePage';
 import { WorkspacePages } from './WorkspacePages';
 import { PluginDataStore, assertPluginDataRoot } from '../plugin-data/PluginDataStore';
-import { createRefCountedPool } from '@repo/shared';
+import { createRefCountedPool, sha256 } from '@repo/shared';
 import { transact, type LocalOrigin } from '@repo/engine/scene';
 import { attachAtomic } from '../atomic/attachAtomic';
 import {
@@ -55,6 +55,25 @@ export interface WorkspaceDocOptions {
   workspaceName?: string;
 }
 
+/** An immutable, self-contained Yjs state capture suitable for rendering. */
+export interface WorkspaceDocumentSnapshot {
+  workspaceId: string;
+  update: Uint8Array;
+  revision: string;
+}
+
+/**
+ * Exact font bytes plus the text tuple they satisfy. Font resource ids are
+ * durable storage identities; renderers resolve the actual face by the tuple.
+ */
+export interface WorkspaceFontResource {
+  id: string;
+  family: string;
+  weight: number;
+  italic: boolean;
+  bytes: Uint8Array;
+}
+
 /** @internal Observable only through the test-only WorkspaceTesting seam. */
 export interface WorkspaceRuntimeAttachmentState {
   pageObserverAttached: boolean;
@@ -64,6 +83,16 @@ export interface WorkspaceRuntimeAttachmentState {
 }
 
 const DRAG_ORIGIN: LocalOrigin = { kind: 'drag' };
+
+function copyFontResource(resource: WorkspaceFontResource): WorkspaceFontResource {
+  return {
+    id: resource.id,
+    family: resource.family,
+    weight: resource.weight,
+    italic: resource.italic,
+    bytes: resource.bytes.slice(),
+  };
+}
 
 /**
  * Coalesces concurrent `WorkspaceDoc.open()` calls for the same workspace
@@ -205,7 +234,7 @@ export class WorkspaceDoc {
    * execution, which must carry a document's exact fonts into an isolated
    * clone rather than depending on ambient system fonts.
    */
-  private get yFonts(): Y.Map<Uint8Array> { return this.requireRoots().fonts; }
+  private get yFonts(): Y.Map<WorkspaceFontResource> { return this.requireRoots().fonts; }
   private get yPluginData(): Y.Map<unknown> { return this.requireRoots().pluginData; }
   private readonly workspaceId: string;
   private readonly workspaceName: string;
@@ -256,6 +285,26 @@ export class WorkspaceDoc {
   static async createEphemeral(opts: WorkspaceDocOptions): Promise<WorkspaceDoc> {
     const doc = new WorkspaceDoc(opts, false);
     try {
+      await doc.initializeAfterHydration();
+      return doc;
+    } catch (error) {
+      await doc.teardown(error);
+      throw error;
+    }
+  }
+
+  /**
+   * Rebuild a fully initialized, unpersisted document from a state capture.
+   * The update is applied before schema validation and runtime attachment, so
+   * the clone follows the same hydration path as a persisted document without
+   * joining the shared pool or opening an IndexedDB provider.
+   */
+  static async createEphemeralFromSnapshot(
+    snapshot: WorkspaceDocumentSnapshot,
+  ): Promise<WorkspaceDoc> {
+    const doc = new WorkspaceDoc({ workspaceId: snapshot.workspaceId }, false);
+    try {
+      Y.applyUpdate(doc.ydoc, snapshot.update.slice());
       await doc.initializeAfterHydration();
       return doc;
     } catch (error) {
@@ -463,6 +512,57 @@ export class WorkspaceDoc {
     transact(this.ydoc, DRAG_ORIGIN, fn);
   }
 
+  /**
+   * A content-derived identity for the current document state.
+   *
+   * A Yjs snapshot is the state vector PLUS the delete set, which is exactly
+   * what identifies a document state: every item any client has created, and
+   * which of them are deleted. Its encoding is a few bytes for a fresh
+   * document and a few kilobytes after heavy delete churn — always independent
+   * of how much CONTENT the document holds, so this stays affordable on the
+   * per-transaction path where a full `encodeStateAsUpdate` (megabytes once
+   * images are registered) does not.
+   *
+   * Deliberately not the image content-hash: that digest is pinned byte-for-byte
+   * to the render agent's copy so identical image bytes collide to one registry
+   * key, and a document revision must not inherit that compatibility contract.
+   */
+  getRevision(): string {
+    return `yjs-state:${sha256(Y.encodeSnapshot(Y.snapshot(this.ydoc)))}`;
+  }
+
+  /**
+   * Capture a detached, self-contained document state — the render payload.
+   *
+   * The update is a full serialization of the document, so this is O(document
+   * size) and belongs on deliberate capture paths only. Observers that merely
+   * need to know the document moved take {@link getRevision} through
+   * {@link subscribeRevision} instead.
+   */
+  captureSnapshot(): WorkspaceDocumentSnapshot {
+    return {
+      workspaceId: this.workspaceId,
+      update: Y.encodeStateAsUpdate(this.ydoc).slice(),
+      revision: this.getRevision(),
+    };
+  }
+
+  /**
+   * Notify after every committed Yjs transaction, including changes made by
+   * undo/redo, page/resource APIs, and future remote update application.
+   * Yjs flattens nested transactions before emitting `afterTransaction`, so
+   * an outer transaction yields exactly one notification.
+   *
+   * The listener receives the cheap revision, never a materialized snapshot:
+   * this fires on every keystroke and every layout frame, so it must not carry
+   * a cost proportional to the document.
+   */
+  subscribeRevision(listener: (revision: string) => void): () => void {
+    const afterTransaction = () => listener(this.getRevision());
+    this.ydoc.on('afterTransaction', afterTransaction);
+    return () => this.ydoc.off('afterTransaction', afterTransaction);
+  }
+
   // --- Pages (thin delegators over the WorkspacePages manager) ---
 
   getPages(): readonly WorkspacePage[] {
@@ -600,19 +700,25 @@ export class WorkspaceDoc {
   // --- Font registry (resource id → bytes) ---
 
   /**
-   * Register exact font bytes under the immutable resource id. Same tracked
-   * origin, defensive-copy and out-of-undo-scope rules as `addImage` — a
-   * resource registry is a keyed byte cache, not user-undoable state.
+   * Register an exact, tuple-addressable font resource. Same tracked origin,
+   * defensive-copy and out-of-undo-scope rules as `addImage` — a resource
+   * registry is a keyed byte cache, not user-undoable state.
    */
-  addFont(id: string, bytes: Uint8Array): void {
+  addFont(resource: WorkspaceFontResource): void {
     transact(this.ydoc, this, () => {
-      this.yFonts.set(id, bytes.slice());
+      this.yFonts.set(resource.id, copyFontResource(resource));
     });
   }
 
-  /** Read a defensive copy of exact font bytes, or `null` when absent. */
-  getFont(id: string): Uint8Array | null {
-    return this.yFonts.get(id)?.slice() ?? null;
+  /** Read an exact font resource with defensive bytes, or `null` when absent. */
+  getFont(id: string): WorkspaceFontResource | null {
+    const resource = this.yFonts.get(id);
+    return resource ? copyFontResource(resource) : null;
+  }
+
+  /** Every font resource with defensive byte copies, in document insertion order. */
+  getFonts(): readonly WorkspaceFontResource[] {
+    return [...this.yFonts.values()].map(copyFontResource);
   }
 
   // --- Teardown ---

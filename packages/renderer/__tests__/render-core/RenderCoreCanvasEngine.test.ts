@@ -1414,25 +1414,40 @@ describe('RenderCoreCanvasEngine', () => {
   describe('getExportChannel (raster-export channel wiring, X2 → Phase-7 export E)', () => {
     /**
      * A recording core that ALSO exposes the raster-export wasm exports
-     * (`_export_node` / `_export_node_len` / `HEAPU8`). It stashes `payload` at a
-     * fixed heap pointer + logs every `_export_node` call, so the test can assert
-     * the engine's channel forwards the INTERNED id + encoded bytes (the same
-     * static-buffer convention as `ExportChannel.test.ts`).
+     * (`_export_node` / `_export_step` / `_export_take` / `HEAPU8`). It models
+     * render-core's one-job-at-a-time export: the start records the call, the
+     * step reports Partial until `stepsToFull` are spent, and the take yields the
+     * payload (the same job convention as `ExportChannel.test.ts`).
      */
-    function exportRecordingCore(payload: number[]): {
+    function exportRecordingCore(payload: number[], stepsToFull = 1): {
       core: RenderCoreHandle;
       calls: { id: number; scale: number; format: number; quality: number }[];
+      counts: { steps: number; renders: number };
     } {
       const PTR = 64;
       const heap = new Uint8Array(512);
       heap.set(payload, PTR);
       const calls: { id: number; scale: number; format: number; quality: number }[] = [];
+      const counts = { steps: 0, renders: 0 };
+      let remaining = 0;
+      let takeLen = 0;
       const rasterExport: RenderCoreExportExports = {
         _export_node: (id, scale, format, quality) => {
           calls.push({ id, scale, format, quality });
+          remaining = stepsToFull;
+        },
+        _export_step: () => {
+          counts.steps += 1;
+          if (remaining <= 0) return 0;
+          remaining -= 1;
+          return remaining > 0 ? 1 : 0;
+        },
+        _export_take: () => {
+          takeLen = remaining === 0 ? payload.length : 0;
+          remaining = -1;
           return PTR;
         },
-        _export_node_len: () => payload.length,
+        _export_take_len: () => takeLen,
         _export_node_pdf: () => PTR,
         _export_node_pdf_len: () => payload.length,
         HEAPU8: heap,
@@ -1448,7 +1463,10 @@ describe('RenderCoreCanvasEngine', () => {
         registerFont: () => {},
         registerAsset: () => {},
         cleanModifiers: () => {},
-        render: () => 0,
+        render: () => {
+          counts.renders += 1;
+          return 0;
+        },
         isContextLost: () => false,
         textExtents: () => null,
         layoutSnapshot: () => null,
@@ -1456,7 +1474,7 @@ describe('RenderCoreCanvasEngine', () => {
         teardown: () => {},
         rasterExport,
       };
-      return { core, calls };
+      return { core, calls, counts };
     }
 
     const FAKE_PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3];
@@ -1487,7 +1505,9 @@ describe('RenderCoreCanvasEngine', () => {
       const channel = engine.getExportChannel();
       expect(channel).not.toBeNull();
 
-      const result = await channel!.exportNode(nodeId, { scale: 2, format: 'png' });
+      const pending = channel!.exportNode(nodeId, { scale: 2, format: 'png' });
+      flushFrames(1); // the engine spends the export's step after the frame
+      const result = await pending;
       expect(result.ok).toBe(true);
       // The engine reused createRenderCoreExportChannel verbatim: the exact bytes
       // are copied off the heap and the interned id + PNG code + default quality
@@ -1580,11 +1600,103 @@ describe('RenderCoreCanvasEngine', () => {
       expect(g2Interned).toBeDefined();
 
       calls.length = 0;
-      const result = await channel.exportNode(g2NodeId, { scale: 1, format: 'png' });
+      const pending = channel.exportNode(g2NodeId, { scale: 1, format: 'png' });
+      flushFrames(1);
+      const result = await pending;
       expect(result.ok).toBe(true);
       expect(calls).toEqual([
         { id: g2Interned, scale: 1, format: EXPORT_FORMAT_CODE.png, quality: DEFAULT_JPEG_QUALITY },
       ]);
+
+      engine.destroy();
+    });
+
+    it('spends ONE export step per frame and keeps the loop awake until the job finishes', async () => {
+      // The engine owns the frame, so it owns the export cadence: a channel that
+      // drained the job itself would block the canvas for the whole export, which
+      // is the thing a budgeted export exists to stop.
+      const { core, counts } = exportRecordingCore(FAKE_PNG, 3);
+      const { engine, graph } = initExportEngine(core);
+      const nodeId = graph.getRootIds()[0]!;
+      const channel = engine.getExportChannel()!;
+
+      const pending = channel.exportNode(nodeId, { scale: 1, format: 'png' });
+      expect(counts.steps).toBe(0); // nothing ran synchronously
+
+      flushFrames(1);
+      expect(counts.steps).toBe(1);
+      flushFrames(1);
+      expect(counts.steps).toBe(2);
+      // An unfinished export must re-arm the loop by itself — the scene is
+      // otherwise idle, so nothing else would wake it.
+      flushFrames(1);
+      expect(counts.steps).toBe(3);
+
+      expect((await pending).ok).toBe(true);
+      engine.destroy();
+    });
+
+    it('cancels an export caught by teardown rather than stepping the bake out', async () => {
+      // 100 steps left: finishing them inline would block `destroy()` for the
+      // rest of a bake the user is walking away from. Dropping the job is one
+      // `_export_take`, and the caller gets a named outcome instead of a
+      // promise that never settles.
+      const { core, counts } = exportRecordingCore(FAKE_PNG, 100);
+      const { engine, graph } = initExportEngine(core);
+      const nodeId = graph.getRootIds()[0]!;
+      const channel = engine.getExportChannel()!;
+
+      const pending = channel.exportNode(nodeId, { scale: 1, format: 'png' });
+      flushFrames(1); // one step in, 99 to go
+      engine.destroy(); // the rAF loop is gone — nothing else will ever step it
+
+      const result = await pending;
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error.kind).toBe('cancelled');
+      expect(counts.steps).toBe(1);
+    });
+
+    it('hands out ONE channel per engine, so the single export job has a single owner', () => {
+      // render-core keeps one export job and the channel's driver enforces that.
+      // A second channel over the same module would not know about the first's
+      // job, and one job's step would take the other's bytes.
+      const { core } = exportRecordingCore(FAKE_PNG);
+      const { engine } = initExportEngine(core);
+
+      expect(engine.getExportChannel()).toBe(engine.getExportChannel());
+
+      engine.destroy();
+      expect(engine.getExportChannel()).toBeNull();
+    });
+
+    it('keeps the render loop alive when an export step throws', () => {
+      // The step is FOREIGN code (the channel's). A throw escaping it must not
+      // skip the re-arm — that would leave `rafId` set with no frame queued, and
+      // the canvas would stop repainting entirely, not just the export.
+      const { core, counts } = exportRecordingCore(FAKE_PNG);
+      const { engine } = initExportEngine(core);
+      // Reach the scheduler directly: the channel catches its own FFI throws, so
+      // the only way to exercise the engine's guard is a step that misbehaves.
+      const scheduleStep = (
+        engine as unknown as { scheduleExportStep: (step: { run: () => void; abandon: () => void }) => void }
+      ).scheduleExportStep;
+      scheduleStep.call(engine, {
+        run: () => {
+          throw new Error('a step that misbehaves');
+        },
+        abandon: () => {},
+      });
+
+      // The error still surfaces (a browser reports a throwing rAF callback
+      // rather than swallowing it) — what must NOT happen is the loop being left
+      // inconsistent behind it.
+      expect(() => flushFrames(1)).toThrow('a step that misbehaves');
+
+      // The loop is still serviceable: a fresh invalidation still reaches render.
+      const before = counts.renders;
+      engine.markDirty();
+      flushFrames(1);
+      expect(counts.renders).toBeGreaterThan(before);
 
       engine.destroy();
     });

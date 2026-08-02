@@ -5,6 +5,7 @@ import babel from '@rolldown/plugin-babel';
 import tailwindcss from '@tailwindcss/vite';
 import { aiProxy } from '@repo/ai/vite';
 import {
+  e2eBuildFlagPlugin,
   viteExtensions,
   type PlatformTarget,
 } from '@repo/platform-resolution';
@@ -26,6 +27,7 @@ export default defineConfig({
     extensions: viteExtensions(nativePlatformTarget),
   },
   plugins: [
+    e2eBuildFlagPlugin(),
     tailwindcss(),
     react(),
     babel({ presets: [reactCompilerPreset()] }),

@@ -1,0 +1,165 @@
+import { describe, expect, it, vi } from 'vitest';
+import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { collectPreviewResources } from '@/features/workspace-preview/generation/collectPreviewResources';
+import type { PreviewFontSource } from '@/features/workspace-preview/generation/previewFontSource';
+
+const INTER = { family: 'Inter', weight: 400, italic: false };
+const ROBOTO = { family: 'Roboto', weight: 700, italic: true };
+
+/**
+ * A page whose text actually carries the given typeface marks, so the font scan
+ * runs for real rather than against a stubbed module.
+ */
+function pageWithText(...fonts: { family: string; weight: number; italic: boolean }[]) {
+  const sceneGraph = createStandaloneSceneGraph();
+  for (const [index, font] of fonts.entries()) {
+    sceneGraph.addNode(
+      createNode('text', {
+        transform: { x: index * 10, y: 0, width: 100, height: 20, rotation: 0 },
+        text: {
+          doc: buildTextDocFragment([
+            {
+              runs: [
+                {
+                  text: 'Ag',
+                  marks: [
+                    { type: 'fontFamily', attrs: { value: font.family, variableRef: null } },
+                    { type: 'fontWeight', attrs: { value: font.weight, variableRef: null } },
+                    {
+                      type: 'fontStyle',
+                      attrs: { value: font.italic ? 'italic' : 'normal', variableRef: null },
+                    },
+                  ],
+                },
+              ],
+            },
+          ]),
+        },
+      } as never),
+    );
+  }
+  return { sceneGraph };
+}
+
+function pageWithImages(...srcs: string[]) {
+  const sceneGraph = createStandaloneSceneGraph();
+  srcs.forEach((src, index) => {
+    sceneGraph.addNode(
+      createNode('image', {
+        transform: { x: index * 10, y: 0, width: 10, height: 10, rotation: 0 },
+        image: { src },
+        fills: { fills: [{ paint: { type: 'image', imageHash: src }, opacity: 1, visible: true }] },
+      } as never),
+    );
+  });
+  return { sceneGraph };
+}
+
+function fontSource(
+  resident: Record<string, Uint8Array> = {},
+): PreviewFontSource & { ensureResident: ReturnType<typeof vi.fn> } {
+  return {
+    ensureResident: vi.fn(async () => undefined),
+    find: (family) => resident[family] ?? null,
+  };
+}
+
+describe('collectPreviewResources', () => {
+  it('takes image bytes from the clone, which is the only place they are guaranteed to exist', async () => {
+    const result = await collectPreviewResources(
+      {
+        getImage: (id: string) => (id === 'image-1' ? new Uint8Array([1, 2, 3]) : null),
+        getFonts: () => [],
+      },
+      pageWithImages('image-1'),
+      fontSource(),
+    );
+
+    // The same asset referenced as a node AND as a fill is collected once.
+    expect(result.images).toEqual([{ src: 'image-1', bytes: new Uint8Array([1, 2, 3]) }]);
+  });
+
+  it('rejects a required image that is absent from the immutable clone', async () => {
+    await expect(
+      collectPreviewResources(
+        { getImage: () => null, getFonts: () => [] },
+        pageWithImages('missing'),
+        fontSource(),
+      ),
+    ).rejects.toThrow('missing image "missing"');
+  });
+
+  it('prefers the bytes the document embeds over an identically-tupled resident face', async () => {
+    const embedded = new Uint8Array([4, 5, 6]);
+
+    const result = await collectPreviewResources(
+      {
+        getImage: () => null,
+        getFonts: () => [{ id: 'font-1', ...INTER, bytes: embedded }],
+      },
+      pageWithText(INTER),
+      fontSource({ Inter: new Uint8Array([9, 9]) }),
+    );
+
+    // A document was laid out with the binary it carries; a same-tuple face
+    // registered by whatever else is running is not guaranteed to be it.
+    expect(result.fonts).toEqual([{ ...INTER, bytes: embedded }]);
+  });
+
+  it('does not pay for residency when the document embeds every face it uses', async () => {
+    const fonts = fontSource();
+
+    await collectPreviewResources(
+      {
+        getImage: () => null,
+        getFonts: () => [{ id: 'font-1', ...INTER, bytes: new Uint8Array([4]) }],
+      },
+      pageWithText(INTER),
+      fonts,
+    );
+
+    expect(fonts.ensureResident).not.toHaveBeenCalled();
+  });
+
+  it('makes an absent face resident, then reads it back', async () => {
+    const fonts = fontSource({ Roboto: new Uint8Array([9, 10]) });
+
+    const result = await collectPreviewResources(
+      { getImage: () => null, getFonts: () => [] },
+      pageWithText(ROBOTO),
+      fonts,
+    );
+
+    expect(fonts.ensureResident).toHaveBeenCalledOnce();
+    expect(result.fonts).toEqual([{ ...ROBOTO, bytes: new Uint8Array([9, 10]) }]);
+  });
+
+  it('keeps a preview renderable when an optional face cannot be made resident', async () => {
+    // Render-core falls back to a bundled face, so a missing font degrades the
+    // output rather than failing the bake.
+    await expect(
+      collectPreviewResources(
+        { getImage: () => null, getFonts: () => [] },
+        pageWithText(ROBOTO),
+        fontSource(),
+      ),
+    ).resolves.toEqual({ images: [], fonts: [] });
+  });
+
+  it('refuses a clone carrying two different binaries for one tuple', async () => {
+    await expect(
+      collectPreviewResources(
+        {
+          getImage: () => null,
+          getFonts: () => [
+            { id: 'a', ...INTER, bytes: new Uint8Array([1]) },
+            { id: 'b', ...INTER, bytes: new Uint8Array([2]) },
+          ],
+        },
+        pageWithText(INTER),
+        fontSource(),
+      ),
+    ).rejects.toThrow('conflicting font resources');
+  });
+});

@@ -11,5 +11,12 @@ export default defineConfig({
     root: '.',
     include: ['__tests__/**/*.test.ts'],
     environment: 'jsdom',
+    // Match engine / workspace / product: a green `test` run also means the
+    // package typechecks. Without this a test file can assert against a type it
+    // does not actually satisfy and still pass.
+    typecheck: {
+      enabled: true,
+      include: ['__tests__/**/*.types.test.ts'],
+    },
   },
 });

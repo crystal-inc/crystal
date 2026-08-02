@@ -13,7 +13,8 @@ export function createWorkspaceAwareness(presence: PresenceProvider): WorkspaceA
     read(): Map<UserId, Record<string, unknown>> {
       const out = new Map<UserId, Record<string, unknown>>();
       for (const [userId, keyed] of presence.getKeyedPresences()) {
-        out.set(userId, { ...keyed });
+        // PresenceProvider is a raw host boundary; workspace identity is canonical.
+        out.set(userId as UserId, { ...keyed });
       }
       return out;
     },

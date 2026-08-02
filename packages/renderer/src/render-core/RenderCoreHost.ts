@@ -12,12 +12,13 @@ import type { RenderCoreExportExports, RenderCoreAsyncExport } from './readback/
  *
  * Implementations:
  *   - the WASM wrapper (web host, sync and in-process),
- *   - a future `TauriRenderCoreHost` (IPC to the native RenderHost — voids
- *     fire-and-forget, value reads answered from a background-warmed cache).
+ *   - `TauriRenderCoreHost` (IPC to the native RenderHost — per-frame pushes
+ *     buffered into one frame commit, value reads answered from a
+ *     background-warmed cache).
  *
  * Async tolerance: `applyDeltas` and `samplePixel` may return Promises on an IPC
- * host; every other method is fire-and-forget (void) or sync-or-null by
- * contract. The engine treats a Promise `applyDeltas` as optimistic success for
+ * host, and `asyncRasterExport` is Promise-returning by definition; every other
+ * method is fire-and-forget (void) or sync-or-null by contract. The engine treats a Promise `applyDeltas` as optimistic success for
  * the current frame and routes a LATE negative code into its recovery ladder on
  * the next frame (see `RenderCoreCanvasEngine.applyDeltaWithRecovery`).
  */
@@ -48,7 +49,19 @@ export interface RenderCoreHost {
   setDebugTiles?(on: boolean): void;
   /** DEV-TOOLS: toggle render-core's phantom-pixel correctness probe. Optional. */
   setPhantomCheck?(on: boolean): void;
-  /** Render one frame. Returns 0 = Full, 1 = Partial, -1 = uninit, -2 = background not supplied. */
+  /**
+   * End the frame. Returns 0 = Full, 1 = Partial, -1 = uninit, -2 = background
+   * not supplied.
+   *
+   * In-process, this IS the frame: the core paints within `budgetMs` and reports
+   * whether the tile schedule drained, which is what `settleToFull` drives and
+   * what re-arms a Partial. An IPC host cannot answer that question — the render
+   * thread owns its own timeslicing on the far side — so it treats this as the
+   * FRAME BOUNDARY (shipping the frame it buffered) and always reports Full.
+   * Consumers that need a drained schedule must therefore be in-process, or ask
+   * the far side for one explicitly; `settleToFull` is a no-op on an IPC host by
+   * construction, not by accident.
+   */
   render(nowMs: number, budgetMs: number): number;
   /** Push the per-frame chrome buffer (encoded by `serializeChrome`). Empty clears. */
   setChrome(bytes: Uint8Array): void;
@@ -135,10 +148,10 @@ export interface RenderCoreHost {
    */
   teardown(): void;
   /**
-   * Raster-export exports (`export_node` / `export_node_len`) the host injects so
-   * `RenderCoreCanvasEngine.getExportChannel()` can build an `ExportChannel`.
-   * Optional — a host that can't export a node subtree (e.g. an older build)
-   * omits it and `getExportChannel()` degrades to `null`.
+   * Raster-export exports (`export_node` / `export_step` / `export_take`) the
+   * host injects so `RenderCoreCanvasEngine.getExportChannel()` can build an
+   * `ExportChannel`. Optional — a host that can't export a node subtree (e.g. an
+   * older build) omits it and `getExportChannel()` degrades to `null`.
    */
   rasterExport?: RenderCoreExportExports;
   /**

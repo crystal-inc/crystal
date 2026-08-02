@@ -48,13 +48,13 @@ export function TopBarPages() {
                 className={cn(
                   'flex h-[30px] max-w-[168px] shrink-0 items-center justify-center rounded-xl px-3 text-label font-medium leading-[1.25] transition-[color,background-color,transform] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30',
                   active
-                    ? 'min-w-[72px] bg-editor-surface text-foreground'
-                    : 'min-w-[52px] text-foreground-secondary hover:bg-editor-control-hover hover:text-foreground',
+                    ? 'min-w-[72px] bg-app-surface text-foreground'
+                    : 'min-w-[52px] text-foreground-secondary hover:bg-app-control-hover hover:text-foreground',
                 )}
                 style={
                   active
                     ? {
-                        boxShadow: 'var(--editor-surface-shadow)',
+                        boxShadow: 'var(--app-surface-shadow)',
                       }
                     : undefined
                 }
@@ -75,7 +75,7 @@ export function TopBarPages() {
             .then(setEditingPageId)
             .catch((error) => console.error('Add page failed:', error));
         }}
-        className='flex size-[30px] shrink-0 items-center justify-center rounded-xl text-foreground-secondary transition-[color,background-color,transform] hover:bg-editor-control-hover hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+        className='flex size-[30px] shrink-0 items-center justify-center rounded-xl text-foreground-secondary transition-[color,background-color,transform] hover:bg-app-control-hover hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
       >
         <Plus aria-hidden='true' size={14} />
       </button>
@@ -109,9 +109,9 @@ function PageTabNameInput({
           bindings.onBlur();
           onFinish();
         }}
-        className='h-full w-full appearance-none rounded-xl border-0 bg-editor-surface px-3 text-label font-medium leading-[1.25] text-foreground outline-none'
+        className='h-full w-full appearance-none rounded-xl border-0 bg-app-surface px-3 text-label font-medium leading-[1.25] text-foreground outline-none'
         style={{
-          boxShadow: 'var(--editor-surface-shadow)',
+          boxShadow: 'var(--app-surface-shadow)',
         }}
       />
     </div>

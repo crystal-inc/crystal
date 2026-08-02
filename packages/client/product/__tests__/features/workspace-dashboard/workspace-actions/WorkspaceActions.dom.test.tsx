@@ -1,0 +1,768 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { onlineManager } from '@tanstack/react-query';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { clearAllToasts } from '@repo/ui-kit/feedback/notify';
+import type {
+  MoveWorkspaceInput,
+  Project,
+  ProjectId,
+  RenameWorkspaceInput,
+  TeamId,
+  WorkspaceCatalog,
+  WorkspaceId,
+  WorkspaceQuery,
+  WorkspaceSummary,
+} from '@repo/workspace';
+import { ProductApp } from '@/ProductApp';
+import { createLocalProductServices } from '@/createLocalProductServices';
+import { fakeTeamId, fakeUserId } from '../../workspace-catalog/_fakeCatalog';
+
+const editorScreen = vi.hoisted(() =>
+  vi.fn(({ workspaceId }: { workspaceId: string }) => (
+    <h1>{`Editor ${workspaceId}`}</h1>
+  )),
+);
+
+vi.mock('@/features/editor/templates/primary', () => ({
+  PrimaryLayout: editorScreen,
+}));
+
+const launchId = 'launch-project' as ProjectId;
+const archiveId = 'archive-project' as ProjectId;
+const otherTeamId = 'other-team' as TeamId;
+
+function project(
+  id: ProjectId,
+  name: string,
+  options: { teamId?: TeamId; trashedAt?: number | null } = {},
+): Project {
+  return {
+    id,
+    teamId: options.teamId ?? fakeTeamId,
+    name,
+    sortKey: id,
+    createdBy: fakeUserId,
+    updatedBy: fakeUserId,
+    createdAt: 1,
+    updatedAt: 2,
+    trashedAt: options.trashedAt ?? null,
+  };
+}
+
+function workspace(
+  id: string,
+  name: string,
+  location: WorkspaceSummary['location'],
+): WorkspaceSummary {
+  return {
+    id: id as WorkspaceId,
+    name,
+    location,
+    sortKey: id,
+    thumbnail: null,
+    createdBy: fakeUserId,
+    updatedBy: fakeUserId,
+    createdAt: 1,
+    updatedAt: 2,
+    trashedAt: null,
+    lastOpenedAt: 20,
+  };
+}
+
+function createStatefulCatalog(options: {
+  projects?: Project[];
+  workspaces: WorkspaceSummary[];
+}) {
+  const projects = options.projects ?? [
+    project(launchId, 'Launch'),
+    project(archiveId, 'Archive'),
+    project('trashed-project' as ProjectId, 'Trashed', { trashedAt: 10 }),
+    project('foreign-project' as ProjectId, 'Foreign', {
+      teamId: otherTeamId,
+    }),
+  ];
+  const workspaces = options.workspaces;
+  const listeners = new Set<() => void>();
+  const emit = () => {
+    for (const listener of listeners) listener();
+  };
+  const matching = (query: WorkspaceQuery) =>
+    workspaces
+      .filter((item) => {
+        if (item.trashedAt !== null || item.location.teamId !== query.teamId) {
+          return false;
+        }
+        if (query.kind === 'recent') return item.lastOpenedAt !== null;
+        if (query.kind === 'drafts') {
+          return (
+            item.location.kind === 'draft' &&
+            item.location.ownerId === query.userId
+          );
+        }
+        return (
+          item.location.kind === 'project' &&
+          item.location.projectId === query.projectId
+        );
+      })
+      .map((item) => ({ ...item, location: { ...item.location } }));
+
+  const catalog: WorkspaceCatalog = {
+    previews: {
+      subscribe: vi.fn(() => () => undefined),
+    } as WorkspaceCatalog['previews'],
+    getLocalIdentity: vi.fn(async () => ({ userId: fakeUserId })),
+    getCurrentTeam: vi.fn(async () => ({
+      id: fakeTeamId,
+      name: 'Default',
+      createdBy: fakeUserId,
+      createdAt: 1,
+      updatedAt: 1,
+    })),
+    listProjects: vi.fn(async (teamId) =>
+      projects.filter((item) => item.teamId === teamId),
+    ),
+    listWorkspaces: vi.fn(async (query) => matching(query)),
+    createProject: vi.fn(),
+    createWorkspace: vi.fn(),
+    renameWorkspace: vi.fn(async (input: RenameWorkspaceInput) => {
+      const index = workspaces.findIndex(({ id }) => id === input.id);
+      const item = workspaces[index];
+      if (!item) throw new Error('Workspace not found');
+      workspaces[index] = {
+        ...item,
+        name: input.name,
+        updatedAt: input.at,
+        updatedBy: input.actorId,
+      };
+      emit();
+    }),
+    moveWorkspace: vi.fn(async (input: MoveWorkspaceInput) => {
+      const index = workspaces.findIndex(({ id }) => id === input.id);
+      const item = workspaces[index];
+      if (!item) throw new Error('Workspace not found');
+      workspaces[index] = {
+        ...item,
+        location: input.location,
+        updatedAt: input.at,
+        updatedBy: input.actorId,
+      };
+      emit();
+    }),
+    trashWorkspace: vi.fn(async (id, actorId, at) => {
+      const index = workspaces.findIndex(
+        (workspaceItem) => workspaceItem.id === id,
+      );
+      const item = workspaces[index];
+      if (!item) throw new Error('Workspace not found');
+      workspaces[index] = {
+        ...item,
+        trashedAt: at,
+        updatedAt: at,
+        updatedBy: actorId,
+      };
+      emit();
+    }),
+    recordVisit: vi.fn(),
+    subscribe: vi.fn((listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    }),
+    destroy: vi.fn(async () => undefined),
+  };
+  return { catalog, projects, workspaces };
+}
+
+function renderRoute(
+  path: '/recent' | '/drafts' | '/projects/launch-project',
+  catalog: WorkspaceCatalog,
+) {
+  window.history.replaceState(null, '', path);
+  const localServices = createLocalProductServices();
+  return render(
+    <ProductApp
+      composition={{
+        screens: { editor: editorScreen },
+        services: {
+          workspaceCatalog: {
+            ...localServices.workspaceCatalog,
+            createWorkspaceCatalog: async () => catalog,
+          },
+          workspacePreview: localServices.workspacePreview,
+        },
+      }}
+    />,
+  );
+}
+
+async function openOverflow(name: string) {
+  await userEvent.click(
+    await screen.findByRole('button', { name: `Actions for ${name}` }),
+  );
+  return screen.findByRole('menu');
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((nextResolve) => {
+    resolve = nextResolve;
+  });
+  return { promise, resolve };
+}
+
+afterEach(() => {
+  cleanup();
+  clearAllToasts();
+  onlineManager.setOnline(true);
+  Object.defineProperty(navigator, 'onLine', {
+    configurable: true,
+    value: true,
+  });
+  window.history.replaceState(null, '', '/');
+  vi.restoreAllMocks();
+});
+
+describe('workspace collection actions', () => {
+  it('offers the same keyboard-reachable actions from overflow and the card context menu without opening the card', async () => {
+    const user = userEvent.setup();
+    const state = createStatefulCatalog({
+      workspaces: [
+        workspace('launch-brief', 'Launch brief', {
+          kind: 'project',
+          teamId: fakeTeamId,
+          projectId: launchId,
+        }),
+      ],
+    });
+    renderRoute('/recent', state.catalog);
+
+    const cardLink = await screen.findByRole(
+      'link',
+      {
+        name: 'Open Launch brief, Project workspace',
+      },
+      { timeout: 5_000 },
+    );
+    const overflow = await screen.findByRole(
+      'button',
+      {
+        name: 'Actions for Launch brief',
+      },
+      { timeout: 5_000 },
+    );
+    overflow.focus();
+    expect(document.activeElement).toBe(overflow);
+    await user.keyboard('{Enter}');
+
+    let menu = await screen.findByRole('menu');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(menu).getByRole('menuitem', { name: 'Rename' }),
+      ),
+    );
+    const overflowActions = within(menu)
+      .getAllByRole('menuitem')
+      .map((item) => item.textContent);
+    expect(overflowActions).toEqual([
+      'Rename',
+      'Move…',
+      'Show in project',
+      'Move to trash',
+    ]);
+    expect(window.location.pathname).toBe('/recent');
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(document.activeElement).toBe(overflow);
+    await user.keyboard(' ');
+    menu = await screen.findByRole('menu');
+    const renameItem = within(menu).getByRole('menuitem', {
+      name: 'Rename',
+    });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(renameItem);
+      expect(renameItem.tabIndex).toBe(0);
+    });
+    await user.keyboard('{Enter}');
+    const renameDialog = await screen.findByRole('dialog', {
+      name: 'Rename workspace',
+    });
+    await user.click(
+      within(renameDialog).getByRole('button', { name: 'Cancel' }),
+    );
+
+    fireEvent.contextMenu(cardLink, { clientX: 40, clientY: 30 });
+    menu = await screen.findByRole('menu');
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(overflowActions);
+    expect(window.location.pathname).toBe('/recent');
+    expect(editorScreen).not.toHaveBeenCalled();
+  });
+
+  it('preselects and trims a rename, rejects blank names, permits duplicate names, and stays on the current route', async () => {
+    const user = userEvent.setup();
+    const state = createStatefulCatalog({
+      workspaces: [
+        workspace('first', 'First workspace', {
+          kind: 'draft',
+          teamId: fakeTeamId,
+          ownerId: fakeUserId,
+        }),
+        workspace('second', 'Existing name', {
+          kind: 'draft',
+          teamId: fakeTeamId,
+          ownerId: fakeUserId,
+        }),
+      ],
+    });
+    renderRoute('/drafts', state.catalog);
+
+    await openOverflow('First workspace');
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    const input = await screen.findByRole('textbox', {
+      name: 'Workspace name',
+    });
+    expect((input as HTMLInputElement).value).toBe('First workspace');
+    expect(input.selectionStart).toBe(0);
+    expect(input.selectionEnd).toBe('First workspace'.length);
+
+    await user.clear(input);
+    await user.type(input, '   ');
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    const validationAlert = await screen.findByRole('alert');
+    expect(validationAlert.textContent).toContain(
+      'Workspace name is required.',
+    );
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toBe(validationAlert.id);
+    expect(state.catalog.renameWorkspace).not.toHaveBeenCalled();
+
+    await user.clear(input);
+    await user.type(input, '  Existing name  ');
+    onlineManager.setOnline(false);
+    Object.defineProperty(navigator, 'onLine', {
+      configurable: true,
+      value: false,
+    });
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+
+    await waitFor(() =>
+      expect(state.catalog.renameWorkspace).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'first',
+          name: 'Existing name',
+          actorId: fakeUserId,
+        }),
+      ),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole('link', {
+          name: 'Open Existing name, Draft',
+        }),
+      ).toHaveLength(2),
+    );
+    expect(
+      screen.queryByRole('dialog', { name: 'Rename workspace' }),
+    ).toBeNull();
+    expect(window.location.pathname).toBe('/drafts');
+  });
+
+  it('associates a failed rename mutation with the invalid input and does not retry it', async () => {
+    const user = userEvent.setup();
+    const state = createStatefulCatalog({
+      workspaces: [
+        workspace('failed-rename', 'Original name', {
+          kind: 'draft',
+          teamId: fakeTeamId,
+          ownerId: fakeUserId,
+        }),
+      ],
+    });
+    state.catalog.renameWorkspace = vi.fn(async () => {
+      throw new Error('Nope');
+    });
+    renderRoute('/drafts', state.catalog);
+
+    await openOverflow('Original name');
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    const input = await screen.findByRole('textbox', {
+      name: 'Workspace name',
+    });
+    await user.clear(input);
+    await user.type(input, 'Changed name');
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+
+    const mutationAlert = await screen.findByRole('alert');
+    expect(mutationAlert.textContent).toContain(
+      "Couldn't rename workspace. Try again.",
+    );
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toBe(mutationAlert.id);
+    expect(state.catalog.renameWorkspace).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a rename dialog mounted and non-dismissible until its mutation settles', async () => {
+    const user = userEvent.setup();
+    const pending = deferred<void>();
+    const state = createStatefulCatalog({
+      workspaces: [
+        workspace('slow-rename', 'Slow rename', {
+          kind: 'draft',
+          teamId: fakeTeamId,
+          ownerId: fakeUserId,
+        }),
+      ],
+    });
+    state.catalog.renameWorkspace = vi.fn(() => pending.promise);
+    renderRoute('/drafts', state.catalog);
+
+    await openOverflow('Slow rename');
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    const input = await screen.findByRole('textbox', {
+      name: 'Workspace name',
+    });
+    await user.clear(input);
+    await user.type(input, 'Settled name');
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Rename workspace' });
+    expect(
+      (
+        within(dialog).getByRole('button', {
+          name: 'Close',
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(
+      screen.getByRole('dialog', { name: 'Rename workspace' }),
+    ).toBeTruthy();
+
+    pending.resolve();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Rename workspace' }),
+      ).toBeNull(),
+    );
+  });
+
+  it('keeps a move dialog mounted and non-dismissible until its mutation settles', async () => {
+    const user = userEvent.setup();
+    const pending = deferred<void>();
+    const state = createStatefulCatalog({
+      workspaces: [
+        workspace('slow-move', 'Slow move', {
+          kind: 'draft',
+          teamId: fakeTeamId,
+          ownerId: fakeUserId,
+        }),
+      ],
+    });
+    state.catalog.moveWorkspace = vi.fn(() => pending.promise);
+    renderRoute('/drafts', state.catalog);
+
+    await openOverflow('Slow move');
+    await user.click(screen.getByRole('menuitem', { name: 'Move…' }));
+    await user.click(
+      await screen.findByRole('radio', { name: 'Launch, Project' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Move' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Move workspace' });
+    expect(
+      (
+        within(dialog).getByRole('button', {
+          name: 'Close',
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.getByRole('dialog', { name: 'Move workspace' })).toBeTruthy();
+
+    pending.resolve();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Move workspace' }),
+      ).toBeNull(),
+    );
+  });
+
+  it('lists only valid alternative destinations and moves a Project workspace into the current user Drafts', async () => {
+    const user = userEvent.setup();
+    const state = createStatefulCatalog({
+      workspaces: [
+        workspace('launch-brief', 'Launch brief', {
+          kind: 'project',
+          teamId: fakeTeamId,
+          projectId: launchId,
+        }),
+      ],
+    });
+    renderRoute('/projects/launch-project', state.catalog);
+
+    await openOverflow('Launch brief');
+    await user.click(screen.getByRole('menuitem', { name: 'Move…' }));
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Move workspace',
+    });
+    expect(
+      within(dialog).getByRole('radio', {
+        name: 'Drafts, Personal space',
+      }),
+    ).toBeTruthy();
+    expect(
+      within(dialog).getByRole('radio', { name: 'Archive, Project' }),
+    ).toBeTruthy();
+    expect(
+      within(dialog).queryByRole('radio', { name: 'Launch, Project' }),
+    ).toBeNull();
+    expect(within(dialog).queryByRole('radio', { name: /Trashed/ })).toBeNull();
+    expect(within(dialog).queryByRole('radio', { name: /Foreign/ })).toBeNull();
+
+    await user.click(
+      within(dialog).getByRole('radio', {
+        name: 'Drafts, Personal space',
+      }),
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Move' }));
+
+    await waitFor(() =>
+      expect(state.catalog.moveWorkspace).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'launch-brief',
+          actorId: fakeUserId,
+          location: {
+            kind: 'draft',
+            teamId: fakeTeamId,
+            ownerId: fakeUserId,
+          },
+        }),
+      ),
+    );
+    expect(
+      await screen.findByRole('heading', { name: 'No workspaces yet' }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('link', {
+        name: 'Open Launch brief, Project workspace',
+      }),
+    ).toBeNull();
+  });
+
+  it('disables Move when no valid alternative destination exists', async () => {
+    const user = userEvent.setup();
+    const state = createStatefulCatalog({
+      projects: [],
+      workspaces: [
+        workspace('only-draft', 'Only draft', {
+          kind: 'draft',
+          teamId: fakeTeamId,
+          ownerId: fakeUserId,
+        }),
+      ],
+    });
+    renderRoute('/drafts', state.catalog);
+
+    await openOverflow('Only draft');
+    await user.click(screen.getByRole('menuitem', { name: 'Move…' }));
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Move workspace',
+    });
+    expect(within(dialog).queryByRole('radio')).toBeNull();
+    expect(
+      within(dialog).getByText('No other destinations are available.'),
+    ).toBeTruthy();
+    expect(
+      (
+        within(dialog).getByRole('button', {
+          name: 'Move',
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+  });
+
+  it('distinguishes personal Drafts from same-named Projects and moves by exact Project ID when names collide', async () => {
+    const user = userEvent.setup();
+    const sharedAlphaId = 'shared-alpha-project' as ProjectId;
+    const sharedBetaId = 'shared-beta-project' as ProjectId;
+    const draftsProjectId = 'drafts-project' as ProjectId;
+    const state = createStatefulCatalog({
+      projects: [
+        project(launchId, 'Launch'),
+        project(sharedAlphaId, 'Shared'),
+        project(sharedBetaId, 'Shared'),
+        project(draftsProjectId, 'Drafts'),
+      ],
+      workspaces: [
+        workspace('ambiguous-workspace', 'Ambiguous workspace', {
+          kind: 'project',
+          teamId: fakeTeamId,
+          projectId: launchId,
+        }),
+      ],
+    });
+    renderRoute('/projects/launch-project', state.catalog);
+
+    await openOverflow('Ambiguous workspace');
+    await user.click(screen.getByRole('menuitem', { name: 'Move…' }));
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Move workspace',
+    });
+
+    expect(within(dialog).getByText('Personal space')).toBeTruthy();
+    expect(within(dialog).getByText('Project · shared-a')).toBeTruthy();
+    expect(within(dialog).getByText('Project · shared-b')).toBeTruthy();
+    expect(
+      within(dialog).getByRole('radio', {
+        name: 'Drafts, Personal space',
+      }),
+    ).toBeTruthy();
+    expect(
+      within(dialog).getByRole('radio', {
+        name: 'Drafts, Project',
+      }),
+    ).toBeTruthy();
+    expect(
+      within(dialog).getByRole('radio', {
+        name: 'Shared, Project · shared-a',
+      }),
+    ).toBeTruthy();
+    const sharedBeta = within(dialog).getByRole('radio', {
+      name: 'Shared, Project · shared-b',
+    });
+
+    await user.click(sharedBeta);
+    await user.click(within(dialog).getByRole('button', { name: 'Move' }));
+
+    await waitFor(() =>
+      expect(state.catalog.moveWorkspace).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'ambiguous-workspace',
+          location: {
+            kind: 'project',
+            teamId: fakeTeamId,
+            projectId: sharedBetaId,
+          },
+        }),
+      ),
+    );
+  });
+
+  it('keeps a moved workspace in Recent with its updated location', async () => {
+    const user = userEvent.setup();
+    const state = createStatefulCatalog({
+      workspaces: [
+        workspace('visited-draft', 'Visited draft', {
+          kind: 'draft',
+          teamId: fakeTeamId,
+          ownerId: fakeUserId,
+        }),
+      ],
+    });
+    renderRoute('/recent', state.catalog);
+
+    await openOverflow('Visited draft');
+    await user.click(screen.getByRole('menuitem', { name: 'Move…' }));
+    await user.click(
+      await screen.findByRole('radio', { name: 'Launch, Project' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Move' }));
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Move workspace' }),
+      ).toBeNull(),
+    );
+    expect(
+      await screen.findByRole('link', {
+        name: 'Open Visited draft, Project workspace',
+      }),
+    ).toBeTruthy();
+    expect(window.location.pathname).toBe('/recent');
+  });
+
+  it('trashes through confirmation using only catalog metadata and shows the empty collection state', async () => {
+    const user = userEvent.setup();
+    const deleteDatabase = vi.spyOn(indexedDB, 'deleteDatabase');
+    const state = createStatefulCatalog({
+      workspaces: [
+        workspace('throwaway', 'Throwaway', {
+          kind: 'draft',
+          teamId: fakeTeamId,
+          ownerId: fakeUserId,
+        }),
+      ],
+    });
+    renderRoute('/drafts', state.catalog);
+
+    await openOverflow('Throwaway');
+    await user.click(screen.getByRole('menuitem', { name: 'Move to trash' }));
+    const confirmation = await screen.findByRole('dialog', {
+      name: 'Move workspace to trash?',
+    });
+    expect(state.catalog.trashWorkspace).not.toHaveBeenCalled();
+    await user.click(
+      within(confirmation).getByRole('button', { name: 'Move to trash' }),
+    );
+
+    await waitFor(() =>
+      expect(state.catalog.trashWorkspace).toHaveBeenCalledWith(
+        'throwaway',
+        fakeUserId,
+        expect.any(Number),
+      ),
+    );
+    expect(
+      await screen.findByRole('heading', { name: 'No drafts yet' }),
+    ).toBeTruthy();
+    expect(deleteDatabase).not.toHaveBeenCalled();
+    expect(state.catalog.destroy).not.toHaveBeenCalled();
+    expect(editorScreen).not.toHaveBeenCalled();
+  });
+
+  it('shows Show in project only for Project workspaces on Recent and navigates to the typed Project route', async () => {
+    const user = userEvent.setup();
+    const state = createStatefulCatalog({
+      workspaces: [
+        workspace('project-workspace', 'Project workspace', {
+          kind: 'project',
+          teamId: fakeTeamId,
+          projectId: launchId,
+        }),
+        workspace('draft-workspace', 'Draft workspace', {
+          kind: 'draft',
+          teamId: fakeTeamId,
+          ownerId: fakeUserId,
+        }),
+      ],
+    });
+    renderRoute('/recent', state.catalog);
+
+    await openOverflow('Draft workspace');
+    expect(
+      screen.queryByRole('menuitem', { name: 'Show in project' }),
+    ).toBeNull();
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+
+    await openOverflow('Project workspace');
+    await user.click(screen.getByRole('menuitem', { name: 'Show in project' }));
+
+    expect(window.location.pathname).toBe('/projects/launch-project');
+    expect(
+      await screen.findByRole('region', {
+        name: 'Launch workspace collection',
+      }),
+    ).toBeTruthy();
+  });
+});

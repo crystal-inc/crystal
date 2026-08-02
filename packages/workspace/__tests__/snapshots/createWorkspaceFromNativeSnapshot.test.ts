@@ -96,9 +96,13 @@ describe("createWorkspaceFromNativeSnapshot", () => {
     expect(
       hydrated.workspace.variableStore.getVariableAtPath("set-1", "spacing"),
     ).toMatchObject({ kind: "Found" });
-    expect([...(hydrated.workspace.getFont("font-1") ?? [])]).toEqual([
-      1, 2, 3,
-    ]);
+    expect(hydrated.workspace.getFont("font-1")).toEqual({
+      id: "font-1",
+      family: "Inter",
+      weight: 400,
+      italic: false,
+      bytes: new Uint8Array([1, 2, 3]),
+    });
     expect([...(hydrated.workspace.getImage("image-1") ?? [])]).toEqual([
       137, 80, 78, 71,
     ]);
@@ -106,11 +110,11 @@ describe("createWorkspaceFromNativeSnapshot", () => {
 
     root.name = "mutated source";
     const firstFontRead = hydrated.workspace.getFont("font-1")!;
-    firstFontRead[0] = 99;
+    firstFontRead.bytes[0] = 99;
     expect(hydrated.page.sceneGraph.getNode("root")?.name).not.toBe(
       "mutated source",
     );
-    expect(hydrated.workspace.getFont("font-1")?.[0]).toBe(1);
+    expect(hydrated.workspace.getFont("font-1")?.bytes[0]).toBe(1);
 
     await hydrated.dispose();
     await hydrated.dispose();
@@ -278,11 +282,9 @@ describe("createWorkspaceFromNativeSnapshot", () => {
             (mutableResources.images[0]!.bytes as unknown as number[])[0] = 255;
             const fontRead = hydrated.workspace.getFont("font-generated")!;
             const imageRead = hydrated.workspace.getImage("image-generated")!;
-            fontRead[0] = 0;
+            fontRead.bytes[0] = 0;
             imageRead[0] = 0;
-            expect(hydrated.workspace.getFont("font-generated")).toEqual(
-              fontBytes,
-            );
+            expect(hydrated.workspace.getFont("font-generated")?.bytes).toEqual(fontBytes);
             expect(hydrated.workspace.getImage("image-generated")).toEqual(
               imageBytes,
             );

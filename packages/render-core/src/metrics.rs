@@ -561,9 +561,14 @@ pub fn set_text_scanned(n: u32) {
     with_metrics(|m| m.text_nodes_scanned = n);
 }
 
-/// Bump the text-pre-pass LAID-OUT count — one per ACTUAL (cache-miss) re-layout.
-pub fn bump_text_laid_out() {
-    with_metrics(|m| m.text_nodes_laid_out = m.text_nodes_laid_out.saturating_add(1));
+/// Add `n` ACTUAL (cache-miss) re-layouts to the text-pre-pass LAID-OUT count.
+///
+/// Takes a count because the budgeted layout loop it measures is SHARED with the
+/// offscreen export, which runs between frames and must not write to a frame's
+/// counters — so the loop reports what it laid out and only `layout_text_nodes`
+/// adds it here, in one call per batch.
+pub fn bump_text_laid_out(n: u32) {
+    with_metrics(|m| m.text_nodes_laid_out = m.text_nodes_laid_out.saturating_add(n));
 }
 
 #[cfg(test)]

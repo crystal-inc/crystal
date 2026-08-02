@@ -1,119 +1,56 @@
-/**
- * Lightweight helper around the active `WorkspaceDoc`.
- *
- * The persisted list of workspaces lives in `WorkspaceIndex` (see
- * `@repo/workspace`). Creating a new workspace just means registering a
- * fresh id in the index and navigating to its editor URL — the actual
- * `WorkspaceDoc` is constructed by `useBootstrapWorkspace` when the editor
- * mounts for that id.
- */
-
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback } from 'react';
+import type { WorkspaceId } from '@repo/workspace';
 import {
-  createWorkspaceIndex,
-  type WorkspaceIndex,
-  type WorkspaceIndexEntry,
-} from '@repo/workspace';
+  useRenameWorkspaceMutation,
+  useWorkspaceCatalogState,
+  useWorkspaceSummary,
+} from '@/features/workspace-catalog';
 
-// ---------------------------------------------------------------------------
-// Module-level lazy singleton
-// ---------------------------------------------------------------------------
-//
-// `WorkspaceIndex` is a process-wide singleton (the underlying y-indexeddb
-// doc only opens once). We load it on the first `useWorkspaceIndex` mount
-// and cache the resolved instance. `useSyncExternalStore` then subscribes
-// directly to the index — React handles per-mount lifecycle, no manual
-// cancellation flag or `useEffect` needed.
-
-let indexInstance: WorkspaceIndex | null = null;
-let indexPromise: Promise<WorkspaceIndex> | null = null;
-let cachedSnapshot: readonly WorkspaceIndexEntry[] | null = null;
-const listeners = new Set<() => void>();
-
-function notify(): void {
-  cachedSnapshot = null;
-  for (const cb of listeners) cb();
-}
-
-function ensureLoaded(): void {
-  if (indexInstance || indexPromise) return;
-  indexPromise = createWorkspaceIndex()
-    .then((idx) => {
-      indexInstance = idx;
-      idx.subscribe(notify);
-      notify();
-      return idx;
-    })
-    .catch((err) => {
-      console.error('[useWorkspaceIndex] failed to load index', err);
-      notify();
-      throw err;
-    });
-}
-
-const subscribe = (cb: () => void): (() => void) => {
-  ensureLoaded();
-  listeners.add(cb);
-  return () => {
-    listeners.delete(cb);
-  };
-};
-
-const getSnapshot = (): readonly WorkspaceIndexEntry[] | null => {
-  if (cachedSnapshot !== null) return cachedSnapshot;
-  if (!indexInstance) return null;
-  cachedSnapshot = indexInstance.listWorkspaces();
-  return cachedSnapshot;
-};
+/** Whether the catalog that names the open workspace can be reached. */
+export type WorkspaceNameAvailability = 'loading' | 'unavailable' | 'ready';
 
 /**
- * Returns workspace-index helpers. Re-renders on add/remove/rename.
+ * Report which of the three name states the editor is in.
  *
- * `entries === null` while the index is loading — consumers branch on it
- * to render a loading state.
+ * The catalog provider is non-blocking by design, so the editor opens before
+ * the catalog resolves and keeps running when it never does. `useWorkspaceName`
+ * needs a ready catalog; callers switch on this first and render a
+ * non-editable name for the other two, because a rename control that quietly
+ * did nothing would be worse than no control at all.
  */
-export function useWorkspaceIndex() {
-  const entries = useSyncExternalStore(subscribe, getSnapshot);
-
-  const createWorkspace = useCallback(async (name: string): Promise<string> => {
-    const index = await createWorkspaceIndex();
-    const id = crypto.randomUUID();
-    index.addWorkspace({ id, name });
-    return id;
-  }, []);
-
-  const removeWorkspace = useCallback(async (id: string): Promise<void> => {
-    const index = await createWorkspaceIndex();
-    index.removeWorkspace(id);
-  }, []);
-
-  const renameWorkspace = useCallback(async (id: string, name: string): Promise<void> => {
-    const index = await createWorkspaceIndex();
-    index.updateWorkspace(id, { name });
-  }, []);
-
-  return { entries, createWorkspace, removeWorkspace, renameWorkspace };
+export function useWorkspaceNameAvailability(): WorkspaceNameAvailability {
+  const state = useWorkspaceCatalogState();
+  if (!state || state.status === 'error') return 'unavailable';
+  return state.status;
 }
 
 /**
- * The current workspace's display name + a bound rename, resolved from the
- * cross-workspace index. Shared by the panel header and the collapsed
- * `WorkspacePill` so the two render arms of the shell never drift. `name` falls
- * back to `'Untitled'` while the index loads or the id is unknown; `rename` is a
- * no-op when there's no id.
+ * Resolve and rename the current editor workspace through WorkspaceCatalog.
+ *
+ * Requires a ready catalog — check `useWorkspaceNameAvailability` and mount
+ * this hook's consumer only for `'ready'`.
+ *
+ * Recent is the catalog's cross-location collection and includes both Draft
+ * and Project workspaces after bootstrap records the current user's visit.
+ * Unknown deep links remain a display-only `Untitled` fallback: this hook never
+ * creates metadata as a side effect of reading or renaming.
  */
 export function useWorkspaceName(workspaceId: string | null): {
   name: string;
   rename: (next: string) => void;
 } {
-  const { entries, renameWorkspace } = useWorkspaceIndex();
-  const name =
-    (workspaceId && entries?.find((e) => e.id === workspaceId)?.name) || 'Untitled';
+  const id = workspaceId as WorkspaceId | null;
+  const workspace = useWorkspaceSummary(workspaceId);
+  const { mutate: renameWorkspace } = useRenameWorkspaceMutation();
   const rename = useCallback(
     (next: string) => {
-      if (workspaceId) void renameWorkspace(workspaceId, next);
+      if (id) renameWorkspace({ id, name: next });
     },
-    [workspaceId, renameWorkspace],
+    [id, renameWorkspace],
   );
-  return { name, rename };
+
+  return {
+    name: workspace.data?.name || 'Untitled',
+    rename,
+  };
 }
