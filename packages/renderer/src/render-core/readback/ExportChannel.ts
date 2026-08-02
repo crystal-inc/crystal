@@ -10,10 +10,11 @@
  * ## A raster export is a BUDGETED, RESUMABLE JOB
  *
  * The wasm ABI (`wasm_api.rs`) is four exports driven in this order:
- *   - `_export_node(...)` / `_export_region(...)` START the job. Neither produces
- *     bytes, and render-core holds only ONE job at a time — so this channel
- *     serializes requests rather than letting a second one displace the first
- *     (see {@link ExportConcurrency});
+ *   - `_export_node(...)` / `_export_region(...)` ENQUEUE the request. Neither
+ *     produces bytes, and render-core runs one job at a time — but a second
+ *     request WAITS for the first rather than displacing it, and that queue lives
+ *     in render-core, so both hosts get it from the same code (there is no
+ *     concurrency policy on this side to pick);
  *   - `_export_step(budgetMs)` advances it: `0` = Full (bytes ready), `1` =
  *     Partial (call again), a NEGATIVE code = the core has no state;
  *   - `_export_take()` stashes the finished bytes into a static buffer and
@@ -21,6 +22,9 @@
  *     length — read AFTER the take (order contract, mirroring `_sample_pixels`).
  *     The bytes are copied off `HEAPU8` before returning (the heap can be
  *     detached/grown, and the static buffer is overwritten by the next call).
+ *     ONE TAKE ANSWERS ONE REQUEST — it also retires that request in the core and
+ *     starts the next — so all this channel owes a queue of exports is to hand
+ *     each take's bytes to the request that asked for them, in order.
  *
  * The channel never spins the step loop itself: a `while (step(4) === 1)` here
  * would block the canvas for the whole export, which is precisely what the job
@@ -167,10 +171,11 @@ export interface ExportStep {
    */
   run(): void;
   /**
-   * The driver can no longer schedule steps — its frame loop is going away. The
-   * job is DROPPED (through `_export_take`, the only cancel render-core has) and
-   * the export settles `cancelled`. O(1): a teardown must not pay for the
-   * remainder of a bake the user is walking away from.
+   * The driver can no longer schedule steps — its frame loop is going away. Every
+   * export still waiting on this channel is DROPPED (through `_export_take`, the
+   * only cancel render-core has) and settles `cancelled`. One take per
+   * outstanding request, never the remainder of a bake the user is walking away
+   * from.
    */
   abandon(): void;
 }
@@ -183,33 +188,9 @@ export interface ExportStep {
  */
 export type ExportStepScheduler = (step: ExportStep) => void;
 
-/**
- * What a SECOND export request does to one already in flight, ON THE WASM
- * CHANNEL — see {@link createAsyncRenderCoreExportChannel} for what the native
- * host does instead, which is NOT this and is not selectable.
- *
- * render-core holds exactly one job, so two requests cannot both be served at
- * once — but which of them loses is a PRODUCT decision, not a render-core one,
- * and getting it wrong turns a legitimate second click into a failed file:
- *
- * - **`'queue'`** (the default) — the newcomer waits for the running job and
- *   then starts. Two clicks on two Export rows produce two files, and a plugin
- *   doing `await Promise.all(frames.map((f) => f.exportAsync(...)))` gets N
- *   results rather than N-1 failures. Nothing in `@glaze/universal-plugin`
- *   serializes exports, so this side must.
- * - **`'supersede'`** — the running job is dropped and settles `failed`.
- *   Newest-wins is right when the output is a REGENERATED artifact of a moving
- *   document (the workspace-preview baker: a bake of a revision that has since
- *   changed is worthless the moment a newer one is asked for) and wrong for
- *   anything a user or a plugin is waiting on a file for.
- */
-export type ExportConcurrency = 'queue' | 'supersede';
-
 /** Everything the wasm channel needs beyond the module + id resolver. */
 export interface RenderCoreExportChannelOptions {
   scheduleStep: ExportStepScheduler;
-  /** Defaults to `'queue'` — see {@link ExportConcurrency}. */
-  concurrency?: ExportConcurrency;
 }
 
 /**
@@ -240,16 +221,17 @@ function isPartial(code: number): boolean {
 /** Wasm exports the export channel reaches (leading-underscore C ABI fns). */
 export interface RenderCoreExportExports {
   /**
-   * START an export of node `id`'s subtree at `scale`× its world visual bounds,
+   * ENQUEUE an export of node `id`'s subtree at `scale`× its world visual bounds,
    * encoded as `format` (0 = PNG, 1 = JPEG @ `quality`). Produces NO bytes —
-   * drive the job with `_export_step`, then collect it with `_export_take`.
+   * drive the job with `_export_step`, then collect it with `_export_take`. A
+   * request made while another export is unanswered waits its turn behind it.
    */
   _export_node(id: number, scale: number, format: number, quality: number, contentsOnly: number): void;
   /**
-   * START an export of the ordered scene roots through an explicit
+   * ENQUEUE an export of the ordered scene roots through an explicit
    * world-to-screen camera (the region bake is opaque by contract and
    * preview-sized, so render-core fixes its format). Produces NO bytes — same
-   * step/take drive as `_export_node`, and the same single job slot. Optional:
+   * step/take drive as `_export_node`, and the same one job queue. Optional:
    * a host whose build predates the region export omits it and the channel
    * reports "unavailable" rather than baking the wrong thing.
    */
@@ -264,9 +246,15 @@ export interface RenderCoreExportExports {
    * Stash the finished export's bytes into a static buffer and return its
    * pointer. Pair with `_export_take_len` (call AFTER).
    *
+   * ONE TAKE ANSWERS ONE REQUEST: it also retires that request inside render-core
+   * and starts the next queued one, so a second take reads the NEXT request's
+   * bytes rather than this one's again.
+   *
    * ALSO THE CANCEL: the Rust side takes the job unconditionally, so calling
    * this on an UNFINISHED job abandons it (releasing its offscreen surface) and
-   * returns an empty buffer. The abort path uses exactly that.
+   * returns an empty buffer. The abort path uses exactly that — which is why it
+   * is available to the request being SERVED and to nobody else: a take made on
+   * behalf of a request still waiting would drop somebody else's job.
    */
   _export_take(): number;
   /** Byte length of the last `_export_take` buffer (call AFTER it). */
@@ -445,139 +433,168 @@ function jobFailure(outcome: Exclude<ExportJobOutcome, { kind: 'bytes' }>): Expo
     : exportError({ kind: 'failed', detail: outcome.detail }, EMPTY_REPORT);
 }
 
+/** One request waiting on render-core's export queue for the bytes it asked for. */
+interface ExportWaiter {
+  /** Idempotent: the first outcome wins, so a cancelled request stays cancelled
+   *  even though its turn is still collected (and discarded) later. */
+  settle(outcome: ExportJobOutcome): void;
+}
+
 /**
- * Starts export jobs on one wasm module and drives each to completion through
- * the host's {@link ExportStepScheduler}.
+ * Enqueues export requests on one wasm module and drives render-core's queue to
+ * completion through the host's {@link ExportStepScheduler}.
  *
- * It owns the ONE-JOB invariant on the TS side. render-core holds a single
- * `pending_export`, so a second `_export_node` displaces the first; without a
- * hand-off here the displaced job's queued step would keep running and could
- * take the NEWER job's bytes — two exports silently swapping files.
+ * IT OWNS THE TRANSPORT, NOT THE POLICY. Whether a second request waits or
+ * displaces the first is render-core's answer now — it queues them, so both hosts
+ * behave the same without either one arranging it. What is left here is the half
+ * that cannot be shared, because only this side knows which promise a set of
+ * bytes belongs to: render-core runs its queue oldest-first and each
+ * `_export_take` answers exactly one request, so keeping the waiters in that same
+ * order is the whole hand-off.
  *
- * There are two correct hand-offs and they are NOT interchangeable, so the
- * caller picks (see {@link ExportConcurrency}): `'queue'` holds the newcomer
- * until the running job has released the slot, so N requests produce N files;
- * `'supersede'` settles the running one `failed` first, so the newest request
- * wins. `'queue'` is the default because both live product callers — the Export
- * row button and the plugin `ExportPort` — are fire-and-forget and each expects
- * its own bytes.
+ * ONE STEP LOOP, not one per request: the core has a single job, so a second
+ * concurrent step would spend a slice re-entering the same one — and, worse, two
+ * steps racing to observe `Full` would let the later request's step take the
+ * earlier request's bytes.
  */
 function createWasmExportDriver(
   mod: RenderCoreExportExports,
   scheduleStep: ExportStepScheduler,
-  concurrency: ExportConcurrency,
 ): (start: () => void, signal: AbortSignal | undefined) => Promise<ExportJobOutcome> {
-  let settleActive: ((outcome: ExportJobOutcome) => void) | null = null;
+  /** The requests render-core owes an answer, OLDEST FIRST — its own order. */
+  const waiting: ExportWaiter[] = [];
+  /** Whether a step is already with the host, so the loop is armed exactly once. */
+  let stepScheduled = false;
+
+  const pump = (): void => {
+    if (stepScheduled || waiting.length === 0) return;
+    stepScheduled = true;
+    scheduleStep(step);
+  };
+
   /**
-   * The TAIL of the FIFO chain — the job currently holding render-core's one
-   * slot, or `null` when it is free. A queued request hangs its WHOLE job,
-   * `start()` included, off this, because the slot is only free once the job
-   * ahead has taken (or dropped) its bytes. `runJob` resolves every outcome and
-   * never rejects, so the chain cannot break on a failing export.
+   * Collect the finished job and hand it to the request whose turn it was.
+   *
+   * ORDER CONTRACT (render-core `wasm_api.rs`): the take stashes the encoded
+   * bytes into a static buffer and returns its pointer; the `_len` companion
+   * reports the length of THAT take — it MUST be read AFTER. Reading it first
+   * returns the PREVIOUS export's length (mirrors the text-snapshot /
+   * sample-pixels order bug).
    */
-  let pending: Promise<ExportJobOutcome> | null = null;
+  const collect = (): void => {
+    const ptr = mod._export_take();
+    const len = mod._export_take_len();
+    const bytes = copyWasmExportBuffer(mod, ptr, len);
+    waiting.shift()?.settle(
+      bytes
+        ? { kind: 'bytes', bytes }
+        // An empty take means "no export": a rejected request, an encoder
+        // failure, or a job an incoming delta / font registration cancelled.
+        : { kind: 'failed', detail: 'render-core produced an empty buffer' },
+    );
+  };
 
-  const runJob = (
-    start: () => void,
-    signal: AbortSignal | undefined,
-  ): Promise<ExportJobOutcome> =>
-    new Promise<ExportJobOutcome>((resolve) => {
-      // Aborted WHILE QUEUED — settle without starting. Registering the abort
-      // listener below would otherwise leave a job that never touched the core
-      // able to `_export_take()`, dropping whichever export currently owns the
-      // slot. (`precheck` covers the already-aborted-at-call-time case; this is
-      // the window the queue opened.)
-      if (signal?.aborted) {
-        resolve({ kind: 'cancelled' });
-        return;
+  /**
+   * Give up every request still waiting — AND their turns with them. One
+   * `_export_take` per outstanding request retires it inside render-core (and
+   * drops whichever job is being served), which is what keeps the two queues from
+   * being left out of step: a turn this driver had forgotten would be collected
+   * later by whichever request came next, and answered with somebody else's
+   * bytes. It costs one take per request, never the time the bakes would have
+   * taken.
+   */
+  const giveUpAll = (outcome: ExportJobOutcome): void => {
+    for (const waiter of waiting.splice(0)) {
+      try {
+        mod._export_take();
+      } catch {
+        // Best-effort release; the outcome is decided either way.
       }
-      let settled = false;
-      const settle = (outcome: ExportJobOutcome): void => {
-        if (settled) return;
-        settled = true;
-        if (settleActive === settle) settleActive = null;
-        signal?.removeEventListener('abort', onAbort);
-        resolve(outcome);
-      };
-      // `_export_take` IS the cancel (see its doc): taking an unfinished job
-      // abandons it, so a dropped export stops pinning its offscreen surface
-      // immediately instead of at the next start. Shared by the abort signal and
-      // by a driver that can no longer step (`ExportStep.abandon`).
-      const dropJob = (): void => {
-        if (settled) return;
-        try {
-          mod._export_take();
-        } catch {
-          // Best-effort release; the outcome is `cancelled` either way.
-        }
-        settle({ kind: 'cancelled' });
-      };
-      const onAbort = (): void => dropJob();
-      signal?.addEventListener('abort', onAbort, { once: true });
-      settleActive = settle;
+      waiter.settle(outcome);
+    }
+  };
 
-      const step: ExportStep = {
-        run: () => {
-          // A step queued before this job was cancelled/superseded must NOT
-          // touch the core — the job slot may already belong to someone else.
+  const step: ExportStep = {
+    run: () => {
+      stepScheduled = false;
+      if (waiting.length === 0) return;
+      try {
+        const code = mod._export_step(EXPORT_STEP_BUDGET_MS);
+        if (isPartial(code)) {
+          pump();
+          return;
+        }
+        if (code < 0) {
+          // No export state at all — so nothing this driver is owed can still be
+          // answered, and nothing is left holding a turn (an uninitialized core
+          // has no queue for the takes below to retire).
+          giveUpAll({ kind: 'failed', detail: 'render-core has no export state (uninitialized core)' });
+          return;
+        }
+        collect();
+        pump();
+      } catch (error) {
+        giveUpAll({ kind: 'failed', detail: threwDetail(error) });
+      }
+    },
+    // No frames left to spend, so every turn render-core still owes is
+    // uncollectable — give them all up rather than leaving their callers awaiting
+    // a bake nobody is waiting for.
+    abandon: () => {
+      stepScheduled = false;
+      giveUpAll({ kind: 'cancelled' });
+    },
+  };
+
+  /**
+   * Cancel one request. `_export_take` IS render-core's cancel (see its doc), and
+   * it answers the request being SERVED — so it is the front waiter's to use and
+   * nobody else's: taking on behalf of a request still waiting would drop
+   * somebody else's job. A waiting request therefore settles here and leaves a
+   * tombstone, whose turn is collected and discarded when it comes.
+   */
+  const cancel = (waiter: ExportWaiter): void => {
+    if (waiting[0] === waiter) {
+      try {
+        mod._export_take();
+      } catch {
+        // Best-effort release; the outcome is `cancelled` either way.
+      }
+      waiting.shift();
+    }
+    waiter.settle({ kind: 'cancelled' });
+    // The take above started whatever was behind it; that job needs a step.
+    pump();
+  };
+
+  return (start, signal) =>
+    new Promise<ExportJobOutcome>((resolve) => {
+      let settled = false;
+      const waiter: ExportWaiter = {
+        settle: (outcome) => {
           if (settled) return;
-          try {
-            const code = mod._export_step(EXPORT_STEP_BUDGET_MS);
-            if (isPartial(code)) {
-              scheduleStep(step);
-              return;
-            }
-            if (code < 0) {
-              settle({ kind: 'failed', detail: 'render-core has no export state (uninitialized core)' });
-              return;
-            }
-            // ORDER CONTRACT (render-core `wasm_api.rs`): the take stashes the
-            // encoded bytes into a static buffer and returns its pointer; the
-            // `_len` companion reports the length of THAT take — it MUST be read
-            // AFTER. Reading it first returns the PREVIOUS export's length
-            // (mirrors the text-snapshot / sample-pixels order bug).
-            const ptr = mod._export_take();
-            const len = mod._export_take_len();
-            const bytes = copyWasmExportBuffer(mod, ptr, len);
-            if (!bytes) {
-              // An empty take means "no export": a rejected request, an encoder
-              // failure, or a job an incoming delta / font registration cancelled.
-              settle({ kind: 'failed', detail: 'render-core produced an empty buffer' });
-              return;
-            }
-            settle({ kind: 'bytes', bytes });
-          } catch (error) {
-            settle({ kind: 'failed', detail: threwDetail(error) });
-          }
+          settled = true;
+          signal?.removeEventListener('abort', onAbort);
+          resolve(outcome);
         },
-        abandon: dropJob,
       };
+      const onAbort = (): void => cancel(waiter);
+      signal?.addEventListener('abort', onAbort, { once: true });
 
       try {
+        // ENQUEUED IN THIS TURN, always: render-core decides when the request
+        // runs, so there is nothing for this side to defer — and a request that
+        // reached the core is a turn that will be answered.
         start();
       } catch (error) {
-        settle({ kind: 'failed', detail: threwDetail(error) });
+        // It never reached the core, so no turn is owed for it and this waiter
+        // must not join the queue — it would collect somebody else's bytes.
+        waiter.settle({ kind: 'failed', detail: threwDetail(error) });
         return;
       }
-      scheduleStep(step);
+      waiting.push(waiter);
+      pump();
     });
-
-  return (start, signal) => {
-    if (concurrency === 'supersede') {
-      settleActive?.({ kind: 'failed', detail: 'superseded by a newer export' });
-      return runJob(start, signal);
-    }
-    // AN IDLE SLOT IS TAKEN IN THIS TURN, not a microtask later: deferring the
-    // first request too would make `start()` observably async for every export
-    // and buy nothing — there is nobody to wait for.
-    const job =
-      pending === null ? runJob(start, signal) : pending.then(() => runJob(start, signal));
-    pending = job;
-    void job.then(() => {
-      if (pending === job) pending = null;
-    });
-    return job;
-  };
 }
 
 /**
@@ -612,9 +629,9 @@ function finishNodeExport(
 export function createRenderCoreExportChannel(
   mod: RenderCoreExportExports,
   idResolver: ExportNodeIdResolver,
-  { scheduleStep, concurrency = 'queue' }: RenderCoreExportChannelOptions,
+  { scheduleStep }: RenderCoreExportChannelOptions,
 ): ExportChannel {
-  const driveJob = createWasmExportDriver(mod, scheduleStep, concurrency);
+  const driveJob = createWasmExportDriver(mod, scheduleStep);
 
   return {
     async exportNode(nodeId: string, opts: ExportNodeOptions): Promise<ExportResult> {
@@ -677,16 +694,12 @@ export function createRenderCoreExportChannel(
  * aborted signal / elapsed `maxMs` races the in-flight reply to `cancelled` /
  * `resource-limit(time)`.
  *
- * CONCURRENCY IS NOT THE WASM CHANNEL'S. There is no queue here and
- * {@link ExportConcurrency} does not reach this host: the render thread holds one
- * job and one held reply, so a second request supersedes the first and the
- * displaced caller is answered with the empty "no export" buffer, which this
- * channel reports as `failed`. Two exports fired in one turn — the Export row
- * button, a plugin's `Promise.all` — therefore still lose all but the last one on
- * Tauri. Closing that gap means queueing on the native side (the reply is held
- * there, not here), which is a separate change; until then the guarantee the wasm
- * channel gives is a WASM guarantee and this comment is the whole story on the
- * other host.
+ * CONCURRENCY NEEDS NOTHING HERE, and that is not this channel being simpler than
+ * the wasm one — it is the queue living in render-core, which both hosts run. A
+ * second request waits its turn there; the render thread holds the replies in the
+ * same order and answers each one with its own bytes. Two exports fired in one
+ * turn — the Export row button, a plugin's `Promise.all` — produce two files on
+ * this host exactly as they do in the browser.
  */
 export function createAsyncRenderCoreExportChannel(
   host: RenderCoreAsyncExport,

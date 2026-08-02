@@ -471,14 +471,34 @@ pub struct RenderState {
     /// referenced defs); cleared after the snapshot pre-pass rebuilds `variant_refs`.
     /// Starts TRUE so the first pass computes the cache.
     variant_refs_dirty: bool,
-    /// THE IN-FLIGHT OFFSCREEN EXPORT. An export is a job driven exactly like the
-    /// frame loop — `export_step(budget_ms, clock)` advances it within a deadline
-    /// and reports `Full`/`Partial` — so a long export never blocks the canvas.
+    /// THE IN-FLIGHT OFFSCREEN EXPORT — the job of the request at the FRONT of
+    /// [`RenderState::export_queue`], when that request produced one. An export is
+    /// a job driven exactly like the frame loop — `export_step(budget_ms, clock)`
+    /// advances it within a deadline and reports `Full`/`Partial` — so a long
+    /// export never blocks the canvas.
+    ///
     /// `None` means "no job", which is also how a REJECTED request and a
-    /// delta-CANCELLED one read: `export_step` reports `Full` and
-    /// `take_export_bytes` returns empty bytes, the pre-existing "empty bytes = no
-    /// export" contract. Starting a second export replaces the first.
+    /// CANCELLED one read: `export_step` reports `Full` and `take_export_bytes`
+    /// returns empty bytes, the pre-existing "empty bytes = no export" contract.
+    /// Cancelling therefore clears THIS field and nothing else — the front
+    /// request keeps its turn (so its caller is still answered, with the empty
+    /// bytes) and the requests behind it are untouched, because none of them has
+    /// read a thing from the state a cancel is protecting them from.
     pending_export: Option<export::ExportJob>,
+    /// THE EXPORTS THAT HAVE BEEN ASKED FOR AND NOT YET ANSWERED, oldest first.
+    /// The FRONT is the request whose turn it is now — `pending_export` is its job
+    /// — and everything behind it is a request nothing has looked at yet.
+    ///
+    /// ONE TURN, ONE ANSWER: a request enters at the back, becomes the front
+    /// exactly once, and leaves in `take_export_bytes`, which is also the one
+    /// place the next request starts. That is what lets a host with a single
+    /// step-and-take loop drain any number of exports with no extra API, and what
+    /// keeps each caller's bytes attached to the request that asked for them.
+    ///
+    /// Its length is exactly the number of callers holding an unanswered export,
+    /// so it is bounded by the host's own outstanding calls rather than by a cap
+    /// of its own — the same bound every other reply-carrying request already has.
+    export_queue: std::collections::VecDeque<export::ExportRequest>,
 }
 
 
@@ -589,6 +609,7 @@ impl RenderState {
             variant_refs: std::collections::HashMap::new(),
             variant_refs_dirty: true,
             pending_export: None,
+            export_queue: std::collections::VecDeque::new(),
         }
     }
 

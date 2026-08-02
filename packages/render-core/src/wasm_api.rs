@@ -850,8 +850,9 @@ pub extern "C" fn sample_pixels_len() -> usize {
 //
 //   1. `export_node` (a node's subtree at `scale`× its world visual bounds, as
 //      PNG `format` 0 / JPEG `format` 1 @ `quality`) or `export_region` (the
-//      ordered roots through an explicit world-to-screen camera) STARTS the job.
-//      Neither produces bytes.
+//      ordered roots through an explicit world-to-screen camera) ENQUEUES the
+//      request, and starts it when nothing is ahead of it. Neither produces
+//      bytes.
 //   2. `export_step(budget_ms)` advances it: `0` = Full (finished), `1` =
 //      Partial (call again next frame), `-1` = the core is uninitialized.
 //   3. `export_take` stashes the finished bytes into the static buffer and
@@ -864,21 +865,26 @@ pub extern "C" fn sample_pixels_len() -> usize {
 // start call would block the canvas for the whole export — precisely what the
 // job exists to stop.
 //
-// Only ONE export is ever in flight (starting a second supersedes the first), so
-// the two entry points share one job, one take buffer and one length. An empty
-// buffer (`export_take_len() == 0`) signals "no export": a REJECTED request
-// (unknown id / non-positive scale / unknown format / over-cap size / GPU alloc
-// failure), a job CANCELLED mid-flight by an incoming delta or a newly
-// registered font, or no job at all. The TS caller reports that rather than
-// downloading a broken file (never-silent).
+// Only ONE export runs at a time, but a second request is QUEUED rather than
+// displacing it: `export_node` / `export_region` enqueue, and `export_take`
+// answers exactly one request and starts the next. So the two entry points share
+// one job, one take buffer and one length, and JS drains N exports with the same
+// step-and-take loop it drives one with — it only has to hand each take's bytes
+// to the request that asked for them, in order. An empty buffer
+// (`export_take_len() == 0`) signals "no export": a REJECTED request (unknown id
+// / non-positive scale / unknown format / over-cap size / GPU alloc failure), a
+// job CANCELLED mid-flight by an incoming delta or a newly registered font, or no
+// job at all. The TS caller reports that rather than downloading a broken file
+// (never-silent).
 
 /// Heap return buffer for `export_take`. Held in a static so the pointer outlives
 /// the call; overwritten on the next `export_take` (JS reads synchronously first).
 static mut EXPORT_BUF: Vec<u8> = Vec::new();
 
-/// START an offscreen export of node `id`'s subtree at `scale`× its world visual
-/// bounds, encoded as `format` (0 = PNG, 1 = JPEG @ `quality`). Produces no
-/// bytes — drive the job with `export_step`, then collect with `export_take`.
+/// ENQUEUE an offscreen export of node `id`'s subtree at `scale`× its world
+/// visual bounds, encoded as `format` (0 = PNG, 1 = JPEG @ `quality`). Produces
+/// no bytes — drive the job with `export_step`, then collect with `export_take`.
+/// A request made while another export is unanswered waits its turn behind it.
 #[no_mangle]
 pub extern "C" fn export_node(id: u32, scale: f32, format: u32, quality: u32, contents_only: u32) {
     STATE.with(|s| {
@@ -888,9 +894,9 @@ pub extern "C" fn export_node(id: u32, scale: f32, format: u32, quality: u32, co
     });
 }
 
-/// START an export of the ordered scene roots into an explicit world-to-screen
+/// ENQUEUE an export of the ordered scene roots into an explicit world-to-screen
 /// region. Reuses the canonical offscreen export painter and never samples the
-/// live frame. Produces no bytes — see `export_node`.
+/// live frame. Produces no bytes, and waits its turn — see `export_node`.
 #[no_mangle]
 pub extern "C" fn export_region(
     viewport_x: f32,
@@ -940,8 +946,12 @@ pub extern "C" fn export_step(budget_ms: f64) -> i32 {
 }
 
 /// Stash the finished export's bytes into the static buffer and return its
-/// pointer. Pair with `export_take_len` (call AFTER). Clears the job, so a second
-/// `export_take` without a new start reads an empty buffer.
+/// pointer. Pair with `export_take_len` (call AFTER).
+///
+/// ONE TAKE ANSWERS ONE REQUEST. It clears the job, retires the request that
+/// asked for it, and starts the next queued one — so a second `export_take`
+/// reads the NEXT request's bytes (empty until that job finishes), never this
+/// one's again. With nothing queued it reads an empty buffer.
 #[no_mangle]
 pub extern "C" fn export_take() -> *const u8 {
     STATE.with(|s| {

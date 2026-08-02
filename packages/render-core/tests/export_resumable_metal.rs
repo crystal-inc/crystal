@@ -189,11 +189,15 @@ fn an_export_converges_on_a_budget_with_nothing_to_spend() {
 }
 
 /// "Empty bytes = no export" is the contract every host decodes, and a REJECTED
-/// request must honour it EVEN WHILE AN EARLIER EXPORT IS STILL IN FLIGHT.
-/// Otherwise the caller whose request was rejected drives the loop, is handed the
-/// other export's bytes, and writes them to a file.
+/// request must honour it EVEN WHILE AN EARLIER EXPORT IS STILL IN FLIGHT — on
+/// its own turn, after that export has been answered with its own bytes.
+///
+/// Both halves are how a caller is protected. Answering the rejection early would
+/// hand the running export's bytes to the caller whose request was rejected, and
+/// it would write them to a file; not answering it at all would park that caller
+/// on a turn that never comes.
 #[test]
-fn a_rejected_request_yields_no_bytes_even_over_an_in_flight_export() {
+fn a_rejected_request_yields_no_bytes_after_the_in_flight_export_it_queued_behind() {
     let Some(mut state) = state_with("mixed-1k") else {
         eprintln!("[skip] no Metal device or missing fixture");
         return;
@@ -209,40 +213,46 @@ fn a_rejected_request_yields_no_bytes_even_over_an_in_flight_export() {
     // A non-positive camera scale is rejected before anything is allocated.
     state.export_region(RegionExportRequest { scale: 0.0, ..REQUEST });
 
+    let (running, _) = drive(&mut state, f64::INFINITY);
+    assert!(
+        !running.is_empty(),
+        "the running export must still produce its bytes",
+    );
     let (rejected, steps) = drive(&mut state, f64::INFINITY);
     assert_eq!(steps, 1, "no job means the very first step reports Full");
     assert!(rejected.is_empty(), "a rejected request must yield no bytes");
 }
 
-/// LAST REQUEST WINS, and the loser leaves NOTHING behind. A second request drops
-/// the job in flight rather than taking it over, so the winner can never resume
-/// the loser's continuation — this is what says so in behaviour, driven through
-/// the region (preview) starter.
+/// A QUEUED REQUEST STARTS CLEAN. The job ahead of it is answered from its own
+/// continuation and leaves NOTHING behind, so the request behind it paints the
+/// same image it would have painted alone — this is what says so in behaviour,
+/// driven through the region (preview) starter.
 ///
-/// The oracle is BYTES, because every way the loser could leak is a way the image
-/// changes: a reused surface is the wrong size, a leaked `painted_roots` skips the
-/// roots the loser already drew, a leaked `cleared` skips the clear, a leaked
-/// `roots` paints the wrong document. Equality with a state that only ever saw the
-/// winning request covers all of them at once, and the `assert_ne!` below is what
-/// makes that equality mean something: the two requests must be tellable apart
-/// before "the winner's bytes" is a claim at all.
+/// The oracle is BYTES, because every way one job could leak into the next is a
+/// way the image changes: a reused surface is the wrong size, a leaked
+/// `painted_roots` skips the roots the first job already drew, a leaked `cleared`
+/// skips the clear, a leaked `roots` paints the wrong document. Equality with a
+/// state that only ever saw the one request covers all of them at once, and the
+/// `assert_ne!` below is what makes that equality mean something: the two
+/// requests must be tellable apart before "its own bytes" is a claim at all.
 ///
-/// SUPERSEDING AT ONE POINT WOULD NOT DO. A supersede during `Prepare` is the
-/// benign case — the loser's continuation there is a half-drained walk over the
-/// SAME scene, so inheriting it would finish the same walk and produce the same
-/// bytes, and the test would pass on code that never dropped anything. Only a
-/// supersede once the job has painted (or encoded) makes a leak visible. So the
-/// sweep spans the loser's whole life, and it counts that life first rather than
-/// guessing at it: an unspendable budget makes each step exactly one unit of work,
-/// so `total` is the loser's unit count and the five points are spread across it.
+/// QUEUEING AT ONE POINT WOULD NOT DO. A second request arriving during `Prepare`
+/// is the benign case — the first job's continuation there is a half-drained walk
+/// over the SAME scene, so inheriting it would finish the same walk and produce
+/// the same bytes, and the test would pass on code that shared everything. Only a
+/// hand-off once the job has painted (or encoded) makes a leak visible. So the
+/// sweep spans the first job's whole life, and it counts that life first rather
+/// than guessing at it: an unspendable budget makes each step exactly one unit of
+/// work, so `total` is that job's unit count and the five points are spread across
+/// it.
 #[test]
-fn a_newer_request_supersedes_the_one_in_flight() {
+fn a_queued_request_inherits_nothing_from_the_export_ahead_of_it() {
     // Small enough to export eight times in a test, and still walks ~1.5k nodes,
     // lays out 100 text nodes and paints ~1k roots — so the sweep below crosses
     // every phase boundary.
     const SCENE: &str = "mixed-1k";
-    // The winning request. A different output HEIGHT, so the winner's surface,
-    // its device size and every byte it encodes differ from the loser's.
+    // The queued request. A different output HEIGHT, so its surface, its device
+    // size and every byte it encodes differ from the one ahead of it.
     const TALLER: RegionExportRequest = RegionExportRequest { height: 400.0, ..REQUEST };
 
     let Some(mut reference) = state_with(SCENE) else {
@@ -250,39 +260,44 @@ fn a_newer_request_supersedes_the_one_in_flight() {
         return;
     };
     reference.export_region(TALLER);
-    let (expected, _) = drive(&mut reference, f64::INFINITY);
-    assert!(!expected.is_empty(), "the reference export produced no bytes");
+    let (expected_queued, _) = drive(&mut reference, f64::INFINITY);
+    assert!(!expected_queued.is_empty(), "the reference export produced no bytes");
 
-    let mut loser_alone = state_with(SCENE).expect("a state for the losing request");
-    loser_alone.export_region(REQUEST);
-    let (loser_output, _) = drive(&mut loser_alone, f64::INFINITY);
+    let mut first_alone = state_with(SCENE).expect("a state for the first request");
+    first_alone.export_region(REQUEST);
+    let (expected_first, _) = drive(&mut first_alone, f64::INFINITY);
     assert_ne!(
-        loser_output, expected,
+        expected_first, expected_queued,
         "the two requests must produce different bytes, or comparing them proves nothing",
     );
 
-    let mut calibration = state_with(SCENE).expect("a state to count the loser's units");
+    let mut calibration = state_with(SCENE).expect("a state to count the first job's units");
     calibration.export_region(REQUEST);
     let (_, total) = drive(&mut calibration, 0.0);
-    assert!(total > 8, "the loser must have enough units to supersede across, got {total}");
+    assert!(total > 8, "the first job must have enough units to queue across, got {total}");
 
     for point in [1, total / 4, total / 2, 3 * total / 4, total - 1] {
-        let mut state = state_with(SCENE).expect("a state per supersede point");
+        let mut state = state_with(SCENE).expect("a state per hand-off point");
         let clock = InstantClock::default();
         state.export_region(REQUEST);
         for step in 1..=point {
             assert_eq!(
                 state.export_step(0.0, &clock),
                 FrameType::Partial,
-                "the losing job finished early at step {step} of {total}",
+                "the first job finished early at step {step} of {total}",
             );
         }
 
         state.export_region(TALLER);
-        let (winner, _) = drive(&mut state, f64::INFINITY);
+        let (first, _) = drive(&mut state, f64::INFINITY);
         assert_eq!(
-            winner, expected,
-            "superseding after {point} of the loser's {total} units let it leak into the winner",
+            first, expected_first,
+            "a request arriving after {point} of the first job's {total} units disturbed it",
+        );
+        let (queued, _) = drive(&mut state, f64::INFINITY);
+        assert_eq!(
+            queued, expected_queued,
+            "handing off after {point} of the first job's {total} units let it leak into the next",
         );
     }
 }

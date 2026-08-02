@@ -57,7 +57,6 @@ export {
   EXPORT_FORMAT_CODE,
   DEFAULT_JPEG_QUALITY,
   type ExportChannel,
-  type ExportConcurrency,
   type ExportStep,
   type ExportStepScheduler,
   type ExportFormat,
