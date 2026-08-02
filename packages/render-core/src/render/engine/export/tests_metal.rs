@@ -703,6 +703,82 @@
         );
     }
 
+    /// A MALFORMED ASSET MUST NOT STALL THE DRAIN. The asset sweep's progress
+    /// guarantee is one decode per call, and a decode that FAILS is not progress:
+    /// the entry can never become resident, so a sweep that let it consume the
+    /// guaranteed slot would spend that slot on it again on every call, gate every
+    /// asset sorted after it forever, and leave `export_step` reporting `Partial`
+    /// for as long as anyone kept calling — falsifying the convergence its own doc
+    /// promises "under ANY budget".
+    ///
+    /// The ORDER is the fixture: the malformed id sorts BEFORE the valid one, so
+    /// the valid one is only ever reached by a sweep that declined to count the
+    /// failure. Its sibling `an_export_converges_on_a_budget_with_nothing_to_spend`
+    /// cannot see any of this — `mixed-1k` registers no assets at all.
+    #[test]
+    fn an_export_converges_past_an_asset_that_cannot_decode() {
+        const MALFORMED: u32 = 0;
+        const VALID: u32 = 1;
+
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!("[skip] no system-default Metal device");
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+
+        // Not a container Skia can open — the "asset bytes arrived truncated /
+        // corrupt" case, which the store accepts and only the decode rejects.
+        state.register_asset(MALFORMED, vec![0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07]);
+        state.register_asset(VALID, tiny_png(0x00FF00FF));
+        for (node, asset) in [(100, MALFORMED), (101, VALID)] {
+            state.pool.upsert(Shape {
+                id: node,
+                parent: ROOT_PARENT,
+                kind: Kind::Image,
+                x: (asset as f32) * 10.0,
+                y: 0.0,
+                w: 8.0,
+                h: 8.0,
+                image: Some(ImageRef { asset_id: asset, fit: ImageFit::Fill, ..Default::default() }),
+                ..Shape::default()
+            });
+        }
+
+        let clock = InstantClock::default();
+        state.export_region(RegionExportRequest {
+            viewport_x: 0.0,
+            viewport_y: 0.0,
+            scale: 1.0,
+            width: 64.0,
+            height: 32.0,
+            dpr: 1.0,
+            background_rgb: 0x00fa_fafa,
+        });
+
+        // A budget with nothing to spend, so every deadline check inside every
+        // phase is already past — the instrument the sibling unit tests use, and
+        // the one under which a stalled sweep never finishes.
+        let mut steps = 0usize;
+        while state.export_step(0.0, &clock) != FrameType::Full {
+            steps += 1;
+            assert!(steps < 100_000, "the export never completed — the sweep stalled");
+        }
+
+        assert!(!state.take_export_bytes().is_empty(), "the export produced no bytes");
+        // FIXTURE ADEQUACY: the failure is still a failure (nothing quietly
+        // "fixed" the malformed entry), and the asset behind it did get decoded —
+        // which is the whole claim.
+        assert!(
+            !state.asset_cpu_source_retained(MALFORMED),
+            "the malformed asset must still be undecodable, or the fixture proves nothing",
+        );
+        assert!(
+            state.asset_cpu_source_retained(VALID),
+            "the valid asset behind the malformed one never decoded",
+        );
+    }
+
     /// The region export is the PREVIEW bake: opaque by contract and displayed at
     /// card size, so it encodes JPEG. The user's export (`export_node`) keeps the
     /// caller's format — the two must never share a quality decision.
