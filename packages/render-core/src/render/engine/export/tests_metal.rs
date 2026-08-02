@@ -1,5 +1,7 @@
     use super::*;
-    use skia_safe::{image::CachingHint, AlphaType, ColorType, Data, Image, ImageInfo};
+    use skia_safe::{image::CachingHint, AlphaType, Color, ColorType, Data, Image, ImageInfo};
+
+    use super::encoded::encode_export;
 
     use super::job::{
         EXPORT_PAINT_ROOTS_PER_SLICE, EXPORT_TEXT_LAYOUTS_PER_STEP, EXPORT_WALK_POPS_PER_CHUNK,
@@ -510,6 +512,118 @@
         let mut pixel = [0u8; 4];
         assert!(image.read_pixels(&info, &mut pixel, 4, (200, 160), CachingHint::Allow));
         assert_eq!(pixel, [255, 0, 0, 255]);
+    }
+
+    /// A small PNG of one solid colour — real ENCODED bytes, so registering it
+    /// takes the `Image::from_encoded` path the export's asset pass runs.
+    fn tiny_png(rgba: u32) -> Vec<u8> {
+        let mut surface = skia_safe::surfaces::raster_n32_premul((8, 8)).expect("raster surface");
+        surface.canvas().clear(Color::from_argb(
+            (rgba & 0xff) as u8,
+            ((rgba >> 24) & 0xff) as u8,
+            ((rgba >> 16) & 0xff) as u8,
+            ((rgba >> 8) & 0xff) as u8,
+        ));
+        encode_export(&surface.image_snapshot(), None, EXPORT_FORMAT_PNG, 100).expect("png bytes")
+    }
+
+    /// THE ASSET PASS IS ONE UNIT PER STEP PAST A SPENT DEADLINE — the same shape
+    /// as the walk / text / paint units next door, and for a bigger reason than
+    /// any of them: its unit is `ensure_cpu_source`, i.e. `Image::from_encoded`,
+    /// the crate's only decode site at 60–326 ms per image. Unbudgeted, one step
+    /// decodes the WHOLE referenced set, which on the web preview baker (encoded
+    /// bytes registered, region export started with no `render()` in between) is
+    /// every image in the workspace in a single macrotask on the main thread.
+    ///
+    /// The oracle is RESIDENCY, not a timer: `asset_cpu_source_retained` is
+    /// exactly "this id has paid its decode", so the per-step delta IS the number
+    /// of decodes that step performed. The instrument is the same one the sibling
+    /// unit test uses — a budget with nothing to spend, so every deadline check is
+    /// already past and everything a step does is by definition work past the
+    /// deadline.
+    ///
+    /// TWO-SIDED, like the walk and paint units: a call always performs its first
+    /// decode (the progress guarantee that makes the sweep converge) and stops
+    /// after it, so the widest step must be exactly one — never more, and never
+    /// zero while decodes remain.
+    #[test]
+    fn no_step_decodes_more_than_one_asset_past_a_spent_deadline() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!("[skip] no system-default Metal device");
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+
+        // Enough distinct images that the bound is crossed many times over, each
+        // registered ENCODED (the decode-on-demand path the web host uses) and
+        // each referenced by its own node so the export's walk collects them all.
+        const ASSETS: u32 = 12;
+        for i in 0..ASSETS {
+            state.register_asset(i, tiny_png(0xFF000000 | (i << 8) | 0xFF));
+            state.pool.upsert(Shape {
+                id: 100 + i,
+                parent: ROOT_PARENT,
+                kind: Kind::Image,
+                x: (i as f32) * 10.0,
+                y: 0.0,
+                w: 8.0,
+                h: 8.0,
+                image: Some(ImageRef { asset_id: i, fit: ImageFit::Fill, ..Default::default() }),
+                ..Shape::default()
+            });
+        }
+        let resident = |state: &RenderState| {
+            (0..ASSETS).filter(|&i| state.asset_cpu_source_retained(i)).count()
+        };
+        // NOTHING is decoded yet: no `render()` has run, which is precisely the
+        // preview baker's sequence. Without this the test would measure a sweep
+        // with nothing left to do.
+        assert_eq!(resident(&state), 0, "no asset may be decoded before the export starts");
+
+        let clock = InstantClock::default();
+        state.export_region(RegionExportRequest {
+            viewport_x: 0.0,
+            viewport_y: 0.0,
+            scale: 1.0,
+            width: 256.0,
+            height: 64.0,
+            dpr: 1.0,
+            background_rgb: 0x00fa_fafa,
+        });
+
+        let mut steps = 0usize;
+        let mut widest_step_decodes = 0usize;
+        loop {
+            let before = resident(&state);
+            let frame = state.export_step(0.0, &clock);
+            steps += 1;
+            assert!(steps < 100_000, "export never completed");
+            let decoded = resident(&state) - before;
+            assert!(
+                decoded <= 1,
+                "step {steps} decoded {decoded} assets past a spent deadline — the \
+                 asset pass must yield after one, like every other export unit",
+            );
+            widest_step_decodes = widest_step_decodes.max(decoded);
+            if frame == FrameType::Full {
+                break;
+            }
+        }
+
+        assert!(!state.take_export_bytes().is_empty(), "the export produced no bytes");
+        // FIXTURE ADEQUACY + the other side of the bound: every asset got its
+        // decode, one step at a time, so the sweep both converged and yielded.
+        assert_eq!(resident(&state), ASSETS as usize, "every referenced asset must decode");
+        assert_eq!(
+            widest_step_decodes, 1,
+            "a step must complete its one decode before yielding, not stop inside it",
+        );
+        assert!(
+            steps > ASSETS as usize,
+            "with {ASSETS} assets and one decode per step the drain must take more \
+             than {ASSETS} steps; took {steps}",
+        );
     }
 
     /// The region export is the PREVIEW bake: opaque by contract and displayed at
