@@ -308,6 +308,15 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
     return createRenderCoreExportChannel(host.rasterExport, () => undefined, {
       concurrency: 'supersede',
       scheduleStep: (step) => {
+        if (this.destroyed) {
+          // A teardown that landed BETWEEN the export starting and its first step
+          // being scheduled has nothing left to abandon, so `destroy` cannot cover
+          // this one — the step arrives afterwards. Abandoning here is the same
+          // O(1) cancel and keeps `draining` from waiting out a whole bake.
+          // Mirrors `RenderCoreCanvasEngine.scheduleExportStep`.
+          step.abandon();
+          return;
+        }
         this.pendingStep = step;
         this.stepTimeout = setTimeout(() => {
           this.stepTimeout = null;

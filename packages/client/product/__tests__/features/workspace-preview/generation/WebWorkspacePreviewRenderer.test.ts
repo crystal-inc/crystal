@@ -275,6 +275,46 @@ describe('WebWorkspacePreviewRenderer', () => {
     expect(steps).toHaveBeenCalledTimes(stepsBeforeDestroy);
   });
 
+  it('abandons a bake that only reaches the scheduler after destroy', async () => {
+    // The OTHER teardown window: `destroy` runs while the bake is still in its
+    // async set-up, so there is no pending step for it to abandon — the step
+    // arrives afterwards. `ensureHost`'s warm path has no destroyed check (the
+    // cold path does), so a warm context is what opens it, and it is the common
+    // case: the dashboard bakes one card after another through one host.
+    const fixture = createFixture();
+    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+    await renderer.render(request);
+    const stepsAfterWarmUp = fixture.host.rasterExport._export_step.mock.calls.length;
+
+    // Hold the next bake inside its set-up, so `destroy` lands while it is past
+    // the queue and short of the export — the window, pinned rather than raced.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const gated = vi.fn(async () => {
+      await held;
+      return { images: [], fonts: [] };
+    });
+    fixture.dependencies.collectResources = gated as never;
+    // A bake with steps left to spend, so stepping it out would be visible.
+    fixture.host.rasterExport._export_step.mockReturnValue(1);
+
+    const pending = renderer.render(request);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(gated).toHaveBeenCalledOnce();
+
+    const destroyed = renderer.destroy();
+    release();
+
+    await expect(pending).rejects.toThrow('region export failed');
+    await destroyed;
+
+    expect(fixture.host.teardown).toHaveBeenCalledOnce();
+    // Not one step was spent on the abandoned bake.
+    expect(fixture.host.rasterExport._export_step).toHaveBeenCalledTimes(stepsAfterWarmUp);
+  });
+
   it('rejects a request that does not match the card preset', async () => {
     const fixture = createFixture();
     const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
