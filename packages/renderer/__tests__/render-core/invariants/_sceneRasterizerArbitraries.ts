@@ -60,23 +60,25 @@ export const hostileResourceBoundaryArb = fc.record({
   delta: fc.constantFrom(0, 1),
 });
 
-export const lifecycleViewportArb = fc.record({
-  scale: fc.integer({ min: 1, max: 4 }),
-  width: fc.integer({ min: 1, max: 64 }),
-  height: fc.integer({ min: 1, max: 64 }),
-  contentsOnly: fc.boolean(),
-  solid: fc.boolean(),
-  rgba: fc.integer({ min: 0, max: 0xffff_ffff }),
-}).map(({ contentsOnly, height, rgba, scale, solid, width }) => ({
-  scale,
-  width,
-  height,
-  contentsOnly,
-  background: solid
-    ? ({ kind: 'solid', rgba } as const)
-    : ({ kind: 'transparent' } as const),
-  maxOutputBytes: 1_024,
-}));
+export const lifecycleViewportArb = fc
+  .record({
+    scale: fc.integer({ min: 1, max: 4 }),
+    width: fc.integer({ min: 1, max: 64 }),
+    height: fc.integer({ min: 1, max: 64 }),
+    contentsOnly: fc.boolean(),
+    solid: fc.boolean(),
+    rgba: fc.integer({ min: 0, max: 0xffff_ffff }),
+  })
+  .map(({ contentsOnly, height, rgba, scale, solid, width }) => ({
+    scale,
+    width,
+    height,
+    contentsOnly,
+    background: solid
+      ? ({ kind: 'solid', rgba } as const)
+      : ({ kind: 'transparent' } as const),
+    maxOutputBytes: 1_024,
+  }));
 
 export const cumulativeRootPngBudgetArb = fc
   .array(fc.integer({ min: 1, max: 32 }), { minLength: 2, maxLength: 3 })
@@ -139,6 +141,70 @@ export const asyncDeadlineStageArb = fc.constantFrom(
 );
 
 export const lateSettlementArb = fc.constantFrom('resolve', 'reject');
+
+export const readinessStateMachineArb = fc.record({
+  stage: fc.constantFrom(
+    'register-resources' as const,
+    'apply-snapshot' as const,
+    'settle-render' as const,
+  ),
+  outcome: fc.constantFrom(
+    'success' as const,
+    'failure' as const,
+    'hang' as const,
+    'cancel' as const,
+  ),
+  reverseAcknowledgements: fc.boolean(),
+});
+
+export function createRasterizerRequestWithImages() {
+  const graph = createStandaloneSceneGraph();
+  const root = createNode('frame');
+  root.id = 'root';
+  root.name = 'root';
+  graph.addNode(root);
+  const imageIds = ['image-a', 'image-b'] as const;
+  for (const id of imageIds) {
+    const image = createNode('image', {
+      image: { src: id, fit: 'contain' },
+    });
+    image.id = `node-${id}`;
+    image.name = id;
+    graph.addNode(image, root.id);
+  }
+  const snapshot = encodeNativeSceneSnapshot(graph, [root.id]);
+  const resources = createNativeSceneResourceBundle({
+    schemaVersion: 1,
+    fonts: [],
+    images: imageIds.map((id, index) => ({
+      id,
+      mimeType: 'image/png' as const,
+      width: index + 1,
+      height: index + 2,
+      bytes: [index + 1, index + 2],
+    })),
+    variableSets: [],
+    variableModes: [],
+    variableCollections: [],
+    activeVariableModes: [],
+  });
+  return {
+    materialization: {
+      snapshot,
+      resources,
+      snapshotHash: hashNativeSceneSnapshot(snapshot),
+    },
+    viewport: {
+      scale: 1,
+      width: 100,
+      height: 100,
+      contentsOnly: true,
+      background: { kind: 'transparent' as const },
+      maxOutputBytes: 1_024,
+    },
+    timeoutMs: 5,
+  };
+}
 
 export function createRasterizerRequest(
   rootIds: readonly string[] = ['root-a', 'root-b', 'root-c'],
