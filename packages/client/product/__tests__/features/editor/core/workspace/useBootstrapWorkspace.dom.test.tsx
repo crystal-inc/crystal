@@ -20,19 +20,6 @@ function deferred<T>(): Deferred<T> {
 }
 
 const openCalls: Array<Deferred<{ workspaceId: string; doc: FakeDoc }>> = [];
-const recordVisit = vi.fn<
-  (
-    workspaceId: string,
-    userId: string,
-    at: number,
-    options?: { signal?: AbortSignal },
-  ) => Promise<void>
->(async () => undefined);
-const persistedVisits: Array<{
-  workspaceId: string;
-  userId: string;
-  at: number;
-}> = [];
 const detachSceneGraph = vi.fn();
 
 class FakeDoc {
@@ -95,23 +82,6 @@ vi.mock('@repo/workspace', () => ({
       return d.promise.then((r) => r.doc);
     }),
   },
-}));
-
-vi.mock('@/features/workspace-catalog', () => ({
-  useOptionalWorkspaceCatalog: () => ({
-    catalog: { recordVisit },
-    identity: { userId: 'local-user' },
-  }),
-}));
-
-vi.mock('@/features/workspace-preview', () => ({
-  useOptionalWorkspacePreviewRuntime: () => ({
-    generator: {
-      markSnapshotStale: vi.fn(async () => undefined),
-      generateSnapshot: vi.fn(async () => ({ status: 'committed' as const })),
-      repair: vi.fn(async () => undefined),
-    },
-  }),
 }));
 
 vi.mock('@/features/workspace-surface', () => ({
@@ -187,7 +157,6 @@ function flushMicrotasks(): Promise<void> {
 beforeEach(() => {
   setCurrentDoc(null);
   openCalls.length = 0;
-  persistedVisits.length = 0;
   activePageState.activePageId = null;
   vi.clearAllMocks();
 });
@@ -214,124 +183,6 @@ describe('useBootstrapWorkspace', () => {
     const published = getCurrentDoc();
     expect(published).not.toBeNull();
     expect((published as unknown as FakeDoc).id).toBe('A');
-    expect(recordVisit).toHaveBeenCalledWith(
-      'ws-happy',
-      'local-user',
-      expect.any(Number),
-      { signal: expect.any(AbortSignal) },
-    );
-  });
-
-  it('records no visit when bootstrap fails after opening the document', async () => {
-    vi.mocked(bootstrapBundledFonts).mockRejectedValueOnce(
-      new Error('font bootstrap failed'),
-    );
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    renderHook(() => useBootstrapWorkspace('ws-failed-visit'));
-    await act(async () => {
-      openCalls[0]!.resolve({
-        workspaceId: 'ws-failed-visit',
-        doc: new FakeDoc('failed'),
-      });
-      await flushMicrotasks();
-      await flushMicrotasks();
-    });
-
-    expect(recordVisit).not.toHaveBeenCalled();
-  });
-
-  it('does not persist a pending visit after the bootstrap is cancelled', async () => {
-    const visitStarted = deferred<void>();
-    const allowVisitCommit = deferred<void>();
-    recordVisit.mockImplementationOnce(
-      async (workspaceId, userId, at, options) => {
-        visitStarted.resolve(undefined);
-        await allowVisitCommit.promise;
-        options?.signal?.throwIfAborted();
-        persistedVisits.push({ workspaceId, userId, at });
-      },
-    );
-    const hook = renderHook(() =>
-      useBootstrapWorkspace('ws-cancelled-pending-visit'),
-    );
-
-    await act(async () => {
-      openCalls[0]!.resolve({
-        workspaceId: 'ws-cancelled-pending-visit',
-        doc: new FakeDoc('cancelled-pending-visit'),
-      });
-      await visitStarted.promise;
-    });
-    hook.unmount();
-
-    await act(async () => {
-      allowVisitCommit.resolve(undefined);
-      await flushMicrotasks();
-    });
-
-    expect(persistedVisits).toEqual([]);
-  });
-
-  it('keeps the opened document available when visit recording fails', async () => {
-    recordVisit.mockRejectedValueOnce(new Error('visit failed'));
-    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const doc = new FakeDoc('visit-failure');
-
-    const { result } = renderHook(() =>
-      useBootstrapWorkspace('ws-visit-failure'),
-    );
-    await act(async () => {
-      openCalls[0]!.resolve({
-        workspaceId: 'ws-visit-failure',
-        doc,
-      });
-      await flushMicrotasks();
-      await flushMicrotasks();
-    });
-
-    expect(result.current.state).toBe('ready');
-    expect(getCurrentDoc()).toBe(doc);
-    expect(detachSceneGraph).not.toHaveBeenCalled();
-    expect(doc.destroyed).toBe(false);
-    expect(consoleWarn).toHaveBeenCalledWith(
-      '[useBootstrapWorkspace] visit recording failed',
-      expect.any(Error),
-    );
-  });
-
-  it('records reopen visits against the same user/workspace composite', async () => {
-    const first = renderHook(() => useBootstrapWorkspace('ws-reopen'));
-    await act(async () => {
-      openCalls[0]!.resolve({
-        workspaceId: 'ws-reopen',
-        doc: new FakeDoc('first'),
-      });
-      await flushMicrotasks();
-      await flushMicrotasks();
-    });
-    first.unmount();
-
-    renderHook(() => useBootstrapWorkspace('ws-reopen'));
-    await act(async () => {
-      openCalls[1]!.resolve({
-        workspaceId: 'ws-reopen',
-        doc: new FakeDoc('second'),
-      });
-      await flushMicrotasks();
-      await flushMicrotasks();
-    });
-
-    expect(recordVisit).toHaveBeenCalledTimes(2);
-    expect(
-      recordVisit.mock.calls.map(([workspaceId, userId]) => [
-        workspaceId,
-        userId,
-      ]),
-    ).toEqual([
-      ['ws-reopen', 'local-user'],
-      ['ws-reopen', 'local-user'],
-    ]);
   });
 
   it('clears currentDoc back to null when the hook unmounts after a successful boot', async () => {
@@ -514,7 +365,6 @@ describe('useBootstrapWorkspace', () => {
       error: 'font bootstrap failed',
     });
     expect(devAiSignal?.aborted).toBe(true);
-    expect(recordVisit).not.toHaveBeenCalled();
     expect(consoleError).toHaveBeenCalledWith(
       '[useBootstrapWorkspace] boot failed',
       failure,

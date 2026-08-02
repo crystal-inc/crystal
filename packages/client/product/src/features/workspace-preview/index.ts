@@ -1,12 +1,14 @@
 export {
-  WorkspacePreviewContext,
+  RequireWorkspacePreviewRuntime,
+  WorkspacePreviewRuntimeContext,
   useOptionalWorkspacePreviewRuntime,
   useWorkspacePreviewRuntime,
-  type WorkspacePreviewContextValue,
+  type WorkspacePreviewRuntime,
+  type WorkspacePreviewRuntimeState,
   type WorkspacePreviewView,
-} from './context/WorkspacePreviewContext';
-export { WorkspacePreviewProvider } from './context/WorkspacePreviewProvider';
-export { RequireWorkspacePreviewRuntime } from './context/RequireWorkspacePreviewRuntime';
+} from './context/WorkspacePreviewRuntimeContext';
+export { WorkspacePreviewRuntimeProvider } from './context/WorkspacePreviewRuntimeProvider';
+export { WorkspacePreviewLifecycle } from './lifecycle/WorkspacePreviewLifecycle';
 export { workspacePreviewQueryKeys } from './queries/queryKeys';
 export { useWorkspacePreview } from './queries/useWorkspacePreview';
 export { useWorkspacePreviewInvalidation } from './queries/useWorkspacePreviewInvalidation';

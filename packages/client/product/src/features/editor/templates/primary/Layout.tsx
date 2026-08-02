@@ -26,6 +26,14 @@ import {
   editorPanelPersistence,
 } from '@/features/editor/core/storage/editorStorage';
 import { useNavigation } from '@/navigation/RouterProvider';
+import {
+  RequireWorkspaceCatalog,
+  WorkspaceVisitRecorder,
+} from '@/features/workspace-catalog';
+import {
+  RequireWorkspacePreviewRuntime,
+  WorkspacePreviewLifecycle,
+} from '@/features/workspace-preview';
 import { ModeSwitcher } from '@/features/variables/mode-switcher/components/ModeSwitcher';
 import { VariableManager } from '@/features/variables/manager/components/VariableManager';
 import {
@@ -82,6 +90,19 @@ export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
   return (
     <WorkspaceDocProvider value={boot.doc}>
       <WorkspaceSurfaceProvider value={boot.surface}>
+        {/*
+          Two product-wide acquisitions this open document feeds. Each gate
+          mounts its owner when its acquisition is ready — on a cold deep link
+          that is after the editor is already on screen — and neither withholds
+          the editor: a catalog that never opens leaves the name inert, and a
+          host that cannot bake leaves the card without a picture.
+        */}
+        <RequireWorkspaceCatalog>
+          <WorkspaceVisitRecorder workspaceId={workspaceId} />
+        </RequireWorkspaceCatalog>
+        <RequireWorkspacePreviewRuntime>
+          <WorkspacePreviewLifecycle workspace={boot.doc} />
+        </RequireWorkspacePreviewRuntime>
         <PrimaryEditor back={back} forward={forward} />
       </WorkspaceSurfaceProvider>
     </WorkspaceDocProvider>

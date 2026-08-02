@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { WorkspaceId } from '@repo/workspace';
-import type { WorkspacePreviewView } from '../context/WorkspacePreviewContext';
+import type { WorkspacePreviewView } from '../context/WorkspacePreviewRuntimeContext';
 import { workspacePreviewQueryKeys } from './queryKeys';
 
 /**

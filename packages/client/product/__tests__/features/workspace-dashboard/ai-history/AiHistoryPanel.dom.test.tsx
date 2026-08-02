@@ -18,7 +18,6 @@ vi.mock('@/features/editor/templates/primary', () => ({
 function renderDashboard(path: string) {
   window.history.replaceState(null, '', path);
   const { catalog } = createFakeWorkspaceCatalog();
-  catalog.destroy = vi.fn(async () => undefined);
   const localServices = createLocalProductServices();
 
   return render(

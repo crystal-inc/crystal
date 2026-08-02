@@ -1,4 +1,5 @@
 export {
+  RequireWorkspaceCatalog,
   useOptionalWorkspaceCatalog,
   WorkspaceCatalogContext,
   useWorkspaceCatalog,
@@ -7,7 +8,7 @@ export {
   type WorkspaceCatalogState,
 } from './context/WorkspaceCatalogContext';
 export { WorkspaceCatalogProvider } from './context/WorkspaceCatalogProvider';
-export { RequireWorkspaceCatalog } from './context/RequireWorkspaceCatalog';
+export { WorkspaceVisitRecorder } from './lifecycle/WorkspaceVisitRecorder';
 export { workspaceCatalogQueryKeys } from './queries/queryKeys';
 export { useCurrentTeam } from './queries/useCurrentTeam';
 export { useDraftWorkspaces } from './queries/useDraftWorkspaces';

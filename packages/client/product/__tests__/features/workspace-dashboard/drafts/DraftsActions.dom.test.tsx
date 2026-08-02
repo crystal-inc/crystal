@@ -99,7 +99,6 @@ function goOffline() {
 
 function renderDrafts(catalog: WorkspaceCatalog) {
   window.history.replaceState(null, '', '/drafts');
-  catalog.destroy = vi.fn(async () => undefined);
   const localServices = createLocalProductServices();
   return render(
     <ProductApp

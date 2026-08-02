@@ -35,7 +35,6 @@ function renderAgent() {
     trashedAt: null,
   };
   catalog.listProjects = vi.fn(async () => [project]);
-  catalog.destroy = vi.fn(async () => undefined);
   const localServices = createLocalProductServices();
 
   return {

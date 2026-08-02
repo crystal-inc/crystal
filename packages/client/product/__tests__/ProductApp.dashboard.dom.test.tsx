@@ -22,7 +22,6 @@ vi.mock('@repo/ui-kit/feedback/Toaster', () => ({
 function renderProduct(path: string) {
   window.history.replaceState(null, '', path);
   const { catalog } = createFakeWorkspaceCatalog();
-  catalog.destroy = vi.fn(async () => undefined);
   const localServices = createLocalProductServices();
 
   const view = render(

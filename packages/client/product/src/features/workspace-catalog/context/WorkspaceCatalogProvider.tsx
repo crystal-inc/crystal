@@ -1,25 +1,16 @@
-import { useMemo, useState, type ReactNode } from 'react';
-import { useMountEffect } from '@repo/shared/react';
-import type { LocalIdentity, WorkspaceCatalog } from '@repo/workspace';
+import type { ReactNode } from 'react';
+import type { WorkspaceCatalog } from '@repo/workspace';
 import type { WorkspaceCatalogService } from '@/composition';
+import type { Acquired } from '@/shared/acquisition/createAcquisitionContext';
 import { useWorkspaceCatalogInvalidation } from '../queries/useWorkspaceCatalogInvalidation';
 import {
-  WorkspaceCatalogContext,
-  type WorkspaceCatalogState,
+  workspaceCatalogAcquisition,
+  type WorkspaceCatalogContextValue,
 } from './WorkspaceCatalogContext';
-
-type CatalogAcquisition =
-  | { status: 'loading' }
-  | { status: 'error'; error: Error }
-  | { status: 'ready'; catalog: WorkspaceCatalog; identity: LocalIdentity };
 
 interface WorkspaceCatalogProviderProps {
   service: WorkspaceCatalogService;
   children: ReactNode;
-}
-
-function toError(value: unknown): Error {
-  return value instanceof Error ? value : new Error(String(value));
 }
 
 function destroyOnce(catalog: WorkspaceCatalog): () => void {
@@ -49,74 +40,57 @@ export function WorkspaceCatalogProvider({
   children,
 }: WorkspaceCatalogProviderProps) {
   const invalidateCatalogQueries = useWorkspaceCatalogInvalidation();
-  const [acquisition, setAcquisition] = useState<CatalogAcquisition>({
-    status: 'loading',
-  });
-
-  useMountEffect(() => {
-    let active = true;
-    let release: (() => void) | undefined;
-
-    void service.createWorkspaceCatalog().then(
-      async (catalog) => {
-        const destroy = destroyOnce(catalog);
-        if (!active) {
-          destroy();
-          return;
-        }
-        release = destroy;
-        try {
-          const identity = await catalog.getLocalIdentity();
-          if (!active) {
-            destroy();
-            return;
-          }
-          // The instance and its subscription share ONE owner: the effect that
-          // created the catalog is also the effect that ends its subscription,
-          // so no teardown path can leave a live listener behind a destroyed
-          // instance — including a StrictMode setup whose catalog resolves
-          // after its own synthetic cleanup.
-          const unsubscribe = catalog.subscribe(() => {
-            void invalidateCatalogQueries();
-          });
-          release = () => {
-            unsubscribe();
-            destroy();
-          };
-          setAcquisition({ status: 'ready', catalog, identity });
-        } catch (error) {
-          destroy();
-          if (active) setAcquisition({ status: 'error', error: toError(error) });
-        }
-      },
-      (error: unknown) => {
-        if (active) setAcquisition({ status: 'error', error: toError(error) });
-      },
-    );
-
-    return () => {
-      active = false;
-      release?.();
-    };
-  });
-
-  const state = useMemo<WorkspaceCatalogState>(
-    () =>
-      acquisition.status === 'ready'
-        ? {
-            status: 'ready',
-            value: {
-              catalog: acquisition.catalog,
-              identity: acquisition.identity,
-              queryOptions: service.queryOptions,
-              mutationOptions: service.mutationOptions,
-            },
-          }
-        : acquisition,
-    [acquisition, service],
-  );
 
   return (
-    <WorkspaceCatalogContext value={state}>{children}</WorkspaceCatalogContext>
+    <workspaceCatalogAcquisition.Provider
+      acquire={(signal) =>
+        acquireWorkspaceCatalog(service, invalidateCatalogQueries, signal)
+      }
+    >
+      {children}
+    </workspaceCatalogAcquisition.Provider>
   );
+}
+
+/**
+ * Open one catalog, read the local identity from it, and subscribe it to query
+ * invalidation.
+ *
+ * The instance and its subscription share ONE owner: whatever ends the
+ * acquisition also ends the subscription, so no teardown path can leave a live
+ * listener behind a destroyed instance — including a StrictMode setup whose
+ * catalog resolves after its own synthetic cleanup.
+ */
+async function acquireWorkspaceCatalog(
+  service: WorkspaceCatalogService,
+  invalidateCatalogQueries: () => Promise<void>,
+  signal: AbortSignal,
+): Promise<Acquired<WorkspaceCatalogContextValue>> {
+  const catalog = await service.createWorkspaceCatalog();
+  const destroy = destroyOnce(catalog);
+
+  try {
+    signal.throwIfAborted();
+    const identity = await catalog.getLocalIdentity();
+    signal.throwIfAborted();
+    const unsubscribe = catalog.subscribe(() => {
+      void invalidateCatalogQueries();
+    });
+
+    return {
+      value: {
+        catalog,
+        identity,
+        queryOptions: service.queryOptions,
+        mutationOptions: service.mutationOptions,
+      },
+      release: () => {
+        unsubscribe();
+        destroy();
+      },
+    };
+  } catch (error) {
+    destroy();
+    throw error;
+  }
 }

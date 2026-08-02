@@ -78,7 +78,6 @@ function renderEditorRoute(
 
 function renderWithCatalog() {
   const fake = createFakeWorkspaceCatalog();
-  fake.catalog.destroy = vi.fn(async () => undefined);
   vi.mocked(fake.catalog.listWorkspaces).mockResolvedValue([
     summary('Landing page'),
   ]);

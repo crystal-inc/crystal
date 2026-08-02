@@ -9,9 +9,9 @@ import type {
 } from '@repo/workspace';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  WorkspacePreviewContext,
-  type WorkspacePreviewContextValue,
-} from '@/features/workspace-preview/context/WorkspacePreviewContext';
+  WorkspacePreviewRuntimeContext,
+  type WorkspacePreviewRuntime,
+} from '@/features/workspace-preview/context/WorkspacePreviewRuntimeContext';
 import { WorkspacePreviewUrlRegistry } from '@/features/workspace-preview/storage/WorkspacePreviewUrlRegistry';
 import { ProjectPreview } from '@/features/workspace-dashboard/projects/components/project-card/ProjectPreview';
 
@@ -58,7 +58,7 @@ describe('ProjectPreview', () => {
       generateSnapshot: vi.fn(async () => ({ status: 'committed' as const })),
       repair: vi.fn(async () => undefined),
     };
-    const value: WorkspacePreviewContextValue = {
+    const value: WorkspacePreviewRuntime = {
       repository,
       generator,
       urlRegistry: new WorkspacePreviewUrlRegistry({ createObjectUrl: vi.fn(() => 'blob:project-preview'), revokeObjectUrl: vi.fn() }),
@@ -67,9 +67,9 @@ describe('ProjectPreview', () => {
     };
     const view = render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
-        <WorkspacePreviewContext value={value}>
+        <WorkspacePreviewRuntimeContext value={{ status: 'ready', value }}>
           <ProjectPreview error={false} loading={false} project={project()} workspaces={[workspace(firstId), workspace(secondId)]} />
-        </WorkspacePreviewContext>
+        </WorkspacePreviewRuntimeContext>
       </QueryClientProvider>,
     );
 

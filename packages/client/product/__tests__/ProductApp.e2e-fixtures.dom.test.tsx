@@ -20,7 +20,6 @@ describe('ProductApp E2E fixture composition', () => {
     window.history.replaceState(null, '', '/');
     const { ProductApp } = await import('@/ProductApp');
     const { catalog } = createFakeWorkspaceCatalog();
-    catalog.destroy = vi.fn(async () => undefined);
     const localServices = createLocalProductServices();
 
     render(

@@ -1,0 +1,54 @@
+import { useMountEffect } from '@repo/shared/react';
+import { useWorkspacePreviewRuntime } from '../context/WorkspacePreviewRuntimeContext';
+import type { WorkspacePreviewGenerator } from '../generation/types';
+import {
+  connectWorkspacePreviewLifecycle,
+  workspacePreviewCheckpoint,
+  type ConnectWorkspacePreviewLifecycleOptions,
+} from './connectWorkspacePreviewLifecycle';
+import { WorkspacePreviewCheckpointScheduler } from './WorkspacePreviewCheckpointScheduler';
+
+type LifecycleWorkspace = ConnectWorkspacePreviewLifecycleOptions['workspace'];
+
+/**
+ * Bakes previews of one OPEN document for as long as it is mounted.
+ *
+ * It is rendered under `RequireWorkspacePreviewRuntime` rather than reading an
+ * optional runtime itself, so the runtime arriving is what mounts it. On a cold
+ * deep link to the editor the runtime lands well after the document is open,
+ * and an editor that had captured the runtime at its own mount would have
+ * captured nothing and never scheduled a bake.
+ */
+export function WorkspacePreviewLifecycle({
+  workspace,
+}: {
+  workspace: LifecycleWorkspace;
+}) {
+  const { generator } = useWorkspacePreviewRuntime();
+
+  // A host without a preview renderer observes nothing: there is no point
+  // paying for revision plumbing that can never produce a capture.
+  return generator ? (
+    <WorkspacePreviewCheckpoints workspace={workspace} generator={generator} />
+  ) : null;
+}
+
+function WorkspacePreviewCheckpoints({
+  workspace,
+  generator,
+}: {
+  workspace: LifecycleWorkspace;
+  generator: WorkspacePreviewGenerator;
+}) {
+  useMountEffect(() =>
+    connectWorkspacePreviewLifecycle({
+      workspace,
+      scheduler: new WorkspacePreviewCheckpointScheduler({
+        generator,
+        captureCheckpoint: () => workspacePreviewCheckpoint(workspace),
+      }),
+    }),
+  );
+
+  return null;
+}

@@ -140,7 +140,15 @@ function renderProvider(
   const tree = (
     <QueryClientProvider client={queryClient}>
       <WorkspaceCatalogProvider service={service}>
-        <RequireWorkspaceCatalog>{children}</RequireWorkspaceCatalog>
+        {/* The gate carries no copy of its own — a screen passes what it wants
+            shown while it waits and when it never resolves, exactly as
+            `ProductApp` does for the dashboard. */}
+        <RequireWorkspaceCatalog
+          pending={<p role='status'>Loading workspace catalog…</p>}
+          failed={(error) => <p role='alert'>{error.message}</p>}
+        >
+          {children}
+        </RequireWorkspaceCatalog>
       </WorkspaceCatalogProvider>
     </QueryClientProvider>
   );

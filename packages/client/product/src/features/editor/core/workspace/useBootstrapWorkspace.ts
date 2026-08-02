@@ -17,18 +17,16 @@
  * full remount when the user navigates to a different workspace, so the
  * mount-effect runs once per id without dependency-array choreography.
  *
- * Workspace Catalog integration: records a visit only after bootstrap succeeds.
- * Unknown deep links never create catalog metadata as a side effect of opening.
+ * What this hook does NOT own: the product-wide acquisitions an open workspace
+ * feeds — the catalog it records a visit in, the preview runtime it bakes
+ * through. Both are `null` on a cold deep link and arrive later, so they are
+ * observed by components mounted under the ready document
+ * (`WorkspaceVisitRecorder`, `WorkspacePreviewLifecycle`) rather than captured
+ * by this mount effect, which would capture the `null`.
  */
 
 import { useState } from 'react';
-import {
-  WorkspaceDoc,
-  WorkspacePage,
-  type UserId,
-  type WorkspaceCatalog,
-  type WorkspaceId,
-} from '@repo/workspace';
+import { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import { claimImportHandoff } from '@repo/workspace/operations';
 import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 import { useMountEffect } from '@repo/shared/react';
@@ -45,15 +43,8 @@ import {
   type DocObserverHandle,
 } from '../fonts/bootstrapWebFonts';
 import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapBundledFonts';
-import { useOptionalWorkspacePreviewRuntime } from '@/features/workspace-preview';
-import {
-  connectWorkspacePreviewLifecycle,
-  workspacePreviewCheckpoint,
-} from '@/features/workspace-preview/lifecycle/connectWorkspacePreviewLifecycle';
-import { WorkspacePreviewCheckpointScheduler } from '@/features/workspace-preview/lifecycle/WorkspacePreviewCheckpointScheduler';
 import { seedManyNodes } from './devSeed';
 import { installDevDebug } from './devDebug';
-import { useOptionalWorkspaceCatalog } from '@/features/workspace-catalog';
 
 type BootState =
   | { state: 'loading'; doc: null }
@@ -79,11 +70,6 @@ interface BootContext {
 }
 
 export function useBootstrapWorkspace(workspaceId: string): BootState {
-  // Both are dashboard capabilities. A document opens without either — catalog
-  // storage can be unavailable on the device, and not every host can bake
-  // previews — so the editor treats them as optional rather than as a gate.
-  const catalogContext = useOptionalWorkspaceCatalog();
-  const generator = useOptionalWorkspacePreviewRuntime()?.generator ?? null;
   const [result, setResult] = useState<BootState>({
     state: 'loading',
     doc: null,
@@ -96,12 +82,7 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
     const bootstrapController = new AbortController();
 
     devTrace('bootstrap.hook-start', () => ({ bootAttemptId, workspaceId }));
-    bootstrapWorkspace(
-      workspaceId,
-      catalogContext,
-      bootstrapController.signal,
-      bootAttemptId,
-    )
+    bootstrapWorkspace(workspaceId, bootstrapController.signal, bootAttemptId)
       .then((boot) => {
         devTrace('bootstrap.resolved', () => ({
           bootAttemptId,
@@ -130,24 +111,12 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
         if (firstPageId !== undefined) {
           useActivePageStore.getState().setActivePageId(firstPageId);
         }
-        // A host without a preview renderer observes nothing: there is no point
-        // paying for revision plumbing that can never produce a capture.
-        const disconnectPreviewLifecycle = generator
-          ? connectWorkspacePreviewLifecycle({
-              workspace: boot.doc,
-              scheduler: new WorkspacePreviewCheckpointScheduler({
-                generator,
-                captureCheckpoint: () => workspacePreviewCheckpoint(boot.doc),
-              }),
-            })
-          : () => {};
         dispose = () => {
           devTrace('bootstrap.winner-dispose.begin', () => ({
             bootAttemptId,
             doc: devTraceObjectId(boot.doc, 'doc'),
           }));
           setCurrentDoc(null);
-          disconnectPreviewLifecycle();
           boot.dispose();
           devTrace('bootstrap.winner-dispose.end', () => ({ bootAttemptId }));
         };
@@ -199,7 +168,6 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
  */
 async function bootstrapWorkspace(
   workspaceId: string,
-  catalogContext: { catalog: WorkspaceCatalog; identity: { userId: UserId } } | null,
   signal: AbortSignal,
   bootAttemptId: string,
 ): Promise<BootContext> {
@@ -304,29 +272,6 @@ async function bootstrapWorkspace(
       installDevDebug(doc);
     }
 
-    // Recent metadata is best-effort and cannot prevent an otherwise valid
-    // document from opening. This also keeps direct document links and
-    // development workspaces usable before they have catalog metadata.
-    // The catalog owns max-upsert semantics for repeated opens of the same
-    // (user, workspace) composite.
-    signal.throwIfAborted();
-    try {
-      await catalogContext?.catalog.recordVisit(
-        workspaceId as WorkspaceId,
-        catalogContext.identity.userId,
-        Date.now(),
-        {
-          signal,
-        },
-      );
-    } catch (err) {
-      if (!signal.aborted) {
-        console.warn(
-          '[useBootstrapWorkspace] visit recording failed',
-          err,
-        );
-      }
-    }
     signal.throwIfAborted();
 
     // Note: `setCurrentDoc` is intentionally NOT called here. Publication of

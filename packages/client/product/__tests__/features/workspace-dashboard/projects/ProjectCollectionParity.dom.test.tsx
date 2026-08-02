@@ -71,7 +71,6 @@ function renderRoute(
   catalog: WorkspaceCatalog,
 ) {
   window.history.replaceState(null, '', path);
-  catalog.destroy = vi.fn(async () => undefined);
   const localServices = createLocalProductServices();
   return render(
     <ProductApp

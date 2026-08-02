@@ -8,9 +8,9 @@ import type {
 } from '@repo/workspace';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  WorkspacePreviewContext,
-  type WorkspacePreviewContextValue,
-} from '@/features/workspace-preview/context/WorkspacePreviewContext';
+  WorkspacePreviewRuntimeContext,
+  type WorkspacePreviewRuntime,
+} from '@/features/workspace-preview/context/WorkspacePreviewRuntimeContext';
 import { workspacePreviewQueryKeys } from '@/features/workspace-preview/queries/queryKeys';
 import { useWorkspacePreview } from '@/features/workspace-preview/queries/useWorkspacePreview';
 import { WorkspacePreviewUrlRegistry } from '@/features/workspace-preview/storage/WorkspacePreviewUrlRegistry';
@@ -49,7 +49,7 @@ function createHarness(repository: WorkspacePreviewRepository) {
     createObjectUrl: vi.fn(() => `blob:preview-${++nextUrl}`),
     revokeObjectUrl: vi.fn(),
   });
-  const value: WorkspacePreviewContextValue = {
+  const value: WorkspacePreviewRuntime = {
     repository,
     generator: { repair: vi.fn(async () => undefined) } as never,
     urlRegistry: registry,
@@ -72,9 +72,9 @@ function createHarness(repository: WorkspacePreviewRepository) {
     }) {
       return (
         <QueryClientProvider client={queryClient}>
-          <WorkspacePreviewContext value={value}>
+          <WorkspacePreviewRuntimeContext value={{ status: 'ready', value }}>
             {children}
-          </WorkspacePreviewContext>
+          </WorkspacePreviewRuntimeContext>
         </QueryClientProvider>
       );
     },
