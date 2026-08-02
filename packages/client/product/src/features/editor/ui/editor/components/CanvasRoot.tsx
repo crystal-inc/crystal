@@ -8,6 +8,7 @@ import {
 import { useImageDragDetection } from '../hooks/useImageDragDetection';
 import { EditorDevtools } from '@/features/editor/devtools/EditorDevtools';
 import { RendererFatalOverlay } from './RendererFatalOverlay';
+import { getClientHost } from '@/platform';
 
 // Keep the build constant direct: the validated `env` object is runtime-created,
 // which prevents Rolldown from eliminating this lazy import from normal builds.
@@ -25,6 +26,7 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const { isDraggingImage, handlers } = useImageDragDetection();
   const { background } = useCanvasPreferences();
+  const paintsDomBackground = getClientHost().renderer.kind === 'wasm';
   // Inter is registered with both harfbuzzjs and `document.fonts` upstream in
   // `bootstrapBundledFonts` — by the time this component mounts the
   // render-core can paint Inter and the PM contenteditable can resolve the
@@ -53,7 +55,9 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
       <div
         ref={containerRef}
         className='absolute inset-0'
-        style={{ backgroundColor: background.color }}
+        style={
+          paintsDomBackground ? { backgroundColor: background.color } : undefined
+        }
         onDragEnter={handlers.onDragEnter}
         onDragLeave={handlers.onDragLeave}
         onDrop={handlers.onDrop}
