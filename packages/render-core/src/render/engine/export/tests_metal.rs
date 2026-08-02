@@ -1,7 +1,9 @@
     use super::*;
     use skia_safe::{image::CachingHint, AlphaType, ColorType, Data, Image, ImageInfo};
 
-    use super::job::{EXPORT_PAINT_ROOTS_PER_SLICE, EXPORT_WALK_POPS_PER_CHUNK};
+    use super::job::{
+        EXPORT_PAINT_ROOTS_PER_SLICE, EXPORT_TEXT_LAYOUTS_PER_STEP, EXPORT_WALK_POPS_PER_CHUNK,
+    };
     use crate::render::engine::MAX_TEXT_LAYOUTS_PER_FRAME;
     use crate::render::{FrameType, InstantClock, RenderState, Viewport};
     use crate::scene::paint_data::{
@@ -568,11 +570,18 @@
     /// no step overruns its budget by more than ONE indivisible unit.
     ///
     /// A unit is whatever a phase body refuses to split — one walk chunk
-    /// ([`EXPORT_WALK_POPS_PER_CHUNK`] pops), one text batch (at most
-    /// [`MAX_TEXT_LAYOUTS_PER_FRAME`] candidates), one paint slice
-    /// ([`EXPORT_PAINT_ROOTS_PER_SLICE`] roots). The bound is therefore those three
+    /// ([`EXPORT_WALK_POPS_PER_CHUNK`] pops), one text layout
+    /// ([`EXPORT_TEXT_LAYOUTS_PER_STEP`], the batch's progress guarantee, which past
+    /// a spent deadline is also its ceiling), one paint slice
+    /// ([`EXPORT_PAINT_ROOTS_PER_SLICE`] roots). The bound is therefore those
     /// constants and nothing else: retuning one retunes this test with it, and no
     /// number below was read off a run.
+    ///
+    /// The text phase is bounded TWICE because two different mechanisms hold it,
+    /// and each fails on its own: the deadline gate bounds LAYOUTS, and the slice
+    /// bounds CANDIDATES at [`MAX_TEXT_LAYOUTS_PER_FRAME`]. Assert only the second
+    /// and a batch that stopped honouring its deadline entirely — running to the
+    /// cap every step — is invisible.
     ///
     /// WHY THERE IS NO MILLISECOND CEILING HERE. "A step never exceeds its budget
     /// by more than N ms" needs a per-UNIT COST, and a unit's cost is a property of
@@ -592,12 +601,12 @@
     /// paid for, which is not a bound this test can state without the per-unit cost
     /// it deliberately refuses to assume.
     ///
-    /// The walk and paint bounds are asserted TWO-SIDED — a step yields only after
-    /// a FULL unit, so the largest delta must be exactly the constant, never less
-    /// and never more. The text bound is one-sided by nature: a batch that has
-    /// already blown its deadline stops at its own `min_progress` floor of one
-    /// layout, far under the cap, and the cap is what binds a batch whose budget
-    /// was merely small rather than absent.
+    /// The walk, paint and text-LAYOUT bounds are asserted TWO-SIDED — a step
+    /// yields only after a FULL unit, so the largest delta must be exactly the
+    /// constant, never less and never more. Only the text-CANDIDATE arm is
+    /// one-sided, and for a reason no constant governs: how many hot or non-text
+    /// candidates a batch sweeps past before it reaches one that owes a layout is a
+    /// property of the document's walk order.
     #[test]
     fn no_step_advances_more_than_one_unit_of_work_past_a_spent_deadline() {
         // `real-file` is the fixture that exercises all THREE units at once: its
@@ -622,26 +631,39 @@
 
         let mut steps = 0usize;
         let (mut widest_chunk, mut widest_batch, mut widest_slice) = (0usize, 0usize, 0usize);
+        let mut widest_layouts = 0usize;
         loop {
-            let before = state
-                .pending_export
-                .as_ref()
-                .map(|job| (job.hops, job.laid_out_text, job.painted_roots));
+            let before = state.pending_export.as_ref().map(|job| {
+                (job.hops, job.laid_out_text, job.subtree_text.len(), job.painted_roots)
+            });
             let frame = state.export_step(0.0, &clock);
             steps += 1;
             assert!(steps < 100_000, "export never completed");
-            if let (Some((hops, text, roots)), Some(job)) =
+            if let (Some((hops, text, laid_out, roots)), Some(job)) =
                 (before, state.pending_export.as_ref())
             {
-                let (chunk, batch, slice) = (
+                let (chunk, batch, layouts, slice) = (
                     job.hops - hops,
                     job.laid_out_text - text,
+                    job.subtree_text.len() - laid_out,
                     job.painted_roots - roots,
                 );
                 assert!(
                     chunk <= EXPORT_WALK_POPS_PER_CHUNK,
                     "step {steps} popped {chunk} nodes past a spent deadline, \
                      over the EXPORT_WALK_POPS_PER_CHUNK of {EXPORT_WALK_POPS_PER_CHUNK}",
+                );
+                // THE TEXT UNIT. `layouts` is the one that carries the deadline —
+                // the batch's gate fires the moment it reaches
+                // EXPORT_TEXT_LAYOUTS_PER_STEP — and `batch` is the one that
+                // carries the slice cap. Both are asserted because they fail to
+                // different defects: drop the batch's deadline gate and `layouts`
+                // runs to the cap while `batch` never moves; unbound the slice and
+                // `batch` runs to the whole queue.
+                assert!(
+                    layouts <= EXPORT_TEXT_LAYOUTS_PER_STEP as usize,
+                    "step {steps} laid out {layouts} text nodes past a spent deadline, \
+                     over the EXPORT_TEXT_LAYOUTS_PER_STEP of {EXPORT_TEXT_LAYOUTS_PER_STEP}",
                 );
                 assert!(
                     batch <= MAX_TEXT_LAYOUTS_PER_FRAME as usize,
@@ -655,6 +677,7 @@
                 );
                 widest_chunk = widest_chunk.max(chunk);
                 widest_batch = widest_batch.max(batch);
+                widest_layouts = widest_layouts.max(layouts);
                 widest_slice = widest_slice.max(slice);
             }
             if frame == FrameType::Full {
@@ -689,5 +712,12 @@
             widest_slice, EXPORT_PAINT_ROOTS_PER_SLICE,
             "the paint must yield on a full slice, not inside one",
         );
-        assert!(widest_batch >= 1, "every text step must lay out at least one node");
+        assert_eq!(
+            widest_layouts, EXPORT_TEXT_LAYOUTS_PER_STEP as usize,
+            "a text batch must lay out its progress guarantee and then stop",
+        );
+        // The candidate arm has no two-sided twin: how many HOT or non-text
+        // candidates a batch sweeps past before it reaches one that owes a layout
+        // is a property of the document's walk order, not of any constant here.
+        assert!(widest_batch >= widest_layouts, "a batch consumes what it lays out");
     }

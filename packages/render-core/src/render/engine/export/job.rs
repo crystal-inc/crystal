@@ -23,18 +23,28 @@
 //! a single indivisible step.
 //!
 //! THE BOUND on one paint unit is therefore THE WHOLE DOCUMENT'S PAINT. Measured
-//! here (release, Metal, the 960×600 preview preset), a scene's complete paint
-//! phase summed over its slices costs 1.3 ms on `mixed-1k` and 35.2 ms on
+//! here (release, Metal, the 960×600 preview preset): a scene's complete paint
+//! phase, summed over its slices, costs 1.3 ms on `mixed-1k` and 35.2 ms on
 //! `flat-100k`, while the widest SINGLE slice any of them produces is 0.04–0.54
 //! ms. The slice is thus comfortably sub-frame on every scene we have, and the
-//! risk is not that it is mis-sized: it is that a one-root document turns the
-//! first of those figures into the second, and no slice size can divide a unit
-//! that is already one root.
+//! risk is not that it is mis-sized: it is that a one-root document makes ONE
+//! STEP cost what the whole phase costs above — 35.2 ms rather than 0.06 ms on
+//! that scene's worth of content — and no slice size can divide a unit that is
+//! already one root.
 //!
-//! No measured document exhibits that shape, so nothing is built for it. IF one
-//! ever does, the fix is to split `paint_subtree`'s recursion into an explicit
-//! stack the job holds across steps — the same shape the resource walk already
-//! uses (`stack` + `hops` below).
+//! TO RE-MEASURE (the numbers above are one box's, and belong to a build): load a
+//! bench fixture from `tests/fixtures/scenes`, warm it with eight `render` calls,
+//! `export_region` the 960×600 preview preset, then step it at a budget of `0.0`
+//! and sum the wall time of the steps taken while `phase == ExportPhase::Paint`.
+//! One step is exactly one slice at that budget (which is what
+//! `no_step_advances_more_than_one_unit_of_work_past_a_spent_deadline` pins), so
+//! the sum is the phase and the max is the widest slice. Build in RELEASE — the
+//! debug figures are several times larger and not comparable.
+//!
+//! No measured document exhibits the one-root shape, so nothing is built for it.
+//! IF one ever does, the fix is to split `paint_subtree`'s recursion into an
+//! explicit stack the job holds across steps — the same shape the resource walk
+//! already uses (`stack` + `hops` below).
 //!
 //! There is deliberately NO `Cancelled` phase and no rejected-request state. A
 //! rejected request simply never creates a job, and a cancelled one is
@@ -59,6 +69,18 @@ pub(super) const EXPORT_WALK_POPS_PER_CHUNK: usize = 256;
 /// 100k-root scene pays ~6k clock reads rather than 100k for the same yield
 /// granularity.
 pub(super) const EXPORT_PAINT_ROOTS_PER_SLICE: usize = 16;
+
+/// Text layouts one export batch is guaranteed to complete BEFORE it honours its
+/// deadline — the `min_progress` the export hands `layout_text_batch`. It is what
+/// makes the drain converge (a batch allowed to lay out nothing would re-examine
+/// the same prefix forever), and past a SPENT deadline it is also the ceiling: the
+/// batch's gate fires the moment `laid_out` reaches it, so this — not the
+/// candidate slice — is the export's indivisible unit of text.
+///
+/// ONE, not the render pre-pass's eight-node floor: the export keeps its own queue
+/// and resumes, so it needs a progress guarantee rather than a per-frame floor
+/// whose point is that a frame deferring everything never converges.
+pub(super) const EXPORT_TEXT_LAYOUTS_PER_STEP: u32 = 1;
 
 /// WORK BUDGET for the resource walk — the same cap the crate's other scene walks
 /// use. Not a cycle detector: `export_region` walks the whole document, so `hops`
