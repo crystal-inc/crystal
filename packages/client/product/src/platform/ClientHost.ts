@@ -54,7 +54,7 @@ export interface NativeRenderCoreHost extends RenderCoreHost {
   teardown(): void;
 }
 
-export interface WebRenderCoreCallbacksV1 {
+export interface WebRenderCoreLoadCallbacksV1 {
   onContextLost?: () => void;
   onContextRestored?: (reinitOk: boolean) => void;
 }
@@ -72,7 +72,7 @@ export type RendererHost =
       kind: 'wasm';
       load(
         canvas: HTMLCanvasElement,
-        callbacks?: WebRenderCoreCallbacksV1,
+        callbacks?: WebRenderCoreLoadCallbacksV1,
       ): Promise<WebRenderCoreHostV1>;
     }
   | {

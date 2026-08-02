@@ -41,7 +41,12 @@ describe('loadRenderCore', () => {
       onContextRestored: vi.fn(),
     };
     const loaded = {} as WebRenderCoreHostV1;
-    const load = vi.fn(async () => loaded);
+    const load = vi.fn(
+      async (
+        _canvas: HTMLCanvasElement,
+        _callbacks?: RenderCoreCallbacks,
+      ) => loaded,
+    );
     cleanup = installClientHost({
       ...requiredCapabilities,
       renderer: { kind: 'wasm', load },
@@ -49,7 +54,9 @@ describe('loadRenderCore', () => {
 
     await expect(loadRenderCore(canvas, callbacks)).resolves.toBe(loaded);
     expect(load).toHaveBeenCalledOnce();
-    expect(load).toHaveBeenCalledWith(canvas, callbacks);
+    const [forwardedCanvas, forwardedCallbacks] = load.mock.calls[0]!;
+    expect(forwardedCanvas).toBe(canvas);
+    expect(forwardedCallbacks).toBe(callbacks);
   });
 
   it('refuses the native branch without creating the visible renderer host', async () => {

@@ -17,7 +17,10 @@ import {
   type FrameMetricsSnapshot,
 } from '@repo/renderer/render-core/readback/FrameMetricsSnapshot';
 import { registerFont as pushFont } from '@repo/renderer/render-core/channels/registerFont';
-import type { WebRenderCoreHostV1 } from '@repo/product/platform';
+import type {
+  WebRenderCoreHostV1,
+  WebRenderCoreLoadCallbacksV1,
+} from '@repo/product/platform';
 
 /** Minimal subset of the Emscripten module we touch. */
 export interface RenderCoreModule {
@@ -357,26 +360,13 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
  * `onContextRestored`, and the caller must re-bulk-apply the scene, re-push the
  * viewport/chrome, re-register fonts+assets, and render one frame.
  */
-export interface RenderCoreCallbacks {
-  /** Fired after a `webglcontextlost` event (the rAF loop should pause). */
-  onContextLost?: () => void;
-  /**
-   * Fired after a `webglcontextrestored` event + a successful `reinit_gl`. The
-   * core has a FRESH, empty `RenderState` — the caller must re-bulk-apply the
-   * scene (`serializeBulk` → `applyDeltas`), re-push viewport/chrome, re-register
-   * fonts/assets, and render. `reinitOk` is false if `reinit_gl` failed (the
-   * re-acquired context couldn't be wrapped) — the caller should surface an error.
-   */
-  onContextRestored?: (reinitOk: boolean) => void;
-}
-
 /**
  * Load the WASM module, bind it to `canvas`'s WebGL2 context, and run `init_gl`.
  * Throws if the GL context can't be acquired or if `init_gl` returns non-zero.
  */
 export async function loadRenderCore(
   canvas: HTMLCanvasElement,
-  callbacks: RenderCoreCallbacks = {},
+  callbacks: WebRenderCoreLoadCallbacksV1 = {},
 ): Promise<LoadedRenderCore> {
   const createModule = (
     await import('@repo/render-core/dist/render_core.js')

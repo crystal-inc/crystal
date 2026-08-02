@@ -1,11 +1,11 @@
 import {
   getClientHost,
-  type WebRenderCoreCallbacksV1,
+  type WebRenderCoreLoadCallbacksV1,
   type WebRenderCoreHostV1,
 } from '@/platform';
 
 export type LoadedRenderCore = WebRenderCoreHostV1;
-export type RenderCoreCallbacks = WebRenderCoreCallbacksV1;
+export type RenderCoreCallbacks = WebRenderCoreLoadCallbacksV1;
 
 export function loadRenderCore(
   canvas: HTMLCanvasElement,
