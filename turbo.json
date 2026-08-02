@@ -99,6 +99,20 @@
       "cache": false,
       "persistent": true,
       "dependsOn": ["//#ensure:links", "@repo/render-core#ensure:wasm"]
+    },
+    "web#build": {
+      "cache": false,
+      "dependsOn": ["^build", "//#ensure:links", "@repo/render-core#ensure:wasm"],
+      "env": ["RUSTFLAGS"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "outputs": ["dist/**"]
+    },
+    "web#build:e2e": {
+      "cache": false,
+      "dependsOn": ["^build", "//#ensure:links", "@repo/render-core#ensure:wasm"],
+      "env": ["RUSTFLAGS"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "outputs": ["dist/**"]
     }
   }
 }

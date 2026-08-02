@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
 import { save } from '@tauri-apps/plugin-dialog';
 import { writeFile } from '@tauri-apps/plugin-fs';
+import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
 import { createNativeHost } from '../../src/host/createNativeHost';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
@@ -22,6 +23,42 @@ describe('createNativeHost', () => {
     expect(host).not.toHaveProperty('runtime');
     expect(host).not.toHaveProperty('os');
     expect(host.renderer.kind).toBe('native');
+  });
+
+  it('fails closed before creating a detached native session', () => {
+    const host = createNativeHost();
+
+    expect(Object.isFrozen(host.detachedRenderer)).toBe(true);
+    expect(host.detachedRenderer).not.toHaveProperty('session');
+    expect(host.detachedRenderer).not.toHaveProperty('renderer');
+    expect(() =>
+      host.detachedRenderer.createSession(new AbortController().signal),
+    ).toThrow('Detached native renderer is unavailable');
+  });
+
+  it('preserves a focused detached-renderer override by reference', () => {
+    const detachedRenderer: SceneRasterizerHostFactoryV1 = {
+      createSession(): never {
+        throw new Error('injected detached renderer');
+      },
+    };
+
+    const host = createNativeHost({ detachedRenderer });
+
+    expect(host.detachedRenderer).toBe(detachedRenderer);
+    expect(Object.isFrozen(detachedRenderer)).toBe(false);
+    expect(host.renderer.kind).toBe('native');
+  });
+
+  it('does not accept caller-supplied renderer identity', () => {
+    const compileOnly = (): void => {
+      // @ts-expect-error build identity belongs to the detached session renderer
+      createNativeHost({ buildId: 'caller-owned' });
+    };
+    expect(compileOnly).toBeTypeOf('function');
+    expect(createNativeHost.toString()).not.toMatch(
+      /buildId|isTauri|navigator\.userAgent|__TAURI__/,
+    );
   });
 
   it('uses Tauri dialog and filesystem persistence', async () => {
