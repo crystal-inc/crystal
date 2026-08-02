@@ -25,15 +25,36 @@ describe('createNativeHost', () => {
     expect(host.renderer.kind).toBe('native');
   });
 
-  it('fails closed before creating a detached native session', () => {
+  it('installs the production detached native renderer by default', async () => {
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === 'detached_renderer_create_session') {
+        return {
+          sessionId: '1',
+          renderer: {
+            rendererId: 'render-core',
+            buildId: `sha256:${'a'.repeat(64)}`,
+            backend: 'metal-offscreen',
+            colorProfile: 'srgb',
+          },
+        };
+      }
+      if (command === 'detached_renderer_destroy_session')
+        return { destroyed: true };
+      throw new Error(`unexpected command ${command}`);
+    });
     const host = createNativeHost();
 
     expect(Object.isFrozen(host.detachedRenderer)).toBe(true);
     expect(host.detachedRenderer).not.toHaveProperty('session');
     expect(host.detachedRenderer).not.toHaveProperty('renderer');
-    expect(() =>
-      host.detachedRenderer.createSession(new AbortController().signal),
-    ).toThrow('Detached native renderer is unavailable');
+    const session = await host.detachedRenderer.createSession(
+      new AbortController().signal,
+    );
+    expect(session.renderer.backend).toBe('metal-offscreen');
+    await session.dispose();
+    expect(invoke).toHaveBeenCalledWith('detached_renderer_destroy_session', {
+      sessionId: '1',
+    });
   });
 
   it('preserves a focused detached-renderer override by reference', () => {

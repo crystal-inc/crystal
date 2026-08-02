@@ -1,0 +1,467 @@
+import type { CandidateRendererIdentityV1 } from '@repo/renderer';
+
+export const DETACHED_RENDERER_COMMANDS = Object.freeze({
+  createSession: 'detached_renderer_create_session',
+  destroySession: 'detached_renderer_destroy_session',
+  registerFont: 'detached_renderer_register_font',
+  registerAssetRgba: 'detached_renderer_register_asset_rgba',
+  sealResources: 'detached_renderer_seal_resources',
+  resizeSurface: 'detached_renderer_resize_surface',
+  setViewport: 'detached_renderer_set_viewport',
+  setBackground: 'detached_renderer_set_background',
+  applyDeltas: 'detached_renderer_apply_deltas',
+  nodeExportGeometry: 'detached_renderer_node_export_geometry',
+  waitUntilFull: 'detached_renderer_wait_until_full',
+  exportNode: 'detached_renderer_export_node',
+} as const);
+
+export const DETACHED_RENDERER_INVALID_PAYLOAD =
+  'detached-renderer: invalid-payload';
+
+export const DETACHED_RENDERER_ERRORS = Object.freeze({
+  invalidPayload: DETACHED_RENDERER_INVALID_PAYLOAD,
+  hostDead: 'detached-renderer: host-dead',
+  cancelled: 'detached-renderer: cancelled',
+  backgroundUnready: 'detached-renderer: background-unready',
+  invalidDrivePolicy: 'detached-renderer: invalid-drive-policy',
+  sessionCap: 'detached-renderer: session-cap',
+  unknownSession: 'detached-renderer: unknown-session',
+  resourceBusy: 'detached-renderer: resource-busy',
+  limit: 'detached-renderer: limit',
+  localAllocation: 'detached-renderer: local-allocation',
+  shutdown: 'detached-renderer: shutdown',
+});
+
+export const DETACHED_RENDERER_LIMITS = Object.freeze({
+  combinedResourceEntries: 512,
+  aggregateFontBytes: 67_108_864,
+  aggregateRgbaPixels: 64_000_000,
+  deltaRecords: 10_000,
+  maxFrames: 240,
+  maxWallTimeMs: 30_000,
+  surfaceDimension: 8_192,
+  surfacePixels: 64_000_000,
+  viewportScale: 8,
+  exportQuality: 100,
+});
+
+function invalidPayload(): never {
+  throw new Error(DETACHED_RENDERER_INVALID_PAYLOAD);
+}
+
+function validU32(value: number): boolean {
+  return Number.isInteger(value) && value >= 0 && value <= 0xffff_ffff;
+}
+
+function assertU32(value: number): void {
+  if (!validU32(value)) invalidPayload();
+}
+
+function asObject(
+  value: unknown,
+  description: string,
+): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error(`Detached native ${description} must be an object.`);
+  }
+  return value as Record<string, unknown>;
+}
+
+function assertOwnKeys(
+  value: Record<string, unknown>,
+  expected: readonly string[],
+  description: string,
+): void {
+  const actual = Object.keys(value).sort();
+  const sortedExpected = [...expected].sort();
+  if (
+    actual.length !== sortedExpected.length ||
+    actual.some((key, index) => key !== sortedExpected[index])
+  ) {
+    throw new Error(`Detached native ${description} has invalid fields.`);
+  }
+}
+
+export function parseDetachedSessionId(value: string): bigint {
+  if (!/^[1-9][0-9]*$/.test(value)) invalidPayload();
+  let parsed: bigint;
+  try {
+    parsed = BigInt(value);
+  } catch {
+    invalidPayload();
+  }
+  if (parsed <= 0n || parsed > 0xffff_ffff_ffff_ffffn) invalidPayload();
+  // Decimal session ids above JS's exact integer range are required. Reject only
+  // values that are unsafe when supplied as numbers elsewhere, never here.
+  return parsed;
+}
+
+export function buildCreateSessionRequest(): Readonly<Record<string, never>> {
+  return Object.freeze({});
+}
+
+export function buildSessionRequest(sessionId: string): Readonly<{
+  sessionId: string;
+}> {
+  parseDetachedSessionId(sessionId);
+  return Object.freeze({ sessionId });
+}
+
+export function buildResizeSurfaceRequest(
+  sessionId: string,
+  width: number,
+  height: number,
+): Readonly<{ sessionId: string; width: number; height: number }> {
+  parseDetachedSessionId(sessionId);
+  if (
+    !Number.isSafeInteger(width) ||
+    !Number.isSafeInteger(height) ||
+    width <= 0 ||
+    height <= 0 ||
+    width > DETACHED_RENDERER_LIMITS.surfaceDimension ||
+    height > DETACHED_RENDERER_LIMITS.surfaceDimension ||
+    width * height > DETACHED_RENDERER_LIMITS.surfacePixels
+  ) {
+    invalidPayload();
+  }
+  return Object.freeze({ sessionId, width, height });
+}
+
+export function buildViewportRequest(input: {
+  readonly sessionId: string;
+  readonly x: number;
+  readonly y: number;
+  readonly scale: number;
+  readonly width: number;
+  readonly height: number;
+  readonly dpr: number;
+}): Readonly<typeof input> {
+  parseDetachedSessionId(input.sessionId);
+  if (
+    input.x !== 0 ||
+    input.y !== 0 ||
+    input.dpr !== 1 ||
+    !Number.isFinite(input.scale) ||
+    !Number.isFinite(input.width) ||
+    !Number.isFinite(input.height) ||
+    input.scale <= 0 ||
+    input.scale > DETACHED_RENDERER_LIMITS.viewportScale ||
+    input.width <= 0 ||
+    input.height <= 0 ||
+    input.width > DETACHED_RENDERER_LIMITS.surfaceDimension ||
+    input.height > DETACHED_RENDERER_LIMITS.surfaceDimension
+  ) {
+    invalidPayload();
+  }
+  const deviceWidth = Math.ceil(input.width * input.scale);
+  const deviceHeight = Math.ceil(input.height * input.scale);
+  if (
+    !Number.isSafeInteger(deviceWidth) ||
+    !Number.isSafeInteger(deviceHeight) ||
+    deviceWidth > DETACHED_RENDERER_LIMITS.surfaceDimension ||
+    deviceHeight > DETACHED_RENDERER_LIMITS.surfaceDimension ||
+    deviceWidth * deviceHeight > DETACHED_RENDERER_LIMITS.surfacePixels
+  ) {
+    invalidPayload();
+  }
+  return Object.freeze({ ...input });
+}
+
+export function buildBackgroundRequest(
+  sessionId: string,
+  bgColor: number,
+  dotColor: number,
+  pattern: number,
+): Readonly<{
+  sessionId: string;
+  bgColor: number;
+  dotColor: number;
+  pattern: number;
+}> {
+  parseDetachedSessionId(sessionId);
+  if (bgColor !== 0 || dotColor !== 0 || pattern !== 1) invalidPayload();
+  return Object.freeze({ sessionId, bgColor, dotColor, pattern });
+}
+
+export function buildGeometryRequest(input: {
+  readonly sessionId: string;
+  readonly id: number;
+  readonly scale: number;
+  readonly contentsOnly: boolean;
+}): Readonly<typeof input> {
+  parseDetachedSessionId(input.sessionId);
+  assertU32(input.id);
+  if (
+    !Number.isFinite(input.scale) ||
+    input.scale <= 0 ||
+    input.scale > DETACHED_RENDERER_LIMITS.viewportScale ||
+    typeof input.contentsOnly !== 'boolean'
+  ) {
+    invalidPayload();
+  }
+  return Object.freeze({ ...input });
+}
+
+export function buildWaitRequest(
+  sessionId: string,
+  maxFrames: number,
+  maxWallTimeMs: number,
+): Readonly<{
+  sessionId: string;
+  maxFrames: number;
+  maxWallTimeMs: number;
+}> {
+  parseDetachedSessionId(sessionId);
+  if (
+    !Number.isSafeInteger(maxFrames) ||
+    maxFrames <= 0 ||
+    maxFrames > DETACHED_RENDERER_LIMITS.maxFrames ||
+    !Number.isFinite(maxWallTimeMs) ||
+    maxWallTimeMs <= 0 ||
+    maxWallTimeMs > DETACHED_RENDERER_LIMITS.maxWallTimeMs
+  ) {
+    invalidPayload();
+  }
+  return Object.freeze({ sessionId, maxFrames, maxWallTimeMs });
+}
+
+export function buildExportRequest(input: {
+  readonly sessionId: string;
+  readonly id: number;
+  readonly scale: number;
+  readonly format: number;
+  readonly quality: number;
+  readonly contentsOnly: boolean;
+}): Readonly<typeof input> {
+  buildGeometryRequest(input);
+  if (
+    input.format !== 0 ||
+    !Number.isSafeInteger(input.quality) ||
+    input.quality <= 0 ||
+    input.quality > DETACHED_RENDERER_LIMITS.exportQuality
+  ) {
+    invalidPayload();
+  }
+  return Object.freeze({ ...input });
+}
+
+export function parseDetachedCreateResponse(value: unknown): Readonly<{
+  sessionId: string;
+  renderer: CandidateRendererIdentityV1;
+}> {
+  const response = asObject(value, 'create response');
+  assertOwnKeys(response, ['sessionId', 'renderer'], 'create response');
+  if (typeof response.sessionId !== 'string') {
+    throw new Error('Detached native create response has an invalid session id.');
+  }
+  parseDetachedSessionId(response.sessionId);
+  const identity = asObject(response.renderer, 'renderer identity');
+  assertOwnKeys(
+    identity,
+    ['rendererId', 'buildId', 'backend', 'colorProfile'],
+    'renderer identity',
+  );
+  if (
+    identity.rendererId !== 'render-core' ||
+    typeof identity.buildId !== 'string' ||
+    !/^sha256:[a-f0-9]{64}$/.test(identity.buildId) ||
+    identity.backend !== 'metal-offscreen' ||
+    identity.colorProfile !== 'srgb'
+  ) {
+    throw new Error('Detached native renderer identity is invalid.');
+  }
+  return Object.freeze({
+    sessionId: response.sessionId,
+    renderer: Object.freeze({
+      rendererId: identity.rendererId,
+      buildId: identity.buildId,
+      backend: identity.backend,
+      colorProfile: identity.colorProfile,
+    }),
+  });
+}
+
+export function extractDetachedSessionId(value: unknown): string | null {
+  try {
+    const response = asObject(value, 'late create response');
+    if (typeof response.sessionId !== 'string') return null;
+    parseDetachedSessionId(response.sessionId);
+    return response.sessionId;
+  } catch {
+    return null;
+  }
+}
+
+export function validateDetachedDestroyResponse(value: unknown): void {
+  const response = asObject(value, 'destroy response');
+  assertOwnKeys(response, ['destroyed'], 'destroy response');
+  if (typeof response.destroyed !== 'boolean') {
+    throw new Error('Detached native destroy response is invalid.');
+  }
+}
+
+export function validateDetachedUnitResponse(
+  value: unknown,
+  description: string,
+): void {
+  if (value !== null && value !== undefined) {
+    throw new Error(`Detached native ${description} acknowledgement is invalid.`);
+  }
+}
+
+export function validateDetachedApplyStatus(value: unknown): void {
+  if (value !== 0) {
+    throw new Error(`Detached native applyDeltas returned ${String(value)}.`);
+  }
+}
+
+export function parseDetachedGeometryResponse(value: unknown): Readonly<{
+  deviceLeft: number;
+  deviceTop: number;
+  deviceWidth: number;
+  deviceHeight: number;
+}> | null {
+  if (value === null) return null;
+  const geometry = asObject(value, 'geometry response');
+  assertOwnKeys(
+    geometry,
+    ['deviceLeft', 'deviceTop', 'deviceWidth', 'deviceHeight'],
+    'geometry response',
+  );
+  const values = [
+    geometry.deviceLeft,
+    geometry.deviceTop,
+    geometry.deviceWidth,
+    geometry.deviceHeight,
+  ];
+  if (
+    values.some((entry) => !Number.isSafeInteger(entry)) ||
+    (geometry.deviceWidth as number) <= 0 ||
+    (geometry.deviceHeight as number) <= 0
+  ) {
+    throw new Error('Detached native geometry response is invalid.');
+  }
+  return Object.freeze({
+    deviceLeft: geometry.deviceLeft as number,
+    deviceTop: geometry.deviceTop as number,
+    deviceWidth: geometry.deviceWidth as number,
+    deviceHeight: geometry.deviceHeight as number,
+  });
+}
+
+export function parseDetachedSettleResponse(
+  value: unknown,
+  maxFrames: number,
+  maxWallTimeMs: number,
+): Readonly<{
+  status: 'full' | 'exhausted';
+  frames: number;
+  elapsedMs: number;
+}> {
+  const evidence = asObject(value, 'settle response');
+  assertOwnKeys(evidence, ['status', 'frames', 'elapsedMs'], 'settle response');
+  if (
+    (evidence.status !== 'full' && evidence.status !== 'exhausted') ||
+    !Number.isSafeInteger(evidence.frames) ||
+    (evidence.frames as number) < 0 ||
+    (evidence.frames as number) > maxFrames ||
+    !Number.isFinite(evidence.elapsedMs) ||
+    (evidence.elapsedMs as number) < 0 ||
+    (evidence.elapsedMs as number) > maxWallTimeMs
+  ) {
+    throw new Error('Detached native settle response is invalid.');
+  }
+  return Object.freeze({
+    status: evidence.status,
+    frames: evidence.frames as number,
+    elapsedMs: evidence.elapsedMs as number,
+  });
+}
+
+export function parseDetachedExportResponse(value: unknown): Uint8Array | null {
+  if (value instanceof Uint8Array) return new Uint8Array(value);
+  if (value instanceof ArrayBuffer) return new Uint8Array(value.slice(0));
+  return null;
+}
+
+function allocateWithSession(
+  sessionId: string,
+  headerBytes: number,
+  body: Uint8Array,
+): {
+  bytes: Uint8Array;
+  view: DataView;
+} {
+  if (!Number.isSafeInteger(headerBytes) || headerBytes < 8) invalidPayload();
+  const byteLength = headerBytes + body.byteLength;
+  if (!Number.isSafeInteger(byteLength)) invalidPayload();
+  const bytes = new Uint8Array(byteLength);
+  const view = new DataView(bytes.buffer);
+  view.setBigUint64(0, parseDetachedSessionId(sessionId), true);
+  bytes.set(body, headerBytes);
+  return { bytes, view };
+}
+
+export function packRegisterFont(input: {
+  readonly sessionId: string;
+  readonly id: number;
+  readonly weight: number;
+  readonly style: number;
+  readonly flags: number;
+  readonly bytes: Uint8Array;
+}): Uint8Array {
+  assertU32(input.id);
+  if (
+    !Number.isInteger(input.weight) ||
+    input.weight < 1 ||
+    input.weight > 1_000
+  )
+    invalidPayload();
+  if (input.style !== 0 && input.style !== 1) invalidPayload();
+  if (!Number.isInteger(input.flags) || input.flags < 0 || input.flags > 3)
+    invalidPayload();
+  const packed = allocateWithSession(input.sessionId, 24, input.bytes);
+  packed.view.setUint32(8, input.id, true);
+  packed.view.setUint32(12, input.weight, true);
+  packed.view.setUint32(16, input.style, true);
+  packed.view.setUint32(20, input.flags, true);
+  return packed.bytes;
+}
+
+export function packRegisterAssetRgba(input: {
+  readonly sessionId: string;
+  readonly id: number;
+  readonly width: number;
+  readonly height: number;
+  readonly rgba: Uint8Array;
+}): Uint8Array {
+  assertU32(input.id);
+  if (!Number.isInteger(input.width) || input.width <= 0 || input.width > 8_192)
+    invalidPayload();
+  if (
+    !Number.isInteger(input.height) ||
+    input.height <= 0 ||
+    input.height > 8_192
+  )
+    invalidPayload();
+  const pixels = input.width * input.height;
+  if (
+    !Number.isSafeInteger(pixels) ||
+    pixels > 64_000_000 ||
+    input.rgba.byteLength !== pixels * 4
+  ) {
+    invalidPayload();
+  }
+  const packed = allocateWithSession(input.sessionId, 20, input.rgba);
+  packed.view.setUint32(8, input.id, true);
+  packed.view.setUint32(12, input.width, true);
+  packed.view.setUint32(16, input.height, true);
+  return packed.bytes;
+}
+
+export function packApplyDeltas(
+  sessionId: string,
+  deltas: Uint8Array,
+): Uint8Array {
+  return allocateWithSession(sessionId, 8, deltas).bytes;
+}

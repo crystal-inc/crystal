@@ -204,7 +204,7 @@ mod tests;
 ///     evicts off-screen text; export must lay it out locally), and
 ///   * a node NOT at world origin exported BLANK (the world→surface CTM never
 ///     reached the canvas, so the node painted off the `dw × dh` surface).
-/// Each test builds a `RenderState`, drives the scene, calls `export_node`, and
-/// counts opaque pixels in the decoded PNG — a blank export is ~0 opaque px.
+///     Each test builds a `RenderState`, drives the scene, calls `export_node`, and
+///     counts opaque pixels in the decoded PNG — a blank export is ~0 opaque px.
 #[cfg(all(test, feature = "metal", target_os = "macos"))]
 mod tests_metal;

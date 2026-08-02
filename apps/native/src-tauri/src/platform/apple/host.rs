@@ -14,7 +14,9 @@ use objc2_core_foundation::CGSize;
 use objc2_metal::MTLCommandQueue;
 use objc2_quartz_core::CAMetalLayer;
 
-use render_core::native_api::{BuiltTarget, HostConfig, RenderHost, ResizeFn, SpawnError};
+use render_core::native_api::{
+    BuiltTarget, HostConfig, OffscreenTarget, RenderDrivePolicy, RenderHost, ResizeFn, SpawnError,
+};
 use render_core::platform::metal::{make_context, offscreen_surface, LayerTarget, SendLayer};
 use render_core::render::Viewport;
 
@@ -72,6 +74,27 @@ pub fn spawn_render_host(
             viewport,
             budget: None,
             frame_budget_ms: 16.0,
+            render_drive: RenderDrivePolicy::Autonomous,
+        },
+    )
+}
+
+/// Spawn a detached 1×1 offscreen Metal host in explicit-drive mode.
+pub fn spawn_offscreen_render_host() -> Result<RenderHost, SpawnError> {
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: 1.0,
+        surface_h: 1.0,
+        ..Viewport::default()
+    };
+    RenderHost::spawn(
+        || OffscreenTarget::build_metal(1, 1),
+        HostConfig {
+            viewport,
+            budget: None,
+            frame_budget_ms: 16.0,
+            render_drive: RenderDrivePolicy::Explicit,
         },
     )
 }

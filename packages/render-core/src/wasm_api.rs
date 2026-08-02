@@ -46,11 +46,6 @@ extern "C" {
 /// JS-side WebGL context creation (`getContext('webgl2', { stencil: true })` —
 /// see `loadRenderCore.ts`), or `wrap_backend_render_target` fails.
 const SCREEN_STENCIL_BITS: usize = 8;
-const RENDERER_BUILD_ID: &str = match option_env!("RENDER_CORE_BUILD_ID") {
-    Some(value) => value,
-    None => "",
-};
-
 thread_local! {
     static STATE: RefCell<Option<RenderState>> = const { RefCell::new(None) };
 }
@@ -59,12 +54,12 @@ thread_local! {
 /// JS copies exactly `renderer_build_id_len` bytes immediately after module load.
 #[no_mangle]
 pub extern "C" fn renderer_build_id() -> *const u8 {
-    RENDERER_BUILD_ID.as_ptr()
+    render_core::renderer_build_id().as_ptr()
 }
 
 #[no_mangle]
 pub extern "C" fn renderer_build_id_len() -> usize {
-    RENDERER_BUILD_ID.len()
+    render_core::renderer_build_id().len()
 }
 
 /// Fixed return buffer for the integer compositor placement ABI. The browser

@@ -10,6 +10,7 @@
 //! scene behind the transparent canvas hole.
 
 mod commands;
+mod detached_renderer;
 mod platform;
 mod plugin_artifact_store;
 mod plugin_network;
@@ -30,11 +31,63 @@ pub(crate) struct AppState {
     /// `spawn_blocking` closure (off Tauri's main thread) without moving the
     /// non-`'static` `State` borrow.
     pub(crate) host: Arc<Mutex<Option<RenderHost>>>,
+    pub(crate) detached_sessions: Arc<detached_renderer::DetachedRenderSessionRegistry<RenderHost>>,
     /// Main-thread-only layer handle for `set_layer_frame` updates (used by
     /// `set_canvas_rect`). Held so the injected layer outlives setup.
     pub(crate) main_layer: Mutex<Option<SendLayer>>,
     #[cfg(target_os = "macos")]
     pub(crate) toolbar_glass: Mutex<platform::macos::toolbar_glass::ToolbarGlassState>,
+}
+
+pub(crate) trait DetachedRegistryState<H: detached_renderer::registry::DetachedHost> {
+    fn detached_sessions(&self) -> &Arc<detached_renderer::DetachedRenderSessionRegistry<H>>;
+}
+
+impl DetachedRegistryState<RenderHost> for AppState {
+    fn detached_sessions(
+        &self,
+    ) -> &Arc<detached_renderer::DetachedRenderSessionRegistry<RenderHost>> {
+        &self.detached_sessions
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn detached_sessions_for_boundary<H, S>(
+    state: &S,
+) -> Arc<detached_renderer::DetachedRenderSessionRegistry<H>>
+where
+    H: detached_renderer::registry::DetachedHost,
+    S: DetachedRegistryState<H>,
+{
+    Arc::clone(state.detached_sessions())
+}
+
+pub(crate) fn production_detached_sessions(
+) -> Arc<detached_renderer::DetachedRenderSessionRegistry<RenderHost>> {
+    Arc::new(detached_renderer::DetachedRenderSessionRegistry::new(|| {
+        platform::apple::host::spawn_offscreen_render_host()
+            .map_err(|_| "detached-renderer: host-dead".to_owned())
+    }))
+}
+
+pub(crate) fn detached_sessions_for_app_state(
+    state: &AppState,
+) -> Arc<detached_renderer::DetachedRenderSessionRegistry<RenderHost>> {
+    Arc::clone(&state.detached_sessions)
+}
+
+fn should_shutdown_detached_sessions(label: &str, event: &tauri::WindowEvent) -> bool {
+    label == "main" && matches!(event, tauri::WindowEvent::Destroyed)
+}
+
+pub(crate) fn handle_detached_window_event<H, S>(state: &S, label: &str, event: &tauri::WindowEvent)
+where
+    H: detached_renderer::registry::DetachedHost,
+    S: DetachedRegistryState<H>,
+{
+    if should_shutdown_detached_sessions(label, event) {
+        state.detached_sessions().shutdown_all();
+    }
 }
 
 /// Rebuild the render-core surface to the canvas layer's current size.
@@ -99,6 +152,7 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .manage(AppState {
             host: Arc::new(Mutex::new(None)),
+            detached_sessions: production_detached_sessions(),
             main_layer: Mutex::new(None),
             #[cfg(target_os = "macos")]
             toolbar_glass: Mutex::new(platform::macos::toolbar_glass::ToolbarGlassState::new()),
@@ -170,6 +224,11 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|_window, _event| {
+            handle_detached_window_event(
+                _window.app_handle().state::<AppState>().inner(),
+                _window.label(),
+                _event,
+            );
             // Drive the surface from the OS resize, not the webview: WKWebView
             // withholds `resize` from page JS until the gesture ends, so a
             // JS-driven rebuild leaves the whole drag on a stale drawable.
@@ -218,6 +277,18 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             platform::macos::sandbox::plugin_sandbox_execute,
             plugin_network::plugin_network_request,
+            detached_renderer::detached_renderer_create_session,
+            detached_renderer::detached_renderer_destroy_session,
+            detached_renderer::detached_renderer_register_font,
+            detached_renderer::detached_renderer_register_asset_rgba,
+            detached_renderer::detached_renderer_seal_resources,
+            detached_renderer::detached_renderer_resize_surface,
+            detached_renderer::detached_renderer_set_viewport,
+            detached_renderer::detached_renderer_set_background,
+            detached_renderer::detached_renderer_apply_deltas,
+            detached_renderer::detached_renderer_node_export_geometry,
+            detached_renderer::detached_renderer_wait_until_full,
+            detached_renderer::detached_renderer_export_node,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
@@ -228,6 +299,7 @@ pub fn run() {
             // is joined before the event loop tears the process down.
             if let tauri::RunEvent::Exit = event {
                 let state = app_handle.state::<AppState>();
+                state.detached_sessions.shutdown_all();
                 let host = state
                     .host
                     .lock()
@@ -238,4 +310,25 @@ pub fn run() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod detached_window_lifecycle_tests {
+    use super::*;
+
+    #[test]
+    fn only_destroying_the_main_window_requests_detached_shutdown() {
+        assert!(should_shutdown_detached_sessions(
+            "main",
+            &tauri::WindowEvent::Destroyed,
+        ));
+        assert!(!should_shutdown_detached_sessions(
+            "preferences",
+            &tauri::WindowEvent::Destroyed,
+        ));
+        assert!(!should_shutdown_detached_sessions(
+            "main",
+            &tauri::WindowEvent::Focused(false),
+        ));
+    }
 }

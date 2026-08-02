@@ -1,8 +1,6 @@
-import type {
-  SceneRasterizerComposeResultV1,
-  SceneRasterizerViewportV1,
-} from '@repo/renderer';
-import { parseCandidateImageDimensions } from './candidateResourceDecoder.web';
+import type { SceneRasterizerComposeResultV1 } from '../candidateRenderHost';
+import type { SceneRasterizerViewportV1 } from '../SceneRasterizer';
+import { parseCandidateImageDimensions } from './candidateResourceDecoder';
 
 export interface DetachedPngGeometry {
   readonly deviceLeft: number;
@@ -39,7 +37,10 @@ interface DetachedPngCanvas {
 
 export interface DetachedPngComposerDependencies {
   readonly createCanvas: () => DetachedPngCanvas;
-  readonly createBlob: (parts: readonly BlobPart[], options: BlobPropertyBag) => Blob;
+  readonly createBlob: (
+    parts: readonly BlobPart[],
+    options: BlobPropertyBag,
+  ) => Blob;
   readonly createImageBitmap: (blob: Blob) => Promise<DetachedPngBitmap>;
 }
 
@@ -50,11 +51,14 @@ export interface DetachedPngComposeInput {
 }
 
 export interface DetachedPngComposer {
-  compose(input: DetachedPngComposeInput): Promise<SceneRasterizerComposeResultV1>;
+  compose(
+    input: DetachedPngComposeInput,
+  ): Promise<SceneRasterizerComposeResultV1>;
 }
 
 const defaultDependencies: DetachedPngComposerDependencies = {
-  createCanvas: () => document.createElement('canvas') as unknown as DetachedPngCanvas,
+  createCanvas: () =>
+    document.createElement('canvas') as unknown as DetachedPngCanvas,
   createBlob: (parts, options) => new Blob([...parts], options),
   createImageBitmap: (blob) => globalThis.createImageBitmap(blob),
 };
@@ -119,7 +123,10 @@ function assertDeviceGeometry(root: DetachedPngRoot): void {
   }
 }
 
-function rectanglesOverlap(left: DetachedPngRoot, right: DetachedPngRoot): boolean {
+function rectanglesOverlap(
+  left: DetachedPngRoot,
+  right: DetachedPngRoot,
+): boolean {
   const leftRight = left.geometry.deviceLeft + left.geometry.deviceWidth;
   const leftBottom = left.geometry.deviceTop + left.geometry.deviceHeight;
   const rightRight = right.geometry.deviceLeft + right.geometry.deviceWidth;
@@ -140,11 +147,19 @@ function rectanglesOverlap(left: DetachedPngRoot, right: DetachedPngRoot): boole
   );
 }
 
-function preflight(input: DetachedPngComposeInput): { width: number; height: number } {
+function preflight(input: DetachedPngComposeInput): {
+  width: number;
+  height: number;
+} {
   assertNotAborted(input.signal);
   const width = Math.ceil(input.viewport.width * input.viewport.scale);
   const height = Math.ceil(input.viewport.height * input.viewport.scale);
-  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) {
+  if (
+    !Number.isSafeInteger(width) ||
+    !Number.isSafeInteger(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
     throw new Error('Detached PNG viewport has invalid device dimensions.');
   }
   if (
@@ -158,7 +173,9 @@ function preflight(input: DetachedPngComposeInput): { width: number; height: num
     const right = root.geometry.deviceLeft + root.geometry.deviceWidth;
     const bottom = root.geometry.deviceTop + root.geometry.deviceHeight;
     if (!Number.isSafeInteger(right) || !Number.isSafeInteger(bottom)) {
-      throw new Error(`Root ${root.rootId} device geometry exceeds the safe integer range.`);
+      throw new Error(
+        `Root ${root.rootId} device geometry exceeds the safe integer range.`,
+      );
     }
   }
   for (let left = 0; left < input.roots.length; left += 1) {
@@ -188,7 +205,9 @@ export function createDetachedPngComposer(
 ): DetachedPngComposer {
   const dependencies = { ...defaultDependencies, ...overrides };
   return Object.freeze({
-    async compose(input: DetachedPngComposeInput): Promise<SceneRasterizerComposeResultV1> {
+    async compose(
+      input: DetachedPngComposeInput,
+    ): Promise<SceneRasterizerComposeResultV1> {
       const { width, height } = preflight(input);
       const canvas = dependencies.createCanvas();
       let result: SceneRasterizerComposeResultV1 | undefined;
@@ -197,19 +216,25 @@ export function createDetachedPngComposer(
         canvas.width = width;
         canvas.height = height;
         const context = canvas.getContext('2d');
-        if (!context) throw new Error('Detached PNG 2D compositor is unavailable.');
+        if (!context)
+          throw new Error('Detached PNG 2D compositor is unavailable.');
         if (input.viewport.background.kind === 'transparent') {
           context.clearRect(0, 0, width, height);
         } else {
-          context.fillStyle = solidBackgroundCss(input.viewport.background.rgba);
+          context.fillStyle = solidBackgroundCss(
+            input.viewport.background.rgba,
+          );
           context.fillRect(0, 0, width, height);
         }
 
         for (const root of input.roots) {
           assertNotAborted(input.signal);
-          const blob = dependencies.createBlob([new Uint8Array(root.pngBytes)], {
-            type: 'image/png',
-          });
+          const blob = dependencies.createBlob(
+            [new Uint8Array(root.pngBytes)],
+            {
+              type: 'image/png',
+            },
+          );
           assertNotAborted(input.signal);
           const bitmap = await awaitAbortable(
             Promise.resolve(dependencies.createImageBitmap(blob)),
@@ -223,9 +248,15 @@ export function createDetachedPngComposer(
               bitmap.width !== root.geometry.deviceWidth ||
               bitmap.height !== root.geometry.deviceHeight
             ) {
-              throw new Error(`Root ${root.rootId} bitmap dimensions do not match export geometry.`);
+              throw new Error(
+                `Root ${root.rootId} bitmap dimensions do not match export geometry.`,
+              );
             }
-            context.drawImage(bitmap, root.geometry.deviceLeft, root.geometry.deviceTop);
+            context.drawImage(
+              bitmap,
+              root.geometry.deviceLeft,
+              root.geometry.deviceTop,
+            );
             assertNotAborted(input.signal);
           } catch (error) {
             bitmapError = error;
@@ -243,7 +274,8 @@ export function createDetachedPngComposer(
           try {
             canvas.toBlob((blob) => {
               if (blob) resolve(blob);
-              else reject(new Error('Detached PNG encoder returned a null blob.'));
+              else
+                reject(new Error('Detached PNG encoder returned a null blob.'));
             }, 'image/png');
           } catch (error) {
             reject(error);
@@ -252,7 +284,9 @@ export function createDetachedPngComposer(
         const encoded = await awaitAbortable(blobPromise, input.signal);
         assertNotAborted(input.signal);
         if (encoded.size > input.viewport.maxOutputBytes) {
-          throw new Error('Detached PNG encoded blob exceeds the output byte budget.');
+          throw new Error(
+            'Detached PNG encoded blob exceeds the output byte budget.',
+          );
         }
         const buffer = await awaitAbortable(
           Promise.resolve(encoded.arrayBuffer()),
@@ -261,12 +295,16 @@ export function createDetachedPngComposer(
         assertNotAborted(input.signal);
         const bytes = new Uint8Array(buffer);
         if (bytes.length > input.viewport.maxOutputBytes) {
-          throw new Error('Detached PNG output exceeds the output byte budget.');
+          throw new Error(
+            'Detached PNG output exceeds the output byte budget.',
+          );
         }
         const dimensions = parseCandidateImageDimensions(bytes, 'image/png');
         assertNotAborted(input.signal);
         if (dimensions.width !== width || dimensions.height !== height) {
-          throw new Error('Detached PNG output dimensions do not match the device viewport.');
+          throw new Error(
+            'Detached PNG output dimensions do not match the device viewport.',
+          );
         }
         result = Object.freeze({
           pngBytes: new Uint8Array(bytes),

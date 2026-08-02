@@ -38,13 +38,14 @@ pub use frame_target::{FrameTarget, OffscreenTarget};
 
 use std::cell::Cell;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use skia_safe::gpu::DirectContext;
 use skia_safe::Surface;
 
-use crate::render::{InstantClock, RenderState, Viewport};
+use crate::render::{Clock, InstantClock, RenderState, Viewport};
 use messages::{Msg, Reply};
 
 /// Rebuilds the screen surface at a new device size (the `resize_surface` twin).
@@ -60,7 +61,111 @@ pub struct HostConfig {
     pub budget: Option<crate::budget::VramBudget>,
     /// Per-frame timeslice budget in ms (the wasm shell passes 16.0).
     pub frame_budget_ms: f64,
+    /// Autonomous visible rendering or detached explicit bounded drive.
+    pub render_drive: RenderDrivePolicy,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenderDrivePolicy {
+    Autonomous,
+    Explicit,
+}
+
+struct RenderLoopPolicy {
+    frame_budget_ms: f64,
+    render_drive: RenderDrivePolicy,
+    registration_ack: RegistrationAckHook,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenderSettleStatus {
+    Full,
+    Exhausted,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RenderSettleEvidence {
+    pub status: RenderSettleStatus,
+    pub frames: u32,
+    pub elapsed_ms: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenderSettleError {
+    InvalidBudget,
+    BackgroundUnready,
+    Cancelled,
+    HostDead,
+    WrongDrivePolicy,
+}
+
+#[cfg(feature = "test-seams")]
+#[derive(Clone, Default)]
+pub struct RegistrationAckGate {
+    inner: Arc<(Mutex<RegistrationAckGateState>, Condvar)>,
+}
+
+#[cfg(feature = "test-seams")]
+#[derive(Clone, Copy)]
+enum RegistrationAckAction {
+    Continue,
+    Panic,
+}
+
+#[cfg(feature = "test-seams")]
+#[derive(Default)]
+struct RegistrationAckGateState {
+    entered: usize,
+    actions: Vec<RegistrationAckAction>,
+}
+
+#[cfg(feature = "test-seams")]
+impl RegistrationAckGate {
+    pub fn wait_until_entered(&self, count: usize, timeout: Duration) -> bool {
+        let (mutex, changed) = &*self.inner;
+        let state = mutex.lock().unwrap_or_else(|error| error.into_inner());
+        let (state, _) = changed
+            .wait_timeout_while(state, timeout, |state| state.entered < count)
+            .unwrap_or_else(|error| error.into_inner());
+        state.entered >= count
+    }
+
+    pub fn release_next(&self) {
+        self.push_action(RegistrationAckAction::Continue);
+    }
+
+    pub fn panic_next(&self) {
+        self.push_action(RegistrationAckAction::Panic);
+    }
+
+    fn push_action(&self, action: RegistrationAckAction) {
+        let (mutex, changed) = &*self.inner;
+        let mut state = mutex.lock().unwrap_or_else(|error| error.into_inner());
+        state.actions.push(action);
+        changed.notify_all();
+    }
+
+    fn block_after_registration(&self) {
+        let (mutex, changed) = &*self.inner;
+        let mut state = mutex.lock().unwrap_or_else(|error| error.into_inner());
+        let action_index = state.entered;
+        state.entered += 1;
+        changed.notify_all();
+        while state.actions.len() <= action_index {
+            state = changed
+                .wait(state)
+                .unwrap_or_else(|error| error.into_inner());
+        }
+        let action = state.actions[action_index];
+        drop(state);
+        match action {
+            RegistrationAckAction::Continue => {}
+            RegistrationAckAction::Panic => panic!("injected registration acknowledgement panic"),
+        }
+    }
+}
+
+type RegistrationAckHook = Option<Arc<dyn Fn() + Send + Sync>>;
 
 /// Everything the builder closure hands back — created ON the render thread
 /// because `DirectContext` / `Surface` / the `FrameTarget` are !Send.
@@ -109,6 +214,110 @@ pub struct SpawnError;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HostDead;
 
+#[derive(Debug)]
+struct RenderHostControlState {
+    cancel_requested: bool,
+    work_active: bool,
+    thread_alive: bool,
+}
+
+#[derive(Debug)]
+struct RenderHostControl {
+    state: Mutex<RenderHostControlState>,
+    work_finished: Condvar,
+}
+
+fn control_state(control: &RenderHostControl) -> MutexGuard<'_, RenderHostControlState> {
+    control
+        .state
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+#[derive(Clone, Debug)]
+pub struct RenderHostCancellation {
+    control: Arc<RenderHostControl>,
+}
+
+impl RenderHostCancellation {
+    pub fn request_cancel(&self) {
+        let mut state = control_state(&self.control);
+        state.cancel_requested = true;
+        self.control.work_finished.notify_all();
+    }
+
+    pub fn wait_until_quiescent(&self) {
+        let mut state = control_state(&self.control);
+        while state.work_active && state.thread_alive {
+            state = self
+                .control
+                .work_finished
+                .wait(state)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+        }
+    }
+
+    pub fn cancel_and_wait(&self) {
+        self.request_cancel();
+        self.wait_until_quiescent();
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        control_state(&self.control).cancel_requested
+    }
+}
+
+struct RenderThreadLifetimeGuard {
+    control: Arc<RenderHostControl>,
+}
+
+impl RenderThreadLifetimeGuard {
+    fn start(control: Arc<RenderHostControl>) -> Self {
+        {
+            let mut state = control_state(&control);
+            state.thread_alive = true;
+            state.work_active = false;
+            control.work_finished.notify_all();
+        }
+        Self { control }
+    }
+}
+
+impl Drop for RenderThreadLifetimeGuard {
+    fn drop(&mut self) {
+        let mut state = control_state(&self.control);
+        state.thread_alive = false;
+        state.work_active = false;
+        self.control.work_finished.notify_all();
+    }
+}
+
+struct RenderWorkGuard {
+    control: Arc<RenderHostControl>,
+}
+
+impl RenderWorkGuard {
+    fn try_start(control: &Arc<RenderHostControl>) -> Option<Self> {
+        let mut state = control_state(control);
+        if state.cancel_requested || !state.thread_alive {
+            return None;
+        }
+        debug_assert!(!state.work_active);
+        state.work_active = true;
+        Some(Self {
+            control: Arc::clone(control),
+        })
+    }
+}
+
+impl Drop for RenderWorkGuard {
+    fn drop(&mut self) {
+        let mut state = control_state(&self.control);
+        state.work_active = false;
+        self.control.work_finished.notify_all();
+    }
+}
+
 /// A handle to the render thread. Cheap to hold; NOT `Clone` (there is one owner
 /// of the shutdown/join). Send messages via the export-twin methods.
 pub struct RenderHost {
@@ -117,6 +326,8 @@ pub struct RenderHost {
     /// Latches once the thread is known-unreachable so subsequent calls short-
     /// circuit to `HostDead` without touching the channel.
     dead: Cell<bool>,
+    control: Arc<RenderHostControl>,
+    render_drive: RenderDrivePolicy,
 }
 
 impl RenderHost {
@@ -127,7 +338,42 @@ impl RenderHost {
     where
         F: FnOnce() -> Option<BuiltTarget> + Send + 'static,
     {
+        Self::spawn_inner(build, config, None)
+    }
+
+    #[cfg(feature = "test-seams")]
+    pub fn spawn_with_registration_ack_gate<F>(
+        build: F,
+        config: HostConfig,
+        gate: RegistrationAckGate,
+    ) -> Result<RenderHost, SpawnError>
+    where
+        F: FnOnce() -> Option<BuiltTarget> + Send + 'static,
+    {
+        let hook: Arc<dyn Fn() + Send + Sync> =
+            Arc::new(move || gate.block_after_registration());
+        Self::spawn_inner(build, config, Some(hook))
+    }
+
+    fn spawn_inner<F>(
+        build: F,
+        config: HostConfig,
+        registration_ack: RegistrationAckHook,
+    ) -> Result<RenderHost, SpawnError>
+    where
+        F: FnOnce() -> Option<BuiltTarget> + Send + 'static,
+    {
         let (tx, rx) = mpsc::channel::<Msg>();
+        let control = Arc::new(RenderHostControl {
+            state: Mutex::new(RenderHostControlState {
+                cancel_requested: false,
+                work_active: false,
+                thread_alive: false,
+            }),
+            work_finished: Condvar::new(),
+        });
+        let thread_control = Arc::clone(&control);
+        let render_drive = config.render_drive;
         // Rendezvous: the caller learns build success/failure before it gets a
         // handle. `sync_channel(0)` would also work; `(1)` avoids the sender
         // blocking if the caller is momentarily slow to recv.
@@ -151,9 +397,22 @@ impl RenderHost {
                     Some(b) => RenderState::with_budget(ctx.clone(), screen, config.viewport, b),
                     None => RenderState::new(ctx.clone(), screen, config.viewport),
                 };
+                let _lifetime = RenderThreadLifetimeGuard::start(Arc::clone(&thread_control));
                 // Build succeeded — hand the caller its handle, then run the loop.
                 let _ = ready_tx.send(Ok(()));
-                run_thread(state, ctx, target, resize, config.frame_budget_ms, rx);
+                run_thread(
+                    state,
+                    ctx,
+                    target,
+                    resize,
+                    RenderLoopPolicy {
+                        frame_budget_ms: config.frame_budget_ms,
+                        render_drive: config.render_drive,
+                        registration_ack,
+                    },
+                    rx,
+                    thread_control,
+                );
             })
             .map_err(|_| SpawnError)?;
 
@@ -162,6 +421,8 @@ impl RenderHost {
                 tx,
                 join: Some(join),
                 dead: Cell::new(false),
+                control,
+                render_drive,
             }),
             // Builder failed or the thread died before reporting — join it so no
             // zombie thread survives, then surface the error.
@@ -181,7 +442,13 @@ impl RenderHost {
         if self.dead.get() {
             return Err(HostDead);
         }
-        self.tx.send(msg).map_err(|_| {
+        let control = control_state(&self.control);
+        if control.cancel_requested || !control.thread_alive {
+            return Err(HostDead);
+        }
+        let result = self.tx.send(msg);
+        drop(control);
+        result.map_err(|_| {
             self.dead.set(true);
             HostDead
         })
@@ -194,7 +461,13 @@ impl RenderHost {
             return Err(HostDead);
         }
         let (rtx, rrx) = mpsc::sync_channel::<T>(1);
-        self.tx.send(make(rtx)).map_err(|_| {
+        let control = control_state(&self.control);
+        if control.cancel_requested || !control.thread_alive {
+            return Err(HostDead);
+        }
+        let sent = self.tx.send(make(rtx));
+        drop(control);
+        sent.map_err(|_| {
             self.dead.set(true);
             HostDead
         })?;
@@ -211,7 +484,7 @@ impl RenderHost {
     }
 
     pub fn register_asset(&self, id: u32, bytes: Vec<u8>) -> Result<(), HostDead> {
-        self.send(Msg::RegisterAsset { id, bytes })
+        self.request(|reply| Msg::RegisterAsset { id, bytes, reply })
     }
 
     pub fn register_asset_rgba(
@@ -221,11 +494,12 @@ impl RenderHost {
         width: u32,
         height: u32,
     ) -> Result<(), HostDead> {
-        self.send(Msg::RegisterAssetRgba {
+        self.request(|reply| Msg::RegisterAssetRgba {
             id,
             rgba,
             width,
             height,
+            reply,
         })
     }
 
@@ -241,12 +515,13 @@ impl RenderHost {
         style: u8,
         flags: u8,
     ) -> Result<(), HostDead> {
-        self.send(Msg::RegisterFont {
+        self.request(|reply| Msg::RegisterFont {
             id,
             bytes,
             weight,
             style,
             flags,
+            reply,
         })
     }
 
@@ -413,6 +688,75 @@ impl RenderHost {
         })
     }
 
+    pub fn node_export_geometry(
+        &self,
+        id: u32,
+        scale: f32,
+        contents_only: bool,
+    ) -> Result<Option<[i32; 4]>, HostDead> {
+        self.request(|reply| Msg::NodeExportGeometry {
+            id,
+            scale,
+            contents_only,
+            reply,
+        })
+    }
+
+    pub fn cancellation_handle(&self) -> RenderHostCancellation {
+        RenderHostCancellation {
+            control: Arc::clone(&self.control),
+        }
+    }
+
+    pub fn wait_until_full(
+        &self,
+        max_frames: u32,
+        max_wall_time_ms: f64,
+    ) -> Result<RenderSettleEvidence, RenderSettleError> {
+        if max_frames == 0
+            || max_frames > 240
+            || !max_wall_time_ms.is_finite()
+            || max_wall_time_ms <= 0.0
+            || max_wall_time_ms > 30_000.0
+        {
+            return Err(RenderSettleError::InvalidBudget);
+        }
+        if self.render_drive != RenderDrivePolicy::Explicit {
+            return Err(RenderSettleError::WrongDrivePolicy);
+        }
+        if self.dead.get() {
+            return Err(RenderSettleError::HostDead);
+        }
+        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+        let control = control_state(&self.control);
+        if control.cancel_requested {
+            return Err(RenderSettleError::Cancelled);
+        }
+        if !control.thread_alive {
+            return Err(RenderSettleError::HostDead);
+        }
+        let sent = self.tx.send(Msg::WaitUntilFull {
+            max_frames,
+            max_wall_time_ms,
+            reply: reply_tx,
+        });
+        drop(control);
+        if sent.is_err() {
+            self.dead.set(true);
+            return Err(RenderSettleError::HostDead);
+        }
+        match reply_rx.recv() {
+            Ok(result) => result,
+            Err(_) if self.cancellation_handle().is_cancelled() => {
+                Err(RenderSettleError::Cancelled)
+            }
+            Err(_) => {
+                self.dead.set(true);
+                Err(RenderSettleError::HostDead)
+            }
+        }
+    }
+
     pub fn measure_label(&self, text: &str, font_size: f32) -> Result<f32, HostDead> {
         let text = text.to_string();
         self.request(|reply| Msg::MeasureLabel {
@@ -433,7 +777,9 @@ impl RenderHost {
     /// asserted on the same handle.
     pub fn shutdown(&mut self) {
         if let Some(join) = self.join.take() {
-            // Best-effort: if the thread already died, the send fails harmlessly.
+            self.cancellation_handle().cancel_and_wait();
+            // Private unconditional wake/termination send; ordinary send is
+            // deliberately closed by the cancellation gate.
             let _ = self.tx.send(Msg::Shutdown);
             let _ = join.join();
         }
@@ -455,8 +801,9 @@ fn run_thread(
     mut ctx: DirectContext,
     mut target: Box<dyn FrameTarget>,
     mut resize: ResizeFn,
-    budget_ms: f64,
+    policy: RenderLoopPolicy,
     rx: Receiver<Msg>,
+    control: Arc<RenderHostControl>,
 ) {
     // ONE clock for the thread's whole life — monotonic across frames (the
     // timeslice budget diffs `now_ms()` within a single `render` call).
@@ -469,7 +816,7 @@ fn run_thread(
         // dirty, poll so we can render one frame per loop turn while still staying
         // responsive to newly-arrived messages (the "Partial → drain again" rule).
         let next = match receive_strategy(
-            dirty,
+            dirty && policy.render_drive == RenderDrivePolicy::Autonomous,
             state.has_background(),
             retry_after_missing_drawable,
         ) {
@@ -491,7 +838,62 @@ fn run_thread(
 
         match next {
             Some(Msg::Shutdown) => break,
+            Some(Msg::WaitUntilFull {
+                max_frames,
+                max_wall_time_ms,
+                reply,
+            }) => {
+                let Some(_work) = RenderWorkGuard::try_start(&control) else {
+                    drop(reply);
+                    continue;
+                };
+                let result = wait_explicit_until_full(
+                    &mut *target,
+                    &mut ctx,
+                    &mut state,
+                    &mut dirty,
+                    policy.frame_budget_ms,
+                    max_frames,
+                    max_wall_time_ms,
+                    &clock,
+                    &control,
+                    policy.render_drive,
+                );
+                let _ = reply.send(result);
+            }
             Some(msg) => {
+                // Autonomous readback draining is a separately guarded work unit.
+                // If cancellation wins, dropping `msg` drops any reply sender so
+                // the waiting caller observes cancellation/host death promptly.
+                if policy.render_drive == RenderDrivePolicy::Autonomous
+                    && msg.is_readback()
+                    && dirty
+                    && state.has_background()
+                {
+                    let Some(_work) = RenderWorkGuard::try_start(&control) else {
+                        drop(msg);
+                        continue;
+                    };
+                    match render_until_full(
+                        &mut *target,
+                        &mut ctx,
+                        &mut state,
+                        policy.frame_budget_ms,
+                        &clock,
+                        &control,
+                    ) {
+                        Some(true) => dirty = false,
+                        Some(false) => {}
+                        None => {
+                            drop(msg);
+                            continue;
+                        }
+                    }
+                }
+                let Some(_work) = RenderWorkGuard::try_start(&control) else {
+                    drop(msg);
+                    continue;
+                };
                 let msg = if state.has_background() {
                     msg
                 } else {
@@ -500,19 +902,12 @@ fn run_thread(
                     };
                     msg
                 };
-                // A read-back must reflect the latest scene: render-until-Full
-                // FIRST when dirty, then answer off the fresh content. Clear
-                // `dirty` ONLY if Full was actually reached — if `begin_frame`
-                // bailed every iteration (on-screen no-drawable), the scene is
-                // still unrendered and must stay armed for the next turn.
-                if msg.is_readback() && dirty && state.has_background() {
-                    let reached_full =
-                        render_until_full(&mut *target, &mut ctx, &mut state, budget_ms, &clock);
-                    if reached_full {
-                        dirty = false;
-                    }
-                }
-                if handle(msg, &mut state, &mut resize) {
+                if handle(
+                    msg,
+                    &mut state,
+                    &mut resize,
+                    policy.registration_ack.as_deref(),
+                ) {
                     dirty = true;
                 }
             }
@@ -520,9 +915,13 @@ fn run_thread(
             // leaves `dirty` set so the next turn (after a try_recv drain) resumes.
             None => {
                 debug_assert!(state.has_background());
+                debug_assert_eq!(policy.render_drive, RenderDrivePolicy::Autonomous);
+                let Some(_work) = RenderWorkGuard::try_start(&control) else {
+                    continue;
+                };
                 if target.begin_frame(&mut ctx, &mut state) {
                     retry_after_missing_drawable = false;
-                    let ft = state.render(budget_ms, &clock);
+                    let ft = state.render(policy.frame_budget_ms, &clock);
                     target.end_frame(&mut ctx);
                     if ft == crate::render::FrameType::Full {
                         dirty = false;
@@ -592,17 +991,138 @@ fn render_until_full(
     state: &mut RenderState,
     budget_ms: f64,
     clock: &InstantClock,
-) -> bool {
+    control: &RenderHostControl,
+) -> Option<bool> {
     loop {
+        if control_state(control).cancel_requested {
+            return None;
+        }
         if !target.begin_frame(ctx, state) {
-            return false;
+            return Some(false);
         }
         let ft = state.render(budget_ms, clock);
         target.end_frame(ctx);
         if ft == crate::render::FrameType::Full {
-            return true;
+            return Some(true);
         }
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn wait_explicit_until_full(
+    target: &mut dyn FrameTarget,
+    ctx: &mut DirectContext,
+    state: &mut RenderState,
+    dirty: &mut bool,
+    frame_budget_ms: f64,
+    max_frames: u32,
+    max_wall_time_ms: f64,
+    clock: &InstantClock,
+    control: &RenderHostControl,
+    render_drive: RenderDrivePolicy,
+) -> Result<RenderSettleEvidence, RenderSettleError> {
+    if render_drive != RenderDrivePolicy::Explicit {
+        return Err(RenderSettleError::WrongDrivePolicy);
+    }
+    if max_frames == 0
+        || max_frames > 240
+        || !max_wall_time_ms.is_finite()
+        || max_wall_time_ms <= 0.0
+        || max_wall_time_ms > 30_000.0
+    {
+        return Err(RenderSettleError::InvalidBudget);
+    }
+    if control_state(control).cancel_requested {
+        return Err(RenderSettleError::Cancelled);
+    }
+    if !state.has_background() {
+        return Err(RenderSettleError::BackgroundUnready);
+    }
+    if !*dirty {
+        return Ok(RenderSettleEvidence {
+            status: RenderSettleStatus::Full,
+            frames: 0,
+            elapsed_ms: 0.0,
+        });
+    }
+
+    let started = clock.now_ms();
+    let mut frames = 0;
+    loop {
+        if control_state(control).cancel_requested {
+            return Err(RenderSettleError::Cancelled);
+        }
+        let elapsed = (clock.now_ms() - started).max(0.0);
+        if frames >= max_frames || elapsed >= max_wall_time_ms {
+            return Ok(bounded_settle_evidence(
+                RenderSettleStatus::Exhausted,
+                frames,
+                elapsed,
+                max_wall_time_ms,
+            ));
+        }
+        let remaining = max_wall_time_ms - elapsed;
+        if !target.begin_frame(ctx, state) {
+            return Ok(bounded_settle_evidence(
+                RenderSettleStatus::Exhausted,
+                frames,
+                elapsed,
+                max_wall_time_ms,
+            ));
+        }
+        let frame_type = state.render(frame_budget_ms.min(remaining), clock);
+        target.end_frame(ctx);
+        frames += 1;
+        if control_state(control).cancel_requested {
+            return Err(RenderSettleError::Cancelled);
+        }
+        let elapsed = (clock.now_ms() - started).max(0.0);
+        if let Some(evidence) =
+            explicit_post_frame_evidence(frame_type, frames, max_frames, elapsed, max_wall_time_ms)
+        {
+            if evidence.status == RenderSettleStatus::Full {
+                *dirty = false;
+            }
+            return Ok(evidence);
+        }
+    }
+}
+
+fn bounded_settle_evidence(
+    status: RenderSettleStatus,
+    frames: u32,
+    elapsed_ms: f64,
+    max_wall_time_ms: f64,
+) -> RenderSettleEvidence {
+    RenderSettleEvidence {
+        status,
+        frames,
+        elapsed_ms: elapsed_ms.min(max_wall_time_ms),
+    }
+}
+
+fn explicit_post_frame_evidence(
+    frame_type: crate::render::FrameType,
+    frames: u32,
+    max_frames: u32,
+    elapsed_ms: f64,
+    max_wall_time_ms: f64,
+) -> Option<RenderSettleEvidence> {
+    let status = if elapsed_ms >= max_wall_time_ms {
+        RenderSettleStatus::Exhausted
+    } else if frame_type == crate::render::FrameType::Full {
+        RenderSettleStatus::Full
+    } else if frames >= max_frames {
+        RenderSettleStatus::Exhausted
+    } else {
+        return None;
+    };
+    Some(bounded_settle_evidence(
+        status,
+        frames,
+        elapsed_ms,
+        max_wall_time_ms,
+    ))
 }
 
 /// Apply one message to `state`, sending any reply. Returns `true` if the message
@@ -610,7 +1130,12 @@ fn render_until_full(
 /// pure queries return `false`.
 ///
 /// `Shutdown` is handled by the loop, never here.
-fn handle(msg: Msg, state: &mut RenderState, resize: &mut ResizeFn) -> bool {
+fn handle(
+    msg: Msg,
+    state: &mut RenderState,
+    resize: &mut ResizeFn,
+    registration_ack: Option<&(dyn Fn() + Send + Sync)>,
+) -> bool {
     match msg {
         Msg::ApplyDeltas { buf, reply } => {
             // Mirror the wasm boundary: a null/empty buffer is a benign no-op (0),
@@ -623,12 +1148,17 @@ fn handle(msg: Msg, state: &mut RenderState, resize: &mut ResizeFn) -> bool {
             let _ = reply.send(code);
             true
         }
-        Msg::RegisterAsset { id, bytes } => {
+        Msg::RegisterAsset { id, bytes, reply } => {
             // Wasm skips an empty range (`len == 0` → early return). No-op here too.
             if bytes.is_empty() {
+                let _ = reply.send(());
                 return false;
             }
             state.register_asset(id, bytes);
+            if let Some(ack) = registration_ack {
+                ack();
+            }
+            let _ = reply.send(());
             true
         }
         Msg::RegisterAssetRgba {
@@ -636,11 +1166,17 @@ fn handle(msg: Msg, state: &mut RenderState, resize: &mut ResizeFn) -> bool {
             rgba,
             width,
             height,
+            reply,
         } => {
             if rgba.is_empty() {
+                let _ = reply.send(());
                 return false;
             }
             state.register_asset_rgba(id, rgba, width, height);
+            if let Some(ack) = registration_ack {
+                ack();
+            }
+            let _ = reply.send(());
             true
         }
         Msg::UnregisterAsset { id } => {
@@ -653,11 +1189,17 @@ fn handle(msg: Msg, state: &mut RenderState, resize: &mut ResizeFn) -> bool {
             weight,
             style,
             flags,
+            reply,
         } => {
             if bytes.is_empty() {
+                let _ = reply.send(());
                 return false;
             }
             state.register_font(id, &bytes, weight, style, flags);
+            if let Some(ack) = registration_ack {
+                ack();
+            }
+            let _ = reply.send(());
             true
         }
         Msg::SetViewport {
@@ -736,6 +1278,19 @@ fn handle(msg: Msg, state: &mut RenderState, resize: &mut ResizeFn) -> bool {
             state.clean_modifiers();
             true
         }
+        Msg::NodeExportGeometry {
+            id,
+            scale,
+            contents_only,
+            reply,
+        } => {
+            let _ = reply.send(
+                state
+                    .node_export_geometry(id, scale, contents_only)
+                    .map(|(left, top, width, height)| [left, top, width, height]),
+            );
+            false
+        }
         Msg::SavedLayerCount { reply } => {
             let _ = reply.send(crate::render::paint::save_layer_count());
             false
@@ -810,8 +1365,8 @@ fn handle(msg: Msg, state: &mut RenderState, resize: &mut ResizeFn) -> bool {
             let _ = reply.send(bytes);
             false
         }
-        // The loop intercepts Shutdown; it never reaches the handler.
-        Msg::Shutdown => false,
+        // The loop intercepts control messages; they never reach the handler.
+        Msg::WaitUntilFull { .. } | Msg::Shutdown => false,
     }
 }
 
@@ -819,10 +1374,158 @@ fn handle(msg: Msg, state: &mut RenderState, resize: &mut ResizeFn) -> bool {
 mod protocol_tests {
     use super::*;
     use std::sync::mpsc;
+    use std::thread;
+    use std::time::Duration;
+
+    fn test_control(thread_alive: bool) -> Arc<RenderHostControl> {
+        Arc::new(RenderHostControl {
+            state: Mutex::new(RenderHostControlState {
+                cancel_requested: false,
+                work_active: false,
+                thread_alive,
+            }),
+            work_finished: Condvar::new(),
+        })
+    }
+
+    fn test_live_control() -> Arc<RenderHostControl> {
+        test_control(true)
+    }
+
+    fn test_stopped_control() -> Arc<RenderHostControl> {
+        test_control(false)
+    }
+
+    #[test]
+    fn post_frame_full_returns_complete_evidence_on_the_last_permitted_frame() {
+        assert_eq!(
+            explicit_post_frame_evidence(
+                crate::render::FrameType::Full,
+                3,
+                3,
+                9.0,
+                10.0,
+            ),
+            Some(RenderSettleEvidence {
+                status: RenderSettleStatus::Full,
+                frames: 3,
+                elapsed_ms: 9.0,
+            }),
+        );
+    }
+
+    #[test]
+    fn post_frame_wall_boundary_and_overshoot_return_clamped_complete_evidence() {
+        assert_eq!(
+            explicit_post_frame_evidence(
+                crate::render::FrameType::Full,
+                1,
+                3,
+                10.0,
+                10.0,
+            ),
+            Some(RenderSettleEvidence {
+                status: RenderSettleStatus::Exhausted,
+                frames: 1,
+                elapsed_ms: 10.0,
+            }),
+        );
+        assert_eq!(
+            explicit_post_frame_evidence(
+                crate::render::FrameType::Full,
+                1,
+                3,
+                10.5,
+                10.0,
+            ),
+            Some(RenderSettleEvidence {
+                status: RenderSettleStatus::Exhausted,
+                frames: 1,
+                elapsed_ms: 10.0,
+            }),
+        );
+    }
+
+    #[test]
+    fn post_frame_frame_exhaustion_returns_actual_bounded_elapsed_and_frame_count() {
+        assert_eq!(
+            explicit_post_frame_evidence(
+                crate::render::FrameType::Partial,
+                3,
+                3,
+                9.0,
+                10.0,
+            ),
+            Some(RenderSettleEvidence {
+                status: RenderSettleStatus::Exhausted,
+                frames: 3,
+                elapsed_ms: 9.0,
+            }),
+        );
+    }
+
+    #[test]
+    fn cancellation_barrier_waits_for_generic_guarded_work() {
+        let control = test_live_control();
+        let cancellation = RenderHostCancellation {
+            control: Arc::clone(&control),
+        };
+        let (entered_tx, entered_rx) = mpsc::sync_channel(0);
+        let (release_tx, release_rx) = mpsc::sync_channel(0);
+        let worker_control = Arc::clone(&control);
+        let worker = thread::spawn(move || {
+            let _work = RenderWorkGuard::try_start(&worker_control).expect("live work guard");
+            entered_tx.send(()).unwrap();
+            release_rx.recv().unwrap();
+        });
+        entered_rx.recv().unwrap();
+        cancellation.request_cancel();
+
+        let (done_tx, done_rx) = mpsc::sync_channel(0);
+        let waiter = thread::spawn(move || {
+            cancellation.wait_until_quiescent();
+            done_tx.send(()).unwrap();
+        });
+        assert!(
+            done_rx.recv_timeout(Duration::from_millis(20)).is_err(),
+            "barrier returned while generic guarded work was active",
+        );
+        release_tx.send(()).unwrap();
+        done_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("barrier completes after guarded work drops");
+        worker.join().unwrap();
+        waiter.join().unwrap();
+        assert!(RenderWorkGuard::try_start(&control).is_none());
+    }
+
+    #[test]
+    fn panic_and_thread_exit_drop_raii_guards_without_stranding_the_barrier() {
+        let control = test_stopped_control();
+        let cancellation = RenderHostCancellation {
+            control: Arc::clone(&control),
+        };
+        let worker_control = Arc::clone(&control);
+        let worker = thread::spawn(move || {
+            let _lifetime = RenderThreadLifetimeGuard::start(Arc::clone(&worker_control));
+            let _work = RenderWorkGuard::try_start(&worker_control).expect("live work guard");
+            panic!("injected guarded-work panic");
+        });
+        assert!(worker.join().is_err());
+        cancellation.wait_until_quiescent();
+        let state = control_state(&control);
+        assert!(!state.work_active);
+        assert!(!state.thread_alive);
+        drop(state);
+        assert!(RenderWorkGuard::try_start(&control).is_none());
+    }
 
     #[test]
     fn missing_drawable_keeps_dirty_work_on_a_bounded_retry() {
-        assert_eq!(receive_strategy(false, false, false), ReceiveStrategy::Block);
+        assert_eq!(
+            receive_strategy(false, false, false),
+            ReceiveStrategy::Block
+        );
         assert_eq!(receive_strategy(true, false, false), ReceiveStrategy::Block);
         assert_eq!(receive_strategy(true, true, false), ReceiveStrategy::Poll);
         assert_eq!(receive_strategy(true, true, true), ReceiveStrategy::Retry);
@@ -866,6 +1569,117 @@ mod metal_tests {
     use super::*;
     use crate::platform::metal;
     use crate::render::{RenderState, Viewport};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc;
+
+    #[derive(Default)]
+    struct BranchGate {
+        entered: AtomicUsize,
+        open: Mutex<bool>,
+        wake: Condvar,
+    }
+
+    impl BranchGate {
+        fn wait(&self) {
+            self.entered.fetch_add(1, Ordering::SeqCst);
+            let mut open = self
+                .open
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            while !*open {
+                open = self
+                    .wake
+                    .wait(open)
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+            }
+        }
+
+        fn await_entered(&self) {
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            while self.entered.load(Ordering::SeqCst) == 0 {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "actual run_thread branch did not enter its blocking seam"
+                );
+                std::thread::yield_now();
+            }
+        }
+
+        fn release(&self) {
+            *self
+                .open
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = true;
+            self.wake.notify_all();
+        }
+    }
+
+    struct BlockingTarget {
+        begin_gate: Arc<BranchGate>,
+    }
+
+    impl FrameTarget for BlockingTarget {
+        fn begin_frame(&mut self, _ctx: &mut DirectContext, _state: &mut RenderState) -> bool {
+            self.begin_gate.wait();
+            true
+        }
+
+        fn end_frame(&mut self, ctx: &mut DirectContext) {
+            ctx.flush_and_submit();
+        }
+    }
+
+    fn spawn_branch_host(
+        begin_gate: Arc<BranchGate>,
+        resize_gate: Arc<BranchGate>,
+    ) -> Option<RenderHost> {
+        metal::offscreen_pair(1, 1)?;
+        RenderHost::spawn(
+            move || {
+                let (ctx, screen) = metal::offscreen_pair(64, 64)?;
+                Some(BuiltTarget {
+                    ctx,
+                    screen,
+                    target: Box::new(BlockingTarget { begin_gate }),
+                    resize: Box::new(move |ctx, width, height| {
+                        resize_gate.wait();
+                        metal::offscreen_surface(ctx, width, height)
+                    }),
+                })
+            },
+            HostConfig {
+                viewport: viewport(64.0, 64.0),
+                budget: None,
+                frame_budget_ms: 16.0,
+                render_drive: RenderDrivePolicy::Autonomous,
+            },
+        )
+        .ok()
+    }
+
+    fn assert_cancel_barrier_waits_for_actual_branch(
+        cancellation: RenderHostCancellation,
+        release: &BranchGate,
+    ) {
+        cancellation.request_cancel();
+        let (done_tx, done_rx) = mpsc::sync_channel(0);
+        let waiter = std::thread::spawn(move || {
+            cancellation.wait_until_quiescent();
+            done_tx.send(()).unwrap();
+        });
+        let returned_early = done_rx.recv_timeout(Duration::from_millis(20)).is_ok();
+        release.release();
+        if !returned_early {
+            done_rx
+                .recv_timeout(Duration::from_secs(2))
+                .expect("branch guard drop releases cancellation barrier");
+        }
+        waiter.join().unwrap();
+        assert!(
+            !returned_early,
+            "cancellation barrier returned while the actual run_thread branch was blocked",
+        );
+    }
 
     /// A `FrameTarget` whose `begin_frame` fails `fail` times (mimicking an
     /// on-screen target with no drawable this instant) then presents normally.
@@ -897,6 +1711,93 @@ mod metal_tests {
         }
     }
 
+    #[test]
+    fn actual_run_thread_handler_branch_holds_cancellation_barrier() {
+        let begin_gate = Arc::new(BranchGate::default());
+        begin_gate.release();
+        let resize_gate = Arc::new(BranchGate::default());
+        let Some(mut host) = spawn_branch_host(begin_gate, Arc::clone(&resize_gate)) else {
+            eprintln!("actual handler branch proof: no Metal device; skipping");
+            return;
+        };
+        let (reply, _response) = mpsc::sync_channel(1);
+        host.tx
+            .send(Msg::ResizeSurface {
+                width: 64,
+                height: 64,
+                reply,
+            })
+            .unwrap();
+        resize_gate.await_entered();
+        assert_cancel_barrier_waits_for_actual_branch(host.cancellation_handle(), &resize_gate);
+        host.shutdown();
+    }
+
+    #[test]
+    fn actual_run_thread_autonomous_dirty_frame_holds_cancellation_barrier() {
+        let begin_gate = Arc::new(BranchGate::default());
+        let resize_gate = Arc::new(BranchGate::default());
+        resize_gate.release();
+        let Some(mut host) = spawn_branch_host(Arc::clone(&begin_gate), resize_gate) else {
+            eprintln!("actual autonomous frame branch proof: no Metal device; skipping");
+            return;
+        };
+        host.set_background(0, 0, 1).unwrap();
+        begin_gate.await_entered();
+        assert_cancel_barrier_waits_for_actual_branch(host.cancellation_handle(), &begin_gate);
+        host.shutdown();
+    }
+
+    #[test]
+    fn actual_run_thread_autonomous_readback_drain_holds_cancellation_barrier() {
+        let begin_gate = Arc::new(BranchGate::default());
+        let resize_gate = Arc::new(BranchGate::default());
+        let Some(mut host) = spawn_branch_host(Arc::clone(&begin_gate), Arc::clone(&resize_gate))
+        else {
+            eprintln!("actual autonomous readback branch proof: no Metal device; skipping");
+            return;
+        };
+
+        let (resize_reply, _resize_response) = mpsc::sync_channel(1);
+        host.tx
+            .send(Msg::ResizeSurface {
+                width: 64,
+                height: 64,
+                reply: resize_reply,
+            })
+            .unwrap();
+        resize_gate.await_entered();
+        host.tx
+            .send(Msg::SetBackground {
+                bg_color: 0,
+                dot_color: 0,
+                pattern: 1,
+            })
+            .unwrap();
+        let (apply_reply, _apply_response) = mpsc::sync_channel(1);
+        host.tx
+            .send(Msg::ApplyDeltas {
+                buf: crate::testing::tiny_scene_delta_v2().0,
+                reply: apply_reply,
+            })
+            .unwrap();
+        let (readback_reply, _readback_response) = mpsc::sync_channel(1);
+        host.tx
+            .send(Msg::SamplePixels {
+                x: 0,
+                y: 0,
+                w: 1,
+                h: 1,
+                reply: readback_reply,
+            })
+            .unwrap();
+        resize_gate.release();
+
+        begin_gate.await_entered();
+        assert_cancel_barrier_waits_for_actual_branch(host.cancellation_handle(), &begin_gate);
+        host.shutdown();
+    }
+
     /// RC-I2: `render_until_full` must report whether a `Full` frame was actually
     /// reached, so the read-back loop only clears `dirty` when the scene truly
     /// rendered. A `begin_frame` bail (no drawable) returns `false` → `dirty`
@@ -916,19 +1817,35 @@ mod metal_tests {
         // A real scene so a Full frame is meaningful (not a trivially-empty pass).
         assert!(state.apply_deltas(&crate::testing::tiny_scene_delta_v2().0) >= 0);
         let clock = InstantClock::new();
+        let control = Arc::new(RenderHostControl {
+            state: Mutex::new(RenderHostControlState {
+                cancel_requested: false,
+                work_active: false,
+                thread_alive: true,
+            }),
+            work_finished: Condvar::new(),
+        });
 
         // begin_frame bails on the first call → no Full frame reached → false,
         // and the scene is still unrendered (must stay dirty).
         let mut bailing = FlakyTarget { fail: 1 };
         assert!(
-            !render_until_full(&mut bailing, &mut ctx, &mut state, 16.0, &clock),
+            render_until_full(&mut bailing, &mut ctx, &mut state, 16.0, &clock, &control)
+                == Some(false),
             "a no-drawable bail must report Full NOT reached",
         );
 
         // A presenting target drains the schedule to Full → true.
         let mut presenting = FlakyTarget { fail: 0 };
         assert!(
-            render_until_full(&mut presenting, &mut ctx, &mut state, 16.0, &clock),
+            render_until_full(
+                &mut presenting,
+                &mut ctx,
+                &mut state,
+                16.0,
+                &clock,
+                &control,
+            ) == Some(true),
             "a presenting target drains to Full",
         );
     }

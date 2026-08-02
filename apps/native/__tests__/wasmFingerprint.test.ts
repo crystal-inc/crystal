@@ -33,6 +33,23 @@ describe('render-core WASM artifact fingerprint', () => {
     );
   });
 
+  it('treats the render-core build identity binder as a WASM input', async () => {
+    const root = await createFixture();
+    await ensureWasm(root);
+    const firstStamp = await readFile(join(root, 'dist/.wasm-build-fingerprint'), 'utf8');
+
+    await writeFile(
+      join(root, 'build.rs'),
+      'fn main() { println!("changed"); }\n',
+    );
+    await ensureWasm(root);
+
+    expect(await buildCount(root)).toBe(2);
+    expect(await readFile(join(root, 'dist/.wasm-build-fingerprint'), 'utf8')).not.toBe(
+      firstStamp,
+    );
+  });
+
   it('does not advance the fingerprint stamp when rebuilding fails', async () => {
     const root = await createFixture();
     await ensureWasm(root);
@@ -108,6 +125,7 @@ async function createFixture(): Promise<string> {
   await writeFile(join(root, 'src/lib.rs'), 'pub fn initial() {}\n');
   await writeFile(join(root, 'Cargo.toml'), '[package]\nname = "fixture"\nversion = "0.0.0"\n');
   await writeFile(join(root, 'Cargo.lock'), 'version = 4\n');
+  await writeFile(join(root, 'build.rs'), 'fn main() {}\n');
   await writeFile(join(root, 'rust-toolchain.toml'), '[toolchain]\nchannel = "fixture"\n');
   await writeFile(join(root, 'scripts/build-wasm.sh'), '# fixture build input\n');
   await writeFile(
