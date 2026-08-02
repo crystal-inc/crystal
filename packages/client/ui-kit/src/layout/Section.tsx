@@ -66,7 +66,9 @@ export function Section({
             className={`text-editor-label-muted transition-transform duration-200 ${open ? '' : '-rotate-90'}`}
           />
         </button>
-        {action && <div onClick={(event) => event.stopPropagation()}>{action}</div>}
+        {action && (
+          <div onClick={(event) => event.stopPropagation()}>{action}</div>
+        )}
       </div>
       {open && <div className={bodyClassName}>{children}</div>}
     </div>

@@ -7,12 +7,13 @@ interface ModeOverrideSectionProps {
 }
 
 export function ModeOverrideSection({ nodeId }: ModeOverrideSectionProps) {
-  const { overrides, collections, modes, setOverride } = useModeOverrides(nodeId);
+  const { overrides, collections, modes, setOverride } =
+    useModeOverrides(nodeId);
 
   if (collections.size === 0) return null;
 
   return (
-    <Properties.Section label="Mode Overrides">
+    <Properties.Section label='Mode Overrides'>
       <Properties.Stack>
         {[...collections.values()].map((collection) => {
           const collectionModes = collection.modeIds
@@ -21,16 +22,18 @@ export function ModeOverrideSection({ nodeId }: ModeOverrideSectionProps) {
 
           return (
             <Properties.Field key={collection.id}>
-              <div className="flex items-center gap-2">
-                <span className="w-20 shrink-0 truncate text-label text-editor-label-muted">
+              <div className='flex items-center gap-2'>
+                <span className='w-20 shrink-0 truncate text-label text-editor-label-muted'>
                   {collection.name}
                 </span>
                 <select
                   value={overrides[collection.id] ?? ''}
-                  onChange={(e) => setOverride(collection.id, e.target.value || null)}
-                  className="flex-1 text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] rounded px-1.5 py-1 border border-[var(--panel-separator)] outline-none"
+                  onChange={(e) =>
+                    setOverride(collection.id, e.target.value || null)
+                  }
+                  className='flex-1 text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] rounded px-1.5 py-1 border border-[var(--panel-separator)] outline-none'
                 >
-                  <option value="">Inherit</option>
+                  <option value=''>Inherit</option>
                   {collectionModes.map((mode) => (
                     <option key={mode.id} value={mode.id}>
                       {mode.name}

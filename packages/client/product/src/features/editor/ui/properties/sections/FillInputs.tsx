@@ -13,11 +13,22 @@ import type { BindingTarget } from '@repo/engine/variables';
 
 // The fill "+" seeds when collapsing a mixed selection — matches `useFill`'s
 // own `newFill` gray, so "Add fill" and "collapse mixed" land the same paint.
-const DEFAULT_FILL_PAINT: Paint = { type: 'solid', color: { r: 0.851, g: 0.851, b: 0.851, a: 1 } };
+const DEFAULT_FILL_PAINT: Paint = {
+  type: 'solid',
+  color: { r: 0.851, g: 0.851, b: 0.851, a: 1 },
+};
 
 export function FillInputs({ ids }: { ids: readonly string[] }) {
-  const { fills, mixed, addFill, removeFill, updateFill, toggleFillVisibility, collapseTo, clearAll } =
-    useFill(ids);
+  const {
+    fills,
+    mixed,
+    addFill,
+    removeFill,
+    updateFill,
+    toggleFillVisibility,
+    collapseTo,
+    clearAll,
+  } = useFill(ids);
   // PaintRow's variable-binding plumbing requires a single nodeId. Multi
   // selection currently hides that plumbing (no detach button); the underlying
   // write still fans out to all ids via the hook.
@@ -30,7 +41,7 @@ export function FillInputs({ ids }: { ids: readonly string[] }) {
 
   return (
     <Properties.Section
-      label="Fill"
+      label='Fill'
       action={
         ids.length >= 1 ? (
           // A mixed selection's "+" collapses to one default fill ("click + to
@@ -42,13 +53,17 @@ export function FillInputs({ ids }: { ids: readonly string[] }) {
         ) : null
       }
     >
-      <Properties.Stack gap="1">
+      <Properties.Stack gap='1'>
         {showMixed ? (
           <MixedPaintRow
             onCollapse={collapseTo}
             onClearAll={clearAll}
             onPickerOpenChange={setCollapsing}
-            extraPickerTabs={<DocumentColors onSelect={(color) => collapseTo({ type: 'solid', color }, 1)} />}
+            extraPickerTabs={
+              <DocumentColors
+                onSelect={(color) => collapseTo({ type: 'solid', color }, 1)}
+              />
+            }
           />
         ) : (
           <>
@@ -71,12 +86,16 @@ export function FillInputs({ ids }: { ids: readonly string[] }) {
                 index={i}
                 nodeId={nodeId}
                 fill={fill}
-                onPaintChange={(paint, opacity) => updateFill(i, { paint, opacity })}
+                onPaintChange={(paint, opacity) =>
+                  updateFill(i, { paint, opacity })
+                }
                 onOpacityChange={(opacity) => updateFill(i, { opacity })}
                 onBlendModeChange={(blendMode) => updateFill(i, { blendMode })}
                 onToggleVisibility={() => toggleFillVisibility(i)}
                 onRemove={() => removeFill(i)}
-                onPickColor={(color) => updateFill(i, { paint: { type: 'solid', color } })}
+                onPickColor={(color) =>
+                  updateFill(i, { paint: { type: 'solid', color } })
+                }
               />
             ))}
             {fills.length === 0 && (
@@ -95,9 +114,15 @@ export function FillInputs({ ids }: { ids: readonly string[] }) {
  * `referenceId` yet (cached fallback id).
  */
 function FillRow({
-  index, nodeId, fill,
-  onPaintChange, onOpacityChange, onBlendModeChange,
-  onToggleVisibility, onRemove, onPickColor,
+  index,
+  nodeId,
+  fill,
+  onPaintChange,
+  onOpacityChange,
+  onBlendModeChange,
+  onToggleVisibility,
+  onRemove,
+  onPickColor,
 }: {
   /** This fill's position in `fills[]` — passed to the write-back as
    * `itemIndex` so a commit targets THIS fill even when several fills are still
@@ -113,11 +138,21 @@ function FillRow({
   onPickColor: (color: RGBA) => void;
 }) {
   const fillKey = useStableTargetKey(fill.referenceId);
-  const paintTarget: BindingTarget = { kind: 'fill', fillKey, field: 'paint', itemIndex: index };
-  const opacityTarget: BindingTarget = { kind: 'fill', fillKey, field: 'opacity', itemIndex: index };
+  const paintTarget: BindingTarget = {
+    kind: 'fill',
+    fillKey,
+    field: 'paint',
+    itemIndex: index,
+  };
+  const opacityTarget: BindingTarget = {
+    kind: 'fill',
+    fillKey,
+    field: 'opacity',
+    itemIndex: index,
+  };
 
   return (
-    <Properties.Stack gap="0.5">
+    <Properties.Stack gap='0.5'>
       <PaintRow
         nodeId={nodeId}
         paint={fill.paint}
@@ -135,11 +170,11 @@ function FillRow({
         <Properties.Field>
           <InputRow>
             <Select
-              aria-label="Fill blend mode"
+              aria-label='Fill blend mode'
               value={fill.blendMode}
               onChange={(v) => onBlendModeChange(v as BlendMode)}
               options={BLEND_OPTIONS}
-              className="text-caption flex-1"
+              className='text-caption flex-1'
             />
           </InputRow>
         </Properties.Field>

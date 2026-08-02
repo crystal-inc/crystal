@@ -1,6 +1,10 @@
 import { useState } from 'react';
 import { Eye, EyeOff, X } from '@repo/ui-kit/icons';
-import type { LayoutGrid, LayoutGridAlignment, LayoutGridPattern } from '@repo/engine/nodes';
+import type {
+  LayoutGrid,
+  LayoutGridAlignment,
+  LayoutGridPattern,
+} from '@repo/engine/nodes';
 import type { RGBA } from '@repo/paint';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
@@ -32,14 +36,22 @@ const ALIGN_OPTIONS: { value: LayoutGridAlignment; label: string }[] = [
  * chrome is the L2b render-core follow-up.
  */
 export function LayoutGridSection({ ids }: { ids: readonly string[] }) {
-  const { canEditGrids, grids, addGrid, updateGrid, removeGrid, toggleGridVisible } =
-    useLayoutGrids(ids);
+  const {
+    canEditGrids,
+    grids,
+    addGrid,
+    updateGrid,
+    removeGrid,
+    toggleGridVisible,
+  } = useLayoutGrids(ids);
   const [showPicker, setShowPicker] = useState(false);
   const [triggerEl, setTriggerEl] = useState<HTMLDivElement | null>(null);
 
   const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
     open: showPicker,
-    onOpenChange: (o) => { if (!o) setShowPicker(false); },
+    onOpenChange: (o) => {
+      if (!o) setShowPicker(false);
+    },
     anchor: triggerEl,
     placement: 'bottom-end',
     role: 'menu',
@@ -50,24 +62,34 @@ export function LayoutGridSection({ ids }: { ids: readonly string[] }) {
 
   return (
     <Properties.Section
-      label="Layout grid"
+      label='Layout grid'
       action={
-        <div className="relative" ref={setTriggerEl}>
-          <SectionAddButton label="Add grid" onClick={() => setShowPicker((v) => !v)} />
+        <div className='relative' ref={setTriggerEl}>
+          <SectionAddButton
+            label='Add grid'
+            onClick={() => setShowPicker((v) => !v)}
+          />
           {showPicker && (
             <FloatingPortal>
               <div
                 ref={setFloating}
                 {...getFloatingProps()}
-                className="z-50 rounded shadow-lg py-1 min-w-[120px]"
-                style={{ ...floatingStyles, background: 'var(--panel-bg)', border: '0.5px solid var(--panel-separator)' }}
+                className='z-50 rounded shadow-lg py-1 min-w-[120px]'
+                style={{
+                  ...floatingStyles,
+                  background: 'var(--panel-bg)',
+                  border: '0.5px solid var(--panel-separator)',
+                }}
               >
                 {PATTERN_OPTIONS.map((opt) => (
                   <button
                     key={opt.value}
-                    type="button"
-                    onClick={() => { addGrid(opt.value); setShowPicker(false); }}
-                    className="w-full text-left px-3 py-1.5 text-label text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
+                    type='button'
+                    onClick={() => {
+                      addGrid(opt.value);
+                      setShowPicker(false);
+                    }}
+                    className='w-full text-left px-3 py-1.5 text-label text-foreground-secondary hover:text-foreground transition-colors cursor-pointer'
                     style={{ background: 'transparent' }}
                   >
                     {opt.label}
@@ -79,7 +101,7 @@ export function LayoutGridSection({ ids }: { ids: readonly string[] }) {
         </div>
       }
     >
-      <Properties.Stack gap="1.5">
+      <Properties.Stack gap='1.5'>
         {grids.map((grid, i) => (
           <GridRow
             key={i}
@@ -111,22 +133,27 @@ function GridRow({
   const isUniform = grid.pattern === 'grid';
 
   return (
-    <Properties.Stack gap="1.5">
+    <Properties.Stack gap='1.5'>
       <Properties.Field
         gutter={
           <>
             <IconButton
               icon={grid.visible ? Eye : EyeOff}
-              variant="compact"
+              variant='compact'
               title={grid.visible ? 'Hide grid' : 'Show grid'}
               onClick={onToggleVisible}
             />
-            <IconButton icon={X} variant="compact" title="Remove grid" onClick={onRemove} />
+            <IconButton
+              icon={X}
+              variant='compact'
+              title='Remove grid'
+              onClick={onRemove}
+            />
           </>
         }
       >
         <Select
-          aria-label="Grid pattern"
+          aria-label='Grid pattern'
           value={grid.pattern}
           onChange={(v) => onUpdate({ pattern: v as LayoutGridPattern })}
           options={PATTERN_OPTIONS}
@@ -136,31 +163,69 @@ function GridRow({
       {isUniform ? (
         <Properties.Field>
           <Properties.Grid>
-            <PropertyInput ariaLabel="Size" label="Size" value={grid.size} min={1} onChange={(v) => onUpdate({ size: v })} />
-            <GridColorControl color={grid.color} onChange={(color) => onUpdate({ color })} />
+            <PropertyInput
+              ariaLabel='Size'
+              label='Size'
+              value={grid.size}
+              min={1}
+              onChange={(v) => onUpdate({ size: v })}
+            />
+            <GridColorControl
+              color={grid.color}
+              onChange={(color) => onUpdate({ color })}
+            />
           </Properties.Grid>
         </Properties.Field>
       ) : (
         <>
           <Properties.Field>
             <Properties.Grid>
-              <PropertyInput ariaLabel="Count" label="Count" value={grid.count} min={1} onChange={(v) => onUpdate({ count: v })} />
-              <PropertyInput ariaLabel="Size" label="Size" value={grid.size} min={0} onChange={(v) => onUpdate({ size: v })} />
-              <PropertyInput ariaLabel="Gutter" label="Gutter" value={grid.gutter} min={0} onChange={(v) => onUpdate({ gutter: v })} />
-              <PropertyInput ariaLabel="Margin" label="Margin" value={grid.margin} min={0} onChange={(v) => onUpdate({ margin: v })} />
+              <PropertyInput
+                ariaLabel='Count'
+                label='Count'
+                value={grid.count}
+                min={1}
+                onChange={(v) => onUpdate({ count: v })}
+              />
+              <PropertyInput
+                ariaLabel='Size'
+                label='Size'
+                value={grid.size}
+                min={0}
+                onChange={(v) => onUpdate({ size: v })}
+              />
+              <PropertyInput
+                ariaLabel='Gutter'
+                label='Gutter'
+                value={grid.gutter}
+                min={0}
+                onChange={(v) => onUpdate({ gutter: v })}
+              />
+              <PropertyInput
+                ariaLabel='Margin'
+                label='Margin'
+                value={grid.margin}
+                min={0}
+                onChange={(v) => onUpdate({ margin: v })}
+              />
             </Properties.Grid>
           </Properties.Field>
           <Properties.Field>
-            <div className="flex items-center gap-1.5">
-              <div className="flex-1">
+            <div className='flex items-center gap-1.5'>
+              <div className='flex-1'>
                 <Select
-                  aria-label="Grid alignment"
+                  aria-label='Grid alignment'
                   value={grid.alignment}
-                  onChange={(v) => onUpdate({ alignment: v as LayoutGridAlignment })}
+                  onChange={(v) =>
+                    onUpdate({ alignment: v as LayoutGridAlignment })
+                  }
                   options={ALIGN_OPTIONS}
                 />
               </div>
-              <GridColorControl color={grid.color} onChange={(color) => onUpdate({ color })} />
+              <GridColorControl
+                color={grid.color}
+                onChange={(color) => onUpdate({ color })}
+              />
             </div>
           </Properties.Field>
         </>
@@ -170,14 +235,22 @@ function GridRow({
 }
 
 /** A plain color swatch → picker for the grid tint (no variable binding on grids). */
-function GridColorControl({ color, onChange }: { color: RGBA; onChange: (color: RGBA) => void }) {
+function GridColorControl({
+  color,
+  onChange,
+}: {
+  color: RGBA;
+  onChange: (color: RGBA) => void;
+}) {
   const [rect, setRect] = useState<DOMRect | null>(null);
   return (
     <>
       <ColorSwatch
         paint={{ type: 'solid', color }}
         size={18}
-        onClick={(e) => setRect((e.currentTarget as HTMLElement).getBoundingClientRect())}
+        onClick={(e) =>
+          setRect((e.currentTarget as HTMLElement).getBoundingClientRect())
+        }
       />
       {rect && (
         <ColorPickerPopover

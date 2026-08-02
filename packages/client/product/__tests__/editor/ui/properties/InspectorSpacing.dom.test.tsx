@@ -48,7 +48,9 @@ async function renderNode(
 describe('inspector product spacing', () => {
   it('does not add top padding inside Effects', async () => {
     await renderNode(<EffectsInputs ids={['node']} />);
-    const header = screen.getByRole('button', { name: 'Effects' }).parentElement;
+    const header = screen.getByRole('button', {
+      name: 'Effects',
+    }).parentElement;
     const body = header?.nextElementSibling;
     const stack = body?.firstElementChild;
 
@@ -59,7 +61,9 @@ describe('inspector product spacing', () => {
 
   it('does not duplicate the Section body inset in Mode Overrides', () => {
     render(<ModeOverrideSection nodeId='node' />);
-    const header = screen.getByRole('button', { name: 'Mode Overrides' }).parentElement;
+    const header = screen.getByRole('button', {
+      name: 'Mode Overrides',
+    }).parentElement;
     const body = header?.nextElementSibling;
     const stack = body?.firstElementChild;
 
@@ -67,7 +71,9 @@ describe('inspector product spacing', () => {
     expect(stack!.classList.contains('px-3')).toBe(false);
     expect(stack!.classList.contains('pb-2')).toBe(false);
     expect(stack!.classList.contains('gap-1.5')).toBe(true);
-    expect(screen.getByText('Theme').classList.contains('text-editor-label-muted')).toBe(true);
+    expect(
+      screen.getByText('Theme').classList.contains('text-editor-label-muted'),
+    ).toBe(true);
   });
 
   it('uses stack gaps instead of margin wrappers in frame Layout', async () => {
