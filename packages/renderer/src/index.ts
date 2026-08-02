@@ -38,6 +38,19 @@ export {
   type FrameMetricsSample,
 } from './render-core/RenderCoreCanvasEngine';
 export type { RenderCoreHost } from './render-core/RenderCoreHost';
+export {
+  createFrozenSceneResourceSource,
+  type FrozenSceneFontResourceV1,
+  type FrozenSceneImageResourceV1,
+  type FrozenSceneResourceSourceV1,
+  type SceneFontKeyV1,
+} from './render-core/SceneResourceSource';
+export {
+  collectSceneResources,
+  type CollectedSceneResourcesV1,
+  type SceneResourceCollectionDiagnosticV1,
+  type SceneResourceReferenceV1,
+} from './render-core/collectSceneResources';
 export type {
   CandidateRasterizerFailureV1,
   CandidateRenderDegradationV1,
