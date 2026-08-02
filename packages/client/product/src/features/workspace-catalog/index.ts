@@ -2,9 +2,12 @@ export {
   useOptionalWorkspaceCatalog,
   WorkspaceCatalogContext,
   useWorkspaceCatalog,
+  useWorkspaceCatalogState,
   type WorkspaceCatalogContextValue,
+  type WorkspaceCatalogState,
 } from './context/WorkspaceCatalogContext';
 export { WorkspaceCatalogProvider } from './context/WorkspaceCatalogProvider';
+export { RequireWorkspaceCatalog } from './context/RequireWorkspaceCatalog';
 export { workspaceCatalogQueryKeys } from './queries/queryKeys';
 export { useCurrentTeam } from './queries/useCurrentTeam';
 export { useDraftWorkspaces } from './queries/useDraftWorkspaces';

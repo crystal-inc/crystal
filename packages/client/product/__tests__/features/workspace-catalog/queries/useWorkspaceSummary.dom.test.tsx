@@ -40,7 +40,7 @@ function catalogHarness(value: WorkspaceCatalogContextValue) {
     }) {
       return (
         <QueryClientProvider client={queryClient}>
-          <WorkspaceCatalogContext value={value}>
+          <WorkspaceCatalogContext value={{ status: 'ready', value }}>
             {children}
           </WorkspaceCatalogContext>
         </QueryClientProvider>

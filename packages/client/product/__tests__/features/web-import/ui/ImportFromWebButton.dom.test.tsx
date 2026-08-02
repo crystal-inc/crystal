@@ -82,7 +82,9 @@ function renderButton(ui: React.ReactElement) {
   };
   return render(
     <QueryClientProvider client={queryClient}>
-      <WorkspaceCatalogContext value={context}>{ui}</WorkspaceCatalogContext>
+      <WorkspaceCatalogContext value={{ status: 'ready', value: context }}>
+        {ui}
+      </WorkspaceCatalogContext>
     </QueryClientProvider>,
   );
 }
