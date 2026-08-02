@@ -635,9 +635,10 @@ export class RenderCoreCanvasEngine {
    */
   private scheduleExportStep = (step: ExportStep): void => {
     if (this.destroyed) {
-      // No frames left to spend on it. Abandoning is O(1) (one `_export_take`)
-      // and settles the export `cancelled`, where stepping it to completion
-      // would block teardown for the rest of a bake nobody is waiting for.
+      // No frames left to spend on it. Abandoning costs one `_export_take` per
+      // export the core still owes and settles them all `cancelled`, where
+      // stepping them to completion would block teardown for the rest of a bake
+      // nobody is waiting for.
       step.abandon();
       return;
     }

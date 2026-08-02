@@ -428,8 +428,8 @@ impl RenderHost {
     /// throughout. A request made while another export is unanswered WAITS its
     /// turn in render-core's export queue and then runs — it is not displaced,
     /// and it displaces nothing. An EMPTY `Vec` is the long-standing "no export"
-    /// answer — a rejected request, or a job a delta / a font registration
-    /// cancelled.
+    /// answer — a rejected request, or a job a delta / a font or asset
+    /// registration cancelled.
     pub fn export_node(
         &self,
         id: u32,
@@ -698,7 +698,7 @@ fn render_until_full(
 ///
 /// `take_export_bytes` is called only on `Full` because it takes the job
 /// unconditionally — reading it after a `Partial` would throw the export away.
-/// A job a delta or a font registration CANCELLED reports `Full` with no bytes,
+/// A job a delta or a font / asset registration CANCELLED reports `Full` with no bytes,
 /// which releases its caller with the same "no export" empty buffer rather than
 /// leaving it parked on a job that no longer exists.
 ///
