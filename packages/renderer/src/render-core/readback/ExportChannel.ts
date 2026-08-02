@@ -732,11 +732,19 @@ export function createRenderCoreExportChannel(
  * `resource-limit(time)`.
  *
  * CONCURRENCY NEEDS NOTHING HERE, and that is not this channel being simpler than
- * the wasm one — it is the queue living in render-core, which both hosts run. A
- * second request waits its turn there; the render thread holds the replies in the
- * same order and answers each one with its own bytes. Two exports fired in one
- * turn — the Export row button, a plugin's `Promise.all` — produce two files on
- * this host exactly as they do in the browser.
+ * the wasm one — it is that nothing on this path can interleave two exports. The
+ * transport serializes first: the Tauri host runs every RenderHost-bound invoke
+ * through one FIFO with a single request in flight, and an export is a barrier
+ * there, so a second request is not even sent until the first answers. Behind it
+ * render-core's export queue would hold the same order anyway, and the render
+ * thread holds the replies to match. Two exports fired in one turn — the Export
+ * row button, a plugin's `Promise.all` — produce two files on this host exactly
+ * as they do in the browser.
+ *
+ * The cost of that same serialization is the one thing worth knowing about a long
+ * native bake: it holds the FIFO, so the frames the engine keeps producing queue
+ * behind it. The render thread keeps painting throughout (that is what its
+ * deferred reply buys), but it paints the state it already had.
  */
 export function createAsyncRenderCoreExportChannel(
   host: RenderCoreAsyncExport,
