@@ -21,7 +21,7 @@ import { WorkspaceDoc } from '@repo/workspace';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
 import type { FrameMetricsSnapshot } from '@repo/renderer/render-core/readback/FrameMetricsSnapshot';
-import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/engine/renderCore/loadRenderCore';
+import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/render-core/loadRenderCore';
 import { FrameSampler, summarizeFrames, type BenchResult, type FrameSummary } from '../bench/metrics';
 import { BENCH_SCENES, buildBenchScene, type BenchSceneId } from '../bench/buildBenchScene';
 import { panPosition, zoomScale } from '../bench/scenarios';

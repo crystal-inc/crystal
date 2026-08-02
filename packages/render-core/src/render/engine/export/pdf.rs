@@ -9,7 +9,7 @@ use crate::export::pdf::{
     PdfExportError, PdfImageResolver, RasterIsland, SkiaTypefaceEmbedder,
 };
 use crate::render::effects::painted_outset_per_side;
-use crate::render::engine::providers::{ExportAssets, ExportTextLayouts, RenderedInstances};
+use crate::render::engine::providers::{ExportAssets, RenderedInstances, TextLayouts};
 use crate::render::engine::raster::ensure_cpu_source;
 use crate::render::engine::text_nodes::text_layout_job;
 use crate::render::engine::{alloc_render_target, RenderState};
@@ -179,7 +179,6 @@ impl RenderState {
             modifiers,
             assets,
             fonts,
-            text_layout,
             text_override_layout,
             ..
         } = self;
@@ -187,7 +186,10 @@ impl RenderState {
         let instance_images = std::collections::HashMap::new();
         let instance_hashes = std::collections::HashMap::new();
         let instances = RenderedInstances(&instance_images, &instance_hashes);
-        let text = ExportTextLayouts(subtree_text, text_layout, text_override_layout);
+        // The walk above laid out EVERY text node in this subtree, so `subtree_text`
+        // covers everything the emit can paint — the frame cache is not consulted
+        // and does not need to be.
+        let text = TextLayouts(subtree_text, text_override_layout);
 
         for id in targets {
             let Some(shape) = pool.get(id) else { continue };

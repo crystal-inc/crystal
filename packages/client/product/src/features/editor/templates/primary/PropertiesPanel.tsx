@@ -1,6 +1,5 @@
 import { useMemo } from 'react';
-import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
-import { PanelCard } from './PanelCard';
+import { Panel } from '@/shared/panel';
 import {
   useSelectedIds,
   useSceneActions,
@@ -40,16 +39,12 @@ import {
 } from '@/features/editor/ui/properties/sections';
 
 export function PrimaryPropertiesPanel() {
-  // Mirrors `Sidebar`: the panel OWNS its inner card, so the surface around it
-  // (the sidebar's docked `Panel.Root`, the inspector's `FloatingContainer`)
-  // only has to supply the silhouette. `min-h-0` lets the scroll container
-  // shrink in the flex column (scrolls instead of clipping).
   return (
-    <PanelCard className="flex flex-col flex-1 min-h-0">
-      <ScrollArea className="flex-1 min-h-0">
+    <Panel.Content>
+      <Panel.Body>
         <PropertiesPanelContent />
-      </ScrollArea>
-    </PanelCard>
+      </Panel.Body>
+    </Panel.Content>
   );
 }
 
@@ -141,7 +136,9 @@ function SelectionInspector() {
       {singleNode && <LayoutChildInputs ids={ids} />}
       {has('fill') && <FillInputs ids={styleTargetIds.fill} />}
       {has('stroke') && <StrokeInputs ids={styleTargetIds.stroke} />}
-      {has('cornerRadius') && <CornerRadiusInputs ids={styleTargetIds.cornerRadius} />}
+      {has('cornerRadius') && (
+        <CornerRadiusInputs ids={styleTargetIds.cornerRadius} />
+      )}
       {has('text') && <TextInputs ids={ids} />}
       {has('effects') && <EffectsInputs ids={styleTargetIds.effect} />}
       {singleNode && hasComponent(singleNode, 'children') && (

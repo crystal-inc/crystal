@@ -8,6 +8,46 @@
 
 import * as Y from 'yjs';
 import { IndexeddbPersistence } from 'y-indexeddb';
+import { CustomValueStore } from './CustomValueStore';
+
+export class WorkspaceDatabaseAlreadyExistsError extends Error {
+  readonly code = 'WorkspaceDatabaseAlreadyExists' as const;
+
+  constructor(dbName: string) {
+    super(`Workspace database "${dbName}" already exists`);
+    this.name = 'WorkspaceDatabaseAlreadyExistsError';
+  }
+}
+
+/**
+ * Atomically create and reserve a brand-new y-indexeddb database.
+ *
+ * IndexedDB serializes database creation across tabs. Exactly one caller sees
+ * `onupgradeneeded` and creates the schema; every existing/concurrent caller is
+ * rejected without opening or mutating the document.
+ */
+export function reserveNewWorkspaceDatabase(dbName: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let created = false;
+    const request = indexedDB.open(dbName);
+    request.onupgradeneeded = () => {
+      created = true;
+      const db = request.result;
+      db.createObjectStore('updates', { autoIncrement: true });
+      db.createObjectStore('custom');
+    };
+    request.onerror = () =>
+      reject(
+        request.error ??
+          new Error(`Failed to reserve workspace database "${dbName}"`),
+      );
+    request.onsuccess = () => {
+      request.result.close();
+      if (created) resolve();
+      else reject(new WorkspaceDatabaseAlreadyExistsError(dbName));
+    };
+  });
+}
 
 export class Persistence {
   private readonly provider: IndexeddbPersistence;
@@ -20,6 +60,15 @@ export class Persistence {
   /** Resolves after the Y.Doc has been bootstrapped from IndexedDB. */
   async whenSynced(): Promise<void> {
     await this.provider.whenSynced;
+  }
+
+  /**
+   * Keyed storage in the same IndexedDB database, for records that must not
+   * live in the CRDT. Reaching `provider._db` is y-indexeddb's internal handle;
+   * this accessor is the one place that does it.
+   */
+  customValues(): CustomValueStore {
+    return new CustomValueStore(() => this.provider._db);
   }
 
   async destroy(): Promise<void> {

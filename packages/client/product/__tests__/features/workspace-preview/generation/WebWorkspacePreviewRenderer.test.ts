@@ -1,0 +1,327 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cssToRgb24 } from '@repo/paint';
+import {
+  WebWorkspacePreviewRenderer,
+  type WebWorkspacePreviewRendererDependencies,
+} from '@/features/workspace-preview/generation/WebWorkspacePreviewRenderer';
+import {
+  WORKSPACE_PREVIEW_HEIGHT,
+  WORKSPACE_PREVIEW_HOST_IDLE_MS,
+  WORKSPACE_PREVIEW_WIDTH,
+} from '@/features/workspace-preview/config';
+
+const snapshot = {
+  workspaceId: 'workspace-1',
+  update: new Uint8Array(),
+  revision: 'r1',
+};
+const BACKGROUND = '#fafafa';
+const request = {
+  snapshot,
+  width: WORKSPACE_PREVIEW_WIDTH,
+  height: WORKSPACE_PREVIEW_HEIGHT,
+  fillRatio: 0.88,
+  maxScale: 2,
+  background: BACKGROUND,
+};
+const JPEG_MAGIC = [0xff, 0xd8, 0xff, 0xdb];
+
+function createFixture(
+  overrides: Partial<WebWorkspacePreviewRendererDependencies> = {},
+) {
+  const heap = new Uint8Array(128);
+  heap.set(JPEG_MAGIC, 16);
+  // A region bake is a budgeted job: the region call STARTS it, `_export_step`
+  // reports Full, and `_export_take` hands the encoded bytes over.
+  const takeLen = { value: JPEG_MAGIC.length };
+  const host = {
+    applyDeltas: vi.fn(() => 0),
+    rasterExport: {
+      _export_node: vi.fn(),
+      _export_region: vi.fn(),
+      _export_step: vi.fn(() => 0),
+      _export_take: vi.fn(() => 16),
+      _export_take_len: vi.fn(() => takeLen.value),
+      _export_node_pdf: vi.fn(() => 16),
+      _export_node_pdf_len: vi.fn(() => 4),
+      HEAPU8: heap,
+    },
+    isContextLost: vi.fn(() => false),
+    registerAsset: vi.fn(),
+    registerFont: vi.fn(),
+    teardown: vi.fn(),
+  };
+  const serializer = {
+    serializeBulk: vi.fn(() => new ArrayBuffer(2)),
+    resolveAssetId: vi.fn(() => 17),
+    resolveFontId: vi.fn(() => 23),
+    dispose: vi.fn(),
+  };
+  const clone = {
+    getPages: vi.fn(() => [{ sceneGraph: {} }]),
+    destroy: vi.fn(() => Promise.resolve()),
+  };
+  const dependencies: WebWorkspacePreviewRendererDependencies = {
+    createCanvas: () => ({ width: 0, height: 0 }) as HTMLCanvasElement,
+    loadRenderCore: vi.fn(() => Promise.resolve(host)),
+    createEphemeralFromSnapshot: vi.fn(() => Promise.resolve(clone as never)),
+    createLocalScene: vi.fn(() => ({}) as never),
+    createSerializer: vi.fn(() => serializer as never),
+    collectResources: vi.fn(async () => ({
+      images: [{ src: 'image-1', bytes: new Uint8Array([1]) }],
+      fonts: [
+        { family: 'Inter', weight: 400, italic: false, bytes: new Uint8Array([2]) },
+      ],
+    })),
+    resolveViewport: vi.fn(() => ({ x: 10, y: 20, scale: 2 })),
+    ...overrides,
+  };
+  return { host, serializer, clone, dependencies, takeLen };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('WebWorkspacePreviewRenderer', () => {
+  it('bakes every card through one drawing context', async () => {
+    const fixture = createFixture();
+    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+
+    await renderer.render(request);
+    await renderer.render(request);
+    await renderer.render(request);
+
+    // Scrolling a collection must not allocate a context per card.
+    expect(fixture.dependencies.loadRenderCore).toHaveBeenCalledOnce();
+    expect(fixture.host.teardown).not.toHaveBeenCalled();
+  });
+
+  it('gives the context back once it has been idle, and takes a fresh one later', async () => {
+    vi.useFakeTimers();
+    const fixture = createFixture();
+    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+
+    // The bake spends its budgeted steps on macrotasks, so a frozen clock has to
+    // be advanced for the render to finish at all.
+    const bake = async (): Promise<unknown> => {
+      const pending = renderer.render(request);
+      await vi.advanceTimersByTimeAsync(0);
+      return pending;
+    };
+
+    await bake();
+    expect(fixture.host.teardown).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(WORKSPACE_PREVIEW_HOST_IDLE_MS);
+
+    // A visit to the dashboard must not pin a WebGL context and a WASM heap for
+    // the rest of the session.
+    expect(fixture.host.teardown).toHaveBeenCalledOnce();
+
+    await bake();
+    expect(fixture.dependencies.loadRenderCore).toHaveBeenCalledTimes(2);
+  });
+
+  it('renders the clone first page through one bulk delta and publishes one complete JPEG frame', async () => {
+    const fixture = createFixture();
+    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+
+    await expect(renderer.render(request)).resolves.toEqual({
+      bytes: new Uint8Array(JPEG_MAGIC),
+      mimeType: 'image/jpeg',
+    });
+
+    expect(fixture.clone.getPages).toHaveBeenCalledOnce();
+    expect(fixture.serializer.serializeBulk).toHaveBeenCalledOnce();
+    expect(fixture.host.registerAsset).toHaveBeenCalledWith(17, new Uint8Array([1]));
+    expect(fixture.host.registerFont).toHaveBeenCalledWith(
+      23,
+      new Uint8Array([2]),
+      { weight: 400, italic: false },
+    );
+    expect(fixture.serializer.dispose).toHaveBeenCalledOnce();
+    expect(fixture.clone.destroy).toHaveBeenCalledOnce();
+  });
+
+  it('frames the export with the resolved camera and the packed background', async () => {
+    const fixture = createFixture();
+    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+
+    await renderer.render(request);
+
+    expect(fixture.dependencies.resolveViewport).toHaveBeenCalledWith(
+      expect.anything(),
+      {
+        width: WORKSPACE_PREVIEW_WIDTH,
+        height: WORKSPACE_PREVIEW_HEIGHT,
+        fillRatio: 0.88,
+        maxScale: 2,
+      },
+    );
+    // The FFI argument order is a cross-language contract, and the background
+    // crosses it packed rather than as a CSS string.
+    expect(fixture.host.rasterExport._export_region).toHaveBeenCalledWith(
+      10,
+      20,
+      2,
+      WORKSPACE_PREVIEW_WIDTH,
+      WORKSPACE_PREVIEW_HEIGHT,
+      1,
+      cssToRgb24(BACKGROUND),
+    );
+  });
+
+  it('serializes concurrent jobs and continues after a failed job', async () => {
+    let calls = 0;
+    const fixture = createFixture({
+      resolveViewport: vi.fn(() => {
+        calls += 1;
+        if (calls === 1) throw new Error('framing failed');
+        return { x: 10, y: 20, scale: 2 };
+      }),
+    });
+    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+
+    const first = renderer.render(request);
+    const second = renderer.render(request);
+
+    await expect(first).rejects.toThrow('framing failed');
+    await expect(second).resolves.toEqual({
+      bytes: new Uint8Array(JPEG_MAGIC),
+      mimeType: 'image/jpeg',
+    });
+    expect(calls).toBe(2);
+  });
+
+  it('refuses to export onto a lost drawing context', async () => {
+    const fixture = createFixture();
+    fixture.host.isContextLost.mockReturnValue(true);
+    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+
+    await expect(renderer.render(request)).rejects.toThrow('context was lost');
+    expect(fixture.host.rasterExport._export_region).not.toHaveBeenCalled();
+  });
+
+  it('reports an empty export buffer instead of publishing a truncated image', async () => {
+    const fixture = createFixture();
+    fixture.takeLen.value = 0;
+    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+
+    await expect(renderer.render(request)).rejects.toThrow(
+      'produced an empty buffer',
+    );
+  });
+
+  it('drives the budgeted bake to completion before publishing the frame', async () => {
+    // A region bake is resumable: render-core reports Partial until its work is
+    // spent. Publishing on the first step would ship a half-painted card.
+    const fixture = createFixture();
+    let remaining = 3;
+    fixture.host.rasterExport._export_step.mockImplementation(() => {
+      remaining -= 1;
+      return remaining > 0 ? 1 : 0;
+    });
+    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+
+    await expect(renderer.render(request)).resolves.toEqual({
+      bytes: new Uint8Array(JPEG_MAGIC),
+      mimeType: 'image/jpeg',
+    });
+    expect(fixture.host.rasterExport._export_step).toHaveBeenCalledTimes(3);
+    // The take is the cancel too — taking mid-job would drop the bake.
+    expect(fixture.host.rasterExport._export_take).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves the canonical export-channel detail when the region ABI is unavailable', async () => {
+    const fixture = createFixture();
+    delete (
+      fixture.host.rasterExport as typeof fixture.host.rasterExport & {
+        _export_region?: unknown;
+      }
+    )._export_region;
+    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+
+    await expect(renderer.render(request)).rejects.toThrow(
+      'render-core region export is unavailable',
+    );
+  });
+
+  it('abandons the bake in flight on destroy instead of stepping it out', async () => {
+    const fixture = createFixture();
+    // A bake with steps left to spend — each one a macrotask that a hidden tab
+    // clamps to ~1 s. `destroy` must not wait them out while holding a WebGL
+    // context and a WASM heap; `_export_take` is render-core's cancel, and O(1).
+    fixture.host.rasterExport._export_step.mockReturnValue(1);
+    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+
+    const pending = renderer.render(request);
+    const steps = fixture.host.rasterExport._export_step;
+    while (steps.mock.calls.length === 0) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    const stepsBeforeDestroy = steps.mock.calls.length;
+
+    const destroyed = renderer.destroy();
+    await expect(pending).rejects.toThrow('region export failed');
+    await destroyed;
+
+    expect(fixture.host.rasterExport._export_take).toHaveBeenCalledTimes(1);
+    expect(fixture.host.teardown).toHaveBeenCalledOnce();
+    // The abandoned steps are never spent — the teardown did not drain them, and
+    // the macrotask that would have run the next one is gone.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(steps).toHaveBeenCalledTimes(stepsBeforeDestroy);
+  });
+
+  it('abandons a bake that only reaches the scheduler after destroy', async () => {
+    // The OTHER teardown window: `destroy` runs while the bake is still in its
+    // async set-up, so there is no pending step for it to abandon — the step
+    // arrives afterwards. `ensureHost`'s warm path has no destroyed check (the
+    // cold path does), so a warm context is what opens it, and it is the common
+    // case: the dashboard bakes one card after another through one host.
+    const fixture = createFixture();
+    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+    await renderer.render(request);
+    const stepsAfterWarmUp = fixture.host.rasterExport._export_step.mock.calls.length;
+
+    // Hold the next bake inside its set-up, so `destroy` lands while it is past
+    // the queue and short of the export — the window, pinned rather than raced.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const gated = vi.fn(async () => {
+      await held;
+      return { images: [], fonts: [] };
+    });
+    fixture.dependencies.collectResources = gated as never;
+    // A bake with steps left to spend, so stepping it out would be visible.
+    fixture.host.rasterExport._export_step.mockReturnValue(1);
+
+    const pending = renderer.render(request);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(gated).toHaveBeenCalledOnce();
+
+    const destroyed = renderer.destroy();
+    release();
+
+    await expect(pending).rejects.toThrow('region export failed');
+    await destroyed;
+
+    expect(fixture.host.teardown).toHaveBeenCalledOnce();
+    // Not one step was spent on the abandoned bake.
+    expect(fixture.host.rasterExport._export_step).toHaveBeenCalledTimes(stepsAfterWarmUp);
+  });
+
+  it('rejects a request that does not match the card preset', async () => {
+    const fixture = createFixture();
+    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+
+    await expect(
+      renderer.render({ ...request, width: WORKSPACE_PREVIEW_WIDTH + 1 }),
+    ).rejects.toThrow(`${WORKSPACE_PREVIEW_WIDTH}×${WORKSPACE_PREVIEW_HEIGHT}`);
+    expect(fixture.dependencies.loadRenderCore).not.toHaveBeenCalled();
+  });
+});

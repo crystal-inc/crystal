@@ -1,0 +1,106 @@
+import { fontTupleKey, scanDocFonts } from '@repo/engine/nodes';
+import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
+import {
+  editorPreviewFontSource,
+  type PreviewFontSource,
+} from './previewFontSource';
+import type { PreviewFontResource, PreviewImageResource, PreviewResources } from './types';
+
+type PreviewResourceDocument = Pick<WorkspaceDoc, 'getFonts' | 'getImage'>;
+
+/**
+ * Read the cloned document's first-page resources.
+ *
+ * Images are REQUIRED: a preview that silently substitutes a missing bitmap
+ * misrepresents the document. Fonts are optional — render-core falls back to a
+ * bundled face, which is a degraded but honest rendering.
+ *
+ * The clone's own fonts win over anything resident: a document carries the
+ * exact bytes its text was laid out with, and a same-tuple face registered by
+ * the open editor is not guaranteed to be the same binary.
+ */
+export async function collectPreviewResources(
+  document: PreviewResourceDocument,
+  page: Pick<WorkspacePage, 'sceneGraph'>,
+  fonts: PreviewFontSource = editorPreviewFontSource,
+): Promise<PreviewResources> {
+  return {
+    images: collectImages(document, page),
+    fonts: await collectFonts(document, page, fonts),
+  };
+}
+
+function collectImages(
+  document: PreviewResourceDocument,
+  page: Pick<WorkspacePage, 'sceneGraph'>,
+): readonly PreviewImageResource[] {
+  const sources = new Set<string>();
+  for (const node of page.sceneGraph.getAllNodes().values()) {
+    if (node.components.image?.src) sources.add(node.components.image.src);
+    collectPaintImages(node.components.fills?.fills, sources);
+    collectPaintImages(node.components.strokes?.strokes, sources);
+  }
+
+  return [...sources].map((src) => {
+    const bytes = document.getImage(src);
+    if (!bytes) throw new Error(`Workspace preview missing image "${src}".`);
+    return { src, bytes };
+  });
+}
+
+function collectPaintImages(
+  paints: readonly { paint: { type: string; imageHash?: string } }[] | undefined,
+  sources: Set<string>,
+): void {
+  for (const item of paints ?? []) {
+    if (item.paint.type === 'image' && item.paint.imageHash) sources.add(item.paint.imageHash);
+  }
+}
+
+async function collectFonts(
+  document: PreviewResourceDocument,
+  page: Pick<WorkspacePage, 'sceneGraph'>,
+  fonts: PreviewFontSource,
+): Promise<readonly PreviewFontResource[]> {
+  const embedded = embeddedFontsByTuple(document);
+  const used = scanDocFonts(page.sceneGraph);
+  const missing = used.filter(
+    (font) => !embedded.has(fontTupleKey(font.family, font.weight, font.italic)),
+  );
+  if (missing.length > 0) await fonts.ensureResident(page);
+
+  const resolved: PreviewFontResource[] = [];
+  for (const font of used) {
+    const key = fontTupleKey(font.family, font.weight, font.italic);
+    const bytes =
+      embedded.get(key)?.bytes ?? fonts.find(font.family, font.weight, font.italic);
+    if (bytes) {
+      resolved.push({ family: font.family, weight: font.weight, italic: font.italic, bytes });
+    }
+  }
+  return resolved;
+}
+
+function embeddedFontsByTuple(
+  document: PreviewResourceDocument,
+): Map<string, ReturnType<PreviewResourceDocument['getFonts']>[number]> {
+  const byTuple = new Map<
+    string,
+    ReturnType<PreviewResourceDocument['getFonts']>[number]
+  >();
+  for (const font of document.getFonts()) {
+    const key = fontTupleKey(font.family, font.weight, font.italic);
+    const existing = byTuple.get(key);
+    if (existing && !equalBytes(existing.bytes, font.bytes)) {
+      throw new Error(
+        `Workspace preview found conflicting font resources for "${font.family}" ${font.weight}${font.italic ? ' italic' : ''}.`,
+      );
+    }
+    byTuple.set(key, font);
+  }
+  return byTuple;
+}
+
+function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.byteLength === b.byteLength && a.every((value, index) => value === b[index]);
+}

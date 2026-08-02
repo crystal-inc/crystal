@@ -33,7 +33,7 @@ import { buildBenchScene, BENCH_SCENES, type BenchSceneId } from '@/features/edi
 
 const FIXTURES_DIR = resolve(
   dirname(fileURLToPath(import.meta.url)),
-  '../../../../../packages/render-core/tests/fixtures/scenes',
+  '../../../../../../packages/render-core/tests/fixtures/scenes',
 );
 
 const UPDATE = process.env.UPDATE_FIXTURES === '1';

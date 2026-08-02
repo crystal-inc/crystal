@@ -86,8 +86,8 @@ import { presenceProvider } from '../core/engine/presenceProvider';
 import {
   loadRenderCore,
   type LoadedRenderCore,
-} from '@/features/editor/core/engine/renderCore/loadRenderCore';
-import { bootstrapBundledFonts } from '../core/fonts/bootstrapWebFonts';
+} from '@/features/editor/core/render-core/loadRenderCore';
+import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapBundledFonts';
 
 const getDefaultCreationProperties = createCreationPropertiesResolver({
   text: () => DEFAULT_TEXT_CREATION_PROPERTIES,

@@ -5,7 +5,7 @@
  * can't isolate them. Co-locating them is the single source of truth the rest
  * of the nav derives from. */
 import { useRef, type ComponentType } from 'react';
-import { Braces, Component, File, Puzzle } from '@repo/ui-kit/icons';
+import { Bookshelf, Component, File, Puzzle } from '@repo/ui-kit/icons';
 import { useMountEffect } from '@repo/shared/react';
 import { VariablesView } from '@/features/variables/panel';
 import { PluginsView } from '@/features/plugin-host/ui/PluginsView';
@@ -69,7 +69,7 @@ export const SIDEBAR_VIEWS = [
   {
     key: 'variables',
     label: 'Variables',
-    Icon: Braces,
+    Icon: Bookshelf,
     View: VariablesPanelView,
   },
   { key: 'plugins', label: 'Plugins', Icon: Puzzle, View: PluginsView },

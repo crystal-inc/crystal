@@ -1,12 +1,18 @@
 //! The render-core command surface over Tauri IPC.
 //!
-//! One `#[tauri::command]` per row of the COMMAND PROTOCOL table documented in
-//! `apps/native/src/host/tauriRenderCoreHost.ts`. The
+//! One `#[tauri::command]` per STANDALONE COMMAND row of the COMMAND PROTOCOL
+//! table documented in `apps/native/src/host/tauriRenderCoreHost.ts`. The
 //! TS host (`createTauriRenderCoreHost`) SENDS these; we receive them and forward
 //! into the render-core `RenderHost` living in [`crate::AppState`].
 //!
+//! There is deliberately NO command for a per-frame push. Camera, chrome,
+//! background, modifiers and the scene delta are records inside `frame_commit`,
+//! which is what makes one engine frame indivisible on this transport (see the
+//! command below). A second way to push them would be a second way to be
+//! observed half-applied, so the surface offers exactly one.
+//!
 //! ## Transport shapes (from the TS table)
-//! - Binary payloads (`apply_deltas`, `set_chrome`, `register_font` / `_asset` /
+//! - Binary payloads (`frame_commit`, `register_font` / `_asset` /
 //!   `_asset_rgba`) arrive as the raw invoke BODY — read via
 //!   `tauri::ipc::Request` / `InvokeBody::Raw`. The
 //!   scalar companions that must ride WITH a binary body are packed as a
@@ -15,8 +21,9 @@
 //!   [`parse_rgba_header`] functions below split them (unit-tested).
 //! - Scalar-only calls pass a plain JSON args object; Tauri's command macro
 //!   maps the TS camelCase keys onto our snake_case params (default
-//!   `rename_all = "camelCase"`), so `{ bgColor, dotColor }` → `bg_color,
-//!   dot_color`. Single-word keys (`x`, `w`, `dpr`, `id`, `r0`…) are unaffected.
+//!   `rename_all = "camelCase"`), so `{ viewportX, backgroundRgb }` →
+//!   `viewport_x, background_rgb`. Single-word keys (`id`, `on`, `x`, `scale`…)
+//!   are unaffected.
 //! - Buffer read-backs (`text_layout_snapshot`, `read_frame_metrics`,
 //!   `sample_pixels`) reply with `tauri::ipc::Response::new(bytes)`;
 //!   `text_extents` replies with a JSON `[w, h]` array.
@@ -26,12 +33,17 @@
 //! thread (`Err(HostDead)`) to `Err("host dead")`. On the TS side ANY rejection
 //! of a fire-and-forget void call latches the host DEAD once and surfaces a fatal
 //! renderer state — so a rejection is the designed failure signal, not an error
-//! to swallow. `apply_deltas` is the one value call whose rejection the TS maps to
+//! to swallow. `frame_commit` is the one value call whose rejection the TS maps to
 //! render-core's `-100` status (then idles); the void calls just latch.
+//!
+//! The exports and `sample_pixels` are the exception: a failed bake or pixel read
+//! resolves to null TS-side and never latches, because a one-shot user action
+//! failing is not a render fault.
 
 use std::sync::{Arc, Mutex};
 
 use render_core::native_api::{HostDead, RenderHost};
+use render_core::render::engine::RegionExportRequest;
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{Manager, State};
 
@@ -124,6 +136,19 @@ fn raw_body(request: &Request<'_>) -> Result<Vec<u8>, String> {
 /// `Err("host dead")` — the single rejection the TS host latches on. A poisoned
 /// lock is recovered (`into_inner`): a panic in one command must not brick the
 /// whole native path (the host itself is untouched by an unrelated panic).
+///
+/// THE LOCK IS HELD FOR THE WHOLE OF `f`, INCLUDING A BLOCKING ROUND-TRIP. For
+/// most commands that is a frame at worst. For the two raster exports it is the
+/// whole bake: `RenderHost::export_node` / `export_region` park on their reply
+/// until the render thread has stepped the job to completion, which is bounded by
+/// the document, not by a frame. Nothing else reaches the host meanwhile — the
+/// render thread keeps painting (that is what the deferred reply buys), but it
+/// paints the state it already had.
+///
+/// In practice the mutex is a backstop rather than the serialiser: the TS host
+/// runs every RenderHost-bound invoke through one FIFO with a single request in
+/// flight, and an export is a barrier there, so a `frame_commit` issued during a
+/// bake is not even sent until the bake answers.
 fn with_host_arc<T>(
     host: &Arc<Mutex<Option<RenderHost>>>,
     f: impl FnOnce(&RenderHost) -> Result<T, HostDead>,
@@ -135,34 +160,13 @@ fn with_host_arc<T>(
 
 /// `with_host_arc` against the state's shared host handle — the sync path used by
 /// the fire-and-forget (channel-`send`-only) commands. The `send` itself never
-/// blocks, but acquiring the host mutex CAN wait briefly — up to ~a frame — when
-/// a blocking command (`apply_deltas` or a read-back) is mid-round-trip holding
-/// the lock (the mutex serialises all commands, one in-flight at a time in v1).
+/// blocks; how long acquiring the host mutex can take is `with_host_arc`'s note
+/// above.
 fn with_host<T>(
     state: &AppState,
     f: impl FnOnce(&RenderHost) -> Result<T, HostDead>,
 ) -> Result<T, String> {
     with_host_arc(&state.host, f)
-}
-
-// ── delta + chrome (raw body) ────────────────────────────────────────────────
-
-/// `apply_deltas` — the scene delta channel. Raw body in; returns render-core's
-/// i32 status as a JSON number (TS maps a rejection to `-100` + latch-dead).
-///
-/// BLOCKING: `apply_deltas` is a request/reply that blocks until the render
-/// thread answers (up to ~a frame of render-until-`Full`). Running it on Tauri's
-/// main thread would stall the UI, so the blocking round-trip is moved onto a
-/// blocking-pool thread via `spawn_blocking`. The host mutex still serialises
-/// commands (acceptable for v1 — one in-flight render command at a time).
-#[tauri::command]
-pub async fn apply_deltas(state: State<'_, AppState>, request: Request<'_>) -> Result<i32, String> {
-    log_first_command("apply_deltas");
-    let bytes = raw_body(&request)?;
-    let host = state.host.clone();
-    tauri::async_runtime::spawn_blocking(move || with_host_arc(&host, |h| h.apply_deltas(bytes)))
-        .await
-        .map_err(|_| "host dead".to_string())?
 }
 
 /// `frame_commit` — ONE engine frame's whole command log, applied indivisibly.
@@ -177,7 +181,8 @@ pub async fn apply_deltas(state: State<'_, AppState>, request: Request<'_>) -> R
 /// `target + delta` for one frame and snapped back.
 ///
 /// BLOCKING: replies with the frame's delta status (the first rejecting code,
-/// else 0), so it runs on the blocking pool exactly like `apply_deltas`.
+/// else 0), so the blocking round-trip runs on the blocking pool rather than
+/// stalling Tauri's main thread.
 #[tauri::command]
 pub async fn frame_commit(
     state: State<'_, AppState>,
@@ -191,34 +196,7 @@ pub async fn frame_commit(
         .map_err(|_| "host dead".to_string())?
 }
 
-/// `set_chrome` — screen-space chrome bytes (selection plan, labels). Raw body.
-/// Fire-and-forget (channel `send`), so it stays sync — no blocking round-trip.
-#[tauri::command]
-pub fn set_chrome(state: State<AppState>, request: Request<'_>) -> Result<(), String> {
-    log_first_command("set_chrome");
-    let bytes = raw_body(&request)?;
-    with_host(state.inner(), |host| host.set_chrome(bytes))
-}
-
-// ── scalar fire-and-forget (JSON args; camelCase→snake_case by macro default) ─
-
-/// `set_viewport` — camera. `{ x, y, scale, w, h, dpr }` (world x/y + CSS scale;
-/// w/h device px; dpr device-pixel ratio). All single-word keys, no rename.
-#[tauri::command]
-pub fn set_viewport(
-    state: State<AppState>,
-    x: f32,
-    y: f32,
-    scale: f32,
-    w: f32,
-    h: f32,
-    dpr: f32,
-) -> Result<(), String> {
-    log_first_command("set_viewport");
-    with_host(state.inner(), |host| {
-        host.set_viewport(x, y, scale, w, h, dpr)
-    })
-}
+// ── scalar out-of-band commands (JSON args; camelCase→snake_case by macro default) ─
 
 /// `resize_surface` — rebuild the drawable + screen surface at a new DEVICE-px
 /// size. `{ width, height }` are `Math.round`ed integers on the TS side.
@@ -238,70 +216,6 @@ pub async fn resize_surface(
     })
     .await
     .map_err(|_| "host dead".to_string())?
-}
-
-/// `set_background` — pre/inter-scene canvas background. `{ bgColor, dotColor,
-/// pattern }` → `bg_color, dot_color, pattern` (0xRRGGBB colours; pattern 0 dots
-/// / 1 plain). The macro's default `rename_all = "camelCase"` maps the keys.
-#[tauri::command]
-pub fn set_background(
-    state: State<AppState>,
-    bg_color: u32,
-    dot_color: u32,
-    pattern: u32,
-) -> Result<(), String> {
-    log_first_command("set_background");
-    with_host(state.inner(), |host| {
-        host.set_background(bg_color, dot_color, pattern)
-    })
-}
-
-/// `set_modifier` — per-node drag translation overlay. `{ id, tx, ty }`.
-#[tauri::command]
-pub fn set_modifier(state: State<AppState>, id: u32, tx: f32, ty: f32) -> Result<(), String> {
-    log_first_command("set_modifier");
-    with_host(state.inner(), |host| host.set_modifier(id, tx, ty))
-}
-
-/// `set_modifier_box` — per-node box overlay. `{ id, x, y, w, h, rotation }`.
-#[tauri::command]
-pub fn set_modifier_box(
-    state: State<AppState>,
-    id: u32,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    rotation: f32,
-) -> Result<(), String> {
-    log_first_command("set_modifier_box");
-    with_host(state.inner(), |host| {
-        host.set_modifier_box(id, x, y, w, h, rotation)
-    })
-}
-
-/// `set_modifier_corner` — per-node corner-radius overlay. `{ id, r0, r1, r2,
-/// r3 }` (single-word keys) → the `[f32; 4]` the host takes.
-#[tauri::command]
-pub fn set_modifier_corner(
-    state: State<AppState>,
-    id: u32,
-    r0: f32,
-    r1: f32,
-    r2: f32,
-    r3: f32,
-) -> Result<(), String> {
-    log_first_command("set_modifier_corner");
-    with_host(state.inner(), |host| {
-        host.set_modifier_corner(id, [r0, r1, r2, r3])
-    })
-}
-
-/// `clean_modifiers` — drop every drag overlay (gesture end). No args.
-#[tauri::command]
-pub fn clean_modifiers(state: State<AppState>) -> Result<(), String> {
-    log_first_command("clean_modifiers");
-    with_host(state.inner(), |host| host.clean_modifiers())
 }
 
 /// `set_debug_tiles` — tile-boundary debug overlay toggle. `{ on }`.
@@ -452,6 +366,45 @@ pub async fn export_node(
     let bytes = tauri::async_runtime::spawn_blocking(move || {
         with_host_arc(&host, |rh| {
             rh.export_node(id, scale, format, quality, contents_only)
+        })
+    })
+    .await
+    .map_err(|_| "host dead".to_string())??;
+    Ok(Response::new(bytes))
+}
+
+/// `export_region` — `{ viewportX, viewportY, scale, width, height, dpr,
+/// backgroundRgb }` → encoded image bytes. Bakes the ordered scene roots through
+/// an EXPLICIT world-to-screen camera rather than a node subtree, so it ignores
+/// live gesture overlays and the on-screen viewport entirely — the bytes depend
+/// only on the document and the request. The native twin of the wasm
+/// `export_region` FFI, and what the workspace-preview bake goes through. A
+/// read-back like `export_node`: the loop renders-until-`Full` first, and an
+/// empty response means "no export" (rejected camera / over the texture cap).
+#[tauri::command]
+pub async fn export_region(
+    state: State<'_, AppState>,
+    viewport_x: f32,
+    viewport_y: f32,
+    scale: f32,
+    width: f32,
+    height: f32,
+    dpr: f32,
+    background_rgb: u32,
+) -> Result<Response, String> {
+    log_first_command("export_region");
+    let host = state.host.clone();
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        with_host_arc(&host, |rh| {
+            rh.export_region(RegionExportRequest {
+                viewport_x,
+                viewport_y,
+                scale,
+                width,
+                height,
+                dpr,
+                background_rgb,
+            })
         })
     })
     .await

@@ -4,14 +4,12 @@ import {
   SIDEBAR_TABPANEL_ID,
   sidebarTabId,
 } from './sidebarViews';
-import { PanelCard } from './PanelCard';
-import { TitlebarControls } from './shell/TitlebarControls';
+import { Panel } from '@/shared/panel';
 
 /**
- * The main left panel. The titlebar controls (sidebar toggle + history) ride on
- * the titlebar band at the top; below them the content swaps wholesale by the
- * active view (File / Marketplace / Variables / Plugins). Collapsing hides this
- * whole cluster and floats the SAME controls over the shell instead.
+ * The main left-panel content, which swaps wholesale by the active view
+ * (File / Marketplace / Variables / Plugins). The owning layout composes the
+ * shared titlebar before this content.
  */
 export function Sidebar() {
   const { view } = usePrimaryNav();
@@ -20,9 +18,7 @@ export function Sidebar() {
   const ActiveView = active.View;
 
   return (
-    <PanelCard className='flex flex-col flex-1 min-h-0'>
-      <TitlebarControls position='absolute' />
-
+    <Panel.Content>
       <div
         role='tabpanel'
         id={SIDEBAR_TABPANEL_ID}
@@ -32,6 +28,6 @@ export function Sidebar() {
       >
         <ActiveView />
       </div>
-    </PanelCard>
+    </Panel.Content>
   );
 }

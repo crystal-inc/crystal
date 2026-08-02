@@ -81,7 +81,7 @@ vi.mock('axios', () => {
 // "first call" actually first.
 async function loadFresh() {
   vi.resetModules();
-  return (await import('@/features/editor/core/fonts/bootstrapWebFonts')).bootstrapBundledFonts;
+  return (await import('@/features/editor/core/fonts/bootstrapBundledFonts')).bootstrapBundledFonts;
 }
 
 beforeEach(() => {

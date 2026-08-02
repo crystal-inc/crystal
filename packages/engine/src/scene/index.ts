@@ -6,17 +6,21 @@ export {
   type AllListener,
 } from './SceneGraph';
 export type {
+  AddNodeOptions,
   SceneGraphLike,
   CollectionKey,
   CollectionItem,
-  AddNodeOptions,
 } from './SceneGraphLike';
 export type { NodeLifecycleHooks } from './NodeLifecycleHooks';
-export { transact, type LocalOrigin, type LocalOriginKind } from '../crdt/transact';
+export {
+  transact,
+  type LocalOrigin,
+  type LocalOriginKind,
+} from '../crdt/transact';
 export { rebuildShadow } from './shadow';
 export { SceneSchemaError, type SceneSchemaIssue } from './errors';
 // Key constants + fractional-index helpers — re-exported so `@repo/workspace`
-// (VariableStore, WorkspaceIndex, WorkspaceDoc) can share the same Y.Map
+// (VariableStore, catalog adapters, WorkspaceDoc) can share the same Y.Map
 // conventions without reaching into engine internals via relative paths.
 export * from './keys';
 export {
@@ -32,6 +36,7 @@ export { deepClone } from '../utils/clone';
 export { shallowEqual } from '../utils/equality';
 export { getOrCreateSet } from '../utils/collection';
 export { hitTest } from './traversal';
+export { getVisibleContentBounds } from './contentBounds';
 export { findClickTarget } from './findClickTarget';
 export {
   findFrameAtPoint,

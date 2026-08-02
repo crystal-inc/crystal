@@ -192,20 +192,18 @@ export function getNodeRotatedVisualBounds(
 }
 
 /**
- * World-space bounding box that encloses every node in `ids`. Missing nodes
- * and 0×0 entries are skipped (a zero-area node has no position contribution);
- * zero-width or zero-height entries (lines, single-axis paths) are kept so
- * their endpoints participate in the union. Returns `null` when no id
- * contributes any bounds.
+ * Bounding box enclosing every box in `boxes`. Fully degenerate 0×0 entries are
+ * skipped (a zero-area box has no position to contribute); entries degenerate on
+ * ONE axis (lines, single-axis paths) are kept so their endpoints participate.
+ * Returns `null` when nothing contributed.
+ *
+ * The per-box geometry is the caller's choice — world bounds, visual bounds
+ * including stroke and effect reach, … — so every union in the engine shares one
+ * accumulator instead of restating the degenerate-entry rule.
  */
-export function getUnionWorldBounds(
-  graph: SceneGraphLike,
-  ids: readonly string[],
-): Bounds | null {
-  if (ids.length === 0) return null;
+export function unionBounds(boxes: Iterable<Bounds>): Bounds | null {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const id of ids) {
-    const b = getNodeWorldBounds(graph, id);
+  for (const b of boxes) {
     if (b.width === 0 && b.height === 0) continue;
     minX = Math.min(minX, b.x);
     minY = Math.min(minY, b.y);
@@ -214,4 +212,20 @@ export function getUnionWorldBounds(
   }
   if (minX === Infinity) return null;
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
+
+/**
+ * World-space bounding box that encloses every node in `ids`. Missing nodes
+ * resolve to 0×0 and are skipped; see {@link unionBounds} for the degenerate
+ * rules. Returns `null` when no id contributes any bounds.
+ */
+export function getUnionWorldBounds(
+  graph: SceneGraphLike,
+  ids: readonly string[],
+): Bounds | null {
+  return unionBounds(
+    (function* () {
+      for (const id of ids) yield getNodeWorldBounds(graph, id);
+    })(),
+  );
 }

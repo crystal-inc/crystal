@@ -101,7 +101,12 @@ fn clamp_span(v: f32) -> f32 {
 }
 
 /// Gesture overlays keyed by shape id. All maps empty == no active gesture.
-#[derive(Default)]
+///
+/// `Clone` because a RESUMABLE offscreen export must own the overlay state it
+/// prepared against: its base matrix is computed once at start, but its paint runs
+/// across several frames, so reading the LIVE map would let a gesture moving
+/// mid-export desync the paint from that matrix. Three small maps, empty at rest.
+#[derive(Clone, Default)]
 pub struct Modifiers {
     translations: HashMap<u32, (f32, f32)>,
     boxes: HashMap<u32, BoxOverride>,
