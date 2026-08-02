@@ -63,9 +63,15 @@
 //! So this harness CANNOT distinguish "16 is a good slice" from "16 of these
 //! roots are trivial", and it should not be read as validating
 //! `EXPORT_PAINT_ROOTS_PER_SLICE`. What it does support is the narrow claim, in
-//! the median column and only where `yields` covers every sample: there,
-//! `worst_yield_p50_ms` has stayed inside 8.00–8.08 ms against an 8.00 ms budget
-//! over four runs. The MAX column is a different and much noisier story — a
+//! the median column, only where `yields` covers every sample, and ONLY IN A
+//! RELEASE BUILD: there, `worst_yield_p50_ms` has stayed inside 8.00–8.12 ms
+//! against an 8.00 ms budget over six runs. The profile is part of the claim, not
+//! a detail of how it was taken — the Run line below used to be a DEBUG command,
+//! and following it puts most yielding rows outside that range (8.07–8.39 across
+//! the six that yield). That is the debug tax on a unit of work, not a
+//! granularity problem, and it is why the range and the profile are quoted
+//! together. The sibling note in `job.rs` says the same about its paint figures.
+//! The MAX column is a different and much noisier story — a
 //! single cold or descheduled sample has been observed more than 12 ms past the
 //! budget — which is why the categorical claim is made about the median alone. A
 //! row with a low `yields` count carries a p50 over a handful of samples and
@@ -93,18 +99,23 @@
 //!    does not isolate — first-time offscreen-layer allocation at export scale,
 //!    a driver-side cache, and pipeline compilation all fit the same shape, and
 //!    telling them apart needs a GPU capture, not a timer.
-//! 3. The job holds its offscreen render target for its WHOLE life, not just for
-//!    the step that paints. At this 960×600 preset that is 2.20 MiB of RGBA8888
-//!    resident across every frame the export spans (printed with the table); a
-//!    user export at the 4096² `MAX_EXPORT_PX` cap is 64 MiB. `alloc_render_target`
-//!    asks for it `Budgeted::Yes`, and `run_priority_eviction_if_over_target`
-//!    decides on `read_vram(&state.ctx)` — the WHOLE resource cache. So the
-//!    export surface is INSIDE the number the eviction decision is made on while
-//!    not being an evictable candidate: at 64 MiB it consumes the soft target's
-//!    headroom and can force tiles to be evicted around it, without ever being
-//!    sheddable itself.
+//! 3. The job holds its offscreen render target from the request until `Encode`
+//!    releases it — not just for the step that paints. At this 960×600 preset
+//!    that is 2.20 MiB of RGBA8888 resident across every frame the export spans
+//!    (printed with the table); a user export at the 4096² `MAX_EXPORT_PX` cap is
+//!    64 MiB. `alloc_render_target` asks for it `Budgeted::Yes`, and
+//!    `run_priority_eviction_if_over_target` decides on `read_vram(&state.ctx)` —
+//!    the WHOLE resource cache. So the export surface is INSIDE the number the
+//!    eviction decision is made on while not being an evictable candidate: at
+//!    64 MiB it consumes the soft target's headroom and can force tiles to be
+//!    evicted around it, without ever being sheddable itself. Freeing it at
+//!    `Encode` rather than at `take_export_bytes` bounds that window to the job,
+//!    it does not close it.
 //!
-//! Run: cargo test --features metal --test preview_export_cost_metal -- --nocapture
+//! Run: cargo test --release --features metal --test preview_export_cost_metal -- --nocapture
+//! RELEASE is not optional — every figure above belongs to that profile, and a
+//! debug run reports numbers several times larger that are not comparable to any
+//! of them.
 //! Skipped (logged, not failed) on a box with no system-default Metal device,
 //! like the other native tests here.
 
@@ -126,8 +137,9 @@ const SAMPLES: u32 = 10;
 /// The per-step budget every sample is driven at — the slice a host scheduling
 /// the bake against a 120 Hz frame can hand over without dropping one.
 const BUDGET_MS: f64 = 8.0;
-/// Bytes of GPU render target the job holds for its whole life: the preview
-/// preset's device size (dpr 1.0, so device px == card px) at RGBA8888.
+/// Bytes of GPU render target the job holds from the request until `Encode`
+/// releases it: the preview preset's device size (dpr 1.0, so device px == card
+/// px) at RGBA8888.
 const EXPORT_SURFACE_BYTES: f64 = CARD_W as f64 * CARD_H as f64 * 4.0;
 
 fn load_scene(scene: &str) -> Option<Vec<u8>> {
@@ -156,8 +168,8 @@ fn preview_export_cost_on_the_live_instance() {
     state.set_background(0x00fa_fafa, 0x00e0_e0e0, 0);
 
     println!(
-        "# budget {:.1} ms/step; job holds a {:.0}x{:.0} RGBA8888 render target \
-         ({:.2} MiB) for its whole life",
+        "# budget {:.1} ms/step (RELEASE); job holds a {:.0}x{:.0} RGBA8888 render \
+         target ({:.2} MiB) until it encodes",
         BUDGET_MS,
         CARD_W,
         CARD_H,
