@@ -7,7 +7,6 @@ import {
 } from '../nodes/text/textDocFragment';
 import { SceneGraph } from '../scene/SceneGraph';
 import {
-  canonicalJsonByteLength,
   canonicalJsonStringify,
   cloneCanonicalJson,
   hashCanonicalJsonValue,
@@ -51,12 +50,20 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-function validateAndCloneSnapshot(input: unknown): NativeSceneSnapshotV1 {
-  canonicalJsonByteLength(
-    input,
-    NATIVE_SCENE_SNAPSHOT_LIMITS.maxCanonicalJsonBytes,
-    'snapshot',
-  );
+function validateAndCloneSnapshot(candidate: unknown): NativeSceneSnapshotV1 {
+  const input = cloneCanonicalJson(candidate, {
+    label: 'snapshot',
+    maxBytes: NATIVE_SCENE_SNAPSHOT_LIMITS.maxCanonicalJsonBytes,
+    beforeArrayAllocation: ({ path, length }) => {
+      if (path === 'snapshot.nodes') {
+        if (length > NATIVE_SCENE_SNAPSHOT_LIMITS.maxNodes)
+          throw new Error('snapshot has too many nodes');
+      } else if (path === 'snapshot.rootIds') {
+        if (length > NATIVE_SCENE_SNAPSHOT_LIMITS.maxRoots)
+          throw new Error('snapshot has too many roots');
+      }
+    },
+  });
   assertPlainObject(input, 'snapshot');
   assertExactKeys(
     input,
@@ -198,7 +205,10 @@ function validateAndCloneSnapshot(input: unknown): NativeSceneSnapshotV1 {
     }
     for (const childId of children.get(id) ?? []) permitSubtree(childId);
   };
-  while (dependencyQueue.length > 0) permitSubtree(dependencyQueue.shift()!);
+  let dependencyCursor = 0;
+  while (dependencyCursor < dependencyQueue.length) {
+    permitSubtree(dependencyQueue[dependencyCursor++]!);
+  }
   if (permitted.size !== byId.size) {
     const unrelated = [...byId.keys()].find((id) => !permitted.has(id))!;
     throw new Error(
@@ -240,14 +250,78 @@ function validateAndCloneSnapshot(input: unknown): NativeSceneSnapshotV1 {
     );
   }
 
-  return deepFreeze(
-    cloneCanonicalJson(input) as unknown as NativeSceneSnapshotV1,
-  );
+  return deepFreeze(input as unknown as NativeSceneSnapshotV1);
 }
 
 function dependencyRoot(graph: SceneGraph, id: string): string {
   const parent = graph.getParent(id);
   return parent?.components.componentSet ? parent.id : id;
+}
+
+export function collectNativeSceneSelectedNodeIds(
+  snapshot: NativeSceneSnapshotV1,
+  rootIds: readonly string[],
+): readonly string[] {
+  if (rootIds.length === 0)
+    throw new Error('Native scene selection must contain at least one root');
+  if (rootIds.length > NATIVE_SCENE_SNAPSHOT_LIMITS.maxRoots)
+    throw new Error('Too many selected snapshot roots');
+  const snapshotRoots = new Set(snapshot.rootIds);
+  const selected = new Set<string>();
+  for (const id of rootIds) {
+    if (typeof id !== 'string' || id.length === 0)
+      throw new Error('Selected snapshot root ids must be non-empty strings');
+    if (selected.has(id)) throw new Error(`Duplicate root id "${id}"`);
+    if (!snapshotRoots.has(id)) throw new Error(`Missing root "${id}"`);
+    selected.add(id);
+  }
+
+  const byId = new Map(snapshot.nodes.map((node) => [node.id, node]));
+  const children = new Map<string, string[]>();
+  for (const node of snapshot.nodes) {
+    if (node.parentId === null) continue;
+    const childIds = children.get(node.parentId) ?? [];
+    childIds.push(node.id);
+    children.set(node.parentId, childIds);
+  }
+  const definitionOwners = indexComponentPropertyDefinitionOwners(
+    byId.values(),
+  );
+  const included = new Set<string>();
+  const pending = [...rootIds];
+  let pendingCursor = 0;
+  const enqueueDependencyRoot = (targetId: string): void => {
+    const target = byId.get(targetId)!;
+    const parent = target.parentId ? byId.get(target.parentId) : undefined;
+    pending.push(parent?.components.componentSet ? parent.id : target.id);
+  };
+  const includeSubtree = (id: string): void => {
+    if (included.has(id)) return;
+    included.add(id);
+    const node = byId.get(id)!;
+    for (const ref of referencedNodeIds(
+      node,
+      (candidateId) => byId.get(candidateId),
+      (candidate, definitionId) =>
+        componentPropertyDefinitionOwnerOf(
+          candidate,
+          definitionId,
+          byId,
+          definitionOwners,
+        ),
+    )) {
+      enqueueDependencyRoot(ref);
+    }
+    for (const childId of children.get(id) ?? []) includeSubtree(childId);
+  };
+  while (pendingCursor < pending.length) {
+    includeSubtree(pending[pendingCursor++]!);
+  }
+  return Object.freeze(
+    [...included].sort((left, right) =>
+      left < right ? -1 : left > right ? 1 : 0,
+    ),
+  );
 }
 
 export function encodeNativeSceneSnapshot(
@@ -345,7 +419,10 @@ export function encodeNativeSceneSnapshot(
     };
     walk(rootId, 0);
   };
-  while (pending.length > 0) includeSubtree(pending.shift()!);
+  let pendingCursor = 0;
+  while (pendingCursor < pending.length) {
+    includeSubtree(pending[pendingCursor++]!);
+  }
   if (included.size > NATIVE_SCENE_SNAPSHOT_LIMITS.maxNodes)
     throw new Error('Snapshot has too many nodes');
 

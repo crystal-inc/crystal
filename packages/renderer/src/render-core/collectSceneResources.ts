@@ -1,7 +1,6 @@
 import {
+  collectNativeSceneSelectedNodeIds,
   createNativeSceneResourceBundle,
-  decodeNativeSceneSnapshot,
-  encodeNativeSceneSnapshot,
   type NativeSceneNodeComponentsSnapshot,
   type NativeSceneResourceBundleV1,
   type NativeSceneSnapshotV1,
@@ -324,27 +323,71 @@ function fontReferenceGroups(
   return groups.sort(compareFontReferenceGroups);
 }
 
-export function collectSceneResources(
+type NativeFontResourceV1 = NativeSceneResourceBundleV1['fonts'][number];
+type NativeImageResourceV1 = NativeSceneResourceBundleV1['images'][number];
+type SelectedFontResourceV1 =
+  | NativeFontResourceV1
+  | FrozenSceneFontResourceV1;
+type SelectedImageResourceV1 =
+  | NativeImageResourceV1
+  | FrozenSceneImageResourceV1;
+type CollectionOwnershipV1 = 'detached' | 'owned';
+
+interface SceneResourceLookupV1 {
+  getFont(key: SceneFontKeyV1): SelectedFontResourceV1 | undefined;
+  getImage(id: string): SelectedImageResourceV1 | undefined;
+}
+
+function createOwnedSceneResourceLookup(
+  bundle: NativeSceneResourceBundleV1,
+): SceneResourceLookupV1 {
+  const fontsByFamily = new Map<
+    string,
+    Map<number, Map<SceneFontKeyV1['style'], NativeFontResourceV1>>
+  >();
+  for (const font of bundle.fonts) {
+    const weights = getOrCreate(fontsByFamily, font.family, () => new Map());
+    const styles = getOrCreate(weights, font.weight, () => new Map());
+    const existing = styles.get(font.style);
+    if (existing === undefined || compareCodeUnits(font.id, existing.id) < 0) {
+      styles.set(font.style, font);
+    }
+  }
+  const imagesById = new Map(bundle.images.map((image) => [image.id, image]));
+  return {
+    getFont: ({ family, weight, style }) =>
+      fontsByFamily.get(family)?.get(weight)?.get(style),
+    getImage: (id) => imagesById.get(id),
+  };
+}
+
+function imageWidth(image: SelectedImageResourceV1): number {
+  return 'declaredWidth' in image ? image.declaredWidth : image.width;
+}
+
+function imageHeight(image: SelectedImageResourceV1): number {
+  return 'declaredHeight' in image ? image.declaredHeight : image.height;
+}
+
+function collectSceneResourcesWithOwnership(
   snapshot: NativeSceneSnapshotV1,
   bundle: NativeSceneResourceBundleV1,
   selection: CandidateRenderRootSelectionV1,
+  ownership: CollectionOwnershipV1,
 ): CollectedSceneResourcesV1 {
-  const selectedSnapshot = encodeNativeSceneSnapshot(
-    decodeNativeSceneSnapshot(snapshot),
+  const nodeIds = collectNativeSceneSelectedNodeIds(
+    snapshot,
     selection.rootIds,
   );
-  const nodeIds = Object.freeze(
-    [...new Set(selectedSnapshot.nodes.map(({ id }) => id))].sort((a, b) =>
-      a < b ? -1 : a > b ? 1 : 0,
-    ),
-  );
+  const nodesById = new Map(snapshot.nodes.map((node) => [node.id, node]));
+  const selectedNodes = nodeIds.map((id) => nodesById.get(id)!);
   const fontReferences: FontReferenceIndexV1 = new Map();
   const imageReferences: ImageReferenceIndexV1 = new Map();
   const variableReferences: VariableReferenceV1[] = [];
   const variableReferenceIdentities: VariableReferenceIdentityIndexV1 =
     new Map();
   const modeOverrideReferences: VariableModeOverrideIndexV1 = new Map();
-  for (const node of selectedSnapshot.nodes) {
+  for (const node of selectedNodes) {
     if (node.components.text) {
       scanTextFonts(node.components.text.doc, node.id, fontReferences);
       scanTextVariableReferences(
@@ -382,12 +425,15 @@ export function collectSceneResources(
       getOrCreate(byMode, modeId, () => new Set()).add(node.id);
     }
   }
-  const source = createFrozenSceneResourceSource(bundle);
+  const source: SceneResourceLookupV1 =
+    ownership === 'owned'
+      ? createOwnedSceneResourceLookup(bundle)
+      : createFrozenSceneResourceSource(bundle);
   const fontResolutions = fontReferenceGroups(fontReferences).map((group) => ({
     group,
     resource: source.getFont(group),
   }));
-  const fontsById = new Map<string, FrozenSceneFontResourceV1>();
+  const fontsById = new Map<string, SelectedFontResourceV1>();
   for (const { resource } of fontResolutions) {
     if (resource && !fontsById.has(resource.id)) {
       fontsById.set(resource.id, resource);
@@ -397,7 +443,7 @@ export function collectSceneResources(
   const imageResolutions = [...imageReferences.entries()]
     .sort(([left], [right]) => compareCodeUnits(left, right))
     .map(([id, nodeIds]) => ({ id, nodeIds, resource: source.getImage(id) }));
-  const images: FrozenSceneImageResourceV1[] = [];
+  const images: SelectedImageResourceV1[] = [];
   for (const { resource } of imageResolutions) {
     if (resource) images.push(resource);
   }
@@ -644,29 +690,48 @@ export function collectSceneResources(
       validVariableCollectionIds.has(collectionId) &&
       validVariableModeIds.has(modeId),
   );
-  const resources = createNativeSceneResourceBundle({
-    schemaVersion: 1,
-    fonts: fonts.map((font) => ({
-      id: font.id,
-      family: font.family,
-      weight: font.weight,
-      style: font.style,
-      bytes: Array.from(font.bytes),
-      contentHash: font.contentHash,
-    })),
-    images: images.map((image) => ({
-      id: image.id,
-      mimeType: image.mimeType,
-      width: image.declaredWidth,
-      height: image.declaredHeight,
-      bytes: Array.from(image.bytes),
-      contentHash: image.contentHash,
-    })),
-    variableSets,
-    variableModes,
-    variableCollections,
-    activeVariableModes,
-  });
+  const resources: NativeSceneResourceBundleV1 =
+    ownership === 'owned'
+      ? Object.freeze({
+          schemaVersion: 1,
+          fonts: Object.freeze(
+            [...(fonts as NativeFontResourceV1[])].sort((left, right) =>
+              compareCodeUnits(left.id, right.id),
+            ),
+          ),
+          images: Object.freeze(
+            [...(images as NativeImageResourceV1[])].sort((left, right) =>
+              compareCodeUnits(left.id, right.id),
+            ),
+          ),
+          variableSets: Object.freeze(variableSets),
+          variableModes: Object.freeze(variableModes),
+          variableCollections: Object.freeze(variableCollections),
+          activeVariableModes: Object.freeze(activeVariableModes),
+        })
+      : createNativeSceneResourceBundle({
+          schemaVersion: 1,
+          fonts: fonts.map((font) => ({
+            id: font.id,
+            family: font.family,
+            weight: font.weight,
+            style: font.style,
+            bytes: Array.from(font.bytes),
+            contentHash: font.contentHash,
+          })),
+          images: images.map((image) => ({
+            id: image.id,
+            mimeType: image.mimeType,
+            width: imageWidth(image),
+            height: imageHeight(image),
+            bytes: Array.from(image.bytes),
+            contentHash: image.contentHash,
+          })),
+          variableSets,
+          variableModes,
+          variableCollections,
+          activeVariableModes,
+        });
 
   const requiredResources = Object.freeze([
     ...fonts.map((font) =>
@@ -687,8 +752,8 @@ export function collectSceneResources(
         contentHash: image.contentHash,
         byteLength: image.bytes.length,
         mimeType: image.mimeType,
-        declaredWidth: image.declaredWidth,
-        declaredHeight: image.declaredHeight,
+        declaredWidth: imageWidth(image),
+        declaredHeight: imageHeight(image),
       }),
     ),
   ]);
@@ -706,4 +771,31 @@ export function collectSceneResources(
       ),
     ),
   });
+}
+
+export function collectSceneResources(
+  snapshot: NativeSceneSnapshotV1,
+  bundle: NativeSceneResourceBundleV1,
+  selection: CandidateRenderRootSelectionV1,
+): CollectedSceneResourcesV1 {
+  return collectSceneResourcesWithOwnership(
+    snapshot,
+    bundle,
+    selection,
+    'detached',
+  );
+}
+
+/** Internal path for a bundle freshly owned and deep-frozen by the native codec. */
+export function collectOwnedSceneResources(
+  snapshot: NativeSceneSnapshotV1,
+  bundle: NativeSceneResourceBundleV1,
+  selection: CandidateRenderRootSelectionV1,
+): CollectedSceneResourcesV1 {
+  return collectSceneResourcesWithOwnership(
+    snapshot,
+    bundle,
+    selection,
+    'owned',
+  );
 }

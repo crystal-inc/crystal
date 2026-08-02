@@ -1,0 +1,733 @@
+import { fc, it } from '@fast-check/vitest';
+import { sha256Bytes } from '@repo/shared';
+import { expect, vi } from 'vitest';
+import type { ExportChannel } from '../../../src/render-core/readback/ExportChannel';
+import {
+  createSceneRasterizer,
+  type CreateSceneRasterizerDependenciesV1,
+} from '../../../src/render-core/createSceneRasterizer';
+import {
+  asyncDeadlineStageArb,
+  cancellationStageArb,
+  createRasterizerRequest,
+  cumulativeRootPngBudgetArb,
+  deadlineStageArb,
+  lifecycleViewportArb,
+  lateSettlementArb,
+  malformedHostSurfaceArb,
+  selectedRootOrderArb,
+} from './_sceneRasterizerArbitraries';
+
+const textEncoder = new TextEncoder();
+
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, reject, resolve };
+}
+
+async function flushMicrotasks(count = 12): Promise<void> {
+  for (let index = 0; index < count; index += 1) await Promise.resolve();
+}
+
+function deterministicDependencies(): CreateSceneRasterizerDependenciesV1 {
+  return {
+    createSession: () => ({
+      renderer: {
+        rendererId: 'property-host',
+        buildId: 'deterministic-v1',
+        backend: 'fake',
+        colorProfile: 'srgb',
+      },
+      capture: {
+        exportChannel: {
+          exportNode: ((rootId) => ({
+            ok: true,
+            bytes: textEncoder.encode(rootId),
+            report: { outcomes: [{ kind: 'vector', nodeId: rootId }] },
+          })) satisfies ExportChannel['exportNode'],
+        },
+        composePng: (roots, viewport) => ({
+          pngBytes: Uint8Array.from([
+            roots.length,
+            viewport.contentsOnly ? 1 : 0,
+            ...roots.flatMap(({ pngBytes }) => [...pngBytes]),
+          ]),
+          width: viewport.width,
+          height: viewport.height,
+          diagnostics: [
+            { kind: 'lossy-rendering', feature: 'deterministic-compose', nodeId: null },
+          ],
+        }),
+      },
+      dispose: () => undefined,
+    }),
+    readiness: {
+      prepare: ({ selection }) => ({
+        ok: true,
+        rootBounds: selection.rootIds.map((rootId, index) => ({
+          rootId,
+          bounds: { width: index + 1, height: index + 2 },
+        })),
+        diagnostics: [
+          {
+            kind: 'lossy-rendering',
+            feature: 'deterministic-readiness',
+            nodeId: selection.rootIds[0] ?? null,
+          },
+        ],
+        degradations: [],
+      }),
+    },
+  };
+}
+
+it.prop([selectedRootOrderArb, lifecycleViewportArb], { numRuns: 40 })(
+  'produces an identical owned artifact for identical canonical inputs without mutation',
+  async (rootIds, viewport) => {
+    const base = createRasterizerRequest();
+    const input = {
+      ...base,
+      selection: { rootIds: [...rootIds] },
+      viewport,
+    };
+    const before = JSON.stringify(input);
+    const rasterizer = createSceneRasterizer(deterministicDependencies());
+
+    const first = await rasterizer.rasterize(input);
+    const second = await rasterizer.rasterize(input);
+
+    expect(first).toEqual(second);
+    expect(JSON.stringify(input)).toBe(before);
+    expect(first.ok).toBe(true);
+    if (!first.ok || !second.ok) return;
+    expect(first.artifact.rootIds).toEqual(rootIds);
+    expect(first.artifact.rootIds).not.toBe(input.selection.rootIds);
+    expect(first.artifact.pngBytes).toEqual(second.artifact.pngBytes);
+    expect(first.artifact.pngBytes).not.toBe(second.artifact.pngBytes);
+    expect(first.artifact.sha256).toBe(
+      `sha256:${sha256Bytes(first.artifact.pngBytes)}`,
+    );
+    expect(first.artifact.renderer).toEqual({
+      rendererId: 'property-host',
+      buildId: 'deterministic-v1',
+      backend: 'fake',
+      colorProfile: 'srgb',
+    });
+    expect(first.artifact.diagnostics).toEqual([
+      {
+        kind: 'lossy-rendering',
+        feature: 'deterministic-readiness',
+        nodeId: rootIds[0],
+      },
+      {
+        kind: 'lossy-rendering',
+        feature: 'deterministic-compose',
+        nodeId: null,
+      },
+    ]);
+    expect(first.artifact.degradations).toEqual([]);
+    expect(Object.isFrozen(first.artifact)).toBe(true);
+  },
+);
+
+it.prop([cumulativeRootPngBudgetArb], { numRuns: 48 })(
+  'rejects individually valid root PNGs that cross the cumulative byte budget before composition',
+  async ({ budget, byteLengths }) => {
+    const rootIds = ['root-a', 'root-b', 'root-c'].slice(0, byteLengths.length);
+    const exportLimits: Array<{
+      readonly maxBytes: number;
+      readonly maxMs: number;
+      readonly maxPixels: number;
+    }> = [];
+    const composePng = vi.fn();
+    const dispose = vi.fn();
+    let clock = 0;
+    const rasterizer = createSceneRasterizer({
+      now: () => clock++,
+      createSession: () => ({
+        renderer: {
+          rendererId: 'property-host',
+          buildId: 'cumulative-v1',
+          backend: 'fake',
+          colorProfile: 'srgb',
+        },
+        capture: {
+          exportChannel: {
+            exportNode: ((rootId, options) => {
+              const limits = options.limits;
+              if (
+                limits?.maxBytes === undefined ||
+                limits.maxMs === undefined ||
+                limits.maxPixels === undefined
+              ) {
+                throw new Error('expected exact export limits');
+              }
+              exportLimits.push({
+                maxBytes: limits.maxBytes,
+                maxMs: limits.maxMs,
+                maxPixels: limits.maxPixels,
+              });
+              const index = rootIds.indexOf(rootId);
+              return {
+                ok: true,
+                bytes: new Uint8Array(byteLengths[index]!),
+                report: { outcomes: [] },
+              };
+            }) satisfies ExportChannel['exportNode'],
+          },
+          composePng,
+        },
+        dispose,
+      }),
+      readiness: {
+        prepare: ({ selection }) => ({
+          ok: true,
+          rootBounds: selection.rootIds.map((rootId) => ({
+            rootId,
+            bounds: { width: 1, height: 1 },
+          })),
+          diagnostics: [],
+          degradations: [],
+        }),
+      },
+    });
+    let cumulative = 0;
+    const crossingIndex = byteLengths.findIndex((length) => {
+      cumulative += length;
+      return cumulative > budget;
+    });
+
+    const result = await rasterizer.rasterize({
+      ...createRasterizerRequest(rootIds),
+      selection: { rootIds },
+      timeoutMs: 1_000,
+      viewport: {
+        ...createRasterizerRequest(rootIds).viewport,
+        maxOutputBytes: budget,
+      },
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      failures: [{
+        kind: 'resource-limit',
+        limit: 'output-bytes',
+        actual: cumulative,
+        maximum: budget,
+      }],
+    });
+    expect(composePng).not.toHaveBeenCalled();
+    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(exportLimits).toHaveLength(crossingIndex + 1);
+    expect(exportLimits.every((limits) => limits.maxBytes === budget)).toBe(true);
+    expect(exportLimits.every((limits) => limits.maxPixels === 64_000_000)).toBe(true);
+    expect(exportLimits.every((limits) => limits.maxMs > 0)).toBe(true);
+    for (let index = 1; index < exportLimits.length; index += 1) {
+      expect(exportLimits[index]!.maxMs).toBeLessThan(
+        exportLimits[index - 1]!.maxMs,
+      );
+    }
+  },
+);
+
+it.prop(
+  [cancellationStageArb, selectedRootOrderArb, fc.nat()],
+  { numRuns: 48 },
+)(
+  'cancels generated lifecycle schedules without late publication or double disposal',
+  async (stage, rootIds, generatedIndex) => {
+    const controller = new AbortController();
+    const input = {
+      ...createRasterizerRequest(),
+      selection: { rootIds: [...rootIds] },
+      signal: controller.signal,
+    };
+    const targetExport = generatedIndex % rootIds.length;
+    let exportCount = 0;
+    let composeCount = 0;
+    let disposeCount = 0;
+    let nowCount = 0;
+    const abortBeforeResolve = async <T>(value: T): Promise<T> => {
+      controller.abort();
+      return value;
+    };
+    const session = {
+      renderer: {
+        rendererId: 'property-host',
+        buildId: 'cancellation-v1',
+        backend: 'fake',
+        colorProfile: 'srgb',
+      },
+      capture: {
+        exportChannel: {
+          exportNode: ((rootId) => {
+            const current = exportCount++;
+            const value = {
+              ok: true as const,
+              bytes: textEncoder.encode(rootId),
+              report: { outcomes: [] },
+            };
+            return stage === 'export' && current === targetExport
+              ? abortBeforeResolve(value)
+              : value;
+          }) satisfies ExportChannel['exportNode'],
+        },
+        composePng: () => {
+          composeCount += 1;
+          const value = {
+            pngBytes: new Uint8Array([1]),
+            width: 1,
+            height: 1,
+            diagnostics: [],
+          };
+          return stage === 'compose' || stage === 'hash-adjacent'
+            ? abortBeforeResolve(value)
+            : value;
+        },
+      },
+      dispose: () => {
+        disposeCount += 1;
+        return stage === 'cleanup' ? abortBeforeResolve(undefined) : undefined;
+      },
+    };
+    const createSession = vi.fn(() =>
+      stage === 'create' ? abortBeforeResolve(session) : session,
+    );
+    const rasterizer = createSceneRasterizer({
+      now: () => {
+        nowCount += 1;
+        if (stage === 'decode-adjacent' && nowCount === 2) controller.abort();
+        return 0;
+      },
+      createSession,
+      readiness: {
+        prepare: ({ selection }) => {
+          const value = {
+            ok: true as const,
+            rootBounds: selection.rootIds.map((rootId) => ({
+              rootId,
+              bounds: { width: 1, height: 1 },
+            })),
+            diagnostics: [],
+            degradations: [],
+          };
+          return stage === 'readiness' ? abortBeforeResolve(value) : value;
+        },
+      },
+    });
+    if (stage === 'preflight') controller.abort();
+
+    const result = await rasterizer.rasterize(input);
+    await flushMicrotasks();
+
+    expect(result).toMatchObject({ ok: false, failures: [{ kind: 'cancelled' }] });
+    expect(disposeCount).toBe(stage === 'preflight' || stage === 'decode-adjacent' ? 0 : 1);
+    expect(disposeCount).toBeLessThanOrEqual(1);
+    if (
+      stage === 'preflight' ||
+      stage === 'decode-adjacent' ||
+      stage === 'create' ||
+      stage === 'readiness' ||
+      stage === 'export'
+    ) {
+      expect(composeCount).toBe(0);
+    }
+  },
+);
+
+it.prop([deadlineStageArb], { numRuns: 36 })(
+  'rejects generated synchronous boundary overruns against one monotonic deadline',
+  async (stage) => {
+    let clock = 0;
+    let nowCount = 0;
+    const overrun = (candidate: typeof stage) => {
+      if (stage === candidate) clock = 6;
+    };
+    const exportNode = vi.fn<ExportChannel['exportNode']>(() => {
+      overrun('export');
+      return { ok: true, bytes: new Uint8Array([1]), report: { outcomes: [] } };
+    });
+    const composePng = vi.fn(() => {
+      overrun('compose');
+      return {
+        pngBytes: new Uint8Array([1]),
+        width: 1,
+        height: 1,
+        diagnostics: [],
+      };
+    });
+    const rasterizer = createSceneRasterizer({
+      now: () => {
+        nowCount += 1;
+        if (stage === 'hash' && nowCount >= 11) return 6;
+        return clock;
+      },
+      createSession: () => {
+        overrun('create');
+        return {
+          renderer: {
+            rendererId: 'property-host',
+            buildId: 'deadline-v1',
+            backend: 'fake',
+            colorProfile: 'srgb',
+          },
+          capture: { exportChannel: { exportNode }, composePng },
+          dispose: () => {
+            overrun('cleanup');
+          },
+        };
+      },
+      readiness: {
+        prepare: () => {
+          overrun('readiness');
+          return {
+            ok: true,
+            rootBounds: [{ rootId: 'root-a', bounds: { width: 1, height: 1 } }],
+            diagnostics: [],
+            degradations: [],
+          };
+        },
+      },
+    });
+
+    const result = await rasterizer.rasterize({
+      ...createRasterizerRequest(['root-a']),
+      timeoutMs: 5,
+    });
+
+    const operation = {
+      create: 'create-session',
+      readiness: 'settle-render',
+      export: 'export-root',
+      compose: 'encode-png',
+      hash: 'encode-png',
+      cleanup: 'dispose-session',
+    }[stage];
+    expect(result).toMatchObject({
+      ok: false,
+      failures: [{ kind: 'operation-failed', operation, code: 'deadline-exceeded' }],
+    });
+  },
+);
+
+it.prop([malformedHostSurfaceArb], { numRuns: 60 })(
+  'rejects generated malformed host surfaces without invoking accessors',
+  async (variant) => {
+    let getterCalls = 0;
+    const accessor = {
+      enumerable: true,
+      get: () => {
+        getterCalls += 1;
+        throw new Error('hostile getter must not run');
+      },
+    } as const;
+    let renderer: unknown = {
+      rendererId: 'property-host',
+      buildId: 'malformed-v1',
+      backend: 'fake',
+      colorProfile: 'srgb',
+    };
+    if (variant === 'identity-accessor') {
+      renderer = { buildId: 'malformed-v1', backend: 'fake', colorProfile: 'srgb' };
+      Object.defineProperty(renderer, 'rendererId', accessor);
+    }
+    if (variant === 'identity-extra') renderer = { ...renderer as object, extra: true };
+
+    const oversized = new Array(10_001);
+    Object.defineProperty(oversized, '0', accessor);
+    const exoticArrayOf = <T>(entry: T): T[] => {
+      const array = [entry];
+      Object.setPrototypeOf(array, { inherited: true });
+      return array;
+    };
+    let readinessResult: unknown = {
+      ok: true,
+      rootBounds: [{ rootId: 'root-a', bounds: { width: 1, height: 1 } }],
+      diagnostics: [],
+      degradations: [],
+    };
+    if (variant === 'readiness-accessor') {
+      readinessResult = {
+        rootBounds: [], diagnostics: [], degradations: [],
+      };
+      Object.defineProperty(readinessResult, 'ok', accessor);
+    }
+    if (variant === 'readiness-array') {
+      readinessResult = { ...readinessResult as object, diagnostics: oversized };
+    } else if (variant === 'readiness-array-prototype') {
+      readinessResult = {
+        ...readinessResult as object,
+        diagnostics: exoticArrayOf({
+          kind: 'lossy-rendering', feature: 'exotic', nodeId: null,
+        }),
+      };
+    }
+
+    let exportResult: unknown = {
+      ok: true,
+      bytes: new Uint8Array([1]),
+      report: { outcomes: [] },
+    };
+    if (variant === 'export-accessor') {
+      exportResult = { bytes: new Uint8Array([1]), report: { outcomes: [] } };
+      Object.defineProperty(exportResult, 'ok', accessor);
+    } else if (variant === 'report-accessor') {
+      const report = {};
+      Object.defineProperty(report, 'outcomes', accessor);
+      exportResult = { ok: true, bytes: new Uint8Array([1]), report };
+    } else if (variant === 'report-array-prototype') {
+      exportResult = {
+        ok: true,
+        bytes: new Uint8Array([1]),
+        report: {
+          outcomes: exoticArrayOf({ kind: 'vector', nodeId: 'root-a' }),
+        },
+      };
+    } else if (variant === 'outcome-accessor') {
+      const outcome = { nodeId: 'root-a' };
+      Object.defineProperty(outcome, 'kind', accessor);
+      exportResult = {
+        ok: true, bytes: new Uint8Array([1]), report: { outcomes: [outcome] },
+      };
+    } else if (variant === 'reason-accessor') {
+      const outcome = { kind: 'rasterized', nodeId: 'root-a' };
+      Object.defineProperty(outcome, 'reason', accessor);
+      exportResult = {
+        ok: true, bytes: new Uint8Array([1]), report: { outcomes: [outcome] },
+      };
+    } else if (variant === 'export-prototype') {
+      exportResult = Object.assign(Object.create({ inherited: true }), exportResult);
+    } else if (variant === 'export-symbol') {
+      (exportResult as Record<PropertyKey, unknown>)[Symbol('extra')] = true;
+    } else if (variant === 'export-proxy-trap') {
+      exportResult = new Proxy(exportResult as object, {
+        ownKeys: () => {
+          throw new Error('host reflection trap');
+        },
+      });
+    } else if (variant === 'shared-bytes' && typeof SharedArrayBuffer !== 'undefined') {
+      exportResult = {
+        ok: true,
+        bytes: new Uint8Array(new SharedArrayBuffer(1)),
+        report: { outcomes: [] },
+      };
+    }
+
+    let composeResult: unknown = {
+      pngBytes: new Uint8Array([1]),
+      width: 1,
+      height: 1,
+      diagnostics: [],
+    };
+    if (variant === 'composer-accessor') {
+      composeResult = { width: 1, height: 1, diagnostics: [] };
+      Object.defineProperty(composeResult, 'pngBytes', accessor);
+    } else if (variant === 'composer-diagnostics-array') {
+      composeResult = { ...composeResult as object, diagnostics: oversized };
+    } else if (variant === 'composer-array-prototype') {
+      composeResult = {
+        ...composeResult as object,
+        diagnostics: exoticArrayOf({
+          kind: 'lossy-rendering', feature: 'exotic', nodeId: null,
+        }),
+      };
+    } else if (variant === 'composer-prototype') {
+      composeResult = Object.assign(Object.create({ inherited: true }), composeResult);
+    }
+
+    const exportNode = vi.fn<ExportChannel['exportNode']>(() => exportResult as never);
+    const composePng = vi.fn(() => composeResult as never);
+    const rasterizer = createSceneRasterizer({
+      createSession: () => ({
+        renderer: renderer as never,
+        capture: { exportChannel: { exportNode }, composePng },
+        dispose: () => undefined,
+      }),
+      readiness: { prepare: () => readinessResult as never },
+    });
+
+    const result = await rasterizer.rasterize(createRasterizerRequest(['root-a']));
+
+    expect(result.ok).toBe(false);
+    expect(getterCalls).toBe(0);
+    if (variant.startsWith('identity') || variant.startsWith('readiness')) {
+      expect(composePng).not.toHaveBeenCalled();
+    }
+    if (!variant.startsWith('composer')) expect(composePng).not.toHaveBeenCalled();
+  },
+);
+
+it.prop([asyncDeadlineStageArb, lateSettlementArb], { numRuns: 30 })(
+  'settles generated async deadlines and absorbs every late resolution or rejection',
+  async (stage, lateSettlement) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const pending = deferred<unknown>();
+    let disposeCount = 0;
+    let composeCount = 0;
+    const session = {
+      renderer: {
+        rendererId: 'property-host',
+        buildId: 'async-deadline-v1',
+        backend: 'fake',
+        colorProfile: 'srgb',
+      },
+      capture: {
+        exportChannel: {
+          exportNode: (() =>
+            stage === 'export'
+              ? pending.promise as never
+              : { ok: true, bytes: new Uint8Array([1]), report: { outcomes: [] } }
+          ) satisfies ExportChannel['exportNode'],
+        },
+        composePng: () => {
+          composeCount += 1;
+          return stage === 'compose'
+            ? pending.promise as never
+            : {
+                pngBytes: new Uint8Array([1]),
+                width: 1,
+                height: 1,
+                diagnostics: [],
+              };
+        },
+      },
+      dispose: () => {
+        disposeCount += 1;
+        return stage === 'cleanup' ? pending.promise as Promise<never> : undefined;
+      },
+    };
+    const rasterizer = createSceneRasterizer({
+      now: () => Date.now(),
+      createSession: () => stage === 'create' ? pending.promise as never : session,
+      readiness: {
+        prepare: () => stage === 'readiness'
+          ? pending.promise as never
+          : {
+              ok: true,
+              rootBounds: [
+                { rootId: 'root-a', bounds: { width: 1, height: 1 } },
+              ],
+              diagnostics: [],
+              degradations: [],
+            },
+      },
+    });
+    try {
+      const pendingResult = rasterizer.rasterize({
+        ...createRasterizerRequest(['root-a']),
+        timeoutMs: 5,
+      });
+      await vi.advanceTimersByTimeAsync(5);
+      const result = await pendingResult;
+      const composeAtSettlement = composeCount;
+
+      expect(result).toMatchObject({
+        ok: false,
+        failures: [{ kind: 'operation-failed', code: 'deadline-exceeded' }],
+      });
+      if (lateSettlement === 'reject') {
+        pending.reject(new Error(`late ${stage} rejection`));
+      } else if (stage === 'create') {
+        pending.resolve(session);
+      } else if (stage === 'readiness') {
+        pending.resolve({
+          ok: true,
+          rootBounds: [{ rootId: 'root-a', bounds: { width: 1, height: 1 } }],
+          diagnostics: [],
+          degradations: [],
+        });
+      } else if (stage === 'export') {
+        pending.resolve({
+          ok: true,
+          bytes: new Uint8Array([1]),
+          report: { outcomes: [] },
+        });
+      } else if (stage === 'compose') {
+        pending.resolve({
+          pngBytes: new Uint8Array([1]), width: 1, height: 1, diagnostics: [],
+        });
+      } else {
+        pending.resolve(undefined);
+      }
+      await flushMicrotasks();
+
+      expect(composeCount).toBe(composeAtSettlement);
+      expect(disposeCount).toBe(
+        stage === 'create' ? (lateSettlement === 'resolve' ? 1 : 0) : 1,
+      );
+      expect(disposeCount).toBeLessThanOrEqual(1);
+    } finally {
+      pending.promise.catch(() => undefined);
+      vi.useRealTimers();
+    }
+  },
+);
+
+it.prop(
+  [fc.constantFrom('readiness', 'export'), selectedRootOrderArb, fc.nat()],
+  { numRuns: 36 },
+)(
+  'never exports before successful readiness and never composes after a failed export',
+  async (failureStage, rootIds, generatedIndex) => {
+    const failedExport = generatedIndex % rootIds.length;
+    let exportCount = 0;
+    const exportNode = vi.fn<ExportChannel['exportNode']>(() => {
+      const current = exportCount++;
+      return failureStage === 'export' && current === failedExport
+        ? {
+            ok: false,
+            error: { kind: 'failed', detail: 'generated export failure' },
+            report: { outcomes: [] },
+          }
+        : { ok: true, bytes: new Uint8Array([1]), report: { outcomes: [] } };
+    });
+    const composePng = vi.fn(() => ({
+      pngBytes: new Uint8Array([1]), width: 1, height: 1, diagnostics: [],
+    }));
+    const rasterizer = createSceneRasterizer({
+      createSession: () => ({
+        renderer: {
+          rendererId: 'property-host',
+          buildId: 'guard-v1',
+          backend: 'fake',
+          colorProfile: 'srgb',
+        },
+        capture: { exportChannel: { exportNode }, composePng },
+        dispose: () => undefined,
+      }),
+      readiness: {
+        prepare: ({ selection }) => failureStage === 'readiness'
+          ? {
+              ok: false,
+              failures: [{ kind: 'missing-font', resourceId: 'generated-font' }],
+            }
+          : {
+              ok: true,
+              rootBounds: selection.rootIds.map((rootId) => ({
+                rootId,
+                bounds: { width: 1, height: 1 },
+              })),
+              diagnostics: [],
+              degradations: [],
+            },
+      },
+    });
+
+    const result = await rasterizer.rasterize({
+      ...createRasterizerRequest(),
+      selection: { rootIds: [...rootIds] },
+    });
+
+    expect(result.ok).toBe(false);
+    expect(composePng).not.toHaveBeenCalled();
+    expect(exportNode).toHaveBeenCalledTimes(
+      failureStage === 'readiness' ? 0 : failedExport + 1,
+    );
+  },
+);
