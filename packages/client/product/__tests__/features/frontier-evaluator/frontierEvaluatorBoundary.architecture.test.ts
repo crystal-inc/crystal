@@ -33,6 +33,12 @@ describe('frontier evaluator development boundary', () => {
     expect(featureSource).not.toMatch(
       /@repo\/(?:ai|workspace)|@\/shared\/api|@\/features\/frontier-render|use[A-Z]\w*Store|useEffect|onAccept|onApprove|onCommit|onPlace/,
     );
+    const jsxEventHandlers = Array.from(
+      featureSource.matchAll(/\bon([A-Z]\w*)\s*=/g),
+      ([, handlerName]) => `on${handlerName}`,
+    );
+
+    expect(jsxEventHandlers).toEqual(['onError']);
     expect(route.match(/from ['"]\.\/frontierEvaluatorFixture['"]/g)).toHaveLength(1);
     expect(route).toContain(
       '<FrontierEvaluatorPanel state={frontierEvaluatorFixtureState} />',
