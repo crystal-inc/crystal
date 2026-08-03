@@ -23,6 +23,7 @@ import { CreationHandler } from '../../../src/interactions/handlers/CreationHand
 import { reconcileSpatialIndex } from '../../../src/systems/SpatialIndexSystem';
 import type { CanvasStateProvider } from '../../../src/types';
 import type { PresenceProvider } from '../../../src/core/PresenceProvider';
+import type { EscapeContext } from '../../../src/interactions/InteractionLayer';
 
 type ActiveTool = ReturnType<CanvasStateProvider['getActiveTool']>;
 type TestGraph = ReturnType<typeof createStandaloneSceneGraph>;
@@ -69,7 +70,10 @@ function makeHarness(options: HarnessOptions = {}) {
       action(graph);
     },
   );
-  const select = vi.fn();
+  const select = vi.fn((ids: string[]) => {
+    selectedIds.clear();
+    ids.forEach((id) => selectedIds.add(id));
+  });
   const setActiveTool = vi.fn();
   let active: ActiveTool = { activeTool: 'shapes', activeSubTool: 'rect' };
   let viewport = { x: 0, y: 0, scale: 1 };
@@ -100,26 +104,12 @@ function makeHarness(options: HarnessOptions = {}) {
   const enterEditing = vi.fn();
   const textEditing = { enterEditing, exitEditing: vi.fn() };
 
-  let keydownCb: ((e: KeyboardEvent) => void) | null = null;
-  const keydownUnsubscribes: ReturnType<typeof vi.fn>[] = [];
-  const keyboard = {
-    onKeydown: vi.fn((cb: (e: KeyboardEvent) => void) => {
-      keydownCb = cb;
-      const unsubscribe = vi.fn(() => {
-        if (keydownCb === cb) keydownCb = null;
-      });
-      keydownUnsubscribes.push(unsubscribe);
-      return unsubscribe;
-    }),
-  };
-
   const ctx = {
     canvas: document.createElement('canvas'),
     state,
     presence,
     localScene,
     spatialIndex,
-    keyboard,
     textEditing,
   };
   const handler = new CreationHandler(options.nodeFactory);
@@ -134,7 +124,6 @@ function makeHarness(options: HarnessOptions = {}) {
     setActiveTool,
     enterEditing,
     getCreationProperties,
-    keydownUnsubscribes,
     setTool: (t: string, sub?: string) => {
       active = { activeTool: t, activeSubTool: sub ?? '' };
     },
@@ -161,8 +150,6 @@ function makeHarness(options: HarnessOptions = {}) {
       reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
       return node;
     },
-    fireEscape: () =>
-      keydownCb?.(new KeyboardEvent('keydown', { key: 'Escape' })),
   };
 }
 
@@ -218,6 +205,14 @@ const up = (x: number, y: number) =>
   new PointerEvent('pointerup', { clientX: x, clientY: y });
 const cancel = (x: number, y: number) =>
   new PointerEvent('pointercancel', { clientX: x, clientY: y });
+
+function escapeContext(
+  canvas: HTMLCanvasElement,
+  x: number,
+  y: number,
+): EscapeContext {
+  return { canvas, pointerEvent: up(x, y) };
+}
 
 describe('CreationHandler — ghost preview, real node on release (drag)', () => {
   let h: ReturnType<typeof makeHarness>;
@@ -321,16 +316,118 @@ describe('CreationHandler — ghost preview, real node on release (drag)', () =>
     expect(h.graph.getAllNodes().size).toBe(1);
   });
 
-  it('Escape mid-draw removes the ghost and creates no node', () => {
+  it('Escape mid-draw commits the visible shape once and keeps its tool active', async () => {
     h.handler.onPointerDown(down(10, 10), canvas);
     h.handler.onPointerMove(move(60, 80), canvas);
-    expect([...h.localScene.ghostIds()]).toHaveLength(1);
-
-    h.fireEscape();
+    const resolution = h.handler.onEscape(escapeContext(canvas, 60, 80));
+    await resolution.task;
 
     expect(h.localScene.isEmpty()).toBe(true);
+    expect(h.graph.getAllNodes().size).toBe(1);
+    expect(h.commit).toHaveBeenCalledTimes(1);
+    expect(h.select).toHaveBeenCalledWith([
+      [...h.graph.getAllNodes().values()][0]!.id,
+    ]);
+    expect(h.setActiveTool).not.toHaveBeenCalled();
+    expect(resolution.releasePointer).toBe(true);
+  });
+
+  it.each([
+    ['frame', undefined, 'frame'],
+    ['frame', 'slice', 'slice'],
+    ['section', undefined, 'section'],
+    ['shapes', 'rect', 'rect'],
+    ['shapes', 'ellipse', 'ellipse'],
+    ['shapes', 'polygon', 'polygon'],
+    ['shapes', 'star', 'star'],
+    ['shapes', 'line', 'line'],
+    ['shapes', 'arrow', 'arrow'],
+    ['text', undefined, 'text'],
+  ] as const)(
+    'Escape finishes a $expectedType drag without resetting the active tool',
+    async (tool, subTool, expectedType) => {
+      h.setTool(tool, subTool);
+      h.handler.onPointerDown(down(10, 10), canvas);
+      h.handler.onPointerMove(move(60, 80), canvas);
+
+      const resolution = h.handler.onEscape(escapeContext(canvas, 60, 80));
+      await resolution.task;
+
+      const node = [...h.graph.getAllNodes().values()][0]!;
+      expect(h.graph.getAllNodes().size).toBe(1);
+      expect(node.type).toBe(expectedType);
+      expect(h.commit).toHaveBeenCalledTimes(1);
+      expect(h.select).toHaveBeenCalledWith([node.id]);
+      expect(h.setActiveTool).not.toHaveBeenCalled();
+      expect(h.localScene.isEmpty()).toBe(true);
+      expect(resolution.releasePointer).toBe(true);
+      if (expectedType === 'text') {
+        expect(h.enterEditing).toHaveBeenCalledWith(
+          node.id,
+          DEFAULT_TEXT_CREATION_PROPERTIES,
+        );
+      }
+    },
+  );
+
+  it('Escape below the drag threshold uses the same click placement without resetting the tool', async () => {
+    h.handler.onPointerDown(down(10, 10), canvas);
+    const resolution = h.handler.onEscape(escapeContext(canvas, 10, 10));
+    await resolution.task;
+
+    const node = [...h.graph.getAllNodes().values()][0]!;
+    expect(node.components.transform).toMatchObject({
+      x: -40,
+      y: -40,
+      width: 100,
+      height: 100,
+    });
+    expect(h.commit).toHaveBeenCalledTimes(1);
+    expect(h.setActiveTool).not.toHaveBeenCalled();
+    expect(resolution.releasePointer).toBe(true);
+  });
+
+  it('late pointerup after Escape cannot duplicate a delayed commit', async () => {
+    const pending = deferred();
+    h = makeHarness({
+      commitImplementation: async (_label, action, graph) => {
+        await pending.promise;
+        action(graph);
+      },
+    });
+    h.setTool('shapes', 'rect');
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(60, 80), canvas);
+
+    const resolution = h.handler.onEscape(escapeContext(canvas, 60, 80));
+    const latePointerUp = h.handler.onPointerUp(up(60, 80), canvas);
+    expect(h.commit).toHaveBeenCalledTimes(1);
+
+    pending.resolve();
+    await Promise.all([resolution.task, latePointerUp]);
+
+    expect(h.graph.getAllNodes().size).toBe(1);
+    expect(h.localScene.isEmpty()).toBe(true);
+  });
+
+  it('a rejected Escape commit cleans the ghost and cannot be duplicated by pointerup', async () => {
+    const failure = new Error('creation commit rejected');
+    h = makeHarness({
+      commitImplementation: async () => {
+        throw failure;
+      },
+    });
+    h.setTool('shapes', 'rect');
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(60, 80), canvas);
+
+    const resolution = h.handler.onEscape(escapeContext(canvas, 60, 80));
+    await expect(resolution.task).rejects.toBe(failure);
+    await h.handler.onPointerUp(up(60, 80), canvas);
+
+    expect(h.commit).toHaveBeenCalledTimes(1);
     expect(h.graph.getAllNodes().size).toBe(0);
-    expect(h.commit).not.toHaveBeenCalled();
+    expect(h.localScene.isEmpty()).toBe(true);
   });
 
   it('pointercancel mid-draw removes the ghost and creates no node', async () => {
@@ -680,13 +777,10 @@ describe('CreationHandler — text tool', () => {
     h.handler.onPointerMove(move(110, 60), canvas);
     expect([...h.localScene.ghostIds()]).toHaveLength(1);
     const newerNodeId = [...h.localScene.ghostIds()][0]!;
-    expect(h.keydownUnsubscribes).toHaveLength(2);
 
     firstCommit.resolve();
     await firstRelease;
 
-    expect(h.keydownUnsubscribes[1]).not.toHaveBeenCalled();
-    expect(h.keydownUnsubscribes[0]).toHaveBeenCalledTimes(1);
     expect(h.select).not.toHaveBeenCalled();
     expect(h.setActiveTool).not.toHaveBeenCalled();
     expect(h.enterEditing).not.toHaveBeenCalled();
@@ -704,7 +798,6 @@ describe('CreationHandler — text tool', () => {
     expect(h.commit).toHaveBeenCalledTimes(2);
     expect(h.graph.getAllNodes().size).toBe(2);
     expect(h.localScene.isEmpty()).toBe(true);
-    expect(h.keydownUnsubscribes[1]).toHaveBeenCalledTimes(1);
     expect(h.select).toHaveBeenCalledTimes(1);
     expect(h.select).toHaveBeenCalledWith([newerNodeId]);
     expect(h.setActiveTool).toHaveBeenCalledTimes(1);
@@ -716,7 +809,7 @@ describe('CreationHandler — text tool', () => {
     );
   });
 
-  it('a rejected click commit cleans tracker and keyboard state before the next gesture', async () => {
+  it('a rejected click commit cleans tracker state before the next gesture', async () => {
     const failure = new Error('text commit rejected');
     let commitCount = 0;
     const h = makeHarness({
@@ -735,7 +828,6 @@ describe('CreationHandler — text tool', () => {
     );
 
     expect(h.commit).toHaveBeenCalledTimes(1);
-    expect(h.keydownUnsubscribes[0]).toHaveBeenCalledTimes(1);
     h.handler.onPointerMove(move(100, 100), canvas);
     expect(h.localScene.isEmpty()).toBe(true);
 
@@ -746,7 +838,6 @@ describe('CreationHandler — text tool', () => {
     expect(h.commit).toHaveBeenCalledTimes(2);
     expect(h.graph.getAllNodes().size).toBe(1);
     expect(h.localScene.isEmpty()).toBe(true);
-    expect(h.keydownUnsubscribes[1]).toHaveBeenCalledTimes(1);
   });
 });
 
