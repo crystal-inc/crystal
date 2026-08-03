@@ -74,6 +74,7 @@ The workspace package owns strict parsers and immutable types for:
 - `CandidatePlacementBindingV1`;
 - `CandidateOperationsArtifactV1`;
 - the placement-relevant `DesignProgramSourceMapV1` shape;
+- `CandidatePlacementGuardV1`;
 - `CandidatePlaceAuthorityV1`;
 - `PlaceCandidateRootOperation`.
 
@@ -120,10 +121,12 @@ The binder:
    authorized child-slot parent accepts each realized root kind;
 6. derives the exact placement suffix from authorization;
 7. hashes that suffix and appends it to the creation operations;
-8. replays the cumulative artifact under `candidate-place` in a fresh isolated
-   workspace;
-9. proves the frozen replay reaches the exact post-placement snapshot hash;
-10. returns the cumulative operations artifact and immutable placement binding.
+8. replays the cumulative artifact under `candidate-place` with the placement
+   guard in a fresh isolated workspace and derives the post-placement hash;
+9. closes the full binding with that post-placement hash;
+10. independently replays the frozen cumulative artifact in a second fresh
+    workspace and proves it reaches the exact bound post-placement hash;
+11. returns the cumulative operations artifact and immutable placement binding.
 
 The full source map remains the durable proof. The existing patch-only source-map
 projection is not widened or reinterpreted.
@@ -245,9 +248,24 @@ position. Placement never edits the parent layout or candidate descendants.
 
 ## 6. `candidate-place` authority
 
-`CandidatePlaceAuthorityV1` carries the exact parsed authorization and binding.
-The executor recomputes their canonical hashes and validates the placement
-operation suffix before any body execution.
+The full binding contains `postPlacementSnapshotHash`, which cannot exist until
+the placement has run once. Passing a fake or provisional post hash into the
+executor would weaken the trust boundary. `CandidatePlaceAuthorityV1` therefore
+carries the exact parsed authorization plus a `CandidatePlacementGuardV1`
+projection containing only the fields execution can prove before placement:
+
+```ts
+interface CandidatePlacementGuardV1 {
+  readonly authorizationHash: string;
+  readonly rootBindings: CandidatePlacementBindingV1['rootBindings'];
+  readonly placementOperationHash: string;
+}
+```
+
+The guard is derived from the eventual binding without changing field values.
+The executor recomputes its canonical hashes and validates the placement suffix
+before any body execution. The binder closes the full binding after the first
+guarded replay, then verifies that binding through an independent second replay.
 
 Before the placement suffix, authority admits the same closed operation
 semantics as `candidate-create`: declarations create the candidate-owned forest,
