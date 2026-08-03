@@ -25,6 +25,9 @@ const expectedForbiddenMarkers = [
   'glaze-dev-trace-recording',
   'Reset E2E fixture:',
   'E2E reset status',
+  '__FRONTIER_BLINDED_EVALUATOR_DEV_V1__',
+  '/dev/frontier-evaluator',
+  'Frontier blinded evaluator',
 ] as const;
 const hasMainGuard = source.includes('if (isMainModule(import.meta.url))');
 

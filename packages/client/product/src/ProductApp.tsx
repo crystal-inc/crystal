@@ -47,6 +47,18 @@ const DevAi = import.meta.env.DEV
     )
   : null;
 
+const FrontierEvaluatorRoute = import.meta.env.DEV
+  ? lazy(() =>
+      import(
+        '@/features/frontier-evaluator/FrontierEvaluatorRoute'
+      ).then((module) => ({ default: module.FrontierEvaluatorRoute })),
+    )
+  : null;
+
+const frontierEvaluatorRoutePath = import.meta.env.DEV
+  ? '/dev/frontier-evaluator'
+  : null;
+
 if (import.meta.env.DEV) installEditorDevtools();
 
 function AppRoutes({ screens }: { screens: ProductScreens }) {
@@ -102,7 +114,7 @@ interface ProductAppProps {
   composition: ProductComposition;
 }
 
-export function ProductApp({ composition }: ProductAppProps) {
+function ProductRuntime({ composition }: ProductAppProps) {
   // DEV-only: when the page URL carries `?stream[=port]`, forward each frame's
   // profiler snapshot to a local collector so it can be watched live. No-op
   // otherwise (and in production).
@@ -124,4 +136,27 @@ export function ProductApp({ composition }: ProductAppProps) {
       </RouterProvider>
     </ApiProvider>
   );
+}
+
+export function ProductApp({ composition }: ProductAppProps) {
+  const isFrontierEvaluatorRoute =
+    FrontierEvaluatorRoute !== null &&
+    frontierEvaluatorRoutePath !== null &&
+    window.location.pathname === frontierEvaluatorRoutePath;
+
+  if (import.meta.env.DEV && isFrontierEvaluatorRoute) {
+    return (
+      <Suspense
+        fallback={
+          <main aria-label="Frontier blinded evaluator">
+            Loading blinded candidate renders…
+          </main>
+        }
+      >
+        <FrontierEvaluatorRoute />
+      </Suspense>
+    );
+  }
+
+  return <ProductRuntime composition={composition} />;
 }
