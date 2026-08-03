@@ -1,0 +1,341 @@
+import { StrictMode, type ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type {
+  LocalIdentity,
+  Project,
+  Team,
+  TeamId,
+  UserId,
+  Workspace,
+  WorkspaceCatalog,
+  WorkspaceSummary,
+} from '@repo/workspace';
+
+const { productAppQueryClients } = vi.hoisted(() => ({
+  productAppQueryClients: [] as QueryClient[],
+}));
+
+vi.mock('@/features/editor/templates/primary', () => ({
+  PrimaryLayout: () => null,
+}));
+vi.mock('@/features/editor/devtools/installEditorDevtools', () => ({
+  installEditorDevtools: vi.fn(),
+}));
+vi.mock('@/features/editor/devtools/tabs/performance/metricsStream', () => ({
+  maybeStartMetricsStream: vi.fn(),
+}));
+vi.mock('@/shared/api/queryClient', async () => {
+  const { QueryClient } = await import('@tanstack/react-query');
+  return {
+    createQueryClient: () => {
+      const queryClient = new QueryClient({
+        defaultOptions: {
+          queries: { retry: false },
+          mutations: { retry: false },
+        },
+      });
+      productAppQueryClients.push(queryClient);
+      return queryClient;
+    },
+  };
+});
+
+import { ProductApp } from '@/ProductApp';
+import type { WorkspaceCatalogService } from '@/composition';
+import { createLocalProductServices } from '@/createLocalProductServices';
+import {
+  RequireWorkspaceCatalog,
+  WorkspaceCatalogProvider,
+  useOptionalWorkspaceCatalog,
+  useWorkspaceCatalog,
+} from '@/features/workspace-catalog';
+
+const userId = 'user-1' as UserId;
+const teamId = 'team-1' as TeamId;
+const identity: LocalIdentity = { userId };
+const team: Team = {
+  id: teamId,
+  name: 'Default',
+  createdBy: userId,
+  createdAt: 1,
+  updatedAt: 1,
+};
+const queryClients = new Set<QueryClient>();
+
+function createFakeCatalog() {
+  let listener: (() => void) | undefined;
+  const unsubscribe = vi.fn();
+  const catalog: WorkspaceCatalog = {
+    previews: {
+      subscribe: vi.fn(() => () => undefined),
+    } as WorkspaceCatalog['previews'],
+    getLocalIdentity: vi.fn(async () => identity),
+    getCurrentTeam: vi.fn(async () => team),
+    listProjects: vi.fn(async (): Promise<readonly Project[]> => []),
+    listWorkspaces: vi.fn(async (): Promise<readonly WorkspaceSummary[]> => []),
+    createProject: vi.fn(),
+    createWorkspace: vi.fn(
+      async (input): Promise<Workspace> => ({
+        ...input,
+        sortKey: 'a',
+        thumbnail: null,
+        createdBy: input.actorId,
+        updatedBy: input.actorId,
+        createdAt: input.at,
+        updatedAt: input.at,
+        trashedAt: null,
+      }),
+    ),
+    renameWorkspace: vi.fn(),
+    moveWorkspace: vi.fn(),
+    trashWorkspace: vi.fn(),
+    recordVisit: vi.fn(),
+    subscribe: vi.fn((nextListener) => {
+      listener = nextListener;
+      return unsubscribe;
+    }),
+    destroy: vi.fn(async () => undefined),
+  };
+
+  return {
+    catalog,
+    emit: () => listener?.(),
+    unsubscribe,
+  };
+}
+
+/** Subscriptions taken minus subscriptions released — the count that must be
+ *  1 while a catalog is published and 0 once it is gone. */
+function liveSubscriptions(fake: ReturnType<typeof createFakeCatalog>): number {
+  return (
+    vi.mocked(fake.catalog.subscribe).mock.calls.length -
+    fake.unsubscribe.mock.calls.length
+  );
+}
+
+function createService(
+  createWorkspaceCatalog: () => Promise<WorkspaceCatalog>,
+): WorkspaceCatalogService {
+  const localService = createLocalProductServices().workspaceCatalog;
+  return {
+    ...localService,
+    createWorkspaceCatalog,
+  };
+}
+
+function renderProvider(
+  service: WorkspaceCatalogService,
+  children: ReactNode,
+  strict = false,
+) {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: false },
+    },
+  });
+  queryClients.add(queryClient);
+  const tree = (
+    <QueryClientProvider client={queryClient}>
+      <WorkspaceCatalogProvider service={service}>
+        {/* The gate carries no copy of its own — a screen passes what it wants
+            shown while it waits and when it never resolves, exactly as
+            `ProductApp` does for the dashboard. */}
+        <RequireWorkspaceCatalog
+          pending={<p role='status'>Loading workspace catalog…</p>}
+          failed={(error) => <p role='alert'>{error.message}</p>}
+        >
+          {children}
+        </RequireWorkspaceCatalog>
+      </WorkspaceCatalogProvider>
+    </QueryClientProvider>
+  );
+
+  return render(strict ? <StrictMode>{tree}</StrictMode> : tree);
+}
+
+function renderProviderUngated(
+  service: WorkspaceCatalogService,
+  children: ReactNode,
+) {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: false },
+    },
+  });
+  queryClients.add(queryClient);
+
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <WorkspaceCatalogProvider service={service}>
+        {children}
+      </WorkspaceCatalogProvider>
+    </QueryClientProvider>,
+  );
+}
+
+function CatalogReady() {
+  useWorkspaceCatalog();
+  return <p role='status'>Catalog ready</p>;
+}
+
+/** Renders regardless of the catalog, so it can witness what the provider lets
+ *  through before one is ready. */
+function CatalogProbe() {
+  const catalog = useOptionalWorkspaceCatalog();
+  return <p>{catalog ? 'Catalog present' : 'Catalog absent'}</p>;
+}
+
+afterEach(() => {
+  cleanup();
+  for (const queryClient of queryClients) queryClient.clear();
+  queryClients.clear();
+  for (const queryClient of productAppQueryClients) queryClient.clear();
+  productAppQueryClients.length = 0;
+});
+
+describe('WorkspaceCatalogProvider', () => {
+  it('injects the composition catalog into ProductApp hooks', async () => {
+    const fake = createFakeCatalog();
+    const createWorkspaceCatalog = vi.fn(async () => fake.catalog);
+
+    render(
+      <ProductApp
+        composition={{
+          screens: {},
+          services: {
+            workspaceCatalog: createService(createWorkspaceCatalog),
+            workspacePreview: createLocalProductServices().workspacePreview,
+          },
+        }}
+      />,
+    );
+
+    expect(await screen.findByText("Default's Team")).not.toBeNull();
+    expect(createWorkspaceCatalog).toHaveBeenCalledOnce();
+    expect(fake.catalog.getLocalIdentity).toHaveBeenCalledOnce();
+    expect(fake.catalog.getCurrentTeam).toHaveBeenCalledOnce();
+  });
+
+  it('subscribes once and performs exact cleanup for its created instance', async () => {
+    const fake = createFakeCatalog();
+    const view = renderProvider(
+      createService(async () => fake.catalog),
+      <CatalogReady />,
+    );
+
+    expect(await screen.findByText('Catalog ready')).not.toBeNull();
+    await waitFor(() => expect(fake.catalog.subscribe).toHaveBeenCalledOnce());
+
+    view.unmount();
+
+    await waitFor(() => expect(fake.unsubscribe).toHaveBeenCalledOnce());
+    expect(fake.catalog.destroy).toHaveBeenCalledOnce();
+  });
+
+  it('destroys an instance that resolves after its owner unmounts', async () => {
+    const fake = createFakeCatalog();
+    let resolveCatalog!: (catalog: WorkspaceCatalog) => void;
+    const pendingCatalog = new Promise<WorkspaceCatalog>((resolve) => {
+      resolveCatalog = resolve;
+    });
+    const view = renderProvider(
+      createService(() => pendingCatalog),
+      <CatalogReady />,
+    );
+
+    expect(screen.getByRole('status').textContent).toContain(
+      'Loading workspace catalog',
+    );
+    view.unmount();
+    resolveCatalog(fake.catalog);
+
+    await waitFor(() => expect(fake.catalog.destroy).toHaveBeenCalledOnce());
+    expect(fake.catalog.subscribe).not.toHaveBeenCalled();
+  });
+
+  it('shows factory failures without attempting to destroy a catalog', async () => {
+    const failure = new Error('IndexedDB unavailable');
+    const fake = createFakeCatalog();
+    renderProvider(
+      createService(async () => {
+        throw failure;
+      }),
+      <CatalogReady />,
+    );
+
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'IndexedDB unavailable',
+    );
+    expect(fake.catalog.destroy).not.toHaveBeenCalled();
+  });
+
+  it('keeps StrictMode loser and winner lifecycles isolated', async () => {
+    const first = createFakeCatalog();
+    const second = createFakeCatalog();
+    const catalogs = [first.catalog, second.catalog];
+    const createWorkspaceCatalog = vi.fn(async () => {
+      const catalog = catalogs.shift();
+      if (!catalog) throw new Error('Unexpected extra factory call');
+      return catalog;
+    });
+    const view = renderProvider(
+      createService(createWorkspaceCatalog),
+      <CatalogReady />,
+      true,
+    );
+
+    expect(await screen.findByText('Catalog ready')).not.toBeNull();
+    await waitFor(() => {
+      expect(createWorkspaceCatalog).toHaveBeenCalledTimes(2);
+      // The discarded setup destroys its own instance and never subscribes to
+      // it; the published one stays alive with exactly one live subscription.
+      expect(first.catalog.destroy).toHaveBeenCalledOnce();
+      expect(first.catalog.subscribe).not.toHaveBeenCalled();
+      expect(second.catalog.destroy).not.toHaveBeenCalled();
+      expect(liveSubscriptions(second)).toBe(1);
+    });
+
+    view.unmount();
+
+    await waitFor(() => expect(second.catalog.destroy).toHaveBeenCalledOnce());
+    expect(liveSubscriptions(second)).toBe(0);
+    expect(liveSubscriptions(first)).toBe(0);
+  });
+
+  // The provider is mounted above the router, so withholding children would put
+  // catalog storage in front of routes that do not need it — an editor whose own
+  // database is healthy included.
+  it('renders its children while the catalog is still opening', async () => {
+    const fake = createFakeCatalog();
+    let resolveCatalog!: (catalog: WorkspaceCatalog) => void;
+    const pendingCatalog = new Promise<WorkspaceCatalog>((resolve) => {
+      resolveCatalog = resolve;
+    });
+    renderProviderUngated(
+      createService(() => pendingCatalog),
+      <CatalogProbe />,
+    );
+
+    expect(screen.getByText('Catalog absent')).not.toBeNull();
+
+    resolveCatalog(fake.catalog);
+
+    expect(await screen.findByText('Catalog present')).not.toBeNull();
+  });
+
+  it('renders its children after the catalog fails to open', async () => {
+    renderProviderUngated(
+      createService(async () => {
+        throw new Error('IndexedDB unavailable');
+      }),
+      <CatalogProbe />,
+    );
+
+    expect(await screen.findByText('Catalog absent')).not.toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});

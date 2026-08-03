@@ -1,0 +1,71 @@
+import type { MouseEvent, ReactNode } from 'react';
+import type { WorkspaceSummary } from '@repo/workspace';
+import { routeToPath } from '@/navigation/routes';
+import {
+  WorkspaceActionsMenu,
+  type WorkspaceActionSurface,
+} from '../workspace-actions/WorkspaceActionsMenu';
+import { workspaceLocationLabel } from './workspace-card/labels';
+import { WorkspaceMetadata } from './workspace-card/WorkspaceMetadata';
+import { WorkspacePreview } from './workspace-card/WorkspacePreview';
+
+interface WorkspaceCardProps {
+  workspace: WorkspaceSummary;
+  onNavigate: (workspaceId: string) => void;
+  actionSurface?: WorkspaceActionSurface;
+  children?: ReactNode;
+}
+
+export function WorkspaceCard({
+  workspace,
+  onNavigate,
+  actionSurface,
+  children,
+}: WorkspaceCardProps) {
+  const editorRoute = {
+    screen: 'editor' as const,
+    workspaceId: workspace.id,
+  };
+
+  const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    event.preventDefault();
+    onNavigate(workspace.id);
+  };
+
+  const cardLink = (
+    <a
+      href={routeToPath(editorRoute)}
+      onClick={handleClick}
+      aria-label={`Open ${workspace.name}, ${workspaceLocationLabel(workspace)}`}
+      className='block min-w-0 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+    >
+      <WorkspacePreview workspace={workspace} />
+      <WorkspaceMetadata workspace={workspace} />
+    </a>
+  );
+
+  return (
+    <li className='group relative min-w-0'>
+      {actionSurface ? (
+        <WorkspaceActionsMenu workspace={workspace} surface={actionSurface}>
+          {cardLink}
+        </WorkspaceActionsMenu>
+      ) : (
+        cardLink
+      )}
+
+      {children ? (
+        <div className='absolute right-2 top-2 z-10'>{children}</div>
+      ) : null}
+    </li>
+  );
+}

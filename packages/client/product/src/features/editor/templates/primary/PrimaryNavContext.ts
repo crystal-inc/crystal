@@ -9,9 +9,8 @@ export interface PrimaryNavValue {
   setView: (view: SidebarView) => void;
 }
 
-/** Active left-panel view + setter, persisted (see `PrimaryNavProvider`). The
- *  collapse toggle is a sibling concern — see `usePanelsCollapsed`. Template-
- *  local wiring, not a store. */
+/** Active left-panel view + setter, persisted (see `PrimaryNavProvider`).
+ *  Collapse state belongs to the shared AppShell panel controller. */
 export const PrimaryNavContext = createContext<PrimaryNavValue | null>(null);
 
 /** Returns the active left-panel view + setter. Throws outside the provider. */

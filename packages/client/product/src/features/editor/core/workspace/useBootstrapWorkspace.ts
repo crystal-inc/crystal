@@ -17,17 +17,16 @@
  * full remount when the user navigates to a different workspace, so the
  * mount-effect runs once per id without dependency-array choreography.
  *
- * Workspace Index integration: stamps `lastOpened` on the index entry.
- * Creates an entry if none exists (matches the picker's "new workspace"
- * flow but works via URL deep-link too).
+ * What this hook does NOT own: the product-wide acquisitions an open workspace
+ * feeds — the catalog it records a visit in, the preview runtime it bakes
+ * through. Both are `null` on a cold deep link and arrive later, so they are
+ * observed by components mounted under the ready document
+ * (`WorkspaceVisitRecorder`, `WorkspacePreviewLifecycle`) rather than captured
+ * by this mount effect, which would capture the `null`.
  */
 
 import { useState } from 'react';
-import {
-  WorkspaceDoc,
-  WorkspacePage,
-  createWorkspaceIndex,
-} from '@repo/workspace';
+import { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import { claimImportHandoff } from '@repo/workspace/operations';
 import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 import { useMountEffect } from '@repo/shared/react';
@@ -39,11 +38,11 @@ import { attachSelectionPruning } from './selectionPruning';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
 import type { WorkspaceSurface } from '@repo/workspace/surface';
 import {
-  bootstrapBundledFonts,
   loadDocumentFonts,
   createDocObserverHandle,
   type DocObserverHandle,
 } from '../fonts/bootstrapWebFonts';
+import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapBundledFonts';
 import { seedManyNodes } from './devSeed';
 import { installDevDebug } from './devDebug';
 
@@ -179,6 +178,13 @@ async function bootstrapWorkspace(
     doc: devTraceObjectId(doc, 'doc'),
     pageIds: doc.getPages().map((page) => page.id),
   }));
+  const setupCleanups: Array<() => void> = [];
+  let setupCleaned = false;
+  const cleanupSetup = () => {
+    if (setupCleaned) return;
+    setupCleaned = true;
+    for (const cleanup of setupCleanups.reverse()) cleanup();
+  };
 
   try {
     signal.throwIfAborted();
@@ -192,9 +198,6 @@ async function bootstrapWorkspace(
       signal.throwIfAborted();
       await startDevAi(surface, signal);
     }
-
-    // Best-effort — the editor is still fully functional if this fails.
-    await stampWorkspaceIndex(workspaceId);
 
     const firstPage = doc.getPages()[0];
     if (!firstPage) throw new Error('WorkspaceDoc bootstrap produced no pages');
@@ -229,6 +232,7 @@ async function bootstrapWorkspace(
     // observer, and shared font-count writes are identity-guarded. Concurrent
     // StrictMode bootstraps cannot detach the winning scene's observer.
     const docObserverHandle = createDocObserverHandle(firstPage.sceneGraph);
+    setupCleanups.push(() => docObserverHandle.dispose());
 
     // Document pre-scan: fan out parallel fetches for every (family,
     // weight, italic) tuple the doc references. Fire-and-forget — bundled
@@ -248,8 +252,11 @@ async function bootstrapWorkspace(
     );
 
     const sceneSync = attachActivePageScene(doc, firstPage, docObserverHandle);
+    setupCleanups.push(sceneSync);
     const pruningSync = attachPagesPruning(doc);
+    setupCleanups.push(pruningSync);
     const activePageGuard = attachActivePageGuard(doc);
+    setupCleanups.push(activePageGuard);
     devTrace('bootstrap.runtime-attached', () => ({
       bootAttemptId,
       doc: devTraceObjectId(doc, 'doc'),
@@ -264,6 +271,8 @@ async function bootstrapWorkspace(
       // Dev-only document-read hook for the headless gesture gate (Playwright).
       installDevDebug(doc);
     }
+
+    signal.throwIfAborted();
 
     // Note: `setCurrentDoc` is intentionally NOT called here. Publication of
     // the doc to the global singleton is the hook caller's responsibility —
@@ -281,10 +290,7 @@ async function bootstrapWorkspace(
       // All four owned subscriptions are closure-captured to THIS bootstrap.
       // The handle's identity check additionally protects shared module state
       // (extractor + font-count) from loser-bootstrap teardowns.
-      sceneSync();
-      pruningSync();
-      activePageGuard();
-      docObserverHandle.dispose();
+      cleanupSetup();
       doc
         .destroy()
         .catch((err) =>
@@ -314,24 +320,9 @@ async function bootstrapWorkspace(
       doc: devTraceObjectId(doc, 'doc'),
       error: err,
     }));
+    cleanupSetup();
     await doc.destroy().catch(() => {});
     throw err;
-  }
-}
-
-/**
-/** Stamp the workspace index entry (created if missing). Best-effort. */
-async function stampWorkspaceIndex(workspaceId: string): Promise<void> {
-  try {
-    const index = await createWorkspaceIndex();
-    const existing = index.listWorkspaces().find((e) => e.id === workspaceId);
-    if (existing) {
-      index.updateWorkspace(workspaceId, { lastOpened: Date.now() });
-    } else {
-      index.addWorkspace({ id: workspaceId, name: 'Untitled' });
-    }
-  } catch (err) {
-    console.warn('[useBootstrapWorkspace] index update failed', err);
   }
 }
 

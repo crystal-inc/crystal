@@ -43,11 +43,11 @@ describe('UI typography', () => {
     expect(families.at(-1)).toBe('sans-serif');
   });
 
-  it('exposes the editor chrome colours in both themes', () => {
-    // Every `--color-editor-*` alias must resolve in light AND dark, or the
+  it('exposes the app chrome colours in both themes', () => {
+    // Every `--color-app-*` alias must resolve in light AND dark, or the
     // docked shell renders unstyled in one of them.
     const aliases = [
-      ...styles.matchAll(/--color-editor-[\w-]+:\s*var\((--[\w-]+)\)/g),
+      ...styles.matchAll(/--color-app-[\w-]+:\s*var\((--[\w-]+)\)/g),
     ].map((match) => match[1]);
     expect(aliases.length).toBeGreaterThan(0);
 

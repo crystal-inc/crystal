@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { CaptureResult, WebImportLayerTree } from '@repo/api-contracts';
 import { WorkspaceDoc } from '@repo/workspace';
-import { importWebPage, normalizeImportUrl } from '@/features/web-import/core/importWebPage';
+import {
+  importWebPage,
+  normalizeImportUrl,
+} from '@/features/web-import/core/importWebPage';
 import { sampleTree } from '../convert/fixtures/sampleTree';
+import {
+  createFakeWorkspaceCatalog,
+  fakeTeamId,
+  fakeUserId,
+} from '../../workspace-catalog/_fakeCatalog';
 
 function captureResult(
   layerTree: WebImportLayerTree,
@@ -18,11 +26,15 @@ function captureResult(
 describe('normalizeImportUrl', () => {
   it('prepends https:// to a bare host', () => {
     expect(normalizeImportUrl('stripe.com')).toBe('https://stripe.com');
-    expect(normalizeImportUrl('sub.example.co.uk/path?q=1')).toBe('https://sub.example.co.uk/path?q=1');
+    expect(normalizeImportUrl('sub.example.co.uk/path?q=1')).toBe(
+      'https://sub.example.co.uk/path?q=1',
+    );
   });
   it('keeps an explicit scheme as-is', () => {
     expect(normalizeImportUrl('https://stripe.com')).toBe('https://stripe.com');
-    expect(normalizeImportUrl('http://localhost:3000')).toBe('http://localhost:3000');
+    expect(normalizeImportUrl('http://localhost:3000')).toBe(
+      'http://localhost:3000',
+    );
   });
   it('trims surrounding whitespace and strips protocol-relative slashes', () => {
     expect(normalizeImportUrl('  stripe.com ')).toBe('https://stripe.com');
@@ -32,7 +44,9 @@ describe('normalizeImportUrl', () => {
 
 describe('importWebPage', () => {
   it('renders (injected fake), converts, and inserts into a fresh workspace', async () => {
+    const fake = createFakeWorkspaceCatalog();
     const { workspaceId } = await importWebPage('https://example.com', {
+      catalog: fake.catalog,
       render: async () => captureResult(sampleTree),
     });
 
@@ -42,7 +56,10 @@ describe('importWebPage', () => {
     // Re-open the workspace the way the editor does on navigation — the import
     // released its own handle; the pool coalesces this re-acquire. The forest
     // must be present.
-    const doc = await WorkspaceDoc.open({ workspaceId, workspaceName: 'example.com' });
+    const doc = await WorkspaceDoc.open({
+      workspaceId,
+      workspaceName: 'example.com',
+    });
     try {
       const page = doc.getPages()[0]!;
       expect(page.sceneGraph.getRootIds().length).toBeGreaterThan(0);
@@ -54,8 +71,10 @@ describe('importWebPage', () => {
   });
 
   it('passes the requested url through to the render dependency', async () => {
+    const fake = createFakeWorkspaceCatalog();
     let seenUrl: string | undefined;
     await importWebPage('https://example.com/page', {
+      catalog: fake.catalog,
       render: async (url) => {
         seenUrl = url;
         return captureResult(sampleTree);
@@ -66,8 +85,10 @@ describe('importWebPage', () => {
   });
 
   it('prepends https:// to a bare host before rendering', async () => {
+    const fake = createFakeWorkspaceCatalog();
     let seenUrl: string | undefined;
     await importWebPage('  stripe.com  ', {
+      catalog: fake.catalog,
       render: async (url) => {
         seenUrl = url;
         return captureResult(sampleTree);
@@ -77,13 +98,16 @@ describe('importWebPage', () => {
   });
 
   it('reports no warnings for a clean capture + conversion', async () => {
+    const fake = createFakeWorkspaceCatalog();
     const { warnings } = await importWebPage('https://example.com', {
+      catalog: fake.catalog,
       render: async () => captureResult(sampleTree),
     });
     expect(warnings).toEqual([]);
   });
 
   it('merges the server capture warnings with the client convert warnings', async () => {
+    const fake = createFakeWorkspaceCatalog();
     // A tree whose image references a MISSING asset → the converter emits a
     // client-side fidelity warning. The server warnings are injected directly.
     const treeWithMissingAsset: WebImportLayerTree = {
@@ -110,17 +134,51 @@ describe('importWebPage', () => {
     };
 
     const { warnings } = await importWebPage('https://example.com', {
+      catalog: fake.catalog,
       render: async () =>
         captureResult(treeWithMissingAsset, [
-          { code: 'PAGE_TRUNCATED', severity: 'warning', message: 'Page was truncated at 4000px.' },
-          { code: 'UNSUPPORTED_NODE', severity: 'info', message: 'Skipped a <video> element.' },
+          {
+            code: 'PAGE_TRUNCATED',
+            severity: 'warning',
+            message: 'Page was truncated at 4000px.',
+          },
+          {
+            code: 'UNSUPPORTED_NODE',
+            severity: 'info',
+            message: 'Skipped a <video> element.',
+          },
         ]),
     });
 
     // Server messages first, then convert warnings.
     expect(warnings).toContain('Page was truncated at 4000px.');
     expect(warnings).toContain('Skipped a <video> element.');
-    expect(warnings.some((w) => w.includes('Image asset missing for "Broken image"'))).toBe(true);
+    expect(
+      warnings.some((w) =>
+        w.includes('Image asset missing for "Broken image"'),
+      ),
+    ).toBe(true);
     expect(warnings.length).toBe(3);
+  });
+
+  it('registers a project import at the requested catalog location', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    const projectId = 'project-1' as import('@repo/workspace').ProjectId;
+
+    const result = await importWebPage('https://example.com', {
+      catalog: fake.catalog,
+      location: { kind: 'project', teamId: fakeTeamId, projectId },
+      render: async () => captureResult(sampleTree),
+    });
+
+    expect(fake.catalog.createWorkspace).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: result.workspaceId,
+        name: 'example.com',
+        location: { kind: 'project', teamId: fakeTeamId, projectId },
+        actorId: fakeUserId,
+      }),
+    );
+    result.dispose();
   });
 });

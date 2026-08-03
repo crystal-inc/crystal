@@ -1,0 +1,143 @@
+import { WORKSPACE_PREVIEW_IDLE_MS } from '../config';
+import type {
+  WorkspacePreviewCheckpoint,
+  WorkspacePreviewGenerationResult,
+  WorkspacePreviewGenerator,
+} from '../generation/types';
+
+export interface WorkspacePreviewTimers {
+  setTimeout(callback: () => void, delayMs: number): ReturnType<typeof setTimeout>;
+  clearTimeout(timer: ReturnType<typeof setTimeout>): void;
+}
+
+export interface WorkspacePreviewCheckpointSchedulerOptions {
+  generator: WorkspacePreviewGenerator;
+  /**
+   * Materialize the render payload for whatever state the document is in NOW.
+   *
+   * Owning this instead of accepting checkpoints from the caller is what keeps
+   * the expensive serialization off the observation path — and it makes feeding
+   * one scheduler another document's state structurally impossible.
+   */
+  captureCheckpoint(): WorkspacePreviewCheckpoint;
+  now?: () => number;
+  timers?: WorkspacePreviewTimers;
+}
+
+/**
+ * Imperative, single-workspace checkpoint policy with no React state.
+ *
+ * Observations are cheap revision strings and never touch storage: the document
+ * moves on every keystroke and every layout frame, so anything proportional to
+ * the document — or any I/O — belongs behind the idle window, not here.
+ */
+export class WorkspacePreviewCheckpointScheduler {
+  private readonly options: WorkspacePreviewCheckpointSchedulerOptions;
+  private readonly now: () => number;
+  private readonly timers: WorkspacePreviewTimers;
+  private latestRevision: string | null = null;
+  private changedAt = 0;
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  private inFlight: Promise<void> | null = null;
+  private retryAt: number | null = null;
+  private captureAllowed = true;
+  private disposed = false;
+
+  constructor(options: WorkspacePreviewCheckpointSchedulerOptions) {
+    this.options = options;
+    this.now = options.now ?? Date.now;
+    this.timers = options.timers ?? {
+      setTimeout: (callback, delayMs) => globalThis.setTimeout(callback, delayMs),
+      clearTimeout: (timer) => globalThis.clearTimeout(timer),
+    };
+  }
+
+  documentChanged(revision: string): void {
+    if (this.disposed) return;
+    this.latestRevision = revision;
+    this.changedAt = this.now();
+    this.retryAt = null;
+    this.schedule();
+  }
+
+  setCaptureAllowed(allowed: boolean): void {
+    if (this.disposed || this.captureAllowed === allowed) return;
+    this.captureAllowed = allowed;
+    if (!allowed) this.clearTimer();
+    else this.schedule();
+  }
+
+  /**
+   * Request work immediately and return without waiting for an export, a GPU or
+   * a persistence promise.
+   *
+   * This deliberately ignores `captureAllowed`: the browser fires
+   * `visibilitychange` → hidden BEFORE `pagehide`, so a teardown flush that
+   * respected the flag could never run.
+   */
+  flushBestEffort(): Promise<void> {
+    if (!this.disposed) this.startCapture(true);
+    return Promise.resolve();
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.clearTimer();
+  }
+
+  private schedule(): void {
+    this.clearTimer();
+    if (this.disposed || !this.captureAllowed || this.latestRevision === null) return;
+    const now = this.now();
+    const delay = Math.max(
+      0,
+      this.changedAt + WORKSPACE_PREVIEW_IDLE_MS - now,
+      (this.retryAt ?? 0) - now,
+    );
+    this.idleTimer = this.timers.setTimeout(() => this.startCapture(false), delay);
+  }
+
+  private startCapture(force: boolean): void {
+    this.clearTimer();
+    // A forced flush is the teardown path: it outlives `dispose` and ignores the
+    // visibility gate, but there is still nothing to capture before the first
+    // observation.
+    const revision = this.latestRevision;
+    if (revision === null) return;
+    if (!force && (this.disposed || !this.captureAllowed)) return;
+    if (!force && this.retryAt !== null && this.retryAt > this.now()) {
+      this.schedule();
+      return;
+    }
+    if (!force && this.changedAt + WORKSPACE_PREVIEW_IDLE_MS > this.now()) {
+      this.schedule();
+      return;
+    }
+    if (this.inFlight) return;
+    this.inFlight = this.capture(revision);
+  }
+
+  private async capture(observedRevision: string): Promise<void> {
+    let result: WorkspacePreviewGenerationResult | null = null;
+    try {
+      result = await this.options.generator.generateSnapshot(
+        this.options.captureCheckpoint(),
+      );
+      this.retryAt = result.status === 'retry' ? result.retryAt : null;
+    } catch {
+      // Future document observations and explicit repairs are the retry paths.
+    } finally {
+      this.inFlight = null;
+      // The document may have moved while the capture ran, which makes the
+      // bytes we just committed stale by construction.
+      const moved = this.latestRevision !== observedRevision;
+      if (!this.disposed && (moved || result?.status === 'retry')) this.schedule();
+    }
+  }
+
+  private clearTimer(): void {
+    if (this.idleTimer !== null) this.timers.clearTimeout(this.idleTimer);
+    this.idleTimer = null;
+  }
+}

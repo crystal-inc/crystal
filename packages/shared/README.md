@@ -27,11 +27,11 @@ import { generateId, setIdGenerator } from '@repo/shared';
 import { createRefCountedPool } from '@repo/shared';
 
 const pool = createRefCountedPool<MyResource>();
-pool.acquire(key, () => buildResource());  // share one instance per key
-pool.release(key, () => resource.teardown());  // teardown deferred ~100ms
+pool.acquire(key, () => buildResource()); // share one instance per key
+pool.release(key, () => resource.teardown()); // teardown deferred ~100ms
 ```
 
-Used by `@repo/workspace` for `WorkspaceDoc` and `WorkspaceIndex`. Anything whose construction touches IDB / network / heavy computation is a candidate.
+Used by `@repo/workspace` for `WorkspaceDoc` and the local workspace catalog. Anything whose construction touches IDB / network / heavy computation is a candidate.
 
 **Distributed values** model a value that is uniform or independently assigned
 to named sides/corners:
@@ -83,7 +83,13 @@ package and be used by a backend that must not pull in the design engine.
 **React hooks:**
 
 ```ts
-import { useDebouncedCallback, useKeyDown, useMountEffect, useWindowEvent, useHoverIntent } from '@repo/shared/react';
+import {
+  useDebouncedCallback,
+  useKeyDown,
+  useMountEffect,
+  useWindowEvent,
+  useHoverIntent,
+} from '@repo/shared/react';
 ```
 
 ## When to add something here

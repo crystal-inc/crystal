@@ -252,7 +252,56 @@ pub fn paint_export_subtree(
     factor: f32,
     clear: Color,
 ) {
+    paint_export_roots(canvas, pool, modifiers, images, instances, fonts, text_layout, &[id], base, factor, clear);
+}
+
+/// Paint ordered export roots with one clear and one shared full-fidelity pass.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_export_roots(
+    canvas: &Canvas,
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    images: &dyn ImageProvider,
+    instances: &dyn InstanceProvider,
+    fonts: &FontStore,
+    text_layout: &dyn TextLayoutProvider,
+    roots: &[u32],
+    base: &Matrix,
+    factor: f32,
+    clear: Color,
+) {
     canvas.clear(clear);
+    paint_export_root_slice(
+        canvas, pool, modifiers, images, instances, fonts, text_layout, roots, base, factor,
+    );
+}
+
+/// Paint a SLICE of export roots onto an ALREADY-CLEARED canvas. Split out of
+/// `paint_export_roots` so a resumable export can paint a few roots per frame
+/// without re-clearing what it already painted; the caller owns the one clear.
+///
+/// `save`/`concat`/`restore` bracket each slice, which is EXACTLY equivalent to
+/// one bracket around the whole list: `restore` returns the canvas to the state
+/// `save` captured, so slice N+1 starts from the same CTM slice N did. That
+/// equivalence is what lets the export split the walk and still be byte-identical
+/// to a single-pass bake.
+///
+/// Inherits `paint_export_roots`'s `too_many_arguments` allow rather than growing
+/// a params struct: this is one half of a split pair, and giving one half a struct
+/// would make the two read as different kinds of function for no gain.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_export_root_slice(
+    canvas: &Canvas,
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    images: &dyn ImageProvider,
+    instances: &dyn InstanceProvider,
+    fonts: &FontStore,
+    text_layout: &dyn TextLayoutProvider,
+    roots: &[u32],
+    base: &Matrix,
+    factor: f32,
+) {
     let pass = PaintPass {
         pool,
         modifiers,
@@ -298,6 +347,8 @@ pub fn paint_export_subtree(
     // parent_matrix, threaded self-consistently with the canvas (never to place a
     // draw). Its absolute value is therefore inert for an export; only the canvas
     // CTM positions the paint.
-    paint_subtree(canvas, &pass, id, base, 1.0, 0);
+    for &id in roots {
+        paint_subtree(canvas, &pass, id, base, 1.0, 0);
+    }
     canvas.restore();
 }

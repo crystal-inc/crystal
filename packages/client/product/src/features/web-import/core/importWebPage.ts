@@ -10,11 +10,17 @@
  * round-trip; production defaults to the typed oRPC capture client.
  */
 import type { CaptureResult } from '@repo/api-contracts';
-import { createImportedWorkspace, finalizeSourceImport } from '@repo/workspace/operations';
+import type { WorkspaceCatalog, WorkspaceLocation } from '@repo/workspace';
+import { finalizeSourceImport } from '@repo/workspace/operations';
 import { convertWebLayersToSourceIR } from '@/features/web-import/convert';
 import { renderWebLayers } from '@/features/web-import/api/captureClient';
+import { registerImportedWorkspace } from '@/features/workspace-catalog';
 
 export interface ImportWebPageDeps {
+  catalog: WorkspaceCatalog;
+  location?: WorkspaceLocation;
+  generateId?: () => string;
+  now?: () => number;
   /** Capture a URL → full capture result. Defaults to the oRPC capture client. */
   render?: (url: string) => Promise<CaptureResult>;
 }
@@ -54,7 +60,7 @@ export function normalizeImportUrl(input: string): string {
 
 export async function importWebPage(
   url: string,
-  deps: ImportWebPageDeps = {},
+  deps: ImportWebPageDeps,
 ): Promise<ImportWebPageResult> {
   const render = deps.render ?? renderWebLayers;
   const target = normalizeImportUrl(url);
@@ -70,14 +76,18 @@ export async function importWebPage(
 
   // Open a fresh workspace and finalize the IR into it as one atomic action
   // (validate → stage assets → insert nodes). The shared helper owns the
-  // new-workspace lifecycle (id + pooled open + index registration + warm
+  // new-workspace lifecycle (canonical id + pooled open + catalog registration + warm
   // handoff to the editor's open).
-  const { workspaceId, dispose } = await createImportedWorkspace(
-    { workspaceName: workspaceNameFromUrl(target) },
-    async (doc) => {
+  const { workspaceId, dispose } = await registerImportedWorkspace({
+    catalog: deps.catalog,
+    location: deps.location,
+    generateId: deps.generateId,
+    now: deps.now,
+    workspaceName: workspaceNameFromUrl(target),
+    populate: async (doc) => {
       await finalizeSourceImport(doc, ir, { label: 'Import web page' });
     },
-  );
+  });
 
   // Server diagnostics first (they describe the capture), then the client-side
   // conversion fidelity warnings (the IR's normalized reasons).

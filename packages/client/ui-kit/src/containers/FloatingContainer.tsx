@@ -1,4 +1,8 @@
-import { type CSSProperties, type ReactNode } from 'react';
+import {
+  type ComponentPropsWithoutRef,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { cn } from '../utils/cn';
 
 /**
@@ -22,7 +26,8 @@ const TONE_STYLE: Record<FloatingTone, CSSProperties> = {
   },
 };
 
-interface FloatingContainerProps {
+interface FloatingContainerProps
+  extends Omit<ComponentPropsWithoutRef<'div'>, 'children'> {
   children: ReactNode;
   tone?: FloatingTone;
   /** Element to render. Use a landmark (`aside`, `section`) when the container
@@ -63,9 +68,11 @@ export function FloatingContainer({
   style,
   id,
   'aria-label': ariaLabel,
+  ...props
 }: FloatingContainerProps) {
   return (
     <Element
+      {...props}
       id={id}
       aria-label={ariaLabel}
       data-floating-container

@@ -1,0 +1,141 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  connectWorkspacePreviewLifecycle,
+  workspacePreviewCheckpoint,
+} from '@/features/workspace-preview/lifecycle/connectWorkspacePreviewLifecycle';
+import type { WorkspacePreviewCheckpointScheduler } from '@/features/workspace-preview/lifecycle/WorkspacePreviewCheckpointScheduler';
+
+function fixture(visibilityState: DocumentVisibilityState = 'visible') {
+  let publishRevision: ((revision: string) => void) | undefined;
+  const unsubscribe = vi.fn();
+  const workspace = {
+    subscribeRevision: vi.fn((listener: (revision: string) => void) => {
+      publishRevision = listener;
+      return unsubscribe;
+    }),
+    captureSnapshot: vi.fn(() => ({
+      workspaceId: 'workspace-1',
+      update: new Uint8Array([1, 2, 3]),
+      revision: 'r1',
+    })),
+    getPages: vi.fn(() => [{ id: 'page-1' }, { id: 'page-2' }]),
+  };
+  const scheduler = {
+    documentChanged: vi.fn(),
+    setCaptureAllowed: vi.fn(),
+    flushBestEffort: vi.fn(() => Promise.resolve()),
+    dispose: vi.fn(),
+  };
+  const document = new EventTarget() as Document;
+  Object.defineProperty(document, 'visibilityState', {
+    value: visibilityState,
+    configurable: true,
+    writable: true,
+  });
+  const window = new EventTarget() as Window;
+
+  return {
+    workspace,
+    scheduler,
+    document,
+    window,
+    unsubscribe,
+    publish: (revision: string) => publishRevision?.(revision),
+    setVisibility(next: DocumentVisibilityState) {
+      Object.defineProperty(document, 'visibilityState', {
+        value: next,
+        configurable: true,
+        writable: true,
+      });
+      document.dispatchEvent(new Event('visibilitychange'));
+    },
+    connect: () =>
+      connectWorkspacePreviewLifecycle({
+        workspace: workspace as never,
+        scheduler: scheduler as unknown as WorkspacePreviewCheckpointScheduler,
+        document,
+        window,
+      }),
+  };
+}
+
+describe('workspacePreviewCheckpoint', () => {
+  it('pairs the captured bytes with the first page observed alongside them', () => {
+    const f = fixture();
+
+    expect(workspacePreviewCheckpoint(f.workspace as never)).toEqual({
+      snapshot: {
+        workspaceId: 'workspace-1',
+        update: new Uint8Array([1, 2, 3]),
+        revision: 'r1',
+      },
+      firstPageId: 'page-1',
+    });
+  });
+
+  it('reports a page-less document rather than inventing a first page', () => {
+    const f = fixture();
+    f.workspace.getPages.mockReturnValue([]);
+
+    expect(workspacePreviewCheckpoint(f.workspace as never).firstPageId).toBeNull();
+  });
+});
+
+describe('connectWorkspacePreviewLifecycle', () => {
+  it('forwards each document revision without materializing the document', () => {
+    const f = fixture();
+    f.connect();
+
+    f.publish('r2');
+    f.publish('r3');
+
+    expect(f.scheduler.documentChanged).toHaveBeenNthCalledWith(1, 'r2');
+    expect(f.scheduler.documentChanged).toHaveBeenNthCalledWith(2, 'r3');
+    // Observation runs per keystroke and per layout frame; serializing the
+    // document there is what the scheduler's capture step is for.
+    expect(f.workspace.captureSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('publishes the initial visibility and every later change', () => {
+    const f = fixture('hidden');
+    f.connect();
+
+    expect(f.scheduler.setCaptureAllowed).toHaveBeenNthCalledWith(1, false);
+
+    f.setVisibility('visible');
+    expect(f.scheduler.setCaptureAllowed).toHaveBeenNthCalledWith(2, true);
+
+    f.setVisibility('hidden');
+    expect(f.scheduler.setCaptureAllowed).toHaveBeenNthCalledWith(3, false);
+  });
+
+  it('flushes on page hide even though the tab is already hidden', () => {
+    const f = fixture();
+    f.connect();
+
+    // Browsers fire `visibilitychange` → hidden BEFORE `pagehide`, so this is
+    // the exact ordering the flush has to survive.
+    f.setVisibility('hidden');
+    f.window.dispatchEvent(new Event('pagehide'));
+
+    expect(f.scheduler.flushBestEffort).toHaveBeenCalledOnce();
+    expect(f.scheduler.dispose).not.toHaveBeenCalled();
+  });
+
+  it('detaches every listener once and disposes the scheduler', () => {
+    const f = fixture();
+    const disconnect = f.connect();
+
+    disconnect();
+    disconnect();
+
+    expect(f.unsubscribe).toHaveBeenCalledOnce();
+    expect(f.scheduler.dispose).toHaveBeenCalledOnce();
+    expect(f.scheduler.flushBestEffort).toHaveBeenCalledOnce();
+
+    f.setVisibility('hidden');
+    f.window.dispatchEvent(new Event('pagehide'));
+    expect(f.scheduler.setCaptureAllowed).toHaveBeenCalledOnce();
+    expect(f.scheduler.flushBestEffort).toHaveBeenCalledOnce();
+  });
+});

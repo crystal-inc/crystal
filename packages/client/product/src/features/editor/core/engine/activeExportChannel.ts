@@ -46,10 +46,11 @@ export interface RasterExportOptions {
  * Renders a node subtree offscreen and returns a typed {@link ExportResult} — a
  * faithful `{ ok: true, bytes, report }` or a never-silent `{ ok: false, error }`
  * (unknown/retired id, over-budget size, cancellation, or a dead renderer). NEVER
- * a truncated/placeholder image. Structurally the same contract as render-core's
- * `ExportChannel`: SYNC on the wasm host (main-thread WebGL2), a `Promise` on the
- * native (Tauri Metal) host (the `export_node` IPC round-trip). Consumers `await`
- * the result to cover both.
+ * a truncated/placeholder image. The engine-registered channel (render-core's
+ * `ExportChannel`) always resolves ASYNCHRONOUSLY — a wasm export is a budgeted
+ * job stepped across frames, a native export an IPC round-trip. The union keeps
+ * the seam open to a synchronous registrant (a test double, a future in-process
+ * exporter); consumers `await` and never care which they got.
  */
 export interface RasterExportChannel {
   exportNode(

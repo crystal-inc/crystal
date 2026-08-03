@@ -4,7 +4,7 @@ use skia_safe::{Color, Image};
 use super::encoded::encode_export;
 use crate::export::pdf::effect_island_geometry;
 use crate::render::effects::painted_outset_per_side;
-use crate::render::paint::paint_export_subtree;
+use crate::render::paint::{paint_export_roots, paint_export_subtree};
 use skia_safe::{surfaces, Surface};
 
 use crate::render::images::EmptyImageProvider;
@@ -104,6 +104,40 @@ fn export_paint_produces_png_and_jpeg_of_the_right_size() {
     // JPEG magic (format 1). Alpha is flattened at bake time via the clear color.
     let jpg = encode_export(&image, None, EXPORT_FORMAT_JPEG, 90).expect("jpeg bytes");
     assert_eq!(&jpg[0..2], &[0xFF, 0xD8], "jpeg SOI magic");
+}
+
+#[test]
+fn region_roots_share_one_clear_and_the_world_to_screen_matrix() {
+    let mut pool = ShapesPool::new();
+    // Ordered roots must both remain visible; a clear per root would erase red.
+    pool.upsert(solid_rect(1, 0.0, 0.0, 10.0, 10.0, 0xFF0000FF));
+    pool.upsert(solid_rect(2, 20.0, 0.0, 10.0, 10.0, 0x0000FFFF));
+    let modifiers = Modifiers::new();
+    let mut surface = surfaces::raster_n32_premul((40, 20)).expect("raster surface");
+    let base = Matrix::translate((5.0, 3.0)) * Matrix::scale((1.0, 1.0));
+    paint_export_roots(
+        surface.canvas(), &pool, &modifiers, &EmptyImageProvider, &EmptyInstanceProvider,
+        &FontStore::new(), &EmptyTextLayoutProvider, pool.roots(), &base, 1.0,
+        Color::from_rgb(12, 34, 56),
+    );
+    assert_eq!(&read_px(&mut surface, 10, 8)[0..3], &[255, 0, 0]);
+    assert_eq!(&read_px(&mut surface, 30, 8)[0..3], &[0, 0, 255]);
+    assert_eq!(&read_px(&mut surface, 0, 0)[0..3], &[12, 34, 56]);
+}
+
+#[test]
+fn empty_region_paints_and_encodes_its_requested_background() {
+    let pool = ShapesPool::new();
+    let modifiers = Modifiers::new();
+    let mut surface = surfaces::raster_n32_premul((8, 6)).expect("raster surface");
+    paint_export_roots(
+        surface.canvas(), &pool, &modifiers, &EmptyImageProvider, &EmptyInstanceProvider,
+        &FontStore::new(), &EmptyTextLayoutProvider, pool.roots(), &Matrix::default(), 1.0,
+        Color::from_rgb(7, 8, 9),
+    );
+    let png = encode_export(&surface.image_snapshot(), None, EXPORT_FORMAT_PNG, 100).expect("png bytes");
+    assert_eq!(&png[1..4], b"PNG");
+    assert_eq!(&read_px(&mut surface, 4, 3)[0..3], &[7, 8, 9]);
 }
 
 #[test]

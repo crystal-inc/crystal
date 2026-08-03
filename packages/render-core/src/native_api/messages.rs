@@ -12,6 +12,15 @@
 //!   * `render` — the loop OWNS rendering (render-on-demand); TS never calls it.
 //!   * the `*_len` companions (`selection_rects_len`, …) — the reply `Vec<u8>`
 //!     already carries its own length, so no separate length message is needed.
+//!   * `export_step` / `export_take` — the render loop OWNS stepping the export,
+//!     for the same reason it owns rendering: the thread advances its own job
+//!     between frames and replies ONCE, on `ExportNode` / `ExportRegion`, with
+//!     the finished bytes (or with the empty "no export" buffer when the request
+//!     was rejected, or a delta / font / asset registration cancelled its job).
+//!     A later request never displaces an earlier one — `RenderState` queues them, so
+//!     every `ExportNode` / `ExportRegion` gets its own turn and its own reply.
+//!     A per-step message would be a thread round-trip per few milliseconds of
+//!     work, and there is nothing left to take afterwards.
 //!   * `unregister_font` — a wasm no-op stub (no removal API on
 //!     `TypefaceFontProvider` in v1; a re-register replaces). It mutates no
 //!     `RenderState`, so there's nothing to marshal onto the render thread —
@@ -23,6 +32,8 @@
 //! `tests/native_api_parity.rs` exempts it explicitly.
 
 use std::sync::mpsc::SyncSender;
+
+use crate::render::engine::RegionExportRequest;
 
 /// A one-shot reply channel for a request-reply export. Built with
 /// `mpsc::sync_channel(1)` per call; the handler sends exactly one value.
@@ -96,6 +107,7 @@ pub(crate) enum Msg {
     },
     CleanModifiers,
 
+    // ── mutations that return a status code (request-reply) ──────────────────
     /// NATIVE-ONLY (no wasm twin — see the module doc's exclusion list): one
     /// engine frame's whole command log, applied indivisibly. The wasm host needs
     /// no equivalent because its calls already land inside a single synchronous JS
@@ -106,8 +118,6 @@ pub(crate) enum Msg {
         buf: Vec<u8>,
         reply: Reply<i32>,
     },
-
-    // ── mutations that return a status code (request-reply) ──────────────────
     ApplyDeltas {
         buf: Vec<u8>,
         reply: Reply<i32>,
@@ -175,6 +185,10 @@ pub(crate) enum Msg {
         contents_only: bool,
         reply: Reply<Vec<u8>>,
     },
+    ExportRegion {
+        request: RegionExportRequest,
+        reply: Reply<Vec<u8>>,
+    },
 
     // ── lifecycle ────────────────────────────────────────────────────────────
     Shutdown,
@@ -188,9 +202,17 @@ impl Msg {
     /// BEFORE answering these when the state is dirty — that is what makes the
     /// integration tests deterministic without a `wait_idle` API.
     ///
-    /// `ApplyDeltas` / `ResizeSurface` are NOT read-backs: they mutate and reply
-    /// with a status code IMMEDIATELY (before the render pass), matching the wasm
-    /// contract where the caller gets the code synchronously.
+    /// `FrameCommit` / `ApplyDeltas` / `ResizeSurface` are NOT read-backs: they
+    /// mutate and reply with a status code IMMEDIATELY (before the render pass),
+    /// matching the wasm contract where the caller gets the code synchronously.
+    /// Listing `FrameCommit` would additionally force a render-until-`Full` of the
+    /// PREVIOUS frame ahead of every commit — a whole drain per engine frame, for
+    /// a status that does not read the surface.
+    ///
+    /// `ExportNode` / `ExportRegion` are read-backs for the same reason as the
+    /// rest — the job must bake the LATEST scene, so the drain has to happen
+    /// before it STARTS. Their reply is the one the loop then defers, holding it
+    /// while it steps the job between frames.
     pub(crate) fn is_readback(&self) -> bool {
         matches!(
             self,
@@ -205,6 +227,7 @@ impl Msg {
                 | Msg::MeasureLabel { .. }
                 | Msg::ExportNode { .. }
                 | Msg::ExportNodePdf { .. }
+                | Msg::ExportRegion { .. }
         )
     }
 }

@@ -30,7 +30,12 @@ const DECODE_BUDGET_FRACTION: f64 = 0.5;
 /// `budget_ms`, so the passes share ONE deadline and stop STACKING (the measured
 /// reindex 233ms + decode 90ms + paint 16ms = ~one-frame 100–230ms block). Pure +
 /// `clock`-agnostic so it is unit-tested directly.
-fn remaining_budget_ms(budget_ms: f64, frame_start_ms: f64, now_ms: f64) -> f64 {
+///
+/// `pub(super)` so the OFFSCREEN EXPORT shares this one budget helper rather than
+/// growing a second: `export_step` divides its own budget with exactly the same
+/// "total minus elapsed, floored at 0" rule the frame passes use, so the two
+/// loops can never drift on what "remaining" means.
+pub(super) fn remaining_budget_ms(budget_ms: f64, frame_start_ms: f64, now_ms: f64) -> f64 {
     (budget_ms - (now_ms - frame_start_ms)).max(0.0)
 }
 

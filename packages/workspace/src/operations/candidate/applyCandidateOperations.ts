@@ -1373,7 +1373,14 @@ function validateImmutableContext(
     }
   }
   for (const font of resources.fonts) {
-    if (!bytesEqual(input.workspace.getFont(font.id), font.bytes)) {
+    const actual = input.workspace.getFont(font.id);
+    if (
+      !actual ||
+      actual.family !== font.family ||
+      actual.weight !== font.weight ||
+      actual.italic !== (font.style === 'italic') ||
+      !bytesEqual(actual.bytes, font.bytes)
+    ) {
       throw new CandidateSemanticError(
         "frozen-definition",
         null,
