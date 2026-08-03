@@ -30,6 +30,16 @@ const request = {
   background: BACKGROUND,
 };
 const JPEG_MAGIC = [0xff, 0xd8, 0xff, 0xdb];
+const EDITOR_IMAGE_BYTES = new Uint8Array([8, 9]);
+
+function preserveEditorRegistrySentinel(): () => void {
+  registerAsset('image-1', EDITOR_IMAGE_BYTES);
+  return () => {
+    expect(getAllRegisteredAssets()).toEqual([
+      { src: 'image-1', bytes: EDITOR_IMAGE_BYTES },
+    ]);
+  };
+}
 
 function createFixture(
   overrides: Partial<WebWorkspacePreviewRendererDependencies> = {},
@@ -162,13 +172,39 @@ describe('WebWorkspacePreviewRenderer', () => {
   it('keeps preview image bytes out of the editor asset registry', async () => {
     const fixture = createFixture();
     const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
-    registerAsset('editor-image', new Uint8Array([8, 9]));
+    const expectRegistryPreserved = preserveEditorRegistrySentinel();
 
     await renderer.render(request);
 
-    expect(getAllRegisteredAssets()).toEqual([
-      { src: 'editor-image', bytes: new Uint8Array([8, 9]) },
-    ]);
+    expectRegistryPreserved();
+  });
+
+  it('destroys the clone when serializer cleanup throws', async () => {
+    const fixture = createFixture();
+    fixture.serializer.dispose.mockImplementation(() => {
+      throw new Error('serializer cleanup failed');
+    });
+    fixture.clone.destroy.mockRejectedValue(new Error('clone cleanup failed'));
+    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+
+    await expect(renderer.render(request)).rejects.toThrow(
+      'serializer cleanup failed',
+    );
+
+    expect(fixture.clone.destroy).toHaveBeenCalledOnce();
+  });
+
+  it('preserves the editor asset registry when rendering fails', async () => {
+    const fixture = createFixture();
+    fixture.host.applyDeltas.mockReturnValue(1);
+    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+    const expectRegistryPreserved = preserveEditorRegistrySentinel();
+
+    await expect(renderer.render(request)).rejects.toThrow(
+      'bulk delta was rejected',
+    );
+
+    expectRegistryPreserved();
   });
 
   it('frames the export with the resolved camera and the packed background', async () => {
@@ -276,6 +312,7 @@ describe('WebWorkspacePreviewRenderer', () => {
 
   it('abandons the bake in flight on destroy instead of stepping it out', async () => {
     const fixture = createFixture();
+    const expectRegistryPreserved = preserveEditorRegistrySentinel();
     // A bake with steps left to spend — each one a macrotask that a hidden tab
     // clamps to ~1 s. `destroy` must not wait them out while holding a WebGL
     // context and a WASM heap; `_export_take` is render-core's cancel, and O(1).
@@ -295,6 +332,7 @@ describe('WebWorkspacePreviewRenderer', () => {
 
     expect(fixture.host.rasterExport._export_take).toHaveBeenCalledTimes(1);
     expect(fixture.host.teardown).toHaveBeenCalledOnce();
+    expectRegistryPreserved();
     // The abandoned steps are never spent — the teardown did not drain them, and
     // the macrotask that would have run the next one is gone.
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -375,6 +413,72 @@ describe('WebWorkspacePreviewRenderer', () => {
 
     await vi.waitFor(() => expect(fixture.clone.destroy).toHaveBeenCalledOnce());
     expect(fixture.dependencies.collectResources).not.toHaveBeenCalled();
+  });
+
+  it('settles destroy while resource collection is permanently pending', async () => {
+    const fixture = createFixture();
+    fixture.dependencies.collectResources = vi.fn(
+      () => new Promise(() => undefined),
+    );
+    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+
+    const renderResult = renderer.render(request).then(
+      () => 'rendered' as const,
+      () => 'cancelled' as const,
+    );
+    await vi.waitFor(() =>
+      expect(fixture.dependencies.collectResources).toHaveBeenCalledOnce(),
+    );
+
+    let destroySettled = false;
+    const destroyed = renderer.destroy().then(() => {
+      destroySettled = true;
+    });
+
+    await vi.waitFor(() => expect(destroySettled).toBe(true));
+    await expect(renderResult).resolves.toBe('cancelled');
+    await destroyed;
+    expect(fixture.serializer.dispose).toHaveBeenCalledOnce();
+    expect(fixture.clone.destroy).toHaveBeenCalledOnce();
+    expect(fixture.dependencies.loadRenderCore).not.toHaveBeenCalled();
+  });
+
+  it('settles destroy while host loading is permanently pending and tears down a late host once', async () => {
+    const fixture = createFixture();
+    let releaseHost!: (host: typeof fixture.host) => void;
+    const pendingHost = new Promise<typeof fixture.host>((resolve) => {
+      releaseHost = resolve;
+    });
+    fixture.dependencies.loadRenderCore = vi.fn(() => pendingHost as never);
+    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+
+    const renderResult = renderer.render(request).then(
+      () => 'rendered' as const,
+      () => 'cancelled' as const,
+    );
+    await vi.waitFor(() =>
+      expect(fixture.dependencies.loadRenderCore).toHaveBeenCalledOnce(),
+    );
+
+    let destroySettled = false;
+    const destroyed = renderer.destroy().then(() => {
+      destroySettled = true;
+    });
+
+    await vi.waitFor(() => expect(destroySettled).toBe(true));
+    await expect(renderResult).resolves.toBe('cancelled');
+    await destroyed;
+    expect(fixture.host.teardown).not.toHaveBeenCalled();
+
+    releaseHost(fixture.host);
+
+    await vi.waitFor(() => expect(fixture.host.teardown).toHaveBeenCalledOnce());
+    expect(fixture.host.applyDeltas).not.toHaveBeenCalled();
+    expect(fixture.host.registerAsset).not.toHaveBeenCalled();
+    expect(fixture.host.registerFont).not.toHaveBeenCalled();
+    expect(fixture.host.rasterExport._export_region).not.toHaveBeenCalled();
+    expect(fixture.host.rasterExport._export_step).not.toHaveBeenCalled();
+    expect(fixture.host.rasterExport._export_take).not.toHaveBeenCalled();
   });
 
   it('rejects a request that does not match the card preset', async () => {
