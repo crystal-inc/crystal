@@ -84,8 +84,12 @@ export function ToolbarButton({
         </>
       }
       className={cn(
-        isUnifiedHorizontal ? "rounded-[10px]" : "rounded-full",
-        isCompact ? "h-5 w-8 [&_svg]:!h-3.5 [&_svg]:!w-3.5" : "h-8 w-8",
+        isUnifiedHorizontal ? "rounded-lg" : "rounded-full",
+        isCompact
+          ? "h-5 w-8 [&_svg]:!h-3.5 [&_svg]:!w-3.5"
+          : isUnifiedHorizontal
+            ? "h-9 w-9"
+            : "h-8 w-8",
         className,
       )}
     />

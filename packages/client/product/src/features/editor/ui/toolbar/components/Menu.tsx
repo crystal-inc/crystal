@@ -129,7 +129,7 @@ function ToolbarMenuRoot({
         ref={setTriggerEl}
         className={cn(
           "relative flex items-center",
-          isUnifiedHorizontal ? "rounded-[10px]" : "rounded-full",
+          isUnifiedHorizontal ? "rounded-lg" : "rounded-full",
         )}
       >
         {ownsSelection ? <SelectionBubble /> : null}
@@ -148,8 +148,12 @@ function ToolbarMenuRoot({
             onClick={handleClick}
             className={cn(
               "flex items-center justify-center transition-[width,height,color,background-color] duration-300 cursor-pointer",
-              isUnifiedHorizontal ? "rounded-[10px]" : "rounded-full",
-              isCompact ? "w-8 h-5 [&_svg]:!w-3.5 [&_svg]:!h-3.5" : "w-8 h-8",
+              isUnifiedHorizontal ? "rounded-lg" : "rounded-full",
+              isCompact
+                ? "h-5 w-8 [&_svg]:!h-3.5 [&_svg]:!w-3.5"
+                : isUnifiedHorizontal
+                  ? "h-9 w-9"
+                  : "h-8 w-8",
               active
                 ? isUnifiedHorizontal
                   ? "text-foreground"
@@ -169,7 +173,7 @@ function ToolbarMenuRoot({
             onClick={handleChevronClick}
             className={cn(
               "flex items-center justify-center -ml-1 mr-0.5 cursor-pointer transition-[width,height,color] duration-300",
-              isCompact ? "w-3.5 h-5" : "w-3.5 h-8",
+              isCompact ? "h-5 w-3.5" : isUnifiedHorizontal ? "h-9 w-4" : "h-8 w-3.5",
               active
                 ? isUnifiedHorizontal
                   ? "text-foreground-muted"

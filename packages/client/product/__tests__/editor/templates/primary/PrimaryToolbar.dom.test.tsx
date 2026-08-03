@@ -79,6 +79,23 @@ describe('PrimaryToolbar', () => {
     expect(surface!.classList.contains('p-1')).toBe(true);
   });
 
+  it('uses 36px controls and an 8px selected surface in the default horizontal variant', () => {
+    const { container } = render(<PrimaryToolbar />);
+
+    const textButton = screen.getByRole('button', { name: 'Text' });
+    const moveButton = screen.getByRole('button', { name: 'Move' });
+    const moveMenuButton = screen.getByRole('button', { name: 'Move menu' });
+    const selection = container.querySelector('[data-toolbar-selection-bubble]');
+
+    expect(textButton.classList.contains('h-9')).toBe(true);
+    expect(textButton.classList.contains('w-9')).toBe(true);
+    expect(moveButton.classList.contains('h-9')).toBe(true);
+    expect(moveButton.classList.contains('w-9')).toBe(true);
+    expect(moveMenuButton.classList.contains('h-9')).toBe(true);
+    expect(moveMenuButton.classList.contains('w-4')).toBe(true);
+    expect(selection?.classList.contains('rounded-lg')).toBe(true);
+  });
+
   it('keeps exactly one selection bubble and moves it to the active tool', async () => {
     const user = userEvent.setup();
     const { container } = render(<PrimaryToolbar />);
@@ -175,5 +192,10 @@ describe('PrimaryToolbar', () => {
       screen.getByTitle('Standalone tool').querySelector('[aria-hidden]'),
     ).toBeNull();
     expect(container.querySelector('.bg-primary')).toBeNull();
+
+    const compactButton = screen.getByTitle('Standalone tool');
+    expect(compactButton.classList.contains('h-5')).toBe(true);
+    expect(compactButton.classList.contains('w-8')).toBe(true);
+    expect(compactButton.classList.contains('h-9')).toBe(false);
   });
 });
