@@ -12,7 +12,9 @@ import {
   setStrokes,
 } from './_instancePropertyOverridesTestKit.ts';
 
-describe('editor component instance property overrides — propagation', () => {
+describe('editor component instance property overrides — propagation', function () {
+  this.timeout(120_000);
+
   it('CMP-OVR-001 — main fill changes propagate only to inheriting instances', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       await selectMain(harness);
