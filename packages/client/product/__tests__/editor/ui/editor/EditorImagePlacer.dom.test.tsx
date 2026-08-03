@@ -4,12 +4,24 @@ import { EditorImagePlacer } from '@/features/editor/ui/editor/canvas/EditorImag
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useToolStore, type PendingDrop } from '@/features/editor/core/stores/tools';
 import { insertNodeAtPoint } from '@/features/editor/core/operations/insertNodeAtPoint';
+import { getImageDimensions, readFileAsDataURL } from '@repo/shared';
 
 vi.mock('@/features/editor/core/operations/insertNodeAtPoint', () => ({
   insertNodeAtPoint: vi.fn(),
 }));
 
+vi.mock('@repo/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@repo/shared')>();
+  return {
+    ...actual,
+    readFileAsDataURL: vi.fn(),
+    getImageDimensions: vi.fn(),
+  };
+});
+
 const mockedInsertNodeAtPoint = vi.mocked(insertNodeAtPoint);
+const mockedReadFileAsDataURL = vi.mocked(readFileAsDataURL);
+const mockedGetImageDimensions = vi.mocked(getImageDimensions);
 
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -89,7 +101,27 @@ describe('EditorImagePlacer', () => {
     expect(mockedInsertNodeAtPoint).not.toHaveBeenCalled();
   });
 
-  it('consumes Escape and prevents duplicate placement after insertion starts', async () => {
+  it('Escape invalidates image preparation before placement opens', async () => {
+    const dataUrl = deferred<string>();
+    const dimensions = deferred<{ width: number; height: number }>();
+    mockedReadFileAsDataURL.mockReturnValue(dataUrl.promise);
+    mockedGetImageDimensions.mockReturnValue(dimensions.promise);
+    const { container } = render(<EditorImagePlacer />);
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+
+    fireEvent.change(input, {
+      target: { files: [new File(['image'], 'slow.png', { type: 'image/png' })] },
+    });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    dataUrl.resolve('data:image/png;base64,AA==');
+    dimensions.resolve({ width: 20, height: 10 });
+
+    await waitFor(() => expect(mockedGetImageDimensions).toHaveBeenCalledTimes(1));
+    expect(useToolStore.getState().pendingDrop).toBeNull();
+    expect(container.querySelector('.absolute.inset-0')).toBeNull();
+  });
+
+  it('releases Escape to the normal editor hierarchy after insertion starts', async () => {
     const insertion = deferred<{ ok: true; data: { nodeId: string } }>();
     mockedInsertNodeAtPoint.mockReturnValue(insertion.promise);
     useToolStore.getState().setPendingDrop(imageDrop());
@@ -104,7 +136,7 @@ describe('EditorImagePlacer', () => {
 
     const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
     window.dispatchEvent(escape);
-    expect(escape.defaultPrevented).toBe(true);
+    expect(escape.defaultPrevented).toBe(false);
 
     insertion.resolve({ ok: true, data: { nodeId: 'image-1' } });
 

@@ -24,12 +24,16 @@ export function EditorImagePlacer() {
   const { pendingDrop, setPendingDrop } = usePendingDrop();
   const { select } = useSelectionActions();
   const viewport = useViewport();
-  const [isInserting, setIsInserting] = useState(false);
+  const [isPreparing, setIsPreparing] = useState(false);
+  const preparationGenerationRef = useRef(0);
   const insertingRef = useRef(false);
 
   async function onFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+    const input = e.currentTarget;
+    const file = input.files?.[0];
     if (!file) return;
+    const generation = ++preparationGenerationRef.current;
+    setIsPreparing(true);
     try {
       if (isSvgFile(file)) {
         const svgText = await file.text();
@@ -43,25 +47,28 @@ export function EditorImagePlacer() {
         // across this multi-consumer surface (deferred from 5.8c; figma + web
         // are already staged through the IR).
         const { tree } = await parseSvg(svgText);
+        if (generation !== preparationGenerationRef.current) return;
         setPendingDrop({ kind: 'svg', payload: { tree } });
       } else {
         const [src, { width: naturalWidth, height: naturalHeight }] = await Promise.all([
           readFileAsDataURL(file),
           getImageDimensions(file),
         ]);
+        if (generation !== preparationGenerationRef.current) return;
         setPendingDrop({ kind: 'image', payload: { src, naturalWidth, naturalHeight } });
       }
     } catch {
       // silently ignore
+    } finally {
+      if (generation === preparationGenerationRef.current) setIsPreparing(false);
+      input.value = '';
     }
-    e.target.value = '';
   }
 
   async function placeNode(clientX: number, clientY: number) {
     if (!pendingDrop || insertingRef.current) return;
     const placement = pendingDrop;
     insertingRef.current = true;
-    setIsInserting(true);
     setPendingDrop(null);
 
     try {
@@ -87,7 +94,6 @@ export function EditorImagePlacer() {
       console.error('[EditorImagePlacer] placement failed', error);
     } finally {
       insertingRef.current = false;
-      setIsInserting(false);
     }
   }
 
@@ -95,8 +101,10 @@ export function EditorImagePlacer() {
     if (e.key !== 'Escape' || isLocalEscapeOwner(e.target)) return;
     e.preventDefault();
     e.stopPropagation();
-    if (!insertingRef.current) setPendingDrop(null);
-  }, [setPendingDrop]), !!pendingDrop || isInserting, true);
+    preparationGenerationRef.current += 1;
+    setIsPreparing(false);
+    setPendingDrop(null);
+  }, [setPendingDrop]), !!pendingDrop || isPreparing, true);
 
   return (
     <>
