@@ -1,0 +1,588 @@
+import { expect } from '@wdio/globals';
+
+import { createHarness, type Harness } from '../../../../harness/index.ts';
+
+export interface FillValue {
+  readonly color: string;
+  readonly opacity: number;
+}
+
+export interface StrokeValue extends FillValue {
+  readonly width: number;
+}
+
+export type EffectValue =
+  | Readonly<{
+      type: 'Drop Shadow' | 'Inner Shadow';
+      color: string;
+      offsetX: number;
+      offsetY: number;
+      radius: number;
+      spread: number;
+    }>
+  | Readonly<{
+      type: 'Blur' | 'Background Blur';
+      radius: number;
+    }>;
+
+export interface OverrideCollections {
+  readonly baseFills: readonly FillValue[];
+  readonly greenFills: readonly FillValue[];
+  readonly yellowFills: readonly FillValue[];
+  readonly blueFills: readonly FillValue[];
+  readonly mainFillsChangedBoth: readonly FillValue[];
+  readonly instanceABlueFirstFill: readonly FillValue[];
+  readonly baseStrokes: readonly StrokeValue[];
+  readonly customStrokesB: readonly StrokeValue[];
+  readonly mainStrokesC: readonly StrokeValue[];
+  readonly mainStrokesD: readonly StrokeValue[];
+  readonly customSingleStrokeB: readonly StrokeValue[];
+  readonly mainTwoStrokesAfterAdd: readonly StrokeValue[];
+  readonly baseEffects: readonly EffectValue[];
+  readonly customEffectsA: readonly EffectValue[];
+  readonly customEffectsB: readonly EffectValue[];
+  readonly mainEffectsC: readonly EffectValue[];
+  readonly mainSingleEffect: readonly EffectValue[];
+  readonly instanceBCompleteEffects: readonly EffectValue[];
+}
+
+export const OVERRIDE_FIXTURE = {
+  main: ['Main Component', 'Default'],
+  instances: ['Instance A', 'Instance B', 'Instance C'],
+  historySentinel: 'History Sentinel',
+} as const satisfies {
+  readonly main: readonly ['Main Component', 'Default'];
+  readonly instances: readonly ['Instance A', 'Instance B', 'Instance C'];
+  readonly historySentinel: 'History Sentinel';
+};
+
+export const OVERRIDE_COLLECTIONS = {
+  baseFills: [
+    { color: '#ff0000', opacity: 100 },
+    { color: '#ffffff', opacity: 20 },
+  ],
+  greenFills: [
+    { color: '#00ff00', opacity: 100 },
+    { color: '#ffffff', opacity: 20 },
+  ],
+  yellowFills: [
+    { color: '#ffff00', opacity: 100 },
+    { color: '#ffffff', opacity: 20 },
+  ],
+  blueFills: [
+    { color: '#0000ff', opacity: 100 },
+    { color: '#ffffff', opacity: 20 },
+  ],
+  mainFillsChangedBoth: [
+    { color: '#800080', opacity: 80 },
+    { color: '#00ffff', opacity: 60 },
+  ],
+  instanceABlueFirstFill: [
+    { color: '#0000ff', opacity: 100 },
+    { color: '#ffffff', opacity: 20 },
+  ],
+  baseStrokes: [
+    { color: '#000000', opacity: 100, width: 1 },
+    { color: '#808080', opacity: 100, width: 2 },
+  ],
+  customStrokesB: [
+    { color: '#ff00ff', opacity: 75, width: 3 },
+    { color: '#00ffff', opacity: 50, width: 4 },
+  ],
+  mainStrokesC: [
+    { color: '#00ff00', opacity: 100, width: 5 },
+    { color: '#ffff00', opacity: 90, width: 6 },
+  ],
+  mainStrokesD: [
+    { color: '#0000ff', opacity: 80, width: 7 },
+    { color: '#ff0000', opacity: 70, width: 8 },
+  ],
+  customSingleStrokeB: [{ color: '#ff00ff', opacity: 75, width: 3 }],
+  mainTwoStrokesAfterAdd: [
+    { color: '#00ff00', opacity: 100, width: 5 },
+    { color: '#ffff00', opacity: 90, width: 6 },
+  ],
+  baseEffects: [
+    {
+      type: 'Drop Shadow',
+      color: '#000000',
+      offsetX: 0,
+      offsetY: 4,
+      radius: 4,
+      spread: 0,
+    },
+    { type: 'Blur', radius: 4 },
+  ],
+  customEffectsA: [
+    {
+      type: 'Inner Shadow',
+      color: '#ff00ff',
+      offsetX: 2,
+      offsetY: 3,
+      radius: 6,
+      spread: 1,
+    },
+    { type: 'Background Blur', radius: 7 },
+  ],
+  customEffectsB: [
+    {
+      type: 'Drop Shadow',
+      color: '#00ffff',
+      offsetX: 1,
+      offsetY: 5,
+      radius: 8,
+      spread: 2,
+    },
+    { type: 'Blur', radius: 9 },
+  ],
+  mainEffectsC: [
+    {
+      type: 'Drop Shadow',
+      color: '#0000ff',
+      offsetX: 3,
+      offsetY: 6,
+      radius: 10,
+      spread: 3,
+    },
+    { type: 'Background Blur', radius: 11 },
+  ],
+  mainSingleEffect: [
+    {
+      type: 'Drop Shadow',
+      color: '#000000',
+      offsetX: 0,
+      offsetY: 4,
+      radius: 4,
+      spread: 0,
+    },
+  ],
+  instanceBCompleteEffects: [
+    {
+      type: 'Drop Shadow',
+      color: '#00ffff',
+      offsetX: 1,
+      offsetY: 5,
+      radius: 8,
+      spread: 2,
+    },
+    { type: 'Blur', radius: 9 },
+  ],
+} as const satisfies OverrideCollections;
+
+function itemField(position: number, field: string): string {
+  return `${position} ${field}`;
+}
+
+async function selectionDescription(harness: Harness): Promise<string> {
+  return JSON.stringify(await harness.editor.selectedNames());
+}
+
+async function expectValue(
+  harness: Harness,
+  family: 'fill' | 'stroke' | 'effect',
+  position: number,
+  field: string,
+  actual: string,
+  expected: string,
+): Promise<void> {
+  const context = `Selected fixture ${await selectionDescription(harness)} ${family} ${itemField(position, field)}`;
+  try {
+    expect(actual).toBe(expected);
+  } catch (error: unknown) {
+    throw new Error(
+      `${context}: expected ${JSON.stringify(expected)}, received ${JSON.stringify(actual)}`,
+      { cause: error },
+    );
+  }
+}
+
+async function setColor(
+  harness: Harness,
+  position: number,
+  family: 'fill' | 'stroke' | 'effect',
+  color: string,
+): Promise<void> {
+  const swatch = await harness.editor
+    .appearance(family)
+    .item(position)
+    .control('color');
+  await swatch.click();
+  const hex = await harness.editor.property('Hex color');
+  await hex.setValue(color);
+  await harness.input.keyboard.press('Escape');
+  await swatch.waitForValue(color);
+}
+
+async function setNumber(
+  harness: Harness,
+  family: 'fill' | 'stroke' | 'effect',
+  position: number,
+  field: string,
+  value: number,
+): Promise<void> {
+  const control = await harness.editor
+    .appearance(family)
+    .item(position)
+    .control(field);
+  await control.setNumber(value);
+  await control.waitForValue(String(value));
+}
+
+async function resizeCollection(
+  harness: Harness,
+  family: 'fill' | 'stroke' | 'effect',
+  expectedCount: number,
+  effectTypes?: readonly EffectValue['type'][],
+): Promise<void> {
+  const collection = harness.editor.appearance(family);
+  let count = await collection.count();
+  while (count > expectedCount) {
+    await collection.item(count).remove();
+    count -= 1;
+    await collection.waitForCount(count);
+  }
+  while (count < expectedCount) {
+    await collection.add(
+      family === 'effect' ? effectTypes?.[count] : undefined,
+    );
+    count += 1;
+    await collection.waitForCount(count);
+  }
+}
+
+async function ensureEffectDetails(
+  harness: Harness,
+  position: number,
+): Promise<void> {
+  const item = harness.editor.appearance('effect').item(position);
+  if (await item.hasControl('radius')) return;
+  await (await item.control('details')).click();
+  await item.control('radius');
+}
+
+async function effectType(harness: Harness, position: number): Promise<string> {
+  return (
+    await harness.editor.appearance('effect').item(position).control('details')
+  ).value();
+}
+
+function isShadowEffect(
+  effect: EffectValue,
+): effect is Extract<EffectValue, { readonly color: string }> {
+  return 'color' in effect;
+}
+
+async function setFill(
+  harness: Harness,
+  position: number,
+  expected: FillValue,
+): Promise<void> {
+  await setColor(harness, position, 'fill', expected.color);
+  await setNumber(harness, 'fill', position, 'opacity', expected.opacity);
+}
+
+async function setStroke(
+  harness: Harness,
+  position: number,
+  expected: StrokeValue,
+): Promise<void> {
+  await setColor(harness, position, 'stroke', expected.color);
+  await setNumber(harness, 'stroke', position, 'opacity', expected.opacity);
+  await setNumber(harness, 'stroke', position, 'width', expected.width);
+}
+
+async function setEffect(
+  harness: Harness,
+  position: number,
+  expected: EffectValue,
+): Promise<void> {
+  await ensureEffectDetails(harness, position);
+  if (isShadowEffect(expected)) {
+    await setColor(harness, position, 'effect', expected.color);
+    await setNumber(harness, 'effect', position, 'offset x', expected.offsetX);
+    await setNumber(harness, 'effect', position, 'offset y', expected.offsetY);
+    await setNumber(harness, 'effect', position, 'radius', expected.radius);
+    await setNumber(harness, 'effect', position, 'spread', expected.spread);
+    return;
+  }
+  await setNumber(harness, 'effect', position, 'radius', expected.radius);
+}
+
+export async function runInstancePropertyOverrideCase(
+  body: (harness: Harness) => Promise<void>,
+): Promise<void> {
+  const harness = createHarness();
+  try {
+    await harness.app.prepareScenario('component-instance-property-overrides');
+    await harness.editor.setPanels('open');
+    await body(harness);
+  } finally {
+    try {
+      await harness.input.releaseAll();
+    } catch {
+      // Preserve the primary test failure if the driver is already unavailable.
+    }
+  }
+}
+
+export async function selectMain(harness: Harness): Promise<void> {
+  await harness.editor.selectLayerPath(OVERRIDE_FIXTURE.main);
+  await harness.editor.waitForSelectedNames(['Default']);
+}
+
+export async function selectInstance(
+  harness: Harness,
+  name: string,
+): Promise<void> {
+  await harness.editor.selectLayerPath([name]);
+  await harness.editor.waitForSelectedNames([name]);
+}
+
+export async function setFills(
+  harness: Harness,
+  expected: readonly FillValue[],
+): Promise<void> {
+  await resizeCollection(harness, 'fill', expected.length);
+  for (const [index, fill] of expected.entries()) {
+    await setFill(harness, index + 1, fill);
+  }
+}
+
+export async function setStrokes(
+  harness: Harness,
+  expected: readonly StrokeValue[],
+): Promise<void> {
+  await resizeCollection(harness, 'stroke', expected.length);
+  for (const [index, stroke] of expected.entries()) {
+    await setStroke(harness, index + 1, stroke);
+  }
+}
+
+export async function setEffects(
+  harness: Harness,
+  expected: readonly EffectValue[],
+): Promise<void> {
+  const collection = harness.editor.appearance('effect');
+  const currentCount = await collection.count();
+  const currentTypes = await Promise.all(
+    Array.from({ length: currentCount }, (_, index) =>
+      effectType(harness, index + 1),
+    ),
+  );
+  const expectedTypes = expected.map((effect) => effect.type);
+  if (
+    currentTypes.length !== expectedTypes.length ||
+    currentTypes.some((type, index) => type !== expectedTypes[index])
+  ) {
+    await resizeCollection(harness, 'effect', 0);
+  }
+  await resizeCollection(harness, 'effect', expected.length, expectedTypes);
+  for (const [index, effect] of expected.entries()) {
+    await setEffect(harness, index + 1, effect);
+  }
+}
+
+export async function setFillItem(
+  harness: Harness,
+  position: number,
+  patch: Partial<FillValue>,
+): Promise<void> {
+  if (patch.color !== undefined) {
+    await setColor(harness, position, 'fill', patch.color);
+  }
+  if (patch.opacity !== undefined) {
+    await setNumber(harness, 'fill', position, 'opacity', patch.opacity);
+  }
+}
+
+export async function setEffectItem(
+  harness: Harness,
+  position: number,
+  patch: Partial<EffectValue>,
+): Promise<void> {
+  await ensureEffectDetails(harness, position);
+  if ('color' in patch && patch.color !== undefined) {
+    await setColor(harness, position, 'effect', patch.color);
+  }
+  if ('offsetX' in patch && patch.offsetX !== undefined) {
+    await setNumber(harness, 'effect', position, 'offset x', patch.offsetX);
+  }
+  if ('offsetY' in patch && patch.offsetY !== undefined) {
+    await setNumber(harness, 'effect', position, 'offset y', patch.offsetY);
+  }
+  if (patch.radius !== undefined) {
+    await setNumber(harness, 'effect', position, 'radius', patch.radius);
+  }
+  if ('spread' in patch && patch.spread !== undefined) {
+    await setNumber(harness, 'effect', position, 'spread', patch.spread);
+  }
+}
+
+export async function expectFills(
+  harness: Harness,
+  expected: readonly FillValue[],
+): Promise<void> {
+  const collection = harness.editor.appearance('fill');
+  await collection.waitForCount(expected.length);
+  for (const [index, fill] of expected.entries()) {
+    const position = index + 1;
+    const item = collection.item(position);
+    await expectValue(
+      harness,
+      'fill',
+      position,
+      'color',
+      await (await item.control('color')).value(),
+      fill.color,
+    );
+    await expectValue(
+      harness,
+      'fill',
+      position,
+      'opacity',
+      await (await item.control('opacity')).value(),
+      String(fill.opacity),
+    );
+  }
+}
+
+export async function expectStrokes(
+  harness: Harness,
+  expected: readonly StrokeValue[],
+): Promise<void> {
+  const collection = harness.editor.appearance('stroke');
+  await collection.waitForCount(expected.length);
+  for (const [index, stroke] of expected.entries()) {
+    const position = index + 1;
+    const item = collection.item(position);
+    await expectValue(
+      harness,
+      'stroke',
+      position,
+      'color',
+      await (await item.control('color')).value(),
+      stroke.color,
+    );
+    await expectValue(
+      harness,
+      'stroke',
+      position,
+      'opacity',
+      await (await item.control('opacity')).value(),
+      String(stroke.opacity),
+    );
+    await expectValue(
+      harness,
+      'stroke',
+      position,
+      'width',
+      await (await item.control('width')).value(),
+      String(stroke.width),
+    );
+  }
+}
+
+export async function expectEffects(
+  harness: Harness,
+  expected: readonly EffectValue[],
+): Promise<void> {
+  const collection = harness.editor.appearance('effect');
+  await collection.waitForCount(expected.length);
+  for (const [index, effect] of expected.entries()) {
+    const position = index + 1;
+    const item = collection.item(position);
+    await expectValue(
+      harness,
+      'effect',
+      position,
+      'type',
+      await effectType(harness, position),
+      effect.type,
+    );
+    await ensureEffectDetails(harness, position);
+    if (isShadowEffect(effect)) {
+      await expectValue(
+        harness,
+        'effect',
+        position,
+        'color',
+        await (await item.control('color')).value(),
+        effect.color,
+      );
+      await expectValue(
+        harness,
+        'effect',
+        position,
+        'offset x',
+        await (await item.control('offset x')).value(),
+        String(effect.offsetX),
+      );
+      await expectValue(
+        harness,
+        'effect',
+        position,
+        'offset y',
+        await (await item.control('offset y')).value(),
+        String(effect.offsetY),
+      );
+      await expectValue(
+        harness,
+        'effect',
+        position,
+        'radius',
+        await (await item.control('radius')).value(),
+        String(effect.radius),
+      );
+      await expectValue(
+        harness,
+        'effect',
+        position,
+        'spread',
+        await (await item.control('spread')).value(),
+        String(effect.spread),
+      );
+      continue;
+    }
+    await expectValue(
+      harness,
+      'effect',
+      position,
+      'radius',
+      await (await item.control('radius')).value(),
+      String(effect.radius),
+    );
+  }
+}
+
+export async function createInstanceAs(
+  harness: Harness,
+  name: string,
+): Promise<void> {
+  await selectMain(harness);
+  await harness.input.keyboard.press('Meta+d');
+  await harness.editor.waitForSelectedNames(['Default']);
+  await harness.editor.renameSelectedLayer(name);
+}
+
+export async function duplicateSelectedAs(
+  harness: Harness,
+  name: string,
+): Promise<void> {
+  await harness.input.keyboard.press('Meta+d');
+  await harness.editor.renameSelectedLayer(name);
+}
+
+export async function selectHistorySentinel(harness: Harness): Promise<void> {
+  await harness.editor.selectLayerPath([OVERRIDE_FIXTURE.historySentinel]);
+  await harness.editor.waitForSelectedNames([OVERRIDE_FIXTURE.historySentinel]);
+}
+
+export async function changeHistorySentinelWidth(
+  harness: Harness,
+  width: number,
+): Promise<void> {
+  const visibleWidth = await harness.editor.property('W');
+  await visibleWidth.waitForValue('120');
+  await visibleWidth.setNumber(width);
+  await visibleWidth.waitForValue(String(width));
+}
