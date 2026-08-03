@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import type { Harness } from '../../harness/index.ts';
 import {
+  expectFills,
   setEffectItem,
   setFillItem,
 } from '../../specs/editor/components/instance-property-overrides/_instancePropertyOverridesTestKit.ts';
@@ -79,6 +80,31 @@ test('opacity edits use the visible percent syntax accepted by the inspector', a
   assert.deepEqual(calls, ['setValue:75%', 'wait:75']);
 });
 
+test('a stable wrong expected row count is reported without a harness timeout', async () => {
+  const harness = asHarness({
+    editor: {
+      async selectedNames() {
+        return ['Instance C'];
+      },
+      appearance() {
+        return {
+          async count() {
+            return 0;
+          },
+          async waitForCount() {
+            throw new Error('a stable product mismatch must not enter a wait');
+          },
+        };
+      },
+    },
+  });
+
+  await assert.rejects(
+    expectFills(harness, [{ color: '#00ff00', opacity: 100 }]),
+    /Selected fixture \["Instance C"\] fill collection: expected 1 rows, received 0/,
+  );
+});
+
 test('effect numeric edits reopen details after a color edit remounts the row', async () => {
   let expanded = false;
   let detailsClicks = 0;
@@ -126,9 +152,11 @@ test('effect numeric edits reopen details after a color edit remounts the row', 
                 return {
                   async setNumber(value: number) {
                     assert.equal(value, 2);
+                    expanded = false;
                   },
                   async waitForValue(value: string) {
                     assert.equal(value, '2');
+                    if (!expanded) throw new Error('effect details are collapsed');
                   },
                 };
               },
@@ -155,5 +183,5 @@ test('effect numeric edits reopen details after a color edit remounts the row', 
 
   await setEffectItem(harness, 1, { color: '#ff00ff', offsetX: 2 });
 
-  assert.equal(detailsClicks, 2);
+  assert.equal(detailsClicks, 3);
 });
