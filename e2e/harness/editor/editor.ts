@@ -1,39 +1,39 @@
-import { browser } from "@wdio/globals";
+import { browser } from '@wdio/globals';
 
-import type { ExecutionContext } from "../../config/executionProfile.ts";
+import type { ExecutionContext } from '../../config/executionProfile.ts';
 import {
   findAllByAccessibleName,
   isRetryableElementLookupError,
-} from "../core/accessibility/element.ts";
-import type { E2ETarget } from "../core/runtime/target.ts";
-import type { AutomationProfile } from "../core/runtime/automationProfile.ts";
-import type { Input, Point } from "../core/input/input.ts";
+} from '../core/accessibility/element.ts';
+import type { E2ETarget } from '../core/runtime/target.ts';
+import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
+import type { Input, Point } from '../core/input/input.ts';
 import {
   observedValue,
   retryableObservation,
   waitUntilValue,
   type WaitObservation,
-} from "../core/wait.ts";
-import { createEditorCanvas, type CanvasHarness } from "./canvas.ts";
-import { createCreationActions, type CreationActions } from "./creation.ts";
-import { createEditorHandle, type EditorHandle } from "./handles.ts";
-import {
-  createLayerActions,
-  type LayerPath,
-} from "./layers.ts";
+} from '../core/wait.ts';
+import { createEditorCanvas, type CanvasHarness } from './canvas.ts';
+import { createCreationActions, type CreationActions } from './creation.ts';
+import { createEditorHandle, type EditorHandle } from './handles.ts';
+import { createLayerActions, type LayerPath } from './layers.ts';
 import {
   createAppearanceCollectionControl,
   type AppearanceCollectionControl,
   type AppearanceCollectionKind,
-} from "./appearanceCollections.ts";
-import { createEditorNode, type EditorNode } from "./node.ts";
-import { createPropertyControl, type PropertyControl } from "./properties.ts";
-import { createPageActions } from "./pages.ts";
+} from './appearanceCollections.ts';
+import { createEditorNode, type EditorNode } from './node.ts';
+import { createPropertyControl, type PropertyControl } from './properties.ts';
+import { createPageActions } from './pages.ts';
 import {
   readSelectedNames,
+  readSelectionSnapshot,
+  type SelectionSnapshot,
+  waitForSelectionChange,
   waitForSelectedNames,
-} from "./selection.ts";
-import { createTextEditor, type TextEditorHarness } from "./text.ts";
+} from './selection.ts';
+import { createTextEditor, type TextEditorHarness } from './text.ts';
 
 export interface EditorHarness extends CreationActions {
   readonly canvas: CanvasHarness;
@@ -47,12 +47,14 @@ export interface EditorHarness extends CreationActions {
   selectPage(name: string): Promise<void>;
   selectedNames(): Promise<readonly string[]>;
   waitForSelectedNames(expected: readonly string[]): Promise<void>;
+  selectionSnapshot(): Promise<SelectionSnapshot>;
+  waitForSelectionChange(previous: SelectionSnapshot): Promise<void>;
   position(): Promise<Point>;
   waitForPosition(expected: Point): Promise<void>;
 }
 
 export function parseVisiblePositionValue(
-  axis: "X" | "Y",
+  axis: 'X' | 'Y',
   value: string,
 ): number {
   if (value.trim().length === 0) {
@@ -75,8 +77,8 @@ async function observePosition(
   let yInputs: readonly WebdriverIO.Element[];
   try {
     [xInputs, yInputs] = await Promise.all([
-      findAllByAccessibleName(target, automationProfile, "X", browser),
-      findAllByAccessibleName(target, automationProfile, "Y", browser),
+      findAllByAccessibleName(target, automationProfile, 'X', browser),
+      findAllByAccessibleName(target, automationProfile, 'Y', browser),
     ]);
   } catch (error: unknown) {
     if (isRetryableElementLookupError(error))
@@ -106,8 +108,8 @@ async function observePosition(
     ]);
     return observedValue(
       Object.freeze({
-        x: parseVisiblePositionValue("X", xValue),
-        y: parseVisiblePositionValue("Y", yValue),
+        x: parseVisiblePositionValue('X', xValue),
+        y: parseVisiblePositionValue('Y', yValue),
       }),
     );
   } catch (error: unknown) {
@@ -122,7 +124,7 @@ async function readPosition(
   automationProfile: Readonly<AutomationProfile>,
 ): Promise<Point> {
   const observation = await observePosition(target, automationProfile);
-  if (observation.kind === "retryable") throw observation.error;
+  if (observation.kind === 'retryable') throw observation.error;
   return observation.value;
 }
 
@@ -156,10 +158,13 @@ export function createEditor(
     selectedNames: () => readSelectedNames(target, automationProfile),
     waitForSelectedNames: (expected: readonly string[]) =>
       waitForSelectedNames(target, automationProfile, expected),
+    selectionSnapshot: () => readSelectionSnapshot(target, automationProfile),
+    waitForSelectionChange: (previous: SelectionSnapshot) =>
+      waitForSelectionChange(target, automationProfile, previous),
     position: () => readPosition(target, automationProfile),
     async waitForPosition(expected: Point): Promise<void> {
       if (!Number.isFinite(expected.x) || !Number.isFinite(expected.y)) {
-        throw new Error("Expected editor position must be finite");
+        throw new Error('Expected editor position must be finite');
       }
       await waitUntilValue(
         () => observePosition(target, automationProfile),

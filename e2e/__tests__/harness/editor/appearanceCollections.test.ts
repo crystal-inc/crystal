@@ -197,6 +197,50 @@ test('waitForCount polls indexed row visibility until the expected count appears
   ]);
 });
 
+test('appearance collections wait for an indexed control to become visible', async () => {
+  let radiusVisible = false;
+  const selectors: string[] = [];
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        selectors.push(selector);
+        if (selector !== 'aria/Effect 1 radius' || !radiusVisible) return [];
+        return [
+          {
+            async getValue() {
+              return '4';
+            },
+          },
+        ];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), false);
+        radiusVisible = true;
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+  const effects = createAppearanceCollectionControl(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    recordingInput(),
+    'effect',
+  );
+
+  const radius = await effects.item(1).waitForControl('radius');
+
+  assert.equal(await radius.value(), '4');
+  assert.deepEqual(selectors, [
+    'aria/Effect 1 radius',
+    'aria/Effect 1 radius',
+    'aria/Effect 1 radius',
+    'aria/Effect 1 radius',
+  ]);
+});
+
 test('Mac2 uses the same indexed names through native title selectors', async () => {
   const selectors: string[] = [];
   const present = new Set([

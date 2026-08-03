@@ -15,6 +15,7 @@ export type AppearanceCollectionKind = 'fill' | 'stroke' | 'effect';
 export interface AppearanceCollectionItemControl {
   readonly position: number;
   hasControl(field: string): Promise<boolean>;
+  waitForControl(field: string): Promise<PropertyControl>;
   control(field: string): Promise<PropertyControl>;
   remove(): Promise<void>;
 }
@@ -105,6 +106,17 @@ export function createAppearanceCollectionControl(
           );
         }
         return matches.length === 1;
+      },
+      async waitForControl(field: string): Promise<PropertyControl> {
+        requireVisibleName(field, 'field');
+        await waitUntilValue(
+          async () => observedValue(await this.hasControl(field)),
+          (visible) => visible,
+          {
+            description: `appearance collection control ${JSON.stringify(fieldName(position, field))}`,
+          },
+        );
+        return this.control(field);
       },
       async control(field: string): Promise<PropertyControl> {
         requireVisibleName(field, 'field');
