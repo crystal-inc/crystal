@@ -2,7 +2,6 @@ import type { MouseEvent } from 'react';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { routeToPath } from '@/navigation/routes';
 import { CollectionPage } from '../../workspace-collection/collection-page';
-import { ProjectStatusFrame } from './ProjectStatusFrame';
 
 export function ProjectNotFound() {
   const { navigate } = useNavigation();
@@ -22,7 +21,8 @@ export function ProjectNotFound() {
   };
 
   return (
-    <ProjectStatusFrame>
+    <CollectionPage.Frame aria-label='Project workspace collection'>
+      <CollectionPage.Toolbar aria-label='Project actions' />
       <CollectionPage.Content>
         <div
           role='alert'
@@ -43,6 +43,6 @@ export function ProjectNotFound() {
           </a>
         </div>
       </CollectionPage.Content>
-    </ProjectStatusFrame>
+    </CollectionPage.Frame>
   );
 }
