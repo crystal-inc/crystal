@@ -59,6 +59,8 @@ describe('PrimaryToolbar', () => {
 
     expect(separators).toHaveLength(2);
     expect(separators[0]?.getAttribute('aria-hidden')).toBe('true');
+    expect(separators[0]?.classList.contains('mx-1.5')).toBe(true);
+    expect(separators[0]?.classList.contains('h-8')).toBe(true);
     expect(separators[0]?.previousElementSibling?.querySelector('[aria-label="Move"]')).not.toBeNull();
     expect(separators[0]?.nextElementSibling?.querySelector('[aria-label="Frame"]')).not.toBeNull();
     expect(separators[1]?.previousElementSibling?.getAttribute('aria-label')).toBe('Text');
@@ -66,7 +68,7 @@ describe('PrimaryToolbar', () => {
     expect(screen.queryByRole('button', { name: 'AI' })).toBeNull();
   });
 
-  it('uses the shared 44px Properties-style floating surface', () => {
+  it('uses the shared 48px Properties-style floating surface with more breathing room', () => {
     render(<PrimaryToolbar />);
 
     const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
@@ -75,11 +77,13 @@ describe('PrimaryToolbar', () => {
     expect(surface).not.toBeNull();
     expect(surface!.dataset.tone).toBe('light');
     expect(surface!.style.borderRadius).toBe('10px');
-    expect(surface!.classList.contains('h-11')).toBe(true);
-    expect(surface!.classList.contains('p-1')).toBe(true);
+    expect(surface!.classList.contains('h-12')).toBe(true);
+    expect(surface!.classList.contains('px-1.5')).toBe(true);
+    expect(surface!.classList.contains('py-1')).toBe(true);
+    expect(surface!.classList.contains('gap-1')).toBe(true);
   });
 
-  it('uses 36px controls and an 8px selected surface in the default horizontal variant', () => {
+  it('uses 40px controls, 18px tool icons, and an 8px selected surface', () => {
     const { container } = render(<PrimaryToolbar />);
 
     const textButton = screen.getByRole('button', { name: 'Text' });
@@ -87,12 +91,15 @@ describe('PrimaryToolbar', () => {
     const moveMenuButton = screen.getByRole('button', { name: 'Move menu' });
     const selection = container.querySelector('[data-toolbar-selection-bubble]');
 
-    expect(textButton.classList.contains('h-9')).toBe(true);
-    expect(textButton.classList.contains('w-9')).toBe(true);
-    expect(moveButton.classList.contains('h-9')).toBe(true);
-    expect(moveButton.classList.contains('w-9')).toBe(true);
-    expect(moveMenuButton.classList.contains('h-9')).toBe(true);
-    expect(moveMenuButton.classList.contains('w-4')).toBe(true);
+    expect(textButton.classList.contains('h-10')).toBe(true);
+    expect(textButton.classList.contains('w-10')).toBe(true);
+    expect(textButton.classList.contains('[&_svg]:!h-[18px]')).toBe(true);
+    expect(textButton.classList.contains('[&_svg]:!w-[18px]')).toBe(true);
+    expect(moveButton.classList.contains('h-10')).toBe(true);
+    expect(moveButton.classList.contains('w-10')).toBe(true);
+    expect(moveButton.classList.contains('[&_svg]:!h-[18px]')).toBe(true);
+    expect(moveMenuButton.classList.contains('h-10')).toBe(true);
+    expect(moveMenuButton.classList.contains('w-[18px]')).toBe(true);
     expect(selection?.classList.contains('rounded-lg')).toBe(true);
   });
 
