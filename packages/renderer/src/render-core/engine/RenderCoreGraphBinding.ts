@@ -1,0 +1,201 @@
+import { LocalScene, type SceneGraph } from '@repo/engine/scene';
+import type { DirtyFlags } from '../../types';
+import type { SharedEngineContext } from '../../core/EnginePlugin';
+import type { GesturePresence } from '../../core/PresenceProvider';
+import { createAssetPushChannel } from '../channels/assetPushChannel';
+import { createFontPushChannel } from '../channels/fontPushChannel';
+import { ChromeProducer } from '../chrome/ChromeProducer';
+import { DeltaSerializerV2 } from '../delta/DeltaSerializerV2';
+import { applyDeltaWithRecovery } from '../delta/deltaApplyRecovery';
+import { DELTA_APPLY_OK } from '../delta/deltaApplyStatus';
+import { HEADER_SIZE } from '../generated/deltaLayoutV2';
+import { createPresenceModifierBridge } from '../preview/PresenceModifierBridge';
+import { effectiveBodyParentOffset } from '../preview/effectiveBodyParentOffset';
+import { setActiveTextLayoutSource } from '../readback/activeTextLayoutSource';
+import { installTextLayoutSource } from '../readback/installTextLayoutSource';
+import type { RenderCoreHost } from '../RenderCoreHost';
+
+export interface RenderCoreGraphBindingHost {
+  getCore(): RenderCoreHost | null;
+  isDestroyed(): boolean;
+  isReloadRequired(): boolean;
+  markDirty(): void;
+  resetPushMemory(): void;
+  signalReloadRequired(code: number, reason: string): void;
+}
+
+function isEmptyIncrementalDelta(buffer: ArrayBuffer): boolean {
+  if (buffer.byteLength !== HEADER_SIZE) return false;
+  return new DataView(buffer).getUint16(10, true) === 0;
+}
+
+/** Owns the graph-bound render-core serializers, overlays, and resource pushes. */
+export class RenderCoreGraphBinding {
+  private localScene: LocalScene | null = null;
+  private graph: SceneGraph | null = null;
+  private serializer: DeltaSerializerV2 | null = null;
+  private chromeProducer: ChromeProducer | null = null;
+  private bridge: ReturnType<typeof createPresenceModifierBridge> | null = null;
+  private needsBulk = true;
+  private disposeFontPush: (() => void) | null = null;
+  private disposeAssetPush: (() => void) | null = null;
+  private readonly pendingDeltaApplications = new Set<Promise<void>>();
+
+  private readonly fontPushChannel = createFontPushChannel({
+    getCore: () => this.host.getCore(),
+    getSerializer: () => this.serializer,
+  });
+
+  private readonly assetPushChannel = createAssetPushChannel({
+    getCore: () => this.host.getCore(),
+    getSerializer: () => this.serializer,
+    isDestroyed: () => this.host.isDestroyed(),
+    markDirty: () => this.host.markDirty(),
+  });
+
+  private readonly recoveryHost = {
+    isDestroyed: () => this.host.isDestroyed(),
+    isReloadRequired: () => this.host.isReloadRequired(),
+    armBulk: () => {
+      this.needsBulk = true;
+    },
+    wake: () => this.host.markDirty(),
+    trackPending: (promise: Promise<void>) => {
+      const tracked = promise.finally(() => {
+        this.pendingDeltaApplications.delete(tracked);
+      });
+      this.pendingDeltaApplications.add(tracked);
+    },
+    signalReloadRequired: (code: number, reason: string) => this.host.signalReloadRequired(code, reason),
+  };
+
+  constructor(private readonly host: RenderCoreGraphBindingHost) {}
+
+  initialize(context: SharedEngineContext, graph: SceneGraph): void {
+    this.localScene = context.localScene;
+    this.chromeProducer = new ChromeProducer(context);
+    this.bindGraph(graph);
+  }
+
+  ensureGraph(graph: SceneGraph): boolean {
+    if (graph !== this.graph) {
+      this.bindGraph(graph);
+      return true;
+    }
+    this.localScene?.rebind(graph);
+    return false;
+  }
+
+  private bindGraph(graph: SceneGraph): void {
+    this.serializer?.dispose();
+    const localScene = this.localScene ?? new LocalScene(graph);
+    this.localScene = localScene;
+    localScene.rebind(graph);
+    const serializer = new DeltaSerializerV2(graph, localScene);
+    this.serializer = serializer;
+    this.graph = graph;
+    this.needsBulk = true;
+    this.host.resetPushMemory();
+
+    this.disposeFontPush?.();
+    this.disposeFontPush = this.fontPushChannel.install();
+    this.disposeAssetPush?.();
+    this.disposeAssetPush = this.assetPushChannel.install();
+    installTextLayoutSource(this.host.getCore(), serializer);
+
+    const core = this.host.getCore();
+    this.bridge = core
+      ? createPresenceModifierBridge(
+          core,
+          (id) => serializer.internedId(id),
+          (id) => {
+            const node = graph.getNode(id);
+            if (!node) return undefined;
+            const transform = node.components.transform;
+            return {
+              x: transform.x,
+              y: transform.y,
+              width: transform.width,
+              height: transform.height,
+              rotation: transform.rotation,
+            };
+          },
+          (id) => effectiveBodyParentOffset(graph, localScene, id),
+        )
+      : null;
+  }
+
+  pushDelta(changedNodeIds?: ReadonlySet<string>): void {
+    const core = this.host.getCore();
+    const serializer = this.serializer;
+    if (!core || !serializer || this.host.isReloadRequired()) return;
+
+    if (this.needsBulk) {
+      const status = applyDeltaWithRecovery(this.recoveryHost, core, serializer, serializer.serializeBulk(), true);
+      this.needsBulk = status !== DELTA_APPLY_OK;
+      return;
+    }
+
+    const buffer = serializer.serializeIncremental(changedNodeIds);
+    if (isEmptyIncrementalDelta(buffer)) return;
+    const status = applyDeltaWithRecovery(this.recoveryHost, core, serializer, buffer, false);
+    if (status !== DELTA_APPLY_OK && !this.host.isReloadRequired()) {
+      this.needsBulk = true;
+    }
+  }
+
+  serializeChrome(dirty?: DirtyFlags): Uint8Array | null {
+    return this.chromeProducer?.serialize(dirty) ?? null;
+  }
+
+  applyPresence(presence: GesturePresence | null): void {
+    this.bridge?.apply(presence);
+  }
+
+  hitTestLabel(x: number, y: number): string | null {
+    return this.chromeProducer?.hitTestLabel(x, y) ?? null;
+  }
+
+  internedId(id: string): number | undefined {
+    return this.serializer?.internedId(id);
+  }
+
+  isReady(): boolean {
+    return this.serializer !== null;
+  }
+
+  hasPendingBulk(): boolean {
+    return this.needsBulk;
+  }
+
+  armRestore(): void {
+    this.needsBulk = true;
+    this.fontPushChannel.pushAll();
+    this.assetPushChannel.pushAll();
+  }
+
+  releaseResourceWaiters(): void {
+    this.assetPushChannel.releaseWaiters();
+  }
+
+  async awaitPendingDeltaApplications(): Promise<void> {
+    while (this.pendingDeltaApplications.size > 0) {
+      await Promise.allSettled([...this.pendingDeltaApplications]);
+    }
+  }
+
+  destroy(): void {
+    this.disposeFontPush?.();
+    this.disposeFontPush = null;
+    this.disposeAssetPush?.();
+    this.disposeAssetPush = null;
+    setActiveTextLayoutSource(null);
+    this.serializer?.dispose();
+    this.serializer = null;
+    this.bridge = null;
+    this.chromeProducer?.dispose();
+    this.chromeProducer = null;
+    this.graph = null;
+    this.localScene = null;
+  }
+}
