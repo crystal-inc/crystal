@@ -62,7 +62,7 @@ export function ToolbarButton({
     );
   }
 
-  // The default horizontal toolbar uses one shared white selection surface.
+  // Default-horizontal owns the shared selection surface; legacy variants use token-driven selection.
   return (
     <ToolIconButton
       active={active}
