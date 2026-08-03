@@ -10,7 +10,7 @@ import {
 } from "react";
 import { FloatingPortal, useOverlay } from "@repo/ui-kit/overlays";
 import { ChevronDown } from "@repo/ui-kit/icons";
-import { Glass } from "@repo/ui-kit/containers/Glass";
+import { FloatingContainer } from "@repo/ui-kit/containers/FloatingContainer";
 import { cn } from "@repo/ui-kit/utils/cn";
 import { useToolbarContext } from "../context/ToolbarContext";
 import { useLongPress } from "../hooks/useLongPress";
@@ -193,20 +193,24 @@ function ToolbarMenuRoot({
         )}
       </div>
 
-      {/* Dropdown — portaled to body so Glass backdrop-filter works against the canvas */}
+      {/* Dropdown — portaled to body and rendered on the shared opaque app surface. */}
       {open && (
         <FloatingPortal>
-          <Glass>
-            <div
-              ref={setFloating}
-              className="z-50 flex flex-col gap-0.5 rounded-3xl p-1.5"
-              style={floatingStyles}
-              {...getFloatingProps()}
-              aria-label={label ? `${label} options` : undefined}
+          <div
+            ref={setFloating}
+            className="z-50 outline-none"
+            style={floatingStyles}
+            {...getFloatingProps()}
+            aria-label={label ? `${label} options` : undefined}
+          >
+            <FloatingContainer
+              radius={10}
+              data-toolbar-menu-surface
+              className="flex min-w-40 flex-col gap-0.5 p-1"
             >
               <MenuContext value={{ closeMenu }}>{items}</MenuContext>
-            </div>
-          </Glass>
+            </FloatingContainer>
+          </div>
         </FloatingPortal>
       )}
     </div>
