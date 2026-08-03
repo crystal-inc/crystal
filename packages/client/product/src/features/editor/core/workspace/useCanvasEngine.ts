@@ -61,6 +61,7 @@ import { getClientHost, type NativeRenderCoreHost } from '@/platform';
 interface LiveEngine {
   markDirty(): void;
   getLocalScene(): ReturnType<RenderCoreCanvasEngine['getLocalScene']>;
+  getExportChannel(): ReturnType<RenderCoreCanvasEngine['getExportChannel']>;
   beginReset(): Promise<void>;
   endReset(): void;
   settleToFullApplied(): Promise<boolean>;
@@ -124,6 +125,15 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
     // native path uses it only for input sizing / geometry — no GL). Removed on
     // unmount / fatal.
     let glCanvas: HTMLCanvasElement | null = null;
+
+    function publishExportChannel(live: LiveEngine): void {
+      exportCapabilityRelease?.();
+      exportCapabilityRelease = null;
+      const exportChannel = live.getExportChannel();
+      if (exportChannel) {
+        exportCapabilityRelease = publishEditorExportChannel(exportChannel);
+      }
+    }
 
     /**
      * Wire the post-init ancillary: font-ready re-renders + the preview consumer
@@ -274,8 +284,11 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
           if (cancelled) return;
           if (reinitOk) {
             // Legitimate render-core self-recovery — reapply the scene onto the
-            // re-acquired context. This is resilience, not a fallback.
-            (engine as RenderCoreCanvasEngine | null)?.reapplyAfterRestore?.();
+            // re-acquired context, then publish the new export-host generation.
+            // This is resilience, not a fallback.
+            const restoredEngine = engine as RenderCoreCanvasEngine | null;
+            restoredEngine?.reapplyAfterRestore?.();
+            if (restoredEngine) publishExportChannel(restoredEngine);
           } else {
             // The re-acquired context couldn't be wrapped — render-core can't
             // paint and there is no fallback backend.
@@ -302,10 +315,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
           // seam so runExport's PNG/JPG path reaches a real channel. `null` when
           // the wasm build lacks the export exports → runExport stays never-silent
           // ("raster export unavailable").
-          const exportChannel = renderEngine.getExportChannel();
-          if (exportChannel) {
-            exportCapabilityRelease = publishEditorExportChannel(exportChannel);
-          }
+          publishExportChannel(renderEngine);
           if (import.meta.env.DEV) {
             // Dev-only: expose the render-core device-pixel sampler + a settle
             // drive so the e2e image-paint gate can force a fresh frame then
@@ -380,10 +390,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
         ancillaryTeardown = wireAncillary(renderEngine);
         publishResetPort(renderEngine);
         // Native supplies the same addressed, cancellable export channel as web.
-        const exportChannel = renderEngine.getExportChannel();
-        if (exportChannel) {
-          exportCapabilityRelease = publishEditorExportChannel(exportChannel);
-        }
+        publishExportChannel(renderEngine);
         // The native Metal layer spans the window and the OS keeps it sized, so
         // the product reports no geometry — only that a canvas is mounted.
         nativeCanvasActiveDispose = wireCanvasActive(host);

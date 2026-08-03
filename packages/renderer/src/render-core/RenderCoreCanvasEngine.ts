@@ -681,9 +681,11 @@ export class RenderCoreCanvasEngine {
    * jobs. The native channel needs no stepping — its host defers the IPC reply
    * until the bake is done.
    *
-   * STABLE means the same instance every call, and that is load-bearing now that
-   * the channel holds state: render-core queues addressed export requests and
-   * answers them one at a time. One channel owns their scheduling and lifecycle.
+   * STABLE means the same instance for one live render-core host generation.
+   * Context restore replaces the host request-id namespace, so
+   * {@link reapplyAfterRestore} disposes this owner and the next read creates a
+   * fresh channel. Within a generation, one channel owns all addressed request
+   * scheduling and lifecycle.
    *
    * The client product publishes the returned channel through its token-scoped
    * export capability on init and releases that publication on destroy — the
@@ -738,6 +740,11 @@ export class RenderCoreCanvasEngine {
    * `onContextRestored` calls this; the renderer never re-acquires GL itself.
    */
   public reapplyAfterRestore(): void {
+    // `reinit_gl` installs a fresh request-id namespace. Retire every ticket
+    // owned by the previous host generation before another request can reuse
+    // the same numeric id, then lazily build a new transport on the next read.
+    this.exportChannel?.dispose();
+    this.exportChannel = null;
     // `reinit_gl` dropped the RenderState, so the core no longer holds the
     // camera / background / chrome we last pushed — forget them or the next
     // frame would skip re-pushing and the restored context would paint with a

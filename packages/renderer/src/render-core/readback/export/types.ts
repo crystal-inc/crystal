@@ -26,14 +26,18 @@ export const EXPORT_FORMAT_CODE: Readonly<Record<RasterExportFormat, number>> =
 /** JPEG quality used when the caller does not provide one. */
 export const DEFAULT_JPEG_QUALITY = 90;
 
-export interface ExportNodeOptions {
+interface ExportNodeBaseOptions {
   /** Device scale applied to the node's world visual bounds. */
   scale: number;
-  format: ExportFormat;
-  /** JPEG quality `1..=100`; ignored for PNG. */
-  quality?: number;
   /** True clips to the root bounds; false includes overlapping subtree content. */
   contentsOnly?: boolean;
+}
+
+/** Resumable raster work supports cooperative abort and a wall-clock deadline. */
+export interface RasterExportNodeOptions extends ExportNodeBaseOptions {
+  format: RasterExportFormat;
+  /** JPEG quality `1..=100`; ignored for PNG. */
+  quality?: number;
   /** Bounds used by the pre-allocation pixel-budget check. */
   bounds?: { readonly width: number; readonly height: number };
   /** Declared resource ceilings; absent means unbounded on that axis. */
@@ -41,6 +45,20 @@ export interface ExportNodeOptions {
   /** Cooperative cancellation seam; absent means not cancellable. */
   signal?: AbortSignal;
 }
+
+export type PdfExportResourceLimits = Pick<ExportResourceLimits, 'maxBytes'>;
+
+/**
+ * PDF currently crosses one synchronous wasm call. Its encoded byte ceiling is
+ * enforceable after the call returns; abort and maxMs are intentionally absent
+ * until the core exposes PDF as resumable addressed work.
+ */
+export interface PdfExportNodeOptions extends ExportNodeBaseOptions {
+  format: 'pdf';
+  limits?: PdfExportResourceLimits;
+}
+
+export type ExportNodeOptions = RasterExportNodeOptions | PdfExportNodeOptions;
 
 /** A fixed offscreen camera/output region. `viewport` is world-to-screen. */
 export interface ExportRegionOptions {

@@ -1,22 +1,11 @@
-import type { ExportResourceLimits, ExportResult } from '@repo/engine/export';
+import type { ExportResult } from '@repo/engine/export';
+import type { ExportNodeOptions } from '@repo/renderer';
 import { createPublishedCapability } from '@/shared/capability/createPublishedCapability';
-
-export type RasterExportFormat = 'png' | 'jpg' | 'pdf';
-
-export interface RasterExportOptions {
-  scale: number;
-  format: RasterExportFormat;
-  quality?: number;
-  contentsOnly?: boolean;
-  bounds?: { readonly width: number; readonly height: number };
-  limits?: ExportResourceLimits;
-  signal?: AbortSignal;
-}
 
 export interface RasterExportChannel {
   exportNode(
     nodeId: string,
-    opts: RasterExportOptions,
+    opts: ExportNodeOptions,
   ): ExportResult | Promise<ExportResult>;
 }
 

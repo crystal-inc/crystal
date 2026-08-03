@@ -41,7 +41,7 @@ export interface ExportScheduler {
 
 interface PendingRequest {
   readonly resolve: (outcome: TransportOutcome) => void;
-  cancelled: boolean;
+  cancelSent: boolean;
 }
 
 const STATUS_UNKNOWN = 0;
@@ -99,7 +99,7 @@ export class WasmExportTransport implements ExportTransport {
     const result = new Promise<TransportOutcome>((next) => {
       resolve = next;
     });
-    const pending: PendingRequest = { resolve, cancelled: false };
+    const pending: PendingRequest = { resolve, cancelSent: false };
     this.pending.set(id, pending);
     this.schedulePump();
 
@@ -107,16 +107,12 @@ export class WasmExportTransport implements ExportTransport {
       id,
       result,
       cancel: () => {
-        if (pending.cancelled || !this.pending.has(id)) return;
-        pending.cancelled = true;
+        if (pending.cancelSent || !this.pending.has(id)) return;
         try {
-          this.mod._export_cancel(id);
+          this.cancelAccepted(id, pending);
           this.settleFromStatus(id, pending);
         } catch (error) {
-          this.settle(id, pending, {
-            kind: 'failed',
-            detail: `render-core export cancellation failed: ${error instanceof Error ? error.message : String(error)}`,
-          });
+          this.failAccepted(id, pending, 'cancellation', error);
         }
       },
     };
@@ -128,10 +124,15 @@ export class WasmExportTransport implements ExportTransport {
     this.scheduler.dispose();
     for (const [id, pending] of [...this.pending]) {
       try {
-        this.mod._export_cancel(id);
+        this.cancelAccepted(id, pending);
         this.settleFromStatus(id, pending);
       } catch {
-        // Disposal still settles every local ticket even if the host is gone.
+        try {
+          this.retire(id);
+        } catch {
+          // Disposal still settles every local ticket after both addressed
+          // cleanup operations were attempted against a disappearing host.
+        }
       }
       if (this.pending.has(id)) this.settle(id, pending, { kind: 'cancelled' });
     }
@@ -167,9 +168,8 @@ export class WasmExportTransport implements ExportTransport {
       for (const [id, pending] of [...this.pending]) this.settleFromStatus(id, pending);
       this.schedulePump();
     } catch (error) {
-      const detail = `render-core export step failed: ${error instanceof Error ? error.message : String(error)}`;
       for (const [id, pending] of [...this.pending]) {
-        this.settle(id, pending, { kind: 'failed', detail });
+        this.failAccepted(id, pending, 'step', error);
       }
     }
   };
@@ -206,7 +206,12 @@ export class WasmExportTransport implements ExportTransport {
         return;
       case STATUS_UNKNOWN:
       default:
-        this.settle(id, pending, { kind: 'failed', detail: 'render-core lost the addressed export request' });
+        this.failAccepted(
+          id,
+          pending,
+          'status',
+          new Error('render-core lost the addressed export request'),
+        );
     }
   }
 
@@ -216,8 +221,38 @@ export class WasmExportTransport implements ExportTransport {
     pending.resolve(outcome);
   }
 
+  private cancelAccepted(id: number, pending: PendingRequest): void {
+    if (pending.cancelSent) return;
+    pending.cancelSent = true;
+    this.mod._export_cancel(id);
+  }
+
   private retire(id: number): void {
     this.mod._export_take(id);
     this.mod._export_take_len();
+  }
+
+  private failAccepted(
+    id: number,
+    pending: PendingRequest,
+    operation: string,
+    error: unknown,
+  ): void {
+    try {
+      this.cancelAccepted(id, pending);
+    } catch {
+      // Reclamation below is still worth attempting when cancellation itself
+      // cannot reach a disappearing host.
+    }
+    try {
+      this.retire(id);
+    } catch {
+      // Local settlement must not strand the caller when the host is already
+      // unavailable; both addressed cleanup operations were attempted first.
+    }
+    this.settle(id, pending, {
+      kind: 'failed',
+      detail: `render-core export ${operation} failed: ${error instanceof Error ? error.message : String(error)}`,
+    });
   }
 }

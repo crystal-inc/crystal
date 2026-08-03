@@ -107,7 +107,10 @@ export async function renderWorkspacePreviewJob({
       workspaceId: input.snapshot.workspaceId,
       hasRegionExport: typeof host.rasterExport?._export_region === 'function',
     });
-    const result = await awaitAbortable(exportRegion(channel, input, viewport), signal);
+    const result = await awaitAbortable(
+      exportRegion(channel, input, viewport, signal),
+      signal,
+    );
     if (!result.ok) {
       const detail = 'detail' in result.error ? result.error.detail : undefined;
       throw new Error(
@@ -146,6 +149,7 @@ function exportRegion(
   channel: ExportChannel,
   input: WorkspacePreviewRenderInput,
   viewport: ViewportState,
+  signal: AbortSignal,
 ) {
   return channel.exportRegion({
     viewport,
@@ -153,6 +157,7 @@ function exportRegion(
     height: input.height,
     dpr: 1,
     background: cssToRgb24(input.background),
+    signal,
   });
 }
 

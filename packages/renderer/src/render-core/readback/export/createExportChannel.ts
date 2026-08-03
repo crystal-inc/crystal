@@ -134,7 +134,9 @@ export function createExportChannel(
       } catch (error) {
         return failedSubmission(error);
       }
-      return runTicket(ticket, opts.signal, opts.limits?.maxMs, (bytes) =>
+      const signal = opts.format === 'pdf' ? undefined : opts.signal;
+      const maxMs = opts.format === 'pdf' ? undefined : opts.limits?.maxMs;
+      return runTicket(ticket, signal, maxMs, (bytes) =>
         finishNodeExport(
           nodeId,
           preflight.source,
