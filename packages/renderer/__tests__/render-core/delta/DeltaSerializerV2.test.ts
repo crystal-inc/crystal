@@ -1240,8 +1240,8 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
 
 describe('DeltaSerializerV2 font-id ↔ register_font alias round-trip (9b.6)', () => {
   // The wire invariant: every span's `fontId` on the wire MUST resolve to the
-  // face registered under `register_font(fontId, bytes, weight, style)` — i.e.
-  // the Rust alias `{fontId}-{weight}-{style}`. `resolveFontId` (the public
+  // family registered under `register_font(fontId, faceId, bytes, weight,
+  // style)` — i.e. the Rust alias `{fontId}-{weight}-{style}`. `resolveFontId` (the public
   // hook the bootstrap font-push drives) MUST return the SAME id `fontIdFor`
   // writes into the spans, or every real-font run falls back.
 
@@ -1310,7 +1310,7 @@ describe('DeltaSerializerV2 font-id ↔ register_font alias round-trip (9b.6)', 
   });
 
   it('the wire fontId + (weight, style) builds the alias register_font keys on', () => {
-    // fontIdFor(write) → register_font(thatId, bytes, weight, style)(register)
+    // fontIdFor(write) → register_font(thatId, faceId, bytes, weight, style)(register)
     //   → font_alias(resolve) all agree on ONE id↔face string.
     const g = createStandaloneSceneGraph();
     const s = new DeltaSerializerV2(g, new LocalScene(g));
@@ -1335,5 +1335,24 @@ describe('DeltaSerializerV2 font-id ↔ register_font alias round-trip (9b.6)', 
     const interIds = new Set(slots.map(([w, i]) => s.resolveFontId('Inter', w, i)));
     expect(interIds.has(fetchedId)).toBe(false);
     expect(fontAlias(fetchedId, 500, false)).toBe(`${fetchedId}-500-normal`);
+  });
+
+  it('keeps one logical family id while assigning stable ids to physical subset faces', () => {
+    const g = createStandaloneSceneGraph();
+    const s = new DeltaSerializerV2(g, new LocalScene(g));
+
+    const familyId = s.resolveFontId('Lobster', 400, false);
+    const canonical = s.resolveFontFaceId('Lobster', 400, false);
+    const cyrillic = s.resolveFontFaceId('Lobster', 400, false, 'cyrillic');
+    const latinExt = s.resolveFontFaceId('Lobster', 400, false, 'latin-ext');
+
+    expect(canonical).toBe(familyId);
+    expect(cyrillic).not.toBe(familyId);
+    expect(latinExt).not.toBe(familyId);
+    expect(cyrillic).not.toBe(latinExt);
+    expect(s.resolveFontFaceId('Lobster', 400, false, 'cyrillic')).toBe(cyrillic);
+
+    s.serializeBulk();
+    expect(s.resolveFontFaceId('Lobster', 400, false, 'latin-ext')).toBe(latinExt);
   });
 });

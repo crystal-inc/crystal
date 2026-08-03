@@ -1,0 +1,84 @@
+use std::collections::HashMap;
+use std::hash::Hash;
+
+use super::PinRegistry;
+
+/// Pre-mutation values indexed by key and change revision.
+///
+/// A read at revision `p` resolves the earliest recorded change strictly after
+/// `p`; when no such change exists, the owner reads its live value instead.
+pub struct VersionHistory<K, V> {
+    entries: HashMap<K, Vec<(u64, V)>>,
+}
+
+impl<K, V> VersionHistory<K, V>
+where
+    K: Eq + Hash,
+{
+    pub fn new() -> Self {
+        Self {
+            entries: HashMap::new(),
+        }
+    }
+
+    /// Record a pre-mutation value when at least one live pin predates it.
+    pub fn record(&mut self, registry: &PinRegistry, change_revision: u64, key: K, old_value: V) {
+        self.collect(registry);
+        let Some(oldest) = registry.oldest_revision() else {
+            return;
+        };
+        if oldest >= change_revision {
+            return;
+        }
+
+        let versions = self.entries.entry(key).or_default();
+        if versions.last().map(|(revision, _)| *revision) != Some(change_revision) {
+            versions.push((change_revision, old_value));
+        }
+    }
+
+    pub fn resolve(&self, key: &K, pin_revision: u64) -> Option<&V> {
+        self.entries.get(key).and_then(|versions| {
+            versions
+                .iter()
+                .find(|(change_revision, _)| *change_revision > pin_revision)
+                .map(|(_, value)| value)
+        })
+    }
+
+    /// Drop values that can no longer answer the oldest retained revision.
+    pub fn collect(&mut self, registry: &PinRegistry) {
+        let Some(oldest) = registry.oldest_revision() else {
+            self.entries.clear();
+            return;
+        };
+        self.entries.retain(|_, versions| {
+            versions.retain(|(change_revision, _)| *change_revision > oldest);
+            !versions.is_empty()
+        });
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.values().map(Vec::len).sum()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub fn keys(&self) -> impl Iterator<Item = K> + '_
+    where
+        K: Copy,
+    {
+        self.entries.keys().copied()
+    }
+}
+
+impl<K, V> Default for VersionHistory<K, V>
+where
+    K: Eq + Hash,
+{
+    fn default() -> Self {
+        Self::new()
+    }
+}

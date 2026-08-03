@@ -12,7 +12,7 @@ use crate::render::lod::{path_simplify_threshold, LodFlags};
 use crate::render::text::TextLayoutProvider;
 use crate::render::viewport::Viewport;
 use crate::scene::modifiers::Modifiers;
-use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
+use crate::scene::shapes_pool::{ShapeSource, ShapesPool, ROOT_PARENT};
 use crate::text::fonts::FontStore;
 use crate::tiles::grid::{Tile, TILE_SIZE};
 
@@ -241,7 +241,7 @@ pub fn snapshot_variant(
 #[allow(clippy::too_many_arguments)]
 pub fn paint_export_subtree(
     canvas: &Canvas,
-    pool: &ShapesPool,
+    pool: &dyn ShapeSource,
     modifiers: &Modifiers,
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
@@ -259,7 +259,7 @@ pub fn paint_export_subtree(
 #[allow(clippy::too_many_arguments)]
 pub fn paint_export_roots(
     canvas: &Canvas,
-    pool: &ShapesPool,
+    pool: &dyn ShapeSource,
     modifiers: &Modifiers,
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
@@ -292,7 +292,7 @@ pub fn paint_export_roots(
 #[allow(clippy::too_many_arguments)]
 pub fn paint_export_root_slice(
     canvas: &Canvas,
-    pool: &ShapesPool,
+    pool: &dyn ShapeSource,
     modifiers: &Modifiers,
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,

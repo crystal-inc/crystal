@@ -4,31 +4,32 @@ import { CollectionError } from '../workspace-collection/CollectionError';
 import { CollectionLoading } from '../workspace-collection/CollectionLoading';
 import { CollectionPage } from '../workspace-collection/collection-page';
 import { CurrentTeamProject } from './project-detail/CurrentTeamProject';
-import { ProjectStatusFrame } from './project-detail/ProjectStatusFrame';
 
 export function ProjectPage({ projectId }: { projectId: ProjectId }) {
   const currentTeam = useCurrentTeam();
 
   if (currentTeam.isPending) {
     return (
-      <ProjectStatusFrame>
+      <CollectionPage.Frame aria-label='Project workspace collection'>
+        <CollectionPage.Toolbar aria-label='Project actions' />
         <CollectionPage.Content>
           <CollectionLoading name='Project' />
         </CollectionPage.Content>
-      </ProjectStatusFrame>
+      </CollectionPage.Frame>
     );
   }
 
   if (currentTeam.isError || !currentTeam.data) {
     return (
-      <ProjectStatusFrame>
+      <CollectionPage.Frame aria-label='Project workspace collection'>
+        <CollectionPage.Toolbar aria-label='Project actions' />
         <CollectionPage.Content>
           <CollectionError
             title='Project'
             onRetry={() => void currentTeam.refetch()}
           />
         </CollectionPage.Content>
-      </ProjectStatusFrame>
+      </CollectionPage.Frame>
     );
   }
 

@@ -271,4 +271,50 @@ describe('DefaultWorkspacePreviewGenerator', () => {
     expect(first.destroy).toHaveBeenCalledOnce();
     expect(second.destroy).toHaveBeenCalledOnce();
   });
+
+  it('closes idempotently, rejects queued repairs before opening documents, and releases the active document', async () => {
+    let finishRender!: () => void;
+    const activeDocument = {
+      captureSnapshot: vi.fn(() => checkpoint('active').snapshot),
+      getPages: vi.fn(() => [{ id: 'page-1' }]),
+      destroy: vi.fn(async () => undefined),
+    };
+    const queuedDocument = {
+      captureSnapshot: vi.fn(() => checkpoint('queued').snapshot),
+      getPages: vi.fn(() => [{ id: 'page-1' }]),
+      destroy: vi.fn(async () => undefined),
+    };
+    const renderPending = new Promise<void>((resolve) => {
+      finishRender = resolve;
+    });
+    const setup = fixture();
+    vi.mocked(setup.renderer.render).mockImplementation(async () => {
+      await renderPending;
+      return { bytes: new Uint8Array([1]), mimeType: 'image/jpeg' };
+    });
+    vi.mocked(setup.source.open)
+      .mockResolvedValueOnce(activeDocument as never)
+      .mockResolvedValueOnce(queuedDocument as never);
+
+    const active = setup.generator.repair('workspace-1' as never);
+    const queued = setup.generator.repair('workspace-2' as never);
+    await vi.waitFor(() => expect(setup.source.open).toHaveBeenCalledOnce());
+
+    let firstClose: Promise<void> | undefined;
+    let secondClose: Promise<void> | undefined;
+    try {
+      firstClose = setup.generator.close();
+      secondClose = setup.generator.close();
+      await expect(queued).rejects.toThrow('closed');
+      expect(setup.source.open).toHaveBeenCalledOnce();
+    } finally {
+      finishRender();
+    }
+
+    await expect(active).resolves.toBeUndefined();
+    await expect(firstClose).resolves.toBeUndefined();
+    await expect(secondClose).resolves.toBeUndefined();
+    expect(activeDocument.destroy).toHaveBeenCalledOnce();
+    expect(queuedDocument.destroy).not.toHaveBeenCalled();
+  });
 });

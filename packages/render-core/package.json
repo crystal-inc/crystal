@@ -10,6 +10,7 @@
     "check-types": "cargo check",
     "lint": "cargo clippy -- -D warnings",
     "ensure:wasm": "bash scripts/ensure-wasm.sh",
-    "build:wasm": "bash scripts/build-wasm.sh"
+    "build:wasm": "bash scripts/build-wasm.sh",
+    "build:font-oracle": "cargo build --example font_oracle"
   }
 }

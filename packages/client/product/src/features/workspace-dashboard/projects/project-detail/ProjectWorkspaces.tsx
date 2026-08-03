@@ -10,7 +10,6 @@ import { CollectionError } from '../../workspace-collection/CollectionError';
 import { CollectionLoading } from '../../workspace-collection/CollectionLoading';
 import { CollectionPage } from '../../workspace-collection/collection-page';
 import { CreateWorkspaceError } from '../../workspace-collection/CreateWorkspaceError';
-import { ProjectCollectionFrame } from './ProjectCollectionFrame';
 import { ProjectWorkspaceActions } from './ProjectWorkspaceActions';
 import { ProjectWorkspaceGrid } from './ProjectWorkspaceGrid';
 
@@ -51,18 +50,24 @@ export function ProjectWorkspaces({
 
   if (workspaces.isPending) {
     return (
-      <ProjectCollectionFrame project={project} actions={actions}>
+      <CollectionPage.Frame aria-label={`${project.name} workspace collection`}>
+        <CollectionPage.Toolbar aria-label={`${project.name} actions`}>
+          {actions}
+        </CollectionPage.Toolbar>
         {createMutation.isError ? <CreateWorkspaceError /> : null}
         <CollectionPage.Content>
           <CollectionLoading name={project.name} />
         </CollectionPage.Content>
-      </ProjectCollectionFrame>
+      </CollectionPage.Frame>
     );
   }
 
   if (workspaces.isError) {
     return (
-      <ProjectCollectionFrame project={project} actions={actions}>
+      <CollectionPage.Frame aria-label={`${project.name} workspace collection`}>
+        <CollectionPage.Toolbar aria-label={`${project.name} actions`}>
+          {actions}
+        </CollectionPage.Toolbar>
         {createMutation.isError ? <CreateWorkspaceError /> : null}
         <CollectionPage.Content>
           <CollectionError
@@ -70,7 +75,7 @@ export function ProjectWorkspaces({
             onRetry={() => void workspaces.refetch()}
           />
         </CollectionPage.Content>
-      </ProjectCollectionFrame>
+      </CollectionPage.Frame>
     );
   }
 
@@ -79,7 +84,10 @@ export function ProjectWorkspaces({
   );
   if (visibleWorkspaces.length === 0) {
     return (
-      <ProjectCollectionFrame project={project} actions={actions}>
+      <CollectionPage.Frame aria-label={`${project.name} workspace collection`}>
+        <CollectionPage.Toolbar aria-label={`${project.name} actions`}>
+          {actions}
+        </CollectionPage.Toolbar>
         {createMutation.isError ? <CreateWorkspaceError /> : null}
         <CollectionPage.Empty>
           <CollectionEmpty
@@ -91,12 +99,15 @@ export function ProjectWorkspaces({
             </Button>
           </CollectionEmpty>
         </CollectionPage.Empty>
-      </ProjectCollectionFrame>
+      </CollectionPage.Frame>
     );
   }
 
   return (
-    <ProjectCollectionFrame project={project} actions={actions}>
+    <CollectionPage.Frame aria-label={`${project.name} workspace collection`}>
+      <CollectionPage.Toolbar aria-label={`${project.name} actions`}>
+        {actions}
+      </CollectionPage.Toolbar>
       {createMutation.isError ? <CreateWorkspaceError /> : null}
       <CollectionPage.Content>
         <ProjectWorkspaceGrid
@@ -105,6 +116,6 @@ export function ProjectWorkspaces({
           onNavigate={openEditor}
         />
       </CollectionPage.Content>
-    </ProjectCollectionFrame>
+    </CollectionPage.Frame>
   );
 }

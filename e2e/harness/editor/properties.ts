@@ -3,6 +3,7 @@ import { browser } from '@wdio/globals';
 import {
   findAllByAccessibleName,
   isRetryableElementLookupError,
+  waitForUniqueByAccessibleName,
 } from '../core/accessibility/element.ts';
 import type { E2ETarget } from '../core/runtime/target.ts';
 import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
@@ -27,6 +28,11 @@ export interface PropertyControl {
   waitForValue(expected: string): Promise<void>;
   /** Activate a button-like property control as a user. */
   click(): Promise<void>;
+  /** Open a choice control and activate one visible option by name. */
+  chooseOption(
+    value: string,
+    options?: Readonly<{ filter?: boolean }>,
+  ): Promise<void>;
   /** Replace an editable value while preserving units and other syntax. */
   setValue(value: string): Promise<void>;
   /** Replace the numeric value using the same focus/edit/commit flow as a user. */
@@ -191,6 +197,28 @@ export async function createPropertyControl(
     async click(): Promise<void> {
       await input.clickControl(
         await requireUniqueControl(target, automationProfile, name),
+      );
+    },
+    async chooseOption(
+      value: string,
+      options: Readonly<{ filter?: boolean }> = {},
+    ): Promise<void> {
+      if (value.trim().length === 0) {
+        throw new Error('Property option name cannot be empty');
+      }
+      await input.clickControl(
+        await requireUniqueControl(target, automationProfile, name),
+      );
+      if (options.filter === true) {
+        await input.keyboard.press('Meta+a');
+        await input.keyboard.type(value);
+      }
+      await input.clickControl(
+        await waitForUniqueByAccessibleName(
+          target,
+          automationProfile,
+          value,
+        ),
       );
     },
     setValue,

@@ -11,7 +11,6 @@ import { CollectionError } from '../../workspace-collection/CollectionError';
 import { CollectionLoading } from '../../workspace-collection/CollectionLoading';
 import { CollectionPage } from '../../workspace-collection/collection-page';
 import { CreateWorkspaceError } from '../../workspace-collection/CreateWorkspaceError';
-import { DraftFrame } from './DraftFrame';
 import { DraftWorkspaceActions } from './DraftWorkspaceActions';
 import { DraftWorkspaceGrid } from './DraftWorkspaceGrid';
 
@@ -43,7 +42,10 @@ export function DraftWorkspaces({ teamId }: { teamId: TeamId }) {
 
   if (drafts.isPending) {
     return (
-      <DraftFrame actions={actions}>
+      <CollectionPage.Frame aria-label='Drafts workspace collection'>
+        <CollectionPage.Toolbar aria-label='Drafts actions'>
+          {actions}
+        </CollectionPage.Toolbar>
         <CollectionPage.Content>
           {createMutation.isError ? (
             <CreateWorkspaceError />
@@ -51,26 +53,32 @@ export function DraftWorkspaces({ teamId }: { teamId: TeamId }) {
             <CollectionLoading name='Drafts' />
           )}
         </CollectionPage.Content>
-      </DraftFrame>
+      </CollectionPage.Frame>
     );
   }
 
   if (drafts.isError) {
     return (
-      <DraftFrame actions={actions}>
+      <CollectionPage.Frame aria-label='Drafts workspace collection'>
+        <CollectionPage.Toolbar aria-label='Drafts actions'>
+          {actions}
+        </CollectionPage.Toolbar>
         <CollectionPage.Content>
           <CollectionError
             title='Drafts'
             onRetry={() => void drafts.refetch()}
           />
         </CollectionPage.Content>
-      </DraftFrame>
+      </CollectionPage.Frame>
     );
   }
 
   if (drafts.data.length === 0) {
     return (
-      <DraftFrame actions={actions}>
+      <CollectionPage.Frame aria-label='Drafts workspace collection'>
+        <CollectionPage.Toolbar aria-label='Drafts actions'>
+          {actions}
+        </CollectionPage.Toolbar>
         {createMutation.isError ? <CreateWorkspaceError /> : null}
         <CollectionPage.Empty>
           <CollectionEmpty
@@ -82,16 +90,19 @@ export function DraftWorkspaces({ teamId }: { teamId: TeamId }) {
             </Button>
           </CollectionEmpty>
         </CollectionPage.Empty>
-      </DraftFrame>
+      </CollectionPage.Frame>
     );
   }
 
   return (
-    <DraftFrame actions={actions}>
+    <CollectionPage.Frame aria-label='Drafts workspace collection'>
+      <CollectionPage.Toolbar aria-label='Drafts actions'>
+        {actions}
+      </CollectionPage.Toolbar>
       {createMutation.isError ? <CreateWorkspaceError /> : null}
       <CollectionPage.Content>
         <DraftWorkspaceGrid workspaces={drafts.data} onNavigate={openEditor} />
       </CollectionPage.Content>
-    </DraftFrame>
+    </CollectionPage.Frame>
   );
 }
