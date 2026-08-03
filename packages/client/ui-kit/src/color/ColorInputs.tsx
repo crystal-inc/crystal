@@ -87,6 +87,7 @@ function HexField({ value, onChange }: { value: string; onChange: (v: string) =>
   return (
     <input
       className="bg-surface-secondary text-foreground text-section-label font-mono px-1.5 py-0.5 rounded w-full"
+      aria-label="Hex color"
       {...bindings}
     />
   );

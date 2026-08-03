@@ -30,11 +30,13 @@ type EffectField = 'color' | 'radius' | 'offsetX' | 'offsetY' | 'spread';
 /** Renders a single effect row with expand/collapse, visibility toggle, and type-specific parameter inputs. */
 export function EffectRow({
   nodeId,
+  index,
   effect,
   onUpdate,
   onRemove,
 }: {
   nodeId: string;
+  index: number;
   effect: Effect;
   onUpdate: (patch: Partial<Effect>) => void;
   onRemove: () => void;
@@ -42,6 +44,7 @@ export function EffectRow({
   const [expanded, setExpanded] = useState(false);
   const isShadow = effect.type === 'dropShadow' || effect.type === 'innerShadow';
   const effectColor = effect.color ?? BLACK;
+  const position = index + 1;
 
   const effectKey = useStableTargetKey(effect.referenceId);
   // This effect's position in `effects[]` — passed to the write-back as
@@ -58,30 +61,33 @@ export function EffectRow({
       : { kind: 'effect', effectKey, field };
 
   return (
-    <Properties.Stack gap="1.5">
-      <Properties.Field
-        gutter={
-          <>
-            <IconButton icon={effect.visible ? Eye : EyeOff} variant="compact" onClick={() => onUpdate({ visible: !effect.visible })} />
-            <IconButton icon={X} variant="compact" onClick={onRemove} />
-          </>
-        }
-      >
-        <div className="flex items-center gap-1.5">
-          <IconButton
-            icon={ChevronDown}
-            variant="compact"
-            size={10}
-            onClick={() => setExpanded((v) => !v)}
-            className={expanded ? '' : '-rotate-90'}
-          />
-          <span className="flex-1 text-label text-foreground-secondary">
-            {EFFECT_LABELS[effect.type]}
-          </span>
-        </div>
-      </Properties.Field>
+    <div role="group" aria-label={`Effect ${position}`}>
+      <Properties.Stack gap="1.5">
+        <Properties.Field
+          gutter={
+            <>
+              <IconButton icon={effect.visible ? Eye : EyeOff} variant="compact" ariaLabel={`${effect.visible ? 'Hide' : 'Show'} effect ${position}`} onClick={() => onUpdate({ visible: !effect.visible })} />
+              <IconButton icon={X} variant="compact" ariaLabel={`Remove effect ${position}`} onClick={onRemove} />
+            </>
+          }
+        >
+          <div className="flex items-center gap-1.5">
+            <IconButton
+              icon={ChevronDown}
+              variant="compact"
+              size={10}
+              ariaLabel={`Effect ${position} details`}
+              value={EFFECT_LABELS[effect.type]}
+              onClick={() => setExpanded((value) => !value)}
+              className={expanded ? '' : '-rotate-90'}
+            />
+            <span className="flex-1 text-label text-foreground-secondary">
+              {EFFECT_LABELS[effect.type]}
+            </span>
+          </div>
+        </Properties.Field>
 
-      {expanded && (
+        {expanded && (
         <div className="flex flex-col gap-1.5 pt-1.5">
           {isShadow && (
             <>
@@ -95,26 +101,28 @@ export function EffectRow({
                     }}
                     nodeId={nodeId}
                     target={target('color')}
+                    ariaLabel={`Effect ${position} color`}
                   />
                 </InputRow>
               </Properties.Field>
               <Properties.Field>
                 <Properties.Grid>
-                  <PropertyInput label={<MoveHorizontal size={11} />} value={effect.offset?.x ?? 0} onChange={(v) => onUpdate({ offset: { x: v, y: effect.offset?.y ?? 0 } })} nodeId={nodeId} target={target('offsetX')} />
-                  <PropertyInput label={<MoveVertical size={11} />} value={effect.offset?.y ?? 0} onChange={(v) => onUpdate({ offset: { x: effect.offset?.x ?? 0, y: v } })} nodeId={nodeId} target={target('offsetY')} />
-                  <PropertyInput label={<CircleDashed size={11} />} value={effect.radius} onChange={(v) => onUpdate({ radius: v })} min={0} nodeId={nodeId} target={target('radius')} />
-                  <PropertyInput label={<Maximize2 size={11} />} value={effect.spread ?? 0} onChange={(v) => onUpdate({ spread: v })} min={0} nodeId={nodeId} target={target('spread')} />
+                  <PropertyInput label={<MoveHorizontal size={11} />} ariaLabel={`Effect ${position} offset x`} value={effect.offset?.x ?? 0} onChange={(v) => onUpdate({ offset: { x: v, y: effect.offset?.y ?? 0 } })} nodeId={nodeId} target={target('offsetX')} />
+                  <PropertyInput label={<MoveVertical size={11} />} ariaLabel={`Effect ${position} offset y`} value={effect.offset?.y ?? 0} onChange={(v) => onUpdate({ offset: { x: effect.offset?.x ?? 0, y: v } })} nodeId={nodeId} target={target('offsetY')} />
+                  <PropertyInput label={<CircleDashed size={11} />} ariaLabel={`Effect ${position} radius`} value={effect.radius} onChange={(v) => onUpdate({ radius: v })} min={0} nodeId={nodeId} target={target('radius')} />
+                  <PropertyInput label={<Maximize2 size={11} />} ariaLabel={`Effect ${position} spread`} value={effect.spread ?? 0} onChange={(v) => onUpdate({ spread: v })} min={0} nodeId={nodeId} target={target('spread')} />
                 </Properties.Grid>
               </Properties.Field>
             </>
           )}
           {!isShadow && (
             <Properties.Field>
-              <PropertyInput label={<CircleDashed size={11} />} value={effect.radius} onChange={(v) => onUpdate({ radius: v })} min={0} nodeId={nodeId} target={target('radius')} />
+              <PropertyInput label={<CircleDashed size={11} />} ariaLabel={`Effect ${position} radius`} value={effect.radius} onChange={(v) => onUpdate({ radius: v })} min={0} nodeId={nodeId} target={target('radius')} />
             </Properties.Field>
           )}
         </div>
       )}
-    </Properties.Stack>
+      </Properties.Stack>
+    </div>
   );
 }
