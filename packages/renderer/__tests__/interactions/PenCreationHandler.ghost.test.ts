@@ -77,11 +77,11 @@ describe('PenCreationHandler — staged path creation', () => {
     canvas = canvasWithRect();
   });
 
-  it('Escape with no staged Pen points does not write to the document', async () => {
+  it('declines Escape with no active Pen draft', async () => {
     const resolution = handler.onEscape(escapeContext(canvas, 0, 0));
     await resolution.task;
 
-    expect(resolution.releasePointer).toBe(true);
+    expect(resolution).toEqual({ handled: false, releasePointer: false });
     expect(harness.graph.getAllNodes().size).toBe(0);
     expect(harness.state.commit).not.toHaveBeenCalled();
     expect(harness.state.setActiveTool).not.toHaveBeenCalled();

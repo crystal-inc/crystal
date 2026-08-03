@@ -224,7 +224,12 @@ export class PenCreationHandler extends BaseInputHandler {
   }
 
   onEscape(_context: EscapeContext): EscapeResolution {
-    return { releasePointer: true, task: this.finishPath(false) };
+    if (!this.drawing) return { handled: false, releasePointer: false };
+    return {
+      handled: true,
+      releasePointer: true,
+      task: this.finishPath(false),
+    };
   }
 
   private async finishPath(returnToMove: boolean): Promise<void> {

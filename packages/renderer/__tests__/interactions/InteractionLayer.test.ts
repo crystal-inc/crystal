@@ -8,6 +8,9 @@ import {
 import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
 import { EyedropperHandler } from '../../src/interactions/EyedropperHandler';
 import { NavigationHandler } from '../../src/interactions/handlers/NavigationHandler';
+import { PenCreationHandler } from '../../src/interactions/handlers/PenCreationHandler';
+import { LocalScene } from '@repo/engine/scene';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
 
 const layers: InteractionLayer[] = [];
 
@@ -220,6 +223,108 @@ function context(options: ContextOptions = {}) {
 
 function pointer(type: string, pointerId: number, buttons = 0): PointerEvent {
   return new PointerEvent(type, { pointerId, buttons });
+}
+
+function realPenCoordinator() {
+  const graph = createStandaloneSceneGraph();
+  const canvas = document.createElement('canvas');
+  vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
+    left: 0,
+    top: 0,
+    right: 800,
+    bottom: 600,
+    width: 800,
+    height: 600,
+  } as DOMRect);
+  const selectedIds = new Set<string>();
+  const keydownListeners = new Set<(event: KeyboardEvent) => void>();
+  let activeTool = { activeTool: 'pen', activeSubTool: 'pen' };
+  const state = {
+    getActivePageId: () => 'page-a',
+    getGraph: () => graph,
+    getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+    getActiveTool: () => activeTool,
+    setActiveTool: (tool: string) => {
+      activeTool = { activeTool: tool, activeSubTool: tool };
+    },
+    setActiveSubTool: (tool: string, subTool: string) => {
+      activeTool = { activeTool: tool, activeSubTool: subTool };
+    },
+    getEditingState: () => ({
+      nodeId: null,
+      cursorPos: 0,
+      selectionStart: null,
+      selectionEnd: null,
+    }),
+    getEditingPathId: () => null,
+    setEditingPathId: vi.fn(),
+    getSelection: () => ({
+      selectedIds,
+      hoveredId: null,
+      dropTargetFrameId: null,
+    }),
+    select: (ids: string[]) => {
+      selectedIds.clear();
+      for (const id of ids) selectedIds.add(id);
+    },
+    clearSelection: () => selectedIds.clear(),
+    commit: async (_label: string, action: (scene: typeof graph) => void) => {
+      graph.batchUpdate(() => action(graph));
+    },
+    subscribe: () => () => {},
+  };
+  const ctx = {
+    canvas,
+    state,
+    localScene: new LocalScene(graph),
+    interactionTasks: new InteractionTaskScope(),
+    keyboard: {
+      onKeydown: (listener: (event: KeyboardEvent) => void) => {
+        keydownListeners.add(listener);
+        return () => keydownListeners.delete(listener);
+      },
+      onKeyup: () => () => {},
+    },
+    getPlugin: () => undefined,
+  };
+  const layer = createLayer();
+  layer.register(new PenCreationHandler());
+  layer.initAll(ctx as never);
+
+  const routeClick = (x: number, y: number): void => {
+    layer.route(
+      new PointerEvent('pointerdown', {
+        pointerId: 1,
+        button: 0,
+        buttons: 1,
+        clientX: x,
+        clientY: y,
+      }),
+      canvas,
+    );
+    layer.route(
+      new PointerEvent('pointerup', {
+        pointerId: 1,
+        button: 0,
+        buttons: 0,
+        clientX: x,
+        clientY: y,
+      }),
+      canvas,
+    );
+  };
+  const pressKey = (key: string): void => {
+    const event = new KeyboardEvent('keydown', { key, cancelable: true });
+    for (const listener of [...keydownListeners]) listener(event);
+  };
+
+  return {
+    graph,
+    selectedIds,
+    routeClick,
+    pressKey,
+    activeTool: () => activeTool,
+  };
 }
 
 describe('InteractionLayer', () => {
@@ -508,6 +613,87 @@ describe('InteractionLayer', () => {
     expect(ctx.selectedIds()).toEqual([]);
   });
 
+  it.each([
+    ['Move / Hand', 'move', 'hand'],
+    ['Frame', 'frame', 'frame'],
+    ['Frame / Slice', 'frame', 'slice'],
+    ['Section', 'section', 'section'],
+    ['Rectangle', 'shapes', 'rect'],
+    ['Ellipse', 'shapes', 'ellipse'],
+    ['Polygon', 'shapes', 'polygon'],
+    ['Star', 'shapes', 'star'],
+    ['Line', 'shapes', 'line'],
+    ['Arrow', 'shapes', 'arrow'],
+    ['Pen', 'pen', 'pen'],
+    ['Pencil', 'pen', 'pencil'],
+    ['Text', 'text', 'text'],
+    ['Comment', 'comment', 'comment'],
+    ['Components', 'components', 'components'],
+  ])('resets %s to move/move while preserving selection', (_label, tool, subTool) => {
+    const ctx = context({
+      activeTool: { activeTool: tool, activeSubTool: subTool },
+      selectedIds: ['shape-1'],
+    });
+    const layer = createLayer();
+    layer.initAll(ctx as never);
+
+    ctx.pressEscape();
+
+    expect(ctx.activeTool()).toEqual({ activeTool: 'move', activeSubTool: 'move' });
+    expect(ctx.selectedIds()).toEqual(['shape-1']);
+  });
+
+  it('lets Escape clear Pen selection after Enter committed the path and returned to Move', async () => {
+    const pen = realPenCoordinator();
+    pen.routeClick(10, 10);
+    pen.routeClick(80, 30);
+
+    pen.pressKey('Enter');
+    await vi.waitFor(() => expect(pen.graph.getAllNodes().size).toBe(1));
+    await vi.waitFor(() =>
+      expect(pen.activeTool()).toEqual({ activeTool: 'move', activeSubTool: 'move' }),
+    );
+    expect(pen.selectedIds.size).toBe(1);
+
+    pen.pressKey('Escape');
+
+    expect(pen.selectedIds).toEqual(new Set());
+  });
+
+  it('lets Escape reset Pen after Backspace removes the final staged point', () => {
+    const pen = realPenCoordinator();
+    pen.routeClick(10, 10);
+
+    pen.pressKey('Backspace');
+    expect(pen.graph.getAllNodes().size).toBe(0);
+    expect(pen.activeTool()).toEqual({ activeTool: 'pen', activeSubTool: 'pen' });
+
+    pen.pressKey('Escape');
+
+    expect(pen.activeTool()).toEqual({ activeTool: 'move', activeSubTool: 'move' });
+  });
+
+  it.each([
+    ['drops one staged point', [[10, 10]], 0, 0],
+    ['commits a two-point open path', [[10, 10], [80, 30]], 1, 1],
+  ] as const)(
+    'active Pen Escape %s and leaves Pen selected',
+    async (_label, points, expectedNodes, expectedSelection) => {
+      const pen = realPenCoordinator();
+      for (const [x, y] of points) pen.routeClick(x, y);
+
+      pen.pressKey('Escape');
+
+      await vi.waitFor(() =>
+        expect(pen.graph.getAllNodes().size).toBe(expectedNodes),
+      );
+      await vi.waitFor(() =>
+        expect(pen.selectedIds.size).toBe(expectedSelection),
+      );
+      expect(pen.activeTool()).toEqual({ activeTool: 'pen', activeSubTool: 'pen' });
+    },
+  );
+
   it('ignores repeated Escape keydown events', () => {
     const ctx = context({ activeTool: { activeTool: 'move', activeSubTool: 'hand' } });
     const layer = createLayer();
@@ -525,7 +711,7 @@ describe('InteractionLayer', () => {
     ['Shift', { shiftKey: true }],
   ] as const)('handles Escape while %s remains held', (_modifier, keys) => {
     const ctx = context();
-    const handler = new EscapeHandler({ releasePointer: true });
+    const handler = new EscapeHandler({ handled: true, releasePointer: true });
     const layer = createLayer();
     layer.register(handler);
     layer.initAll(ctx as never);
@@ -598,7 +784,11 @@ describe('InteractionLayer', () => {
 
   it('consumes Escape while active finalization is pending and ignores late pointerup', async () => {
     const pending = deferred<void>();
-    const handler = new EscapeHandler({ releasePointer: true, task: pending.promise });
+    const handler = new EscapeHandler({
+      handled: true,
+      releasePointer: true,
+      task: pending.promise,
+    });
     const ctx = context({ selectedIds: ['shape-1'] });
     const layer = createLayer();
     layer.register(handler);
@@ -678,6 +868,6 @@ describe('InteractionLayer', () => {
 
     expect(viewport).toMatchObject({ x: 30, y: 40 });
     expect(cursor.resetTemporary).toHaveBeenCalledTimes(1);
-    expect(resolution).toEqual({ releasePointer: true });
+    expect(resolution).toEqual({ handled: true, releasePointer: true });
   });
 });

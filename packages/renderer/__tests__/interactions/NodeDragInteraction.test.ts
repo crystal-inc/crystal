@@ -2,14 +2,14 @@
  * NodeDragInteraction — OVERLAY model (read-only-core compatible).
  *
  * The drag drives presence (translation) + LocalScene (structure) during the
- * gesture and commits ONCE on pointerup. The graph is NEVER mutated mid-drag
- * (the alt-dup duplication is the one exception — a real, independently-undoable
- * creation at threshold-cross). These tests pin every migrated behaviour:
+ * gesture and commits ONCE on pointerup. The graph is NEVER mutated mid-drag;
+ * Alt-drag copies remain LocalScene ghosts until that terminal commit. These
+ * tests pin every migrated behaviour:
  *
  *   - translation → presence override per move (single + multi-select)
  *   - reparent on dwell → owned local projection (no graph write)
  *   - reorder in auto-layout → owned local projection
- *   - alt-duplicate → real copies created once, then dragged via overlay
+ *   - alt-duplicate → transient copies dragged via overlay, then materialized
  *   - pointerup → exactly one labeled `commit`, applying transform + reparent
  *   - pointercancel → no commit, overlays cleared, graph untouched
  *   - snap → feeds the presence override (not a graph write)
@@ -739,8 +739,8 @@ describe('NodeDragInteraction — single commit + cancel semantics', () => {
 });
 
 describe('NodeDragInteraction — alt-duplicate', () => {
-  it('alt-drag creates a real copy at threshold then drags it via overlay', () => {
-    const { drag, graph, presence, canvasRect } = setup({ select: ['r1'] });
+  it('alt-drag previews a transient copy and materializes it on pointerup', async () => {
+    const { drag, graph, localScene, presence, rec, canvasRect } = setup({ select: ['r1'] });
     const before = graph.getRootIds().length;
 
     drag.onPointerDown(
@@ -753,14 +753,24 @@ describe('NodeDragInteraction — alt-duplicate', () => {
     // Second move drags the copy.
     drag.onPointerMove(pmove(90, 90), { x: 90, y: 90 }, canvasRect);
 
-    // A real duplicate exists in the graph (count grew by one).
-    expect(graph.getRootIds().length).toBe(before + 1);
+    // Threshold-cross is projection-only; the document is still untouched.
+    expect(graph.getRootIds().length).toBe(before);
 
     // Presence now overrides the COPY (the new primary), not the original.
-    const copyId = graph.getRootIds().find((id) => id !== 'r1')!;
+    const copyId = [...localScene.ghostIds()].find((id) => id !== 'r1')!;
     expect(presence.current!.overrides.has(copyId)).toBe(true);
     // Original stays put in the graph.
     expect(graph.getNode('r1')!.components.transform.x).toBe(10);
+
+    await drag.onPointerUp(pup());
+
+    expect(rec.commits).toEqual([{ label: 'Move' }]);
+    expect(graph.getRootIds().length).toBe(before + 1);
+    expect(graph.getNode(copyId)?.components.transform).toMatchObject({
+      x: 40,
+      y: 40,
+    });
+    expect(localScene.isEmpty()).toBe(true);
   });
 });
 

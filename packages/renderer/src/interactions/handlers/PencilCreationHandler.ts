@@ -74,7 +74,11 @@ export class PencilCreationHandler extends BaseInputHandler {
   }
 
   onEscape(_context: EscapeContext): EscapeResolution {
-    return { releasePointer: true, task: this.finishStroke(false) };
+    return {
+      handled: true,
+      releasePointer: true,
+      task: this.finishStroke(false),
+    };
   }
 
   private async finishStroke(returnToMove: boolean): Promise<void> {

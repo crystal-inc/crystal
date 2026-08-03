@@ -5,7 +5,12 @@ export { pruneEmptyAncestors } from './pruneEmptyAncestors';
 export { absorbOverlappingNodes, maybeAbsorbAfterPlace } from './absorbOverlappingNodes';
 export { convertNodeType, canConvertNodeType } from './convertNodeType';
 export { shouldCleanupNode, maybeCleanupNode } from './cleanup';
-export { duplicateNodes } from './duplicateNodes';
+export {
+  addPreparedDuplicateNodes,
+  duplicateNodes,
+  prepareDuplicateNodes,
+  type PreparedDuplicateNodes,
+} from './duplicateNodes';
 export { insertAtWorldPoint, type InsertAtWorldPointOptions } from './insertAtWorldPoint';
 export { alignNodes, type AlignDelta, type AlignAxis, type AlignAnchor } from './alignNodes';
 export { distributeNodes, type DistributeDelta } from './distributeNodes';
