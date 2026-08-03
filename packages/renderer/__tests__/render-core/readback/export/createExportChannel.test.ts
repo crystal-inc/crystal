@@ -10,6 +10,7 @@ import type {
 import type { ExportNodeOptions } from '../../../../src/render-core/readback/export/types';
 
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47]);
+const FINITE_F32_NEAR_MAX = 3e38;
 const REGION = {
   viewport: { x: 2, y: 3, scale: 1.5 },
   width: 20,
@@ -172,6 +173,43 @@ describe('createExportChannel', () => {
       dpr: 2,
       background: 0xfafafa,
     }]);
+  });
+
+  it.each([
+    {
+      name: 'scale',
+      region: {
+        ...REGION,
+        viewport: { ...REGION.viewport, scale: FINITE_F32_NEAR_MAX },
+      },
+    },
+    {
+      name: 'viewport x',
+      region: {
+        ...REGION,
+        viewport: { ...REGION.viewport, x: FINITE_F32_NEAR_MAX },
+      },
+    },
+    {
+      name: 'viewport y',
+      region: {
+        ...REGION,
+        viewport: { ...REGION.viewport, y: FINITE_F32_NEAR_MAX },
+      },
+    },
+    { name: 'width', region: { ...REGION, width: FINITE_F32_NEAR_MAX } },
+    { name: 'height', region: { ...REGION, height: FINITE_F32_NEAR_MAX } },
+  ])('rejects a finite $name whose device transform overflows', async ({ region }) => {
+    const fake = fakeTransport({ kind: 'completed', bytes: PNG });
+    const channel = createExportChannel(fake.transport, () => undefined);
+
+    const error = errorOf(await channel.exportRegion({
+      ...region,
+      dpr: 2,
+    }));
+
+    expect(error.kind).toBe('failed');
+    expect(fake.requests).toEqual([]);
   });
 
   it.each([

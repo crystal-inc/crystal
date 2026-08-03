@@ -773,6 +773,23 @@ describe('createTauriRenderCoreHost — teardown', () => {
     expect(invoke).toHaveBeenCalledOnce();
   });
 
+  it('settles an active frame when teardown cannot wait for native IPC', async () => {
+    const neverSettles = new Promise<unknown>(() => {});
+    const invoke = vi.fn<TauriInvoke>(() => neverSettles);
+    const host = make(invoke);
+    const delta = host.applyDeltas(new Uint8Array([1]).buffer);
+    let settlement: number | 'pending' = 'pending';
+    void Promise.resolve(delta).then((status) => {
+      settlement = status;
+    });
+
+    host.render();
+    host.teardown();
+    await flush();
+
+    expect(settlement).toBe(0);
+  });
+
   it.each([
     {
       name: 'text extents',

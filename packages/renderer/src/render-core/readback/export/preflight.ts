@@ -109,6 +109,20 @@ export function regionPrecheck(opts: ExportRegionOptions): ExportResult | null {
       EMPTY_REPORT,
     );
   }
+  const f32Dpr = Math.fround(opts.dpr);
+  const deviceValues = [
+    viewport.scale,
+    viewport.x,
+    viewport.y,
+    opts.width,
+    opts.height,
+  ].map((value) => Math.fround(Math.fround(value) * f32Dpr));
+  if (!deviceValues.every(Number.isFinite)) {
+    return exportError(
+      { kind: 'failed', detail: 'invalid export region' },
+      EMPTY_REPORT,
+    );
+  }
   if (!withinPixelBudget(regionPlan(opts), opts.width, opts.height)) {
     return exportError(
       {

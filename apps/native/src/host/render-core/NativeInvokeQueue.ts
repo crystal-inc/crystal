@@ -13,6 +13,7 @@ export class NativeInvokeQueue {
   private readonly invokeHost: NativeInvoke;
   private readonly keyFor: (command: string) => string | null;
   private readonly pending: PendingInvoke[] = [];
+  private active: PendingInvoke | null = null;
   private running = false;
   private closed = false;
   private closedReason: unknown = undefined;
@@ -54,6 +55,9 @@ export class NativeInvokeQueue {
     if (this.closed) return;
     this.closed = true;
     this.closedReason = reason;
+    const active = this.active;
+    this.active = null;
+    active?.reject(reason);
     for (const pending of this.pending.splice(0)) pending.reject(reason);
   }
 
@@ -67,10 +71,12 @@ export class NativeInvokeQueue {
       return;
     }
     this.running = true;
+    this.active = next;
     const request = next.args === undefined
       ? this.invokeHost(next.command)
       : this.invokeHost(next.command, next.args);
     request.then(next.resolve, next.reject).finally(() => {
+      if (this.active === next) this.active = null;
       this.running = false;
       this.drain();
     });
