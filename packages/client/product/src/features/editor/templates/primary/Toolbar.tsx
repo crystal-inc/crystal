@@ -33,7 +33,7 @@ export function PrimaryToolbar() {
   return (
     <Toolbar.Provider orientation="horizontal">
       <div role="toolbar" aria-label="Editor tools">
-        <Toolbar.Bar className="gap-0.5">
+        <Toolbar.Bar className="gap-1">
           <Toolbar.Menu
             active={activeTool === "move"}
             label="Move"

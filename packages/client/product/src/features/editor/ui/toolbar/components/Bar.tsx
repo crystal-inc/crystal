@@ -39,7 +39,7 @@ export function ToolbarBar({ children, className, style, glass = true }: Toolbar
     return (
       <FloatingContainer
         radius={10}
-        className={cn('flex h-11 items-center p-1', layoutClassName)}
+        className={cn('flex h-12 items-center px-1.5 py-1', layoutClassName)}
         style={style}
       >
         {children}

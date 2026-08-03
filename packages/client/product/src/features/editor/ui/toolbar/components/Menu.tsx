@@ -152,7 +152,7 @@ function ToolbarMenuRoot({
               isCompact
                 ? "h-5 w-8 [&_svg]:!h-3.5 [&_svg]:!w-3.5"
                 : isUnifiedHorizontal
-                  ? "h-9 w-9"
+                  ? "h-10 w-10 [&_svg]:!h-[18px] [&_svg]:!w-[18px]"
                   : "h-8 w-8",
               active
                 ? isUnifiedHorizontal
@@ -173,7 +173,7 @@ function ToolbarMenuRoot({
             onClick={handleChevronClick}
             className={cn(
               "flex items-center justify-center -ml-1 mr-0.5 cursor-pointer transition-[width,height,color] duration-300",
-              isCompact ? "h-5 w-3.5" : isUnifiedHorizontal ? "h-9 w-4" : "h-8 w-3.5",
+              isCompact ? "h-5 w-3.5" : isUnifiedHorizontal ? "h-10 w-[18px]" : "h-8 w-3.5",
               active
                 ? isUnifiedHorizontal
                   ? "text-foreground-muted"

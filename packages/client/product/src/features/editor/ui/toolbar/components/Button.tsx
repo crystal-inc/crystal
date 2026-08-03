@@ -88,7 +88,7 @@ export function ToolbarButton({
         isCompact
           ? "h-5 w-8 [&_svg]:!h-3.5 [&_svg]:!w-3.5"
           : isUnifiedHorizontal
-            ? "h-9 w-9"
+            ? "h-10 w-10 [&_svg]:!h-[18px] [&_svg]:!w-[18px]"
             : "h-8 w-8",
         className,
       )}
