@@ -27,6 +27,7 @@ export interface InputHandler extends EnginePlugin {
     canvas?: HTMLCanvasElement,
   ): void;
   isInteractionActive(): boolean;
+  isEscapeActive(): boolean;
 }
 
 export type InteractionCancelReason =
@@ -81,6 +82,9 @@ export abstract class BaseInputHandler implements InputHandler {
   isInteractionActive(): boolean {
     return false;
   }
+  isEscapeActive(): boolean {
+    return false;
+  }
   destroy(): void {}
 }
 
@@ -122,8 +126,9 @@ export class InteractionLayer extends EngineLayer {
     event.preventDefault();
 
     if (this.escapeTaskPending) return;
-    if (this.activeHandler) {
-      const resolution = this.activeHandler.onEscape(this.escapeContext());
+    const handler = this.escapeHandler();
+    if (handler) {
+      const resolution = handler.onEscape(this.escapeContext());
       if (resolution.releasePointer) this.clearActive();
       this.trackEscapeTask(resolution.task);
       return;
@@ -355,6 +360,16 @@ export class InteractionLayer extends EngineLayer {
       }),
       canvas: this.activeCanvas ?? this.context!.canvas,
     };
+  }
+
+  private escapeHandler(): InputHandler | null {
+    if (this.activeHandler) return this.activeHandler;
+    return (
+      this.plugins.find((plugin) => {
+        const handler = plugin as InputHandler;
+        return handler.isActiveInMode(this.mode) && handler.isEscapeActive();
+      }) as InputHandler | undefined
+    ) ?? null;
   }
 
   private captureContext(): void {

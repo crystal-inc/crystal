@@ -1,7 +1,10 @@
 import type { RGBA } from '@repo/paint';
-import { BaseInputHandler } from './InteractionLayer';
+import {
+  BaseInputHandler,
+  type EscapeContext,
+  type EscapeResolution,
+} from './InteractionLayer';
 import type { InteractionMode } from '../types';
-import { isKey } from '../shortcuts/matching';
 
 /**
  * Reads the RGBA of a single DEVICE pixel at top-left screen-space `(x, y)` off
@@ -22,7 +25,6 @@ export class EyedropperHandler extends BaseInputHandler {
 
   private onPick: ((color: RGBA) => void) | null = null;
   private cancelCallback: (() => void) | null = null;
-  private escapeHandler: ((e: KeyboardEvent) => void) | null = null;
 
   /**
    * The active painter's pixel sampler — color-picking reads a device pixel off
@@ -51,11 +53,6 @@ export class EyedropperHandler extends BaseInputHandler {
     this.deactivate();
     this.onPick = onPick;
     this.cancelCallback = onCancel;
-
-    this.escapeHandler = (e: KeyboardEvent) => {
-      if (isKey(e, 'escape')) this.cancel();
-    };
-    document.addEventListener('keydown', this.escapeHandler);
   }
 
   onPointerDown(
@@ -83,6 +80,11 @@ export class EyedropperHandler extends BaseInputHandler {
     // handled in onPointerDown
   }
 
+  onEscape(_context: EscapeContext): EscapeResolution {
+    this.cancel();
+    return { releasePointer: true };
+  }
+
   onCancel(): void {
     this.cancel();
   }
@@ -104,10 +106,6 @@ export class EyedropperHandler extends BaseInputHandler {
   }
 
   private deactivate(): void {
-    if (this.escapeHandler) {
-      document.removeEventListener('keydown', this.escapeHandler);
-      this.escapeHandler = null;
-    }
     this.onPick = null;
     this.cancelCallback = null;
     this.context.state.setCursor('default');
@@ -116,6 +114,14 @@ export class EyedropperHandler extends BaseInputHandler {
   cancel(): void {
     if (this.cancelCallback) this.cancelCallback();
     this.deactivate();
+  }
+
+  isInteractionActive(): boolean {
+    return this.cancelCallback !== null;
+  }
+
+  isEscapeActive(): boolean {
+    return this.isInteractionActive();
   }
 
   destroy(): void {

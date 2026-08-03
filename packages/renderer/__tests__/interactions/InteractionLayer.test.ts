@@ -6,6 +6,7 @@ import {
   type EscapeResolution,
 } from '../../src/interactions/InteractionLayer';
 import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
+import { EyedropperHandler } from '../../src/interactions/EyedropperHandler';
 import { NavigationHandler } from '../../src/interactions/handlers/NavigationHandler';
 
 const layers: InteractionLayer[] = [];
@@ -586,6 +587,32 @@ describe('InteractionLayer', () => {
     ctx.pressEscape();
 
     expect(ctx.selectedIds()).toEqual([]);
+  });
+
+  it('dispatches Escape once to an activated Eyedropper without a pointer gesture', () => {
+    const ctx = context({ activeTool: { activeTool: 'shapes', activeSubTool: 'rect' } });
+    ctx.keyboard.onKeydown = (listener) => {
+      document.addEventListener('keydown', listener);
+      return () => document.removeEventListener('keydown', listener);
+    };
+    Object.assign(ctx.state, { setCursor: vi.fn() });
+
+    const handler = new EyedropperHandler(() => null);
+    const escaped = vi.spyOn(handler, 'onEscape');
+    const cancelledMethod = vi.spyOn(handler, 'cancel');
+    const cancelled = vi.fn();
+    const layer = createLayer();
+    layer.register(handler);
+    layer.initAll(ctx as never);
+    layer.setMode('eyedropper');
+    handler.activate(vi.fn(), cancelled);
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+
+    expect(escaped).toHaveBeenCalledTimes(1);
+    expect(cancelledMethod).toHaveBeenCalledTimes(1);
+    expect(cancelled).toHaveBeenCalledTimes(1);
+    expect(ctx.activeTool()).toEqual({ activeTool: 'shapes', activeSubTool: 'rect' });
   });
 
   it('finishes an active Hand pan at its latest viewport and resets the cursor', () => {
