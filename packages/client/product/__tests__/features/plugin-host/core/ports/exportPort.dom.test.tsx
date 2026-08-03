@@ -1,8 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import { createExportReportBuilder, exportOk } from '@repo/engine/export';
+import { publishEditorExportChannel } from '@/features/editor/core/engine/editorExportCapability';
 import { createExportPort } from '@/features/plugin-host/core/ports/exportPort';
 
 describe('createExportPort', () => {
+  it('uses the published editor channel when no channel override is supplied', async () => {
+    const release = publishEditorExportChannel({
+      exportNode: async () =>
+        exportOk(
+          new Uint8Array([4, 5, 6]),
+          createExportReportBuilder().build(),
+        ),
+    });
+
+    try {
+      const port = createExportPort({} as never);
+
+      await expect(
+        port.exportNode('n1', { format: 'png', scale: 1 }),
+      ).resolves.toEqual(new Uint8Array([4, 5, 6]));
+    } finally {
+      release();
+    }
+  });
+
   it('routes raster exports through the active render channel with normalized quality', async () => {
     const calls: unknown[] = [];
     const port = createExportPort({} as never, {

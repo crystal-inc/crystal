@@ -3,7 +3,7 @@ import type { SceneGraphLike } from '@repo/engine/scene';
 import { serializeNodeToSvg, type TextGeometryProvider } from '@repo/engine/svg-export';
 import type { ExportNodeOptions, ExportPort } from '@glaze/universal-plugin/session';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
-import { getActiveExportChannel, type RasterExportChannel } from '@/features/editor/core/engine/activeExportChannel';
+import { readEditorExportChannel, type RasterExportChannel } from '@/features/editor/core/engine/editorExportCapability';
 import { createTextGeometryProvider } from '@/features/editor/core/operations/textGeometryProvider';
 
 interface ExportPortDeps {
@@ -22,7 +22,7 @@ const defaultDeps: ExportPortDeps = {
   },
   serializeSvg: serializeNodeToSvg,
   createText: createTextGeometryProvider,
-  getRasterChannel: getActiveExportChannel,
+  getRasterChannel: readEditorExportChannel,
 };
 
 /** Host export bridge shared by Figma and Penpot session façades. */

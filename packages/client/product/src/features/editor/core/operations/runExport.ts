@@ -5,7 +5,7 @@ import { getNodeVisualBounds } from '@repo/engine/geometry';
 import { serializeNodeToSvg } from '@repo/engine/svg-export';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { requireGraph } from '@/features/editor/core/stores/scene';
-import { getActiveExportChannel } from '@/features/editor/core/engine/activeExportChannel';
+import { readEditorExportChannel } from '@/features/editor/core/engine/editorExportCapability';
 import { createTextGeometryProvider } from '@/features/editor/core/operations/textGeometryProvider';
 import { saveFile } from '@/platform/saveFile';
 
@@ -174,7 +174,7 @@ async function runExportUnsafe(input: RunExportInput): Promise<OperationResult<E
   // png / jpg (raster) AND pdf (vector) all lower through the SAME render-core
   // export channel — one typed, never-silent path. SVG is the only format that
   // stays pure-engine (handled above).
-  const channel = getActiveExportChannel();
+  const channel = readEditorExportChannel();
   if (!channel) {
     // No active channel — the engine is not up yet. Every render-core export
     // (raster + PDF/krilla) genuinely needs the
