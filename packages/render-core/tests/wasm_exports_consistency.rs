@@ -1,5 +1,6 @@
 //! GUARD: everything that NAMES a wasm export must stay in lockstep with the
-//! actual `#[no_mangle] pub extern "C"` exports in the `src/wasm_api` module tree — both
+//! actual public `extern "C"` exports carrying `no_mangle` anywhere in the Rust
+//! source tree — both
 //! `scripts/build-wasm.sh`'s `-sEXPORTED_FUNCTIONS` list and the TypeScript
 //! interfaces the browser host calls those exports through.
 //!
@@ -184,35 +185,10 @@ const TS_EXPORT_INTERFACES: &[(&str, &str, &[&str])] = &[
 fn ts_interface_underscore_members(path: &str, interface: &str) -> BTreeSet<String> {
     let src = fs::read_to_string(format!("{}/{}", env!("CARGO_MANIFEST_DIR"), path))
         .unwrap_or_else(|error| panic!("read {path}: {error}"));
-    let header = format!("export interface {interface} {{");
-    let start = src
-        .find(&header)
-        .unwrap_or_else(|| panic!("`{header}` not found in {path}"))
-        + header.len();
-    // The interface body ends at the first `}` in column 0 (the file is
-    // prettier-formatted, so nested braces are always indented).
-    let body_len = src[start..]
-        .find("\n}")
-        .unwrap_or_else(|| panic!("unterminated `{interface}` in {path}"));
-
-    let mut out = BTreeSet::new();
-    for line in src[start..start + body_len].lines() {
-        let Some(rest) = line.trim_start().strip_prefix('_') else {
-            continue;
-        };
-        let name: String = rest
-            .chars()
-            .take_while(|c| c.is_alphanumeric() || *c == '_')
-            .collect();
-        // Keep only real member declarations: the name must be followed by the
-        // optional marker, a call signature, or a type annotation.
-        let tail = rest[name.len()..].trim_start();
-        if name.is_empty() || !tail.starts_with(['?', '(', ':']) {
-            continue;
-        }
-        out.insert(format!("_{name}"));
-    }
-    out
+    ts_interface_scalar_signatures_from_source(&src, interface)
+        .into_keys()
+        .map(|name| format!("_{name}"))
+        .collect()
 }
 
 fn ts_interface_scalar_signatures(
@@ -221,72 +197,54 @@ fn ts_interface_scalar_signatures(
 ) -> BTreeMap<String, ScalarSignature> {
     let src = fs::read_to_string(format!("{}/{}", env!("CARGO_MANIFEST_DIR"), path))
         .unwrap_or_else(|error| panic!("read {path}: {error}"));
-    let header = format!("export interface {interface} {{");
-    let start = src
-        .find(&header)
-        .unwrap_or_else(|| panic!("`{header}` not found in {path}"))
-        + header.len();
-    let body_len = src[start..]
-        .find("\n}")
-        .unwrap_or_else(|| panic!("unterminated `{interface}` in {path}"));
-    let body = &src[start..start + body_len];
+    ts_interface_scalar_signatures_from_source(&src, interface)
+}
 
+fn ts_interface_scalar_signatures_from_source(
+    source: &str,
+    interface: &str,
+) -> BTreeMap<String, ScalarSignature> {
+    let tokens = lex_typescript(source);
+    let interface_index = tokens
+        .windows(2)
+        .position(|pair| pair[0] == "interface" && pair[1] == interface)
+        .unwrap_or_else(|| panic!("interface `{interface}` not found"));
+    let body_start = (interface_index + 2..tokens.len())
+        .find(|index| tokens[*index] == "{")
+        .unwrap_or_else(|| panic!("interface `{interface}` body missing"));
+    let body_end = matching_ts_token(&tokens, body_start, "{", "}");
     let mut signatures = BTreeMap::new();
-    let mut cursor = 0;
-    while let Some(member_offset) = body[cursor..].find('\n') {
-        let line_start = cursor + member_offset + 1;
-        let trimmed_start = line_start
-            + body[line_start..]
-                .find(|character: char| !character.is_whitespace())
-                .unwrap_or(body.len() - line_start);
-        if body.as_bytes().get(trimmed_start) != Some(&b'_') {
-            cursor = line_start;
+    let mut cursor = body_start + 1;
+    while cursor < body_end {
+        let token = &tokens[cursor];
+        if !token.starts_with('_') || token.len() == 1 {
+            cursor += 1;
             continue;
         }
-        let name_end = body[trimmed_start..]
-            .find(|character: char| !(character.is_alphanumeric() || character == '_'))
-            .map(|offset| trimmed_start + offset)
-            .expect("TypeScript ABI member terminator");
-        let name = &body[trimmed_start + 1..name_end];
-        if matches!(name, "malloc" | "free") {
-            cursor = name_end;
-            continue;
-        }
-        let params_start = body[name_end..]
-            .find('(')
-            .map(|offset| name_end + offset)
-            .expect("TypeScript ABI parameter list");
-        let params_end = matching_paren(body, params_start);
-        let declaration_end = body[params_end + 1..]
-            .find(';')
-            .map(|offset| params_end + 1 + offset)
-            .expect("TypeScript ABI declaration terminator");
-        let params = body[params_start + 1..params_end]
-            .split(',')
-            .filter(|param| !param.trim().is_empty())
-            .map(|param| {
-                let (param_name, ty) = param
-                    .split_once(':')
-                    .unwrap_or_else(|| panic!("TypeScript parameter without type: {param}"));
-                assert_eq!(ty.trim(), "number", "non-scalar TypeScript ABI parameter");
-                (to_snake_case(param_name.trim()), "number".to_string())
-            })
-            .collect();
-        let tail = body[params_end + 1..declaration_end].trim();
-        let return_type = tail
-            .strip_prefix("=>")
-            .or_else(|| tail.strip_prefix(':'))
-            .unwrap_or_else(|| panic!("TypeScript ABI return type missing for _{name}"))
-            .trim();
+        let name = token.trim_start_matches('_');
+        let params_start = (cursor + 1..body_end)
+            .take_while(|index| tokens[*index] != ";")
+            .find(|index| tokens[*index] == "(")
+            .unwrap_or_else(|| panic!("TypeScript ABI parameter list missing for _{name}"));
+        let params_end = matching_ts_token(&tokens, params_start, "(", ")");
+        let params = parse_ts_parameters(&tokens[params_start + 1..params_end], name);
+        let declaration_end = (params_end + 1..body_end)
+            .find(|index| tokens[*index] == ";")
+            .unwrap_or_else(|| panic!("TypeScript ABI declaration terminator missing for _{name}"));
+        let return_type = tokens[params_end + 1..declaration_end]
+            .iter()
+            .rev()
+            .find(|token| matches!(token.as_str(), "number" | "void"))
+            .unwrap_or_else(|| panic!("TypeScript ABI return type missing for _{name}"));
         assert!(
-            matches!(return_type, "number" | "void"),
+            matches!(return_type.as_str(), "number" | "void"),
             "non-scalar TypeScript ABI return"
         );
         signatures.insert(
             name.to_string(),
             ScalarSignature {
                 params,
-                return_type: return_type.to_string(),
+                return_type: return_type.clone(),
             },
         );
         cursor = declaration_end + 1;
@@ -294,21 +252,97 @@ fn ts_interface_scalar_signatures(
     signatures
 }
 
-fn matching_paren(source: &str, start: usize) -> usize {
+fn parse_ts_parameters(tokens: &[String], member: &str) -> Vec<(String, String)> {
+    let mut params = Vec::new();
+    let mut start = 0;
+    for index in 0..=tokens.len() {
+        if index != tokens.len() && tokens[index] != "," {
+            continue;
+        }
+        let param = &tokens[start..index];
+        if !param.is_empty() {
+            let colon = param
+                .iter()
+                .position(|token| token == ":")
+                .unwrap_or_else(|| panic!("TypeScript parameter without type in _{member}"));
+            let name = param[..colon]
+                .iter()
+                .find(|token| {
+                    token
+                        .chars()
+                        .all(|character| character == '_' || character.is_ascii_alphanumeric())
+                })
+                .unwrap_or_else(|| panic!("TypeScript parameter name missing in _{member}"));
+            let ty = param[colon + 1..].join("");
+            assert_eq!(ty, "number", "non-scalar TypeScript ABI parameter");
+            params.push((to_snake_case(name), "number".to_string()));
+        }
+        start = index + 1;
+    }
+    params
+}
+
+fn matching_ts_token(tokens: &[String], start: usize, open: &str, close: &str) -> usize {
     let mut depth = 0;
-    for (offset, character) in source[start..].char_indices() {
-        match character {
-            '(' => depth += 1,
-            ')' => {
-                depth -= 1;
-                if depth == 0 {
-                    return start + offset;
-                }
+    for (index, token) in tokens.iter().enumerate().skip(start) {
+        if token == open {
+            depth += 1;
+        } else if token == close {
+            depth -= 1;
+            if depth == 0 {
+                return index;
             }
-            _ => {}
         }
     }
-    panic!("unterminated TypeScript ABI parameter list");
+    panic!("unterminated TypeScript `{open}` delimiter")
+}
+
+fn lex_typescript(source: &str) -> Vec<String> {
+    let bytes = source.as_bytes();
+    let mut tokens = Vec::new();
+    let mut cursor = 0;
+    while cursor < bytes.len() {
+        if bytes[cursor].is_ascii_whitespace() {
+            cursor += 1;
+        } else if bytes[cursor..].starts_with(b"//") {
+            cursor += 2;
+            while cursor < bytes.len() && bytes[cursor] != b'\n' {
+                cursor += 1;
+            }
+        } else if bytes[cursor..].starts_with(b"/*") {
+            cursor += 2;
+            while cursor + 1 < bytes.len() && !bytes[cursor..].starts_with(b"*/") {
+                cursor += 1;
+            }
+            cursor = (cursor + 2).min(bytes.len());
+        } else if matches!(bytes[cursor], b'\'' | b'"' | b'`') {
+            let quote = bytes[cursor];
+            cursor += 1;
+            while cursor < bytes.len() {
+                if bytes[cursor] == b'\\' {
+                    cursor = (cursor + 2).min(bytes.len());
+                } else if bytes[cursor] == quote {
+                    cursor += 1;
+                    break;
+                } else {
+                    cursor += 1;
+                }
+            }
+        } else if bytes[cursor] == b'_' || bytes[cursor].is_ascii_alphabetic() {
+            let start = cursor;
+            cursor += 1;
+            while cursor < bytes.len()
+                && (bytes[cursor] == b'_' || bytes[cursor].is_ascii_alphanumeric())
+            {
+                cursor += 1;
+            }
+            tokens.push(source[start..cursor].to_string());
+        } else {
+            tokens.push((bytes[cursor] as char).to_string());
+            cursor += 1;
+        }
+    }
+    tokens
 }
 
 fn to_snake_case(source: &str) -> String {
@@ -366,11 +400,136 @@ fn ts_export_declarations_match_wasm_api_exports() {
         );
 
         for (name, ts_signature) in ts_interface_scalar_signatures(path, interface) {
+            if runtime.contains(&name) {
+                continue;
+            }
             assert_eq!(
                 api.get(&name),
                 Some(&ts_signature),
                 "scalar ABI signature differs between Rust and {interface} for `_{name}`"
             );
         }
+    }
+}
+
+#[test]
+fn rust_abi_discovery_ignores_formatting_and_module_location() {
+    let root = std::env::temp_dir().join(format!(
+        "render-core-abi-layout-{}-{}",
+        std::process::id(),
+        std::thread::current().name().unwrap_or("unnamed")
+    ));
+    let relocated = root.join("relocated/deeper");
+    fs::create_dir_all(&relocated).expect("create relocated ABI fixture");
+    fs::write(
+        relocated.join("adapter.rs"),
+        r#"
+            #[unsafe(
+                no_mangle
+            )]
+            pub extern
+                "C"
+            fn export_region(
+                viewport_x : f32,
+                viewport_y: f32,
+                scale: f32,
+                width: f32,
+                height: f32,
+                dpr: f32,
+                background: u32,
+            )
+                -> u32
+            { 7 }
+        "#,
+    )
+    .expect("write relocated ABI fixture");
+
+    let exports = wasm_api_source::exports_under(&root);
+    fs::remove_dir_all(&root).expect("remove relocated ABI fixture");
+
+    assert_eq!(
+        exports.get("export_region"),
+        Some(&signature(
+            &[
+                "viewport_x",
+                "viewport_y",
+                "scale",
+                "width",
+                "height",
+                "dpr",
+                "background",
+            ],
+            "number",
+        ))
+    );
+}
+
+#[test]
+fn typescript_abi_parser_ignores_interface_and_member_formatting() {
+    let source = r#"
+        export
+        interface RenderCoreExportExports
+        {
+            _export_region
+            :
+            (
+                viewportX : number,
+                viewportY: number,
+                scale: number,
+                width: number,
+                height: number,
+                dpr: number,
+                background: number
+            )
+            =>
+            number
+            ;
+        }
+    "#;
+
+    assert_eq!(
+        ts_interface_scalar_signatures_from_source(source, "RenderCoreExportExports")
+            .get("export_region"),
+        Some(&signature(
+            &[
+                "viewport_x",
+                "viewport_y",
+                "scale",
+                "width",
+                "height",
+                "dpr",
+                "background",
+            ],
+            "number",
+        ))
+    );
+}
+
+#[test]
+fn region_parameter_order_matches_every_host_adapter() {
+    let expected = signature(
+        &[
+            "viewport_x",
+            "viewport_y",
+            "scale",
+            "width",
+            "height",
+            "dpr",
+            "background",
+        ],
+        "number",
+    );
+    let rust = wasm_api_source::exports();
+    assert_eq!(rust.get("export_region"), Some(&expected));
+
+    for (path, interface, _) in TS_EXPORT_INTERFACES {
+        let source = fs::read_to_string(format!("{}/{}", env!("CARGO_MANIFEST_DIR"), path))
+            .unwrap_or_else(|error| panic!("read {path}: {error}"));
+        let declarations = ts_interface_scalar_signatures_from_source(&source, interface);
+        assert_eq!(
+            declarations.get("export_region"),
+            Some(&expected),
+            "region adapter order drifted in {interface} ({path})"
+        );
     }
 }
