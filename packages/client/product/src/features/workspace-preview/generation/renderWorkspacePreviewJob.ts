@@ -124,16 +124,20 @@ export async function renderWorkspacePreviewJob({
     hasPrimaryError = true;
     throw error;
   } finally {
+    const cleanupErrors: unknown[] = [];
     hostLease.releaseWhenIdle();
     try {
       serializer?.dispose();
     } catch (cleanupError) {
-      if (!hasPrimaryError) throw cleanupError;
+      cleanupErrors.push(cleanupError);
     }
     try {
       await clone?.destroy();
     } catch (cleanupError) {
-      if (!hasPrimaryError) throw cleanupError;
+      cleanupErrors.push(cleanupError);
+    }
+    if (!hasPrimaryError && cleanupErrors.length > 0) {
+      throw cleanupErrors[0];
     }
   }
 }
