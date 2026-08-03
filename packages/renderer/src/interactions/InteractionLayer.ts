@@ -118,7 +118,7 @@ export class InteractionLayer extends EngineLayer {
       !context ||
       event.defaultPrevented ||
       event.repeat ||
-      !isPlainEscape(event) ||
+      !isEscapeKey(event) ||
       isEditableTarget(event.target)
     ) {
       return;
@@ -434,14 +434,8 @@ export class InteractionLayer extends EngineLayer {
   }
 }
 
-function isPlainEscape(event: KeyboardEvent): boolean {
-  return (
-    event.key === 'Escape' &&
-    !event.altKey &&
-    !event.ctrlKey &&
-    !event.metaKey &&
-    !event.shiftKey
-  );
+function isEscapeKey(event: KeyboardEvent): boolean {
+  return event.key === 'Escape';
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {

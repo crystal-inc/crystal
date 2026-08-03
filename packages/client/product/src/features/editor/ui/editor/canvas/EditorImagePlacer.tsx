@@ -9,6 +9,16 @@ import { readFileAsDataURL, getImageDimensions } from '@repo/shared';
 import { toWorldPoint, buildImageNode } from './imageNode';
 import { insertNodeAtPoint } from '@/features/editor/core/operations/insertNodeAtPoint';
 
+const LOCAL_ESCAPE_OWNER_SELECTOR = [
+  'input',
+  'textarea',
+  'select',
+  '[contenteditable]',
+  '[role="dialog"]',
+  '[role="menu"]',
+  '[role="listbox"]',
+].join(', ');
+
 /** Image / SVG placement workflow — file picker + click-to-place. */
 export function EditorImagePlacer() {
   const { pendingDrop, setPendingDrop } = usePendingDrop();
@@ -82,7 +92,7 @@ export function EditorImagePlacer() {
   }
 
   useKeyDown(useCallback((e: KeyboardEvent) => {
-    if (e.key !== 'Escape') return;
+    if (e.key !== 'Escape' || isLocalEscapeOwner(e.target)) return;
     e.preventDefault();
     e.stopPropagation();
     if (!insertingRef.current) setPendingDrop(null);
@@ -116,5 +126,12 @@ export function EditorImagePlacer() {
         </>
       )}
     </>
+  );
+}
+
+function isLocalEscapeOwner(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest(LOCAL_ESCAPE_OWNER_SELECTOR) !== null
   );
 }
