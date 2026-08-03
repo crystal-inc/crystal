@@ -213,9 +213,11 @@ impl Msg {
     /// PREVIOUS frame ahead of every commit — a whole drain per engine frame, for
     /// a status that does not read the surface.
     ///
-    /// `ExportNode` / `ExportRegion` are read-backs for the same reason as the
-    /// rest — acceptance must snapshot the latest scene, so the drain happens
-    /// before the begin message reaches `RenderState`.
+    /// Raster export begins are not surface read-backs. Message ordering already
+    /// applies every earlier scene/resource mutation, and acceptance snapshots
+    /// that revision directly. Draining the on-screen schedule here would delay
+    /// the short acceptance reply behind unrelated canvas work. Direct PDF still
+    /// reads synchronous render caches and therefore retains the drain.
     pub(crate) fn is_readback(&self) -> bool {
         matches!(
             self,
@@ -228,9 +230,7 @@ impl Msg {
                 | Msg::TextExtents { .. }
                 | Msg::SamplePixels { .. }
                 | Msg::MeasureLabel { .. }
-                | Msg::ExportNode { .. }
                 | Msg::ExportNodePdf { .. }
-                | Msg::ExportRegion { .. }
         )
     }
 }

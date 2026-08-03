@@ -52,6 +52,7 @@ impl ExportTicket {
 pub struct RenderHost {
     pub(crate) tx: Sender<Msg>,
     join: Mutex<Option<JoinHandle<()>>>,
+    lifecycle: Mutex<()>,
     dead: AtomicBool,
 }
 
@@ -94,6 +95,7 @@ impl RenderHost {
             Ok(Ok(())) => Ok(Self {
                 tx,
                 join: Mutex::new(Some(join)),
+                lifecycle: Mutex::new(()),
                 dead: AtomicBool::new(false),
             }),
             Ok(Err(error)) => {
@@ -116,6 +118,10 @@ impl RenderHost {
     }
 
     fn send(&self, msg: Msg) -> Result<(), HostDead> {
+        let _lifecycle = self
+            .lifecycle
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         if self.is_dead() {
             return Err(HostDead);
         }
@@ -126,14 +132,8 @@ impl RenderHost {
     }
 
     fn request<T>(&self, make: impl FnOnce(Reply<T>) -> Msg) -> Result<T, HostDead> {
-        if self.is_dead() {
-            return Err(HostDead);
-        }
         let (reply, response) = mpsc::sync_channel(1);
-        self.tx.send(make(reply)).map_err(|_| {
-            self.mark_dead();
-            HostDead
-        })?;
+        self.send(make(reply))?;
         response.recv().map_err(|_| {
             self.mark_dead();
             HostDead
@@ -144,15 +144,9 @@ impl RenderHost {
         &self,
         make: impl FnOnce(Reply<ExportRequestId>, Reply<ExportOutcome>) -> Msg,
     ) -> Result<ExportTicket, HostDead> {
-        if self.is_dead() {
-            return Err(HostDead);
-        }
         let (accepted, acceptance) = mpsc::sync_channel(1);
         let (outcome, result) = mpsc::sync_channel(1);
-        self.tx.send(make(accepted, outcome)).map_err(|_| {
-            self.mark_dead();
-            HostDead
-        })?;
+        self.send(make(accepted, outcome))?;
         let id = acceptance.recv().map_err(|_| {
             self.mark_dead();
             HostDead
@@ -392,21 +386,65 @@ impl RenderHost {
     }
 
     pub fn shutdown(&self) {
+        {
+            let _lifecycle = self
+                .lifecycle
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            if !self.is_dead() {
+                self.mark_dead();
+                let _ = self.tx.send(Msg::Shutdown);
+            }
+        }
         let join = self
             .join
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .take();
         if let Some(join) = join {
-            let _ = self.tx.send(Msg::Shutdown);
             let _ = join.join();
         }
-        self.mark_dead();
     }
 }
 
 impl Drop for RenderHost {
     fn drop(&mut self) {
         self.shutdown();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    #[test]
+    fn a_send_cannot_report_success_after_shutdown_is_enqueued() {
+        let (tx, rx) = mpsc::channel();
+        let (shutdown_seen_tx, shutdown_seen_rx) = mpsc::sync_channel(1);
+        let (release_tx, release_rx) = mpsc::sync_channel(1);
+        let join = std::thread::spawn(move || {
+            assert!(matches!(rx.recv(), Ok(Msg::Shutdown)));
+            shutdown_seen_tx.send(()).expect("test observes shutdown");
+            release_rx.recv().expect("test releases render thread");
+        });
+        let host = Arc::new(RenderHost {
+            tx,
+            join: Mutex::new(Some(join)),
+            lifecycle: Mutex::new(()),
+            dead: AtomicBool::new(false),
+        });
+        let shutting_down = Arc::clone(&host);
+        let shutdown = std::thread::spawn(move || shutting_down.shutdown());
+
+        shutdown_seen_rx
+            .recv_timeout(Duration::from_secs(1))
+            .expect("shutdown reached the render thread");
+        let send_result = host.set_fast_mode(true);
+        release_tx.send(()).expect("release render thread");
+        shutdown.join().expect("shutdown exits");
+
+        assert_eq!(send_result, Err(HostDead));
     }
 }

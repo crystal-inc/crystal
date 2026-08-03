@@ -374,6 +374,14 @@ fn await_stored_export<T: StoredExportTicket>(
     ticket.await_outcome()
 }
 
+fn reclaim_stored_export<T>(tickets: &Mutex<std::collections::HashMap<u32, T>>, id: u32) -> bool {
+    tickets
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .remove(&id)
+        .is_some()
+}
+
 #[derive(serde::Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum NativeExportOutcome {
@@ -472,9 +480,12 @@ pub async fn await_export(
 #[tauri::command]
 pub async fn cancel_export(state: State<'_, AppState>, id: u32) -> Result<bool, String> {
     log_first_command("cancel_export");
+    let reclaimed = reclaim_stored_export(&state.export_tickets, id);
     let host = clone_host(state.inner())?;
     tauri::async_runtime::spawn_blocking(move || {
-        host.cancel_export(id).map_err(|_| "host dead".to_string())
+        host.cancel_export(id)
+            .map(|cancelled| cancelled || reclaimed)
+            .map_err(|_| "host dead".to_string())
     })
     .await
     .map_err(|_| "host dead".to_string())?
@@ -800,5 +811,27 @@ mod tests {
             lock_released,
             "the ticket registry stays unlocked while the export waits"
         );
+    }
+
+    #[test]
+    fn reclaiming_an_export_removes_its_stored_ticket() {
+        let (started_tx, _started_rx) = std::sync::mpsc::sync_channel(1);
+        let (_release_tx, release_rx) = std::sync::mpsc::sync_channel(1);
+        let id = 11;
+        let tickets = Mutex::new(std::collections::HashMap::from([(
+            id,
+            BlockingTicket {
+                started: started_tx,
+                release: release_rx,
+            },
+        )]));
+
+        assert!(reclaim_stored_export(&tickets, id));
+        assert!(!reclaim_stored_export(&tickets, id));
+        let error = match await_stored_export(&tickets, id) {
+            Ok(_) => panic!("a reclaimed ticket cannot be awaited"),
+            Err(error) => error,
+        };
+        assert!(error.contains("unknown export request"));
     }
 }
