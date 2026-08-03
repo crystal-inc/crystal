@@ -46,6 +46,20 @@ const readyState = {
   ],
 } as const satisfies FrontierEvaluatorViewStateV1;
 
+const recoveredReadyState = {
+  kind: 'ready',
+  candidates: [
+    {
+      ...confidentialCandidate,
+      canonical: {
+        ...confidentialCandidate.canonical,
+        dataUrl: `${PNG_DATA_URL}#replacement`,
+      },
+    },
+    readyState.candidates[1],
+  ],
+} as const satisfies FrontierEvaluatorViewStateV1;
+
 afterEach(() => cleanup());
 
 describe('FrontierEvaluatorPanel', () => {
@@ -110,6 +124,11 @@ describe('FrontierEvaluatorPanel', () => {
     expect(screen.getByRole('alert').textContent).toContain(
       'Blinded candidate renders could not be loaded: fixture unavailable',
     );
+    expect(screen.getByRole('alert').className).toContain('border-border');
+    expect(screen.getByRole('alert').className).toContain('bg-surface-hover');
+    expect(screen.getByRole('alert').className).toContain(
+      'text-foreground-secondary',
+    );
   });
 
   it('replaces a failed image artifact with an accessible fallback', () => {
@@ -124,6 +143,25 @@ describe('FrontierEvaluatorPanel', () => {
       screen.getByRole('img', {
         name: 'Canonical render for Study Cedar: artifact unavailable',
       }),
+    ).toBeTruthy();
+  });
+
+  it('retries a replacement artifact after a prior image error', () => {
+    const { rerender } = render(<FrontierEvaluatorPanel state={readyState} />);
+
+    fireEvent.error(
+      screen.getByRole('img', { name: 'Canonical render for Study Cedar' }),
+    );
+    expect(
+      screen.getByRole('img', {
+        name: 'Canonical render for Study Cedar: artifact unavailable',
+      }),
+    ).toBeTruthy();
+
+    rerender(<FrontierEvaluatorPanel state={recoveredReadyState} />);
+
+    expect(
+      screen.getByRole('img', { name: 'Canonical render for Study Cedar' }),
     ).toBeTruthy();
   });
 });
