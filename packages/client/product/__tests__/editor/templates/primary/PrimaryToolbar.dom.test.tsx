@@ -198,4 +198,47 @@ describe('PrimaryToolbar', () => {
     expect(compactButton.classList.contains('w-8')).toBe(true);
     expect(compactButton.classList.contains('h-9')).toBe(false);
   });
+
+  it('keeps legacy bars on pill surfaces with orientation-matched separators', () => {
+    const { container } = render(
+      <>
+        <Toolbar.Provider orientation='vertical'>
+          <Toolbar.Bar className='legacy-vertical-bar'>
+            <Toolbar.Button title='Vertical tool'>
+              <span>Tool</span>
+            </Toolbar.Button>
+            <Toolbar.Separator />
+          </Toolbar.Bar>
+        </Toolbar.Provider>
+        <Toolbar.Provider orientation='horizontal' variant='compact'>
+          <Toolbar.Bar className='legacy-compact-bar'>
+            <Toolbar.Button title='Compact tool'>
+              <span>Tool</span>
+            </Toolbar.Button>
+            <Toolbar.Separator />
+          </Toolbar.Bar>
+        </Toolbar.Provider>
+      </>,
+    );
+
+    const verticalBar = container.querySelector('.legacy-vertical-bar');
+    const compactBar = container.querySelector('.legacy-compact-bar');
+    const verticalSeparator = verticalBar?.querySelector(
+      '[data-toolbar-separator]',
+    );
+    const compactSeparator = compactBar?.querySelector(
+      '[data-toolbar-separator]',
+    );
+
+    // Catches accidentally applying the new FloatingContainer/default-horizontal
+    // separator geometry to either legacy variant.
+    expect(verticalBar).not.toBeNull();
+    expect(compactBar).not.toBeNull();
+    expect(verticalBar?.hasAttribute('data-floating-container')).toBe(false);
+    expect(compactBar?.hasAttribute('data-floating-container')).toBe(false);
+    expect(verticalSeparator?.classList.contains('h-px')).toBe(true);
+    expect(verticalSeparator?.classList.contains('w-7')).toBe(true);
+    expect(compactSeparator?.classList.contains('h-7')).toBe(true);
+    expect(compactSeparator?.classList.contains('w-px')).toBe(true);
+  });
 });

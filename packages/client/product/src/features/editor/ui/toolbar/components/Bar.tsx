@@ -11,9 +11,9 @@ interface ToolbarBarProps {
   glass?: boolean;
 }
 
-/** Glass pill wrapper that lays out toolbar items horizontally or vertically.
+/** Toolbar container that uses the floating surface only for default-horizontal layout.
  *  When there's exactly ONE child, padding is dropped so the child's active
- *  state can fill the pill edge-to-edge (matches the Move-pill look). */
+ *  state can fill the edge-to-edge legacy pill. */
 export function ToolbarBar({ children, className, style, glass = true }: ToolbarBarProps) {
   const { state } = useToolbarContext();
   const direction = state.orientation === 'horizontal' ? 'flex-row' : 'flex-col';
