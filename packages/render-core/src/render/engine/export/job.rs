@@ -113,7 +113,7 @@ pub(super) const EXPORT_TEXT_LAYOUTS_PER_STEP: u32 = 1;
 pub(super) const EXPORT_WALK_HOP_CAP: usize = 100_000;
 
 /// Which phase of the export runs next. Strictly forward: `Prepare` → `Paint` →
-/// `Encode` → `Done`.
+/// `EncodeBoundary` → `Encode` → `Done`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ExportPhase {
     /// Walk the roots (collecting referenced asset ids + text candidates),
@@ -124,6 +124,8 @@ pub(crate) enum ExportPhase {
     /// Clear once on entry, then paint the roots a slice at a time. Yields
     /// between slices.
     Paint,
+    /// Forces one host scheduling boundary before the atomic terminal work.
+    EncodeBoundary,
     /// `image_snapshot` + `encode_export`. ATOMIC — there is no dividing a
     /// codec, which is precisely why the preview bake encodes JPEG.
     Encode,
