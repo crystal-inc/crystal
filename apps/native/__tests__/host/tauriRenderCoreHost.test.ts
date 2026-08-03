@@ -612,6 +612,65 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
 });
 
 describe('createTauriRenderCoreHost — addressed native export', () => {
+  it('keeps direct PDF behind an unresolved ordered scene mutation', async () => {
+    let releaseFrame!: (value: unknown) => void;
+    const frame = new Promise((resolve) => {
+      releaseFrame = resolve;
+    });
+    const reached: string[] = [];
+    const invoke = vi.fn<TauriInvoke>((command) => {
+      reached.push(command);
+      if (command === 'frame_commit') return frame;
+      if (command === 'export_node_pdf') return Promise.resolve(Uint8Array.from([7, 8]));
+      return Promise.resolve(undefined);
+    });
+    const host = make(invoke);
+
+    const applied = host.applyDeltas(new Uint8Array([1]).buffer);
+    host.render();
+    const pdf = host.exportTransport!.submit({ kind: 'pdf', nodeId: 9, contentsOnly: false });
+
+    await flush();
+    expect(reached).toEqual(['frame_commit']);
+    releaseFrame(0);
+    await applied;
+    await expect(pdf.result).resolves.toEqual({
+      kind: 'completed',
+      bytes: Uint8Array.from([7, 8]),
+    });
+    expect(reached).toEqual(['frame_commit', 'export_node_pdf']);
+  });
+
+  it('latches one fatal host notification when an accepted export loses its host', async () => {
+    const onHostDead = vi.fn();
+    const invoke = vi.fn<TauriInvoke>((command) => {
+      if (command === 'begin_export_region') return Promise.resolve(43);
+      if (command === 'await_export' || command === 'cancel_export') {
+        return Promise.reject(new Error('host dead'));
+      }
+      return Promise.resolve(undefined);
+    });
+    const host = make(invoke, onHostDead);
+
+    const ticket = host.exportTransport!.submit({
+      kind: 'region',
+      viewportX: 0,
+      viewportY: 0,
+      scale: 1,
+      width: 100,
+      height: 100,
+      dpr: 1,
+      background: 0xfafafa,
+    });
+    await expect(ticket.result).resolves.toMatchObject({ kind: 'failed' });
+    await flush();
+
+    expect(onHostDead).toHaveBeenCalledTimes(1);
+    invoke.mockClear();
+    host.setDebugTiles(true);
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
   it('lets a frame commit and cancellation pass while an export wait is outstanding', async () => {
     let resolveAwait!: (value: unknown) => void;
     const reached: string[] = [];

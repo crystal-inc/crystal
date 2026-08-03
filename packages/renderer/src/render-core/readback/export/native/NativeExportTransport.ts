@@ -8,16 +8,19 @@ import type {
 export type NativeExportInvoke = (command: string, args?: unknown) => Promise<unknown>;
 
 export interface NativeExportTransportOptions {
-  /** Ordered with frame and resource mutations; used only for the short begin call. */
+  /** Ordered with frame and resource mutations; used for short begins and direct PDF. */
   orderedInvoke: NativeExportInvoke;
-  /** Independent Tauri dispatch lane used by wait, cancel, and the immediate PDF call. */
+  /** Independent Tauri dispatch lane used by wait and addressed cancellation. */
   invoke: NativeExportInvoke;
+  /** Latches the owning native host when IPC reports that its render thread died. */
+  onHostDead?: (reason: string) => void;
 }
 
 interface PendingExport {
   remoteId: number | null;
   cancelled: boolean;
   done: boolean;
+  remoteCleanup: Promise<void> | null;
 }
 
 function bytesFrom(value: unknown): Uint8Array | null {
@@ -34,6 +37,11 @@ function bytesFrom(value: unknown): Uint8Array | null {
 
 function errorDetail(prefix: string, error: unknown): string {
   return `${prefix}: ${error instanceof Error ? error.message : String(error)}`;
+}
+
+function isHostDeadError(error: unknown): boolean {
+  const detail = error instanceof Error ? error.message : String(error);
+  return detail.trim().toLowerCase() === 'host dead';
 }
 
 function remoteOutcome(value: unknown): TransportOutcome {
@@ -67,13 +75,16 @@ function remoteOutcome(value: unknown): TransportOutcome {
 export class NativeExportTransport implements ExportTransport {
   private readonly orderedInvoke: NativeExportInvoke;
   private readonly invoke: NativeExportInvoke;
+  private readonly onHostDead: ((reason: string) => void) | undefined;
   private readonly pending = new Set<PendingExport>();
   private nextLocalId = 0;
   private disposed = false;
+  private hostDeadReported = false;
 
   constructor(options: NativeExportTransportOptions) {
     this.orderedInvoke = options.orderedInvoke;
     this.invoke = options.invoke;
+    this.onHostDead = options.onHostDead;
   }
 
   submit(request: ExportRequest): ExportTicket {
@@ -81,7 +92,12 @@ export class NativeExportTransport implements ExportTransport {
     if (request.kind === 'pdf') return this.submitPdf(request);
 
     const localId = this.nextLocalId++;
-    const pending: PendingExport = { remoteId: null, cancelled: false, done: false };
+    const pending: PendingExport = {
+      remoteId: null,
+      cancelled: false,
+      done: false,
+      remoteCleanup: null,
+    };
     this.pending.add(pending);
     const result = this.runRaster(request, pending).finally(() => {
       pending.done = true;
@@ -126,17 +142,19 @@ export class NativeExportTransport implements ExportTransport {
         return { kind: 'failed', detail: `native host returned an invalid export id (${String(remote)})` };
       }
       pending.remoteId = remote as number;
-      if (pending.cancelled) this.cancelRemote(pending.remoteId);
+      if (pending.cancelled) void this.cleanupRemote(pending);
       const outcome = await this.invoke('await_export', { id: pending.remoteId });
       return remoteOutcome(outcome);
     } catch (error) {
+      this.reportHostDeath(error);
+      if (pending.remoteId !== null) await this.cleanupRemote(pending);
       return { kind: 'failed', detail: errorDetail('native host rejected the export', error) };
     }
   }
 
   private submitPdf(request: Extract<ExportRequest, { kind: 'pdf' }>): ExportTicket {
     const id = this.nextLocalId++;
-    const result = this.invoke('export_node_pdf', {
+    const result = this.orderedInvoke('export_node_pdf', {
       id: request.nodeId,
       contentsOnly: request.contentsOnly,
     }).then<TransportOutcome, TransportOutcome>(
@@ -157,12 +175,21 @@ export class NativeExportTransport implements ExportTransport {
   private cancel(pending: PendingExport): void {
     if (pending.cancelled || pending.done) return;
     pending.cancelled = true;
-    if (pending.remoteId !== null) this.cancelRemote(pending.remoteId);
+    if (pending.remoteId !== null) void this.cleanupRemote(pending);
   }
 
-  private cancelRemote(id: number): void {
-    void this.invoke('cancel_export', { id }).catch(() => {
+  private cleanupRemote(pending: PendingExport): Promise<void> {
+    if (pending.remoteCleanup) return pending.remoteCleanup;
+    if (pending.remoteId === null) return Promise.resolve();
+    pending.remoteCleanup = this.invoke('cancel_export', { id: pending.remoteId }).then(() => undefined, () => {
       // Best effort: the concurrent await carries the authoritative terminal state.
     });
+    return pending.remoteCleanup;
+  }
+
+  private reportHostDeath(error: unknown): void {
+    if (this.hostDeadReported || !isHostDeadError(error)) return;
+    this.hostDeadReported = true;
+    this.onHostDead?.(errorDetail('native export transport', error));
   }
 }

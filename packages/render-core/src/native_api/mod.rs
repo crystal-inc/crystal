@@ -11,14 +11,15 @@ pub use frame_target::{FrameTarget, OffscreenTarget};
 pub use host::{BuiltTarget, ExportTicket, HostConfig, HostDead, RenderHost, ResizeFn, SpawnError};
 
 #[cfg(test)]
-use crate::render::engine::{ExportOutcome, RegionExportRequest};
+use crate::render::engine::{ExportOutcome, NodeExportRequest, RegionExportRequest};
 #[cfg(test)]
 use crate::render::InstantClock;
 #[cfg(test)]
 use messages::Msg;
 #[cfg(test)]
 use r#loop::{
-    receive_strategy, render_until_full, reply_empty_to_unready_readback, ReceiveStrategy,
+    receive_strategy, render_until_full, reply_empty_to_unready_readback, run_thread,
+    ReceiveStrategy,
 };
 #[cfg(test)]
 use skia_safe::gpu::DirectContext;
@@ -167,6 +168,7 @@ mod metal_tests {
     use crate::platform::metal;
     use crate::render::{RenderState, Viewport};
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc;
     use std::sync::Arc;
     use std::time::Instant;
 
@@ -241,6 +243,25 @@ mod metal_tests {
     /// Frames that actually reached the surface.
     struct CountingTarget {
         frames: Arc<AtomicUsize>,
+    }
+
+    struct BlockingFirstFrameTarget {
+        started: mpsc::Sender<()>,
+        release: Option<mpsc::Receiver<()>>,
+    }
+
+    impl FrameTarget for BlockingFirstFrameTarget {
+        fn begin_frame(&mut self, _ctx: &mut DirectContext, _state: &mut RenderState) -> bool {
+            if let Some(release) = self.release.take() {
+                self.started.send(()).expect("test observes the first frame");
+                release.recv().expect("test releases the first frame");
+            }
+            true
+        }
+
+        fn end_frame(&mut self, ctx: &mut DirectContext) {
+            ctx.flush_and_submit();
+        }
     }
 
     impl FrameTarget for CountingTarget {
@@ -377,6 +398,122 @@ mod metal_tests {
             },
         )
         .ok()
+    }
+
+    #[test]
+    fn raster_acceptance_precedes_the_dirty_frame_and_keeps_its_scene_revision() {
+        if metal::offscreen_pair(64, 64).is_none() {
+            eprintln!("raster acceptance test: no Metal device; skipping");
+            return;
+        }
+        let (frame_started_tx, frame_started_rx) = mpsc::channel();
+        let (release_frame_tx, release_frame_rx) = mpsc::channel();
+        let (tx, rx) = mpsc::channel();
+        let (ready_tx, ready_rx) = mpsc::sync_channel(1);
+        let (start_tx, start_rx) = mpsc::sync_channel(1);
+        let render_thread = std::thread::spawn(move || {
+            let Some((ctx, screen)) = metal::offscreen_pair(HOST_SIZE, HOST_SIZE) else {
+                let _ = ready_tx.send(false);
+                return;
+            };
+            let state = RenderState::new(
+                ctx.clone(),
+                screen,
+                viewport(HOST_SIZE as f32, HOST_SIZE as f32),
+            );
+            ready_tx.send(true).expect("test observes render state");
+            start_rx.recv().expect("test starts the loop");
+            run_thread(
+                state,
+                ctx,
+                Box::new(BlockingFirstFrameTarget {
+                    started: frame_started_tx,
+                    release: Some(release_frame_rx),
+                }),
+                Box::new(metal::offscreen_surface),
+                0.1,
+                rx,
+            );
+        });
+        if ready_rx.recv() != Ok(true) {
+            eprintln!("raster acceptance test: render state unavailable; skipping");
+            let _ = start_tx.send(());
+            let _ = render_thread.join();
+            return;
+        }
+
+        let (initial_reply, initial_result) = mpsc::sync_channel(1);
+        tx.send(Msg::ApplyDeltas {
+            buf: crate::testing::tiny_scene_delta_v2().0,
+            reply: initial_reply,
+        })
+        .expect("queue accepted scene");
+        tx
+            .send(Msg::SetBackground {
+                bg_color: 0x00FA_FAFA,
+                dot_color: 0x00E0_E0E0,
+                pattern: 1,
+            })
+            .expect("queue background");
+        let (accepted_tx, accepted_rx) = mpsc::sync_channel(1);
+        let (outcome_tx, outcome_rx) = mpsc::sync_channel(1);
+        tx
+            .send(Msg::ExportNode {
+                request: NodeExportRequest {
+                    node_id: 1,
+                    scale: 1.0,
+                    format: 0,
+                    quality: 100,
+                    contents_only: true,
+                },
+                accepted: accepted_tx,
+                outcome: outcome_tx,
+            })
+            .expect("queue raster begin");
+        start_tx.send(()).expect("start the preloaded loop");
+
+        frame_started_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("the dirty frame starts");
+        let accepted_before_frame = accepted_rx.try_recv().ok();
+
+        let mut empty_scene = crate::testing::tiny_scene_delta_v2().0;
+        empty_scene.truncate(12);
+        empty_scene[6..10].copy_from_slice(&0u32.to_le_bytes());
+        let (mutation_reply, mutation_result) = mpsc::sync_channel(1);
+        tx
+            .send(Msg::ApplyDeltas {
+                buf: empty_scene,
+                reply: mutation_reply,
+            })
+            .expect("queue the later scene revision");
+        release_frame_tx.send(()).expect("release the dirty frame");
+
+        let _id = accepted_before_frame.unwrap_or_else(|| {
+            accepted_rx
+                .recv_timeout(Duration::from_secs(2))
+                .expect("raster eventually accepted")
+        });
+        assert_eq!(initial_result.recv_timeout(Duration::from_secs(2)), Ok(0));
+        assert_eq!(
+            mutation_result.recv_timeout(Duration::from_secs(2)),
+            Ok(0),
+            "the later empty scene applies"
+        );
+        let outcome = outcome_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the accepted raster completes");
+        assert!(
+            matches!(outcome, ExportOutcome::Completed(ref bytes) if !bytes.is_empty()),
+            "the export uses the accepted scene even after that node is removed",
+        );
+        tx.send(Msg::Shutdown).expect("stop the loop");
+        render_thread.join().expect("render thread exits");
+
+        assert!(
+            accepted_before_frame.is_some(),
+            "raster acceptance must not wait for the dirty on-screen frame",
+        );
     }
 
     /// A counting host carrying the text-heavy scene and PARKED: background set

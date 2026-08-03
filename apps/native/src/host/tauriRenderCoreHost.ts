@@ -212,7 +212,11 @@ export function createTauriRenderCoreHost(
   }
 
   const readCache = new NativeReadCache(orderedInvoke, isHostAlive);
-  const exportTransport = new NativeExportTransport({ orderedInvoke, invoke });
+  const exportTransport = new NativeExportTransport({
+    orderedInvoke,
+    invoke,
+    onHostDead: (reason) => latchDead(reason),
+  });
 
   /** Latch dead + fire `onHostDead` exactly once (the fatal-IPC path). */
   function latchDead(reason: string): void {
