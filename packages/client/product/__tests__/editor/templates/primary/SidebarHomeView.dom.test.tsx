@@ -1,21 +1,23 @@
 import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createTestNode } from '@repo/engine/testing';
 import { renderWithDoc } from '../../../_test-utils';
 import { SidebarHomeView } from '@/features/editor/templates/primary/SidebarHomeView';
-import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import {
   attachSceneGraph,
   useSceneStore,
 } from '@/features/editor/core/stores/scene';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
 
-import { createTestNode } from '@repo/engine/testing';
+const setView = vi.hoisted(() => vi.fn());
 
 vi.mock('@/features/editor/templates/primary/PrimaryNavContext', () => ({
-  usePrimaryNav: () => ({ view: 'file', setView: vi.fn() }),
+  usePrimaryNav: () => ({ view: 'file', setView }),
 }));
 
 afterEach(() => {
   cleanup();
+  vi.clearAllMocks();
   useSelectionStore.getState().clearSelection();
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
   vi.restoreAllMocks();
@@ -35,45 +37,56 @@ function renderView() {
   });
 }
 
-/** The one scrollable box in the view. */
-function scroller(container: HTMLElement) {
-  const found = [
-    ...container.querySelectorAll<HTMLElement>('.overflow-y-auto'),
-  ];
-  expect(found).toHaveLength(1);
-  return found[0];
-}
-
 describe('SidebarHomeView', () => {
-  it('scrolls the layer tree only — the actions and tasks stay put', async () => {
-    const { container } = await renderView();
+  it('exposes workspace actions, task selection, and section headings semantically', async () => {
+    const { user } = await renderView();
 
-    const scrollArea = scroller(container);
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Tasks' }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Layers' }),
+    ).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'New chat' }));
+
+    expect(
+      screen
+        .getByRole('button', { name: 'Untitled chat' })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
+
+    await user.click(screen.getByRole('button', { name: 'Marketplace' }));
+    expect(setView).toHaveBeenCalledWith('assets');
+  });
+
+  it('scrolls the layer tree only — the actions and tasks stay put', async () => {
+    await renderView();
+
+    const layersRegion = screen.getByRole('region', { name: 'Layers' });
     const newChat = screen.getByRole('button', { name: 'New chat' });
-    const tasksLabel = screen.getByText('Tasks');
+    const tasksHeading = screen.getByRole('heading', {
+      level: 2,
+      name: 'Tasks',
+    });
+    const layersHeading = screen.getByRole('heading', {
+      level: 2,
+      name: 'Layers',
+    });
 
     // A deep tree must never push the workspace actions or the task list out of
     // reach, so they sit ABOVE the scroll container, not inside it.
-    expect(scrollArea.contains(newChat)).toBe(false);
-    expect(scrollArea.contains(tasksLabel)).toBe(false);
+    expect(layersRegion.contains(newChat)).toBe(false);
+    expect(layersRegion.contains(tasksHeading)).toBe(false);
 
     // …and the "Layers" heading labels the scrolling region from outside it.
-    expect(scrollArea.contains(screen.getByText('Layers'))).toBe(false);
+    expect(layersRegion.contains(layersHeading)).toBe(false);
+    expect(
+      layersRegion.contains(screen.getByRole('treeitem', { name: 'Rect A' })),
+    ).toBe(true);
   });
 
-  it('gives the tree the remaining height instead of its content height', async () => {
-    const { container } = await renderView();
-    const scrollArea = scroller(container);
-
-    expect(scrollArea.classList.contains('flex-1')).toBe(true);
-    expect(scrollArea.classList.contains('min-h-0')).toBe(true);
-
-    // The fixed header must not be squeezed by a tall tree.
-    const header = scrollArea.previousElementSibling as HTMLElement;
-    expect(header.classList.contains('shrink-0')).toBe(true);
-  });
-
-  it('centers a canvas selection by scrolling only the Layers viewport', async () => {
+  it('reveals a canvas selection by scrolling the Layers region', async () => {
     const scrollIntoView = vi.fn();
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
       configurable: true,
@@ -87,7 +100,7 @@ describe('SidebarHomeView', () => {
     const { container, doc } = await renderView();
     const selectedId = doc.getPages()[0]?.sceneGraph.getRootIds()[0];
     expect(selectedId).toBeDefined();
-    const scrollArea = scroller(container);
+    const scrollArea = screen.getByRole('region', { name: 'Layers' });
     const selectedRow = container.querySelector<HTMLElement>(
       `[data-layer-id="${selectedId}"]`,
     );

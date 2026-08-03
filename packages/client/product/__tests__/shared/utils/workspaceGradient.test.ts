@@ -1,28 +1,27 @@
-/**
- * Unit test for the shared workspace-gradient util — the deterministic per-id
- * hue + the `bg.png`-backed preview style. Extracted out of `WorkspacePicker`
- * so the variables card can reuse the SAME branded gradient.
- */
 import { describe, expect, it } from 'vitest';
-import { hueFor, previewStyle } from '@/shared/utils/workspaceGradient';
+import { previewStyle } from '@/shared/utils/workspaceGradient';
 
 describe('workspaceGradient', () => {
-  it('hueFor is deterministic and within [0, 359]', () => {
-    const a = hueFor('variables');
-    const b = hueFor('variables');
-    expect(a).toBe(b);
-    expect(a).toBeGreaterThanOrEqual(0);
-    expect(a).toBeLessThanOrEqual(359);
+  it('keeps the grayscale preview deterministic for a stable id', () => {
+    expect(previewStyle('workspace-1')).toEqual(
+      previewStyle('workspace-1'),
+    );
   });
 
-  it('hueFor differs across distinct ids (no constant)', () => {
-    const hues = new Set(['a', 'workspace-1', 'workspace-2', 'variables'].map(hueFor));
-    expect(hues.size).toBeGreaterThan(1);
+  it('uses varied grayscale tones across workspace ids', () => {
+    const filters = new Set(
+      ['a', 'workspace-1', 'workspace-2', 'variables'].map(
+        (id) => previewStyle(id).filter,
+      ),
+    );
+    expect(filters.size).toBeGreaterThan(1);
+    for (const filter of filters) {
+      expect(filter).toContain('grayscale(1)');
+    }
   });
 
-  it('previewStyle hue-rotates by the id hue and keeps the cover background', () => {
+  it('keeps the branded image fitted to the preview', () => {
     const style = previewStyle('variables');
-    expect(style.filter).toBe(`hue-rotate(${hueFor('variables')}deg)`);
     expect(style.backgroundSize).toBe('cover');
     expect(style.backgroundPosition).toBe('center');
     expect(style.backgroundImage).toContain('url(');

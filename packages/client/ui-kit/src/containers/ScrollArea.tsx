@@ -1,11 +1,7 @@
-import { type CSSProperties, type ReactNode, type Ref } from 'react';
+import type { ComponentProps } from 'react';
 import { cn } from '../utils/cn';
 
-interface ScrollAreaProps {
-  children: ReactNode;
-  className?: string;
-  style?: CSSProperties;
-  ref?: Ref<HTMLDivElement>;
+interface ScrollAreaProps extends ComponentProps<'div'> {
   orientation?: 'vertical' | 'horizontal' | 'both';
 }
 
@@ -20,19 +16,14 @@ const OVERFLOW: Record<NonNullable<ScrollAreaProps['orientation']>, string> = {
  *  global stylesheet (apps/web sets up `--scrollbar-thumb*` CSS variables in
  *  index.css). Falls back to the browser default if not defined. */
 export function ScrollArea({
-  children,
   className,
-  style,
-  ref,
   orientation = 'vertical',
+  ...props
 }: ScrollAreaProps) {
   return (
     <div
-      ref={ref}
+      {...props}
       className={cn(OVERFLOW[orientation], 'scrollbar-themed', className)}
-      style={style}
-    >
-      {children}
-    </div>
+    />
   );
 }

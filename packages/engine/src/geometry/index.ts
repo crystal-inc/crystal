@@ -22,6 +22,7 @@ export {
   getEffectPadding,
   getNodeRotatedVisualBounds,
   getUnionWorldBounds,
+  unionBounds,
   marqueeOverlapsOutline,
 } from './bounds';
 export { screenToWorld, worldToScreen, screenDistanceToWorld } from './coordinates';

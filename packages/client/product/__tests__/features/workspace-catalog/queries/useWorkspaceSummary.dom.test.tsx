@@ -1,0 +1,221 @@
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type {
+  TeamId,
+  UserId,
+  WorkspaceId,
+  WorkspaceSummary,
+} from '@repo/workspace';
+import {
+  WorkspaceCatalogContext,
+  type WorkspaceCatalogContextValue,
+  useWorkspaceSummary,
+  workspaceCatalogQueryKeys,
+} from '@/features/workspace-catalog';
+import {
+  createFakeWorkspaceCatalog,
+  fakeTeamId,
+  fakeUserId,
+} from '../_fakeCatalog';
+
+const queryClients = new Set<QueryClient>();
+
+function catalogHarness(value: WorkspaceCatalogContextValue) {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: false },
+    },
+  });
+  queryClients.add(queryClient);
+
+  return {
+    queryClient,
+    wrapper: function CatalogTestWrapper({
+      children,
+    }: {
+      children: ReactNode;
+    }) {
+      return (
+        <QueryClientProvider client={queryClient}>
+          <WorkspaceCatalogContext value={{ status: 'ready', value }}>
+            {children}
+          </WorkspaceCatalogContext>
+        </QueryClientProvider>
+      );
+    },
+  };
+}
+
+function contextValue(
+  catalog: WorkspaceCatalogContextValue['catalog'],
+  userId: UserId = fakeUserId,
+): WorkspaceCatalogContextValue {
+  return {
+    catalog,
+    identity: { userId },
+    queryOptions: {
+      networkMode: 'always',
+      staleTime: Infinity,
+      refetchOnWindowFocus: false,
+      retry: false,
+    },
+    mutationOptions: { networkMode: 'always', retry: false },
+  };
+}
+
+function workspaceSummary(
+  id: WorkspaceId,
+  name = 'Landing page',
+): WorkspaceSummary {
+  return {
+    id,
+    name,
+    location: {
+      kind: 'draft',
+      teamId: fakeTeamId,
+      ownerId: fakeUserId,
+    },
+    sortKey: 'a',
+    thumbnail: null,
+    createdBy: fakeUserId,
+    updatedBy: fakeUserId,
+    createdAt: 1,
+    updatedAt: 1,
+    trashedAt: null,
+    lastOpenedAt: 2,
+  };
+}
+
+afterEach(() => {
+  cleanup();
+  for (const client of queryClients) client.clear();
+  queryClients.clear();
+  vi.restoreAllMocks();
+});
+
+describe('useWorkspaceSummary', () => {
+  it('uses a Team, identity, and workspace-discriminated key in the real query cache', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    const workspaceId = 'workspace-1' as WorkspaceId;
+    const summary = workspaceSummary(workspaceId);
+    vi.mocked(fake.catalog.listWorkspaces).mockResolvedValue([summary]);
+    const harness = catalogHarness(contextValue(fake.catalog));
+    const { result } = renderHook(() => useWorkspaceSummary(workspaceId), {
+      wrapper: harness.wrapper,
+    });
+
+    await waitFor(() => expect(result.current.data).toEqual(summary));
+    expect(
+      harness.queryClient.getQueryState(
+        workspaceCatalogQueryKeys.workspaceSummary(
+          fakeTeamId,
+          fakeUserId,
+          workspaceId,
+        ),
+      ),
+    ).toBeDefined();
+  });
+
+  it('discriminates workspace metadata keys by Team, identity, and workspace id', () => {
+    const workspaceId = 'workspace-1' as WorkspaceId;
+    const otherTeamId = 'other-team' as TeamId;
+    const otherUserId = 'other-user' as UserId;
+
+    expect(
+      workspaceCatalogQueryKeys.workspaceSummary(
+        fakeTeamId,
+        fakeUserId,
+        workspaceId,
+      ),
+    ).not.toEqual(
+      workspaceCatalogQueryKeys.workspaceSummary(
+        otherTeamId,
+        fakeUserId,
+        workspaceId,
+      ),
+    );
+    expect(
+      workspaceCatalogQueryKeys.workspaceSummary(
+        fakeTeamId,
+        fakeUserId,
+        workspaceId,
+      ),
+    ).not.toEqual(
+      workspaceCatalogQueryKeys.workspaceSummary(
+        fakeTeamId,
+        otherUserId,
+        workspaceId,
+      ),
+    );
+    expect(
+      workspaceCatalogQueryKeys.workspaceSummary(
+        fakeTeamId,
+        fakeUserId,
+        workspaceId,
+      ),
+    ).not.toEqual(
+      workspaceCatalogQueryKeys.workspaceSummary(fakeTeamId, fakeUserId, null),
+    );
+  });
+
+  it('does not read the catalog for a null workspace id', () => {
+    const fake = createFakeWorkspaceCatalog();
+    const harness = catalogHarness(contextValue(fake.catalog));
+    const { result } = renderHook(() => useWorkspaceSummary(null), {
+      wrapper: harness.wrapper,
+    });
+
+    expect(result.current.fetchStatus).toBe('idle');
+    expect(fake.catalog.getCurrentTeam).not.toHaveBeenCalled();
+    expect(fake.catalog.listWorkspaces).not.toHaveBeenCalled();
+  });
+
+  it('finds a known workspace in the current user Recent collection', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    const workspaceId = 'workspace-1' as WorkspaceId;
+    const summary = workspaceSummary(workspaceId);
+    vi.mocked(fake.catalog.listWorkspaces).mockResolvedValue([summary]);
+    const harness = catalogHarness(contextValue(fake.catalog));
+    const { result } = renderHook(() => useWorkspaceSummary(workspaceId), {
+      wrapper: harness.wrapper,
+    });
+
+    await waitFor(() => expect(result.current.data).toEqual(summary));
+    expect(fake.catalog.listWorkspaces).toHaveBeenCalledWith({
+      kind: 'recent',
+      teamId: fakeTeamId,
+      userId: fakeUserId,
+    });
+  });
+
+  it('returns null without creating metadata for an unknown workspace id', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    const workspaceId = 'unknown-workspace' as WorkspaceId;
+    const harness = catalogHarness(contextValue(fake.catalog));
+    const { result } = renderHook(() => useWorkspaceSummary(workspaceId), {
+      wrapper: harness.wrapper,
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toBeNull();
+    expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
+  });
+
+  it('surfaces a current-Team lookup failure through the summary query', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    const workspaceId = 'workspace-1' as WorkspaceId;
+    const error = new Error('Unable to read the current Team');
+    vi.mocked(fake.catalog.getCurrentTeam).mockRejectedValue(error);
+    const harness = catalogHarness(contextValue(fake.catalog));
+    const { result } = renderHook(() => useWorkspaceSummary(workspaceId), {
+      wrapper: harness.wrapper,
+    });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.error).toBe(error);
+    expect(fake.catalog.listWorkspaces).not.toHaveBeenCalled();
+  });
+});

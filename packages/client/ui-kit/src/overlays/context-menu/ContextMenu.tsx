@@ -1,11 +1,3 @@
-// Floating UI's `FloatingList` REQUIRES `elementsRef`/`labelsRef` ref objects as
-// PROPS, and `useMergeRefs` forwards callback-ref handles — neither is a
-// `.current` read for rendering, but the React Compiler's `react-hooks/refs`
-// heuristic mis-flags passing ref objects as props during render. It cannot be
-// avoided with FloatingList's API, so it's suppressed file-wide here. (Simpler
-// overlays like Popover/ColorPickerPopover stay clean by consuming useOverlay's
-// destructured `setFloating` callback instead.)
-/* eslint-disable react-hooks/refs */
 import {
   createContext,
   use,
@@ -47,6 +39,8 @@ import { overlayMiddleware } from '../overlayMiddleware';
 import { cn } from '../../utils/cn';
 
 const SUBMENU_MIN_WIDTH = 200;
+const AVAILABLE_MENU_ITEM_SELECTOR =
+  '[role="menuitem"]:not(:disabled):not([aria-disabled="true"])';
 
 /** Glass-surface styling shared by the root menu + every submenu panel. */
 const MENU_SURFACE_STYLE: CSSProperties = {
@@ -293,28 +287,83 @@ function Trigger({
   className?: string;
 }): JSX.Element {
   const level = useMenuLevel();
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (
+      !level.open ||
+      (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')
+    ) {
+      return;
+    }
+    const availableItems = level.elementsRef.current.filter(
+      (item): item is HTMLButtonElement => item !== null && !item.disabled,
+    );
+    const target =
+      event.key === 'ArrowDown'
+        ? availableItems[0]
+        : availableItems[availableItems.length - 1];
+    if (!target) return;
+    event.preventDefault();
+    target.focus();
+  };
+
   return (
-    <div className={className} onContextMenu={level.openAt}>
+    <div
+      className={className}
+      onContextMenu={level.openAt}
+      onKeyDown={handleKeyDown}
+    >
       {children}
     </div>
   );
+}
+
+function useFirstAvailableItemFocus(level: MenuLevelValue) {
+  const firstItemRef = useRef<HTMLButtonElement | null>(null);
+  const setFloating = useCallback(
+    (node: HTMLElement | null) => {
+      level.floatingRefs.setFloating(node);
+      firstItemRef.current =
+        node?.querySelector<HTMLButtonElement>(
+          AVAILABLE_MENU_ITEM_SELECTOR,
+        ) ?? null;
+    },
+    [level.floatingRefs],
+  );
+
+  return { firstItemRef, setFloating };
 }
 
 // ---------------------------------------------------------------------------
 // Content — the root menu panel (portalled, positioned at the cursor point).
 // ---------------------------------------------------------------------------
 
-function Content({ children }: { children: ReactNode }): JSX.Element | null {
+function Content({
+  children,
+  initialFocus,
+}: {
+  children: ReactNode;
+  /**
+   * Native right-click preserves trigger focus by default. A
+   * keyboard-triggered surface can focus its first available compound action
+   * without depending on a leaf/list index.
+   */
+  initialFocus?: 'first-item';
+}): JSX.Element | null {
   const level = useMenuLevel();
   const tree = useFloatingTree();
+  const { firstItemRef, setFloating } = useFirstAvailableItemFocus(level);
 
   if (!level.open) return null;
 
   return (
     <FloatingPortal>
-      <FloatingFocusManager context={level.floatingContext} modal={false} initialFocus={-1}>
+      <FloatingFocusManager
+        context={level.floatingContext}
+        modal={false}
+        initialFocus={initialFocus === 'first-item' ? firstItemRef : -1}
+      >
         <div
-          ref={level.floatingRefs.setFloating}
+          ref={setFloating}
           data-context-menu-content
           data-context-menu-portal=""
           className="z-50 min-w-[160px] py-1 rounded-lg outline-none"
@@ -444,14 +493,19 @@ function SubTrigger({ children }: { children: ReactNode }): JSX.Element {
 
 function SubContent({ children }: { children: ReactNode }): JSX.Element | null {
   const level = useMenuLevel();
+  const { firstItemRef, setFloating } = useFirstAvailableItemFocus(level);
 
   if (!level.open) return null;
 
   return (
     <FloatingPortal>
-      <FloatingFocusManager context={level.floatingContext} modal={false} initialFocus={0}>
+      <FloatingFocusManager
+        context={level.floatingContext}
+        modal={false}
+        initialFocus={firstItemRef}
+      >
         <div
-          ref={level.floatingRefs.setFloating}
+          ref={setFloating}
           role="menu"
           data-context-menu-portal=""
           className="z-50 py-1 rounded-lg outline-none"

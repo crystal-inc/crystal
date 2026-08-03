@@ -40,9 +40,9 @@ import {
 import { buildChromeState } from '@repo/renderer/render-core/chrome/ChromeStateBuilder';
 import { serializeChrome } from '@repo/renderer/render-core/chrome/encodeChrome';
 import { buildBenchScene } from '../bench/buildBenchScene';
-import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/engine/renderCore/loadRenderCore';
+import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/render-core/loadRenderCore';
 import { installRenderCoreFontPush } from './installRenderCoreFontPush';
-import { bootstrapBundledFonts } from '../core/fonts/bootstrapWebFonts';
+import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapBundledFonts';
 
 const CANVAS_W = 1200;
 const CANVAS_H = 800;

@@ -587,6 +587,64 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
   });
 });
 
+describe('createTauriRenderCoreHost — region export', () => {
+  it('sends the camera as camelCase args the Rust snake_case params receive', async () => {
+    const invoke = vi.fn<TauriInvoke>().mockResolvedValue(new Uint8Array([1, 2, 3]));
+    const host = make(invoke);
+
+    const bytes = await host.asyncRasterExport!.exportRegion(10, 20, 2, 300, 150, 3, 0xff00ff);
+
+    // The Tauri command macro maps these keys onto `viewport_x`, `background_rgb`,
+    // …; a rename on either side silently drops the argument, so pin the shape.
+    expect(invoke).toHaveBeenCalledWith('export_region', {
+      viewportX: 10,
+      viewportY: 20,
+      scale: 2,
+      width: 300,
+      height: 150,
+      dpr: 3,
+      backgroundRgb: 0xff00ff,
+    });
+    expect(bytes).toEqual(new Uint8Array([1, 2, 3]));
+  });
+
+  it('reports an empty host response as "no export" rather than empty bytes', async () => {
+    const invoke = vi.fn<TauriInvoke>().mockResolvedValue(new Uint8Array([]));
+    const host = make(invoke);
+    await expect(host.asyncRasterExport!.exportRegion(0, 0, 1, 10, 10, 1, 0)).resolves.toBeNull();
+  });
+
+  it('resolves null on a rejected export WITHOUT latching the host dead', async () => {
+    const onHostDead = vi.fn();
+    const invoke = vi.fn<TauriInvoke>().mockRejectedValue(new Error('export blew up'));
+    const host = make(invoke, onHostDead);
+
+    await expect(host.asyncRasterExport!.exportRegion(0, 0, 1, 10, 10, 1, 0)).resolves.toBeNull();
+    await flush();
+    // An export is a one-shot user action, not a render fault (mirrors samplePixel).
+    expect(onHostDead).not.toHaveBeenCalled();
+
+    invoke.mockResolvedValue(new Uint8Array([7]));
+    await expect(host.asyncRasterExport!.exportRegion(0, 0, 1, 10, 10, 1, 0)).resolves.toEqual(
+      new Uint8Array([7]),
+    );
+  });
+
+  it('returns null without invoking once the host is dead', async () => {
+    const invoke = vi.fn<TauriInvoke>().mockRejectedValue(new Error('ipc down'));
+    const host = make(invoke);
+    // A rejected frame commit is what latches dead now that the per-frame state
+    // pushes are buffered rather than fired one IPC at a time.
+    host.setBackground(0, 0, 1);
+    host.render(0, 16);
+    await flush();
+
+    invoke.mockClear();
+    await expect(host.asyncRasterExport!.exportRegion(0, 0, 1, 10, 10, 1, 0)).resolves.toBeNull();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+});
+
 describe('createTauriRenderCoreHost — teardown', () => {
   it('teardown clears caches + latches dead WITHOUT calling onHostDead', async () => {
     const onHostDead = vi.fn();
@@ -607,26 +665,33 @@ describe('createTauriRenderCoreHost — teardown', () => {
   });
 
   it('does not dispatch queued commands after teardown and settles queued reads', async () => {
-    let releaseFirst!: (value: unknown) => void;
-    const first = new Promise((resolve) => {
-      releaseFirst = resolve;
+    // The command that holds the FIFO has to be one the host actually issues.
+    // Per-frame pushes buffer instead of invoking, so the in-flight request is
+    // the frame itself — and everything asked for after `render()` queues behind
+    // it, unsent, which is exactly what teardown must not let out.
+    let releaseFrame!: (value: unknown) => void;
+    const frame = new Promise((resolve) => {
+      releaseFrame = resolve;
     });
     const invoke = vi.fn<TauriInvoke>((command) =>
-      command === 'apply_deltas' ? first : Promise.resolve(new Uint8Array([255, 0, 0, 255])),
+      command === 'frame_commit' ? frame : Promise.resolve(new Uint8Array([255, 0, 0, 255])),
     );
     const host = make(invoke);
 
     const delta = host.applyDeltas(new Uint8Array([1]).buffer);
+    host.render();
     const pixel = host.samplePixel(3, 4);
-    host.setViewport(1, 2, 3, 4, 5, 6);
+    host.setDebugTiles(true);
 
     expect(invoke).toHaveBeenCalledOnce();
+    expect(invoke).toHaveBeenCalledWith('frame_commit', expect.anything());
     host.teardown();
-    releaseFirst(0);
+    releaseFrame(0);
 
     expect(await delta).toBe(0);
     await expect(pixel).resolves.toBeNull();
     await flush();
+    // The queued read and toggle were dropped, not dispatched.
     expect(invoke).toHaveBeenCalledOnce();
   });
 
