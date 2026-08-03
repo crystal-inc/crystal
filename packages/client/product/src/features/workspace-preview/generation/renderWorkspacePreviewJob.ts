@@ -170,8 +170,10 @@ function pushResources(
     host.registerAsset(serializer.resolveAssetId(image.src), image.bytes);
   }
   for (const font of resources.fonts) {
+    const familyId = serializer.resolveFontId(font.family, font.weight, font.italic);
     host.registerFont(
-      serializer.resolveFontId(font.family, font.weight, font.italic),
+      familyId,
+      familyId,
       font.bytes,
       { weight: font.weight, italic: font.italic },
     );

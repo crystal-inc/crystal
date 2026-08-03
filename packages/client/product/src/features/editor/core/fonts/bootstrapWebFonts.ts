@@ -13,6 +13,23 @@ import type { WorkspacePage } from '@repo/workspace';
 import { FONT_LIST } from './fontList';
 import { buildFontManifest } from './fontManifest';
 
+const E2E_FONT_MANIFEST_OVERRIDES =
+  import.meta.env.VITE_E2E === 'true'
+    ? {
+        Lobster: {
+          family: 'Lobster',
+          weights: [400],
+          hasItalic: false,
+          variable: false,
+          urlType: 'fontsource-api' as const,
+          urlTemplate: 'http://127.0.0.1:4174/v1/fonts/lobster',
+          subsetUrlTemplate:
+            'http://127.0.0.1:4174/fonts/lobster/{subset}-{weight}-{style}.ttf',
+          approxBytes: 102_952,
+        },
+      }
+    : undefined;
+
 // ---------- lazy loader singleton + document pre-scan ----------
 
 let sharedLoader: FontLoader | null = null;
@@ -31,7 +48,9 @@ let sharedLoader: FontLoader | null = null;
  */
 export function getSharedFontLoader(): FontLoader {
   if (!sharedLoader) {
-    sharedLoader = createFontLoader({ manifest: buildFontManifest(FONT_LIST) });
+    sharedLoader = createFontLoader({
+      manifest: buildFontManifest(FONT_LIST, E2E_FONT_MANIFEST_OVERRIDES),
+    });
   }
   return sharedLoader;
 }
@@ -233,7 +252,10 @@ export async function ensureDocumentFontsResident(
   // when a covered codepoint actually appears.
   for (const entry of cached) {
     if (entry.subsetTag !== 'latin') continue;
-    cachedByTuple.set(fontTupleKey(entry.family, entry.weight, entry.italic), entry);
+    cachedByTuple.set(
+      fontTupleKey(entry.family, entry.weight, entry.italic),
+      entry,
+    );
   }
   for (const entry of cached) {
     if (entry.subsetTag !== undefined) continue;
@@ -245,7 +267,9 @@ export async function ensureDocumentFontsResident(
   const failed: UsedFont[] = [];
   await Promise.all(
     scanned.map(async (font) => {
-      const hit = cachedByTuple.get(fontTupleKey(font.family, font.weight, font.italic));
+      const hit = cachedByTuple.get(
+        fontTupleKey(font.family, font.weight, font.italic),
+      );
       if (hit) {
         // Cache hit: register the cached TTF directly and bump LRU
         // position. Skips both the manifest CSS fetch and the binary
@@ -263,7 +287,13 @@ export async function ensureDocumentFontsResident(
             italic: font.italic,
             axes,
           });
-          touchFont(font.family, font.weight, font.italic, hit.source, hit.subsetTag);
+          touchFont(
+            font.family,
+            font.weight,
+            font.italic,
+            hit.source,
+            hit.subsetTag,
+          );
           return;
         } catch (err) {
           console.warn(

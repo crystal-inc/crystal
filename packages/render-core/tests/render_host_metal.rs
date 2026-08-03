@@ -251,7 +251,8 @@ fn host_export_parity_smoke() {
 
     // ── font channel: garbage TTF bytes are TOLERATED (the decode fails and is
     // dropped — never a panic), mirroring the wasm path. The host must stay live. ─
-    host.register_font(7, vec![0xAB; 32], 400, 0, 0).unwrap();
+    host.register_font(7, 7, vec![0xAB; 32], 400, 0, 0)
+        .unwrap();
     assert!(
         host.is_alive(),
         "a bad-font register must not kill the host"

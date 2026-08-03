@@ -157,6 +157,32 @@ mod tests {
     }
 
     #[test]
+    fn pinned_fonts_keep_every_physical_face_of_one_logical_family() {
+        let registry = PinRegistry::new();
+        let mut fonts = FontResourceStore::with_pin_registry(registry.clone());
+        let bytes = include_bytes!("../../../text/text_fonts/Inter-Regular.ttf");
+        let canonical = Arc::new(FontRegistration::new(
+            FontKey::for_face(5, 5, 400, 0),
+            bytes.to_vec(),
+            0,
+        ));
+        let subset = Arc::new(FontRegistration::new(
+            FontKey::for_face(5, 0x8000_0000, 400, 0),
+            bytes.to_vec(),
+            0,
+        ));
+        assert!(fonts.register(canonical));
+        assert!(fonts.register(subset));
+        let pin = registry.pin();
+
+        let registrations = fonts.pinned(&pin).registrations();
+        assert_eq!(registrations.len(), 2);
+        assert_eq!(registrations[0].family_alias(), "5-400-normal");
+        assert_eq!(registrations[1].family_alias(), "5-400-normal");
+        assert_ne!(registrations[0].alias(), registrations[1].alias());
+    }
+
+    #[test]
     fn font_creation_after_pin_and_history_cleanup_match_asset_semantics() {
         let registry = PinRegistry::new();
         let mut fonts = FontResourceStore::with_pin_registry(registry.clone());

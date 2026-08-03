@@ -58,7 +58,8 @@ pub(crate) enum Msg {
         id: u32,
     },
     RegisterFont {
-        id: u32,
+        family_id: u32,
+        face_id: u32,
         bytes: Vec<u8>,
         weight: u32,
         style: u8,

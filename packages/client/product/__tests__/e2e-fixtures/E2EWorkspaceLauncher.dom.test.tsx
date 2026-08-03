@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { WorkspaceDoc, workspaceDbName } from '@repo/workspace';
 import { RouterProvider } from '@/navigation/RouterProvider';
@@ -77,6 +77,7 @@ describe('E2EWorkspaceLauncher', () => {
   });
 
   afterEach(async () => {
+    cleanup();
     await clearWorkspace();
     window.history.replaceState({}, '', '/');
   });
@@ -123,5 +124,29 @@ describe('E2EWorkspaceLauncher', () => {
         location: expect.objectContaining({ kind: 'draft' }),
       }),
     ]);
+  });
+
+  it('clears persisted application storage before reporting a cold-reset boundary ready', async () => {
+    localStorage.setItem('persisted-setting', 'value');
+    sessionStorage.setItem('editing-memory', 'value');
+    renderLauncher();
+
+    await userEvent.setup().click(
+      await screen.findByRole('button', {
+        name: 'Clear E2E application storage',
+      }),
+    );
+
+    await waitFor(() => {
+      expect(
+        JSON.parse(
+          screen
+            .getByLabelText('E2E application storage reset status')
+            .getAttribute('value') ?? '{}',
+        ),
+      ).toMatchObject({ state: 'ready' });
+    });
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
   });
 });

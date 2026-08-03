@@ -216,7 +216,8 @@ fn handle(
             true
         }
         Msg::RegisterFont {
-            id,
+            family_id,
+            face_id,
             bytes,
             weight,
             style,
@@ -225,7 +226,7 @@ fn handle(
             if bytes.is_empty() {
                 return false;
             }
-            state.register_font(id, &bytes, weight, style, flags);
+            state.register_font(family_id, face_id, &bytes, weight, style, flags);
             true
         }
         Msg::SetViewport {

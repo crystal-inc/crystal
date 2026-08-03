@@ -77,20 +77,21 @@ fn read_u32_le(buf: &[u8], off: usize) -> u32 {
     u32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]])
 }
 
-/// Split a `register_font` body: a 16-byte header of four LE `u32`s
-/// `[id, weight, style(italic?1:0), flags]` followed by the TTF bytes. `style`
+/// Split a `register_font` body: a 20-byte header of five LE `u32`s
+/// `[family_id, face_id, weight, style(italic?1:0), flags]` followed by the TTF bytes. `style`
 /// and `flags` are packed as full `u32`s by the TS side but are narrow values, so
 /// they are truncated to `u8` (`flags`: bit0 isFallback, bit1 isEmoji; `style`:
 /// 0 upright / 1 italic). Returns `None` for a buffer shorter than the header.
-fn parse_font_header(buf: &[u8]) -> Option<(u32, u32, u8, u8, &[u8])> {
-    if buf.len() < 16 {
+fn parse_font_header(buf: &[u8]) -> Option<(u32, u32, u32, u8, u8, &[u8])> {
+    if buf.len() < 20 {
         return None;
     }
-    let id = read_u32_le(buf, 0);
-    let weight = read_u32_le(buf, 4);
-    let style = read_u32_le(buf, 8) as u8;
-    let flags = read_u32_le(buf, 12) as u8;
-    Some((id, weight, style, flags, &buf[16..]))
+    let family_id = read_u32_le(buf, 0);
+    let face_id = read_u32_le(buf, 4);
+    let weight = read_u32_le(buf, 8);
+    let style = read_u32_le(buf, 12) as u8;
+    let flags = read_u32_le(buf, 16) as u8;
+    Some((family_id, face_id, weight, style, flags, &buf[20..]))
 }
 
 /// Split a `register_asset` body: a 4-byte LE `u32` `id` header followed by the
@@ -231,18 +232,18 @@ pub fn set_phantom_check(state: State<AppState>, on: bool) -> Result<(), String>
 // problem, so `raw_body(&request)?` propagates `Err` and latches dead (loud +
 // correct). Only a short RAW buffer takes the benign warn-and-continue path.
 
-/// `register_font` — 16-byte header `[id, weight, style, flags]` ++ TTF bytes.
+/// `register_font` — 20-byte header `[family_id, face_id, weight, style, flags]` ++ TTF bytes.
 #[tauri::command]
 pub fn register_font(state: State<AppState>, request: Request<'_>) -> Result<(), String> {
     log_first_command("register_font");
     let body = raw_body(&request)?;
-    let Some((id, weight, style, flags, rest)) = parse_font_header(&body) else {
-        eprintln!("[glaze-native] register_font: short buffer (< 16B header); ignored");
+    let Some((family_id, face_id, weight, style, flags, rest)) = parse_font_header(&body) else {
+        eprintln!("[glaze-native] register_font: short buffer (< 20B header); ignored");
         return Ok(());
     };
     let bytes = rest.to_vec();
     with_host(state.inner(), |host| {
-        host.register_font(id, bytes, weight, style, flags)
+        host.register_font(family_id, face_id, bytes, weight, style, flags)
     })
 }
 
@@ -697,17 +698,20 @@ mod tests {
     }
 
     #[test]
-    fn parse_font_header_reads_four_u32s_then_body() {
-        // [id=7, weight=700, style=1, flags=0b11] LE ++ [0xAA, 0xBB]
+    fn parse_font_header_reads_five_u32s_then_body() {
+        // [family=7, face=99, weight=700, style=1, flags=0b11] LE ++ [0xAA, 0xBB]
         let mut buf = Vec::new();
         buf.extend_from_slice(&7u32.to_le_bytes());
+        buf.extend_from_slice(&99u32.to_le_bytes());
         buf.extend_from_slice(&700u32.to_le_bytes());
         buf.extend_from_slice(&1u32.to_le_bytes());
         buf.extend_from_slice(&0b11u32.to_le_bytes());
         buf.extend_from_slice(&[0xAA, 0xBB]);
 
-        let (id, weight, style, flags, rest) = parse_font_header(&buf).expect("valid 16B header");
-        assert_eq!(id, 7);
+        let (family_id, face_id, weight, style, flags, rest) =
+            parse_font_header(&buf).expect("valid 20B header");
+        assert_eq!(family_id, 7);
+        assert_eq!(face_id, 99);
         assert_eq!(weight, 700);
         assert_eq!(style, 1);
         assert_eq!(flags, 0b11);
@@ -722,10 +726,11 @@ mod tests {
         // truncation, so both slots carry non-zero upper bits here.
         let mut buf = Vec::new();
         buf.extend_from_slice(&1u32.to_le_bytes());
+        buf.extend_from_slice(&2u32.to_le_bytes());
         buf.extend_from_slice(&400u32.to_le_bytes());
         buf.extend_from_slice(&0x0000_0101u32.to_le_bytes());
         buf.extend_from_slice(&0x0000_FF02u32.to_le_bytes());
-        let (_, _, style, flags, rest) = parse_font_header(&buf).expect("valid header");
+        let (_, _, _, style, flags, rest) = parse_font_header(&buf).expect("valid header");
         assert_eq!(style, 1, "0x0000_0101 truncates to low byte 0x01");
         assert_eq!(flags, 2, "0x0000_FF02 truncates to low byte 0x02");
         assert!(rest.is_empty(), "exactly-header buffer has empty body");
@@ -733,7 +738,7 @@ mod tests {
 
     #[test]
     fn parse_font_header_rejects_short_buffer() {
-        assert!(parse_font_header(&[0u8; 15]).is_none());
+        assert!(parse_font_header(&[0u8; 19]).is_none());
         assert!(parse_font_header(&[]).is_none());
     }
 

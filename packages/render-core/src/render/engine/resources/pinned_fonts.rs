@@ -7,20 +7,31 @@ use crate::text::fonts::{FontFlags, FontStore};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct FontKey {
-    id: u32,
+    family_id: u32,
+    face_id: u32,
     weight: u32,
     style: u8,
 }
 
 impl FontKey {
     pub fn new(id: u32, weight: u32, style: u8) -> Self {
-        Self { id, weight, style }
+        Self::for_face(id, id, weight, style)
+    }
+
+    pub fn for_face(family_id: u32, face_id: u32, weight: u32, style: u8) -> Self {
+        Self {
+            family_id,
+            face_id,
+            weight,
+            style,
+        }
     }
 }
 
 pub struct FontRegistration {
     key: FontKey,
     bytes: Arc<[u8]>,
+    family_alias: Arc<str>,
     alias: Arc<str>,
     flags: u8,
 }
@@ -28,10 +39,18 @@ pub struct FontRegistration {
 impl FontRegistration {
     pub(crate) fn new(key: FontKey, bytes: Vec<u8>, flags: u8) -> Self {
         let style = if key.style == 1 { "italic" } else { "normal" };
+        let family_alias: Arc<str> =
+            format!("{}-{}-{style}", key.family_id, key.weight).into();
+        let alias: Arc<str> = if key.face_id == key.family_id {
+            family_alias.clone()
+        } else {
+            format!("{family_alias}@{}", key.face_id).into()
+        };
         Self {
             key,
             bytes: bytes.into(),
-            alias: format!("{}-{}-{style}", key.id, key.weight).into(),
+            family_alias,
+            alias,
             flags,
         }
     }
@@ -46,6 +65,14 @@ impl FontRegistration {
 
     pub fn alias(&self) -> &str {
         &self.alias
+    }
+
+    pub fn family_alias(&self) -> &str {
+        &self.family_alias
+    }
+
+    pub fn is_canonical(&self) -> bool {
+        self.key.family_id == self.key.face_id
     }
 
     pub fn flags(&self) -> u8 {
@@ -88,9 +115,11 @@ impl FontResourceStore {
     }
 
     pub(crate) fn register(&mut self, registration: Arc<FontRegistration>) -> bool {
-        if !self.cache.register(
+        if !self.cache.register_family_face(
             registration.bytes(),
+            registration.family_alias(),
             registration.alias(),
+            registration.is_canonical(),
             registration.font_flags(),
         ) {
             return false;
@@ -140,9 +169,11 @@ impl FontResourceStore {
     pub(crate) fn export_snapshot(&self, pin: &ScenePin) -> FontStore {
         let mut snapshot = FontStore::with_bundled();
         for registration in self.pinned(pin).registrations() {
-            snapshot.register(
+            snapshot.register_family_face(
                 registration.bytes(),
+                registration.family_alias(),
                 registration.alias(),
+                registration.is_canonical(),
                 registration.font_flags(),
             );
         }

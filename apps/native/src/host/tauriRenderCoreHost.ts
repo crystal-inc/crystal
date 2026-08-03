@@ -104,8 +104,8 @@
  *                       |                     |   (RenderCoreCanvasEngine.applyDensity)
  *   setDebugTiles       | set_debug_tiles     | { on } — bool
  *   setPhantomCheck     | set_phantom_check   | { on } — bool
- *   registerFont        | register_font       | body: [u32 id, u32 weight,
- *                       |                     |        u32 style(italic?1:0),
+ *   registerFont        | register_font       | body: [u32 familyId, u32 faceId,
+ *                       |                     |        u32 weight, u32 style(italic?1:0),
  *                       |                     |        u32 flags] LE ++ ttf bytes
  *                       |                     |   flags: bit0 isFallback, bit1 isEmoji
  *   registerAsset       | register_asset      | body: [u32 id] LE ++ encoded bytes
@@ -372,11 +372,14 @@ export function createTauriRenderCoreHost(
     setPhantomCheck(on): void {
       fireVoid('set_phantom_check', { on });
     },
-    registerFont(fontId, bytes, fontOpts): void {
+    registerFont(familyId, faceId, bytes, fontOpts): void {
       const flags = (fontOpts.isFallback ? 0b01 : 0) | (fontOpts.isEmoji ? 0b10 : 0);
       fireVoid(
         'register_font',
-        withHeader([fontId, fontOpts.weight, fontOpts.italic ? 1 : 0, flags], bytes),
+        withHeader(
+          [familyId, faceId, fontOpts.weight, fontOpts.italic ? 1 : 0, flags],
+          bytes,
+        ),
       );
     },
     registerAsset(assetId, bytes): void {

@@ -190,14 +190,16 @@ impl RenderHost {
 
     pub fn register_font(
         &self,
-        id: u32,
+        family_id: u32,
+        face_id: u32,
         bytes: Vec<u8>,
         weight: u32,
         style: u8,
         flags: u8,
     ) -> Result<(), HostDead> {
         self.send(Msg::RegisterFont {
-            id,
+            family_id,
+            face_id,
             bytes,
             weight,
             style,

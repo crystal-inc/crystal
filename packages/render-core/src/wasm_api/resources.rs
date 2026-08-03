@@ -37,7 +37,8 @@ pub extern "C" fn unregister_asset(id: u32) {
 
 #[no_mangle]
 pub extern "C" fn register_font(
-    id: u32,
+    family_id: u32,
+    face_id: u32,
     ptr: *const u8,
     len: usize,
     weight: u32,
@@ -50,7 +51,7 @@ pub extern "C" fn register_font(
     let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
     with_state_mut(|state| {
         if let Some(state) = state {
-            state.register_font(id, bytes, weight, style, flags);
+            state.register_font(family_id, face_id, bytes, weight, style, flags);
         }
     });
 }

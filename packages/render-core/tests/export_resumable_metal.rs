@@ -373,7 +373,7 @@ fn a_font_arriving_mid_export_does_not_cancel_it() {
     // Real Inter bytes: `register_font` only cancels when the face DECODES, for
     // the same reason it only invalidates tiles then — nothing changed otherwise.
     let inter = include_bytes!("../src/text/text_fonts/Inter-Regular.ttf");
-    state.register_font(4242, inter, 400, 0, 0);
+    state.register_font(4242, 4242, inter, 400, 0, 0);
 
     let (bytes, _) = drive(&mut state, request_id, f64::INFINITY);
     assert!(!bytes.is_empty(), "an accepted export was cancelled by a new font");

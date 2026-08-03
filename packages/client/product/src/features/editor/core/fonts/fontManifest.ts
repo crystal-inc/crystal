@@ -106,9 +106,18 @@ function toManifestEntry(font: FontEntry): FontManifestEntry {
  * TODO swaps that for our own backend. Callers shouldn't have to care
  * which CDN we route through; they just want a manifest from the catalog.
  */
-export function buildFontManifest(fontList: readonly FontEntry[]): FontManifest {
+export type FontManifestOverrides = Readonly<
+  Partial<Record<string, FontManifestEntry>>
+>;
+
+export function buildFontManifest(
+  fontList: readonly FontEntry[],
+  overrides: FontManifestOverrides = {},
+): FontManifest {
   return {
     version: 'fontsource-1',
-    entries: fontList.map(toManifestEntry),
+    entries: fontList.map(
+      (font) => overrides[font.family] ?? toManifestEntry(font),
+    ),
   };
 }

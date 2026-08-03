@@ -1421,6 +1421,7 @@
             state.pool.upsert(text);
             state.register_font(
                 7,
+                7,
                 include_bytes!("../../../text/text_fonts/Inter-Regular.ttf"),
                 400,
                 0,
@@ -1439,7 +1440,7 @@
         let replacement_bytes =
             include_bytes!("../../../../../client/product/src/assets/fonts/InterVariable-Bold.ttf");
         let mut live_reference = build().expect("second Metal state");
-        live_reference.register_font(7, replacement_bytes, 400, 0, 0);
+        live_reference.register_font(7, 7, replacement_bytes, 400, 0, 0);
         let live = export_node_bytes(&mut live_reference, 2, 1.0, EXPORT_FORMAT_PNG, 100, true);
         assert_ne!(expected, live, "the replacement font must change encoded output");
 
@@ -1450,7 +1451,7 @@
         let queued = state.begin_node_export(NodeExportRequest {
             node_id: 2, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
         });
-        state.register_font(7, replacement_bytes, 400, 0, 0);
+        state.register_font(7, 7, replacement_bytes, 400, 0, 0);
 
         assert!(matches!(drive_request(&mut state, first, f64::INFINITY), ExportOutcome::Completed(_)));
         assert_eq!(completed(drive_request(&mut state, queued, 0.0)), expected);
@@ -1467,7 +1468,7 @@
         ) {
             state.register_asset(71, tiny_png(0xFF0000FF));
             let font_bytes = include_bytes!("../../../text/text_fonts/Inter-Regular.ttf");
-            state.register_font(72, font_bytes, 400, 0, 0);
+            state.register_font(72, 72, font_bytes, 400, 0, 0);
             let asset = state.assets.live_registration(71).expect("asset registration").clone();
             let font = state
                 .fonts
@@ -1483,6 +1484,7 @@
         fn mutate_payloads(state: &mut RenderState) {
             state.register_asset(71, tiny_png(0x00FF00FF));
             state.register_font(
+                72,
                 72,
                 include_bytes!("../../../text/text_fonts/Inter-Regular.ttf"),
                 400,

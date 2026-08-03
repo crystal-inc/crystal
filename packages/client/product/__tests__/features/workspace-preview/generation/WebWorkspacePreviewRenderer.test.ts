@@ -173,6 +173,7 @@ describe('WebWorkspacePreviewRenderer', () => {
     expect(fixture.host.registerAsset).toHaveBeenCalledWith(17, new Uint8Array([1]));
     expect(fixture.host.registerFont).toHaveBeenCalledWith(
       23,
+      23,
       new Uint8Array([2]),
       { weight: 400, italic: false },
     );
