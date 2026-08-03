@@ -266,6 +266,11 @@ export function createLayerActions(
         automationProfile,
       );
       await input.doubleClick(await elementBounds(row));
+      await waitForUniqueByAccessibleName(
+        target,
+        automationProfile,
+        'Layer name',
+      );
       const layerName = await createPropertyControl(
         target,
         automationProfile,
