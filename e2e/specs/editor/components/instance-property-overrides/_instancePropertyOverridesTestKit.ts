@@ -209,6 +209,7 @@ async function setColor(
   await swatch.click();
   const hex = await harness.editor.property('Hex color');
   await hex.setValue(color);
+  await harness.input.keyboard.press('Enter');
   await harness.input.keyboard.press('Escape');
   await swatch.waitForValue(color);
 }
