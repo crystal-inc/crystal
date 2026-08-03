@@ -7,14 +7,17 @@ use std::collections::{HashMap, HashSet};
 
 use super::modifiers::Modifiers;
 use super::shape::{Kind, Shape};
+use super::versioned::{PinRegistry, ScenePin, VersionHistory};
 
 mod affine;
 mod indexes;
+mod pinned;
 mod reorder;
 #[cfg(test)]
 mod tests;
 
 pub use affine::{local_affine, Aabb, Affine};
+pub use pinned::PinnedShapes;
 
 /// Sentinel parent id meaning "root" (matches the TS interner, which reserves 0
 /// for root/null parent).
@@ -72,6 +75,9 @@ pub struct ShapesPool {
     // `adjust_buckets` via `adjust_variant_index`, but on the link, not the kind.
     // Empty key sets are pruned so `is_variant_key` never reports a phantom variant.
     instances_by_variant: HashMap<u32, HashSet<u32>>,
+    pin_registry: PinRegistry,
+    shape_history: VersionHistory<u32, Option<Shape>>,
+    children_history: VersionHistory<u32, Vec<u32>>,
 }
 
 /// Whether a shape carries at least one visible effect (the cheap predicate the
@@ -85,6 +91,11 @@ fn has_visible_effect(shape: &Shape) -> bool {
 
 impl ShapesPool {
     pub fn new() -> Self {
+        Self::with_pin_registry(PinRegistry::new())
+    }
+
+    /// Build a pool on a shared scene revision clock.
+    pub fn with_pin_registry(pin_registry: PinRegistry) -> Self {
         Self {
             shapes: Vec::new(),
             id_to_idx: HashMap::new(),
@@ -99,10 +110,34 @@ impl ShapesPool {
             instance_ids: HashSet::new(),
             effect_node_ids: HashSet::new(),
             instances_by_variant: HashMap::new(),
+            pin_registry,
+            shape_history: VersionHistory::new(),
+            children_history: VersionHistory::new(),
         }
     }
 
     pub fn clear(&mut self) {
+        let change_revision = self.begin_change();
+        if let Some(revision) = change_revision {
+            let shapes: Vec<(u32, Shape)> = self
+                .shapes
+                .iter()
+                .map(|shape| (shape.id, shape.clone()))
+                .collect();
+            let children: Vec<(u32, Vec<u32>)> = self
+                .by_parent
+                .iter()
+                .map(|(parent, ids)| (*parent, ids.clone()))
+                .collect();
+            for (id, shape) in shapes {
+                self.shape_history
+                    .record(&self.pin_registry, revision, id, Some(shape));
+            }
+            for (parent, ids) in children {
+                self.children_history
+                    .record(&self.pin_registry, revision, parent, ids);
+            }
+        }
         self.shapes.clear();
         self.id_to_idx.clear();
         self.by_parent.clear();
@@ -155,6 +190,21 @@ impl ShapesPool {
     /// Convenience accessor for the top-level child ids.
     pub fn roots(&self) -> &[u32] {
         self.children_of(ROOT_PARENT)
+    }
+
+    /// Retain the current logical shapes and hierarchy revision.
+    pub fn pin(&self) -> ScenePin {
+        self.pin_registry.pin()
+    }
+
+    /// Clone the shared handle so other logical scene stores can use the same pins.
+    pub fn pin_registry(&self) -> PinRegistry {
+        self.pin_registry.clone()
+    }
+
+    /// Resolve the narrow shapes/hierarchy read surface at `pin`'s revision.
+    pub fn pinned<'a>(&'a self, pin: &ScenePin) -> PinnedShapes<'a> {
+        PinnedShapes::new(self, pin)
     }
 
     /// The shape's WORLD-space axis-aligned bounds under the D10 hierarchical
@@ -218,6 +268,18 @@ impl ShapesPool {
     pub fn upsert(&mut self, shape: Shape) {
         let id = shape.id;
         let new_parent = shape.parent;
+        let change_revision = self.begin_change();
+        self.capture_shape_before(change_revision, id);
+
+        let old_parent = self.get(id).map(|old| old.parent);
+        match old_parent {
+            Some(parent) if parent != new_parent => {
+                self.capture_children_before(change_revision, parent);
+                self.capture_children_before(change_revision, new_parent);
+            }
+            None => self.capture_children_before(change_revision, new_parent),
+            _ => {}
+        }
 
         // TEXT version bump (B.1): every upsert of a text node advances its
         // content version, so the render-side layout cache re-lays-out exactly
@@ -298,6 +360,17 @@ impl ShapesPool {
             }
         }
 
+        let root_parent = self
+            .get(id)
+            .map(|shape| shape.parent)
+            .unwrap_or(ROOT_PARENT);
+        let change_revision = self.begin_change();
+        self.capture_children_before(change_revision, root_parent);
+        for &victim in &to_remove {
+            self.capture_shape_before(change_revision, victim);
+            self.capture_children_before(change_revision, victim);
+        }
+
         // Unlink the subtree root from its parent's child list.
         if let Some(&idx) = self.id_to_idx.get(&id) {
             let parent = self.shapes[idx].parent;
@@ -348,6 +421,41 @@ impl ShapesPool {
                 children.remove(pos);
             }
         }
+    }
+
+    fn begin_change(&mut self) -> Option<u64> {
+        self.shape_history.collect(&self.pin_registry);
+        self.children_history.collect(&self.pin_registry);
+        let revision = self.pin_registry.advance();
+        self.pin_registry
+            .oldest_revision()
+            .filter(|oldest| *oldest < revision)
+            .map(|_| revision)
+    }
+
+    fn capture_shape_before(&mut self, change_revision: Option<u64>, id: u32) {
+        let Some(revision) = change_revision else {
+            return;
+        };
+        let old_shape = self.get(id).cloned();
+        self.shape_history
+            .record(&self.pin_registry, revision, id, old_shape);
+    }
+
+    fn capture_children_before(&mut self, change_revision: Option<u64>, parent: u32) {
+        let Some(revision) = change_revision else {
+            return;
+        };
+        let old_children = self.children_of(parent).to_vec();
+        self.children_history
+            .record(&self.pin_registry, revision, parent, old_children);
+    }
+
+    #[cfg(test)]
+    fn history_entry_count_for_test(&mut self) -> usize {
+        self.shape_history.collect(&self.pin_registry);
+        self.children_history.collect(&self.pin_registry);
+        self.shape_history.len() + self.children_history.len()
     }
 }
 
