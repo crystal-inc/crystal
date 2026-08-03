@@ -3,7 +3,12 @@ import { createNode, type BaseNode, type PathVertex } from '@repo/engine/nodes';
 import { computeVertexBounds, normalizeVertices } from '@repo/engine/paths';
 import { findFrameAtPoint } from '@repo/engine/scene';
 import type { InteractionMode } from '../../types';
-import { BaseInputHandler, type InteractionCancelReason } from '../InteractionLayer';
+import {
+  BaseInputHandler,
+  type EscapeContext,
+  type EscapeResolution,
+  type InteractionCancelReason,
+} from '../InteractionLayer';
 import { StagedPathCreation } from '../StagedPathCreation';
 
 export class PencilCreationHandler extends BaseInputHandler {
@@ -65,6 +70,14 @@ export class PencilCreationHandler extends BaseInputHandler {
   }
 
   async onPointerUp(_event: PointerEvent, _canvas: HTMLCanvasElement): Promise<void> {
+    return this.finishStroke(true);
+  }
+
+  onEscape(_context: EscapeContext): EscapeResolution {
+    return { releasePointer: true, task: this.finishStroke(false) };
+  }
+
+  private async finishStroke(returnToMove: boolean): Promise<void> {
     if (!this.drawing) return;
     if (this.rawPoints.length < 2) {
       this.cancelDrawing();
@@ -76,7 +89,7 @@ export class PencilCreationHandler extends BaseInputHandler {
     const node = await creation?.commit('Create path');
     if (!node) return;
     this.context.state.select([node.id]);
-    this.context.state.setActiveTool('move');
+    if (returnToMove) this.context.state.setActiveTool('move');
   }
 
   onCancel(_reason: InteractionCancelReason): void {
