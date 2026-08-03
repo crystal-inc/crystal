@@ -151,7 +151,7 @@ describe('PrimaryToolbar', () => {
     ).not.toBeNull();
   });
 
-  it('aligns the edge menu on shared toolbar geometry with compact neutral rows', async () => {
+  it('aligns the edge menu on shared toolbar geometry with padded neutral rows', async () => {
     const user = userEvent.setup();
     render(<PrimaryToolbar />);
 
@@ -185,7 +185,22 @@ describe('PrimaryToolbar', () => {
     expect(menu.dataset.toolbarMenuGap).toBe('12');
     expect(moveOption?.getAttribute('aria-pressed')).toBe('true');
     expect(handOption?.getAttribute('aria-pressed')).toBe('false');
-    expect(moveOption?.classList.contains('h-7')).toBe(true);
+    expect(moveOption?.classList.contains('h-8')).toBe(true);
+    expect(moveOption?.classList.contains('h-7')).toBe(false);
+    expect(moveOption?.classList.contains('px-3')).toBe(true);
+    expect(
+      moveOption?.classList.contains(
+        'aria-[pressed=true]:bg-[var(--app-toolbar-active-bg)]',
+      ),
+    ).toBe(true);
+    expect(
+      moveOption?.classList.contains('aria-[pressed=true]:text-foreground'),
+    ).toBe(true);
+    expect(
+      moveOption?.classList.contains(
+        'aria-[pressed=true]:text-foreground-subtle',
+      ),
+    ).toBe(false);
     expect(moveOption?.classList.contains('rounded-[10px]')).toBe(true);
     expect(moveOption?.classList.contains('text-menu-item')).toBe(true);
     expect(moveOption?.classList.contains('[&>svg]:size-3.5')).toBe(true);
