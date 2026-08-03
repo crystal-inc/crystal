@@ -107,7 +107,8 @@ export interface RenderCoreModule {
   // push used the serializer's fontId for that `(family, weight, italic)` tuple.
   // `style`: 0 = normal, 1 = italic. `flags` bit 0 = fallback, bit 1 = emoji.
   _register_font: (
-    id: number,
+    familyId: number,
+    faceId: number,
     ptr: number,
     len: number,
     weight: number,
@@ -279,7 +280,8 @@ export interface LoadedRenderCore {
    * every tile of every text node using the family (stale-fallback recovery).
    */
   registerFont: (
-    fontId: number,
+    familyId: number,
+    faceId: number,
     bytes: Uint8Array,
     opts: { weight: number; italic: boolean; isFallback?: boolean; isEmoji?: boolean },
   ) => void;
@@ -538,7 +540,8 @@ export async function loadRenderCore(
       module._free(ptr);
     },
     unregisterAsset: (assetId) => module._unregister_asset(assetId),
-    registerFont: (fontId, bytes, opts) => pushFont(module, fontId, bytes, opts),
+    registerFont: (familyId, faceId, bytes, opts) =>
+      pushFont(module, familyId, faceId, bytes, opts),
     unregisterFont: (fontId, weight, italic) =>
       module._unregister_font(fontId, weight, italic ? 1 : 0),
     setChrome: (bytes: Uint8Array) => {

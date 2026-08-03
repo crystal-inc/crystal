@@ -83,12 +83,13 @@ export interface RenderCoreHost {
   /** Drop all gesture overrides. */
   cleanModifiers(): void;
   /**
-   * Register a font face's TTF bytes under the serializer's `fontId` (the font
-   * channel — bytes do NOT travel in the scene delta). Keyed on
-   * `{fontId}-{weight}-{style}` so a span carrying `fontId` resolves to it.
+   * Register one physical font face under the serializer's logical `familyId`.
+   * Font bytes travel on this separate channel rather than in the scene delta;
+   * distinct `faceId`s let one logical family retain all unicode subsets.
    */
   registerFont(
-    fontId: number,
+    familyId: number,
+    faceId: number,
     bytes: Uint8Array,
     opts: { weight: number; italic: boolean; isFallback?: boolean; isEmoji?: boolean },
   ): void;

@@ -1,10 +1,12 @@
-use crate::render::effects::painted_outset;
-use crate::scene::shape::Kind;
-use std::sync::Arc;
-use crate::tiles::grid::{Bounds, Tile, bounds_overlap, tile_baked_world_rect};
 use super::RenderState;
+use super::delta::invalidate_variants_and_repaint_instances;
 use super::resources::pinned_fonts::{FontKey, FontRegistration};
 use super::tiles::{drop_tile, update_subtree_tiles};
+use crate::render::effects::painted_outset;
+use crate::scene::shape::Kind;
+use crate::tiles::grid::{Bounds, Tile, bounds_overlap, tile_baked_world_rect};
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 /// The canonical run→font alias. MUST match the TS `fontAlias` in registerFont.ts.
 fn font_alias(id: u32, weight: u32, style: u8) -> String {
@@ -12,10 +14,20 @@ fn font_alias(id: u32, weight: u32, style: u8) -> String {
     format!("{id}-{weight}-{s}")
 }
 
+fn evict_text_layouts_for_nodes<T, U>(
+    text_layout: &mut HashMap<u32, T>,
+    override_layout: &mut HashMap<(u32, u64), U>,
+    affected: &HashSet<u32>,
+) {
+    text_layout.retain(|id, _| !affected.contains(id));
+    override_layout.retain(|(id, _), _| !affected.contains(id));
+}
 
-fn invalidate_text_tiles_for_family(state: &mut RenderState, family_alias: &str) {
+fn invalidate_text_rendering_for_family(state: &mut RenderState, family_alias: &str) {
     // Collect world regions of every text node whose doc references this family.
     let mut regions: Vec<Bounds> = Vec::new();
+    let mut affected: HashSet<u32> = HashSet::new();
+    let mut dirty_variants: HashSet<u32> = HashSet::new();
     let ids: Vec<u32> = state.pool.ids().collect();
     for id in ids {
         let Some(shape) = state.pool.get(id) else {
@@ -32,6 +44,8 @@ fn invalidate_text_tiles_for_family(state: &mut RenderState, family_alias: &str)
         if !uses {
             continue;
         }
+        affected.insert(id);
+        dirty_variants.extend(state.pool.owning_variants_of(id));
         let reach = state.pool.get(id).map(painted_outset).unwrap_or(0.0);
         if let Some(aabb) = state.pool.world_aabb(id, &state.modifiers) {
             let aabb = aabb.outset(reach);
@@ -44,6 +58,17 @@ fn invalidate_text_tiles_for_family(state: &mut RenderState, family_alias: &str)
         }
         update_subtree_tiles(state, id); // dirty the grid tiles so they re-schedule
     }
+
+    // A cached SkParagraph owns the fallback typeface it shaped with. Dropping only
+    // the tile texture would re-bake that same stale paragraph forever, so both base
+    // and instance-override layouts must be rebuilt after the real face arrives.
+    evict_text_layouts_for_nodes(
+        &mut state.text_layout,
+        &mut state.text_override_layout,
+        &affected,
+    );
+    invalidate_variants_and_repaint_instances(state, dirty_variants);
+
     if regions.is_empty() {
         return;
     }
@@ -63,7 +88,6 @@ fn invalidate_text_tiles_for_family(state: &mut RenderState, family_alias: &str)
     }
 }
 
-
 impl RenderState {
     /// Register a font's TTF bytes under an interned `id`, aliased by
     /// `{id}-{weight}-{style}` so a run's `font_id` resolves to exactly this face.
@@ -72,18 +96,46 @@ impl RenderState {
     /// TRAP #1: a render that landed before this call baked fallback
     /// glyphs into the tile cache. After registering, every tile of every text node
     /// using this family is dirtied + its stale texture dropped, so the next frame
-    /// re-bakes with the real font (see `invalidate_text_tiles_for_family`).
-    pub fn register_font(&mut self, id: u32, bytes: &[u8], weight: u32, style: u8, flags: u8) {
-        let alias = font_alias(id, weight, style);
+    /// re-bakes with the real font (see `invalidate_text_rendering_for_family`).
+    pub fn register_font(
+        &mut self,
+        family_id: u32,
+        face_id: u32,
+        bytes: &[u8],
+        weight: u32,
+        style: u8,
+        flags: u8,
+    ) {
+        let family_alias = font_alias(family_id, weight, style);
         let registration = Arc::new(FontRegistration::new(
-            FontKey::new(id, weight, style),
+            FontKey::for_face(family_id, face_id, weight, style),
             bytes.to_vec(),
             flags,
         ));
         let registered = self.fonts.register(registration);
         if registered {
-            invalidate_text_tiles_for_family(self, &alias);
+            invalidate_text_rendering_for_family(self, &family_alias);
         }
     }
+}
 
+#[cfg(test)]
+mod tests {
+    use super::evict_text_layouts_for_nodes;
+    use std::collections::{HashMap, HashSet};
+
+    #[test]
+    fn late_font_registration_evicts_base_and_override_layouts_for_affected_nodes() {
+        let mut base = HashMap::from([(1, "affected"), (2, "unrelated")]);
+        let mut overrides = HashMap::from([
+            ((1, 10), "affected-a"),
+            ((1, 11), "affected-b"),
+            ((2, 20), "unrelated"),
+        ]);
+
+        evict_text_layouts_for_nodes(&mut base, &mut overrides, &HashSet::from([1]));
+
+        assert_eq!(base, HashMap::from([(2, "unrelated")]));
+        assert_eq!(overrides, HashMap::from([((2, 20), "unrelated")]));
+    }
 }

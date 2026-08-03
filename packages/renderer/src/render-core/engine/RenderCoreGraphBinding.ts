@@ -46,6 +46,7 @@ export class RenderCoreGraphBinding {
   private readonly fontPushChannel = createFontPushChannel({
     getCore: () => this.host.getCore(),
     getSerializer: () => this.serializer,
+    markDirty: () => this.host.markDirty(),
   });
 
   private readonly assetPushChannel = createAssetPushChannel({

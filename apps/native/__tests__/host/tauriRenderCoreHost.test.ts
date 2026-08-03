@@ -238,10 +238,10 @@ describe('createTauriRenderCoreHost — binary payloads', () => {
     expect(decodeFrame(frames[1]?.[1]).map((r) => r.tag)).toEqual([FRAME_RECORD.SET_CHROME]);
   });
 
-  it('registerFont prefixes a 16-byte LE header [id, weight, style, flags]', () => {
+  it('registerFont prefixes a 20-byte LE header [familyId, faceId, weight, style, flags]', () => {
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(undefined);
     const host = make(invoke);
-    host.registerFont(7, new Uint8Array([9, 9]), {
+    host.registerFont(7, 99, new Uint8Array([9, 9]), {
       weight: 700,
       italic: true,
       isFallback: true,
@@ -249,11 +249,12 @@ describe('createTauriRenderCoreHost — binary payloads', () => {
     });
     const body = invoke.mock.calls[0]![1] as Uint8Array;
     const dv = new DataView(body.buffer, body.byteOffset, body.byteLength);
-    expect(dv.getUint32(0, true)).toBe(7); // id
-    expect(dv.getUint32(4, true)).toBe(700); // weight
-    expect(dv.getUint32(8, true)).toBe(1); // style: italic → 1
-    expect(dv.getUint32(12, true)).toBe(0b01); // flags: isFallback bit0
-    expect(Array.from(body.slice(16))).toEqual([9, 9]); // font bytes after header
+    expect(dv.getUint32(0, true)).toBe(7); // logical family id
+    expect(dv.getUint32(4, true)).toBe(99); // physical face id
+    expect(dv.getUint32(8, true)).toBe(700); // weight
+    expect(dv.getUint32(12, true)).toBe(1); // style: italic → 1
+    expect(dv.getUint32(16, true)).toBe(0b01); // flags: isFallback bit0
+    expect(Array.from(body.slice(20))).toEqual([9, 9]); // font bytes after header
   });
 
   it('registerAsset prefixes a 4-byte LE id header', () => {
@@ -1031,7 +1032,7 @@ describe('createTauriRenderCoreHost — frame batching (atomicity)', () => {
     // repaint DURING a window drag, not wait for a frame), and font/asset bytes
     // must land before any frame whose delta references them.
     host.resizeSurface(1600, 1200);
-    host.registerFont(1, new Uint8Array([1]), { weight: 400, italic: false });
+    host.registerFont(1, 1, new Uint8Array([1]), { weight: 400, italic: false });
     await flush();
 
     expect(invoke.mock.calls.map((c) => c[0])).toEqual(['resize_surface', 'register_font']);

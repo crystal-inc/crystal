@@ -1,9 +1,15 @@
 use skia_safe::{
+    Font, FontMgr, FontStyle, Typeface,
     font_style::{Slant, Weight, Width},
     textlayout::{FontCollection, TypefaceFontProvider},
-    Font, FontMgr, FontStyle, Typeface,
 };
 use std::collections::HashSet;
+
+#[derive(Default)]
+struct FamilyFaces {
+    canonical: Option<String>,
+    secondary: Vec<String>,
+}
 
 /// Per-font registration flags (is_emoji / is_fallback bits).
 #[derive(Default, Clone, Copy)]
@@ -29,6 +35,8 @@ pub struct FontStore {
     fallback_aliases: Vec<String>,
     /// Every registered alias (drives `uses_family` + tile invalidation).
     aliases: HashSet<String>,
+    /// Physical faces that jointly implement one logical family alias.
+    family_faces: std::collections::HashMap<String, FamilyFaces>,
     /// The single emoji alias, if registered (one emoji font, all platforms).
     emoji_alias: Option<String>,
     /// The bundled Inter regular `Typeface`, kept decoded so single-line label
@@ -50,6 +58,7 @@ impl FontStore {
             collection,
             fallback_aliases: Vec::new(),
             aliases: HashSet::new(),
+            family_faces: std::collections::HashMap::new(),
             emoji_alias: None,
             inter_typeface: None,
         }
@@ -58,18 +67,69 @@ impl FontStore {
     /// Register a font's bytes under `alias`. Re-registering the same alias
     /// replaces it. Returns true if the typeface decoded.
     pub fn register(&mut self, bytes: &[u8], alias: &str, flags: FontFlags) -> bool {
+        self.register_family_face(bytes, alias, alias, true, flags)
+    }
+
+    /// Register one physical face as part of a logical font family. A family may
+    /// contain a canonical face plus multiple unicode-subset faces; every face
+    /// has its own provider alias so registrations never replace each other.
+    pub fn register_family_face(
+        &mut self,
+        bytes: &[u8],
+        family_alias: &str,
+        face_alias: &str,
+        canonical: bool,
+        flags: FontFlags,
+    ) -> bool {
         let Some(typeface) = self.decoder.new_from_data(bytes, None) else {
             return false;
         };
-        self.provider.register_typeface(typeface, Some(alias));
-        self.aliases.insert(alias.to_string());
-        if flags.is_fallback && !self.fallback_aliases.iter().any(|a| a == alias) {
-            self.fallback_aliases.push(alias.to_string());
+        self.provider.register_typeface(typeface, Some(face_alias));
+        // SkParagraph caches family-resolution misses inside FontCollection. A
+        // paragraph laid out before this face arrived may therefore keep resolving
+        // the now-registered alias to Inter even after its own layout is rebuilt.
+        // Registration changes the collection's lookup universe, so invalidate its
+        // internal typeface/paragraph caches at the same boundary.
+        self.collection.clear_caches();
+        self.aliases.insert(family_alias.to_string());
+        self.aliases.insert(face_alias.to_string());
+        let family = self.family_faces.entry(family_alias.to_string()).or_default();
+        if canonical {
+            family.canonical = Some(face_alias.to_string());
+        } else if !family.secondary.iter().any(|alias| alias == face_alias) {
+            family.secondary.push(face_alias.to_string());
+            family.secondary.sort_unstable();
+        }
+        if flags.is_fallback && !self.fallback_aliases.iter().any(|a| a == face_alias) {
+            self.fallback_aliases.push(face_alias.to_string());
         }
         if flags.is_emoji {
-            self.emoji_alias = Some(alias.to_string());
+            self.emoji_alias = Some(face_alias.to_string());
         }
         true
+    }
+
+    /// Append every additional physical face for `family_alias`. The caller
+    /// already placed the logical alias first, which resolves the canonical
+    /// face; this adds only non-duplicate subset aliases afterwards.
+    pub fn append_secondary_family_faces<'a>(
+        &'a self,
+        family_alias: &str,
+        out: &mut Vec<&'a str>,
+    ) {
+        let Some(family) = self.family_faces.get(family_alias) else {
+            return;
+        };
+        if let Some(canonical) = family.canonical.as_deref() {
+            if canonical != family_alias && !out.contains(&canonical) {
+                out.push(canonical);
+            }
+        }
+        for alias in &family.secondary {
+            if !out.contains(&alias.as_str()) {
+                out.push(alias);
+            }
+        }
     }
 
     pub fn uses_family(&self, alias: &str) -> bool {
@@ -145,7 +205,11 @@ pub fn font_style(weight: i32, italic: bool) -> FontStyle {
     FontStyle::new(
         Weight::from(weight),
         Width::NORMAL,
-        if italic { Slant::Italic } else { Slant::Upright },
+        if italic {
+            Slant::Italic
+        } else {
+            Slant::Upright
+        },
     )
 }
 
