@@ -1,5 +1,5 @@
 import type { WorkspacePreviewRenderer } from './types';
-import { WebWorkspacePreviewRenderer } from './WebWorkspacePreviewRenderer';
+import { createBrowserWorkspacePreviewRenderer } from './WebWorkspacePreviewRenderer';
 
 /**
  * The offscreen renderer that bakes workspace cards.
@@ -19,6 +19,16 @@ import { WebWorkspacePreviewRenderer } from './WebWorkspacePreviewRenderer';
  * then publishes a runtime without a generator, and previews baked elsewhere
  * still load and display.
  */
-export function createWorkspacePreviewRenderer(): WorkspacePreviewRenderer | null {
-  return new WebWorkspacePreviewRenderer();
+export function createWorkspacePreviewRenderer(options: {
+  createCanvas(): HTMLCanvasElement;
+} = {
+  createCanvas: () => document.createElement('canvas'),
+}): WorkspacePreviewRenderer | null {
+  try {
+    const canvas = options.createCanvas();
+    if (!canvas.getContext('webgl2')) return null;
+    return createBrowserWorkspacePreviewRenderer(canvas);
+  } catch {
+    return null;
+  }
 }

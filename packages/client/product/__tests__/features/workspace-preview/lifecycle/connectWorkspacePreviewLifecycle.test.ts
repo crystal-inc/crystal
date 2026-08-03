@@ -13,6 +13,7 @@ function fixture(visibilityState: DocumentVisibilityState = 'visible') {
       publishRevision = listener;
       return unsubscribe;
     }),
+    getRevision: vi.fn(() => 'r1'),
     captureSnapshot: vi.fn(() => ({
       workspaceId: 'workspace-1',
       update: new Uint8Array([1, 2, 3]),
@@ -82,6 +83,16 @@ describe('workspacePreviewCheckpoint', () => {
 });
 
 describe('connectWorkspacePreviewLifecycle', () => {
+  it('schedules the current revision after subscribing even when the workspace is never edited', () => {
+    const f = fixture();
+
+    f.connect();
+
+    expect(f.workspace.subscribeRevision).toHaveBeenCalledOnce();
+    expect(f.workspace.getRevision).toHaveBeenCalledOnce();
+    expect(f.scheduler.documentChanged).toHaveBeenCalledWith('r1');
+  });
+
   it('forwards each document revision without materializing the document', () => {
     const f = fixture();
     f.connect();
@@ -89,8 +100,8 @@ describe('connectWorkspacePreviewLifecycle', () => {
     f.publish('r2');
     f.publish('r3');
 
-    expect(f.scheduler.documentChanged).toHaveBeenNthCalledWith(1, 'r2');
-    expect(f.scheduler.documentChanged).toHaveBeenNthCalledWith(2, 'r3');
+    expect(f.scheduler.documentChanged).toHaveBeenNthCalledWith(2, 'r2');
+    expect(f.scheduler.documentChanged).toHaveBeenNthCalledWith(3, 'r3');
     // Observation runs per keystroke and per layout frame; serializing the
     // document there is what the scheduler's capture step is for.
     expect(f.workspace.captureSnapshot).not.toHaveBeenCalled();
