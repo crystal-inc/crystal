@@ -66,141 +66,51 @@
  *     rather than the step loop.
  */
 
+import { exportError, exportOk, type ExportResult } from '@repo/engine/export';
 import {
-  exportError,
-  exportOk,
-  createExportReportBuilder,
-  withinByteBudget,
-  withinPixelBudget,
-  type ExportPlan,
-  type ExportReport,
-  type ExportResourceLimits,
-  type ExportResult,
-} from '@repo/engine/export';
+  DEFAULT_JPEG_QUALITY,
+  EXPORT_FORMAT_CODE,
+  EXPORT_STEP_BUDGET_MS,
+  type ExportChannel,
+  type ExportNodeIdResolver,
+  type ExportNodeOptions,
+  type ExportRegionOptions,
+  type ExportStep,
+  type ExportStepScheduler,
+  type RenderCoreExportChannelOptions,
+} from './export/types';
+import {
+  planFrom,
+  precheck,
+  regionPlan,
+  regionPrecheck,
+} from './export/preflight';
+import {
+  EMPTY_REPORT,
+  copyWasmExportBuffer,
+  finishNodeExport,
+  jobFailure,
+  regionByteBudgetBlock,
+  threwDetail,
+  type ExportJobOutcome,
+} from './export/result';
 
-/**
- * Resolves a string node id to the interned numeric id render-core's wasm exports
- * take. The delta serializer (`DeltaSerializerV2.internedId`) owns this intern
- * table, so callers bind this to `serializer.internedId.bind(...)`. Returns
- * `undefined` when the id was never interned or has been retired — the channel
- * fails with a typed `failed` error (never a bogus zero-byte "image").
- */
-export type ExportNodeIdResolver = (nodeId: string) => number | undefined;
-
-/** The raster formats X2 supports — the pair `export_node` takes a format CODE for. */
-export type RasterExportFormat = 'png' | 'jpg';
-
-/** Every format this channel's `exportNode` accepts. SVG is X1 (a string, a
- * separate path). PDF (Task 5.6) is vector — a resolution-independent SECOND FFI
- * (`export_node_pdf`), NOT a raster format code, so it's in the union but NOT in
- * {@link EXPORT_FORMAT_CODE}. */
-export type ExportFormat = RasterExportFormat | 'pdf';
-
-/**
- * The FFI format code as it crosses the wasm boundary — MUST match render-core's
- * `EXPORT_FORMAT_PNG` / `EXPORT_FORMAT_JPEG` in `render/engine/export.rs`. A drift
- * here silently exports the wrong format, so the map is the single TS-side source
- * of truth pinned by the channel test. Keyed by {@link RasterExportFormat} only —
- * PDF crosses on its own FFI with no format code.
- */
-export const EXPORT_FORMAT_CODE: Readonly<Record<RasterExportFormat, number>> = {
-  png: 0,
-  jpg: 1,
-};
-
-/** JPEG quality when the caller doesn't specify one (the mainstream tool's default). PNG
- * ignores quality (lossless). */
-export const DEFAULT_JPEG_QUALITY = 90;
-
-export interface ExportNodeOptions {
-  /** Device scale — `1`, `2`, `0.5`, … The offscreen surface is `bounds × scale`. */
-  scale: number;
-  format: ExportFormat;
-  /** JPEG quality `1..=100` (render-core clamps); ignored for PNG. */
-  quality?: number;
-  /** True clips to the root bounds; false includes overlapping subtree content. */
-  contentsOnly?: boolean;
-  /**
-   * The exported subtree's world/CSS visual bounds — used ONLY for the
-   * pre-allocation pixel-budget check (device px = `bounds × scale`). Absent → the
-   * TS pixel ceiling isn't enforced (the render-core 4096² backstop still applies).
-   */
-  bounds?: { readonly width: number; readonly height: number };
-  /** Declared resource ceilings; absent → unbounded on that axis. */
-  limits?: ExportResourceLimits;
-  /** Cooperative cancellation seam; absent → not cancellable. */
-  signal?: AbortSignal;
-}
-
-/** A fixed offscreen camera/output region. `viewport` is world-to-screen. */
-export interface ExportRegionOptions {
-  viewport: { readonly x: number; readonly y: number; readonly scale: number };
-  width: number;
-  height: number;
-  dpr: number;
-  background: number;
-  limits?: ExportResourceLimits;
-  signal?: AbortSignal;
-}
-
-export interface ExportChannel {
-  /**
-   * Render node `nodeId`'s subtree offscreen at `opts.scale`× its world visual
-   * bounds and resolve a typed {@link ExportResult}. Always a `Promise`: the wasm
-   * bake is a budgeted job stepped across the host's frames, and the native
-   * (Tauri Metal) bake crosses an async IPC boundary. NEVER a silent `null`: an
-   * unknown / retired id, a non-positive scale, an empty render-core buffer, or a
-   * trap all surface as `{ ok: false, error: { kind: 'failed' } }`; an over-budget
-   * size as `resource-limit`; an aborted signal as `cancelled`.
-   */
-  exportNode(nodeId: string, opts: ExportNodeOptions): Promise<ExportResult>;
-  /** Bake the ordered scene roots through an explicit world-to-screen camera. */
-  exportRegion(opts: ExportRegionOptions): Promise<ExportResult>;
-}
-
-/**
- * One pending advance of a budgeted export job, handed to the host's
- * {@link ExportStepScheduler}. The host decides which of the two it does — but
- * it must do exactly one, or the export never settles.
- */
-export interface ExportStep {
-  /**
-   * Advance the job by one {@link EXPORT_STEP_BUDGET_MS} slice. Running it
-   * synchronously the moment it arrives is legal but collapses the export back
-   * into a blocking loop, so only a driver that owns no visible frame should.
-   */
-  run(): void;
-  /**
-   * The driver can no longer schedule steps — its frame loop is going away. Every
-   * export still waiting on this channel is DROPPED (through `_export_take`, the
-   * only cancel render-core has) and settles `cancelled`. One take per
-   * outstanding request, never the remainder of a bake the user is walking away
-   * from.
-   */
-  abandon(): void;
-}
-
-/**
- * How the host schedules ONE budgeted `_export_step`. The channel hands over a
- * step whenever the job needs advancing; the driver decides WHEN it runs
- * (`RenderCoreCanvasEngine` queues it onto its rAF loop and runs it after the
- * rendered frame; a headless baker can use a timer).
- */
-export type ExportStepScheduler = (step: ExportStep) => void;
-
-/** Everything the wasm channel needs beyond the module + id resolver. */
-export interface RenderCoreExportChannelOptions {
-  scheduleStep: ExportStepScheduler;
-}
-
-/**
- * Wall-clock slice handed to one `_export_step`. It is NOT carved out of the
- * render budget: `RENDER_BUDGET_MS = 16` is the whole frame, and a frame that
- * really spent all of it already returned Partial, so it was over budget
- * regardless. The export gets its own fixed slice on top, making a frame that
- * also advances an export cost at most `16 + 4` ms.
- */
-export const EXPORT_STEP_BUDGET_MS = 4;
+export {
+  DEFAULT_JPEG_QUALITY,
+  EXPORT_FORMAT_CODE,
+  EXPORT_STEP_BUDGET_MS,
+} from './export/types';
+export type {
+  ExportChannel,
+  ExportFormat,
+  ExportNodeIdResolver,
+  ExportNodeOptions,
+  ExportRegionOptions,
+  ExportStep,
+  ExportStepScheduler,
+  RasterExportFormat,
+  RenderCoreExportChannelOptions,
+} from './export/types';
 
 /**
  * render-core's Partial code — "budget spent, work left, call me again".
@@ -307,130 +217,6 @@ export interface RenderCoreAsyncExport {
     dpr: number,
     background: number,
   ): Promise<Uint8Array | null>;
-}
-
-/**
- * The report every raster export carries. Raster bakes the whole subtree to
- * pixels, so nothing degrades PER-ELEMENT (the fidelity vocabulary is for the
- * vector/SVG path) — the honest report is empty. Frozen + shared: an
- * {@link ExportReport} is immutable, so one instance is safe to hand to every
- * result. A whole-export failure is carried by the {@link ExportError}, not by a
- * per-element outcome.
- */
-const EMPTY_REPORT: ExportReport = createExportReportBuilder().build();
-
-/**
- * Build the plan the pure budget predicates read. Only `scale` + `limits` are
- * consumed by `withinPixelBudget` / `withinByteBudget`; the remaining fields are
- * present solely to satisfy the {@link ExportPlan} shape (the raster FFI has no
- * background parameter, so `transparentBackground` is a benign default).
- */
-function planFrom(opts: ExportNodeOptions): ExportPlan {
-  return {
-    format: opts.format,
-    scale: opts.scale,
-    contentsOnly: opts.contentsOnly ?? true,
-    transparentBackground: true,
-    limits: opts.limits,
-    signal: opts.signal,
-  };
-}
-
-/** Shared precondition gate for both hosts: cancellation, id/scale validity, and
- *  the pre-allocation pixel budget. Returns a failing {@link ExportResult} to
- *  short-circuit, or the resolved interned `id` to proceed. */
-function precheck(
-  nodeId: string,
-  opts: ExportNodeOptions,
-  idResolver: ExportNodeIdResolver,
-): { block: ExportResult } | { id: number } {
-  // Already-aborted → cancelled BEFORE any work (both hosts).
-  if (opts.signal?.aborted) {
-    return { block: exportError({ kind: 'cancelled' }, EMPTY_REPORT) };
-  }
-  const id = idResolver(nodeId);
-  if (id === undefined) {
-    return { block: exportError({ kind: 'failed', detail: 'node id not interned (unknown or retired)' }, EMPTY_REPORT) };
-  }
-  if (!(opts.scale > 0)) {
-    return { block: exportError({ kind: 'failed', detail: `non-positive scale (${opts.scale})` }, EMPTY_REPORT) };
-  }
-  // Pixel ceiling BEFORE allocation — never hand an over-budget size to the
-  // renderer (the 4096² render-core cap is only a backstop).
-  if (opts.bounds && !withinPixelBudget(planFrom(opts), opts.bounds.width, opts.bounds.height)) {
-    const devicePixels = opts.bounds.width * opts.scale * (opts.bounds.height * opts.scale);
-    return {
-      block: exportError(
-        { kind: 'resource-limit', limit: 'pixels', detail: `${devicePixels} device px exceeds maxPixels ${opts.limits?.maxPixels}` },
-        EMPTY_REPORT,
-      ),
-    };
-  }
-  return { id };
-}
-
-/** Post-bake byte-ceiling gate — a pre-alloc byte estimate is unreliable, so the
- *  ENCODED output is what's measured. Returns a failing result or `null` (within
- *  budget). Documented acceptable per Task 5.2. */
-function byteBudgetBlock(opts: ExportNodeOptions, byteLength: number): ExportResult | null {
-  if (!withinByteBudget(planFrom(opts), byteLength)) {
-    return exportError(
-      { kind: 'resource-limit', limit: 'bytes', detail: `${byteLength} bytes exceeds maxBytes ${opts.limits?.maxBytes}` },
-      EMPTY_REPORT,
-    );
-  }
-  return null;
-}
-
-function regionPlan(opts: ExportRegionOptions): ExportPlan {
-  return { format: 'jpg', scale: opts.dpr, contentsOnly: true, transparentBackground: false, limits: opts.limits, signal: opts.signal };
-}
-
-function regionPrecheck(opts: ExportRegionOptions): ExportResult | null {
-  if (opts.signal?.aborted) return exportError({ kind: 'cancelled' }, EMPTY_REPORT);
-  const { viewport } = opts;
-  if (![viewport.x, viewport.y, viewport.scale, opts.width, opts.height, opts.dpr, opts.background].every(Number.isFinite)
-    || viewport.scale <= 0 || opts.width <= 0 || opts.height <= 0 || opts.dpr <= 0 || opts.background < 0 || opts.background > 0xffffff) {
-    return exportError({ kind: 'failed', detail: 'invalid export region' }, EMPTY_REPORT);
-  }
-  if (!withinPixelBudget(regionPlan(opts), opts.width, opts.height)) {
-    return exportError({ kind: 'resource-limit', limit: 'pixels', detail: 'region exceeds maxPixels' }, EMPTY_REPORT);
-  }
-  return null;
-}
-
-/** Copy a serialized export only after proving its pointer/length stays inside
- * the current WASM heap. FFI numbers are untrusted: `slice` otherwise silently
- * truncates an out-of-range read and can publish a corrupt partial image. */
-function copyWasmExportBuffer(mod: Pick<RenderCoreExportExports, 'HEAPU8'>, ptr: number, len: number): Uint8Array | null {
-  if (!Number.isSafeInteger(ptr) || !Number.isSafeInteger(len) || ptr <= 0 || len <= 0) return null;
-  const end = ptr + len;
-  if (!Number.isSafeInteger(end) || end > mod.HEAPU8.byteLength) return null;
-  return mod.HEAPU8.slice(ptr, end);
-}
-
-/**
- * A thrown FFI call is a typed `failed`, never an escaping rejection (the export
- * op is called as `void runExport(...)`). The MESSAGE is carried through: an
- * absent export (`mod._export_step is not a function` — the wasm binary and the
- * bundle disagree on the ABI) and a genuine wasm trap both land here, and the
- * two need very different fixes.
- */
-function threwDetail(error: unknown): string {
-  return `render-core export call threw: ${error instanceof Error ? error.message : String(error)}`;
-}
-
-/** What one driven wasm export job produced. */
-type ExportJobOutcome =
-  | { kind: 'bytes'; bytes: Uint8Array }
-  | { kind: 'cancelled' }
-  | { kind: 'failed'; detail: string };
-
-/** Lower a non-`bytes` job outcome to its typed {@link ExportResult}. */
-function jobFailure(outcome: Exclude<ExportJobOutcome, { kind: 'bytes' }>): ExportResult {
-  return outcome.kind === 'cancelled'
-    ? exportError({ kind: 'cancelled' }, EMPTY_REPORT)
-    : exportError({ kind: 'failed', detail: outcome.detail }, EMPTY_REPORT);
 }
 
 /** One request waiting on render-core's export queue for the bytes it asked for. */
@@ -635,29 +421,6 @@ function createWasmExportDriver(
 }
 
 /**
- * Post-export gate shared by EVERY node export path (wasm raster, wasm PDF,
- * native IPC).
- *
- * The page-switch race guard lives here because no host is immune any more: if
- * the node's interned id changed while the export was in flight (a page switch
- * re-seeded the id space via a fresh serializer + BULK), the returned bytes may
- * belong to a DIFFERENT node in the new mirror — fail rather than save the wrong
- * node.
- */
-function finishNodeExport(
-  nodeId: string,
-  id: number,
-  opts: ExportNodeOptions,
-  idResolver: ExportNodeIdResolver,
-  bytes: Uint8Array,
-): ExportResult {
-  if (idResolver(nodeId) !== id) {
-    return exportError({ kind: 'failed', detail: 'interned id changed mid-export (page-switch race)' }, EMPTY_REPORT);
-  }
-  return byteBudgetBlock(opts, bytes.length) ?? exportOk(bytes, EMPTY_REPORT);
-}
-
-/**
  * The real {@link ExportChannel} over a render-core wasm module. `idResolver`
  * maps string node ids to the interned numeric ids the wasm exports take, and
  * `scheduleStep` is how the host advances the budgeted job (see
@@ -686,7 +449,7 @@ export function createRenderCoreExportChannel(
           if (!bytes) {
             return exportError({ kind: 'failed', detail: 'render-core produced an empty buffer' }, EMPTY_REPORT);
           }
-          return finishNodeExport(nodeId, pre.id, opts, idResolver, bytes);
+          return finishNodeExport(nodeId, pre.id, idResolver, bytes, planFrom(opts), opts.limits?.maxBytes);
         } catch (error) {
           return exportError({ kind: 'failed', detail: threwDetail(error) }, EMPTY_REPORT);
         }
@@ -699,7 +462,7 @@ export function createRenderCoreExportChannel(
         opts.signal,
       );
       if (outcome.kind !== 'bytes') return jobFailure(outcome);
-      return finishNodeExport(nodeId, pre.id, opts, idResolver, outcome.bytes);
+      return finishNodeExport(nodeId, pre.id, idResolver, outcome.bytes, planFrom(opts), opts.limits?.maxBytes);
     },
 
     async exportRegion(opts: ExportRegionOptions): Promise<ExportResult> {
@@ -714,9 +477,8 @@ export function createRenderCoreExportChannel(
         opts.signal,
       );
       if (outcome.kind !== 'bytes') return jobFailure(outcome);
-      if (!withinByteBudget(regionPlan(opts), outcome.bytes.length)) {
-        return exportError({ kind: 'resource-limit', limit: 'bytes', detail: 'region exceeds maxBytes' }, EMPTY_REPORT);
-      }
+      const byteBlock = regionByteBudgetBlock(regionPlan(opts), outcome.bytes.length);
+      if (byteBlock) return byteBlock;
       return exportOk(outcome.bytes, EMPTY_REPORT);
     },
   };
@@ -797,7 +559,7 @@ export function createAsyncRenderCoreExportChannel(
           }
           // The page-switch race guard + byte ceiling are the SHARED post-export
           // path (see `finishNodeExport`) — every host can now span that window.
-          return finishNodeExport(nodeId, id, opts, idResolver, bytes);
+          return finishNodeExport(nodeId, id, idResolver, bytes, planFrom(opts), opts.limits?.maxBytes);
         } catch {
           // Dead host / IPC failure → typed `failed`, never a thrown export.
           return exportError({ kind: 'failed', detail: 'native host rejected (dead host / IPC failure)' }, EMPTY_REPORT);
@@ -828,9 +590,8 @@ export function createAsyncRenderCoreExportChannel(
         if (!bytes || bytes.length === 0) {
           return exportError({ kind: 'failed', detail: 'native host produced an empty region buffer' }, EMPTY_REPORT);
         }
-        if (!withinByteBudget(regionPlan(opts), bytes.length)) {
-          return exportError({ kind: 'resource-limit', limit: 'bytes', detail: 'region exceeds maxBytes' }, EMPTY_REPORT);
-        }
+        const byteBlock = regionByteBudgetBlock(regionPlan(opts), bytes.length);
+        if (byteBlock) return byteBlock;
         return exportOk(bytes, EMPTY_REPORT);
       } catch {
         // Dead host / IPC failure → typed `failed`, never a thrown export.
