@@ -1,5 +1,5 @@
 //! GUARD: everything that NAMES a wasm export must stay in lockstep with the
-//! actual `#[no_mangle] pub extern "C"` exports in `src/wasm_api.rs` — both
+//! actual `#[no_mangle] pub extern "C"` exports in the `src/wasm_api` module tree — both
 //! `scripts/build-wasm.sh`'s `-sEXPORTED_FUNCTIONS` list and the TypeScript
 //! interfaces the browser host calls those exports through.
 //!
@@ -21,48 +21,32 @@
 //! READ source files as text). Keeping them in sync is the single source of truth
 //! for the wasm ABI.
 
-use std::collections::BTreeSet;
+#[path = "support/wasm_api_source.rs"]
+mod wasm_api_source;
+
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
-/// Entries in `EXPORTED_FUNCTIONS` that are NOT `wasm_api.rs` exports: the binary
+use wasm_api_source::ScalarSignature;
+
+/// Entries in `EXPORTED_FUNCTIONS` that are NOT `wasm_api` exports: the binary
 /// entrypoint (`main`, from `main.rs`) + the emscripten runtime allocator
 /// (`malloc`/`free`). Everything else in the list MUST be a `wasm_api` export.
 const RUNTIME_EXPORTS: &[&str] = &["main", "malloc", "free"];
 
-/// Every `#[no_mangle] pub extern "C" fn <name>` in `src/wasm_api.rs`.
-fn wasm_api_exports() -> BTreeSet<String> {
-    let src = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/wasm_api.rs"))
-        .expect("read src/wasm_api.rs");
-    let lines: Vec<&str> = src.lines().collect();
-    let mut out = BTreeSet::new();
-    for (i, line) in lines.iter().enumerate() {
-        let Some(rest) = line.trim_start().strip_prefix("pub extern \"C\" fn ") else {
-            continue;
-        };
-        // Require the nearest preceding non-blank line to be `#[no_mangle]` — only
-        // those become exported wasm symbols.
-        let prev = lines[..i].iter().rev().find(|l| !l.trim().is_empty());
-        if prev.map(|p| p.trim()) != Some("#[no_mangle]") {
-            continue;
-        }
-        let name: String = rest
-            .chars()
-            .take_while(|c| c.is_alphanumeric() || *c == '_')
-            .collect();
-        if !name.is_empty() {
-            out.insert(name);
-        }
-    }
-    out
-}
-
 /// The `-sEXPORTED_FUNCTIONS=_a,_b,…` list from `scripts/build-wasm.sh`, with the
 /// leading `_` stripped from each entry.
 fn exported_functions_list() -> BTreeSet<String> {
-    let sh = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/build-wasm.sh"))
-        .expect("read scripts/build-wasm.sh");
+    let sh = fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/scripts/build-wasm.sh"
+    ))
+    .expect("read scripts/build-wasm.sh");
     const MARKER: &str = "EXPORTED_FUNCTIONS=";
-    let start = sh.find(MARKER).expect("EXPORTED_FUNCTIONS= in build-wasm.sh") + MARKER.len();
+    let start = sh
+        .find(MARKER)
+        .expect("EXPORTED_FUNCTIONS= in build-wasm.sh")
+        + MARKER.len();
     let rest = &sh[start..];
     let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
     rest[..end]
@@ -74,7 +58,7 @@ fn exported_functions_list() -> BTreeSet<String> {
 
 #[test]
 fn exported_functions_match_wasm_api_no_mangle_exports() {
-    let api = wasm_api_exports();
+    let api: BTreeSet<String> = wasm_api_source::exports().into_keys().collect();
     assert!(
         api.len() > 10,
         "parsed only {} wasm_api exports — the parser likely broke (expected ~30+)",
@@ -89,7 +73,7 @@ fn exported_functions_match_wasm_api_no_mangle_exports() {
     let missing: Vec<String> = api.difference(&list).cloned().collect();
     assert!(
         missing.is_empty(),
-        "wasm_api.rs exports MISSING from -sEXPORTED_FUNCTIONS (scripts/build-wasm.sh): {missing:?}\n\
+        "wasm_api exports MISSING from -sEXPORTED_FUNCTIONS (scripts/build-wasm.sh): {missing:?}\n\
          Add `_<name>` to the list or the wasm build won't expose them to JS."
     );
 
@@ -103,32 +87,61 @@ fn exported_functions_match_wasm_api_no_mangle_exports() {
         .collect();
     assert!(
         extra.is_empty(),
-        "EXPORTED_FUNCTIONS names with NO matching `#[no_mangle]` export in wasm_api.rs \
+        "EXPORTED_FUNCTIONS names with NO matching `#[no_mangle]` export in wasm_api \
          (stale → `emcc: undefined exported symbol`): {extra:?}\n\
          Remove them from scripts/build-wasm.sh (or add the wasm_api export)."
     );
 }
 
 #[test]
-fn addressed_export_protocol_is_exposed() {
-    let api = wasm_api_exports();
-    let required = [
-        "export_node",
-        "export_region",
-        "export_step",
-        "export_status",
-        "export_cancel",
-        "export_take",
-        "export_take_len",
-    ];
-    let missing: Vec<&str> = required
-        .into_iter()
-        .filter(|name| !api.contains(*name))
-        .collect();
-    assert!(
-        missing.is_empty(),
-        "addressed export protocol is incomplete: {missing:?}"
-    );
+fn addressed_export_adapter_signatures_are_exact() {
+    let api = wasm_api_source::exports();
+    let expected = BTreeMap::from([
+        (
+            "export_node",
+            signature(
+                &["id", "scale", "format", "quality", "contents_only"],
+                "number",
+            ),
+        ),
+        (
+            "export_region",
+            signature(
+                &[
+                    "viewport_x",
+                    "viewport_y",
+                    "scale",
+                    "width",
+                    "height",
+                    "dpr",
+                    "background",
+                ],
+                "number",
+            ),
+        ),
+        ("export_step", signature(&[], "number")),
+        ("export_status", signature(&["id"], "number")),
+        ("export_cancel", signature(&["id"], "void")),
+        ("export_take", signature(&["id"], "number")),
+        ("export_take_len", signature(&[], "number")),
+    ]);
+    for (name, expected_signature) in expected {
+        assert_eq!(
+            api.get(name),
+            Some(&expected_signature),
+            "addressed export adapter signature drifted for `{name}`"
+        );
+    }
+}
+
+fn signature(params: &[&str], return_type: &str) -> ScalarSignature {
+    ScalarSignature {
+        params: params
+            .iter()
+            .map(|name| ((*name).to_string(), "number".to_string()))
+            .collect(),
+        return_type: return_type.to_string(),
+    }
 }
 
 /// Every TypeScript interface that NAMES wasm exports, with the members whose
@@ -202,9 +215,118 @@ fn ts_interface_underscore_members(path: &str, interface: &str) -> BTreeSet<Stri
     out
 }
 
+fn ts_interface_scalar_signatures(
+    path: &str,
+    interface: &str,
+) -> BTreeMap<String, ScalarSignature> {
+    let src = fs::read_to_string(format!("{}/{}", env!("CARGO_MANIFEST_DIR"), path))
+        .unwrap_or_else(|error| panic!("read {path}: {error}"));
+    let header = format!("export interface {interface} {{");
+    let start = src
+        .find(&header)
+        .unwrap_or_else(|| panic!("`{header}` not found in {path}"))
+        + header.len();
+    let body_len = src[start..]
+        .find("\n}")
+        .unwrap_or_else(|| panic!("unterminated `{interface}` in {path}"));
+    let body = &src[start..start + body_len];
+
+    let mut signatures = BTreeMap::new();
+    let mut cursor = 0;
+    while let Some(member_offset) = body[cursor..].find('\n') {
+        let line_start = cursor + member_offset + 1;
+        let trimmed_start = line_start
+            + body[line_start..]
+                .find(|character: char| !character.is_whitespace())
+                .unwrap_or(body.len() - line_start);
+        if body.as_bytes().get(trimmed_start) != Some(&b'_') {
+            cursor = line_start;
+            continue;
+        }
+        let name_end = body[trimmed_start..]
+            .find(|character: char| !(character.is_alphanumeric() || character == '_'))
+            .map(|offset| trimmed_start + offset)
+            .expect("TypeScript ABI member terminator");
+        let name = &body[trimmed_start + 1..name_end];
+        if matches!(name, "malloc" | "free") {
+            cursor = name_end;
+            continue;
+        }
+        let params_start = body[name_end..]
+            .find('(')
+            .map(|offset| name_end + offset)
+            .expect("TypeScript ABI parameter list");
+        let params_end = matching_paren(body, params_start);
+        let declaration_end = body[params_end + 1..]
+            .find(';')
+            .map(|offset| params_end + 1 + offset)
+            .expect("TypeScript ABI declaration terminator");
+        let params = body[params_start + 1..params_end]
+            .split(',')
+            .filter(|param| !param.trim().is_empty())
+            .map(|param| {
+                let (param_name, ty) = param
+                    .split_once(':')
+                    .unwrap_or_else(|| panic!("TypeScript parameter without type: {param}"));
+                assert_eq!(ty.trim(), "number", "non-scalar TypeScript ABI parameter");
+                (to_snake_case(param_name.trim()), "number".to_string())
+            })
+            .collect();
+        let tail = body[params_end + 1..declaration_end].trim();
+        let return_type = tail
+            .strip_prefix("=>")
+            .or_else(|| tail.strip_prefix(':'))
+            .unwrap_or_else(|| panic!("TypeScript ABI return type missing for _{name}"))
+            .trim();
+        assert!(
+            matches!(return_type, "number" | "void"),
+            "non-scalar TypeScript ABI return"
+        );
+        signatures.insert(
+            name.to_string(),
+            ScalarSignature {
+                params,
+                return_type: return_type.to_string(),
+            },
+        );
+        cursor = declaration_end + 1;
+    }
+    signatures
+}
+
+fn matching_paren(source: &str, start: usize) -> usize {
+    let mut depth = 0;
+    for (offset, character) in source[start..].char_indices() {
+        match character {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return start + offset;
+                }
+            }
+            _ => {}
+        }
+    }
+    panic!("unterminated TypeScript ABI parameter list");
+}
+
+fn to_snake_case(source: &str) -> String {
+    let mut snake = String::new();
+    for character in source.chars() {
+        if character.is_ascii_uppercase() {
+            snake.push('_');
+            snake.push(character.to_ascii_lowercase());
+        } else {
+            snake.push(character);
+        }
+    }
+    snake
+}
+
 #[test]
 fn ts_export_declarations_match_wasm_api_exports() {
-    let api = wasm_api_exports();
+    let api = wasm_api_source::exports();
     // `_malloc` / `_free` are the emscripten runtime allocator, not wasm_api
     // exports — the loader legitimately declares them to move delta bytes.
     let runtime: BTreeSet<String> = RUNTIME_EXPORTS.iter().map(|s| s.to_string()).collect();
@@ -231,16 +353,24 @@ fn ts_export_declarations_match_wasm_api_exports() {
             .iter()
             .filter(|name| {
                 let bare = name.trim_start_matches('_');
-                !api.contains(bare) && !runtime.contains(bare)
+                !api.contains_key(bare) && !runtime.contains(bare)
             })
             .cloned()
             .collect();
         assert!(
             missing.is_empty(),
-            "{interface} ({path}) declares wasm exports that do NOT exist in wasm_api.rs: \
+            "{interface} ({path}) declares wasm exports that do NOT exist in wasm_api: \
              {missing:?}\n\
              Nothing in the TypeScript toolchain catches this — the call is `undefined` only at \
              runtime, in the browser. Update the interface (and its callers) or restore the export."
         );
+
+        for (name, ts_signature) in ts_interface_scalar_signatures(path, interface) {
+            assert_eq!(
+                api.get(&name),
+                Some(&ts_signature),
+                "scalar ABI signature differs between Rust and {interface} for `_{name}`"
+            );
+        }
     }
 }

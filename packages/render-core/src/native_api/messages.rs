@@ -1,5 +1,5 @@
 //! The render-thread message enum — a 1:1 mirror of the wasm export surface
-//! (`wasm_api.rs`). Every export that mutates or queries `RenderState` gets one
+//! (`wasm_api`). Every export that mutates or queries `RenderState` gets one
 //! variant. Ordinary value calls carry one `Reply<T>`. Raster begin messages
 //! carry a short acceptance reply plus an addressed terminal-outcome reply, so
 //! waiting never monopolises the host handle. Fire-and-forget exports carry no

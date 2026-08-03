@@ -588,7 +588,7 @@ export async function loadRenderCore(
       return { width, height };
     },
     layoutSnapshot: (nodeId: number) => {
-      // ORDER CONTRACT (`wasm_api.rs`): `_text_layout_snapshot(id)` SERIALIZES
+      // ORDER CONTRACT (`wasm_api::readback`): `_text_layout_snapshot(id)` SERIALIZES
       // into the static buffer and returns its pointer; `_len` returns the
       // length of THAT serialize — it must be read AFTER the snapshot call (else
       // it carries the previous snapshot's length and the slice runs off).
