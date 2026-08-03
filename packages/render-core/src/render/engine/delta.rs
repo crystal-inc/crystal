@@ -75,18 +75,6 @@ impl RenderState {
     pub fn apply_deltas(&mut self, buf: &[u8]) -> i32 {
         // BLOK 3.3: any applied delta may change any tile's content fingerprint.
         self.content_epoch = self.content_epoch.wrapping_add(1);
-        // AN IN-FLIGHT EXPORT IS CANCELLED BY A SCENE CHANGE. A job captured its
-        // root list, its surface size (for a node export, derived from bounds) and
-        // a partial paint of the OLD scene. Resuming across a delta would emit a
-        // hybrid of two documents, so the scene change wins and the caller
-        // re-requests. This is what makes byte-identity with a single-step export a
-        // real invariant rather than an assumption.
-        //
-        // Cancelled BEFORE the buffer is even parsed, deliberately: a body-level
-        // rejection can leave the pool partially mutated (see the status-code
-        // contract above), so "the delta was rejected" is not a promise that the
-        // scene the job captured is still intact.
-        self.pending_export = None;
         // METRICS (8a.1): wall-clock the whole delta apply and accumulate the
         // microseconds into `FrameMetrics.delta_apply_us`. `Instant` is the
         // monotonic wall clock on both native and `wasm32-unknown-emscripten`

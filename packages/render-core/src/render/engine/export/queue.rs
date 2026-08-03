@@ -1,0 +1,132 @@
+use std::collections::{HashMap, VecDeque};
+
+use super::request::{AcceptedExport, ExportRequestId};
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ExportOutcome {
+    Completed(Vec<u8>),
+    Rejected,
+    Cancelled,
+    Failed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExportStatus {
+    Unknown,
+    Queued,
+    Active,
+    OutcomeReady,
+}
+
+struct ActiveExport<A> {
+    id: ExportRequestId,
+    payload: A,
+}
+
+pub(crate) struct ExportQueue<A> {
+    next_id: ExportRequestId,
+    queued: VecDeque<AcceptedExport>,
+    active: Option<ActiveExport<A>>,
+    outcomes: HashMap<ExportRequestId, ExportOutcome>,
+}
+
+impl<A> ExportQueue<A> {
+    pub(crate) fn new() -> Self {
+        Self {
+            next_id: 0,
+            queued: VecDeque::new(),
+            active: None,
+            outcomes: HashMap::new(),
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_next_id_for_test(next_id: ExportRequestId) -> Self {
+        Self {
+            next_id,
+            ..Self::new()
+        }
+    }
+
+    pub(super) fn accept(&mut self, mut accepted: AcceptedExport) -> ExportRequestId {
+        let id = self.allocate_id();
+        accepted.id = id;
+        self.queued.push_back(accepted);
+        id
+    }
+
+    fn allocate_id(&mut self) -> ExportRequestId {
+        let start = self.next_id;
+        loop {
+            let candidate = self.next_id;
+            self.next_id = self.next_id.wrapping_add(1);
+            if self.status(candidate) == ExportStatus::Unknown {
+                return candidate;
+            }
+            assert!(self.next_id != start, "export request id space exhausted");
+        }
+    }
+
+    pub(super) fn pop_queued(&mut self) -> Option<AcceptedExport> {
+        self.queued.pop_front()
+    }
+
+    pub(super) fn activate(&mut self, id: ExportRequestId, payload: A) {
+        debug_assert!(self.active.is_none());
+        self.active = Some(ActiveExport { id, payload });
+    }
+
+    pub(super) fn active(&self) -> Option<(ExportRequestId, &A)> {
+        self.active
+            .as_ref()
+            .map(|active| (active.id, &active.payload))
+    }
+
+    pub(super) fn take_active(&mut self) -> Option<(ExportRequestId, A)> {
+        self.active.take().map(|active| (active.id, active.payload))
+    }
+
+    pub(super) fn restore_active(&mut self, id: ExportRequestId, payload: A) {
+        self.activate(id, payload);
+    }
+
+    pub(super) fn terminalize_active(&mut self, outcome: ExportOutcome) {
+        let active = self.active.take().expect("terminalizing an active export");
+        self.outcomes.insert(active.id, outcome);
+    }
+
+    pub(super) fn terminalize(&mut self, id: ExportRequestId, outcome: ExportOutcome) {
+        debug_assert_eq!(self.status(id), ExportStatus::Unknown);
+        self.outcomes.insert(id, outcome);
+    }
+
+    pub(super) fn status(&self, id: ExportRequestId) -> ExportStatus {
+        if self.active.as_ref().is_some_and(|active| active.id == id) {
+            ExportStatus::Active
+        } else if self.queued.iter().any(|queued| queued.id == id) {
+            ExportStatus::Queued
+        } else if self.outcomes.contains_key(&id) {
+            ExportStatus::OutcomeReady
+        } else {
+            ExportStatus::Unknown
+        }
+    }
+
+    pub(super) fn take_outcome(&mut self, id: ExportRequestId) -> Option<ExportOutcome> {
+        self.outcomes.remove(&id)
+    }
+
+    pub(super) fn cancel(&mut self, id: ExportRequestId) -> bool {
+        if self.active.as_ref().is_some_and(|active| active.id == id) {
+            let active = self.active.take().expect("checked active export");
+            self.outcomes.insert(active.id, ExportOutcome::Cancelled);
+            return true;
+        }
+        let Some(index) = self.queued.iter().position(|queued| queued.id == id) else {
+            return false;
+        };
+        let queued = self.queued.remove(index).expect("located queued export");
+        self.outcomes.insert(queued.id, ExportOutcome::Cancelled);
+        true
+    }
+}

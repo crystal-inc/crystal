@@ -508,7 +508,7 @@ pub(super) fn upgrade_deferred_assets(
 /// re-upload reads from it), matching the encoded path's `cpu_source` contract.
 /// This is the ONLY pixel ingress that bypasses `Image::from_encoded` — the
 /// whole point of the off-thread-decode change.
-fn raster_from_rgba(rgba: &[u8], w: u32, h: u32) -> Option<Image> {
+pub(super) fn raster_from_rgba(rgba: &[u8], w: u32, h: u32) -> Option<Image> {
     if w == 0 || h == 0 {
         return None;
     }
@@ -542,17 +542,7 @@ impl RenderState {
     /// decode + GPU texture (the next paint re-decodes). EVICTION (8b.2): the GPU
     /// texture of a COLD asset may be dropped under VRAM pressure, but the
     /// decoded `cpu_source` is RETAINED so the re-upload skips the decode.
-    ///
-    /// AN IN-FLIGHT EXPORT IS CANCELLED, for the same reason `register_font` and
-    /// `apply_deltas` cancel one: the export paints its roots a slice at a time
-    /// against the LIVE asset store, so an image landing between two slices gives
-    /// the early roots one picture and the later ones another. Re-registering an
-    /// EXISTING id is worse than a late arrival — it replaces the bytes and drops
-    /// the cached decode, so the job's own re-materialize sweep faithfully decodes
-    /// a DIFFERENT image under an id it already painted. The web host registers
-    /// images as they load, exactly as it does fonts, so this is a live race.
     pub fn register_asset(&mut self, id: u32, bytes: Vec<u8>) {
-        self.pending_export = None;
         let registration = Arc::new(AssetRegistration::encoded(bytes));
         self.assets.register(id, registration, None);
     }
@@ -575,12 +565,7 @@ impl RenderState {
     /// GPU texture; the next paint re-uploads from the new raster). The NATIVE
     /// (Metal) path has no `createImageBitmap`, so it keeps using `register_asset`
     /// + the Skia decode — this RGBA twin is the web fast path.
-    ///
-    /// Cancels an in-flight export — see `register_asset`, and note this path
-    /// REPLACES the entry outright, so it can swap the pixels under an id a
-    /// half-finished export has already painted.
     pub fn register_asset_rgba(&mut self, id: u32, rgba: Vec<u8>, w: u32, h: u32) {
-        self.pending_export = None;
         let cpu_source = raster_from_rgba(&rgba, w, h);
         let registration = Arc::new(AssetRegistration::rgba(rgba, w, h));
         self.assets.register(id, registration, cpu_source);
@@ -589,14 +574,7 @@ impl RenderState {
     /// Drop a registered image asset (frees its bytes + any cached decode). A
     /// node still referencing the id paints the gray placeholder on the next frame.
     /// No-op for an unknown id.
-    ///
-    /// Cancels an in-flight export — see `register_asset`. This is the one the
-    /// job cannot recover from on its own: its re-materialize sweep restores an
-    /// EVICTED `cpu_source` from the retained bytes, but an unregistered asset has
-    /// no bytes left, so the roots painted after this call would carry the gray
-    /// placeholder while the earlier ones carry the image.
     pub fn unregister_asset(&mut self, id: u32) {
-        self.pending_export = None;
         self.assets.remove(id);
     }
 

@@ -141,6 +141,27 @@ impl AssetStore {
         PinnedAssetView::new(self, pin)
     }
 
+    pub(crate) fn export_snapshot(&self, pin: &ScenePin) -> Self {
+        let view = self.pinned(pin);
+        let entries = view
+            .registrations()
+            .into_iter()
+            .map(|(id, registration)| {
+                let cpu_source = registration
+                    .rgba_source()
+                    .and_then(|(rgba, width, height)| {
+                        super::super::assets::raster_from_rgba(rgba, width, height)
+                    });
+                (id, AssetEntry::new(registration.clone(), cpu_source))
+            })
+            .collect();
+        Self {
+            entries,
+            history: VersionHistory::new(),
+            pin_registry: PinRegistry::new(),
+        }
+    }
+
     pub(crate) fn get(&self, id: &u32) -> Option<&AssetEntry> {
         self.entries.get(id)
     }
@@ -195,5 +216,11 @@ impl<'a> PinnedAssetView<'a> {
             Some(registration) => registration.as_ref(),
             None => self.store.live_registration(id),
         }
+    }
+
+    pub fn registrations(&self) -> Vec<(u32, &'a Arc<AssetRegistration>)> {
+        let mut ids: std::collections::BTreeSet<u32> = self.store.entries.keys().copied().collect();
+        ids.extend(self.store.history.keys());
+        ids.into_iter().filter_map(|id| self.get(id).map(|value| (id, value))).collect()
     }
 }

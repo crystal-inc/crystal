@@ -109,7 +109,7 @@
 //!    eviction decision is made on while not being an evictable candidate: at
 //!    64 MiB it consumes the soft target's headroom and can force tiles to be
 //!    evicted around it, without ever being sheddable itself. Freeing it at
-//!    `Encode` rather than at `take_export_bytes` bounds that window to the job,
+//!    `Encode` rather than at outcome collection bounds that window to the job,
 //!    it does not close it.
 //!
 //! Run: cargo test --release --features metal --test preview_export_cost_metal -- --nocapture
@@ -123,7 +123,7 @@
 
 use std::time::Instant;
 
-use render_core::render::engine::{RegionExportRequest, RenderState};
+use render_core::render::engine::{ExportOutcome, RegionExportRequest, RenderState};
 use render_core::render::{FrameType, InstantClock, Viewport};
 
 /// The workspace-card preset.
@@ -233,7 +233,7 @@ fn preview_export_cost_on_the_live_instance() {
         let mut encoded_len = 0usize;
         for _ in 0..SAMPLES {
             let started = Instant::now();
-            state.export_region(request);
+            let request_id = state.begin_region_export(request);
             let mut steps = 0u32;
             let mut worst_this_sample_ms = 0.0f64;
             let mut worst_yield_this_sample_ms: Option<f64> = None;
@@ -252,7 +252,10 @@ fn preview_export_cost_on_the_live_instance() {
                 worst_yield_this_sample_ms =
                     Some(worst_yield_this_sample_ms.unwrap_or(0.0).max(step_ms));
             }
-            let encoded = state.take_export_bytes();
+            let encoded = match state.take_export_outcome(request_id) {
+                Some(ExportOutcome::Completed(bytes)) => bytes,
+                other => panic!("{scene}: unexpected export outcome {other:?}"),
+            };
             samples.push(started.elapsed().as_secs_f64() * 1000.0);
             step_counts.push(steps);
             sample_worst_ms.push(worst_this_sample_ms);

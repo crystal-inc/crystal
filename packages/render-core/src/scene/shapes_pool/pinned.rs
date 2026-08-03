@@ -1,10 +1,24 @@
-use super::{Shape, ShapesPool, ROOT_PARENT};
+use super::{Shape, ShapeSource, ShapesPool, ROOT_PARENT};
 use crate::scene::versioned::ScenePin;
 
 /// Read-only shapes and hierarchy resolved at one retained revision.
 pub struct PinnedShapes<'a> {
     pool: &'a ShapesPool,
     revision: u64,
+}
+
+impl ShapeSource for PinnedShapes<'_> {
+    fn get(&self, id: u32) -> Option<&Shape> {
+        PinnedShapes::get(self, id)
+    }
+
+    fn children_of(&self, parent: u32) -> &[u32] {
+        PinnedShapes::children_of(self, parent)
+    }
+
+    fn text_version(&self, _id: u32) -> u64 {
+        self.revision
+    }
 }
 
 impl<'a> PinnedShapes<'a> {
