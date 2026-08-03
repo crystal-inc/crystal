@@ -19,6 +19,26 @@ use super::queue::ExportQueue;
 use super::request::{AcceptedExport, NodeExportRequest};
 use crate::scene::versioned::PinRegistry;
 
+#[test]
+fn resetting_ordered_compatibility_ids_prevents_reused_id_aba() {
+    use std::collections::HashMap;
+
+    let mut ids = super::compatibility::OrderedExportIds::new();
+    let mut state = Some(HashMap::from([(0, "old outcome")]));
+    ids.push(0);
+    super::compatibility::replace_compatibility_state(
+        &mut state,
+        &mut ids,
+        Some(HashMap::from([(0, "new outcome")])),
+    );
+    ids.push(0);
+
+    assert_eq!(ids.front(), Some(0), "only the new state's slot remains");
+    let id = ids.pop().expect("new request slot");
+    assert_eq!(state.as_mut().expect("new state").remove(&id), Some("new outcome"));
+    assert_eq!(ids.pop(), None, "the stale slot cannot offset a later take");
+}
+
 fn accepted_node(registry: &PinRegistry, node_id: u32) -> AcceptedExport {
     AcceptedExport::new(
         ExportRequest::from(NodeExportRequest {

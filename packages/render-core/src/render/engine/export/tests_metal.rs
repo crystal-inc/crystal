@@ -722,11 +722,16 @@
 
         let mut steps = 0usize;
         let mut widest_step_decodes = 0usize;
+        let final_resident;
         loop {
             let before = resident(&state);
             let frame = state.export_step(0.0, &clock);
             steps += 1;
             assert!(steps < 100_000, "export never completed");
+            if frame == FrameType::Full {
+                final_resident = before;
+                break;
+            }
             let decoded = resident(&state) - before;
             assert!(
                 decoded <= 1,
@@ -734,15 +739,12 @@
                  asset pass must yield after one, like every other export unit",
             );
             widest_step_decodes = widest_step_decodes.max(decoded);
-            if frame == FrameType::Full {
-                break;
-            }
         }
 
         assert!(!completed(state.take_export_outcome(request_id).expect("completed outcome")).is_empty(), "the export produced no bytes");
         // FIXTURE ADEQUACY + the other side of the bound: every asset got its
         // decode, one step at a time, so the sweep both converged and yielded.
-        assert_eq!(resident(&state), ASSETS as usize, "every referenced asset must decode");
+        assert_eq!(final_resident, ASSETS as usize, "every referenced asset must decode");
         assert_eq!(
             widest_step_decodes, 1,
             "a step must complete its one decode before yielding, not stop inside it",
@@ -811,7 +813,18 @@
         // phase is already past — the instrument the sibling unit tests use, and
         // the one under which a stalled sweep never finishes.
         let mut steps = 0usize;
-        while state.export_step(0.0, &clock) != FrameType::Full {
+        let final_sources;
+        loop {
+            let sources = state.export_queue.active().map_or((false, false), |(_, job)| {
+                (
+                    job.assets.get(&MALFORMED).is_some_and(|entry| entry.cpu_source.is_some()),
+                    job.assets.get(&VALID).is_some_and(|entry| entry.cpu_source.is_some()),
+                )
+            });
+            if state.export_step(0.0, &clock) == FrameType::Full {
+                final_sources = sources;
+                break;
+            }
             steps += 1;
             assert!(steps < 100_000, "the export never completed — the sweep stalled");
         }
@@ -821,11 +834,11 @@
         // "fixed" the malformed entry), and the asset behind it did get decoded —
         // which is the whole claim.
         assert!(
-            !state.asset_cpu_source_retained(MALFORMED),
+            !final_sources.0,
             "the malformed asset must still be undecodable, or the fixture proves nothing",
         );
         assert!(
-            state.asset_cpu_source_retained(VALID),
+            final_sources.1,
             "the valid asset behind the malformed one never decoded",
         );
     }
@@ -1376,24 +1389,28 @@
     }
 
     #[test]
-    fn a_queued_request_keeps_its_font_registration_revision() {
-        use std::sync::Arc;
-        use crate::render::engine::resources::FontKey;
-
-        let Some(mut state) = two_rect_state() else {
+    fn a_queued_text_export_uses_accepted_font_and_base_text() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
             eprintln!(
-                "a_queued_request_keeps_its_font_registration_revision: no \
+                "a_queued_text_export_uses_accepted_font_and_base_text: no \
                  system-default Metal device available; skipping"
             );
             return;
         };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+        state.pool.upsert(solid_rect_shape(1, 0.0, 0.0, 32.0, 32.0, 0xFF0000FF));
+        let mut accepted_text = text_shape(0.0, 0.0, 300.0, 40.0);
+        accepted_text.id = 2;
+        accepted_text.text.as_mut().expect("text data").paragraphs[0].spans[0].font_id = 7;
+        accepted_text.text.as_mut().expect("text data").paragraphs[0].spans[0].font_alias =
+            "7-400-normal".into();
+        accepted_text.text.as_mut().expect("text data").paragraphs[0].spans[0].text =
+            "Accepted text".into();
+        state.pool.upsert(accepted_text.clone());
         let bytes = include_bytes!("../../../text/text_fonts/Inter-Regular.ttf");
         state.register_font(7, bytes, 400, 0, 0);
-        let old = state
-            .fonts
-            .live_registration(FontKey::new(7, 400, 0))
-            .expect("old font registration")
-            .clone();
+        let expected = export_node_bytes(&mut state, 2, 1.0, EXPORT_FORMAT_PNG, 100, true);
         let first = state.begin_node_export(NodeExportRequest {
             node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
         });
@@ -1401,20 +1418,137 @@
             node_id: 2, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
         });
         state.register_font(7, bytes, 400, 0, 1);
-        let new = state
-            .fonts
-            .live_registration(FontKey::new(7, 400, 0))
-            .expect("new font registration");
-        assert!(!Arc::ptr_eq(&old, new), "the replacement must change identity");
+        let live_span = &mut accepted_text.text.as_mut().expect("text data").paragraphs[0].spans[0];
+        live_span.text = "Live text is much wider".into();
+        live_span.font_id = 0;
+        live_span.font_alias = "inter-700-normal".into();
+        live_span.font_weight = 700;
+        state.pool.upsert(accepted_text);
 
         assert!(matches!(drive_request(&mut state, first, f64::INFINITY), ExportOutcome::Completed(_)));
-        let (_, job) = state.export_queue.active().expect("queued request became active");
-        let selected = state
-            .pinned_fonts(&job.pin)
-            .get(FontKey::new(7, 400, 0))
-            .expect("retained registration");
-        assert!(Arc::ptr_eq(selected, &old));
-        assert!(matches!(drive_request(&mut state, queued, f64::INFINITY), ExportOutcome::Completed(_)));
+        assert_eq!(completed(drive_request(&mut state, queued, 0.0)), expected);
+    }
+
+    #[test]
+    fn terminal_export_paths_release_retained_resource_payloads() {
+        use std::sync::Arc;
+        use crate::render::engine::resources::FontKey;
+
+        fn retained_payloads(state: &mut RenderState) -> (
+            std::sync::Weak<crate::render::engine::resources::AssetRegistration>,
+            std::sync::Weak<crate::render::engine::resources::FontRegistration>,
+        ) {
+            state.register_asset(71, tiny_png(0xFF0000FF));
+            let font_bytes = include_bytes!("../../../text/text_fonts/Inter-Regular.ttf");
+            state.register_font(72, font_bytes, 400, 0, 0);
+            let asset = state.assets.live_registration(71).expect("asset registration").clone();
+            let font = state
+                .fonts
+                .live_registration(FontKey::new(72, 400, 0))
+                .expect("font registration")
+                .clone();
+            let weak = (Arc::downgrade(&asset), Arc::downgrade(&font));
+            drop(asset);
+            drop(font);
+            weak
+        }
+
+        fn mutate_payloads(state: &mut RenderState) {
+            state.register_asset(71, tiny_png(0x00FF00FF));
+            state.register_font(
+                72,
+                include_bytes!("../../../text/text_fonts/Inter-Regular.ttf"),
+                400,
+                0,
+                1,
+            );
+        }
+
+        let Some(mut completed_state) = two_rect_state() else {
+            eprintln!("terminal_export_paths_release_retained_resource_payloads: no Metal device; skipping");
+            return;
+        };
+        let completed_weak = retained_payloads(&mut completed_state);
+        let completed_id = completed_state.begin_node_export(NodeExportRequest {
+            node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+        });
+        mutate_payloads(&mut completed_state);
+        assert!(completed_weak.0.upgrade().is_some() && completed_weak.1.upgrade().is_some());
+        assert!(matches!(drive_request(&mut completed_state, completed_id, f64::INFINITY), ExportOutcome::Completed(_)));
+        assert!(completed_weak.0.upgrade().is_none() && completed_weak.1.upgrade().is_none());
+
+        let mut cancel_state = two_rect_state().expect("second Metal state");
+        let cancel_weak = retained_payloads(&mut cancel_state);
+        let first = cancel_state.begin_node_export(NodeExportRequest {
+            node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+        });
+        let second = cancel_state.begin_node_export(NodeExportRequest {
+            node_id: 2, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+        });
+        mutate_payloads(&mut cancel_state);
+        assert!(cancel_state.cancel_export(second));
+        assert!(cancel_weak.0.upgrade().is_some() && cancel_weak.1.upgrade().is_some());
+        assert!(cancel_state.cancel_export(first));
+        assert!(cancel_weak.0.upgrade().is_none() && cancel_weak.1.upgrade().is_none());
+
+        let mut rejected_state = two_rect_state().expect("third Metal state");
+        let rejected_weak = retained_payloads(&mut rejected_state);
+        let active = rejected_state.begin_node_export(NodeExportRequest {
+            node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+        });
+        let rejected = rejected_state.begin_node_export(NodeExportRequest {
+            node_id: 2, scale: 0.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+        });
+        mutate_payloads(&mut rejected_state);
+        assert!(matches!(drive_request(&mut rejected_state, active, f64::INFINITY), ExportOutcome::Completed(_)));
+        assert_eq!(rejected_state.take_export_outcome(rejected), Some(ExportOutcome::Rejected));
+        assert!(rejected_weak.0.upgrade().is_none() && rejected_weak.1.upgrade().is_none());
+
+        let mut failed_state = two_rect_state().expect("fourth Metal state");
+        let failed_weak = retained_payloads(&mut failed_state);
+        let failed = failed_state.begin_node_export(NodeExportRequest {
+            node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+        });
+        mutate_payloads(&mut failed_state);
+        let (id, mut job) = failed_state.export_queue.take_active().expect("active job");
+        job.phase = super::job::ExportPhase::Done;
+        job.bytes = None;
+        failed_state.export_queue.restore_active(id, job);
+        assert_eq!(failed_state.export_step(f64::INFINITY, &InstantClock::default()), FrameType::Full);
+        assert_eq!(failed_state.take_export_outcome(failed), Some(ExportOutcome::Failed));
+        assert!(failed_weak.0.upgrade().is_none() && failed_weak.1.upgrade().is_none());
+    }
+
+    #[test]
+    fn a_region_export_keeps_overlapping_root_and_nested_paint_order_from_acceptance() {
+        let build = || {
+            let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE)?;
+            let mut state = RenderState::new(ctx, screen, Viewport::default());
+            crate::testing::configure_test_background(&mut state);
+            state.pool.upsert(Shape { id: 1, parent: ROOT_PARENT, kind: Kind::Frame, w: 64.0, h: 64.0, ..Shape::default() });
+            state.pool.upsert(solid_rect_shape(2, 0.0, 0.0, 64.0, 64.0, 0xFF0000FF));
+            let mut nested_red = solid_rect_shape(3, 0.0, 0.0, 64.0, 64.0, 0xFF0000FF);
+            nested_red.parent = 1;
+            state.pool.upsert(nested_red);
+            let mut nested_blue = solid_rect_shape(4, 0.0, 0.0, 64.0, 64.0, 0x0000FFFF);
+            nested_blue.parent = 1;
+            state.pool.upsert(nested_blue);
+            Some(state)
+        };
+        let Some(mut reference) = build() else {
+            eprintln!("a_region_export_keeps_overlapping_root_and_nested_paint_order_from_acceptance: no Metal device; skipping");
+            return;
+        };
+        let request = RegionExportRequest {
+            viewport_x: 0.0, viewport_y: 0.0, scale: 1.0, width: 64.0, height: 64.0,
+            dpr: 1.0, background_rgb: 0x00FF_FFFF,
+        };
+        let expected = export_region_bytes(&mut reference, request);
+        let mut state = build().expect("second Metal state");
+        let id = state.begin_region_export(request);
+        assert!(state.pool.reorder_children(ROOT_PARENT, &[2, 1]).is_some());
+        assert!(state.pool.reorder_children(1, &[4, 3]).is_some());
+        assert_eq!(completed(drive_request(&mut state, id, 0.0)), expected);
     }
 
     #[test]

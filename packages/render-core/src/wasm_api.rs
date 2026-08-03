@@ -29,8 +29,8 @@ use skia_safe::gpu;
 // the comment in main.rs for why wasm_api lives in the bin.
 use render_core::metrics::frame_metrics;
 use render_core::render::engine::{
-    pack_frame_metrics, ExportOutcome, ExportStatus, NodeExportRequest, RegionExportRequest,
-    RenderState, FRAME_METRICS_BYTES,
+    pack_frame_metrics, replace_compatibility_state, ExportOutcome, ExportStatus,
+    NodeExportRequest, OrderedExportIds, RegionExportRequest, RenderState, FRAME_METRICS_BYTES,
 };
 use render_core::render::paint::save_layer_count;
 use render_core::render::{Clock, FrameType, Viewport};
@@ -121,16 +121,21 @@ fn build_state(width: i32, height: i32) -> i32 {
     // (`set_resource_cache_limit`) + builds the tile pool from the derived
     // sub-budget. The iPad PWA path will swap in `RenderState::with_budget(...,
     // VramBudget::ipad())` once it exists.
-    STATE.with(|s| {
-        // Reassigning the `Option` drops the OLD `RenderState` (and with it the
-        // old `DirectContext` + every pooled tile/snapshot surface) BEFORE the new
-        // one is stored — so a re-init never holds two GPU pools at once, and the
-        // dead context's resources are released (no leak toward the 16-context
-        // browser cap). `reinit_gl` additionally clears to `None` first (below) so
-        // the release is fully ordered before the fresh context is even built.
-        *s.borrow_mut() = Some(RenderState::new(ctx, screen, viewport));
-    });
+    replace_state(Some(RenderState::new(ctx, screen, viewport)));
     0
+}
+
+fn replace_state(next: Option<RenderState>) {
+    STATE.with(|state| {
+        EXPORT_IDS.with(|ids| {
+            // Reassigning drops the old state before storing the next generation;
+            // clearing ids in the same borrow prevents reused core ids from being
+            // observed by stale compatibility slots.
+            let mut state = state.borrow_mut();
+            let mut ids = ids.borrow_mut();
+            replace_compatibility_state(&mut state, &mut ids, next);
+        });
+    });
 }
 
 #[no_mangle]
@@ -154,9 +159,7 @@ pub extern "C" fn reinit_gl(width: i32, height: i32) -> i32 {
     // Release the dead state FIRST so we never momentarily hold the old + new GPU
     // pools, and so the old context's resources are freed before the new context
     // is wrapped (ordered teardown).
-    STATE.with(|s| {
-        *s.borrow_mut() = None;
-    });
+    replace_state(None);
     build_state(width, height)
 }
 
@@ -876,7 +879,7 @@ pub extern "C" fn sample_pixels_len() -> usize {
 /// the call; overwritten on the next `export_take` (JS reads synchronously first).
 static mut EXPORT_BUF: Vec<u8> = Vec::new();
 thread_local! {
-    static EXPORT_IDS: RefCell<std::collections::VecDeque<u32>> = const { RefCell::new(std::collections::VecDeque::new()) };
+    static EXPORT_IDS: RefCell<OrderedExportIds> = RefCell::new(OrderedExportIds::new());
 }
 
 /// ENQUEUE an offscreen export of node `id`'s subtree at `scale`× its world
@@ -894,7 +897,7 @@ pub extern "C" fn export_node(id: u32, scale: f32, format: u32, quality: u32, co
                 quality,
                 contents_only: contents_only != 0,
             });
-            EXPORT_IDS.with(|ids| ids.borrow_mut().push_back(request_id));
+            EXPORT_IDS.with(|ids| ids.borrow_mut().push(request_id));
         }
     });
 }
@@ -924,7 +927,7 @@ pub extern "C" fn export_region(
     STATE.with(|s| {
         if let Some(state) = s.borrow_mut().as_mut() {
             let request_id = state.begin_region_export(request);
-            EXPORT_IDS.with(|ids| ids.borrow_mut().push_back(request_id));
+            EXPORT_IDS.with(|ids| ids.borrow_mut().push(request_id));
         }
     });
 }
@@ -947,7 +950,7 @@ pub extern "C" fn export_step(budget_ms: f64) -> i32 {
             let ready = EXPORT_IDS.with(|ids| {
                 ids.borrow()
                     .front()
-                    .is_some_and(|id| state.export_status(*id) == ExportStatus::OutcomeReady)
+                    .is_some_and(|id| state.export_status(id) == ExportStatus::OutcomeReady)
             });
             if ready {
                 0
@@ -969,7 +972,7 @@ pub extern "C" fn export_step(budget_ms: f64) -> i32 {
 #[no_mangle]
 pub extern "C" fn export_take() -> *const u8 {
     STATE.with(|s| {
-        let id = EXPORT_IDS.with(|ids| ids.borrow_mut().pop_front());
+        let id = EXPORT_IDS.with(|ids| ids.borrow_mut().pop());
         let buf = match (s.borrow_mut().as_mut(), id) {
             (Some(state), Some(id)) => match state.take_export_outcome(id) {
                 Some(ExportOutcome::Completed(bytes)) => bytes,

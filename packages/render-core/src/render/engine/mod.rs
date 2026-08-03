@@ -106,6 +106,8 @@ pub const MAX_TILE_BAKES_PER_FRAME: usize = 48;
 pub use text_nodes::MAX_TEXT_LAYOUTS_PER_FRAME;
 pub use metrics::{pack_frame_metrics, FRAME_METRICS_BYTES};
 pub use export::{ExportOutcome, ExportRequestId, ExportStatus, NodeExportRequest, RegionExportRequest};
+#[doc(hidden)]
+pub use export::compatibility::{replace_compatibility_state, OrderedExportIds};
 
 
 /// Max LIVE layer-blur `save_layer`s baked per frame (the cost cap in `run_frame`).

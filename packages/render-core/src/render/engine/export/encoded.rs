@@ -114,8 +114,8 @@ impl RenderState {
         id
     }
 
-    /// Give the request at the front of the queue its turn: validate it against
-    /// the state AS IT IS NOW and install the job it produces.
+    /// Give the request at the front of the queue its turn using only its
+    /// acceptance-time pin, modifier copy, and resource registrations.
     ///
     /// Validation and allocation use the accepted pin. Rejection and allocation
     /// failure terminalize only that id; the next queued id may then start.
@@ -125,15 +125,19 @@ impl RenderState {
         }
         while let Some(accepted) = self.export_queue.pop_queued() {
             let id = accepted.id;
-            let shapes = self.pool.pinned(&accepted.pin);
-            let start = match accepted.request {
-            ExportRequest::Node(request) => {
-                self.node_export_start(&shapes, &accepted.modifiers, request)
-            }
-            ExportRequest::Region(request) => self.region_export_start(&shapes, request),
+            let start = {
+                let shapes = self.pool.pinned(&accepted.pin);
+                match accepted.request {
+                ExportRequest::Node(request) => {
+                    self.node_export_start(&shapes, &accepted.modifiers, request)
+                }
+                ExportRequest::Region(request) => self.region_export_start(&shapes, request),
+                }
             };
             let Some(start) = start else {
+                drop(accepted);
                 self.export_queue.terminalize(id, ExportOutcome::Rejected);
+                self.collect_export_version_history();
                 continue;
             };
             match self.build_export_job(accepted, start) {
@@ -141,14 +145,16 @@ impl RenderState {
                     self.export_queue.activate(id, job);
                     break;
                 }
-                None => self.export_queue.terminalize(id, ExportOutcome::Failed),
+                None => {
+                    self.export_queue.terminalize(id, ExportOutcome::Failed);
+                    self.collect_export_version_history();
+                }
             }
         }
     }
 
-    /// Validate a node request and settle everything the job paints with. Reads
-    /// the pool and the overlays AS THEY ARE NOW, which is why the queue holds
-    /// requests rather than plans (see [`ExportRequest`]).
+    /// Validate and plan a node request from the accepted pinned scene and copied
+    /// modifiers. No live logical state participates when a queued request starts.
     fn node_export_start(
         &self,
         pool: &dyn crate::scene::shapes_pool::ShapeSource,
@@ -175,9 +181,7 @@ impl RenderState {
         let clear = if format == EXPORT_FORMAT_JPEG { Color::WHITE } else { Color::TRANSPARENT };
         Some(ExportStart {
             roots: vec![id],
-            // A SNAPSHOT of the live overlays. `base` above was computed through
-            // them, so a job that re-read the live map would paint a gesture's
-            // later position against an earlier matrix.
+            // The acceptance-time modifier copy used by both bounds and paint.
             modifiers: modifiers.clone(),
             base,
             paint_scale: scale,
@@ -226,14 +230,15 @@ impl RenderState {
 
     /// Turn a validated request into the in-flight job. The surface is allocated
     /// UP FRONT — it measures 0.01 ms, so it earns neither a phase nor a resume
-    /// point, and doing it here makes a GPU alloc failure one more rejection
-    /// ("no job") instead of a `Done`-with-no-surface state nothing else needs.
+    /// point. A GPU allocation failure terminalizes this id as `Failed` instead
+    /// of installing a `Done`-with-no-surface job.
     ///
     /// It is allocated when the turn STARTS rather than when the request was made,
     /// so a queue of exports holds one offscreen target at a time, not one per
     /// waiting caller — at the 4096² cap, 67 MB in total rather than 67 MB times
     /// the queue's length, all of it charged to the tile pool (see
-    /// `ExportJob::surface`).
+    /// `ExportJob::surface`). Shapes and modifiers were planned through the pin;
+    /// assets and fonts below are materialized from that same accepted revision.
     fn build_export_job(&mut self, accepted: AcceptedExport, start: ExportStart) -> Option<ExportJob> {
         let ExportStart {
             roots, modifiers, base, paint_scale, device: (dw, dh), clear, format, quality,
@@ -302,6 +307,7 @@ impl RenderState {
                 };
                 self.export_queue.restore_active(id, job);
                 self.export_queue.terminalize_active(outcome);
+                self.collect_export_version_history();
                 self.start_next_export();
                 return FrameType::Full;
             }
@@ -322,9 +328,16 @@ impl RenderState {
     pub fn cancel_export(&mut self, id: ExportRequestId) -> bool {
         let cancelled = self.export_queue.cancel(id);
         if cancelled {
+            self.collect_export_version_history();
             self.start_next_export();
         }
         cancelled
+    }
+
+    fn collect_export_version_history(&mut self) {
+        self.pool.collect_version_history();
+        self.assets.collect_version_history();
+        self.fonts.collect_version_history();
     }
 
     /// Run ONE phase body against what is left of this step's budget.
