@@ -28,12 +28,12 @@ export function precheck(
   nodeId: string,
   opts: ExportNodeOptions,
   idResolver: ExportNodeIdResolver,
-): { block: ExportResult } | { id: number } {
+): { block: ExportResult } | { source: NonNullable<ReturnType<ExportNodeIdResolver>> } {
   if (opts.signal?.aborted) {
     return { block: exportError({ kind: 'cancelled' }, EMPTY_REPORT) };
   }
-  const id = idResolver(nodeId);
-  if (id === undefined) {
+  const source = idResolver(nodeId);
+  if (source === undefined) {
     return {
       block: exportError(
         { kind: 'failed', detail: 'node id not interned (unknown or retired)' },
@@ -66,7 +66,7 @@ export function precheck(
       ),
     };
   }
-  return { id };
+  return { source };
 }
 
 /** Build the plan consumed by the pure region budget predicates. */

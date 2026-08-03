@@ -131,7 +131,10 @@
                     steps += 1;
                     assert!(steps < 100_000, "request {id} did not terminalize");
                 }
-                ExportStatus::OutcomeReady => {
+                ExportStatus::Completed
+                | ExportStatus::Rejected
+                | ExportStatus::Cancelled
+                | ExportStatus::Failed => {
                     return state.take_export_outcome(id).expect("ready outcome");
                 }
                 ExportStatus::Unknown => panic!("request {id} became unknown before take"),
@@ -1342,7 +1345,7 @@
             quality: 100,
             contents_only: true,
         });
-        assert_eq!(state.export_status(id), ExportStatus::OutcomeReady);
+        assert_eq!(state.export_status(id), ExportStatus::Rejected);
         assert_eq!(state.take_export_outcome(id), Some(ExportOutcome::Rejected));
         assert_eq!(state.export_status(id), ExportStatus::Unknown);
     }

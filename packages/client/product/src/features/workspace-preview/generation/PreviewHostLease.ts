@@ -1,7 +1,6 @@
 import {
   createRenderCoreExportChannel,
   type ExportChannel,
-  type ExportStep,
 } from '@repo/renderer';
 import {
   WORKSPACE_PREVIEW_HEIGHT,
@@ -28,8 +27,6 @@ export function createPreviewHostLease(
   let host: PreviewHost | null = null;
   let channel: ExportChannel | null = null;
   let loading: Promise<{ host: PreviewHost; channel: ExportChannel }> | null = null;
-  let pendingStep: ExportStep | null = null;
-  let stepTimeout: ReturnType<typeof setTimeout> | null = null;
   let idleTeardown: ReturnType<typeof setTimeout> | null = null;
   let destroyed = false;
 
@@ -38,16 +35,9 @@ export function createPreviewHostLease(
     idleTeardown = null;
   };
 
-  const abandonPendingStep = (): void => {
-    if (stepTimeout !== null) clearTimeout(stepTimeout);
-    stepTimeout = null;
-    const step = pendingStep;
-    pendingStep = null;
-    step?.abandon();
-  };
-
   const releaseHost = (): void => {
     clearIdleTeardown();
+    channel?.dispose();
     host?.teardown();
     host = null;
     canvas = null;
@@ -58,20 +48,7 @@ export function createPreviewHostLease(
     if (!nextHost.rasterExport) {
       throw new Error('Workspace preview region export is unavailable.');
     }
-    return createRenderCoreExportChannel(nextHost.rasterExport, () => undefined, {
-      scheduleStep: (step) => {
-        if (destroyed) {
-          step.abandon();
-          return;
-        }
-        pendingStep = step;
-        stepTimeout = setTimeout(() => {
-          stepTimeout = null;
-          pendingStep = null;
-          step.run();
-        }, 0);
-      },
-    });
+    return createRenderCoreExportChannel(nextHost.rasterExport, () => undefined);
   };
 
   return {
@@ -118,7 +95,6 @@ export function createPreviewHostLease(
     destroy() {
       if (destroyed) return;
       destroyed = true;
-      abandonPendingStep();
       releaseHost();
     },
   };

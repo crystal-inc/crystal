@@ -677,16 +677,13 @@ export class RenderCoreCanvasEngine {
    * degrades to `null` after `destroy` (the serializer is cleared). A
    * user-initiated ONE-SHOT read (an Export click), never per-frame.
    *
-   * The wasm channel is handed the frame driver's step scheduler: an export is
-   * a budgeted, resumable render-core job, and this engine owns the frame loop
-   * that advances it (see `tick`). The native channel needs no stepping — its
-   * host defers the IPC reply until the bake is done.
+   * The wasm transport owns a scheduler for its budgeted, resumable render-core
+   * jobs. The native channel needs no stepping — its host defers the IPC reply
+   * until the bake is done.
    *
    * STABLE means the same instance every call, and that is load-bearing now that
-   * the channel holds state: render-core QUEUES export requests and answers them
-   * one at a time, and the wasm channel's driver holds the matching order on this
-   * side. Two channels over the same module would each collect takes the other
-   * was owed, and one export's bytes would land on the other's caller.
+   * the channel holds state: render-core queues addressed export requests and
+   * answers them one at a time. One channel owns their scheduling and lifecycle.
    *
    * The client product publishes the returned channel through its token-scoped
    * export capability on init and releases that publication on destroy — the
@@ -707,11 +704,9 @@ export class RenderCoreCanvasEngine {
     const core = this.core;
     if (!core) return null;
     if (this.exportChannel) return this.exportChannel;
-    const idResolver = (id: string) => this.graphBinding.internedId(id);
+    const idResolver = (id: string) => this.graphBinding.resolvedExportNode(id);
     if (core.rasterExport) {
-      this.exportChannel = createRenderCoreExportChannel(core.rasterExport, idResolver, {
-        scheduleStep: this.frameDriver.scheduleExportStep,
-      });
+      this.exportChannel = createRenderCoreExportChannel(core.rasterExport, idResolver);
     } else if (core.asyncRasterExport) {
       // Native (Tauri/Metal) host: no shared heap → an async `export_node` IPC channel.
       this.exportChannel = createAsyncRenderCoreExportChannel(core.asyncRasterExport, idResolver);
@@ -767,13 +762,12 @@ export class RenderCoreCanvasEngine {
     this.graphBinding.releaseResourceWaiters();
 
     // Drop any export caught mid-flight while the core is still reachable — the
-    // rAF loop is about to stop, and an unsettled export would leave its caller
-    // awaiting forever. An abandon is one `_export_take` per request the core
-    // still owes, so teardown costs the queue's length rather than the rest of a
-    // bake the user is walking away from.
-    this.frameDriver.destroy(() => {
-      this.exportChannel = null;
-    });
+    // host is about to stop, and an unsettled export would leave its caller
+    // awaiting forever. Disposal cancels each addressed request without baking
+    // the work the user is walking away from.
+    this.exportChannel?.dispose();
+    this.exportChannel = null;
+    this.frameDriver.destroy();
 
     // Tear down the six pointer listeners + the wake-source subscriptions in one
     // call (the disposer `wireInputAndWakeSources` returned). Null after so a

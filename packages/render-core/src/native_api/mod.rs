@@ -755,8 +755,13 @@ fn step_export(
     clock: &InstantClock,
     replies: &mut VecDeque<(u32, Reply<Vec<u8>>)>,
 ) {
-    let Some((id, _)) = replies.front() else { return };
-    if !matches!(state.export_status(*id), ExportStatus::OutcomeReady)
+    let Some((id, _)) = replies.front() else {
+        return;
+    };
+    if matches!(
+        state.export_status(*id),
+        ExportStatus::Queued | ExportStatus::Active
+    )
         && state.export_step(EXPORT_STEP_BUDGET_MS, clock) == FrameType::Partial
     {
         return;

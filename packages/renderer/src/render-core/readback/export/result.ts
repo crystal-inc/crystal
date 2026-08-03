@@ -7,7 +7,7 @@ import {
   type ExportReport,
   type ExportResult,
 } from '@repo/engine/export';
-import type { ExportNodeIdResolver } from './types';
+import type { ExportNodeIdResolver, ResolvedExportNode } from './types';
 
 /** The shared report for encoded exports, which have no per-element outcomes. */
 export const EMPTY_REPORT: ExportReport = createExportReportBuilder().build();
@@ -73,30 +73,20 @@ export function threwDetail(error: unknown): string {
 }
 
 /** What one driven wasm export job produced. */
-export type ExportJobOutcome =
-  | { kind: 'bytes'; bytes: Uint8Array }
-  | { kind: 'cancelled' }
-  | { kind: 'failed'; detail: string };
-
-/** Lower a non-byte job outcome to the public result. */
-export function jobFailure(
-  outcome: Exclude<ExportJobOutcome, { kind: 'bytes' }>,
-): ExportResult {
-  return outcome.kind === 'cancelled'
-    ? exportError({ kind: 'cancelled' }, EMPTY_REPORT)
-    : exportError({ kind: 'failed', detail: outcome.detail }, EMPTY_REPORT);
-}
-
 /** Apply the page-switch guard and byte ceiling to completed node bytes. */
 export function finishNodeExport(
   nodeId: string,
-  id: number,
+  source: ResolvedExportNode,
   idResolver: ExportNodeIdResolver,
   bytes: Uint8Array,
   plan: ExportPlan,
   maxBytes: number | undefined,
 ): ExportResult {
-  if (idResolver(nodeId) !== id) {
+  const current = idResolver(nodeId);
+  if (
+    current?.id !== source.id ||
+    !Object.is(current.generation, source.generation)
+  ) {
     return exportError(
       {
         kind: 'failed',

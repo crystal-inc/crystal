@@ -49,13 +49,31 @@ function createFixture(
   // A region bake is a budgeted job: the region call STARTS it, `_export_step`
   // reports Full, and `_export_take` hands the encoded bytes over.
   const takeLen = { value: JPEG_MAGIC.length };
+  let nextRequestId = 0;
+  const statuses = new Map<number, number>();
+  const beginExport = () => {
+    const id = nextRequestId++;
+    statuses.set(id, 1);
+    return id;
+  };
+  const completeQueued = () => {
+    for (const id of statuses.keys()) statuses.set(id, 3);
+  };
   const host = {
     applyDeltas: vi.fn(() => 0),
     rasterExport: {
-      _export_node: vi.fn(),
-      _export_region: vi.fn(),
-      _export_step: vi.fn(() => 0),
-      _export_take: vi.fn(() => 16),
+      _export_node: vi.fn(beginExport),
+      _export_region: vi.fn(beginExport),
+      _export_step: vi.fn(() => {
+        completeQueued();
+        return 0;
+      }),
+      _export_status: vi.fn((id: number) => statuses.get(id) ?? 0),
+      _export_cancel: vi.fn((id: number) => statuses.set(id, 5)),
+      _export_take: vi.fn((id: number) => {
+        statuses.delete(id);
+        return 16;
+      }),
       _export_take_len: vi.fn(() => takeLen.value),
       _export_node_pdf: vi.fn(() => 16),
       _export_node_pdf_len: vi.fn(() => 4),
@@ -91,7 +109,7 @@ function createFixture(
     resolveViewport: vi.fn(() => ({ x: 10, y: 20, scale: 2 })),
     ...overrides,
   };
-  return { host, serializer, clone, dependencies, takeLen };
+  return { host, serializer, clone, dependencies, takeLen, completeQueued };
 }
 
 afterEach(() => {
@@ -283,6 +301,7 @@ describe('WebWorkspacePreviewRenderer', () => {
     let remaining = 3;
     fixture.host.rasterExport._export_step.mockImplementation(() => {
       remaining -= 1;
+      if (remaining === 0) fixture.completeQueued();
       return remaining > 0 ? 1 : 0;
     });
     const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
@@ -315,7 +334,7 @@ describe('WebWorkspacePreviewRenderer', () => {
     const expectRegistryPreserved = preserveEditorRegistrySentinel();
     // A bake with steps left to spend — each one a macrotask that a hidden tab
     // clamps to ~1 s. `destroy` must not wait them out while holding a WebGL
-    // context and a WASM heap; `_export_take` is render-core's cancel, and O(1).
+    // context and a WASM heap; addressed cancellation is O(1).
     fixture.host.rasterExport._export_step.mockReturnValue(1);
     const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
 

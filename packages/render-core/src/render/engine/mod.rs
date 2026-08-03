@@ -106,10 +106,6 @@ pub const MAX_TILE_BAKES_PER_FRAME: usize = 48;
 pub use text_nodes::MAX_TEXT_LAYOUTS_PER_FRAME;
 pub use metrics::{pack_frame_metrics, FRAME_METRICS_BYTES};
 pub use export::{ExportOutcome, ExportRequestId, ExportStatus, NodeExportRequest, RegionExportRequest};
-#[doc(hidden)]
-pub use export::compatibility::{replace_compatibility_state, OrderedExportIds};
-
-
 /// Max LIVE layer-blur `save_layer`s baked per frame (the cost cap in `run_frame`).
 /// Tile COUNT is a poor flush-cost proxy for blur-heavy scenes: a single re-bake of
 /// 48 tiles carrying overlapping layer blurs measured 291 save_layers → 382 ms GPU

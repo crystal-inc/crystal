@@ -31,6 +31,7 @@ function isEmptyIncrementalDelta(buffer: ArrayBuffer): boolean {
 
 /** Owns the graph-bound render-core serializers, overlays, and resource pushes. */
 export class RenderCoreGraphBinding {
+  private readonly host: RenderCoreGraphBindingHost;
   private localScene: LocalScene | null = null;
   private graph: SceneGraph | null = null;
   private serializer: DeltaSerializerV2 | null = null;
@@ -40,6 +41,7 @@ export class RenderCoreGraphBinding {
   private disposeFontPush: (() => void) | null = null;
   private disposeAssetPush: (() => void) | null = null;
   private readonly pendingDeltaApplications = new Set<Promise<void>>();
+  private sourceGeneration: object = {};
 
   private readonly fontPushChannel = createFontPushChannel({
     getCore: () => this.host.getCore(),
@@ -69,7 +71,9 @@ export class RenderCoreGraphBinding {
     signalReloadRequired: (code: number, reason: string) => this.host.signalReloadRequired(code, reason),
   };
 
-  constructor(private readonly host: RenderCoreGraphBindingHost) {}
+  constructor(host: RenderCoreGraphBindingHost) {
+    this.host = host;
+  }
 
   initialize(context: SharedEngineContext, graph: SceneGraph): void {
     this.localScene = context.localScene;
@@ -87,6 +91,7 @@ export class RenderCoreGraphBinding {
   }
 
   private bindGraph(graph: SceneGraph): void {
+    this.sourceGeneration = {};
     this.serializer?.dispose();
     const localScene = this.localScene ?? new LocalScene(graph);
     this.localScene = localScene;
@@ -160,6 +165,13 @@ export class RenderCoreGraphBinding {
     return this.serializer?.internedId(id);
   }
 
+  resolvedExportNode(id: string): { id: number; generation: object } | undefined {
+    const internedId = this.internedId(id);
+    return internedId === undefined
+      ? undefined
+      : { id: internedId, generation: this.sourceGeneration };
+  }
+
   isReady(): boolean {
     return this.serializer !== null;
   }
@@ -169,6 +181,7 @@ export class RenderCoreGraphBinding {
   }
 
   armRestore(): void {
+    this.sourceGeneration = {};
     this.needsBulk = true;
     this.fontPushChannel.pushAll();
     this.assetPushChannel.pushAll();

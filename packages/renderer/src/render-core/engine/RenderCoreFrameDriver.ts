@@ -1,7 +1,6 @@
 import { RenderScheduler } from '../../core/RenderScheduler';
 import type { FrameMetricsSnapshot } from '../readback/FrameMetricsSnapshot';
 import { ZERO_TS_ENGINE_TIMING, type FrameMetricsSink, type TsEngineTiming } from '../readback/renderCoreFrameMetrics';
-import type { ExportStep } from '../readback/ExportChannel';
 
 export interface RenderCoreFrameResult {
   rendered: boolean;
@@ -16,17 +15,19 @@ export interface RenderCoreFrameDriverHost {
   sampleFrameMetrics(): FrameMetricsSnapshot | null;
 }
 
-/** Owns live-frame cadence, export stepping, and metrics emission timing. */
+/** Owns live-frame cadence and metrics emission timing. */
 export class RenderCoreFrameDriver {
+  private readonly host: RenderCoreFrameDriverHost;
   private rafId: number | null = null;
   private stateDirtySignaled = true;
   private corePartialPending = false;
-  private readonly exportStepQueue: ExportStep[] = [];
   private readonly scheduler = new RenderScheduler();
   private metricsSink: FrameMetricsSink | null = null;
   private lastMetricsTimestamp = 0;
 
-  constructor(private readonly host: RenderCoreFrameDriverHost) {}
+  constructor(host: RenderCoreFrameDriverHost) {
+    this.host = host;
+  }
 
   signalStateChange(wake = true): void {
     this.stateDirtySignaled = true;
@@ -55,15 +56,6 @@ export class RenderCoreFrameDriver {
     this.rafId = requestAnimationFrame(this.tick);
   }
 
-  readonly scheduleExportStep = (step: ExportStep): void => {
-    if (this.host.isDestroyed()) {
-      step.abandon();
-      return;
-    }
-    this.exportStepQueue.push(step);
-    this.wake();
-  };
-
   setMetricsSink(sink: FrameMetricsSink | null): void {
     this.metricsSink = sink;
     this.lastMetricsTimestamp = 0;
@@ -73,9 +65,7 @@ export class RenderCoreFrameDriver {
     return this.metricsSink !== null;
   }
 
-  destroy(afterExportsAbandoned: () => void): void {
-    for (const step of this.exportStepQueue.splice(0)) step.abandon();
-    afterExportsAbandoned();
+  destroy(): void {
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -85,7 +75,6 @@ export class RenderCoreFrameDriver {
   private readonly tick = (): void => {
     try {
       this.driveFrame();
-      this.exportStepQueue.shift()?.run();
     } finally {
       this.rearm();
     }
@@ -102,8 +91,7 @@ export class RenderCoreFrameDriver {
   private rearm(): void {
     const keepLooping =
       this.scheduler.shouldKeepLooping(this.host.hasPendingDirtyWork()) ||
-      this.corePartialPending ||
-      this.exportStepQueue.length > 0;
+      this.corePartialPending;
     if (keepLooping) {
       this.rafId = requestAnimationFrame(this.tick);
       return;

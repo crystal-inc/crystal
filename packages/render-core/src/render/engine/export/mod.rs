@@ -169,7 +169,6 @@ pub(super) fn parent_world_matrix(pool: &dyn ShapeSource, modifiers: &Modifiers,
 }
 
 mod encoded;
-pub mod compatibility;
 mod job;
 mod pdf;
 pub(super) mod queue;

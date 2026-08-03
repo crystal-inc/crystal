@@ -15,7 +15,10 @@ pub enum ExportStatus {
     Unknown,
     Queued,
     Active,
-    OutcomeReady,
+    Completed,
+    Rejected,
+    Cancelled,
+    Failed,
 }
 
 struct ActiveExport<A> {
@@ -105,10 +108,14 @@ impl<A> ExportQueue<A> {
             ExportStatus::Active
         } else if self.queued.iter().any(|queued| queued.id == id) {
             ExportStatus::Queued
-        } else if self.outcomes.contains_key(&id) {
-            ExportStatus::OutcomeReady
         } else {
-            ExportStatus::Unknown
+            match self.outcomes.get(&id) {
+                Some(ExportOutcome::Completed(_)) => ExportStatus::Completed,
+                Some(ExportOutcome::Rejected) => ExportStatus::Rejected,
+                Some(ExportOutcome::Cancelled) => ExportStatus::Cancelled,
+                Some(ExportOutcome::Failed) => ExportStatus::Failed,
+                None => ExportStatus::Unknown,
+            }
         }
     }
 

@@ -1,7 +1,14 @@
 import type { ExportResourceLimits, ExportResult } from '@repo/engine/export';
 
-/** Resolves a string node id to the numeric id used by render-core. */
-export type ExportNodeIdResolver = (nodeId: string) => number | undefined;
+export interface ResolvedExportNode {
+  readonly id: number;
+  readonly generation: unknown;
+}
+
+/** Resolves a node against one concrete source generation. */
+export type ExportNodeIdResolver = (
+  nodeId: string,
+) => ResolvedExportNode | undefined;
 
 /** The raster formats accepted by the encoded export boundary. */
 export type RasterExportFormat = 'png' | 'jpg';
@@ -49,21 +56,5 @@ export interface ExportRegionOptions {
 export interface ExportChannel {
   exportNode(nodeId: string, opts: ExportNodeOptions): Promise<ExportResult>;
   exportRegion(opts: ExportRegionOptions): Promise<ExportResult>;
+  dispose(): void;
 }
-
-/** One pending advance of a budgeted export job handed to the host. */
-export interface ExportStep {
-  run(): void;
-  abandon(): void;
-}
-
-/** How the host schedules one budgeted export step. */
-export type ExportStepScheduler = (step: ExportStep) => void;
-
-/** Everything the wasm channel needs beyond the module and id resolver. */
-export interface RenderCoreExportChannelOptions {
-  scheduleStep: ExportStepScheduler;
-}
-
-/** Wall-clock slice handed to one render-core export step. */
-export const EXPORT_STEP_BUDGET_MS = 4;

@@ -32,12 +32,15 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
 
 /** Publishes viewport-adjacent state while remembering what the core already has. */
 export class RenderCoreViewportPublisher {
+  private readonly host: RenderCoreViewportPublisherHost;
   private dpr = 1;
   private lastCamera: CameraPush | null = null;
   private lastBackground: BackgroundPush | null = null;
   private lastChrome: Uint8Array | null = null;
 
-  constructor(private readonly host: RenderCoreViewportPublisherHost) {}
+  constructor(host: RenderCoreViewportPublisherHost) {
+    this.host = host;
+  }
 
   setDevicePixelRatio(dpr: number): void {
     this.dpr = dpr;
