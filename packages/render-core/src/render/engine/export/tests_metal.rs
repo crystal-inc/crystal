@@ -1,941 +1,867 @@
-use super::*;
-use skia_safe::{image::CachingHint, AlphaType, Color, ColorType, Data, Image, ImageInfo};
+    use super::*;
+    use skia_safe::{image::CachingHint, AlphaType, Color, ColorType, Data, Image, ImageInfo};
 
-use super::encoded::encode_export;
+    use super::encoded::encode_export;
 
-use super::job::{
-    EXPORT_PAINT_ROOTS_PER_SLICE, EXPORT_TEXT_LAYOUTS_PER_STEP, EXPORT_WALK_POPS_PER_CHUNK,
-};
-use crate::render::engine::MAX_TEXT_LAYOUTS_PER_FRAME;
-use crate::render::{FrameType, InstantClock, RenderState, Viewport};
-use crate::scene::paint_data::{
-    BlendMode, Fill, ImageFit, ImageRef, LetterSpacingUnit, LineHeightUnit, ListStyle,
-    Paint as PaintData, TextAlign, TextCase, TextDecoration,
-};
-use crate::scene::shape::{Kind, PropValue, Shape};
-use crate::text::doc::{TextData, TextParagraph, TextSpan};
+    use super::job::{
+        EXPORT_PAINT_ROOTS_PER_SLICE, EXPORT_TEXT_LAYOUTS_PER_STEP, EXPORT_WALK_POPS_PER_CHUNK,
+    };
+    use crate::render::engine::MAX_TEXT_LAYOUTS_PER_FRAME;
+    use crate::render::{FrameType, InstantClock, RenderState, Viewport};
+    use crate::scene::paint_data::{
+        BlendMode, Fill, ImageFit, ImageRef, LetterSpacingUnit, LineHeightUnit, ListStyle, Paint as PaintData,
+        TextAlign, TextCase, TextDecoration,
+    };
+    use crate::scene::shape::{Kind, PropValue, Shape};
+    use crate::text::doc::{TextData, TextParagraph, TextSpan};
 
-const SIZE: i32 = 256;
-const TEXT_ID: u32 = 1;
+    const SIZE: i32 = 256;
+    const TEXT_ID: u32 = 1;
 
-/// A root solid-fill rect at `(x, y)` sized `w × h` — the simplest node with
-/// visible pixels, used to isolate the world→surface CTM (base-matrix) fix.
-fn solid_rect_shape(id: u32, x: f32, y: f32, w: f32, h: f32, rgba: u32) -> Shape {
-    Shape {
-        id,
-        parent: ROOT_PARENT,
-        kind: Kind::Rect,
-        x,
-        y,
-        w,
-        h,
-        opacity: 1.0,
-        visible: true,
-        fills: vec![Fill {
-            visible: true,
-            blend_mode: BlendMode::Normal,
+    /// A root solid-fill rect at `(x, y)` sized `w × h` — the simplest node with
+    /// visible pixels, used to isolate the world→surface CTM (base-matrix) fix.
+    fn solid_rect_shape(id: u32, x: f32, y: f32, w: f32, h: f32, rgba: u32) -> Shape {
+        Shape {
+            id,
+            parent: ROOT_PARENT,
+            kind: Kind::Rect,
+            x,
+            y,
+            w,
+            h,
             opacity: 1.0,
-            paint: PaintData::Solid { rgba },
-        }],
-        ..Shape::default()
-    }
-}
-
-/// A root text node ("Export me", bundled Inter 24px opaque black) at `(x, y)`
-/// with box `w × h` — the same span shape `draw_text_single` proves rasterizes.
-fn text_shape(x: f32, y: f32, w: f32, h: f32) -> Shape {
-    let span = TextSpan {
-        font_id: 0,
-        font_alias: "inter-400-normal".to_string(),
-        pm_start: 0,
-        text: "Export me".to_string(),
-        font_size: 24.0,
-        font_weight: 400,
-        color: 0x000000FF, // opaque black, 0xRRGGBBAA
-        letter_spacing: 0.0,
-        letter_spacing_unit: LetterSpacingUnit::default(),
-        line_height: 0.0,
-        line_height_unit: LineHeightUnit::default(),
-        italic: false,
-        text_case: TextCase::default(),
-        decoration: TextDecoration::default(),
-        decoration_style: 0,
-        decoration_color: 0,
-        decoration_thickness: 0.0,
-        decoration_offset: 0.0,
-    };
-    let text = TextData {
-        paragraphs: vec![TextParagraph {
-            align: TextAlign::default(),
-            list_style: ListStyle::default(),
-            paragraph_spacing: 0.0,
-            paragraph_indent: 0.0,
-            list_level: 0,
-            spans: vec![span],
-        }],
-        ..Default::default()
-    };
-    Shape {
-        id: TEXT_ID,
-        parent: ROOT_PARENT,
-        kind: Kind::Text,
-        x,
-        y,
-        w,
-        h,
-        opacity: 1.0,
-        visible: true,
-        text: Some(text),
-        ..Shape::default()
-    }
-}
-
-/// Start a node export and drive it to completion, returning its bytes.
-///
-/// TESTS ONLY. An export is a job the caller drives, exactly as a caller
-/// wanting a frame drives `render`, so no such helper ships in production —
-/// but seven call sites here care about the BYTES, not about the stepping,
-/// and seven copies of the drive block would bury what each test is actually
-/// asserting. An unbounded budget completes in one step.
-fn export_node_bytes(
-    state: &mut RenderState,
-    id: u32,
-    scale: f32,
-    format: u32,
-    quality: u32,
-    contents_only: bool,
-) -> Vec<u8> {
-    let request_id = state.begin_node_export(NodeExportRequest {
-        node_id: id,
-        scale,
-        format,
-        quality,
-        contents_only,
-    });
-    completed(drive_request(state, request_id, f64::INFINITY))
-}
-
-/// The region twin of [`export_node_bytes`].
-fn export_region_bytes(state: &mut RenderState, request: RegionExportRequest) -> Vec<u8> {
-    let request_id = state.begin_region_export(request);
-    completed(drive_request(state, request_id, f64::INFINITY))
-}
-
-fn drive_request(state: &mut RenderState, id: ExportRequestId, budget_ms: f64) -> ExportOutcome {
-    let clock = InstantClock::default();
-    let mut steps = 0usize;
-    loop {
-        match state.export_status(id) {
-            ExportStatus::Queued | ExportStatus::Active => {
-                state.export_step(budget_ms, &clock);
-                steps += 1;
-                assert!(steps < 100_000, "request {id} did not terminalize");
-            }
-            ExportStatus::Completed
-            | ExportStatus::Rejected
-            | ExportStatus::Cancelled
-            | ExportStatus::Failed => {
-                return state.take_export_outcome(id).expect("ready outcome");
-            }
-            ExportStatus::Unknown => panic!("request {id} became unknown before take"),
-        }
-    }
-}
-
-fn completed(outcome: ExportOutcome) -> Vec<u8> {
-    match outcome {
-        ExportOutcome::Completed(bytes) => bytes,
-        other => panic!("expected completed export, got {other:?}"),
-    }
-}
-
-/// Count pixels in the encoded PNG whose alpha clears a small threshold — i.e.
-/// painted glyphs over the transparent export clear. Returns `(count, w, h)`.
-fn opaque_pixel_count(png: &[u8]) -> (u32, i32, i32) {
-    let image = Image::from_encoded(Data::new_copy(png)).expect("decode export png");
-    let (w, h) = (image.width(), image.height());
-    let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Unpremul, None);
-    let mut buf = vec![0u8; (w * h * 4) as usize];
-    assert!(
-        image.read_pixels(
-            &info,
-            &mut buf,
-            (w * 4) as usize,
-            (0, 0),
-            CachingHint::Allow
-        ),
-        "read decoded export pixels"
-    );
-    let count = buf.chunks_exact(4).filter(|px| px[3] > 16).count() as u32;
-    (count, w, h)
-}
-
-#[test]
-fn export_paints_glyphs_for_a_viewport_culled_text_node() {
-    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
-        eprintln!(
-            "export_paints_glyphs_for_a_viewport_culled_text_node: no system-default Metal \
-                 device available; skipping (needs a GUI/GPU session)"
-        );
-        return;
-    };
-
-    let viewport = Viewport {
-        scale: 1.0,
-        dpr: 1.0,
-        surface_w: SIZE as f32,
-        surface_h: SIZE as f32,
-        ..Viewport::default()
-    };
-    let mut state = RenderState::new(ctx, screen, viewport);
-    crate::testing::configure_test_background(&mut state);
-
-    // A text node at the WORLD ORIGIN, with the viewport panned FAR away so the
-    // pre-pass's visible set never includes it — it is never laid out / cached
-    // (the "scrolled off-screen" eviction the export must survive). Origin (0,0)
-    // is deliberate: the export re-origins each node to its own bounds, so the
-    // node lands on the export surface here regardless.
-    state.pool.upsert(text_shape(0.0, 0.0, 300.0, 40.0));
-    state.set_viewport(4000.0, 4000.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
-
-    // Render until Full so the text pre-pass runs its visible-only/evict pass
-    // (and never caches the off-screen node). The scene is tiny → Full frame 1.
-    let clock = InstantClock::new();
-    for _ in 0..8 {
-        if matches!(state.render(16.0, &clock), FrameType::Full) {
-            break;
+            visible: true,
+            fills: vec![Fill {
+                visible: true,
+                blend_mode: BlendMode::Normal,
+                opacity: 1.0,
+                paint: PaintData::Solid { rgba },
+            }],
+            ..Shape::default()
         }
     }
 
-    // BUG PRECONDITION: the culled node is absent from the frame text cache, so
-    // the pre-fix export path (which reads ONLY that cache) has no layout for it.
-    assert!(
-        !state.text_layout.contains_key(&TEXT_ID),
-        "the off-screen text node must be absent from the frame layout cache \
-             (else the test isn't exercising the export-of-culled-text bug)"
-    );
-
-    // Export the culled text node at 2× and assert the PNG carries glyphs.
-    // Pre-fix: `export_node` reads only the (empty-for-this-node) frame cache →
-    // no glyphs → 0 opaque px → this assert FAILS. Post-fix: the local per-
-    // subtree layout paints the glyphs → opaque px > 0 → PASSES.
-    let png = export_node_bytes(&mut state, TEXT_ID, 2.0, EXPORT_FORMAT_PNG, 100, true);
-    assert!(!png.is_empty(), "export produced bytes");
-    let (opaque, w, h) = opaque_pixel_count(&png);
-    assert_eq!((w, h), (600, 80), "export device size is bounds×scale");
-    assert!(
-        opaque > 100,
-        "exported PNG must contain painted glyphs (>100 opaque px); got {opaque} \
-             (0 == the blank-text regression this fixes)"
-    );
-}
-
-/// A node NOT at world origin must export ON the surface. `paint_export_subtree`
-/// left the canvas at identity and only passed the world→surface `base` matrix
-/// as the cull `parent_matrix`, so a node at a non-origin world position painted
-/// at its raw world coords — OFF the `dw × dh` surface → a blank export.
-/// Pre-fix this rect (world (400, 250)) exports ~0 opaque px; post-fix it fills
-/// the surface. Isolates the base-matrix fix (a rect, no text-cache involvement).
-#[test]
-fn export_paints_a_node_at_a_non_origin_world_position() {
-    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
-        eprintln!(
-            "export_paints_a_node_at_a_non_origin_world_position: no system-default Metal \
-                 device available; skipping (needs a GUI/GPU session)"
-        );
-        return;
-    };
-
-    let viewport = Viewport {
-        scale: 1.0,
-        dpr: 1.0,
-        surface_w: SIZE as f32,
-        surface_h: SIZE as f32,
-        ..Viewport::default()
-    };
-    let mut state = RenderState::new(ctx, screen, viewport);
-    crate::testing::configure_test_background(&mut state);
-
-    // Opaque red rect at a NON-origin world position. The export re-origins it to
-    // its own bounds, so it should fill the whole 600×80 surface at 2×.
-    state
-        .pool
-        .upsert(solid_rect_shape(7, 400.0, 250.0, 300.0, 40.0, 0xFF0000FF));
-
-    let png = export_node_bytes(&mut state, 7, 2.0, EXPORT_FORMAT_PNG, 100, true);
-    assert!(!png.is_empty(), "export produced bytes");
-    let (opaque, w, h) = opaque_pixel_count(&png);
-    assert_eq!((w, h), (600, 80), "export device size is bounds×scale");
-    assert!(
-        opaque > 40_000,
-        "the off-origin rect must fill the export surface (>40k opaque px of ~48k); \
-             got {opaque} (≈0 == the base-matrix regression this fixes)"
-    );
-}
-
-/// The two fixes TOGETHER — the real production case: a text node scrolled
-/// off-screen at a FAR world position. It is both viewport-culled (no cached
-/// layout → needs the local export layout) AND off world-origin (needs the
-/// base-matrix CTM). Missing EITHER fix yields a blank (~0 opaque px) export;
-/// with both, the glyphs paint on the surface.
-#[test]
-fn export_paints_glyphs_for_a_culled_off_origin_text_node() {
-    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
-        eprintln!(
-            "export_paints_glyphs_for_a_culled_off_origin_text_node: no system-default Metal \
-                 device available; skipping (needs a GUI/GPU session)"
-        );
-        return;
-    };
-
-    let viewport = Viewport {
-        scale: 1.0,
-        dpr: 1.0,
-        surface_w: SIZE as f32,
-        surface_h: SIZE as f32,
-        ..Viewport::default()
-    };
-    let mut state = RenderState::new(ctx, screen, viewport);
-    crate::testing::configure_test_background(&mut state);
-
-    // Text at a FAR world position, viewport elsewhere → culled AND off-origin.
-    state.pool.upsert(text_shape(400.0, 250.0, 300.0, 40.0));
-    state.set_viewport(6000.0, 6000.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
-
-    let clock = InstantClock::new();
-    for _ in 0..8 {
-        if matches!(state.render(16.0, &clock), FrameType::Full) {
-            break;
-        }
-    }
-    assert!(
-        !state.text_layout.contains_key(&TEXT_ID),
-        "the off-screen text node must be absent from the frame layout cache"
-    );
-
-    let png = export_node_bytes(&mut state, TEXT_ID, 2.0, EXPORT_FORMAT_PNG, 100, true);
-    assert!(!png.is_empty(), "export produced bytes");
-    let (opaque, w, h) = opaque_pixel_count(&png);
-    assert_eq!((w, h), (600, 80), "export device size is bounds×scale");
-    assert!(
-        opaque > 100,
-        "exported PNG must carry glyphs with BOTH fixes (>100 opaque px); got {opaque} \
-             (0 == either the base-matrix or the culled-text regression)"
-    );
-}
-
-#[test]
-fn high_scale_instance_export_paints_variant_text_inline_independent_of_snapshots() {
-    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
-        return;
-    };
-    let viewport = Viewport {
-        scale: 0.25,
-        dpr: 1.0,
-        surface_w: SIZE as f32,
-        surface_h: SIZE as f32,
-        ..Viewport::default()
-    };
-    let mut state = RenderState::new(ctx, screen, viewport);
-    crate::testing::configure_test_background(&mut state);
-
-    let variant_id = 10;
-    state.pool.upsert(Shape {
-        id: variant_id,
-        parent: ROOT_PARENT,
-        kind: Kind::Frame,
-        x: 1000.0,
-        y: 1000.0,
-        w: 300.0,
-        h: 40.0,
-        ..Shape::default()
-    });
-    let mut text = text_shape(1000.0, 1000.0, 300.0, 40.0);
-    text.parent = variant_id;
-    text.x = 0.0;
-    text.y = 0.0;
-    state.pool.upsert(text);
-    state.pool.upsert(Shape {
-        id: 20,
-        parent: ROOT_PARENT,
-        kind: Kind::Instance,
-        x: 400.0,
-        y: 250.0,
-        w: 300.0,
-        h: 40.0,
-        instance_variant: Some(variant_id),
-        ..Shape::default()
-    });
-
-    let png = export_node_bytes(&mut state, 20, 4.0, EXPORT_FORMAT_PNG, 100, true);
-    let (opaque, w, h) = opaque_pixel_count(&png);
-    assert_eq!((w, h), (1200, 160));
-    assert!(
-        opaque > 300,
-        "inline high-scale instance must paint variant text"
-    );
-}
-
-/// GAP 1 — nested-instance variant text without a viewport cache. Exporting an
-/// OUTER instance whose variant contains an INNER instance whose variant holds
-/// a TEXT node: the export text-layout pass must recurse through BOTH instance
-/// variants (it lays out subtree text locally, ignoring viewport culling), and
-/// the inline-instance paint recursion must carry the live text provider all
-/// the way down. Extends the single-level
-/// `high_scale_instance_export_paints_variant_text_inline_independent_of_snapshots`
-/// to two nesting levels. No `render()` runs, so the frame text cache is empty
-/// by construction — a blank export here (~0 opaque px) would mean the export
-/// walk didn't reach the nested variant's text.
-#[test]
-fn export_paints_glyphs_for_nested_instance_variant_text() {
-    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
-        eprintln!(
-            "export_paints_glyphs_for_nested_instance_variant_text: no system-default \
-                 Metal device available; skipping (needs a GUI/GPU session)"
-        );
-        return;
-    };
-    let viewport = Viewport {
-        scale: 0.25,
-        dpr: 1.0,
-        surface_w: SIZE as f32,
-        surface_h: SIZE as f32,
-        ..Viewport::default()
-    };
-    let mut state = RenderState::new(ctx, screen, viewport);
-    crate::testing::configure_test_background(&mut state);
-
-    // Inner variant frame + its text child (id TEXT_ID). The text is laid out
-    // ONLY via the export subtree walk — nothing primes the frame cache.
-    let inner_variant = 10;
-    state.pool.upsert(Shape {
-        id: inner_variant,
-        parent: ROOT_PARENT,
-        kind: Kind::Frame,
-        x: 2000.0,
-        y: 2000.0,
-        w: 300.0,
-        h: 40.0,
-        ..Shape::default()
-    });
-    let mut text = text_shape(2000.0, 2000.0, 300.0, 40.0);
-    text.parent = inner_variant;
-    text.x = 0.0;
-    text.y = 0.0;
-    text.component_prop_refs = Some([None, Some(77), None]);
-    state.pool.upsert(text);
-
-    // Outer variant frame holding an INNER INSTANCE of the inner variant.
-    let inner_instance = 11;
-    let outer_variant = 12;
-    state.pool.upsert(Shape {
-        id: outer_variant,
-        parent: ROOT_PARENT,
-        kind: Kind::Frame,
-        x: 1000.0,
-        y: 1000.0,
-        w: 300.0,
-        h: 40.0,
-        ..Shape::default()
-    });
-    state.pool.upsert(Shape {
-        id: inner_instance,
-        parent: outer_variant,
-        kind: Kind::Instance,
-        x: 0.0,
-        y: 0.0,
-        w: 300.0,
-        h: 40.0,
-        instance_variant: Some(inner_variant),
-        component_props: Some(vec![(77, PropValue::Text("Accepted override".into()))]),
-        ..Shape::default()
-    });
-
-    // Outer instance of the outer variant — the exported node.
-    state.pool.upsert(Shape {
-        id: 20,
-        parent: ROOT_PARENT,
-        kind: Kind::Instance,
-        x: 400.0,
-        y: 250.0,
-        w: 300.0,
-        h: 40.0,
-        instance_variant: Some(outer_variant),
-        ..Shape::default()
-    });
-
-    // The nested variant's text is NOT in the frame cache (no render ran), so a
-    // painted export can only come from the export-local layout pass reaching it.
-    assert!(
-        !state.text_layout.contains_key(&TEXT_ID),
-        "the nested-instance text must be absent from the frame layout cache"
-    );
-
-    let expected = export_node_bytes(&mut state, 20, 4.0, EXPORT_FORMAT_PNG, 100, true);
-    let request_id = state.begin_node_export(NodeExportRequest {
-        node_id: 20,
-        scale: 4.0,
-        format: EXPORT_FORMAT_PNG,
-        quality: 100,
-        contents_only: true,
-    });
-    let mut changed = state
-        .pool
-        .get(inner_instance)
-        .expect("inner instance")
-        .clone();
-    changed.component_props = Some(vec![(77, PropValue::Text("Live mutation".into()))]);
-    state.pool.upsert(changed);
-    let png = completed(drive_request(&mut state, request_id, 0.0));
-    assert_eq!(
-        png, expected,
-        "character overrides use the accepted revision"
-    );
-    assert!(!png.is_empty(), "export produced bytes");
-    let (opaque, w, h) = opaque_pixel_count(&png);
-    assert_eq!((w, h), (1200, 160), "export device size is bounds×scale");
-    assert!(
-        opaque > 100,
-        "nested-instance variant text must lay out + paint in export (>100 \
-             opaque px); got {opaque} (0 == the nested-instance-text-blank regression)"
-    );
-}
-
-/// Task 5.6 — the FULL wasm/native-facing PDF export path
-/// (`RenderState::export_node_pdf`), which BOTH the wasm `export_node_pdf` FFI
-/// (`wasm_api`, `#[cfg(emscripten)]` so host-uncompilable) AND the native
-/// `Msg::ExportNodePdf` command route through. Metal-gated because the method
-/// builds a `RenderState` (GPU context) for the effect-island bake — the same
-/// reason the raster `export_metal_tests` need Metal. A solid rect is lossless →
-/// a real `%PDF-` document (magic + `%%EOF`) with no degradations. The pool-level
-/// emitter test (`filled_rect_emits_valid_single_page_pdf_of_the_right_size` in
-/// `export::pdf::emitter`) is the host-runnable %PDF proof; this pins the full
-/// RenderState wrapper the hosts actually call.
-#[test]
-fn export_node_pdf_emits_a_real_pdf_for_a_scene() {
-    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
-        eprintln!(
-            "export_node_pdf_emits_a_real_pdf_for_a_scene: no system-default Metal device \
-                 available; skipping (needs a GUI/GPU session)"
-        );
-        return;
-    };
-    let mut state = RenderState::new(ctx, screen, Viewport::default());
-    crate::testing::configure_test_background(&mut state);
-    state
-        .pool
-        .upsert(solid_rect_shape(1, 10.0, 20.0, 40.0, 30.0, 0xFF0000FF));
-
-    let (bytes, report) = state.export_node_pdf(1, true).expect("pdf export succeeds");
-    assert!(
-        bytes.starts_with(b"%PDF-"),
-        "a real PDF with the %PDF- magic"
-    );
-    assert!(
-        bytes.windows(5).any(|w| w == b"%%EOF"),
-        "terminated with the %%EOF trailer"
-    );
-    assert!(
-        report.degradations.is_empty(),
-        "a solid rect is a fully-vector, lossless export"
-    );
-}
-
-#[test]
-fn offscreen_image_exports_native_pixels_without_a_viewport_gpu_texture() {
-    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
-        return;
-    };
-    let mut state = RenderState::new(ctx, screen, Viewport::default());
-    crate::testing::configure_test_background(&mut state);
-    // CPU source only: no render/pre-pass has uploaded a viewport texture.
-    state.register_asset_rgba(7, [255, 0, 0, 255].repeat(4), 2, 2);
-    state.pool.upsert(Shape {
-        id: 30,
-        parent: ROOT_PARENT,
-        kind: Kind::Image,
-        x: 5000.0,
-        y: 4000.0,
-        w: 100.0,
-        h: 80.0,
-        image: Some(ImageRef {
-            asset_id: 7,
-            fit: ImageFit::Fill,
+    /// A root text node ("Export me", bundled Inter 24px opaque black) at `(x, y)`
+    /// with box `w × h` — the same span shape `draw_text_single` proves rasterizes.
+    fn text_shape(x: f32, y: f32, w: f32, h: f32) -> Shape {
+        let span = TextSpan {
+            font_id: 0,
+            font_alias: "inter-400-normal".to_string(),
+            pm_start: 0,
+            text: "Export me".to_string(),
+            font_size: 24.0,
+            font_weight: 400,
+            color: 0x000000FF, // opaque black, 0xRRGGBBAA
+            letter_spacing: 0.0,
+            letter_spacing_unit: LetterSpacingUnit::default(),
+            line_height: 0.0,
+            line_height_unit: LineHeightUnit::default(),
+            italic: false,
+            text_case: TextCase::default(),
+            decoration: TextDecoration::default(),
+            decoration_style: 0,
+            decoration_color: 0,
+            decoration_thickness: 0.0,
+            decoration_offset: 0.0,
+        };
+        let text = TextData {
+            paragraphs: vec![TextParagraph {
+                align: TextAlign::default(),
+                list_style: ListStyle::default(),
+                paragraph_spacing: 0.0,
+                paragraph_indent: 0.0,
+                list_level: 0,
+                spans: vec![span],
+            }],
             ..Default::default()
-        }),
-        ..Shape::default()
-    });
+        };
+        Shape {
+            id: TEXT_ID,
+            parent: ROOT_PARENT,
+            kind: Kind::Text,
+            x,
+            y,
+            w,
+            h,
+            opacity: 1.0,
+            visible: true,
+            text: Some(text),
+            ..Shape::default()
+        }
+    }
 
-    let png = export_node_bytes(&mut state, 30, 4.0, EXPORT_FORMAT_PNG, 100, true);
-    let image = Image::from_encoded(Data::new_copy(&png)).unwrap();
-    assert_eq!((image.width(), image.height()), (400, 320));
-    let info = ImageInfo::new((1, 1), ColorType::RGBA8888, AlphaType::Unpremul, None);
-    let mut pixel = [0u8; 4];
-    assert!(image.read_pixels(&info, &mut pixel, 4, (200, 160), CachingHint::Allow));
-    assert_eq!(pixel, [255, 0, 0, 255]);
-}
+    /// Start a node export and drive it to completion, returning its bytes.
+    ///
+    /// TESTS ONLY. An export is a job the caller drives, exactly as a caller
+    /// wanting a frame drives `render`, so no such helper ships in production —
+    /// but seven call sites here care about the BYTES, not about the stepping,
+    /// and seven copies of the drive block would bury what each test is actually
+    /// asserting. An unbounded budget completes in one step.
+    fn export_node_bytes(
+        state: &mut RenderState,
+        id: u32,
+        scale: f32,
+        format: u32,
+        quality: u32,
+        contents_only: bool,
+    ) -> Vec<u8> {
+        let request_id = state.begin_node_export(NodeExportRequest {
+            node_id: id,
+            scale,
+            format,
+            quality,
+            contents_only,
+        });
+        completed(drive_request(state, request_id, f64::INFINITY))
+    }
 
-/// THE MODIFIER SNAPSHOT, stepped. `ExportJob` documents its overlay map as a
-/// snapshot rather than a live borrow, because a node export's `base` matrix
-/// was computed THROUGH the overlays at start — so a job that re-read the live
-/// map would paint a gesture's later position against an earlier matrix, and
-/// half the image would disagree with the other half.
-///
-/// Every other resumable test drives `export_region`, which hands the job an
-/// EMPTY `Modifiers` by construction, so nothing was stepping the snapshot at
-/// all. This drives the node starter, which takes the live map.
-///
-/// The moved node is a CHILD of the exported frame, deliberately: translating
-/// the exported root itself moves its own export bounds with it, so the image
-/// is identical either way and the test would prove nothing. The `assert_ne!`
-/// is what makes the equality a claim — the two overlay positions must be
-/// tellable apart in the bytes before "it painted the snapshot" means anything.
-#[test]
-fn a_modifier_moved_between_two_steps_does_not_reach_the_job() {
-    /// The overlay the export starts with, and the one a live read would find.
-    const AT_START: (f32, f32) = (100.0, 100.0);
-    const MOVED: (f32, f32) = (200.0, 200.0);
+    /// The region twin of [`export_node_bytes`].
+    fn export_region_bytes(state: &mut RenderState, request: RegionExportRequest) -> Vec<u8> {
+        let request_id = state.begin_region_export(request);
+        completed(drive_request(state, request_id, f64::INFINITY))
+    }
 
-    let build = || -> Option<RenderState> {
-        let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE)?;
+    fn drive_request(state: &mut RenderState, id: ExportRequestId, budget_ms: f64) -> ExportOutcome {
+        let clock = InstantClock::default();
+        let mut steps = 0usize;
+        loop {
+            match state.export_status(id) {
+                ExportStatus::Queued | ExportStatus::Active => {
+                    state.export_step(budget_ms, &clock);
+                    steps += 1;
+                    assert!(steps < 100_000, "request {id} did not terminalize");
+                }
+                ExportStatus::Completed
+                | ExportStatus::Rejected
+                | ExportStatus::Cancelled
+                | ExportStatus::Failed => {
+                    return state.take_export_outcome(id).expect("ready outcome");
+                }
+                ExportStatus::Unknown => panic!("request {id} became unknown before take"),
+            }
+        }
+    }
+
+    fn completed(outcome: ExportOutcome) -> Vec<u8> {
+        match outcome {
+            ExportOutcome::Completed(bytes) => bytes,
+            other => panic!("expected completed export, got {other:?}"),
+        }
+    }
+
+    /// Count pixels in the encoded PNG whose alpha clears a small threshold — i.e.
+    /// painted glyphs over the transparent export clear. Returns `(count, w, h)`.
+    fn opaque_pixel_count(png: &[u8]) -> (u32, i32, i32) {
+        let image = Image::from_encoded(Data::new_copy(png)).expect("decode export png");
+        let (w, h) = (image.width(), image.height());
+        let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Unpremul, None);
+        let mut buf = vec![0u8; (w * h * 4) as usize];
+        assert!(
+            image.read_pixels(
+                &info,
+                &mut buf,
+                (w * 4) as usize,
+                (0, 0),
+                CachingHint::Allow
+            ),
+            "read decoded export pixels"
+        );
+        let count = buf.chunks_exact(4).filter(|px| px[3] > 16).count() as u32;
+        (count, w, h)
+    }
+
+    #[test]
+    fn export_paints_glyphs_for_a_viewport_culled_text_node() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!(
+                "export_paints_glyphs_for_a_viewport_culled_text_node: no system-default Metal \
+                 device available; skipping (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let viewport = Viewport {
+            scale: 1.0,
+            dpr: 1.0,
+            surface_w: SIZE as f32,
+            surface_h: SIZE as f32,
+            ..Viewport::default()
+        };
+        let mut state = RenderState::new(ctx, screen, viewport);
+        crate::testing::configure_test_background(&mut state);
+
+        // A text node at the WORLD ORIGIN, with the viewport panned FAR away so the
+        // pre-pass's visible set never includes it — it is never laid out / cached
+        // (the "scrolled off-screen" eviction the export must survive). Origin (0,0)
+        // is deliberate: the export re-origins each node to its own bounds, so the
+        // node lands on the export surface here regardless.
+        state.pool.upsert(text_shape(0.0, 0.0, 300.0, 40.0));
+        state.set_viewport(4000.0, 4000.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
+
+        // Render until Full so the text pre-pass runs its visible-only/evict pass
+        // (and never caches the off-screen node). The scene is tiny → Full frame 1.
+        let clock = InstantClock::new();
+        for _ in 0..8 {
+            if matches!(state.render(16.0, &clock), FrameType::Full) {
+                break;
+            }
+        }
+
+        // BUG PRECONDITION: the culled node is absent from the frame text cache, so
+        // the pre-fix export path (which reads ONLY that cache) has no layout for it.
+        assert!(
+            !state.text_layout.contains_key(&TEXT_ID),
+            "the off-screen text node must be absent from the frame layout cache \
+             (else the test isn't exercising the export-of-culled-text bug)"
+        );
+
+        // Export the culled text node at 2× and assert the PNG carries glyphs.
+        // Pre-fix: `export_node` reads only the (empty-for-this-node) frame cache →
+        // no glyphs → 0 opaque px → this assert FAILS. Post-fix: the local per-
+        // subtree layout paints the glyphs → opaque px > 0 → PASSES.
+        let png = export_node_bytes(&mut state, TEXT_ID, 2.0, EXPORT_FORMAT_PNG, 100, true);
+        assert!(!png.is_empty(), "export produced bytes");
+        let (opaque, w, h) = opaque_pixel_count(&png);
+        assert_eq!((w, h), (600, 80), "export device size is bounds×scale");
+        assert!(
+            opaque > 100,
+            "exported PNG must contain painted glyphs (>100 opaque px); got {opaque} \
+             (0 == the blank-text regression this fixes)"
+        );
+    }
+
+    /// A node NOT at world origin must export ON the surface. `paint_export_subtree`
+    /// left the canvas at identity and only passed the world→surface `base` matrix
+    /// as the cull `parent_matrix`, so a node at a non-origin world position painted
+    /// at its raw world coords — OFF the `dw × dh` surface → a blank export.
+    /// Pre-fix this rect (world (400, 250)) exports ~0 opaque px; post-fix it fills
+    /// the surface. Isolates the base-matrix fix (a rect, no text-cache involvement).
+    #[test]
+    fn export_paints_a_node_at_a_non_origin_world_position() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!(
+                "export_paints_a_node_at_a_non_origin_world_position: no system-default Metal \
+                 device available; skipping (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let viewport = Viewport {
+            scale: 1.0,
+            dpr: 1.0,
+            surface_w: SIZE as f32,
+            surface_h: SIZE as f32,
+            ..Viewport::default()
+        };
+        let mut state = RenderState::new(ctx, screen, viewport);
+        crate::testing::configure_test_background(&mut state);
+
+        // Opaque red rect at a NON-origin world position. The export re-origins it to
+        // its own bounds, so it should fill the whole 600×80 surface at 2×.
+        state
+            .pool
+            .upsert(solid_rect_shape(7, 400.0, 250.0, 300.0, 40.0, 0xFF0000FF));
+
+        let png = export_node_bytes(&mut state, 7, 2.0, EXPORT_FORMAT_PNG, 100, true);
+        assert!(!png.is_empty(), "export produced bytes");
+        let (opaque, w, h) = opaque_pixel_count(&png);
+        assert_eq!((w, h), (600, 80), "export device size is bounds×scale");
+        assert!(
+            opaque > 40_000,
+            "the off-origin rect must fill the export surface (>40k opaque px of ~48k); \
+             got {opaque} (≈0 == the base-matrix regression this fixes)"
+        );
+    }
+
+    /// The two fixes TOGETHER — the real production case: a text node scrolled
+    /// off-screen at a FAR world position. It is both viewport-culled (no cached
+    /// layout → needs the local export layout) AND off world-origin (needs the
+    /// base-matrix CTM). Missing EITHER fix yields a blank (~0 opaque px) export;
+    /// with both, the glyphs paint on the surface.
+    #[test]
+    fn export_paints_glyphs_for_a_culled_off_origin_text_node() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!(
+                "export_paints_glyphs_for_a_culled_off_origin_text_node: no system-default Metal \
+                 device available; skipping (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let viewport = Viewport {
+            scale: 1.0,
+            dpr: 1.0,
+            surface_w: SIZE as f32,
+            surface_h: SIZE as f32,
+            ..Viewport::default()
+        };
+        let mut state = RenderState::new(ctx, screen, viewport);
+        crate::testing::configure_test_background(&mut state);
+
+        // Text at a FAR world position, viewport elsewhere → culled AND off-origin.
+        state.pool.upsert(text_shape(400.0, 250.0, 300.0, 40.0));
+        state.set_viewport(6000.0, 6000.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
+
+        let clock = InstantClock::new();
+        for _ in 0..8 {
+            if matches!(state.render(16.0, &clock), FrameType::Full) {
+                break;
+            }
+        }
+        assert!(
+            !state.text_layout.contains_key(&TEXT_ID),
+            "the off-screen text node must be absent from the frame layout cache"
+        );
+
+        let png = export_node_bytes(&mut state, TEXT_ID, 2.0, EXPORT_FORMAT_PNG, 100, true);
+        assert!(!png.is_empty(), "export produced bytes");
+        let (opaque, w, h) = opaque_pixel_count(&png);
+        assert_eq!((w, h), (600, 80), "export device size is bounds×scale");
+        assert!(
+            opaque > 100,
+            "exported PNG must carry glyphs with BOTH fixes (>100 opaque px); got {opaque} \
+             (0 == either the base-matrix or the culled-text regression)"
+        );
+    }
+
+    #[test]
+    fn high_scale_instance_export_paints_variant_text_inline_independent_of_snapshots() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            return;
+        };
+        let viewport = Viewport {
+            scale: 0.25,
+            dpr: 1.0,
+            surface_w: SIZE as f32,
+            surface_h: SIZE as f32,
+            ..Viewport::default()
+        };
+        let mut state = RenderState::new(ctx, screen, viewport);
+        crate::testing::configure_test_background(&mut state);
+
+        let variant_id = 10;
+        state.pool.upsert(Shape {
+            id: variant_id,
+            parent: ROOT_PARENT,
+            kind: Kind::Frame,
+            x: 1000.0,
+            y: 1000.0,
+            w: 300.0,
+            h: 40.0,
+            ..Shape::default()
+        });
+        let mut text = text_shape(1000.0, 1000.0, 300.0, 40.0);
+        text.parent = variant_id;
+        text.x = 0.0;
+        text.y = 0.0;
+        state.pool.upsert(text);
+        state.pool.upsert(Shape {
+            id: 20,
+            parent: ROOT_PARENT,
+            kind: Kind::Instance,
+            x: 400.0,
+            y: 250.0,
+            w: 300.0,
+            h: 40.0,
+            instance_variant: Some(variant_id),
+            ..Shape::default()
+        });
+
+        let png = export_node_bytes(&mut state, 20, 4.0, EXPORT_FORMAT_PNG, 100, true);
+        let (opaque, w, h) = opaque_pixel_count(&png);
+        assert_eq!((w, h), (1200, 160));
+        assert!(opaque > 300, "inline high-scale instance must paint variant text");
+    }
+
+    /// GAP 1 — nested-instance variant text without a viewport cache. Exporting an
+    /// OUTER instance whose variant contains an INNER instance whose variant holds
+    /// a TEXT node: the export text-layout pass must recurse through BOTH instance
+    /// variants (it lays out subtree text locally, ignoring viewport culling), and
+    /// the inline-instance paint recursion must carry the live text provider all
+    /// the way down. Extends the single-level
+    /// `high_scale_instance_export_paints_variant_text_inline_independent_of_snapshots`
+    /// to two nesting levels. No `render()` runs, so the frame text cache is empty
+    /// by construction — a blank export here (~0 opaque px) would mean the export
+    /// walk didn't reach the nested variant's text.
+    #[test]
+    fn export_paints_glyphs_for_nested_instance_variant_text() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!(
+                "export_paints_glyphs_for_nested_instance_variant_text: no system-default \
+                 Metal device available; skipping (needs a GUI/GPU session)"
+            );
+            return;
+        };
+        let viewport = Viewport {
+            scale: 0.25,
+            dpr: 1.0,
+            surface_w: SIZE as f32,
+            surface_h: SIZE as f32,
+            ..Viewport::default()
+        };
+        let mut state = RenderState::new(ctx, screen, viewport);
+        crate::testing::configure_test_background(&mut state);
+
+        // Inner variant frame + its text child (id TEXT_ID). The text is laid out
+        // ONLY via the export subtree walk — nothing primes the frame cache.
+        let inner_variant = 10;
+        state.pool.upsert(Shape {
+            id: inner_variant,
+            parent: ROOT_PARENT,
+            kind: Kind::Frame,
+            x: 2000.0,
+            y: 2000.0,
+            w: 300.0,
+            h: 40.0,
+            ..Shape::default()
+        });
+        let mut text = text_shape(2000.0, 2000.0, 300.0, 40.0);
+        text.parent = inner_variant;
+        text.x = 0.0;
+        text.y = 0.0;
+        text.component_prop_refs = Some([None, Some(77), None]);
+        state.pool.upsert(text);
+
+        // Outer variant frame holding an INNER INSTANCE of the inner variant.
+        let inner_instance = 11;
+        let outer_variant = 12;
+        state.pool.upsert(Shape {
+            id: outer_variant,
+            parent: ROOT_PARENT,
+            kind: Kind::Frame,
+            x: 1000.0,
+            y: 1000.0,
+            w: 300.0,
+            h: 40.0,
+            ..Shape::default()
+        });
+        state.pool.upsert(Shape {
+            id: inner_instance,
+            parent: outer_variant,
+            kind: Kind::Instance,
+            x: 0.0,
+            y: 0.0,
+            w: 300.0,
+            h: 40.0,
+            instance_variant: Some(inner_variant),
+            component_props: Some(vec![(77, PropValue::Text("Accepted override".into()))]),
+            ..Shape::default()
+        });
+
+        // Outer instance of the outer variant — the exported node.
+        state.pool.upsert(Shape {
+            id: 20,
+            parent: ROOT_PARENT,
+            kind: Kind::Instance,
+            x: 400.0,
+            y: 250.0,
+            w: 300.0,
+            h: 40.0,
+            instance_variant: Some(outer_variant),
+            ..Shape::default()
+        });
+
+        // The nested variant's text is NOT in the frame cache (no render ran), so a
+        // painted export can only come from the export-local layout pass reaching it.
+        assert!(
+            !state.text_layout.contains_key(&TEXT_ID),
+            "the nested-instance text must be absent from the frame layout cache"
+        );
+
+        let expected = export_node_bytes(&mut state, 20, 4.0, EXPORT_FORMAT_PNG, 100, true);
+        let request_id = state.begin_node_export(NodeExportRequest {
+            node_id: 20,
+            scale: 4.0,
+            format: EXPORT_FORMAT_PNG,
+            quality: 100,
+            contents_only: true,
+        });
+        let mut changed = state.pool.get(inner_instance).expect("inner instance").clone();
+        changed.component_props = Some(vec![(77, PropValue::Text("Live mutation".into()))]);
+        state.pool.upsert(changed);
+        let png = completed(drive_request(&mut state, request_id, 0.0));
+        assert_eq!(png, expected, "character overrides use the accepted revision");
+        assert!(!png.is_empty(), "export produced bytes");
+        let (opaque, w, h) = opaque_pixel_count(&png);
+        assert_eq!((w, h), (1200, 160), "export device size is bounds×scale");
+        assert!(
+            opaque > 100,
+            "nested-instance variant text must lay out + paint in export (>100 \
+             opaque px); got {opaque} (0 == the nested-instance-text-blank regression)"
+        );
+    }
+
+    /// Task 5.6 — the FULL wasm/native-facing PDF export path
+    /// (`RenderState::export_node_pdf`), which BOTH the wasm `export_node_pdf` FFI
+    /// (`wasm_api::export`, `#[cfg(emscripten)]` so host-uncompilable) AND the native
+    /// `Msg::ExportNodePdf` command route through. Metal-gated because the method
+    /// builds a `RenderState` (GPU context) for the effect-island bake — the same
+    /// reason the raster `export_metal_tests` need Metal. A solid rect is lossless →
+    /// a real `%PDF-` document (magic + `%%EOF`) with no degradations. The pool-level
+    /// emitter test (`filled_rect_emits_valid_single_page_pdf_of_the_right_size` in
+    /// `export::pdf::emitter`) is the host-runnable %PDF proof; this pins the full
+    /// RenderState wrapper the hosts actually call.
+    #[test]
+    fn export_node_pdf_emits_a_real_pdf_for_a_scene() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!(
+                "export_node_pdf_emits_a_real_pdf_for_a_scene: no system-default Metal device \
+                 available; skipping (needs a GUI/GPU session)"
+            );
+            return;
+        };
         let mut state = RenderState::new(ctx, screen, Viewport::default());
         crate::testing::configure_test_background(&mut state);
-        let mut frame = solid_rect_shape(1, 0.0, 0.0, 300.0, 300.0, 0xFFFFFFFF);
-        frame.kind = Kind::Frame;
-        state.pool.upsert(frame);
-        let mut child = solid_rect_shape(2, 10.0, 10.0, 50.0, 50.0, 0xFF0000FF);
-        child.parent = 1;
-        state.pool.upsert(child);
-        Some(state)
-    };
-    let Some(mut reference) = build() else {
-        eprintln!("[skip] no system-default Metal device");
-        return;
-    };
+        state
+            .pool
+            .upsert(solid_rect_shape(1, 10.0, 20.0, 40.0, 30.0, 0xFF0000FF));
 
-    reference.set_modifier(2, AT_START.0, AT_START.1);
-    let expected = export_node_bytes(&mut reference, 1, 1.0, EXPORT_FORMAT_PNG, 100, true);
-    assert!(
-        !expected.is_empty(),
-        "the reference export produced no bytes"
-    );
-
-    let mut control = build().expect("a state for the moved overlay");
-    control.set_modifier(2, MOVED.0, MOVED.1);
-    let moved = export_node_bytes(&mut control, 1, 1.0, EXPORT_FORMAT_PNG, 100, true);
-    assert_ne!(
-        moved, expected,
-        "the two overlay positions must produce different bytes, or comparing \
-             them proves nothing",
-    );
-
-    let mut stepped = build().expect("a state to step across the move");
-    let clock = InstantClock::default();
-    stepped.set_modifier(2, AT_START.0, AT_START.1);
-    let request_id = stepped.begin_node_export(NodeExportRequest {
-        node_id: 1,
-        scale: 1.0,
-        format: EXPORT_FORMAT_PNG,
-        quality: 100,
-        contents_only: true,
-    });
-    assert_eq!(
-        stepped.export_step(0.0, &clock),
-        FrameType::Partial,
-        "the job must still be in flight when the overlay moves",
-    );
-
-    // The gesture continues while the export runs — the live case the native
-    // host and the engine's rAF loop both create.
-    stepped.set_modifier(2, MOVED.0, MOVED.1);
-
-    let mut steps = 1usize;
-    while stepped.export_step(f64::INFINITY, &clock) != FrameType::Full {
-        steps += 1;
-        assert!(steps < 100_000, "export never completed");
-    }
-    assert_eq!(
-        completed(
-            stepped
-                .take_export_outcome(request_id)
-                .expect("completed outcome")
-        ),
-        expected,
-        "the job must paint the overlays it snapshotted, not the live map",
-    );
-}
-
-/// A small PNG of one solid colour — real ENCODED bytes, so registering it
-/// takes the `Image::from_encoded` path the export's asset pass runs.
-fn tiny_png(rgba: u32) -> Vec<u8> {
-    let mut surface = skia_safe::surfaces::raster_n32_premul((8, 8)).expect("raster surface");
-    surface.canvas().clear(Color::from_argb(
-        (rgba & 0xff) as u8,
-        ((rgba >> 24) & 0xff) as u8,
-        ((rgba >> 16) & 0xff) as u8,
-        ((rgba >> 8) & 0xff) as u8,
-    ));
-    encode_export(&surface.image_snapshot(), None, EXPORT_FORMAT_PNG, 100).expect("png bytes")
-}
-
-/// THE ASSET PASS IS ONE UNIT PER STEP PAST A SPENT DEADLINE — the same shape
-/// as the walk / text / paint units next door, and for a bigger reason than
-/// any of them: its unit is `ensure_cpu_source`, i.e. `Image::from_encoded`,
-/// the crate's only decode site at 60–326 ms per image. Unbudgeted, one step
-/// decodes the WHOLE referenced set, which on the web preview baker (encoded
-/// bytes registered, region export started with no `render()` in between) is
-/// every image in the workspace in a single macrotask on the main thread.
-///
-/// The oracle is RESIDENCY, not a timer: `asset_cpu_source_retained` is
-/// exactly "this id has paid its decode", so the per-step delta IS the number
-/// of decodes that step performed. The instrument is the same one the sibling
-/// unit test uses — a budget with nothing to spend, so every deadline check is
-/// already past and everything a step does is by definition work past the
-/// deadline.
-///
-/// TWO-SIDED, like the walk and paint units: a call always performs its first
-/// decode (the progress guarantee that makes the sweep converge) and stops
-/// after it, so the widest step must be exactly one — never more, and never
-/// zero while decodes remain.
-#[test]
-fn no_step_decodes_more_than_one_asset_past_a_spent_deadline() {
-    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
-        eprintln!("[skip] no system-default Metal device");
-        return;
-    };
-    let mut state = RenderState::new(ctx, screen, Viewport::default());
-    crate::testing::configure_test_background(&mut state);
-
-    // Enough distinct images that the bound is crossed many times over, each
-    // registered ENCODED (the decode-on-demand path the web host uses) and
-    // each referenced by its own node so the export's walk collects them all.
-    const ASSETS: u32 = 12;
-    for i in 0..ASSETS {
-        state.register_asset(i, tiny_png(0xFF000000 | (i << 8) | 0xFF));
-        state.pool.upsert(Shape {
-            id: 100 + i,
-            parent: ROOT_PARENT,
-            kind: Kind::Image,
-            x: (i as f32) * 10.0,
-            y: 0.0,
-            w: 8.0,
-            h: 8.0,
-            image: Some(ImageRef {
-                asset_id: i,
-                fit: ImageFit::Fill,
-                ..Default::default()
-            }),
-            ..Shape::default()
-        });
-    }
-    let resident = |state: &RenderState| {
-        state.export_queue.active().map_or(0, |(_, job)| {
-            (0..ASSETS)
-                .filter(|i| {
-                    job.assets
-                        .get(i)
-                        .is_some_and(|entry| entry.cpu_source.is_some())
-                })
-                .count()
-        })
-    };
-    // NOTHING is decoded yet: no `render()` has run, which is precisely the
-    // preview baker's sequence. Without this the test would measure a sweep
-    // with nothing left to do.
-    assert_eq!(
-        resident(&state),
-        0,
-        "no asset may be decoded before the export starts"
-    );
-
-    let clock = InstantClock::default();
-    let request_id = state.begin_region_export(RegionExportRequest {
-        viewport_x: 0.0,
-        viewport_y: 0.0,
-        scale: 1.0,
-        width: 256.0,
-        height: 64.0,
-        dpr: 1.0,
-        background_rgb: 0x00fa_fafa,
-    });
-
-    let mut steps = 0usize;
-    let mut widest_step_decodes = 0usize;
-    let final_resident;
-    loop {
-        let before = resident(&state);
-        let frame = state.export_step(0.0, &clock);
-        steps += 1;
-        assert!(steps < 100_000, "export never completed");
-        if frame == FrameType::Full {
-            final_resident = before;
-            break;
-        }
-        let decoded = resident(&state) - before;
+        let (bytes, report) = state.export_node_pdf(1, true).expect("pdf export succeeds");
+        assert!(bytes.starts_with(b"%PDF-"), "a real PDF with the %PDF- magic");
         assert!(
-            decoded <= 1,
-            "step {steps} decoded {decoded} assets past a spent deadline — the \
-                 asset pass must yield after one, like every other export unit",
+            bytes.windows(5).any(|w| w == b"%%EOF"),
+            "terminated with the %%EOF trailer"
         );
-        widest_step_decodes = widest_step_decodes.max(decoded);
+        assert!(
+            report.degradations.is_empty(),
+            "a solid rect is a fully-vector, lossless export"
+        );
     }
 
-    assert!(
-        !completed(
-            state
-                .take_export_outcome(request_id)
-                .expect("completed outcome")
-        )
-        .is_empty(),
-        "the export produced no bytes"
-    );
-    // FIXTURE ADEQUACY + the other side of the bound: every asset got its
-    // decode, one step at a time, so the sweep both converged and yielded.
-    assert_eq!(
-        final_resident, ASSETS as usize,
-        "every referenced asset must decode"
-    );
-    assert_eq!(
-        widest_step_decodes, 1,
-        "a step must complete its one decode before yielding, not stop inside it",
-    );
-    assert!(
-        steps > ASSETS as usize,
-        "with {ASSETS} assets and one decode per step the drain must take more \
-             than {ASSETS} steps; took {steps}",
-    );
-}
-
-/// A MALFORMED ASSET MUST NOT STALL THE DRAIN. The asset sweep's progress
-/// guarantee is one decode per call, and a decode that FAILS is not progress:
-/// the entry can never become resident, so a sweep that let it consume the
-/// guaranteed slot would spend that slot on it again on every call, gate every
-/// asset sorted after it forever, and leave `export_step` reporting `Partial`
-/// for as long as anyone kept calling — falsifying the convergence its own doc
-/// promises "under ANY budget".
-///
-/// The ORDER is the fixture: the malformed id sorts BEFORE the valid one, so
-/// the valid one is only ever reached by a sweep that declined to count the
-/// failure. Its sibling `an_export_converges_on_a_budget_with_nothing_to_spend`
-/// cannot see any of this — `mixed-1k` registers no assets at all.
-#[test]
-fn an_export_converges_past_an_asset_that_cannot_decode() {
-    const MALFORMED: u32 = 0;
-    const VALID: u32 = 1;
-
-    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
-        eprintln!("[skip] no system-default Metal device");
-        return;
-    };
-    let mut state = RenderState::new(ctx, screen, Viewport::default());
-    crate::testing::configure_test_background(&mut state);
-
-    // Not a container Skia can open — the "asset bytes arrived truncated /
-    // corrupt" case, which the store accepts and only the decode rejects.
-    state.register_asset(
-        MALFORMED,
-        vec![0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07],
-    );
-    state.register_asset(VALID, tiny_png(0x00FF00FF));
-    for (node, asset) in [(100, MALFORMED), (101, VALID)] {
+    #[test]
+    fn offscreen_image_exports_native_pixels_without_a_viewport_gpu_texture() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+        // CPU source only: no render/pre-pass has uploaded a viewport texture.
+        state.register_asset_rgba(7, [255, 0, 0, 255].repeat(4), 2, 2);
         state.pool.upsert(Shape {
-            id: node,
+            id: 30,
             parent: ROOT_PARENT,
             kind: Kind::Image,
-            x: (asset as f32) * 10.0,
-            y: 0.0,
-            w: 8.0,
-            h: 8.0,
-            image: Some(ImageRef {
-                asset_id: asset,
-                fit: ImageFit::Fill,
-                ..Default::default()
-            }),
+            x: 5000.0,
+            y: 4000.0,
+            w: 100.0,
+            h: 80.0,
+            image: Some(ImageRef { asset_id: 7, fit: ImageFit::Fill, ..Default::default() }),
             ..Shape::default()
         });
+
+        let png = export_node_bytes(&mut state, 30, 4.0, EXPORT_FORMAT_PNG, 100, true);
+        let image = Image::from_encoded(Data::new_copy(&png)).unwrap();
+        assert_eq!((image.width(), image.height()), (400, 320));
+        let info = ImageInfo::new((1, 1), ColorType::RGBA8888, AlphaType::Unpremul, None);
+        let mut pixel = [0u8; 4];
+        assert!(image.read_pixels(&info, &mut pixel, 4, (200, 160), CachingHint::Allow));
+        assert_eq!(pixel, [255, 0, 0, 255]);
     }
 
-    let clock = InstantClock::default();
-    let request_id = state.begin_region_export(RegionExportRequest {
-        viewport_x: 0.0,
-        viewport_y: 0.0,
-        scale: 1.0,
-        width: 64.0,
-        height: 32.0,
-        dpr: 1.0,
-        background_rgb: 0x00fa_fafa,
-    });
+    /// THE MODIFIER SNAPSHOT, stepped. `ExportJob` documents its overlay map as a
+    /// snapshot rather than a live borrow, because a node export's `base` matrix
+    /// was computed THROUGH the overlays at start — so a job that re-read the live
+    /// map would paint a gesture's later position against an earlier matrix, and
+    /// half the image would disagree with the other half.
+    ///
+    /// Every other resumable test drives `export_region`, which hands the job an
+    /// EMPTY `Modifiers` by construction, so nothing was stepping the snapshot at
+    /// all. This drives the node starter, which takes the live map.
+    ///
+    /// The moved node is a CHILD of the exported frame, deliberately: translating
+    /// the exported root itself moves its own export bounds with it, so the image
+    /// is identical either way and the test would prove nothing. The `assert_ne!`
+    /// is what makes the equality a claim — the two overlay positions must be
+    /// tellable apart in the bytes before "it painted the snapshot" means anything.
+    #[test]
+    fn a_modifier_moved_between_two_steps_does_not_reach_the_job() {
+        /// The overlay the export starts with, and the one a live read would find.
+        const AT_START: (f32, f32) = (100.0, 100.0);
+        const MOVED: (f32, f32) = (200.0, 200.0);
 
-    // A budget with nothing to spend, so every deadline check inside every
-    // phase is already past — the instrument the sibling unit tests use, and
-    // the one under which a stalled sweep never finishes.
-    let mut steps = 0usize;
-    let final_sources;
-    loop {
-        let sources = state
-            .export_queue
-            .active()
-            .map_or((false, false), |(_, job)| {
+        let build = || -> Option<RenderState> {
+            let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE)?;
+            let mut state = RenderState::new(ctx, screen, Viewport::default());
+            crate::testing::configure_test_background(&mut state);
+            let mut frame = solid_rect_shape(1, 0.0, 0.0, 300.0, 300.0, 0xFFFFFFFF);
+            frame.kind = Kind::Frame;
+            state.pool.upsert(frame);
+            let mut child = solid_rect_shape(2, 10.0, 10.0, 50.0, 50.0, 0xFF0000FF);
+            child.parent = 1;
+            state.pool.upsert(child);
+            Some(state)
+        };
+        let Some(mut reference) = build() else {
+            eprintln!("[skip] no system-default Metal device");
+            return;
+        };
+
+        reference.set_modifier(2, AT_START.0, AT_START.1);
+        let expected = export_node_bytes(&mut reference, 1, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        assert!(!expected.is_empty(), "the reference export produced no bytes");
+
+        let mut control = build().expect("a state for the moved overlay");
+        control.set_modifier(2, MOVED.0, MOVED.1);
+        let moved = export_node_bytes(&mut control, 1, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        assert_ne!(
+            moved, expected,
+            "the two overlay positions must produce different bytes, or comparing \
+             them proves nothing",
+        );
+
+        let mut stepped = build().expect("a state to step across the move");
+        let clock = InstantClock::default();
+        stepped.set_modifier(2, AT_START.0, AT_START.1);
+        let request_id = stepped.begin_node_export(NodeExportRequest {
+            node_id: 1,
+            scale: 1.0,
+            format: EXPORT_FORMAT_PNG,
+            quality: 100,
+            contents_only: true,
+        });
+        assert_eq!(
+            stepped.export_step(0.0, &clock),
+            FrameType::Partial,
+            "the job must still be in flight when the overlay moves",
+        );
+
+        // The gesture continues while the export runs — the live case the native
+        // host and the engine's rAF loop both create.
+        stepped.set_modifier(2, MOVED.0, MOVED.1);
+
+        let mut steps = 1usize;
+        while stepped.export_step(f64::INFINITY, &clock) != FrameType::Full {
+            steps += 1;
+            assert!(steps < 100_000, "export never completed");
+        }
+        assert_eq!(
+            completed(stepped.take_export_outcome(request_id).expect("completed outcome")),
+            expected,
+            "the job must paint the overlays it snapshotted, not the live map",
+        );
+    }
+
+    /// A small PNG of one solid colour — real ENCODED bytes, so registering it
+    /// takes the `Image::from_encoded` path the export's asset pass runs.
+    fn tiny_png(rgba: u32) -> Vec<u8> {
+        let mut surface = skia_safe::surfaces::raster_n32_premul((8, 8)).expect("raster surface");
+        surface.canvas().clear(Color::from_argb(
+            (rgba & 0xff) as u8,
+            ((rgba >> 24) & 0xff) as u8,
+            ((rgba >> 16) & 0xff) as u8,
+            ((rgba >> 8) & 0xff) as u8,
+        ));
+        encode_export(&surface.image_snapshot(), None, EXPORT_FORMAT_PNG, 100).expect("png bytes")
+    }
+
+    /// THE ASSET PASS IS ONE UNIT PER STEP PAST A SPENT DEADLINE — the same shape
+    /// as the walk / text / paint units next door, and for a bigger reason than
+    /// any of them: its unit is `ensure_cpu_source`, i.e. `Image::from_encoded`,
+    /// the crate's only decode site at 60–326 ms per image. Unbudgeted, one step
+    /// decodes the WHOLE referenced set, which on the web preview baker (encoded
+    /// bytes registered, region export started with no `render()` in between) is
+    /// every image in the workspace in a single macrotask on the main thread.
+    ///
+    /// The oracle is RESIDENCY, not a timer: `asset_cpu_source_retained` is
+    /// exactly "this id has paid its decode", so the per-step delta IS the number
+    /// of decodes that step performed. The instrument is the same one the sibling
+    /// unit test uses — a budget with nothing to spend, so every deadline check is
+    /// already past and everything a step does is by definition work past the
+    /// deadline.
+    ///
+    /// TWO-SIDED, like the walk and paint units: a call always performs its first
+    /// decode (the progress guarantee that makes the sweep converge) and stops
+    /// after it, so the widest step must be exactly one — never more, and never
+    /// zero while decodes remain.
+    #[test]
+    fn no_step_decodes_more_than_one_asset_past_a_spent_deadline() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!("[skip] no system-default Metal device");
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+
+        // Enough distinct images that the bound is crossed many times over, each
+        // registered ENCODED (the decode-on-demand path the web host uses) and
+        // each referenced by its own node so the export's walk collects them all.
+        const ASSETS: u32 = 12;
+        for i in 0..ASSETS {
+            state.register_asset(i, tiny_png(0xFF000000 | (i << 8) | 0xFF));
+            state.pool.upsert(Shape {
+                id: 100 + i,
+                parent: ROOT_PARENT,
+                kind: Kind::Image,
+                x: (i as f32) * 10.0,
+                y: 0.0,
+                w: 8.0,
+                h: 8.0,
+                image: Some(ImageRef { asset_id: i, fit: ImageFit::Fill, ..Default::default() }),
+                ..Shape::default()
+            });
+        }
+        let resident = |state: &RenderState| {
+            state.export_queue.active().map_or(0, |(_, job)| {
+                (0..ASSETS)
+                    .filter(|i| job.assets.get(i).is_some_and(|entry| entry.cpu_source.is_some()))
+                    .count()
+            })
+        };
+        // NOTHING is decoded yet: no `render()` has run, which is precisely the
+        // preview baker's sequence. Without this the test would measure a sweep
+        // with nothing left to do.
+        assert_eq!(resident(&state), 0, "no asset may be decoded before the export starts");
+
+        let clock = InstantClock::default();
+        let request_id = state.begin_region_export(RegionExportRequest {
+            viewport_x: 0.0,
+            viewport_y: 0.0,
+            scale: 1.0,
+            width: 256.0,
+            height: 64.0,
+            dpr: 1.0,
+            background_rgb: 0x00fa_fafa,
+        });
+
+        let mut steps = 0usize;
+        let mut widest_step_decodes = 0usize;
+        let final_resident;
+        loop {
+            let before = resident(&state);
+            let frame = state.export_step(0.0, &clock);
+            steps += 1;
+            assert!(steps < 100_000, "export never completed");
+            if frame == FrameType::Full {
+                final_resident = before;
+                break;
+            }
+            let decoded = resident(&state) - before;
+            assert!(
+                decoded <= 1,
+                "step {steps} decoded {decoded} assets past a spent deadline — the \
+                 asset pass must yield after one, like every other export unit",
+            );
+            widest_step_decodes = widest_step_decodes.max(decoded);
+        }
+
+        assert!(!completed(state.take_export_outcome(request_id).expect("completed outcome")).is_empty(), "the export produced no bytes");
+        // FIXTURE ADEQUACY + the other side of the bound: every asset got its
+        // decode, one step at a time, so the sweep both converged and yielded.
+        assert_eq!(final_resident, ASSETS as usize, "every referenced asset must decode");
+        assert_eq!(
+            widest_step_decodes, 1,
+            "a step must complete its one decode before yielding, not stop inside it",
+        );
+        assert!(
+            steps > ASSETS as usize,
+            "with {ASSETS} assets and one decode per step the drain must take more \
+             than {ASSETS} steps; took {steps}",
+        );
+    }
+
+    /// A MALFORMED ASSET MUST NOT STALL THE DRAIN. The asset sweep's progress
+    /// guarantee is one decode per call, and a decode that FAILS is not progress:
+    /// the entry can never become resident, so a sweep that let it consume the
+    /// guaranteed slot would spend that slot on it again on every call, gate every
+    /// asset sorted after it forever, and leave `export_step` reporting `Partial`
+    /// for as long as anyone kept calling — falsifying the convergence its own doc
+    /// promises "under ANY budget".
+    ///
+    /// The ORDER is the fixture: the malformed id sorts BEFORE the valid one, so
+    /// the valid one is only ever reached by a sweep that declined to count the
+    /// failure. Its sibling `an_export_converges_on_a_budget_with_nothing_to_spend`
+    /// cannot see any of this — `mixed-1k` registers no assets at all.
+    #[test]
+    fn an_export_converges_past_an_asset_that_cannot_decode() {
+        const MALFORMED: u32 = 0;
+        const VALID: u32 = 1;
+
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!("[skip] no system-default Metal device");
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+
+        // Not a container Skia can open — the "asset bytes arrived truncated /
+        // corrupt" case, which the store accepts and only the decode rejects.
+        state.register_asset(MALFORMED, vec![0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07]);
+        state.register_asset(VALID, tiny_png(0x00FF00FF));
+        for (node, asset) in [(100, MALFORMED), (101, VALID)] {
+            state.pool.upsert(Shape {
+                id: node,
+                parent: ROOT_PARENT,
+                kind: Kind::Image,
+                x: (asset as f32) * 10.0,
+                y: 0.0,
+                w: 8.0,
+                h: 8.0,
+                image: Some(ImageRef { asset_id: asset, fit: ImageFit::Fill, ..Default::default() }),
+                ..Shape::default()
+            });
+        }
+
+        let clock = InstantClock::default();
+        let request_id = state.begin_region_export(RegionExportRequest {
+            viewport_x: 0.0,
+            viewport_y: 0.0,
+            scale: 1.0,
+            width: 64.0,
+            height: 32.0,
+            dpr: 1.0,
+            background_rgb: 0x00fa_fafa,
+        });
+
+        // A budget with nothing to spend, so every deadline check inside every
+        // phase is already past — the instrument the sibling unit tests use, and
+        // the one under which a stalled sweep never finishes.
+        let mut steps = 0usize;
+        let final_sources;
+        loop {
+            let sources = state.export_queue.active().map_or((false, false), |(_, job)| {
                 (
-                    job.assets
-                        .get(&MALFORMED)
-                        .is_some_and(|entry| entry.cpu_source.is_some()),
-                    job.assets
-                        .get(&VALID)
-                        .is_some_and(|entry| entry.cpu_source.is_some()),
+                    job.assets.get(&MALFORMED).is_some_and(|entry| entry.cpu_source.is_some()),
+                    job.assets.get(&VALID).is_some_and(|entry| entry.cpu_source.is_some()),
                 )
             });
-        if state.export_step(0.0, &clock) == FrameType::Full {
-            final_sources = sources;
-            break;
+            if state.export_step(0.0, &clock) == FrameType::Full {
+                final_sources = sources;
+                break;
+            }
+            steps += 1;
+            assert!(steps < 100_000, "the export never completed — the sweep stalled");
         }
-        steps += 1;
+
+        assert!(!completed(state.take_export_outcome(request_id).expect("completed outcome")).is_empty(), "the export produced no bytes");
+        // FIXTURE ADEQUACY: the failure is still a failure (nothing quietly
+        // "fixed" the malformed entry), and the asset behind it did get decoded —
+        // which is the whole claim.
         assert!(
-            steps < 100_000,
-            "the export never completed — the sweep stalled"
+            !final_sources.0,
+            "the malformed asset must still be undecodable, or the fixture proves nothing",
+        );
+        assert!(
+            final_sources.1,
+            "the valid asset behind the malformed one never decoded",
         );
     }
 
-    assert!(
-        !completed(
-            state
-                .take_export_outcome(request_id)
-                .expect("completed outcome")
-        )
-        .is_empty(),
-        "the export produced no bytes"
-    );
-    // FIXTURE ADEQUACY: the failure is still a failure (nothing quietly
-    // "fixed" the malformed entry), and the asset behind it did get decoded —
-    // which is the whole claim.
-    assert!(
-        !final_sources.0,
-        "the malformed asset must still be undecodable, or the fixture proves nothing",
-    );
-    assert!(
-        final_sources.1,
-        "the valid asset behind the malformed one never decoded",
-    );
-}
+    /// The region export is the PREVIEW bake: opaque by contract and displayed at
+    /// card size, so it encodes JPEG. The user's export (`export_node`) keeps the
+    /// caller's format — the two must never share a quality decision.
+    #[test]
+    fn the_region_export_encodes_jpeg_and_the_node_export_still_honours_its_format() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!("[skip] no system-default Metal device");
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        state.set_background(0x00ff_ffff, 0x00e0_e0e0, 0);
+        state
+            .pool
+            .upsert(solid_rect_shape(7, 0.0, 0.0, 64.0, 64.0, 0xFF0000FF));
 
-/// The region export is the PREVIEW bake: opaque by contract and displayed at
-/// card size, so it encodes JPEG. The user's export (`export_node`) keeps the
-/// caller's format — the two must never share a quality decision.
-#[test]
-fn the_region_export_encodes_jpeg_and_the_node_export_still_honours_its_format() {
-    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
-        eprintln!("[skip] no system-default Metal device");
-        return;
-    };
-    let mut state = RenderState::new(ctx, screen, Viewport::default());
-    state.set_background(0x00ff_ffff, 0x00e0_e0e0, 0);
-    state
-        .pool
-        .upsert(solid_rect_shape(7, 0.0, 0.0, 64.0, 64.0, 0xFF0000FF));
-
-    let region = export_region_bytes(
-        &mut state,
-        RegionExportRequest {
+        let region = export_region_bytes(&mut state, RegionExportRequest {
             viewport_x: 0.0,
             viewport_y: 0.0,
             scale: 1.0,
@@ -943,1027 +869,809 @@ fn the_region_export_encodes_jpeg_and_the_node_export_still_honours_its_format()
             height: 64.0,
             dpr: 1.0,
             background_rgb: 0x00ff_ffff,
-        },
-    );
-    // JPEG's SOI marker. PNG would start with the 0x89 'P' 'N' 'G' signature.
-    assert_eq!(&region[..2], &[0xff, 0xd8], "region export must be JPEG");
-
-    let png = export_node_bytes(&mut state, 7, 1.0, EXPORT_FORMAT_PNG, 100, true);
-    assert_eq!(&png[..4], b"\x89PNG", "node export must still honour PNG");
-}
-
-/// A bench scene, warmed the way an editor session warms one. `None` when the
-/// box has no Metal device or the fixture is missing — both are skips, never
-/// failures, like every other test in this file.
-fn bench_scene_state(scene: &str) -> Option<RenderState> {
-    let (ctx, screen) = crate::platform::metal::offscreen_pair(1600, 1000)?;
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/scenes")
-        .join(format!("{scene}.delta.bin"));
-    let bytes = std::fs::read(&path).ok()?;
-    let mut state = RenderState::new(
-        ctx,
-        screen,
-        Viewport {
-            surface_w: 1600.0,
-            surface_h: 1000.0,
-            ..Viewport::default()
-        },
-    );
-    state.set_background(0x00fa_fafa, 0x00e0_e0e0, 0);
-    assert_eq!(
-        state.apply_deltas(&bytes),
-        0,
-        "{scene}: bulk delta rejected"
-    );
-    let clock = InstantClock::default();
-    for _ in 0..8 {
-        state.render(16.0, &clock);
-    }
-    Some(state)
-}
-
-/// THE BUDGET INVARIANT, stated in UNITS OF WORK rather than in milliseconds:
-/// no step overruns its budget by more than ONE indivisible unit.
-///
-/// A unit is whatever a phase body refuses to split — one walk chunk
-/// ([`EXPORT_WALK_POPS_PER_CHUNK`] pops), one text layout
-/// ([`EXPORT_TEXT_LAYOUTS_PER_STEP`], the batch's progress guarantee, which past
-/// a spent deadline is also its ceiling), one paint slice
-/// ([`EXPORT_PAINT_ROOTS_PER_SLICE`] roots). The bound is therefore those
-/// constants and nothing else: retuning one retunes this test with it, and no
-/// number below was read off a run.
-///
-/// The text phase is bounded TWICE because two different mechanisms hold it,
-/// and each fails on its own: the deadline gate bounds LAYOUTS, and the slice
-/// bounds CANDIDATES at [`MAX_TEXT_LAYOUTS_PER_FRAME`]. Assert only the second
-/// and a batch that stopped honouring its deadline entirely — running to the
-/// cap every step — is invisible.
-///
-/// WHY THERE IS NO MILLISECOND CEILING HERE. "A step never exceeds its budget
-/// by more than N ms" needs a per-UNIT COST, and a unit's cost is a property of
-/// the document and the box, not of this code: a paint slice is microseconds of
-/// flat rects on one page, while a page authored as a single frame spends its
-/// whole ~35 ms paint in one unit (see `job.rs`'s divisibility note, where that
-/// figure comes from). A wall-clock ceiling would pin the fixture and
-/// the machine its number came from, which is a threshold that gets falsified
-/// rather than an invariant that holds.
-///
-/// THE INSTRUMENT IS A BUDGET WITH NOTHING TO SPEND. Every deadline check
-/// inside every phase is then already past, so a step is exactly one
-/// `advance_export_phase` and EVERYTHING that advance does is by definition
-/// work done past the deadline. Each work counter's per-step delta IS the
-/// overrun, and each must fit inside its own unit. Under a positive budget the
-/// very same checks run; the extra work a step does there is what the budget
-/// paid for, which is not a bound this test can state without the per-unit cost
-/// it deliberately refuses to assume.
-///
-/// The walk, paint and text-LAYOUT bounds are asserted TWO-SIDED — a step
-/// yields only after a FULL unit, so the largest delta must be exactly the
-/// constant, never less and never more. Only the text-CANDIDATE arm is
-/// one-sided, and for a reason no constant governs: how many hot or non-text
-/// candidates a batch sweeps past before it reaches one that owes a layout is a
-/// property of the document's walk order.
-#[test]
-fn no_step_advances_more_than_one_unit_of_work_past_a_spent_deadline() {
-    // `real-file` is the fixture that exercises all THREE units at once: its
-    // export walks ~10k nodes, lays out ~2k text nodes and paints ~2k roots,
-    // so every constant is crossed dozens of times. The adequacy assertions at
-    // the end say so in the test, so swapping the fixture for a smaller one
-    // cannot quietly turn any of this vacuous.
-    let Some(mut state) = bench_scene_state("real-file") else {
-        eprintln!("[skip] no Metal device or missing fixture: real-file");
-        return;
-    };
-    let clock = InstantClock::default();
-    let request_id = state.begin_region_export(RegionExportRequest {
-        viewport_x: 480.0,
-        viewport_y: 300.0,
-        scale: 0.25,
-        width: 960.0,
-        height: 600.0,
-        dpr: 1.0,
-        background_rgb: 0x00fa_fafa,
-    });
-
-    let mut steps = 0usize;
-    let (mut widest_chunk, mut widest_batch, mut widest_slice) = (0usize, 0usize, 0usize);
-    let mut widest_layouts = 0usize;
-    let mut final_counts = (0usize, 0usize, 0usize);
-    loop {
-        let before = state.export_queue.active().map(|(_, job)| {
-            final_counts = (job.hops, job.pending_text.len(), job.roots.len());
-            (
-                job.hops,
-                job.laid_out_text,
-                job.subtree_text.len(),
-                job.painted_roots,
-            )
         });
-        let frame = state.export_step(0.0, &clock);
-        steps += 1;
-        assert!(steps < 100_000, "export never completed");
-        if let (Some((hops, text, laid_out, roots)), Some(job)) =
-            (before, state.export_queue.active().map(|(_, job)| job))
-        {
-            let (chunk, batch, layouts, slice) = (
-                job.hops - hops,
-                job.laid_out_text - text,
-                job.subtree_text.len() - laid_out,
-                job.painted_roots - roots,
-            );
-            assert!(
-                chunk <= EXPORT_WALK_POPS_PER_CHUNK,
-                "step {steps} popped {chunk} nodes past a spent deadline, \
-                     over the EXPORT_WALK_POPS_PER_CHUNK of {EXPORT_WALK_POPS_PER_CHUNK}",
-            );
-            // THE TEXT UNIT is `layouts`: the batch's gate fires the moment it
-            // reaches EXPORT_TEXT_LAYOUTS_PER_STEP, so that is the arm carrying
-            // the DEADLINE, and it is the mutation-verified one — removing only
-            // the gate makes it report 64 layouts in one step.
-            //
-            // `batch` states the queue-consumption unit (a step consumes at
-            // most one slice) and is NOT an independent guard on the slice cap:
-            // unbinding the slice alone leaves it passing, because past a spent
-            // deadline `consumed` freezes at the first deferred candidate and
-            // an unbounded slice consumes as little as a bounded one. It is
-            // falsified only by the COMBINED defect — slice cap and deadline
-            // both gone — where the layout arm catches it as well.
-            //
-            // `layouts` counts DISTINCT ids (`subtree_text` is a map), not
-            // layout calls. `pending_text` can hold the same id twice, since the
-            // walk pushes an `instance_variant` once per referencing instance,
-            // so a defect laying one id out repeatedly inside a single batch
-            // would under-report here. Immaterial at a guarantee of one — the
-            // first layout already trips the assertion.
-            assert!(
-                layouts <= EXPORT_TEXT_LAYOUTS_PER_STEP as usize,
-                "step {steps} laid out {layouts} text nodes past a spent deadline, \
-                     over the EXPORT_TEXT_LAYOUTS_PER_STEP of {EXPORT_TEXT_LAYOUTS_PER_STEP}",
-            );
-            assert!(
-                batch <= MAX_TEXT_LAYOUTS_PER_FRAME as usize,
-                "step {steps} consumed {batch} text candidates past a spent deadline, \
-                     over the MAX_TEXT_LAYOUTS_PER_FRAME of {MAX_TEXT_LAYOUTS_PER_FRAME}",
-            );
-            assert!(
-                slice <= EXPORT_PAINT_ROOTS_PER_SLICE,
-                "step {steps} painted {slice} roots past a spent deadline, \
-                     over the EXPORT_PAINT_ROOTS_PER_SLICE of {EXPORT_PAINT_ROOTS_PER_SLICE}",
-            );
-            widest_chunk = widest_chunk.max(chunk);
-            widest_batch = widest_batch.max(batch);
-            widest_layouts = widest_layouts.max(layouts);
-            widest_slice = widest_slice.max(slice);
-        }
-        if frame == FrameType::Full {
-            break;
-        }
+        // JPEG's SOI marker. PNG would start with the 0x89 'P' 'N' 'G' signature.
+        assert_eq!(&region[..2], &[0xff, 0xd8], "region export must be JPEG");
+
+        let png = export_node_bytes(&mut state, 7, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        assert_eq!(&png[..4], b"\x89PNG", "node export must still honour PNG");
     }
 
-    let (pops, candidates, roots) = final_counts;
-    assert!(
-        !completed(
-            state
-                .take_export_outcome(request_id)
-                .expect("completed outcome")
-        )
-        .is_empty(),
-        "the export produced no bytes"
-    );
+    /// A bench scene, warmed the way an editor session warms one. `None` when the
+    /// box has no Metal device or the fixture is missing — both are skips, never
+    /// failures, like every other test in this file.
+    fn bench_scene_state(scene: &str) -> Option<RenderState> {
+        let (ctx, screen) = crate::platform::metal::offscreen_pair(1600, 1000)?;
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/scenes")
+            .join(format!("{scene}.delta.bin"));
+        let bytes = std::fs::read(&path).ok()?;
+        let mut state = RenderState::new(
+            ctx,
+            screen,
+            Viewport { surface_w: 1600.0, surface_h: 1000.0, ..Viewport::default() },
+        );
+        state.set_background(0x00fa_fafa, 0x00e0_e0e0, 0);
+        assert_eq!(state.apply_deltas(&bytes), 0, "{scene}: bulk delta rejected");
+        let clock = InstantClock::default();
+        for _ in 0..8 {
+            state.render(16.0, &clock);
+        }
+        Some(state)
+    }
 
-    // FIXTURE ADEQUACY: each unit must have been crossed more than once, or the
-    // bound it carries was never tested.
-    assert!(
-        pops > EXPORT_WALK_POPS_PER_CHUNK
-            && candidates > MAX_TEXT_LAYOUTS_PER_FRAME as usize
-            && roots > EXPORT_PAINT_ROOTS_PER_SLICE,
-        "the fixture must exercise every unit: {pops} pops, {candidates} text \
+    /// THE BUDGET INVARIANT, stated in UNITS OF WORK rather than in milliseconds:
+    /// no step overruns its budget by more than ONE indivisible unit.
+    ///
+    /// A unit is whatever a phase body refuses to split — one walk chunk
+    /// ([`EXPORT_WALK_POPS_PER_CHUNK`] pops), one text layout
+    /// ([`EXPORT_TEXT_LAYOUTS_PER_STEP`], the batch's progress guarantee, which past
+    /// a spent deadline is also its ceiling), one paint slice
+    /// ([`EXPORT_PAINT_ROOTS_PER_SLICE`] roots). The bound is therefore those
+    /// constants and nothing else: retuning one retunes this test with it, and no
+    /// number below was read off a run.
+    ///
+    /// The text phase is bounded TWICE because two different mechanisms hold it,
+    /// and each fails on its own: the deadline gate bounds LAYOUTS, and the slice
+    /// bounds CANDIDATES at [`MAX_TEXT_LAYOUTS_PER_FRAME`]. Assert only the second
+    /// and a batch that stopped honouring its deadline entirely — running to the
+    /// cap every step — is invisible.
+    ///
+    /// WHY THERE IS NO MILLISECOND CEILING HERE. "A step never exceeds its budget
+    /// by more than N ms" needs a per-UNIT COST, and a unit's cost is a property of
+    /// the document and the box, not of this code: a paint slice is microseconds of
+    /// flat rects on one page, while a page authored as a single frame spends its
+    /// whole ~35 ms paint in one unit (see `job.rs`'s divisibility note, where that
+    /// figure comes from). A wall-clock ceiling would pin the fixture and
+    /// the machine its number came from, which is a threshold that gets falsified
+    /// rather than an invariant that holds.
+    ///
+    /// THE INSTRUMENT IS A BUDGET WITH NOTHING TO SPEND. Every deadline check
+    /// inside every phase is then already past, so a step is exactly one
+    /// `advance_export_phase` and EVERYTHING that advance does is by definition
+    /// work done past the deadline. Each work counter's per-step delta IS the
+    /// overrun, and each must fit inside its own unit. Under a positive budget the
+    /// very same checks run; the extra work a step does there is what the budget
+    /// paid for, which is not a bound this test can state without the per-unit cost
+    /// it deliberately refuses to assume.
+    ///
+    /// The walk, paint and text-LAYOUT bounds are asserted TWO-SIDED — a step
+    /// yields only after a FULL unit, so the largest delta must be exactly the
+    /// constant, never less and never more. Only the text-CANDIDATE arm is
+    /// one-sided, and for a reason no constant governs: how many hot or non-text
+    /// candidates a batch sweeps past before it reaches one that owes a layout is a
+    /// property of the document's walk order.
+    #[test]
+    fn no_step_advances_more_than_one_unit_of_work_past_a_spent_deadline() {
+        // `real-file` is the fixture that exercises all THREE units at once: its
+        // export walks ~10k nodes, lays out ~2k text nodes and paints ~2k roots,
+        // so every constant is crossed dozens of times. The adequacy assertions at
+        // the end say so in the test, so swapping the fixture for a smaller one
+        // cannot quietly turn any of this vacuous.
+        let Some(mut state) = bench_scene_state("real-file") else {
+            eprintln!("[skip] no Metal device or missing fixture: real-file");
+            return;
+        };
+        let clock = InstantClock::default();
+        let request_id = state.begin_region_export(RegionExportRequest {
+            viewport_x: 480.0,
+            viewport_y: 300.0,
+            scale: 0.25,
+            width: 960.0,
+            height: 600.0,
+            dpr: 1.0,
+            background_rgb: 0x00fa_fafa,
+        });
+
+        let mut steps = 0usize;
+        let (mut widest_chunk, mut widest_batch, mut widest_slice) = (0usize, 0usize, 0usize);
+        let mut widest_layouts = 0usize;
+        let mut final_counts = (0usize, 0usize, 0usize);
+        loop {
+            let before = state.export_queue.active().map(|(_, job)| {
+                final_counts = (job.hops, job.pending_text.len(), job.roots.len());
+                (job.hops, job.laid_out_text, job.subtree_text.len(), job.painted_roots)
+            });
+            let frame = state.export_step(0.0, &clock);
+            steps += 1;
+            assert!(steps < 100_000, "export never completed");
+            if let (Some((hops, text, laid_out, roots)), Some(job)) =
+                (before, state.export_queue.active().map(|(_, job)| job))
+            {
+                let (chunk, batch, layouts, slice) = (
+                    job.hops - hops,
+                    job.laid_out_text - text,
+                    job.subtree_text.len() - laid_out,
+                    job.painted_roots - roots,
+                );
+                assert!(
+                    chunk <= EXPORT_WALK_POPS_PER_CHUNK,
+                    "step {steps} popped {chunk} nodes past a spent deadline, \
+                     over the EXPORT_WALK_POPS_PER_CHUNK of {EXPORT_WALK_POPS_PER_CHUNK}",
+                );
+                // THE TEXT UNIT is `layouts`: the batch's gate fires the moment it
+                // reaches EXPORT_TEXT_LAYOUTS_PER_STEP, so that is the arm carrying
+                // the DEADLINE, and it is the mutation-verified one — removing only
+                // the gate makes it report 64 layouts in one step.
+                //
+                // `batch` states the queue-consumption unit (a step consumes at
+                // most one slice) and is NOT an independent guard on the slice cap:
+                // unbinding the slice alone leaves it passing, because past a spent
+                // deadline `consumed` freezes at the first deferred candidate and
+                // an unbounded slice consumes as little as a bounded one. It is
+                // falsified only by the COMBINED defect — slice cap and deadline
+                // both gone — where the layout arm catches it as well.
+                //
+                // `layouts` counts DISTINCT ids (`subtree_text` is a map), not
+                // layout calls. `pending_text` can hold the same id twice, since the
+                // walk pushes an `instance_variant` once per referencing instance,
+                // so a defect laying one id out repeatedly inside a single batch
+                // would under-report here. Immaterial at a guarantee of one — the
+                // first layout already trips the assertion.
+                assert!(
+                    layouts <= EXPORT_TEXT_LAYOUTS_PER_STEP as usize,
+                    "step {steps} laid out {layouts} text nodes past a spent deadline, \
+                     over the EXPORT_TEXT_LAYOUTS_PER_STEP of {EXPORT_TEXT_LAYOUTS_PER_STEP}",
+                );
+                assert!(
+                    batch <= MAX_TEXT_LAYOUTS_PER_FRAME as usize,
+                    "step {steps} consumed {batch} text candidates past a spent deadline, \
+                     over the MAX_TEXT_LAYOUTS_PER_FRAME of {MAX_TEXT_LAYOUTS_PER_FRAME}",
+                );
+                assert!(
+                    slice <= EXPORT_PAINT_ROOTS_PER_SLICE,
+                    "step {steps} painted {slice} roots past a spent deadline, \
+                     over the EXPORT_PAINT_ROOTS_PER_SLICE of {EXPORT_PAINT_ROOTS_PER_SLICE}",
+                );
+                widest_chunk = widest_chunk.max(chunk);
+                widest_batch = widest_batch.max(batch);
+                widest_layouts = widest_layouts.max(layouts);
+                widest_slice = widest_slice.max(slice);
+            }
+            if frame == FrameType::Full {
+                break;
+            }
+        }
+
+        let (pops, candidates, roots) = final_counts;
+        assert!(!completed(state.take_export_outcome(request_id).expect("completed outcome")).is_empty(), "the export produced no bytes");
+
+        // FIXTURE ADEQUACY: each unit must have been crossed more than once, or the
+        // bound it carries was never tested.
+        assert!(
+            pops > EXPORT_WALK_POPS_PER_CHUNK
+                && candidates > MAX_TEXT_LAYOUTS_PER_FRAME as usize
+                && roots > EXPORT_PAINT_ROOTS_PER_SLICE,
+            "the fixture must exercise every unit: {pops} pops, {candidates} text \
              candidates, {roots} roots against chunk sizes \
              {EXPORT_WALK_POPS_PER_CHUNK} / {MAX_TEXT_LAYOUTS_PER_FRAME} / \
              {EXPORT_PAINT_ROOTS_PER_SLICE}",
-    );
-    // And a step yields only AFTER a full unit, so the widest one is the unit
-    // itself — a smaller figure would mean a phase gave up mid-unit and paid
-    // for a resume it did not need.
-    assert_eq!(
-        widest_chunk, EXPORT_WALK_POPS_PER_CHUNK,
-        "the walk must yield on a full chunk, not inside one",
-    );
-    assert_eq!(
-        widest_slice, EXPORT_PAINT_ROOTS_PER_SLICE,
-        "the paint must yield on a full slice, not inside one",
-    );
-    assert_eq!(
-        widest_layouts, EXPORT_TEXT_LAYOUTS_PER_STEP as usize,
-        "a text batch must lay out its progress guarantee and then stop",
-    );
-    // The candidate arm gets no two-sided twin: how many HOT or non-text
-    // candidates a batch sweeps past before it reaches one that owes a layout
-    // is a property of the document's walk order, not of any constant here.
-    // These are maxima taken over DIFFERENT steps, so this is not "a batch
-    // consumes what it lays out" — with `widest_layouts` pinned just above it
-    // says only that the text drain ran at all, which is what keeps the
-    // candidate assertion inside the loop from having been vacuous.
-    assert!(
-        widest_batch >= widest_layouts,
-        "the text drain consumed no candidates"
-    );
-}
-
-/// Two root rects of different sizes, so exporting each one produces
-/// unmistakably different bytes — the oracle every queue test below compares
-/// against.
-fn two_rect_state() -> Option<RenderState> {
-    let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE)?;
-    let mut state = RenderState::new(ctx, screen, Viewport::default());
-    crate::testing::configure_test_background(&mut state);
-    state
-        .pool
-        .upsert(solid_rect_shape(1, 0.0, 0.0, 32.0, 32.0, 0xFF0000FF));
-    state
-        .pool
-        .upsert(solid_rect_shape(2, 0.0, 0.0, 64.0, 64.0, 0x00FF00FF));
-    Some(state)
-}
-
-/// TWO REQUESTS, TWO EXPORTS. Both callers get the bytes of the node THEY
-/// asked for — the second waits for the first rather than displacing it.
-///
-/// The oracle is each request's output WITH THE SLOT TO ITSELF, so one
-/// assertion covers both halves of the claim: that the request ran at all,
-/// and that it ran as if nothing else had (a queued job inheriting any part
-/// of its predecessor's continuation — surface, `painted_roots`, `cleared`,
-/// `roots` — changes the image). The `assert_ne!` is what makes that
-/// comparison mean anything: the two requests must be tellable apart first.
-///
-/// Before the queue moved into render-core this was a HOST concern, written
-/// twice: the wasm channel chained its requests in TypeScript and the native
-/// host superseded, so one interface had two behaviours.
-#[test]
-fn a_second_export_waits_for_the_first_rather_than_displacing_it() {
-    let Some(mut state) = two_rect_state() else {
-        eprintln!(
-            "a_second_export_waits_for_the_first_rather_than_displacing_it: no \
-                 system-default Metal device available; skipping"
         );
-        return;
-    };
-    let clock = InstantClock::default();
-
-    let alone_1 = export_node_bytes(&mut state, 1, 1.0, EXPORT_FORMAT_PNG, 100, true);
-    let alone_2 = export_node_bytes(&mut state, 2, 1.0, EXPORT_FORMAT_PNG, 100, true);
-    assert!(
-        !alone_1.is_empty() && !alone_2.is_empty(),
-        "both nodes must export on their own, or the oracle is empty",
-    );
-    assert_ne!(
-        alone_1, alone_2,
-        "the two requests must produce different bytes, or comparing them proves nothing",
-    );
-
-    let first_id = state.begin_node_export(NodeExportRequest {
-        node_id: 1,
-        scale: 1.0,
-        format: EXPORT_FORMAT_PNG,
-        quality: 100,
-        contents_only: true,
-    });
-    let second_id = state.begin_node_export(NodeExportRequest {
-        node_id: 2,
-        scale: 1.0,
-        format: EXPORT_FORMAT_PNG,
-        quality: 100,
-        contents_only: true,
-    });
-
-    assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full);
-    let first = completed(state.take_export_outcome(first_id).expect("first outcome"));
-    assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full);
-    let second = completed(
-        state
-            .take_export_outcome(second_id)
-            .expect("second outcome"),
-    );
-
-    assert_eq!(
-        first, alone_1,
-        "the first caller was displaced by the request behind it",
-    );
-    assert_eq!(
-        second, alone_2,
-        "the second request must run after the first, and inherit nothing from it",
-    );
-}
-
-/// A REJECTED REQUEST STILL OWNS A TURN. Its explicit outcome is observable
-/// after the export ahead of it completes, never instead of that outcome.
-///
-/// Both halves matter. Answering it out of turn would hand this caller the
-/// other export's bytes, and it would write them to a file; never answering
-/// it at all would park a caller on a turn that can no longer come.
-#[test]
-fn a_rejected_request_takes_its_turn_without_displacing_the_running_export() {
-    let Some(mut state) = two_rect_state() else {
-        eprintln!(
-            "a_rejected_request_takes_its_turn_without_displacing_the_running_export: \
-                 no system-default Metal device available; skipping"
+        // And a step yields only AFTER a full unit, so the widest one is the unit
+        // itself — a smaller figure would mean a phase gave up mid-unit and paid
+        // for a resume it did not need.
+        assert_eq!(
+            widest_chunk, EXPORT_WALK_POPS_PER_CHUNK,
+            "the walk must yield on a full chunk, not inside one",
         );
-        return;
-    };
-    let clock = InstantClock::default();
-    let alone_1 = export_node_bytes(&mut state, 1, 1.0, EXPORT_FORMAT_PNG, 100, true);
-    assert!(!alone_1.is_empty(), "the oracle export produced no bytes");
-
-    let first_id = state.begin_node_export(NodeExportRequest {
-        node_id: 1,
-        scale: 1.0,
-        format: EXPORT_FORMAT_PNG,
-        quality: 100,
-        contents_only: true,
-    });
-    // Leave it IN FLIGHT: a zero budget still advances once — every step makes
-    // progress before it checks the clock — and then yields.
-    assert_eq!(state.export_step(0.0, &clock), FrameType::Partial);
-    // A non-positive scale is rejected before anything is allocated.
-    let rejected_id = state.begin_node_export(NodeExportRequest {
-        node_id: 2,
-        scale: 0.0,
-        format: EXPORT_FORMAT_PNG,
-        quality: 100,
-        contents_only: true,
-    });
-
-    assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full);
-    assert_eq!(
-        completed(state.take_export_outcome(first_id).expect("first outcome")),
-        alone_1,
-        "a rejected request must not disturb the export it queued behind",
-    );
-    assert_eq!(
-        state.export_step(f64::INFINITY, &clock),
-        FrameType::Full,
-        "a rejected request's turn has no work to do",
-    );
-    assert!(
-        state.take_export_outcome(rejected_id) == Some(ExportOutcome::Rejected),
-        "a rejected request must have an explicit outcome",
-    );
-}
-
-/// A resource mutation cannot change or cancel either accepted request.
-#[test]
-fn a_resource_mutation_does_not_cancel_an_active_or_queued_export() {
-    let Some(mut state) = two_rect_state() else {
-        eprintln!(
-            "a_resource_mutation_does_not_cancel_an_active_or_queued_export: \
-                 no system-default Metal device available; skipping"
+        assert_eq!(
+            widest_slice, EXPORT_PAINT_ROOTS_PER_SLICE,
+            "the paint must yield on a full slice, not inside one",
         );
-        return;
-    };
-    let clock = InstantClock::default();
-    let alone_2 = export_node_bytes(&mut state, 2, 1.0, EXPORT_FORMAT_PNG, 100, true);
-    assert!(!alone_2.is_empty(), "the oracle export produced no bytes");
-
-    let first_id = state.begin_node_export(NodeExportRequest {
-        node_id: 1,
-        scale: 1.0,
-        format: EXPORT_FORMAT_PNG,
-        quality: 100,
-        contents_only: true,
-    });
-    let second_id = state.begin_node_export(NodeExportRequest {
-        node_id: 2,
-        scale: 1.0,
-        format: EXPORT_FORMAT_PNG,
-        quality: 100,
-        contents_only: true,
-    });
-    assert_eq!(
-        state.export_step(0.0, &clock),
-        FrameType::Partial,
-        "the first job must still be in flight when the store moves",
-    );
-
-    state.register_asset(9, tiny_png(0xFF0000FF));
-
-    assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full);
-    assert!(
-        matches!(
-            state.take_export_outcome(first_id),
-            Some(ExportOutcome::Completed(_))
-        ),
-        "the active export keeps its acceptance-time resources",
-    );
-    assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full);
-    assert_eq!(
-        completed(
-            state
-                .take_export_outcome(second_id)
-                .expect("second outcome")
-        ),
-        alone_2,
-        "the queued request kept its turn and acceptance-time resources",
-    );
-}
-
-#[test]
-fn each_node_request_renders_the_shape_revision_visible_when_it_was_accepted() {
-    let Some(mut reference) = two_rect_state() else {
-        eprintln!(
-            "each_node_request_renders_the_shape_revision_visible_when_it_was_accepted: \
-                 no system-default Metal device available; skipping"
+        assert_eq!(
+            widest_layouts, EXPORT_TEXT_LAYOUTS_PER_STEP as usize,
+            "a text batch must lay out its progress guarantee and then stop",
         );
-        return;
-    };
-    let expected = export_node_bytes(&mut reference, 1, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        // The candidate arm gets no two-sided twin: how many HOT or non-text
+        // candidates a batch sweeps past before it reaches one that owes a layout
+        // is a property of the document's walk order, not of any constant here.
+        // These are maxima taken over DIFFERENT steps, so this is not "a batch
+        // consumes what it lays out" — with `widest_layouts` pinned just above it
+        // says only that the text drain ran at all, which is what keeps the
+        // candidate assertion inside the loop from having been vacuous.
+        assert!(widest_batch >= widest_layouts, "the text drain consumed no candidates");
+    }
 
-    let mut state = two_rect_state().expect("second Metal state");
-    let old_id = state.begin_node_export(NodeExportRequest {
-        node_id: 1,
-        scale: 1.0,
-        format: EXPORT_FORMAT_PNG,
-        quality: 100,
-        contents_only: true,
-    });
-    state
-        .pool
-        .upsert(solid_rect_shape(1, 0.0, 0.0, 96.0, 48.0, 0x0000FFFF));
-    let new_id = state.begin_node_export(NodeExportRequest {
-        node_id: 1,
-        scale: 1.0,
-        format: EXPORT_FORMAT_PNG,
-        quality: 100,
-        contents_only: true,
-    });
-
-    assert_eq!(completed(drive_request(&mut state, old_id, 0.0)), expected);
-    let newer = completed(drive_request(&mut state, new_id, f64::INFINITY));
-    assert_ne!(
-        newer, expected,
-        "the later request must select the later revision"
-    );
-    assert_eq!(state.take_export_outcome(old_id), None);
-}
-
-#[test]
-fn removing_a_node_after_acceptance_does_not_remove_it_from_the_export() {
-    let Some(mut reference) = two_rect_state() else {
-        eprintln!(
-            "removing_a_node_after_acceptance_does_not_remove_it_from_the_export: \
-                 no system-default Metal device available; skipping"
-        );
-        return;
-    };
-    let expected = export_node_bytes(&mut reference, 1, 1.0, EXPORT_FORMAT_PNG, 100, true);
-    let mut state = two_rect_state().expect("second Metal state");
-    let id = state.begin_node_export(NodeExportRequest {
-        node_id: 1,
-        scale: 1.0,
-        format: EXPORT_FORMAT_PNG,
-        quality: 100,
-        contents_only: true,
-    });
-    state.pool.remove(1);
-    assert_eq!(completed(drive_request(&mut state, id, 0.0)), expected);
-}
-
-#[test]
-fn a_queued_node_removed_before_start_still_exports_its_accepted_revision() {
-    let Some(mut reference) = two_rect_state() else {
-        eprintln!(
-            "a_queued_node_removed_before_start_still_exports_its_accepted_revision: \
-                 no system-default Metal device available; skipping"
-        );
-        return;
-    };
-    let expected = export_node_bytes(&mut reference, 2, 1.0, EXPORT_FORMAT_PNG, 100, true);
-    let mut state = two_rect_state().expect("second Metal state");
-    let first = state.begin_node_export(NodeExportRequest {
-        node_id: 1,
-        scale: 1.0,
-        format: EXPORT_FORMAT_PNG,
-        quality: 100,
-        contents_only: true,
-    });
-    let queued = state.begin_node_export(NodeExportRequest {
-        node_id: 2,
-        scale: 1.0,
-        format: EXPORT_FORMAT_PNG,
-        quality: 100,
-        contents_only: true,
-    });
-    state.pool.remove(2);
-    assert!(
-        state.pool.get(2).is_none(),
-        "fixture removal must change the live pool"
-    );
-    assert!(matches!(
-        drive_request(&mut state, first, f64::INFINITY),
-        ExportOutcome::Completed(_)
-    ));
-    assert_eq!(completed(drive_request(&mut state, queued, 0.0)), expected);
-}
-
-#[test]
-fn request_ids_cancel_only_the_addressed_queued_or_active_export() {
-    let Some(mut state) = two_rect_state() else {
-        eprintln!(
-            "request_ids_cancel_only_the_addressed_queued_or_active_export: \
-                 no system-default Metal device available; skipping"
-        );
-        return;
-    };
-    let request = |node_id| NodeExportRequest {
-        node_id,
-        scale: 1.0,
-        format: EXPORT_FORMAT_PNG,
-        quality: 100,
-        contents_only: true,
-    };
-    let active = state.begin_node_export(request(1));
-    let cancelled_queued = state.begin_node_export(request(2));
-    let kept = state.begin_node_export(request(2));
-    assert!(state.cancel_export(cancelled_queued));
-    assert_eq!(state.export_status(active), ExportStatus::Active);
-    assert_eq!(state.export_status(kept), ExportStatus::Queued);
-    assert_eq!(
-        state.take_export_outcome(cancelled_queued),
-        Some(ExportOutcome::Cancelled)
-    );
-
-    assert!(state.cancel_export(active));
-    assert_eq!(
-        state.take_export_outcome(active),
-        Some(ExportOutcome::Cancelled)
-    );
-    assert!(!completed(drive_request(&mut state, kept, f64::INFINITY)).is_empty());
-    assert!(!state.cancel_export(active));
-    assert!(!state.cancel_export(u32::MAX - 11));
-}
-
-#[test]
-fn rejected_requests_have_explicit_outcomes() {
-    let Some(mut state) = two_rect_state() else {
-        eprintln!(
-            "rejected_requests_have_explicit_outcomes: no system-default Metal device \
-                 available; skipping"
-        );
-        return;
-    };
-    let id = state.begin_node_export(NodeExportRequest {
-        node_id: 1,
-        scale: 0.0,
-        format: EXPORT_FORMAT_PNG,
-        quality: 100,
-        contents_only: true,
-    });
-    assert_eq!(state.export_status(id), ExportStatus::Rejected);
-    assert_eq!(state.take_export_outcome(id), Some(ExportOutcome::Rejected));
-    assert_eq!(state.export_status(id), ExportStatus::Unknown);
-}
-
-#[test]
-fn an_asset_replacement_after_acceptance_does_not_change_exported_bytes() {
-    let build = || {
-        let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE)?;
-        let mut state = RenderState::new(ctx, screen, Viewport::default());
-        crate::testing::configure_test_background(&mut state);
-        state.pool.upsert(Shape {
-            id: 1,
-            parent: ROOT_PARENT,
-            kind: Kind::Image,
-            w: 32.0,
-            h: 32.0,
-            image: Some(ImageRef {
-                asset_id: 7,
-                fit: ImageFit::Fill,
-                ..Default::default()
-            }),
-            ..Shape::default()
-        });
-        Some(state)
-    };
-    let Some(mut reference) = build() else {
-        eprintln!(
-            "an_asset_replacement_after_acceptance_does_not_change_exported_bytes: \
-                 no system-default Metal device available; skipping"
-        );
-        return;
-    };
-    reference.register_asset_rgba(7, [255, 0, 0, 255].repeat(4), 2, 2);
-    let expected = export_node_bytes(&mut reference, 1, 1.0, EXPORT_FORMAT_PNG, 100, true);
-
-    let mut state = build().expect("second Metal state");
-    state.register_asset_rgba(7, [255, 0, 0, 255].repeat(4), 2, 2);
-    let id = state.begin_node_export(NodeExportRequest {
-        node_id: 1,
-        scale: 1.0,
-        format: EXPORT_FORMAT_PNG,
-        quality: 100,
-        contents_only: true,
-    });
-    state.register_asset_rgba(7, [0, 255, 0, 255].repeat(4), 2, 2);
-
-    assert_eq!(completed(drive_request(&mut state, id, 0.0)), expected);
-}
-
-#[test]
-fn a_queued_text_export_uses_accepted_font_registration() {
-    let build = || {
+    /// Two root rects of different sizes, so exporting each one produces
+    /// unmistakably different bytes — the oracle every queue test below compares
+    /// against.
+    fn two_rect_state() -> Option<RenderState> {
         let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE)?;
         let mut state = RenderState::new(ctx, screen, Viewport::default());
         crate::testing::configure_test_background(&mut state);
         state
             .pool
             .upsert(solid_rect_shape(1, 0.0, 0.0, 32.0, 32.0, 0xFF0000FF));
-        let mut text = text_shape(0.0, 0.0, 300.0, 40.0);
-        text.id = 2;
-        text.text.as_mut().expect("text data").paragraphs[0].spans[0].font_id = 7;
-        text.text.as_mut().expect("text data").paragraphs[0].spans[0].font_alias =
-            "7-400-normal".into();
-        text.text.as_mut().expect("text data").paragraphs[0].spans[0].text = "Accepted text".into();
-        state.pool.upsert(text);
-        state.register_font(
-            7,
-            include_bytes!("../../../text/text_fonts/Inter-Regular.ttf"),
-            400,
-            0,
-            0,
-        );
-        Some(state)
-    };
-    let Some(mut reference) = build() else {
-        eprintln!(
-            "a_queued_text_export_uses_accepted_font_registration: no \
-                 system-default Metal device available; skipping"
-        );
-        return;
-    };
-    let expected = export_node_bytes(&mut reference, 2, 1.0, EXPORT_FORMAT_PNG, 100, true);
-    let replacement_bytes =
-        include_bytes!("../../../../../client/product/src/assets/fonts/InterVariable-Bold.ttf");
-    let mut live_reference = build().expect("second Metal state");
-    live_reference.register_font(7, replacement_bytes, 400, 0, 0);
-    let live = export_node_bytes(&mut live_reference, 2, 1.0, EXPORT_FORMAT_PNG, 100, true);
-    assert_ne!(
-        expected, live,
-        "the replacement font must change encoded output"
-    );
-
-    let mut state = build().expect("third Metal state");
-    let first = state.begin_node_export(NodeExportRequest {
-        node_id: 1,
-        scale: 1.0,
-        format: EXPORT_FORMAT_PNG,
-        quality: 100,
-        contents_only: true,
-    });
-    let queued = state.begin_node_export(NodeExportRequest {
-        node_id: 2,
-        scale: 1.0,
-        format: EXPORT_FORMAT_PNG,
-        quality: 100,
-        contents_only: true,
-    });
-    state.register_font(7, replacement_bytes, 400, 0, 0);
-
-    assert!(matches!(
-        drive_request(&mut state, first, f64::INFINITY),
-        ExportOutcome::Completed(_)
-    ));
-    assert_eq!(completed(drive_request(&mut state, queued, 0.0)), expected);
-}
-
-#[test]
-fn terminal_export_paths_release_retained_resource_payloads() {
-    use crate::render::engine::resources::FontKey;
-    use std::sync::Arc;
-
-    fn retained_payloads(
-        state: &mut RenderState,
-    ) -> (
-        std::sync::Weak<crate::render::engine::resources::AssetRegistration>,
-        std::sync::Weak<crate::render::engine::resources::FontRegistration>,
-    ) {
-        state.register_asset(71, tiny_png(0xFF0000FF));
-        let font_bytes = include_bytes!("../../../text/text_fonts/Inter-Regular.ttf");
-        state.register_font(72, font_bytes, 400, 0, 0);
-        let asset = state
-            .assets
-            .live_registration(71)
-            .expect("asset registration")
-            .clone();
-        let font = state
-            .fonts
-            .live_registration(FontKey::new(72, 400, 0))
-            .expect("font registration")
-            .clone();
-        let weak = (Arc::downgrade(&asset), Arc::downgrade(&font));
-        drop(asset);
-        drop(font);
-        weak
-    }
-
-    fn mutate_payloads(state: &mut RenderState) {
-        state.register_asset(71, tiny_png(0x00FF00FF));
-        state.register_font(
-            72,
-            include_bytes!("../../../text/text_fonts/Inter-Regular.ttf"),
-            400,
-            0,
-            1,
-        );
-    }
-
-    let Some(mut completed_state) = two_rect_state() else {
-        eprintln!(
-            "terminal_export_paths_release_retained_resource_payloads: no Metal device; skipping"
-        );
-        return;
-    };
-    let completed_weak = retained_payloads(&mut completed_state);
-    let completed_id = completed_state.begin_node_export(NodeExportRequest {
-        node_id: 1,
-        scale: 1.0,
-        format: EXPORT_FORMAT_PNG,
-        quality: 100,
-        contents_only: true,
-    });
-    mutate_payloads(&mut completed_state);
-    assert!(completed_weak.0.upgrade().is_some() && completed_weak.1.upgrade().is_some());
-    assert!(matches!(
-        drive_request(&mut completed_state, completed_id, f64::INFINITY),
-        ExportOutcome::Completed(_)
-    ));
-    assert!(completed_weak.0.upgrade().is_none() && completed_weak.1.upgrade().is_none());
-
-    let mut cancel_state = two_rect_state().expect("second Metal state");
-    let cancel_weak = retained_payloads(&mut cancel_state);
-    let first = cancel_state.begin_node_export(NodeExportRequest {
-        node_id: 1,
-        scale: 1.0,
-        format: EXPORT_FORMAT_PNG,
-        quality: 100,
-        contents_only: true,
-    });
-    let second = cancel_state.begin_node_export(NodeExportRequest {
-        node_id: 2,
-        scale: 1.0,
-        format: EXPORT_FORMAT_PNG,
-        quality: 100,
-        contents_only: true,
-    });
-    mutate_payloads(&mut cancel_state);
-    assert!(cancel_state.cancel_export(second));
-    assert!(cancel_weak.0.upgrade().is_some() && cancel_weak.1.upgrade().is_some());
-    assert!(cancel_state.cancel_export(first));
-    assert!(cancel_weak.0.upgrade().is_none() && cancel_weak.1.upgrade().is_none());
-
-    let mut rejected_state = two_rect_state().expect("third Metal state");
-    let rejected_weak = retained_payloads(&mut rejected_state);
-    let active = rejected_state.begin_node_export(NodeExportRequest {
-        node_id: 1,
-        scale: 1.0,
-        format: EXPORT_FORMAT_PNG,
-        quality: 100,
-        contents_only: true,
-    });
-    let rejected = rejected_state.begin_node_export(NodeExportRequest {
-        node_id: 2,
-        scale: 0.0,
-        format: EXPORT_FORMAT_PNG,
-        quality: 100,
-        contents_only: true,
-    });
-    mutate_payloads(&mut rejected_state);
-    assert!(matches!(
-        drive_request(&mut rejected_state, active, f64::INFINITY),
-        ExportOutcome::Completed(_)
-    ));
-    assert_eq!(
-        rejected_state.take_export_outcome(rejected),
-        Some(ExportOutcome::Rejected)
-    );
-    assert!(rejected_weak.0.upgrade().is_none() && rejected_weak.1.upgrade().is_none());
-
-    let mut failed_state = two_rect_state().expect("fourth Metal state");
-    let failed_weak = retained_payloads(&mut failed_state);
-    let failed = failed_state.begin_node_export(NodeExportRequest {
-        node_id: 1,
-        scale: 1.0,
-        format: EXPORT_FORMAT_PNG,
-        quality: 100,
-        contents_only: true,
-    });
-    mutate_payloads(&mut failed_state);
-    let (id, mut job) = failed_state.export_queue.take_active().expect("active job");
-    job.phase = super::job::ExportPhase::Done;
-    job.bytes = None;
-    failed_state.export_queue.restore_active(id, job);
-    assert_eq!(
-        failed_state.export_step(f64::INFINITY, &InstantClock::default()),
-        FrameType::Full
-    );
-    assert_eq!(
-        failed_state.take_export_outcome(failed),
-        Some(ExportOutcome::Failed)
-    );
-    assert!(failed_weak.0.upgrade().is_none() && failed_weak.1.upgrade().is_none());
-}
-
-#[test]
-fn a_region_export_keeps_root_paint_order_from_acceptance() {
-    let build = || {
-        let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE)?;
-        let mut state = RenderState::new(ctx, screen, Viewport::default());
-        crate::testing::configure_test_background(&mut state);
         state
             .pool
-            .upsert(solid_rect_shape(1, 0.0, 0.0, 64.0, 64.0, 0xFF0000FF));
-        state
-            .pool
-            .upsert(solid_rect_shape(2, 0.0, 0.0, 64.0, 64.0, 0x0000FFFF));
+            .upsert(solid_rect_shape(2, 0.0, 0.0, 64.0, 64.0, 0x00FF00FF));
         Some(state)
-    };
-    let Some(mut reference) = build() else {
-        eprintln!(
-            "a_region_export_keeps_root_paint_order_from_acceptance: no Metal device; skipping"
-        );
-        return;
-    };
-    let request = RegionExportRequest {
-        viewport_x: 0.0,
-        viewport_y: 0.0,
-        scale: 1.0,
-        width: 64.0,
-        height: 64.0,
-        dpr: 1.0,
-        background_rgb: 0x00FF_FFFF,
-    };
-    let expected = export_region_bytes(&mut reference, request);
-    let mut live_reference = build().expect("second Metal state");
-    assert!(live_reference
-        .pool
-        .reorder_children(ROOT_PARENT, &[2, 1])
-        .is_some());
-    let live = export_region_bytes(&mut live_reference, request);
-    assert_ne!(expected, live, "the root order must change encoded output");
+    }
 
-    let mut state = build().expect("third Metal state");
-    let first = state.begin_node_export(NodeExportRequest {
-        node_id: 1,
-        scale: 1.0,
-        format: EXPORT_FORMAT_PNG,
-        quality: 100,
-        contents_only: true,
-    });
-    let id = state.begin_region_export(request);
-    assert!(state.pool.reorder_children(ROOT_PARENT, &[2, 1]).is_some());
-    assert!(matches!(
-        drive_request(&mut state, first, f64::INFINITY),
-        ExportOutcome::Completed(_)
-    ));
-    assert_eq!(completed(drive_request(&mut state, id, 0.0)), expected);
-}
-
-#[test]
-fn a_region_export_keeps_nested_sibling_paint_order_from_acceptance() {
-    let build = || {
-        let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE)?;
-        let mut state = RenderState::new(ctx, screen, Viewport::default());
-        crate::testing::configure_test_background(&mut state);
-        state.pool.upsert(Shape {
-            id: 1,
-            parent: ROOT_PARENT,
-            kind: Kind::Frame,
-            w: 64.0,
-            h: 64.0,
-            ..Shape::default()
-        });
-        let mut red = solid_rect_shape(2, 0.0, 0.0, 64.0, 64.0, 0xFF0000FF);
-        red.parent = 1;
-        state.pool.upsert(red);
-        let mut blue = solid_rect_shape(3, 0.0, 0.0, 64.0, 64.0, 0x0000FFFF);
-        blue.parent = 1;
-        state.pool.upsert(blue);
-        Some(state)
-    };
-    let Some(mut reference) = build() else {
-        eprintln!("a_region_export_keeps_nested_sibling_paint_order_from_acceptance: no Metal device; skipping");
-        return;
-    };
-    let request = RegionExportRequest {
-        viewport_x: 0.0,
-        viewport_y: 0.0,
-        scale: 1.0,
-        width: 64.0,
-        height: 64.0,
-        dpr: 1.0,
-        background_rgb: 0x00FF_FFFF,
-    };
-    let expected = export_region_bytes(&mut reference, request);
-    let mut live_reference = build().expect("second Metal state");
-    assert!(live_reference.pool.reorder_children(1, &[3, 2]).is_some());
-    let live = export_region_bytes(&mut live_reference, request);
-    assert_ne!(
-        expected, live,
-        "the sibling order must change encoded output"
-    );
-
-    let mut state = build().expect("third Metal state");
-    let id = state.begin_region_export(request);
-    assert!(state.pool.reorder_children(1, &[3, 2]).is_some());
-    assert_eq!(completed(drive_request(&mut state, id, 0.0)), expected);
-}
-
-#[test]
-fn bounded_interleaved_shape_edits_match_the_acceptance_time_reference() {
-    for seed in 0u32..8 {
-        let Some(mut reference) = two_rect_state() else {
+    /// TWO REQUESTS, TWO EXPORTS. Both callers get the bytes of the node THEY
+    /// asked for — the second waits for the first rather than displacing it.
+    ///
+    /// The oracle is each request's output WITH THE SLOT TO ITSELF, so one
+    /// assertion covers both halves of the claim: that the request ran at all,
+    /// and that it ran as if nothing else had (a queued job inheriting any part
+    /// of its predecessor's continuation — surface, `painted_roots`, `cleared`,
+    /// `roots` — changes the image). The `assert_ne!` is what makes that
+    /// comparison mean anything: the two requests must be tellable apart first.
+    ///
+    /// Before the queue moved into render-core this was a HOST concern, written
+    /// twice: the wasm channel chained its requests in TypeScript and the native
+    /// host superseded, so one interface had two behaviours.
+    #[test]
+    fn a_second_export_waits_for_the_first_rather_than_displacing_it() {
+        let Some(mut state) = two_rect_state() else {
             eprintln!(
-                "bounded_interleaved_shape_edits_match_the_acceptance_time_reference: \
-                     no system-default Metal device available; skipping"
+                "a_second_export_waits_for_the_first_rather_than_displacing_it: no \
+                 system-default Metal device available; skipping"
             );
             return;
         };
-        for id in 3..80 {
-            reference.pool.upsert(solid_rect_shape(
-                id,
-                ((id % 16) * 8) as f32,
-                ((id / 16) * 8) as f32,
-                6.0,
-                6.0,
-                0x202020FF,
-            ));
-        }
-        let mut stepped = two_rect_state().expect("stepped Metal state");
-        for id in 3..80 {
-            stepped.pool.upsert(solid_rect_shape(
-                id,
-                ((id % 16) * 8) as f32,
-                ((id / 16) * 8) as f32,
-                6.0,
-                6.0,
-                0x202020FF,
-            ));
-        }
-        let request = RegionExportRequest {
-            viewport_x: 0.0,
-            viewport_y: 0.0,
-            scale: 1.0,
-            width: 160.0,
-            height: 80.0,
-            dpr: 1.0,
-            background_rgb: 0x00fa_fafa,
-        };
-        let reference_id = reference.begin_region_export(request);
-        let expected = completed(drive_request(&mut reference, reference_id, f64::INFINITY));
-        let stepped_id = stepped.begin_region_export(request);
         let clock = InstantClock::default();
-        let mut value = seed.wrapping_add(1);
-        let mut steps = 0usize;
-        loop {
-            let frame = stepped.export_step(0.0, &clock);
-            steps += 1;
-            if frame == FrameType::Full {
-                break;
-            }
-            value = value.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            let id = 3 + value % 77;
-            match value % 3 {
-                0 => {
-                    let mut shape =
-                        solid_rect_shape(id, (value % 90) as f32, 4.0, 6.0, 6.0, 0xFF00FFFF);
-                    shape.parent = if value & 8 == 0 { ROOT_PARENT } else { 1 };
-                    stepped.pool.upsert(shape);
-                }
-                1 => {
-                    stepped.pool.remove(id);
-                }
-                _ => {
-                    let mut shape =
-                        stepped.pool.get(id).cloned().unwrap_or_else(|| {
-                            solid_rect_shape(id, 2.0, 2.0, 6.0, 6.0, 0x00FFFFFF)
-                        });
-                    shape.parent = if shape.parent == ROOT_PARENT {
-                        1
-                    } else {
-                        ROOT_PARENT
-                    };
-                    stepped.pool.upsert(shape);
-                }
-            }
-            assert!(steps < 20_000, "seed {seed} did not converge");
-        }
-        let actual = completed(
-            stepped
-                .take_export_outcome(stepped_id)
-                .expect("stepped outcome"),
+
+        let alone_1 = export_node_bytes(&mut state, 1, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        let alone_2 = export_node_bytes(&mut state, 2, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        assert!(
+            !alone_1.is_empty() && !alone_2.is_empty(),
+            "both nodes must export on their own, or the oracle is empty",
+        );
+        assert_ne!(
+            alone_1, alone_2,
+            "the two requests must produce different bytes, or comparing them proves nothing",
+        );
+
+        let first_id = state.begin_node_export(NodeExportRequest { node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true });
+        let second_id = state.begin_node_export(NodeExportRequest { node_id: 2, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true });
+
+        assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full);
+        let first = completed(state.take_export_outcome(first_id).expect("first outcome"));
+        assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full);
+        let second = completed(state.take_export_outcome(second_id).expect("second outcome"));
+
+        assert_eq!(
+            first, alone_1,
+            "the first caller was displaced by the request behind it",
         );
         assert_eq!(
-            actual, expected,
-            "seed {seed} changed acceptance-time bytes"
+            second, alone_2,
+            "the second request must run after the first, and inherit nothing from it",
         );
     }
-}
+
+    /// A REJECTED REQUEST STILL OWNS A TURN. Its explicit outcome is observable
+    /// after the export ahead of it completes, never instead of that outcome.
+    ///
+    /// Both halves matter. Answering it out of turn would hand this caller the
+    /// other export's bytes, and it would write them to a file; never answering
+    /// it at all would park a caller on a turn that can no longer come.
+    #[test]
+    fn a_rejected_request_takes_its_turn_without_displacing_the_running_export() {
+        let Some(mut state) = two_rect_state() else {
+            eprintln!(
+                "a_rejected_request_takes_its_turn_without_displacing_the_running_export: \
+                 no system-default Metal device available; skipping"
+            );
+            return;
+        };
+        let clock = InstantClock::default();
+        let alone_1 = export_node_bytes(&mut state, 1, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        assert!(!alone_1.is_empty(), "the oracle export produced no bytes");
+
+        let first_id = state.begin_node_export(NodeExportRequest { node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true });
+        // Leave it IN FLIGHT: a zero budget still advances once — every step makes
+        // progress before it checks the clock — and then yields.
+        assert_eq!(state.export_step(0.0, &clock), FrameType::Partial);
+        // A non-positive scale is rejected before anything is allocated.
+        let rejected_id = state.begin_node_export(NodeExportRequest { node_id: 2, scale: 0.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true });
+
+        assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full);
+        assert_eq!(
+            completed(state.take_export_outcome(first_id).expect("first outcome")),
+            alone_1,
+            "a rejected request must not disturb the export it queued behind",
+        );
+        assert_eq!(
+            state.export_step(f64::INFINITY, &clock),
+            FrameType::Full,
+            "a rejected request's turn has no work to do",
+        );
+        assert!(
+            state.take_export_outcome(rejected_id) == Some(ExportOutcome::Rejected),
+            "a rejected request must have an explicit outcome",
+        );
+    }
+
+    /// A resource mutation cannot change or cancel either accepted request.
+    #[test]
+    fn a_resource_mutation_does_not_cancel_an_active_or_queued_export() {
+        let Some(mut state) = two_rect_state() else {
+            eprintln!(
+                "a_resource_mutation_does_not_cancel_an_active_or_queued_export: \
+                 no system-default Metal device available; skipping"
+            );
+            return;
+        };
+        let clock = InstantClock::default();
+        let alone_2 = export_node_bytes(&mut state, 2, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        assert!(!alone_2.is_empty(), "the oracle export produced no bytes");
+
+        let first_id = state.begin_node_export(NodeExportRequest { node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true });
+        let second_id = state.begin_node_export(NodeExportRequest { node_id: 2, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true });
+        assert_eq!(
+            state.export_step(0.0, &clock),
+            FrameType::Partial,
+            "the first job must still be in flight when the store moves",
+        );
+
+        state.register_asset(9, tiny_png(0xFF0000FF));
+
+        assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full);
+        assert!(
+            matches!(state.take_export_outcome(first_id), Some(ExportOutcome::Completed(_))),
+            "the active export keeps its acceptance-time resources",
+        );
+        assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full);
+        assert_eq!(
+            completed(state.take_export_outcome(second_id).expect("second outcome")),
+            alone_2,
+            "the queued request kept its turn and acceptance-time resources",
+        );
+    }
+
+    #[test]
+    fn each_node_request_renders_the_shape_revision_visible_when_it_was_accepted() {
+        let Some(mut reference) = two_rect_state() else {
+            eprintln!(
+                "each_node_request_renders_the_shape_revision_visible_when_it_was_accepted: \
+                 no system-default Metal device available; skipping"
+            );
+            return;
+        };
+        let expected = export_node_bytes(&mut reference, 1, 1.0, EXPORT_FORMAT_PNG, 100, true);
+
+        let mut state = two_rect_state().expect("second Metal state");
+        let old_id = state.begin_node_export(NodeExportRequest {
+            node_id: 1,
+            scale: 1.0,
+            format: EXPORT_FORMAT_PNG,
+            quality: 100,
+            contents_only: true,
+        });
+        state
+            .pool
+            .upsert(solid_rect_shape(1, 0.0, 0.0, 96.0, 48.0, 0x0000FFFF));
+        let new_id = state.begin_node_export(NodeExportRequest {
+            node_id: 1,
+            scale: 1.0,
+            format: EXPORT_FORMAT_PNG,
+            quality: 100,
+            contents_only: true,
+        });
+
+        assert_eq!(completed(drive_request(&mut state, old_id, 0.0)), expected);
+        let newer = completed(drive_request(&mut state, new_id, f64::INFINITY));
+        assert_ne!(newer, expected, "the later request must select the later revision");
+        assert_eq!(state.take_export_outcome(old_id), None);
+    }
+
+    #[test]
+    fn removing_a_node_after_acceptance_does_not_remove_it_from_the_export() {
+        let Some(mut reference) = two_rect_state() else {
+            eprintln!(
+                "removing_a_node_after_acceptance_does_not_remove_it_from_the_export: \
+                 no system-default Metal device available; skipping"
+            );
+            return;
+        };
+        let expected = export_node_bytes(&mut reference, 1, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        let mut state = two_rect_state().expect("second Metal state");
+        let id = state.begin_node_export(NodeExportRequest {
+            node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+        });
+        state.pool.remove(1);
+        assert_eq!(completed(drive_request(&mut state, id, 0.0)), expected);
+    }
+
+    #[test]
+    fn a_queued_node_removed_before_start_still_exports_its_accepted_revision() {
+        let Some(mut reference) = two_rect_state() else {
+            eprintln!(
+                "a_queued_node_removed_before_start_still_exports_its_accepted_revision: \
+                 no system-default Metal device available; skipping"
+            );
+            return;
+        };
+        let expected = export_node_bytes(&mut reference, 2, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        let mut state = two_rect_state().expect("second Metal state");
+        let first = state.begin_node_export(NodeExportRequest {
+            node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+        });
+        let queued = state.begin_node_export(NodeExportRequest {
+            node_id: 2, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+        });
+        state.pool.remove(2);
+        assert!(state.pool.get(2).is_none(), "fixture removal must change the live pool");
+        assert!(matches!(drive_request(&mut state, first, f64::INFINITY), ExportOutcome::Completed(_)));
+        assert_eq!(completed(drive_request(&mut state, queued, 0.0)), expected);
+    }
+
+    #[test]
+    fn request_ids_cancel_only_the_addressed_queued_or_active_export() {
+        let Some(mut state) = two_rect_state() else {
+            eprintln!(
+                "request_ids_cancel_only_the_addressed_queued_or_active_export: \
+                 no system-default Metal device available; skipping"
+            );
+            return;
+        };
+        let request = |node_id| NodeExportRequest {
+            node_id,
+            scale: 1.0,
+            format: EXPORT_FORMAT_PNG,
+            quality: 100,
+            contents_only: true,
+        };
+        let active = state.begin_node_export(request(1));
+        let cancelled_queued = state.begin_node_export(request(2));
+        let kept = state.begin_node_export(request(2));
+        assert!(state.cancel_export(cancelled_queued));
+        assert_eq!(state.export_status(active), ExportStatus::Active);
+        assert_eq!(state.export_status(kept), ExportStatus::Queued);
+        assert_eq!(state.take_export_outcome(cancelled_queued), Some(ExportOutcome::Cancelled));
+
+        assert!(state.cancel_export(active));
+        assert_eq!(state.take_export_outcome(active), Some(ExportOutcome::Cancelled));
+        assert!(!completed(drive_request(&mut state, kept, f64::INFINITY)).is_empty());
+        assert!(!state.cancel_export(active));
+        assert!(!state.cancel_export(u32::MAX - 11));
+    }
+
+    #[test]
+    fn rejected_requests_have_explicit_outcomes() {
+        let Some(mut state) = two_rect_state() else {
+            eprintln!(
+                "rejected_requests_have_explicit_outcomes: no system-default Metal device \
+                 available; skipping"
+            );
+            return;
+        };
+        let id = state.begin_node_export(NodeExportRequest {
+            node_id: 1,
+            scale: 0.0,
+            format: EXPORT_FORMAT_PNG,
+            quality: 100,
+            contents_only: true,
+        });
+        assert_eq!(state.export_status(id), ExportStatus::Rejected);
+        assert_eq!(state.take_export_outcome(id), Some(ExportOutcome::Rejected));
+        assert_eq!(state.export_status(id), ExportStatus::Unknown);
+    }
+
+    #[test]
+    fn an_asset_replacement_after_acceptance_does_not_change_exported_bytes() {
+        let build = || {
+            let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE)?;
+            let mut state = RenderState::new(ctx, screen, Viewport::default());
+            crate::testing::configure_test_background(&mut state);
+            state.pool.upsert(Shape {
+                id: 1,
+                parent: ROOT_PARENT,
+                kind: Kind::Image,
+                w: 32.0,
+                h: 32.0,
+                image: Some(ImageRef { asset_id: 7, fit: ImageFit::Fill, ..Default::default() }),
+                ..Shape::default()
+            });
+            Some(state)
+        };
+        let Some(mut reference) = build() else {
+            eprintln!(
+                "an_asset_replacement_after_acceptance_does_not_change_exported_bytes: \
+                 no system-default Metal device available; skipping"
+            );
+            return;
+        };
+        reference.register_asset_rgba(7, [255, 0, 0, 255].repeat(4), 2, 2);
+        let expected = export_node_bytes(&mut reference, 1, 1.0, EXPORT_FORMAT_PNG, 100, true);
+
+        let mut state = build().expect("second Metal state");
+        state.register_asset_rgba(7, [255, 0, 0, 255].repeat(4), 2, 2);
+        let id = state.begin_node_export(NodeExportRequest {
+            node_id: 1,
+            scale: 1.0,
+            format: EXPORT_FORMAT_PNG,
+            quality: 100,
+            contents_only: true,
+        });
+        state.register_asset_rgba(7, [0, 255, 0, 255].repeat(4), 2, 2);
+
+        assert_eq!(completed(drive_request(&mut state, id, 0.0)), expected);
+    }
+
+    #[test]
+    fn a_queued_text_export_uses_accepted_font_registration() {
+        let build = || {
+            let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE)?;
+            let mut state = RenderState::new(ctx, screen, Viewport::default());
+            crate::testing::configure_test_background(&mut state);
+            state.pool.upsert(solid_rect_shape(1, 0.0, 0.0, 32.0, 32.0, 0xFF0000FF));
+            let mut text = text_shape(0.0, 0.0, 300.0, 40.0);
+            text.id = 2;
+            text.text.as_mut().expect("text data").paragraphs[0].spans[0].font_id = 7;
+            text.text.as_mut().expect("text data").paragraphs[0].spans[0].font_alias =
+                "7-400-normal".into();
+            text.text.as_mut().expect("text data").paragraphs[0].spans[0].text =
+                "Accepted text".into();
+            state.pool.upsert(text);
+            state.register_font(
+                7,
+                include_bytes!("../../../text/text_fonts/Inter-Regular.ttf"),
+                400,
+                0,
+                0,
+            );
+            Some(state)
+        };
+        let Some(mut reference) = build() else {
+            eprintln!(
+                "a_queued_text_export_uses_accepted_font_registration: no \
+                 system-default Metal device available; skipping"
+            );
+            return;
+        };
+        let expected = export_node_bytes(&mut reference, 2, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        let replacement_bytes =
+            include_bytes!("../../../../../client/product/src/assets/fonts/InterVariable-Bold.ttf");
+        let mut live_reference = build().expect("second Metal state");
+        live_reference.register_font(7, replacement_bytes, 400, 0, 0);
+        let live = export_node_bytes(&mut live_reference, 2, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        assert_ne!(expected, live, "the replacement font must change encoded output");
+
+        let mut state = build().expect("third Metal state");
+        let first = state.begin_node_export(NodeExportRequest {
+            node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+        });
+        let queued = state.begin_node_export(NodeExportRequest {
+            node_id: 2, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+        });
+        state.register_font(7, replacement_bytes, 400, 0, 0);
+
+        assert!(matches!(drive_request(&mut state, first, f64::INFINITY), ExportOutcome::Completed(_)));
+        assert_eq!(completed(drive_request(&mut state, queued, 0.0)), expected);
+    }
+
+    #[test]
+    fn terminal_export_paths_release_retained_resource_payloads() {
+        use std::sync::Arc;
+        use crate::render::engine::resources::FontKey;
+
+        fn retained_payloads(state: &mut RenderState) -> (
+            std::sync::Weak<crate::render::engine::resources::AssetRegistration>,
+            std::sync::Weak<crate::render::engine::resources::FontRegistration>,
+        ) {
+            state.register_asset(71, tiny_png(0xFF0000FF));
+            let font_bytes = include_bytes!("../../../text/text_fonts/Inter-Regular.ttf");
+            state.register_font(72, font_bytes, 400, 0, 0);
+            let asset = state.assets.live_registration(71).expect("asset registration").clone();
+            let font = state
+                .fonts
+                .live_registration(FontKey::new(72, 400, 0))
+                .expect("font registration")
+                .clone();
+            let weak = (Arc::downgrade(&asset), Arc::downgrade(&font));
+            drop(asset);
+            drop(font);
+            weak
+        }
+
+        fn mutate_payloads(state: &mut RenderState) {
+            state.register_asset(71, tiny_png(0x00FF00FF));
+            state.register_font(
+                72,
+                include_bytes!("../../../text/text_fonts/Inter-Regular.ttf"),
+                400,
+                0,
+                1,
+            );
+        }
+
+        let Some(mut completed_state) = two_rect_state() else {
+            eprintln!("terminal_export_paths_release_retained_resource_payloads: no Metal device; skipping");
+            return;
+        };
+        let completed_weak = retained_payloads(&mut completed_state);
+        let completed_id = completed_state.begin_node_export(NodeExportRequest {
+            node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+        });
+        mutate_payloads(&mut completed_state);
+        assert!(completed_weak.0.upgrade().is_some() && completed_weak.1.upgrade().is_some());
+        assert!(matches!(drive_request(&mut completed_state, completed_id, f64::INFINITY), ExportOutcome::Completed(_)));
+        assert!(completed_weak.0.upgrade().is_none() && completed_weak.1.upgrade().is_none());
+
+        let mut cancel_state = two_rect_state().expect("second Metal state");
+        let cancel_weak = retained_payloads(&mut cancel_state);
+        let first = cancel_state.begin_node_export(NodeExportRequest {
+            node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+        });
+        let second = cancel_state.begin_node_export(NodeExportRequest {
+            node_id: 2, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+        });
+        mutate_payloads(&mut cancel_state);
+        assert!(cancel_state.cancel_export(second));
+        assert!(cancel_weak.0.upgrade().is_some() && cancel_weak.1.upgrade().is_some());
+        assert!(cancel_state.cancel_export(first));
+        assert!(cancel_weak.0.upgrade().is_none() && cancel_weak.1.upgrade().is_none());
+
+        let mut rejected_state = two_rect_state().expect("third Metal state");
+        let rejected_weak = retained_payloads(&mut rejected_state);
+        let active = rejected_state.begin_node_export(NodeExportRequest {
+            node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+        });
+        let rejected = rejected_state.begin_node_export(NodeExportRequest {
+            node_id: 2, scale: 0.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+        });
+        mutate_payloads(&mut rejected_state);
+        assert!(matches!(drive_request(&mut rejected_state, active, f64::INFINITY), ExportOutcome::Completed(_)));
+        assert_eq!(rejected_state.take_export_outcome(rejected), Some(ExportOutcome::Rejected));
+        assert!(rejected_weak.0.upgrade().is_none() && rejected_weak.1.upgrade().is_none());
+
+        let mut failed_state = two_rect_state().expect("fourth Metal state");
+        let failed_weak = retained_payloads(&mut failed_state);
+        let failed = failed_state.begin_node_export(NodeExportRequest {
+            node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+        });
+        mutate_payloads(&mut failed_state);
+        let (id, mut job) = failed_state.export_queue.take_active().expect("active job");
+        job.phase = super::job::ExportPhase::Done;
+        job.bytes = None;
+        failed_state.export_queue.restore_active(id, job);
+        assert_eq!(failed_state.export_step(f64::INFINITY, &InstantClock::default()), FrameType::Full);
+        assert_eq!(failed_state.take_export_outcome(failed), Some(ExportOutcome::Failed));
+        assert!(failed_weak.0.upgrade().is_none() && failed_weak.1.upgrade().is_none());
+    }
+
+    #[test]
+    fn a_region_export_keeps_root_paint_order_from_acceptance() {
+        let build = || {
+            let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE)?;
+            let mut state = RenderState::new(ctx, screen, Viewport::default());
+            crate::testing::configure_test_background(&mut state);
+            state.pool.upsert(solid_rect_shape(1, 0.0, 0.0, 64.0, 64.0, 0xFF0000FF));
+            state.pool.upsert(solid_rect_shape(2, 0.0, 0.0, 64.0, 64.0, 0x0000FFFF));
+            Some(state)
+        };
+        let Some(mut reference) = build() else {
+            eprintln!("a_region_export_keeps_root_paint_order_from_acceptance: no Metal device; skipping");
+            return;
+        };
+        let request = RegionExportRequest {
+            viewport_x: 0.0, viewport_y: 0.0, scale: 1.0, width: 64.0, height: 64.0,
+            dpr: 1.0, background_rgb: 0x00FF_FFFF,
+        };
+        let expected = export_region_bytes(&mut reference, request);
+        let mut live_reference = build().expect("second Metal state");
+        assert!(live_reference.pool.reorder_children(ROOT_PARENT, &[2, 1]).is_some());
+        let live = export_region_bytes(&mut live_reference, request);
+        assert_ne!(expected, live, "the root order must change encoded output");
+
+        let mut state = build().expect("third Metal state");
+        let first = state.begin_node_export(NodeExportRequest {
+            node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+        });
+        let id = state.begin_region_export(request);
+        assert!(state.pool.reorder_children(ROOT_PARENT, &[2, 1]).is_some());
+        assert!(matches!(drive_request(&mut state, first, f64::INFINITY), ExportOutcome::Completed(_)));
+        assert_eq!(completed(drive_request(&mut state, id, 0.0)), expected);
+    }
+
+    #[test]
+    fn a_region_export_keeps_nested_sibling_paint_order_from_acceptance() {
+        let build = || {
+            let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE)?;
+            let mut state = RenderState::new(ctx, screen, Viewport::default());
+            crate::testing::configure_test_background(&mut state);
+            state.pool.upsert(Shape { id: 1, parent: ROOT_PARENT, kind: Kind::Frame, w: 64.0, h: 64.0, ..Shape::default() });
+            let mut red = solid_rect_shape(2, 0.0, 0.0, 64.0, 64.0, 0xFF0000FF);
+            red.parent = 1;
+            state.pool.upsert(red);
+            let mut blue = solid_rect_shape(3, 0.0, 0.0, 64.0, 64.0, 0x0000FFFF);
+            blue.parent = 1;
+            state.pool.upsert(blue);
+            Some(state)
+        };
+        let Some(mut reference) = build() else {
+            eprintln!("a_region_export_keeps_nested_sibling_paint_order_from_acceptance: no Metal device; skipping");
+            return;
+        };
+        let request = RegionExportRequest {
+            viewport_x: 0.0, viewport_y: 0.0, scale: 1.0, width: 64.0, height: 64.0,
+            dpr: 1.0, background_rgb: 0x00FF_FFFF,
+        };
+        let expected = export_region_bytes(&mut reference, request);
+        let mut live_reference = build().expect("second Metal state");
+        assert!(live_reference.pool.reorder_children(1, &[3, 2]).is_some());
+        let live = export_region_bytes(&mut live_reference, request);
+        assert_ne!(expected, live, "the sibling order must change encoded output");
+
+        let mut state = build().expect("third Metal state");
+        let id = state.begin_region_export(request);
+        assert!(state.pool.reorder_children(1, &[3, 2]).is_some());
+        assert_eq!(completed(drive_request(&mut state, id, 0.0)), expected);
+    }
+
+    #[test]
+    fn bounded_interleaved_shape_edits_match_the_acceptance_time_reference() {
+        for seed in 0u32..8 {
+            let Some(mut reference) = two_rect_state() else {
+                eprintln!(
+                    "bounded_interleaved_shape_edits_match_the_acceptance_time_reference: \
+                     no system-default Metal device available; skipping"
+                );
+                return;
+            };
+            for id in 3..80 {
+                reference.pool.upsert(solid_rect_shape(
+                    id,
+                    ((id % 16) * 8) as f32,
+                    ((id / 16) * 8) as f32,
+                    6.0,
+                    6.0,
+                    0x202020FF,
+                ));
+            }
+            let mut stepped = two_rect_state().expect("stepped Metal state");
+            for id in 3..80 {
+                stepped.pool.upsert(solid_rect_shape(
+                    id,
+                    ((id % 16) * 8) as f32,
+                    ((id / 16) * 8) as f32,
+                    6.0,
+                    6.0,
+                    0x202020FF,
+                ));
+            }
+            let request = RegionExportRequest {
+                viewport_x: 0.0,
+                viewport_y: 0.0,
+                scale: 1.0,
+                width: 160.0,
+                height: 80.0,
+                dpr: 1.0,
+                background_rgb: 0x00fa_fafa,
+            };
+            let reference_id = reference.begin_region_export(request);
+            let expected = completed(drive_request(&mut reference, reference_id, f64::INFINITY));
+            let stepped_id = stepped.begin_region_export(request);
+            let clock = InstantClock::default();
+            let mut value = seed.wrapping_add(1);
+            let mut steps = 0usize;
+            loop {
+                let frame = stepped.export_step(0.0, &clock);
+                steps += 1;
+                if frame == FrameType::Full {
+                    break;
+                }
+                value = value.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let id = 3 + value % 77;
+                match value % 3 {
+                    0 => {
+                        let mut shape = solid_rect_shape(id, (value % 90) as f32, 4.0, 6.0, 6.0, 0xFF00FFFF);
+                        shape.parent = if value & 8 == 0 { ROOT_PARENT } else { 1 };
+                        stepped.pool.upsert(shape);
+                    }
+                    1 => { stepped.pool.remove(id); }
+                    _ => {
+                        let mut shape = stepped.pool.get(id).cloned().unwrap_or_else(|| solid_rect_shape(id, 2.0, 2.0, 6.0, 6.0, 0x00FFFFFF));
+                        shape.parent = if shape.parent == ROOT_PARENT { 1 } else { ROOT_PARENT };
+                        stepped.pool.upsert(shape);
+                    }
+                }
+                assert!(steps < 20_000, "seed {seed} did not converge");
+            }
+            let actual = completed(stepped.take_export_outcome(stepped_id).expect("stepped outcome"));
+            assert_eq!(actual, expected, "seed {seed} changed acceptance-time bytes");
+        }
+    }

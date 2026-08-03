@@ -13,10 +13,9 @@ use crate::delta::generated_layout_v2::{
     TEXT_PARAGRAPH_OFFSET_PARAGRAPHINDENT, TEXT_PARAGRAPH_OFFSET_PARAGRAPHSPACING,
     TEXT_PARAGRAPH_OFFSET_SPANCOUNT, TEXT_PARAGRAPH_OFFSET_TEXTALIGN, TEXT_SPAN_OFFSET_BYTELEN,
     TEXT_SPAN_OFFSET_COLOR, TEXT_SPAN_OFFSET_DECORATIONCOLOR, TEXT_SPAN_OFFSET_DECORATIONOFFSET,
-    TEXT_SPAN_OFFSET_DECORATIONSTYLE, TEXT_SPAN_OFFSET_DECORATIONTHICKNESS,
-    TEXT_SPAN_OFFSET_FONTID, TEXT_SPAN_OFFSET_FONTSIZE, TEXT_SPAN_OFFSET_FONTSTYLE,
-    TEXT_SPAN_OFFSET_FONTWEIGHT, TEXT_SPAN_OFFSET_LETTERSPACING,
-    TEXT_SPAN_OFFSET_LETTERSPACINGUNIT, TEXT_SPAN_OFFSET_LINEHEIGHT,
+    TEXT_SPAN_OFFSET_DECORATIONSTYLE, TEXT_SPAN_OFFSET_DECORATIONTHICKNESS, TEXT_SPAN_OFFSET_FONTID,
+    TEXT_SPAN_OFFSET_FONTSIZE, TEXT_SPAN_OFFSET_FONTSTYLE, TEXT_SPAN_OFFSET_FONTWEIGHT,
+    TEXT_SPAN_OFFSET_LETTERSPACING, TEXT_SPAN_OFFSET_LETTERSPACINGUNIT, TEXT_SPAN_OFFSET_LINEHEIGHT,
     TEXT_SPAN_OFFSET_LINEHEIGHTUNIT, TEXT_SPAN_OFFSET_PMSTART, TEXT_SPAN_OFFSET_TEXTCASE,
     TEXT_SPAN_OFFSET_TEXTDECORATION, TEXT_SPAN_RECORD_SIZE,
 };
@@ -73,7 +72,8 @@ pub(super) fn parse_text(c: &mut Cursor) -> Result<TextData, DeltaError> {
     let vertical_align =
         VerticalAlign::from_byte(va_byte).ok_or(DeltaError::UnknownKind(va_byte))?;
     let tr_byte = buf[base + TEXT_CONTAINER_OFFSET_TEXTTRUNCATION];
-    let truncation = TextTruncation::from_byte(tr_byte).ok_or(DeltaError::UnknownKind(tr_byte))?;
+    let truncation =
+        TextTruncation::from_byte(tr_byte).ok_or(DeltaError::UnknownKind(tr_byte))?;
     // _pad u8 @3.
     let max_lines_raw = i32_at(buf, base + TEXT_CONTAINER_OFFSET_MAXLINES);
     let max_lines = if max_lines_raw < 0 {
@@ -96,8 +96,7 @@ pub(super) fn parse_text(c: &mut Cursor) -> Result<TextData, DeltaError> {
         let align_byte = buf[off + TEXT_PARAGRAPH_OFFSET_TEXTALIGN];
         let align = TextAlign::from_byte(align_byte).ok_or(DeltaError::UnknownKind(align_byte))?;
         let list_byte = buf[off + TEXT_PARAGRAPH_OFFSET_LISTSTYLE];
-        let list_style =
-            ListStyle::from_byte(list_byte).ok_or(DeltaError::UnknownKind(list_byte))?;
+        let list_style = ListStyle::from_byte(list_byte).ok_or(DeltaError::UnknownKind(list_byte))?;
         let paragraph_spacing = f32_at(buf, off + TEXT_PARAGRAPH_OFFSET_PARAGRAPHSPACING);
         let paragraph_indent = f32_at(buf, off + TEXT_PARAGRAPH_OFFSET_PARAGRAPHINDENT);
         let list_level = u16_at(buf, off + TEXT_PARAGRAPH_OFFSET_LISTLEVEL);
