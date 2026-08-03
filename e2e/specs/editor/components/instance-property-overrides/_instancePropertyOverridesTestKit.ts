@@ -233,7 +233,22 @@ async function setNumber(
   } else {
     await control.setNumber(value);
   }
+  if (family === 'effect') {
+    await ensureEffectDetails(harness, position);
+  }
   await control.waitForValue(String(value));
+}
+
+async function requireCollectionCount(
+  harness: Harness,
+  family: 'fill' | 'stroke' | 'effect',
+  expected: number,
+): Promise<void> {
+  const actual = await harness.editor.appearance(family).count();
+  if (actual === expected) return;
+  throw new Error(
+    `Selected fixture ${await selectionDescription(harness)} ${family} collection: expected ${expected} rows, received ${actual}`,
+  );
 }
 
 async function requireCollectionItem(
@@ -446,7 +461,7 @@ export async function expectFills(
   expected: readonly FillValue[],
 ): Promise<void> {
   const collection = harness.editor.appearance('fill');
-  await collection.waitForCount(expected.length);
+  await requireCollectionCount(harness, 'fill', expected.length);
   for (const [index, fill] of expected.entries()) {
     const position = index + 1;
     const item = collection.item(position);
@@ -474,7 +489,7 @@ export async function expectStrokes(
   expected: readonly StrokeValue[],
 ): Promise<void> {
   const collection = harness.editor.appearance('stroke');
-  await collection.waitForCount(expected.length);
+  await requireCollectionCount(harness, 'stroke', expected.length);
   for (const [index, stroke] of expected.entries()) {
     const position = index + 1;
     const item = collection.item(position);
@@ -510,7 +525,7 @@ export async function expectEffects(
   expected: readonly EffectValue[],
 ): Promise<void> {
   const collection = harness.editor.appearance('effect');
-  await collection.waitForCount(expected.length);
+  await requireCollectionCount(harness, 'effect', expected.length);
   for (const [index, effect] of expected.entries()) {
     const position = index + 1;
     const item = collection.item(position);
