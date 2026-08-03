@@ -105,7 +105,7 @@ use crate::render::instances::InstanceProvider;
 use crate::render::text::TextLayoutProvider;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::shape::PropValue;
-use crate::scene::shapes_pool::ShapesPool;
+use crate::scene::shapes_pool::ShapeSource;
 use crate::text::fonts::FontStore;
 
 mod cull;
@@ -203,7 +203,7 @@ impl<'a> OverrideContext<'a> {
 /// the recursion's signature stays within clippy's argument budget).
 #[derive(Clone, Copy)]
 struct PaintPass<'a> {
-    pool: &'a ShapesPool,
+    pool: &'a dyn ShapeSource,
     modifiers: &'a Modifiers,
     /// The tile's world-space cell, for AABB culling.
     tile_world: Rect,

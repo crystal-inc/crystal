@@ -68,8 +68,8 @@ use std::time::Duration;
 use skia_safe::gpu::DirectContext;
 use skia_safe::Surface;
 
-use crate::render::engine::RegionExportRequest;
-use crate::render::{FrameType, InstantClock, RenderState, Viewport};
+use crate::render::engine::{ExportOutcome, NodeExportRequest, RegionExportRequest};
+use crate::render::{ExportStatus, FrameType, InstantClock, RenderState, Viewport};
 use messages::{Msg, Reply};
 
 /// Rebuilds the screen surface at a new device size (the `resize_surface` twin).
@@ -450,9 +450,8 @@ impl RenderHost {
     /// does not: it steps the job between frames, so the canvas keeps painting
     /// throughout. A request made while another export is unanswered WAITS its
     /// turn in render-core's export queue and then runs — it is not displaced,
-    /// and it displaces nothing. An EMPTY `Vec` is the long-standing "no export"
-    /// answer — a rejected request, or a job a delta / a font or asset
-    /// registration cancelled.
+    /// and it displaces nothing. The adapter maps non-completed explicit outcomes
+    /// to an empty `Vec` for the current host ABI.
     pub fn export_node(
         &self,
         id: u32,
@@ -548,12 +547,12 @@ fn run_thread(
     let mut retry_after_missing_drawable = false;
     // The replies of the exports render-core has been asked for and not yet
     // answered, IN THE ORDER IT WILL ANSWER THEM. render-core runs its export
-    // queue oldest-first and each `take_export_bytes` answers exactly one
-    // request, so popping the front on every `Full` is the whole hand-off — the
+    // queue oldest-first and each id has exactly one outcome, so popping the
+    // front on every terminal step is the whole hand-off — the
     // TRANSPORT half of a policy that lives in the renderer both hosts share.
     // A non-empty deque is what keeps the loop turning (and what a shutdown must
     // drop) — see `step_export`.
-    let mut export_replies: VecDeque<Reply<Vec<u8>>> = VecDeque::new();
+    let mut export_replies: VecDeque<(u32, Reply<Vec<u8>>)> = VecDeque::new();
 
     loop {
         // Render-on-demand: with nothing owed, PARK on `recv` (zero idle frames);
@@ -748,25 +747,26 @@ fn render_until_full(
 /// Advance the export render-core is currently running by one budgeted slice,
 /// and answer its caller once it is done.
 ///
-/// `take_export_bytes` is called only on `Full` because it takes the job
-/// unconditionally — reading it after a `Partial` would throw the export away.
-/// A job a delta or a font / asset registration CANCELLED reports `Full` with no bytes,
-/// which releases its caller with the same "no export" empty buffer rather than
-/// leaving it parked on a job that no longer exists.
-///
-/// The FRONT reply is the one answered, because the take is also what retires
-/// that request inside render-core and starts the next: one take, one answer,
-/// same order on both sides. The next turn is then advanced by the next call.
+/// Each reply carries the core id returned at acceptance. Completion takes only
+/// that id's outcome; rejected, cancelled, and failed outcomes map to empty bytes
+/// for the current native ABI.
 fn step_export(
     state: &mut RenderState,
     clock: &InstantClock,
-    replies: &mut VecDeque<Reply<Vec<u8>>>,
+    replies: &mut VecDeque<(u32, Reply<Vec<u8>>)>,
 ) {
-    if state.export_step(EXPORT_STEP_BUDGET_MS, clock) == FrameType::Partial {
+    let Some((id, _)) = replies.front() else { return };
+    if !matches!(state.export_status(*id), ExportStatus::OutcomeReady)
+        && state.export_step(EXPORT_STEP_BUDGET_MS, clock) == FrameType::Partial
+    {
         return;
     }
-    if let Some(reply) = replies.pop_front() {
-        let _ = reply.send(state.take_export_bytes());
+    if let Some((id, reply)) = replies.pop_front() {
+        let bytes = match state.take_export_outcome(id) {
+            Some(ExportOutcome::Completed(bytes)) => bytes,
+            _ => Vec::new(),
+        };
+        let _ = reply.send(bytes);
     }
 }
 
@@ -783,7 +783,7 @@ fn handle(
     msg: Msg,
     state: &mut RenderState,
     resize: &mut ResizeFn,
-    export_replies: &mut VecDeque<Reply<Vec<u8>>>,
+    export_replies: &mut VecDeque<(u32, Reply<Vec<u8>>)>,
 ) -> bool {
     match msg {
         Msg::FrameCommit { buf, reply } => {
@@ -975,13 +975,19 @@ fn handle(
             contents_only,
             reply,
         } => {
-            state.export_node(id, scale, format, quality, contents_only);
-            export_replies.push_back(reply);
+            let request_id = state.begin_node_export(NodeExportRequest {
+                node_id: id,
+                scale,
+                format,
+                quality,
+                contents_only,
+            });
+            export_replies.push_back((request_id, reply));
             false
         }
         Msg::ExportRegion { request, reply } => {
-            state.export_region(request);
-            export_replies.push_back(reply);
+            let request_id = state.begin_region_export(request);
+            export_replies.push_back((request_id, reply));
             false
         }
         Msg::ExportNodePdf {
@@ -1440,16 +1446,14 @@ mod metal_tests {
         host.shutdown();
     }
 
-    /// A delta CANCELS an in-flight export, and the held reply must still be
-    /// released: the cancelled job reports `Full` with no bytes, so the caller
-    /// gets the empty buffer that already means "no export" everywhere else.
-    /// Without that release its blocking request would never return.
+    /// A delta may land while an export is active; the held reply still receives
+    /// bytes from the acceptance-time scene revision.
     #[test]
-    fn a_cancelled_export_still_answers_its_caller() {
+    fn a_delta_does_not_change_or_cancel_an_accepted_export() {
         let frames = Arc::new(AtomicUsize::new(0));
         let Some((mut host, scene)) = parked_host_on_text_scene(Arc::clone(&frames)) else {
             eprintln!(
-                "a_cancelled_export_still_answers_its_caller: no Metal device or no \
+                "a_delta_does_not_change_or_cancel_an_accepted_export: no Metal device or no \
                  text-5k fixture; skipping"
             );
             return;
@@ -1462,13 +1466,13 @@ mod metal_tests {
                 reply,
             })
             .expect("live host");
-        // Re-applying the scene cancels the job (`RenderState::apply_deltas`).
+        // Re-apply while the accepted revision remains pinned by the request.
         assert_eq!(host.apply_deltas(scene).unwrap(), 0);
 
         let bytes = replies
             .recv_timeout(EXPORT_DEADLINE)
-            .expect("a cancelled export still answers its caller");
-        assert!(bytes.is_empty(), "a cancelled export reports no bytes");
+            .expect("the accepted export still answers its caller");
+        assert!(!bytes.is_empty(), "the accepted export keeps its pinned scene");
         host.shutdown();
     }
 

@@ -137,6 +137,18 @@ impl FontResourceStore {
         PinnedFontView::new(self, pin)
     }
 
+    pub(crate) fn export_snapshot(&self, pin: &ScenePin) -> FontStore {
+        let mut snapshot = FontStore::with_bundled();
+        for registration in self.pinned(pin).registrations() {
+            snapshot.register(
+                registration.bytes(),
+                registration.alias(),
+                registration.font_flags(),
+            );
+        }
+        snapshot
+    }
+
     #[cfg(test)]
     pub(crate) fn history_len_for_test(&mut self) -> usize {
         self.history.collect(&self.pin_registry);

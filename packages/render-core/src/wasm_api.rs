@@ -29,7 +29,8 @@ use skia_safe::gpu;
 // the comment in main.rs for why wasm_api lives in the bin.
 use render_core::metrics::frame_metrics;
 use render_core::render::engine::{
-    pack_frame_metrics, RegionExportRequest, RenderState, FRAME_METRICS_BYTES,
+    pack_frame_metrics, ExportOutcome, ExportStatus, NodeExportRequest, RegionExportRequest,
+    RenderState, FRAME_METRICS_BYTES,
 };
 use render_core::render::paint::save_layer_count;
 use render_core::render::{Clock, FrameType, Viewport};
@@ -865,21 +866,18 @@ pub extern "C" fn sample_pixels_len() -> usize {
 // start call would block the canvas for the whole export — precisely what the
 // job exists to stop.
 //
-// Only ONE export runs at a time, but a second request is QUEUED rather than
-// displacing it: `export_node` / `export_region` enqueue, and `export_take`
-// answers exactly one request and starts the next. So the two entry points share
-// one job, one take buffer and one length, and JS drains N exports with the same
-// step-and-take loop it drives one with — it only has to hand each take's bytes
-// to the request that asked for them, in order. An empty buffer
-// (`export_take_len() == 0`) signals "no export": a REJECTED request (unknown id
-// / non-positive scale / unknown format / over-cap size / GPU alloc failure), a
-// job CANCELLED mid-flight by an incoming delta or a font / asset registration, or no
-// job at all. The TS caller reports that rather than downloading a broken file
-// (never-silent).
+// Only ONE export runs at a time, but a second request is queued rather than
+// displacing it. Render-core owns the queue and outcome; this shim retains ids
+// solely to preserve the current ordered take ABI. A zero-length take maps any
+// explicit non-completed outcome to the ABI's legacy "no export" result, which
+// the TypeScript caller reports rather than downloading a broken file.
 
 /// Heap return buffer for `export_take`. Held in a static so the pointer outlives
 /// the call; overwritten on the next `export_take` (JS reads synchronously first).
 static mut EXPORT_BUF: Vec<u8> = Vec::new();
+thread_local! {
+    static EXPORT_IDS: RefCell<std::collections::VecDeque<u32>> = const { RefCell::new(std::collections::VecDeque::new()) };
+}
 
 /// ENQUEUE an offscreen export of node `id`'s subtree at `scale`× its world
 /// visual bounds, encoded as `format` (0 = PNG, 1 = JPEG @ `quality`). Produces
@@ -889,7 +887,14 @@ static mut EXPORT_BUF: Vec<u8> = Vec::new();
 pub extern "C" fn export_node(id: u32, scale: f32, format: u32, quality: u32, contents_only: u32) {
     STATE.with(|s| {
         if let Some(state) = s.borrow_mut().as_mut() {
-            state.export_node(id, scale, format, quality, contents_only != 0);
+            let request_id = state.begin_node_export(NodeExportRequest {
+                node_id: id,
+                scale,
+                format,
+                quality,
+                contents_only: contents_only != 0,
+            });
+            EXPORT_IDS.with(|ids| ids.borrow_mut().push_back(request_id));
         }
     });
 }
@@ -918,7 +923,8 @@ pub extern "C" fn export_region(
     };
     STATE.with(|s| {
         if let Some(state) = s.borrow_mut().as_mut() {
-            state.export_region(request);
+            let request_id = state.begin_region_export(request);
+            EXPORT_IDS.with(|ids| ids.borrow_mut().push_back(request_id));
         }
     });
 }
@@ -937,10 +943,21 @@ pub extern "C" fn export_region(
 #[no_mangle]
 pub extern "C" fn export_step(budget_ms: f64) -> i32 {
     STATE.with(|s| match s.borrow_mut().as_mut() {
-        Some(state) => match state.export_step(budget_ms, &MonotonicClock) {
-            FrameType::Full => 0,
-            FrameType::Partial => 1,
-        },
+        Some(state) => {
+            let ready = EXPORT_IDS.with(|ids| {
+                ids.borrow()
+                    .front()
+                    .is_some_and(|id| state.export_status(*id) == ExportStatus::OutcomeReady)
+            });
+            if ready {
+                0
+            } else {
+                match state.export_step(budget_ms, &MonotonicClock) {
+                    FrameType::Full => 0,
+                    FrameType::Partial => 1,
+                }
+            }
+        }
         None => -1,
     })
 }
@@ -948,16 +965,18 @@ pub extern "C" fn export_step(budget_ms: f64) -> i32 {
 /// Stash the finished export's bytes into the static buffer and return its
 /// pointer. Pair with `export_take_len` (call AFTER).
 ///
-/// ONE TAKE ANSWERS ONE REQUEST. It clears the job, retires the request that
-/// asked for it, and starts the next queued one — so a second `export_take`
-/// reads the NEXT request's bytes (empty until that job finishes), never this
-/// one's again. With nothing queued it reads an empty buffer.
+/// ONE TAKE ANSWERS ONE REQUEST by taking that request id's explicit outcome.
 #[no_mangle]
 pub extern "C" fn export_take() -> *const u8 {
     STATE.with(|s| {
-        let buf = match s.borrow_mut().as_mut() {
-            Some(state) => state.take_export_bytes(),
-            None => Vec::new(),
+        let id = EXPORT_IDS.with(|ids| ids.borrow_mut().pop_front());
+        let buf = match (s.borrow_mut().as_mut(), id) {
+            (Some(state), Some(id)) => match state.take_export_outcome(id) {
+                Some(ExportOutcome::Completed(bytes)) => bytes,
+                _ => Vec::new(),
+            },
+            (Some(_), None) => Vec::new(),
+            (None, _) => Vec::new(),
         };
         unsafe {
             EXPORT_BUF = buf;

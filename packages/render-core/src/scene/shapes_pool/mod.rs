@@ -23,6 +23,40 @@ pub use pinned::PinnedShapes;
 /// for root/null parent).
 pub const ROOT_PARENT: u32 = 0;
 
+/// Narrow logical shape and hierarchy reads shared by live frames and retained exports.
+pub trait ShapeSource {
+    fn get(&self, id: u32) -> Option<&Shape>;
+    fn children_of(&self, parent: u32) -> &[u32];
+    fn text_version(&self, id: u32) -> u64;
+
+    fn roots(&self) -> &[u32] {
+        self.children_of(ROOT_PARENT)
+    }
+
+    fn parent_world_affine(&self, id: u32, modifiers: &Modifiers) -> Option<Affine> {
+        let mut current = self.get(id)?;
+        let mut acc = Affine::IDENTITY;
+        let mut hops = 0usize;
+        while current.parent != ROOT_PARENT && hops < 10_000 {
+            let Some(parent) = self.get(current.parent) else { break };
+            let eff = modifiers.effective_local(parent);
+            acc = local_affine(parent, &eff).concat(&acc);
+            current = parent;
+            hops += 1;
+        }
+        Some(acc)
+    }
+
+    fn world_aabb(&self, id: u32, modifiers: &Modifiers) -> Option<Aabb> {
+        let shape = self.get(id)?;
+        let eff = modifiers.effective_local(shape);
+        let world = self
+            .parent_world_affine(id, modifiers)?
+            .concat(&local_affine(shape, &eff));
+        Some(world.map_rect_aabb(eff.w, eff.h))
+    }
+}
+
 pub struct ShapesPool {
     shapes: Vec<Shape>,
     id_to_idx: HashMap<u32, usize>,
@@ -462,5 +496,19 @@ impl ShapesPool {
 impl Default for ShapesPool {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl ShapeSource for ShapesPool {
+    fn get(&self, id: u32) -> Option<&Shape> {
+        ShapesPool::get(self, id)
+    }
+
+    fn children_of(&self, parent: u32) -> &[u32] {
+        ShapesPool::children_of(self, parent)
+    }
+
+    fn text_version(&self, id: u32) -> u64 {
+        self.version_of(id)
     }
 }
