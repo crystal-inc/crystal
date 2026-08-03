@@ -18,16 +18,21 @@ import {
 } from "@/features/e2e-fixtures/scenarioCatalog";
 
 describe("scenarioCatalog", () => {
-  it('owns one canonical workspace and the empty plus text-property scenarios', () => {
+  it('owns one canonical workspace and the approved E2E scenarios', () => {
     expect(E2E_WORKSPACE).toEqual({
       id: "e2e-workspace",
       name: "E2E workspace",
     });
     expectTypeOf<keyof typeof E2E_SCENARIOS>().toEqualTypeOf<E2EScenarioId>();
-    expect(Object.keys(E2E_SCENARIOS)).toEqual(["empty", 'text-properties']);
+    expect(Object.keys(E2E_SCENARIOS)).toEqual([
+      "empty",
+      'text-properties',
+      'component-instance-property-overrides',
+    ]);
     expect(E2E_SCENARIO_ENTRIES).toEqual([
       INITIAL_E2E_SCENARIO,
       E2E_SCENARIOS['text-properties'],
+      E2E_SCENARIOS['component-instance-property-overrides'],
     ]);
     expect(INITIAL_E2E_SCENARIO).toMatchObject({
       id: "empty",
@@ -44,6 +49,12 @@ describe("scenarioCatalog", () => {
       ],
       viewport: { x: 0, y: 0, scale: 1 },
     });
+    expect(E2E_SCENARIOS['component-instance-property-overrides']).toMatchObject({
+      id: 'component-instance-property-overrides',
+      activePageKey: "main",
+      pages: [{ key: "main", name: "Page 1" }],
+      viewport: { x: 0, y: 0, scale: 1 },
+    });
   });
 
   it("builds the empty scenario deterministically without product nodes", () => {
@@ -58,6 +69,99 @@ describe("scenarioCatalog", () => {
       expect([...variables.getSets().values()].map((set) => set.name)).toEqual([
         "global",
       ]);
+    }
+  });
+
+  it('builds component instance override sources as deterministic ordinary scene data', () => {
+    const scenario = E2E_SCENARIOS['component-instance-property-overrides'];
+
+    for (let build = 0; build < 2; build += 1) {
+      const main = createStandaloneSceneGraph();
+      scenario.build({
+        pages: new Map([["main", main]]),
+        variables: createStandaloneVariableStore(),
+      });
+
+      const nodesByName = new Map(
+        [...main.getAllNodes().values()].map((node) => [node.name, node]),
+      );
+      expect([...nodesByName.keys()]).toEqual([
+        'Main Component',
+        'Default',
+        'Instance A',
+        'Instance B',
+        'Instance C',
+        'History Sentinel',
+      ]);
+      expect(nodesByName.get('Main Component')?.components.componentSet).toEqual({
+        defaultVariantId: 'e2e-component-override-variant',
+      });
+      expect(nodesByName.get('Default')?.parentId).toBe(
+        'e2e-component-override-set',
+      );
+      expect(nodesByName.get('Instance A')?.components.instance).toEqual({
+        mainComponentId: 'e2e-component-override-set',
+        activeVariantId: 'e2e-component-override-variant',
+      });
+      expect(nodesByName.get('History Sentinel')?.components.transform.width).toBe(
+        120,
+      );
+
+      const variant = nodesByName.get('Default');
+      expect(variant?.components.fills?.fills).toEqual([
+        {
+          paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+          opacity: 1,
+          visible: true,
+        },
+        {
+          paint: { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } },
+          opacity: 0.2,
+          visible: true,
+        },
+      ]);
+      expect(variant?.components.strokes?.strokes).toEqual([
+        {
+          paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+          weight: { kind: 'uniform', value: 1 },
+          opacity: 1,
+          position: 'center',
+          visible: true,
+        },
+        {
+          paint: {
+            type: 'solid',
+            color: {
+              r: 0.5019607843137255,
+              g: 0.5019607843137255,
+              b: 0.5019607843137255,
+              a: 1,
+            },
+          },
+          weight: { kind: 'uniform', value: 2 },
+          opacity: 1,
+          position: 'center',
+          visible: true,
+        },
+      ]);
+      expect(variant?.components.effects?.effects).toEqual([
+        {
+          type: 'dropShadow',
+          visible: true,
+          color: { r: 0, g: 0, b: 0, a: 1 },
+          offset: { x: 0, y: 4 },
+          radius: 4,
+          spread: 0,
+        },
+        { type: 'blur', visible: true, radius: 4 },
+      ]);
+
+      for (const name of ['Instance A', 'Instance B', 'Instance C']) {
+        const instance = nodesByName.get(name);
+        expect(instance?.components.fills).toBeUndefined();
+        expect(instance?.components.strokes).toBeUndefined();
+        expect(instance?.components.effects).toBeUndefined();
+      }
     }
   });
 

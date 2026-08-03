@@ -65,8 +65,14 @@ function installScenarioBrowser(
   let resetViewport = { x: 0, y: 0, scale: 1 };
   let resetSessionStorage: "clear" | "preserve" = "clear";
   let pendingSessionStorage: "clear" | "preserve" = "clear";
-  let resetScenario: "empty" | "text-properties" = "empty";
-  let pendingScenario: "empty" | "text-properties" = "empty";
+  let resetScenario:
+    | "empty"
+    | "text-properties"
+    | "component-instance-property-overrides" = "empty";
+  let pendingScenario:
+    | "empty"
+    | "text-properties"
+    | "component-instance-property-overrides" = "empty";
   let pendingViewport = resetViewport;
   let remainingCheapResetFailures = options.cheapResetFails === true ? 1 : 0;
   let pointerX = -1;
@@ -194,6 +200,11 @@ function installScenarioBrowser(
       pendingSessionStorage = "clear";
       return [resetControl];
     }
+    if (name === "Prepare E2E scenario: component-instance-property-overrides") {
+      pendingScenario = "component-instance-property-overrides";
+      pendingSessionStorage = "clear";
+      return [resetControl];
+    }
     if (
       name ===
       "Prepare E2E scenario preserving session storage: text-properties"
@@ -216,6 +227,7 @@ function installScenarioBrowser(
     "Focus E2E viewport precondition",
     "Prepare E2E scenario: empty",
     "Prepare E2E scenario: text-properties",
+    "Prepare E2E scenario: component-instance-property-overrides",
     "Prepare E2E scenario preserving session storage: text-properties",
   ];
   const selectorToName = new Map(
@@ -620,6 +632,16 @@ test("scenario preparation threads explicit session-storage preservation through
     createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE),
   ).prepareScenario("text-properties", { sessionStorage: "preserve" });
 
+  assert.equal(recording.clicked.at(-1), "reset");
+});
+
+test("scenario preparation supports the component instance override fixture", async () => {
+  const recording = installScenarioBrowser(WEB_TARGET, WEB_CHROMIUM_PROFILE);
+  await createApp(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE),
+  ).prepareScenario('component-instance-property-overrides');
   assert.equal(recording.clicked.at(-1), "reset");
 });
 
