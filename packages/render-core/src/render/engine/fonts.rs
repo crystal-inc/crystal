@@ -1,8 +1,9 @@
 use crate::render::effects::painted_outset;
 use crate::scene::shape::Kind;
-use crate::text::fonts::FontFlags;
+use std::sync::Arc;
 use crate::tiles::grid::{Bounds, Tile, bounds_overlap, tile_baked_world_rect};
 use super::RenderState;
+use super::resources::pinned_fonts::{FontKey, FontRegistration};
 use super::tiles::{drop_tile, update_subtree_tiles};
 
 /// The canonical run→font alias. MUST match the TS `fontAlias` in registerFont.ts.
@@ -74,14 +75,12 @@ impl RenderState {
     /// re-bakes with the real font (see `invalidate_text_tiles_for_family`).
     pub fn register_font(&mut self, id: u32, bytes: &[u8], weight: u32, style: u8, flags: u8) {
         let alias = font_alias(id, weight, style);
-        let registered = self.fonts.register(
-            bytes,
-            &alias,
-            FontFlags {
-                is_fallback: flags & 1 != 0,
-                is_emoji: flags & 2 != 0,
-            },
-        );
+        let registration = Arc::new(FontRegistration::new(
+            FontKey::new(id, weight, style),
+            bytes.to_vec(),
+            flags,
+        ));
+        let registered = self.fonts.register(registration);
         if registered {
             invalidate_text_tiles_for_family(self, &alias);
             // AN IN-FLIGHT EXPORT IS CANCELLED BY A NEW FACE. The export lays its
