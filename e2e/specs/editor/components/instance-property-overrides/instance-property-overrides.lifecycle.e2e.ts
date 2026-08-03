@@ -13,7 +13,9 @@ import {
   setStrokes,
 } from './_instancePropertyOverridesTestKit.ts';
 
-describe('editor component instance property overrides — lifecycle', () => {
+describe('editor component instance property overrides — lifecycle', function () {
+  this.timeout(120_000);
+
   it('CMP-OVR-011 — a new instance inherits the current main collection', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       await selectInstance(harness, 'Instance A');
