@@ -1,0 +1,157 @@
+use std::collections::HashSet;
+
+use crate::render::text::{
+    effective_layout_box, layout_text, override_text_data, override_text_hash, TextStroke,
+};
+use crate::scene::paint_data::Paint as PaintData;
+use crate::scene::shape::{Kind, PropValue};
+use crate::scene::shapes_pool::ShapeSource;
+use crate::text::doc::TextData;
+use crate::text::fonts::FontStore;
+
+use super::{OverrideTextLayoutCache, RenderState};
+
+struct OverrideJob {
+    node: u32,
+    hash: u64,
+    data: TextData,
+    box_w: f32,
+    box_h: f32,
+    version: u64,
+    stroke: Option<TextStroke>,
+}
+
+/// Lay out character-property values for instances reachable from `roots`.
+/// All logical reads go through the supplied source, so exports can use a pin.
+pub(super) fn layout_override_text_for_source(
+    pool: &dyn ShapeSource,
+    fonts: &FontStore,
+    roots: &[u32],
+    destination: &mut OverrideTextLayoutCache,
+) {
+    let mut instances = Vec::new();
+    let mut stack = roots.to_vec();
+    let mut hops = 0usize;
+    while let Some(id) = stack.pop() {
+        hops += 1;
+        if hops > 100_000 {
+            break;
+        }
+        let Some(shape) = pool.get(id) else { continue };
+        stack.extend(pool.children_of(id).iter().copied());
+        if shape.kind == Kind::Instance {
+            instances.push(id);
+            if let Some(variant) = shape.instance_variant {
+                stack.push(variant);
+            }
+        }
+    }
+
+    let mut jobs = Vec::new();
+    let mut seen = HashSet::new();
+    for iid in instances {
+        let Some(instance) = pool.get(iid) else {
+            continue;
+        };
+        let Some(variant) = instance.instance_variant else {
+            continue;
+        };
+        let Some(props) = instance.component_props.as_deref() else {
+            continue;
+        };
+        if !props
+            .iter()
+            .any(|(_, value)| matches!(value, PropValue::Text(_)))
+        {
+            continue;
+        }
+        let mut variant_stack = vec![variant];
+        let mut variant_hops = 0usize;
+        while let Some(id) = variant_stack.pop() {
+            variant_hops += 1;
+            if variant_hops > 10_000 {
+                break;
+            }
+            let Some(node) = pool.get(id) else { continue };
+            variant_stack.extend(pool.children_of(id).iter().copied());
+            if node.kind != Kind::Text {
+                continue;
+            }
+            let Some(definition) = node.component_prop_refs.and_then(|refs| refs[1]) else {
+                continue;
+            };
+            let Some(PropValue::Text(value)) = props
+                .iter()
+                .find(|(candidate, _)| *candidate == definition)
+                .map(|(_, value)| value)
+            else {
+                continue;
+            };
+            let hash = override_text_hash(value);
+            let key = (id, hash);
+            seen.insert(key);
+            let Some(text) = node.text.as_ref() else {
+                continue;
+            };
+            let (box_w, box_h) = effective_layout_box(text.auto_resize, (node.w, node.h), None);
+            let version = pool.text_version(id);
+            if destination.get(&key).is_some_and(|cached| {
+                cached.version == version && cached.box_w == box_w && cached.box_h == box_h
+            }) {
+                continue;
+            }
+            let Some(data) = override_text_data(text, value) else {
+                continue;
+            };
+            let stroke = node
+                .strokes
+                .iter()
+                .find(|stroke| stroke.visible && stroke.width > 0.0)
+                .and_then(|stroke| match &stroke.paint {
+                    PaintData::Solid { rgba } => Some(TextStroke {
+                        width: stroke.width,
+                        color: *rgba,
+                        position: stroke.position,
+                    }),
+                    _ => None,
+                });
+            jobs.push(OverrideJob {
+                node: id,
+                hash,
+                data,
+                box_w,
+                box_h,
+                version,
+                stroke,
+            });
+        }
+    }
+    destination.retain(|key, _| seen.contains(key));
+    for job in jobs {
+        destination.insert(
+            (job.node, job.hash),
+            layout_text(
+                fonts,
+                &job.data,
+                job.box_w,
+                job.box_h,
+                job.version,
+                job.stroke,
+            ),
+        );
+    }
+}
+
+pub(super) fn layout_override_text_nodes(state: &mut RenderState) {
+    if state.pool.instance_count() == 0 || state.pool.text_count() == 0 {
+        state.text_override_layout.clear();
+        return;
+    }
+    let roots = state.pool.roots().to_vec();
+    layout_override_text_for_source(
+        &state.pool,
+        &state.fonts,
+        &roots,
+        &mut state.text_override_layout,
+    );
+}

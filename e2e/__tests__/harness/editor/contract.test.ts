@@ -30,6 +30,7 @@ const ordinaryCreationSources = [
   "create-slice.e2e.ts",
   "create-star.e2e.ts",
   'text/_textPropertiesTestKit.ts',
+  'text/font-family-paint.e2e.ts',
   "text/text-creation.e2e.ts",
   'text/text-properties.bindings.e2e.ts',
   'text/text-properties.capture.e2e.ts',

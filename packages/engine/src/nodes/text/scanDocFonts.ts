@@ -39,6 +39,14 @@ export interface UsedFont {
   italic: boolean;
 }
 
+export interface UsedFontUsage extends UsedFont {
+  codepoints: readonly number[];
+}
+
+interface MutableFontUsage extends UsedFont {
+  codepoints: Set<number>;
+}
+
 interface SceneLike {
   getAllNodes(): ReadonlyMap<string, BaseNode>;
 }
@@ -60,7 +68,25 @@ type PMBlock = {
  * the returned array themselves.
  */
 export function scanDocFonts(scene: SceneLike): UsedFont[] {
-  const used = new Map<string, UsedFont>();
+  return scanFontUsage(scene).map(({ family, weight, italic }) => ({
+    family,
+    weight,
+    italic,
+  }));
+}
+
+/** Font tuples plus the unique codepoints each tuple must render. */
+export function scanDocFontUsages(scene: SceneLike): UsedFontUsage[] {
+  return scanFontUsage(scene).map(({ family, weight, italic, codepoints }) => ({
+    family,
+    weight,
+    italic,
+    codepoints: [...codepoints],
+  }));
+}
+
+function scanFontUsage(scene: SceneLike): MutableFontUsage[] {
+  const used = new Map<string, MutableFontUsage>();
   for (const node of scene.getAllNodes().values()) {
     if (!hasComponent(node, 'text')) continue;
     const fragment = node.components.text.doc;
@@ -71,7 +97,10 @@ export function scanDocFonts(scene: SceneLike): UsedFont[] {
     } catch (err) {
       // Malformed PM doc — skip silently. The text node will surface its
       // own failure on render; the scan must not block bootstrap.
-      console.warn(`[scanDocFonts] failed to parse PM doc for node ${node.id}`, err);
+      console.warn(
+        `[scanDocFonts] failed to parse PM doc for node ${node.id}`,
+        err,
+      );
       continue;
     }
     walk(json, DEFAULT_FONT_FAMILY, DEFAULT_FONT_WEIGHT, DEFAULT_ITALIC, used);
@@ -84,7 +113,7 @@ function walk(
   inheritedFamily: string,
   inheritedWeight: number,
   inheritedItalic: boolean,
-  out: Map<string, UsedFont>,
+  out: Map<string, MutableFontUsage>,
 ): void {
   if (block.type === 'text') {
     // PM marks override the inherited values for THIS leaf (marks-absent runs
@@ -96,8 +125,14 @@ function walk(
       inheritedItalic,
     );
     const key = fontTupleKey(family, weight, italic);
-    if (!out.has(key)) {
-      out.set(key, { family, weight, italic });
+    let usage = out.get(key);
+    if (!usage) {
+      usage = { family, weight, italic, codepoints: new Set<number>() };
+      out.set(key, usage);
+    }
+    for (const character of block.text ?? '') {
+      const codepoint = character.codePointAt(0);
+      if (codepoint !== undefined) usage.codepoints.add(codepoint);
     }
     return;
   }

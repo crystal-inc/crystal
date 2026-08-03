@@ -11,7 +11,6 @@ import { CollectionPage } from '../../workspace-collection/collection-page';
 import { CreateProjectDialog } from '../create-project/CreateProjectDialog';
 import { ProjectCard } from './ProjectCard';
 import { ProjectGrid } from './ProjectGrid';
-import { ProjectsFrame } from './ProjectsFrame';
 
 export function ProjectsList({ teamId }: { teamId: TeamId }) {
   const [creating, setCreating] = useState(false);
@@ -38,18 +37,24 @@ export function ProjectsList({ teamId }: { teamId: TeamId }) {
 
   if (projects.isPending) {
     return (
-      <ProjectsFrame actions={createAction}>
+      <CollectionPage.Frame aria-label='Projects collection'>
+        <CollectionPage.Toolbar aria-label='Projects actions'>
+          {createAction}
+        </CollectionPage.Toolbar>
         <CollectionPage.Content>
           <CollectionLoading name='Projects' label='Loading Projects' />
         </CollectionPage.Content>
         {dialog}
-      </ProjectsFrame>
+      </CollectionPage.Frame>
     );
   }
 
   if (projects.isError) {
     return (
-      <ProjectsFrame actions={createAction}>
+      <CollectionPage.Frame aria-label='Projects collection'>
+        <CollectionPage.Toolbar aria-label='Projects actions'>
+          {createAction}
+        </CollectionPage.Toolbar>
         <CollectionPage.Content>
           <CollectionError
             title='Projects'
@@ -57,7 +62,7 @@ export function ProjectsList({ teamId }: { teamId: TeamId }) {
           />
         </CollectionPage.Content>
         {dialog}
-      </ProjectsFrame>
+      </CollectionPage.Frame>
     );
   }
 
@@ -66,7 +71,10 @@ export function ProjectsList({ teamId }: { teamId: TeamId }) {
   );
   if (visibleProjects.length === 0) {
     return (
-      <ProjectsFrame actions={createAction}>
+      <CollectionPage.Frame aria-label='Projects collection'>
+        <CollectionPage.Toolbar aria-label='Projects actions'>
+          {createAction}
+        </CollectionPage.Toolbar>
         <CollectionPage.Empty>
           <CollectionEmpty
             title='No projects yet'
@@ -78,12 +86,15 @@ export function ProjectsList({ teamId }: { teamId: TeamId }) {
           </CollectionEmpty>
         </CollectionPage.Empty>
         {dialog}
-      </ProjectsFrame>
+      </CollectionPage.Frame>
     );
   }
 
   return (
-    <ProjectsFrame actions={createAction}>
+    <CollectionPage.Frame aria-label='Projects collection'>
+      <CollectionPage.Toolbar aria-label='Projects actions'>
+        {createAction}
+      </CollectionPage.Toolbar>
       <CollectionPage.Content>
         <ProjectGrid aria-label='Projects'>
           {visibleProjects.map((project) => (
@@ -99,6 +110,6 @@ export function ProjectsList({ teamId }: { teamId: TeamId }) {
         </ProjectGrid>
       </CollectionPage.Content>
       {dialog}
-    </ProjectsFrame>
+    </CollectionPage.Frame>
   );
 }

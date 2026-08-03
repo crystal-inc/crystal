@@ -183,7 +183,6 @@ describe('Project page', () => {
     const collection = await screen.findByRole('region', {
       name: 'Launch workspace collection',
     });
-    expect(within(collection).queryByRole('heading', { level: 1 })).toBeNull();
     const grid = await within(collection).findByRole('list', {
       name: 'Launch workspaces',
     });
@@ -213,7 +212,6 @@ describe('Project page', () => {
       name: 'Project workspace collection',
     });
 
-    expect(within(collection).queryByRole('heading', { level: 1 })).toBeNull();
     expect(within(collection).getByRole('status')).toBe(loading);
   });
 
@@ -230,7 +228,6 @@ describe('Project page', () => {
     const errorMessage = await screen.findByText("Couldn't load Project.");
     const alert = errorMessage.closest('[role="alert"]');
 
-    expect(within(collection).queryByRole('heading', { level: 1 })).toBeNull();
     expect(alert).not.toBeNull();
   });
 
@@ -247,7 +244,6 @@ describe('Project page', () => {
     const collection = await screen.findByRole('region', {
       name: `${longName} workspace collection`,
     });
-    expect(within(collection).queryByRole('heading', { level: 1 })).toBeNull();
     expect(collection.getAttribute('aria-label')).toBe(
       `${longName} workspace collection`,
     );
@@ -437,7 +433,6 @@ describe('Project page', () => {
       const collection = screen.getByRole('region', {
         name: 'Project workspace collection',
       });
-      expect(within(collection).queryByRole('heading', { level: 1 })).toBeNull();
       expect(
         within(alert).getByRole('heading', {
           level: 2,

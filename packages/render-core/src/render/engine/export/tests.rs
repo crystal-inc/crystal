@@ -12,7 +12,99 @@ use crate::render::instances::EmptyInstanceProvider;
 use crate::render::text::EmptyTextLayoutProvider;
 use crate::scene::paint_data::{BlendMode, Effect, EffectKind, Fill, Paint as PaintData};
 use crate::scene::shape::{Kind, Shape};
+use crate::scene::shapes_pool::ShapesPool;
 use crate::text::fonts::FontStore;
+
+use super::queue::ExportQueue;
+use super::request::{AcceptedExport, NodeExportRequest};
+use crate::scene::versioned::PinRegistry;
+
+fn accepted_node(registry: &PinRegistry, node_id: u32) -> AcceptedExport {
+    AcceptedExport::new(
+        ExportRequest::from(NodeExportRequest {
+            node_id,
+            scale: 1.0,
+            format: EXPORT_FORMAT_PNG,
+            quality: 100,
+            contents_only: true,
+        }),
+        registry.pin(),
+        Modifiers::new(),
+    )
+}
+
+#[test]
+fn request_ids_survive_wrap_without_colliding_with_live_or_unconsumed_ids() {
+    let registry = PinRegistry::new();
+    let mut queue = ExportQueue::<()>::with_next_id_for_test(u32::MAX);
+    let max = queue.accept(accepted_node(&registry, 1));
+    let zero = queue.accept(accepted_node(&registry, 2));
+    assert_eq!((max, zero), (u32::MAX, 0));
+
+    let first = queue.pop_queued().expect("first queued request");
+    queue.activate(first.id, ());
+    queue.terminalize_active(ExportOutcome::Failed);
+    let one = queue.accept(accepted_node(&registry, 3));
+    assert_eq!(one, 1, "the allocator must skip every still-addressable id");
+    assert_eq!(queue.status(max), ExportStatus::Failed);
+}
+
+#[test]
+fn statuses_and_outcomes_are_id_addressed_and_consumed_once() {
+    let registry = PinRegistry::new();
+    let mut queue = ExportQueue::<()>::new();
+    let first_id = queue.accept(accepted_node(&registry, 1));
+    let second_id = queue.accept(accepted_node(&registry, 2));
+    assert_eq!(queue.status(9000), ExportStatus::Unknown);
+    assert_eq!(queue.status(first_id), ExportStatus::Queued);
+    assert_eq!(queue.status(second_id), ExportStatus::Queued);
+
+    let first = queue.pop_queued().expect("first request");
+    queue.activate(first.id, ());
+    assert_eq!(queue.status(first_id), ExportStatus::Active);
+    queue.terminalize_active(ExportOutcome::Completed(vec![1, 2, 3]));
+    assert_eq!(queue.status(first_id), ExportStatus::Completed);
+
+    let second = queue.pop_queued().expect("second request");
+    queue.activate(second.id, ());
+    queue.terminalize_active(ExportOutcome::Rejected);
+    assert_eq!(queue.status(second_id), ExportStatus::Rejected);
+    assert_eq!(
+        queue.take_outcome(second_id),
+        Some(ExportOutcome::Rejected),
+        "a later id may be taken before an earlier one",
+    );
+    assert_eq!(
+        queue.take_outcome(first_id),
+        Some(ExportOutcome::Completed(vec![1, 2, 3])),
+    );
+    assert_eq!(queue.take_outcome(first_id), None);
+    assert_eq!(queue.take_outcome(second_id), None);
+    assert_eq!(queue.take_outcome(9000), None);
+}
+
+#[test]
+fn cancelling_a_queued_or_active_id_never_removes_another_request() {
+    let registry = PinRegistry::new();
+    let mut queue = ExportQueue::<()>::new();
+    let first_id = queue.accept(accepted_node(&registry, 1));
+    let middle_id = queue.accept(accepted_node(&registry, 2));
+    let last_id = queue.accept(accepted_node(&registry, 3));
+
+    let first = queue.pop_queued().expect("active request");
+    queue.activate(first.id, ());
+    assert!(queue.cancel(last_id));
+    assert_eq!(queue.status(first_id), ExportStatus::Active);
+    assert_eq!(queue.status(middle_id), ExportStatus::Queued);
+    assert_eq!(queue.status(last_id), ExportStatus::Cancelled);
+    assert_eq!(queue.take_outcome(last_id), Some(ExportOutcome::Cancelled));
+
+    assert!(queue.cancel(first_id));
+    assert_eq!(queue.take_outcome(first_id), Some(ExportOutcome::Cancelled));
+    assert_eq!(queue.pop_queued().expect("middle request").id, middle_id);
+    assert!(!queue.cancel(first_id));
+    assert!(!queue.cancel(42_424));
+}
 
 fn solid_rect(id: u32, x: f32, y: f32, w: f32, h: f32, rgba: u32) -> Shape {
     Shape {
@@ -160,6 +252,30 @@ fn over_cap_and_degenerate_sizes_are_rejected() {
     // A right-at-cap size is accepted; one past it is not.
     assert!(export_device_size(4096.0, 10.0, 1.0).is_some());
     assert!(export_device_size(4097.0, 10.0, 1.0).is_none());
+}
+
+#[test]
+fn region_geometry_rejects_finite_values_that_overflow_the_device_transform() {
+    let valid = RegionExportRequest {
+        viewport_x: 2.0,
+        viewport_y: 3.0,
+        scale: 1.5,
+        width: 20.0,
+        height: 10.0,
+        dpr: 2.0,
+        background_rgb: 0x00fa_fafa,
+    };
+    assert!(region_export_geometry(valid).is_some());
+
+    for request in [
+        RegionExportRequest { scale: f32::MAX, ..valid },
+        RegionExportRequest { viewport_x: f32::MAX, ..valid },
+        RegionExportRequest { viewport_y: f32::MAX, ..valid },
+        RegionExportRequest { width: f32::MAX, ..valid },
+        RegionExportRequest { height: f32::MAX, ..valid },
+    ] {
+        assert!(region_export_geometry(request).is_none());
+    }
 }
 
 /// Task 5.5 — the effect-island BAKE core (CPU, no GPU/metal). A drop-shadow
@@ -428,4 +544,17 @@ fn export_device_size_is_the_single_capped_source_for_both_hosts() {
     assert_eq!(export_device_size(100.0, 50.0, 2.0), Some((200, 100)));
     // A non-positive scale collapses to 0 device px → rejected on both hosts.
     assert!(export_device_size(100.0, 50.0, 0.0).is_none());
+}
+
+#[test]
+fn export_bounds_read_the_retained_shape_after_live_removal() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(solid_rect(1, 10.0, 20.0, 40.0, 30.0, 0xFF0000FF));
+    let pin = pool.pin();
+    pool.remove(1);
+    assert!(pool.get(1).is_none(), "fixture must remove the live shape");
+    assert_eq!(
+        export_bounds(&pool.pinned(&pin), &Modifiers::new(), 1, true),
+        Some((10.0, 20.0, 40.0, 30.0)),
+    );
 }

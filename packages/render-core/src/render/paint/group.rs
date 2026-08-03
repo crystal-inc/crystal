@@ -4,7 +4,7 @@
 
 use crate::scene::paint_data::BlendMode;
 use crate::scene::shape::Kind;
-use crate::scene::shapes_pool::ShapesPool;
+use crate::scene::shapes_pool::ShapeSource;
 
 /// Recursion-depth cap for `effective_drawables_at` (P0 #13, defense-in-depth) —
 /// same rationale and value as `walk::MAX_PAINT_DEPTH`: this recurses through
@@ -35,11 +35,11 @@ const MAX_DRAWABLES_DEPTH: usize = 10_000;
 /// only possible error is a NEEDLESS `save_layer` (slow but correct), never an
 /// elided layer that was needed (the leak).
 #[inline]
-pub(super) fn effective_drawables(pool: &ShapesPool, id: u32) -> usize {
+pub(super) fn effective_drawables(pool: &dyn ShapeSource, id: u32) -> usize {
     effective_drawables_at(pool, id, 0)
 }
 
-fn effective_drawables_at(pool: &ShapesPool, id: u32, depth: usize) -> usize {
+fn effective_drawables_at(pool: &dyn ShapeSource, id: u32, depth: usize) -> usize {
     // Defense-in-depth cycle guard (P0 #13) — see `MAX_DRAWABLES_DEPTH`.
     // Returning the cap (not 0) preserves the function's documented
     // one-directional bias: an unresolved depth can only force a needless
@@ -100,6 +100,7 @@ fn effective_drawables_at(pool: &ShapesPool, id: u32, depth: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scene::shapes_pool::ShapesPool;
     use crate::scene::paint_data::{ImageFit, ImageRef};
     use crate::scene::shape::Shape;
 

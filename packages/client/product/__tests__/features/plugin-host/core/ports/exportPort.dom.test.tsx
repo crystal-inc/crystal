@@ -1,27 +1,63 @@
 import { describe, expect, it } from 'vitest';
+import { createNode } from '@repo/engine/nodes';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createExportReportBuilder, exportOk } from '@repo/engine/export';
+import { publishEditorExportChannel } from '@/features/editor/core/engine/editorExportCapability';
 import { createExportPort } from '@/features/plugin-host/core/ports/exportPort';
 
 describe('createExportPort', () => {
+  it('uses the published editor channel when no channel override is supplied', async () => {
+    const release = publishEditorExportChannel({
+      exportNode: async () =>
+        exportOk(
+          new Uint8Array([4, 5, 6]),
+          createExportReportBuilder().build(),
+        ),
+    });
+
+    try {
+      const port = createExportPort({
+        getPages: () => [{ sceneGraph: createStandaloneSceneGraph() }],
+      } as never);
+
+      await expect(
+        port.exportNode('n1', { format: 'png', scale: 1 }),
+      ).resolves.toEqual(new Uint8Array([4, 5, 6]));
+    } finally {
+      release();
+    }
+  });
+
   it('routes raster exports through the active render channel with normalized quality', async () => {
     const calls: unknown[] = [];
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      createNode('rect', {
+        transform: { x: 10, y: 20, width: 120, height: 80, rotation: 0 },
+      } as never),
+    );
+    const nodeId = [...graph.getAllNodes().keys()][0]!;
+    const controller = new AbortController();
     const port = createExportPort({} as never, {
-      getGraph: () => ({}) as never,
-      serializeSvg: () => ({ svg: '<svg/>', report: { outcomes: [] } }),
-      createText: () => ({ getPositionedText: () => null }),
-      getRasterChannel: () => ({
-        exportNode: async (id, opts) => {
-          calls.push({ id, opts });
-          return exportOk(
-            new Uint8Array([1, 2, 3]),
-            createExportReportBuilder().build(),
-          );
-        },
-      }),
+      signal: controller.signal,
+      dependencies: {
+        getGraph: () => graph,
+        serializeSvg: () => ({ svg: '<svg/>', report: { outcomes: [] } }),
+        createText: () => ({ getPositionedText: () => null }),
+        getRasterChannel: () => ({
+          exportNode: async (id, opts) => {
+            calls.push({ id, opts });
+            return exportOk(
+              new Uint8Array([1, 2, 3]),
+              createExportReportBuilder().build(),
+            );
+          },
+        }),
+      },
     });
 
     await expect(
-      port.exportNode('n1', {
+      port.exportNode(nodeId, {
         format: 'jpg',
         scale: 2,
         quality: 0.8,
@@ -30,8 +66,20 @@ describe('createExportPort', () => {
     ).resolves.toEqual(new Uint8Array([1, 2, 3]));
     expect(calls).toEqual([
       {
-        id: 'n1',
-        opts: { format: 'jpg', scale: 2, quality: 80, contentsOnly: false },
+        id: nodeId,
+        opts: {
+          format: 'jpg',
+          scale: 2,
+          quality: 80,
+          contentsOnly: false,
+          bounds: { width: 120, height: 80 },
+          limits: {
+            maxPixels: 16_777_216,
+            maxBytes: 268_435_456,
+            maxMs: 30_000,
+          },
+          signal: controller.signal,
+        },
       },
     ]);
   });

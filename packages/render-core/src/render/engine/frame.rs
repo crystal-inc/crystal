@@ -9,7 +9,8 @@ use super::evict::run_priority_eviction_if_over_target;
 use super::providers::{DecodedAssets, RenderedInstances, TextLayouts};
 use super::snapshot_variants::snapshot_referenced_variants;
 use super::staleness::{count_content_staleness, count_phantom_pixels, tile_content_hash};
-use super::text_nodes::{layout_override_text_nodes, layout_text_nodes};
+use super::text_nodes::layout_text_nodes;
+use super::text_overrides::layout_override_text_nodes;
 use super::tile_space::{bake_space_viewport, count_blank_visible, mark_bake_tile_dirty, retile_needed, tile_on_screen, viewport_center_tile, visible_interest_rects};
 use super::tiles::{drop_tile, start_settle_retile};
 

@@ -11,7 +11,7 @@
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
 use render_core::metrics::frame_metrics;
-use render_core::render::engine::{RegionExportRequest, RenderState};
+use render_core::render::engine::{ExportOutcome, RegionExportRequest, RenderState};
 use render_core::render::{FrameType, InstantClock, Viewport};
 
 const REQUEST: RegionExportRequest = RegionExportRequest {
@@ -48,7 +48,7 @@ fn state_with(scene: &str) -> Option<RenderState> {
     Some(state)
 }
 
-fn drive(state: &mut RenderState, budget_ms: f64) -> (Vec<u8>, u32) {
+fn drive(state: &mut RenderState, id: u32, budget_ms: f64) -> (Vec<u8>, u32) {
     let clock = InstantClock::default();
     let mut steps = 0u32;
     loop {
@@ -56,7 +56,12 @@ fn drive(state: &mut RenderState, budget_ms: f64) -> (Vec<u8>, u32) {
         steps += 1;
         assert!(steps < 100_000, "export never completed");
         if frame == FrameType::Full {
-            return (state.take_export_bytes(), steps);
+            let bytes = match state.take_export_outcome(id) {
+                Some(ExportOutcome::Completed(bytes)) => bytes,
+                Some(ExportOutcome::Rejected | ExportOutcome::Cancelled | ExportOutcome::Failed) => Vec::new(),
+                None => panic!("request {id} had no terminal outcome"),
+            };
+            return (bytes, steps);
         }
     }
 }
@@ -68,14 +73,14 @@ fn a_stepped_export_is_byte_identical_to_a_single_step_one() {
             eprintln!("[skip] no Metal device or missing fixture: {scene}");
             continue;
         };
-        whole.export_region(REQUEST);
-        let (single, single_steps) = drive(&mut whole, f64::INFINITY);
+        let whole_id = whole.begin_region_export(REQUEST);
+        let (single, single_steps) = drive(&mut whole, whole_id, f64::INFINITY);
         assert_eq!(single_steps, 1, "{scene}: an unbounded budget must not yield");
         assert!(!single.is_empty(), "{scene}: produced no bytes");
 
         let mut stepped = state_with(scene).expect("second state");
-        stepped.export_region(REQUEST);
-        let (chunked, steps) = drive(&mut stepped, 2.0);
+        let stepped_id = stepped.begin_region_export(REQUEST);
+        let (chunked, steps) = drive(&mut stepped, stepped_id, 2.0);
 
         assert!(steps > 1, "{scene}: a 2ms budget must force at least one yield");
         assert_eq!(single, chunked, "{scene}: stepping changed the output");
@@ -128,14 +133,14 @@ fn an_interleaved_render_does_not_change_the_exported_bytes() {
         return;
     };
     warm_the_export_region(&mut whole);
-    whole.export_region(REQUEST);
-    let (single, _) = drive(&mut whole, f64::INFINITY);
+    let whole_id = whole.begin_region_export(REQUEST);
+    let (single, _) = drive(&mut whole, whole_id, f64::INFINITY);
     assert!(!single.is_empty(), "produced no bytes");
 
     let mut stepped = state_with("text-5k").expect("second state");
     warm_the_export_region(&mut stepped);
     let clock = InstantClock::default();
-    stepped.export_region(REQUEST);
+    let stepped_id = stepped.begin_region_export(REQUEST);
 
     let mut steps = 0u32;
     let mut panned = 0.0f32;
@@ -144,7 +149,10 @@ fn an_interleaved_render_does_not_change_the_exported_bytes() {
         steps += 1;
         assert!(steps < 100_000, "export never completed");
         if frame == FrameType::Full {
-            break stepped.take_export_bytes();
+            break match stepped.take_export_outcome(stepped_id) {
+                Some(ExportOutcome::Completed(bytes)) => bytes,
+                other => panic!("unexpected outcome {other:?}"),
+            };
         }
         // The user keeps working while the export runs, so TWO frames land between
         // every two steps: one somewhere else, which retains the base-text cache to
@@ -182,8 +190,8 @@ fn an_export_converges_on_a_budget_with_nothing_to_spend() {
         eprintln!("[skip] no Metal device or missing fixture");
         return;
     };
-    state.export_region(REQUEST);
-    let (bytes, steps) = drive(&mut state, f64::NAN);
+    let request_id = state.begin_region_export(REQUEST);
+    let (bytes, steps) = drive(&mut state, request_id, f64::NAN);
     assert!(steps > 1, "an unspendable budget must still yield between steps");
     assert!(!bytes.is_empty(), "and must still finish");
 }
@@ -207,18 +215,18 @@ fn a_rejected_request_yields_no_bytes_after_the_in_flight_export_it_queued_behin
     // Start an export and leave it IN FLIGHT. A zero budget still advances once —
     // every step makes progress before it checks the clock, so a caller handing out
     // no budget cannot spin forever — and then yields, mid-Prepare.
-    state.export_region(REQUEST);
+    let running_id = state.begin_region_export(REQUEST);
     assert_eq!(state.export_step(0.0, &clock), FrameType::Partial);
 
     // A non-positive camera scale is rejected before anything is allocated.
-    state.export_region(RegionExportRequest { scale: 0.0, ..REQUEST });
+    let rejected_id = state.begin_region_export(RegionExportRequest { scale: 0.0, ..REQUEST });
 
-    let (running, _) = drive(&mut state, f64::INFINITY);
+    let (running, _) = drive(&mut state, running_id, f64::INFINITY);
     assert!(
         !running.is_empty(),
         "the running export must still produce its bytes",
     );
-    let (rejected, steps) = drive(&mut state, f64::INFINITY);
+    let (rejected, steps) = drive(&mut state, rejected_id, f64::INFINITY);
     assert_eq!(steps, 1, "no job means the very first step reports Full");
     assert!(rejected.is_empty(), "a rejected request must yield no bytes");
 }
@@ -259,27 +267,27 @@ fn a_queued_request_inherits_nothing_from_the_export_ahead_of_it() {
         eprintln!("[skip] no Metal device or missing fixture");
         return;
     };
-    reference.export_region(TALLER);
-    let (expected_queued, _) = drive(&mut reference, f64::INFINITY);
+    let reference_id = reference.begin_region_export(TALLER);
+    let (expected_queued, _) = drive(&mut reference, reference_id, f64::INFINITY);
     assert!(!expected_queued.is_empty(), "the reference export produced no bytes");
 
     let mut first_alone = state_with(SCENE).expect("a state for the first request");
-    first_alone.export_region(REQUEST);
-    let (expected_first, _) = drive(&mut first_alone, f64::INFINITY);
+    let first_alone_id = first_alone.begin_region_export(REQUEST);
+    let (expected_first, _) = drive(&mut first_alone, first_alone_id, f64::INFINITY);
     assert_ne!(
         expected_first, expected_queued,
         "the two requests must produce different bytes, or comparing them proves nothing",
     );
 
     let mut calibration = state_with(SCENE).expect("a state to count the first job's units");
-    calibration.export_region(REQUEST);
-    let (_, total) = drive(&mut calibration, 0.0);
+    let calibration_id = calibration.begin_region_export(REQUEST);
+    let (_, total) = drive(&mut calibration, calibration_id, 0.0);
     assert!(total > 8, "the first job must have enough units to queue across, got {total}");
 
     for point in [1, total / 4, total / 2, 3 * total / 4, total - 1] {
         let mut state = state_with(SCENE).expect("a state per hand-off point");
         let clock = InstantClock::default();
-        state.export_region(REQUEST);
+        let first_id = state.begin_region_export(REQUEST);
         for step in 1..=point {
             assert_eq!(
                 state.export_step(0.0, &clock),
@@ -288,13 +296,13 @@ fn a_queued_request_inherits_nothing_from_the_export_ahead_of_it() {
             );
         }
 
-        state.export_region(TALLER);
-        let (first, _) = drive(&mut state, f64::INFINITY);
+        let queued_id = state.begin_region_export(TALLER);
+        let (first, _) = drive(&mut state, first_id, f64::INFINITY);
         assert_eq!(
             first, expected_first,
             "a request arriving after {point} of the first job's {total} units disturbed it",
         );
-        let (queued, _) = drive(&mut state, f64::INFINITY);
+        let (queued, _) = drive(&mut state, queued_id, f64::INFINITY);
         assert_eq!(
             queued, expected_queued,
             "handing off after {point} of the first job's {total} units let it leak into the next",
@@ -316,7 +324,7 @@ fn a_queued_request_inherits_nothing_from_the_export_ahead_of_it() {
 /// theoretical one — and before the export became resumable it was impossible,
 /// because the whole bake ran inside one call.
 #[test]
-fn an_asset_arriving_mid_export_cancels_it() {
+fn asset_mutations_do_not_cancel_an_accepted_export() {
     // A 1×1 opaque RGBA pixel — the registration is what matters here, not what
     // it draws, and the RGBA path needs no decodable container.
     const PIXEL: [u8; 4] = [255, 0, 0, 255];
@@ -334,7 +342,7 @@ fn an_asset_arriving_mid_export_cancels_it() {
             return;
         };
         let clock = InstantClock::default();
-        state.export_region(REQUEST);
+        let request_id = state.begin_region_export(REQUEST);
         assert_eq!(
             state.export_step(1.0, &clock),
             FrameType::Partial,
@@ -343,22 +351,19 @@ fn an_asset_arriving_mid_export_cancels_it() {
 
         mutate(&mut state);
 
-        assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full);
-        assert!(
-            state.take_export_bytes().is_empty(),
-            "{label}: an export the asset store moved under must yield no bytes",
-        );
+        let (bytes, _) = drive(&mut state, request_id, f64::INFINITY);
+        assert!(!bytes.is_empty(), "{label}: accepted export was cancelled");
     }
 }
 
 #[test]
-fn a_font_arriving_mid_export_cancels_it() {
+fn a_font_arriving_mid_export_does_not_cancel_it() {
     let Some(mut state) = state_with("text-5k") else {
         eprintln!("[skip] no Metal device or missing fixture");
         return;
     };
     let clock = InstantClock::default();
-    state.export_region(REQUEST);
+    let request_id = state.begin_region_export(REQUEST);
     assert_eq!(state.export_step(1.0, &clock), FrameType::Partial);
 
     // The export lays its text out in budgeted batches spread over several steps,
@@ -368,13 +373,10 @@ fn a_font_arriving_mid_export_cancels_it() {
     // Real Inter bytes: `register_font` only cancels when the face DECODES, for
     // the same reason it only invalidates tiles then — nothing changed otherwise.
     let inter = include_bytes!("../src/text/text_fonts/Inter-Regular.ttf");
-    state.register_font(4242, inter, 400, 0, 0);
+    state.register_font(4242, 4242, inter, 400, 0, 0);
 
-    assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full);
-    assert!(
-        state.take_export_bytes().is_empty(),
-        "an export a new face landed under must yield no bytes",
-    );
+    let (bytes, _) = drive(&mut state, request_id, f64::INFINITY);
+    assert!(!bytes.is_empty(), "an accepted export was cancelled by a new font");
 }
 
 /// THE FRAME COUNTERS BELONG TO A FRAME. `reset_frame_metrics()` runs in
@@ -404,8 +406,8 @@ fn an_export_does_not_write_to_the_frame_text_counters() {
         "the frame must have scanned text, or the counters carry nothing to corrupt",
     );
 
-    state.export_region(REQUEST);
-    let (bytes, steps) = drive(&mut state, 2.0);
+    let request_id = state.begin_region_export(REQUEST);
+    let (bytes, steps) = drive(&mut state, request_id, 2.0);
     assert!(!bytes.is_empty() && steps > 1, "the export must have run, and yielded");
 
     let after = frame_metrics();
@@ -422,13 +424,13 @@ fn an_export_does_not_write_to_the_frame_text_counters() {
 }
 
 #[test]
-fn a_delta_arriving_mid_export_cancels_it() {
+fn a_delta_arriving_mid_export_does_not_cancel_it() {
     let Some(mut state) = state_with("text-5k") else {
         eprintln!("[skip] no Metal device or missing fixture");
         return;
     };
     let clock = InstantClock::default();
-    state.export_region(REQUEST);
+    let request_id = state.begin_region_export(REQUEST);
     assert_eq!(state.export_step(1.0, &clock), FrameType::Partial);
 
     // The job captured `roots` and, for a node export, a surface sized from
@@ -437,6 +439,6 @@ fn a_delta_arriving_mid_export_cancels_it() {
     let bytes = load_scene("mixed-1k").expect("fixture");
     state.apply_deltas(&bytes);
 
-    assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full);
-    assert!(state.take_export_bytes().is_empty(), "a cancelled export yields no bytes");
+    let (bytes, _) = drive(&mut state, request_id, f64::INFINITY);
+    assert!(!bytes.is_empty(), "an accepted export was cancelled by a delta");
 }

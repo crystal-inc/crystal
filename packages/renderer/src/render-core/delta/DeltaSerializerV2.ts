@@ -164,6 +164,20 @@ export class DeltaSerializerV2 {
   }
 
   /**
+   * Resolve the physical face id for a font binary while keeping the span's
+   * logical family id unchanged. Canonical binaries reuse the family id;
+   * unicode-subset binaries receive stable, distinct ids.
+   */
+  resolveFontFaceId(
+    family: string,
+    weight: number,
+    italic: boolean,
+    subsetTag?: string,
+  ): number {
+    return this.registry.fontFaceIdFor(family, weight, italic, subsetTag);
+  }
+
+  /**
    * Resolve (assigning on first sight) the wire assetId for an image `src` — the
    * SAME id `assetIdFor` writes into every image section of that src. The
    * serializer is the SOURCE OF TRUTH for the wire id, so the asset PUSH
