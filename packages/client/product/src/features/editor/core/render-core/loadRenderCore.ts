@@ -152,16 +152,19 @@ export interface RenderCoreModule {
   // call. `_export_node` (a node's subtree at `scale`× its world visual bounds,
   // encoded as `format` 0 = PNG / 1 = JPEG @ `quality`) and `_export_region`
   // (the ordered roots through an explicit camera) START a job and produce no
-  // bytes; `_export_step(budgetMs)` advances it (0 = Full, 1 = Partial, negative
-  // = no state); `_export_take` stashes the finished bytes in a static buffer
+  // bytes and returns its request id; `_export_step()` advances production work,
+  // `_export_status(id)` reports the addressed state, `_export_cancel(id)` is
+  // idempotent, and `_export_take(id)` stashes that request's terminal bytes
   // and returns its pointer, then `_export_take_len` reports that buffer's
   // length (call AFTER — the same order contract as `_sample_pixels` / the text
   // snapshots). A zero pointer / zero length signals "no export" (unknown id /
   // non-positive scale / over-cap size / a job something cancelled).
-  _export_node: (id: number, scale: number, format: number, quality: number, contentsOnly: number) => void;
-  _export_region: (viewportX: number, viewportY: number, scale: number, width: number, height: number, dpr: number, background: number) => void;
-  _export_step: (budgetMs: number) => number;
-  _export_take: () => number;
+  _export_node: (id: number, scale: number, format: number, quality: number, contentsOnly: number) => number;
+  _export_region: (viewportX: number, viewportY: number, scale: number, width: number, height: number, dpr: number, background: number) => number;
+  _export_step: () => number;
+  _export_status: (id: number) => number;
+  _export_cancel: (id: number) => void;
+  _export_take: (id: number) => number;
   _export_take_len: () => number;
   // Vector PDF export (`export_node_pdf`). Emits node `id`'s subtree as
   // a resolution-independent PDF via krilla (no scale/format/quality), stashes the

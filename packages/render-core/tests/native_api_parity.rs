@@ -37,6 +37,8 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     // left to take afterwards. A per-step message would be a thread round-trip
     // per 4 ms of work. Same reasoning as `render`, which the loop also owns.
     "export_step",
+    "export_status",
+    "export_cancel",
     "export_take",
     "unregister_font",
 ];

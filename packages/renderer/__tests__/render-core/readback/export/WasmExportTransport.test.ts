@@ -1,0 +1,167 @@
+import { describe, expect, it } from 'vitest';
+import type { ExportRequest } from '../../../../src/render-core/readback/export/ExportTransport';
+import {
+  WasmExportTransport,
+  type RenderCoreExportExports,
+} from '../../../../src/render-core/readback/export/web/WasmExportTransport';
+
+const PTR = 32;
+const BYTES = [3, 1, 4, 1, 5];
+
+function wasmModule() {
+  const heap = new Uint8Array(128);
+  heap.set(BYTES, PTR);
+  const statuses = new Map<number, number>();
+  const cancelled: number[] = [];
+  const taken: number[] = [];
+  const pdfCalls: Array<{ nodeId: number; contentsOnly: number }> = [];
+  let nextId = 4;
+  let takeLen = 0;
+  const mod: RenderCoreExportExports = {
+    _export_node: () => {
+      const id = nextId++;
+      statuses.set(id, 1);
+      return id;
+    },
+    _export_region: () => {
+      const id = nextId++;
+      statuses.set(id, 1);
+      return id;
+    },
+    _export_step: () => {
+      for (const [id, status] of statuses) {
+        if (status === 1 || status === 2) statuses.set(id, 3);
+      }
+      return 0;
+    },
+    _export_status: (id) => statuses.get(id) ?? 0,
+    _export_cancel: (id) => {
+      cancelled.push(id);
+      statuses.set(id, 5);
+    },
+    _export_take: (id) => {
+      taken.push(id);
+      const status = statuses.get(id);
+      statuses.delete(id);
+      takeLen = status === 3 ? BYTES.length : 0;
+      return PTR;
+    },
+    _export_take_len: () => takeLen,
+    _export_node_pdf: (nodeId, contentsOnly) => {
+      pdfCalls.push({ nodeId, contentsOnly });
+      return PTR;
+    },
+    _export_node_pdf_len: () => BYTES.length,
+    HEAPU8: heap,
+  };
+  return { mod, statuses, cancelled, taken, pdfCalls };
+}
+
+const NODE: ExportRequest = {
+  kind: 'node',
+  nodeId: 8,
+  scale: 2,
+  format: 0,
+  quality: 90,
+  contentsOnly: true,
+};
+
+describe('WasmExportTransport', () => {
+  function manualScheduler() {
+    let pending: (() => void) | null = null;
+    return {
+      scheduler: {
+        schedule(step: () => void) {
+          pending ??= step;
+        },
+        dispose() {
+          pending = null;
+        },
+      },
+      run() {
+        const step = pending;
+        pending = null;
+        step?.();
+      },
+    };
+  }
+
+  it('drives and takes each completed request by its returned id', async () => {
+    const host = wasmModule();
+    const scheduled: (() => void)[] = [];
+    const transport = new WasmExportTransport(host.mod, {
+      schedule: (step) => scheduled.push(step),
+      dispose() {},
+    });
+
+    const first = transport.submit(NODE);
+    const second = transport.submit(NODE);
+    scheduled.shift()?.();
+
+    expect(await first.result).toEqual({ kind: 'completed', bytes: Uint8Array.from(BYTES) });
+    expect(await second.result).toEqual({ kind: 'completed', bytes: Uint8Array.from(BYTES) });
+    expect(host.taken).toEqual([first.id, second.id]);
+  });
+
+  it('cancels the addressed request idempotently', async () => {
+    const host = wasmModule();
+    const transport = new WasmExportTransport(host.mod, { schedule() {}, dispose() {} });
+    const ticket = transport.submit(NODE);
+
+    ticket.cancel();
+    ticket.cancel();
+
+    expect(await ticket.result).toEqual({ kind: 'cancelled' });
+    expect(host.cancelled).toEqual([ticket.id]);
+  });
+
+  it('copies a synchronous PDF result without scheduling raster work', async () => {
+    const host = wasmModule();
+    let schedules = 0;
+    const transport = new WasmExportTransport(host.mod, {
+      schedule: () => {
+        schedules += 1;
+      },
+      dispose() {},
+    });
+
+    const ticket = transport.submit({
+      kind: 'pdf',
+      nodeId: 8,
+      contentsOnly: false,
+    });
+
+    expect(await ticket.result).toEqual({ kind: 'completed', bytes: Uint8Array.from(BYTES) });
+    expect(host.pdfCalls).toEqual([{ nodeId: 8, contentsOnly: 0 }]);
+    expect(schedules).toBe(0);
+  });
+
+  it.each([
+    [4, { kind: 'rejected' }],
+    [5, { kind: 'cancelled' }],
+    [6, { kind: 'failed', detail: 'render-core export failed' }],
+  ])('maps terminal status %i before taking bytes', async (status, expected) => {
+    const host = wasmModule();
+    const manual = manualScheduler();
+    const transport = new WasmExportTransport(host.mod, manual.scheduler);
+    const ticket = transport.submit(NODE);
+
+    host.statuses.set(ticket.id, status);
+    manual.run();
+
+    expect(await ticket.result).toEqual(expected);
+    expect(host.taken).toEqual([ticket.id]);
+  });
+
+  it('reports unknown ids as failed rather than accepting another request', async () => {
+    const host = wasmModule();
+    const manual = manualScheduler();
+    const transport = new WasmExportTransport(host.mod, manual.scheduler);
+    const ticket = transport.submit(NODE);
+
+    host.statuses.delete(ticket.id);
+    manual.run();
+
+    expect(await ticket.result).toMatchObject({ kind: 'failed' });
+  });
+});

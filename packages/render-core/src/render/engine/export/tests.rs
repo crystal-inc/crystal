@@ -19,26 +19,6 @@ use super::queue::ExportQueue;
 use super::request::{AcceptedExport, NodeExportRequest};
 use crate::scene::versioned::PinRegistry;
 
-#[test]
-fn resetting_ordered_compatibility_ids_prevents_reused_id_aba() {
-    use std::collections::HashMap;
-
-    let mut ids = super::compatibility::OrderedExportIds::new();
-    let mut state = Some(HashMap::from([(0, "old outcome")]));
-    ids.push(0);
-    super::compatibility::replace_compatibility_state(
-        &mut state,
-        &mut ids,
-        Some(HashMap::from([(0, "new outcome")])),
-    );
-    ids.push(0);
-
-    assert_eq!(ids.front(), Some(0), "only the new state's slot remains");
-    let id = ids.pop().expect("new request slot");
-    assert_eq!(state.as_mut().expect("new state").remove(&id), Some("new outcome"));
-    assert_eq!(ids.pop(), None, "the stale slot cannot offset a later take");
-}
-
 fn accepted_node(registry: &PinRegistry, node_id: u32) -> AcceptedExport {
     AcceptedExport::new(
         ExportRequest::from(NodeExportRequest {
@@ -66,7 +46,7 @@ fn request_ids_survive_wrap_without_colliding_with_live_or_unconsumed_ids() {
     queue.terminalize_active(ExportOutcome::Failed);
     let one = queue.accept(accepted_node(&registry, 3));
     assert_eq!(one, 1, "the allocator must skip every still-addressable id");
-    assert_eq!(queue.status(max), ExportStatus::OutcomeReady);
+    assert_eq!(queue.status(max), ExportStatus::Failed);
 }
 
 #[test]
@@ -83,11 +63,12 @@ fn statuses_and_outcomes_are_id_addressed_and_consumed_once() {
     queue.activate(first.id, ());
     assert_eq!(queue.status(first_id), ExportStatus::Active);
     queue.terminalize_active(ExportOutcome::Completed(vec![1, 2, 3]));
-    assert_eq!(queue.status(first_id), ExportStatus::OutcomeReady);
+    assert_eq!(queue.status(first_id), ExportStatus::Completed);
 
     let second = queue.pop_queued().expect("second request");
     queue.activate(second.id, ());
     queue.terminalize_active(ExportOutcome::Rejected);
+    assert_eq!(queue.status(second_id), ExportStatus::Rejected);
     assert_eq!(
         queue.take_outcome(second_id),
         Some(ExportOutcome::Rejected),
@@ -115,7 +96,7 @@ fn cancelling_a_queued_or_active_id_never_removes_another_request() {
     assert!(queue.cancel(last_id));
     assert_eq!(queue.status(first_id), ExportStatus::Active);
     assert_eq!(queue.status(middle_id), ExportStatus::Queued);
-    assert_eq!(queue.status(last_id), ExportStatus::OutcomeReady);
+    assert_eq!(queue.status(last_id), ExportStatus::Cancelled);
     assert_eq!(queue.take_outcome(last_id), Some(ExportOutcome::Cancelled));
 
     assert!(queue.cancel(first_id));

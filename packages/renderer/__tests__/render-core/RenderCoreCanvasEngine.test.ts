@@ -1511,20 +1511,39 @@ describe('RenderCoreCanvasEngine', () => {
       const deltas: ArrayBuffer[] = [];
       let remaining = 0;
       let takeLen = 0;
+      let nextRequestId = 0;
+      const statuses = new Map<number, number>();
       const rasterExport: RenderCoreExportExports = {
         _export_node: (id, scale, format, quality) => {
           calls.push({ id, scale, format, quality });
           remaining = stepsToFull;
+          const requestId = nextRequestId++;
+          statuses.set(requestId, 1);
+          return requestId;
+        },
+        _export_region: () => {
+          remaining = stepsToFull;
+          const requestId = nextRequestId++;
+          statuses.set(requestId, 1);
+          return requestId;
         },
         _export_step: () => {
           counts.steps += 1;
           if (remaining <= 0) return 0;
           remaining -= 1;
+          if (remaining === 0) {
+            for (const id of statuses.keys()) statuses.set(id, 3);
+          }
           return remaining > 0 ? 1 : 0;
         },
-        _export_take: () => {
+        _export_status: (id) => statuses.get(id) ?? 0,
+        _export_cancel: (id) => {
+          statuses.set(id, 5);
+        },
+        _export_take: (id) => {
           takeLen = remaining === 0 ? payload.length : 0;
           remaining = -1;
+          statuses.delete(id);
           return PTR;
         },
         _export_take_len: () => takeLen,
@@ -1719,10 +1738,9 @@ describe('RenderCoreCanvasEngine', () => {
       engine.destroy();
     });
 
-    it('spends ONE export step per frame and keeps the loop awake until the job finishes', async () => {
-      // The engine owns the frame, so it owns the export cadence: a channel that
-      // drained the job itself would block the canvas for the whole export, which
-      // is the thing a budgeted export exists to stop.
+    it('schedules one budgeted export step at a time until the job finishes', async () => {
+      // The transport yields between steps instead of draining the whole export
+      // synchronously and blocking the canvas.
       const { core, counts } = exportRecordingCore(FAKE_PNG, 3);
       const { engine, graph } = initExportEngine(core);
       const nodeId = graph.getRootIds()[0]!;
@@ -1735,8 +1753,7 @@ describe('RenderCoreCanvasEngine', () => {
       expect(counts.steps).toBe(1);
       flushFrames(1);
       expect(counts.steps).toBe(2);
-      // An unfinished export must re-arm the loop by itself — the scene is
-      // otherwise idle, so nothing else would wake it.
+      // An unfinished export must re-arm its own scheduler — the scene is idle.
       flushFrames(1);
       expect(counts.steps).toBe(3);
 
@@ -1746,9 +1763,8 @@ describe('RenderCoreCanvasEngine', () => {
 
     it('cancels an export caught by teardown rather than stepping the bake out', async () => {
       // 100 steps left: finishing them inline would block `destroy()` for the
-      // rest of a bake the user is walking away from. Dropping the job is one
-      // `_export_take`, and the caller gets a named outcome instead of a
-      // promise that never settles.
+      // rest of a bake the user is walking away from. Addressed cancellation
+      // settles the caller instead of leaving a promise pending.
       const { core, counts } = exportRecordingCore(FAKE_PNG, 100);
       const { engine, graph } = initExportEngine(core);
       const nodeId = graph.getRootIds()[0]!;
@@ -1756,7 +1772,7 @@ describe('RenderCoreCanvasEngine', () => {
 
       const pending = channel.exportNode(nodeId, { scale: 1, format: 'png' });
       flushFrames(1); // one step in, 99 to go
-      engine.destroy(); // the rAF loop is gone — nothing else will ever step it
+      engine.destroy(); // the export scheduler is disposed
 
       const result = await pending;
       expect(result.ok).toBe(false);
@@ -1764,10 +1780,7 @@ describe('RenderCoreCanvasEngine', () => {
       expect(counts.steps).toBe(1);
     });
 
-    it('hands out ONE channel per engine, so the single export job has a single owner', () => {
-      // render-core keeps one export job and the channel's driver enforces that.
-      // A second channel over the same module would not know about the first's
-      // job, and one job's step would take the other's bytes.
+    it('hands out one stable channel for the engine lifecycle', () => {
       const { core } = exportRecordingCore(FAKE_PNG);
       const { engine } = initExportEngine(core);
 
@@ -1777,7 +1790,7 @@ describe('RenderCoreCanvasEngine', () => {
       expect(engine.getExportChannel()).toBeNull();
     });
 
-    it('keeps the render loop alive when an export step fails', async () => {
+    it('settles an export step failure without disturbing later live frames', async () => {
       const { core, counts } = exportRecordingCore(FAKE_PNG);
       core.rasterExport!._export_step = () => {
         throw new Error('export step failed');

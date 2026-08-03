@@ -148,7 +148,7 @@ export interface RenderCoreHost {
    */
   teardown(): void;
   /**
-   * Raster-export exports (`export_node` / `export_step` / `export_take`) the
+   * Raster-export exports (`export_node` / `export_status` / `export_take`) the
    * host injects so `RenderCoreCanvasEngine.getExportChannel()` can build an
    * `ExportChannel`. Optional — a host that can't export a node subtree (e.g. an
    * older build) omits it and `getExportChannel()` degrades to `null`.

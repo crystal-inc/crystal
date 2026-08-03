@@ -109,6 +109,28 @@ fn exported_functions_match_wasm_api_no_mangle_exports() {
     );
 }
 
+#[test]
+fn addressed_export_protocol_is_exposed() {
+    let api = wasm_api_exports();
+    let required = [
+        "export_node",
+        "export_region",
+        "export_step",
+        "export_status",
+        "export_cancel",
+        "export_take",
+        "export_take_len",
+    ];
+    let missing: Vec<&str> = required
+        .into_iter()
+        .filter(|name| !api.contains(*name))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "addressed export protocol is incomplete: {missing:?}"
+    );
+}
+
 /// Every TypeScript interface that NAMES wasm exports, with the members whose
 /// presence proves the parser actually read the interface (rather than silently
 /// matching nothing after a formatting change).
@@ -121,9 +143,16 @@ fn exported_functions_match_wasm_api_no_mangle_exports() {
 /// invisible-break class, one folder over.
 const TS_EXPORT_INTERFACES: &[(&str, &str, &[&str])] = &[
     (
-        "../renderer/src/render-core/readback/ExportChannel.ts",
+        "../renderer/src/render-core/readback/export/web/WasmExportTransport.ts",
         "RenderCoreExportExports",
-        &["_export_node", "_export_step", "_export_take", "_export_take_len"],
+        &[
+            "_export_node",
+            "_export_step",
+            "_export_status",
+            "_export_cancel",
+            "_export_take",
+            "_export_take_len",
+        ],
     ),
     (
         "../client/product/src/features/editor/core/render-core/loadRenderCore.ts",
