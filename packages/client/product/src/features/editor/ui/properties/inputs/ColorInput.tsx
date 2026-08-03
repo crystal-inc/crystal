@@ -29,9 +29,10 @@ interface ColorInputProps {
   nodeId?: string;
   target?: BindingTarget;
   extraPickerTabs?: ReactNode;
+  ariaLabel?: string;
 }
 export function ColorInput({
-  paint, opacity, onPaintChange, nodeId, target, extraPickerTabs,
+  paint, opacity, onPaintChange, nodeId, target, extraPickerTabs, ariaLabel,
 }: ColorInputProps) {
   const doc = useWorkspaceDoc();
   const node = useSceneNode(nodeId ?? '');
@@ -130,7 +131,13 @@ export function ColorInput({
 
   return (
     <div className="flex items-center gap-1.5 flex-1 group min-w-0">
-      <ColorSwatch paint={paint} size={18} onClick={openColorPicker} />
+      <ColorSwatch
+        paint={paint}
+        size={18}
+        onClick={openColorPicker}
+        ariaLabel={ariaLabel}
+        value={paint.type === 'solid' ? rgbaToHex(paint.color) : undefined}
+      />
       {colorRect && (
         <ColorPickerPopover
           paint={pickerPaint}

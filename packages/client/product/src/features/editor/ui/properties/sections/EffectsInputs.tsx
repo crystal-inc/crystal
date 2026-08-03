@@ -62,6 +62,7 @@ export function EffectsInputs({ ids }: { ids: readonly string[] }) {
           <EffectRow
             key={effect.referenceId ?? i}
             nodeId={nodeId}
+            index={i}
             effect={effect}
             onUpdate={(patch) => updateEffect(i, patch)}
             onRemove={() => removeEffect(i)}
