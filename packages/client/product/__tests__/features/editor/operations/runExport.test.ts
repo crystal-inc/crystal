@@ -387,7 +387,7 @@ describe('runExport', () => {
     );
   });
 
-  it('PDF carries the default limits but NO bounds (vector — the pixel budget is raster-only)', async () => {
+  it('PDF carries only the byte ceiling supported by its synchronous contract', async () => {
     await setup();
     const exportNode = vi.fn(() => okResult(new Uint8Array([0x25, 0x50, 0x44, 0x46])));
     publishChannel({ exportNode });
@@ -398,7 +398,7 @@ describe('runExport', () => {
     });
 
     const opts = (exportNode.mock.calls[0]! as [string, { limits?: unknown; bounds?: unknown }])[1];
-    expect(opts.limits).toBe(DEFAULT_EXPORT_LIMITS);
+    expect(opts.limits).toEqual({ maxBytes: DEFAULT_EXPORT_LIMITS.maxBytes });
     expect(opts.bounds).toBeUndefined();
   });
 

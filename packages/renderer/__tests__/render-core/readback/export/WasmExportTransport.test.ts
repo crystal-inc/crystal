@@ -164,4 +164,42 @@ describe('WasmExportTransport', () => {
 
     expect(await ticket.result).toMatchObject({ kind: 'failed' });
   });
+
+  it.each(['step', 'status', 'take'] as const)(
+    'reclaims accepted work before settling a throwing wasm %s call',
+    async (failure) => {
+      const host = wasmModule();
+      const manual = manualScheduler();
+      const transport = new WasmExportTransport(host.mod, manual.scheduler);
+      const ticket = transport.submit(NODE);
+
+      if (failure === 'step') {
+        host.mod._export_step = () => {
+          throw new Error('step unavailable');
+        };
+      } else if (failure === 'status') {
+        host.mod._export_status = () => {
+          throw new Error('status unavailable');
+        };
+      } else {
+        host.statuses.set(ticket.id, 3);
+        const take = host.mod._export_take;
+        let first = true;
+        host.mod._export_take = (id) => {
+          if (first) {
+            first = false;
+            throw new Error('take unavailable');
+          }
+          return take(id);
+        };
+      }
+
+      manual.run();
+      const outcome = await ticket.result;
+
+      expect(outcome).toMatchObject({ kind: 'failed' });
+      expect(host.cancelled).toEqual([ticket.id]);
+      expect(host.taken).toEqual([ticket.id]);
+    },
+  );
 });

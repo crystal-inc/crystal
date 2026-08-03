@@ -28,16 +28,12 @@ export interface RunExportInput {
  *    TS budget makes the same ceiling fail BEFORE any allocation (the per-axis cap
  *    stays a backstop). PDF is vector/resolution-independent, so this axis is only
  *    checked for the raster path (runExport passes `bounds` for png/jpg only).
- *  - `maxBytes` — a generous **256 MiB** cap on the encoded output. A worst-case
- *    4096² raster is ~67 MB uncompressed (encoders shrink it further), so 256 MiB
- *    clears any legitimate PNG/JPG/PDF while still catching a runaway encode.
- *  - `maxMs` — a **30 s** wall-clock timeout. Enforced on the native path,
- *    where it cancels a hung addressed request. The wasm bake is a
- *    budgeted job stepped across the engine's frames, so it is preemptible (an
- *    aborted signal drops it mid-flight) but carries no wall-clock ceiling of its
- *    own — a stepped job only advances when a frame runs, so bounding it by time
- *    needs a timer rather than the step loop. 30 s is generous for one large node
- *    on a slow device yet bounds a wedged host.
+ *  - `maxBytes` — a generous **256 MiB** cap on every encoded output. A worst-case
+ *    4096² raster is ~67 MB uncompressed, so this clears legitimate PNG/JPG/PDF
+ *    while still catching a runaway encode.
+ *  - `maxMs` — a **30 s** wall-clock timeout for addressed, resumable PNG/JPG
+ *    work. The current web PDF call is synchronous and therefore exposes only
+ *    the byte ceiling; pretending that it could observe a timer would be false.
  */
 export const DEFAULT_EXPORT_LIMITS: ExportResourceLimits = {
   maxPixels: 4096 * 4096,
@@ -189,7 +185,7 @@ async function runExportUnsafe(input: RunExportInput): Promise<OperationResult<E
   }
   // The pixel budget is a RASTER concern — device px = `bounds × scale`. PDF is a
   // vector, resolution-independent export, so it carries NO bounds and the channel
-  // skips the pixel ceiling for it (the byte + time ceilings still apply). Raster
+  // skips the pixel ceiling for it (only its encoded byte ceiling applies). Raster
   // hands the node's world visual bounds so the channel can reject an over-budget
   // surface BEFORE allocation.
   const isRaster = setting.format === 'png' || setting.format === 'jpg';
@@ -205,13 +201,23 @@ async function runExportUnsafe(input: RunExportInput): Promise<OperationResult<E
   // returns a typed `ExportResult`, so a failure names itself instead of a silent
   // null. Every export runs under the DEFAULT resource policy unless the setting
   // carries an explicit `limits` override.
-  const result = await channel.exportNode(nodeId, {
-    scale: setting.scale,
-    format: setting.format,
-    contentsOnly: setting.contentsOnly ?? true,
-    bounds,
-    limits: setting.limits ?? DEFAULT_EXPORT_LIMITS,
-  });
+  const requestedLimits = setting.limits ?? DEFAULT_EXPORT_LIMITS;
+  const result = await (setting.format === 'pdf'
+    ? channel.exportNode(nodeId, {
+        scale: setting.scale,
+        format: 'pdf',
+        contentsOnly: setting.contentsOnly ?? true,
+        limits: requestedLimits.maxBytes === undefined
+          ? undefined
+          : { maxBytes: requestedLimits.maxBytes },
+      })
+    : channel.exportNode(nodeId, {
+        scale: setting.scale,
+        format: setting.format,
+        contentsOnly: setting.contentsOnly ?? true,
+        bounds,
+        limits: requestedLimits,
+      }));
   if (!result.ok) {
     // render-core IS active but the export didn't yield bytes — an unknown /
     // over-budget node, a cancellation, a hidden/degenerate root, or a dead native

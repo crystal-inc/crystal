@@ -5,10 +5,12 @@ import {
   getAllRegisteredAssets,
   registerAsset,
 } from '@repo/renderer/render-core/channels/assetRegistry';
+import { createRenderCoreExportChannel } from '@repo/renderer';
 import {
   WebWorkspacePreviewRenderer,
   type WebWorkspacePreviewRendererDependencies,
 } from '@/features/workspace-preview/generation/WebWorkspacePreviewRenderer';
+import { renderWorkspacePreviewJob } from '@/features/workspace-preview/generation/renderWorkspacePreviewJob';
 import {
   WORKSPACE_PREVIEW_HEIGHT,
   WORKSPACE_PREVIEW_HOST_IDLE_MS,
@@ -313,6 +315,55 @@ describe('WebWorkspacePreviewRenderer', () => {
     expect(fixture.host.rasterExport._export_step).toHaveBeenCalledTimes(3);
     // The take is the cancel too — taking mid-job would drop the bake.
     expect(fixture.host.rasterExport._export_take).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels an aborted preview ticket exactly once without spending another step', async () => {
+    const fixture = createFixture();
+    fixture.host.rasterExport._export_step.mockReturnValue(1);
+    let scheduled: (() => void) | null = null;
+    const channel = createRenderCoreExportChannel(
+      fixture.host.rasterExport,
+      () => undefined,
+      {
+        schedule(step) {
+          scheduled ??= step;
+        },
+        dispose() {
+          scheduled = null;
+        },
+      },
+    );
+    const hostLease = {
+      acquire: vi.fn(async () => ({ host: fixture.host, channel })),
+      releaseWhenIdle: vi.fn(),
+      destroy: vi.fn(),
+    };
+    const controller = new AbortController();
+    const pending = renderWorkspacePreviewJob({
+      input: request,
+      dependencies: fixture.dependencies,
+      hostLease,
+      signal: controller.signal,
+    });
+
+    await vi.waitFor(() =>
+      expect(fixture.host.rasterExport._export_region).toHaveBeenCalledOnce(),
+    );
+    const firstStep = scheduled;
+    scheduled = null;
+    firstStep?.();
+    expect(fixture.host.rasterExport._export_step).toHaveBeenCalledOnce();
+
+    controller.abort(new Error('preview superseded'));
+    await expect(pending).rejects.toThrow('preview superseded');
+
+    expect(fixture.host.rasterExport._export_cancel).toHaveBeenCalledOnce();
+    expect(fixture.host.rasterExport._export_take).toHaveBeenCalledOnce();
+    const lateStep = scheduled;
+    scheduled = null;
+    lateStep?.();
+    expect(fixture.host.rasterExport._export_step).toHaveBeenCalledOnce();
+    channel.dispose();
   });
 
   it('preserves the canonical export-channel detail when the region ABI is unavailable', async () => {

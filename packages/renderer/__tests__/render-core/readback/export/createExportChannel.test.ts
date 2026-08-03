@@ -7,6 +7,7 @@ import type {
   ExportTransport,
   TransportOutcome,
 } from '../../../../src/render-core/readback/export/ExportTransport';
+import type { ExportNodeOptions } from '../../../../src/render-core/readback/export/types';
 
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47]);
 const REGION = {
@@ -50,6 +51,30 @@ function fakeTransport(outcome: TransportOutcome | Promise<TransportOutcome>) {
 }
 
 describe('createExportChannel', () => {
+  it('keeps synchronous PDF options outside the resumable cancellation contract', () => {
+    const pdf: ExportNodeOptions = {
+      scale: 1,
+      format: 'pdf',
+      contentsOnly: true,
+      limits: { maxBytes: 1024 },
+    };
+    const signal = new AbortController().signal;
+
+    // @ts-expect-error synchronous PDF cannot observe an AbortSignal while its wasm call blocks
+    const cancellablePdf: ExportNodeOptions = { ...pdf, signal };
+    const timedPdf: ExportNodeOptions = {
+      ...pdf,
+      limits: {
+        // @ts-expect-error maxMs is only guaranteed by resumable raster exports
+        maxMs: 5,
+      },
+    };
+
+    expect(pdf.limits).toEqual({ maxBytes: 1024 });
+    void cancellablePdf;
+    void timedPdf;
+  });
+
   it('preflights node inputs before submitting transport work', async () => {
     const fake = fakeTransport({ kind: 'completed', bytes: PNG });
     const channel = createExportChannel(fake.transport, () => ({ id: 7, generation: 'doc-a' }));

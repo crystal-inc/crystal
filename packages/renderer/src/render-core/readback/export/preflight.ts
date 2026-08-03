@@ -19,7 +19,7 @@ export function planFrom(opts: ExportNodeOptions): ExportPlan {
     contentsOnly: opts.contentsOnly ?? true,
     transparentBackground: true,
     limits: opts.limits,
-    signal: opts.signal,
+    signal: opts.format === 'pdf' ? undefined : opts.signal,
   };
 }
 
@@ -29,7 +29,7 @@ export function precheck(
   opts: ExportNodeOptions,
   idResolver: ExportNodeIdResolver,
 ): { block: ExportResult } | { source: NonNullable<ReturnType<ExportNodeIdResolver>> } {
-  if (opts.signal?.aborted) {
+  if (opts.format !== 'pdf' && opts.signal?.aborted) {
     return { block: exportError({ kind: 'cancelled' }, EMPTY_REPORT) };
   }
   const source = idResolver(nodeId);
@@ -50,6 +50,7 @@ export function precheck(
     };
   }
   if (
+    opts.format !== 'pdf' &&
     opts.bounds &&
     !withinPixelBudget(planFrom(opts), opts.bounds.width, opts.bounds.height)
   ) {

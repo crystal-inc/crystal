@@ -1498,6 +1498,12 @@ describe('RenderCoreCanvasEngine', () => {
       calls: { id: number; scale: number; format: number; quality: number }[];
       counts: { steps: number; renders: number };
       deltas: ArrayBuffer[];
+      exportLifecycle: {
+        beginIds: number[];
+        cancelledIds: number[];
+        takenIds: number[];
+        resetGeneration(): void;
+      };
     } {
       const PTR = 64;
       const heap = new Uint8Array(512);
@@ -1510,6 +1516,9 @@ describe('RenderCoreCanvasEngine', () => {
       }[] = [];
       const counts = { steps: 0, renders: 0 };
       const deltas: ArrayBuffer[] = [];
+      const beginIds: number[] = [];
+      const cancelledIds: number[] = [];
+      const takenIds: number[] = [];
       let remaining = 0;
       let takeLen = 0;
       let nextRequestId = 0;
@@ -1519,6 +1528,7 @@ describe('RenderCoreCanvasEngine', () => {
           calls.push({ id, scale, format, quality });
           remaining = stepsToFull;
           const requestId = nextRequestId++;
+          beginIds.push(requestId);
           statuses.set(requestId, 1);
           return requestId;
         },
@@ -1539,9 +1549,11 @@ describe('RenderCoreCanvasEngine', () => {
         },
         _export_status: (id) => statuses.get(id) ?? 0,
         _export_cancel: (id) => {
+          cancelledIds.push(id);
           statuses.set(id, 5);
         },
         _export_take: (id) => {
+          takenIds.push(id);
           takeLen = remaining === 0 ? payload.length : 0;
           remaining = -1;
           statuses.delete(id);
@@ -1577,7 +1589,23 @@ describe('RenderCoreCanvasEngine', () => {
         teardown: () => {},
         rasterExport,
       };
-      return { core, calls, counts, deltas };
+      return {
+        core,
+        calls,
+        counts,
+        deltas,
+        exportLifecycle: {
+          beginIds,
+          cancelledIds,
+          takenIds,
+          resetGeneration() {
+            remaining = 0;
+            takeLen = 0;
+            nextRequestId = 0;
+            statuses.clear();
+          },
+        },
+      };
     }
 
     const FAKE_PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3];
@@ -1800,6 +1828,36 @@ describe('RenderCoreCanvasEngine', () => {
 
       engine.destroy();
       expect(engine.getExportChannel()).toBeNull();
+    });
+
+    it('replaces the export host generation after context restore', async () => {
+      const { core, exportLifecycle } = exportRecordingCore(FAKE_PNG, 2);
+      const { engine, graph } = initExportEngine(core);
+      const nodeId = graph.getRootIds()[0]!;
+      const oldChannel = engine.getExportChannel()!;
+      const oldExport = oldChannel.exportNode(nodeId, { scale: 1, format: 'png' });
+
+      exportLifecycle.resetGeneration();
+      engine.reapplyAfterRestore();
+
+      const restoredChannel = engine.getExportChannel()!;
+      expect(restoredChannel).not.toBe(oldChannel);
+      const oldResult = await oldExport;
+      expect(oldResult.ok).toBe(false);
+      if (!oldResult.ok) expect(oldResult.error.kind).toBe('cancelled');
+
+      const restoredExport = restoredChannel.exportNode(nodeId, {
+        scale: 1,
+        format: 'png',
+      });
+      oldChannel.dispose();
+      flushFrames(2);
+
+      expect((await restoredExport).ok).toBe(true);
+      expect(exportLifecycle.beginIds).toEqual([0, 0]);
+      expect(exportLifecycle.cancelledIds).toEqual([0]);
+      expect(exportLifecycle.takenIds).toEqual([0, 0]);
+      engine.destroy();
     });
 
     it('settles an export step failure without disturbing later live frames', async () => {

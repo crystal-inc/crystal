@@ -149,6 +149,28 @@ describe('useCanvasEngine — one render-core backend', () => {
     expect(readEditorExportChannel()).toBeNull();
   });
 
+  it('republishes a fresh browser export channel after context restore', async () => {
+    const beforeRestore = { exportNode: vi.fn() };
+    const afterRestore = { exportNode: vi.fn() };
+    getExportChannel
+      .mockReturnValueOnce(beforeRestore)
+      .mockReturnValueOnce(afterRestore);
+
+    const { result } = mountWithContainer();
+    await waitFor(() => expect(readEditorExportChannel()).toBe(beforeRestore));
+
+    const callbacks = loadRenderCore.mock.calls[0]?.[1] as
+      | { onContextRestored?: (ok: boolean) => void }
+      | undefined;
+    callbacks?.onContextRestored?.(true);
+
+    expect(forkEngine.reapplyAfterRestore).toHaveBeenCalledOnce();
+    expect(readEditorExportChannel()).toBe(afterRestore);
+
+    result.unmount();
+    expect(readEditorExportChannel()).toBeNull();
+  });
+
   it('keeps the native export channel available only for its engine lifetime', () => {
     const channel = { exportNode: vi.fn() };
     const nativeHost = {
