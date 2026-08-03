@@ -36,7 +36,7 @@ import {
   publishCurrentCanvasEngine,
   type CanvasEngineResetPort,
 } from '@/features/editor/core/engine/currentCanvasEngine';
-import { setActiveExportChannel } from '@/features/editor/core/engine/activeExportChannel';
+import { publishEditorExportChannel } from '@/features/editor/core/engine/editorExportCapability';
 import { wireCanvasActive } from '@/features/editor/core/engine/hosts/wireCanvasActive';
 import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/render-core/loadRenderCore';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
@@ -109,6 +109,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
     // The mounted engine + its post-init ancillary teardown.
     let engine: LiveEngine | null = null;
     let resetPort: CanvasEngineResetPort | null = null;
+    let exportCapabilityRelease: (() => void) | null = null;
     let ancillaryTeardown: (() => void) | null = null;
     // Render-core's loaded handle (GL context + WASM) — torn down on unmount /
     // fatal. Null on the native path.
@@ -218,9 +219,8 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
       }
       ancillaryTeardown?.();
       ancillaryTeardown = null;
-      // Clear the raster-export channel so PNG/JPG export reports never-silent
-      // ("unavailable") instead of calling a torn-down engine.
-      setActiveExportChannel(null);
+      exportCapabilityRelease?.();
+      exportCapabilityRelease = null;
       if (import.meta.env.DEV) setDevSamplePixel(null);
       engine?.destroy();
       engine = null;
@@ -302,7 +302,10 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
           // seam so runExport's PNG/JPG path reaches a real channel. `null` when
           // the wasm build lacks the export exports → runExport stays never-silent
           // ("raster export unavailable").
-          setActiveExportChannel(renderEngine.getExportChannel());
+          const exportChannel = renderEngine.getExportChannel();
+          if (exportChannel) {
+            exportCapabilityRelease = publishEditorExportChannel(exportChannel);
+          }
           if (import.meta.env.DEV) {
             // Dev-only: expose the render-core device-pixel sampler + a settle
             // drive so the e2e image-paint gate can force a fresh frame then
@@ -379,7 +382,10 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
         // The native engine's getExportChannel() returns an
         // async ExportChannel over the Tauri `export_node` IPC, so PNG/JPG export
         // works on native too.
-        setActiveExportChannel(renderEngine.getExportChannel());
+        const exportChannel = renderEngine.getExportChannel();
+        if (exportChannel) {
+          exportCapabilityRelease = publishEditorExportChannel(exportChannel);
+        }
         // The native Metal layer spans the window and the OS keeps it sized, so
         // the product reports no geometry — only that a canvas is mounted.
         nativeCanvasActiveDispose = wireCanvasActive(host);
