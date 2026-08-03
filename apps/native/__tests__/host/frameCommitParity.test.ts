@@ -15,7 +15,7 @@ import { resolve } from 'node:path';
  */
 
 const tsSource = readFileSync(
-  resolve(process.cwd(), 'src/host/tauriRenderCoreHost.ts'),
+  resolve(process.cwd(), 'src/host/render-core/nativeFrameCodec.ts'),
   'utf8',
 );
 const rustSource = readFileSync(

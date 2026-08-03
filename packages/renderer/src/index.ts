@@ -52,8 +52,8 @@ export type { RenderCoreHost } from './render-core/RenderCoreHost';
 // via `RenderCoreHandle.rasterExport`.
 export {
   createRenderCoreExportChannel,
-  createAsyncRenderCoreExportChannel,
   createStubExportChannel,
+  NativeExportTransport,
   EXPORT_FORMAT_CODE,
   DEFAULT_JPEG_QUALITY,
   type ExportChannel,
@@ -65,8 +65,10 @@ export {
   type ResolvedExportNode,
   type ExportTransport,
   type ExportTicket,
+  type ExportRequest,
   type RenderCoreExportExports,
-  type RenderCoreAsyncExport,
+  type NativeExportInvoke,
+  type NativeExportTransportOptions,
 } from './render-core/readback/ExportChannel';
 export {
   parseFrameMetrics,

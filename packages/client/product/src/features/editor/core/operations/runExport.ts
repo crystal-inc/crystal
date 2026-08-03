@@ -31,8 +31,8 @@ export interface RunExportInput {
  *  - `maxBytes` — a generous **256 MiB** cap on the encoded output. A worst-case
  *    4096² raster is ~67 MB uncompressed (encoders shrink it further), so 256 MiB
  *    clears any legitimate PNG/JPG/PDF while still catching a runaway encode.
- *  - `maxMs` — a **30 s** wall-clock timeout. Enforced on the native (Tauri) path,
- *    where it races a hung `export_node` IPC round-trip. The wasm bake is a
+ *  - `maxMs` — a **30 s** wall-clock timeout. Enforced on the native path,
+ *    where it cancels a hung addressed request. The wasm bake is a
  *    budgeted job stepped across the engine's frames, so it is preemptible (an
  *    aborted signal drops it mid-flight) but carries no wall-clock ceiling of its
  *    own — a stepped job only advances when a frame runs, so bounding it by time
@@ -199,9 +199,9 @@ async function runExportUnsafe(input: RunExportInput): Promise<OperationResult<E
     bounds = { width: visual.width, height: visual.height };
   }
 
-  // Both hosts resolve asynchronously: the wasm channel steps a budgeted job
-  // across the engine's frames, the native (Tauri Metal) channel awaits the
-  // `export_node` / `export_node_pdf` IPC round-trip. The channel is BOUNDED + never-silent: it
+  // Both hosts resolve asynchronously: web steps a budgeted job across frames,
+  // while native awaits an addressed request outside the ordered frame lane.
+  // The channel is BOUNDED + never-silent: it
   // returns a typed `ExportResult`, so a failure names itself instead of a silent
   // null. Every export runs under the DEFAULT resource policy unless the setting
   // carries an explicit `limits` override.

@@ -17,7 +17,8 @@ use std::fs;
 ///   * `init_gl` / `reinit_gl` — construction (builder + spawn), not a message.
 ///   * `render` — the render loop owns rendering; TS never calls it.
 ///   * the `*_len` companions — the reply `Vec<u8>` carries its own length.
-///   * `export_step` / `export_take` — the render loop owns stepping too.
+///   * `export_step` / `export_status` / `export_take` — the render loop owns
+///     stepping and addressed terminal publication.
 ///   * `unregister_font` — a wasm no-op stub that mutates no `RenderState`.
 const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     "init_gl",
@@ -26,9 +27,8 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     "selection_rects_len",
     "text_layout_snapshot_len",
     "sample_pixels_len",
-    // Replaced the per-entry-point `_len` companions (`export_node_len` /
-    // `export_region_len`): only ONE export is ever in flight, so one take
-    // buffer — and so one length — serves both `export_node` and `export_region`.
+    // One addressed take buffer is consumed immediately after each terminal
+    // status; the native host publishes the corresponding explicit outcome.
     "export_take_len",
     "export_node_pdf_len",
     // No `Msg` twin BY DESIGN, not by drift: the native render thread steps its
@@ -38,7 +38,6 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     // per 4 ms of work. Same reasoning as `render`, which the loop also owns.
     "export_step",
     "export_status",
-    "export_cancel",
     "export_take",
     "unregister_font",
 ];
