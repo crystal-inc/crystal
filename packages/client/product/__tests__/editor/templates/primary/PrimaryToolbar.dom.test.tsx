@@ -151,6 +151,40 @@ describe('PrimaryToolbar', () => {
     ).not.toBeNull();
   });
 
+  it('uses the app-shell menu surface and compact neutral option rows', async () => {
+    const user = userEvent.setup();
+    render(<PrimaryToolbar />);
+
+    await user.click(screen.getByRole('button', { name: 'Move menu' }));
+
+    const menu = screen.getByRole('menu', { name: 'Move options' });
+    const surface = menu.querySelector<HTMLElement>(
+      '[data-toolbar-menu-surface]',
+    );
+    const moveOption = menu.querySelector<HTMLButtonElement>(
+      '[aria-label="Move"]',
+    );
+    const handOption = menu.querySelector<HTMLButtonElement>(
+      '[aria-label="Hand"]',
+    );
+    const shortcut = moveOption?.querySelector('kbd')?.parentElement;
+
+    expect(surface).not.toBeNull();
+    expect(surface?.hasAttribute('data-floating-container')).toBe(true);
+    expect(surface?.style.borderRadius).toBe('10px');
+    expect(surface?.classList.contains('min-w-40')).toBe(true);
+    expect(surface?.classList.contains('p-1')).toBe(true);
+    expect(moveOption?.getAttribute('aria-pressed')).toBe('true');
+    expect(handOption?.getAttribute('aria-pressed')).toBe('false');
+    expect(moveOption?.classList.contains('h-7')).toBe(true);
+    expect(moveOption?.classList.contains('rounded-[10px]')).toBe(true);
+    expect(moveOption?.classList.contains('text-menu-item')).toBe(true);
+    expect(moveOption?.classList.contains('[&>svg]:size-3.5')).toBe(true);
+    expect(moveOption?.classList.contains('text-primary')).toBe(false);
+    expect(shortcut?.classList.contains('text-caption')).toBe(true);
+    expect(shortcut?.classList.contains('text-app-label-muted')).toBe(true);
+  });
+
   it('does not claim any native glass surface', () => {
     // The docked-shell toolbar is a plain opaque bar. The AppKit glass seam
     // (`toolbarGlass.ts` + `ToolbarGlassHost`) is still in the tree but no

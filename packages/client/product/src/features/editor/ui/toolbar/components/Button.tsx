@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { ToolIconButton } from "@repo/ui-kit/buttons/ToolIconButton";
 import { cn } from "@repo/ui-kit/utils/cn";
+import { menuItemClassName } from "@/shared/app-shell/menu/item/menuItemClassName";
 import { useMenuContext } from "./Menu";
 import { ToolbarShortcutBadge } from "./ShortcutBadge";
 import { SelectionBubble } from "./SelectionBubble";
@@ -42,21 +43,15 @@ export function ToolbarButton({
       <button
         type="button"
         aria-label={label ?? title}
+        aria-pressed={active}
         onClick={() => {
           onClick?.();
           menuCtx.closeMenu();
         }}
-        className={`
-          flex items-center gap-3 px-4 py-1.5 rounded-full w-full transition-colors duration-200 cursor-pointer
-          ${
-            active
-              ? "text-primary [&_svg]:fill-current"
-              : "text-foreground-secondary hover:bg-surface-hover hover:text-foreground"
-          }
-        `}
+        className={menuItemClassName("interactive", className)}
       >
         {children}
-        {label && <span className="text-title whitespace-nowrap">{label}</span>}
+        {label && <span className="whitespace-nowrap">{label}</span>}
         {shortcut && <ToolbarShortcutBadge keys={shortcut} active={active} />}
       </button>
     );
