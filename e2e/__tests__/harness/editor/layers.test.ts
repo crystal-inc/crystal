@@ -166,3 +166,64 @@ test("renames the uniquely selected layer through the Layers UI", async () => {
     "press:Enter",
   ]);
 });
+
+test("waits for the Layer name control to materialize after entering edit mode", async () => {
+  const selected = { name: "Instance C" };
+  let layerNameMaterialized = false;
+  let observedMissingLayerName = false;
+  const row = {
+    elementId: "selected-layer",
+    async getAttribute(name: string) {
+      assert.equal(name, "aria-label");
+      return selected.name;
+    },
+  } as WebdriverIO.Element;
+  const layerName = {
+    async getValue() {
+      return selected.name;
+    },
+  } as WebdriverIO.Element;
+  const tree = {
+    async $$(selector: string) {
+      assert.equal(selector, '[role="treeitem"][aria-selected="true"]');
+      return [row];
+    },
+  };
+  _setGlobal(
+    "browser",
+    {
+      async $$(selector: string) {
+        if (selector === "aria/Layer tree") return [tree];
+        if (selector !== "aria/Layer name") return [];
+        if (!layerNameMaterialized) {
+          observedMissingLayerName = true;
+          return [];
+        }
+        return [layerName];
+      },
+      async getElementRect() {
+        return { x: 40, y: 80, width: 120, height: 24 };
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        if (await condition()) return true;
+        assert.equal(observedMissingLayerName, true);
+        layerNameMaterialized = true;
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+  const input = noopInput();
+  input.keyboard.press = async (chord) => {
+    if (chord === "Enter") selected.name = "Instance D";
+  };
+
+  await createLayerActions(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    input,
+  ).renameSelectedLayer("Instance D");
+
+  assert.equal(observedMissingLayerName, true);
+});
