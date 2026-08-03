@@ -5,7 +5,10 @@ import type {
   TransportOutcome,
 } from '../ExportTransport';
 
-export type NativeExportInvoke = (command: string, args?: unknown) => Promise<unknown>;
+export type NativeExportInvoke = (
+  command: string,
+  args?: unknown,
+) => Promise<unknown>;
 
 export interface NativeExportTransportOptions {
   /** Ordered with frame and resource mutations; used for short begins and direct PDF. */
@@ -46,7 +49,10 @@ function isHostDeadError(error: unknown): boolean {
 
 function remoteOutcome(value: unknown): TransportOutcome {
   if (!value || typeof value !== 'object' || !('kind' in value)) {
-    return { kind: 'failed', detail: 'native host returned a malformed export outcome' };
+    return {
+      kind: 'failed',
+      detail: 'native host returned a malformed export outcome',
+    };
   }
   const outcome = value as { kind: unknown; bytes?: unknown; detail?: unknown };
   switch (outcome.kind) {
@@ -54,7 +60,10 @@ function remoteOutcome(value: unknown): TransportOutcome {
       const bytes = bytesFrom(outcome.bytes);
       return bytes && bytes.length > 0
         ? { kind: 'completed', bytes: bytes.slice() }
-        : { kind: 'failed', detail: 'native host produced an empty export buffer' };
+        : {
+            kind: 'failed',
+            detail: 'native host produced an empty export buffer',
+          };
     }
     case 'rejected':
       return { kind: 'rejected' };
@@ -63,12 +72,16 @@ function remoteOutcome(value: unknown): TransportOutcome {
     case 'failed':
       return {
         kind: 'failed',
-        detail: typeof outcome.detail === 'string'
-          ? outcome.detail
-          : 'native host failed the export request',
+        detail:
+          typeof outcome.detail === 'string'
+            ? outcome.detail
+            : 'native host failed the export request',
       };
     default:
-      return { kind: 'failed', detail: 'native host returned an unknown export outcome' };
+      return {
+        kind: 'failed',
+        detail: 'native host returned an unknown export outcome',
+      };
   }
 }
 
@@ -88,7 +101,8 @@ export class NativeExportTransport implements ExportTransport {
   }
 
   submit(request: ExportRequest): ExportTicket {
-    if (this.disposed) throw new Error('render-core export transport is disposed');
+    if (this.disposed)
+      throw new Error('render-core export transport is disposed');
     if (request.kind === 'pdf') return this.submitPdf(request);
 
     const localId = this.nextLocalId++;
@@ -121,38 +135,49 @@ export class NativeExportTransport implements ExportTransport {
     pending: PendingExport,
   ): Promise<TransportOutcome> {
     try {
-      const remote = request.kind === 'node'
-        ? await this.orderedInvoke('begin_export_node', {
-            id: request.nodeId,
-            scale: request.scale,
-            format: request.format,
-            quality: request.quality,
-            contentsOnly: request.contentsOnly,
-          })
-        : await this.orderedInvoke('begin_export_region', {
-            viewportX: request.viewportX,
-            viewportY: request.viewportY,
-            scale: request.scale,
-            width: request.width,
-            height: request.height,
-            dpr: request.dpr,
-            backgroundRgb: request.background,
-          });
+      const remote =
+        request.kind === 'node'
+          ? await this.orderedInvoke('begin_export_node', {
+              id: request.nodeId,
+              scale: request.scale,
+              format: request.format,
+              quality: request.quality,
+              contentsOnly: request.contentsOnly,
+            })
+          : await this.orderedInvoke('begin_export_region', {
+              viewportX: request.viewportX,
+              viewportY: request.viewportY,
+              scale: request.scale,
+              width: request.width,
+              height: request.height,
+              dpr: request.dpr,
+              backgroundRgb: request.background,
+            });
       if (!Number.isSafeInteger(remote) || (remote as number) < 0) {
-        return { kind: 'failed', detail: `native host returned an invalid export id (${String(remote)})` };
+        return {
+          kind: 'failed',
+          detail: `native host returned an invalid export id (${String(remote)})`,
+        };
       }
       pending.remoteId = remote as number;
       if (pending.cancelled) void this.cleanupRemote(pending);
-      const outcome = await this.invoke('await_export', { id: pending.remoteId });
+      const outcome = await this.invoke('await_export', {
+        id: pending.remoteId,
+      });
       return remoteOutcome(outcome);
     } catch (error) {
       this.reportHostDeath(error);
       if (pending.remoteId !== null) await this.cleanupRemote(pending);
-      return { kind: 'failed', detail: errorDetail('native host rejected the export', error) };
+      return {
+        kind: 'failed',
+        detail: errorDetail('native host rejected the export', error),
+      };
     }
   }
 
-  private submitPdf(request: Extract<ExportRequest, { kind: 'pdf' }>): ExportTicket {
+  private submitPdf(
+    request: Extract<ExportRequest, { kind: 'pdf' }>,
+  ): ExportTicket {
     const id = this.nextLocalId++;
     const result = this.orderedInvoke('export_node_pdf', {
       id: request.nodeId,
@@ -162,12 +187,18 @@ export class NativeExportTransport implements ExportTransport {
         const bytes = bytesFrom(value);
         return bytes && bytes.length > 0
           ? { kind: 'completed', bytes: bytes.slice() }
-          : { kind: 'failed', detail: 'native host produced an empty PDF buffer' };
+          : {
+              kind: 'failed',
+              detail: 'native host produced an empty PDF buffer',
+            };
       },
-      (error) => ({
-        kind: 'failed',
-        detail: errorDetail('native host rejected the PDF export', error),
-      }),
+      (error) => {
+        this.reportHostDeath(error);
+        return {
+          kind: 'failed',
+          detail: errorDetail('native host rejected the PDF export', error),
+        };
+      },
     );
     return { id, result, cancel() {} };
   }
@@ -181,9 +212,14 @@ export class NativeExportTransport implements ExportTransport {
   private cleanupRemote(pending: PendingExport): Promise<void> {
     if (pending.remoteCleanup) return pending.remoteCleanup;
     if (pending.remoteId === null) return Promise.resolve();
-    pending.remoteCleanup = this.invoke('cancel_export', { id: pending.remoteId }).then(() => undefined, () => {
-      // Best effort: the concurrent await carries the authoritative terminal state.
-    });
+    pending.remoteCleanup = this.invoke('cancel_export', {
+      id: pending.remoteId,
+    }).then(
+      () => undefined,
+      () => {
+        // Best effort: the concurrent await carries the authoritative terminal state.
+      },
+    );
     return pending.remoteCleanup;
   }
 

@@ -37,7 +37,7 @@ let sharedLoader: FontLoader | null = null;
 /**
  * Lazily-constructed singleton font loader. Defaults to a manifest built
  * from `FONT_LIST` (the designer-visible picker catalog) routed through
- * the Google Fonts CSS2 API via `urlType: 'css-then-binary'`.
+ * the Fontsource metadata API and its per-subset binaries.
  *
  * That default is what makes FontPicker hover-preload actually work:
  * `ensureFontLoaded` is a no-op for families absent from the manifest,

@@ -57,6 +57,7 @@ export interface PreviewFontResource {
   weight: number;
   italic: boolean;
   bytes: Uint8Array;
+  subsetTag?: string;
 }
 
 export interface PreviewResources {

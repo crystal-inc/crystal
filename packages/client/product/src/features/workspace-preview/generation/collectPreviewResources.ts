@@ -4,7 +4,11 @@ import {
   editorPreviewFontSource,
   type PreviewFontSource,
 } from './previewFontSource';
-import type { PreviewFontResource, PreviewImageResource, PreviewResources } from './types';
+import type {
+  PreviewFontResource,
+  PreviewImageResource,
+  PreviewResources,
+} from './types';
 
 type PreviewResourceDocument = Pick<WorkspaceDoc, 'getFonts' | 'getImage'>;
 
@@ -49,11 +53,14 @@ function collectImages(
 }
 
 function collectPaintImages(
-  paints: readonly { paint: { type: string; imageHash?: string } }[] | undefined,
+  paints:
+    | readonly { paint: { type: string; imageHash?: string } }[]
+    | undefined,
   sources: Set<string>,
 ): void {
   for (const item of paints ?? []) {
-    if (item.paint.type === 'image' && item.paint.imageHash) sources.add(item.paint.imageHash);
+    if (item.paint.type === 'image' && item.paint.imageHash)
+      sources.add(item.paint.imageHash);
   }
 }
 
@@ -65,17 +72,32 @@ async function collectFonts(
   const embedded = embeddedFontsByTuple(document);
   const used = scanDocFonts(page.sceneGraph);
   const missing = used.filter(
-    (font) => !embedded.has(fontTupleKey(font.family, font.weight, font.italic)),
+    (font) =>
+      !embedded.has(fontTupleKey(font.family, font.weight, font.italic)),
   );
   if (missing.length > 0) await fonts.ensureResident(page);
 
   const resolved: PreviewFontResource[] = [];
   for (const font of used) {
     const key = fontTupleKey(font.family, font.weight, font.italic);
-    const bytes =
-      embedded.get(key)?.bytes ?? fonts.find(font.family, font.weight, font.italic);
-    if (bytes) {
-      resolved.push({ family: font.family, weight: font.weight, italic: font.italic, bytes });
+    const embeddedFont = embedded.get(key);
+    if (embeddedFont) {
+      resolved.push({
+        family: font.family,
+        weight: font.weight,
+        italic: font.italic,
+        bytes: embeddedFont.bytes,
+      });
+      continue;
+    }
+    for (const face of fonts.findAll(font.family, font.weight, font.italic)) {
+      resolved.push({
+        family: font.family,
+        weight: font.weight,
+        italic: font.italic,
+        bytes: face.bytes,
+        ...(face.subsetTag === undefined ? {} : { subsetTag: face.subsetTag }),
+      });
     }
   }
   return resolved;
@@ -102,5 +124,8 @@ function embeddedFontsByTuple(
 }
 
 function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
-  return a.byteLength === b.byteLength && a.every((value, index) => value === b[index]);
+  return (
+    a.byteLength === b.byteLength &&
+    a.every((value, index) => value === b[index])
+  );
 }
