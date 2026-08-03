@@ -36,6 +36,49 @@ afterEach(() => {
 });
 
 describe('EditorImagePlacer', () => {
+  it('leaves pending placement untouched when focused input owns Escape', () => {
+    const localEscape = vi.fn();
+    const placement = imageDrop();
+    useToolStore.getState().setPendingDrop(placement);
+    const { getByLabelText } = render(
+      <>
+        <input aria-label="Local editor input" onKeyDown={localEscape} />
+        <EditorImagePlacer />
+      </>,
+    );
+
+    fireEvent.keyDown(getByLabelText('Local editor input'), { key: 'Escape' });
+
+    expect(localEscape).toHaveBeenCalledTimes(1);
+    expect(useToolStore.getState().pendingDrop).toEqual(placement);
+  });
+
+  it('leaves an open dialog in control of Escape during insertion', async () => {
+    const insertion = deferred<{ ok: true; data: { nodeId: string } }>();
+    const localEscape = vi.fn();
+    mockedInsertNodeAtPoint.mockReturnValue(insertion.promise);
+    useToolStore.getState().setPendingDrop(imageDrop());
+    const { container, getByRole } = render(
+      <>
+        <div role="dialog" tabIndex={-1} onKeyDown={localEscape} />
+        <EditorImagePlacer />
+      </>,
+    );
+    fireEvent.click(container.querySelector('.absolute.inset-0')!, {
+      clientX: 40,
+      clientY: 60,
+    });
+
+    fireEvent.keyDown(getByRole('dialog'), { key: 'Escape' });
+
+    expect(localEscape).toHaveBeenCalledTimes(1);
+
+    insertion.resolve({ ok: true, data: { nodeId: 'image-1' } });
+    await waitFor(() => {
+      expect([...useSelectionStore.getState().selectedIds]).toEqual(['image-1']);
+    });
+  });
+
   it('cancels a pending image before the user chooses its location', () => {
     useToolStore.getState().setPendingDrop(imageDrop());
     render(<EditorImagePlacer />);

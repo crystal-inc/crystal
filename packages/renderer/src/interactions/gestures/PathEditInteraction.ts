@@ -33,9 +33,10 @@ export class PathEditInteraction implements CanvasInteraction {
    * The live-edit session for the current vertex/handle drag: previews the
    * moved subPaths through the interaction's owner-bound projection every frame (committed graph
    * untouched) and lands ONE atomic `commit` on release — so a >500ms pause
-   * mid-drag can no longer split the edit into two undo entries, and Escape /
-   * pointercancel revert cleanly. `null` between drags. Discrete edits (delete /
-   * toggle-vertex-type) don't go through here — they stay one-shot writes.
+   * mid-drag can no longer split the edit into two undo entries. Escape finishes
+   * the visible preview through that release path; pointercancel reverts it.
+   * `null` between drags. Discrete edits (delete / toggle-vertex-type) don't go
+   * through here — they stay one-shot writes.
    */
   private gesture: NodeLiveEditSession | null = null;
   /** Committed subPaths (JSON) at drag start — the no-op guard: a release that

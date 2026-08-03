@@ -26,10 +26,18 @@ import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
-import type { EscapeContext } from '../../src/interactions/InteractionLayer';
+import {
+  InteractionLayer,
+  type EscapeContext,
+} from '../../src/interactions/InteractionLayer';
+import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
 import { uniformValue } from '@repo/shared';
 
-function makeProvider(graph: SceneGraph, selectedIds: Set<string>) {
+function makeProvider(
+  graph: SceneGraph,
+  selectedIds: Set<string>,
+  getEditingPathId: () => string | null = () => null,
+) {
   const noop = () => {};
   const provider: CanvasStateProvider = {
     getScene: () => ({
@@ -53,7 +61,7 @@ function makeProvider(graph: SceneGraph, selectedIds: Set<string>) {
       backgroundPattern: 'dots',
       canvasColor: '#fff',
     }),
-    getEditingPathId: () => null,
+    getEditingPathId,
     getCreationProperties: ((type) =>
       type === 'text'
         ? DEFAULT_TEXT_CREATION_PROPERTIES
@@ -76,10 +84,10 @@ function makeProvider(graph: SceneGraph, selectedIds: Set<string>) {
       graph.insertCollectionItem(id, c, item, i),
     removeCollectionItem: (id, c, i) => graph.removeCollectionItem(id, c, i),
     toggleAutoLayoutOnSelection: vi.fn(),
-    commit: (_label, fn) => {
+    commit: vi.fn((_label, fn) => {
       fn(graph);
       return Promise.resolve();
-    },
+    }),
     commitEphemeral: (fn) => fn(),
     select: vi.fn((ids: string[]) => {
       selectedIds.clear();
@@ -131,11 +139,17 @@ interface Setup {
   selectedIds: Set<string>;
   canvas: HTMLCanvasElement;
   presence: { setLocalPresence: ReturnType<typeof vi.fn> };
+  ctx: SharedEngineContext;
+  pressKeydown(event: KeyboardEvent): void;
 }
 
 function setup(
   initialSelection: string[] = [],
-  opts: { hitTestLabel?: (x: number, y: number) => string | null } = {},
+  opts: {
+    hitTestLabel?: (x: number, y: number) => string | null;
+    editingPath?: boolean;
+    initializeHandler?: boolean;
+  } = {},
 ): Setup {
   const graph = createStandaloneSceneGraph();
   // Two well-separated rects so a click on (50, 50) hits 'a' and a click on
@@ -161,9 +175,34 @@ function setup(
     }),
     id: 'f',
   });
+  if (opts.editingPath) {
+    graph.addNode({
+      ...createNode('path', {
+        transform: { x: 300, y: 0, width: 100, height: 100, rotation: 0 },
+        path: {
+          subPaths: [
+            {
+              vertices: [
+                { x: 0, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
+                { x: 50, y: 50, handleIn: null, handleOut: null, vertexType: 'straight' },
+                { x: 100, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
+              ],
+              closed: false,
+            },
+          ],
+          fillRule: 'nonzero',
+        },
+      }),
+      id: 'path-1',
+    });
+  }
 
   const selectedIds = new Set<string>(initialSelection);
-  const state = makeProvider(graph, selectedIds);
+  const state = makeProvider(
+    graph,
+    selectedIds,
+    () => opts.editingPath ? 'path-1' : null,
+  );
 
   // Real spatial index populated from the graph, exactly as production does —
   // the handler's hit-test candidate filter searches it on every pointer event.
@@ -197,6 +236,7 @@ function setup(
       toJSON: () => ({}),
     }) as DOMRect;
 
+  const keydownListeners = new Set<(event: KeyboardEvent) => void>();
   const ctx = {
     app: {} as unknown,
     canvas,
@@ -208,7 +248,10 @@ function setup(
     state,
     presence,
     keyboard: {
-      onKeydown: vi.fn(() => () => {}),
+      onKeydown: vi.fn((listener: (event: KeyboardEvent) => void) => {
+        keydownListeners.add(listener);
+        return () => keydownListeners.delete(listener);
+      }),
       onKeyup: vi.fn(() => () => {}),
     } as unknown,
     dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
@@ -221,12 +264,24 @@ function setup(
     worldTransformCache: new WorldTransformCache(),
     spatialIndex,
     localScene: new LocalScene(graph),
+    interactionTasks: new InteractionTaskScope(),
   } as unknown as SharedEngineContext;
 
   const handler = new SelectionHandler();
-  handler.init(ctx);
+  if (opts.initializeHandler !== false) handler.init(ctx);
 
-  return { graph, handler, state, selectedIds, canvas, presence };
+  return {
+    graph,
+    handler,
+    state,
+    selectedIds,
+    canvas,
+    presence,
+    ctx,
+    pressKeydown: (event) => {
+      for (const listener of keydownListeners) listener(event);
+    },
+  };
 }
 
 function pointerEvent(
@@ -459,6 +514,48 @@ describe('SelectionHandler — container label is a grab surface', () => {
 });
 
 describe('SelectionHandler — Escape finalizes visible gestures', () => {
+  it('routes Escape through InteractionLayer and commits a path vertex drag once', async () => {
+    const { graph, handler, state, canvas, ctx, pressKeydown } = setup(
+      ['path-1'],
+      { editingPath: true, initializeHandler: false },
+    );
+    const layer = new InteractionLayer();
+    layer.register(handler);
+    layer.initAll(ctx);
+
+    try {
+      layer.route(
+        pointerEvent('pointerdown', { clientX: 302, clientY: 2 }),
+        canvas,
+      );
+      layer.route(
+        pointerEvent('pointermove', { clientX: 322, clientY: 12 }),
+        canvas,
+      );
+
+      pressKeydown(
+        new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }),
+      );
+      await vi.waitFor(() => expect(state.commit).toHaveBeenCalledTimes(1));
+
+      layer.route(
+        pointerEvent('pointerup', { clientX: 322, clientY: 12 }),
+        canvas,
+      );
+
+      expect(state.commit).toHaveBeenCalledTimes(1);
+      expect(state.commit).toHaveBeenCalledWith(
+        'Edit path',
+        expect.any(Function),
+      );
+      expect(
+        graph.getNode('path-1')?.components.path?.subPaths[0]?.vertices[0],
+      ).toMatchObject({ x: 20, y: 10 });
+    } finally {
+      layer.destroy();
+    }
+  });
+
   it('finishes a node drag at the current preview instead of reverting it', async () => {
     const { graph, handler, canvas } = setup(['a']);
 

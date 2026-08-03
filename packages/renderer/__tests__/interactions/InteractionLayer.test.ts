@@ -127,11 +127,26 @@ function context(options: ContextOptions = {}) {
     {
       repeat = false,
       target = canvas,
-    }: { repeat?: boolean; target?: EventTarget | null } = {},
+      altKey = false,
+      ctrlKey = false,
+      metaKey = false,
+      shiftKey = false,
+    }: {
+      repeat?: boolean;
+      target?: EventTarget | null;
+      altKey?: boolean;
+      ctrlKey?: boolean;
+      metaKey?: boolean;
+      shiftKey?: boolean;
+    } = {},
   ): KeyboardEvent => {
     const event = new KeyboardEvent('keydown', {
       key: 'Escape',
       repeat,
+      altKey,
+      ctrlKey,
+      metaKey,
+      shiftKey,
       cancelable: true,
     });
     Object.defineProperty(event, 'target', { value: target });
@@ -501,6 +516,24 @@ describe('InteractionLayer', () => {
     ctx.pressEscape({ repeat: true });
 
     expect(ctx.activeTool()).toEqual({ activeTool: 'move', activeSubTool: 'hand' });
+  });
+
+  it.each([
+    ['Alt', { altKey: true }],
+    ['Control', { ctrlKey: true }],
+    ['Meta', { metaKey: true }],
+    ['Shift', { shiftKey: true }],
+  ] as const)('handles Escape while %s remains held', (_modifier, keys) => {
+    const ctx = context();
+    const handler = new EscapeHandler({ releasePointer: true });
+    const layer = createLayer();
+    layer.register(handler);
+    layer.initAll(ctx as never);
+    layer.route(pointer('pointerdown', 1, 1), ctx.canvas);
+
+    ctx.pressEscape(keys);
+
+    expect(handler.escapedPointerEvents).toHaveLength(1);
   });
 
   it('leaves editable DOM targets to their local UI', () => {
