@@ -8,7 +8,6 @@ import type { WorkspacePreviewRepository } from '../../preview/types';
 import {
   decodeTeam,
   decodeWorkspace,
-  decodeWorkspaceVisit,
   encodeWorkspace,
   selectRecentWorkspaces,
   type PersistedProject,
