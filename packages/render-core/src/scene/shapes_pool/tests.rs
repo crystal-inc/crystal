@@ -1,4 +1,6 @@
 use super::*;
+use proptest::prelude::*;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn shape(id: u32, parent: u32) -> Shape {
     Shape {
@@ -559,4 +561,311 @@ fn variant_index_follows_an_in_place_relink() {
     assert!(pool.instances_of(10).is_empty());
     assert!(!pool.is_variant_key(10));
     assert_eq!(pool.instances_of(20), vec![100]);
+}
+
+fn versioned_shape(id: u32, parent: u32, value: i16) -> Shape {
+    Shape {
+        id,
+        parent,
+        x: f32::from(value),
+        ..Shape::default()
+    }
+}
+
+#[test]
+fn pin_before_upsert_reads_the_pre_mutation_shape() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 10));
+    let pin = pool.pin();
+
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 20));
+
+    assert_eq!(pool.pinned(&pin).get(1).map(|shape| shape.x), Some(10.0));
+    assert_eq!(pool.get(1).map(|shape| shape.x), Some(20.0));
+}
+
+#[test]
+fn pin_before_remove_keeps_the_removed_subtree_visible() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 10));
+    pool.upsert(versioned_shape(2, 1, 20));
+    let pin = pool.pin();
+
+    pool.remove(1);
+
+    let pinned = pool.pinned(&pin);
+    assert_eq!(pinned.roots(), &[1]);
+    assert_eq!(pinned.children_of(1), &[2]);
+    assert!(pinned.get(1).is_some());
+    assert!(pinned.get(2).is_some());
+    assert!(pool.is_empty());
+}
+
+#[test]
+fn pin_before_reparent_reads_old_root_and_parent_lists() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 10));
+    pool.upsert(versioned_shape(2, ROOT_PARENT, 20));
+    let pin = pool.pin();
+
+    pool.upsert(versioned_shape(2, 1, 20));
+
+    let pinned = pool.pinned(&pin);
+    assert_eq!(pinned.get(2).map(|shape| shape.parent), Some(ROOT_PARENT));
+    assert_eq!(pinned.roots(), &[1, 2]);
+    assert!(pinned.children_of(1).is_empty());
+    assert_eq!(pool.roots(), &[1]);
+    assert_eq!(pool.children_of(1), &[2]);
+}
+
+#[test]
+fn creation_after_pin_is_absent_from_shapes_and_hierarchy() {
+    let mut pool = ShapesPool::new();
+    let pin = pool.pin();
+
+    pool.upsert(versioned_shape(7, ROOT_PARENT, 70));
+
+    let pinned = pool.pinned(&pin);
+    assert!(pinned.get(7).is_none());
+    assert!(pinned.roots().is_empty());
+    assert_eq!(pool.roots(), &[7]);
+}
+
+#[test]
+fn clear_after_pin_keeps_the_complete_pinned_scene() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 10));
+    pool.upsert(versioned_shape(2, 1, 20));
+    pool.upsert(versioned_shape(3, 1, 30));
+    let pin = pool.pin();
+
+    pool.clear();
+
+    let pinned = pool.pinned(&pin);
+    assert_eq!(pinned.roots(), &[1]);
+    assert_eq!(pinned.children_of(1), &[2, 3]);
+    assert_eq!(pinned.get(2).map(|shape| shape.x), Some(20.0));
+    assert!(pool.is_empty());
+}
+
+#[test]
+fn two_pins_across_mutations_keep_independent_revisions() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 10));
+    let older = pool.pin();
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 20));
+    let newer = pool.pin();
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 30));
+
+    assert_eq!(pool.pinned(&older).get(1).map(|shape| shape.x), Some(10.0));
+    assert_eq!(pool.pinned(&newer).get(1).map(|shape| shape.x), Some(20.0));
+    assert_eq!(pool.get(1).map(|shape| shape.x), Some(30.0));
+}
+
+#[test]
+fn dropping_one_same_revision_pin_does_not_release_the_other() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 10));
+    let first = pool.pin();
+    let second = pool.pin();
+    drop(first);
+
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 20));
+
+    assert_eq!(pool.pinned(&second).get(1).map(|shape| shape.x), Some(10.0));
+}
+
+#[test]
+fn history_collection_follows_the_oldest_live_pin() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 10));
+    let older = pool.pin();
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 20));
+    let newer = pool.pin();
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 30));
+    assert_eq!(pool.history_entry_count_for_test(), 2);
+
+    drop(older);
+    assert_eq!(pool.history_entry_count_for_test(), 1);
+    assert_eq!(pool.pinned(&newer).get(1).map(|shape| shape.x), Some(20.0));
+
+    drop(newer);
+    assert_eq!(pool.history_entry_count_for_test(), 0);
+}
+
+#[derive(Clone, Debug, Default)]
+struct ReferenceScene {
+    shapes: BTreeMap<u32, (u32, i16)>,
+    children: BTreeMap<u32, Vec<u32>>,
+}
+
+impl ReferenceScene {
+    fn upsert(&mut self, id: u32, parent: u32, value: i16) {
+        if let Some((old_parent, _)) = self.shapes.get(&id).copied() {
+            if old_parent != parent {
+                self.unlink(old_parent, id);
+                self.children.entry(parent).or_default().push(id);
+            }
+        } else {
+            self.children.entry(parent).or_default().push(id);
+        }
+        self.shapes.insert(id, (parent, value));
+    }
+
+    fn reparent(&mut self, id: u32, parent: u32) {
+        let Some((_, value)) = self.shapes.get(&id).copied() else {
+            return;
+        };
+        self.upsert(id, parent, value);
+    }
+
+    fn remove(&mut self, id: u32) {
+        let Some((parent, _)) = self.shapes.get(&id).copied() else {
+            return;
+        };
+        let mut victims = Vec::new();
+        let mut visited = BTreeSet::new();
+        let mut stack = vec![id];
+        while let Some(current) = stack.pop() {
+            if !visited.insert(current) {
+                continue;
+            }
+            victims.push(current);
+            if let Some(children) = self.children.get(&current) {
+                stack.extend(children.iter().copied());
+            }
+        }
+        self.unlink(parent, id);
+        for victim in victims {
+            self.children.remove(&victim);
+            self.shapes.remove(&victim);
+        }
+    }
+
+    fn unlink(&mut self, parent: u32, id: u32) {
+        if let Some(children) = self.children.get_mut(&parent) {
+            if let Some(index) = children.iter().position(|child| *child == id) {
+                children.remove(index);
+            }
+        }
+    }
+
+    fn clear(&mut self) {
+        self.shapes.clear();
+        self.children.clear();
+    }
+}
+
+#[derive(Clone, Debug)]
+enum VersionedOp {
+    Pin,
+    Release(u8),
+    Upsert {
+        id: u32,
+        parent_hint: u8,
+        value: i16,
+    },
+    Remove(u32),
+    Reparent {
+        id: u32,
+        parent_hint: u8,
+    },
+    Clear,
+    Read,
+}
+
+fn parent_from_hint(id: u32, hint: u8) -> u32 {
+    if id <= 1 {
+        ROOT_PARENT
+    } else {
+        u32::from(hint) % id
+    }
+}
+
+fn versioned_op() -> impl Strategy<Value = VersionedOp> {
+    prop_oneof![
+        2 => Just(VersionedOp::Pin),
+        2 => any::<u8>().prop_map(VersionedOp::Release),
+        5 => (1u32..=6, any::<u8>(), -100i16..=100).prop_map(|(id, parent_hint, value)| VersionedOp::Upsert { id, parent_hint, value }),
+        3 => (1u32..=6).prop_map(VersionedOp::Remove),
+        4 => (1u32..=6, any::<u8>()).prop_map(|(id, parent_hint)| VersionedOp::Reparent { id, parent_hint }),
+        1 => Just(VersionedOp::Clear),
+        1 => Just(VersionedOp::Read),
+    ]
+}
+
+fn assert_pinned_scene(pool: &ShapesPool, pin: &ScenePin, expected: &ReferenceScene) {
+    let pinned = pool.pinned(pin);
+    for id in 1..=6 {
+        let actual = pinned.get(id).map(|shape| (shape.parent, shape.x as i16));
+        assert_eq!(actual, expected.shapes.get(&id).copied(), "shape {id}");
+    }
+    for parent in ROOT_PARENT..=6 {
+        let expected_children = expected
+            .children
+            .get(&parent)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        assert_eq!(
+            pinned.children_of(parent),
+            expected_children,
+            "parent {parent}"
+        );
+    }
+    let expected_roots = expected
+        .children
+        .get(&ROOT_PARENT)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    assert_eq!(pinned.roots(), expected_roots);
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    #[test]
+    fn every_live_pin_matches_a_copied_reference_snapshot(
+        ops in prop::collection::vec(versioned_op(), 1..=40)
+    ) {
+        let mut pool = ShapesPool::new();
+        let mut reference = ReferenceScene::default();
+        let mut pins: Vec<(ScenePin, ReferenceScene)> = Vec::new();
+
+        for op in ops {
+            match op {
+                VersionedOp::Pin => pins.push((pool.pin(), reference.clone())),
+                VersionedOp::Release(hint) => {
+                    if !pins.is_empty() {
+                        let index = usize::from(hint) % pins.len();
+                        pins.remove(index);
+                    }
+                }
+                VersionedOp::Upsert { id, parent_hint, value } => {
+                    let parent = parent_from_hint(id, parent_hint);
+                    pool.upsert(versioned_shape(id, parent, value));
+                    reference.upsert(id, parent, value);
+                }
+                VersionedOp::Remove(id) => {
+                    pool.remove(id);
+                    reference.remove(id);
+                }
+                VersionedOp::Reparent { id, parent_hint } => {
+                    let parent = parent_from_hint(id, parent_hint);
+                    if let Some(shape) = pool.get(id).cloned() {
+                        pool.upsert(Shape { parent, ..shape });
+                    }
+                    reference.reparent(id, parent);
+                }
+                VersionedOp::Clear => {
+                    pool.clear();
+                    reference.clear();
+                }
+                VersionedOp::Read => {}
+            }
+
+            for (pin, snapshot) in &pins {
+                assert_pinned_scene(&pool, pin, snapshot);
+            }
+        }
+    }
 }
