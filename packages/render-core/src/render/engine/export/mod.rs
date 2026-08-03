@@ -7,7 +7,7 @@
 //! retained providers before encoding.
 //!
 //! The Export button / context-menu / plugin `exportNode` façade call this
-//! through the wasm `export_node` FFI (`wasm_api.rs`). SVG export is a separate,
+//! through the wasm `export_node` FFI (`wasm_api::export`). SVG export is a separate,
 //! pure-engine serialization path (X1) — this is ONLY the raster (PNG/JPG) half.
 //!
 //! BUDGETED AND RESUMABLE. `export_node` / `export_region` do not produce bytes —
@@ -140,7 +140,11 @@ pub(super) fn export_device_size(w: f32, h: f32, scale: f32) -> Option<(i32, i32
 /// directly, since the export paint composes it with the world→surface CTM. The
 /// same hop cap guards a malformed parent cycle; an unknown ancestor (forward
 /// reference) is treated as root. Identity for a root-level node.
-pub(super) fn parent_world_matrix(pool: &dyn ShapeSource, modifiers: &Modifiers, id: u32) -> Matrix {
+pub(super) fn parent_world_matrix(
+    pool: &dyn ShapeSource,
+    modifiers: &Modifiers,
+    id: u32,
+) -> Matrix {
     let mut chain: Vec<u32> = Vec::new();
     let mut current = match pool.get(id) {
         Some(s) => s,
@@ -176,8 +180,8 @@ mod request;
 
 pub(super) use job::ExportJob;
 pub use queue::{ExportOutcome, ExportStatus};
-pub use request::{ExportRequestId, NodeExportRequest};
 pub(super) use request::ExportRequest;
+pub use request::{ExportRequestId, NodeExportRequest};
 
 #[cfg(test)]
 mod tests;

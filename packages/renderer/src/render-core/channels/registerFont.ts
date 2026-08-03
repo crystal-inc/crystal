@@ -1,7 +1,7 @@
 /**
  * Push a font's TTF bytes into render-core's FontStore over the SEPARATE font
  * channel (D14) — bytes never travel in the scene delta. Mirrors registerAsset.
- * The alias `{id}-{weight}-{style}` MUST match Rust `font_alias` in wasm_api.rs.
+ * The alias `{id}-{weight}-{style}` MUST match Rust's render-engine `font_alias`.
  */
 export interface RenderCoreFontExports {
   _register_font(id: number, ptr: number, len: number, weight: number, style: number, flags: number): void;

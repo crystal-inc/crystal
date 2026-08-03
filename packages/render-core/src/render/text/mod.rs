@@ -17,7 +17,7 @@
 //! every later Part-B task builds on it.
 //!
 //! TWIN INVARIANT: the cached `Paragraph` is a Skia handle, so `CachedText`
-//! lives in the render-side cache (`wasm_api.rs` `RenderState.text_layout`),
+//! lives in the render-side cache (`RenderState.text_layout`),
 //! NEVER in `scene/` (the scene mirror stays Skia-free).
 
 use skia_safe::{textlayout::Paragraph, Color};
