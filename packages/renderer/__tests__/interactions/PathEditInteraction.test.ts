@@ -181,7 +181,7 @@ describe('PathEditInteraction — live-edit session (batch-on-release)', () => {
     expect(vertex0(graph)).toMatchObject({ x: 40, y: 0 });
   });
 
-  it('Escape mid-drag reverts: no commit, overlay released, graph pristine', async () => {
+  it('Escape does not compete with handler finalization: pointerup commits the visible vertex preview', async () => {
     const { ctx, graph, localScene, commits, getKeydown } = setup();
     const interaction = new PathEditInteraction(ctx);
 
@@ -192,12 +192,15 @@ describe('PathEditInteraction — live-edit session (batch-on-release)', () => {
     getKeydown()!(escapeEvent());
 
     expect(commits).toHaveLength(0);
-    expect(localScene.isOverridden('path_1')).toBe(false);
+    expect(localScene.isOverridden('path_1')).toBe(true);
     expect(vertex0(graph)).toMatchObject({ x: 0, y: 0 });
 
-    // A subsequent pointerup is a no-op (the gesture is already cancelled).
+    // SelectionHandler owns Escape, forwards synthetic pointerup, and commits
+    // the current preview through this terminal path.
     await interaction.onPointerUp(pe('pointerup'));
-    expect(commits).toHaveLength(0);
+    expect(commits).toEqual(['Edit path']);
+    expect(vertex0(graph)).toMatchObject({ x: 20, y: 10 });
+    expect(localScene.isOverridden('path_1')).toBe(false);
   });
 
   it('pointercancel mid-drag reverts: no commit, overlay released, graph pristine', async () => {
@@ -255,5 +258,33 @@ describe('PathEditInteraction — live-edit session (batch-on-release)', () => {
     expect(commits).toEqual(['Edit path']);
     expect(graph.getNode('path_1')!.components.path!.subPaths[0]!.vertices[1]!.handleOut).toMatchObject({ x: 30, y: 0 });
     expect(localScene.isOverridden('path_1')).toBe(false);
+  });
+
+  it('Escape leaves a bezier-handle preview for SelectionHandler terminal pointerup', async () => {
+    const { ctx, graph, localScene, commits, getKeydown } = setup();
+    graph.updateComponent('path_1', 'path', {
+      subPaths: [
+        {
+          vertices: [
+            { x: 0, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
+            { x: 50, y: 50, handleIn: null, handleOut: { x: 20, y: 0 }, vertexType: 'asymmetric' },
+            { x: 100, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
+          ],
+          closed: false,
+        },
+      ],
+      fillRule: 'nonzero',
+    });
+    const interaction = new PathEditInteraction(ctx);
+
+    expect(interaction.onPointerDown(pe('pointerdown'), { x: 70, y: 50 }, {} as DOMRect)).toBe(true);
+    interaction.onPointerMove(pe('pointermove'), { x: 80, y: 50 }, {} as DOMRect);
+    getKeydown()!(escapeEvent());
+
+    expect(localScene.isOverridden('path_1')).toBe(true);
+    await interaction.onPointerUp(pe('pointerup'));
+
+    expect(commits).toEqual(['Edit path']);
+    expect(graph.getNode('path_1')?.components.path?.subPaths[0]?.vertices[1]?.handleOut).toMatchObject({ x: 30, y: 0 });
   });
 });

@@ -1,6 +1,10 @@
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
-import { BaseInputHandler } from '../InteractionLayer';
+import {
+  BaseInputHandler,
+  type EscapeContext,
+  type EscapeResolution,
+} from '../InteractionLayer';
 import { ZOOM_WHEEL_COEFF, MAX_WHEEL_DELTA, WHEEL_LINE_HEIGHT_PX, PAN_SPEED } from '../../config';
 import { hasMod } from '@repo/shared';
 import { zoomViewportToPoint } from '@repo/engine/geometry';
@@ -142,6 +146,11 @@ export class NavigationHandler extends BaseInputHandler {
     if (!this.isPanning) return;
     this.isPanning = false;
     this.getCursorManager()?.resetTemporary();
+  }
+
+  onEscape({ pointerEvent, canvas }: EscapeContext): EscapeResolution {
+    this.onPointerUp(pointerEvent, canvas);
+    return { releasePointer: true };
   }
 
   get isActive(): boolean {
