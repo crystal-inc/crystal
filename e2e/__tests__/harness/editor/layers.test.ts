@@ -4,8 +4,14 @@ import test from "node:test";
 import { _setGlobal } from "@wdio/globals";
 
 import { noopInput } from "../core/input/_fakeInput.ts";
-import { MACOS_MAC2_PROFILE } from "../../../harness/core/runtime/automationProfile.ts";
-import { MACOS_TARGET } from "../../../harness/core/runtime/target.ts";
+import {
+  MACOS_MAC2_PROFILE,
+  WEB_CHROMIUM_PROFILE,
+} from "../../../harness/core/runtime/automationProfile.ts";
+import {
+  MACOS_TARGET,
+  WEB_TARGET,
+} from "../../../harness/core/runtime/target.ts";
 import { createLayerActions } from "../../../harness/editor/layers.ts";
 
 interface FakeLayer {
@@ -89,4 +95,74 @@ test("Mac2 resolves a duplicate child name relative to its preceding layer path"
   ).selectLayerPath([parent.name, instanceChild.name]);
 
   assert.deepEqual(clicked, [parent, instanceChild]);
+});
+
+test("renames the uniquely selected layer through the Layers UI", async () => {
+  const selected = { name: "Instance C" };
+  const row = {
+    elementId: "selected-layer",
+    async getAttribute(name: string) {
+      assert.equal(name, "aria-label");
+      return selected.name;
+    },
+  } as WebdriverIO.Element;
+  const layerName = {
+    async getValue() {
+      return selected.name;
+    },
+  } as WebdriverIO.Element;
+  const tree = {
+    async $$(selector: string) {
+      assert.equal(selector, '[role="treeitem"][aria-selected="true"]');
+      return [row];
+    },
+  };
+  _setGlobal(
+    "browser",
+    {
+      async $$(selector: string) {
+        if (selector === "aria/Layer tree") return [tree];
+        if (selector === "aria/Layer name") return [layerName];
+        return [];
+      },
+      async getElementRect(elementId: string) {
+        assert.equal(elementId, "selected-layer");
+        return { x: 40, y: 80, width: 120, height: 24 };
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+  const calls: string[] = [];
+  const input = noopInput();
+  input.doubleClick = async (bounds) => {
+    calls.push(`doubleClick:${JSON.stringify(bounds)}`);
+  };
+  input.clickControl = async () => {
+    calls.push("click");
+  };
+  input.keyboard.press = async (chord) => {
+    calls.push(`press:${chord}`);
+    if (chord === "Enter") selected.name = "Instance D";
+  };
+  input.keyboard.type = async (value) => {
+    calls.push(`type:${value}`);
+  };
+
+  await createLayerActions(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    input,
+  ).renameSelectedLayer("Instance D");
+
+  assert.deepEqual(calls, [
+    'doubleClick:{"x":40,"y":80,"width":120,"height":24}',
+    "click",
+    "press:Meta+a",
+    "type:Instance D",
+    "press:Enter",
+  ]);
 });

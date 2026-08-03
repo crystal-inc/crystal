@@ -21,6 +21,11 @@ import {
   createLayerActions,
   type LayerPath,
 } from "./layers.ts";
+import {
+  createAppearanceCollectionControl,
+  type AppearanceCollectionControl,
+  type AppearanceCollectionKind,
+} from "./appearanceCollections.ts";
 import { createEditorNode, type EditorNode } from "./node.ts";
 import { createPropertyControl, type PropertyControl } from "./properties.ts";
 import { createPageActions } from "./pages.ts";
@@ -36,7 +41,9 @@ export interface EditorHarness extends CreationActions {
   node(name: string): Promise<EditorNode>;
   handle(name: string): Promise<EditorHandle>;
   property(name: string): Promise<PropertyControl>;
+  appearance(kind: AppearanceCollectionKind): AppearanceCollectionControl;
   selectLayerPath(path: LayerPath): Promise<void>;
+  renameSelectedLayer(name: string): Promise<void>;
   selectPage(name: string): Promise<void>;
   selectedNames(): Promise<readonly string[]>;
   waitForSelectedNames(expected: readonly string[]): Promise<void>;
@@ -142,6 +149,8 @@ export function createEditor(
       createEditorHandle(target, automationProfile, input, name),
     property: (name: string) =>
       createPropertyControl(target, automationProfile, input, name),
+    appearance: (kind: AppearanceCollectionKind) =>
+      createAppearanceCollectionControl(target, automationProfile, input, kind),
     ...createLayerActions(target, automationProfile, input),
     ...pageActions,
     selectedNames: () => readSelectedNames(target, automationProfile),

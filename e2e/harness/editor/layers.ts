@@ -1,7 +1,11 @@
 import {
+  elementBounds,
+  findAllElements,
   findAllByAccessibleName,
   isRetryableElementLookupError,
+  readAccessibleName,
   readElementSelected,
+  selectorForSelectedMarker,
   waitForUniqueByAccessibleName,
 } from '../core/accessibility/element.ts';
 import type { Input } from '../core/input/input.ts';
@@ -13,6 +17,7 @@ import {
   retryableObservation,
   waitUntilValue,
 } from '../core/wait.ts';
+import { createPropertyControl } from './properties.ts';
 
 export type LayerPath = readonly [string, ...string[]];
 
@@ -150,12 +155,79 @@ async function waitForSelectedLayer(
   );
 }
 
+async function waitForUniqueSelectedLayerRow(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): Promise<WebdriverIO.Element> {
+  return waitUntilValue(
+    async () => {
+      try {
+        const layers = await waitForUniqueByAccessibleName(
+          target,
+          automationProfile,
+          'Layer tree',
+        );
+        const rows = await findAllElements(
+          layers,
+          selectorForSelectedMarker(target, automationProfile),
+        );
+        if (rows.length > 1) {
+          throw new Error(
+            `Expected one selected layer row, found ${rows.length}`,
+          );
+        }
+        const row = rows[0];
+        return row === undefined
+          ? retryableObservation(
+              new Error('Selected layer row is not materialized'),
+            )
+          : observedValue(row);
+      } catch (error: unknown) {
+        if (isRetryableElementLookupError(error)) {
+          return retryableObservation(error);
+        }
+        throw error;
+      }
+    },
+    () => true,
+    { description: 'one selected layer row' },
+  );
+}
+
+async function waitForSelectedLayerName(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  expected: string,
+): Promise<void> {
+  await waitUntilValue(
+    async () => {
+      try {
+        return observedValue(
+          await readAccessibleName(
+            target,
+            automationProfile,
+            await waitForUniqueSelectedLayerRow(target, automationProfile),
+          ),
+        );
+      } catch (error: unknown) {
+        if (isRetryableElementLookupError(error)) {
+          return retryableObservation(error);
+        }
+        throw error;
+      }
+    },
+    (actual) => actual === expected,
+    { description: `selected layer name ${JSON.stringify(expected)}` },
+  );
+}
+
 export function createLayerActions(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
   input: Input,
 ): {
   selectLayerPath(path: LayerPath): Promise<void>;
+  renameSelectedLayer(name: string): Promise<void>;
 } {
   return {
     async selectLayerPath(path: LayerPath): Promise<void> {
@@ -184,6 +256,24 @@ export function createLayerActions(
         }
         parentRow = row;
       }
+    },
+    async renameSelectedLayer(name: string): Promise<void> {
+      if (name.trim().length === 0) {
+        throw new Error('Layer name cannot be empty');
+      }
+      const row = await waitForUniqueSelectedLayerRow(
+        target,
+        automationProfile,
+      );
+      await input.doubleClick(await elementBounds(row));
+      const layerName = await createPropertyControl(
+        target,
+        automationProfile,
+        input,
+        'Layer name',
+      );
+      await layerName.setValue(name);
+      await waitForSelectedLayerName(target, automationProfile, name);
     },
   };
 }
