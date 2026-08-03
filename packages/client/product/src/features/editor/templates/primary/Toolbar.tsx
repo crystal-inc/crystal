@@ -1,4 +1,3 @@
-import type { CSSProperties } from "react";
 import { useToolShortcuts, useActiveTool } from "@/features/editor/core/hooks";
 import { Toolbar } from "@/features/editor/ui/toolbar";
 import {
@@ -27,14 +26,6 @@ import {
   PenMenuTrigger,
 } from "@/features/editor/ui/toolbar/triggers";
 
-const TOOLBAR_SURFACE_STYLE: CSSProperties = {
-  background: "#ffffff",
-  border: "none",
-  boxShadow: "var(--app-surface-shadow)",
-  backdropFilter: "none",
-  WebkitBackdropFilter: "none",
-};
-
 export function PrimaryToolbar() {
   useToolShortcuts();
   const { activeTool, setTool } = useActiveTool();
@@ -42,10 +33,7 @@ export function PrimaryToolbar() {
   return (
     <Toolbar.Provider orientation="horizontal">
       <div role="toolbar" aria-label="Editor tools">
-        <Toolbar.Bar
-          className="!px-2 !py-1 gap-0.5"
-          style={TOOLBAR_SURFACE_STYLE}
-        >
+        <Toolbar.Bar className="gap-0.5">
           <Toolbar.Menu
             active={activeTool === "move"}
             label="Move"
@@ -59,6 +47,7 @@ export function PrimaryToolbar() {
               <HandTool />
             </Toolbar.Menu.Items>
           </Toolbar.Menu>
+          <Toolbar.Separator />
           <Toolbar.Menu
             active={activeTool === "frame" || activeTool === "section"}
             label="Frame"
@@ -105,6 +94,7 @@ export function PrimaryToolbar() {
             </Toolbar.Menu.Items>
           </Toolbar.Menu>
           <TextTool />
+          <Toolbar.Separator />
           <CommentTool />
           <ComponentsTool />
         </Toolbar.Bar>

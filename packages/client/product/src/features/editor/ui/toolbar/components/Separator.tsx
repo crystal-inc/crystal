@@ -7,7 +7,10 @@ export function ToolbarSeparator() {
 
   return (
     <div
-      className={`${isHorizontal ? 'w-px h-4' : 'h-px w-4'} bg-border/50 mx-0.5`}
+      aria-hidden='true'
+      data-toolbar-separator
+      className={isHorizontal ? 'mx-1 h-7 w-px' : 'my-1 h-px w-7'}
+      style={{ background: 'var(--panel-separator)' }}
     />
   )
 }

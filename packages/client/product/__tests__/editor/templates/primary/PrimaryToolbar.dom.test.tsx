@@ -51,6 +51,34 @@ describe('PrimaryToolbar', () => {
     }
   });
 
+  it('groups the current tools with exactly two decorative separators', () => {
+    render(<PrimaryToolbar />);
+
+    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
+    const separators = toolbar.querySelectorAll('[data-toolbar-separator]');
+
+    expect(separators).toHaveLength(2);
+    expect(separators[0]?.getAttribute('aria-hidden')).toBe('true');
+    expect(separators[0]?.previousElementSibling?.querySelector('[aria-label="Move"]')).not.toBeNull();
+    expect(separators[0]?.nextElementSibling?.querySelector('[aria-label="Frame"]')).not.toBeNull();
+    expect(separators[1]?.previousElementSibling?.getAttribute('aria-label')).toBe('Text');
+    expect(separators[1]?.nextElementSibling?.getAttribute('aria-label')).toBe('Comment');
+    expect(screen.queryByRole('button', { name: 'AI' })).toBeNull();
+  });
+
+  it('uses the shared 44px Properties-style floating surface', () => {
+    render(<PrimaryToolbar />);
+
+    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
+    const surface = toolbar.querySelector<HTMLElement>('[data-floating-container]');
+
+    expect(surface).not.toBeNull();
+    expect(surface!.dataset.tone).toBe('light');
+    expect(surface!.style.borderRadius).toBe('10px');
+    expect(surface!.classList.contains('h-11')).toBe(true);
+    expect(surface!.classList.contains('p-1')).toBe(true);
+  });
+
   it('keeps exactly one selection bubble and moves it to the active tool', async () => {
     const user = userEvent.setup();
     const { container } = render(<PrimaryToolbar />);
