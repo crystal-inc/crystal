@@ -14,8 +14,9 @@ function assertNever(value: never): never {
 function ArtifactFigure({
   render,
 }: Readonly<{ render: BlindedRenderViewV1 }>) {
-  const [hasImageFailed, setHasImageFailed] = useState(false);
-  const isUnavailable = render.kind === 'broken' || hasImageFailed;
+  const [failedDataUrl, setFailedDataUrl] = useState<string | null>(null);
+  const isUnavailable =
+    render.kind === 'broken' || failedDataUrl === render.dataUrl;
 
   if (isUnavailable) {
     return (
@@ -33,7 +34,7 @@ function ArtifactFigure({
     <img
       alt={render.altText}
       className="aspect-video w-full rounded-lg border border-border bg-bg object-contain"
-      onError={() => setHasImageFailed(true)}
+      onError={() => setFailedDataUrl(render.dataUrl)}
       src={render.dataUrl}
     />
   );
@@ -114,7 +115,7 @@ export function FrontierEvaluatorPanel({
       break;
     case 'error':
       content = (
-        <p className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-title text-red-500" role="alert">
+        <p className="rounded-lg border border-border bg-surface-hover p-3 text-title text-foreground-secondary" role="alert">
           Blinded candidate renders could not be loaded: {state.message}
         </p>
       );
