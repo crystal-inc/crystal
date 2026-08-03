@@ -26,6 +26,8 @@ import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
+import type { EscapeContext } from '../../src/interactions/InteractionLayer';
+import { uniformValue } from '@repo/shared';
 
 function makeProvider(graph: SceneGraph, selectedIds: Set<string>) {
   const noop = () => {};
@@ -247,6 +249,17 @@ function pointerEvent(
   });
 }
 
+function escapeContext(
+  canvas: HTMLCanvasElement,
+  clientX: number,
+  clientY: number,
+): EscapeContext {
+  return {
+    canvas,
+    pointerEvent: pointerEvent('pointerup', { clientX, clientY }),
+  };
+}
+
 describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
   it('shift-click + pointerup (no movement) → toggleSelect', () => {
     const { handler, state, canvas, selectedIds } = setup([]);
@@ -442,5 +455,71 @@ describe('SelectionHandler — container label is a grab surface', () => {
     // a click that never moved leaves the frame exactly where it was
     expect(graph.getNode('f')!.components.transform.x).toBe(400);
     expect(graph.getNode('f')!.components.transform.y).toBe(400);
+  });
+});
+
+describe('SelectionHandler — Escape finalizes visible gestures', () => {
+  it('finishes a node drag at the current preview instead of reverting it', async () => {
+    const { graph, handler, canvas } = setup(['a']);
+
+    handler.onPointerDown(pointerEvent('pointerdown', { clientX: 50, clientY: 50 }), canvas);
+    handler.onPointerMove(pointerEvent('pointermove', { clientX: 90, clientY: 70 }), canvas);
+
+    const resolution = handler.onEscape(escapeContext(canvas, 90, 70));
+    await resolution.task;
+
+    expect(graph.getNode('a')?.components.transform).toMatchObject({ x: 40, y: 20 });
+    expect(resolution.releasePointer).toBe(true);
+  });
+
+  it('finishes resize and rotate gestures at their visible previews', async () => {
+    const resize = setup(['a']);
+    resize.handler.onPointerDown(pointerEvent('pointerdown', { clientX: 100, clientY: 50 }), resize.canvas);
+    resize.handler.onPointerMove(pointerEvent('pointermove', { clientX: 120, clientY: 50 }), resize.canvas);
+    await resize.handler.onEscape(escapeContext(resize.canvas, 120, 50)).task;
+    expect(resize.graph.getNode('a')?.components.transform.width).toBe(120);
+
+    const rotate = setup(['a']);
+    rotate.handler.onPointerDown(pointerEvent('pointerdown', { clientX: -6, clientY: -6 }), rotate.canvas);
+    rotate.handler.onPointerMove(pointerEvent('pointermove', { clientX: 50, clientY: -50 }), rotate.canvas);
+    await rotate.handler.onEscape(escapeContext(rotate.canvas, 50, -50)).task;
+    expect(rotate.graph.getNode('a')?.components.transform.rotation).not.toBe(0);
+  });
+
+  it('finishes a corner-radius adjustment at the visible preview', async () => {
+    const { graph, handler, canvas } = setup(['a']);
+    graph.updateComponent('a', 'cornerRadius', { cornerRadius: uniformValue(0) });
+
+    handler.onPointerDown(pointerEvent('pointerdown', { clientX: 16, clientY: 16 }), canvas);
+    handler.onPointerMove(pointerEvent('pointermove', { clientX: 36, clientY: 36 }), canvas);
+    await handler.onEscape(escapeContext(canvas, 36, 36)).task;
+
+    expect(graph.getNode('a')?.components.cornerRadius?.cornerRadius).toEqual(uniformValue(36));
+  });
+
+  it('consumes Escape without ending an active marquee', () => {
+    const { handler, canvas } = setup();
+    handler.onPointerDown(pointerEvent('pointerdown', { clientX: 700, clientY: 500 }), canvas);
+    handler.onPointerMove(pointerEvent('pointermove', { clientX: 750, clientY: 550 }), canvas);
+
+    const resolution = handler.onEscape(escapeContext(canvas, 750, 550));
+
+    expect(resolution).toEqual({ releasePointer: false });
+    expect(handler.marquee).not.toBeNull();
+  });
+
+  it('clears a pending Shift-toggle without changing selection', () => {
+    const { handler, selectedIds, canvas } = setup(['b']);
+    handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 50, clientY: 50, shiftKey: true }),
+      canvas,
+    );
+
+    const resolution = handler.onEscape(escapeContext(canvas, 50, 50));
+
+    expect(resolution).toEqual({ releasePointer: true });
+    expect(selectedIds).toEqual(new Set(['b']));
+    handler.onPointerUp(pointerEvent('pointerup', { clientX: 50, clientY: 50 }), canvas);
+    expect(selectedIds).toEqual(new Set(['b']));
   });
 });

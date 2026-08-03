@@ -6,6 +6,7 @@ import {
   type EscapeResolution,
 } from '../../src/interactions/InteractionLayer';
 import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
+import { NavigationHandler } from '../../src/interactions/handlers/NavigationHandler';
 
 const layers: InteractionLayer[] = [];
 
@@ -585,5 +586,38 @@ describe('InteractionLayer', () => {
     ctx.pressEscape();
 
     expect(ctx.selectedIds()).toEqual([]);
+  });
+
+  it('finishes an active Hand pan at its latest viewport and resets the cursor', () => {
+    let viewport = { x: 0, y: 0, scale: 1 };
+    const cursor = { setTemporary: vi.fn(), resetTemporary: vi.fn() };
+    const canvas = document.createElement('canvas');
+    const handler = new NavigationHandler();
+    handler.init({
+      canvas,
+      state: {
+        getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'hand' }),
+        getViewport: () => viewport,
+        setViewport: (next: { x: number; y: number }) => {
+          viewport = { ...viewport, ...next };
+        },
+      },
+      getPlugin: (name: string) => name === 'cursorManager' ? cursor : undefined,
+      keyboard: { onKeydown: () => () => {}, onKeyup: () => () => {} },
+    } as any);
+
+    const down = new PointerEvent('pointerdown', { button: 0, clientX: 10, clientY: 20 });
+    expect(handler.canHandle(down, canvas)).toBe(true);
+    handler.onPointerDown(down, canvas);
+    handler.onPointerMove(new PointerEvent('pointermove', { clientX: 40, clientY: 60 }), canvas);
+
+    const resolution = handler.onEscape({
+      canvas,
+      pointerEvent: new PointerEvent('pointerup', { clientX: 40, clientY: 60 }),
+    });
+
+    expect(viewport).toMatchObject({ x: 30, y: 40 });
+    expect(cursor.resetTemporary).toHaveBeenCalledTimes(1);
+    expect(resolution).toEqual({ releasePointer: true });
   });
 });

@@ -50,14 +50,6 @@ export class PathEditInteraction implements CanvasInteraction {
   constructor(context: SharedEngineContext) {
     this.context = context;
     this.unsubKeyboard = context.keyboard.onKeydown((e: KeyboardEvent) => {
-      // Escape aborts an in-flight drag (revert to the committed path). Checked
-      // before the vertex-selection guard because a handle drag carries no
-      // `selectedVertices` entry.
-      if (this.gesture && isKey(e, ['escape'])) {
-        e.preventDefault();
-        this.cancelDrag();
-        return;
-      }
       if (this.selectedVertices.size === 0) return;
       if (isKey(e, ['delete', 'backspace'])) {
         e.preventDefault();

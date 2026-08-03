@@ -3,7 +3,11 @@ import { findClickTarget } from '@repo/engine/scene';
 import { hasComponent, isTextEditable } from '@repo/engine/nodes';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
-import { BaseInputHandler } from '../InteractionLayer';
+import {
+  BaseInputHandler,
+  type EscapeContext,
+  type EscapeResolution,
+} from '../InteractionLayer';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import { PathEditInteraction } from '../gestures/PathEditInteraction';
 import { CornerRadiusInteraction } from '../gestures/CornerRadiusInteraction';
@@ -206,9 +210,7 @@ export class SelectionHandler extends BaseInputHandler {
       if (Math.hypot(dx, dy) > MIN_DRAG_THRESHOLD) {
         const startPoint = this.pendingShiftStartPoint;
         const dragTargetId = this.pendingShiftDragTargetId;
-        this.pendingShiftToggleId = null;
-        this.pendingShiftStartPoint = null;
-        this.pendingShiftDragTargetId = null;
+        this.clearPendingShiftState();
 
         if (dragTargetId !== null) {
           this.activeInteraction = this.nodeDrag;
@@ -277,23 +279,45 @@ export class SelectionHandler extends BaseInputHandler {
     if (state.getSelection().hoveredId !== next) state.setHovered(next);
   }
 
-  onPointerUp(event: PointerEvent, _canvas: HTMLCanvasElement): void {
+  onPointerUp(event: PointerEvent, _canvas: HTMLCanvasElement): void | Promise<void> {
     // Resolve any deferred shift-click. pointercancel always clears without
     // toggling; pointerup commits the toggle. Text-drag end is handled by
     // PM natively in the editor overlay; no isDraggingText branch here.
     if (this.pendingShiftToggleId !== null) {
       const pendingId = this.pendingShiftToggleId;
-      this.pendingShiftToggleId = null;
-      this.pendingShiftStartPoint = null;
-      this.pendingShiftDragTargetId = null;
+      this.clearPendingShiftState();
       if (event.type !== 'pointercancel') {
         this.context.state.toggleSelect(pendingId);
       }
       return;
     }
 
-    this.activeInteraction?.onPointerUp(event);
+    const interaction = this.activeInteraction;
     this.activeInteraction = null;
+    return interaction?.onPointerUp(event);
+  }
+
+  onEscape({ pointerEvent }: EscapeContext): EscapeResolution {
+    if (this.pendingShiftToggleId !== null) {
+      this.clearPendingShiftState();
+      return { releasePointer: true };
+    }
+    if (this.activeInteraction === this.marqueeInteraction) {
+      return { releasePointer: false };
+    }
+    const interaction = this.activeInteraction;
+    this.activeInteraction = null;
+    if (!interaction) return { releasePointer: true };
+    return {
+      releasePointer: true,
+      task: Promise.resolve(interaction.onPointerUp(pointerEvent)),
+    };
+  }
+
+  private clearPendingShiftState(): void {
+    this.pendingShiftToggleId = null;
+    this.pendingShiftStartPoint = null;
+    this.pendingShiftDragTargetId = null;
   }
 
   get marquee(): MarqueeState | null {
