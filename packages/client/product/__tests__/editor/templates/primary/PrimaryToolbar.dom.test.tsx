@@ -151,9 +151,14 @@ describe('PrimaryToolbar', () => {
     ).not.toBeNull();
   });
 
-  it('uses the app-shell menu surface and compact neutral option rows', async () => {
+  it('aligns the edge menu on shared toolbar geometry with compact neutral rows', async () => {
     const user = userEvent.setup();
     render(<PrimaryToolbar />);
+
+    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
+    const toolbarSurface = toolbar.querySelector<HTMLElement>(
+      '[data-floating-container]',
+    );
 
     await user.click(screen.getByRole('button', { name: 'Move menu' }));
 
@@ -169,11 +174,15 @@ describe('PrimaryToolbar', () => {
     );
     const shortcut = moveOption?.querySelector('kbd')?.parentElement;
 
+    expect(toolbarSurface).not.toBeNull();
     expect(surface).not.toBeNull();
     expect(surface?.hasAttribute('data-floating-container')).toBe(true);
-    expect(surface?.style.borderRadius).toBe('10px');
+    expect(surface?.style.borderRadius).toBe(toolbarSurface?.style.borderRadius);
     expect(surface?.classList.contains('min-w-40')).toBe(true);
-    expect(surface?.classList.contains('p-1')).toBe(true);
+    expect(surface?.classList.contains('px-1.5')).toBe(true);
+    expect(surface?.classList.contains('py-1')).toBe(true);
+    expect(menu.dataset.toolbarMenuAlign).toBe('surface-start');
+    expect(menu.dataset.toolbarMenuGap).toBe('12');
     expect(moveOption?.getAttribute('aria-pressed')).toBe('true');
     expect(handOption?.getAttribute('aria-pressed')).toBe('false');
     expect(moveOption?.classList.contains('h-7')).toBe(true);

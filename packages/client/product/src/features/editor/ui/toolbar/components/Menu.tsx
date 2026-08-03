@@ -15,6 +15,12 @@ import { cn } from "@repo/ui-kit/utils/cn";
 import { useToolbarContext } from "../context/ToolbarContext";
 import { useLongPress } from "../hooks/useLongPress";
 import { SelectionBubble } from "./SelectionBubble";
+import {
+  TOOLBAR_EDGE_GAP,
+  TOOLBAR_SURFACE_PADDING_CLASS_NAME,
+  TOOLBAR_SURFACE_RADIUS,
+  TOOLBAR_SURFACE_VERTICAL_INSET,
+} from "../metrics";
 
 // --- Menu Context (for children in dropdown mode) ---
 
@@ -87,6 +93,35 @@ function ToolbarMenuRoot({
   const { state } = useToolbarContext();
   const [open, setOpen] = useState(false);
   const [triggerEl, setTriggerEl] = useState<HTMLDivElement | null>(null);
+  const isCompact = state.variant === "compact";
+  const isUnifiedHorizontal =
+    state.orientation === "horizontal" && state.variant === "default";
+
+  const toolbarSurface = isUnifiedHorizontal
+    ? triggerEl?.closest<HTMLElement>("[data-floating-container]") ?? null
+    : null;
+  const menuRoot = triggerEl?.parentElement ?? null;
+  const alignsToolbarStart =
+    toolbarSurface !== null && toolbarSurface.firstElementChild === menuRoot;
+  const alignsToolbarEnd =
+    toolbarSurface !== null && toolbarSurface.lastElementChild === menuRoot;
+  const alignsToolbarEdge = alignsToolbarStart || alignsToolbarEnd;
+  const overlayAnchor = alignsToolbarEdge ? toolbarSurface : triggerEl;
+  const overlayGap = isUnifiedHorizontal
+    ? TOOLBAR_EDGE_GAP +
+      (alignsToolbarEdge ? 0 : TOOLBAR_SURFACE_VERTICAL_INSET)
+    : undefined;
+  const overlayPlacement =
+    state.orientation !== "horizontal"
+      ? "right-start"
+      : alignsToolbarEnd
+        ? "top-end"
+        : "top-start";
+  const overlayAlignment = alignsToolbarStart
+    ? "surface-start"
+    : alignsToolbarEnd
+      ? "surface-end"
+      : "trigger-start";
 
   const closeMenu = useCallback(() => setOpen(false), []);
 
@@ -101,9 +136,10 @@ function ToolbarMenuRoot({
     onOpenChange: (o) => {
       if (!o) setOpen(false);
     },
-    anchor: triggerEl,
-    placement: state.orientation === "horizontal" ? "top-start" : "right-start",
+    anchor: overlayAnchor,
+    placement: overlayPlacement,
     role: "menu",
+    gap: overlayGap,
   });
 
   const handleClick = useCallback(() => {
@@ -117,9 +153,6 @@ function ToolbarMenuRoot({
   }, []);
 
   const { trigger, items } = extractSlots(children);
-  const isCompact = state.variant === "compact";
-  const isUnifiedHorizontal =
-    state.orientation === "horizontal" && state.variant === "default";
   const ownsSelection =
     isUnifiedHorizontal && active && state.selectionOwner === "tool";
 
@@ -202,11 +235,16 @@ function ToolbarMenuRoot({
             style={floatingStyles}
             {...getFloatingProps()}
             aria-label={label ? `${label} options` : undefined}
+            data-toolbar-menu-align={overlayAlignment}
+            data-toolbar-menu-gap={overlayGap}
           >
             <FloatingContainer
-              radius={10}
+              radius={TOOLBAR_SURFACE_RADIUS}
               data-toolbar-menu-surface
-              className="flex min-w-40 flex-col gap-0.5 p-1"
+              className={cn(
+                "flex min-w-40 flex-col gap-0.5",
+                TOOLBAR_SURFACE_PADDING_CLASS_NAME,
+              )}
             >
               <MenuContext value={{ closeMenu }}>{items}</MenuContext>
             </FloatingContainer>

@@ -45,6 +45,7 @@ import { TopBarPages } from './TopBarPages';
 import { TopBarResources } from './TopBarResources';
 import { TopBarWorkspace } from './TopBarWorkspace';
 import { usePublishCanvasViewportRect } from './shell/usePublishCanvasViewportRect';
+import { TOOLBAR_EDGE_GAP } from '@/features/editor/ui/toolbar/metrics';
 
 interface PrimaryLayoutProps {
   workspaceId: string;
@@ -260,7 +261,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
 
           <div
             className='fixed left-1/2 z-50 -translate-x-1/2'
-            style={{ bottom: 'calc(12px + var(--safe-bottom))' }}
+            style={{ bottom: `calc(${TOOLBAR_EDGE_GAP}px + var(--safe-bottom))` }}
           >
             <PrimaryToolbar />
           </div>
