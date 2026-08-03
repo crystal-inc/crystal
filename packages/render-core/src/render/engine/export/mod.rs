@@ -56,6 +56,47 @@ pub struct RegionExportRequest {
     pub background_rgb: u32,
 }
 
+struct RegionExportGeometry {
+    offset_x: f32,
+    offset_y: f32,
+    factor: f32,
+    device: (i32, i32),
+}
+
+fn region_export_geometry(request: RegionExportRequest) -> Option<RegionExportGeometry> {
+    let RegionExportRequest {
+        viewport_x, viewport_y, scale, width, height, dpr, ..
+    } = request;
+    if !viewport_x.is_finite()
+        || !viewport_y.is_finite()
+        || !scale.is_finite()
+        || scale <= 0.0
+        || !width.is_finite()
+        || !height.is_finite()
+        || !dpr.is_finite()
+        || dpr <= 0.0
+    {
+        return None;
+    }
+    let factor = scale * dpr;
+    let offset_x = viewport_x * dpr;
+    let offset_y = viewport_y * dpr;
+    let device_width = width * dpr;
+    let device_height = height * dpr;
+    if ![factor, offset_x, offset_y, device_width, device_height]
+        .into_iter()
+        .all(f32::is_finite)
+    {
+        return None;
+    }
+    Some(RegionExportGeometry {
+        offset_x,
+        offset_y,
+        factor,
+        device: export_device_size(width, height, dpr)?,
+    })
+}
+
 /// The offscreen export texture cap — the same 4096² device limit the snapshot
 /// bake honors. A `bounds × scale` device size exceeding it in either axis is
 /// rejected, NEVER silently downscaled to a wrong-resolution image.

@@ -254,6 +254,30 @@ fn over_cap_and_degenerate_sizes_are_rejected() {
     assert!(export_device_size(4097.0, 10.0, 1.0).is_none());
 }
 
+#[test]
+fn region_geometry_rejects_finite_values_that_overflow_the_device_transform() {
+    let valid = RegionExportRequest {
+        viewport_x: 2.0,
+        viewport_y: 3.0,
+        scale: 1.5,
+        width: 20.0,
+        height: 10.0,
+        dpr: 2.0,
+        background_rgb: 0x00fa_fafa,
+    };
+    assert!(region_export_geometry(valid).is_some());
+
+    for request in [
+        RegionExportRequest { scale: f32::MAX, ..valid },
+        RegionExportRequest { viewport_x: f32::MAX, ..valid },
+        RegionExportRequest { viewport_y: f32::MAX, ..valid },
+        RegionExportRequest { width: f32::MAX, ..valid },
+        RegionExportRequest { height: f32::MAX, ..valid },
+    ] {
+        assert!(region_export_geometry(request).is_none());
+    }
+}
+
 /// Task 5.5 — the effect-island BAKE core (CPU, no GPU/metal). A drop-shadow
 /// rect's isolated subtree, baked through the SAME `paint_export_subtree` +
 /// `effect_island_geometry` recipe `bake_effect_islands` uses, must carry BOTH

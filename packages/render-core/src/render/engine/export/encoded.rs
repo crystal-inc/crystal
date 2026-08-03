@@ -10,9 +10,9 @@ use super::job::{
     EXPORT_WALK_HOP_CAP, EXPORT_WALK_POPS_PER_CHUNK,
 };
 use super::{
-    export_bounds, export_device_size, export_encoded_format, parent_world_matrix, ExportRequest,
-    ExportOutcome, ExportRequestId, ExportStatus, NodeExportRequest, RegionExportRequest,
-    EXPORT_FORMAT_JPEG, PREVIEW_JPEG_QUALITY,
+    export_bounds, export_device_size, export_encoded_format, parent_world_matrix,
+    region_export_geometry, ExportRequest, ExportOutcome, ExportRequestId, ExportStatus,
+    NodeExportRequest, RegionExportRequest, EXPORT_FORMAT_JPEG, PREVIEW_JPEG_QUALITY,
 };
 use super::request::AcceptedExport;
 use crate::render::engine::frame::remaining_budget_ms;
@@ -198,18 +198,11 @@ impl RenderState {
         pool: &dyn crate::scene::shapes_pool::ShapeSource,
         request: RegionExportRequest,
     ) -> Option<ExportStart> {
-        let RegionExportRequest {
-            viewport_x, viewport_y, scale, width, height, dpr, background_rgb,
-        } = request;
-        if !viewport_x.is_finite() || !viewport_y.is_finite() || !scale.is_finite()
-            || scale <= 0.0 || !width.is_finite() || !height.is_finite() || !dpr.is_finite() || dpr <= 0.0
-        {
-            return None;
-        }
-        let (dw, dh) = export_device_size(width, height, dpr)?;
+        let background_rgb = request.background_rgb;
+        let geometry = region_export_geometry(request)?;
         if background_rgb > 0x00ff_ffff { return None }
-        let factor = scale * dpr;
-        let base = Matrix::translate((viewport_x * dpr, viewport_y * dpr)) * Matrix::scale((factor, factor));
+        let base = Matrix::translate((geometry.offset_x, geometry.offset_y))
+            * Matrix::scale((geometry.factor, geometry.factor));
         let clear = Color::from_rgb(
             ((background_rgb >> 16) & 0xff) as u8,
             ((background_rgb >> 8) & 0xff) as u8,
@@ -220,8 +213,8 @@ impl RenderState {
             // The preview bake never observes live gesture overlays.
             modifiers: Modifiers::new(),
             base,
-            paint_scale: factor,
-            device: (dw, dh),
+            paint_scale: geometry.factor,
+            device: geometry.device,
             clear,
             format: EXPORT_FORMAT_JPEG,
             quality: PREVIEW_JPEG_QUALITY,
