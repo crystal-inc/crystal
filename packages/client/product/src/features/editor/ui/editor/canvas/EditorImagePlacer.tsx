@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type { BaseNode } from '@repo/engine/nodes';
 import { parseSvg } from '@repo/engine/svg-import';
 import { isSvgFile } from '@repo/shared';
@@ -14,6 +14,8 @@ export function EditorImagePlacer() {
   const { pendingDrop, setPendingDrop } = usePendingDrop();
   const { select } = useSelectionActions();
   const viewport = useViewport();
+  const [isInserting, setIsInserting] = useState(false);
+  const insertingRef = useRef(false);
 
   async function onFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -46,34 +48,45 @@ export function EditorImagePlacer() {
   }
 
   async function placeNode(clientX: number, clientY: number) {
-    if (!pendingDrop) return;
-    const { x, y } = toWorldPoint(clientX, clientY, viewport);
-
-    let node: BaseNode;
-    if (pendingDrop.kind === 'image') {
-      const { src, naturalWidth, naturalHeight } = pendingDrop.payload;
-      node = buildImageNode(src, naturalWidth, naturalHeight, x, y, viewport.scale);
-    } else {
-      const tree = pendingDrop.payload.tree;
-      node = {
-        ...tree,
-        components: {
-          ...tree.components,
-          transform: { ...tree.components.transform, x, y },
-        },
-      };
-    }
-
-    const result = await insertNodeAtPoint({ worldX: x, worldY: y, node });
-    if (result.ok) select(result.data!.nodeId);
+    if (!pendingDrop || insertingRef.current) return;
+    const placement = pendingDrop;
+    insertingRef.current = true;
+    setIsInserting(true);
     setPendingDrop(null);
+
+    try {
+      const { x, y } = toWorldPoint(clientX, clientY, viewport);
+      let node: BaseNode;
+      if (placement.kind === 'image') {
+        const { src, naturalWidth, naturalHeight } = placement.payload;
+        node = buildImageNode(src, naturalWidth, naturalHeight, x, y, viewport.scale);
+      } else {
+        const tree = placement.payload.tree;
+        node = {
+          ...tree,
+          components: {
+            ...tree.components,
+            transform: { ...tree.components.transform, x, y },
+          },
+        };
+      }
+
+      const result = await insertNodeAtPoint({ worldX: x, worldY: y, node });
+      if (result.ok) select(result.data!.nodeId);
+    } catch (error) {
+      console.error('[EditorImagePlacer] placement failed', error);
+    } finally {
+      insertingRef.current = false;
+      setIsInserting(false);
+    }
   }
 
   useKeyDown(useCallback((e: KeyboardEvent) => {
     if (e.key !== 'Escape') return;
+    e.preventDefault();
     e.stopPropagation();
-    setPendingDrop(null);
-  }, [setPendingDrop]), !!pendingDrop, true);
+    if (!insertingRef.current) setPendingDrop(null);
+  }, [setPendingDrop]), !!pendingDrop || isInserting, true);
 
   return (
     <>
