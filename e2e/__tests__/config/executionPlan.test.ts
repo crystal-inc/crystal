@@ -71,6 +71,20 @@ test("automatic ownership assigns keyboard-driven text creation to Mac2", () => 
   ]);
 });
 
+test("automatic ownership assigns component override propagation only to Mac2", () => {
+  const spec =
+    "specs/editor/components/instance-property-overrides/instance-property-overrides.propagation.e2e.ts";
+  const plan = automaticPlan({ kind: "spec", path: spec });
+
+  assert.deepEqual(
+    partition(plan, MACOS_EMBEDDED_PROFILE.id).concreteSpecs,
+    [],
+  );
+  assert.deepEqual(partition(plan, MACOS_MAC2_PROFILE.id).concreteSpecs, [
+    spec,
+  ]);
+});
+
 test("automatic smoke ownership runs only Frame on Embedded", () => {
   const plan = automaticPlan({ kind: "suites", names: ["smoke"] });
   const frameSpec = "specs/editor/creation/create-frame.e2e.ts";
@@ -139,13 +153,17 @@ test("overlapping full selection is assigned exactly once", () => {
     (candidate) => candidate.concreteSpecs,
   );
 
-  assert.deepEqual(assigned, candidates);
+  assert.deepEqual(assigned.toSorted(), candidates);
   assert.equal(new Set(assigned).size, candidates.length);
   const embedded = candidates.filter(
-    (spec) => !spec.startsWith("specs/editor/creation/text/"),
+    (spec) =>
+      !spec.startsWith("specs/editor/creation/text/") &&
+      !spec.startsWith("specs/editor/components/"),
   );
-  const mac2 = candidates.filter((spec) =>
-    spec.startsWith("specs/editor/creation/text/"),
+  const mac2 = candidates.filter(
+    (spec) =>
+      spec.startsWith("specs/editor/creation/text/") ||
+      spec.startsWith("specs/editor/components/"),
   );
   assert.deepEqual(
     partition(plan, MACOS_EMBEDDED_PROFILE.id).specs,
