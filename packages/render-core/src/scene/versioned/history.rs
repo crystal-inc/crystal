@@ -65,6 +65,13 @@ where
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
+
+    pub fn keys(&self) -> impl Iterator<Item = K> + '_
+    where
+        K: Copy,
+    {
+        self.entries.keys().copied()
+    }
 }
 
 impl<K, V> Default for VersionHistory<K, V>

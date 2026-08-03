@@ -1,0 +1,236 @@
+use crate::scene::versioned::ScenePin;
+
+use super::RenderState;
+
+pub use pinned_assets::{AssetRegistration, PinnedAssetView};
+pub use pinned_fonts::{FontKey, FontRegistration, PinnedFontView};
+
+impl RenderState {
+    pub fn pin_scene(&self) -> ScenePin {
+        self.pool.pin()
+    }
+
+    pub fn pinned_assets<'a>(&'a self, pin: &ScenePin) -> PinnedAssetView<'a> {
+        self.assets.pinned(pin)
+    }
+
+    pub fn pinned_fonts<'a>(&'a self, pin: &ScenePin) -> PinnedFontView<'a> {
+        self.fonts.pinned(pin)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Weak};
+
+    use crate::scene::shapes_pool::ShapesPool;
+    use crate::scene::versioned::PinRegistry;
+
+    use super::pinned_assets::{AssetRegistration, AssetStore};
+    use super::pinned_fonts::{FontKey, FontRegistration, FontResourceStore};
+
+    fn asset(bytes: &[u8]) -> Arc<AssetRegistration> {
+        Arc::new(AssetRegistration::encoded(bytes.to_vec()))
+    }
+
+    fn font(id: u32, weight: u32, flags: u8) -> Arc<FontRegistration> {
+        Arc::new(FontRegistration::new(
+            FontKey::new(id, weight, 0),
+            include_bytes!("../../../text/text_fonts/Inter-Regular.ttf").to_vec(),
+            flags,
+        ))
+    }
+
+    #[test]
+    fn assets_resolve_register_replace_and_remove_across_two_pins() {
+        let registry = PinRegistry::new();
+        let mut assets = AssetStore::with_pin_registry(registry.clone());
+        let first = asset(b"first");
+        assets.register(7, first.clone(), None);
+        let older = registry.pin();
+
+        let second = asset(b"second");
+        assets.register(7, second.clone(), None);
+        let newer = registry.pin();
+        assert!(assets.remove(7).is_some());
+
+        let old_read = assets.pinned(&older).get(7).expect("older registration");
+        assert!(Arc::ptr_eq(old_read, &first));
+        assert_eq!(old_read.encoded_bytes(), Some(b"first".as_slice()));
+        let new_read = assets.pinned(&newer).get(7).expect("newer registration");
+        assert!(Arc::ptr_eq(new_read, &second));
+        assert_eq!(new_read.encoded_bytes(), Some(b"second".as_slice()));
+        assert!(assets.live_registration(7).is_none());
+
+        let rgba = AssetRegistration::rgba(vec![1, 2, 3, 4], 1, 1);
+        assert_eq!(rgba.rgba_source(), Some((&[1, 2, 3, 4][..], 1, 1)));
+    }
+
+    #[test]
+    fn asset_creation_after_pin_is_absent_and_live_reads_newest() {
+        let registry = PinRegistry::new();
+        let mut assets = AssetStore::with_pin_registry(registry.clone());
+        let before_creation = registry.pin();
+        let created = asset(b"created");
+
+        assets.register(9, created.clone(), None);
+
+        assert!(assets.pinned(&before_creation).get(9).is_none());
+        assert!(Arc::ptr_eq(
+            assets.live_registration(9).expect("live registration"),
+            &created,
+        ));
+    }
+
+    #[test]
+    fn asset_history_releases_stale_payloads_and_skips_no_pin_retention() {
+        let registry = PinRegistry::new();
+        let mut assets = AssetStore::with_pin_registry(registry.clone());
+        let first = asset(b"first");
+        let stale: Weak<AssetRegistration> = Arc::downgrade(&first);
+        assets.register(1, first.clone(), None);
+        drop(first);
+        let pin = registry.pin();
+
+        assets.register(1, asset(b"second"), None);
+        assert_eq!(assets.history_len_for_test(), 1);
+        assert!(stale.upgrade().is_some());
+        drop(pin);
+        assert_eq!(assets.history_len_for_test(), 0);
+        assert!(stale.upgrade().is_none());
+
+        let live = assets
+            .live_registration(1)
+            .expect("live registration")
+            .clone();
+        let unretained = Arc::downgrade(&live);
+        drop(live);
+        assets.register(1, asset(b"third"), None);
+        assert_eq!(assets.history_len_for_test(), 0);
+        assert!(unretained.upgrade().is_none());
+        assert!(assets.remove(99).is_none());
+    }
+
+    #[test]
+    fn cache_changes_do_not_change_the_asset_registration_selected_by_a_pin() {
+        let registry = PinRegistry::new();
+        let mut assets = AssetStore::with_pin_registry(registry.clone());
+        let retained = asset(b"retained");
+        assets.register(5, retained.clone(), None);
+        let pin = registry.pin();
+        assets.register(5, asset(b"live"), None);
+
+        let live_cache = assets.get_mut(&5).expect("live cache entry");
+        live_cache.mipmapped = true;
+        live_cache.upload_px = (64, 32);
+        live_cache.last_used = 41;
+
+        let pinned = assets.pinned(&pin).get(5).expect("pinned registration");
+        assert!(Arc::ptr_eq(pinned, &retained));
+        assert_eq!(pinned.encoded_bytes(), Some(b"retained".as_slice()));
+    }
+
+    #[test]
+    fn fonts_resolve_register_replace_and_remove_across_two_pins() {
+        let registry = PinRegistry::new();
+        let mut fonts = FontResourceStore::with_pin_registry(registry.clone());
+        let key = FontKey::new(4, 500, 0);
+        let first = font(4, 500, 1);
+        assert!(fonts.register(first.clone()));
+        let older = registry.pin();
+
+        let second = font(4, 500, 2);
+        assert!(fonts.register(second.clone()));
+        let newer = registry.pin();
+        assert!(fonts.remove(key));
+
+        let old_read = fonts.pinned(&older).get(key).expect("older registration");
+        assert!(Arc::ptr_eq(old_read, &first));
+        assert_eq!(old_read.flags(), 1);
+        assert_eq!(old_read.alias(), "4-500-normal");
+        assert_eq!(&old_read.bytes()[..4], &[0, 1, 0, 0]);
+        let new_read = fonts.pinned(&newer).get(key).expect("newer registration");
+        assert!(Arc::ptr_eq(new_read, &second));
+        assert_eq!(new_read.flags(), 2);
+        assert!(fonts.live_registration(key).is_none());
+    }
+
+    #[test]
+    fn font_creation_after_pin_and_history_cleanup_match_asset_semantics() {
+        let registry = PinRegistry::new();
+        let mut fonts = FontResourceStore::with_pin_registry(registry.clone());
+        let before_creation = registry.pin();
+        let created = font(8, 700, 3);
+        let key = created.key();
+        assert!(fonts.register(created.clone()));
+        assert!(fonts.pinned(&before_creation).get(key).is_none());
+        assert!(Arc::ptr_eq(
+            fonts.live_registration(key).expect("live registration"),
+            &created,
+        ));
+
+        let stale = Arc::downgrade(&created);
+        drop(created);
+        let after_creation = registry.pin();
+        assert!(fonts.register(font(8, 700, 0)));
+        assert_eq!(fonts.history_len_for_test(), 2);
+        drop(before_creation);
+        assert_eq!(fonts.history_len_for_test(), 1);
+        assert!(stale.upgrade().is_some());
+        drop(after_creation);
+        assert_eq!(fonts.history_len_for_test(), 0);
+        assert!(stale.upgrade().is_none());
+        assert!(!fonts.remove(FontKey::new(99, 400, 0)));
+    }
+
+    #[test]
+    fn scene_assets_and_fonts_share_one_revision_domain() {
+        let registry = PinRegistry::new();
+        let pool = ShapesPool::with_pin_registry(registry.clone());
+        let mut assets = AssetStore::with_pin_registry(registry.clone());
+        let mut fonts = FontResourceStore::with_pin_registry(registry.clone());
+        let start = pool.pin();
+
+        assets.register(2, asset(b"asset"), None);
+        let after_asset = pool.pin();
+        assert!(fonts.register(font(3, 600, 0)));
+        let after_font = pool.pin();
+
+        assert_eq!(after_asset.revision(), start.revision() + 1);
+        assert_eq!(after_font.revision(), after_asset.revision() + 1);
+        assert!(assets.pinned(&start).get(2).is_none());
+        assert!(assets.pinned(&after_asset).get(2).is_some());
+        assert!(fonts
+            .pinned(&after_asset)
+            .get(FontKey::new(3, 600, 0))
+            .is_none());
+        assert!(fonts
+            .pinned(&after_font)
+            .get(FontKey::new(3, 600, 0))
+            .is_some());
+        assert_eq!(fonts.pinned(&after_font).registrations().len(), 1);
+    }
+
+    #[test]
+    fn rejected_font_and_unknown_removals_do_not_advance_the_shared_clock() {
+        let registry = PinRegistry::new();
+        let mut assets = AssetStore::with_pin_registry(registry.clone());
+        let mut fonts = FontResourceStore::with_pin_registry(registry.clone());
+        let before = registry.pin();
+
+        let invalid = Arc::new(FontRegistration::new(
+            FontKey::new(1, 400, 0),
+            vec![1, 2, 3],
+            0,
+        ));
+        assert!(!fonts.register(invalid));
+        assert!(assets.remove(90).is_none());
+        assert!(!fonts.remove(FontKey::new(90, 400, 0)));
+
+        let after = registry.pin();
+        assert_eq!(after.revision(), before.revision());
+    }
+}
+
+pub(super) mod pinned_assets;
+pub(super) mod pinned_fonts;

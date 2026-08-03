@@ -47,11 +47,12 @@ use crate::render::text::CachedText;
 use crate::scene::chrome_state::ChromeState;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::shapes_pool::ShapesPool;
-use crate::text::fonts::FontStore;
+use crate::scene::versioned::PinRegistry;
 use crate::tiles::grid::{Tile, TileGrid};
 use crate::tiles::pending::PendingTiles;
 use crate::tiles::pool::TexturePool;
-use assets::AssetEntry;
+use resources::pinned_assets::AssetStore;
+use resources::pinned_fonts::FontResourceStore;
 use tile_space::zoom_step;
 
 mod providers;
@@ -70,6 +71,7 @@ mod evict;
 mod staleness;
 mod metrics;
 mod export;
+pub mod resources;
 
 /// SETTLE-BAKE BUDGET (BUG#5 follow-up — continuous-zoom stutter fix). The mid-sweep
 /// skip defers ALL snapshot bakes during a continuous zoom. When the zoom SETTLES the
@@ -150,12 +152,6 @@ const SETTLE_FRAMES: u32 = 2;
 /// enough that a continuous gesture never drops out of fast-mode between ticks,
 /// short enough that the crisp full-fidelity re-bake lands promptly on release.
 const FAST_MODE_IDLE_FRAMES: u32 = 4;
-
-
-/// Registered image assets, keyed by the interned asset id the wire `ImageRef`
-/// carries. Bytes cross via the SEPARATE asset channel (`register_asset`), not
-/// the scene delta. Decode is lazy (see `AssetEntry`).
-type AssetStore = std::collections::HashMap<u32, AssetEntry>;
 
 
 /// Per-node laid-out text, keyed by the text node's id (B.1). Each entry is the
@@ -298,7 +294,7 @@ pub struct RenderState {
     /// The production text font registry (D14). Seeded with bundled defaults at
     /// init; app fonts pushed via `register_font` on a SEPARATE channel (bytes
     /// never travel in the scene delta — only a per-run font_id does).
-    fonts: FontStore,
+    fonts: FontResourceStore,
     /// PER-NODE LAID-OUT TEXT CACHE (B.1) — the SPEED MECHANISM. The `render()`
     /// pre-pass `layout_text_nodes` lays out each `Kind::Text` node ONCE, keyed
     /// by node id, re-laying-out only when the node's text version (`version_of`)
@@ -545,13 +541,14 @@ impl RenderState {
         // by a golden test). The bundled `FontStore` supplies the glyph warm draw;
         // it is then moved into `fonts` below (no second construction). Best-effort
         // + safe: tiny draws, run once, never per frame, never aborts init.
-        let fonts = FontStore::with_bundled();
+        let pin_registry = PinRegistry::new();
+        let fonts = FontResourceStore::with_bundled(pin_registry.clone());
         crate::render::warmup::warm_up_shaders(&mut ctx, &fonts);
 
         RenderState {
             ctx,
             screen,
-            pool: ShapesPool::new(),
+            pool: ShapesPool::with_pin_registry(pin_registry.clone()),
             grid: TileGrid::new(),
             modifiers: Modifiers::new(),
             // The tile pool's byte sub-budget is DERIVED from the global cap
@@ -573,7 +570,7 @@ impl RenderState {
             tracked_ids: std::collections::HashSet::new(),
             viewport,
             pending: None,
-            assets: AssetStore::new(),
+            assets: AssetStore::with_pin_registry(pin_registry),
             snapshot_pool: SnapshotPool::new(),
             // The warm-up's bundled store, reused (it warmed the glyph shader).
             fonts,
