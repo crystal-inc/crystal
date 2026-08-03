@@ -7,7 +7,6 @@ import {
 } from './catalogBootstrap';
 import {
   acquireCatalogResource,
-  inspectLocalWorkspaceCatalogResourcesForTests,
   type LocalWorkspaceCatalogOptions,
 } from './catalogResource';
 import {
