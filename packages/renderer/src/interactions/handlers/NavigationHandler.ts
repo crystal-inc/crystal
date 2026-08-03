@@ -150,7 +150,7 @@ export class NavigationHandler extends BaseInputHandler {
 
   onEscape({ pointerEvent, canvas }: EscapeContext): EscapeResolution {
     this.onPointerUp(pointerEvent, canvas);
-    return { releasePointer: true };
+    return { handled: true, releasePointer: true };
   }
 
   get isActive(): boolean {

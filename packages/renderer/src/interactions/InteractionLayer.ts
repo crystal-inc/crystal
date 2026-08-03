@@ -8,10 +8,17 @@ export interface EscapeContext {
   canvas: HTMLCanvasElement;
 }
 
-export interface EscapeResolution {
-  releasePointer: boolean;
-  task?: Promise<void>;
-}
+export type EscapeResolution =
+  | {
+      handled: false;
+      releasePointer: false;
+      task?: undefined;
+    }
+  | {
+      handled: true;
+      releasePointer: boolean;
+      task?: Promise<void>;
+    };
 
 export interface InputHandler extends EnginePlugin {
   readonly priority: number;
@@ -58,7 +65,7 @@ export abstract class BaseInputHandler implements InputHandler {
     canvas: HTMLCanvasElement,
   ): void | Promise<void>;
   onEscape(_context: EscapeContext): EscapeResolution {
-    return { releasePointer: false };
+    return { handled: false, releasePointer: false };
   }
   onCancel(
     _reason: InteractionCancelReason,
@@ -129,9 +136,14 @@ export class InteractionLayer extends EngineLayer {
     const handler = this.escapeHandler();
     if (handler) {
       const resolution = handler.onEscape(this.escapeContext());
-      if (resolution.releasePointer) this.clearActive();
-      this.trackEscapeTask(resolution.task);
-      return;
+      if (resolution.handled) {
+        if (resolution.releasePointer) this.clearActive();
+        this.trackEscapeTask(resolution.task);
+        return;
+      }
+      if (handler === this.activeHandler && !handler.isInteractionActive()) {
+        this.clearActive();
+      }
     }
 
     const state = context.state;

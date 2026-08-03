@@ -263,6 +263,7 @@ export class CreationHandler extends BaseInputHandler {
 
   onEscape({ pointerEvent, canvas }: EscapeContext): EscapeResolution {
     return {
+      handled: true,
       releasePointer: true,
       task: this.finishPointerSequence(pointerEvent, canvas, {
         returnToMove: false,

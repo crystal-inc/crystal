@@ -5,9 +5,16 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useToolStore, type PendingDrop } from '@/features/editor/core/stores/tools';
 import { insertNodeAtPoint } from '@/features/editor/core/operations/insertNodeAtPoint';
 import { getImageDimensions, readFileAsDataURL } from '@repo/shared';
+import { parseSvg } from '@repo/engine/svg-import';
+import { createTestNode } from '@repo/engine/testing';
+import { InteractionLayer } from '@repo/renderer';
 
 vi.mock('@/features/editor/core/operations/insertNodeAtPoint', () => ({
   insertNodeAtPoint: vi.fn(),
+}));
+
+vi.mock('@repo/engine/svg-import', () => ({
+  parseSvg: vi.fn(),
 }));
 
 vi.mock('@repo/shared', async (importOriginal) => {
@@ -22,6 +29,7 @@ vi.mock('@repo/shared', async (importOriginal) => {
 const mockedInsertNodeAtPoint = vi.mocked(insertNodeAtPoint);
 const mockedReadFileAsDataURL = vi.mocked(readFileAsDataURL);
 const mockedGetImageDimensions = vi.mocked(getImageDimensions);
+const mockedParseSvg = vi.mocked(parseSvg);
 
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -40,10 +48,75 @@ function imageDrop(): PendingDrop {
   };
 }
 
+function svgDrop(): PendingDrop {
+  return {
+    kind: 'svg',
+    payload: { tree: createTestNode('frame') },
+  };
+}
+
+function attachEscapeCoordinator(): InteractionLayer {
+  const canvas = document.createElement('canvas');
+  const graph = {};
+  const layer = new InteractionLayer();
+  layer.initAll({
+    canvas,
+    state: {
+      getActivePageId: () => 'page-1',
+      getGraph: () => graph,
+      getActiveTool: () => {
+        const tools = useToolStore.getState();
+        return {
+          activeTool: tools.activeTool,
+          activeSubTool: tools.activeSubTools[tools.activeTool] ?? '',
+        };
+      },
+      setActiveSubTool: (tool: string, subTool: string) => {
+        useToolStore.getState().setSubTool(tool as never, subTool);
+      },
+      getEditingState: () => ({
+        nodeId: null,
+        cursorPos: 0,
+        selectionStart: null,
+        selectionEnd: null,
+      }),
+      getEditingPathId: () => null,
+      setEditingPathId: () => {},
+      getSelection: () => ({
+        selectedIds: useSelectionStore.getState().selectedIds,
+        hoveredId: null,
+        dropTargetFrameId: null,
+      }),
+      clearSelection: () => useSelectionStore.getState().clearSelection(),
+      subscribe: () => () => {},
+    },
+    keyboard: {
+      onKeydown: (listener: (event: KeyboardEvent) => void) => {
+        window.addEventListener('keydown', listener);
+        return () => window.removeEventListener('keydown', listener);
+      },
+    },
+    interactionTasks: {
+      canStart: () => true,
+      track: <T,>(task: Promise<T>) => task,
+    },
+  } as never);
+  return layer;
+}
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  useToolStore.setState({ pendingDrop: null });
+  useToolStore.setState({
+    activeTool: 'move',
+    activeSubTools: {
+      move: 'move',
+      frame: 'frame',
+      shapes: 'rect',
+      pen: 'pen',
+    },
+    pendingDrop: null,
+  });
   useSelectionStore.setState({ selectedIds: new Set() });
 });
 
@@ -121,6 +194,29 @@ describe('EditorImagePlacer', () => {
     expect(container.querySelector('.absolute.inset-0')).toBeNull();
   });
 
+  it('Escape invalidates deferred SVG preparation before placement opens', async () => {
+    const parsed = deferred<Awaited<ReturnType<typeof parseSvg>>>();
+    mockedParseSvg.mockReturnValue(parsed.promise);
+    const { container } = render(<EditorImagePlacer />);
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const file = new File(['<svg/>'], 'slow.svg', { type: 'image/svg+xml' });
+    Object.defineProperty(file, 'text', {
+      value: vi.fn().mockResolvedValue('<svg/>'),
+    });
+
+    fireEvent.change(input, { target: { files: [file] } });
+    await waitFor(() => expect(mockedParseSvg).toHaveBeenCalledTimes(1));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    parsed.resolve({
+      tree: createTestNode('frame'),
+      skipReport: { skipped: [] },
+    });
+
+    await waitFor(() => expect(mockedParseSvg).toHaveBeenCalledTimes(1));
+    expect(useToolStore.getState().pendingDrop).toBeNull();
+    expect(container.querySelector('.absolute.inset-0')).toBeNull();
+  });
+
   it('releases Escape to the normal editor hierarchy after insertion starts', async () => {
     const insertion = deferred<{ ok: true; data: { nodeId: string } }>();
     mockedInsertNodeAtPoint.mockReturnValue(insertion.promise);
@@ -144,6 +240,61 @@ describe('EditorImagePlacer', () => {
       expect([...useSelectionStore.getState().selectedIds]).toEqual(['image-1']);
     });
   });
+
+  it.each([
+    ['image', imageDrop],
+    ['SVG', svgDrop],
+  ] as const)(
+    '%s insertion continues once while the same Escape advances one coordinator fallback state',
+    async (_kind, makeDrop) => {
+      const insertion = deferred<{ ok: true; data: { nodeId: string } }>();
+      mockedInsertNodeAtPoint.mockReturnValue(insertion.promise);
+      useToolStore.setState((state) => ({
+        activeTool: 'shapes',
+        activeSubTools: { ...state.activeSubTools, shapes: 'rect' },
+      }));
+      useSelectionStore.getState().restoreSelection(['existing']);
+      useToolStore.getState().setPendingDrop(makeDrop());
+      const layer = attachEscapeCoordinator();
+      const { container } = render(<EditorImagePlacer />);
+
+      try {
+        fireEvent.click(container.querySelector('.absolute.inset-0')!, {
+          clientX: 40,
+          clientY: 60,
+        });
+        expect(mockedInsertNodeAtPoint).toHaveBeenCalledTimes(1);
+        expect(useToolStore.getState().pendingDrop).toBeNull();
+
+        const escape = new KeyboardEvent('keydown', {
+          key: 'Escape',
+          bubbles: true,
+          cancelable: true,
+        });
+        window.dispatchEvent(escape);
+
+        expect(escape.defaultPrevented).toBe(true);
+        const tools = useToolStore.getState();
+        expect({
+          activeTool: tools.activeTool,
+          activeSubTool: tools.activeSubTools[tools.activeTool],
+        }).toEqual({ activeTool: 'move', activeSubTool: 'move' });
+        expect(useSelectionStore.getState().selectedIds).toEqual(
+          new Set(['existing']),
+        );
+
+        insertion.resolve({ ok: true, data: { nodeId: 'inserted-1' } });
+        await waitFor(() =>
+          expect(useSelectionStore.getState().selectedIds).toEqual(
+            new Set(['inserted-1']),
+          ),
+        );
+        expect(mockedInsertNodeAtPoint).toHaveBeenCalledTimes(1);
+      } finally {
+        layer.destroy();
+      }
+    },
+  );
 
   it('releases placement after a failed insertion without restoring the pending drop', async () => {
     const insertion = deferred<{ ok: true; data: { nodeId: string } }>();

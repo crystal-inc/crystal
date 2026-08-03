@@ -82,7 +82,7 @@ export class EyedropperHandler extends BaseInputHandler {
 
   onEscape(_context: EscapeContext): EscapeResolution {
     this.cancel();
-    return { releasePointer: true };
+    return { handled: true, releasePointer: true };
   }
 
   onCancel(): void {

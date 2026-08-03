@@ -300,15 +300,16 @@ export class SelectionHandler extends BaseInputHandler {
   onEscape({ pointerEvent }: EscapeContext): EscapeResolution {
     if (this.pendingShiftToggleId !== null) {
       this.clearPendingShiftState();
-      return { releasePointer: true };
+      return { handled: true, releasePointer: true };
     }
     if (this.activeInteraction === this.marqueeInteraction) {
-      return { releasePointer: false };
+      return { handled: true, releasePointer: false };
     }
     const interaction = this.activeInteraction;
     this.activeInteraction = null;
-    if (!interaction) return { releasePointer: true };
+    if (!interaction) return { handled: false, releasePointer: false };
     return {
+      handled: true,
       releasePointer: true,
       task: Promise.resolve(interaction.onPointerUp(pointerEvent)),
     };
