@@ -27,6 +27,7 @@ mod wasm_api_source;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::path::{Path, PathBuf};
 
 use wasm_api_source::ScalarSignature;
 
@@ -157,7 +158,7 @@ fn signature(params: &[&str], return_type: &str) -> ScalarSignature {
 /// invisible-break class, one folder over.
 const TS_EXPORT_INTERFACES: &[(&str, &str, &[&str])] = &[
     (
-        "../renderer/src/render-core/readback/export/web/WasmExportTransport.ts",
+        "../renderer/src",
         "RenderCoreExportExports",
         &[
             "_export_node",
@@ -169,7 +170,7 @@ const TS_EXPORT_INTERFACES: &[(&str, &str, &[&str])] = &[
         ],
     ),
     (
-        "../client/product/src/features/editor/core/render-core/loadRenderCore.ts",
+        "../client/product/src",
         "RenderCoreModule",
         &["_apply_deltas", "_render", "_export_step", "_sample_pixels"],
     ),
@@ -182,22 +183,72 @@ const TS_EXPORT_INTERFACES: &[(&str, &str, &[&str])] = &[
 /// number;`) — and both required and OPTIONAL (`_export_region?`) members. An
 /// optional member is still a call the TS code makes when it is present, so a
 /// name that no longer exists in Rust is just as dead.
-fn ts_interface_underscore_members(path: &str, interface: &str) -> BTreeSet<String> {
-    let src = fs::read_to_string(format!("{}/{}", env!("CARGO_MANIFEST_DIR"), path))
-        .unwrap_or_else(|error| panic!("read {path}: {error}"));
-    ts_interface_scalar_signatures_from_source(&src, interface)
+fn ts_interface_underscore_members(root: &str, interface: &str) -> BTreeSet<String> {
+    discover_ts_interface(&Path::new(env!("CARGO_MANIFEST_DIR")).join(root), interface)
         .into_keys()
         .map(|name| format!("_{name}"))
         .collect()
 }
 
 fn ts_interface_scalar_signatures(
-    path: &str,
+    root: &str,
     interface: &str,
 ) -> BTreeMap<String, ScalarSignature> {
-    let src = fs::read_to_string(format!("{}/{}", env!("CARGO_MANIFEST_DIR"), path))
-        .unwrap_or_else(|error| panic!("read {path}: {error}"));
-    ts_interface_scalar_signatures_from_source(&src, interface)
+    discover_ts_interface(&Path::new(env!("CARGO_MANIFEST_DIR")).join(root), interface)
+}
+
+fn discover_ts_interface(root: &Path, interface: &str) -> BTreeMap<String, ScalarSignature> {
+    let mut files = Vec::new();
+    collect_typescript_files(root, &mut files);
+    let mut matches = Vec::new();
+    for path in files {
+        let source = fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
+        let declaration_count = named_interface_count(&source, interface);
+        if declaration_count == 0 {
+            continue;
+        }
+        let signatures = ts_interface_scalar_signatures_from_source(&source, interface);
+        for _ in 0..declaration_count {
+            matches.push((path.clone(), signatures.clone()));
+        }
+    }
+    assert_eq!(
+        matches.len(),
+        1,
+        "expected exactly one `{interface}` declaration under {}, found {} in {:?}",
+        root.display(),
+        matches.len(),
+        matches
+            .iter()
+            .map(|(path, _)| path)
+            .collect::<Vec<_>>()
+    );
+    matches.pop().expect("one TypeScript ABI declaration").1
+}
+
+fn collect_typescript_files(directory: &Path, files: &mut Vec<PathBuf>) {
+    let entries = fs::read_dir(directory).unwrap_or_else(|error| {
+        panic!("read TypeScript source root {}: {error}", directory.display())
+    });
+    for entry in entries {
+        let path = entry.expect("read TypeScript source entry").path();
+        if path.is_dir() {
+            collect_typescript_files(&path, files);
+        } else if path
+            .extension()
+            .is_some_and(|extension| matches!(extension.to_str(), Some("ts" | "tsx")))
+        {
+            files.push(path);
+        }
+    }
+}
+
+fn named_interface_count(source: &str, interface: &str) -> usize {
+    lex_typescript(source)
+        .windows(2)
+        .filter(|pair| pair[0] == "interface" && pair[1] == interface)
+        .count()
 }
 
 fn ts_interface_scalar_signatures_from_source(
@@ -365,8 +416,8 @@ fn ts_export_declarations_match_wasm_api_exports() {
     // exports — the loader legitimately declares them to move delta bytes.
     let runtime: BTreeSet<String> = RUNTIME_EXPORTS.iter().map(|s| s.to_string()).collect();
 
-    for (path, interface, expected) in TS_EXPORT_INTERFACES {
-        let declared = ts_interface_underscore_members(path, interface);
+    for (root, interface, expected) in TS_EXPORT_INTERFACES {
+        let declared = ts_interface_underscore_members(root, interface);
         // Name the members the parse MUST have found. A count would let a
         // partial parse that silently dropped two members still pass.
         let unparsed: Vec<&&str> = expected
@@ -375,7 +426,7 @@ fn ts_export_declarations_match_wasm_api_exports() {
             .collect();
         assert!(
             unparsed.is_empty(),
-            "the parser did not find {unparsed:?} in {interface} ({path}) — it read {} members, \
+            "the parser did not find {unparsed:?} in {interface} ({root}) — it read {} members, \
              so the interface's formatting probably changed under it",
             declared.len()
         );
@@ -393,13 +444,13 @@ fn ts_export_declarations_match_wasm_api_exports() {
             .collect();
         assert!(
             missing.is_empty(),
-            "{interface} ({path}) declares wasm exports that do NOT exist in wasm_api: \
+            "{interface} ({root}) declares wasm exports that do NOT exist in wasm_api: \
              {missing:?}\n\
              Nothing in the TypeScript toolchain catches this — the call is `undefined` only at \
              runtime, in the browser. Update the interface (and its callers) or restore the export."
         );
 
-        for (name, ts_signature) in ts_interface_scalar_signatures(path, interface) {
+        for (name, ts_signature) in ts_interface_scalar_signatures(root, interface) {
             if runtime.contains(&name) {
                 continue;
             }
@@ -522,14 +573,62 @@ fn region_parameter_order_matches_every_host_adapter() {
     let rust = wasm_api_source::exports();
     assert_eq!(rust.get("export_region"), Some(&expected));
 
-    for (path, interface, _) in TS_EXPORT_INTERFACES {
-        let source = fs::read_to_string(format!("{}/{}", env!("CARGO_MANIFEST_DIR"), path))
-            .unwrap_or_else(|error| panic!("read {path}: {error}"));
-        let declarations = ts_interface_scalar_signatures_from_source(&source, interface);
+    for (root, interface, _) in TS_EXPORT_INTERFACES {
+        let declarations = ts_interface_scalar_signatures(root, interface);
         assert_eq!(
             declarations.get("export_region"),
             Some(&expected),
-            "region adapter order drifted in {interface} ({path})"
+            "region adapter order drifted in {interface} ({root})"
         );
     }
+}
+
+#[test]
+fn typescript_interface_discovery_ignores_file_location() {
+    let root = std::env::temp_dir().join(format!(
+        "render-core-ts-abi-layout-{}-{}",
+        std::process::id(),
+        std::thread::current().name().unwrap_or("unnamed")
+    ));
+    let relocated = root.join("any/depth/renamed.ts");
+    fs::create_dir_all(relocated.parent().expect("relocated parent"))
+        .expect("create relocated TypeScript fixture");
+    fs::write(
+        &relocated,
+        "export interface RelocatedAbi { _export_step(): number; }",
+    )
+    .expect("write relocated TypeScript fixture");
+
+    let declarations = discover_ts_interface(&root, "RelocatedAbi");
+    fs::remove_dir_all(&root).expect("remove relocated TypeScript fixture");
+
+    assert_eq!(
+        declarations.get("export_step"),
+        Some(&signature(&[], "number"))
+    );
+}
+
+#[test]
+fn typescript_interface_discovery_rejects_duplicate_declarations() {
+    let root = std::env::temp_dir().join(format!(
+        "render-core-ts-abi-duplicate-{}-{}",
+        std::process::id(),
+        std::thread::current().name().unwrap_or("unnamed")
+    ));
+    fs::create_dir_all(&root).expect("create duplicate TypeScript fixture");
+    for file in ["first.ts", "nested/second.ts"] {
+        let path = root.join(file);
+        fs::create_dir_all(path.parent().expect("duplicate fixture parent"))
+            .expect("create duplicate fixture parent");
+        fs::write(
+            path,
+            "export interface DuplicateAbi { _export_step(): number; }",
+        )
+        .expect("write duplicate TypeScript fixture");
+    }
+
+    let outcome = std::panic::catch_unwind(|| discover_ts_interface(&root, "DuplicateAbi"));
+    fs::remove_dir_all(&root).expect("remove duplicate TypeScript fixture");
+
+    assert!(outcome.is_err(), "duplicate interface declarations must fail");
 }
