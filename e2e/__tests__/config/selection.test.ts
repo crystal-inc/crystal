@@ -36,12 +36,12 @@ const ORDINARY_CREATION_SPECS = [
   'specs/editor/creation/text/text-properties.values.e2e.ts',
 ] as const;
 const FRAME_SPEC = "specs/editor/creation/create-frame.e2e.ts";
-const PROPAGATION_SPEC =
-  "specs/editor/components/instance-property-overrides/instance-property-overrides.propagation.e2e.ts";
-const PRESENCE_SPEC =
-  "specs/editor/components/instance-property-overrides/instance-property-overrides.presence.e2e.ts";
-const COLLECTIONS_SPEC =
-  "specs/editor/components/instance-property-overrides/instance-property-overrides.collections.e2e.ts";
+const COMPONENT_OVERRIDE_SPECS = [
+  "specs/editor/components/instance-property-overrides/instance-property-overrides.collections.e2e.ts",
+  "specs/editor/components/instance-property-overrides/instance-property-overrides.lifecycle.e2e.ts",
+  "specs/editor/components/instance-property-overrides/instance-property-overrides.presence.e2e.ts",
+  "specs/editor/components/instance-property-overrides/instance-property-overrides.propagation.e2e.ts",
+] as const;
 const NATIVE_GATES = [
   "specs/editor/creation/native-pointer.delivery.gate.e2e.ts",
   "specs/editor/creation/native-pointer.gate.e2e.ts",
@@ -49,20 +49,14 @@ const NATIVE_GATES = [
 
 const ORDINARY_PRODUCT_SPECS = [
   ...ORDINARY_CREATION_SPECS,
-  COLLECTIONS_SPEC,
-  PROPAGATION_SPEC,
-  PRESENCE_SPEC,
+  ...COMPONENT_OVERRIDE_SPECS,
 ].toSorted();
 
 test("components resolves the instance property override contracts", () => {
-  assert.deepEqual(resolveSuiteCandidates("components"), [
-    COLLECTIONS_SPEC,
-    PRESENCE_SPEC,
-    PROPAGATION_SPEC,
-  ]);
+  assert.deepEqual(resolveSuiteCandidates("components"), COMPONENT_OVERRIDE_SPECS);
   assert.deepEqual(
     resolveSpecSelection({ kind: "suites", names: ["components"] }, WEB_TARGET),
-    [COLLECTIONS_SPEC, PRESENCE_SPEC, PROPAGATION_SPEC],
+    COMPONENT_OVERRIDE_SPECS,
   );
 });
 
