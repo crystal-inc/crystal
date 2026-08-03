@@ -178,6 +178,10 @@ impl AssetStore {
         self.entries.iter()
     }
 
+    pub(crate) fn collect_version_history(&mut self) {
+        self.history.collect(&self.pin_registry);
+    }
+
     #[cfg(test)]
     pub(crate) fn history_len_for_test(&mut self) -> usize {
         self.history.collect(&self.pin_registry);

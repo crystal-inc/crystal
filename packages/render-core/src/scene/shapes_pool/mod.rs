@@ -485,10 +485,20 @@ impl ShapesPool {
             .record(&self.pin_registry, revision, parent, old_children);
     }
 
+    pub(crate) fn collect_version_history(&mut self) {
+        self.shape_history.collect(&self.pin_registry);
+        self.children_history.collect(&self.pin_registry);
+    }
+
     #[cfg(test)]
     fn history_entry_count_for_test(&mut self) -> usize {
         self.shape_history.collect(&self.pin_registry);
         self.children_history.collect(&self.pin_registry);
+        self.shape_history.len() + self.children_history.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn retained_version_count_for_test(&self) -> usize {
         self.shape_history.len() + self.children_history.len()
     }
 }

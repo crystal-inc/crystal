@@ -619,6 +619,23 @@ fn pin_before_reparent_reads_old_root_and_parent_lists() {
 }
 
 #[test]
+fn pin_before_root_and_nested_reorder_reads_both_old_orders() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(shape(1, ROOT_PARENT));
+    pool.upsert(shape(2, ROOT_PARENT));
+    pool.upsert(shape(3, 1));
+    pool.upsert(shape(4, 1));
+    let pin = pool.pin();
+
+    assert!(pool.reorder_children(ROOT_PARENT, &[2, 1]).is_some());
+    assert!(pool.reorder_children(1, &[4, 3]).is_some());
+
+    let pinned = pool.pinned(&pin);
+    assert_eq!(pinned.roots(), &[1, 2]);
+    assert_eq!(pinned.children_of(1), &[3, 4]);
+}
+
+#[test]
 fn creation_after_pin_is_absent_from_shapes_and_hierarchy() {
     let mut pool = ShapesPool::new();
     let pin = pool.pin();
@@ -754,6 +771,34 @@ impl ReferenceScene {
         self.shapes.clear();
         self.children.clear();
     }
+
+    fn reordered_children(&self, parent: u32, hint: u8) -> Vec<u32> {
+        let mut order = self.children.get(&parent).cloned().unwrap_or_default();
+        if order.len() > 1 {
+            let shift = usize::from(hint) % order.len();
+            order.rotate_left(shift);
+            if hint & 1 == 1 {
+                order.reverse();
+            }
+        }
+        order
+    }
+
+    fn nested_parent(&self, hint: u8) -> Option<u32> {
+        let parents: Vec<u32> = self
+            .children
+            .iter()
+            .filter(|(parent, children)| **parent != ROOT_PARENT && children.len() > 1)
+            .map(|(parent, _)| *parent)
+            .collect();
+        (!parents.is_empty()).then(|| parents[usize::from(hint) % parents.len()])
+    }
+
+    fn reorder(&mut self, parent: u32, order: Vec<u32>) {
+        if !order.is_empty() {
+            self.children.insert(parent, order);
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -769,6 +814,11 @@ enum VersionedOp {
     Reparent {
         id: u32,
         parent_hint: u8,
+    },
+    ReorderRoot(u8),
+    ReorderNested {
+        parent_hint: u8,
+        order_hint: u8,
     },
     Clear,
     Read,
@@ -789,6 +839,8 @@ fn versioned_op() -> impl Strategy<Value = VersionedOp> {
         5 => (1u32..=6, any::<u8>(), -100i16..=100).prop_map(|(id, parent_hint, value)| VersionedOp::Upsert { id, parent_hint, value }),
         3 => (1u32..=6).prop_map(VersionedOp::Remove),
         4 => (1u32..=6, any::<u8>()).prop_map(|(id, parent_hint)| VersionedOp::Reparent { id, parent_hint }),
+        2 => any::<u8>().prop_map(VersionedOp::ReorderRoot),
+        2 => (any::<u8>(), any::<u8>()).prop_map(|(parent_hint, order_hint)| VersionedOp::ReorderNested { parent_hint, order_hint }),
         1 => Just(VersionedOp::Clear),
         1 => Just(VersionedOp::Read),
     ]
@@ -855,6 +907,18 @@ proptest! {
                         pool.upsert(Shape { parent, ..shape });
                     }
                     reference.reparent(id, parent);
+                }
+                VersionedOp::ReorderRoot(order_hint) => {
+                    let order = reference.reordered_children(ROOT_PARENT, order_hint);
+                    assert!(pool.reorder_children(ROOT_PARENT, &order).is_some());
+                    reference.reorder(ROOT_PARENT, order);
+                }
+                VersionedOp::ReorderNested { parent_hint, order_hint } => {
+                    if let Some(parent) = reference.nested_parent(parent_hint) {
+                        let order = reference.reordered_children(parent, order_hint);
+                        assert!(pool.reorder_children(parent, &order).is_some());
+                        reference.reorder(parent, order);
+                    }
                 }
                 VersionedOp::Clear => {
                     pool.clear();

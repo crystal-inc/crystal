@@ -24,6 +24,7 @@ mod tests {
     use std::sync::{Arc, Weak};
 
     use crate::scene::shapes_pool::ShapesPool;
+    use crate::scene::Shape;
     use crate::scene::versioned::PinRegistry;
 
     use super::pinned_assets::{AssetRegistration, AssetStore};
@@ -229,6 +230,46 @@ mod tests {
 
         let after = registry.pin();
         assert_eq!(after.revision(), before.revision());
+    }
+
+    #[test]
+    fn terminal_maintenance_releases_only_versions_not_needed_by_another_pin() {
+        let registry = PinRegistry::new();
+        let mut pool = ShapesPool::with_pin_registry(registry.clone());
+        let mut assets = AssetStore::with_pin_registry(registry.clone());
+        let mut fonts = FontResourceStore::with_pin_registry(registry.clone());
+        pool.upsert(Shape { id: 1, w: 10.0, h: 10.0, ..Shape::default() });
+        let old_asset = asset(b"old asset");
+        let old_font = font(4, 400, 0);
+        let old_asset_weak = Arc::downgrade(&old_asset);
+        let old_font_weak = Arc::downgrade(&old_font);
+        assets.register(3, old_asset.clone(), None);
+        assert!(fonts.register(old_font.clone()));
+        drop(old_asset);
+        drop(old_font);
+
+        let first = registry.pin();
+        let second = registry.pin();
+        pool.upsert(Shape { id: 1, w: 20.0, h: 20.0, ..Shape::default() });
+        assets.register(3, asset(b"new asset"), None);
+        assert!(fonts.register(font(4, 400, 1)));
+        assert!(pool.retained_version_count_for_test() > 0);
+
+        drop(first);
+        pool.collect_version_history();
+        assets.collect_version_history();
+        fonts.collect_version_history();
+        assert!(old_asset_weak.upgrade().is_some());
+        assert!(old_font_weak.upgrade().is_some());
+        assert!(pool.retained_version_count_for_test() > 0);
+
+        drop(second);
+        pool.collect_version_history();
+        assets.collect_version_history();
+        fonts.collect_version_history();
+        assert!(old_asset_weak.upgrade().is_none());
+        assert!(old_font_weak.upgrade().is_none());
+        assert_eq!(pool.retained_version_count_for_test(), 0);
     }
 }
 
