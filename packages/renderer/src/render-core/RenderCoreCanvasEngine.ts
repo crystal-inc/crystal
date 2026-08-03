@@ -688,10 +688,10 @@ export class RenderCoreCanvasEngine {
    * side. Two channels over the same module would each collect takes the other
    * was owed, and one export's bytes would land on the other's caller.
    *
-   * The client product registers the returned channel into its module-level
-   * export seam (`setActiveExportChannel`) on init + clears it on destroy — the
-   * same lifecycle as the text-layout read-back source, but pulled from OUTSIDE
-   * because that seam lives in the product (the renderer can't import it). REUSES
+   * The client product publishes the returned channel through its token-scoped
+   * export capability on init and releases that publication on destroy — the
+   * same lifecycle as the text-layout read-back source, but owned OUTSIDE because
+   * the capability lives in the product (the renderer can't import it). REUSES
    * {@link createRenderCoreExportChannel} verbatim — no re-implementation.
    *
    * Returns `null` when the handle didn't inject the export exports (an older
