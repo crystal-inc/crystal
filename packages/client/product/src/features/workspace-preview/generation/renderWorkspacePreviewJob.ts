@@ -12,16 +12,17 @@ import {
 } from '@repo/workspace';
 import { debugWorkspacePreview } from '../debug';
 import type { PreviewHostLease } from './PreviewHostLease';
-import type {
-  PreviewResources,
-  WorkspacePreviewRenderInput,
-} from './types';
+import type { PreviewResources, WorkspacePreviewRenderInput } from './types';
 import type { WorkspacePreviewFraming } from './workspacePreviewViewport';
 
 export type PreviewClone = Pick<WorkspaceDoc, 'getPages' | 'destroy'>;
 export type PreviewSerializer = Pick<
   DeltaSerializerV2,
-  'dispose' | 'resolveAssetId' | 'resolveFontId' | 'serializeBulk'
+  | 'dispose'
+  | 'resolveAssetId'
+  | 'resolveFontFaceId'
+  | 'resolveFontId'
+  | 'serializeBulk'
 >;
 export type PreviewHost = Pick<
   LoadedRenderCore,
@@ -34,13 +35,18 @@ export type PreviewHost = Pick<
 >;
 
 export interface RenderWorkspacePreviewJobDependencies {
-  createEphemeralFromSnapshot(snapshot: WorkspaceDocumentSnapshot): Promise<PreviewClone>;
+  createEphemeralFromSnapshot(
+    snapshot: WorkspaceDocumentSnapshot,
+  ): Promise<PreviewClone>;
   createLocalScene(graph: WorkspacePage['sceneGraph']): LocalScene;
   createSerializer(
     graph: WorkspacePage['sceneGraph'],
     localScene: LocalScene,
   ): PreviewSerializer;
-  collectResources(document: WorkspaceDoc, page: WorkspacePage): Promise<PreviewResources>;
+  collectResources(
+    document: WorkspaceDoc,
+    page: WorkspacePage,
+  ): Promise<PreviewResources>;
   resolveViewport(
     graph: WorkspacePage['sceneGraph'],
     framing: WorkspacePreviewFraming,
@@ -170,13 +176,21 @@ function pushResources(
     host.registerAsset(serializer.resolveAssetId(image.src), image.bytes);
   }
   for (const font of resources.fonts) {
-    const familyId = serializer.resolveFontId(font.family, font.weight, font.italic);
-    host.registerFont(
-      familyId,
-      familyId,
-      font.bytes,
-      { weight: font.weight, italic: font.italic },
+    const familyId = serializer.resolveFontId(
+      font.family,
+      font.weight,
+      font.italic,
     );
+    const faceId = serializer.resolveFontFaceId(
+      font.family,
+      font.weight,
+      font.italic,
+      font.subsetTag,
+    );
+    host.registerFont(familyId, faceId, font.bytes, {
+      weight: font.weight,
+      italic: font.italic,
+    });
   }
 }
 

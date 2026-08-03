@@ -28,7 +28,9 @@ export function precheck(
   nodeId: string,
   opts: ExportNodeOptions,
   idResolver: ExportNodeIdResolver,
-): { block: ExportResult } | { source: NonNullable<ReturnType<ExportNodeIdResolver>> } {
+):
+  | { block: ExportResult }
+  | { source: NonNullable<ReturnType<ExportNodeIdResolver>> } {
   if (opts.format !== 'pdf' && opts.signal?.aborted) {
     return { block: exportError({ kind: 'cancelled' }, EMPTY_REPORT) };
   }
@@ -41,10 +43,10 @@ export function precheck(
       ),
     };
   }
-  if (!(opts.scale > 0)) {
+  if (!Number.isFinite(opts.scale) || !(opts.scale > 0)) {
     return {
       block: exportError(
-        { kind: 'failed', detail: `non-positive scale (${opts.scale})` },
+        { kind: 'failed', detail: `invalid scale (${opts.scale})` },
         EMPTY_REPORT,
       ),
     };

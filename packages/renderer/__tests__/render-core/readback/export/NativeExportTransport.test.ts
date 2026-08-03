@@ -14,7 +14,9 @@ const NODE: ExportRequest = {
 describe('NativeExportTransport', () => {
   it('begins and awaits an addressed raster request', async () => {
     const orderedInvoke = vi.fn().mockResolvedValue(17);
-    const invoke = vi.fn().mockResolvedValue({ kind: 'completed', bytes: [3, 1, 4] });
+    const invoke = vi
+      .fn()
+      .mockResolvedValue({ kind: 'completed', bytes: [3, 1, 4] });
     const transport = new NativeExportTransport({ orderedInvoke, invoke });
 
     const ticket = transport.submit(NODE);
@@ -53,14 +55,17 @@ describe('NativeExportTransport', () => {
     ticket.cancel();
 
     expect(invoke).toHaveBeenCalledWith('cancel_export', { id: 23 });
-    expect(invoke.mock.calls.filter(([cmd]) => cmd === 'cancel_export')).toHaveLength(1);
+    expect(
+      invoke.mock.calls.filter(([cmd]) => cmd === 'cancel_export'),
+    ).toHaveLength(1);
     resolveAwait({ kind: 'cancelled' });
     await expect(ticket.result).resolves.toEqual({ kind: 'cancelled' });
   });
 
   it('keeps concurrent results paired with the request id returned by begin', async () => {
     const waits = new Map<number, (value: unknown) => void>();
-    const orderedInvoke = vi.fn()
+    const orderedInvoke = vi
+      .fn()
       .mockResolvedValueOnce(31)
       .mockResolvedValueOnce(32);
     const invoke = vi.fn((cmd: string, args?: unknown) => {
@@ -92,14 +97,43 @@ describe('NativeExportTransport', () => {
     const invoke = vi.fn();
     const transport = new NativeExportTransport({ orderedInvoke, invoke });
 
-    const ticket = transport.submit({ kind: 'pdf', nodeId: 9, contentsOnly: false });
+    const ticket = transport.submit({
+      kind: 'pdf',
+      nodeId: 9,
+      contentsOnly: false,
+    });
 
     await expect(ticket.result).resolves.toEqual({
       kind: 'completed',
       bytes: Uint8Array.from([7, 8]),
     });
-    expect(orderedInvoke).toHaveBeenCalledWith('export_node_pdf', { id: 9, contentsOnly: false });
+    expect(orderedInvoke).toHaveBeenCalledWith('export_node_pdf', {
+      id: 9,
+      contentsOnly: false,
+    });
     expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('reports host death once when direct PDF dispatch reaches a dead host', async () => {
+    const orderedInvoke = vi.fn().mockRejectedValue(new Error('host dead'));
+    const onHostDead = vi.fn();
+    const transport = new NativeExportTransport({
+      orderedInvoke,
+      invoke: vi.fn(),
+      onHostDead,
+    });
+
+    const ticket = transport.submit({
+      kind: 'pdf',
+      nodeId: 9,
+      contentsOnly: false,
+    });
+
+    await expect(ticket.result).resolves.toEqual({
+      kind: 'failed',
+      detail: 'native host rejected the PDF export: host dead',
+    });
+    expect(onHostDead).toHaveBeenCalledOnce();
   });
 
   it('does not cancel a request after its addressed result has settled', async () => {
@@ -111,7 +145,9 @@ describe('NativeExportTransport', () => {
     await ticket.result;
     ticket.cancel();
 
-    expect(invoke.mock.calls.filter(([cmd]) => cmd === 'cancel_export')).toHaveLength(0);
+    expect(
+      invoke.mock.calls.filter(([cmd]) => cmd === 'cancel_export'),
+    ).toHaveLength(0);
   });
 
   it('reclaims accepted work before settling an await failure and reports host death once', async () => {
@@ -131,7 +167,11 @@ describe('NativeExportTransport', () => {
       if (command === 'cancel_export') return cleanup;
       return Promise.resolve(undefined);
     });
-    const transport = new NativeExportTransport({ orderedInvoke, invoke, onHostDead });
+    const transport = new NativeExportTransport({
+      orderedInvoke,
+      invoke,
+      onHostDead,
+    });
 
     const ticket = transport.submit(NODE);
     void ticket.result.then(settled);
@@ -143,9 +183,9 @@ describe('NativeExportTransport', () => {
     await Promise.resolve();
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(invoke.mock.calls.filter(([cmd]) => cmd === 'cancel_export')).toEqual([
-      ['cancel_export', { id: 37 }],
-    ]);
+    expect(
+      invoke.mock.calls.filter(([cmd]) => cmd === 'cancel_export'),
+    ).toEqual([['cancel_export', { id: 37 }]]);
     expect(settled).not.toHaveBeenCalled();
     expect(onHostDead).toHaveBeenCalledTimes(1);
 
@@ -154,7 +194,9 @@ describe('NativeExportTransport', () => {
       kind: 'failed',
       detail: 'native host rejected the export: host dead',
     });
-    expect(invoke.mock.calls.filter(([cmd]) => cmd === 'cancel_export')).toHaveLength(1);
+    expect(
+      invoke.mock.calls.filter(([cmd]) => cmd === 'cancel_export'),
+    ).toHaveLength(1);
     expect(onHostDead).toHaveBeenCalledTimes(1);
   });
 });

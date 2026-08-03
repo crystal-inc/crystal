@@ -22,7 +22,8 @@ import {
   publishEditorExportChannel,
   type RasterExportChannel,
 } from '@/features/editor/core/engine/editorExportCapability';
-import { runExport, DEFAULT_EXPORT_LIMITS } from '@/features/editor/core/operations/runExport';
+import { runExport } from '@/features/editor/core/operations/runExport';
+import { DEFAULT_EXPORT_LIMITS } from '@/features/editor/core/operations/exportPolicy';
 import { saveFile } from '@/platform/saveFile';
 import { notify } from '@repo/ui-kit/feedback/notify';
 
@@ -34,7 +35,8 @@ function publishChannel(channel: RasterExportChannel): void {
 
 /** A faithful raster {@link ExportResult} over `bytes` — raster bakes everything to
  *  pixels, so the report is empty (all-faithful). */
-const okResult = (bytes: Uint8Array): ExportResult => exportOk(bytes, createExportReportBuilder().build());
+const okResult = (bytes: Uint8Array): ExportResult =>
+  exportOk(bytes, createExportReportBuilder().build());
 
 /**
  * A channel that ENFORCES the pixel budget using the engine's CANONICAL
@@ -61,12 +63,21 @@ function budgetEnforcingChannel(bytes: Uint8Array) {
         if (
           opts.bounds &&
           !withinPixelBudget(
-            { format: opts.format, scale: opts.scale, contentsOnly: true, transparentBackground: true, limits: opts.limits },
+            {
+              format: opts.format,
+              scale: opts.scale,
+              contentsOnly: true,
+              transparentBackground: true,
+              limits: opts.limits,
+            },
             opts.bounds.width,
             opts.bounds.height,
           )
         ) {
-          return exportError({ kind: 'resource-limit', limit: 'pixels' }, report);
+          return exportError(
+            { kind: 'resource-limit', limit: 'pixels' },
+            report,
+          );
         }
         return exportOk(bytes, report);
       },
@@ -75,13 +86,17 @@ function budgetEnforcingChannel(bytes: Uint8Array) {
 }
 
 async function setup() {
-  const doc = await WorkspaceTesting.open({ workspaceId: `ws-${Math.random().toString(36).slice(2)}` });
+  const doc = await WorkspaceTesting.open({
+    workspaceId: `ws-${Math.random().toString(36).slice(2)}`,
+  });
   setCurrentDoc(doc);
   const page = doc.getPages()[0]!;
   const detach = attachSceneGraph(page.sceneGraph);
   await doc.atomic('seed', () =>
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 40 , rotation: 0 } }),
+      ...createNode('rect', {
+        transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
+      }),
       id: 'rect',
       name: 'Hero',
     }),
@@ -113,7 +128,8 @@ describe('runExport', () => {
     expect(result.ok).toBe(true);
     expect(result.data?.svg).toContain('<svg');
     expect(saveFile).toHaveBeenCalledTimes(1);
-    const [data, filename, mime] = (saveFile as ReturnType<typeof vi.fn>).mock.calls[0]!;
+    const [data, filename, mime] = (saveFile as ReturnType<typeof vi.fn>).mock
+      .calls[0]!;
     expect(String(data)).toContain('<svg');
     expect(filename).toBe('Hero.svg');
     expect(mime).toBe('image/svg+xml');
@@ -133,13 +149,20 @@ describe('runExport', () => {
     await setup();
     const result = await runExport({
       nodeId: 'rect',
-      setting: { format: 'svg', scale: 1, suffix: '/../bad\\name\u0000', contentsOnly: true },
+      setting: {
+        format: 'svg',
+        scale: 1,
+        suffix: '/../bad\\name\u0000',
+        contentsOnly: true,
+      },
     });
     expect(result.ok).toBe(true);
     const filename = result.data!.filename;
     expect(filename).toMatch(/\.svg$/);
     expect(filename).not.toMatch(/[\\/]/);
-    expect([...filename].every((character) => character.charCodeAt(0) >= 32)).toBe(true);
+    expect(
+      [...filename].every((character) => character.charCodeAt(0) >= 32),
+    ).toBe(true);
     expect(filename).not.toContain('..');
   });
 
@@ -147,43 +170,77 @@ describe('runExport', () => {
     const { graph } = await setup();
     const node = graph.getNode('rect')!;
     node.name = 'CON';
-    const reserved = await runExport({ nodeId: 'rect', setting: { format: 'svg', scale: 1, suffix: '', contentsOnly: true } });
+    const reserved = await runExport({
+      nodeId: 'rect',
+      setting: { format: 'svg', scale: 1, suffix: '', contentsOnly: true },
+    });
     expect(reserved.ok).toBe(true);
     expect(reserved.data?.filename).toBe('export.svg');
 
     node.name = '🙂'.repeat(400);
-    const long = await runExport({ nodeId: 'rect', setting: { format: 'svg', scale: 1, suffix: 'y'.repeat(400), contentsOnly: true } });
-    expect(new TextEncoder().encode(long.data?.filename).length).toBeLessThanOrEqual(128);
+    const long = await runExport({
+      nodeId: 'rect',
+      setting: {
+        format: 'svg',
+        scale: 1,
+        suffix: 'y'.repeat(400),
+        contentsOnly: true,
+      },
+    });
+    expect(
+      new TextEncoder().encode(long.data?.filename).length,
+    ).toBeLessThanOrEqual(128);
     expect(long.data?.filename).toMatch(/\.svg$/);
   });
 
   it('converts serializer and raster-channel throws into OperationResult failures', async () => {
     await setup();
-    publishChannel({ exportNode: vi.fn(() => Promise.reject(new Error('channel gone'))) });
-    const result = await runExport({ nodeId: 'rect', setting: { format: 'png', scale: 1, suffix: '', contentsOnly: true } });
+    publishChannel({
+      exportNode: vi.fn(() => Promise.reject(new Error('channel gone'))),
+    });
+    const result = await runExport({
+      nodeId: 'rect',
+      setting: { format: 'png', scale: 1, suffix: '', contentsOnly: true },
+    });
     expect(result.ok).toBe(false);
     expect(result.error?.code).toBe('export-failed');
-    expect(notify).toHaveBeenCalledWith(expect.stringMatching(/export failed/i), { error: true });
+    expect(notify).toHaveBeenCalledWith(
+      expect.stringMatching(/export failed/i),
+      { error: true },
+    );
   });
 
   it('maps a bounded resource-limit result to ok:false + a never-silent notify (no download)', async () => {
     await setup();
     const emptyReport = createExportReportBuilder().build();
     publishChannel({
-      exportNode: vi.fn(() => exportError({ kind: 'resource-limit', limit: 'pixels' }, emptyReport)),
+      exportNode: vi.fn(() =>
+        exportError({ kind: 'resource-limit', limit: 'pixels' }, emptyReport),
+      ),
     });
-    const result = await runExport({ nodeId: 'rect', setting: { format: 'png', scale: 8, suffix: '', contentsOnly: true } });
+    const result = await runExport({
+      nodeId: 'rect',
+      setting: { format: 'png', scale: 8, suffix: '', contentsOnly: true },
+    });
     expect(result.ok).toBe(false);
     expect(result.error?.code).toBe('export-resource-limit');
     expect(saveFile).not.toHaveBeenCalled();
-    expect(notify).toHaveBeenCalledWith(expect.stringMatching(/export failed/i), { error: true });
+    expect(notify).toHaveBeenCalledWith(
+      expect.stringMatching(/export failed/i),
+      { error: true },
+    );
   });
 
   it('maps a cancelled result to ok:false with the export-cancelled code', async () => {
     await setup();
     const emptyReport = createExportReportBuilder().build();
-    publishChannel({ exportNode: vi.fn(() => exportError({ kind: 'cancelled' }, emptyReport)) });
-    const result = await runExport({ nodeId: 'rect', setting: { format: 'jpg', scale: 1, suffix: '', contentsOnly: true } });
+    publishChannel({
+      exportNode: vi.fn(() => exportError({ kind: 'cancelled' }, emptyReport)),
+    });
+    const result = await runExport({
+      nodeId: 'rect',
+      setting: { format: 'jpg', scale: 1, suffix: '', contentsOnly: true },
+    });
     expect(result.ok).toBe(false);
     expect(result.error?.code).toBe('export-cancelled');
     expect(saveFile).not.toHaveBeenCalled();
@@ -206,7 +263,8 @@ describe('runExport', () => {
     );
     expect(result.ok).toBe(true);
     expect(result.data?.bytes).toBe(bytes);
-    const [data, filename, mime] = (saveFile as ReturnType<typeof vi.fn>).mock.calls[0]!;
+    const [data, filename, mime] = (saveFile as ReturnType<typeof vi.fn>).mock
+      .calls[0]!;
     expect(data).toBe(bytes);
     expect(filename).toBe('Hero@2x.png');
     expect(mime).toBe('image/png');
@@ -229,7 +287,8 @@ describe('runExport', () => {
     );
     expect(result.ok).toBe(true);
     expect(result.data?.bytes).toBe(bytes);
-    const [data, filename, mime] = (saveFile as ReturnType<typeof vi.fn>).mock.calls[0]!;
+    const [data, filename, mime] = (saveFile as ReturnType<typeof vi.fn>).mock
+      .calls[0]!;
     expect(data).toBe(bytes);
     expect(filename).toBe('Hero.jpg');
     expect(mime).toBe('image/jpeg');
@@ -249,7 +308,9 @@ describe('runExport', () => {
 
   it('returns ok:false when the host save fails instead of claiming the file was saved', async () => {
     await setup();
-    publishChannel({ exportNode: vi.fn(() => okResult(new Uint8Array([1, 2, 3]))) });
+    publishChannel({
+      exportNode: vi.fn(() => okResult(new Uint8Array([1, 2, 3]))),
+    });
     vi.mocked(saveFile).mockResolvedValueOnce('failed');
 
     const result = await runExport({
@@ -279,7 +340,8 @@ describe('runExport', () => {
     );
     expect(result.ok).toBe(true);
     expect(result.data?.bytes).toBe(bytes);
-    const [data, filename, mime] = (saveFile as ReturnType<typeof vi.fn>).mock.calls[0]!;
+    const [data, filename, mime] = (saveFile as ReturnType<typeof vi.fn>).mock
+      .calls[0]!;
     expect(data).toBe(bytes);
     expect(filename).toBe('Hero.pdf');
     expect(mime).toBe('application/pdf');
@@ -287,7 +349,11 @@ describe('runExport', () => {
 
   it('PDF is resolution-independent: filename never carries a scale tag', async () => {
     await setup();
-    publishChannel({ exportNode: vi.fn(() => okResult(new Uint8Array([0x25, 0x50, 0x44, 0x46]))) });
+    publishChannel({
+      exportNode: vi.fn(() =>
+        okResult(new Uint8Array([0x25, 0x50, 0x44, 0x46])),
+      ),
+    });
     const result = await runExport({
       nodeId: 'rect',
       setting: { format: 'pdf', scale: 2, suffix: '', contentsOnly: true },
@@ -311,7 +377,9 @@ describe('runExport', () => {
     await setup();
     const emptyReport = createExportReportBuilder().build();
     publishChannel({
-      exportNode: vi.fn(() => exportError({ kind: 'failed', detail: 'hidden root' }, emptyReport)),
+      exportNode: vi.fn(() =>
+        exportError({ kind: 'failed', detail: 'hidden root' }, emptyReport),
+      ),
     });
     const result = await runExport({
       nodeId: 'rect',
@@ -320,7 +388,10 @@ describe('runExport', () => {
     expect(result.ok).toBe(false);
     expect(result.error?.code).toBe('pdf-failed');
     expect(saveFile).not.toHaveBeenCalled();
-    expect(notify).toHaveBeenCalledWith(expect.stringMatching(/PDF export failed/i), { error: true });
+    expect(notify).toHaveBeenCalledWith(
+      expect.stringMatching(/PDF export failed/i),
+      { error: true },
+    );
   });
 
   // --- Default export-resource-limit policy (Task 5.6b Part 1) --------------
@@ -346,7 +417,10 @@ describe('runExport', () => {
     expect(result.ok).toBe(false);
     expect(result.error?.code).toBe('export-resource-limit');
     expect(saveFile).not.toHaveBeenCalled();
-    expect(notify).toHaveBeenCalledWith(expect.stringMatching(/export failed/i), { error: true });
+    expect(notify).toHaveBeenCalledWith(
+      expect.stringMatching(/export failed/i),
+      { error: true },
+    );
   });
 
   it('a normal within-budget raster export still succeeds under the default limits', async () => {
@@ -389,7 +463,9 @@ describe('runExport', () => {
 
   it('PDF carries only the byte ceiling supported by its synchronous contract', async () => {
     await setup();
-    const exportNode = vi.fn(() => okResult(new Uint8Array([0x25, 0x50, 0x44, 0x46])));
+    const exportNode = vi.fn(() =>
+      okResult(new Uint8Array([0x25, 0x50, 0x44, 0x46])),
+    );
     publishChannel({ exportNode });
 
     await runExport({
@@ -397,7 +473,12 @@ describe('runExport', () => {
       setting: { format: 'pdf', scale: 1, suffix: '', contentsOnly: true },
     });
 
-    const opts = (exportNode.mock.calls[0]! as [string, { limits?: unknown; bounds?: unknown }])[1];
+    const opts = (
+      exportNode.mock.calls[0]! as [
+        string,
+        { limits?: unknown; bounds?: unknown },
+      ]
+    )[1];
     expect(opts.limits).toEqual({ maxBytes: DEFAULT_EXPORT_LIMITS.maxBytes });
     expect(opts.bounds).toBeUndefined();
   });
@@ -406,13 +487,26 @@ describe('runExport', () => {
     await setup();
     const exportNode = vi.fn(() => okResult(new Uint8Array([1])));
     publishChannel({ exportNode });
-    const override: ExportResourceLimits = { maxPixels: 1, maxBytes: 1, maxMs: 1 };
+    const override: ExportResourceLimits = {
+      maxPixels: 1,
+      maxBytes: 1,
+      maxMs: 1,
+    };
 
     await runExport({
       nodeId: 'rect',
-      setting: { format: 'png', scale: 1, suffix: '', contentsOnly: true, limits: override },
+      setting: {
+        format: 'png',
+        scale: 1,
+        suffix: '',
+        contentsOnly: true,
+        limits: override,
+      },
     });
 
-    expect(exportNode).toHaveBeenCalledWith('rect', expect.objectContaining({ limits: override }));
+    expect(exportNode).toHaveBeenCalledWith(
+      'rect',
+      expect.objectContaining({ limits: override }),
+    );
   });
 });

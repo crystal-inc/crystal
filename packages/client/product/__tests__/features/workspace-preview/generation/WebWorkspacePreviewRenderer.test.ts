@@ -90,6 +90,14 @@ function createFixture(
     serializeBulk: vi.fn(() => new ArrayBuffer(2)),
     resolveAssetId: vi.fn(() => 17),
     resolveFontId: vi.fn(() => 23),
+    resolveFontFaceId: vi.fn(
+      (
+        _family: string,
+        _weight: number,
+        _italic: boolean,
+        subsetTag?: string,
+      ) => (subsetTag === 'cyrillic' ? 29 : 23),
+    ),
     dispose: vi.fn(),
   };
   const clone = {
@@ -105,7 +113,12 @@ function createFixture(
     collectResources: vi.fn(async () => ({
       images: [{ src: 'image-1', bytes: new Uint8Array([1]) }],
       fonts: [
-        { family: 'Inter', weight: 400, italic: false, bytes: new Uint8Array([2]) },
+        {
+          family: 'Inter',
+          weight: 400,
+          italic: false,
+          bytes: new Uint8Array([2]),
+        },
       ],
     })),
     resolveViewport: vi.fn(() => ({ x: 10, y: 20, scale: 2 })),
@@ -170,7 +183,10 @@ describe('WebWorkspacePreviewRenderer', () => {
 
     expect(fixture.clone.getPages).toHaveBeenCalledOnce();
     expect(fixture.serializer.serializeBulk).toHaveBeenCalledOnce();
-    expect(fixture.host.registerAsset).toHaveBeenCalledWith(17, new Uint8Array([1]));
+    expect(fixture.host.registerAsset).toHaveBeenCalledWith(
+      17,
+      new Uint8Array([1]),
+    );
     expect(fixture.host.registerFont).toHaveBeenCalledWith(
       23,
       23,
@@ -179,6 +195,51 @@ describe('WebWorkspacePreviewRenderer', () => {
     );
     expect(fixture.serializer.dispose).toHaveBeenCalledOnce();
     expect(fixture.clone.destroy).toHaveBeenCalledOnce();
+  });
+
+  it('registers unicode subsets as distinct physical faces of one logical family', async () => {
+    const fixture = createFixture({
+      collectResources: vi.fn(
+        async () =>
+          ({
+            images: [],
+            fonts: [
+              {
+                family: 'Roboto',
+                weight: 400,
+                italic: false,
+                subsetTag: 'latin',
+                bytes: new Uint8Array([1]),
+              },
+              {
+                family: 'Roboto',
+                weight: 400,
+                italic: false,
+                subsetTag: 'cyrillic',
+                bytes: new Uint8Array([2]),
+              },
+            ],
+          }) as never,
+      ),
+    });
+    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+
+    await renderer.render(request);
+
+    expect(fixture.host.registerFont).toHaveBeenNthCalledWith(
+      1,
+      23,
+      23,
+      new Uint8Array([1]),
+      { weight: 400, italic: false },
+    );
+    expect(fixture.host.registerFont).toHaveBeenNthCalledWith(
+      2,
+      23,
+      29,
+      new Uint8Array([2]),
+      { weight: 400, italic: false },
+    );
   });
 
   it('constructs exactly one serializer for each preview job', async () => {
@@ -420,7 +481,8 @@ describe('WebWorkspacePreviewRenderer', () => {
     const fixture = createFixture();
     const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
     await renderer.render(request);
-    const stepsAfterWarmUp = fixture.host.rasterExport._export_step.mock.calls.length;
+    const stepsAfterWarmUp =
+      fixture.host.rasterExport._export_step.mock.calls.length;
 
     // Hold the next bake inside its set-up, so `destroy` lands while it is past
     // the queue and short of the export — the window, pinned rather than raced.
@@ -448,7 +510,9 @@ describe('WebWorkspacePreviewRenderer', () => {
 
     expect(fixture.host.teardown).toHaveBeenCalledOnce();
     // Not one step was spent on the abandoned bake.
-    expect(fixture.host.rasterExport._export_step).toHaveBeenCalledTimes(stepsAfterWarmUp);
+    expect(fixture.host.rasterExport._export_step).toHaveBeenCalledTimes(
+      stepsAfterWarmUp,
+    );
   });
 
   it('settles destroy while clone creation is permanently pending and disposes a late clone', async () => {
@@ -467,7 +531,9 @@ describe('WebWorkspacePreviewRenderer', () => {
       () => 'cancelled' as const,
     );
     await vi.waitFor(() =>
-      expect(fixture.dependencies.createEphemeralFromSnapshot).toHaveBeenCalledOnce(),
+      expect(
+        fixture.dependencies.createEphemeralFromSnapshot,
+      ).toHaveBeenCalledOnce(),
     );
 
     let destroySettled = false;
@@ -482,7 +548,9 @@ describe('WebWorkspacePreviewRenderer', () => {
       await destroyed;
     }
 
-    await vi.waitFor(() => expect(fixture.clone.destroy).toHaveBeenCalledOnce());
+    await vi.waitFor(() =>
+      expect(fixture.clone.destroy).toHaveBeenCalledOnce(),
+    );
     expect(fixture.dependencies.collectResources).not.toHaveBeenCalled();
   });
 
@@ -543,7 +611,9 @@ describe('WebWorkspacePreviewRenderer', () => {
 
     releaseHost(fixture.host);
 
-    await vi.waitFor(() => expect(fixture.host.teardown).toHaveBeenCalledOnce());
+    await vi.waitFor(() =>
+      expect(fixture.host.teardown).toHaveBeenCalledOnce(),
+    );
     expect(fixture.host.applyDeltas).not.toHaveBeenCalled();
     expect(fixture.host.registerAsset).not.toHaveBeenCalled();
     expect(fixture.host.registerFont).not.toHaveBeenCalled();
