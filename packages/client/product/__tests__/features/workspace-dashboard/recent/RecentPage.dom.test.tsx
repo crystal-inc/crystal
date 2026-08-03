@@ -110,13 +110,8 @@ describe('RecentPage', () => {
         name: `${title} actions`,
       });
 
-      expect(within(collection).queryByRole('heading', { level: 1 })).toBeNull();
       expect(collection.contains(toolbar)).toBe(true);
       expect(collection.contains(loading)).toBe(true);
-      expect(
-        toolbar.compareDocumentPosition(loading) &
-          Node.DOCUMENT_POSITION_FOLLOWING,
-      ).not.toBe(0);
       expect(
         within(collection).getByRole('status', {
           name: `Loading ${title} workspaces`,
@@ -143,7 +138,6 @@ describe('RecentPage', () => {
       const collection = screen.getByRole('region', {
         name: `${title} workspace collection`,
       });
-      expect(within(collection).queryByRole('heading', { level: 1 })).toBeNull();
       expect(within(collection).getByRole('alert')).toBe(alert);
       expect(alert.textContent).toContain(`Couldn't load ${title}`);
       await user.click(

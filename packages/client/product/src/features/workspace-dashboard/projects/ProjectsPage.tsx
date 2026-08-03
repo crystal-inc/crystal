@@ -2,7 +2,6 @@ import { useCurrentTeam } from '@/features/workspace-catalog';
 import { CollectionError } from '../workspace-collection/CollectionError';
 import { CollectionLoading } from '../workspace-collection/CollectionLoading';
 import { CollectionPage } from '../workspace-collection/collection-page';
-import { ProjectsFrame } from './components/ProjectsFrame';
 import { ProjectsList } from './components/ProjectsList';
 
 export function ProjectsPage() {
@@ -10,24 +9,26 @@ export function ProjectsPage() {
 
   if (currentTeam.isPending) {
     return (
-      <ProjectsFrame>
+      <CollectionPage.Frame aria-label='Projects collection'>
+        <CollectionPage.Toolbar aria-label='Projects actions' />
         <CollectionPage.Content>
           <CollectionLoading name='Projects' label='Loading Projects' />
         </CollectionPage.Content>
-      </ProjectsFrame>
+      </CollectionPage.Frame>
     );
   }
 
   if (currentTeam.isError || !currentTeam.data) {
     return (
-      <ProjectsFrame>
+      <CollectionPage.Frame aria-label='Projects collection'>
+        <CollectionPage.Toolbar aria-label='Projects actions' />
         <CollectionPage.Content>
           <CollectionError
             title='Projects'
             onRetry={() => void currentTeam.refetch()}
           />
         </CollectionPage.Content>
-      </ProjectsFrame>
+      </CollectionPage.Frame>
     );
   }
 
