@@ -53,6 +53,35 @@ describe('AppShell.WorkSurfaceFrame', () => {
     expect(workSurface.parentElement).toBe(surface);
   });
 
+  it('keeps the outer shadow on an unclipped layer above the gutter masks', () => {
+    const { container } = render(
+      <AppShell.WorkSurfaceFrame leftInset={WORK_SURFACE_GUTTER} />,
+    );
+    const { root, surface } = getFrameParts(container);
+    const shadow = container.querySelector<HTMLElement>(
+      '[data-work-surface-frame-shadow]',
+    );
+    const decorations = Array.from(
+      container.querySelectorAll<HTMLElement>(
+        '[data-work-surface-decoration]',
+      ),
+    );
+
+    expect(shadow).not.toBeNull();
+    expect(Array.from(root.children)).toEqual([
+      ...decorations,
+      shadow,
+      surface,
+    ]);
+    expect(shadow?.style.boxShadow).toBe('var(--app-surface-shadow)');
+    expect(shadow?.style.pointerEvents).toBe('none');
+    expect(shadow?.style.zIndex).toBe('50');
+    expect(root.style.overflow).not.toBe('hidden');
+    expect(surface.style.boxShadow).toBe('');
+    expect(surface.style.zIndex).toBe('');
+    expect(surface.style.overflow).toBe('hidden');
+  });
+
   it('keeps decorative chrome hidden while explicit content remains interactive', async () => {
     const user = userEvent.setup();
     const onClick = vi.fn();

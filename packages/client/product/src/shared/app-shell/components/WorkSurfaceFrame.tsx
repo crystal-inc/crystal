@@ -1,7 +1,10 @@
 import type { ComponentPropsWithoutRef, Ref } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { WorkSurfaceDecorations } from './work-surface-frame/Decorations';
-import { WorkSurfaceFrameSurface } from './work-surface-frame/Surface';
+import {
+  WorkSurfaceFrameShadow,
+  WorkSurfaceFrameSurface,
+} from './work-surface-frame/Surface';
 
 interface WorkSurfaceFrameProps extends ComponentPropsWithoutRef<'div'> {
   leftInset: number;
@@ -31,6 +34,7 @@ export function AppShellWorkSurfaceFrame({
       style={{ ...style, pointerEvents: 'none' }}
     >
       <WorkSurfaceDecorations leftInset={leftInset} topInset={topInset} />
+      <WorkSurfaceFrameShadow leftInset={leftInset} topInset={topInset} />
       <WorkSurfaceFrameSurface
         className={surfaceClassName}
         leftInset={leftInset}
