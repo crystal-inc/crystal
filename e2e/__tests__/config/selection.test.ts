@@ -38,6 +38,8 @@ const ORDINARY_CREATION_SPECS = [
 const FRAME_SPEC = "specs/editor/creation/create-frame.e2e.ts";
 const PROPAGATION_SPEC =
   "specs/editor/components/instance-property-overrides/instance-property-overrides.propagation.e2e.ts";
+const PRESENCE_SPEC =
+  "specs/editor/components/instance-property-overrides/instance-property-overrides.presence.e2e.ts";
 const NATIVE_GATES = [
   "specs/editor/creation/native-pointer.delivery.gate.e2e.ts",
   "specs/editor/creation/native-pointer.gate.e2e.ts",
@@ -46,13 +48,17 @@ const NATIVE_GATES = [
 const ORDINARY_PRODUCT_SPECS = [
   ...ORDINARY_CREATION_SPECS,
   PROPAGATION_SPEC,
+  PRESENCE_SPEC,
 ].toSorted();
 
-test("components resolves the instance property override propagation contract", () => {
-  assert.deepEqual(resolveSuiteCandidates("components"), [PROPAGATION_SPEC]);
+test("components resolves the instance property override contracts", () => {
+  assert.deepEqual(resolveSuiteCandidates("components"), [
+    PRESENCE_SPEC,
+    PROPAGATION_SPEC,
+  ]);
   assert.deepEqual(
     resolveSpecSelection({ kind: "suites", names: ["components"] }, WEB_TARGET),
-    [PROPAGATION_SPEC],
+    [PRESENCE_SPEC, PROPAGATION_SPEC],
   );
 });
 
