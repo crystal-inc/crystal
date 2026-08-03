@@ -48,7 +48,10 @@ export function ToolbarButton({
           onClick?.();
           menuCtx.closeMenu();
         }}
-        className={menuItemClassName("interactive", className)}
+        className={menuItemClassName("interactive", className, {
+          density: "comfortable",
+          selectionSurface: "toolbar",
+        })}
       >
         {children}
         {label && <span className="whitespace-nowrap">{label}</span>}
