@@ -232,13 +232,18 @@ function ToolbarMenuRoot({
           <div
             ref={setFloating}
             className="z-50 outline-none"
-            style={floatingStyles}
+            style={{
+              ...floatingStyles,
+              borderRadius: TOOLBAR_SURFACE_RADIUS,
+              boxShadow: "var(--floating-shadow)",
+            }}
             {...getFloatingProps()}
             aria-label={label ? `${label} options` : undefined}
             data-toolbar-menu-align={overlayAlignment}
             data-toolbar-menu-gap={overlayGap}
           >
             <FloatingContainer
+              elevated={false}
               radius={TOOLBAR_SURFACE_RADIUS}
               data-toolbar-menu-surface
               className={cn(

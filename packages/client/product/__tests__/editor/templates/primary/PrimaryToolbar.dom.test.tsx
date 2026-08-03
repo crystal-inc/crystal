@@ -194,6 +194,21 @@ describe('PrimaryToolbar', () => {
     expect(shortcut?.classList.contains('text-app-label-muted')).toBe(true);
   });
 
+  it('owns the menu shadow on the unclipped positioning layer', async () => {
+    const user = userEvent.setup();
+    render(<PrimaryToolbar />);
+
+    await user.click(screen.getByRole('button', { name: 'Move menu' }));
+
+    const menu = screen.getByRole('menu', { name: 'Move options' });
+    const surface = menu.querySelector<HTMLElement>(
+      '[data-toolbar-menu-surface]',
+    );
+
+    expect(menu.style.boxShadow).toBe('var(--floating-shadow)');
+    expect(surface?.style.boxShadow).toBe('');
+  });
+
   it('does not claim any native glass surface', () => {
     // The docked-shell toolbar is a plain opaque bar. The AppKit glass seam
     // (`toolbarGlass.ts` + `ToolbarGlassHost`) is still in the tree but no
