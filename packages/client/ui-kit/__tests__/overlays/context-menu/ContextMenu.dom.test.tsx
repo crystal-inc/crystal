@@ -294,17 +294,24 @@ describe('ContextMenu — selection', () => {
 });
 
 describe('ContextMenu — dismissal', () => {
-  it('Escape closes the menu', async () => {
+  it('Escape closes the menu without reaching a window fallback', async () => {
     const user = userEvent.setup();
-    render(<MenuFixture />);
-    openRoot();
-    expect(screen.getByText('Top item')).toBeDefined();
+    const canvasFallback = vi.fn();
+    window.addEventListener('keydown', canvasFallback);
+    try {
+      render(<MenuFixture />);
+      openRoot();
+      expect(screen.getByText('Top item')).toBeDefined();
 
-    await user.keyboard('{Escape}');
+      await user.keyboard('{Escape}');
 
-    await waitFor(() => {
-      expect(screen.queryByText('Top item')).toBeNull();
-      expect(screen.queryByText('Sizing')).toBeNull();
-    });
+      await waitFor(() => {
+        expect(screen.queryByText('Top item')).toBeNull();
+        expect(screen.queryByText('Sizing')).toBeNull();
+      });
+      expect(canvasFallback).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('keydown', canvasFallback);
+    }
   });
 });
