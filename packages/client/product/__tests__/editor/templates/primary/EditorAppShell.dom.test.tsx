@@ -131,6 +131,15 @@ afterEach(() => {
 });
 
 describe('primary editor AppShell composition', () => {
+  it('keeps the editor shell transparent for the renderer', () => {
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    const shell = screen.getByRole('region', { name: 'Editor shell' });
+
+    expect(shell.style.backgroundColor).toBe('');
+    expect(shell.style.getPropertyValue('--app-shell-bg')).toBe('');
+  });
+
   it('returns a failed workspace load to the Agent dashboard', async () => {
     const user = userEvent.setup();
     bootstrap.current = { state: 'error', error: 'Unavailable' };
