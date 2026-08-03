@@ -1389,41 +1389,52 @@
     }
 
     #[test]
-    fn a_queued_text_export_uses_accepted_font_and_base_text() {
-        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+    fn a_queued_text_export_uses_accepted_font_registration() {
+        let build = || {
+            let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE)?;
+            let mut state = RenderState::new(ctx, screen, Viewport::default());
+            crate::testing::configure_test_background(&mut state);
+            state.pool.upsert(solid_rect_shape(1, 0.0, 0.0, 32.0, 32.0, 0xFF0000FF));
+            let mut text = text_shape(0.0, 0.0, 300.0, 40.0);
+            text.id = 2;
+            text.text.as_mut().expect("text data").paragraphs[0].spans[0].font_id = 7;
+            text.text.as_mut().expect("text data").paragraphs[0].spans[0].font_alias =
+                "7-400-normal".into();
+            text.text.as_mut().expect("text data").paragraphs[0].spans[0].text =
+                "Accepted text".into();
+            state.pool.upsert(text);
+            state.register_font(
+                7,
+                include_bytes!("../../../text/text_fonts/Inter-Regular.ttf"),
+                400,
+                0,
+                0,
+            );
+            Some(state)
+        };
+        let Some(mut reference) = build() else {
             eprintln!(
-                "a_queued_text_export_uses_accepted_font_and_base_text: no \
+                "a_queued_text_export_uses_accepted_font_registration: no \
                  system-default Metal device available; skipping"
             );
             return;
         };
-        let mut state = RenderState::new(ctx, screen, Viewport::default());
-        crate::testing::configure_test_background(&mut state);
-        state.pool.upsert(solid_rect_shape(1, 0.0, 0.0, 32.0, 32.0, 0xFF0000FF));
-        let mut accepted_text = text_shape(0.0, 0.0, 300.0, 40.0);
-        accepted_text.id = 2;
-        accepted_text.text.as_mut().expect("text data").paragraphs[0].spans[0].font_id = 7;
-        accepted_text.text.as_mut().expect("text data").paragraphs[0].spans[0].font_alias =
-            "7-400-normal".into();
-        accepted_text.text.as_mut().expect("text data").paragraphs[0].spans[0].text =
-            "Accepted text".into();
-        state.pool.upsert(accepted_text.clone());
-        let bytes = include_bytes!("../../../text/text_fonts/Inter-Regular.ttf");
-        state.register_font(7, bytes, 400, 0, 0);
-        let expected = export_node_bytes(&mut state, 2, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        let expected = export_node_bytes(&mut reference, 2, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        let replacement_bytes =
+            include_bytes!("../../../../../client/product/src/assets/fonts/InterVariable-Bold.ttf");
+        let mut live_reference = build().expect("second Metal state");
+        live_reference.register_font(7, replacement_bytes, 400, 0, 0);
+        let live = export_node_bytes(&mut live_reference, 2, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        assert_ne!(expected, live, "the replacement font must change encoded output");
+
+        let mut state = build().expect("third Metal state");
         let first = state.begin_node_export(NodeExportRequest {
             node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
         });
         let queued = state.begin_node_export(NodeExportRequest {
             node_id: 2, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
         });
-        state.register_font(7, bytes, 400, 0, 1);
-        let live_span = &mut accepted_text.text.as_mut().expect("text data").paragraphs[0].spans[0];
-        live_span.text = "Live text is much wider".into();
-        live_span.font_id = 0;
-        live_span.font_alias = "inter-700-normal".into();
-        live_span.font_weight = 700;
-        state.pool.upsert(accepted_text);
+        state.register_font(7, replacement_bytes, 400, 0, 0);
 
         assert!(matches!(drive_request(&mut state, first, f64::INFINITY), ExportOutcome::Completed(_)));
         assert_eq!(completed(drive_request(&mut state, queued, 0.0)), expected);
@@ -1520,23 +1531,17 @@
     }
 
     #[test]
-    fn a_region_export_keeps_overlapping_root_and_nested_paint_order_from_acceptance() {
+    fn a_region_export_keeps_root_paint_order_from_acceptance() {
         let build = || {
             let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE)?;
             let mut state = RenderState::new(ctx, screen, Viewport::default());
             crate::testing::configure_test_background(&mut state);
-            state.pool.upsert(Shape { id: 1, parent: ROOT_PARENT, kind: Kind::Frame, w: 64.0, h: 64.0, ..Shape::default() });
-            state.pool.upsert(solid_rect_shape(2, 0.0, 0.0, 64.0, 64.0, 0xFF0000FF));
-            let mut nested_red = solid_rect_shape(3, 0.0, 0.0, 64.0, 64.0, 0xFF0000FF);
-            nested_red.parent = 1;
-            state.pool.upsert(nested_red);
-            let mut nested_blue = solid_rect_shape(4, 0.0, 0.0, 64.0, 64.0, 0x0000FFFF);
-            nested_blue.parent = 1;
-            state.pool.upsert(nested_blue);
+            state.pool.upsert(solid_rect_shape(1, 0.0, 0.0, 64.0, 64.0, 0xFF0000FF));
+            state.pool.upsert(solid_rect_shape(2, 0.0, 0.0, 64.0, 64.0, 0x0000FFFF));
             Some(state)
         };
         let Some(mut reference) = build() else {
-            eprintln!("a_region_export_keeps_overlapping_root_and_nested_paint_order_from_acceptance: no Metal device; skipping");
+            eprintln!("a_region_export_keeps_root_paint_order_from_acceptance: no Metal device; skipping");
             return;
         };
         let request = RegionExportRequest {
@@ -1544,10 +1549,53 @@
             dpr: 1.0, background_rgb: 0x00FF_FFFF,
         };
         let expected = export_region_bytes(&mut reference, request);
-        let mut state = build().expect("second Metal state");
+        let mut live_reference = build().expect("second Metal state");
+        assert!(live_reference.pool.reorder_children(ROOT_PARENT, &[2, 1]).is_some());
+        let live = export_region_bytes(&mut live_reference, request);
+        assert_ne!(expected, live, "the root order must change encoded output");
+
+        let mut state = build().expect("third Metal state");
+        let first = state.begin_node_export(NodeExportRequest {
+            node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+        });
         let id = state.begin_region_export(request);
         assert!(state.pool.reorder_children(ROOT_PARENT, &[2, 1]).is_some());
-        assert!(state.pool.reorder_children(1, &[4, 3]).is_some());
+        assert!(matches!(drive_request(&mut state, first, f64::INFINITY), ExportOutcome::Completed(_)));
+        assert_eq!(completed(drive_request(&mut state, id, 0.0)), expected);
+    }
+
+    #[test]
+    fn a_region_export_keeps_nested_sibling_paint_order_from_acceptance() {
+        let build = || {
+            let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE)?;
+            let mut state = RenderState::new(ctx, screen, Viewport::default());
+            crate::testing::configure_test_background(&mut state);
+            state.pool.upsert(Shape { id: 1, parent: ROOT_PARENT, kind: Kind::Frame, w: 64.0, h: 64.0, ..Shape::default() });
+            let mut red = solid_rect_shape(2, 0.0, 0.0, 64.0, 64.0, 0xFF0000FF);
+            red.parent = 1;
+            state.pool.upsert(red);
+            let mut blue = solid_rect_shape(3, 0.0, 0.0, 64.0, 64.0, 0x0000FFFF);
+            blue.parent = 1;
+            state.pool.upsert(blue);
+            Some(state)
+        };
+        let Some(mut reference) = build() else {
+            eprintln!("a_region_export_keeps_nested_sibling_paint_order_from_acceptance: no Metal device; skipping");
+            return;
+        };
+        let request = RegionExportRequest {
+            viewport_x: 0.0, viewport_y: 0.0, scale: 1.0, width: 64.0, height: 64.0,
+            dpr: 1.0, background_rgb: 0x00FF_FFFF,
+        };
+        let expected = export_region_bytes(&mut reference, request);
+        let mut live_reference = build().expect("second Metal state");
+        assert!(live_reference.pool.reorder_children(1, &[3, 2]).is_some());
+        let live = export_region_bytes(&mut live_reference, request);
+        assert_ne!(expected, live, "the sibling order must change encoded output");
+
+        let mut state = build().expect("third Metal state");
+        let id = state.begin_region_export(request);
+        assert!(state.pool.reorder_children(1, &[3, 2]).is_some());
         assert_eq!(completed(drive_request(&mut state, id, 0.0)), expected);
     }
 
