@@ -311,6 +311,13 @@ impl RenderState {
                 self.start_next_export();
                 return FrameType::Full;
             }
+            if self
+                .export_queue
+                .active()
+                .is_some_and(|(_, job)| job.phase == ExportPhase::EncodeBoundary)
+            {
+                return FrameType::Partial;
+            }
             if remaining_budget_ms(budget_ms, start_ms, clock.now_ms()) <= 0.0 {
                 return FrameType::Partial;
             }
@@ -356,6 +363,7 @@ impl RenderState {
         match job.phase {
             ExportPhase::Prepare => self.advance_prepare(&mut job, deadline_ms, clock),
             ExportPhase::Paint => self.advance_paint(&mut job, deadline_ms, clock),
+            ExportPhase::EncodeBoundary => job.phase = ExportPhase::Encode,
             ExportPhase::Encode => self.advance_encode(&mut job),
             ExportPhase::Done => {}
         }
@@ -590,7 +598,7 @@ impl RenderState {
         }
         job.surface = Some(surface);
         if job.painted_roots >= job.roots.len() {
-            job.phase = ExportPhase::Encode;
+            job.phase = ExportPhase::EncodeBoundary;
         }
     }
 

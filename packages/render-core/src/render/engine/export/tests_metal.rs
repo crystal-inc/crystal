@@ -149,6 +149,31 @@
         }
     }
 
+    #[test]
+    fn terminal_encode_waits_for_the_next_host_step() {
+        let Some(mut state) = two_rect_state() else {
+            eprintln!("[skip] no system-default Metal device");
+            return;
+        };
+        let clock = InstantClock::default();
+        let request_id = state.begin_node_export(NodeExportRequest {
+            node_id: 1,
+            scale: 1.0,
+            format: EXPORT_FORMAT_PNG,
+            quality: 100,
+            contents_only: true,
+        });
+
+        assert_eq!(
+            state.export_step(f64::INFINITY, &clock),
+            FrameType::Partial,
+            "paint completion must yield before atomic flush/readback/encode",
+        );
+        assert_eq!(state.export_status(request_id), ExportStatus::Active);
+        assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full);
+        assert!(!completed(state.take_export_outcome(request_id).expect("completed outcome")).is_empty());
+    }
+
     /// Count pixels in the encoded PNG whose alpha clears a small threshold — i.e.
     /// painted glyphs over the transparent export clear. Returns `(count, w, h)`.
     fn opaque_pixel_count(png: &[u8]) -> (u32, i32, i32) {
@@ -1110,8 +1135,6 @@
             );
             return;
         };
-        let clock = InstantClock::default();
-
         let alone_1 = export_node_bytes(&mut state, 1, 1.0, EXPORT_FORMAT_PNG, 100, true);
         let alone_2 = export_node_bytes(&mut state, 2, 1.0, EXPORT_FORMAT_PNG, 100, true);
         assert!(
@@ -1126,10 +1149,8 @@
         let first_id = state.begin_node_export(NodeExportRequest { node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true });
         let second_id = state.begin_node_export(NodeExportRequest { node_id: 2, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true });
 
-        assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full);
-        let first = completed(state.take_export_outcome(first_id).expect("first outcome"));
-        assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full);
-        let second = completed(state.take_export_outcome(second_id).expect("second outcome"));
+        let first = completed(drive_request(&mut state, first_id, f64::INFINITY));
+        let second = completed(drive_request(&mut state, second_id, f64::INFINITY));
 
         assert_eq!(
             first, alone_1,
@@ -1167,19 +1188,13 @@
         // A non-positive scale is rejected before anything is allocated.
         let rejected_id = state.begin_node_export(NodeExportRequest { node_id: 2, scale: 0.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true });
 
-        assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full);
         assert_eq!(
-            completed(state.take_export_outcome(first_id).expect("first outcome")),
+            completed(drive_request(&mut state, first_id, f64::INFINITY)),
             alone_1,
             "a rejected request must not disturb the export it queued behind",
         );
-        assert_eq!(
-            state.export_step(f64::INFINITY, &clock),
-            FrameType::Full,
-            "a rejected request's turn has no work to do",
-        );
         assert!(
-            state.take_export_outcome(rejected_id) == Some(ExportOutcome::Rejected),
+            drive_request(&mut state, rejected_id, f64::INFINITY) == ExportOutcome::Rejected,
             "a rejected request must have an explicit outcome",
         );
     }
@@ -1208,14 +1223,12 @@
 
         state.register_asset(9, tiny_png(0xFF0000FF));
 
-        assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full);
         assert!(
-            matches!(state.take_export_outcome(first_id), Some(ExportOutcome::Completed(_))),
+            matches!(drive_request(&mut state, first_id, f64::INFINITY), ExportOutcome::Completed(_)),
             "the active export keeps its acceptance-time resources",
         );
-        assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full);
         assert_eq!(
-            completed(state.take_export_outcome(second_id).expect("second outcome")),
+            completed(drive_request(&mut state, second_id, f64::INFINITY)),
             alone_2,
             "the queued request kept its turn and acceptance-time resources",
         );
