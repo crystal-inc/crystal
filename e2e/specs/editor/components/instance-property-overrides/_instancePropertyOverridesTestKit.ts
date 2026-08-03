@@ -221,12 +221,32 @@ async function setNumber(
   field: string,
   value: number,
 ): Promise<void> {
+  if (family === 'effect') {
+    await ensureEffectDetails(harness, position);
+  }
   const control = await harness.editor
     .appearance(family)
     .item(position)
     .control(field);
-  await control.setNumber(value);
+  if (field === 'opacity') {
+    await control.setValue(`${value}%`);
+  } else {
+    await control.setNumber(value);
+  }
   await control.waitForValue(String(value));
+}
+
+async function requireCollectionItem(
+  harness: Harness,
+  family: 'fill' | 'effect',
+  position: number,
+): Promise<void> {
+  const collection = harness.editor.appearance(family);
+  const count = await collection.count();
+  if (count >= position) return;
+  throw new Error(
+    `Selected fixture ${await selectionDescription(harness)} ${family} collection: expected item ${position}, received ${count} rows`,
+  );
 }
 
 async function resizeCollection(
@@ -388,6 +408,7 @@ export async function setFillItem(
   position: number,
   patch: Partial<FillValue>,
 ): Promise<void> {
+  await requireCollectionItem(harness, 'fill', position);
   if (patch.color !== undefined) {
     await setColor(harness, position, 'fill', patch.color);
   }
@@ -401,6 +422,7 @@ export async function setEffectItem(
   position: number,
   patch: Partial<EffectValue>,
 ): Promise<void> {
+  await requireCollectionItem(harness, 'effect', position);
   await ensureEffectDetails(harness, position);
   if ('color' in patch && patch.color !== undefined) {
     await setColor(harness, position, 'effect', patch.color);
