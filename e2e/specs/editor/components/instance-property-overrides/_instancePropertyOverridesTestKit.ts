@@ -159,13 +159,13 @@ export const OVERRIDE_COLLECTIONS = {
   instanceBCompleteEffects: [
     {
       type: 'Drop Shadow',
-      color: '#00ffff',
-      offsetX: 1,
-      offsetY: 5,
-      radius: 8,
-      spread: 2,
+      color: '#000000',
+      offsetX: 0,
+      offsetY: 4,
+      radius: 18,
+      spread: 0,
     },
-    { type: 'Blur', radius: 9 },
+    { type: 'Blur', radius: 4 },
   ],
 } as const satisfies OverrideCollections;
 
@@ -257,7 +257,7 @@ async function ensureEffectDetails(
   const item = harness.editor.appearance('effect').item(position);
   if (await item.hasControl('radius')) return;
   await (await item.control('details')).click();
-  await item.control('radius');
+  await item.waitForControl('radius');
 }
 
 async function effectType(harness: Harness, position: number): Promise<string> {
@@ -559,8 +559,9 @@ export async function createInstanceAs(
   name: string,
 ): Promise<void> {
   await selectMain(harness);
+  const previousSelection = await harness.editor.selectionSnapshot();
   await harness.input.keyboard.press('Meta+d');
-  await harness.editor.waitForSelectedNames(['Default']);
+  await harness.editor.waitForSelectionChange(previousSelection);
   await harness.editor.renameSelectedLayer(name);
 }
 
@@ -568,7 +569,9 @@ export async function duplicateSelectedAs(
   harness: Harness,
   name: string,
 ): Promise<void> {
+  const previousSelection = await harness.editor.selectionSnapshot();
   await harness.input.keyboard.press('Meta+d');
+  await harness.editor.waitForSelectionChange(previousSelection);
   await harness.editor.renameSelectedLayer(name);
 }
 
@@ -581,6 +584,7 @@ export async function changeHistorySentinelWidth(
   harness: Harness,
   width: number,
 ): Promise<void> {
+  await selectHistorySentinel(harness);
   const visibleWidth = await harness.editor.property('W');
   await visibleWidth.waitForValue('120');
   await visibleWidth.setNumber(width);
