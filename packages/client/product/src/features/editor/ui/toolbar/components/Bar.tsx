@@ -3,6 +3,10 @@ import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { Pill } from '@repo/ui-kit/containers/Pill';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useToolbarContext } from '../context/ToolbarContext';
+import {
+  TOOLBAR_SURFACE_PADDING_CLASS_NAME,
+  TOOLBAR_SURFACE_RADIUS,
+} from '../metrics';
 
 interface ToolbarBarProps {
   children: ReactNode;
@@ -38,8 +42,12 @@ export function ToolbarBar({ children, className, style, glass = true }: Toolbar
   if (isUnifiedHorizontal) {
     return (
       <FloatingContainer
-        radius={10}
-        className={cn('flex h-12 items-center px-1.5 py-1', layoutClassName)}
+        radius={TOOLBAR_SURFACE_RADIUS}
+        className={cn(
+          'flex h-12 items-center',
+          TOOLBAR_SURFACE_PADDING_CLASS_NAME,
+          layoutClassName,
+        )}
         style={style}
       >
         {children}
