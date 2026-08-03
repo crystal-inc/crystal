@@ -1,4 +1,3 @@
-import { AsyncExportTransport, type RenderCoreAsyncExport } from './export/AsyncExportTransport';
 import { createExportChannel } from './export/createExportChannel';
 import { EMPTY_REPORT } from './export/result';
 import type { ExportChannel, ExportNodeIdResolver } from './export/types';
@@ -10,7 +9,11 @@ import {
 import { exportError, type ExportResult } from '@repo/engine/export';
 
 export { createExportChannel } from './export/createExportChannel';
-export { AsyncExportTransport, type RenderCoreAsyncExport } from './export/AsyncExportTransport';
+export {
+  NativeExportTransport,
+  type NativeExportInvoke,
+  type NativeExportTransportOptions,
+} from './export/native/NativeExportTransport';
 export type {
   ExportRequest,
   ExportTicket,
@@ -36,13 +39,6 @@ export function createRenderCoreExportChannel(
   scheduler?: ExportScheduler,
 ): ExportChannel {
   return createExportChannel(new WasmExportTransport(mod, scheduler), idResolver);
-}
-
-export function createAsyncRenderCoreExportChannel(
-  host: RenderCoreAsyncExport,
-  idResolver: ExportNodeIdResolver,
-): ExportChannel {
-  return createExportChannel(new AsyncExportTransport(host), idResolver);
 }
 
 export function createStubExportChannel(): ExportChannel {

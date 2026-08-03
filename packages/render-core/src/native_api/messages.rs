@@ -1,8 +1,9 @@
 //! The render-thread message enum — a 1:1 mirror of the wasm export surface
 //! (`wasm_api.rs`). Every export that mutates or queries `RenderState` gets one
-//! variant. Value-returning exports carry a `Reply<T>` one-shot channel; the
-//! host method blocks on it (request-reply). Fire-and-forget exports carry no
-//! reply (the host method returns as soon as the message is queued).
+//! variant. Ordinary value calls carry one `Reply<T>`. Raster begin messages
+//! carry a short acceptance reply plus an addressed terminal-outcome reply, so
+//! waiting never monopolises the host handle. Fire-and-forget exports carry no
+//! reply.
 //!
 //! Exports WITHOUT a twin here (by design). This list is the allow-list the
 //! `tests/native_api_parity.rs` guard exempts (its `EXPORTS_WITHOUT_MSG_TWIN`);
@@ -12,11 +13,10 @@
 //!   * `render` — the loop OWNS rendering (render-on-demand); TS never calls it.
 //!   * the `*_len` companions (`selection_rects_len`, …) — the reply `Vec<u8>`
 //!     already carries its own length, so no separate length message is needed.
-//!   * `export_step` / `export_take` — the render loop OWNS stepping the export,
+//!   * `export_step` / `export_status` / `export_take` — the render loop owns
+//!     stepping and terminal publication,
 //!     for the same reason it owns rendering: the thread advances its own job
-//!     between frames and replies ONCE, on `ExportNode` / `ExportRegion`, with
-//!     the finished bytes (or with the empty "no export" buffer when the request
-//!     reached a non-completed terminal outcome).
+//!     between frames and sends each explicit outcome to the request's ticket.
 //!     A later request never displaces an earlier one — `RenderState` queues them, so
 //!     every `ExportNode` / `ExportRegion` gets its own turn and its own reply.
 //!     A per-step message would be a thread round-trip per few milliseconds of
@@ -33,7 +33,9 @@
 
 use std::sync::mpsc::SyncSender;
 
-use crate::render::engine::RegionExportRequest;
+use crate::render::engine::{
+    ExportOutcome, ExportRequestId, NodeExportRequest, RegionExportRequest,
+};
 
 /// A one-shot reply channel for a request-reply export. Built with
 /// `mpsc::sync_channel(1)` per call; the handler sends exactly one value.
@@ -173,12 +175,9 @@ pub(crate) enum Msg {
         reply: Reply<f32>,
     },
     ExportNode {
-        id: u32,
-        scale: f32,
-        format: u32,
-        quality: u32,
-        contents_only: bool,
-        reply: Reply<Vec<u8>>,
+        request: NodeExportRequest,
+        accepted: Reply<ExportRequestId>,
+        outcome: Reply<ExportOutcome>,
     },
     ExportNodePdf {
         id: u32,
@@ -187,7 +186,12 @@ pub(crate) enum Msg {
     },
     ExportRegion {
         request: RegionExportRequest,
-        reply: Reply<Vec<u8>>,
+        accepted: Reply<ExportRequestId>,
+        outcome: Reply<ExportOutcome>,
+    },
+    ExportCancel {
+        id: ExportRequestId,
+        reply: Reply<bool>,
     },
 
     // ── lifecycle ────────────────────────────────────────────────────────────
@@ -210,9 +214,8 @@ impl Msg {
     /// a status that does not read the surface.
     ///
     /// `ExportNode` / `ExportRegion` are read-backs for the same reason as the
-    /// rest — the job must bake the LATEST scene, so the drain has to happen
-    /// before it STARTS. Their reply is the one the loop then defers, holding it
-    /// while it steps the job between frames.
+    /// rest — acceptance must snapshot the latest scene, so the drain happens
+    /// before the begin message reaches `RenderState`.
     pub(crate) fn is_readback(&self) -> bool {
         matches!(
             self,

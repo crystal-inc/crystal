@@ -15,6 +15,7 @@ import type { FrameMetricsSnapshot } from '../../src/render-core/readback/FrameM
 import {
   EXPORT_FORMAT_CODE,
   DEFAULT_JPEG_QUALITY,
+  type ExportRequest,
   type RenderCoreExportExports,
 } from '../../src/render-core/readback/ExportChannel';
 import { registerAsset, clearAssetRegistry } from '../../src/render-core/channels/assetRegistry';
@@ -1635,10 +1636,7 @@ describe('RenderCoreCanvasEngine', () => {
       engine.destroy();
     });
 
-    it('builds an ASYNC channel from a native host (asyncRasterExport, no rasterExport)', async () => {
-      // A native (Tauri) host exposes NO sync `rasterExport` (no shared heap) —
-      // only an async `asyncRasterExport` over IPC. getExportChannel must fall to
-      // that branch and build an async ExportChannel whose exportNode is awaited.
+    it('builds the shared channel from a native export transport', async () => {
       const asyncCalls: {
         id: number;
         scale: number;
@@ -1647,11 +1645,25 @@ describe('RenderCoreCanvasEngine', () => {
       }[] = [];
       const { core, deltas } = exportRecordingCore(FAKE_PNG);
       delete (core as { rasterExport?: unknown }).rasterExport;
-      (core as { asyncRasterExport?: unknown }).asyncRasterExport = {
-        exportNode: (id: number, scale: number, format: number, quality: number) => {
-          asyncCalls.push({ id, scale, format, quality });
-          return Promise.resolve(Uint8Array.from(FAKE_PNG));
+      core.exportTransport = {
+        submit(request: ExportRequest) {
+          if (request.kind !== 'node') throw new Error('expected node export');
+          asyncCalls.push({
+            id: request.nodeId,
+            scale: request.scale,
+            format: request.format,
+            quality: request.quality,
+          });
+          return {
+            id: 1,
+            result: Promise.resolve({
+              kind: 'completed' as const,
+              bytes: Uint8Array.from(FAKE_PNG),
+            }),
+            cancel() {},
+          };
         },
+        dispose() {},
       };
       const { engine, graph } = initExportEngine(core);
       const nodeId = graph.getRootIds()[0]!;

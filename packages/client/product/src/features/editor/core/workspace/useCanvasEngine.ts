@@ -379,9 +379,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
         renderEngine.init(container!, provider, presenceProvider);
         ancillaryTeardown = wireAncillary(renderEngine);
         publishResetPort(renderEngine);
-        // The native engine's getExportChannel() returns an
-        // async ExportChannel over the Tauri `export_node` IPC, so PNG/JPG export
-        // works on native too.
+        // Native supplies the same addressed, cancellable export channel as web.
         const exportChannel = renderEngine.getExportChannel();
         if (exportChannel) {
           exportCapabilityRelease = publishEditorExportChannel(exportChannel);

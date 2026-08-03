@@ -11,8 +11,8 @@ import { InteractionLayer } from '../interactions/InteractionLayer';
 import type { LocalScene, SceneGraph } from '@repo/engine/scene';
 import { devTrace } from '@repo/shared';
 import {
+  createExportChannel,
   createRenderCoreExportChannel,
-  createAsyncRenderCoreExportChannel,
   type ExportChannel,
 } from './readback/ExportChannel';
 import type { RenderCoreHost } from './RenderCoreHost';
@@ -707,9 +707,8 @@ export class RenderCoreCanvasEngine {
     const idResolver = (id: string) => this.graphBinding.resolvedExportNode(id);
     if (core.rasterExport) {
       this.exportChannel = createRenderCoreExportChannel(core.rasterExport, idResolver);
-    } else if (core.asyncRasterExport) {
-      // Native (Tauri/Metal) host: no shared heap → an async `export_node` IPC channel.
-      this.exportChannel = createAsyncRenderCoreExportChannel(core.asyncRasterExport, idResolver);
+    } else if (core.exportTransport) {
+      this.exportChannel = createExportChannel(core.exportTransport, idResolver);
     }
     return this.exportChannel;
   }
