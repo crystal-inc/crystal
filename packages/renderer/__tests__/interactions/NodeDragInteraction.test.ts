@@ -592,6 +592,38 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
 });
 
 describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => {
+  it('Alt-drag multi-selection commits the merged preview order', async () => {
+    const { drag, localScene, graph, rec, canvasRect } = setup({
+      autoLayout: true,
+      select: ['c1', 'c2'],
+    });
+
+    drag.onPointerDown(
+      pdown(50, 50, { altKey: true }),
+      { x: 50, y: 50 },
+      canvasRect,
+    );
+    // Cross the duplication threshold, then move the primary copy beyond the
+    // secondary copy. The merged preview reverses their preparation order.
+    drag.onPointerMove(pmove(60, 60), { x: 60, y: 60 }, canvasRect);
+    drag.onPointerMove(pmove(500, 60), { x: 500, y: 60 }, canvasRect);
+
+    const stagedIds = [...localScene.ghostIds()];
+    expect(stagedIds).toHaveLength(2);
+    const previewOrder = localScene
+      .getEffectiveChildEntries('al')
+      .map(({ id }) => id);
+    expect(previewOrder.filter((id) => stagedIds.includes(id))).toEqual([
+      stagedIds[1],
+      stagedIds[0],
+    ]);
+
+    await drag.onPointerUp(pup());
+
+    expect(graph.getChildIds('al')).toEqual(previewOrder);
+    expect(rec.commits).toEqual([{ label: 'Move' }]);
+  });
+
   it('dragging a child past a sibling midpoint writes the owned local projection', () => {
     const { drag, localScene, graph, canvasRect } = setup({
       autoLayout: true,
@@ -739,6 +771,44 @@ describe('NodeDragInteraction — single commit + cancel semantics', () => {
 });
 
 describe('NodeDragInteraction — alt-duplicate', () => {
+  it('discards an Alt-drag copy returned to its staged start without a commit', async () => {
+    const {
+      drag,
+      graph,
+      localScene,
+      presence,
+      selectedIds,
+      rec,
+      canvasRect,
+    } = setup({ select: ['r1'] });
+    const before = new Map(
+      [...graph.getAllNodes()].map(([id, node]) => [
+        id,
+        structuredClone(node),
+      ]),
+    );
+
+    drag.onPointerDown(
+      pdown(50, 50, { altKey: true }),
+      { x: 50, y: 50 },
+      canvasRect,
+    );
+    drag.onPointerMove(pmove(60, 60), { x: 60, y: 60 }, canvasRect);
+    drag.onPointerMove(pmove(100, 100), { x: 100, y: 100 }, canvasRect);
+    drag.onPointerMove(pmove(60, 60), { x: 60, y: 60 }, canvasRect);
+
+    expect([...localScene.ghostIds()]).toHaveLength(1);
+    await drag.onPointerUp(pup());
+
+    expect(graph.getAllNodes()).toEqual(before);
+    expect(selectedIds).toEqual(new Set(['r1']));
+    expect([...localScene.ghostIds()]).toHaveLength(0);
+    expect(localScene.isEmpty()).toBe(true);
+    expect(presence.current).toBeNull();
+    expect(rec.commits).toHaveLength(0);
+    expect(rec.commitEphemeralCount).toBe(0);
+  });
+
   it('alt-drag previews a transient copy and materializes it on pointerup', async () => {
     const { drag, graph, localScene, presence, rec, canvasRect } = setup({ select: ['r1'] });
     const before = graph.getRootIds().length;

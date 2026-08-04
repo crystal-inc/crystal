@@ -50,8 +50,18 @@ import {
   type SceneGraphLike,
 } from '@repo/engine/scene';
 import { hitTestGrab } from '../../helpers/hitTestGrab';
-import { getAutoLayoutConfig, hasComponent } from '@repo/engine/nodes';
-import { maybeAbsorbAfterPlace, pruneEmptyAncestors } from '@repo/engine/operations';
+import {
+  getAutoLayoutConfig,
+  hasComponent,
+  type BaseNode,
+} from '@repo/engine/nodes';
+import {
+  applyPreparedSiblingAbsorption,
+  maybeAbsorbAfterPlace,
+  prepareSiblingAbsorption,
+  pruneEmptyAncestors,
+  type PreparedSiblingAbsorption,
+} from '@repo/engine/operations';
 import { resolveAutoLayout, type LayoutChildInput, type LayoutConfig } from '@repo/engine/layout';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
 import type { NodeComponentOverride } from '../../../core/PresenceProvider';
@@ -59,7 +69,10 @@ import type { CanvasInteraction } from '../../CanvasInteraction';
 import { NodeLiveEditSession } from '../../NodeLiveEditSession';
 import { FrameEnterDwell } from './FrameEnterDwell';
 import { DropHighlight } from './DropHighlight';
-import { AltDragDuplicator } from './AltDragDuplicator';
+import {
+  AltDragDuplicator,
+  type AltDragTerminalPlacement,
+} from './AltDragDuplicator';
 import { MultiSelectDrag } from './MultiSelectDrag';
 import { DragSnapHelper } from './DragSnapHelper';
 import { DragTracker } from '../../helpers/DragTracker';
@@ -372,7 +385,15 @@ export class NodeDragInteraction implements CanvasInteraction {
     const nodeId = this.moveState.nodeId;
     const finalParentId = this.moveState.previewParentId;
     const originalParentId = this.moveState.originalParentId;
-    const reorderIntent = this.moveState.reorderIntent;
+    const pendingReorderIntent = this.moveState.reorderIntent;
+    const reorderIntent = pendingReorderIntent
+      ? {
+          parentId: pendingReorderIntent.parentId,
+          order: this.context.localScene
+            .getEffectiveChildEntries(pendingReorderIntent.parentId)
+            .map(({ id }) => id),
+        }
+      : null;
     const overrides = this.collectOverrides();
     const stagedRootIds = [...this.altDuplicate.stagedRootIds];
 
@@ -424,6 +445,25 @@ export class NodeDragInteraction implements CanvasInteraction {
       return;
     }
 
+    const terminalPlacement: AltDragTerminalPlacement = {
+      finalPrimaryParentId: finalParentId,
+      rootTransforms: stagedRootTransforms,
+      ...(stagedPrimaryIndex !== undefined && stagedPrimaryIndex >= 0
+        ? { primaryIndex: stagedPrimaryIndex }
+        : {}),
+    };
+    const preparedAbsorptions: PreparedSiblingAbsorption[] = [];
+    if (stagedRootIds.length > 0) {
+      const terminalGraph = this.effectiveGraph(stagedRootTransforms);
+      for (const stagedRootId of stagedRootIds) {
+        const prepared = prepareSiblingAbsorption(
+          terminalGraph,
+          stagedRootId,
+        );
+        if (prepared) preparedAbsorptions.push(prepared);
+      }
+    }
+
     try {
       // The `finalize` REPLACES the primitive's default override write with the
       // reparent-aware body below (world-position-preserving `moveNode` + local
@@ -435,13 +475,7 @@ export class NodeDragInteraction implements CanvasInteraction {
         // added Yjs nodes are not visible through SceneGraph's shadow until the
         // outer atomic closes, so their parent/transform/index must be authored
         // on the detached snapshots rather than patched after addNode.
-        this.altDuplicate.materialize(graph, {
-          finalPrimaryParentId: finalParentId,
-          rootTransforms: stagedRootTransforms,
-          ...(stagedPrimaryIndex !== undefined && stagedPrimaryIndex >= 0
-            ? { primaryIndex: stagedPrimaryIndex }
-            : {}),
-        });
+        this.altDuplicate.materialize(graph, terminalPlacement);
         // 2. Reparent the primary node if the preview moved it to a new parent.
         if (stagedRootIds.length === 0 && finalParentId !== originalParentId) {
           state.moveNode(nodeId, finalParentId);
@@ -467,10 +501,12 @@ export class NodeDragInteraction implements CanvasInteraction {
         }
         // 4. Apply the recorded auto-layout reorder (if the parent still holds
         // exactly the recorded sibling set — guards against a stale order).
-        if (stagedRootIds.length === 0 && reorderIntent) {
-          const live = new Set(graph.getChildIds(reorderIntent.parentId));
+        if (reorderIntent) {
+          const live = new Set(
+            graph.getChildIdsLive(reorderIntent.parentId),
+          );
           if (live.size === reorderIntent.order.length && reorderIntent.order.every((id) => live.has(id))) {
-            state.reorderChildren(reorderIntent.parentId, reorderIntent.order);
+            graph.reorderChildren(reorderIntent.parentId, reorderIntent.order);
           }
         }
         // 5. The primary node left `originalParentId` — prune it if it can't
@@ -478,7 +514,12 @@ export class NodeDragInteraction implements CanvasInteraction {
         if (stagedRootIds.length === 0 && finalParentId !== originalParentId) {
           pruneEmptyAncestors(graph, originalParentId);
         }
-        // 6. Placement absorption belongs to the same undoable gesture.
+        // 6. Placement absorption belongs to the same undoable gesture. Staged
+        //    roots use plans captured from the final merged preview because the
+        //    materialized nodes are not readable through the transaction shadow.
+        for (const prepared of preparedAbsorptions) {
+          applyPreparedSiblingAbsorption(graph, prepared);
+        }
         if (stagedRootIds.length === 0) maybeAbsorbAfterPlace(graph, nodeId);
       });
       if (stagedRootIds.length > 0) this.altDuplicate.markCommitted();
@@ -782,13 +823,74 @@ export class NodeDragInteraction implements CanvasInteraction {
     this.dropHighlight.set(null);
   }
 
-  /** Read adapter that includes owner-scoped ghosts alongside canonical nodes. */
-  private effectiveGraph(): SceneGraphLike {
-    const graph = this.context.state.getGraph();
-    return {
-      getNode: (id: string) =>
-        this.context.localScene.getEffectiveNode(id) ?? graph.getNode(id),
-    } as SceneGraphLike;
+  /** Read adapter that mirrors owner-scoped nodes, parents, and child order. */
+  private effectiveGraph(
+    rootTransforms: ReadonlyMap<string, { x: number; y: number }> = new Map(),
+  ): SceneGraphLike {
+    const localScene = this.context.localScene;
+    const getNode = (id: string): BaseNode | undefined => {
+      const node = localScene.getEffectiveNode(id);
+      const parentId = localScene.getEffectiveParentId(id);
+      if (!node || parentId === undefined) return undefined;
+      const transform = rootTransforms.get(id);
+      if (!transform && node.parentId === parentId) return node;
+      return {
+        ...node,
+        parentId,
+        components: transform
+          ? {
+              ...node.components,
+              transform: { ...node.components.transform, ...transform },
+            }
+          : node.components,
+      };
+    };
+    const getChildIds = (parentId: string | null): readonly string[] =>
+      localScene.getEffectiveChildEntries(parentId).map(({ id }) => id);
+    const getChildren = (parentId: string): BaseNode[] =>
+      getChildIds(parentId)
+        .map(getNode)
+        .filter((node): node is BaseNode => node !== undefined);
+    const getParent = (id: string): BaseNode | null => {
+      const parentId = getNode(id)?.parentId;
+      return parentId ? (getNode(parentId) ?? null) : null;
+    };
+    const getAncestors = (id: string): BaseNode[] => {
+      const ancestors: BaseNode[] = [];
+      let current = getParent(id);
+      while (current) {
+        ancestors.push(current);
+        current = getParent(current.id);
+      }
+      return ancestors;
+    };
+    const getDescendants = (id: string): BaseNode[] => {
+      const descendants: BaseNode[] = [];
+      const visit = (parentId: string): void => {
+        for (const child of getChildren(parentId)) {
+          descendants.push(child);
+          visit(child.id);
+        }
+      };
+      visit(id);
+      return descendants;
+    };
+    return Object.assign(
+      Object.create(this.context.state.getGraph()) as SceneGraphLike,
+      {
+        getNode,
+        getParent,
+        getChildren,
+        getChildIds,
+        getChildEntries: (parentId: string | null) =>
+          localScene
+            .getEffectiveChildEntries(parentId)
+            .map(({ id, index }) => ({ id, index })),
+        getAncestors,
+        getDescendants,
+        getRootIds: () => getChildIds(null),
+      },
+    );
   }
 
   /** Swap the dragged node mid-gesture (used after alt-drag duplication). */

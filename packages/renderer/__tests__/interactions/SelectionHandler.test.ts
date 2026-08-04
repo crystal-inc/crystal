@@ -21,7 +21,11 @@ import {
   createNode,
   DEFAULT_TEXT_CREATION_PROPERTIES,
 } from '@repo/engine/nodes';
-import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
+import {
+  getWorldTransform,
+  WorldTransformCache,
+  SpatialIndex,
+} from '@repo/engine/geometry';
 import { LocalScene, SceneGraph } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
@@ -336,6 +340,17 @@ function escapeContext(
   };
 }
 
+function snapshotGraph(graph: SceneGraph) {
+  return new Map(
+    [...graph.getAllNodes()].map(([id, node]) => [id, structuredClone(node)]),
+  );
+}
+
+async function drainInteractionTasks(ctx: SharedEngineContext): Promise<void> {
+  await ctx.interactionTasks.beginReset();
+  ctx.interactionTasks.endReset();
+}
+
 describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
   it('shift-click + pointerup (no movement) → toggleSelect', () => {
     const { handler, state, canvas, selectedIds } = setup([]);
@@ -535,6 +550,125 @@ describe('SelectionHandler — container label is a grab surface', () => {
 });
 
 describe('SelectionHandler — Escape finalizes visible gestures', () => {
+  it('Alt-drag finalized by Escape absorbs overlapping siblings in the same undo entry and ignores late pointerup', async () => {
+    const sectionLabelPoint = { clientX: 100, clientY: 340 };
+    const hitTestLabel = (x: number, y: number) =>
+      x === sectionLabelPoint.clientX && y === sectionLabelPoint.clientY
+        ? 'source-section'
+        : null;
+    const {
+      graph,
+      handler,
+      state,
+      selectedIds,
+      canvas,
+      ctx,
+      pressKeydown,
+      ydoc,
+      undo,
+    } = setup(
+      ['source-section'],
+      { hitTestLabel, initializeHandler: false, undoable: true },
+    );
+    const sourceSection = {
+      ...createNode('section', {
+        transform: {
+          x: 50,
+          y: 350,
+          width: 200,
+          height: 200,
+          rotation: 0,
+        },
+      }),
+      id: 'source-section',
+    };
+    const target = {
+      ...createNode('rect', {
+        transform: {
+          x: 600,
+          y: 110,
+          width: 40,
+          height: 40,
+          rotation: 0,
+        },
+      }),
+      id: 'absorption-target',
+    };
+    graph.addNode(sourceSection);
+    graph.addNode(target);
+    undo!.clear();
+
+    const layer = new InteractionLayer();
+    layer.register(handler);
+    layer.initAll(ctx);
+    const beforeGesture = snapshotGraph(graph);
+    const targetWorldBefore = getWorldTransform(graph, target.id);
+    const undoBefore = undo!.undoStack.length;
+
+    try {
+      layer.route(
+        pointerEvent('pointerdown', {
+          ...sectionLabelPoint,
+          altKey: true,
+        }),
+        canvas,
+      );
+      layer.route(
+        pointerEvent('pointermove', {
+          clientX: 120,
+          clientY: 360,
+          altKey: true,
+        }),
+        canvas,
+      );
+
+      const copyId = [...selectedIds][0]!;
+      expect(copyId).not.toBe(sourceSection.id);
+      expect(graph.getNode(copyId)).toBeUndefined();
+
+      layer.route(
+        pointerEvent('pointermove', {
+          clientX: 620,
+          clientY: 60,
+          altKey: true,
+        }),
+        canvas,
+      );
+
+      pressKeydown(
+        new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }),
+      );
+      await drainInteractionTasks(ctx);
+
+      expect(graph.getNode(target.id)?.parentId).toBe(copyId);
+      expect(getWorldTransform(graph, target.id)).toMatchObject(
+        targetWorldBefore,
+      );
+      expect(undo!.undoStack.length).toBe(undoBefore + 1);
+
+      const afterTerminal = snapshotGraph(graph);
+      layer.route(
+        pointerEvent('pointerup', {
+          clientX: 620,
+          clientY: 60,
+          altKey: true,
+        }),
+        canvas,
+      );
+      await Promise.resolve();
+      expect(snapshotGraph(graph)).toEqual(afterTerminal);
+      expect(state.commit).toHaveBeenCalledTimes(1);
+      expect(undo!.undoStack.length).toBe(undoBefore + 1);
+
+      undo!.undo();
+      expect(snapshotGraph(graph)).toEqual(beforeGesture);
+    } finally {
+      layer.destroy();
+      undo?.destroy();
+      ydoc?.destroy();
+    }
+  });
+
   it('Alt-drag finalized by Escape is one undoable action and ignores late pointerup', async () => {
     const labelPoint = { clientX: 450, clientY: 390 };
     const hitTestLabel = (x: number, y: number) =>
@@ -558,9 +692,7 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
     layer.register(handler);
     layer.initAll(ctx);
 
-    const before = new Map(
-      [...graph.getAllNodes()].map(([id, node]) => [id, structuredClone(node)]),
-    );
+    const before = snapshotGraph(graph);
 
     try {
       layer.route(
