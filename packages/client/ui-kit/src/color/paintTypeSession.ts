@@ -1,0 +1,104 @@
+import { createColorStop, type GradientPaint, type Paint, type RGBA, type SolidPaint } from '@repo/paint';
+import type { EditablePaintType } from './types';
+
+const WHITE: RGBA = { r: 1, g: 1, b: 1, a: 1 };
+const BLACK: RGBA = { r: 0, g: 0, b: 0, a: 1 };
+
+export interface PaintTypeSession {
+  readonly lastSolid: SolidPaint | null;
+  readonly lastGradient: GradientPaint | null;
+}
+
+export function createPaintTypeSession(initial: Paint): PaintTypeSession {
+  return rememberPaint({ lastSolid: null, lastGradient: null }, initial);
+}
+
+export function rememberPaint(
+  session: PaintTypeSession,
+  paint: Paint,
+): PaintTypeSession {
+  if (paint.type === 'solid') return { ...session, lastSolid: paint };
+  if (paint.type !== 'image') return { ...session, lastGradient: paint };
+  return session;
+}
+
+function representativeColor(paint: Paint, selectedStopId?: string): RGBA {
+  if (paint.type === 'solid') return paint.color;
+  if (paint.type === 'image') return WHITE;
+
+  return (
+    paint.stops.find((stop) => stop.id === selectedStopId)?.color ??
+    paint.stops[0]?.color ??
+    WHITE
+  );
+}
+
+function toGradient(paint: Paint, type: Exclude<EditablePaintType, 'solid'>): GradientPaint {
+  if (paint.type === type) return paint;
+
+  const fromGradient = paint.type !== 'solid' && paint.type !== 'image';
+  const stops = fromGradient
+    ? paint.stops
+    : [
+        createColorStop({
+          id: 'color-picker-default-start',
+          position: 0,
+          color: representativeColor(paint),
+        }),
+        createColorStop({
+          id: 'color-picker-default-end',
+          position: 1,
+          color: BLACK,
+        }),
+      ];
+  const transform = fromGradient ? paint.transform : undefined;
+
+  switch (type) {
+    case 'linear-gradient':
+      return { type, stops, angle: 0 };
+    case 'radial-gradient':
+      return {
+        type,
+        stops,
+        center: { x: 0.5, y: 0.5 },
+        radius: { x: 0.5, y: 0.5 },
+        ...(transform && { transform }),
+      };
+    case 'angular-gradient':
+      return { type, stops, center: { x: 0.5, y: 0.5 }, angle: 0 };
+    case 'diamond-gradient':
+      return {
+        type,
+        stops,
+        center: { x: 0.5, y: 0.5 },
+        radius: { x: 0.5, y: 0.5 },
+        ...(transform && { transform }),
+      };
+  }
+}
+
+export function transitionPaintType(args: {
+  session: PaintTypeSession;
+  current: Paint;
+  nextType: EditablePaintType;
+  selectedStopId?: string;
+}): { paint: Paint; session: PaintTypeSession } {
+  const session = rememberPaint(args.session, args.current);
+
+  if (args.current.type === args.nextType) {
+    return { paint: args.current, session };
+  }
+
+  if (args.nextType === 'solid') {
+    const paint: SolidPaint =
+      session.lastSolid ?? {
+        type: 'solid',
+        color: representativeColor(args.current, args.selectedStopId),
+      };
+    return { paint, session: rememberPaint(session, paint) };
+  }
+
+  const source = session.lastGradient ?? args.current;
+  const paint = toGradient(source, args.nextType);
+  return { paint, session: rememberPaint(session, paint) };
+}
