@@ -76,3 +76,8 @@ export {
   type CandidatePlacementTargetRequestV1,
   type CreateCandidatePlacementAuthorizationInput,
 } from "./createCandidatePlacementAuthorization";
+export {
+  bindCandidatePlacement,
+  type BindCandidatePlacementInput,
+  type BindCandidatePlacementResult,
+} from "./bindCandidatePlacement";
