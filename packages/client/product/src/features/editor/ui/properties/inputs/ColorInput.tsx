@@ -1,7 +1,10 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState } from 'react';
 import { Braces } from '@repo/ui-kit/icons';
 import { cssToRgba, rgbaToHex, rgbaToHex8, type Paint } from '@repo/paint';
-import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
+import {
+  ColorSwatch,
+  type ColorPickerCapabilities,
+} from '@repo/ui-kit/color';
 import { Input } from '@repo/ui-kit/inputs/Input';
 import {
   applyColorModifier,
@@ -20,7 +23,16 @@ import { setColorBase } from '@/features/editor/core/operations/values';
 import { useSceneNode } from '@/features/editor/core/stores/scene';
 import { VariableBindingPill } from '@/features/editor/ui/values/binding/VariableBindingPill';
 import { ColorAdvancedSection } from '@/features/editor/ui/values/color/ColorAdvancedSection';
+import { EditorColorPickerPopover } from '@/features/editor/ui/values/color/EditorColorPickerPopover';
 import { VariablePicker } from '@/features/variables/picker/components/VariablePicker';
+
+const DEFAULT_COLOR_INPUT_PICKER: ColorPickerCapabilities = {
+  paintTypes: ['solid'],
+  solidOpacity: 'color-alpha',
+  documentColors: false,
+  advanced: false,
+  placement: 'inspector-sidecar',
+};
 
 interface ColorInputProps {
   paint: Paint;
@@ -28,10 +40,15 @@ interface ColorInputProps {
   onPaintChange: (paint: Paint, opacity: number) => void;
   nodeId?: string;
   target?: BindingTarget;
-  extraPickerTabs?: ReactNode;
+  capabilities?: ColorPickerCapabilities;
 }
 export function ColorInput({
-  paint, opacity, onPaintChange, nodeId, target, extraPickerTabs,
+  paint,
+  opacity,
+  onPaintChange,
+  nodeId,
+  target,
+  capabilities = DEFAULT_COLOR_INPUT_PICKER,
 }: ColorInputProps) {
   const doc = useWorkspaceDoc();
   const node = useSceneNode(nodeId ?? '');
@@ -40,7 +57,7 @@ export function ColorInput({
   // are written into the active gesture overlay.
   const { begin, end, cancel, write } = useOwnedLiveEditSession();
   const interactionActive = useRef(false);
-  const [colorRect, setColorRect] = useState<DOMRect | null>(null);
+  const [colorAnchor, setColorAnchor] = useState<HTMLElement | null>(null);
   const { binding, anchorRect, openPicker, closePicker, bind, detach: detachBinding } =
     useVariablePicker(nodeId, target);
 
@@ -60,7 +77,7 @@ export function ColorInput({
     baseRgba ? { type: 'solid', color: baseRgba } : paint;
 
   function openColorPicker(e: React.MouseEvent) {
-    setColorRect((e.currentTarget as HTMLElement).getBoundingClientRect());
+    setColorAnchor(e.currentTarget as HTMLElement);
   }
 
   function bindingRemovalIntent(): NodeLiveEditIntent | null {
@@ -131,17 +148,18 @@ export function ColorInput({
   return (
     <div className="flex items-center gap-1.5 flex-1 group min-w-0">
       <ColorSwatch paint={paint} size={18} onClick={openColorPicker} />
-      {colorRect && (
-        <ColorPickerPopover
+      {colorAnchor && (
+        <EditorColorPickerPopover
+          anchorElement={colorAnchor}
           paint={pickerPaint}
           opacity={opacity}
+          capabilities={capabilities}
           onChange={handlePaintChange}
           onClose={() => {
             interactionActive.current = false;
             cancel();
-            setColorRect(null);
+            setColorAnchor(null);
           }}
-          anchorRect={colorRect}
           onInteractionStart={() => {
             interactionActive.current = true;
             begin();
@@ -154,7 +172,6 @@ export function ColorInput({
             interactionActive.current = false;
             cancel();
           }}
-          extraTabs={extraPickerTabs}
           advanced={
             nodeId && target ? (
               <ColorAdvancedSection nodeId={nodeId} target={target} paint={paint} />

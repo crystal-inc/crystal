@@ -181,4 +181,30 @@ describe('group paint forwarding — mixed children', () => {
       color: { r: 0, g: 0, b: 1, a: 1 },
     });
   });
+
+  it('keeps the mixed row alive while a Document Color collapses every child', async () => {
+    const { doc, user, container } = await setupGroupSelection({
+      a: solidFill(1, 0, 0),
+      b: solidFill(0, 0, 1),
+    });
+    const page = doc.getPages()[0]!;
+    const swatch = container.querySelector('button.relative.overflow-hidden');
+    if (!swatch) throw new Error('no mixed paint swatch');
+
+    await user.click(swatch);
+    await user.click(screen.getByRole('button', { name: 'Use #FF0000' }));
+
+    expect(
+      page.sceneGraph.getNode('rect-a')?.components.fills?.fills[0]?.paint,
+    ).toEqual({
+      type: 'solid',
+      color: { r: 1, g: 0, b: 0, a: 1 },
+    });
+    expect(
+      page.sceneGraph.getNode('rect-b')?.components.fills?.fills[0]?.paint,
+    ).toEqual({
+      type: 'solid',
+      color: { r: 1, g: 0, b: 0, a: 1 },
+    });
+  });
 });
