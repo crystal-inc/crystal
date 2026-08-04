@@ -127,7 +127,8 @@ function MenuLevel({ children }: { children: ReactNode }): JSX.Element {
   const labelsRef = useRef<Array<string | null>>([]);
 
   const handleOpenChange = useCallback(
-    (next: boolean) => {
+    (next: boolean, event?: Event, reason?: string) => {
+      if (!next && reason === 'escape-key') event?.stopPropagation();
       setOpen(next);
       if (!next) setActiveIndex(null);
       if (next && !isRoot && tree) {

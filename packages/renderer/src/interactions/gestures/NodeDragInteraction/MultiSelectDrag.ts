@@ -14,13 +14,17 @@ export class MultiSelectDrag {
   private cursorStartX = 0;
   private cursorStartY = 0;
 
-  init(primaryId: string, cursorStart: Point, state: CanvasStateProvider): void {
+  init(
+    primaryId: string,
+    cursorStart: Point,
+    state: CanvasStateProvider,
+    graph: SceneGraphLike = state.getGraph(),
+  ): void {
     this.primaryId = primaryId;
     this.cursorStartX = cursorStart.x;
     this.cursorStartY = cursorStart.y;
     this.startPositions.clear();
 
-    const graph = state.getGraph();
     const { selectedIds } = state.getSelection();
     for (const id of selectedIds) {
       if (id === primaryId) continue;
