@@ -2,7 +2,7 @@
 
 ## Status
 
-`IN PROGRESS` — Tasks 1–3 complete and committed; Task 4 next.
+`IN PROGRESS` — Tasks 1–4 complete and committed; Task 5 next.
 
 ## Accepted basis
 
@@ -13,14 +13,15 @@
 
 ## Current task
 
-- Task 4 — real authoritative WorkspaceDoc commit adapter (TDD).
+- Task 5 — commit orchestration and recoverable causality publication (TDD).
 
 ## Scope guard
 
 - `.private/glaze-ai` and the complete uncommitted Task10 exact-PNG set are unrelated and must remain
   untouched and unstaged.
-- P4c implementation lives in `.private/glaze-server`; only the private-repository pointer plus
-  these P4c evidence documents may change in the parent worktree.
+- P4c implementation lives in `.private/glaze-server`; only the private-repository pointer, these
+  P4c evidence documents, and the exact P4b architecture allow-list may change in the parent
+  worktree.
 
 ## Research record
 
@@ -73,3 +74,17 @@
 - Task 3 targeted: 29/29 tests pass.
 - Full server after Task 3: 85 files, 621 tests pass (Chromium headless outside sandbox).
 - Server typecheck, lint, and production build pass after Task 3.
+- Task 4 red: the server had no authoritative `WorkspaceDoc` adapter; initial real-P4b integration
+  also exposed a deliberately inconsistent decision hash in the fixture and the pre-P4c
+  architecture guard rejected the new sole caller.
+- Task 4 green, private server commit `ab5a312`:
+  - explicit authoritative workspace registration with no browser/documents fallback;
+  - workspace-scoped serialization followed by a stable dependency lease and synchronous reads;
+  - registration revalidation after queued lease acquisition to fail closed on authority loss;
+  - observation and final mutation delegate to the exact P4b fingerprint/interpreter boundary;
+  - missing/ambiguous authority handling, target-drift zero-write rejection, exact receipt replay,
+    and one undo group against a real `WorkspaceDoc`;
+  - parent architecture guard allows only this adapter to call `commitAcceptedCandidate`.
+- Task 4 targeted server: 23/23 tests pass; P4b interpreter/architecture: 44/44 tests pass.
+- Full server after Task 4: 86 files, 627 tests pass (Chromium headless outside sandbox).
+- Server typecheck, lint, and production build pass after Task 4.

@@ -99,13 +99,15 @@ describe('candidate commit architecture', () => {
     expect(scopeBlock?.[0]).not.toMatch(/candidateCommits|CANDIDATE_COMMITS/);
   });
 
-  it('has no browser or request-layer resolved-commit caller before P4c', () => {
+  it('allows only the P4c authoritative workspace adapter to call the commit boundary', () => {
     const roots = [
       join(REPO_ROOT, 'apps'),
       join(REPO_ROOT, 'packages/client'),
       join(REPO_ROOT, 'packages/server'),
     ];
-    expect(filesContaining(roots, /\bcommitAcceptedCandidate\b/)).toEqual([]);
+    expect(filesContaining(roots, /\bcommitAcceptedCandidate\b/)).toEqual([
+      'apps/server/src/features/frontier-run/adapters/outbound/workspace-candidate-commit.adapter.ts',
+    ]);
   });
 
   it('does not re-export the direct-module test seam', () => {
