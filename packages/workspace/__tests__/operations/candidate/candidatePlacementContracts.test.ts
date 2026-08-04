@@ -143,7 +143,10 @@ describe("candidate placement contracts", () => {
     const hostileOperations = new Proxy(
       [],
       {
-        get: () => {
+        getPrototypeOf: () => {
+          throw hostileCause;
+        },
+        ownKeys: () => {
           throw hostileCause;
         },
       },
@@ -544,6 +547,38 @@ describe("candidate placement contracts", () => {
 });
 
 describe("candidate placement fingerprints", () => {
+  it("snapshots descriptors before hashing and rejects an over-budget descriptor snapshot", () => {
+    const descriptorOperations = Array.from({ length: 600 }, (_, index) => ({
+      kind: "removeCollectionItem" as const,
+      nodeId: `node-${index}`,
+      itemId: `fill-${index}`,
+    }));
+    const oversizedItemId = "x".repeat(16_384);
+    const overBudgetLiveOperations = descriptorOperations.map((operation) => ({
+      ...operation,
+      itemId: oversizedItemId,
+    }));
+    let liveValueReads = 0;
+    const hostileOperations = new Proxy(descriptorOperations, {
+      get: (target, property, receiver) => {
+        if (typeof property === "string" && /^(0|[1-9]\d*)$/.test(property)) {
+          liveValueReads += 1;
+          return overBudgetLiveOperations[Number(property)];
+        }
+        return Reflect.get(target, property, receiver);
+      },
+    });
+
+    const digest = hashCandidateOperations(hostileOperations);
+
+    expect(liveValueReads).toBe(0);
+    expect(digest).toBe(hashCanonicalJsonValue(descriptorOperations));
+    expect(digest).not.toBe(hashCanonicalJsonValue(overBudgetLiveOperations));
+    captureContractError(() =>
+      hashCandidateOperations(overBudgetLiveOperations),
+    );
+  });
+
   it("hashes the complete strictly parsed operation sequence with a fixed canonical vector", () => {
     const operations = [
       {
