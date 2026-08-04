@@ -74,6 +74,7 @@ export function PaintRow({
           onChange={handleOpacityChange}
           nodeId={nodeId}
           target={opacityTarget}
+          ariaLabel="Opacity"
           suffix="%"
           min={0}
           max={100}
