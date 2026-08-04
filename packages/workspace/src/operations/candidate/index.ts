@@ -71,3 +71,8 @@ export {
   hashPlacementParentRecord,
   hashPlacementSiblingOrder,
 } from "./candidatePlacementFingerprints";
+export {
+  createCandidatePlacementAuthorization,
+  type CandidatePlacementTargetRequestV1,
+  type CreateCandidatePlacementAuthorizationInput,
+} from "./createCandidatePlacementAuthorization";
