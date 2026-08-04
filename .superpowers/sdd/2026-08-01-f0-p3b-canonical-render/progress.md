@@ -212,10 +212,12 @@ Task 11: COMPLETE / CLEAN.
 - Task 10's four marker entries were intentionally left unstaged; its macOS/Metal exact-PNG
   baseline and clean execution remain open and P3B is not marked complete
 
-P4a placement foundation: COMPLETE / CLEAN.
+P4a placement foundation: REPAIR ROUND 1 IMPLEMENTED / SCOPED RE-REVIEW PENDING.
 
-- exact 13-commit implementation range:
-  `c11fa382595d61ac5727f243057f23965d0ed7a7..02577137a0a26db9538a8d3caa186c532b3f699f`
+- exact current 16-commit implementation/review-repair range:
+  `c11fa382595d61ac5727f243057f23965d0ed7a7..d0c0c329c8bc8a9dae993b2aa0c13fa712a0d76d`;
+  the original 13-commit implementation range ended at
+  `02577137a0a26db9538a8d3caa186c532b3f699f`
 - Tasks 1–5 completed their independent spec and quality/security repair loops with no remaining
   Critical or Important findings; Task 6 whole-range quality/security review passed, while the
   specification review's sole blocker was the required monorepo type-check gate described below
@@ -254,8 +256,27 @@ P4a placement foundation: COMPLETE / CLEAN.
 - final required root `pnpm check-types` PASS: 18/18 tasks successful, including cache-miss checks
   for `@repo/ai`, product, render-core, web, and native; the Task 6 specification review blocker and
   P4a verification gate are closed
+- subsequent final whole-range review found three Important public-contract gaps: a publicly
+  exported direct placement mutator, three parsers leaking raw `Error` instead of the typed contract
+  boundary, and no canonical complete cumulative-operation hash in the binder handoff. Scoped repair
+  round 1 is committed as `d0c0c329c8bc8a9dae993b2aa0c13fa712a0d76d`
+  (`fix(workspace): close P4a public contract gaps`): the mutator is package-private, public placement
+  mutation funnels through `applyCandidateOperations`, all public placement parsers expose the
+  exception-safe `CandidatePlacementContractError` / `invalid-placement-contract` boundary, and
+  `cumulativeOperationsHash` covers the complete strictly parsed creation-and-placement sequence
+  without changing the artifact schema or conflating the placement-suffix hash
+- repair-round TDD evidence: public-mutator architecture RED 1 failure; parser-boundary RED 4
+  failures; complete-hash/handoff RED 2 failures; deliberate suffix-only hashing mutation RED 1
+  failure; scoped-review hostile-proxy RED 1 failure before exception-safe cause normalization.
+  Final focused GREEN is 4 files / 65 tests with zero type errors
+- repair-round verification: full workspace 49 files / 477 passed + 1 skipped with zero type errors;
+  workspace check-types and lint PASS; root `pnpm check-types` PASS 18/18 with zero cached tasks;
+  `git diff --check` and staged scope checks PASS. Implementer-requested scoped review found no
+  remaining Critical or Important issue after the hostile-proxy repair; mandatory controller scoped
+  re-review remains pending, so P4a is not marked clean
 - Task 10 remains byte-for-byte preserved and unstaged; its macOS/Metal exact-PNG product gate is
   still mandatory and deferred under the owner's no-GUI/no-input constraint
 
-NEXT ACTIONS: P4b workspace commit CAS is the next placement slice. Retain Task 10's deferred macOS
-product gate and do not mark P3B complete.
+NEXT ACTIONS: complete the independent scoped review of P4a repair round 1 and repair any blocking
+finding before P4b workspace commit CAS. Retain Task 10's deferred macOS product gate and do not
+mark P3B complete.
