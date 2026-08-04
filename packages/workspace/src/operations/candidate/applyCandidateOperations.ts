@@ -436,15 +436,21 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
   // checked on the cheap envelope pass first: a batch that can never be legal
   // is rejected before a single body is materialized.
   const entries = readCandidateOperationEntries(input.operations);
-  const resources = validateImmutableContext(input);
+  const envelopes = readCandidateOperationEnvelopes(entries);
+  const authority = parseCandidateAuthority(input.authority);
+  const resources = validateImmutableContext(input, {
+    // `candidate-place` is the late live-commit mode. Its frozen snapshot is
+    // provenance and execution input, while P4b separately compare-and-swaps
+    // the exact placement target. Requiring the entire page to remain equal
+    // here would silently widen that CAS and reject unrelated same-page edits.
+    requireLiveSnapshotMatch: authority.mode !== "candidate-place",
+  });
   const graph = input.page.sceneGraph;
   const store = input.workspace.variableStore;
 
-  const envelopes = readCandidateOperationEnvelopes(entries);
   // Authority first: it is O(n) over already-extracted ids and decides whether
   // this batch may touch these nodes AT ALL, so it precedes every check that
   // assumes the batch is in principle allowed to run.
-  const authority = parseCandidateAuthority(input.authority);
   assertAuthority(envelopes, authority, resources.nodeIds);
   if (authority.mode === "candidate-place") {
     if (
@@ -1607,6 +1613,7 @@ interface ValidatedImmutableContext {
 
 function validateImmutableContext(
   input: ApplyCandidateOperationsInput,
+  options: { readonly requireLiveSnapshotMatch: boolean },
 ): ValidatedImmutableContext {
   if (
     !input.resources ||
@@ -1670,7 +1677,7 @@ function validateImmutableContext(
 
   const nodeIds = new Set(snapshot.nodes.map(({ id }) => id));
   const nodesById = new Map(snapshot.nodes.map((node) => [node.id, node]));
-  if (snapshot.rootIds.length > 0) {
+  if (options.requireLiveSnapshotMatch && snapshot.rootIds.length > 0) {
     let actual: NativeSceneSnapshotV1;
     try {
       actual = encodeNativeSceneSnapshot(graph, snapshot.rootIds);

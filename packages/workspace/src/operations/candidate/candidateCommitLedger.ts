@@ -3,11 +3,15 @@ import * as Y from "yjs";
 import type { WorkspaceDoc } from "../../doc/WorkspaceDoc";
 import { CANDIDATE_COMMITS } from "../../doc/workspaceRoots";
 import {
+  hashCandidateCommitReceipt,
   parseCandidateCommitReceipt,
   type CandidateCommitReceiptV1,
 } from "./candidateCommitContracts";
 
-const LEDGER_SCHEMA_VERSION = 1;
+// Version 2 binds each nonce to both its receipt key and receipt content hash.
+// Version 1 existed only during F0 development and must fail closed rather
+// than silently replay snapshot evidence without that integrity proof.
+const LEDGER_SCHEMA_VERSION = 2;
 const SCHEMA_VERSION = "schemaVersion";
 const RECEIPTS = "receipts";
 const NONCES = "nonces";
@@ -15,6 +19,7 @@ const ROOT_KEYS = Object.freeze([SCHEMA_VERSION, RECEIPTS, NONCES]);
 const MAX_LEDGER_ENTRIES = 2_048;
 const MAX_RECEIPT_JSON_BYTES = 4 * 1024 * 1024;
 const MAX_LEDGER_JSON_BYTES = 8 * 1024 * 1024;
+const MAX_NONCE_BINDING_JSON_BYTES = 1_024;
 const MAX_IDEMPOTENCY_KEY_LENGTH = 16_384;
 const SHA_256_PATTERN = /^sha256:[0-9a-f]{64}$/;
 const UTF8_ENCODER = new TextEncoder();
@@ -39,8 +44,10 @@ export class CandidateCommitLedgerError extends Error {
 interface LedgerMaps {
   readonly receipts: Y.Map<string>;
   readonly nonces: Y.Map<string>;
+  readonly totalReceiptBytes: number;
   readonly receiptJsonByKey: ReadonlyMap<string, string>;
   readonly receiptByKey: ReadonlyMap<string, CandidateCommitReceiptV1>;
+  readonly nonceReceiptKeyByNonceKey: ReadonlyMap<string, string>;
   readonly nonceKeysByReceiptKey: ReadonlyMap<string, readonly string[]>;
 }
 
@@ -164,6 +171,77 @@ function canonicalReceiptFromJson(
   return receipt;
 }
 
+function nonceBindingJson(
+  receiptKey: string,
+  receipt: CandidateCommitReceiptV1,
+): string {
+  return canonicalJsonStringify({
+    receiptHash: hashCandidateCommitReceipt(receipt),
+    receiptKey,
+  });
+}
+
+function receiptKeyFromNonceBinding(
+  stored: unknown,
+  receiptByKey: ReadonlyMap<string, CandidateCommitReceiptV1>,
+): string {
+  if (typeof stored !== "string") {
+    throw new CandidateCommitLedgerError(
+      "corrupt-commit-ledger",
+      "candidate commit nonce binding must be canonical JSON",
+    );
+  }
+  if (UTF8_ENCODER.encode(stored).byteLength > MAX_NONCE_BINDING_JSON_BYTES) {
+    throw new CandidateCommitLedgerError(
+      "corrupt-commit-ledger",
+      "candidate commit nonce binding exceeds its byte bound",
+    );
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stored) as unknown;
+  } catch (cause) {
+    throw ledgerError(cause, "candidate commit nonce binding JSON is invalid");
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new CandidateCommitLedgerError(
+      "corrupt-commit-ledger",
+      "candidate commit nonce binding must be an object",
+    );
+  }
+  const value = parsed as Record<string, unknown>;
+  const keys = Object.keys(value).sort();
+  if (
+    keys.length !== 2 ||
+    keys[0] !== "receiptHash" ||
+    keys[1] !== "receiptKey"
+  ) {
+    throw new CandidateCommitLedgerError(
+      "corrupt-commit-ledger",
+      "candidate commit nonce binding has an invalid field set",
+    );
+  }
+  const receiptKey = digest(value.receiptKey, "nonce binding receipt key");
+  const receiptHash = digest(value.receiptHash, "nonce binding receipt hash");
+  const receipt = receiptByKey.get(receiptKey);
+  if (!receipt) {
+    throw new CandidateCommitLedgerError(
+      "corrupt-commit-ledger",
+      "candidate commit nonce references a missing receipt",
+    );
+  }
+  if (
+    canonicalJsonStringify({ receiptHash, receiptKey }) !== stored ||
+    hashCandidateCommitReceipt(receipt) !== receiptHash
+  ) {
+    throw new CandidateCommitLedgerError(
+      "corrupt-commit-ledger",
+      "candidate commit nonce binding does not match its receipt",
+    );
+  }
+  return receiptKey;
+}
+
 export class CandidateCommitLedger {
   private readonly ownershipToken = Object.freeze({});
   private readonly openCheckpoints = new WeakSet<CandidateCommitLedgerCheckpoint>();
@@ -187,7 +265,7 @@ export class CandidateCommitLedger {
     try {
       const key = hashNonceKey(singleUseNonceHash);
       const state = this.readValidatedState();
-      return state?.nonces.get(key) ?? null;
+      return state?.nonceReceiptKeyByNonceKey.get(key) ?? null;
     } catch (cause) {
       throw ledgerError(cause);
     }
@@ -231,7 +309,8 @@ export class CandidateCommitLedger {
       );
       const nonceKey = hashNonceKey(input.nonceHash);
       const receiptJson = canonicalJsonStringify(receipt);
-      if (UTF8_ENCODER.encode(receiptJson).byteLength > MAX_RECEIPT_JSON_BYTES) {
+      const receiptJsonBytes = UTF8_ENCODER.encode(receiptJson).byteLength;
+      if (receiptJsonBytes > MAX_RECEIPT_JSON_BYTES) {
         throw new CandidateCommitLedgerError(
           "corrupt-commit-ledger",
           "candidate commit receipt JSON exceeds its byte bound",
@@ -256,7 +335,7 @@ export class CandidateCommitLedger {
           "commit idempotency key already has another receipt",
         );
       }
-      const existingNonceValue = state.nonces.get(nonceKey);
+      const existingNonceValue = state.nonceReceiptKeyByNonceKey.get(nonceKey);
       if (
         existingNonceValue !== undefined &&
         existingNonceValue !== receiptKey
@@ -276,9 +355,30 @@ export class CandidateCommitLedger {
           "existing receipt is not bound to the supplied single-use nonce",
         );
       }
+      if (
+        existingReceipt === undefined &&
+        (state.receipts.size >= MAX_LEDGER_ENTRIES ||
+          state.totalReceiptBytes + receiptJsonBytes > MAX_LEDGER_JSON_BYTES)
+      ) {
+        throw new CandidateCommitLedgerError(
+          "commit-ledger-conflict",
+          "candidate commit ledger has reached its receipt capacity",
+        );
+      }
+      if (
+        existingNonceValue === undefined &&
+        state.nonces.size >= MAX_LEDGER_ENTRIES
+      ) {
+        throw new CandidateCommitLedgerError(
+          "commit-ledger-conflict",
+          "candidate commit ledger has reached its nonce capacity",
+        );
+      }
 
       if (existingReceipt === undefined) state.receipts.set(receiptKey, receiptJson);
-      if (existingNonceValue === undefined) state.nonces.set(nonceKey, receiptKey);
+      if (existingNonceValue === undefined) {
+        state.nonces.set(nonceKey, nonceBindingJson(receiptKey, receipt));
+      }
     } catch (cause) {
       if (cause instanceof CandidateCommitLedgerError) throw cause;
       throw ledgerError(cause);
@@ -391,16 +491,15 @@ export class CandidateCommitLedger {
       receiptByKey.set(key, canonicalReceiptFromJson(stored, key));
     });
 
+    const nonceReceiptKeyByNonceKey = new Map<string, string>();
     const nonceKeysByReceiptKey = new Map<string, string[]>();
-    nonces.forEach((receiptKey, nonceKey) => {
+    nonces.forEach((storedBinding, nonceKey) => {
       digest(nonceKey, "candidate commit nonce map key");
-      digest(receiptKey, "candidate commit nonce receipt key");
-      if (!receiptByKey.has(receiptKey)) {
-        throw new CandidateCommitLedgerError(
-          "corrupt-commit-ledger",
-          "candidate commit nonce references a missing receipt",
-        );
-      }
+      const receiptKey = receiptKeyFromNonceBinding(
+        storedBinding,
+        receiptByKey,
+      );
+      nonceReceiptKeyByNonceKey.set(nonceKey, receiptKey);
       const keys = nonceKeysByReceiptKey.get(receiptKey) ?? [];
       keys.push(nonceKey);
       nonceKeysByReceiptKey.set(receiptKey, keys);
@@ -425,8 +524,10 @@ export class CandidateCommitLedger {
     return {
       receipts,
       nonces,
+      totalReceiptBytes,
       receiptJsonByKey,
       receiptByKey,
+      nonceReceiptKeyByNonceKey,
       nonceKeysByReceiptKey,
     };
   }

@@ -607,8 +607,6 @@ function assertReplayMatches(
       input.receiptEvidence.copyRiskDecisionHash ||
     receipt.disciplinePolicyHash !==
       input.receiptEvidence.disciplinePolicyHash ||
-    receipt.committedSnapshotHash !==
-      input.placementBinding.postPlacementSnapshotHash ||
     !sameStrings(receipt.createdRootNodeIds, expectedRootIds) ||
     !sameStrings(receipt.touchedParentNodeIds, expectedParentIds)
   ) {
@@ -827,16 +825,10 @@ function runCommitAction(
             'Committed candidate roots do not match the placement binding',
           );
         }
+        // Receipt snapshot fields describe the actual live transition. They
+        // intentionally may differ from the binder's frozen post-placement
+        // provenance hash when an edit outside the exact CAS slice survived.
         const committedSnapshotHash = pageSnapshotHash(input.page);
-        if (
-          committedSnapshotHash !==
-          input.placementBinding.postPlacementSnapshotHash
-        ) {
-          fail(
-            'placement-replay-mismatch',
-            'Committed candidate snapshot does not match the placement binding',
-          );
-        }
         const touchedParentNodeIds =
           input.authorization.target.kind === 'child-slot'
             ? [input.authorization.target.parentId]
