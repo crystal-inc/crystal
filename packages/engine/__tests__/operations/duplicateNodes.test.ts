@@ -1,16 +1,68 @@
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
+import { buildTextDocFragment } from '../../src/nodes/text/buildTextDocFragment';
 import { textFragmentToPmJson } from '../../src/nodes/text/textDocFragment';
 import { duplicateNodes } from '../../src/operations/duplicateNodes';
 import { canonicalLinearSegment, getWorldTransform } from '../../src/geometry';
 
+const RICH_TEXT_DOC_JSON = {
+  type: 'doc',
+  content: [
+    {
+      type: 'paragraph',
+      attrs: {
+        textAlign: 'center',
+        paragraphSpacing: 8,
+        paragraphIndent: 12,
+      },
+      content: [
+        {
+          type: 'text',
+          marks: [
+            {
+              type: 'fontWeight',
+              attrs: { value: 700, variableRef: null },
+            },
+          ],
+          text: 'Clone me intact',
+        },
+      ],
+    },
+  ],
+} as const;
+
+function createRichTextNode() {
+  const node = createNode('text', {
+    transform: { x: 10, y: 20, width: 120, height: 40, rotation: 0 },
+  });
+  node.components.text!.doc = buildTextDocFragment([
+    {
+      attrs: {
+        textAlign: 'center',
+        paragraphSpacing: 8,
+        paragraphIndent: 12,
+      },
+      runs: [
+        {
+          text: 'Clone me intact',
+          marks: [
+            {
+              type: 'fontWeight',
+              attrs: { value: 700, variableRef: null },
+            },
+          ],
+        },
+      ],
+    },
+  ]);
+  return node;
+}
+
 describe('duplicateNodes', () => {
   it('duplicates a text node with an independent equivalent text document', () => {
     const graph = createStandaloneSceneGraph();
-    const source = createNode('text', {
-      transform: { x: 10, y: 20, width: 120, height: 40, rotation: 0 },
-    });
+    const source = createRichTextNode();
     graph.addNode(source);
 
     const [duplicateId] = duplicateNodes(graph, [source.id]);
@@ -18,8 +70,11 @@ describe('duplicateNodes', () => {
     const duplicate = graph.getNode(duplicateId!)!;
 
     expect(duplicate.components.text!.doc).not.toBe(original.components.text!.doc);
+    expect(textFragmentToPmJson(original.components.text!.doc)).toEqual(
+      RICH_TEXT_DOC_JSON,
+    );
     expect(textFragmentToPmJson(duplicate.components.text!.doc)).toEqual(
-      textFragmentToPmJson(original.components.text!.doc),
+      RICH_TEXT_DOC_JSON,
     );
   });
 
@@ -29,9 +84,7 @@ describe('duplicateNodes', () => {
       transform: { x: 10, y: 20, width: 240, height: 160, rotation: 0 },
     });
     graph.addNode(frame);
-    const text = createNode('text', {
-      transform: { x: 10, y: 20, width: 120, height: 40, rotation: 0 },
-    });
+    const text = createRichTextNode();
     graph.addNode(text, frame.id);
 
     const [duplicateFrameId] = duplicateNodes(graph, [frame.id]);
@@ -40,8 +93,11 @@ describe('duplicateNodes', () => {
     const duplicate = graph.getNode(duplicateTextId!)!;
 
     expect(duplicate.components.text!.doc).not.toBe(original.components.text!.doc);
+    expect(textFragmentToPmJson(original.components.text!.doc)).toEqual(
+      RICH_TEXT_DOC_JSON,
+    );
     expect(textFragmentToPmJson(duplicate.components.text!.doc)).toEqual(
-      textFragmentToPmJson(original.components.text!.doc),
+      RICH_TEXT_DOC_JSON,
     );
   });
 

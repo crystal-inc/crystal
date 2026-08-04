@@ -18,8 +18,10 @@ import { describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import {
+  buildTextDocFragment,
   createNode,
   DEFAULT_TEXT_CREATION_PROPERTIES,
+  textFragmentToPmJson,
 } from '@repo/engine/nodes';
 import {
   getWorldTransform,
@@ -568,6 +570,170 @@ describe('SelectionHandler — container label is a grab surface', () => {
 });
 
 describe('SelectionHandler — Escape finalizes visible gestures', () => {
+  it('Alt-dragging rich text finalized by Escape preserves content in one undoable commit and ignores late pointerup', async () => {
+    const sourceId = 'source-text';
+    const {
+      graph,
+      handler,
+      state,
+      selectedIds,
+      canvas,
+      ctx,
+      ydoc,
+      undo,
+    } = setup([sourceId], { initializeHandler: false, undoable: true });
+    const source = createNode('text', {
+      transform: {
+        x: 300,
+        y: 100,
+        width: 180,
+        height: 60,
+        rotation: 0,
+      },
+    });
+    source.components.text!.doc = buildTextDocFragment([
+      {
+        attrs: {
+          textAlign: 'center',
+          paragraphSpacing: 8,
+          paragraphIndent: 12,
+        },
+        runs: [
+          {
+            text: 'Escape keeps me bold',
+            marks: [
+              {
+                type: 'fontWeight',
+                attrs: { value: 700, variableRef: null },
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+    graph.addNode({ ...source, id: sourceId });
+    reconcileSpatialIndex(graph, ctx.spatialIndex, new Set(['__all__']));
+    undo!.clear();
+
+    const expectedTextJson = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          attrs: {
+            textAlign: 'center',
+            paragraphSpacing: 8,
+            paragraphIndent: 12,
+          },
+          content: [
+            {
+              type: 'text',
+              marks: [
+                {
+                  type: 'fontWeight',
+                  attrs: { value: 700, variableRef: null },
+                },
+              ],
+              text: 'Escape keeps me bold',
+            },
+          ],
+        },
+      ],
+    } as const;
+    const undoBefore = undo!.undoStack.length;
+    const layer = new InteractionLayer();
+    layer.register(handler);
+    layer.initAll(ctx);
+
+    const nodeDrag = (
+      handler as unknown as {
+        nodeDrag: {
+          beginDragFor(
+            event: PointerEvent,
+            nodeId: string,
+            point: { x: number; y: number },
+          ): void;
+          onPointerMove(
+            event: PointerEvent,
+            point: { x: number; y: number },
+            canvasRect: DOMRect,
+          ): void;
+        };
+        activeInteraction: unknown;
+      }
+    ).nodeDrag;
+    (
+      handler as unknown as { activeInteraction: typeof nodeDrag }
+    ).activeInteraction = nodeDrag;
+
+    try {
+      nodeDrag.beginDragFor(
+        pointerEvent('pointerdown', {
+          clientX: 330,
+          clientY: 120,
+          altKey: true,
+        }),
+        sourceId,
+        { x: 330, y: 120 },
+      );
+      nodeDrag.onPointerMove(
+        pointerEvent('pointermove', {
+          clientX: 350,
+          clientY: 140,
+          altKey: true,
+        }),
+        { x: 350, y: 140 },
+        canvas.getBoundingClientRect(),
+      );
+      nodeDrag.onPointerMove(
+        pointerEvent('pointermove', {
+          clientX: 430,
+          clientY: 220,
+          altKey: true,
+        }),
+        { x: 430, y: 220 },
+        canvas.getBoundingClientRect(),
+      );
+
+      const copyId = [...selectedIds][0]!;
+      expect(copyId).not.toBe(sourceId);
+      expect(graph.getNode(copyId)).toBeUndefined();
+
+      await handler.onEscape(escapeContext(canvas, 430, 220)).task;
+
+      const original = graph.getNode(sourceId)!;
+      const duplicate = graph.getNode(copyId)!;
+      expect(duplicate.components.text!.doc).not.toBe(
+        original.components.text!.doc,
+      );
+      expect(textFragmentToPmJson(original.components.text!.doc)).toEqual(
+        expectedTextJson,
+      );
+      expect(textFragmentToPmJson(duplicate.components.text!.doc)).toEqual(
+        expectedTextJson,
+      );
+      expect(state.commit).toHaveBeenCalledTimes(1);
+      expect(undo!.undoStack.length).toBe(undoBefore + 1);
+
+      await handler.onPointerUp(
+        pointerEvent('pointerup', { clientX: 430, clientY: 220 }),
+        canvas,
+      );
+      expect(state.commit).toHaveBeenCalledTimes(1);
+      expect(undo!.undoStack.length).toBe(undoBefore + 1);
+
+      undo!.undo();
+      expect(graph.getNode(copyId)).toBeUndefined();
+      expect(
+        textFragmentToPmJson(graph.getNode(sourceId)!.components.text!.doc),
+      ).toEqual(expectedTextJson);
+    } finally {
+      layer.destroy();
+      undo?.destroy();
+      ydoc?.destroy();
+    }
+  });
+
   it('Alt-drag overlapping staged absorbers stay acyclic', async () => {
     const sourceIds = ['source-section-a', 'source-section-b'];
     const ordinaryTargetId = 'ordinary-target';
