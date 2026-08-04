@@ -212,10 +212,10 @@ Task 11: COMPLETE / CLEAN.
 - Task 10's four marker entries were intentionally left unstaged; its macOS/Metal exact-PNG
   baseline and clean execution remain open and P3B is not marked complete
 
-P4a placement foundation: REPAIR ROUND 1 IMPLEMENTED / SCOPED RE-REVIEW PENDING.
+P4a placement foundation: REPAIR ROUND 2 IMPLEMENTED / SCOPED RE-REVIEW PENDING.
 
-- exact current 16-commit implementation/review-repair range:
-  `c11fa382595d61ac5727f243057f23965d0ed7a7..d0c0c329c8bc8a9dae993b2aa0c13fa712a0d76d`;
+- exact current 18-commit implementation/review-repair range:
+  `c11fa382595d61ac5727f243057f23965d0ed7a7..85a323831d3597443ffa3fe1f1ef523151ac2f8c`;
   the original 13-commit implementation range ended at
   `02577137a0a26db9538a8d3caa186c532b3f699f`
 - Tasks 1–5 completed their independent spec and quality/security repair loops with no remaining
@@ -274,9 +274,24 @@ P4a placement foundation: REPAIR ROUND 1 IMPLEMENTED / SCOPED RE-REVIEW PENDING.
   `git diff --check` and staged scope checks PASS. Implementer-requested scoped review found no
   remaining Critical or Important issue after the hostile-proxy repair; mandatory controller scoped
   re-review remains pending, so P4a is not marked clean
+- scoped re-review found one remaining Important TOCTOU gap: `hashCandidateOperations` validated
+  proxy descriptors and then reparsed live array values, allowing an unvalidated over-budget stream
+  to replace the bounded sequence before hashing. Repair round 2 is committed as
+  `85a323831d3597443ffa3fe1f1ef523151ac2f8c`
+  (`fix(workspace): snapshot cumulative operations before hashing`): one descriptor-safe canonical
+  clone enforces the existing 8 MiB / 10,000-entry limits, then strict parse, deep-freeze, and hash
+  consume that exact immutable snapshot; `candidateOperation` itself was not broadened
+- round-2 TDD RED observed 1,200 live numeric reads across two parser passes over 600 descriptor
+  operations while roughly 9.8 MiB of live item IDs replaced them. GREEN proves zero live reads,
+  equality with the bounded descriptor digest, inequality with the live digest, and typed
+  `invalid-placement-contract` rejection when the over-budget sequence is present in descriptors
+- round-2 verification: focused contracts/binder/invariants/executor 4 files / 66 passed; full
+  workspace 49 files / 478 passed + 1 skipped with zero type errors; workspace check-types and lint
+  PASS; root `pnpm check-types` PASS 18/18 with zero cached tasks; diff/scope checks PASS. Mandatory
+  controller scoped re-review remains pending, so P4a stays open
 - Task 10 remains byte-for-byte preserved and unstaged; its macOS/Metal exact-PNG product gate is
   still mandatory and deferred under the owner's no-GUI/no-input constraint
 
-NEXT ACTIONS: complete the independent scoped review of P4a repair round 1 and repair any blocking
+NEXT ACTIONS: complete the independent scoped review of P4a repair round 2 and repair any blocking
 finding before P4b workspace commit CAS. Retain Task 10's deferred macOS product gate and do not
 mark P3B complete.
