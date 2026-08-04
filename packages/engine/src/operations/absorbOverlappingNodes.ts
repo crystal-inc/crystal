@@ -82,6 +82,18 @@ export function applyPreparedSiblingAbsorption(
 ): void {
   graph.batchUpdate(() => {
     for (const child of prepared.children) {
+      const childNode = graph.getNode(child.id);
+      if (!childNode || child.id === prepared.absorberId) continue;
+
+      const liveSiblings = new Set(graph.getChildIdsLive(childNode.parentId));
+      if (
+        !liveSiblings.has(child.id) ||
+        !liveSiblings.has(prepared.absorberId) ||
+        hasLiveDescendant(graph, child.id, prepared.absorberId)
+      ) {
+        continue;
+      }
+
       graph.moveNode(child.id, prepared.absorberId);
       graph.updateComponent(child.id, 'transform', {
         x: child.localX,
@@ -89,6 +101,23 @@ export function applyPreparedSiblingAbsorption(
       });
     }
   });
+}
+
+function hasLiveDescendant(
+  graph: SceneGraphLike,
+  rootId: string,
+  candidateId: string,
+): boolean {
+  const visited = new Set<string>();
+  const pending = [...graph.getChildIdsLive(rootId)];
+  while (pending.length > 0) {
+    const id = pending.pop()!;
+    if (id === candidateId) return true;
+    if (visited.has(id)) continue;
+    visited.add(id);
+    pending.push(...graph.getChildIdsLive(id));
+  }
+  return false;
 }
 
 export function absorbOverlappingNodes(
