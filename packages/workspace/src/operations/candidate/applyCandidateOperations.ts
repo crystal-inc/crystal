@@ -212,6 +212,8 @@ export interface PreparedCandidateOperationExecution {
 }
 
 export interface ExecutePreparedCandidateOperationsOptions {
+  /** Runs synchronously after fresh validation and before the first write. */
+  readonly beforeExecute?: () => void;
   readonly afterOperationApplied?: (operationIndex: number) => void;
 }
 
@@ -367,6 +369,7 @@ export function executePreparedCandidateOperations(
   }
   PREPARED_EXECUTIONS.delete(prepared);
   const plan = validateBatch(input);
+  options.beforeExecute?.();
   executePlan(
     input.workspace,
     input.page,
