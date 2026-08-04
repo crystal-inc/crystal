@@ -77,6 +77,12 @@ export {
   type CreateCandidatePlacementAuthorizationInput,
 } from "./createCandidatePlacementAuthorization";
 export {
+  assertAndApplyCandidateRootPlacement,
+  assertCandidatePlacementTarget,
+  deriveCandidatePlacementOperations,
+  type CandidatePlacementFailureCode,
+} from "./candidatePlacementExecution";
+export {
   bindCandidatePlacement,
   type BindCandidatePlacementInput,
   type BindCandidatePlacementResult,
