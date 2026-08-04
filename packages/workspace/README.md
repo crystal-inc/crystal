@@ -100,7 +100,7 @@ Barrel exports from `./src/index.ts`:
 | `parseCandidateOperations`, `applyCandidateOperations`, `createCandidateImmutableResourceContext`, `createCandidateInstance`, `nodeForestToCandidateOperations` | the candidate-operation contract |
 | `parseCandidatePlacementAuthorization`, `parseCandidatePlacementBinding`, `parseCandidatePlacementGuard`, `parseCandidateOperationsArtifact`, `parseDesignProgramSourceMap`, `CandidatePlacementContractError` | strict placement trust-boundary parsers and their public `invalid-placement-contract` classification |
 | `createCandidatePlacementAuthorization`, `deriveCandidatePlacementOperations`, `bindCandidatePlacement` | host-authored placement authorization, read-only deterministic derivation, and isolated cumulative replay proof |
-| `hashCandidateOperations`, `hashCandidatePlacementOperations` | canonical hashes for the complete strictly parsed operation sequence and the placement-only suffix, respectively |
+| `hashCandidateOperations`, `hashCandidatePlacementOperations` | canonical hashes for the complete strictly parsed operation sequence and the placement-only suffix, respectively; the complete hasher captures one descriptor-safe snapshot under the 8 MiB / 10,000-entry limits before parsing |
 
 `candidate-place` is the only authority mode that can execute the
 `placeCandidateRoot` operation. Placement is not a parallel mutation path: it
@@ -115,6 +115,8 @@ placement mutation route funnels through `applyCandidateOperations`.
 A successful `bindCandidatePlacement` handoff returns both the frozen cumulative
 artifact and `cumulativeOperationsHash`. That hash covers the complete creation
 and placement operation sequence and is equal across repeated independent binds.
+Its parser, deep-freeze, and hash all consume the same bounded canonical
+descriptor snapshot; no live proxy value is reread after validation.
 It is distinct from `placementBinding.placementOperationHash` (the placement
 suffix only), from the artifact's source/snapshot references, and from the
 placement-binding hash.
