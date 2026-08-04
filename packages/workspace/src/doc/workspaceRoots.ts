@@ -4,7 +4,7 @@
  *
  * A `WorkspaceDoc`'s Y.Doc holds a fixed set of root maps (meta, pages, sets,
  * modes, collections, activeModes, setStatuses, editingSessions, images, fonts,
- * pluginData). This module is the single source of truth for their names, packs
+ * pluginData, candidateCommits). This module is the single source of truth for their names, packs
  * them into a typed `WorkspaceRoots` bundle (`bindWorkspaceRoots`), and gates a
  * hydrated document's roots for schema compatibility (`inspectHydratedRootTypes`).
  */
@@ -23,6 +23,8 @@ export const EDITING_SESSIONS = 'editingSessions';
 export const IMAGES = 'images';
 export const FONTS = 'fonts';
 export const PLUGIN_DATA = 'pluginData';
+/** Additive F0 commit ledger. Deliberately excluded from user Undo scope. */
+export const CANDIDATE_COMMITS = 'candidateCommits';
 
 export const META_WORKSPACE_ID = 'workspaceId';
 export const META_WORKSPACE_NAME = 'workspaceName';
@@ -43,6 +45,7 @@ export const KNOWN_ROOTS = new Set([
   IMAGES,
   FONTS,
   PLUGIN_DATA,
+  CANDIDATE_COMMITS,
 ]);
 
 export interface WorkspaceRoots {
@@ -57,6 +60,7 @@ export interface WorkspaceRoots {
   readonly images: Y.Map<Uint8Array>;
   readonly fonts: Y.Map<Uint8Array>;
   readonly pluginData: Y.Map<unknown>;
+  readonly candidateCommits: Y.Map<unknown>;
 }
 
 /**
@@ -94,6 +98,7 @@ export function bindWorkspaceRoots(doc: Y.Doc): WorkspaceRoots {
     images: bindRootMap<Uint8Array>(doc, IMAGES),
     fonts: bindRootMap<Uint8Array>(doc, FONTS),
     pluginData: bindRootMap<unknown>(doc, PLUGIN_DATA),
+    candidateCommits: bindRootMap<unknown>(doc, CANDIDATE_COMMITS),
   };
 }
 
