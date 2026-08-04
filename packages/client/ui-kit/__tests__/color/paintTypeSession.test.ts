@@ -62,7 +62,7 @@ describe('transitionPaintType', () => {
     });
   });
 
-  it('preserves stops when changing gradient kind', () => {
+  it('preserves center and radius when changing radial ↔ diamond', () => {
     const radial: GradientPaint = {
       type: 'radial-gradient',
       center: { x: 0.2, y: 0.8 },
@@ -71,19 +71,50 @@ describe('transitionPaintType', () => {
       stops: editedGradient.stops,
     };
 
-    const result = transitionPaintType({
+    const diamond = transitionPaintType({
       session: createPaintTypeSession(radial),
       current: radial,
       nextType: 'diamond-gradient',
     });
 
-    expect(result.paint).toEqual({
+    expect(diamond.paint).toEqual({
       type: 'diamond-gradient',
-      center: { x: 0.5, y: 0.5 },
-      radius: { x: 0.5, y: 0.5 },
+      center: { x: 0.2, y: 0.8 },
+      radius: { x: 0.3, y: 0.7 },
       transform: [0, -1, 1, 1, 0, 0],
       stops: editedGradient.stops,
     });
+
+    const radialAgain = transitionPaintType({
+      session: diamond.session,
+      current: diamond.paint,
+      nextType: 'radial-gradient',
+    });
+
+    expect(radialAgain.paint).toEqual(radial);
+  });
+
+  it('preserves angle when changing linear ↔ angular', () => {
+    const angular = transitionPaintType({
+      session: createPaintTypeSession(editedGradient),
+      current: editedGradient,
+      nextType: 'angular-gradient',
+    });
+
+    expect(angular.paint).toEqual({
+      type: 'angular-gradient',
+      center: { x: 0.5, y: 0.5 },
+      angle: 35,
+      stops: editedGradient.stops,
+    });
+
+    const linearAgain = transitionPaintType({
+      session: angular.session,
+      current: angular.paint,
+      nextType: 'linear-gradient',
+    });
+
+    expect(linearAgain.paint).toEqual(editedGradient);
   });
 
   it('does not carry transform geometry into an angle-only gradient', () => {
@@ -103,7 +134,7 @@ describe('transitionPaintType', () => {
 
     expect(result.paint).toEqual({
       type: 'angular-gradient',
-      center: { x: 0.5, y: 0.5 },
+      center: { x: 0.2, y: 0.8 },
       angle: 0,
       stops: editedGradient.stops,
     });
