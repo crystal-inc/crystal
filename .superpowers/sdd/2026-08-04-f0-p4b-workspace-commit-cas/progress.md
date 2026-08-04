@@ -36,11 +36,29 @@
 
 ## Task 2 — Relevant-target and placement-state fingerprints
 
-- Status: in progress
+- Status: complete / clean
+- Base: `8ee1c7ff9`
+- RED: focused unit suite failed 11/11 because the relevant-target and placement-state observers did
+  not exist.
+- Commit: `333f3b7b0` (`feat(workspace): fingerprint candidate commit state`).
+- GREEN: focused 14/14; full workspace 52 files / 520 passed + 1 skipped; workspace typecheck and
+  lint pass with zero diagnostics; `git diff --check` pass.
+- Relevant-target evidence: ordered top-level roots, exact placement relation/anchor/host/gap,
+  current anchor world bounds, or child parent-record/direct-child/layout/relation/anchor state.
+  Anchor motion, root/sibling order, parent/layout, and relation mutations change the hash; unrelated
+  subtree/root edits outside the slice remain eligible.
+- Placement-state evidence: authorization, strict placement-binding hash, cumulative-operation hash,
+  placement-suffix hash, relevant-target hash, and every bound root's identity/ordinal/subtree hash
+  plus live collision state.
+- Property evidence: fixed seeds `84103201` (60 finite anchor translations), `84103202` (60
+  non-identity root permutations), and `84103203` (60 cumulative operation mutations), all pass.
+- Five-axis review: correctness, readability, architecture, security, and performance clean; no
+  Critical or Required finding. The implementation reuses P4a's canonical parsers and hashes and
+  adds no mutation path.
 
 ## Task 3 — Durable out-of-Undo commit ledger
 
-- Status: pending
+- Status: in progress
 
 ## Task 4 — Action origin and failure rollback registration
 

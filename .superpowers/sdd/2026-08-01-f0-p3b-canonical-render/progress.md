@@ -305,6 +305,8 @@ P4b workspace commit CAS: IN PROGRESS.
   Task 10 and the private AI pointer remain excluded from scope
 - Task 1 strict capability/dependency/receipt contracts: `61f3bb968`; focused 28/28, full workspace
   506 passed + 1 skipped, typecheck/lint green, five-axis contract/security review clean after fixes
+- Task 2 target/placement fingerprints: `333f3b7b0`; focused 14/14, full workspace 520 passed + 1
+  skipped, typecheck/lint green; fixed seeds `84103201..203`, 60 runs/property; review clean
 
-NEXT ACTIONS: execute P4b Task 2 relevant-target and placement-state fingerprints. Retain Task 10's
-deferred macOS product gate and do not mark P3B complete.
+NEXT ACTIONS: execute P4b Task 3 durable out-of-Undo commit ledger. Retain Task 10's deferred macOS
+product gate and do not mark P3B complete.
