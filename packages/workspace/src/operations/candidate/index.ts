@@ -43,3 +43,31 @@ export {
   type NativePatchPreconditionV1,
 } from "./candidateAuthority";
 export { assertPatchPreconditions } from "./patchPreconditions";
+export {
+  guardFromCandidatePlacementBinding,
+  hashCandidatePlacementAuthorizationPayload,
+  hashCandidatePlacementBinding,
+  parseCandidateOperationsArtifact,
+  parseCandidatePlacementAuthorization,
+  parseCandidatePlacementBinding,
+  parseCandidatePlacementGuard,
+  parseDesignProgramSourceMap,
+  MAX_CANDIDATE_PLACEMENT_COORDINATE,
+  MAX_CANDIDATE_PLACEMENT_GAP,
+  MAX_CANDIDATE_PLACEMENT_ROOTS,
+  type CandidateOperationsArtifactV1,
+  type CandidatePlacementAuthorizationV1,
+  type CandidatePlacementBindingV1,
+  type CandidatePlacementGuardV1,
+  type CandidatePlacementRootBindingV1,
+  type DesignProgramSourceMapV1,
+  type GenerationScope,
+  type PlaceCandidateRootOperation,
+} from "./candidatePlacementContracts";
+export {
+  hashCandidatePlacementOperations,
+  hashCandidateRootSubtree,
+  hashPlacementPageRoots,
+  hashPlacementParentRecord,
+  hashPlacementSiblingOrder,
+} from "./candidatePlacementFingerprints";
