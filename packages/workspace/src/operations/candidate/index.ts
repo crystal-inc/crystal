@@ -114,3 +114,16 @@ export {
   type FrontierArtifactKindV1,
   type OwnerScopedArtifactRefV1,
 } from "./candidateCommitContracts";
+export {
+  hashCandidateCommitPlacementState,
+  hashCandidateCommitRelevantTarget,
+  observeCandidateCommitPlacementState,
+  observeCandidateCommitRelevantTarget,
+  type CandidateCommitChildSlotTargetStateV1,
+  type CandidateCommitPlacementRootStateV1,
+  type CandidateCommitPlacementStateV1,
+  type CandidateCommitRelevantTargetStateV1,
+  type CandidateCommitTopLevelTargetStateV1,
+  type ObserveCandidateCommitPlacementStateInput,
+  type ObserveCandidateCommitRelevantTargetInput,
+} from "./candidateCommitFingerprints";
