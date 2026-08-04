@@ -2,7 +2,7 @@
 
 ## Status
 
-`IN PROGRESS` — Tasks 1–2 complete and committed; Task 3 next.
+`IN PROGRESS` — Tasks 1–3 complete and committed; Task 4 next.
 
 ## Accepted basis
 
@@ -13,7 +13,7 @@
 
 ## Current task
 
-- Task 3 — attended acceptance and capability issuance (TDD).
+- Task 4 — real authoritative WorkspaceDoc commit adapter (TDD).
 
 ## Scope guard
 
@@ -59,3 +59,17 @@
 - Task 2 targeted: 25/25 tests pass.
 - Full server after Task 2: 84 files, 612 tests pass (Chromium headless outside sandbox).
 - Server typecheck, lint, and production build pass after Task 2.
+- Task 3 red: missing attended verifier/entropy/acceptance use case and immutable accepted-decision
+  contract.
+- Task 3 green, private server commit `cbc004b`:
+  - domain-separated, exact acceptance intent bound to run/candidate/recommendation/context epoch/
+    principal/session/idempotency key;
+  - fresh verifier output required before graph resolution;
+  - canonical immutable acceptance artifact and P4b capability;
+  - cryptographic capability ID/nonce source;
+  - capability TTL capped by the earliest bound graph expiry;
+  - authoritative workspace observation frozen into target/dependency/placement CAS hashes;
+  - same-key semantic replay, changed-intent conflict, and CAS-race recovery with one event.
+- Task 3 targeted: 29/29 tests pass.
+- Full server after Task 3: 85 files, 621 tests pass (Chromium headless outside sandbox).
+- Server typecheck, lint, and production build pass after Task 3.
