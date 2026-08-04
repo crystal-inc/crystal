@@ -18,6 +18,12 @@ import {
 } from './DuplicateOnDrag';
 import { DragTracker } from '../../helpers/DragTracker';
 
+export interface AltDragTerminalPlacement {
+  readonly finalPrimaryParentId: string | null;
+  readonly rootTransforms: ReadonlyMap<string, { x: number; y: number }>;
+  readonly primaryIndex?: number;
+}
+
 export class AltDragDuplicator {
   private readonly tracker = new DragTracker();
   private sourceNodeIds: string[] = [];
@@ -97,17 +103,13 @@ export class AltDragDuplicator {
 
   materialize(
     graph: SceneGraphLike,
-    options: {
-      readonly finalPrimaryParentId: string | null;
-      readonly rootTransforms: ReadonlyMap<string, { x: number; y: number }>;
-      readonly primaryIndex?: number;
-    },
+    placement: AltDragTerminalPlacement,
   ): void {
     const staged = this.staged;
     if (!staged) return;
     for (const preparedNode of staged.prepared.nodes) {
       let node = structuredClone(preparedNode);
-      const transform = options.rootTransforms.get(node.id);
+      const transform = placement.rootTransforms.get(node.id);
       if (transform) {
         node = {
           ...node,
@@ -118,12 +120,12 @@ export class AltDragDuplicator {
         };
       }
       if (node.id === staged.primaryId) {
-        node = { ...node, parentId: options.finalPrimaryParentId };
+        node = { ...node, parentId: placement.finalPrimaryParentId };
       }
       graph.addNode(
         node,
         node.parentId,
-        node.id === staged.primaryId ? options.primaryIndex : undefined,
+        node.id === staged.primaryId ? placement.primaryIndex : undefined,
       );
     }
   }

@@ -8,61 +8,95 @@ import {
   canAcceptChildInGraph,
   getParentingConfig,
 } from '../nodes/typeConfig/accessors';
-import { moveNodePreservingWorldPosition } from './moveNode';
+import { getWorldTransform } from '../geometry';
 import { devTrace, devTraceObjectId } from '@repo/shared';
 
+export interface PreparedSiblingAbsorption {
+  readonly absorberId: string;
+  readonly children: readonly {
+    readonly id: string;
+    readonly localX: number;
+    readonly localY: number;
+  }[];
+}
+
 /**
- * Absorb sibling nodes that overlap the section's bounds by at least
+ * Prepare sibling nodes that overlap the absorber's bounds by at least
  * `DROP_OVERLAP_THRESHOLD`. Uses the same geometric predicate
  * (`overlapsFrame`) as the frame drag-target detector — the criterion for
- * "this element fits in this container" is uniform across gestures, only
- * the direction differs (drag-into-frame vs section-sweeps-over-siblings).
+ * "this element fits in this container" is uniform across gestures. Returns
+ * final local transforms without mutating the graph, so callers may plan from
+ * a preview graph and apply inside a later atomic transaction.
  *
  * Absorbed nodes keep their absolute world positions. Siblings rejected by
  * `canAcceptChild` (e.g., slice which is rootOnly) are skipped.
  */
-export function absorbOverlappingNodes(
+export function prepareSiblingAbsorption(
   graph: SceneGraphLike,
-  sectionId: string,
-): void {
-  const section = graph.getNode(sectionId);
-  if (!section) return;
+  absorberId: string,
+): PreparedSiblingAbsorption | null {
+  const absorber = graph.getNode(absorberId);
+  if (!absorber) return null;
+  if (!getParentingConfig(absorber).absorbsSiblingsOnPlace) return null;
 
-  const sectionBounds = getNodeWorldBounds(graph, sectionId);
-  if (sectionBounds.width <= 0 || sectionBounds.height <= 0) return;
-  const siblingIds = [...graph.getChildIds(section.parentId)];
+  const absorberBounds = getNodeWorldBounds(graph, absorberId);
+  if (absorberBounds.width <= 0 || absorberBounds.height <= 0) return null;
+  const absorberWorld = getWorldTransform(graph, absorberId);
+  const siblingIds = [...graph.getChildIds(absorber.parentId)];
 
-  const toAbsorb: string[] = [];
+  const children: PreparedSiblingAbsorption['children'][number][] = [];
 
   for (const siblingId of siblingIds) {
-    if (siblingId === sectionId) continue;
+    if (siblingId === absorberId) continue;
     const sibling = graph.getNode(siblingId);
     if (!sibling) continue;
 
     const siblingBounds = getNodeWorldBounds(graph, siblingId);
-    if (!overlapsFrame(siblingBounds, sectionBounds, DROP_OVERLAP_THRESHOLD))
+    if (!overlapsFrame(siblingBounds, absorberBounds, DROP_OVERLAP_THRESHOLD))
       continue;
 
     // Skip siblings larger than the container in either dimension. Absorb fires
-    // when the container is placed (not the child) — dropping a section onto a
-    // bigger rectangle is "I placed it over/under" not "I dropped it into".
+    // when the container is placed (not the child) — dropping an absorber onto
+    // a bigger sibling is "I placed it over/under" not "I dropped it into".
     if (
-      siblingBounds.width > sectionBounds.width ||
-      siblingBounds.height > sectionBounds.height
+      siblingBounds.width > absorberBounds.width ||
+      siblingBounds.height > absorberBounds.height
     )
       continue;
 
-    if (!canAcceptChildInGraph(graph, section, sibling)) continue;
-    toAbsorb.push(siblingId);
+    if (!canAcceptChildInGraph(graph, absorber, sibling)) continue;
+    const siblingWorld = getWorldTransform(graph, siblingId);
+    children.push({
+      id: siblingId,
+      localX: siblingWorld.x - absorberWorld.x,
+      localY: siblingWorld.y - absorberWorld.y,
+    });
   }
 
-  if (toAbsorb.length === 0) return;
+  return children.length > 0 ? { absorberId, children } : null;
+}
 
+export function applyPreparedSiblingAbsorption(
+  graph: SceneGraphLike,
+  prepared: PreparedSiblingAbsorption,
+): void {
   graph.batchUpdate(() => {
-    for (const siblingId of toAbsorb) {
-      moveNodePreservingWorldPosition(graph, siblingId, sectionId);
+    for (const child of prepared.children) {
+      graph.moveNode(child.id, prepared.absorberId);
+      graph.updateComponent(child.id, 'transform', {
+        x: child.localX,
+        y: child.localY,
+      });
     }
   });
+}
+
+export function absorbOverlappingNodes(
+  graph: SceneGraphLike,
+  absorberId: string,
+): void {
+  const prepared = prepareSiblingAbsorption(graph, absorberId);
+  if (prepared) applyPreparedSiblingAbsorption(graph, prepared);
 }
 
 /**

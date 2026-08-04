@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
-import { absorbOverlappingNodes } from '../../src/operations/absorbOverlappingNodes';
+import {
+  absorbOverlappingNodes,
+  applyPreparedSiblingAbsorption,
+  prepareSiblingAbsorption,
+} from '../../src/operations/absorbOverlappingNodes';
+import { getWorldTransform } from '../../src/geometry';
+import { getParentingConfig } from '../../src/nodes/typeConfig/accessors';
 
 describe('absorbOverlappingNodes', () => {
   it('absorbs siblings whose center falls inside the section bounds', () => {
@@ -77,5 +83,61 @@ describe('absorbOverlappingNodes', () => {
     expect(absorbed.parentId).toBe(section.id);
     expect(absorbed.components.transform.x).toBe(50);
     expect(absorbed.components.transform.y).toBe(50);
+  });
+
+  it('prepares capability-enabled absorption without mutating', () => {
+    const graph = createStandaloneSceneGraph();
+    const section = createNode('section', {
+      transform: { x: 100, y: 100, width: 200, height: 200, rotation: 0 },
+    });
+    const child = createNode('rect', {
+      transform: { x: 150, y: 160, width: 20, height: 20, rotation: 0 },
+    });
+    graph.addNode(section);
+    graph.addNode(child);
+
+    const prepared = prepareSiblingAbsorption(graph, section.id);
+
+    expect(prepared).toEqual({
+      absorberId: section.id,
+      children: [{ id: child.id, localX: 50, localY: 60 }],
+    });
+    expect(graph.getNode(child.id)?.parentId).toBeNull();
+  });
+
+  it('applies prepared absorption and preserves world position', () => {
+    const graph = createStandaloneSceneGraph();
+    const section = createNode('section', {
+      transform: { x: 100, y: 100, width: 200, height: 200, rotation: 0 },
+    });
+    const child = createNode('rect', {
+      transform: { x: 150, y: 160, width: 20, height: 20, rotation: 0 },
+    });
+    graph.addNode(section);
+    graph.addNode(child);
+    const before = getWorldTransform(graph, child.id);
+
+    applyPreparedSiblingAbsorption(
+      graph,
+      prepareSiblingAbsorption(graph, section.id)!,
+    );
+
+    expect(graph.getNode(child.id)?.parentId).toBe(section.id);
+    expect(getWorldTransform(graph, child.id)).toMatchObject(before);
+  });
+
+  it('declines when the parenting capability is disabled', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
+      transform: { x: 100, y: 100, width: 200, height: 200, rotation: 0 },
+    });
+    const child = createNode('rect', {
+      transform: { x: 150, y: 160, width: 20, height: 20, rotation: 0 },
+    });
+    graph.addNode(frame);
+    graph.addNode(child);
+
+    expect(getParentingConfig(frame).absorbsSiblingsOnPlace).toBe(false);
+    expect(prepareSiblingAbsorption(graph, frame.id)).toBeNull();
   });
 });

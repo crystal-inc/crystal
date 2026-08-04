@@ -2,7 +2,13 @@ export { moveNodePreservingWorldPosition } from './moveNode';
 export { wrapInContainer } from './wrapInContainer';
 export { unwrapContainer } from './unwrapContainer';
 export { pruneEmptyAncestors } from './pruneEmptyAncestors';
-export { absorbOverlappingNodes, maybeAbsorbAfterPlace } from './absorbOverlappingNodes';
+export {
+  absorbOverlappingNodes,
+  applyPreparedSiblingAbsorption,
+  maybeAbsorbAfterPlace,
+  prepareSiblingAbsorption,
+  type PreparedSiblingAbsorption,
+} from './absorbOverlappingNodes';
 export { convertNodeType, canConvertNodeType } from './convertNodeType';
 export { shouldCleanupNode, maybeCleanupNode } from './cleanup';
 export {
