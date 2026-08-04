@@ -42,7 +42,7 @@ export function duplicateAllForDrag(
       }
       const index = indexAfter(previousIndex);
       lastIndexByParent.set(parentId, index);
-      overlay.addGhost(structuredClone(node), parentId, index);
+      overlay.addGhost(node, parentId, index);
     }
   });
 

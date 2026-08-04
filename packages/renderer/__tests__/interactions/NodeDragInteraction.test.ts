@@ -194,6 +194,7 @@ function setup(
     withFrame?: boolean;
     second?: boolean;
     autoLayout?: boolean;
+    nodeType?: 'rect' | 'text';
     select: string[];
   } = { select: ['r1'] },
 ): Setup {
@@ -247,7 +248,7 @@ function setup(
     );
   } else {
     graph.addNode({
-      ...createNode('rect', {
+      ...createNode(opts.nodeType ?? 'rect', {
         transform: { x: 10, y: 10, width: 100, height: 100, rotation: 0 },
       }),
       id: 'r1',
@@ -771,6 +772,34 @@ describe('NodeDragInteraction — single commit + cancel semantics', () => {
 });
 
 describe('NodeDragInteraction — alt-duplicate', () => {
+  it('Alt-drags text through a transient ghost and materializes an independent document', async () => {
+    const { drag, graph, localScene, rec, canvasRect } = setup({
+      select: ['r1'],
+      nodeType: 'text',
+    });
+    const before = graph.getRootIds().length;
+
+    drag.onPointerDown(
+      pdown(50, 50, { altKey: true }),
+      { x: 50, y: 50 },
+      canvasRect,
+    );
+    drag.onPointerMove(pmove(60, 60), { x: 60, y: 60 }, canvasRect);
+
+    const copyId = [...localScene.ghostIds()].find((id) => id !== 'r1')!;
+    expect([...localScene.ghostIds()]).toHaveLength(1);
+    expect(graph.getRootIds()).toHaveLength(before);
+
+    drag.onPointerMove(pmove(90, 90), { x: 90, y: 90 }, canvasRect);
+    await drag.onPointerUp(pup());
+
+    expect(rec.commits).toEqual([{ label: 'Move' }]);
+    expect(graph.getNode(copyId)?.components.text).toBeDefined();
+    expect(graph.getNode(copyId)!.components.text!.doc).not.toBe(
+      graph.getNode('r1')!.components.text!.doc,
+    );
+  });
+
   it('discards an Alt-drag copy returned to its staged start without a commit', async () => {
     const {
       drag,
