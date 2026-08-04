@@ -146,6 +146,141 @@ describe("candidate placement contracts", () => {
     ).toThrow(/range/i);
   });
 
+  it.each([
+    [
+      "top-level target",
+      () => {
+        const payload = validAuthorizationPayload();
+        return parseCandidatePlacementAuthorization({
+          ...payload,
+          target: { ...payload.target, extra: true },
+          authorizationHash: hashCanonicalJsonValue({
+            ...payload,
+            target: { ...payload.target, extra: true },
+          }),
+        });
+      },
+    ],
+    [
+      "top-level host origin",
+      () => {
+        const payload = validAuthorizationPayload();
+        if (payload.target.kind !== "top-level-canvas") {
+          throw new Error("expected top-level target fixture");
+        }
+        const target = {
+          ...payload.target,
+          hostOrigin: { ...payload.target.hostOrigin, extra: true },
+        };
+        return parseCandidatePlacementAuthorization({
+          ...payload,
+          target,
+          authorizationHash: hashCanonicalJsonValue({ ...payload, target }),
+        });
+      },
+    ],
+    [
+      "root binding",
+      () =>
+        parseCandidatePlacementBinding({
+          ...validBinding(),
+          rootBindings: [{ ...rootBinding("root-a", 0), extra: true }],
+        }),
+    ],
+    [
+      "binding",
+      () => parseCandidatePlacementBinding({ ...validBinding(), extra: true }),
+    ],
+    [
+      "operations artifact",
+      () =>
+        parseCandidateOperationsArtifact({
+          schemaVersion: 1,
+          effectiveSourceHash: SHA_A,
+          frozenTargetSnapshotHash: SHA_B,
+          operations: [],
+          extra: true,
+        }),
+    ],
+    [
+      "source-map entry",
+      () =>
+        parseDesignProgramSourceMap({
+          effectiveSourceHash: SHA_A,
+          entries: [
+            {
+              sourceNodeId: "source-1",
+              nativeNodeIds: ["native-1"],
+              origin: "generated",
+              extra: true,
+            },
+          ],
+        }),
+    ],
+  ])("rejects extra keys on the %s shape", (_shape, parse) => {
+    expect(parse).toThrow(/exact/i);
+  });
+
+  it.each([
+    [
+      "authorization",
+      () =>
+        parseCandidatePlacementAuthorization({
+          ...validAuthorization(),
+          target: new Array(10_001),
+        }),
+    ],
+    [
+      "binding",
+      () =>
+        parseCandidatePlacementBinding({
+          ...validBinding(),
+          rootBindings: new Array(10_001),
+        }),
+    ],
+    [
+      "guard",
+      () =>
+        parseCandidatePlacementGuard({
+          authorizationHash: validBinding().authorizationHash,
+          rootBindings: new Array(10_001),
+          placementOperationHash: SHA_A,
+        }),
+    ],
+    [
+      "operations artifact",
+      () =>
+        parseCandidateOperationsArtifact({
+          schemaVersion: 1,
+          effectiveSourceHash: SHA_A,
+          frozenTargetSnapshotHash: SHA_B,
+          operations: new Array(10_001),
+        }),
+    ],
+    [
+      "source map",
+      () =>
+        parseDesignProgramSourceMap({
+          effectiveSourceHash: SHA_A,
+          entries: new Array(10_001),
+        }),
+    ],
+  ])("rejects oversized %s containers before cloning them", (_entrypoint, parse) => {
+    expect(parse).toThrow(/too large/i);
+  });
+
+  it("enforces the canonical byte budget before parsing a source map", () => {
+    const entries = Array.from({ length: 10_000 }, (_, index) => ({
+      sourceNodeId: `source-${index}-${"x".repeat(900)}`,
+      nativeNodeIds: [`native-${index}`],
+      origin: "generated" as const,
+    }));
+
+    expect(() =>
+      parseDesignProgramSourceMap({ effectiveSourceHash: SHA_A, entries }),
+    ).toThrow(/byte bound/i);
+  });
+
   it("requires non-empty, contiguous, uniquely bound placement roots", () => {
     expect(() =>
       parseCandidatePlacementBinding({ ...validBinding(), rootBindings: [] }),
@@ -297,6 +432,7 @@ describe("candidate placement fingerprints", () => {
       );
       expect(() => hashPlacementParentRecord(graph, "missing")).toThrow(/missing/i);
       expect(() => hashCandidateRootSubtree(graph, "missing")).toThrow(/missing/i);
+      expect(() => hashCandidateRootSubtree(graph, child.id)).toThrow(/root/i);
     } finally {
       await workspace.destroy();
     }

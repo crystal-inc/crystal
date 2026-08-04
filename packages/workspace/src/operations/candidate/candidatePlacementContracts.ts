@@ -7,8 +7,16 @@ export const MAX_CANDIDATE_PLACEMENT_COORDINATE = 10_000_000;
 export const MAX_CANDIDATE_PLACEMENT_GAP = 1_000_000;
 
 const MAX_STRING_LENGTH = 16_384;
+const MAX_CANDIDATE_PLACEMENT_INPUT_BYTES = 8 * 1024 * 1024;
+const MAX_CANDIDATE_PLACEMENT_CONTAINER_ENTRIES = 10_000;
 const RESERVED_ID_NAMES = new Set(["__proto__", "constructor", "prototype"]);
 const SHA_256_PATTERN = /^sha256:[0-9a-f]{64}$/;
+const ARRAY_LIMITS = new Map<string, number>([
+  ["binding.rootBindings", MAX_CANDIDATE_PLACEMENT_ROOTS],
+  ["guard.rootBindings", MAX_CANDIDATE_PLACEMENT_ROOTS],
+  ["operations artifact.operations", MAX_CANDIDATE_PLACEMENT_CONTAINER_ENTRIES],
+  ["source map.entries", MAX_CANDIDATE_PLACEMENT_CONTAINER_ENTRIES],
+]);
 
 export type GenerationScope =
   | "greenfield-screen"
@@ -106,7 +114,20 @@ function deepFreeze<T>(value: T): T {
 }
 
 function cloneInput(input: unknown, label: string): unknown {
-  return cloneCanonicalJson(input, { label });
+  return cloneCanonicalJson(input, {
+    label,
+    maxBytes: MAX_CANDIDATE_PLACEMENT_INPUT_BYTES,
+    beforeArrayAllocation: ({ path, length }) => {
+      const maximum =
+        ARRAY_LIMITS.get(path) ?? MAX_CANDIDATE_PLACEMENT_CONTAINER_ENTRIES;
+      if (length > maximum) throw new Error(`${path} is too large`);
+    },
+    beforeObjectAllocation: ({ path, keyCount }) => {
+      if (keyCount > MAX_CANDIDATE_PLACEMENT_CONTAINER_ENTRIES) {
+        throw new Error(`${path} has too many fields`);
+      }
+    },
+  });
 }
 
 function record(input: unknown, label: string): UnknownRecord {
