@@ -58,11 +58,28 @@
 
 ## Task 3 — Durable out-of-Undo commit ledger
 
-- Status: in progress
+- Status: complete / clean
+- Base: `6fdf26403`
+- RED: focused suite failed at module resolution because no ledger or canonical root existed.
+- Commit: `25718d834` (`feat(workspace): persist candidate commit receipts`).
+- GREEN: focused 13/13; full workspace 53 files / 533 passed + 1 skipped; workspace typecheck and
+  lint pass with zero diagnostics; `git diff --check` pass.
+- Atomic/history evidence: one explicit Yjs transaction wrote candidate scene + receipt/nonce and
+  emitted exactly one update; Undo removed only the scene node, Redo restored it, and both actions
+  preserved the exact receipt and consumed nonce.
+- Persistence/compatibility evidence: additive known `candidateCommits` root opens fresh and older
+  v1 updates without a schema bump; exact canonical receipt replay survives encode/apply hydration.
+- Integrity evidence: raw idempotency and nonce digests are domain-hashed as map keys; root fields,
+  schema, maps, canonical JSON, receipt key, digest values, one-to-one nonce binding, entry count,
+  per-receipt bytes, and aggregate bytes fail closed; checkpoints are owner-bound and one-use.
+- Five-axis review initially identified missing receipt-to-nonce totality, forgeable/reusable
+  checkpoint risk, and an under-proven byte-bound test. Repairs require every receipt to have exactly
+  one nonce, track checkpoint identity in a WeakSet, consume checkpoints once, and cross the real
+  4 MiB bound. Final review has no Critical or Required finding.
 
 ## Task 4 — Action origin and failure rollback registration
 
-- Status: pending
+- Status: in progress
 
 ## Task 5 — Shared P4a prepare/revalidate/execute internals
 

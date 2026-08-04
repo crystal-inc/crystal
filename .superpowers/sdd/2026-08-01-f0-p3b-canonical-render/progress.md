@@ -307,6 +307,9 @@ P4b workspace commit CAS: IN PROGRESS.
   506 passed + 1 skipped, typecheck/lint green, five-axis contract/security review clean after fixes
 - Task 2 target/placement fingerprints: `333f3b7b0`; focused 14/14, full workspace 520 passed + 1
   skipped, typecheck/lint green; fixed seeds `84103201..203`, 60 runs/property; review clean
+- Task 3 durable ledger: `25718d834`; focused 13/13, full workspace 533 passed + 1 skipped,
+  typecheck/lint green; one-update scene+receipt proof, Undo-persistent nonce, hydration replay, and
+  fail-closed canonical integrity/rollback checkpoints verified; review clean after hardening
 
-NEXT ACTIONS: execute P4b Task 3 durable out-of-Undo commit ledger. Retain Task 10's deferred macOS
-product gate and do not mark P3B complete.
+NEXT ACTIONS: execute P4b Task 4 action-origin and rollback registration. Retain Task 10's deferred
+macOS product gate and do not mark P3B complete.
