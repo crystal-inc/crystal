@@ -79,11 +79,31 @@
 
 ## Task 4 — Action origin and failure rollback registration
 
-- Status: in progress
+- Status: complete / clean
+- Base: `5aea1f451`
+- RED: four lifecycle tests failed because the runner exposed no action scope or rollback registrar;
+  a fifth regression test then proved outbound Yjs updates were flushed before local commit cleanup
+  had fully succeeded.
+- Commit: `c90341c6d` (`feat(workspace): add action rollback lifecycle`).
+- GREEN: focused atomic/action/network suite 58 passed + 1 skipped; full workspace 53 files / 539
+  passed + 1 skipped; workspace typecheck and lint pass with zero diagnostics; `git diff --check`
+  pass.
+- Lifecycle evidence: the callback receives the exact frozen action origin and an active-only frozen
+  rollback capability; registration closes when sync or async callbacks settle; retained and
+  microtask-late registration fails; one-argument callbacks remain source compatible.
+- Failure evidence: handlers run synchronously in LIFO order before scene rollback for body and
+  commit-cleanup failures; one async/throwing handler cannot skip later handlers or scene rollback;
+  the primary cause remains authoritative while immutable cleanup evidence and conservative
+  `rolledBack: false` surface incomplete cleanup.
+- Atomicity evidence: the outbound update buffer remains active through every reversible local
+  commit step and flushes last. An injected tracked-origin cleanup failure now rolls back scene and
+  sidecars with zero broadcaster sends.
+- Five-axis review: correctness, API compatibility, capability confinement, cleanup complexity, and
+  maintainability clean; no Critical or Required finding.
 
 ## Task 5 — Shared P4a prepare/revalidate/execute internals
 
-- Status: pending
+- Status: in progress
 
 ## Task 6 — Authoritative commit CAS and receipt
 

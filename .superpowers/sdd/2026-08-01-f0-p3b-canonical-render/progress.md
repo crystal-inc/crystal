@@ -310,6 +310,10 @@ P4b workspace commit CAS: IN PROGRESS.
 - Task 3 durable ledger: `25718d834`; focused 13/13, full workspace 533 passed + 1 skipped,
   typecheck/lint green; one-update scene+receipt proof, Undo-persistent nonce, hydration replay, and
   fail-closed canonical integrity/rollback checkpoints verified; review clean after hardening
+- Task 4 action rollback lifecycle: `c90341c6d`; focused atomic/action/network suite 58 passed + 1
+  skipped, full workspace 539 passed + 1 skipped, typecheck/lint green; frozen exact-origin scope,
+  active-only LIFO rollback hooks, preserved primary cause plus cleanup evidence, and last-step
+  network flush after local commit cleanup are verified; review clean
 
-NEXT ACTIONS: execute P4b Task 4 action-origin and rollback registration. Retain Task 10's deferred
+NEXT ACTIONS: execute P4b Task 5 shared P4a prepare/revalidate/execute internals. Retain Task 10's deferred
 macOS product gate and do not mark P3B complete.
