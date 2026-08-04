@@ -22,6 +22,7 @@ import {
   hashCandidateCommitPlacementState,
   hashCandidateCommitRelevantTarget,
   hashCandidateCommitCapability,
+  parseCandidatePlacementBinding,
   type CandidateCommitCapabilityV1,
   type CandidateCommitDependencyReadSetV1,
   type CandidateCommitDependencyStateV1,
@@ -700,6 +701,45 @@ describe('commitAcceptedCandidate', () => {
     }
   });
 
+  it('fails replay closed when only the live snapshot evidence is tampered', async () => {
+    const fixture = await createFixture(
+      'commit-candidate-snapshot-evidence-tamper',
+    );
+    try {
+      const first = await commitAcceptedCandidate(fixture.input);
+      if (!first.ok) {
+        throw new Error(
+          `${first.diagnostic.code}: ${first.diagnostic.message}`,
+        );
+      }
+      const root = fixture.workspace.ydoc.getMap<unknown>('candidateCommits');
+      const receipts = root.get('receipts');
+      if (!(receipts instanceof Y.Map)) throw new Error('missing receipt map');
+      const [receiptKey, receiptJson] = [...receipts.entries()][0] as [
+        string,
+        string,
+      ];
+      const receipt = JSON.parse(receiptJson) as Record<string, unknown>;
+      receipts.set(
+        receiptKey,
+        canonicalJsonStringify({
+          ...receipt,
+          committedSnapshotHash: digest('a'),
+        }),
+      );
+
+      const replay = await commitAcceptedCandidate(fixture.input);
+
+      expect(replay).toMatchObject({
+        ok: false,
+        stale: false,
+        diagnostic: { code: 'corrupt-commit-ledger' },
+      });
+    } finally {
+      await fixture.workspace.destroy();
+    }
+  });
+
   it('serializes concurrent identical calls into one commit and one replay', async () => {
     const fixture = await createFixture('commit-candidate-concurrent');
     try {
@@ -1146,6 +1186,47 @@ describe('commitAcceptedCandidate', () => {
         fixture.workspace
           .getPage(unrelatedPageId!)
           ?.sceneGraph.getNode('unrelated-page-root'),
+      ).toBeDefined();
+    } finally {
+      await fixture.workspace.destroy();
+    }
+  });
+
+  it('keeps an unrelated same-page edit eligible and records the live snapshot transition', async () => {
+    const fixture = await createFixture(
+      'commit-candidate-unrelated-same-page',
+      'top-level-canvas',
+      true,
+    );
+    try {
+      let previousSnapshotHash: string | undefined;
+
+      const result = await commitAcceptedCandidateForTesting(fixture.input, {
+        beforeTargetCommit: () => {
+          fixture.page.sceneGraph.updateNode(fixture.unrelatedParentId!, {
+            name: 'Unrelated concurrent edit',
+          });
+          previousSnapshotHash = pageHash(fixture.page);
+        },
+      });
+
+      if (!result.ok) {
+        throw new Error(
+          `${result.diagnostic.code}: ${result.diagnostic.message}`,
+        );
+      }
+      expect(result.replayed).toBe(false);
+      expect(result.receipt.previousSnapshotHash).toBe(previousSnapshotHash);
+      expect(result.receipt.committedSnapshotHash).toBe(pageHash(fixture.page));
+      expect(result.receipt.committedSnapshotHash).not.toBe(
+        parseCandidatePlacementBinding(fixture.input.placementBinding)
+          .postPlacementSnapshotHash,
+      );
+      expect(
+        fixture.page.sceneGraph.getNode(fixture.unrelatedParentId!)?.name,
+      ).toBe('Unrelated concurrent edit');
+      expect(
+        fixture.page.sceneGraph.getNode(fixture.candidateRootId),
       ).toBeDefined();
     } finally {
       await fixture.workspace.destroy();

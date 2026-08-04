@@ -8,7 +8,10 @@ import {
   candidateCommitLedgerFor,
   hashCandidateCommitIdempotencyKey,
 } from "../../../src/operations/candidate/candidateCommitLedger";
-import type { CandidateCommitReceiptV1 } from "../../../src/operations/candidate";
+import {
+  hashCandidateCommitReceipt,
+  type CandidateCommitReceiptV1,
+} from "../../../src/operations/candidate";
 import { WorkspaceTesting } from "../../../src/testing";
 
 const SHA_A = `sha256:${"a".repeat(64)}`;
@@ -37,7 +40,9 @@ function receipt(
   };
 }
 
-function ledgerMaps(workspace: Awaited<ReturnType<typeof WorkspaceTesting.open>>) {
+function ledgerMaps(
+  workspace: Awaited<ReturnType<typeof WorkspaceTesting.open>>,
+) {
   const root = workspace.ydoc.getMap<unknown>(CANDIDATE_COMMITS);
   return {
     root,
@@ -55,7 +60,9 @@ describe("candidate commit ledger", () => {
       const root = workspace.ydoc.getMap<unknown>(CANDIDATE_COMMITS);
       expect(root).toBeInstanceOf(Y.Map);
       expect(root.size).toBe(0);
-      expect(candidateCommitLedgerFor(workspace).readReceipt("missing")).toBeNull();
+      expect(
+        candidateCommitLedgerFor(workspace).readReceipt("missing"),
+      ).toBeNull();
     } finally {
       await workspace.destroy();
     }
@@ -72,8 +79,12 @@ describe("candidate commit ledger", () => {
         update,
       );
       try {
-        expect(hydrated.ydoc.share.get(CANDIDATE_COMMITS)).toBeInstanceOf(Y.Map);
-        expect(candidateCommitLedgerFor(hydrated).readReceipt("missing")).toBeNull();
+        expect(hydrated.ydoc.share.get(CANDIDATE_COMMITS)).toBeInstanceOf(
+          Y.Map,
+        );
+        expect(
+          candidateCommitLedgerFor(hydrated).readReceipt("missing"),
+        ).toBeNull();
       } finally {
         await hydrated.destroy();
       }
@@ -107,6 +118,7 @@ describe("candidate commit ledger", () => {
       workspace.ydoc.off("update", onUpdate);
 
       expect(updates).toBe(1);
+      expect(ledgerMaps(workspace).root.get("schemaVersion")).toBe(2);
       expect(page.sceneGraph.getNode("candidate-root")).toBeDefined();
       expect(ledger.readReceipt("idempotency-1")).toEqual(storedReceipt);
       expect(ledger.readNonce(SHA_C)).toBe(
@@ -205,7 +217,10 @@ describe("candidate commit ledger", () => {
         commitIdempotencyKey: "temporary-2",
         nonceHash: SHA_C,
       });
-      ledger.writeSuccess({ receipt: receipt("temporary-2"), nonceHash: SHA_C });
+      ledger.writeSuccess({
+        receipt: receipt("temporary-2"),
+        nonceHash: SHA_C,
+      });
       ledger.restore(initializedCheckpoint);
 
       expect(ledger.readReceipt("existing")).toEqual(receipt("existing"));
@@ -248,7 +263,7 @@ describe("candidate commit ledger", () => {
     [
       "non-canonical receipt",
       (root: Y.Map<unknown>) => {
-        root.set("schemaVersion", 1);
+        root.set("schemaVersion", 2);
         const receipts = new Y.Map<string>();
         receipts.set(
           hashCandidateCommitIdempotencyKey("bad"),
@@ -261,7 +276,7 @@ describe("candidate commit ledger", () => {
     [
       "receipt without nonce",
       (root: Y.Map<unknown>) => {
-        root.set("schemaVersion", 1);
+        root.set("schemaVersion", 2);
         const receipts = new Y.Map<string>();
         receipts.set(
           hashCandidateCommitIdempotencyKey("orphan-receipt"),
@@ -274,7 +289,7 @@ describe("candidate commit ledger", () => {
     [
       "orphan nonce",
       (root: Y.Map<unknown>) => {
-        root.set("schemaVersion", 1);
+        root.set("schemaVersion", 2);
         root.set("receipts", new Y.Map<string>());
         const nonces = new Y.Map<string>();
         nonces.set(SHA_A, hashCandidateCommitIdempotencyKey("missing"));
@@ -301,7 +316,7 @@ describe("candidate commit ledger", () => {
     });
     try {
       const root = workspace.ydoc.getMap<unknown>(CANDIDATE_COMMITS);
-      root.set("schemaVersion", 1);
+      root.set("schemaVersion", 2);
       const receipts = new Y.Map<string>();
       receipts.set(SHA_A, "x".repeat(4 * 1024 * 1024 + 1));
       root.set("receipts", receipts);
@@ -309,6 +324,101 @@ describe("candidate commit ledger", () => {
       expect(() =>
         candidateCommitLedgerFor(workspace).readReceipt("anything"),
       ).toThrow(CandidateCommitLedgerError);
+    } finally {
+      await workspace.destroy();
+    }
+  });
+
+  it("rejects a new success before crossing the exact ledger entry bound", async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: "commit-ledger-entry-bound",
+    });
+    try {
+      const root = workspace.ydoc.getMap<unknown>(CANDIDATE_COMMITS);
+      const receipts = new Y.Map<string>();
+      const nonces = new Y.Map<string>();
+      root.set("schemaVersion", 2);
+      root.set("receipts", receipts);
+      root.set("nonces", nonces);
+      for (let index = 0; index < 2_048; index += 1) {
+        const storedReceipt = receipt(`bounded-${index}`);
+        const receiptKey = hashCandidateCommitIdempotencyKey(
+          storedReceipt.commitIdempotencyKey,
+        );
+        receipts.set(receiptKey, canonicalJsonStringify(storedReceipt));
+        nonces.set(
+          `sha256:${index.toString(16).padStart(64, "0")}`,
+          canonicalJsonStringify({
+            receiptHash: hashCandidateCommitReceipt(storedReceipt),
+            receiptKey,
+          }),
+        );
+      }
+      const ledger = candidateCommitLedgerFor(workspace);
+
+      expect(() =>
+        ledger.writeSuccess({
+          receipt: receipt("one-too-many"),
+          nonceHash: SHA_C,
+        }),
+      ).toThrow(CandidateCommitLedgerError);
+      expect(receipts.size).toBe(2_048);
+      expect(nonces.size).toBe(2_048);
+      expect(ledger.readReceipt("one-too-many")).toBeNull();
+    } finally {
+      await workspace.destroy();
+    }
+  });
+
+  it("rejects a new success before crossing the aggregate receipt byte bound", async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: "commit-ledger-aggregate-byte-bound",
+    });
+    try {
+      const root = workspace.ydoc.getMap<unknown>(CANDIDATE_COMMITS);
+      const receipts = new Y.Map<string>();
+      const nonces = new Y.Map<string>();
+      root.set("schemaVersion", 2);
+      root.set("receipts", receipts);
+      root.set("nonces", nonces);
+      const largeReceipt = (key: string): CandidateCommitReceiptV1 =>
+        receipt(key, {
+          createdRootNodeIds: Array.from({ length: 64 }, (_, index) => {
+            const prefix = `root-${index}-`;
+            return `${prefix}${"x".repeat(16_384 - prefix.length)}`;
+          }),
+        });
+      let storedBytes = 0;
+      for (let index = 0; index < 7; index += 1) {
+        const storedReceipt = largeReceipt(`large-${index}`);
+        const receiptKey = hashCandidateCommitIdempotencyKey(
+          storedReceipt.commitIdempotencyKey,
+        );
+        const receiptJson = canonicalJsonStringify(storedReceipt);
+        storedBytes += new TextEncoder().encode(receiptJson).byteLength;
+        receipts.set(receiptKey, receiptJson);
+        nonces.set(
+          `sha256:${index.toString(16).padStart(64, "0")}`,
+          canonicalJsonStringify({
+            receiptHash: hashCandidateCommitReceipt(storedReceipt),
+            receiptKey,
+          }),
+        );
+      }
+      const nextReceipt = largeReceipt("large-next");
+      const nextBytes = new TextEncoder().encode(
+        canonicalJsonStringify(nextReceipt),
+      ).byteLength;
+      expect(storedBytes).toBeLessThanOrEqual(8 * 1024 * 1024);
+      expect(storedBytes + nextBytes).toBeGreaterThan(8 * 1024 * 1024);
+      const ledger = candidateCommitLedgerFor(workspace);
+
+      expect(() =>
+        ledger.writeSuccess({ receipt: nextReceipt, nonceHash: SHA_C }),
+      ).toThrow(CandidateCommitLedgerError);
+      expect(receipts.size).toBe(7);
+      expect(nonces.size).toBe(7);
+      expect(ledger.readReceipt("large-next")).toBeNull();
     } finally {
       await workspace.destroy();
     }
