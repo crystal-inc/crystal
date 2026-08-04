@@ -2,7 +2,7 @@
 
 ## Status
 
-`IN PROGRESS` — Tasks 1–5 complete and committed; Task 6 next.
+`IN PROGRESS` — Tasks 1–6 complete and committed; Task 7 next.
 
 ## Accepted basis
 
@@ -13,7 +13,7 @@
 
 ## Current task
 
-- Task 6 — process-lived module wiring and strict HTTP boundary (TDD).
+- Task 7 — production P5/P6 authority conformance and P4 closeout (TDD).
 
 ## Scope guard
 
@@ -103,3 +103,17 @@
 - Full server after Task 5: 88 files, 644 tests pass (Chromium headless outside sandbox).
 - Server typecheck, lint, and production build pass after Task 5; P4b interpreter/architecture remains
   44/44 green.
+- Task 6 red: the production module could not resolve the accepted-graph/accept/commit use cases and
+  strict `/acceptCandidate` and `/commitCandidate` RPC operations were absent.
+- Task 6 green, private server commit `948075d`:
+  - process-lived workspace registry/adapter, entropy, and fail-closed auth/P5/P6 authority defaults;
+  - request-scoped graph resolution, acceptance orchestration, and commit/recovery use cases;
+  - strict closed acceptance and capability-only commit schemas with P4b-compatible receipt output;
+  - authenticated principal injection from trusted transport context/request-scope DI only, never
+    from browser payload;
+  - stable 403 denial when authentication is unavailable and exact transport error mapping;
+  - OpenAPI publication for both operations with required request bodies and required attended proof.
+- Task 6 targeted contracts/module/routes: 24/24 tests pass.
+- Full server after Task 6: 88 files, 652 tests pass with no type errors (Chromium headless outside
+  sandbox; no GUI interaction).
+- Server typecheck, lint, production build, OpenAPI export, and diff checks pass after Task 6.
