@@ -135,6 +135,7 @@ catalog contains only:
 
 ```text
 empty
+text-properties
 component-instance-property-overrides
 ```
 
