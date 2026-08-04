@@ -65,6 +65,12 @@ function rootBinding(candidateRootNodeId: string, ordinal: number) {
   } as const;
 }
 
+function rootBindings(count: number) {
+  return Array.from({ length: count }, (_, ordinal) =>
+    rootBinding(`root-${ordinal}`, ordinal),
+  );
+}
+
 function validBinding(): CandidatePlacementBindingV1 {
   return {
     schemaVersion: 1,
@@ -180,6 +186,33 @@ describe("candidate placement contracts", () => {
       },
     ],
     [
+      "child-slot target",
+      () => {
+        const payload = {
+          schemaVersion: 1 as const,
+          authorizationId: "authorization-child-exact",
+          sourceSnapshotHash: SHA_A,
+          scope: "extend-section" as const,
+          maxCreatedRoots: 1,
+          target: {
+            kind: "child-slot" as const,
+            parentId: "parent-1",
+            anchorChildId: null,
+            relation: "append" as const,
+            expectedParentHash: SHA_A,
+            expectedSiblingOrderHash: SHA_B,
+            expectedLayoutKind: "overlay" as const,
+          },
+        };
+        const target = { ...payload.target, extra: true };
+        return parseCandidatePlacementAuthorization({
+          ...payload,
+          target,
+          authorizationHash: hashCandidatePlacementAuthorizationPayload(payload),
+        });
+      },
+    ],
+    [
       "root binding",
       () =>
         parseCandidatePlacementBinding({
@@ -268,6 +301,29 @@ describe("candidate placement contracts", () => {
   ])("rejects oversized %s containers before cloning them", (_entrypoint, parse) => {
     expect(parse).toThrow(/too large/i);
   });
+
+  it.each([
+    [
+      "binding",
+      "binding.rootBindings",
+      () => parseCandidatePlacementBinding({ ...validBinding(), rootBindings: rootBindings(65) }),
+    ],
+    [
+      "guard",
+      "guard.rootBindings",
+      () =>
+        parseCandidatePlacementGuard({
+          authorizationHash: validBinding().authorizationHash,
+          rootBindings: rootBindings(65),
+          placementOperationHash: SHA_A,
+        }),
+    ],
+  ])(
+    "rejects 65 %s roots in the path-specific pre-allocation guard",
+    (_entrypoint, expectedPath, parse) => {
+      expect(parse).toThrow(`${expectedPath} is too large`);
+    },
+  );
 
   it("enforces the canonical byte budget before parsing a source map", () => {
     const entries = Array.from({ length: 10_000 }, (_, index) => ({
