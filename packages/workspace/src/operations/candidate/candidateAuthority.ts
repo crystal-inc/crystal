@@ -1,4 +1,10 @@
 import type { CandidateOperationEnvelope } from "./candidateOperation";
+import {
+  parseCandidatePlacementAuthorization,
+  parseCandidatePlacementGuard,
+  type CandidatePlacementAuthorizationV1,
+  type CandidatePlacementGuardV1,
+} from "./candidatePlacementContracts";
 
 /**
  * The executor's three closed authority modes (§16.1:2855-2866). Authority is
@@ -14,6 +20,11 @@ export type CandidateAuthorityV1 =
       readonly mutableBaseNodeIds: readonly string[];
       readonly protectedProjectNodeIds: readonly string[];
       readonly preconditions: readonly NativePatchPreconditionV1[];
+    }
+  | {
+      readonly mode: "candidate-place";
+      readonly authorization: CandidatePlacementAuthorizationV1;
+      readonly guard: CandidatePlacementGuardV1;
     };
 
 /** §20.3:3344-3358. Checked against the hydrated frozen graph in `patchPreconditions.ts`. */
@@ -203,6 +214,34 @@ export function parseCandidateAuthority(input: unknown): CandidateAuthorityV1 {
       ),
     });
   }
+  if (record.mode === "candidate-place") {
+    requireExactKeys(record, ["mode", "authorization", "guard"], "authority");
+    try {
+      const authorization = parseCandidatePlacementAuthorization(
+        record.authorization,
+      );
+      const guard = parseCandidatePlacementGuard(record.guard);
+      if (authorization.authorizationHash !== guard.authorizationHash) {
+        throw new CandidateAuthorityError(
+          null,
+          "candidate-place authorization hash must equal the guard authorization hash",
+        );
+      }
+      return Object.freeze({
+        mode: "candidate-place" as const,
+        authorization,
+        guard,
+      });
+    } catch (cause) {
+      if (cause instanceof CandidateAuthorityError) throw cause;
+      throw new CandidateAuthorityError(
+        null,
+        cause instanceof Error
+          ? `Invalid candidate-place authority: ${cause.message}`
+          : "Invalid candidate-place authority",
+      );
+    }
+  }
   throw new CandidateAuthorityError(
     null,
     `Unknown authority mode "${String(record.mode)}"`,
@@ -271,6 +310,10 @@ export function assertAuthority(
   const mutable = mutableRegionOfAuthority(authority);
   const protectedIds = new Set<string>(frozenNodeIds);
 
+  if (authority.mode === "candidate-place") {
+    assertPlacementSuffix(envelopes, authority);
+  }
+
   if (authority.mode === "candidate-patch") {
     const claimedProtected = new Set(authority.protectedProjectNodeIds);
     for (const id of authority.mutableBaseNodeIds) {
@@ -316,6 +359,15 @@ export function assertAuthority(
   };
 
   for (const envelope of envelopes) {
+    if (
+      envelope.kind === "placeCandidateRoot" &&
+      authority.mode !== "candidate-place"
+    ) {
+      throw new CandidateAuthorityError(
+        envelope.index,
+        `Operation kind "${envelope.kind}" is not authorized under ${authority.mode}`,
+      );
+    }
     // P3A defines authority over NODES only. These global variable-namespace
     // writes carry no node target, so allowing them under patch would bypass
     // the mutable/protected region entirely. Node-level `applyVariable` stays
@@ -361,7 +413,19 @@ export function assertAuthority(
       );
     }
     requireTouchable(envelope.targetNodeId, envelope.index, "Operation target");
-    requireTouchable(envelope.parentNodeId, envelope.index, "Operation parent");
+    const authorizedPlacementParent =
+      authority.mode === "candidate-place"
+        ? placementParentId(authority.authorization)
+        : null;
+    if (
+      !(
+        authority.mode === "candidate-place" &&
+        envelope.kind === "placeCandidateRoot" &&
+        envelope.parentNodeId === authorizedPlacementParent
+      )
+    ) {
+      requireTouchable(envelope.parentNodeId, envelope.index, "Operation parent");
+    }
     if (envelope.declaresNodeId !== null) {
       if (protectedIds.has(envelope.declaresNodeId)) {
         throw new CandidateAuthorityError(
@@ -372,4 +436,78 @@ export function assertAuthority(
       declared.add(envelope.declaresNodeId);
     }
   }
+}
+
+function placementParentId(
+  authorization: CandidatePlacementAuthorizationV1,
+): string | null {
+  return authorization.target.kind === "child-slot"
+    ? authorization.target.parentId
+    : null;
+}
+
+/**
+ * A placement suffix is a grammar, not a series of independent permissions.
+ * Scan the entire batch before rejecting so a malformed early suffix entry can
+ * never make later entries invisible to the terminal-suffix check.
+ */
+function assertPlacementSuffix(
+  envelopes: readonly CandidateOperationEnvelope[],
+  authority: Extract<CandidateAuthorityV1, { mode: "candidate-place" }>,
+): void {
+  const expectedParentId = placementParentId(authority.authorization);
+  let firstPlacementIndex: number | null = null;
+  let placementCount = 0;
+  let violation: CandidateAuthorityError | null = null;
+
+  const reject = (index: number | null, message: string): void => {
+    violation ??= new CandidateAuthorityError(index, message);
+  };
+
+  for (const envelope of envelopes) {
+    if (envelope.kind !== "placeCandidateRoot") {
+      if (firstPlacementIndex !== null) {
+        reject(
+          envelope.index,
+          `Operation kind "${envelope.kind}" follows the placement suffix`,
+        );
+      }
+      continue;
+    }
+
+    firstPlacementIndex ??= envelope.index;
+    const binding = authority.guard.rootBindings[placementCount];
+    if (!binding) {
+      reject(
+        envelope.index,
+        "Placement suffix contains more operations than the placement guard binds",
+      );
+    } else if (envelope.targetNodeId !== binding.candidateRootNodeId) {
+      reject(
+        envelope.index,
+        `Placement root "${String(envelope.targetNodeId)}" does not match binding ordinal ${placementCount}`,
+      );
+    }
+    if (envelope.parentNodeId !== expectedParentId) {
+      reject(
+        envelope.index,
+        `Placement parent "${String(envelope.parentNodeId)}" does not match the authorized parent`,
+      );
+    }
+    placementCount += 1;
+  }
+
+  if (firstPlacementIndex === null) {
+    reject(
+      null,
+      "candidate-place requires a non-empty terminal placement suffix",
+    );
+  } else if (placementCount !== authority.guard.rootBindings.length) {
+    reject(
+      firstPlacementIndex,
+      "Placement suffix must contain exactly one operation for every guarded root",
+    );
+  }
+
+  if (violation) throw violation;
 }
