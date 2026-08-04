@@ -87,7 +87,7 @@ describe("candidate-place authority", () => {
     expect(Object.isFrozen(parsed)).toBe(true);
     expect(() =>
       parseCandidateAuthority({ ...authority, future: true }),
-    ).toThrow(/exactly the keys/i);
+    ).toThrow(CandidateAuthorityError);
   });
 
   it("rejects an accessor-backed placement envelope without invoking the accessor", () => {
@@ -101,7 +101,7 @@ describe("candidate-place authority", () => {
       },
     });
 
-    expect(() => parseCandidateAuthority(authority)).toThrow(/data property/i);
+    expect(() => parseCandidateAuthority(authority)).toThrow(CandidateAuthorityError);
     expect(authorizationReads).toBe(0);
   });
 
@@ -111,7 +111,7 @@ describe("candidate-place authority", () => {
       placementAuthority(),
     );
 
-    expect(() => parseCandidateAuthority(authority)).toThrow(/non-JSON prototype/i);
+    expect(() => parseCandidateAuthority(authority)).toThrow(CandidateAuthorityError);
   });
 
   it("bounds the authority envelope before exact-key validation", () => {
@@ -137,7 +137,7 @@ describe("candidate-place authority", () => {
         ...authority,
         guard: { ...authority.guard, authorizationHash: SHA_B },
       }),
-    ).toThrow(/authorization.*guard|guard.*authorization/i);
+    ).toThrow(CandidateAuthorityError);
   });
 
   it.each([

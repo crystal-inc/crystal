@@ -18,6 +18,24 @@ const ARRAY_LIMITS = new Map<string, number>([
   ["source map.entries", MAX_CANDIDATE_PLACEMENT_CONTAINER_ENTRIES],
 ]);
 
+export class CandidatePlacementContractError extends Error {
+  readonly code = "invalid-placement-contract" as const;
+  readonly operationIndex = null;
+
+  constructor(message: string) {
+    super(message);
+    this.name = "CandidatePlacementContractError";
+  }
+}
+
+function contractError(cause: unknown): CandidatePlacementContractError {
+  return cause instanceof CandidatePlacementContractError
+    ? cause
+    : new CandidatePlacementContractError(
+        cause instanceof Error ? cause.message : String(cause),
+      );
+}
+
 export type GenerationScope =
   | "greenfield-screen"
   | "greenfield-flow"
@@ -340,7 +358,7 @@ export function hashCandidatePlacementAuthorizationPayload(
   });
 }
 
-export function parseCandidatePlacementAuthorization(
+function parseCandidatePlacementAuthorizationValue(
   input: unknown,
 ): CandidatePlacementAuthorizationV1 {
   const value = record(cloneInput(input, "authorization"), "authorization");
@@ -382,6 +400,16 @@ export function parseCandidatePlacementAuthorization(
   return deepFreeze({ ...payload, authorizationHash });
 }
 
+export function parseCandidatePlacementAuthorization(
+  input: unknown,
+): CandidatePlacementAuthorizationV1 {
+  try {
+    return parseCandidatePlacementAuthorizationValue(input);
+  } catch (cause) {
+    throw contractError(cause);
+  }
+}
+
 export function hashCandidatePlacementBinding(
   input: CandidatePlacementBindingV1,
 ): string {
@@ -417,7 +445,7 @@ export function parseCandidatePlacementBinding(
   });
 }
 
-export function parseCandidatePlacementGuard(input: unknown): CandidatePlacementGuardV1 {
+function parseCandidatePlacementGuardValue(input: unknown): CandidatePlacementGuardV1 {
   const value = record(cloneInput(input, "guard"), "guard");
   exact(value, ["authorizationHash", "rootBindings", "placementOperationHash"], "guard");
   return deepFreeze({
@@ -425,6 +453,16 @@ export function parseCandidatePlacementGuard(input: unknown): CandidatePlacement
     rootBindings: parseRootBindings(value.rootBindings, "guard.rootBindings"),
     placementOperationHash: digest(value.placementOperationHash, "guard.placementOperationHash"),
   });
+}
+
+export function parseCandidatePlacementGuard(
+  input: unknown,
+): CandidatePlacementGuardV1 {
+  try {
+    return parseCandidatePlacementGuardValue(input);
+  } catch (cause) {
+    throw contractError(cause);
+  }
 }
 
 export function guardFromCandidatePlacementBinding(
