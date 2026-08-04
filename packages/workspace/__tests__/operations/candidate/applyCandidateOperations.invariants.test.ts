@@ -9,7 +9,10 @@ import {
 import { encodeNativeSceneSnapshot } from "@repo/engine/serialization";
 import { WorkspaceTesting } from "../../../src/testing";
 import { applyCandidateOperations } from "../../../src/operations/candidate/applyCandidateOperations";
-import { parseCandidateOperations } from "../../../src/operations/candidate/candidateOperation";
+import {
+  CANDIDATE_OPERATION_KINDS,
+  parseCandidateOperations,
+} from "../../../src/operations/candidate/candidateOperation";
 import { nodeForestToCandidateOperations } from "../../../src/operations/candidate/nodeForestToCandidateOperations";
 import {
   candidateNode,
@@ -238,7 +241,9 @@ describe("CandidateOperation invariants", () => {
           const once = parseCandidateOperations(input);
           const serialized = JSON.parse(JSON.stringify(once)) as unknown;
           expect(parseCandidateOperations(serialized)).toEqual(once);
-          expect(new Set(once.map(({ kind }) => kind))).toHaveLength(17);
+          expect(new Set(once.map(({ kind }) => kind))).toEqual(
+            new Set(CANDIDATE_OPERATION_KINDS),
+          );
           expect(() =>
             parseCandidateOperations([...once, { kind: `future-${suffix}` }]),
           ).toThrow();

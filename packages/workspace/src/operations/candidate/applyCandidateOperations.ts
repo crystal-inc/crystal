@@ -72,6 +72,15 @@ import {
   hashCandidateSourceMapProjection,
   snapshotCandidateSourceMap,
 } from "./candidateSourceMap";
+import {
+  assertAndApplyCandidateRootPlacement,
+  assertCandidatePlacementPlan,
+  assertCandidatePlacementTarget,
+  CandidatePlacementError,
+  type CandidatePlacementFailureCode,
+} from "./candidatePlacementExecution";
+import { type PlaceCandidateRootOperation } from "./candidatePlacementContracts";
+import { hashCandidatePlacementOperations } from "./candidatePlacementFingerprints";
 
 export interface CandidateImmutableResourceContext {
   readonly snapshot: NativeSceneSnapshotV1;
@@ -115,6 +124,8 @@ export interface ApplyCandidateOperationsInput {
    * Omitted means `candidate-create`.
    */
   readonly authority?: unknown;
+  /** Stable logical identity required only for top-level candidate-place. */
+  readonly logicalPageId?: string;
   /**
    * The parent candidate's source map, required only when the authority carries
    * `source-map` preconditions. F0 supplies this from a fixture; the §10.6
@@ -137,7 +148,8 @@ export interface CandidateDiagnostic {
     | "duplicate-id"
     | "incompatible-target"
     | "authority-violation"
-    | "apply-failed";
+    | "apply-failed"
+    | CandidatePlacementFailureCode;
   readonly operationIndex: number | null;
   readonly message: string;
 }
@@ -170,6 +182,13 @@ interface ValidationPlan {
   readonly finalCollectionModeIds: ReadonlyMap<string, readonly string[]>;
   readonly preparedInstances: ReadonlyMap<number, PreparedCandidateInstance>;
   readonly preparedBindings: ReadonlyMap<number, PreparedCandidateBinding>;
+  readonly placement: {
+    readonly authority: Extract<
+      CandidateAuthorityV1,
+      { mode: "candidate-place" }
+    >;
+    readonly operations: readonly PlaceCandidateRootOperation[];
+  } | null;
 }
 
 interface PreparedCandidateBinding {
@@ -216,11 +235,13 @@ export async function applyCandidateOperations(
     await testSeam?.beforeTargetCommit?.();
   } catch (cause) {
     return failureFrom(
-      new CandidateSemanticError(
-        "apply-failed",
-        null,
-        cause instanceof Error ? cause.message : String(cause),
-      ),
+      cause instanceof CandidatePlacementError
+        ? cause
+        : new CandidateSemanticError(
+            "apply-failed",
+            null,
+            cause instanceof Error ? cause.message : String(cause),
+          ),
     );
   }
 
@@ -252,7 +273,8 @@ export async function applyCandidateOperations(
     const raw = cause instanceof AtomicError ? cause.cause : cause;
     const semanticCause =
       raw instanceof CandidateSemanticError ||
-      raw instanceof CandidateAuthorityError
+      raw instanceof CandidateAuthorityError ||
+      raw instanceof CandidatePlacementError
         ? raw
         : null;
     return failureFrom(
@@ -306,6 +328,23 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
   // assumes the batch is in principle allowed to run.
   const authority = parseCandidateAuthority(input.authority);
   assertAuthority(envelopes, authority, resources.nodeIds);
+  if (authority.mode === "candidate-place") {
+    if (
+      authority.authorization.target.kind === "top-level-canvas" &&
+      (typeof input.logicalPageId !== "string" ||
+        input.logicalPageId.length === 0)
+    ) {
+      throw new CandidatePlacementError(
+        "invalid-placement-contract",
+        "logicalPageId is required for top-level candidate placement",
+      );
+    }
+    assertCandidatePlacementTarget({
+      graph,
+      logicalPageId: input.logicalPageId ?? input.page.id,
+      authorization: authority.authorization,
+    });
+  }
   if (authority.mode === "candidate-patch") {
     // Snapshot the caller-owned Map once per validation pass. Both the global
     // identity and every entry-level precondition below read this same frozen
@@ -1067,7 +1106,55 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         }
         operationNativeIds.push([operation.collectionId]);
         break;
+      case "placeCandidateRoot":
+        if (!createdNodes.has(operation.nodeId)) {
+          throw new CandidatePlacementError(
+            "placement-authority-violation",
+            `Placement root "${operation.nodeId}" must be declared by the cumulative batch`,
+            index,
+          );
+        }
+        operationNativeIds.push([operation.nodeId]);
+        break;
+      default:
+        assertNeverCandidateOperation(operation);
     }
+  }
+
+  let placement: ValidationPlan["placement"] = null;
+  if (authority.mode === "candidate-place") {
+    const boundRootIds = authority.guard.rootBindings.map(
+      ({ candidateRootNodeId }) => candidateRootNodeId,
+    );
+    if (
+      rootIds.length !== boundRootIds.length ||
+      rootIds.some((rootId, ordinal) => rootId !== boundRootIds[ordinal])
+    ) {
+      throw new CandidatePlacementError(
+        "invalid-root-binding",
+        "Cumulative batch roots must exactly equal guarded roots in binding order",
+      );
+    }
+    if (rootIds.length > authority.authorization.maxCreatedRoots) {
+      throw new CandidatePlacementError(
+        "invalid-root-binding",
+        "Cumulative batch root count exceeds the authorized maximum",
+      );
+    }
+    const placementOperations = operations.filter(
+      (operation): operation is PlaceCandidateRootOperation =>
+        operation.kind === "placeCandidateRoot",
+    );
+    if (
+      hashCandidatePlacementOperations(placementOperations) !==
+      authority.guard.placementOperationHash
+    ) {
+      throw new CandidatePlacementError(
+        "placement-authority-violation",
+        "Placement operation suffix does not match its guarded hash",
+      );
+    }
+    placement = { authority, operations: placementOperations };
   }
 
   return {
@@ -1078,6 +1165,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
     finalCollectionModeIds,
     preparedInstances,
     preparedBindings,
+    placement,
   };
 }
 
@@ -1088,6 +1176,7 @@ function executePlan(
   afterOperationApplied?: (operationIndex: number) => void,
 ): void {
   const graph = page.sceneGraph;
+  let placementOrdinal = 0;
   for (const [operationIndex, operation] of plan.operations.entries()) {
     switch (operation.kind) {
       case "insertNode": {
@@ -1262,6 +1351,33 @@ function executePlan(
           operation.modeId,
         );
         break;
+      case "placeCandidateRoot": {
+        const placement = plan.placement;
+        if (!placement) {
+          throw new CandidatePlacementError(
+            "placement-authority-violation",
+            "Placement operation has no prepared candidate-place authority",
+            operationIndex,
+          );
+        }
+        if (placementOrdinal === 0) {
+          assertCandidatePlacementPlan({
+            graph,
+            operations: placement.operations,
+            authority: placement.authority,
+          });
+        }
+        assertAndApplyCandidateRootPlacement({
+          graph,
+          operation,
+          authority: placement.authority,
+          expectedOrdinal: placementOrdinal,
+        });
+        placementOrdinal += 1;
+        break;
+      }
+      default:
+        assertNeverCandidateOperation(operation);
     }
     afterOperationApplied?.(operationIndex);
   }
@@ -2059,7 +2175,8 @@ function variableKey(setId: string, path: string): string {
 function failureFrom(cause: unknown): CandidateApplyFailure {
   const diagnostic: CandidateDiagnostic =
     cause instanceof CandidateSemanticError ||
-    cause instanceof CandidateAuthorityError
+    cause instanceof CandidateAuthorityError ||
+    cause instanceof CandidatePlacementError
       ? {
           code: cause.code,
           operationIndex: cause.operationIndex,
@@ -2079,6 +2196,14 @@ function failureFrom(cause: unknown): CandidateApplyFailure {
     ),
     diagnostics: Object.freeze([Object.freeze(diagnostic)]),
   });
+}
+
+function assertNeverCandidateOperation(operation: never): never {
+  throw new CandidateSemanticError(
+    "invalid-operation",
+    null,
+    `Unhandled candidate operation kind: ${String(operation)}`,
+  );
 }
 
 function getOrCreate<K, V>(map: Map<K, V>, key: K, create: () => V): V {
