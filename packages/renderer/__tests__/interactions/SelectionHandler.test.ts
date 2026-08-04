@@ -346,6 +346,24 @@ function snapshotGraph(graph: SceneGraph) {
   );
 }
 
+function findHierarchyCycle(graph: SceneGraph): string[] | null {
+  for (const startId of graph.getAllNodes().keys()) {
+    const path: string[] = [];
+    const pathIndex = new Map<string, number>();
+    let currentId: string | null = startId;
+    while (currentId !== null) {
+      const cycleStart = pathIndex.get(currentId);
+      if (cycleStart !== undefined) {
+        return [...path.slice(cycleStart), currentId];
+      }
+      pathIndex.set(currentId, path.length);
+      path.push(currentId);
+      currentId = graph.getNode(currentId)?.parentId ?? null;
+    }
+  }
+  return null;
+}
+
 async function drainInteractionTasks(ctx: SharedEngineContext): Promise<void> {
   await ctx.interactionTasks.beginReset();
   ctx.interactionTasks.endReset();
@@ -550,6 +568,171 @@ describe('SelectionHandler — container label is a grab surface', () => {
 });
 
 describe('SelectionHandler — Escape finalizes visible gestures', () => {
+  it('Alt-drag overlapping staged absorbers stay acyclic', async () => {
+    const sourceIds = ['source-section-a', 'source-section-b'];
+    const ordinaryTargetId = 'ordinary-target';
+    const {
+      graph,
+      handler,
+      state,
+      selectedIds,
+      canvas,
+      ctx,
+      ydoc,
+      undo,
+    } = setup(sourceIds, { initializeHandler: false, undoable: true });
+    graph.addNode({
+      ...createNode('section', {
+        transform: {
+          x: 800,
+          y: 100,
+          width: 200,
+          height: 200,
+          rotation: 0,
+        },
+      }),
+      id: sourceIds[0]!,
+    });
+    graph.addNode({
+      ...createNode('section', {
+        transform: {
+          x: 850,
+          y: 120,
+          width: 200,
+          height: 200,
+          rotation: 0,
+        },
+      }),
+      id: sourceIds[1]!,
+    });
+    graph.addNode({
+      ...createNode('rect', {
+        transform: {
+          x: 1300,
+          y: 180,
+          width: 30,
+          height: 30,
+          rotation: 0,
+        },
+      }),
+      id: ordinaryTargetId,
+    });
+    reconcileSpatialIndex(graph, ctx.spatialIndex, new Set(['__all__']));
+    undo!.clear();
+
+    const layer = new InteractionLayer();
+    layer.register(handler);
+    layer.initAll(ctx);
+    const nodeDrag = (
+      handler as unknown as {
+        nodeDrag: {
+          beginDragFor(
+            event: PointerEvent,
+            nodeId: string,
+            point: { x: number; y: number },
+          ): void;
+          onPointerMove(
+            event: PointerEvent,
+            point: { x: number; y: number },
+            canvasRect: DOMRect,
+          ): void;
+        };
+        activeInteraction: unknown;
+      }
+    ).nodeDrag;
+    (
+      handler as unknown as { activeInteraction: typeof nodeDrag }
+    ).activeInteraction = nodeDrag;
+    const beforeGesture = snapshotGraph(graph);
+    const sourceBefore = sourceIds.map((id) =>
+      structuredClone(graph.getNode(id)),
+    );
+    const undoBefore = undo!.undoStack.length;
+    const moveNodeSpy = vi.spyOn(graph, 'moveNode');
+
+    try {
+      nodeDrag.beginDragFor(
+        pointerEvent('pointerdown', {
+          clientX: 810,
+          clientY: 150,
+          altKey: true,
+        }),
+        sourceIds[0]!,
+        { x: 810, y: 150 },
+      );
+      nodeDrag.onPointerMove(
+        pointerEvent('pointermove', {
+          clientX: 830,
+          clientY: 170,
+          altKey: true,
+        }),
+        { x: 830, y: 170 },
+        canvas.getBoundingClientRect(),
+      );
+
+      const copyIds = [...selectedIds];
+      expect(copyIds).toHaveLength(2);
+      expect(copyIds.every((id) => graph.getNode(id) === undefined)).toBe(
+        true,
+      );
+
+      nodeDrag.onPointerMove(
+        pointerEvent('pointermove', {
+          clientX: 1210,
+          clientY: 150,
+          altKey: true,
+        }),
+        { x: 1210, y: 150 },
+        canvas.getBoundingClientRect(),
+      );
+      const previewRootOrder = ctx.localScene
+        .getEffectiveChildEntries(null)
+        .map(({ id }) => id);
+
+      await handler.onEscape(escapeContext(canvas, 1210, 150)).task;
+
+      expect(findHierarchyCycle(graph)).toBeNull();
+      for (const [index, sourceId] of sourceIds.entries()) {
+        expect(graph.getNode(sourceId)).toEqual(sourceBefore[index]);
+      }
+      for (const copyId of copyIds) {
+        expect(graph.getNode(copyId)?.parentId).toBeNull();
+      }
+      expect(copyIds).toContain(graph.getNode(ordinaryTargetId)?.parentId);
+      expect(
+        moveNodeSpy.mock.calls.filter(
+          ([movedId, parentId]) =>
+            movedId === ordinaryTargetId && copyIds.includes(parentId as string),
+        ),
+      ).toHaveLength(1);
+      expect(graph.getRootIds()).toEqual(
+        previewRootOrder.filter((id) => id !== ordinaryTargetId),
+      );
+      expect(undo!.undoStack.length).toBe(undoBefore + 1);
+
+      const afterTerminal = snapshotGraph(graph);
+      await handler.onPointerUp(
+        pointerEvent('pointerup', {
+          clientX: 1210,
+          clientY: 150,
+          altKey: true,
+        }),
+        canvas,
+      );
+      expect(snapshotGraph(graph)).toEqual(afterTerminal);
+      expect(state.commit).toHaveBeenCalledTimes(1);
+      expect(undo!.undoStack.length).toBe(undoBefore + 1);
+
+      undo!.undo();
+      expect(snapshotGraph(graph)).toEqual(beforeGesture);
+    } finally {
+      moveNodeSpy.mockRestore();
+      layer.destroy();
+      undo?.destroy();
+      ydoc?.destroy();
+    }
+  });
+
   it('Alt-drag finalized by Escape absorbs overlapping siblings in the same undo entry and ignores late pointerup', async () => {
     const sectionLabelPoint = { clientX: 100, clientY: 340 };
     const hitTestLabel = (x: number, y: number) =>

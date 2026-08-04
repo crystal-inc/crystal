@@ -75,6 +75,10 @@ export class AltDragDuplicator {
     return this.staged?.rootIds ?? [];
   }
 
+  get stagedSourceNodeIds(): readonly string[] {
+    return this.staged?.sourceNodeIds ?? [];
+  }
+
   overlayFor(nodeId: string): OwnedLocalScene | null {
     return this.staged?.prepared.nodes.some((node) => node.id === nodeId)
       ? this.staged.overlay

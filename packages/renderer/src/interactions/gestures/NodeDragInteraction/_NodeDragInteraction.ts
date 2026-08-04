@@ -455,12 +455,24 @@ export class NodeDragInteraction implements CanvasInteraction {
     const preparedAbsorptions: PreparedSiblingAbsorption[] = [];
     if (stagedRootIds.length > 0) {
       const terminalGraph = this.effectiveGraph(stagedRootTransforms);
+      const unavailableChildIds = new Set([
+        ...stagedRootIds,
+        ...this.altDuplicate.stagedSourceNodeIds,
+      ]);
       for (const stagedRootId of stagedRootIds) {
         const prepared = prepareSiblingAbsorption(
           terminalGraph,
           stagedRootId,
         );
-        if (prepared) preparedAbsorptions.push(prepared);
+        if (!prepared) continue;
+        const children = prepared.children.filter(({ id }) => {
+          if (unavailableChildIds.has(id)) return false;
+          unavailableChildIds.add(id);
+          return true;
+        });
+        if (children.length > 0) {
+          preparedAbsorptions.push({ ...prepared, children });
+        }
       }
     }
 
