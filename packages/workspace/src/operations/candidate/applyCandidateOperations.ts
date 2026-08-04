@@ -79,7 +79,10 @@ import {
   CandidatePlacementError,
   type CandidatePlacementFailureCode,
 } from "./candidatePlacementExecution";
-import { type PlaceCandidateRootOperation } from "./candidatePlacementContracts";
+import {
+  CandidatePlacementContractError,
+  type PlaceCandidateRootOperation,
+} from "./candidatePlacementContracts";
 import { hashCandidatePlacementOperations } from "./candidatePlacementFingerprints";
 
 export interface CandidateImmutableResourceContext {
@@ -274,7 +277,8 @@ export async function applyCandidateOperations(
     const semanticCause =
       raw instanceof CandidateSemanticError ||
       raw instanceof CandidateAuthorityError ||
-      raw instanceof CandidatePlacementError
+      raw instanceof CandidatePlacementError ||
+      raw instanceof CandidatePlacementContractError
         ? raw
         : null;
     return failureFrom(
@@ -2176,7 +2180,8 @@ function failureFrom(cause: unknown): CandidateApplyFailure {
   const diagnostic: CandidateDiagnostic =
     cause instanceof CandidateSemanticError ||
     cause instanceof CandidateAuthorityError ||
-    cause instanceof CandidatePlacementError
+    cause instanceof CandidatePlacementError ||
+    cause instanceof CandidatePlacementContractError
       ? {
           code: cause.code,
           operationIndex: cause.operationIndex,

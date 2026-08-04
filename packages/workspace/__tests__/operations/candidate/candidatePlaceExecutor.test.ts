@@ -5,6 +5,7 @@ import {
   hashNativeSceneSnapshot,
 } from "@repo/engine/serialization";
 import { describe, expect, it } from "vitest";
+import * as Y from "yjs";
 import type { WorkspacePage } from "../../../src/doc/WorkspacePage";
 import {
   applyCandidateOperations,
@@ -21,7 +22,10 @@ import {
   type PlaceCandidateRootOperation,
 } from "../../../src/operations/candidate";
 import { createCandidatePlacementAuthorization } from "../../../src/operations/candidate/createCandidatePlacementAuthorization";
-import { assertAndApplyCandidateRootPlacement } from "../../../src/operations/candidate/candidatePlacementExecution";
+import {
+  assertAndApplyCandidateRootPlacement,
+  CandidatePlacementError,
+} from "../../../src/operations/candidate/candidatePlacementExecution";
 import { WorkspaceTesting } from "../../../src/testing";
 import { candidateNode, EMPTY_CONTEXT } from "./_fixtures";
 
@@ -230,7 +234,7 @@ async function expectRejectedWithoutWrites(input: {
   readonly page: WorkspacePage;
   readonly workspace: Awaited<ReturnType<typeof WorkspaceTesting.open>>;
   readonly operations: readonly CandidateOperation[];
-  readonly authority: CandidatePlaceAuthority;
+  readonly authority: unknown;
   readonly code?: string;
 }): Promise<void> {
   const beforeHash = snapshotHash(input.page);
@@ -342,6 +346,87 @@ describe("candidate-place executor", () => {
         expect(
           page.sceneGraph.getNode("candidate-child")!.components.transform,
         ).toEqual({ x: 3, y: 4, width: 8, height: 9, rotation: 0 });
+      } finally {
+        await workspace.destroy();
+      }
+    },
+  );
+
+  it.each(topLevelCases)(
+    "places one top-level root $relation",
+    async ({ relation, gap, hostOrigin, expectedPositions }) => {
+      const workspace = await WorkspaceTesting.open({
+        workspaceId: `candidate-place-single-top-${relation}`,
+      });
+      try {
+        const page = workspace.getPages()[0]!;
+        const anchor = createNode("frame");
+        anchor.id = "anchor";
+        anchor.components.transform = {
+          x: 30,
+          y: 40,
+          width: 120,
+          height: 90,
+          rotation: 0,
+        };
+        const other = createNode("rect");
+        other.id = "other";
+        page.sceneGraph.addNode(anchor);
+        page.sceneGraph.addNode(other);
+        const authorization = createCandidatePlacementAuthorization({
+          authorizationId: `single-authorization-${relation}`,
+          sourceSnapshotHash: EMPTY_CONTEXT.snapshotHash,
+          scope:
+            relation === "at-host-origin"
+              ? "greenfield-screen"
+              : "extend-screen",
+          maxCreatedRoots: 1,
+          page,
+          target: {
+            kind: "top-level-canvas",
+            anchorRootId: relation === "at-host-origin" ? null : anchor.id,
+            relation,
+            hostOrigin,
+            gap,
+          },
+        });
+        const allCreation = creationOperations();
+        const prefix = [allCreation[0]!, allCreation[1]!];
+        const bindings = await rootBindings(prefix);
+        const placements: readonly PlaceCandidateRootOperation[] = [
+          {
+            kind: "placeCandidateRoot",
+            nodeId: "candidate-1",
+            parentId: null,
+            index: 2,
+            position: expectedPositions[0]!,
+          },
+        ];
+
+        const result = await applyCandidateOperations({
+          workspace,
+          page,
+          logicalPageId: page.id,
+          resources: EMPTY_CONTEXT,
+          operations: [...prefix, ...placements],
+          authority: authority(authorization, bindings, placements),
+        });
+
+        expectSuccess(result);
+        expect(result.rootIds).toEqual(["candidate-1"]);
+        expect(page.sceneGraph.getRootIds()).toEqual([
+          "anchor",
+          "other",
+          "candidate-1",
+        ]);
+        expect(
+          page.sceneGraph.getNode("candidate-1")!.components.transform,
+        ).toEqual({
+          ...expectedPositions[0],
+          width: 50,
+          height: 20,
+          rotation: 0,
+        });
       } finally {
         await workspace.destroy();
       }
@@ -691,7 +776,7 @@ describe("candidate-place executor", () => {
             authorizationHash: wrongDigest,
           },
         },
-        code: "authority-violation",
+        code: "invalid-placement-contract",
       });
 
       const wrongBindings = batch.bindings.map((binding, ordinal) =>
@@ -707,6 +792,46 @@ describe("candidate-place executor", () => {
           batch.placements,
         ),
         code: "invalid-root-binding",
+      });
+    } finally {
+      await workspace.destroy();
+    }
+  });
+
+  it("maps malformed placement contracts separately from authority grammar failures", async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: "candidate-place-contract-diagnostic",
+    });
+    try {
+      const page = workspace.getPages()[0]!;
+      addChildTarget(page);
+      const batch = await childPlacementBatch(page);
+      const wrongDigest = `sha256:${"d".repeat(64)}`;
+      const malformedContract = {
+        ...batch.authority,
+        authorization: {
+          ...batch.authorization,
+          authorizationHash: wrongDigest,
+        },
+        guard: {
+          ...batch.authority.guard,
+          authorizationHash: wrongDigest,
+        },
+      };
+
+      await expectRejectedWithoutWrites({
+        workspace,
+        page,
+        operations: [...batch.prefix, ...batch.placements],
+        authority: malformedContract,
+        code: "invalid-placement-contract",
+      });
+      await expectRejectedWithoutWrites({
+        workspace,
+        page,
+        operations: [...batch.prefix, ...batch.placements],
+        authority: { ...batch.authority, unexpectedAuthorityKey: true },
+        code: "authority-violation",
       });
     } finally {
       await workspace.destroy();
@@ -924,7 +1049,7 @@ describe("candidate-place executor", () => {
     }
   });
 
-  it("rolls back the entire cumulative batch when a late placement fails", async () => {
+  it("rolls back the first placement when the final bound-root guard fails", async () => {
     const workspace = await WorkspaceTesting.open({
       workspaceId: "candidate-place-late-rollback",
     });
@@ -936,6 +1061,7 @@ describe("candidate-place executor", () => {
       const beforeHash = snapshotHash(page);
       const beforeUndoDepth = workspace.undo.undoStackLength;
       let targetWrites = 0;
+      let firstPlacementObserved = false;
 
       const result = await applyCandidateOperations(
         {
@@ -949,7 +1075,12 @@ describe("candidate-place executor", () => {
           afterTargetOperationApplied(operationIndex) {
             targetWrites += 1;
             if (operationIndex === batch.prefix.length) {
-              throw new Error("injected failure after penultimate operation");
+              firstPlacementObserved = page.sceneGraph
+                .getChildIdsLive("parent")
+                .includes("candidate-1");
+              page.sceneGraph.updateComponent("candidate-2", "transform", {
+                x: 12,
+              });
             }
           },
         },
@@ -957,8 +1088,9 @@ describe("candidate-place executor", () => {
 
       expect(result).toMatchObject({
         ok: false,
-        diagnostics: [{ code: "apply-failed" }],
+        diagnostics: [{ code: "invalid-root-binding" }],
       });
+      expect(firstPlacementObserved).toBe(true);
       expect(targetWrites).toBe(batch.prefix.length + 1);
       expect(snapshotHash(page)).toBe(beforeHash);
       expect(workspace.undo.undoStackLength).toBe(beforeUndoDepth);
@@ -991,6 +1123,8 @@ describe("candidate-place executor", () => {
         expectedOrdinal: 0,
       });
       const once = snapshotHash(page);
+      const stateVector = Y.encodeStateVector(workspace.ydoc);
+      const emptyUpdate = Y.encodeStateAsUpdate(workspace.ydoc, stateVector);
       assertAndApplyCandidateRootPlacement({
         graph: page.sceneGraph,
         operation,
@@ -999,11 +1133,92 @@ describe("candidate-place executor", () => {
       });
 
       expect(snapshotHash(page)).toBe(once);
+      expect(Y.encodeStateAsUpdate(workspace.ydoc, stateVector)).toEqual(
+        emptyUpdate,
+      );
       expect(page.sceneGraph.getChildIds("parent")).toEqual([
         "first",
         "second",
         "candidate-1",
       ]);
+    } finally {
+      await workspace.destroy();
+    }
+  });
+
+  it("fails closed when replaying top-level placement with the old detached-root binding", async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: "candidate-place-top-level-old-binding-replay",
+    });
+    try {
+      const page = workspace.getPages()[0]!;
+      const anchor = createNode("frame");
+      anchor.id = "anchor";
+      anchor.components.transform = {
+        x: 30,
+        y: 40,
+        width: 120,
+        height: 90,
+        rotation: 0,
+      };
+      page.sceneGraph.addNode(anchor);
+      const authorization = createCandidatePlacementAuthorization({
+        authorizationId: "authorization-old-top-binding",
+        sourceSnapshotHash: EMPTY_CONTEXT.snapshotHash,
+        scope: "extend-screen",
+        maxCreatedRoots: 1,
+        page,
+        target: {
+          kind: "top-level-canvas",
+          anchorRootId: anchor.id,
+          relation: "right-of",
+          hostOrigin: { x: 0, y: 0 },
+          gap: 24,
+        },
+      });
+      const allCreation = creationOperations();
+      const prefix = [allCreation[0]!, allCreation[1]!];
+      const bindings = await rootBindings(prefix);
+      const operation: PlaceCandidateRootOperation = {
+        kind: "placeCandidateRoot",
+        nodeId: "candidate-1",
+        parentId: null,
+        index: 1,
+        position: { x: 174, y: 40 },
+      };
+      const placementAuthority = authority(authorization, bindings, [
+        operation,
+      ]);
+      const creation = await applyCandidateOperations({
+        workspace,
+        page,
+        resources: EMPTY_CONTEXT,
+        operations: prefix,
+      });
+      expectSuccess(creation);
+
+      assertAndApplyCandidateRootPlacement({
+        graph: page.sceneGraph,
+        operation,
+        authority: placementAuthority,
+        expectedOrdinal: 0,
+      });
+      const once = snapshotHash(page);
+      let replayFailure: unknown;
+      try {
+        assertAndApplyCandidateRootPlacement({
+          graph: page.sceneGraph,
+          operation,
+          authority: placementAuthority,
+          expectedOrdinal: 0,
+        });
+      } catch (cause) {
+        replayFailure = cause;
+      }
+
+      expect(replayFailure).toBeInstanceOf(CandidatePlacementError);
+      expect(replayFailure).toMatchObject({ code: "invalid-root-binding" });
+      expect(snapshotHash(page)).toBe(once);
     } finally {
       await workspace.destroy();
     }

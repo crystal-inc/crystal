@@ -1,6 +1,7 @@
 import { cloneCanonicalJson } from "@repo/shared";
 import type { CandidateOperationEnvelope } from "./candidateOperation";
 import {
+  CandidatePlacementContractError,
   parseCandidatePlacementAuthorization,
   parseCandidatePlacementGuard,
   type CandidatePlacementAuthorizationV1,
@@ -270,7 +271,12 @@ export function parseCandidateAuthority(input: unknown): CandidateAuthorityV1 {
         guard,
       });
     } catch (cause) {
-      if (cause instanceof CandidateAuthorityError) throw cause;
+      if (
+        cause instanceof CandidateAuthorityError ||
+        cause instanceof CandidatePlacementContractError
+      ) {
+        throw cause;
+      }
       throw new CandidateAuthorityError(
         null,
         cause instanceof Error
