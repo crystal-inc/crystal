@@ -114,6 +114,13 @@ function validOperations(): CandidateOperation[] {
       collectionId: "collection-1",
       modeId: "mode-1",
     },
+    {
+      kind: "placeCandidateRoot",
+      nodeId: "node-1",
+      parentId: null,
+      index: 0,
+      position: { x: 10, y: -20 },
+    },
   ];
 }
 
@@ -160,7 +167,7 @@ describe("CandidateOperation parser", () => {
     );
   });
 
-  it("accepts exactly the 16 V1 kinds and deeply freezes the parsed batch", () => {
+  it("accepts exactly the 17 V1 kinds and deeply freezes the parsed batch", () => {
     const parsed = parseCandidateOperations(validOperations());
 
     expect(parsed.map(({ kind }) => kind)).toEqual(CANDIDATE_OPERATION_KINDS);
@@ -195,6 +202,71 @@ describe("CandidateOperation parser", () => {
           .variable.definition as { name: string }
       ).name = "mutated";
     }).toThrow();
+    expect(
+      parsed[16],
+    ).toEqual({
+      kind: "placeCandidateRoot",
+      nodeId: "node-1",
+      parentId: null,
+      index: 0,
+      position: { x: 10, y: -20 },
+    });
+    expect(Object.isFrozen(parsed[16])).toBe(true);
+    expect(
+      Object.isFrozen(
+        (
+          parsed[16] as Extract<
+            CandidateOperation,
+            { kind: "placeCandidateRoot" }
+          >
+        ).position,
+      ),
+    ).toBe(true);
+  });
+
+  it.each([
+    ["unknown field", { future: true }],
+    ["unsafe node id", { nodeId: "__proto__" }],
+    ["negative index", { index: -1 }],
+    ["fractional index", { index: 0.5 }],
+    ["unsafe index", { index: Number.MAX_SAFE_INTEGER + 1 }],
+    ["non-nullable parent", { parentId: 1 }],
+    ["non-nullable position", { position: 1 }],
+    ["non-finite x coordinate", { position: { x: Number.NaN, y: 0 } }],
+    ["out-of-range y coordinate", { position: { x: 0, y: 10_000_001 } }],
+  ])("rejects a placeCandidateRoot operation with %s", (_name, mutation) => {
+    const operation = {
+      kind: "placeCandidateRoot",
+      nodeId: "node-1",
+      parentId: null,
+      index: 0,
+      position: { x: 10, y: -20 },
+      ...mutation,
+    };
+
+    expect(() => parseCandidateOperations([operation])).toThrow();
+  });
+
+  it("accepts nullable placement fields and a safe existing-parent id", () => {
+    expect(
+      parseCandidateOperations([
+        {
+          kind: "placeCandidateRoot",
+          nodeId: "node-1",
+          parentId: "parent-1",
+          index: Number.MAX_SAFE_INTEGER,
+          position: null,
+        },
+      ]),
+    ).toEqual([
+      {
+        kind: "placeCandidateRoot",
+        nodeId: "node-1",
+        parentId: "parent-1",
+        index: Number.MAX_SAFE_INTEGER,
+        position: null,
+      },
+    ]);
   });
 
   it.each(

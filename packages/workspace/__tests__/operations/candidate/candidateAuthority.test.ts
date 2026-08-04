@@ -221,7 +221,7 @@ describe("parseCandidateAuthority", () => {
   });
 
   it("rejects an unknown mode", () => {
-    expect(() => parseCandidateAuthority({ mode: "candidate-place" })).toThrow(
+    expect(() => parseCandidateAuthority({ mode: "candidate-future" })).toThrow(
       /unknown authority mode/i,
     );
   });

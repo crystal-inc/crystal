@@ -164,6 +164,13 @@ export function candidateOperationExamples(): CandidateOperation[] {
       collectionId: "collection-1",
       modeId: "mode-1",
     },
+    {
+      kind: "placeCandidateRoot",
+      nodeId: "node-1",
+      parentId: null,
+      index: 0,
+      position: { x: 10, y: -20 },
+    },
   ];
 }
 
