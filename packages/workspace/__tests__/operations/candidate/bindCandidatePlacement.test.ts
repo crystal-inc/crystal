@@ -12,6 +12,7 @@ import {
   createCandidateImmutableResourceContext,
   createCandidatePlacementAuthorization,
   guardFromCandidatePlacementBinding,
+  hashCandidateOperations,
   hashCandidatePlacementAuthorizationPayload,
   hashCandidatePlacementBinding,
   hashCandidatePlacementOperations,
@@ -29,6 +30,7 @@ import { candidateNode } from './_fixtures';
 const binderDependencies = vi.hoisted(() => ({
   hydrationCalls: 0,
   applyCalls: 0,
+  applyAuthorityModes: [] as string[],
   createdHydrations: [] as number[],
   disposedHydrations: [] as number[],
   disposeFailures: new Map<number, string>(),
@@ -87,6 +89,15 @@ vi.mock(
         ...args: Parameters<typeof actual.applyCandidateOperations>
       ) => {
         const ordinal = ++binderDependencies.applyCalls;
+        const authority = args[0].authority;
+        binderDependencies.applyAuthorityModes.push(
+          typeof authority === 'object' &&
+            authority !== null &&
+            'mode' in authority &&
+            typeof authority.mode === 'string'
+            ? authority.mode
+            : 'invalid',
+        );
         const result = await actual.applyCandidateOperations(...args);
         if (result.ok && binderDependencies.mutateAfterApplyCall === ordinal) {
           const nodeId = result.rootIds[0];
@@ -108,6 +119,7 @@ type InsertNodeOperation = Extract<CandidateOperation, { kind: 'insertNode' }>;
 beforeEach(() => {
   binderDependencies.hydrationCalls = 0;
   binderDependencies.applyCalls = 0;
+  binderDependencies.applyAuthorityModes.length = 0;
   binderDependencies.createdHydrations.length = 0;
   binderDependencies.disposedHydrations.length = 0;
   binderDependencies.disposeFailures.clear();
@@ -358,12 +370,22 @@ describe('bindCandidatePlacement', () => {
         snapshot: frozenSnapshot,
         operations,
       });
+      const applyCallsBeforeBinding = binderDependencies.applyCalls;
       const first = await bindCandidatePlacement(input);
       const second = await bindCandidatePlacement(input);
 
       expectSuccess(first);
       expectSuccess(second);
       expect(second).toEqual(first);
+      expect(binderDependencies.applyCalls - applyCallsBeforeBinding).toBe(6);
+      expect(binderDependencies.applyAuthorityModes.slice(-6)).toEqual([
+        'candidate-create',
+        'candidate-place',
+        'candidate-place',
+        'candidate-create',
+        'candidate-place',
+        'candidate-place',
+      ]);
       expect(canonicalJsonStringify(second)).toBe(
         canonicalJsonStringify(first),
       );
@@ -378,6 +400,21 @@ describe('bindCandidatePlacement', () => {
         effectiveSourceHash: EFFECTIVE_SOURCE_HASH,
         frozenTargetSnapshotHash: frozenSnapshotHash,
       });
+      expect(first.cumulativeOperationsHash).toBe(
+        hashCandidateOperations(first.cumulativeOperationsArtifact.operations),
+      );
+      expect(second.cumulativeOperationsHash).toBe(
+        first.cumulativeOperationsHash,
+      );
+      expect(first.cumulativeOperationsHash).not.toBe(
+        first.placementBinding.placementOperationHash,
+      );
+      expect(first.cumulativeOperationsHash).not.toBe(
+        first.cumulativeOperationsArtifact.effectiveSourceHash,
+      );
+      expect(first.cumulativeOperationsHash).not.toBe(
+        first.cumulativeOperationsArtifact.frozenTargetSnapshotHash,
+      );
       expect(
         first.cumulativeOperationsArtifact.operations.slice(0, -2),
       ).toEqual(operations);

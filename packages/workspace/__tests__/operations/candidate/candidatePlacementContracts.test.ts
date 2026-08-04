@@ -7,7 +7,9 @@ import { hashCanonicalJsonValue } from "@repo/shared";
 import { describe, expect, it } from "vitest";
 import { WorkspaceTesting } from "../../../src/testing";
 import {
+  CandidatePlacementContractError,
   guardFromCandidatePlacementBinding,
+  hashCandidateOperations,
   hashCandidatePlacementAuthorizationPayload,
   hashCandidatePlacementOperations,
   hashCandidateRootSubtree,
@@ -83,7 +85,125 @@ function validBinding(): CandidatePlacementBindingV1 {
   };
 }
 
+function captureContractError(
+  parse: () => unknown,
+  rawCause?: Error,
+): CandidatePlacementContractError {
+  let caught: unknown;
+  try {
+    parse();
+  } catch (cause) {
+    caught = cause;
+  }
+  expect(caught).toBeInstanceOf(CandidatePlacementContractError);
+  expect(caught).toMatchObject({
+    name: "CandidatePlacementContractError",
+    code: "invalid-placement-contract",
+    operationIndex: null,
+  });
+  if (rawCause) expect(caught).not.toBe(rawCause);
+  return caught as CandidatePlacementContractError;
+}
+
+function accessorInput<T extends object>(
+  input: T,
+  key: PropertyKey,
+  rawCause: Error,
+): T {
+  return Object.defineProperty({ ...input }, key, {
+    enumerable: true,
+    get: () => {
+      throw rawCause;
+    },
+  }) as T;
+}
+
+function inheritedInput<T extends object>(input: T): T {
+  return Object.assign(Object.create({ inherited: true }), input) as T;
+}
+
 describe("candidate placement contracts", () => {
+  it("never leaks a secondary raw error while classifying hostile proxy failures", () => {
+    const secondaryRawError = new Error("secondary raw error must not escape");
+    const hostileCause = Object.create(null) as { toString: () => string };
+    hostileCause.toString = () => {
+      throw secondaryRawError;
+    };
+    const hostileObject = new Proxy(
+      {},
+      {
+        getPrototypeOf: () => {
+          throw hostileCause;
+        },
+        ownKeys: () => {
+          throw hostileCause;
+        },
+      },
+    );
+    const hostileOperations = new Proxy(
+      [],
+      {
+        get: () => {
+          throw hostileCause;
+        },
+      },
+    );
+
+    captureContractError(
+      () => parseCandidateOperationsArtifact(hostileObject),
+      secondaryRawError,
+    );
+    captureContractError(
+      () => hashCandidateOperations(hostileOperations),
+      secondaryRawError,
+    );
+  });
+
+  it.each([
+    [
+      "binding",
+      parseCandidatePlacementBinding,
+      () => validBinding(),
+      "candidateId",
+      () => ({ ...validBinding(), rootBindings: rootBindings(65) }),
+    ],
+    [
+      "operations artifact",
+      parseCandidateOperationsArtifact,
+      () => ({
+        schemaVersion: 1,
+        effectiveSourceHash: SHA_A,
+        frozenTargetSnapshotHash: SHA_B,
+        operations: [],
+      }),
+      "operations",
+      () => ({
+        schemaVersion: 1,
+        effectiveSourceHash: SHA_A,
+        frozenTargetSnapshotHash: SHA_B,
+        operations: new Array(10_001),
+      }),
+    ],
+    [
+      "source map",
+      parseDesignProgramSourceMap,
+      () => ({ effectiveSourceHash: SHA_A, entries: [] }),
+      "entries",
+      () => ({ effectiveSourceHash: SHA_A, entries: new Array(10_001) }),
+    ],
+  ])(
+    "wraps %s accessor, prototype, and limit failures in the public contract error",
+    (_label, parse, validInput, accessorKey, limitInput) => {
+      const rawCause = new Error("raw accessor failure must not escape");
+      captureContractError(
+        () => parse(accessorInput(validInput(), accessorKey, rawCause)),
+        rawCause,
+      );
+      captureContractError(() => parse(inheritedInput(validInput())));
+      captureContractError(() => parse(limitInput()));
+    },
+  );
+
   it("parses and deeply freezes an exact top-level authorization with a valid self-hash", () => {
     const parsed = parseCandidatePlacementAuthorization(validAuthorization());
 
@@ -424,6 +544,39 @@ describe("candidate placement contracts", () => {
 });
 
 describe("candidate placement fingerprints", () => {
+  it("hashes the complete strictly parsed operation sequence with a fixed canonical vector", () => {
+    const operations = [
+      {
+        kind: "removeCollectionItem",
+        nodeId: "node-1",
+        itemId: "fill-1",
+      },
+      {
+        kind: "placeCandidateRoot",
+        nodeId: "root-1",
+        parentId: null,
+        index: 0,
+        position: { x: 12, y: -4 },
+      },
+    ] as const;
+
+    expect(hashCandidateOperations(operations)).toBe(
+      "sha256:5745e328790056cc053f0ecb34b09ad34cc1d021d54601ce3283450ea359c170",
+    );
+    expect(hashCandidateOperations([...operations].reverse())).not.toBe(
+      hashCandidateOperations(operations),
+    );
+    expect(
+      hashCandidateOperations([
+        { ...operations[0], itemId: "fill-2" },
+        operations[1],
+      ]),
+    ).not.toBe(hashCandidateOperations(operations));
+    expect(() =>
+      hashCandidateOperations([{ ...operations[0], extra: true }]),
+    ).toThrow(CandidatePlacementContractError);
+  });
+
   it("uses canonical object identity and ordered siblings for placement hashes", () => {
     const first = hashCandidatePlacementAuthorizationPayload(validAuthorizationPayload());
     const reordered = hashCandidatePlacementAuthorizationPayload({

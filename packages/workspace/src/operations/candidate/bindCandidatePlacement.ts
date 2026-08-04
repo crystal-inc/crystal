@@ -17,6 +17,7 @@ import {
 } from './applyCandidateOperations';
 import {
   guardFromCandidatePlacementBinding,
+  hashCandidateOperations,
   hashCandidatePlacementBinding,
   parseCandidateOperationsArtifact,
   parseCandidatePlacementAuthorization,
@@ -56,6 +57,7 @@ export type BindCandidatePlacementResult =
   | {
       readonly ok: true;
       readonly cumulativeOperationsArtifact: CandidateOperationsArtifactV1;
+      readonly cumulativeOperationsHash: string;
       readonly placementBinding: CandidatePlacementBindingV1;
       readonly placementBindingHash: string;
       readonly snapshot: NativeSceneSnapshotV1;
@@ -466,6 +468,9 @@ export async function bindCandidatePlacement(
         ...creation.placementOperations,
       ],
     });
+    const cumulativeOperationsHash = hashCandidateOperations(
+      cumulativeOperationsArtifact.operations,
+    );
 
     const firstReplay = await replayCumulative(
       parsed,
@@ -513,6 +518,7 @@ export async function bindCandidatePlacement(
     return Object.freeze({
       ok: true,
       cumulativeOperationsArtifact,
+      cumulativeOperationsHash,
       placementBinding,
       placementBindingHash,
       snapshot: firstReplay.snapshot,

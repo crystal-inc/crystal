@@ -11,13 +11,14 @@ import type { WorkspacePage } from "../../../../src/doc/WorkspacePage";
 import * as candidatePublicApi from "../../../../src/operations/candidate";
 import {
   applyCandidateOperations,
-  assertAndApplyCandidateRootPlacement,
   assertCandidatePlacementTarget,
   bindCandidatePlacement,
   CANDIDATE_OPERATION_KINDS,
+  CandidatePlacementContractError,
   createCandidatePlacementAuthorization,
   deriveCandidatePlacementOperations,
   guardFromCandidatePlacementBinding,
+  hashCandidateOperations,
   hashCandidatePlacementAuthorizationPayload,
   hashCandidatePlacementBinding,
   hashCandidatePlacementOperations,
@@ -791,12 +792,13 @@ const P4A_RUNTIME_EXPORTS = [
   "MAX_CANDIDATE_PLACEMENT_COORDINATE",
   "MAX_CANDIDATE_PLACEMENT_GAP",
   "MAX_CANDIDATE_PLACEMENT_ROOTS",
-  "assertAndApplyCandidateRootPlacement",
+  "CandidatePlacementContractError",
   "assertCandidatePlacementTarget",
   "bindCandidatePlacement",
   "createCandidatePlacementAuthorization",
   "deriveCandidatePlacementOperations",
   "guardFromCandidatePlacementBinding",
+  "hashCandidateOperations",
   "hashCandidatePlacementAuthorizationPayload",
   "hashCandidatePlacementBinding",
   "hashCandidatePlacementOperations",
@@ -817,12 +819,13 @@ describe("candidate placement architecture", () => {
       MAX_CANDIDATE_PLACEMENT_COORDINATE,
       MAX_CANDIDATE_PLACEMENT_GAP,
       MAX_CANDIDATE_PLACEMENT_ROOTS,
-      assertAndApplyCandidateRootPlacement,
+      CandidatePlacementContractError,
       assertCandidatePlacementTarget,
       bindCandidatePlacement,
       createCandidatePlacementAuthorization,
       deriveCandidatePlacementOperations,
       guardFromCandidatePlacementBinding,
+      hashCandidateOperations,
       hashCandidatePlacementAuthorizationPayload,
       hashCandidatePlacementBinding,
       hashCandidatePlacementOperations,
@@ -844,6 +847,9 @@ describe("candidate placement architecture", () => {
       expect(candidatePublicApi[name], name).toBe(publicValues[name]);
     }
     expect(candidatePublicApi).not.toHaveProperty("assertCandidatePlacementPlan");
+    expect(candidatePublicApi).not.toHaveProperty(
+      "assertAndApplyCandidateRootPlacement",
+    );
     expect(candidatePublicApi).not.toHaveProperty("CandidatePlacementError");
     expect(CANDIDATE_OPERATION_KINDS).toHaveLength(17);
 

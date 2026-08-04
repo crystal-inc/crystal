@@ -29,11 +29,16 @@ export class CandidatePlacementContractError extends Error {
 }
 
 function contractError(cause: unknown): CandidatePlacementContractError {
-  return cause instanceof CandidatePlacementContractError
-    ? cause
-    : new CandidatePlacementContractError(
-        cause instanceof Error ? cause.message : String(cause),
-      );
+  try {
+    if (cause instanceof CandidatePlacementContractError) return cause;
+    return new CandidatePlacementContractError(
+      cause instanceof Error ? cause.message : String(cause),
+    );
+  } catch {
+    return new CandidatePlacementContractError(
+      "Candidate placement contract validation failed",
+    );
+  }
 }
 
 export type GenerationScope =
@@ -416,7 +421,15 @@ export function hashCandidatePlacementBinding(
   return hashCanonicalJsonValue(input);
 }
 
-export function parseCandidatePlacementBinding(
+export function hashCandidateOperations(input: unknown): string {
+  try {
+    return hashCanonicalJsonValue(parseCandidateOperations(input));
+  } catch (cause) {
+    throw contractError(cause);
+  }
+}
+
+function parseCandidatePlacementBindingValue(
   input: unknown,
 ): CandidatePlacementBindingV1 {
   const value = record(cloneInput(input, "binding"), "binding");
@@ -443,6 +456,16 @@ export function parseCandidatePlacementBinding(
     placementOperationHash: digest(value.placementOperationHash, "binding.placementOperationHash"),
     postPlacementSnapshotHash: digest(value.postPlacementSnapshotHash, "binding.postPlacementSnapshotHash"),
   });
+}
+
+export function parseCandidatePlacementBinding(
+  input: unknown,
+): CandidatePlacementBindingV1 {
+  try {
+    return parseCandidatePlacementBindingValue(input);
+  } catch (cause) {
+    throw contractError(cause);
+  }
 }
 
 function parseCandidatePlacementGuardValue(input: unknown): CandidatePlacementGuardV1 {
@@ -475,7 +498,7 @@ export function guardFromCandidatePlacementBinding(
   });
 }
 
-export function parseCandidateOperationsArtifact(
+function parseCandidateOperationsArtifactValue(
   input: unknown,
 ): CandidateOperationsArtifactV1 {
   const value = record(cloneInput(input, "operations artifact"), "operations artifact");
@@ -496,7 +519,17 @@ export function parseCandidateOperationsArtifact(
   });
 }
 
-export function parseDesignProgramSourceMap(input: unknown): DesignProgramSourceMapV1 {
+export function parseCandidateOperationsArtifact(
+  input: unknown,
+): CandidateOperationsArtifactV1 {
+  try {
+    return parseCandidateOperationsArtifactValue(input);
+  } catch (cause) {
+    throw contractError(cause);
+  }
+}
+
+function parseDesignProgramSourceMapValue(input: unknown): DesignProgramSourceMapV1 {
   const value = record(cloneInput(input, "source map"), "source map");
   exact(value, ["effectiveSourceHash", "entries"], "source map");
   if (!Array.isArray(value.entries)) throw new Error("source map.entries must be an array");
@@ -536,4 +569,12 @@ export function parseDesignProgramSourceMap(input: unknown): DesignProgramSource
     effectiveSourceHash: digest(value.effectiveSourceHash, "source map.effectiveSourceHash"),
     entries: deepFreeze(entries),
   });
+}
+
+export function parseDesignProgramSourceMap(input: unknown): DesignProgramSourceMapV1 {
+  try {
+    return parseDesignProgramSourceMapValue(input);
+  } catch (cause) {
+    throw contractError(cause);
+  }
 }
