@@ -1,12 +1,11 @@
 import { useState } from 'react';
-import type { Fill, BlendMode, Paint, RGBA } from '@repo/paint';
+import type { Fill, BlendMode, Paint } from '@repo/paint';
 import { useFill } from '../hooks/useFill';
 import { Properties } from '../index';
 import { PaintRow, MixedPaintRow } from '../inputs';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { Select } from '@repo/ui-kit/inputs/Select';
-import { DocumentColors } from '@/features/editor/ui/properties/color';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
 import { useStableTargetKey } from '@/features/editor/core/values/hooks';
 import type { BindingTarget } from '@repo/engine/variables';
@@ -59,11 +58,6 @@ export function FillInputs({ ids }: { ids: readonly string[] }) {
             onCollapse={collapseTo}
             onClearAll={clearAll}
             onPickerOpenChange={setCollapsing}
-            extraPickerTabs={
-              <DocumentColors
-                onSelect={(color) => collapseTo({ type: 'solid', color }, 1)}
-              />
-            }
           />
         ) : (
           <>
@@ -93,9 +87,6 @@ export function FillInputs({ ids }: { ids: readonly string[] }) {
                 onBlendModeChange={(blendMode) => updateFill(i, { blendMode })}
                 onToggleVisibility={() => toggleFillVisibility(i)}
                 onRemove={() => removeFill(i)}
-                onPickColor={(color) =>
-                  updateFill(i, { paint: { type: 'solid', color } })
-                }
               />
             ))}
             {fills.length === 0 && (
@@ -122,7 +113,6 @@ function FillRow({
   onBlendModeChange,
   onToggleVisibility,
   onRemove,
-  onPickColor,
 }: {
   /** This fill's position in `fills[]` — passed to the write-back as
    * `itemIndex` so a commit targets THIS fill even when several fills are still
@@ -135,7 +125,6 @@ function FillRow({
   onBlendModeChange: (blendMode: BlendMode) => void;
   onToggleVisibility: () => void;
   onRemove: () => void;
-  onPickColor: (color: RGBA) => void;
 }) {
   const fillKey = useStableTargetKey(fill.referenceId);
   const paintTarget: BindingTarget = {
@@ -164,7 +153,6 @@ function FillRow({
         onOpacityChange={onOpacityChange}
         onToggleVisibility={onToggleVisibility}
         onRemove={onRemove}
-        extraPickerTabs={<DocumentColors onSelect={onPickColor} />}
       />
       {fill.blendMode && fill.blendMode !== 'normal' && (
         <Properties.Field>

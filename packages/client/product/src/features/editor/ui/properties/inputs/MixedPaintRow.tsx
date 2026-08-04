@@ -1,10 +1,14 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { Minus } from '@repo/ui-kit/icons';
 import type { Paint } from '@repo/paint';
-import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
+import { ColorSwatch } from '@repo/ui-kit/color';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
+import {
+  EditorColorPickerPopover,
+  MIXED_PAINT_PICKER,
+} from '@/features/editor/ui/values/color/EditorColorPickerPopover';
 import { Properties } from '../index';
 
 /**
@@ -34,7 +38,6 @@ export function MixedPaintRow({
   onCollapse,
   onClearAll,
   onPickerOpenChange,
-  extraPickerTabs,
 }: {
   onCollapse: (paint: Paint, opacity: number) => void;
   onClearAll: () => void;
@@ -45,21 +48,20 @@ export function MixedPaintRow({
    * and tear the picker down mid-drag.
    */
   onPickerOpenChange?: (open: boolean) => void;
-  extraPickerTabs?: ReactNode;
 }) {
-  const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
+  const [anchorElement, setAnchorElement] = useState<HTMLElement | null>(null);
   // A collapse drag fires onCollapse every frame; open a batch-on-release
   // session so the whole drag lands as ONE undo entry (onCollapse routes through
   // the fill/stroke `collapseTo` → `edit` → live-scrub `run`).
   const { begin, end, cancel } = useOwnedLiveEditSession();
 
   const openPicker = (e: React.MouseEvent) => {
-    setAnchorRect((e.currentTarget as HTMLElement).getBoundingClientRect());
+    setAnchorElement(e.currentTarget as HTMLElement);
     onPickerOpenChange?.(true);
   };
   const closePicker = () => {
     cancel();
-    setAnchorRect(null);
+    setAnchorElement(null);
     onPickerOpenChange?.(false);
   };
 
@@ -68,17 +70,17 @@ export function MixedPaintRow({
       <InputRow>
         <div className="flex items-center gap-1.5 flex-1 group min-w-0">
           <ColorSwatch mixed paint={SEED_PAINT} size={18} onClick={openPicker} />
-          {anchorRect && (
-            <ColorPickerPopover
+          {anchorElement && (
+            <EditorColorPickerPopover
+              anchorElement={anchorElement}
               paint={SEED_PAINT}
               opacity={1}
+              capabilities={MIXED_PAINT_PICKER}
               onChange={onCollapse}
               onClose={closePicker}
-              anchorRect={anchorRect}
               onInteractionStart={begin}
               onInteractionEnd={end}
               onInteractionCancel={cancel}
-              extraTabs={extraPickerTabs}
             />
           )}
           <span className="flex-1 text-label text-foreground-muted truncate">Mixed</span>

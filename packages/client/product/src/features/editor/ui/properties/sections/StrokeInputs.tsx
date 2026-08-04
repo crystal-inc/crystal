@@ -5,7 +5,6 @@ import {
   type Stroke,
   type BlendMode,
   type Paint,
-  type RGBA,
 } from '@repo/paint';
 import { useStroke } from '../hooks/useStroke';
 import { Properties } from '../index';
@@ -22,7 +21,6 @@ import {
   PaddingBottomIcon,
   PaddingLeftIcon,
 } from '@repo/ui-kit/icons';
-import { DocumentColors } from '@/features/editor/ui/properties/color';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
 import { useStableTargetKey } from '@/features/editor/core/values/hooks';
 import type { BindingTarget } from '@repo/engine/variables';
@@ -116,11 +114,6 @@ export function StrokeInputs({ ids }: { ids: readonly string[] }) {
             onCollapse={collapseTo}
             onClearAll={clearAll}
             onPickerOpenChange={setCollapsing}
-            extraPickerTabs={
-              <DocumentColors
-                onSelect={(color) => collapseTo({ type: 'solid', color }, 1)}
-              />
-            }
           />
         ) : (
           <>
@@ -153,9 +146,6 @@ export function StrokeInputs({ ids }: { ids: readonly string[] }) {
                 }
                 onToggleVisibility={() => toggleStrokeVisibility(i)}
                 onRemove={() => removeStroke(i)}
-                onPickColor={(color) =>
-                  updateStroke(i, { paint: { type: 'solid', color } })
-                }
                 onPatch={(patch) => updateStroke(i, patch)}
               />
             ))}
@@ -187,7 +177,6 @@ function StrokeRow({
   onBlendModeChange,
   onToggleVisibility,
   onRemove,
-  onPickColor,
   onPatch,
 }: {
   /** This stroke's position in `strokes[]` — passed to the write-back as
@@ -207,7 +196,6 @@ function StrokeRow({
   onBlendModeChange: (blendMode: BlendMode) => void;
   onToggleVisibility: () => void;
   onRemove: () => void;
-  onPickColor: (color: RGBA) => void;
   onPatch: (patch: Partial<Stroke>) => void;
 }) {
   const strokeKey = useStableTargetKey(stroke.referenceId);
@@ -317,7 +305,6 @@ function StrokeRow({
         onOpacityChange={onOpacityChange}
         onToggleVisibility={onToggleVisibility}
         onRemove={onRemove}
-        extraPickerTabs={<DocumentColors onSelect={onPickColor} />}
       />
       {supportsPerSide ? (
         <>

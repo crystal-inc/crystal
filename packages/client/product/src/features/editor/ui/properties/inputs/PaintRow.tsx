@@ -1,11 +1,15 @@
 import { Eye, EyeOff, Minus } from '@repo/ui-kit/icons';
 import type { Paint } from '@repo/paint';
+import {
+  effectiveSolidOpacity,
+  normalizeSolidOpacity,
+} from '@repo/ui-kit/color';
 import type { BindingTarget } from '@repo/engine/variables';
 import { PropertyInput, ColorInput } from './index';
 import { Properties } from '../index';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
-import type { ReactNode } from 'react';
+import { FULL_PAINT_PICKER } from '@/features/editor/ui/values/color/EditorColorPickerPopover';
 
 interface PaintRowProps {
   nodeId: string;
@@ -18,15 +22,32 @@ interface PaintRowProps {
   onOpacityChange: (opacity: number) => void;
   onToggleVisibility: () => void;
   onRemove: () => void;
-  extraPickerTabs?: ReactNode;
 }
 
 export function PaintRow({
   nodeId, paint, opacity, visible,
   paintTarget, opacityTarget,
   onPaintChange, onOpacityChange, onToggleVisibility, onRemove,
-  extraPickerTabs,
 }: PaintRowProps) {
+  const displayedOpacity =
+    paint.type === 'solid'
+      ? effectiveSolidOpacity(paint.color, opacity)
+      : opacity;
+
+  function handleOpacityChange(value: number) {
+    const nextOpacity = value / 100;
+    if (paint.type !== 'solid') {
+      onOpacityChange(nextOpacity);
+      return;
+    }
+
+    const normalized = normalizeSolidOpacity(paint.color, nextOpacity);
+    onPaintChange(
+      { ...paint, color: normalized.color },
+      normalized.opacity,
+    );
+  }
+
   // The show/hide + remove are per-fill actions → the gutter, so the input pill
   // holds only the color + opacity and every fill input ends on the same line.
   return (
@@ -45,12 +66,12 @@ export function PaintRow({
           onPaintChange={onPaintChange}
           nodeId={nodeId}
           target={paintTarget}
-          extraPickerTabs={extraPickerTabs}
+          capabilities={FULL_PAINT_PICKER}
         />
         <div className="w-px h-4 bg-[var(--panel-separator)]" />
         <PropertyInput
-          value={Math.round(opacity * 100)}
-          onChange={(v) => onOpacityChange(v / 100)}
+          value={Math.round(displayedOpacity * 100)}
+          onChange={handleOpacityChange}
           nodeId={nodeId}
           target={opacityTarget}
           suffix="%"

@@ -37,6 +37,7 @@ const VAR_ID = parseVariableId('var_brand');
 const BRAND_HEX = '#3366ccff';
 // A mid grey plain fill — darken visibly drops its luma.
 const PLAIN_COLOR: RGBA = { r: 0.85, g: 0.85, b: 0.85, a: 1 };
+const DOCUMENT_GREEN: RGBA = { r: 0, g: 1, b: 0, a: 1 };
 
 interface Seeded {
   doc: Awaited<ReturnType<typeof renderWithDoc>>['doc'];
@@ -83,13 +84,27 @@ async function setupBoundFill(): Promise<Seeded> {
     });
   });
 
+  const documentColorSource = createNode('rect', {
+    transform: { x: 120, y: 0, width: 100, height: 100, rotation: 0 },
+  });
+  page.sceneGraph.addNode(documentColorSource);
+  page.sceneGraph.updateCollectionItem(documentColorSource.id, 'fills', 0, {
+    paint: { type: 'solid', color: DOCUMENT_GREEN },
+  });
+
   rendered.rerender(<FillInputs ids={[rect.id]} />);
 
   return { doc, user, container, nodeId: rect.id };
 }
 
 /** Render FillInputs for a single rect whose fill is a PLAIN grey (no binding). */
-async function setupPlainFill(): Promise<Seeded> {
+async function setupPlainFill({
+  color = PLAIN_COLOR,
+  opacity = 1,
+}: {
+  color?: RGBA;
+  opacity?: number;
+} = {}): Promise<Seeded> {
   const rendered = await renderWithDoc(<div />);
   const { doc, user, container } = rendered;
 
@@ -101,7 +116,8 @@ async function setupPlainFill(): Promise<Seeded> {
   page.sceneGraph.addNode(rect);
   // Give it a clearly-coloured plain fill.
   page.sceneGraph.updateCollectionItem(rect.id, 'fills', 0, {
-    paint: { type: 'solid', color: PLAIN_COLOR },
+    paint: { type: 'solid', color },
+    opacity,
   });
 
   rendered.rerender(<FillInputs ids={[rect.id]} />);
@@ -122,6 +138,13 @@ function readFillPaint(s: Seeded): SolidPaint {
   const paint = page.sceneGraph.getNode(s.nodeId)?.components.fills?.fills[0]?.paint;
   if (!paint || paint.type !== 'solid') throw new Error('expected solid fill paint');
   return paint;
+}
+
+function readFillOpacity(s: Seeded): number {
+  return (
+    s.doc.getPages()[0]!.sceneGraph.getNode(s.nodeId)?.components.fills
+      ?.fills[0]?.opacity ?? 1
+  );
 }
 
 function luma(p: SolidPaint): number {
@@ -153,10 +176,74 @@ async function chooseOperation(s: Seeded, optionName: string) {
   await s.user.click(await screen.findByRole('option', { name: optionName }));
 }
 
+describe('Fill row opacity integration', () => {
+  afterEach(() => {
+    setCurrentLocalScene(null);
+    cleanup();
+  });
+
+  it('shows one effective solid opacity and normalizes storage only after an explicit edit', async () => {
+    const s = await setupPlainFill({
+      color: { ...PLAIN_COLOR, a: 0.5 },
+      opacity: 0.8,
+    });
+
+    const inspectorOpacity = screen.getByLabelText(
+      'Opacity',
+    ) as HTMLInputElement;
+    expect(inspectorOpacity.value).toBe('40');
+
+    await openColorPicker(s);
+
+    const picker = screen.getByRole('dialog', { name: 'Color picker' });
+    expect(picker.style.width).toBe('264px');
+    expect(picker.style.borderRadius).toBe('10px');
+    expect(readFillPaint(s).color.a).toBe(0.5);
+    expect(readFillOpacity(s)).toBe(0.8);
+
+    setCurrentLocalScene(
+      new LocalScene(s.doc.getPages()[0]!.sceneGraph),
+    );
+
+    const slider = screen.getByRole('slider', {
+      name: 'Opacity',
+    }) as HTMLDivElement & {
+      setPointerCapture?: (pointerId: number) => void;
+    };
+    expect(slider.getAttribute('aria-valuenow')).toBe('40');
+    slider.setPointerCapture = () => {};
+    Object.defineProperty(slider, 'getBoundingClientRect', {
+      value: () => new DOMRect(0, 0, 100, 12),
+    });
+
+    fireEvent.pointerDown(slider, { pointerId: 1, clientX: 65 });
+    fireEvent.pointerUp(slider, { pointerId: 1, clientX: 65 });
+
+    await waitFor(() => expect(readFillOpacity(s)).toBeCloseTo(0.65, 5));
+    expect(readFillPaint(s).color.a).toBe(1);
+  });
+});
+
 describe('color picker — structured color modifier (bound + plain)', () => {
   afterEach(() => {
     setCurrentLocalScene(null);
     cleanup();
+  });
+
+  it('routes Document Colors through the canonical bound-color detach path', async () => {
+    const s = await setupBoundFill();
+    expect(readFillEntry(s)?.source).toBe(`{${VAR_PATH}}`);
+    setCurrentLocalScene(
+      new LocalScene(s.doc.getPages()[0]!.sceneGraph),
+    );
+
+    await openColorPicker(s);
+    await s.user.click(
+      screen.getByRole('button', { name: 'Use #00FF00' }),
+    );
+
+    await waitFor(() => expect(readFillEntry(s)).toBeUndefined());
+    expect(readFillPaint(s).color).toEqual(DOCUMENT_GREEN);
   });
 
   it('adding a darken modifier to a PLAIN color creates a literal entry AND darkens the paint', async () => {
