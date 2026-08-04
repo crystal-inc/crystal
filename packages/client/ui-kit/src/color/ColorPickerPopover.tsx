@@ -73,6 +73,13 @@ export function ColorPickerPopover({
   const [paintTypeSession, setPaintTypeSession] = useState(() =>
     createPaintTypeSession(paint),
   );
+  const [selectedGradientStopId, setSelectedGradientStopId] = useState<
+    string | undefined
+  >(() =>
+    paint.type === 'solid' || paint.type === 'image'
+      ? undefined
+      : paint.stops[0]?.id,
+  );
   const anchor = useMemo(
     () =>
       capabilities.placement === 'inspector-sidecar'
@@ -102,11 +109,12 @@ export function ColorPickerPopover({
         session: paintTypeSession,
         current: paint,
         nextType,
+        selectedStopId: selectedGradientStopId,
       });
       setPaintTypeSession(transition.session);
       onChange(transition.paint, opacity);
     },
-    [onChange, opacity, paint, paintTypeSession],
+    [onChange, opacity, paint, paintTypeSession, selectedGradientStopId],
   );
 
   const handleSolidChange = useCallback(
@@ -137,6 +145,7 @@ export function ColorPickerPopover({
     },
     [handleSolidChange, opacity],
   );
+  const editsSolidColor = paint.type === 'solid' || paint.type === 'image';
 
   return (
     <FloatingPortal>
@@ -166,7 +175,7 @@ export function ColorPickerPopover({
           />
         )}
 
-        {paint.type === 'solid' || paint.type === 'image' ? (
+        {editsSolidColor ? (
           <SolidColorEditor
             paint={representativeSolid(paint)}
             opacity={opacity}
@@ -179,23 +188,29 @@ export function ColorPickerPopover({
         ) : (
           <GradientPanel
             paint={paint}
+            documentColors={
+              capabilities.documentColors ? documentColors : undefined
+            }
             onChange={handleGradientChange}
+            onSelectedStopChange={setSelectedGradientStopId}
             onInteractionStart={onInteractionStart}
             onInteractionEnd={onInteractionEnd}
             onInteractionCancel={onInteractionCancel}
           />
         )}
 
-        {capabilities.documentColors && documentColors.length > 0 && (
-          <div className='border-t border-[var(--panel-separator)] pt-2'>
-            <DocumentColorSwatches
-              colors={documentColors}
-              onSelect={handleDocumentColorSelect}
-            />
-          </div>
-        )}
+        {editsSolidColor &&
+          capabilities.documentColors &&
+          documentColors.length > 0 && (
+            <div className='border-t border-[var(--panel-separator)] pt-2'>
+              <DocumentColorSwatches
+                colors={documentColors}
+                onSelect={handleDocumentColorSelect}
+              />
+            </div>
+          )}
 
-        {capabilities.advanced && advanced && (
+        {editsSolidColor && capabilities.advanced && advanced && (
           <div className='border-t border-[var(--panel-separator)] pt-1.5'>
             {advanced}
           </div>

@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import type { GradientPaint } from '@repo/paint';
+import type { GradientPaint, RGBA } from '@repo/paint';
 import { GradientPanel, rotationToGradientTransform } from '../../src/color/GradientPanel';
 
 afterEach(cleanup);
@@ -13,15 +13,27 @@ const STOPS = [
 ];
 
 /** Stateful harness so the controlled Rotate input tracks the edited paint. */
-function Harness({ initial, onPaint }: { initial: GradientPaint; onPaint: (p: GradientPaint) => void }) {
+function Harness({
+  initial,
+  documentColors,
+  onPaint,
+  onSelectedStopChange,
+}: {
+  initial: GradientPaint;
+  documentColors?: readonly RGBA[];
+  onPaint: (p: GradientPaint) => void;
+  onSelectedStopChange?: (stopId: string) => void;
+}) {
   const [paint, setPaint] = useState(initial);
   return (
     <GradientPanel
       paint={paint}
+      documentColors={documentColors}
       onChange={(p) => {
         setPaint(p);
         onPaint(p);
       }}
+      onSelectedStopChange={onSelectedStopChange}
     />
   );
 }
@@ -123,6 +135,95 @@ describe('<GradientPanel> single rotation control per kind', () => {
 });
 
 describe('<GradientPanel> stable stop identity', () => {
+  it('changes only the chosen stop when a document color is selected', async () => {
+    const user = userEvent.setup();
+    const chosen: RGBA = { r: 0.2, g: 0.8, b: 0.4, a: 0.35 };
+    let latest: GradientPaint = {
+      type: 'linear-gradient',
+      stops: STOPS,
+      angle: 0,
+    };
+    const view = render(
+      <Harness
+        initial={latest}
+        documentColors={[chosen]}
+        onPaint={(paint) => {
+          latest = paint;
+        }}
+      />,
+    );
+    const blue = view.container.querySelector(
+      '[data-gradient-stop-id="blue"]',
+    ) as HTMLElement;
+    blue.setPointerCapture = vi.fn();
+    blue.hasPointerCapture = vi.fn(() => true);
+    blue.releasePointerCapture = vi.fn();
+
+    fireEvent.pointerDown(blue, { pointerId: 11 });
+    fireEvent.pointerUp(blue, { pointerId: 11 });
+    await user.click(screen.getByRole('button', { name: 'Use #33CC66' }));
+
+    expect(latest.stops.find((stop) => stop.id === 'blue')?.color).toEqual(
+      chosen,
+    );
+    expect(latest.stops.find((stop) => stop.id === 'red')?.color).toEqual(
+      STOPS[0]!.color,
+    );
+  });
+
+  it('reports and preserves the chosen stop identity when positions cross', async () => {
+    const user = userEvent.setup();
+    const chosen: RGBA = { r: 0.6, g: 0.2, b: 0.8, a: 1 };
+    let latest: GradientPaint = {
+      type: 'linear-gradient',
+      stops: [
+        { ...STOPS[0]!, position: 0.25 },
+        { ...STOPS[1]!, position: 0.75 },
+      ],
+      angle: 0,
+    };
+    const onSelectedStopChange = vi.fn();
+    const view = render(
+      <Harness
+        initial={latest}
+        documentColors={[chosen]}
+        onPaint={(paint) => {
+          latest = paint;
+        }}
+        onSelectedStopChange={onSelectedStopChange}
+      />,
+    );
+    const bar = view.container.querySelector(
+      '[data-testid="gradient-stop-bar"]',
+    ) as HTMLElement;
+    vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 100,
+      height: 28,
+    } as DOMRect);
+    const blue = view.container.querySelector(
+      '[data-gradient-stop-id="blue"]',
+    ) as HTMLElement;
+    blue.setPointerCapture = vi.fn();
+    blue.hasPointerCapture = vi.fn(() => true);
+    blue.releasePointerCapture = vi.fn();
+
+    fireEvent.pointerDown(blue, { pointerId: 12, clientX: 75 });
+    fireEvent.pointerMove(blue, { pointerId: 12, clientX: 10 });
+    fireEvent.pointerUp(blue, { pointerId: 12, clientX: 10 });
+    await user.click(screen.getByRole('button', { name: 'Use #9933CC' }));
+
+    expect(onSelectedStopChange).toHaveBeenLastCalledWith('blue');
+    expect(latest.stops.map((stop) => stop.id)).toEqual(['blue', 'red']);
+    expect(latest.stops.find((stop) => stop.id === 'blue')?.color).toEqual(
+      chosen,
+    );
+    expect(latest.stops.find((stop) => stop.id === 'red')?.color).toEqual(
+      STOPS[0]!.color,
+    );
+  });
+
   it('keeps the captured stop identity when its position crosses another stop', () => {
     let latest: GradientPaint = { type: 'linear-gradient', stops: STOPS, angle: 0 };
     const view = render(
