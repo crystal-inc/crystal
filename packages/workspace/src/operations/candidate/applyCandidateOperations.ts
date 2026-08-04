@@ -199,12 +199,26 @@ interface PreparedCandidateBinding {
   readonly literal: ParsedLiteral;
 }
 
-interface CandidateExecutionTestSeam {
+/** @internal Test-only observation points retained for executor parity tests. */
+export interface CandidateExecutionTestSeam {
   readonly onDryRunWorkspaceCreated?: (workspace: WorkspaceDoc) => void;
   readonly afterDryRunOperationApplied?: (operationIndex: number) => void;
   readonly beforeTargetCommit?: () => void | Promise<void>;
   readonly afterTargetOperationApplied?: (operationIndex: number) => void;
 }
+
+export interface PreparedCandidateOperationExecution {
+  readonly kind: "prepared-candidate-operation-execution";
+}
+
+export interface ExecutePreparedCandidateOperationsOptions {
+  readonly afterOperationApplied?: (operationIndex: number) => void;
+}
+
+const PREPARED_EXECUTIONS = new WeakMap<
+  PreparedCandidateOperationExecution,
+  ApplyCandidateOperationsInput
+>();
 
 class CandidateSemanticError extends Error {
   readonly code: CandidateDiagnostic["code"];
@@ -226,15 +240,14 @@ export async function applyCandidateOperations(
   input: ApplyCandidateOperationsInput,
   testSeam?: CandidateExecutionTestSeam,
 ): Promise<CandidateApplyResult> {
-  let plan: ValidationPlan;
+  let prepared: PreparedCandidateOperationExecution;
   try {
-    plan = validateBatch(input);
+    prepared = await prepareCandidateOperationExecution(input, testSeam);
   } catch (cause) {
     return failureFrom(cause);
   }
 
   try {
-    await verifyPlanOnIsolatedClone(input, plan, testSeam);
     await testSeam?.beforeTargetCommit?.();
   } catch (cause) {
     return failureFrom(
@@ -258,15 +271,11 @@ export async function applyCandidateOperations(
     new WorkspaceActionRunner(input.workspace, {
       ownerId: "candidate-executor",
     });
+  let applyResult: CandidateApplySuccess | undefined;
   const commit = await runner.run("Apply candidate", () => {
-    const currentPlan = validateBatch(input);
-    executePlan(
-      input.workspace,
-      input.page,
-      currentPlan,
-      testSeam?.afterTargetOperationApplied,
-    );
-    plan = currentPlan;
+    applyResult = executePreparedCandidateOperations(prepared, {
+      afterOperationApplied: testSeam?.afterTargetOperationApplied,
+    });
   });
   if (!commit.ok) {
     const cause = commit.error.cause ?? commit.error;
@@ -292,6 +301,82 @@ export async function applyCandidateOperations(
     );
   }
 
+  if (!applyResult) {
+    return failureFrom(
+      new CandidateSemanticError(
+        "apply-failed",
+        null,
+        "Candidate execution committed without a result",
+      ),
+    );
+  }
+  return applyResult;
+}
+
+/**
+ * Package-internal preparation capability shared by the public P4a executor
+ * and P4b commit CAS. It carries no caller-readable plan: successful creation
+ * proves that the exact live input completed validation and isolated dry-run.
+ */
+export async function prepareCandidateOperationExecution(
+  input: ApplyCandidateOperationsInput,
+  testSeam?: Pick<
+    CandidateExecutionTestSeam,
+    "onDryRunWorkspaceCreated" | "afterDryRunOperationApplied"
+  >,
+): Promise<PreparedCandidateOperationExecution> {
+  const plan = validateBatch(input);
+  try {
+    await verifyPlanOnIsolatedClone(input, plan, testSeam);
+  } catch (cause) {
+    throw cause instanceof CandidatePlacementError
+      ? cause
+      : new CandidateSemanticError(
+          "apply-failed",
+          null,
+          cause instanceof Error ? cause.message : String(cause),
+        );
+  }
+  const prepared: PreparedCandidateOperationExecution = Object.freeze({
+    kind: "prepared-candidate-operation-execution",
+  });
+  // Preserve the original executor's second-live-read semantics: the in-action
+  // pass re-snapshots authority, source map, operations, resources, and target
+  // state. P4b additionally binds those authored values with its commit CAS.
+  PREPARED_EXECUTIONS.set(prepared, input);
+  return prepared;
+}
+
+/**
+ * Package-internal mutation stage. The capability is one-use and identity
+ * checked. Crucially, the dry-run plan is never reused: live workspace,
+ * authority, resources, and operation inputs are all validated again inside
+ * the caller-owned serialized action immediately before writes begin.
+ */
+export function executePreparedCandidateOperations(
+  prepared: PreparedCandidateOperationExecution,
+  options: ExecutePreparedCandidateOperationsOptions = {},
+): CandidateApplySuccess {
+  const input = PREPARED_EXECUTIONS.get(prepared);
+  if (!input) {
+    throw new CandidateSemanticError(
+      "invalid-operation",
+      null,
+      "Prepared candidate operation execution is unknown or already consumed",
+    );
+  }
+  PREPARED_EXECUTIONS.delete(prepared);
+  const plan = validateBatch(input);
+  executePlan(
+    input.workspace,
+    input.page,
+    plan,
+    options.afterOperationApplied,
+  );
+  return successFromPlan(plan);
+}
+
+function successFromPlan(plan: ValidationPlan): CandidateApplySuccess {
   return Object.freeze({
     ok: true,
     rootIds: Object.freeze([...plan.rootIds]),
