@@ -127,3 +127,11 @@ export {
   type ObserveCandidateCommitPlacementStateInput,
   type ObserveCandidateCommitRelevantTargetInput,
 } from "./candidateCommitFingerprints";
+export {
+  commitAcceptedCandidate,
+  type CandidateCommitDependencyAuthority,
+  type CandidateCommitDiagnostic,
+  type CandidateCommitFailureCode,
+  type CommitAcceptedCandidateInput,
+  type CommitAcceptedCandidateResult,
+} from "./commitAcceptedCandidate";

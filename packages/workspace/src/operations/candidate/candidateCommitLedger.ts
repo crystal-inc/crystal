@@ -167,8 +167,11 @@ function canonicalReceiptFromJson(
 export class CandidateCommitLedger {
   private readonly ownershipToken = Object.freeze({});
   private readonly openCheckpoints = new WeakSet<CandidateCommitLedgerCheckpoint>();
+  private readonly root: Y.Map<unknown>;
 
-  constructor(private readonly root: Y.Map<unknown>) {}
+  constructor(root: Y.Map<unknown>) {
+    this.root = root;
+  }
 
   readReceipt(commitIdempotencyKey: unknown): CandidateCommitReceiptV1 | null {
     try {

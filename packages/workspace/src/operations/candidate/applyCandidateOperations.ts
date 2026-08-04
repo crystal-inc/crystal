@@ -35,7 +35,10 @@ import {
   type NativeSceneSnapshotV1,
 } from "@repo/engine/serialization";
 import { AtomicError } from "../../atomic";
-import { WorkspaceActionRunner } from "../../mutations";
+import {
+  isCanonicalWorkspaceActionRunnerFor,
+  WorkspaceActionRunner,
+} from "../../mutations/WorkspaceActionRunner";
 import { validateNativeSnapshotResourceClosure } from "../../snapshots/createWorkspaceFromNativeSnapshot";
 import { resourceShapeFromSet } from "../../snapshots/variableSetResourceShape";
 import { WorkspaceDoc } from "../../doc/WorkspaceDoc";
@@ -268,8 +271,21 @@ export async function applyCandidateOperations(
   // undo step), refuses to nest inside another action, and preserves the
   // original throw on `error.cause` — which is what the diagnostic mapping
   // below unwraps.
+  const selectedRunner = input.runner;
+  if (
+    selectedRunner !== undefined &&
+    !isCanonicalWorkspaceActionRunnerFor(selectedRunner, input.workspace)
+  ) {
+    return failureFrom(
+      new CandidateSemanticError(
+        "invalid-operation",
+        null,
+        "runner must be attached to the supplied workspace",
+      ),
+    );
+  }
   const runner =
-    input.runner ??
+    selectedRunner ??
     new WorkspaceActionRunner(input.workspace, {
       ownerId: "candidate-executor",
     });
@@ -397,6 +413,16 @@ function successFromPlan(plan: ValidationPlan): CandidateApplySuccess {
 }
 
 function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
+  if (
+    input.runner !== undefined &&
+    !isCanonicalWorkspaceActionRunnerFor(input.runner, input.workspace)
+  ) {
+    throw new CandidateSemanticError(
+      "invalid-operation",
+      null,
+      "runner must be attached to the supplied workspace",
+    );
+  }
   if (input.workspace.getPage(input.page.id) !== input.page) {
     throw new CandidateSemanticError(
       "invalid-operation",

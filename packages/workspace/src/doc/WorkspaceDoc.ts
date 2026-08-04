@@ -445,6 +445,11 @@ export class WorkspaceDoc {
     return !!this.persistence;
   }
 
+  /** Stable identity used by owner-scoped capability checks. */
+  getWorkspaceId(): string {
+    return this.workspaceId;
+  }
+
   /**
    * Run a write that should NOT appear in the undo stack. Used by live-preview
    * gesture ticks (drag/resize) to mutate the scene graph every frame without
