@@ -303,6 +303,8 @@ P4b workspace commit CAS: IN PROGRESS.
 - implementation plan: `docs/superpowers/plans/2026-08-04-f0-p4b-workspace-commit-cas.md`
 - execution is sequential root-agent TDD under the owner's delegated research/acceptance authority;
   Task 10 and the private AI pointer remain excluded from scope
+- Task 1 strict capability/dependency/receipt contracts: `61f3bb968`; focused 28/28, full workspace
+  506 passed + 1 skipped, typecheck/lint green, five-axis contract/security review clean after fixes
 
-NEXT ACTIONS: execute P4b Task 1 strict commit/dependency/receipt contracts. Retain Task 10's
+NEXT ACTIONS: execute P4b Task 2 relevant-target and placement-state fingerprints. Retain Task 10's
 deferred macOS product gate and do not mark P3B complete.

@@ -16,12 +16,27 @@
 
 ## Task 1 — Strict commit, dependency, and receipt contracts
 
-- Status: in progress
+- Status: complete / clean
 - Base: `e1cbb02bf`
+- RED: focused suite failed 12/12 because the strict commit contract module and exports did not exist.
+- Commit: `61f3bb968` (`feat(workspace): define candidate commit contracts`).
+- GREEN: focused 28/28; full workspace 50 files / 506 passed + 1 skipped; workspace typecheck and
+  lint pass with zero diagnostics; `git diff --check` pass.
+- Contract evidence: exact closed capability/owner refs/dependency/read-state/receipt shapes;
+  descriptor-safe bounded one-snapshot parsing; deep freeze; canonical ISO/digest/safe-integer
+  rules; same owner/run/workspace scope; dependency kind-to-artifact mapping; exact sorted read-set
+  correspondence; capability cannot outlive context/decision and decision hash equals its ref.
+- Hash evidence: domain-separated fixed capability vector
+  `sha256:b82422dedaeb6caf267627d08b045e94ad0daf53f2f9c4eadf7aea3b02d87fb9`,
+  13 causal field mutations, and hostile descriptor/live-read proof with zero live reads.
+- Five-axis review initially required frozen exported enum arrays, semantic dependency ref mapping,
+  same-scope dependency enforcement, read-set-bound dependency-state hashing, decision self-binding,
+  ref lifetime containment, and a real fixed vector. All were repaired before commit; final review
+  has no Critical or Required finding.
 
 ## Task 2 — Relevant-target and placement-state fingerprints
 
-- Status: pending
+- Status: in progress
 
 ## Task 3 — Durable out-of-Undo commit ledger
 
