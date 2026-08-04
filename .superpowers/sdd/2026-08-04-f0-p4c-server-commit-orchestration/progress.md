@@ -2,7 +2,7 @@
 
 ## Status
 
-`IN PROGRESS` — Task 1 complete and committed; Task 2 next.
+`IN PROGRESS` — Tasks 1–2 complete and committed; Task 3 next.
 
 ## Accepted basis
 
@@ -13,7 +13,7 @@
 
 ## Current task
 
-- Task 2 — bounded accepted-candidate graph resolution and authority ports (TDD).
+- Task 3 — attended acceptance and capability issuance (TDD).
 
 ## Scope guard
 
@@ -45,3 +45,17 @@
 - Targeted: 31/31 tests pass.
 - Full server: 83 files, 599 tests pass (Chromium headless outside sandbox; no GUI interaction).
 - Server typecheck, lint, and production build pass.
+- Task 2 red: missing resolver/authority ports; subsequent regression proved that using accumulated
+  projection comparison refs incorrectly mixed superseded recommendations into current authority.
+- Task 2 green, private server commit `8daadec`:
+  - bounded strict commit-view schemas for task/context/plan/comparison/recommendation/candidate;
+  - event-head reproduction before any authorization decision;
+  - exact current recommendation publication instead of accumulated historical projection refs;
+  - owner/run/workspace/expiry/byte-bound checks through one authority reader;
+  - plan/context/manifest/branch/lineage/source/operations/placement/source-map/materialization hash
+    closure;
+  - exact P5 qualification and P6 copy-risk fail-closed authority ports;
+  - explicit future authoritative-workspace commit port with no browser fallback.
+- Task 2 targeted: 25/25 tests pass.
+- Full server after Task 2: 84 files, 612 tests pass (Chromium headless outside sandbox).
+- Server typecheck, lint, and production build pass after Task 2.
