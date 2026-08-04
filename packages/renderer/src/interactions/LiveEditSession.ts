@@ -4,7 +4,6 @@ import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 export type LiveEditCancelReason =
   | 'cancel'
   | 'pointer-loss'
-  | 'escape'
   | 'target-deleted'
   | 'page-swap'
   | 'destroy';

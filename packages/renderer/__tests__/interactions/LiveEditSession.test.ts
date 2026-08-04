@@ -143,7 +143,7 @@ describe('LiveEditSession', () => {
     expect(release).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['pointer-loss', 'escape', 'target-deleted'] as const)(
+  it.each(['pointer-loss', 'target-deleted'] as const)(
     'uses the same terminal cleanup for %s',
     (reason) => {
       const { release, runAction, session } = harness();

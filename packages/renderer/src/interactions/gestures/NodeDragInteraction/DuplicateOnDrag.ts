@@ -1,42 +1,61 @@
-import { duplicateNodes } from '@repo/engine/operations';
-import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
+import {
+  prepareDuplicateNodes,
+  type PreparedDuplicateNodes,
+} from '@repo/engine/operations';
+import {
+  indexAfter,
+  type OwnedLocalScene,
+} from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
 
+export interface StagedDragDuplicate {
+  readonly prepared: PreparedDuplicateNodes;
+  readonly sourceNodeIds: readonly string[];
+  readonly rootIds: readonly string[];
+  readonly primaryId: string;
+  readonly overlay: OwnedLocalScene;
+}
+
 /**
- * Duplicate multiple nodes for multi-selection alt+drag.
- * Each node is duplicated via `engine.duplicateNodes` (variant → instance,
- * regular → deep clone).
- *
- * Synchronous on purpose: the caller (NodeDragInteraction.onPointerMove)
- * needs the primary copy's id back in the same JS task to swap the drag
- * target. `state.commit(label, fn)` is async (queued via doc.atomic), so
- * wrapping here would defer the mutations and starve the caller.
- * Mutations go directly through the graph; they're picked up by Yjs's
- * default undo origin as an unlabeled entry.
- *
- * Returns the new ID corresponding to `primaryId`, or null if nothing
- * was duplicated.
+ * Prepare multi-selection Alt-drag copies and project them into LocalScene.
+ * The document graph stays untouched until NodeDrag's terminal action adds the
+ * prepared nodes together with their final move/reparent/reorder.
  */
 export function duplicateAllForDrag(
   context: SharedEngineContext,
   nodeIds: string[],
   primaryId: string,
-): string | null {
-  const graph = context.state.getGraph();
-  // Returned slots are index-aligned with `nodeIds`; missing sources slot
-  // as null. This lets us read the primary's new id by position even when
-  // some inputs were skipped.
-  const newIds = duplicateNodes(graph, nodeIds);
-  const successful = newIds.filter((id): id is string => id !== null);
-  if (successful.length === 0) return null;
+): StagedDragDuplicate | null {
+  const prepared = prepareDuplicateNodes(context.state.getGraph(), nodeIds);
+  const rootIds = prepared.newIds.filter((id): id is string => id !== null);
+  if (rootIds.length === 0) return null;
 
-  for (const id of successful) {
-    maybeAbsorbAfterPlace(graph, id);
-  }
+  const overlay = context.localScene.forOwner(Symbol('alt-drag-duplicate'));
+  const lastIndexByParent = new Map<string | null, string | null>();
+  overlay.batch(() => {
+    for (const node of prepared.nodes) {
+      const parentId = node.parentId;
+      let previousIndex = lastIndexByParent.get(parentId);
+      if (previousIndex === undefined) {
+        const siblings = context.localScene.getEffectiveChildEntries(parentId);
+        previousIndex = siblings.at(-1)?.index ?? null;
+      }
+      const index = indexAfter(previousIndex);
+      lastIndexByParent.set(parentId, index);
+      overlay.addGhost(node, parentId, index);
+    }
+  });
 
-  context.state.select(successful);
+  context.state.select(rootIds);
 
   const primaryIndex = nodeIds.indexOf(primaryId);
-  const primaryNewId = primaryIndex >= 0 ? newIds[primaryIndex] : null;
-  return primaryNewId ?? successful[0] ?? null;
+  const stagedPrimaryId =
+    (primaryIndex >= 0 ? prepared.newIds[primaryIndex] : null) ?? rootIds[0]!;
+  return {
+    prepared,
+    sourceNodeIds: [...nodeIds],
+    rootIds,
+    primaryId: stagedPrimaryId,
+    overlay,
+  };
 }

@@ -136,7 +136,7 @@ describe('keyboard shortcuts: selection navigation', () => {
     expect([...useSelectionStore.getState().selectedIds].sort()).toEqual(['a', 'b']);
   });
 
-  it('Esc selects the unique parent of the current selection', async () => {
+  it('Escape leaves selection ownership to the canvas interaction layer', async () => {
     await renderWithDoc(<ShortcutHost />, {
       setup: (d) => {
         const page = d.getPages()[0];
@@ -150,23 +150,7 @@ describe('keyboard shortcuts: selection navigation', () => {
 
     const user = userEvent.setup();
     await user.keyboard('{Escape}');
-    expect([...useSelectionStore.getState().selectedIds]).toEqual(['f1']);
-  });
-
-  it('Esc clears the selection when at root', async () => {
-    await renderWithDoc(<ShortcutHost />, {
-      setup: (d) => {
-        const page = d.getPages()[0];
-        attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'r1' });
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'r2' });
-        useSelectionStore.setState({ selectedIds: new Set(['r1', 'r2']) });
-      },
-    });
-
-    const user = userEvent.setup();
-    await user.keyboard('{Escape}');
-    expect(useSelectionStore.getState().selectedIds.size).toBe(0);
+    expect([...useSelectionStore.getState().selectedIds].sort()).toEqual(['a', 'b']);
   });
 
   it('Cmd+A is ignored while focus is in an input', async () => {
