@@ -1,0 +1,304 @@
+import { createNode } from "@repo/engine/nodes";
+import {
+  encodeNativeSceneSnapshot,
+  hashNativeSceneSnapshot,
+} from "@repo/engine/serialization";
+import { hashCanonicalJsonValue } from "@repo/shared";
+import { describe, expect, it } from "vitest";
+import { WorkspaceTesting } from "../../../src/testing";
+import {
+  guardFromCandidatePlacementBinding,
+  hashCandidatePlacementAuthorizationPayload,
+  hashCandidatePlacementOperations,
+  hashCandidateRootSubtree,
+  hashPlacementPageRoots,
+  hashPlacementParentRecord,
+  hashPlacementSiblingOrder,
+  parseCandidateOperationsArtifact,
+  parseCandidatePlacementAuthorization,
+  parseCandidatePlacementBinding,
+  parseCandidatePlacementGuard,
+  parseDesignProgramSourceMap,
+  type CandidatePlacementAuthorizationV1,
+  type CandidatePlacementBindingV1,
+} from "../../../src/operations/candidate";
+import { candidateNode } from "./_fixtures";
+
+const SHA_A = `sha256:${"a".repeat(64)}`;
+const SHA_B = `sha256:${"b".repeat(64)}`;
+
+function validAuthorizationPayload(): Omit<
+  CandidatePlacementAuthorizationV1,
+  "authorizationHash"
+> {
+  return {
+    schemaVersion: 1,
+    authorizationId: "authorization-1",
+    sourceSnapshotHash: SHA_A,
+    scope: "greenfield-screen",
+    maxCreatedRoots: 1,
+    target: {
+      kind: "top-level-canvas",
+      pageId: "page-1",
+      anchorRootId: null,
+      relation: "at-host-origin",
+      hostOrigin: { x: 10, y: -20 },
+      gap: 0,
+      expectedPageRootsHash: SHA_B,
+    },
+  };
+}
+
+function validAuthorization(): CandidatePlacementAuthorizationV1 {
+  const payload = validAuthorizationPayload();
+  return {
+    ...payload,
+    authorizationHash: hashCanonicalJsonValue(payload),
+  };
+}
+
+function rootBinding(candidateRootNodeId: string, ordinal: number) {
+  return {
+    candidateRootNodeId,
+    ordinal,
+    expectedRootHash: SHA_A,
+  } as const;
+}
+
+function validBinding(): CandidatePlacementBindingV1 {
+  return {
+    schemaVersion: 1,
+    candidateId: "candidate-1",
+    authorizationHash: validAuthorization().authorizationHash,
+    prePlacementSnapshotHash: SHA_A,
+    rootBindings: [rootBinding("root-a", 0)],
+    placementOperationHash: SHA_B,
+    postPlacementSnapshotHash: SHA_A,
+  };
+}
+
+describe("candidate placement contracts", () => {
+  it("parses and deeply freezes an exact top-level authorization with a valid self-hash", () => {
+    const parsed = parseCandidatePlacementAuthorization(validAuthorization());
+
+    expect(Object.isFrozen(parsed)).toBe(true);
+    expect(Object.isFrozen(parsed.target)).toBe(true);
+    if (parsed.target.kind !== "top-level-canvas") {
+      expect.unreachable("expected the top-level target");
+    }
+    expect(Object.isFrozen(parsed.target.hostOrigin)).toBe(true);
+    expect(() =>
+      parseCandidatePlacementAuthorization({ ...validAuthorization(), future: true }),
+    ).toThrow(/exact/i);
+    expect(() =>
+      parseCandidatePlacementAuthorization({
+        ...validAuthorization(),
+        authorizationHash: SHA_B,
+      }),
+    ).toThrow(/hash/i);
+  });
+
+  it("parses exact child-slot authorizations and rejects unsafe IDs, invalid digests, and bounds", () => {
+    const payload = {
+      schemaVersion: 1 as const,
+      authorizationId: "authorization-child",
+      sourceSnapshotHash: SHA_A,
+      scope: "extend-section" as const,
+      maxCreatedRoots: 2,
+      target: {
+        kind: "child-slot" as const,
+        parentId: "parent-1",
+        anchorChildId: "child-1",
+        relation: "after" as const,
+        expectedParentHash: SHA_A,
+        expectedSiblingOrderHash: SHA_B,
+        expectedLayoutKind: "horizontal-auto" as const,
+      },
+    };
+    const input = { ...payload, authorizationHash: hashCanonicalJsonValue(payload) };
+
+    expect(parseCandidatePlacementAuthorization(input).target.kind).toBe("child-slot");
+    expect(() =>
+      parseCandidatePlacementAuthorization({
+        ...input,
+        sourceSnapshotHash: SHA_A.toUpperCase(),
+      }),
+    ).toThrow(/lowercase sha256/i);
+    const unsafe = { ...payload, authorizationId: "__proto__" };
+    expect(() =>
+      parseCandidatePlacementAuthorization({
+        ...unsafe,
+        authorizationHash: hashCanonicalJsonValue(unsafe),
+      }),
+    ).toThrow(/reserved/i);
+    const outsideBounds = {
+      ...validAuthorizationPayload(),
+      target: {
+        ...validAuthorizationPayload().target,
+        hostOrigin: { x: 10_000_001, y: 0 },
+      },
+    };
+    expect(() =>
+      parseCandidatePlacementAuthorization({
+        ...outsideBounds,
+        authorizationHash: hashCanonicalJsonValue(outsideBounds),
+      }),
+    ).toThrow(/range/i);
+  });
+
+  it("requires non-empty, contiguous, uniquely bound placement roots", () => {
+    expect(() =>
+      parseCandidatePlacementBinding({ ...validBinding(), rootBindings: [] }),
+    ).toThrow(/non-empty/i);
+    expect(() =>
+      parseCandidatePlacementBinding({
+        ...validBinding(),
+        rootBindings: [rootBinding("a", 1), rootBinding("b", 0)],
+      }),
+    ).toThrow(/ordinal/i);
+    expect(() =>
+      parseCandidatePlacementBinding({
+        ...validBinding(),
+        rootBindings: [rootBinding("a", 0), rootBinding("a", 1)],
+      }),
+    ).toThrow(/duplicate/i);
+  });
+
+  it("derives an isolated, deeply frozen guard from a binding", () => {
+    const input = validBinding();
+    const guard = guardFromCandidatePlacementBinding(input);
+
+    expect(guard).toEqual({
+      authorizationHash: input.authorizationHash,
+      rootBindings: input.rootBindings,
+      placementOperationHash: input.placementOperationHash,
+    });
+    expect(guard.rootBindings).not.toBe(input.rootBindings);
+    expect(Object.isFrozen(guard)).toBe(true);
+    expect(Object.isFrozen(guard.rootBindings)).toBe(true);
+    expect(Object.isFrozen(guard.rootBindings[0])).toBe(true);
+    expect(() => parseCandidatePlacementGuard({ ...guard, extra: true })).toThrow(
+      /exact/i,
+    );
+  });
+
+  it("parses frozen operation artifacts and source maps with unique source and native IDs", () => {
+    const artifact = parseCandidateOperationsArtifact({
+      schemaVersion: 1,
+      effectiveSourceHash: SHA_A,
+      frozenTargetSnapshotHash: SHA_B,
+      operations: [{ kind: "insertNode", node: candidateNode("root-1") }],
+    });
+    const sourceMap = parseDesignProgramSourceMap({
+      effectiveSourceHash: SHA_A,
+      entries: [
+        {
+          sourceNodeId: "source-1",
+          nativeNodeIds: ["native-1"],
+          origin: "generated",
+        },
+      ],
+    });
+
+    expect(Object.isFrozen(artifact.operations)).toBe(true);
+    expect(Object.isFrozen(sourceMap.entries[0]?.nativeNodeIds)).toBe(true);
+    expect(sourceMap.effectiveSourceHash).toBe(artifact.effectiveSourceHash);
+    expect(() =>
+      parseDesignProgramSourceMap({
+        ...sourceMap,
+        entries: [
+          ...sourceMap.entries,
+          {
+            sourceNodeId: "source-1",
+            nativeNodeIds: ["native-2"],
+            origin: "generated",
+          },
+        ],
+      }),
+    ).toThrow(/duplicate source/i);
+    expect(() =>
+      parseDesignProgramSourceMap({
+        ...sourceMap,
+        entries: [
+          ...sourceMap.entries,
+          {
+            sourceNodeId: "source-2",
+            nativeNodeIds: ["native-1"],
+            origin: "authorized-fragment",
+          },
+        ],
+      }),
+    ).toThrow(/duplicate native/i);
+  });
+});
+
+describe("candidate placement fingerprints", () => {
+  it("uses canonical object identity and ordered siblings for placement hashes", () => {
+    const first = hashCandidatePlacementAuthorizationPayload(validAuthorizationPayload());
+    const reordered = hashCandidatePlacementAuthorizationPayload({
+      target: validAuthorizationPayload().target,
+      maxCreatedRoots: 1,
+      scope: "greenfield-screen",
+      sourceSnapshotHash: SHA_A,
+      authorizationId: "authorization-1",
+      schemaVersion: 1,
+    });
+
+    expect(first).toBe(reordered);
+    expect(hashPlacementSiblingOrder("parent", ["a", "b"])).not.toBe(
+      hashPlacementSiblingOrder("parent", ["b", "a"]),
+    );
+    expect(hashPlacementPageRoots("page", ["a", "b"])).not.toBe(
+      hashPlacementPageRoots("page", ["b", "a"]),
+    );
+    expect(
+      hashCandidatePlacementOperations([
+        {
+          kind: "placeCandidateRoot",
+          nodeId: "root",
+          parentId: null,
+          index: 0,
+          position: { x: 10, y: 20 },
+        },
+      ]),
+    ).not.toBe(
+      hashCandidatePlacementOperations([
+        {
+          kind: "placeCandidateRoot",
+          nodeId: "root",
+          parentId: null,
+          index: 0,
+          position: { x: 20, y: 10 },
+        },
+      ]),
+    );
+  });
+
+  it("fingerprints the serialized live parent record and root subtree", async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: "candidate-placement-fingerprints",
+    });
+    try {
+      const graph = workspace.getPages()[0]!.sceneGraph;
+      const parent = createNode("frame");
+      parent.id = "parent";
+      const child = createNode("rect");
+      child.id = "child";
+      graph.addNode(parent);
+      graph.addNode(child, parent.id);
+
+      const snapshot = encodeNativeSceneSnapshot(graph, graph.getRootIds());
+      const parentRecord = snapshot.nodes.find((node) => node.id === parent.id);
+      expect(hashPlacementParentRecord(graph, parent.id)).toBe(
+        hashCanonicalJsonValue(parentRecord),
+      );
+      expect(hashCandidateRootSubtree(graph, parent.id)).toBe(
+        hashNativeSceneSnapshot(encodeNativeSceneSnapshot(graph, [parent.id])),
+      );
+      expect(() => hashPlacementParentRecord(graph, "missing")).toThrow(/missing/i);
+      expect(() => hashCandidateRootSubtree(graph, "missing")).toThrow(/missing/i);
+    } finally {
+      await workspace.destroy();
+    }
+  });
+});
