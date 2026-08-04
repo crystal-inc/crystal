@@ -212,13 +212,13 @@ Task 11: COMPLETE / CLEAN.
 - Task 10's four marker entries were intentionally left unstaged; its macOS/Metal exact-PNG
   baseline and clean execution remain open and P3B is not marked complete
 
-P4a placement foundation: IMPLEMENTED / TASK 6 FINAL REVIEW PENDING.
+P4a placement foundation: COMPLETE / CLEAN.
 
 - exact 13-commit implementation range:
   `c11fa382595d61ac5727f243057f23965d0ed7a7..02577137a0a26db9538a8d3caa186c532b3f699f`
 - Tasks 1–5 completed their independent spec and quality/security repair loops with no remaining
-  Critical or Important findings; Task 6's plan Step 5 whole-range reviews remain assigned to the
-  controller and are intentionally not self-reviewed by the Task 6 implementer
+  Critical or Important findings; Task 6 whole-range quality/security review passed, while the
+  specification review's sole blocker was the required monorepo type-check gate described below
 - `@repo/workspace` now owns the strict authorization/binding/artifact/source-map contracts,
   canonical placement fingerprints, host authorizer, closed `candidate-place` authority,
   deterministic top-level and child-slot derivation, guarded shared-executor placement, and the
@@ -232,15 +232,30 @@ P4a placement foundation: IMPLEMENTED / TASK 6 FINAL REVIEW PENDING.
   1 skipped, zero type errors; workspace check-types PASS; workspace lint PASS with zero warnings;
   `git diff --check` PASS; status contained only the three intentional Task 6 workspace paths plus
   the preserved Task 10 set before the scoped code commit
-- required monorepo `pnpm check-types` is not green for an out-of-scope baseline dependency: the
-  sandbox run first stopped while fetching missing Skia binaries; the approved network retry passed
-  13 tasks and then failed in private `@repo/ai` with 13 existing engine-contract drift diagnostics
-  (`booleanOperation`, `variableBindings`, `convertPathD`, and expanded blend/layout enums); no P4a
-  or Task 6 path appears in those diagnostics
+- the review blocker was exactly 14 private `@repo/ai` diagnostics caused by engine-contract drift:
+  eight stale boolean-operation diagnostics, two stale variable-binding diagnostics, one non-public
+  `convertPathD` import, and three incomplete blend/layout mapping exhaustiveness errors; no P4a or
+  Task 6 path appeared in those diagnostics
+- private AI repair commit `7a12cac557b1a9ee839c2791e60df523e8c438dc`
+  (`fix(ai): sync facade with current engine contracts`) on
+  `codex/f0-ai-engine-contract-sync` restores the current engine boundary: boolean tools reject
+  explicitly without mutation because the engine has no document-level boolean operation;
+  bindings use canonical `valueSources`; enum projections are total; SVG paths use the public async
+  `parseSvg` API and preserve localized coordinates and cubic handles
+- strict TDD evidence for the repair: enum RED 5/5, SVG RED 9/9, and boolean RED 4/4 before the
+  production edits; focused GREEN is 8 files / 63 tests with zero type errors; private package
+  check-types, lint, and `git diff --check` all pass
+- causal baseline audit in a clean detached private worktree at `7b3138c2173ed72ec65cf4fb2e73cf9dd2b82604`:
+  baseline full private suite had 103 failed files / 62 failed assertions / 1,645 passed; repaired
+  suite had 25 failed files / 86 failed assertions / 2,245 passed; every one of the 25 remaining
+  failed files already failed at baseline and there were zero current-only failed files. The larger
+  assertion count reflects stale baseline collection failures now reaching their tests; unrelated
+  private baseline failures were intentionally not broadened into this repair
+- final required root `pnpm check-types` PASS: 18/18 tasks successful, including cache-miss checks
+  for `@repo/ai`, product, render-core, web, and native; the Task 6 specification review blocker and
+  P4a verification gate are closed
 - Task 10 remains byte-for-byte preserved and unstaged; its macOS/Metal exact-PNG product gate is
   still mandatory and deferred under the owner's no-GUI/no-input constraint
 
-NEXT ACTIONS: dispatch Task 6's independent whole-range specification and quality/security reviews;
-repair any blocking finding through scoped TDD and re-run the full matrix. After review approval,
-P4b workspace commit CAS is the next placement slice. Retain Task 10's deferred macOS product gate
-and do not mark P3B complete.
+NEXT ACTIONS: P4b workspace commit CAS is the next placement slice. Retain Task 10's deferred macOS
+product gate and do not mark P3B complete.
