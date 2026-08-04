@@ -2,7 +2,7 @@
 
 ## Status
 
-`IN PROGRESS` — design accepted autonomously; implementation not yet started.
+`IN PROGRESS` — Task 1 complete and committed; Task 2 next.
 
 ## Accepted basis
 
@@ -13,7 +13,7 @@
 
 ## Current task
 
-- Task 1 — freeze orchestration contracts and event causality (TDD).
+- Task 2 — bounded accepted-candidate graph resolution and authority ports (TDD).
 
 ## Scope guard
 
@@ -32,4 +32,16 @@
 
 ## Verification log
 
-- Pending Task 1 red/green evidence.
+- Task 1 red: missing commit contract module plus 10 reducer failures proved the pre-existing
+  acceptance event admitted pre-terminal/stale/duplicate causality and had no commit audit member.
+- Task 1 green, private server commit `40e669f`:
+  - strict, bounded, deep-frozen acceptance-intent, attended-evidence, and browser commit contracts;
+  - domain-separated acceptance-intent hashing;
+  - exact closed acceptance and commit event fields;
+  - terminal/context/manifest/recommendation/ref/expiry validation;
+  - same-key/same-causality replay with changed-intent conflict;
+  - exact acceptance → capability → decision → receipt causality;
+  - post-terminal context/recommendation immutability.
+- Targeted: 31/31 tests pass.
+- Full server: 83 files, 599 tests pass (Chromium headless outside sandbox; no GUI interaction).
+- Server typecheck, lint, and production build pass.
