@@ -146,9 +146,24 @@ describe("createCandidatePlacementAuthorization", () => {
         expectedParentHash: hashPlacementParentRecord(page.sceneGraph, "horizontal"),
         expectedSiblingOrderHash: hashPlacementSiblingOrder("horizontal", ["first", "second"]),
       });
-      expect(after.target).toMatchObject({ relation: "after", anchorChildId: "second" });
-      expect(appendVertical.target).toMatchObject({ expectedLayoutKind: "vertical-auto" });
-      expect(appendOverlay.target).toMatchObject({ expectedLayoutKind: "overlay" });
+      expect(after.target).toMatchObject({
+        kind: "child-slot",
+        relation: "after",
+        anchorChildId: "second",
+        expectedLayoutKind: "horizontal-auto",
+      });
+      expect(appendVertical.target).toMatchObject({
+        kind: "child-slot",
+        relation: "append",
+        anchorChildId: null,
+        expectedLayoutKind: "vertical-auto",
+      });
+      expect(appendOverlay.target).toMatchObject({
+        kind: "child-slot",
+        relation: "append",
+        anchorChildId: null,
+        expectedLayoutKind: "overlay",
+      });
     });
   });
 
@@ -211,6 +226,31 @@ describe("createCandidatePlacementAuthorization", () => {
     });
   });
 
+  it("rejects a real component instance as a read-only child-slot parent", async () => {
+    await withPage("placement-authorizer-instance-parent", (page) => {
+      const componentSet = createNode("frame");
+      componentSet.id = "component-set";
+      componentSet.components.component = { isComponent: true };
+      componentSet.components.componentSet = { defaultVariantId: "variant" };
+      const variant = createNode("frame");
+      variant.id = "variant";
+      variant.components.component = { isComponent: true };
+      const instance = createNode("frame");
+      instance.id = "instance";
+      instance.components.instance = {
+        mainComponentId: componentSet.id,
+        activeVariantId: variant.id,
+      };
+      page.sceneGraph.addNode(componentSet);
+      page.sceneGraph.addNode(variant, componentSet.id);
+      page.sceneGraph.addNode(instance);
+
+      expect(() => createCandidatePlacementAuthorization(request({
+        kind: "child-slot", parentId: instance.id, anchorChildId: null, relation: "append",
+      }, "extend-section"))).toThrow(/accept children/i);
+    });
+  });
+
   it("captures parent and sibling fingerprints from the supplied page state", async () => {
     await withPage("placement-authorizer-fingerprints", (page) => {
       const parent = createNode("frame");
@@ -227,18 +267,30 @@ describe("createCandidatePlacementAuthorization", () => {
         kind: "child-slot", parentId: "parent", anchorChildId: null, relation: "append",
       }, "extend-section"));
       page.sceneGraph.updateNode(parent.id, { name: "renamed" });
+      const afterParentMutation = createCandidatePlacementAuthorization(request({
+        kind: "child-slot", parentId: "parent", anchorChildId: null, relation: "append",
+      }, "extend-section"));
       page.sceneGraph.reorderChildren(parent.id, [second.id, first.id]);
-      const afterMutation = createCandidatePlacementAuthorization(request({
+      const afterSiblingOrderMutation = createCandidatePlacementAuthorization(request({
         kind: "child-slot", parentId: "parent", anchorChildId: null, relation: "append",
       }, "extend-section"));
 
       expect(beforeMutation.target).toMatchObject({ kind: "child-slot" });
-      expect(afterMutation.target).toMatchObject({ kind: "child-slot" });
-      if (beforeMutation.target.kind !== "child-slot" || afterMutation.target.kind !== "child-slot") {
+      expect(afterParentMutation.target).toMatchObject({ kind: "child-slot" });
+      expect(afterSiblingOrderMutation.target).toMatchObject({ kind: "child-slot" });
+      if (
+        beforeMutation.target.kind !== "child-slot" ||
+        afterParentMutation.target.kind !== "child-slot" ||
+        afterSiblingOrderMutation.target.kind !== "child-slot"
+      ) {
         expect.unreachable("expected child slot targets");
       }
-      expect(afterMutation.target.expectedParentHash).not.toBe(beforeMutation.target.expectedParentHash);
-      expect(afterMutation.target.expectedSiblingOrderHash).not.toBe(beforeMutation.target.expectedSiblingOrderHash);
+      expect(afterParentMutation.target.expectedParentHash).not.toBe(beforeMutation.target.expectedParentHash);
+      expect(afterParentMutation.target.expectedSiblingOrderHash).toBe(beforeMutation.target.expectedSiblingOrderHash);
+      expect(afterSiblingOrderMutation.target.expectedParentHash).toBe(afterParentMutation.target.expectedParentHash);
+      expect(afterSiblingOrderMutation.target.expectedSiblingOrderHash).not.toBe(
+        afterParentMutation.target.expectedSiblingOrderHash,
+      );
     });
   });
 });
