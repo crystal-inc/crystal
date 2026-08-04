@@ -1,7 +1,13 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { GradientPaint, GradientTransform, Paint } from '@repo/paint';
+import { useState } from 'react';
+import type {
+  GradientPaint,
+  GradientTransform,
+  Paint,
+  RGBA,
+} from '@repo/paint';
 import { ColorPickerPopover } from '../../src/color/ColorPickerPopover';
 import type { ColorPickerCapabilities } from '../../src/color/types';
 
@@ -74,6 +80,54 @@ function editOpacity(value: number): void {
   slider.getBoundingClientRect = () => new DOMRect(0, 0, 100, 12);
   fireEvent(slider, pointer('pointerdown', 1, value * 100));
   fireEvent(slider, pointer('pointerup', 1, value * 100));
+}
+
+function ControlledPopover({
+  anchorElement,
+  initialPaint,
+  initialOpacity,
+  documentColors = [],
+  advanced,
+  onUpdate,
+}: {
+  anchorElement: HTMLElement;
+  initialPaint: Paint;
+  initialOpacity: number;
+  documentColors?: readonly RGBA[];
+  advanced?: React.ReactNode;
+  onUpdate: (paint: Paint, opacity: number) => void;
+}) {
+  const [paint, setPaint] = useState(initialPaint);
+  const [opacity, setOpacity] = useState(initialOpacity);
+
+  return (
+    <ColorPickerPopover
+      anchorElement={anchorElement}
+      paint={paint}
+      opacity={opacity}
+      capabilities={FULL_CAPABILITIES}
+      documentColors={documentColors}
+      advanced={advanced}
+      surface={SURFACE}
+      onChange={(nextPaint, nextOpacity) => {
+        setPaint(nextPaint);
+        setOpacity(nextOpacity);
+        onUpdate(nextPaint, nextOpacity);
+      }}
+      onClose={noop}
+    />
+  );
+}
+
+function selectGradientStop(stopId: string): void {
+  const stop = document.querySelector(
+    `[data-gradient-stop-id="${stopId}"]`,
+  ) as HTMLElement;
+  stop.setPointerCapture = vi.fn();
+  stop.hasPointerCapture = vi.fn(() => true);
+  stop.releasePointerCapture = vi.fn();
+  fireEvent.pointerDown(stop, { pointerId: 21 });
+  fireEvent.pointerUp(stop, { pointerId: 21 });
 }
 
 describe('<ColorPickerPopover> floating surface', () => {
@@ -357,6 +411,112 @@ describe('<ColorPickerPopover> single type selector preserves stops', () => {
     expect(nextPaint.type).toBe('radial-gradient');
     // Regression trap: the 3 custom stops survive the subtype switch intact.
     expect((nextPaint as GradientPaint).stops).toEqual(THREE_STOPS);
+  });
+
+  it('restores edited stops across Linear → Radial → Solid → Radial', async () => {
+    const chosen: RGBA = { r: 0.2, g: 0.8, b: 0.4, a: 0.35 };
+    let latestPaint: Paint = {
+      type: 'linear-gradient',
+      stops: THREE_STOPS,
+      angle: 45,
+    };
+    let latestOpacity = 0.72;
+    render(
+      <ControlledPopover
+        anchorElement={createAnchor()}
+        initialPaint={latestPaint}
+        initialOpacity={latestOpacity}
+        documentColors={[chosen]}
+        onUpdate={(paint, opacity) => {
+          latestPaint = paint;
+          latestOpacity = opacity;
+        }}
+      />,
+    );
+
+    selectGradientStop('green');
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Use #33CC66' }),
+    );
+    const editedStops = (latestPaint as GradientPaint).stops;
+
+    expect(
+      screen.getAllByRole('combobox', { name: 'Paint type' }),
+    ).toHaveLength(1);
+    await choosePaintType('Radial');
+    await choosePaintType('Solid');
+    expect(latestPaint).toEqual({ type: 'solid', color: chosen });
+    await choosePaintType('Radial');
+
+    expect(latestPaint.type).toBe('radial-gradient');
+    expect((latestPaint as GradientPaint).stops).toEqual(editedStops);
+    expect(
+      (latestPaint as GradientPaint).stops.find(
+        (stop) => stop.id === 'green',
+      )?.color,
+    ).toEqual(chosen);
+    expect(
+      (latestPaint as GradientPaint).stops.find((stop) => stop.id === 'red')
+        ?.color,
+    ).toEqual(THREE_STOPS[0]!.color);
+    expect(latestOpacity).toBe(0.72);
+  });
+
+  it('changes selected-stop alpha without changing whole-gradient opacity', () => {
+    let latestPaint: Paint = {
+      type: 'linear-gradient',
+      stops: THREE_STOPS,
+      angle: 45,
+    };
+    let latestOpacity = 0.72;
+    render(
+      <ControlledPopover
+        anchorElement={createAnchor()}
+        initialPaint={latestPaint}
+        initialOpacity={latestOpacity}
+        onUpdate={(paint, opacity) => {
+          latestPaint = paint;
+          latestOpacity = opacity;
+        }}
+      />,
+    );
+
+    selectGradientStop('green');
+    editOpacity(0.35);
+
+    expect(
+      (latestPaint as GradientPaint).stops.find(
+        (stop) => stop.id === 'green',
+      )?.color.a,
+    ).toBeCloseTo(0.35);
+    expect(
+      (latestPaint as GradientPaint).stops.find((stop) => stop.id === 'red')
+        ?.color,
+    ).toEqual(THREE_STOPS[0]!.color);
+    expect(latestOpacity).toBe(0.72);
+  });
+
+  it('omits Advanced modifiers while editing a gradient', () => {
+    render(
+      <ColorPickerPopover
+        anchorElement={createAnchor()}
+        paint={{
+          type: 'linear-gradient',
+          stops: THREE_STOPS,
+          angle: 45,
+        }}
+        opacity={1}
+        capabilities={FULL_CAPABILITIES}
+        documentColors={[{ r: 1, g: 0, b: 0, a: 1 }]}
+        advanced={<div>Advanced</div>}
+        surface={SURFACE}
+        onChange={noop}
+        onClose={noop}
+      />,
+    );
+
+    expect(screen.getAllByText('Document colors')).toHaveLength(1);
+    expect(screen.queryByText('Advanced')).toBeNull();
   });
 
   it('switching FROM solid synthesizes default stops (no stops to preserve)', async () => {
