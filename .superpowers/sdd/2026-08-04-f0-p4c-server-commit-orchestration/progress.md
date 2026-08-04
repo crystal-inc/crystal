@@ -2,7 +2,7 @@
 
 ## Status
 
-`IN PROGRESS` — Tasks 1–4 complete and committed; Task 5 next.
+`IN PROGRESS` — Tasks 1–5 complete and committed; Task 6 next.
 
 ## Accepted basis
 
@@ -13,7 +13,7 @@
 
 ## Current task
 
-- Task 5 — commit orchestration and recoverable causality publication (TDD).
+- Task 6 — process-lived module wiring and strict HTTP boundary (TDD).
 
 ## Scope guard
 
@@ -88,3 +88,18 @@
 - Task 4 targeted server: 23/23 tests pass; P4b interpreter/architecture: 44/44 tests pass.
 - Full server after Task 4: 86 files, 627 tests pass (Chromium headless outside sandbox).
 - Server typecheck, lint, and production build pass after Task 4.
+- Task 5 red: both commit orchestration suites failed on the intentionally missing use case.
+- Task 5 green, private server commit `8fd93d0`:
+  - strict browser request parsing before any graph resolution or workspace effect;
+  - exact event-bound capability, acceptance-intent, principal, decision, context, manifest, graph,
+    canonical artifact, expiry, and P4b receipt causality validation;
+  - fresh P5/P6 graph rederivation immediately before the authoritative workspace call;
+  - canonical receipt publication plus one exact `candidate-committed` audit event;
+  - bounded event-head CAS reconciliation that never repeats workspace work after receipt success;
+  - stable, information-controlled request/capability/idempotency/stale/rejection/recovery errors;
+  - injected recovery proof for append failure before write, response loss after durable append, CAS
+    race, and receipt-store failure after document mutation.
+- Task 5 targeted: 35/35 tests pass.
+- Full server after Task 5: 88 files, 644 tests pass (Chromium headless outside sandbox).
+- Server typecheck, lint, and production build pass after Task 5; P4b interpreter/architecture remains
+  44/44 green.
