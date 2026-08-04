@@ -1,10 +1,50 @@
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
+import { textFragmentToPmJson } from '../../src/nodes/text/textDocFragment';
 import { duplicateNodes } from '../../src/operations/duplicateNodes';
 import { canonicalLinearSegment, getWorldTransform } from '../../src/geometry';
 
 describe('duplicateNodes', () => {
+  it('duplicates a text node with an independent equivalent text document', () => {
+    const graph = createStandaloneSceneGraph();
+    const source = createNode('text', {
+      transform: { x: 10, y: 20, width: 120, height: 40, rotation: 0 },
+    });
+    graph.addNode(source);
+
+    const [duplicateId] = duplicateNodes(graph, [source.id]);
+    const original = graph.getNode(source.id)!;
+    const duplicate = graph.getNode(duplicateId!)!;
+
+    expect(duplicate.components.text!.doc).not.toBe(original.components.text!.doc);
+    expect(textFragmentToPmJson(duplicate.components.text!.doc)).toEqual(
+      textFragmentToPmJson(original.components.text!.doc),
+    );
+  });
+
+  it('duplicates a frame with a text descendant and preserves its document', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
+      transform: { x: 10, y: 20, width: 240, height: 160, rotation: 0 },
+    });
+    graph.addNode(frame);
+    const text = createNode('text', {
+      transform: { x: 10, y: 20, width: 120, height: 40, rotation: 0 },
+    });
+    graph.addNode(text, frame.id);
+
+    const [duplicateFrameId] = duplicateNodes(graph, [frame.id]);
+    const [duplicateTextId] = graph.getChildIds(duplicateFrameId!);
+    const original = graph.getNode(text.id)!;
+    const duplicate = graph.getNode(duplicateTextId!)!;
+
+    expect(duplicate.components.text!.doc).not.toBe(original.components.text!.doc);
+    expect(textFragmentToPmJson(duplicate.components.text!.doc)).toEqual(
+      textFragmentToPmJson(original.components.text!.doc),
+    );
+  });
+
   it('duplicates a single root node — new id, same parent, preserves children', () => {
     const graph = createStandaloneSceneGraph();
     const parent = createNode('frame', { transform: { x: 50, y: 100, width: 400, height: 400, rotation: 0 } });
