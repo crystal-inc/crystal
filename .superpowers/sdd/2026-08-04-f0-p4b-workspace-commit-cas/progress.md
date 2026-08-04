@@ -103,11 +103,30 @@
 
 ## Task 5 — Shared P4a prepare/revalidate/execute internals
 
-- Status: in progress
+- Status: complete / clean
+- Base: `b3124f0ac`
+- RED: four focused tests failed because no internal preparation/execution capability existed; a
+  review regression then proved the first refactor changed the committed-event value observed by a
+  caller-supplied runner.
+- Commit: `f917395b7` (`refactor(workspace): share candidate execution stages`).
+- GREEN: full candidate area 29 files / 323 passed; full workspace 54 files / 543 passed + 1
+  skipped; workspace typecheck and lint pass with zero diagnostics; `git diff --check` pass.
+- Parity evidence: public and internal paths share the same isolated workspace clone, operation
+  executor, result/root/native-id mapping, action label, and second live validation of authority,
+  source map, operations, resources, and target state. Existing public diagnostics and the
+  caller-supplied runner's committed-event `undefined` value remain unchanged.
+- Capability evidence: preparation returns a frozen identity-checked one-use handle with no exposed
+  plan. Forged/reused handles fail; execute rebuilds a fresh plan and partial writes remain fully
+  owned by the enclosing action rollback.
+- Architecture evidence: the two helpers are package-internal direct-module exports and absent from
+  both candidate and package public barrels; `applyCandidateOperations` remains the sole public
+  candidate mutation entry at this checkpoint.
+- Five-axis review: semantics, compatibility, package boundary, performance (still exactly two full
+  validation passes), and maintainability clean; no Critical or Required finding.
 
 ## Task 6 — Authoritative commit CAS and receipt
 
-- Status: pending
+- Status: in progress
 
 ## Task 7 — Architecture guard, full verification, and closeout
 

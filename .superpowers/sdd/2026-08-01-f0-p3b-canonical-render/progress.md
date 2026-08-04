@@ -314,6 +314,10 @@ P4b workspace commit CAS: IN PROGRESS.
   skipped, full workspace 539 passed + 1 skipped, typecheck/lint green; frozen exact-origin scope,
   active-only LIFO rollback hooks, preserved primary cause plus cleanup evidence, and last-step
   network flush after local commit cleanup are verified; review clean
+- Task 5 shared executor stages: `f917395b7`; candidate area 323/323, full workspace 543 passed + 1
+  skipped, typecheck/lint green; frozen identity-checked one-use preparation, mandatory isolated
+  dry-run, fresh in-action validation/execution, public result/listener compatibility, partial-write
+  rollback, and absence from public barrels are verified; review clean
 
-NEXT ACTIONS: execute P4b Task 5 shared P4a prepare/revalidate/execute internals. Retain Task 10's deferred
+NEXT ACTIONS: execute P4b Task 6 authoritative commit CAS and receipt. Retain Task 10's deferred
 macOS product gate and do not mark P3B complete.
