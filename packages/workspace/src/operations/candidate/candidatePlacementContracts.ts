@@ -423,7 +423,8 @@ export function hashCandidatePlacementBinding(
 
 export function hashCandidateOperations(input: unknown): string {
   try {
-    return hashCanonicalJsonValue(parseCandidateOperations(input));
+    const snapshot = cloneInput(input, "candidate operations");
+    return hashCanonicalJsonValue(parseCandidateOperations(snapshot));
   } catch (cause) {
     throw contractError(cause);
   }
