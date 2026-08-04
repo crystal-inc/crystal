@@ -13,3 +13,16 @@ export { AlphaSlider } from './AlphaSlider';
 export { ColorInputs } from './ColorInputs';
 export { paintToCss } from './paintToCss';
 export { CHECKERBOARD_STYLE } from './checkerboard';
+export type {
+  ColorPickerCapabilities,
+  ColorPickerPlacement,
+  EditablePaintType,
+  SolidOpacityMode,
+} from './types';
+export {
+  createPaintTypeSession,
+  rememberPaint,
+  transitionPaintType,
+  type PaintTypeSession,
+} from './paintTypeSession';
+export { effectiveSolidOpacity, normalizeSolidOpacity } from './solidOpacity';
