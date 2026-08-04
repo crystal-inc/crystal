@@ -90,6 +90,38 @@ describe("candidate-place authority", () => {
     ).toThrow(/exactly the keys/i);
   });
 
+  it("rejects an accessor-backed placement envelope without invoking the accessor", () => {
+    const authority = placementAuthority();
+    let authorizationReads = 0;
+    Object.defineProperty(authority, "authorization", {
+      enumerable: true,
+      get: () => {
+        authorizationReads += 1;
+        return undefined;
+      },
+    });
+
+    expect(() => parseCandidateAuthority(authority)).toThrow(/data property/i);
+    expect(authorizationReads).toBe(0);
+  });
+
+  it("rejects a non-plain placement envelope before it dispatches its mode", () => {
+    const authority = Object.assign(
+      Object.create({ inherited: true }) as Record<string, unknown>,
+      placementAuthority(),
+    );
+
+    expect(() => parseCandidateAuthority(authority)).toThrow(/non-JSON prototype/i);
+  });
+
+  it("bounds the authority envelope before exact-key validation", () => {
+    const authority = Object.fromEntries(
+      Array.from({ length: 10_001 }, (_, index) => [`field-${index}`, index]),
+    );
+
+    expect(() => parseCandidateAuthority(authority)).toThrow(/too many fields/i);
+  });
+
   it("keeps the ordinary mutable region empty", () => {
     expect(mutableRegionOfAuthority(placementAuthority()).size).toBe(0);
   });

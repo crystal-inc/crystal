@@ -1,3 +1,4 @@
+import { cloneCanonicalJson } from "@repo/shared";
 import type { CandidateOperationEnvelope } from "./candidateOperation";
 import {
   parseCandidatePlacementAuthorization,
@@ -5,6 +6,9 @@ import {
   type CandidatePlacementAuthorizationV1,
   type CandidatePlacementGuardV1,
 } from "./candidatePlacementContracts";
+
+const MAX_CANDIDATE_AUTHORITY_BYTES = 8 * 1024 * 1024;
+const MAX_CANDIDATE_AUTHORITY_CONTAINER_ENTRIES = 10_000;
 
 /**
  * The executor's three closed authority modes (§16.1:2855-2866). Authority is
@@ -104,6 +108,38 @@ function requireExactKeys(
   }
 }
 
+/**
+ * Capture the complete untrusted authority value before mode dispatch. This
+ * makes every closed mode equally immune to accessor, prototype, cycle, and
+ * oversized-container inputs rather than relying on the individual mode
+ * parsers to happen to protect their nested fields.
+ */
+function cloneAuthorityInput(input: unknown): unknown {
+  try {
+    return cloneCanonicalJson(input, {
+      label: "authority",
+      maxBytes: MAX_CANDIDATE_AUTHORITY_BYTES,
+      beforeArrayAllocation: ({ path, length }) => {
+        if (length > MAX_CANDIDATE_AUTHORITY_CONTAINER_ENTRIES) {
+          throw new Error(`${path} is too large`);
+        }
+      },
+      beforeObjectAllocation: ({ path, keyCount }) => {
+        if (keyCount > MAX_CANDIDATE_AUTHORITY_CONTAINER_ENTRIES) {
+          throw new Error(`${path} has too many fields`);
+        }
+      },
+    });
+  } catch (cause) {
+    throw new CandidateAuthorityError(
+      null,
+      cause instanceof Error
+        ? `Invalid authority: ${cause.message}`
+        : "Invalid authority",
+    );
+  }
+}
+
 function parsePrecondition(
   value: unknown,
   label: string,
@@ -167,10 +203,11 @@ export function parseCandidateAuthority(input: unknown): CandidateAuthorityV1 {
   if (input === undefined || input === null) {
     return Object.freeze({ mode: "candidate-create" as const });
   }
-  if (typeof input !== "object" || Array.isArray(input)) {
+  const cloned = cloneAuthorityInput(input);
+  if (typeof cloned !== "object" || Array.isArray(cloned)) {
     throw new CandidateAuthorityError(null, "Authority must be an object");
   }
-  const record = input as Record<string, unknown>;
+  const record = cloned as Record<string, unknown>;
   if (record.mode === "candidate-create") {
     requireExactKeys(record, ["mode"], "authority");
     return Object.freeze({ mode: "candidate-create" as const });

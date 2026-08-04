@@ -168,7 +168,7 @@ describe("applyCandidateOperations authority", () => {
         workspace,
         page,
         resources: freezeNodeInto(page, "project-root"),
-        authority: { mode: "candidate-place" },
+        authority: { mode: "candidate-future" },
         operations: [{ kind: "insertNode", node: candidateNode("fresh") }],
       });
 
@@ -177,7 +177,7 @@ describe("applyCandidateOperations authority", () => {
         diagnostics: [{ code: "authority-violation", operationIndex: null }],
       });
       expect(result.diagnostics[0]!.message).toContain(
-        'Unknown authority mode "candidate-place"',
+        'Unknown authority mode "candidate-future"',
       );
       expect(page.sceneGraph.getNode("fresh")).toBeUndefined();
     } finally {
