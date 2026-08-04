@@ -212,4 +212,79 @@ describe('candidate operation execution internals', () => {
       await workspace.destroy();
     }
   });
+
+  it('rejects a public executor runner attached to another workspace', async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: 'candidate-runner-owner',
+    });
+    const other = await WorkspaceTesting.open({
+      workspaceId: 'candidate-runner-other-owner',
+    });
+    try {
+      const page = workspace.getPages()[0]!;
+      const result = await applyCandidateOperations({
+        workspace,
+        page,
+        resources: EMPTY_CONTEXT,
+        operations: [
+          { kind: 'insertNode', node: candidateNode('wrong-runner-target') },
+        ],
+        runner: new WorkspaceActionRunner(other),
+      });
+
+      expect(result).toMatchObject({
+        ok: false,
+        diagnostics: [{ code: 'invalid-operation' }],
+      });
+      expect(page.sceneGraph.getNode('wrong-runner-target')).toBeUndefined();
+      expect(workspace.undo.undoStackLength).toBe(0);
+      expect(other.undo.undoStackLength).toBe(0);
+    } finally {
+      await other.destroy();
+      await workspace.destroy();
+    }
+  });
+
+  it('revalidates the exact runner selected after dry-run', async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: 'candidate-runner-selection',
+    });
+    const other = await WorkspaceTesting.open({
+      workspaceId: 'candidate-runner-selection-other',
+    });
+    try {
+      const page = workspace.getPages()[0]!;
+      const owningRunner = new WorkspaceActionRunner(workspace);
+      const otherRunner = new WorkspaceActionRunner(other);
+      let reads = 0;
+      const input = {
+        workspace,
+        page,
+        resources: EMPTY_CONTEXT,
+        operations: [
+          { kind: 'insertNode', node: candidateNode('runner-selection-target') },
+        ],
+      } as ApplyCandidateOperationsInput;
+      Object.defineProperty(input, 'runner', {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return reads === 3 ? otherRunner : owningRunner;
+        },
+      });
+
+      const result = await applyCandidateOperations(input);
+
+      expect(result).toMatchObject({
+        ok: false,
+        diagnostics: [{ code: 'invalid-operation' }],
+      });
+      expect(page.sceneGraph.getNode('runner-selection-target')).toBeUndefined();
+      expect(workspace.undo.undoStackLength).toBe(0);
+      expect(other.undo.undoStackLength).toBe(0);
+    } finally {
+      await other.destroy();
+      await workspace.destroy();
+    }
+  });
 });

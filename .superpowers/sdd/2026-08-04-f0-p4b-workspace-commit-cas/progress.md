@@ -123,10 +123,57 @@
   candidate mutation entry at this checkpoint.
 - Five-axis review: semantics, compatibility, package boundary, performance (still exactly two full
   validation passes), and maintainability clean; no Critical or Required finding.
+- Task 6 follow-up: `849b99505` (`refactor(workspace): expose validated execution seam`) adds the
+  synchronous package-internal `beforeExecute` boundary after the mandatory second validation and
+  before the first target write. Focused parity tests and the subsequent full Task 6 workspace suite
+  prove the public executor still has identical results, diagnostics, action events, and rollback.
 
 ## Task 6 — Authoritative commit CAS and receipt
 
-- Status: in progress
+- Status: complete / clean
+- Base: `849b99505`.
+- RED sequence: the commit module was initially absent; the first implementation then exposed a
+  same-transaction stale-shadow failure (`invalid-root-binding` because placement could not read the
+  root just inserted by the same outer Yjs transaction). A dedicated engine regression failed before
+  the authoritative transaction-read repair. Subsequent RED tests exposed nonce-before-dry-run
+  ordering, cross-workspace runners, accessor-backed command/resource/authority inputs, stale
+  misclassification, cross-owner dependencies, replay-evidence tampering, public test seams, runner
+  substitution between dry-run and commit, and the root `erasableSyntaxOnly` integration gate.
+- Transaction evidence: `commitAcceptedCandidate` parses one closed resolved command, performs the
+  mandatory P4a isolated dry run, serializes final CAS, executes the shared fresh-validation path,
+  and writes nonce + receipt inside one explicit action-origin Yjs transaction. Both top-level and
+  child-slot success emit exactly one Yjs update and one `Apply AI design` undo item.
+- History/persistence evidence: Undo/Redo changes only the candidate scene; receipt and nonce remain
+  durable. Replay while undone preserves Redo and returns the byte-identical receipt without an
+  authority read, update, or undo growth. Encode/apply hydration preserves exact replay.
+- CAS matrix: static operation/placement/binding/dependency hashes; workspace scope and expiry;
+  relevant target, dependency state, and placement state; real anchor motion, page-root edits,
+  child-order/layout edits, candidate-id collision outside the relevant slice, and unrelated edits
+  on another page. Revoked/tombstoned/epoch-mismatched dependencies fail stale; throwing,
+  malformed, async, or accessor-backed authority results fail unavailable and write nothing.
+- Atomic-failure evidence: partial target execution, a ledger write that mutates then throws, and
+  action commit-cleanup failure all restore visible scene, receipt, nonce, and undo/redo depths.
+  Pre-execution rejection cases preserve exact encoded state and state vector; rollback after an
+  injected post-write failure necessarily advances Yjs causal clocks while restoring logical state,
+  which is the existing CRDT rollback invariant rather than a leaked commit.
+- Concurrency evidence: identical concurrent calls serialize to one success + one exact replay;
+  different keys sharing one nonce serialize to one success + one `capability-used` result, with one
+  update, one undo item, and one dependency-authority read.
+- Security/review repairs: command and immutable-resource descriptors are snapshotted without
+  invoking accessors; dependency refs must share capability owner scope and lifetime; replay checks
+  binding-derived roots, parent, and committed snapshot; test fault/clock seams are absent from the
+  public barrel; canonical runner provenance prevents cross-document, subclass, shadowed-method,
+  and dry-run-to-commit runner substitution. The public export also forced the ledger constructor
+  into erasable TypeScript syntax so client/root builds remain valid.
+- Engine evidence: transaction-aware SceneGraph node/hierarchy reads use live Y.Map state before the
+  observer boundary and the structural-sharing shadow during observer fan-out. Full engine suite:
+  210 files / 2,792 passed; the 10k-root batch regression remains well below the quadratic wall.
+- GREEN: commit-focused 36/36; ledger + commit 49/49; full workspace 55 files / 581 passed + 1
+  skipped; workspace typecheck and lint pass; root `pnpm check-types` passes all 18 tasks; full engine
+  210 files / 2,792 passed; `git diff --check` pass.
+- Five-axis review: correctness, API/architecture, security, performance, and maintainability have
+  no open Critical or Important finding. Task 10's exact-PNG/macOS set and `.private/glaze-ai`
+  pointer remain excluded and unstaged.
 
 ## Task 7 — Architecture guard, full verification, and closeout
 

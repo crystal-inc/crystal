@@ -60,7 +60,7 @@ import {
   SYS_PARENT_ID,
   SYS_TYPE,
 } from './keys';
-import { indexAfter } from '../crdt/FractionalIndex';
+import { compareIndices, indexAfter } from '../crdt/FractionalIndex';
 import { IS_DEV } from '../utils/env';
 import { decodeCanonicalConstraints } from './constraintsSchema';
 import { decodeCanonicalRadialShape } from './radialShapeSchema';
@@ -150,10 +150,22 @@ export class SceneGraph {
   // --- Reads ---
 
   getNode(id: string): BaseNode | undefined {
+    if (this.requiresLiveTransactionRead()) {
+      const yNode = this.yNodes.get(id);
+      return yNode ? (rebuildShadow(yNode) ?? undefined) : undefined;
+    }
     return this.shadow.get(id);
   }
 
   getAllNodes(): ReadonlyMap<string, BaseNode> {
+    if (this.requiresLiveTransactionRead()) {
+      const nodes = new Map<string, BaseNode>();
+      for (const [id, yNode] of this.yNodes) {
+        const node = rebuildShadow(yNode);
+        if (node) nodes.set(id, node);
+      }
+      return nodes;
+    }
     return this.nodeIndex.getAllNodes();
   }
 
@@ -161,8 +173,15 @@ export class SceneGraph {
     return this.getChildIds(null);
   }
 
-  /** Reference-stable id array; cached until structural change. Use for React `useSyncExternalStore`. */
+  /**
+   * Reference-stable id array outside writes; cached until structural change.
+   * During an active Yjs transaction this reads the authoritative Y.Map state
+   * instead, so callers can observe earlier writes in the same atomic batch.
+   */
   getChildIds(parentId: string | null): readonly string[] {
+    if (this.requiresLiveTransactionRead()) {
+      return this.getLiveChildEntries(parentId).map(({ id }) => id);
+    }
     return this.nodeIndex.sortedChildIdsOf(parentId);
   }
 
@@ -173,25 +192,20 @@ export class SceneGraph {
    * we delegate to the cached {@link getChildIds}. INSIDE an outer transaction
    * (a coalescing `doc.atomic` / `batchUpdate`) the shadow hasn't rebuilt yet —
    * a just-moved/removed child would still appear under its old parent — so we
-   * scan the authoritative parent-link state in `yNodes` directly. Order is not
-   * guaranteed (callers that need it use `getChildIds`); this exists for
-   * membership/emptiness questions that must reflect same-batch mutations, e.g.
-   * `pruneEmptyAncestors` deciding whether a container was just emptied.
+   * scan the authoritative parent-link state in `yNodes` directly, ordered by
+   * the same `(fractional index, id)` tuple as the cached read.
    */
   getChildIdsLive(parentId: string | null): readonly string[] {
-    if (this.ydoc._transaction == null) return this.getChildIds(parentId);
-    const out: string[] = [];
-    for (const [id, yNode] of this.yNodes) {
-      if (((yNode.get(SYS_PARENT_ID) as string | null) ?? null) === parentId)
-        out.push(id);
-    }
-    return out;
+    return this.getChildIds(parentId);
   }
 
   /** Sorted (id, fractional index) pairs for the children of `parentId`. */
   getChildEntries(
     parentId: string | null,
   ): readonly { readonly id: string; readonly index: string }[] {
+    if (this.requiresLiveTransactionRead()) {
+      return this.getLiveChildEntries(parentId);
+    }
     const ids = this.nodeIndex.sortedChildIdsOf(parentId);
     return ids.map((id) => ({
       id,
@@ -200,24 +214,23 @@ export class SceneGraph {
   }
 
   getChildren(parentId: string): BaseNode[] {
-    return this.nodeIndex
-      .sortedChildIdsOf(parentId)
-      .map((id) => this.shadow.get(id))
+    return this.getChildIds(parentId)
+      .map((id) => this.getNode(id))
       .filter((n): n is BaseNode => !!n);
   }
 
   getParent(id: string): BaseNode | null {
-    const node = this.shadow.get(id);
+    const node = this.getNode(id);
     if (!node?.parentId) return null;
-    return this.shadow.get(node.parentId) ?? null;
+    return this.getNode(node.parentId) ?? null;
   }
 
   /** Nearest-first chain of parents up to the root. */
   getAncestors(id: string): BaseNode[] {
     const ancestors: BaseNode[] = [];
-    let current = this.shadow.get(id);
+    let current = this.getNode(id);
     while (current?.parentId) {
-      const parent = this.shadow.get(current.parentId);
+      const parent = this.getNode(current.parentId);
       if (!parent) break;
       ancestors.push(parent);
       current = parent;
@@ -229,9 +242,9 @@ export class SceneGraph {
   getDescendants(id: string): BaseNode[] {
     const out: BaseNode[] = [];
     const walk = (nodeId: string) => {
-      const children = this.nodeIndex.sortedChildIdsOf(nodeId);
+      const children = this.getChildIds(nodeId);
       for (const childId of children) {
-        const child = this.shadow.get(childId);
+        const child = this.getNode(childId);
         if (!child) continue;
         out.push(child);
         walk(childId);
@@ -239,6 +252,34 @@ export class SceneGraph {
     };
     walk(id);
     return out;
+  }
+
+  private getLiveChildEntries(
+    parentId: string | null,
+  ): readonly { readonly id: string; readonly index: string }[] {
+    const entries: { id: string; index: string }[] = [];
+    for (const [id, yNode] of this.yNodes) {
+      if (((yNode.get(SYS_PARENT_ID) as string | null) ?? null) !== parentId) {
+        continue;
+      }
+      entries.push({
+        id,
+        index: (yNode.get(SYS_INDEX) as string | undefined) ?? '',
+      });
+    }
+    entries.sort((a, b) => {
+      const indexOrder = compareIndices(a.index, b.index);
+      if (indexOrder !== 0) return indexOrder;
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    });
+    return entries;
+  }
+
+  private requiresLiveTransactionRead(): boolean {
+    // During observer fan-out phase 1 has already rebuilt the structural-
+    // sharing shadow, so it remains the canonical subscriber view. The live
+    // path is only for caller code executing before that observer boundary.
+    return this.ydoc._transaction != null && !this.isNotifying;
   }
 
   getVersion(): number {
