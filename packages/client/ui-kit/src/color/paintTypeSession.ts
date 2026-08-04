@@ -51,27 +51,35 @@ function toGradient(paint: Paint, type: Exclude<EditablePaintType, 'solid'>): Gr
           color: BLACK,
         }),
       ];
-  const transform = fromGradient ? paint.transform : undefined;
+  const angle = fromGradient && 'angle' in paint ? paint.angle : 0;
+  const center =
+    fromGradient && 'center' in paint ? paint.center : { x: 0.5, y: 0.5 };
+  const radius =
+    fromGradient && 'radius' in paint ? paint.radius : { x: 0.5, y: 0.5 };
+  const transform =
+    paint.type === 'radial-gradient' || paint.type === 'diamond-gradient'
+      ? paint.transform
+      : undefined;
 
   switch (type) {
     case 'linear-gradient':
-      return { type, stops, angle: 0 };
+      return { type, stops, angle };
     case 'radial-gradient':
       return {
         type,
         stops,
-        center: { x: 0.5, y: 0.5 },
-        radius: { x: 0.5, y: 0.5 },
+        center,
+        radius,
         ...(transform && { transform }),
       };
     case 'angular-gradient':
-      return { type, stops, center: { x: 0.5, y: 0.5 }, angle: 0 };
+      return { type, stops, center, angle };
     case 'diamond-gradient':
       return {
         type,
         stops,
-        center: { x: 0.5, y: 0.5 },
-        radius: { x: 0.5, y: 0.5 },
+        center,
+        radius,
         ...(transform && { transform }),
       };
   }
