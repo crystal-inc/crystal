@@ -98,7 +98,9 @@ Barrel exports from `./src/index.ts`:
 | `createWorkspaceIndex`, `WorkspaceIndex`, `WorkspaceIndexEntry` | cross-workspace listing |
 | `createWorkspaceFromNativeSnapshot`, `identityKeyedVariableSet`, `resourceShapeFromSet` | native snapshot hydration + the portable ⇄ canonical variable-set mapping |
 | `parseCandidateOperations`, `applyCandidateOperations`, `createCandidateImmutableResourceContext`, `createCandidateInstance`, `nodeForestToCandidateOperations` | the candidate-operation contract |
-| `createCandidatePlacementAuthorization`, `deriveCandidatePlacementOperations`, `bindCandidatePlacement` | host-authored placement authorization, deterministic placement derivation, and isolated cumulative replay proof |
+| `parseCandidatePlacementAuthorization`, `parseCandidatePlacementBinding`, `parseCandidatePlacementGuard`, `parseCandidateOperationsArtifact`, `parseDesignProgramSourceMap`, `CandidatePlacementContractError` | strict placement trust-boundary parsers and their public `invalid-placement-contract` classification |
+| `createCandidatePlacementAuthorization`, `deriveCandidatePlacementOperations`, `bindCandidatePlacement` | host-authored placement authorization, read-only deterministic derivation, and isolated cumulative replay proof |
+| `hashCandidateOperations`, `hashCandidatePlacementOperations` | canonical hashes for the complete strictly parsed operation sequence and the placement-only suffix, respectively |
 
 `candidate-place` is the only authority mode that can execute the
 `placeCandidateRoot` operation. Placement is not a parallel mutation path: it
@@ -106,6 +108,16 @@ stays inside the shared candidate executor's **validate → isolated dry run →
 re-validate → atomic execute** invariant. `candidate-create` and
 `candidate-patch` reject every placement operation, and placement cannot widen
 ordinary candidate operations to mutate an existing parent or sibling.
+`assertAndApplyCandidateRootPlacement` is deliberately internal: the public
+barrel exposes read-only target validation/derivation, while every public
+placement mutation route funnels through `applyCandidateOperations`.
+
+A successful `bindCandidatePlacement` handoff returns both the frozen cumulative
+artifact and `cumulativeOperationsHash`. That hash covers the complete creation
+and placement operation sequence and is equal across repeated independent binds.
+It is distinct from `placementBinding.placementOperationHash` (the placement
+suffix only), from the artifact's source/snapshot references, and from the
+placement-binding hash.
 
 `SceneGraph`, `VariableStore`, `transact`, `NodeLifecycleHooks`, and the subscription listener types come from `@repo/engine/scene` / `@repo/engine/variables` directly — consumers import them from there, not from this barrel. The barrel currently also re-exports `SceneGraph` + `transact` + listener types for transitional compatibility; new code should import from engine.
 

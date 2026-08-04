@@ -45,6 +45,7 @@ export {
 export { assertPatchPreconditions } from "./patchPreconditions";
 export {
   guardFromCandidatePlacementBinding,
+  hashCandidateOperations,
   hashCandidatePlacementAuthorizationPayload,
   hashCandidatePlacementBinding,
   parseCandidateOperationsArtifact,
@@ -52,6 +53,7 @@ export {
   parseCandidatePlacementBinding,
   parseCandidatePlacementGuard,
   parseDesignProgramSourceMap,
+  CandidatePlacementContractError,
   MAX_CANDIDATE_PLACEMENT_COORDINATE,
   MAX_CANDIDATE_PLACEMENT_GAP,
   MAX_CANDIDATE_PLACEMENT_ROOTS,
@@ -77,7 +79,6 @@ export {
   type CreateCandidatePlacementAuthorizationInput,
 } from "./createCandidatePlacementAuthorization";
 export {
-  assertAndApplyCandidateRootPlacement,
   assertCandidatePlacementTarget,
   deriveCandidatePlacementOperations,
   type CandidatePlacementFailureCode,
