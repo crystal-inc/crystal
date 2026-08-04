@@ -296,7 +296,7 @@ P4a placement foundation: COMPLETE / CLEAN.
 - Task 10 remains byte-for-byte preserved and unstaged; its macOS/Metal exact-PNG product gate is
   still mandatory and deferred under the owner's no-GUI/no-input constraint
 
-P4b workspace commit CAS: IN PROGRESS.
+P4b workspace commit CAS: COMPLETE / CLEAN.
 
 - accepted design commit: `e1cbb02bf` (`docs(workspace): design P4b commit CAS`)
 - design: `docs/superpowers/specs/2026-08-04-f0-p4b-workspace-commit-cas-design.md`
@@ -318,6 +318,20 @@ P4b workspace commit CAS: IN PROGRESS.
   skipped, typecheck/lint green; frozen identity-checked one-use preparation, mandatory isolated
   dry-run, fresh in-action validation/execution, public result/listener compatibility, partial-write
   rollback, and absence from public barrels are verified; review clean
+- Task 6 authoritative commit: `2f6027b0d`; one closed resolved command, mandatory P4a dry-run,
+  in-action relevant-target/dependency/placement CAS, one Yjs update, one labelled Undo item,
+  durable nonce/receipt, replay across Undo/hydration, concurrent-call serialization, hostile input
+  and dependency-authority rejection, runner provenance, and partial-write/ledger/cleanup rollback;
+  full workspace 581 passed + 1 skipped, full engine 2,792 passed, root typecheck 18/18
+- Task 7 whole-range audit: six architecture guards plus RED/GREEN repairs for pre-write ledger entry
+  and aggregate-byte capacity, same-page unrelated-edit eligibility, actual live receipt evidence,
+  and receipt-content integrity through ledger schema 2's canonical nonce binding. Fixed seeds
+  `84103201..203` and `84103169..171` rerun; final full workspace 56 files / 591 passed + 1 skipped,
+  workspace type/lint and root 18/18 typecheck green; no open Critical or Important finding
+- Task 7 commit: `10e88efb789a1ca004431baafc87ab839b9d8479`
+  (`fix(workspace): close P4b commit audit gaps`); exact accepted implementation/review range:
+  `e1cbb02bff8e8fdf3752749563e1098cd7cd6a12..10e88efb789a1ca004431baafc87ab839b9d8479`;
+  Task 10's exact-PNG set and `.private/glaze-ai` pointer remain preserved and unstaged
 
-NEXT ACTIONS: execute P4b Task 6 authoritative commit CAS and receipt. Retain Task 10's deferred
-macOS product gate and do not mark P3B complete.
+NEXT ACTIONS: execute P4c server orchestration. Retain Task 10's deferred macOS product gate and do
+not mark P3B complete.

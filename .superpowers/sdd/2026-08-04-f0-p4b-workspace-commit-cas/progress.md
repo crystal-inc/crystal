@@ -177,4 +177,50 @@
 
 ## Task 7 — Architecture guard, full verification, and closeout
 
-- Status: pending
+- Status: complete / clean
+- Base: `2f6027b0d`.
+- Commit: `10e88efb789a1ca004431baafc87ab839b9d8479`
+  (`fix(workspace): close P4b commit audit gaps`).
+- Architecture evidence: six executable guards prove the two intended public candidate mutation
+  boundaries, mandatory delegation to P4a prepare/execute, exclusive ledger-root ownership,
+  exclusion from WorkspaceDoc Undo scope, absence of any browser/server request caller before P4c,
+  and confinement of the direct-module test seam outside the public barrel.
+- Whole-range RED/GREEN repairs:
+  - the 2,049th valid receipt originally crossed the 2,048-entry bound and made its own ledger
+    unreadable; entry and aggregate-byte preflight tests now reject before either map mutates;
+  - an unrelated same-page edit passed the exact P4b target CAS but was then rejected by P4a's
+    whole-page frozen hash and the bind-time post-placement hash; `candidate-place` now treats the
+    frozen scene hash as provenance/execution input while the live commit records the actual page
+    transition and preserves edits outside the exact CAS slice;
+  - once live receipt hashes correctly diverged from frozen binder hashes, a valid-grammar mutation
+    of only that evidence could replay; ledger schema 2 now stores a bounded canonical nonce binding
+    over both receipt key and domain-separated receipt hash, so any receipt-field tamper fails closed
+    without changing the normative public receipt shape.
+- Capacity/integrity evidence: exact 2,048-entry boundary, real 8 MiB aggregate crossing, per-binding
+  byte bound, canonical field set, one-to-one nonce/receipt totality, content-hash binding, hydration,
+  Undo/Redo persistence, and rollback checkpoints all pass. Schema 1 populated ledgers existed only
+  during F0 development and deliberately fail closed; fresh/older workspaces with an empty optional
+  root initialize schema 2 on first successful commit.
+- Unrelated-edit evidence: a same-page root-name edit made after dry-run remains present, the accepted
+  candidate commits, `previousSnapshotHash` equals the exact edited live page, and
+  `committedSnapshotHash` equals the exact final live page rather than the frozen binder proof.
+- Fixed-seed property evidence rerun in the full suite: commit fingerprints `84103201`, `84103202`,
+  `84103203` (60 runs/property) and placement invariants `84103169`, `84103170`, `84103171`
+  (300 runs/property).
+- Final GREEN matrix: architecture 6/6; commit 38/38; ledger 15/15; full workspace 56 files / 591
+  passed + 1 skipped with zero type errors; workspace check-types PASS; workspace lint PASS with zero
+  warnings; root `pnpm check-types` PASS 18/18 with zero cached tasks; `git diff --check` PASS.
+- Whole-range specification/security/quality review: no open Critical or Important finding. The
+  implementation matches the accepted P4b design and parent §10.9 authoritative-executor rule:
+  exact live CAS remains inside the serialized action, failures write nothing, successful replay is
+  durable/idempotent, and browser/request orchestration remains reserved for P4c.
+- Scope evidence: the index is empty before the scoped Task 7 commit; every edit command in this task
+  targeted only the six workspace Task 7 files and the two ledgers. The pre-existing Task 10 exact-PNG
+  paths and `.private/glaze-ai` pointer remain unstaged and were never edited by P4b.
+
+## P4b closeout
+
+- Status: COMPLETE / CLEAN.
+- Exact accepted implementation/review range:
+  `e1cbb02bff8e8fdf3752749563e1098cd7cd6a12..10e88efb789a1ca004431baafc87ab839b9d8479`.
+- Next phase: P4c server orchestration and authoritative resolved-object graph/capability issuance.
