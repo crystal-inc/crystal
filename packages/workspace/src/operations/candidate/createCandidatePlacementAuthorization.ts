@@ -1,4 +1,4 @@
-import { getParentingConfig, hasComponent, type BaseNode } from "@repo/engine/nodes";
+import { canParentAcceptAnyChild } from "@repo/engine/nodes";
 import type { WorkspacePage } from "../../doc/WorkspacePage";
 import {
   hashCandidatePlacementAuthorizationPayload,
@@ -59,16 +59,6 @@ function expectedLayoutKind(parent: ReturnType<WorkspacePage["sceneGraph"]["getN
   return "overlay" as const;
 }
 
-/**
- * Authorization happens before candidate roots exist, so this deliberately
- * checks only whether the parent is capable of hosting any child. The binder
- * later applies the child-kind and graph-relational checks to each realized
- * root through `canAcceptChildInGraph`.
- */
-function acceptsAnyCandidateChild(parent: BaseNode): boolean {
-  return getParentingConfig(parent).acceptsChildren && !hasComponent(parent, "instance");
-}
-
 export function createCandidatePlacementAuthorization(
   input: CreateCandidatePlacementAuthorizationInput,
 ): CandidatePlacementAuthorizationV1 {
@@ -113,7 +103,7 @@ export function createCandidatePlacementAuthorization(
   assertChildSlotScope(input.scope);
   const parent = graph.getNode(target.parentId);
   if (!parent) throw new Error(`Child-slot parent "${target.parentId}" is missing`);
-  if (!acceptsAnyCandidateChild(parent)) {
+  if (!canParentAcceptAnyChild(parent)) {
     throw new Error(`Child-slot parent "${target.parentId}" does not accept children`);
   }
   const childIds = [...graph.getChildIds(parent.id)];

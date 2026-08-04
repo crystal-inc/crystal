@@ -1,6 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { canAcceptChild } from '../../../src/nodes/typeConfig/accessors';
+import {
+  canAcceptChild,
+  canParentAcceptAnyChild,
+} from '../../../src/nodes/typeConfig/accessors';
 import { createNode } from '../../../src/nodes/factory';
+
+describe('canParentAcceptAnyChild', () => {
+  it('classifies ordinary containers and leaf parents without inspecting a child kind', () => {
+    expect(canParentAcceptAnyChild(createNode('frame'))).toBe(true);
+    expect(canParentAcceptAnyChild(createNode('rect'))).toBe(false);
+  });
+
+  it('changes when a container becomes a read-only instance', () => {
+    const parent = createNode('frame');
+    expect(canParentAcceptAnyChild(parent)).toBe(true);
+
+    parent.components.instance = {
+      mainComponentId: 'set-1',
+      activeVariantId: 'variant-1',
+    };
+
+    expect(canParentAcceptAnyChild(parent)).toBe(false);
+  });
+});
 
 describe('canAcceptChild — allowedParentTypes', () => {
   it('accepts when allowedParentTypes is null (default)', () => {
