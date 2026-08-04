@@ -63,13 +63,17 @@ export function prepareDuplicateNodes(
   return { newIds: result, nodes };
 }
 
-/** Insert a previously prepared snapshot set into the supplied graph. */
+/**
+ * Insert a previously prepared snapshot set into the supplied graph.
+ * Prepared nodes are already independent snapshots; addNode serializes them
+ * into fresh Yjs structures.
+ */
 export function addPreparedDuplicateNodes(
   graph: SceneGraphLike,
   prepared: PreparedDuplicateNodes,
 ): void {
   for (const node of prepared.nodes) {
-    graph.addNode(structuredClone(node), node.parentId);
+    graph.addNode(node, node.parentId);
   }
 }
 
