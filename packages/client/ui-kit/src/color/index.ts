@@ -1,6 +1,7 @@
 export {
   ColorPickerPopover,
   type ColorPickerPopoverProps,
+  type ColorPickerStacking,
   type ColorPickerSurface,
 } from './ColorPickerPopover';
 export { PaintTypeSelect } from './PaintTypeSelect';

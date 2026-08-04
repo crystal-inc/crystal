@@ -5,6 +5,7 @@ import type { ColorPickerCapabilities, EditablePaintType } from './types';
 interface PaintTypeSelectProps {
   paint: Paint;
   capabilities: ColorPickerCapabilities;
+  menuZIndex?: number;
   onChange: (type: EditablePaintType) => void;
 }
 
@@ -23,15 +24,17 @@ function typeToOption(type: EditablePaintType): SelectOption {
 export function PaintTypeSelect({
   paint,
   capabilities,
+  menuZIndex,
   onChange,
 }: PaintTypeSelectProps) {
   return (
     <Select
       aria-label='Paint type'
-      value={paint.type}
+      value={paint.type === 'image' ? 'solid' : paint.type}
       options={capabilities.paintTypes.map(typeToOption)}
       onChange={(value) => onChange(value as EditablePaintType)}
       className='w-full'
+      menuZIndex={menuZIndex}
     />
   );
 }
