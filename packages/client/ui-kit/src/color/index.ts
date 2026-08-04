@@ -1,5 +1,12 @@
-export { ColorPickerPopover } from './ColorPickerPopover';
-export { ColorSwatch } from './ColorSwatch';
+export {
+  ColorPickerPopover,
+  type ColorPickerPopoverProps,
+  type ColorPickerSurface,
+} from './ColorPickerPopover';
+export { PaintTypeSelect } from './PaintTypeSelect';
+export { SolidColorEditor } from './SolidColorEditor';
+export { DocumentColorSwatches } from './DocumentColorSwatches';
+export { ColorSwatch, type ColorSwatchAppearance } from './ColorSwatch';
 export {
   GradientPanel,
   rotationToGradientTransform,

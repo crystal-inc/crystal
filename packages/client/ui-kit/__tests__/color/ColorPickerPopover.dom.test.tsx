@@ -3,8 +3,12 @@ import { render, screen, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { GradientPaint, GradientTransform, Paint } from '@repo/paint';
 import { ColorPickerPopover } from '../../src/color/ColorPickerPopover';
+import type { ColorPickerCapabilities } from '../../src/color/types';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  document.body.replaceChildren();
+});
 
 /** Three custom stops, distinct colors + positions, so drift is obvious. */
 const THREE_STOPS = [
@@ -15,8 +19,158 @@ const THREE_STOPS = [
 
 const noop = () => {};
 
+const SURFACE = {
+  width: 264,
+  radius: 10,
+  gap: 8,
+  viewportPadding: 12,
+};
+
+const FULL_CAPABILITIES: ColorPickerCapabilities = {
+  paintTypes: [
+    'solid',
+    'linear-gradient',
+    'radial-gradient',
+    'angular-gradient',
+    'diamond-gradient',
+  ],
+  solidOpacity: 'paint-opacity',
+  documentColors: true,
+  advanced: true,
+  placement: 'inspector-sidecar',
+};
+
+function createAnchor(): HTMLButtonElement {
+  const anchor = document.createElement('button');
+  anchor.type = 'button';
+  document.body.appendChild(anchor);
+  return anchor;
+}
+
+async function choosePaintType(label: string): Promise<void> {
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('combobox', { name: 'Paint type' }));
+  await user.click(screen.getByRole('option', { name: label }));
+}
+
+describe('<ColorPickerPopover> floating surface', () => {
+  it('uses the shared compact surface and renders enabled solid capabilities', () => {
+    render(
+      <ColorPickerPopover
+        anchorElement={createAnchor()}
+        sidecarBoundaryElement={document.createElement('aside')}
+        paint={{
+          type: 'solid',
+          color: { r: 217 / 255, g: 217 / 255, b: 217 / 255, a: 1 },
+        }}
+        opacity={1}
+        capabilities={FULL_CAPABILITIES}
+        documentColors={[{ r: 1, g: 0, b: 0, a: 1 }]}
+        surface={SURFACE}
+        onChange={noop}
+        onClose={noop}
+        advanced={<div>Advanced</div>}
+      />,
+    );
+
+    const surface = screen.getByRole('dialog', { name: 'Color picker' });
+    expect(surface.hasAttribute('data-floating-container')).toBe(true);
+    expect(surface.style.width).toBe('264px');
+    expect(surface.style.borderRadius).toBe('10px');
+    expect(surface.style.backdropFilter).toBe('');
+    expect(surface.classList.contains('p-3')).toBe(true);
+
+    const colorArea = screen.getByRole('application', {
+      name: 'Color saturation and brightness',
+    });
+    expect(colorArea.classList.contains('h-[140px]')).toBe(true);
+    expect(colorArea.classList.contains('w-[240px]')).toBe(true);
+
+    expect(screen.getByRole('combobox', { name: 'Paint type' })).toBeTruthy();
+    expect(screen.getByRole('slider', { name: 'Opacity' })).toBeTruthy();
+    expect(screen.getByText('Document colors')).toBeTruthy();
+    expect(screen.getByText('Advanced')).toBeTruthy();
+  });
+
+  it('omits unsupported controls and slots for a solid-only opaque picker', () => {
+    render(
+      <ColorPickerPopover
+        anchorElement={createAnchor()}
+        paint={{
+          type: 'solid',
+          color: { r: 1, g: 1, b: 1, a: 1 },
+        }}
+        opacity={1}
+        capabilities={{
+          paintTypes: ['solid'],
+          solidOpacity: 'none',
+          documentColors: false,
+          advanced: false,
+          placement: 'anchor',
+        }}
+        documentColors={[{ r: 1, g: 0, b: 0, a: 1 }]}
+        advanced={<div>Advanced</div>}
+        surface={SURFACE}
+        onChange={noop}
+        onClose={noop}
+      />,
+    );
+
+    expect(
+      screen.queryByRole('combobox', { name: 'Paint type' }),
+    ).toBeNull();
+    expect(screen.queryByRole('slider', { name: 'Opacity' })).toBeNull();
+    expect(screen.queryByText('Document colors')).toBeNull();
+    expect(screen.queryByText('Advanced')).toBeNull();
+  });
+
+  it('closes on Escape without emitting a compensating color change', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    const onChange = vi.fn();
+    render(
+      <ColorPickerPopover
+        anchorElement={createAnchor()}
+        paint={{ type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } }}
+        opacity={1}
+        capabilities={FULL_CAPABILITIES}
+        surface={SURFACE}
+        onChange={onChange}
+        onClose={onClose}
+      />,
+    );
+
+    await user.keyboard('{Escape}');
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('closes on outside press without emitting a compensating color change', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    const onChange = vi.fn();
+    render(
+      <ColorPickerPopover
+        anchorElement={createAnchor()}
+        paint={{ type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } }}
+        opacity={1}
+        capabilities={FULL_CAPABILITIES}
+        surface={SURFACE}
+        onChange={onChange}
+        onClose={onClose}
+      />,
+    );
+
+    await user.click(document.body);
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
 describe('<ColorPickerPopover> single type selector preserves stops', () => {
-  it('switching linear → radial via the tab keeps the user\'s stops', async () => {
+  it("switching linear → radial via the tab keeps the user's stops", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     const linear: GradientPaint = {
@@ -27,18 +181,21 @@ describe('<ColorPickerPopover> single type selector preserves stops', () => {
 
     render(
       <ColorPickerPopover
+        anchorElement={createAnchor()}
         paint={linear}
         opacity={1}
+        capabilities={FULL_CAPABILITIES}
+        surface={SURFACE}
         onChange={onChange}
         onClose={noop}
-        anchorRect={new DOMRect(0, 0, 0, 0)}
       />,
     );
 
-    // The popover's SegmentedControl is the ONLY type selector — a single
-    // "Radial" button (GradientPanel no longer renders a duplicate row).
-    expect(screen.getAllByRole('button', { name: 'Radial' })).toHaveLength(1);
-    await user.click(screen.getByRole('button', { name: 'Radial' }));
+    expect(screen.getAllByRole('combobox', { name: 'Paint type' })).toHaveLength(
+      1,
+    );
+    await user.click(screen.getByRole('combobox', { name: 'Paint type' }));
+    await user.click(screen.getByRole('option', { name: 'Radial' }));
 
     expect(onChange).toHaveBeenCalled();
     const [nextPaint] = onChange.mock.calls.at(-1)! as [Paint, number];
@@ -48,21 +205,22 @@ describe('<ColorPickerPopover> single type selector preserves stops', () => {
   });
 
   it('switching FROM solid synthesizes default stops (no stops to preserve)', async () => {
-    const user = userEvent.setup();
     const onChange = vi.fn();
     const solid: Paint = { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } };
 
     render(
       <ColorPickerPopover
+        anchorElement={createAnchor()}
         paint={solid}
         opacity={1}
+        capabilities={FULL_CAPABILITIES}
+        surface={SURFACE}
         onChange={onChange}
         onClose={noop}
-        anchorRect={new DOMRect(0, 0, 0, 0)}
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: 'Linear' }));
+    await choosePaintType('Linear');
 
     const [nextPaint] = onChange.mock.calls.at(-1)! as [Paint, number];
     expect(nextPaint.type).toBe('linear-gradient');
@@ -77,7 +235,6 @@ describe('<ColorPickerPopover> preserves the gradient transform across a kind sw
   const ROT_90: GradientTransform = [0, -1, 1, 1, 0, 0];
 
   it('carries the rotation transform when switching radial → diamond (both Rotate-driven)', async () => {
-    const user = userEvent.setup();
     const onChange = vi.fn();
     const radial: GradientPaint = {
       type: 'radial-gradient',
@@ -89,15 +246,17 @@ describe('<ColorPickerPopover> preserves the gradient transform across a kind sw
 
     render(
       <ColorPickerPopover
+        anchorElement={createAnchor()}
         paint={radial}
         opacity={1}
+        capabilities={FULL_CAPABILITIES}
+        surface={SURFACE}
         onChange={onChange}
         onClose={noop}
-        anchorRect={new DOMRect(0, 0, 0, 0)}
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: 'Diamond' }));
+    await choosePaintType('Diamond');
 
     const [nextPaint] = onChange.mock.calls.at(-1)! as [Paint, number];
     expect(nextPaint.type).toBe('diamond-gradient');
@@ -107,7 +266,6 @@ describe('<ColorPickerPopover> preserves the gradient transform across a kind sw
   });
 
   it('does NOT carry the transform onto an angle-driven kind (radial → linear)', async () => {
-    const user = userEvent.setup();
     const onChange = vi.fn();
     const radial: GradientPaint = {
       type: 'radial-gradient',
@@ -119,15 +277,17 @@ describe('<ColorPickerPopover> preserves the gradient transform across a kind sw
 
     render(
       <ColorPickerPopover
+        anchorElement={createAnchor()}
         paint={radial}
         opacity={1}
+        capabilities={FULL_CAPABILITIES}
+        surface={SURFACE}
         onChange={onChange}
         onClose={noop}
-        anchorRect={new DOMRect(0, 0, 0, 0)}
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: 'Linear' }));
+    await choosePaintType('Linear');
 
     const [nextPaint] = onChange.mock.calls.at(-1)! as [Paint, number];
     expect(nextPaint.type).toBe('linear-gradient');
