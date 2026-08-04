@@ -296,5 +296,13 @@ P4a placement foundation: COMPLETE / CLEAN.
 - Task 10 remains byte-for-byte preserved and unstaged; its macOS/Metal exact-PNG product gate is
   still mandatory and deferred under the owner's no-GUI/no-input constraint
 
-NEXT ACTIONS: begin P4b workspace commit CAS. Retain Task 10's deferred macOS product gate and do
-not mark P3B complete.
+P4b workspace commit CAS: IN PROGRESS.
+
+- accepted design commit: `e1cbb02bf` (`docs(workspace): design P4b commit CAS`)
+- design: `docs/superpowers/specs/2026-08-04-f0-p4b-workspace-commit-cas-design.md`
+- implementation plan: `docs/superpowers/plans/2026-08-04-f0-p4b-workspace-commit-cas.md`
+- execution is sequential root-agent TDD under the owner's delegated research/acceptance authority;
+  Task 10 and the private AI pointer remain excluded from scope
+
+NEXT ACTIONS: execute P4b Task 1 strict commit/dependency/receipt contracts. Retain Task 10's
+deferred macOS product gate and do not mark P3B complete.
