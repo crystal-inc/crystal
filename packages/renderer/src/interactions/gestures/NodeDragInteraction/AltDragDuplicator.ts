@@ -112,7 +112,7 @@ export class AltDragDuplicator {
     const staged = this.staged;
     if (!staged) return;
     for (const preparedNode of staged.prepared.nodes) {
-      let node = structuredClone(preparedNode);
+      let node = preparedNode;
       const transform = placement.rootTransforms.get(node.id);
       if (transform) {
         node = {

@@ -1,5 +1,10 @@
 import { getParentWorldOffset, screenToWorld } from '@repo/engine/geometry';
-import { createNode, type BaseNode, type PathVertex } from '@repo/engine/nodes';
+import {
+  cloneNode,
+  createNode,
+  type BaseNode,
+  type PathVertex,
+} from '@repo/engine/nodes';
 import { computeVertexBounds, normalizeVertices } from '@repo/engine/paths';
 import { findFrameAtPoint } from '@repo/engine/scene';
 import type { InteractionMode } from '../../types';
@@ -115,7 +120,7 @@ export class PencilCreationHandler extends BaseInputHandler {
       vertexType: 'straight',
     }));
     const bounds = computeVertexBounds(vertices);
-    const node = structuredClone(this.draftNode);
+    const node = cloneNode(this.draftNode);
     node.components.transform = {
       x: bounds.minX,
       y: bounds.minY,

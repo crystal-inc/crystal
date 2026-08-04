@@ -1,5 +1,10 @@
 import { getParentWorldOffset, screenDistanceToWorld, screenToWorld } from '@repo/engine/geometry';
-import { createNode, type BaseNode, type PathVertex } from '@repo/engine/nodes';
+import {
+  cloneNode,
+  createNode,
+  type BaseNode,
+  type PathVertex,
+} from '@repo/engine/nodes';
 import { computeVertexBounds, normalizeVertices } from '@repo/engine/paths';
 import { findFrameAtPoint } from '@repo/engine/scene';
 import type { InteractionMode } from '../../types';
@@ -205,7 +210,7 @@ export class PenCreationHandler extends BaseInputHandler {
     const allVertices = subPaths.flatMap((subPath) => subPath.vertices);
     if (allVertices.length === 0) return null;
     const bounds = computeVertexBounds(allVertices);
-    const node = structuredClone(this.draftNode);
+    const node = cloneNode(this.draftNode);
     node.components.transform = {
       x: bounds.minX,
       y: bounds.minY,
