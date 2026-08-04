@@ -5,7 +5,7 @@ import {
   hashNativeSceneSnapshot,
 } from '@repo/engine/serialization';
 import { canonicalJsonStringify, hashCanonicalJsonValue } from '@repo/shared';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   applyCandidateOperations,
   bindCandidatePlacement,
@@ -22,10 +22,97 @@ import {
   type PlaceCandidateRootOperation,
 } from '../../../src/operations/candidate';
 import { createWorkspaceFromNativeSnapshot } from '../../../src/snapshots/createWorkspaceFromNativeSnapshot';
+import type { WorkspacePage } from '../../../src/doc/WorkspacePage';
 import { WorkspaceTesting } from '../../../src/testing';
 import { candidateNode } from './_fixtures';
 
+const binderDependencies = vi.hoisted(() => ({
+  hydrationCalls: 0,
+  applyCalls: 0,
+  createdHydrations: [] as number[],
+  disposedHydrations: [] as number[],
+  disposeFailures: new Map<number, string>(),
+  mutateAfterApplyCall: null as number | null,
+}));
+
+vi.mock(
+  '../../../src/snapshots/createWorkspaceFromNativeSnapshot',
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import('../../../src/snapshots/createWorkspaceFromNativeSnapshot')
+      >();
+    return {
+      ...actual,
+      createWorkspaceFromNativeSnapshot: async (
+        ...args: Parameters<typeof actual.createWorkspaceFromNativeSnapshot>
+      ) => {
+        const ordinal = ++binderDependencies.hydrationCalls;
+        const hydrated = await actual.createWorkspaceFromNativeSnapshot(
+          ...args,
+        );
+        binderDependencies.createdHydrations.push(ordinal);
+        return Object.freeze({
+          ...hydrated,
+          dispose: async () => {
+            let actualFailure: unknown;
+            try {
+              await hydrated.dispose();
+            } catch (cause) {
+              actualFailure = cause;
+            } finally {
+              binderDependencies.disposedHydrations.push(ordinal);
+            }
+            if (actualFailure !== undefined) throw actualFailure;
+            const configuredFailure =
+              binderDependencies.disposeFailures.get(ordinal);
+            if (configuredFailure) throw new Error(configuredFailure);
+          },
+        });
+      },
+    };
+  },
+);
+
+vi.mock(
+  '../../../src/operations/candidate/applyCandidateOperations',
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import('../../../src/operations/candidate/applyCandidateOperations')
+      >();
+    return {
+      ...actual,
+      applyCandidateOperations: async (
+        ...args: Parameters<typeof actual.applyCandidateOperations>
+      ) => {
+        const ordinal = ++binderDependencies.applyCalls;
+        const result = await actual.applyCandidateOperations(...args);
+        if (result.ok && binderDependencies.mutateAfterApplyCall === ordinal) {
+          const nodeId = result.rootIds[0];
+          const node = nodeId ? args[0].page.sceneGraph.getNode(nodeId) : null;
+          if (!node) throw new Error('Expected a replay root to mutate');
+          args[0].page.sceneGraph.updateComponent(node.id, 'transform', {
+            ...node.components.transform,
+            x: node.components.transform.x + 1,
+          });
+        }
+        return result;
+      },
+    };
+  },
+);
+
 type InsertNodeOperation = Extract<CandidateOperation, { kind: 'insertNode' }>;
+
+beforeEach(() => {
+  binderDependencies.hydrationCalls = 0;
+  binderDependencies.applyCalls = 0;
+  binderDependencies.createdHydrations.length = 0;
+  binderDependencies.disposedHydrations.length = 0;
+  binderDependencies.disposeFailures.clear();
+  binderDependencies.mutateAfterApplyCall = null;
+});
 
 const EMPTY_RESOURCES = createNativeSceneResourceBundle({
   schemaVersion: 1,
@@ -102,6 +189,45 @@ function sourceMap() {
   };
 }
 
+function topLevelBinderInput(page: WorkspacePage, label: string) {
+  const anchor = createNode('frame');
+  anchor.id = `anchor-${label}`;
+  page.sceneGraph.addNode(anchor);
+  const frozenSnapshot = encodeNativeSceneSnapshot(
+    page.sceneGraph,
+    page.sceneGraph.getRootIds(),
+  );
+  const frozenSnapshotHash = hashNativeSceneSnapshot(frozenSnapshot);
+  const authorization = createCandidatePlacementAuthorization({
+    authorizationId: `authorization-${label}`,
+    sourceSnapshotHash: frozenSnapshotHash,
+    scope: 'extend-screen',
+    maxCreatedRoots: 2,
+    page,
+    target: {
+      kind: 'top-level-canvas',
+      anchorRootId: anchor.id,
+      relation: 'right-of',
+      hostOrigin: { x: 0, y: 0 },
+      gap: 10,
+    },
+  });
+  return {
+    candidateId: `candidate-${label}`,
+    logicalPageId: page.id,
+    authorization,
+    creationArtifact: {
+      schemaVersion: 1,
+      effectiveSourceHash: EFFECTIVE_SOURCE_HASH,
+      frozenTargetSnapshotHash: frozenSnapshotHash,
+      operations: creationOperations(),
+    },
+    sourceMap: sourceMap(),
+    frozenSnapshot,
+    frozenResources: EMPTY_RESOURCES,
+  };
+}
+
 function expectSuccess(
   result: BindCandidatePlacementResult,
 ): asserts result is Extract<BindCandidatePlacementResult, { ok: true }> {
@@ -168,6 +294,10 @@ async function independentlyReplayCreation(input: {
 }
 
 describe('bindCandidatePlacement', () => {
+  it('exposes exactly the one-input public API', () => {
+    expect(bindCandidatePlacement).toHaveLength(1);
+  });
+
   it('derives top-level roots from creation replay and closes exact deterministic hashes', async () => {
     const fixture = await WorkspaceTesting.open({
       workspaceId: `binder-top-level-${crypto.randomUUID()}`,
@@ -431,12 +561,6 @@ describe('bindCandidatePlacement', () => {
         frozenSnapshot,
         frozenResources: EMPTY_RESOURCES,
       };
-      const created: string[] = [];
-      const disposed: string[] = [];
-      const seam = {
-        onWorkspaceCreated: (phase: string) => created.push(phase),
-        onWorkspaceDisposed: (phase: string) => disposed.push(phase),
-      };
       const otherSnapshotHash = hashNativeSceneSnapshot({
         schemaVersion: 1,
         nodes: [],
@@ -451,74 +575,59 @@ describe('bindCandidatePlacement', () => {
         target: authorization.target,
       };
 
-      const sourceMismatch = await bindCandidatePlacement(
-        {
-          ...base,
-          authorization: {
-            ...wrongSourcePayload,
-            authorizationHash:
-              hashCandidatePlacementAuthorizationPayload(wrongSourcePayload),
-          },
+      const sourceMismatch = await bindCandidatePlacement({
+        ...base,
+        authorization: {
+          ...wrongSourcePayload,
+          authorizationHash:
+            hashCandidatePlacementAuthorizationPayload(wrongSourcePayload),
         },
-        seam,
-      );
+      });
       expectFailure(sourceMismatch, 'invalid-placement-contract');
 
-      const frozenMismatch = await bindCandidatePlacement(
-        {
-          ...base,
-          creationArtifact: {
-            ...base.creationArtifact,
-            frozenTargetSnapshotHash: otherSnapshotHash,
-          },
+      const frozenMismatch = await bindCandidatePlacement({
+        ...base,
+        creationArtifact: {
+          ...base.creationArtifact,
+          frozenTargetSnapshotHash: otherSnapshotHash,
         },
-        seam,
-      );
+      });
       expectFailure(frozenMismatch, 'invalid-placement-contract');
 
-      const effectiveMismatch = await bindCandidatePlacement(
-        {
-          ...base,
-          sourceMap: {
-            ...base.sourceMap,
-            effectiveSourceHash: otherSnapshotHash,
-          },
+      const effectiveMismatch = await bindCandidatePlacement({
+        ...base,
+        sourceMap: {
+          ...base.sourceMap,
+          effectiveSourceHash: otherSnapshotHash,
         },
-        seam,
-      );
+      });
       expectFailure(effectiveMismatch, 'invalid-placement-contract');
 
-      const malformedMap = await bindCandidatePlacement(
-        {
-          ...base,
-          sourceMap: { ...base.sourceMap, future: true },
-        },
-        seam,
-      );
+      const malformedMap = await bindCandidatePlacement({
+        ...base,
+        sourceMap: { ...base.sourceMap, future: true },
+      });
       expectFailure(malformedMap, 'invalid-placement-contract');
 
-      const tamperedSuffix = await bindCandidatePlacement(
-        {
-          ...base,
-          creationArtifact: {
-            ...base.creationArtifact,
-            operations: [
-              ...base.creationArtifact.operations,
-              {
-                kind: 'placeCandidateRoot' as const,
-                nodeId: 'candidate-1',
-                parentId: null,
-                index: 99,
-                position: null,
-              },
-            ],
-          },
+      const tamperedSuffix = await bindCandidatePlacement({
+        ...base,
+        creationArtifact: {
+          ...base.creationArtifact,
+          operations: [
+            ...base.creationArtifact.operations,
+            {
+              kind: 'placeCandidateRoot' as const,
+              nodeId: 'candidate-1',
+              parentId: null,
+              index: 99,
+              position: null,
+            },
+          ],
         },
-        seam,
-      );
+      });
       expectFailure(tamperedSuffix, 'placement-authority-violation');
-      expect(created).toEqual([]);
-      expect(disposed).toEqual([]);
+      expect(binderDependencies.createdHydrations).toEqual([]);
+      expect(binderDependencies.disposedHydrations).toEqual([]);
     } finally {
       await fixture.destroy();
     }
@@ -566,77 +675,57 @@ describe('bindCandidatePlacement', () => {
         frozenSnapshot,
         frozenResources: EMPTY_RESOURCES,
       };
-      const lifecycle: string[] = [];
-      const seam = {
-        onWorkspaceCreated: (phase: string) =>
-          lifecycle.push(`created:${phase}`),
-        onWorkspaceDisposed: (phase: string) =>
-          lifecycle.push(`disposed:${phase}`),
-      };
-
-      const missing = await bindCandidatePlacement(
-        {
-          ...base,
-          sourceMap: {
-            ...base.sourceMap,
-            entries: base.sourceMap.entries.slice(0, 1),
-          },
+      const missing = await bindCandidatePlacement({
+        ...base,
+        sourceMap: {
+          ...base.sourceMap,
+          entries: base.sourceMap.entries.slice(0, 1),
         },
-        seam,
-      );
+      });
       expectFailure(missing, 'invalid-root-binding');
 
-      const authorizedOnly = await bindCandidatePlacement(
-        {
-          ...base,
-          sourceMap: {
-            ...base.sourceMap,
-            entries: base.sourceMap.entries.map((entry) => ({
-              ...entry,
-              origin: 'authorized-fragment' as const,
-            })),
-          },
+      const authorizedOnly = await bindCandidatePlacement({
+        ...base,
+        sourceMap: {
+          ...base.sourceMap,
+          entries: base.sourceMap.entries.map((entry) => ({
+            ...entry,
+            origin: 'authorized-fragment' as const,
+          })),
         },
-        seam,
-      );
+      });
       expectFailure(authorizedOnly, 'invalid-root-binding');
 
-      const foreign = await bindCandidatePlacement(
-        {
-          ...base,
-          sourceMap: {
-            ...base.sourceMap,
-            entries: [
-              ...base.sourceMap.entries,
-              {
-                sourceNodeId: 'foreign-source',
-                nativeNodeIds: ['foreign-native-root'],
-                origin: 'generated' as const,
-              },
-            ],
-          },
+      const foreign = await bindCandidatePlacement({
+        ...base,
+        sourceMap: {
+          ...base.sourceMap,
+          entries: [
+            ...base.sourceMap.entries,
+            {
+              sourceNodeId: 'foreign-source',
+              nativeNodeIds: ['foreign-native-root'],
+              origin: 'generated' as const,
+            },
+          ],
         },
-        seam,
-      );
+      });
       expectFailure(foreign, 'invalid-root-binding');
 
-      const duplicate = await bindCandidatePlacement(
-        {
-          ...base,
-          sourceMap: {
-            ...base.sourceMap,
-            entries: [
-              ...base.sourceMap.entries,
-              {
-                sourceNodeId: 'duplicate-native-source',
-                nativeNodeIds: ['candidate-1'],
-                origin: 'generated' as const,
-              },
-            ],
-          },
+      const duplicate = await bindCandidatePlacement({
+        ...base,
+        sourceMap: {
+          ...base.sourceMap,
+          entries: [
+            ...base.sourceMap.entries,
+            {
+              sourceNodeId: 'duplicate-native-source',
+              nativeNodeIds: ['candidate-1'],
+              origin: 'generated' as const,
+            },
+          ],
         },
-        seam,
-      );
+      });
       expectFailure(duplicate, 'invalid-placement-contract');
 
       const oneRootAuthorization = createCandidatePlacementAuthorization({
@@ -653,22 +742,14 @@ describe('bindCandidatePlacement', () => {
           gap: 10,
         },
       });
-      const excessive = await bindCandidatePlacement(
-        { ...base, authorization: oneRootAuthorization },
-        seam,
-      );
+      const excessive = await bindCandidatePlacement({
+        ...base,
+        authorization: oneRootAuthorization,
+      });
       expectFailure(excessive, 'invalid-root-binding');
 
-      expect(lifecycle).toEqual([
-        'created:creation-replay',
-        'disposed:creation-replay',
-        'created:creation-replay',
-        'disposed:creation-replay',
-        'created:creation-replay',
-        'disposed:creation-replay',
-        'created:creation-replay',
-        'disposed:creation-replay',
-      ]);
+      expect(binderDependencies.createdHydrations).toEqual([1, 2, 3, 4]);
+      expect(binderDependencies.disposedHydrations).toEqual([1, 2, 3, 4]);
     } finally {
       await fixture.destroy();
     }
@@ -783,7 +864,7 @@ describe('bindCandidatePlacement', () => {
     }
   });
 
-  it('disposes all three independent workspaces when the second replay is forced to mismatch', async () => {
+  it('disposes all three workspaces and rejects an actual second replay mismatch', async () => {
     const fixture = await WorkspaceTesting.open({
       workspaceId: `binder-replay-mismatch-${crypto.randomUUID()}`,
     });
@@ -811,40 +892,93 @@ describe('bindCandidatePlacement', () => {
           gap: 10,
         },
       });
-      const lifecycle: string[] = [];
-
-      const result = await bindCandidatePlacement(
-        {
-          candidateId: 'candidate-replay-mismatch',
-          logicalPageId: page.id,
-          authorization,
-          creationArtifact: {
-            schemaVersion: 1,
-            effectiveSourceHash: EFFECTIVE_SOURCE_HASH,
-            frozenTargetSnapshotHash: frozenSnapshotHash,
-            operations: creationOperations(),
-          },
-          sourceMap: sourceMap(),
-          frozenSnapshot,
-          frozenResources: EMPTY_RESOURCES,
+      binderDependencies.mutateAfterApplyCall = 3;
+      const forbiddenHook = vi.fn(() => {
+        throw new Error('A removed binder hook must never execute');
+      });
+      const input = {
+        candidateId: 'candidate-replay-mismatch',
+        logicalPageId: page.id,
+        authorization,
+        creationArtifact: {
+          schemaVersion: 1,
+          effectiveSourceHash: EFFECTIVE_SOURCE_HASH,
+          frozenTargetSnapshotHash: frozenSnapshotHash,
+          operations: creationOperations(),
         },
-        {
-          onWorkspaceCreated: (phase) => lifecycle.push(`created:${phase}`),
-          onWorkspaceDisposed: (phase) => lifecycle.push(`disposed:${phase}`),
-          secondReplaySnapshotHash: () =>
-            hashCanonicalJsonValue({ forced: 'second-replay-mismatch' }),
-        },
-      );
+        sourceMap: sourceMap(),
+        frozenSnapshot,
+        frozenResources: EMPTY_RESOURCES,
+      };
+      const callFromUntypedJavaScript = bindCandidatePlacement as unknown as (
+        value: typeof input,
+        removedHooks: unknown,
+      ) => Promise<BindCandidatePlacementResult>;
+      const result = await callFromUntypedJavaScript(input, {
+        onWorkspaceCreated: forbiddenHook,
+        secondReplaySnapshotHash: forbiddenHook,
+      });
 
       expectFailure(result, 'placement-replay-mismatch');
-      expect(lifecycle).toEqual([
-        'created:creation-replay',
-        'disposed:creation-replay',
-        'created:first-cumulative-replay',
-        'disposed:first-cumulative-replay',
-        'created:second-cumulative-replay',
-        'disposed:second-cumulative-replay',
-      ]);
+      expect(forbiddenHook).not.toHaveBeenCalled();
+      expect(binderDependencies.createdHydrations).toEqual([1, 2, 3]);
+      expect(binderDependencies.disposedHydrations).toEqual([1, 2, 3]);
+    } finally {
+      await fixture.destroy();
+    }
+  });
+
+  it('preserves the primary typed replay failure when disposal also fails', async () => {
+    const fixture = await WorkspaceTesting.open({
+      workspaceId: `binder-primary-and-dispose-${crypto.randomUUID()}`,
+    });
+    try {
+      const page = fixture.getPages()[0]!;
+      const input = topLevelBinderInput(page, 'primary-and-dispose');
+      binderDependencies.disposeFailures.set(
+        1,
+        'secret raw disposal failure from adapter',
+      );
+
+      const result = await bindCandidatePlacement({
+        ...input,
+        sourceMap: {
+          ...input.sourceMap,
+          entries: input.sourceMap.entries.slice(0, 1),
+        },
+      });
+
+      expectFailure(result, 'invalid-root-binding');
+      expect(result.diagnostics[0]?.message).toContain('candidate-2');
+      expect(result.diagnostics[0]?.message).not.toContain('secret raw');
+      expect(binderDependencies.createdHydrations).toEqual([1]);
+      expect(binderDependencies.disposedHydrations).toEqual([1]);
+    } finally {
+      await fixture.destroy();
+    }
+  });
+
+  it('returns one sanitized diagnostic when successful work cannot be disposed', async () => {
+    const fixture = await WorkspaceTesting.open({
+      workspaceId: `binder-success-dispose-${crypto.randomUUID()}`,
+    });
+    try {
+      const page = fixture.getPages()[0]!;
+      const input = topLevelBinderInput(page, 'success-dispose');
+      binderDependencies.disposeFailures.set(
+        1,
+        'secret raw cleanup implementation detail',
+      );
+
+      const result = await bindCandidatePlacement(input);
+
+      expectFailure(result, 'placement-replay-mismatch');
+      expect(result.diagnostics[0]?.message).toBe(
+        'Candidate placement workspace cleanup failed',
+      );
+      expect(result.diagnostics[0]?.message).not.toContain('secret raw');
+      expect(binderDependencies.createdHydrations).toEqual([1]);
+      expect(binderDependencies.disposedHydrations).toEqual([1]);
     } finally {
       await fixture.destroy();
     }

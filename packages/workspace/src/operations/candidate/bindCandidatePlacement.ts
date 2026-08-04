@@ -70,18 +70,6 @@ export type BindCandidatePlacementResult =
       }[];
     };
 
-type BinderWorkspacePhase =
-  | 'creation-replay'
-  | 'first-cumulative-replay'
-  | 'second-cumulative-replay';
-
-/** Narrow deterministic seam for lifecycle and independent-replay tests. */
-interface CandidatePlacementBinderTestSeam {
-  readonly onWorkspaceCreated?: (phase: BinderWorkspacePhase) => void;
-  readonly onWorkspaceDisposed?: (phase: BinderWorkspacePhase) => void;
-  readonly secondReplaySnapshotHash?: (actualHash: string) => string;
-}
-
 class CandidatePlacementBinderError extends Error {
   readonly code: CandidatePlacementFailureCode;
   readonly operationIndex: number | null;
@@ -212,25 +200,28 @@ function parseInput(input: BindCandidatePlacementInput): ParsedBinderInput {
 }
 
 async function withHydratedWorkspace<T>(
-  phase: BinderWorkspacePhase,
   input: ParsedBinderInput,
-  seam: CandidatePlacementBinderTestSeam | undefined,
   run: (hydrated: NativeSnapshotWorkspace) => Promise<T>,
 ): Promise<T> {
-  let hydrated: NativeSnapshotWorkspace | undefined;
+  const hydrated = await createWorkspaceFromNativeSnapshot(
+    input.frozenSnapshot,
+    input.resources.resources,
+  );
+  let runFailed = false;
   try {
-    hydrated = await createWorkspaceFromNativeSnapshot(
-      input.frozenSnapshot,
-      input.resources.resources,
-    );
-    seam?.onWorkspaceCreated?.(phase);
     return await run(hydrated);
+  } catch (cause) {
+    runFailed = true;
+    throw cause;
   } finally {
-    if (hydrated) {
-      try {
-        await hydrated.dispose();
-      } finally {
-        seam?.onWorkspaceDisposed?.(phase);
+    try {
+      await hydrated.dispose();
+    } catch {
+      if (!runFailed) {
+        binderError(
+          'placement-replay-mismatch',
+          'Candidate placement workspace cleanup failed',
+        );
       }
     }
   }
@@ -322,88 +313,78 @@ function assertSourceMapProvenance(input: {
 
 async function replayCreation(
   input: ParsedBinderInput,
-  seam: CandidatePlacementBinderTestSeam | undefined,
 ): Promise<CreationReplayResult> {
-  return withHydratedWorkspace(
-    'creation-replay',
-    input,
-    seam,
-    async (hydrated) => {
-      const result = await applyCandidateOperations({
-        workspace: hydrated.workspace,
-        page: hydrated.page,
-        resources: input.resources,
-        operations: input.creationArtifact.operations,
-        authority: { mode: 'candidate-create' },
-      });
-      if (!result.ok) {
-        throwApplyFailure(result, 'invalid-placement-contract');
-      }
-      if (
-        result.rootIds.length === 0 ||
-        result.rootIds.length > input.authorization.maxCreatedRoots ||
-        new Set(result.rootIds).size !== result.rootIds.length
-      ) {
-        binderError(
-          'invalid-root-binding',
-          'Creation replay root count or identity exceeds the authorized binding',
-        );
-      }
-
-      const createdNativeIds = new Set(
-        Object.values(result.candidateToNativeId).filter((id) =>
-          Boolean(hydrated.page.sceneGraph.getNode(id)),
-        ),
+  return withHydratedWorkspace(input, async (hydrated) => {
+    const result = await applyCandidateOperations({
+      workspace: hydrated.workspace,
+      page: hydrated.page,
+      resources: input.resources,
+      operations: input.creationArtifact.operations,
+      authority: { mode: 'candidate-create' },
+    });
+    if (!result.ok) {
+      throwApplyFailure(result, 'invalid-placement-contract');
+    }
+    if (
+      result.rootIds.length === 0 ||
+      result.rootIds.length > input.authorization.maxCreatedRoots ||
+      new Set(result.rootIds).size !== result.rootIds.length
+    ) {
+      binderError(
+        'invalid-root-binding',
+        'Creation replay root count or identity exceeds the authorized binding',
       );
-      assertSourceMapProvenance({
-        page: hydrated.page,
-        frozenSnapshot: input.frozenSnapshot,
-        sourceMap: input.sourceMap,
-        createdRootIds: result.rootIds,
-        createdNativeIds,
-      });
+    }
 
-      const rootBindings = result.rootIds.map(
-        (candidateRootNodeId, ordinal) => ({
-          candidateRootNodeId,
-          ordinal,
-          expectedRootHash: hashCandidateRootSubtree(
-            hydrated.page.sceneGraph,
-            candidateRootNodeId,
-          ),
-        }),
-      );
-      const placementOperations = deriveCandidatePlacementOperations({
-        graph: hydrated.page.sceneGraph,
-        logicalPageId: input.logicalPageId,
-        authorization: input.authorization,
-        rootBindings,
-      });
-      const guard = parseCandidatePlacementGuard({
-        authorizationHash: input.authorization.authorizationHash,
-        rootBindings,
-        placementOperationHash:
-          hashCandidatePlacementOperations(placementOperations),
-      });
-      const prePlacementSnapshot = encodePageSnapshot(hydrated.page);
-      return Object.freeze({
-        prePlacementSnapshotHash: hashNativeSceneSnapshot(prePlacementSnapshot),
-        rootBindings: guard.rootBindings,
-        placementOperations,
-        guard,
-      });
-    },
-  );
+    const createdNativeIds = new Set(
+      Object.values(result.candidateToNativeId).filter((id) =>
+        Boolean(hydrated.page.sceneGraph.getNode(id)),
+      ),
+    );
+    assertSourceMapProvenance({
+      page: hydrated.page,
+      frozenSnapshot: input.frozenSnapshot,
+      sourceMap: input.sourceMap,
+      createdRootIds: result.rootIds,
+      createdNativeIds,
+    });
+
+    const rootBindings = result.rootIds.map((candidateRootNodeId, ordinal) => ({
+      candidateRootNodeId,
+      ordinal,
+      expectedRootHash: hashCandidateRootSubtree(
+        hydrated.page.sceneGraph,
+        candidateRootNodeId,
+      ),
+    }));
+    const placementOperations = deriveCandidatePlacementOperations({
+      graph: hydrated.page.sceneGraph,
+      logicalPageId: input.logicalPageId,
+      authorization: input.authorization,
+      rootBindings,
+    });
+    const guard = parseCandidatePlacementGuard({
+      authorizationHash: input.authorization.authorizationHash,
+      rootBindings,
+      placementOperationHash:
+        hashCandidatePlacementOperations(placementOperations),
+    });
+    const prePlacementSnapshot = encodePageSnapshot(hydrated.page);
+    return Object.freeze({
+      prePlacementSnapshotHash: hashNativeSceneSnapshot(prePlacementSnapshot),
+      rootBindings: guard.rootBindings,
+      placementOperations,
+      guard,
+    });
+  });
 }
 
 async function replayCumulative(
-  phase: 'first-cumulative-replay' | 'second-cumulative-replay',
   input: ParsedBinderInput,
   cumulativeArtifact: CandidateOperationsArtifactV1,
   guard: CandidatePlacementGuardV1,
-  seam: CandidatePlacementBinderTestSeam | undefined,
 ): Promise<CumulativeReplayResult> {
-  return withHydratedWorkspace(phase, input, seam, async (hydrated) => {
+  return withHydratedWorkspace(input, async (hydrated) => {
     const result = await applyCandidateOperations({
       workspace: hydrated.workspace,
       page: hydrated.page,
@@ -471,11 +452,10 @@ function failureResult(cause: unknown): BindCandidatePlacementResult {
 
 export async function bindCandidatePlacement(
   input: BindCandidatePlacementInput,
-  testSeam?: CandidatePlacementBinderTestSeam,
 ): Promise<BindCandidatePlacementResult> {
   try {
     const parsed = parseInput(input);
-    const creation = await replayCreation(parsed, testSeam);
+    const creation = await replayCreation(parsed);
     const cumulativeOperationsArtifact = parseCandidateOperationsArtifact({
       schemaVersion: 1,
       effectiveSourceHash: parsed.creationArtifact.effectiveSourceHash,
@@ -488,11 +468,9 @@ export async function bindCandidatePlacement(
     });
 
     const firstReplay = await replayCumulative(
-      'first-cumulative-replay',
       parsed,
       cumulativeOperationsArtifact,
       creation.guard,
-      testSeam,
     );
     const placementBinding = parseCandidatePlacementBinding({
       schemaVersion: 1,
@@ -507,16 +485,11 @@ export async function bindCandidatePlacement(
       hashCandidatePlacementBinding(placementBinding);
 
     const secondReplay = await replayCumulative(
-      'second-cumulative-replay',
       parsed,
       cumulativeOperationsArtifact,
       guardFromCandidatePlacementBinding(placementBinding),
-      testSeam,
     );
-    const observedSecondHash =
-      testSeam?.secondReplaySnapshotHash?.(secondReplay.snapshotHash) ??
-      secondReplay.snapshotHash;
-    if (observedSecondHash !== firstReplay.snapshotHash) {
+    if (secondReplay.snapshotHash !== firstReplay.snapshotHash) {
       binderError(
         'placement-replay-mismatch',
         'Independent cumulative replay did not reach the bound semantic snapshot',
@@ -524,7 +497,7 @@ export async function bindCandidatePlacement(
     }
     const replayedBinding = parseCandidatePlacementBinding({
       ...placementBinding,
-      postPlacementSnapshotHash: observedSecondHash,
+      postPlacementSnapshotHash: secondReplay.snapshotHash,
     });
     if (
       hashCandidatePlacementBinding(replayedBinding) !== placementBindingHash ||
