@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import type { GradientPaint, Paint, RGBA, SolidPaint } from '@repo/paint';
 import { FloatingContainer } from '../containers/FloatingContainer';
 import { FloatingPortal, useOverlay } from '../overlays';
+import { cn } from '../utils/cn';
 import { createColorPickerAnchor } from './createColorPickerAnchor';
 import { DocumentColorSwatches } from './DocumentColorSwatches';
 import { GradientPanel } from './GradientPanel';
@@ -22,6 +23,11 @@ export interface ColorPickerSurface {
   viewportPadding: number;
 }
 
+export interface ColorPickerStacking {
+  surfaceZIndex: number;
+  nestedOverlayZIndex: number;
+}
+
 export interface ColorPickerPopoverProps {
   anchorElement: HTMLElement;
   sidecarBoundaryElement?: HTMLElement | null;
@@ -31,6 +37,9 @@ export interface ColorPickerPopoverProps {
   documentColors?: readonly RGBA[];
   advanced?: ReactNode;
   surface: ColorPickerSurface;
+  stacking?: ColorPickerStacking;
+  /** @deprecated Use `stacking` for typed surface + nested-overlay ordering. */
+  className?: string;
   onChange: (paint: Paint, opacity: number) => void;
   onClose: () => void;
   onInteractionStart?: () => void;
@@ -53,6 +62,8 @@ export function ColorPickerPopover({
   documentColors = [],
   advanced,
   surface,
+  stacking,
+  className,
   onChange,
   onClose,
   onInteractionStart,
@@ -136,13 +147,21 @@ export function ColorPickerPopover({
         })}
         elementRef={setFloating}
         radius={surface.radius}
-        className='z-50 flex flex-col gap-2 overflow-y-auto overscroll-contain p-3'
-        style={{ ...floatingStyles, width: surface.width }}
+        className={cn(
+          'flex flex-col gap-2 overflow-y-auto overscroll-contain p-3',
+          className ?? 'z-50',
+        )}
+        style={{
+          ...floatingStyles,
+          width: surface.width,
+          zIndex: stacking?.surfaceZIndex,
+        }}
       >
         {capabilities.paintTypes.length > 1 && (
           <PaintTypeSelect
             paint={paint}
             capabilities={capabilities}
+            menuZIndex={stacking?.nestedOverlayZIndex}
             onChange={handlePaintTypeChange}
           />
         )}

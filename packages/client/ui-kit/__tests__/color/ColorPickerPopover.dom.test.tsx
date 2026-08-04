@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { GradientPaint, GradientTransform, Paint } from '@repo/paint';
 import { ColorPickerPopover } from '../../src/color/ColorPickerPopover';
@@ -40,6 +40,14 @@ const FULL_CAPABILITIES: ColorPickerCapabilities = {
   placement: 'inspector-sidecar',
 };
 
+const SOLID_CAPABILITIES: ColorPickerCapabilities = {
+  paintTypes: ['solid'],
+  solidOpacity: 'paint-opacity',
+  documentColors: false,
+  advanced: false,
+  placement: 'anchor',
+};
+
 function createAnchor(): HTMLButtonElement {
   const anchor = document.createElement('button');
   anchor.type = 'button';
@@ -51,6 +59,21 @@ async function choosePaintType(label: string): Promise<void> {
   const user = userEvent.setup();
   await user.click(screen.getByRole('combobox', { name: 'Paint type' }));
   await user.click(screen.getByRole('option', { name: label }));
+}
+
+function pointer(
+  type: string,
+  pointerId: number,
+  clientX: number,
+): PointerEvent {
+  return new PointerEvent(type, { bubbles: true, pointerId, clientX });
+}
+
+function editOpacity(value: number): void {
+  const slider = screen.getByRole('slider', { name: 'Opacity' });
+  slider.getBoundingClientRect = () => new DOMRect(0, 0, 100, 12);
+  fireEvent(slider, pointer('pointerdown', 1, value * 100));
+  fireEvent(slider, pointer('pointerup', 1, value * 100));
 }
 
 describe('<ColorPickerPopover> floating surface', () => {
@@ -124,6 +147,48 @@ describe('<ColorPickerPopover> floating surface', () => {
     expect(screen.queryByText('Advanced')).toBeNull();
   });
 
+  it('places the picker and its portaled paint menu on the requested stack', async () => {
+    const user = userEvent.setup();
+    render(
+      <ColorPickerPopover
+        anchorElement={createAnchor()}
+        paint={{ type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } }}
+        opacity={1}
+        capabilities={FULL_CAPABILITIES}
+        surface={SURFACE}
+        stacking={{ surfaceZIndex: 1001, nestedOverlayZIndex: 1002 }}
+        className='legacy-picker-layer'
+        onChange={noop}
+        onClose={noop}
+      />,
+    );
+
+    const surface = screen.getByRole('dialog', { name: 'Color picker' });
+    expect(surface.style.zIndex).toBe('1001');
+    expect(surface.classList.contains('legacy-picker-layer')).toBe(true);
+
+    await user.click(screen.getByRole('combobox', { name: 'Paint type' }));
+    expect(screen.getByRole('listbox').style.zIndex).toBe('1002');
+  });
+
+  it('shows image paint through the supported Solid selector fallback', () => {
+    render(
+      <ColorPickerPopover
+        anchorElement={createAnchor()}
+        paint={{ type: 'image', imageHash: 'image-hash', scaleMode: 'fill' }}
+        opacity={1}
+        capabilities={FULL_CAPABILITIES}
+        surface={SURFACE}
+        onChange={noop}
+        onClose={noop}
+      />,
+    );
+
+    expect(
+      screen.getByRole('combobox', { name: 'Paint type' }).textContent,
+    ).toContain('Solid');
+  });
+
   it('closes on Escape without emitting a compensating color change', async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
@@ -166,6 +231,96 @@ describe('<ColorPickerPopover> floating surface', () => {
 
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('<ColorPickerPopover> solid opacity dispatch', () => {
+  it('displays effective color-alpha × row opacity', () => {
+    render(
+      <ColorPickerPopover
+        anchorElement={createAnchor()}
+        paint={{ type: 'solid', color: { r: 1, g: 0, b: 0, a: 0.5 } }}
+        opacity={0.8}
+        capabilities={SOLID_CAPABILITIES}
+        surface={SURFACE}
+        onChange={noop}
+        onClose={noop}
+      />,
+    );
+
+    expect(
+      screen.getByRole('slider', { name: 'Opacity' }).getAttribute('aria-valuenow'),
+    ).toBe('40');
+  });
+
+  it('normalizes color alpha when paint-opacity is edited', () => {
+    const onChange = vi.fn();
+    render(
+      <ColorPickerPopover
+        anchorElement={createAnchor()}
+        paint={{ type: 'solid', color: { r: 1, g: 0, b: 0, a: 0.5 } }}
+        opacity={0.8}
+        capabilities={SOLID_CAPABILITIES}
+        surface={SURFACE}
+        onChange={onChange}
+        onClose={noop}
+      />,
+    );
+
+    editOpacity(0.6);
+
+    expect(onChange).toHaveBeenLastCalledWith(
+      { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+      0.6,
+    );
+  });
+
+  it('edits RGBA alpha without changing row opacity in color-alpha mode', () => {
+    const onChange = vi.fn();
+    render(
+      <ColorPickerPopover
+        anchorElement={createAnchor()}
+        paint={{ type: 'solid', color: { r: 1, g: 0, b: 0, a: 0.25 } }}
+        opacity={0.8}
+        capabilities={{ ...SOLID_CAPABILITIES, solidOpacity: 'color-alpha' }}
+        surface={SURFACE}
+        onChange={onChange}
+        onClose={noop}
+      />,
+    );
+
+    editOpacity(0.6);
+
+    expect(onChange).toHaveBeenLastCalledWith(
+      { type: 'solid', color: { r: 1, g: 0, b: 0, a: 0.6 } },
+      0.8,
+    );
+  });
+
+  it('preserves alpha when editing a non-opacity color channel', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <ColorPickerPopover
+        anchorElement={createAnchor()}
+        paint={{ type: 'solid', color: { r: 1, g: 0, b: 0, a: 0.25 } }}
+        opacity={0.8}
+        capabilities={{ ...SOLID_CAPABILITIES, solidOpacity: 'color-alpha' }}
+        surface={SURFACE}
+        onChange={onChange}
+        onClose={noop}
+      />,
+    );
+
+    const hex = screen.getByRole('textbox', { name: 'Hex color' });
+    await user.clear(hex);
+    await user.type(hex, '#00FF00');
+    await user.tab();
+
+    expect(onChange).toHaveBeenLastCalledWith(
+      { type: 'solid', color: { r: 0, g: 1, b: 0, a: 0.25 } },
+      0.8,
+    );
   });
 });
 
