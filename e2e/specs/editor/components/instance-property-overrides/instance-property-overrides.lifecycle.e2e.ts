@@ -9,7 +9,7 @@ import {
   selectInstance,
   selectMain,
   setEffects,
-  setFills,
+  setFillItem,
   setStrokes,
 } from './_instancePropertyOverridesTestKit.ts';
 
@@ -53,16 +53,16 @@ describe('editor component instance property overrides — lifecycle', function 
   it('CMP-OVR-013 — undo and redo restore fill override presence', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       await selectInstance(harness, 'Instance A');
-      await setFills(harness, OVERRIDE_COLLECTIONS.blueFills);
+      await setFillItem(harness, 1, { color: '#0000ff' });
       await harness.input.keyboard.press('Meta+z');
       await selectMain(harness);
-      await setFills(harness, OVERRIDE_COLLECTIONS.greenFills);
+      await setFillItem(harness, 1, { color: '#00ff00' });
       await selectInstance(harness, 'Instance A');
       await expectFills(harness, OVERRIDE_COLLECTIONS.greenFills);
       await harness.input.keyboard.press('Meta+z');
       await harness.input.keyboard.press('Meta+Shift+z');
       await selectMain(harness);
-      await setFills(harness, OVERRIDE_COLLECTIONS.yellowFills);
+      await setFillItem(harness, 1, { color: '#ffff00' });
       await selectInstance(harness, 'Instance A');
       await expectFills(harness, OVERRIDE_COLLECTIONS.blueFills);
     });
