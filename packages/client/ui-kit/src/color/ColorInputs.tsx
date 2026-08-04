@@ -1,5 +1,14 @@
 import { useState, useCallback } from 'react';
-import { rgbaToHex, hexToRgba, rgbaToHsva, hsvaToRgba, rgbaToHsla, hslaToRgba, type HSVA, type RGBA } from '@repo/paint';
+import {
+  rgbaToHex,
+  hexToRgba,
+  rgbaToHsva,
+  hsvaToRgba,
+  rgbaToHsla,
+  hslaToRgba,
+  type HSVA,
+  type RGBA,
+} from '@repo/paint';
 import { useDraftEditor, type ParseResult } from '../hooks';
 
 type InputMode = 'hex' | 'rgb' | 'hsl';
@@ -35,38 +44,85 @@ export function ColorInputs({ hsva, onChange }: ColorInputsProps) {
   const handleHslChange = useCallback(
     (channel: 'h' | 's' | 'l', value: number) => {
       const hsla = rgbaToHsla(rgba);
-      const updated = { ...hsla, [channel]: channel === 'h' ? value : value / 100 };
+      const updated = {
+        ...hsla,
+        [channel]: channel === 'h' ? value : value / 100,
+      };
       onChange(rgbaToHsva(hslaToRgba(updated)));
     },
     [rgba, onChange],
   );
 
   return (
-    <div className="flex items-center gap-1">
+    <div className='flex items-center gap-1.5'>
       <button
-        type="button" onClick={cycleMode}
-        className="text-caption text-foreground-muted hover:text-foreground font-mono uppercase w-7 shrink-0"
+        type='button'
+        onClick={cycleMode}
+        aria-label={`Color format: ${mode.toUpperCase()}`}
+        className='h-7 w-10 shrink-0 cursor-pointer rounded-md text-caption font-medium uppercase text-foreground-muted transition-colors hover:bg-foreground/6 hover:text-foreground'
       >
         {mode}
       </button>
-      {mode === 'hex' && <HexField value={rgbaToHex(rgba)} onChange={handleHexChange} />}
+      {mode === 'hex' && (
+        <HexField
+          value={rgbaToHex(rgba).toUpperCase()}
+          onChange={handleHexChange}
+        />
+      )}
       {mode === 'rgb' && (
-        <div className="flex gap-1 flex-1">
-          <NumberField value={Math.round(rgba.r * 255)} onChange={(v) => handleRgbChange('r', v)} min={0} max={255} />
-          <NumberField value={Math.round(rgba.g * 255)} onChange={(v) => handleRgbChange('g', v)} min={0} max={255} />
-          <NumberField value={Math.round(rgba.b * 255)} onChange={(v) => handleRgbChange('b', v)} min={0} max={255} />
+        <div className='flex flex-1 gap-1'>
+          <NumberField
+            label='Red'
+            value={Math.round(rgba.r * 255)}
+            onChange={(v) => handleRgbChange('r', v)}
+            min={0}
+            max={255}
+          />
+          <NumberField
+            label='Green'
+            value={Math.round(rgba.g * 255)}
+            onChange={(v) => handleRgbChange('g', v)}
+            min={0}
+            max={255}
+          />
+          <NumberField
+            label='Blue'
+            value={Math.round(rgba.b * 255)}
+            onChange={(v) => handleRgbChange('b', v)}
+            min={0}
+            max={255}
+          />
         </div>
       )}
-      {mode === 'hsl' && (() => {
-        const hsla = rgbaToHsla(rgba);
-        return (
-          <div className="flex gap-1 flex-1">
-            <NumberField value={Math.round(hsva.h)} onChange={(v) => handleHslChange('h', v)} min={0} max={360} />
-            <NumberField value={Math.round(hsla.s * 100)} onChange={(v) => handleHslChange('s', v)} min={0} max={100} />
-            <NumberField value={Math.round(hsla.l * 100)} onChange={(v) => handleHslChange('l', v)} min={0} max={100} />
-          </div>
-        );
-      })()}
+      {mode === 'hsl' &&
+        (() => {
+          const hsla = rgbaToHsla(rgba);
+          return (
+            <div className='flex flex-1 gap-1'>
+              <NumberField
+                label='Hue'
+                value={Math.round(hsva.h)}
+                onChange={(v) => handleHslChange('h', v)}
+                min={0}
+                max={360}
+              />
+              <NumberField
+                label='Saturation'
+                value={Math.round(hsla.s * 100)}
+                onChange={(v) => handleHslChange('s', v)}
+                min={0}
+                max={100}
+              />
+              <NumberField
+                label='Lightness'
+                value={Math.round(hsla.l * 100)}
+                onChange={(v) => handleHslChange('l', v)}
+                min={0}
+                max={100}
+              />
+            </div>
+          );
+        })()}
     </div>
   );
 }
@@ -78,7 +134,13 @@ function parseHex(input: string): ParseResult<string> {
   return { ok: true, value: input.startsWith('#') ? input : `#${input}` };
 }
 
-function HexField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+function HexField({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+}) {
   const { bindings } = useDraftEditor<string, string>({
     external: value,
     parse: parseHex,
@@ -86,26 +148,43 @@ function HexField({ value, onChange }: { value: string; onChange: (v: string) =>
   });
   return (
     <input
-      className="bg-surface-secondary text-foreground text-section-label font-mono px-1.5 py-0.5 rounded w-full"
+      aria-label='Hex color'
+      className='h-7 w-full rounded-md px-2 text-label tracking-wide text-foreground outline-none transition-shadow focus:ring-1 focus:ring-primary'
+      style={{ background: 'var(--panel-input-bg)' }}
       {...bindings}
     />
   );
 }
 
-function NumberField({ value, onChange, min, max }: { value: number; onChange: (v: number) => void; min: number; max: number }) {
+function NumberField({
+  label,
+  value,
+  onChange,
+  min,
+  max,
+}: {
+  label: string;
+  value: number;
+  onChange: (v: number) => void;
+  min: number;
+  max: number;
+}) {
   const { bindings } = useDraftEditor<number, number>({
     external: value,
     format: (n) => String(n),
     parse: (input): ParseResult<number> => {
       const n = parseInt(input, 10);
-      if (!Number.isFinite(n)) return { ok: false, error: `Not a number: ${input}` };
+      if (!Number.isFinite(n))
+        return { ok: false, error: `Not a number: ${input}` };
       return { ok: true, value: Math.max(min, Math.min(max, n)) };
     },
     onCommit: onChange,
   });
   return (
     <input
-      className="bg-surface-secondary text-foreground text-section-label font-mono px-1.5 py-0.5 rounded w-full text-center"
+      aria-label={label}
+      className='h-7 w-full rounded-md px-1.5 text-center text-label text-foreground outline-none transition-shadow focus:ring-1 focus:ring-primary'
+      style={{ background: 'var(--panel-input-bg)' }}
       {...bindings}
     />
   );
