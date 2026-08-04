@@ -150,12 +150,19 @@ describe('candidate operation execution internals', () => {
       });
       const before = snapshotHash(page);
       const beforeUndo = workspace.undo.undoStackLength;
+      const order: string[] = [];
 
       const commit = await new WorkspaceActionRunner(workspace).run(
         'Apply candidate',
         () =>
           executePreparedCandidateOperations(prepared, {
+            beforeExecute() {
+              expect(page.sceneGraph.getNode('partial-first')).toBeUndefined();
+              expect(page.sceneGraph.getNode('partial-second')).toBeUndefined();
+              order.push('revalidated');
+            },
             afterOperationApplied(operationIndex) {
+              order.push(`applied-${operationIndex}`);
               if (operationIndex === 0) throw new Error('injected partial failure');
             },
           }),
@@ -168,6 +175,7 @@ describe('candidate operation execution internals', () => {
           cause: expect.objectContaining({ message: 'injected partial failure' }),
         },
       });
+      expect(order).toEqual(['revalidated', 'applied-0']);
       expect(snapshotHash(page)).toBe(before);
       expect(workspace.undo.undoStackLength).toBe(beforeUndo);
     } finally {
