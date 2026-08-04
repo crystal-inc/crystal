@@ -212,10 +212,10 @@ Task 11: COMPLETE / CLEAN.
 - Task 10's four marker entries were intentionally left unstaged; its macOS/Metal exact-PNG
   baseline and clean execution remain open and P3B is not marked complete
 
-P4a placement foundation: REPAIR ROUND 2 IMPLEMENTED / SCOPED RE-REVIEW PENDING.
+P4a placement foundation: COMPLETE / CLEAN.
 
-- exact current 18-commit implementation/review-repair range:
-  `c11fa382595d61ac5727f243057f23965d0ed7a7..85a323831d3597443ffa3fe1f1ef523151ac2f8c`;
+- exact final 19-commit implementation/review-repair/evidence range:
+  `c11fa382595d61ac5727f243057f23965d0ed7a7..7425d4e71468c14f023a43beb05725ade3d3a1e6`;
   the original 13-commit implementation range ended at
   `02577137a0a26db9538a8d3caa186c532b3f699f`
 - Tasks 1–5 completed their independent spec and quality/security repair loops with no remaining
@@ -272,8 +272,9 @@ P4a placement foundation: REPAIR ROUND 2 IMPLEMENTED / SCOPED RE-REVIEW PENDING.
 - repair-round verification: full workspace 49 files / 477 passed + 1 skipped with zero type errors;
   workspace check-types and lint PASS; root `pnpm check-types` PASS 18/18 with zero cached tasks;
   `git diff --check` and staged scope checks PASS. Implementer-requested scoped review found no
-  remaining Critical or Important issue after the hostile-proxy repair; mandatory controller scoped
-  re-review remains pending, so P4a is not marked clean
+  remaining Critical or Important issue after the hostile-proxy repair. At that checkpoint the
+  mandatory controller scoped re-review remained pending; its subsequent round-2 Important is
+  recorded below
 - scoped re-review found one remaining Important TOCTOU gap: `hashCandidateOperations` validated
   proxy descriptors and then reparsed live array values, allowing an unvalidated over-budget stream
   to replace the bounded sequence before hashing. Repair round 2 is committed as
@@ -287,11 +288,13 @@ P4a placement foundation: REPAIR ROUND 2 IMPLEMENTED / SCOPED RE-REVIEW PENDING.
   `invalid-placement-contract` rejection when the over-budget sequence is present in descriptors
 - round-2 verification: focused contracts/binder/invariants/executor 4 files / 66 passed; full
   workspace 49 files / 478 passed + 1 skipped with zero type errors; workspace check-types and lint
-  PASS; root `pnpm check-types` PASS 18/18 with zero cached tasks; diff/scope checks PASS. Mandatory
-  controller scoped re-review remains pending, so P4a stays open
+  PASS; root `pnpm check-types` PASS 18/18 with zero cached tasks; diff/scope checks PASS
+- final controller scoped re-review marked the round-2 Important `ADDRESSED`, returned no Critical,
+  Important, or other findings, and reported `Ready to merge: Yes`; P4a is therefore complete and
+  clean. The separate private AI repair remains exactly
+  `7a12cac557b1a9ee839c2791e60df523e8c438dc`
 - Task 10 remains byte-for-byte preserved and unstaged; its macOS/Metal exact-PNG product gate is
   still mandatory and deferred under the owner's no-GUI/no-input constraint
 
-NEXT ACTIONS: complete the independent scoped review of P4a repair round 2 and repair any blocking
-finding before P4b workspace commit CAS. Retain Task 10's deferred macOS product gate and do not
-mark P3B complete.
+NEXT ACTIONS: begin P4b workspace commit CAS. Retain Task 10's deferred macOS product gate and do
+not mark P3B complete.
