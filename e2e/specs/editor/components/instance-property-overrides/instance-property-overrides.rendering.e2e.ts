@@ -204,28 +204,32 @@ describe('editor component instance property overrides — rendering', () => {
 
   it('CMP-OVR-R06 — an inheriting instance renders the component effects that fall outside its box', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
-      // Sampled outside the instance's own box, where the inherited drop shadow
+      // Sampled outside each node's own box, where the inherited drop shadow
       // lands. Every other rendering case samples a node's CENTRE, which an
       // opaque fill covers — so an instance that renders its fills and nothing
       // else passes all of them while showing no effects at all on screen.
-      const before = await harness.editor.canvas.nodePixel('Instance A', SHADOW_FALL);
+      const instanceBefore = await harness.editor.canvas.nodePixel('Instance A', SHADOW_FALL);
+      const mainBefore = await harness.editor.canvas.nodePixel(MAIN, SHADOW_FALL);
 
       await selectMain(harness);
-      await setEffects(harness, OVERRIDE_COLLECTIONS.mainEffectsC);
+      // A wide shadow and NOTHING else. The collection matters: an effect that
+      // reads the backdrop takes the variant off the shared-snapshot path, so a
+      // case carrying one would pass without ever exercising how the snapshot
+      // handles an effect that reaches outside the box — which is the whole
+      // subject here, and where three instances of one component land.
+      await setEffects(harness, OVERRIDE_COLLECTIONS.mainWideShadowOnly);
 
-      const after = await harness.editor.canvas.nodePixel('Instance A', SHADOW_FALL);
       expectDifferentColour(
-        after,
-        before,
+        await harness.editor.canvas.nodePixel('Instance A', SHADOW_FALL),
+        instanceBefore,
         'an inheriting instance casts the shadow its main component defines',
       );
-      // The component and its instance must land on the SAME answer. Asserting
-      // only that the instance moved would still pass if the two rendered the
-      // component's effects differently, which is precisely what happens when
-      // one of them is drawn from a cached image and the other is not.
+      // Each node is compared against ITS OWN earlier pixel. The component sits
+      // on its set's backing and the instances on bare canvas, so the two never
+      // read the same colour even when both render correctly.
       expectDifferentColour(
         await harness.editor.canvas.nodePixel(MAIN, SHADOW_FALL),
-        before,
+        mainBefore,
         'the main component casts it too',
       );
     });
