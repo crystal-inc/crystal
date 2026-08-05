@@ -5,10 +5,11 @@ import {
   sidebarTabId,
 } from './sidebarViews';
 import { Panel } from '@/shared/panel';
+import { LEFT_PANEL_CONTENT_INSET } from '@/shared/app-shell';
 
 /**
  * The main left-panel content, which swaps wholesale by the active view
- * (File / Marketplace / Variables / Plugins). The owning layout composes the
+ * (File / Assets / Variables / Plugins). The owning layout composes the
  * shared titlebar before this content.
  */
 export function Sidebar() {
@@ -18,7 +19,7 @@ export function Sidebar() {
   const ActiveView = active.View;
 
   return (
-    <Panel.Content>
+    <Panel.Content style={{ paddingLeft: LEFT_PANEL_CONTENT_INSET }}>
       <div
         role='tabpanel'
         id={SIDEBAR_TABPANEL_ID}

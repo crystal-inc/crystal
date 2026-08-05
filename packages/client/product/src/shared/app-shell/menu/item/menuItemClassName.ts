@@ -4,9 +4,22 @@ type MenuItemPresentation = 'interactive' | 'disabled';
 type MenuItemDensity = 'compact' | 'comfortable';
 type MenuItemSelectionSurface = 'menu' | 'toolbar';
 
+/**
+ * Which vocabulary the item speaks.
+ *
+ * `chrome` is the window-menu voice: a tier larger and a muted ink, so nav
+ * entries read as part of the shell around the document.
+ *
+ * `content` is for an item standing among document rows — the editor sidebar,
+ * where the same list also shows layers. It matches those rows' size and ink,
+ * so one column doesn't mix two type scales and two greys.
+ */
+type MenuItemEmphasis = 'chrome' | 'content';
+
 interface MenuItemClassNameOptions {
   density?: MenuItemDensity;
   selectionSurface?: MenuItemSelectionSurface;
+  emphasis?: MenuItemEmphasis;
 }
 
 export function menuItemClassName(
@@ -15,14 +28,21 @@ export function menuItemClassName(
   {
     density = 'compact',
     selectionSurface = 'menu',
+    emphasis = 'chrome',
   }: MenuItemClassNameOptions = {},
 ) {
+  const content = emphasis === 'content';
+
   return cn(
-    'flex w-full items-center gap-2.5 rounded-[10px] text-left text-menu-item font-normal transition-[color,background-color,transform] [&>svg]:size-3.5 [&>svg]:shrink-0',
+    'flex w-full items-center gap-2.5 rounded-[10px] text-left font-normal transition-[color,background-color,transform] [&>svg]:size-3.5 [&>svg]:shrink-0',
+    // One class only — `cn` is clsx, not tailwind-merge, so emitting both
+    // sizes would leave the winner to stylesheet order rather than intent.
+    content ? 'text-section-label' : 'text-menu-item',
     density === 'comfortable' ? 'h-8 px-3' : 'h-7 px-2',
     presentation === 'interactive'
       ? cn(
-          'text-app-menu hover:bg-app-control-hover hover:text-foreground active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 aria-[current=page]:hover:text-foreground aria-[pressed=true]:hover:text-foreground',
+          content ? 'text-foreground' : 'text-app-menu',
+          'hover:bg-app-control-hover hover:text-foreground active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 aria-[current=page]:hover:text-foreground aria-[pressed=true]:hover:text-foreground',
           selectionSurface === 'toolbar'
             ? 'aria-[current=page]:bg-[var(--app-toolbar-active-bg)] aria-[current=page]:text-foreground aria-[pressed=true]:bg-[var(--app-toolbar-active-bg)] aria-[pressed=true]:text-foreground'
             : 'aria-[current=page]:bg-app-menu-selected aria-[current=page]:text-foreground-subtle aria-[pressed=true]:bg-app-menu-selected aria-[pressed=true]:text-foreground-subtle',
@@ -31,3 +51,5 @@ export function menuItemClassName(
     className,
   );
 }
+
+export type { MenuItemEmphasis };

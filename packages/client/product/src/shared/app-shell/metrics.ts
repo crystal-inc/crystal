@@ -2,6 +2,26 @@ export const APP_SHELL_BAR_HEIGHT = 42;
 export const TRAFFIC_LIGHT_RESERVE = 112;
 export const TITLEBAR_CONTROLS_WIDTH = 84;
 
+/** Leading edge of the macOS traffic lights — mirrors `trafficLightPosition.x`
+ *  in `apps/native/src-tauri/tauri.conf.json`. Change one and change the other. */
+export const TRAFFIC_LIGHT_INSET = 24;
+
+/**
+ * Extra leading padding for a left-panel content root, so the panel's items
+ * line up with the window controls above them instead of sitting short of
+ * them.
+ *
+ * The content root already places an item's text 16px in — 8px of its own
+ * inset plus the 8px the item spends on its horizontal padding, which belongs
+ * to the hover pill and is meant to start outside the text. This closes the
+ * remaining gap to the traffic lights.
+ *
+ * It is padding INSIDE the panel surface, never a margin outside it: an outer
+ * gap lets the shell background through and reads as a grey stripe down the
+ * window edge.
+ */
+export const LEFT_PANEL_CONTENT_INSET = TRAFFIC_LIGHT_INSET - 16;
+
 export const NAVIGATION_PANEL_DEFAULT_WIDTH = 208;
 export const CANVAS_SIDEBAR_DEFAULT_WIDTH = 240;
 export const SIDEBAR_MIN_WIDTH = 180;

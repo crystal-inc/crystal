@@ -46,18 +46,11 @@ export function TopBarPages() {
                 onClick={() => setActivePage(page.id)}
                 onDoubleClick={() => setEditingPageId(page.id)}
                 className={cn(
-                  'flex h-[30px] max-w-[168px] shrink-0 items-center justify-center rounded-xl px-3 text-label font-medium leading-[1.25] transition-[color,background-color,transform] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30',
+                  'flex h-[28px] max-w-[168px] shrink-0 items-center justify-center rounded-xl px-3 text-label font-medium leading-[1.25] transition-[color,background-color,transform] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30',
                   active
-                    ? 'min-w-[72px] bg-app-surface text-foreground'
+                    ? 'min-w-[72px] bg-[var(--app-toolbar-active-bg)] text-foreground'
                     : 'min-w-[52px] text-foreground-secondary hover:bg-app-control-hover hover:text-foreground',
                 )}
-                style={
-                  active
-                    ? {
-                        boxShadow: 'var(--app-surface-shadow)',
-                      }
-                    : undefined
-                }
               >
                 <span className='truncate'>{page.name}</span>
               </button>
@@ -98,7 +91,7 @@ function PageTabNameInput({
   });
 
   return (
-    <div className='h-[30px] min-w-[120px] max-w-[168px] shrink-0'>
+    <div className='h-[28px] min-w-[120px] max-w-[168px] shrink-0'>
       <input
         autoFocus
         type='text'
@@ -109,10 +102,7 @@ function PageTabNameInput({
           bindings.onBlur();
           onFinish();
         }}
-        className='h-full w-full appearance-none rounded-xl border-0 bg-app-surface px-3 text-label font-medium leading-[1.25] text-foreground outline-none'
-        style={{
-          boxShadow: 'var(--app-surface-shadow)',
-        }}
+        className='h-full w-full appearance-none rounded-xl border-0 bg-[var(--app-toolbar-active-bg)] px-3 text-label font-medium leading-[1.25] text-foreground outline-none'
       />
     </div>
   );
