@@ -289,4 +289,27 @@ describe('equalEffect', () => {
     );
     expect(equalEffect(shadow, { ...shadow, type: 'innerShadow' })).toBe(false);
   });
+
+  it('treats a visibility flip as a change', () => {
+    // Load-bearing beyond equality itself: the effect row's eye toggle emits a
+    // patch that differs ONLY in `visible`, and the panel's write path drops a
+    // patch equal to what is already stored. An equality that ignored the flag
+    // would make showing and hiding an effect a silent no-op in the UI.
+    expect(equalEffect(shadow, { ...shadow, visible: false })).toBe(false);
+  });
+
+  it('compares spread and blend mode, treating their defaults as equal', () => {
+    expect(equalEffect(shadow, { ...shadow, spread: 9 })).toBe(false);
+    expect(equalEffect(shadow, { ...shadow, blendMode: 'multiply' })).toBe(false);
+
+    // An omitted value and its default are the same rendered effect — a patch
+    // that only spells one of them out must not read as a change.
+    const bare: Effect = { type: 'blur', visible: true, radius: 4 };
+    expect(equalEffect(bare, { ...bare, spread: 0 })).toBe(true);
+    expect(equalEffect(bare, { ...bare, blendMode: 'normal' })).toBe(true);
+  });
+
+  it('distinguishes a coloured effect from one with no colour at all', () => {
+    expect(equalEffect(shadow, { ...shadow, color: undefined })).toBe(false);
+  });
 });

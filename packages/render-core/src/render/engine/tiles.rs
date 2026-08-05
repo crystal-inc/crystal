@@ -1,6 +1,5 @@
 use skia_safe::Surface;
-use crate::render::effects::painted_outset;
-use crate::render::instances::resolved_painted_outset_per_side;
+use crate::render::instances::{resolved_painted_outset, resolved_painted_outset_per_side};
 use crate::render::text::text_extent_height;
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::{Affine, local_affine};
@@ -68,7 +67,14 @@ pub(super) fn invalidate_stale_textures(state: &mut RenderState, upserted: &[u32
             break; // guard a malformed cycle
         }
         if let Some(aabb) = state.pool.world_aabb(id, &state.modifiers) {
-            let reach = state.pool.get(id).map(painted_outset).unwrap_or(0.0);
+            // Resolved through an instance to its variant, like the indexer
+            // below: a stale texture must be invalidated across everything the
+            // node paints, which for an instance includes its variant's reach.
+            let reach = state
+                .pool
+                .get(id)
+                .map(|shape| resolved_painted_outset(&state.pool, shape))
+                .unwrap_or(0.0);
             let aabb = aabb.outset(reach);
             regions.push(Bounds {
                 x: aabb.x,

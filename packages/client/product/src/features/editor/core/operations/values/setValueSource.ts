@@ -92,12 +92,11 @@ function materializeInheritedTargetCollection(
   const key = collectionKeyForTarget(target);
   if (key === null) return null;
   const node = graph.getNode(nodeId);
-  if (
-    node?.components.instance === undefined ||
-    node.components[key] !== undefined
-  ) {
-    return null;
-  }
+  if (node === undefined) return null;
+  // Whether this node is an instance that still inherits `key` is stated once,
+  // inside `materializeInstanceCollectionOverride`, which returns false and
+  // writes nothing for every other case. Restating it here would be a second
+  // copy of the rule to keep in step with the first.
   const inherited = resolveInstanceCollectionItems(graph, node, key);
   return inherited !== undefined &&
     materializeInstanceCollectionOverride(graph, nodeId, key, inherited)

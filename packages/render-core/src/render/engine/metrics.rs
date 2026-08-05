@@ -17,7 +17,7 @@ use super::tile_space::visible_interest_rects;
 /// offsets never move.
 pub const FRAME_METRICS_BYTES: usize = 304;
 
-/// Serialize a frame's `FrameMetrics` + a `VramReport` into the fixed 308-byte
+/// Serialize a frame's `FrameMetrics` + a `VramReport` into the fixed
 /// wire layout (little-endian; field order + widths are LOAD-BEARING — the TS
 /// parser mirrors them EXACTLY). PURE: values in, bytes out — the caller owns
 /// the reads (`crate::metrics::frame_metrics()` + `state.vram_report()`) and the
@@ -340,7 +340,7 @@ mod tests {
     use super::{pack_frame_metrics, FRAME_METRICS_BYTES};
     use crate::metrics::{FrameMetrics, VramReport};
 
-    /// Pin the 308-byte wire layout at representative offsets across the buffer.
+    /// Pin the wire layout at representative offsets across the buffer.
     /// The TS parser (`FrameMetricsSnapshot.ts`) reads the SAME sequence, so the
     /// offsets here are the shipped contract — if this test disagrees with the
     /// packing code, the TEST is wrong (the code is the wire format).

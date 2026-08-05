@@ -239,7 +239,21 @@ export function createEditorCanvas(
       );
     },
     async canvasPixel(at?: CanvasSamplePoint): Promise<CanvasPixel> {
-      return readCanvasPixel(await this.capturePng(), at);
+      // Sampled inside the VISIBLE canvas rect, not the canvas element. The
+      // surface spans the whole window and the editor panels sit on top of it,
+      // so a fraction of the element lands on a panel — which reads as a
+      // plausible near-white colour and quietly turns a bare-canvas reference
+      // into a reference for the left rail.
+      const root = await resolveCanvasRoot(target, automationProfile);
+      const [rootBounds, visible, screenshot] = await Promise.all([
+        elementBounds(root),
+        viewport.bounds(),
+        browser.takeElementScreenshot(root.elementId),
+      ]);
+      return readCanvasPixel(
+        cropPngToRect(Buffer.from(screenshot, 'base64'), rootBounds, visible),
+        at,
+      );
     },
   });
 }

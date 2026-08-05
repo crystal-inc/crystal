@@ -5,38 +5,17 @@
 //! that adding a kind changes the registry and nothing else.
 
 use crate::scene::paint_data::{Effect, EffectKind};
-use crate::scene::shape::Shape;
 
 use super::definitions::definition_of;
 use super::types::{
-    BleedContribution, EffectDefinition, EffectScope, LodGate, PdfEmission, ReachContribution,
+    BleedContribution, EffectDefinition, LodGate, PdfEmission, ReachContribution,
     SnapshotFidelity,
 };
-
-/// The definition for one effect.
-#[inline]
-pub fn effect_definition(effect: &Effect) -> &'static EffectDefinition {
-    definition_of(effect.kind)
-}
 
 /// The definition for a kind, for callers holding no effect instance.
 #[inline]
 pub fn definition_for_kind(kind: EffectKind) -> &'static EffectDefinition {
     definition_of(kind)
-}
-
-/// The visible effects on `shape` that act at `scope`, in array order.
-///
-/// Array order is the authored stacking order, which the paint sites rely on:
-/// the first drop shadow is bottom-most, the last inner shadow top-most.
-pub fn effects_in_scope(
-    shape: &Shape,
-    scope: EffectScope,
-) -> impl Iterator<Item = &Effect> + '_ {
-    shape
-        .effects
-        .iter()
-        .filter(move |e| e.visible && definition_of(e.kind).scope == scope)
 }
 
 /// Whether any visible effect on `shape` reads or writes past the tile edge, and

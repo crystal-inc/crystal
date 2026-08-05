@@ -7,7 +7,9 @@ export type EffectType = 'dropShadow' | 'innerShadow' | 'blur' | 'backgroundBlur
  * Every effect type, in the order they are offered to the user.
  *
  * The single list every consumer enumerates from — the properties panel's
- * picker, the scene-snapshot validator, the exporters. Written out by hand
+ * picker and the scene-snapshot validator. An exporter that must enumerate the
+ * types proves exhaustiveness with `assertNever` instead, so it fails to compile
+ * on a new type rather than reading this list. Written out by hand
  * anywhere else, a list silently omits a newly added type: the effect exists in
  * the model but cannot be added in the UI, fails validation on serialization, or
  * vanishes from an export, all without a compile error.

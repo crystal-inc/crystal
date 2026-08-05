@@ -55,8 +55,9 @@ fn blur_write_reach(radius: f32) -> f32 {
 /// * **layer blur** — symmetric `1.5·radius` on every side (it wraps the
 ///   node's whole scope).
 /// * **inner shadow / backgroundBlur** — 0 outward: an inner shadow is
-///   SrcIn-clipped to the silhouette; a backdrop node's frost paints in the
-///   screen-space backdrop pass, never into tiles.
+///   SrcIn-clipped to the silhouette, and a backdrop filter draws only inside
+///   it. A backdrop filter READS past the box, but reach is a WRITE-extent
+///   budget — its read is covered by the tile bleed margin instead.
 /// * **stroke + shadow SUM** (not max): a stroke-ring's shadow lands
 ///   `stroke_outset + shadow reach` past the box.
 /// * **text-stroke / arrowhead reach** — uniform, folded by max (see

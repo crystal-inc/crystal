@@ -4,9 +4,10 @@ use std::hash::{Hash, Hasher};
 
 use skia_safe::{Image, Rect};
 use crate::render::snapshot_variant;
-use crate::render::effects::{painted_outset, requires_live_backdrop};
+use crate::render::effects::requires_live_backdrop;
 use crate::render::instances::{
-    referenced_variant_ids, snapshot_bake_bounds, snapshot_blit_rect, snapshot_factor_stepped,
+    referenced_variant_ids, resolved_painted_outset, snapshot_bake_bounds, snapshot_blit_rect,
+    snapshot_factor_stepped,
 };
 use crate::render::snapshot_cache::{SnapshotKey, stepped_snapshot_step};
 use crate::render::OverrideContext;
@@ -30,35 +31,90 @@ type InstancePropsHashes = std::collections::HashMap<u32, u64>;
 /// One instance's component-property override VALUES (B.1a).
 type OverrideValues = Vec<(u32, PropValue)>;
 
-/// Walk a VARIANT subtree collecting the DISTINCT component-property def-ids any
-/// descendant BINDS to (`component_prop_refs`, any of the three slots) — the props
-/// that ACTUALLY affect this variant's rendered output. Deduped + SORTED so the
-/// `props_hash` over them is order-stable. Iterative DFS with a hop cap (matching
-/// the crate's `owning_variants_of` convention) so a pathological/cyclic subtree
-/// can't hang. Empty when no child carries a ref (the overwhelming common case →
-/// every instance of the variant hashes to 0 = the shared bake).
-fn collect_referenced_defids(pool: &ShapesPool, variant_id: u32) -> Vec<u32> {
+/// What one variant subtree tells the snapshot pre-pass. Both facts come from a
+/// SINGLE walk: the subtree is the expensive part, and asking it two questions
+/// costs no more than asking it one.
+pub(super) struct VariantFacts {
+    /// The DISTINCT component-property def-ids any descendant BINDS to
+    /// (`component_prop_refs`, any of the three slots) — the props that ACTUALLY
+    /// affect this variant's rendered output. Deduped + SORTED so the
+    /// `props_hash` over them is order-stable. Empty when no child carries a ref
+    /// (the overwhelming common case → every instance of the variant hashes to
+    /// 0 = the shared bake).
+    referenced_defids: Vec<u32>,
+    /// Whether anything in the subtree paints an effect that reads the content
+    /// BEHIND it, in which case the group must be FORCED INLINE rather than
+    /// snapshot-promoted.
+    ///
+    /// A snapshot is an isolated offscreen surface, so a backdrop filter inside
+    /// one samples transparency and frosts nothing. Padding the surface does not
+    /// help — the missing content is the page outside the instance, which no
+    /// bake of the variant's own subtree can contain. The inline path paints
+    /// into the tile, where that content exists.
+    ///
+    /// Sibling of `group_has_char_override`: same escape hatch, same reason — the
+    /// bake cannot reproduce something, so the group takes the path that can. The
+    /// per-kind answer comes from the effects registry, so a new effect kind
+    /// cannot be added without stating whether it survives isolation.
+    needs_live_backdrop: bool,
+}
+
+/// Derive both facts for one variant subtree.
+///
+/// Iterative DFS with a hop cap (matching the crate's `owning_variants_of`
+/// convention) plus a visited set, so a pathological or cyclic subtree can't
+/// hang. Exhausting the cap reports `needs_live_backdrop`, because an unfinished
+/// scan has not proven the subtree safe to isolate and the inline path is always
+/// correct — only slower.
+///
+/// A nested INSTANCE contributes its own variant's effects but NOT its def-ids.
+/// The bake renders such a node through the walk's inline fallback (the snapshot
+/// pass hands it an `EmptyInstanceProvider`), so a backdrop effect one hop down
+/// lands on this isolated surface just the same. Its def-ids belong to that
+/// component's own props, not to this variant's cache key.
+fn collect_variant_facts(pool: &ShapesPool, variant_id: u32) -> VariantFacts {
     const MAX_HOPS: usize = 10_000;
-    let mut refs: Vec<u32> = Vec::new();
-    let mut stack: Vec<u32> = vec![variant_id];
+    let mut referenced_defids: Vec<u32> = Vec::new();
+    let mut needs_live_backdrop = false;
+    let mut visited: HashSet<u32> = HashSet::new();
+    // (id, whether this node's def-ids belong to THIS variant's key)
+    let mut stack: Vec<(u32, bool)> = vec![(variant_id, true)];
     let mut hops = 0usize;
-    while let Some(id) = stack.pop() {
+    while let Some((id, owns_defids)) = stack.pop() {
         hops += 1;
         if hops > MAX_HOPS {
+            needs_live_backdrop = true;
             break;
         }
+        if !visited.insert(id) {
+            continue;
+        }
         if let Some(s) = pool.get(id) {
-            if let Some(node_refs) = s.component_prop_refs {
-                for slot in node_refs.into_iter().flatten() {
-                    refs.push(slot);
+            if owns_defids {
+                if let Some(node_refs) = s.component_prop_refs {
+                    for slot in node_refs.into_iter().flatten() {
+                        referenced_defids.push(slot);
+                    }
                 }
             }
+            if s.effects
+                .iter()
+                .any(|e| e.visible && requires_live_backdrop(e))
+            {
+                needs_live_backdrop = true;
+            }
+            if let Some(nested) = s.instance_variant {
+                stack.push((nested, false));
+            }
         }
-        stack.extend(pool.children_of(id).iter().copied());
+        stack.extend(pool.children_of(id).iter().map(|&child| (child, owns_defids)));
     }
-    refs.sort_unstable();
-    refs.dedup();
-    refs
+    referenced_defids.sort_unstable();
+    referenced_defids.dedup();
+    VariantFacts {
+        referenced_defids,
+        needs_live_backdrop,
+    }
 }
 
 /// A STABLE digest of an instance's component-property values over ONLY the
@@ -129,40 +185,21 @@ fn group_has_char_override(rep: Option<&[(u32, PropValue)]>, refs: &[u32]) -> bo
         .any(|(d, v)| matches!(v, PropValue::Text(_)) && refs.contains(d))
 }
 
-/// Whether any node in a VARIANT subtree carries an effect that reads the
-/// content behind it, in which case the group must be FORCED INLINE rather than
-/// snapshot-promoted.
+/// Whether one `(variant, props_hash)` group may be snapshot-promoted.
 ///
-/// A snapshot is an isolated offscreen surface, so a backdrop filter inside one
-/// samples transparency and frosts nothing. Padding the surface does not help —
-/// the missing content is the page outside the instance, which no bake of the
-/// variant's own subtree can contain. The inline path paints into the tile,
-/// where that content exists.
-///
-/// Sibling of `group_has_char_override`: same escape hatch, same reason — the
-/// bake cannot reproduce something, so the group takes the path that can. The
-/// per-kind answer comes from the effects registry, so a new effect kind cannot
-/// be added without stating whether it survives isolation.
-fn variant_subtree_needs_live_backdrop(pool: &ShapesPool, variant_id: u32) -> bool {
-    const MAX_HOPS: usize = 10_000;
-    let mut stack: Vec<u32> = vec![variant_id];
-    let mut hops = 0usize;
-    while let Some(id) = stack.pop() {
-        hops += 1;
-        if hops > MAX_HOPS {
-            break;
-        }
-        if let Some(s) = pool.get(id) {
-            if s.effects
-                .iter()
-                .any(|e| e.visible && requires_live_backdrop(e))
-            {
-                return true;
-            }
-        }
-        stack.extend(pool.children_of(id).iter().copied());
-    }
-    false
+/// Every exclusion is a case the bake cannot reproduce, so the group takes the
+/// inline paint path instead — correct in all four cases, merely slower. Stated
+/// once, as data, so each reason can be exercised on its own.
+pub(super) fn group_is_promotable(
+    instance_count: u32,
+    has_appearance_override: bool,
+    has_char_override: bool,
+    needs_live_backdrop: bool,
+) -> bool {
+    instance_count >= VARIANT_SNAPSHOT_MIN_INSTANCES
+        && !has_appearance_override
+        && !has_char_override
+        && !needs_live_backdrop
 }
 
 /// The LOCAL rect a variant's snapshot occupies — its box plus the reach its
@@ -207,7 +244,10 @@ pub(super) fn node_overlaps_range(
     let Some(aabb) = pool.world_aabb(id, modifiers) else {
         return false;
     };
-    let aabb = aabb.outset(painted_outset(shape));
+    // Resolved through an instance to its variant: an instance whose box sits
+    // just outside the interest range but whose variant shadow reaches into it
+    // is visible this frame, and its group is worth baking.
+    let aabb = aabb.outset(resolved_painted_outset(pool, shape));
     let node_range = world_to_tiles(
         &Bounds {
             x: aabb.x,
@@ -325,14 +365,14 @@ pub(super) fn snapshot_referenced_variants(
     // Output is byte-identical either way — the cached values are exactly what the
     // per-frame rebuild produced.
     if state.variant_refs_dirty {
-        state.variant_refs.clear();
+        state.variant_facts.clear();
         for &vid in &referenced {
-            let defids = collect_referenced_defids(&state.pool, vid);
-            state.variant_refs.insert(vid, defids);
+            let facts = collect_variant_facts(&state.pool, vid);
+            state.variant_facts.insert(vid, facts);
         }
         state.variant_refs_dirty = false;
     }
-    let variant_refs = &state.variant_refs;
+    let variant_facts = &state.variant_facts;
     let instance_ids: Vec<u32> = state.pool.instance_ids().collect();
     // group → total instance count (camera-independent — the P7 promotion gate,
     // generalized per-GROUP; a zero-override variant is exactly one group, so this
@@ -351,7 +391,10 @@ pub(super) fn snapshot_referenced_variants(
         let Some(vid) = s.instance_variant else {
             continue;
         };
-        let refs = variant_refs.get(&vid).map(|v| v.as_slice()).unwrap_or(&[]);
+        let refs = variant_facts
+            .get(&vid)
+            .map(|f| f.referenced_defids.as_slice())
+            .unwrap_or(&[]);
         let props_hash = s
             .component_props
             .as_deref()
@@ -385,13 +428,18 @@ pub(super) fn snapshot_referenced_variants(
     let promoted: HashSet<(u32, u64)> = group_counts
         .iter()
         .filter(|(&(vid, h), &c)| {
-            c >= VARIANT_SNAPSHOT_MIN_INSTANCES
-                && !appearance_groups.contains(&(vid, h))
-                && !group_has_char_override(
+            let facts = variant_facts.get(&vid);
+            group_is_promotable(
+                c,
+                appearance_groups.contains(&(vid, h)),
+                group_has_char_override(
                     group_rep_props.get(&(vid, h)).and_then(|p| p.as_deref()),
-                    variant_refs.get(&vid).map(|v| v.as_slice()).unwrap_or(&[]),
-                )
-                && !variant_subtree_needs_live_backdrop(&state.pool, vid)
+                    facts.map(|f| f.referenced_defids.as_slice()).unwrap_or(&[]),
+                ),
+                // A variant with no cached facts has not been scanned, so nothing
+                // has cleared it for isolation.
+                facts.is_none_or(|f| f.needs_live_backdrop),
+            )
         })
         .map(|(&g, _)| g)
         .collect();
@@ -571,7 +619,7 @@ mod tests {
         variant.effects = vec![visible_effect(crate::scene::paint_data::EffectKind::BackgroundBlur)];
         pool.upsert(variant);
 
-        assert!(variant_subtree_needs_live_backdrop(&pool, 10));
+        assert!(collect_variant_facts(&pool, 10).needs_live_backdrop);
     }
 
     #[test]
@@ -584,7 +632,7 @@ mod tests {
         child.effects = vec![visible_effect(crate::scene::paint_data::EffectKind::BackgroundBlur)];
         pool.upsert(child);
 
-        assert!(variant_subtree_needs_live_backdrop(&pool, 10));
+        assert!(collect_variant_facts(&pool, 10).needs_live_backdrop);
     }
 
     #[test]
@@ -600,7 +648,7 @@ mod tests {
         ];
         pool.upsert(variant);
 
-        assert!(!variant_subtree_needs_live_backdrop(&pool, 10));
+        assert!(!collect_variant_facts(&pool, 10).needs_live_backdrop);
     }
 
     #[test]
@@ -614,7 +662,80 @@ mod tests {
         variant.effects = vec![hidden];
         pool.upsert(variant);
 
-        assert!(!variant_subtree_needs_live_backdrop(&pool, 10));
+        assert!(!collect_variant_facts(&pool, 10).needs_live_backdrop);
+    }
+
+    #[test]
+    fn a_backdrop_effect_inside_a_NESTED_instance_forces_the_group_inline() {
+        // The bake hands nested instances an empty provider, so such a node takes
+        // the walk's INLINE fallback and paints its own variant's subtree — onto
+        // this isolated surface. A scan that only followed pool children would
+        // clear the outer variant for isolation while the bake still pushes a
+        // backdrop layer one hop down.
+        let mut pool = ShapesPool::new();
+        pool.upsert(node(10, 0)); // outer variant, plain
+        let mut nested = node(11, 10);
+        nested.kind = Kind::Instance;
+        nested.instance_variant = Some(20);
+        pool.upsert(nested);
+        let mut inner_variant = node(20, 0); // lives elsewhere in the pool
+        inner_variant.effects = vec![visible_effect(crate::scene::paint_data::EffectKind::BackgroundBlur)];
+        pool.upsert(inner_variant);
+
+        assert!(collect_variant_facts(&pool, 10).needs_live_backdrop);
+    }
+
+    #[test]
+    fn a_nested_instance_does_not_contribute_its_own_def_ids() {
+        // Its props belong to that component's key, not to this variant's, or two
+        // unrelated components would thrash each other's snapshot cache.
+        let mut pool = ShapesPool::new();
+        pool.upsert(node(10, 0));
+        let mut nested = node(11, 10);
+        nested.kind = Kind::Instance;
+        nested.instance_variant = Some(20);
+        pool.upsert(nested);
+        let mut inner_variant = node(20, 0);
+        inner_variant.component_prop_refs = Some([Some(77), None, None]);
+        pool.upsert(inner_variant);
+
+        assert_eq!(collect_variant_facts(&pool, 10).referenced_defids, Vec::<u32>::new());
+    }
+
+    #[test]
+    fn an_instance_cycle_terminates_and_refuses_isolation() {
+        // Two components each nesting an instance of the other. The scan must end,
+        // and an unfinished scan must not be read as "safe to isolate".
+        let mut pool = ShapesPool::new();
+        for (variant, child, points_at) in [(10u32, 11u32, 20u32), (20, 21, 10)] {
+            pool.upsert(node(variant, 0));
+            let mut inst = node(child, variant);
+            inst.kind = Kind::Instance;
+            inst.instance_variant = Some(points_at);
+            pool.upsert(inst);
+        }
+
+        // Terminates at all — the visited set is what stops it.
+        let facts = collect_variant_facts(&pool, 10);
+        assert!(!facts.needs_live_backdrop, "no backdrop effect anywhere in the cycle");
+    }
+
+    // ── the promotion rule ──────────────────────────────────────────────────
+
+    #[test]
+    fn a_shared_plain_variant_is_promotable() {
+        assert!(group_is_promotable(VARIANT_SNAPSHOT_MIN_INSTANCES, false, false, false));
+    }
+
+    #[test]
+    fn each_exclusion_alone_keeps_a_group_off_the_snapshot_path() {
+        // One case per reason, each with everything else satisfied — so removing
+        // any single clause from the rule turns exactly one of these red.
+        let shared = VARIANT_SNAPSHOT_MIN_INSTANCES;
+        assert!(!group_is_promotable(shared - 1, false, false, false), "too few instances");
+        assert!(!group_is_promotable(shared, true, false, false), "appearance override");
+        assert!(!group_is_promotable(shared, false, true, false), "text override");
+        assert!(!group_is_promotable(shared, false, false, true), "reads the backdrop");
     }
 
     // ── compute_props_hash — referenced-only, order-stable, zero fast-path ──
@@ -701,21 +822,21 @@ mod tests {
     }
 
     #[test]
-    fn collect_referenced_defids_gathers_subtree_refs_sorted_deduped() {
+    fn variant_facts_gather_subtree_refs_sorted_deduped() {
         let mut pool = ShapesPool::new();
         pool.upsert(frame(10, 0)); // variant root
         pool.upsert(child_visible(11, 10, 8)); // binds def 8
         pool.upsert(child_visible(12, 10, 8)); // binds def 8 (dup)
         pool.upsert(child_visible(13, 10, 3)); // binds def 3
-        assert_eq!(collect_referenced_defids(&pool, 10), vec![3, 8]);
+        assert_eq!(collect_variant_facts(&pool, 10).referenced_defids, vec![3, 8]);
     }
 
     #[test]
-    fn collect_referenced_defids_empty_when_no_child_binds() {
+    fn variant_facts_have_no_refs_when_no_child_binds() {
         let mut pool = ShapesPool::new();
         pool.upsert(frame(10, 0));
         pool.upsert(frame(11, 10));
-        assert!(collect_referenced_defids(&pool, 10).is_empty());
+        assert!(collect_variant_facts(&pool, 10).referenced_defids.is_empty());
     }
 
     // ── CP-D — group_has_char_override (force-inline predicate) ──

@@ -76,7 +76,6 @@ export {
 } from './componentProperties';
 export {
   materializeInstanceCollectionOverride,
-  resolveInstanceCollection,
   resolveInstanceCollectionItems,
 } from './instanceAppearance';
 export { getEditingNode, isTextEditingActive } from './editingState';

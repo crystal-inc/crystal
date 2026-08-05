@@ -147,17 +147,26 @@ export const OVERRIDE_COLLECTIONS = {
     },
     { type: 'Background Blur', radius: 11 },
   ],
-  // The same wide shadow WITHOUT the background blur. A backdrop-reading effect
-  // takes a variant off the shared-snapshot path entirely, so a case that wants
-  // to observe how the snapshot itself handles reach must not carry one.
+  // A shadow with NO backdrop-reading effect beside it, reaching further than
+  // one tile pitch.
+  //
+  // Both constraints are load-bearing. A backdrop-reading effect takes a variant
+  // off the shared-snapshot path entirely, so a case carrying one would never
+  // observe how the snapshot handles reach. And the renderer indexes a node into
+  // tiles by what it paints outside its box: a shadow that stays inside the
+  // tiles the box already occupies is drawn correctly even by a renderer that
+  // credits an instance with no reach at all. Reach here is
+  // `offset + spread + 1.5 x radius` = 350 local units, comfortably past the
+  // 256-unit pitch at the fixture's zoom, so the shadow lands in tiles the
+  // instance box never touches.
   mainWideShadowOnly: [
     {
       type: 'Drop Shadow',
       color: '#0000ff',
-      offsetX: 3,
-      offsetY: 6,
-      radius: 10,
-      spread: 3,
+      offsetX: 20,
+      offsetY: 20,
+      radius: 180,
+      spread: 60,
     },
   ],
   mainSingleEffect: [

@@ -403,6 +403,38 @@ describe('setValueSource — inherited instance collection target', () => {
       { type: 'blur', radius: 7 },
     ]);
   });
+
+  it('leaves an inheriting instance inheriting when the edit cannot resolve', async () => {
+    // Materializing the collection happens BEFORE the value is resolved, and an
+    // unresolvable source returns rather than throwing — so `doc.atomic` never
+    // rolls it back. Without an explicit undo the instance would silently stop
+    // following its component, with nothing on screen to say so: the collection
+    // it now owns is byte-identical to the one it was inheriting a moment ago.
+    const { doc, graph } = await setup();
+    const main = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      effects: { effects: [{ type: 'blur', visible: true, radius: 7 }] },
+    });
+    const instance = createInstanceNode({
+      mainComponentId: main.id,
+      activeVariantId: main.id,
+      transform: { x: 200, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    await doc.atomic('add component fixture', () => {
+      graph.addNode(main);
+      graph.addNode(instance);
+    });
+
+    const res = await setValueSource({
+      nodeId: instance.id,
+      target: { kind: 'effect', effectKey: 'effect-1', field: 'radius', itemIndex: 0 },
+      text: '{does.not.exist}',
+    });
+
+    expect(res.ok).toBe(false);
+    expect(graph.getNode(instance.id)!.components.effects).toBeUndefined();
+    expect(graph.getNode(instance.id)!.components.valueSources).toBeUndefined();
+  });
 });
 
 describe('clearValueSource', () => {
