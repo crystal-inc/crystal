@@ -143,10 +143,14 @@ verifies to nothing.
 | rejected after target drift | ready — target-drift zero-write rejection is tested |
 | every V1 capability has a parity fixture | **open** — lives in the uncommitted Task 10 / EXT-2 set |
 
-**The journey has never been run as one test.** Every stage is independently proven, and all the
-authorities it needs are now real rather than fail-closed, so wiring it is a genuine next task
-rather than a blocked one. Until it runs, F0's exit is not demonstrated — §27 is explicit that
-passing unit suites does not substitute for it.
+**The journey now runs as one test, up to the commit boundary.** `f0-exit-journey.integration.test.ts`
+builds ONE artifact set against a real `WorkspaceDoc` — real placement authorization, real binding,
+real run event stream — and drives it through acceptance. Reaching a capability proves P4c's graph
+resolution, P5's Tier A over the qualified snapshot, P6's copy-risk closure, and the
+attended-interaction verifier all accept the same bytes. That is what no focused suite could show.
+
+The commit/undo/drift half is parked as `it.todo` on a **cross-layer disagreement the journey
+surfaced**, described below. F0's exit is therefore still not demonstrated end to end.
 
 ---
 
@@ -158,11 +162,41 @@ passing unit suites does not substitute for it.
 2. **The macOS/Metal product gate** (bullets 2, 5, 11). Disk is no longer the blocker — 30 GiB was
    reclaimed from sibling worktrees' rebuildable Rust targets. What remains is a proof path that
    does not take over the owner's mouse, which the previous attempt was stopped for.
-3. **The end-to-end exit journey**, which is unblocked but unwritten.
+3. **Which snapshot `candidate.nativeSnapshotRef` names.** The exit journey surfaced a genuine
+   disagreement between three layers that every focused suite missed, because each was tested
+   against a fixture that made the question invisible:
+
+   - **P4c** hands the payload behind `nativeSnapshotRef` to P4b as the scene to replay the
+     cumulative operations INTO;
+   - **P4b** therefore needs the FROZEN TARGET, and rejects with `authority-violation` /
+     "collides with a protected node id" when handed the post-placement scene — the creation
+     operations re-create nodes that snapshot already contains;
+   - **P5's A8** checks `hashNativeSceneSnapshot(snapshot) === postPlacementSnapshotHash`, which
+     only holds when it IS the post-placement scene.
+
+   One of the three is wrong. The fix belongs to whichever layer owns the field's meaning; guessing
+   would move the failure rather than remove it. This is the next task and it blocks the exit
+   journey's second half.
 
 Nothing else in F0 is waiting on a decision.
 
 ---
+
+## Corrections the journey forced
+
+Two P5 rules were wrong and are now fixed, both found only because the journey placed a candidate
+for real:
+
+1. **The floor's candidate binding could not use `artifactId`.** Design 9.2.1 had already dropped
+   `sha256` to break the candidate↔decision cycle, but kept `artifactId` — and the artifact store
+   DERIVES that id from the content digest, so it reintroduced the same cycle. Identity now rests on
+   owner scope, run, kind, `candidateId`, and the canonical render hash. Threat T8 is unchanged.
+2. **Tier A's A8 compared a pre-placement hash against a post-placement scene.** `expectedRootHash`
+   is computed by the binder BEFORE it derives the placement operations, so the two can only agree
+   when nothing was actually placed — which is exactly what the P5 fixture did, so the check passed
+   for the wrong reason. That comparison is removed; P4b verifies those hashes at attach time, where
+   they mean something, and A4 still requires every bound root to exist as a root of the qualified
+   snapshot.
 
 ## Bounded-authority notes carried forward
 
