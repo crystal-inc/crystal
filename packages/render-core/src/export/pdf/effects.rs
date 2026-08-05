@@ -80,10 +80,15 @@ pub enum EffectDisposition {
     VectorWithoutEffect,
 }
 
-/// Classify a node's effects for the emitter. A backdrop wins (it also suppresses the
-/// node's own body, matching the raster walk's `is_backdrop_node` skip); otherwise a
-/// visible drop/inner/layer effect triggers raster isolation; otherwise the node is a
-/// plain vector node. Deterministic in the shape's effect bag.
+/// Classify a node's effects for the emitter. A kind the registry marks as
+/// unreproducible in raster wins and degrades the node to vector-without-effect;
+/// otherwise a visible drop/inner/layer effect triggers raster isolation;
+/// otherwise the node is a plain vector node. Deterministic in the shape's
+/// effect bag.
+///
+/// Degrading concerns the EFFECT only — the node's body emits either way, the
+/// same as the raster walk paints it. Both paths lose the frosted region and
+/// keep the node.
 pub fn effect_disposition(shape: &Shape) -> EffectDisposition {
     // Read per-kind policy from the effect registry rather than re-deciding it
     // here: `render/effects/registry` is where an effect states what a vector
