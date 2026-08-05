@@ -1,0 +1,54 @@
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { ReactNode } from 'react';
+import {
+  AppShell,
+  useAppShellWorkSpaceController,
+  WORK_SPACE_DEFAULT_WIDTH,
+} from '@/shared/app-shell';
+import { Panel } from '@/shared/panel';
+
+function Harness({ open, children }: { open: boolean; children: ReactNode }) {
+  const panel = useAppShellWorkSpaceController();
+  const value = open
+    ? { ...panel, state: { ...panel.state, collapsed: false } }
+    : panel;
+
+  return (
+    <Panel.Provider {...value}>
+      <AppShell.WorkSpace aria-label='Variables'>{children}</AppShell.WorkSpace>
+    </Panel.Provider>
+  );
+}
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
+
+describe('<AppShell.WorkSpace>', () => {
+  it('renders nothing while collapsed', () => {
+    render(<Harness open={false}>Body</Harness>);
+
+    expect(screen.queryByRole('region', { name: 'Variables' })).toBeNull();
+    expect(screen.queryByText('Body')).toBeNull();
+  });
+
+  it('takes the controller width and exposes a resize handle when open', () => {
+    render(<Harness open>Body</Harness>);
+
+    const space = screen.getByRole('region', { name: 'Variables' });
+
+    expect(space.style.width).toBe(`${WORK_SPACE_DEFAULT_WIDTH}px`);
+    expect(screen.getByText('Body')).toBeTruthy();
+    expect(screen.getByRole('separator', { name: 'Resize panel' })).toBeTruthy();
+  });
+
+  it('takes input, unlike the canvas surface it sits beside', () => {
+    render(<Harness open>Body</Harness>);
+
+    const space = screen.getByRole('region', { name: 'Variables' });
+
+    expect(space.classList.contains('pointer-events-auto')).toBe(true);
+  });
+});
