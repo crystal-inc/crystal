@@ -5,6 +5,7 @@ import {
   AppShell,
   CANVAS_SIDEBAR_DEFAULT_WIDTH,
   NAVIGATION_PANEL_DEFAULT_WIDTH,
+  PROPERTIES_PANEL_DEFAULT_WIDTH,
   WORK_SURFACE_GUTTER,
   useAppShellLeftPanelController,
   useAppShellRightOverlayPanelController,
@@ -42,6 +43,7 @@ import {
 } from '@/features/variables/manager/hooks/useVariableManagerVisibility';
 import { PrimaryNavProvider } from './PrimaryNavProvider';
 import { TopBarPages } from './TopBarPages';
+import { TopBarPlay } from './TopBarPlay';
 import { TopBarResources } from './TopBarResources';
 import { TopBarWorkspace } from './TopBarWorkspace';
 import { usePublishCanvasViewportRect } from './shell/usePublishCanvasViewportRect';
@@ -55,6 +57,18 @@ interface NavigationActions {
   back(): void;
   forward(): void;
 }
+
+const EDITOR_CHROME_SURFACE_STYLE = {
+  backgroundColor: 'var(--app-surface-bg)',
+} satisfies CSSProperties;
+
+interface EditorWorkSurfaceStyle extends CSSProperties {
+  '--app-shell-bg': string;
+}
+
+const EDITOR_WORK_SURFACE_STYLE: EditorWorkSurfaceStyle = {
+  '--app-shell-bg': 'var(--app-surface-bg)',
+};
 
 export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
   useDisableBrowserZoom();
@@ -167,6 +181,10 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
         )}px`,
       } as CSSProperties)
     : undefined;
+  const sidebarSurfaceStyle = {
+    ...EDITOR_CHROME_SURFACE_STYLE,
+    ...sidebarEntryStyle,
+  };
 
   return (
     <Editor.Provider>
@@ -208,7 +226,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                     className={
                       sidebarEntering ? 'app-shell-panel-enter' : undefined
                     }
-                    style={sidebarEntryStyle}
+                    style={sidebarSurfaceStyle}
                     onAnimationEnd={(event) => {
                       if (event.target === event.currentTarget) {
                         setSidebarEntering(false);
@@ -222,16 +240,29 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
               </Panel.Provider>
 
               <div className='flex flex-col flex-1 min-w-0'>
-                <AppShell.TopBar aria-label='Editor titlebar'>
+                <AppShell.TopBar
+                  aria-label='Editor titlebar'
+                  style={EDITOR_CHROME_SURFACE_STYLE}
+                >
                   <TopBarWorkspace collapsed={sidebarCollapsed} />
-                  <div className='absolute left-1/2 top-0 h-full max-w-[50vw] -translate-x-1/2'>
+                  <div className='ml-4 flex h-full min-w-0 max-w-[40vw] items-center'>
                     <TopBarPages />
                   </div>
                   <ModeSwitcher />
-                  <TopBarResources />
+                  {/* Trailing cluster, sized to the properties-panel column so
+                      it lines up with the inspector below. Play closes the bar. */}
+                  <div
+                    className='pointer-events-auto ml-auto mr-3 flex h-full shrink-0 items-center justify-end gap-1.5'
+                    style={{ width: PROPERTIES_PANEL_DEFAULT_WIDTH }}
+                  >
+                    <TopBarResources />
+                    <TopBarPlay />
+                  </div>
                 </AppShell.TopBar>
                 <AppShell.WorkSurfaceFrame
                   leftInset={sidebarCollapsed ? WORK_SURFACE_GUTTER : 0}
+                  shadow='inset'
+                  style={EDITOR_WORK_SURFACE_STYLE}
                   surfaceRef={canvasViewportRef}
                 />
               </div>
@@ -261,7 +292,9 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
 
           <div
             className='fixed left-1/2 z-50 -translate-x-1/2'
-            style={{ bottom: `calc(${TOOLBAR_EDGE_GAP}px + var(--safe-bottom))` }}
+            style={{
+              bottom: `calc(${TOOLBAR_EDGE_GAP}px + var(--safe-bottom))`,
+            }}
           >
             <PrimaryToolbar />
           </div>

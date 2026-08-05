@@ -1,4 +1,4 @@
-import { Folder, Play } from '@repo/ui-kit/icons';
+import { Folder } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import {
   useWorkspaceName,
@@ -18,9 +18,10 @@ import {
 const NAME_SLOT =
   'block min-w-0 flex-1 truncate text-section-label font-medium leading-[1.25]';
 
-/** Left cluster of the top bar: the workspace name (inline-renameable) and the
- *  preview action. While the left panel is collapsed it shifts right to clear
- *  the floating titlebar controls. */
+/** Left cluster of the top bar: the workspace name (inline-renameable). While
+ *  the left panel is collapsed it shifts right to clear the floating titlebar
+ *  controls. The preview action is NOT here — it closes the bar, after the
+ *  resource cluster (see `TopBarPlay`). */
 export function TopBarWorkspace({ collapsed }: { collapsed: boolean }) {
   const { route } = useNavigation();
   const workspaceId = route.screen === 'editor' ? route.workspaceId : null;
@@ -31,50 +32,40 @@ export function TopBarWorkspace({ collapsed }: { collapsed: boolean }) {
   const availability = useWorkspaceNameAvailability();
 
   return (
-    <>
-      <div
-        className={cn(
-          'pointer-events-auto flex min-w-0 max-w-52 items-center gap-2',
-          collapsed ? undefined : 'pl-3',
-        )}
-        style={
-          collapsed
-            ? { marginLeft: TRAFFIC_LIGHT_RESERVE + TITLEBAR_CONTROLS_WIDTH }
-            : undefined
-        }
-      >
-        <Folder
-          aria-hidden='true'
-          className='shrink-0 text-app-ink'
-          size={18}
-          strokeWidth={1.8}
+    <div
+      className={cn(
+        'pointer-events-auto flex min-w-0 max-w-52 items-center gap-2',
+        collapsed ? undefined : 'pl-3',
+      )}
+      style={
+        collapsed
+          ? { marginLeft: TRAFFIC_LIGHT_RESERVE + TITLEBAR_CONTROLS_WIDTH }
+          : undefined
+      }
+    >
+      <Folder
+        aria-hidden='true'
+        className='shrink-0 text-app-ink'
+        size={18}
+        strokeWidth={1.8}
+      />
+      {availability === 'ready' ? (
+        <EditableWorkspaceName
+          key={`topbar-workspace-${workspaceId ?? 'none'}`}
+          workspaceId={workspaceId}
         />
-        {availability === 'ready' ? (
-          <EditableWorkspaceName
-            key={`topbar-workspace-${workspaceId ?? 'none'}`}
-            workspaceId={workspaceId}
-          />
-        ) : (
-          <UnnamedWorkspace availability={availability} />
-        )}
-      </div>
-      <button
-        type='button'
-        aria-label='Play preview'
-        className='pointer-events-auto ml-8 flex size-[30px] shrink-0 items-center justify-center rounded-xl text-foreground-secondary transition-[color,background-color,transform] hover:bg-app-control-hover hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
-      >
-        <Play
-          aria-hidden='true'
-          size={16}
-          strokeWidth={1.75}
-          fill='currentColor'
-        />
-      </button>
-    </>
+      ) : (
+        <UnnamedWorkspace availability={availability} />
+      )}
+    </div>
   );
 }
 
-function EditableWorkspaceName({ workspaceId }: { workspaceId: string | null }) {
+function EditableWorkspaceName({
+  workspaceId,
+}: {
+  workspaceId: string | null;
+}) {
   const { name, rename } = useWorkspaceName(workspaceId);
 
   return (
@@ -85,7 +76,7 @@ function EditableWorkspaceName({ workspaceId }: { workspaceId: string | null }) 
         NAME_SLOT,
         'text-foreground-secondary hover:text-foreground',
       )}
-      inputClassName='h-[30px] min-w-[120px] max-w-40 appearance-none rounded-xl border-0 bg-app-surface px-2.5 text-section-label font-medium leading-[1.25] text-foreground outline-none [box-shadow:var(--app-surface-shadow)] [field-sizing:content]'
+      inputClassName='h-[30px] min-w-[120px] max-w-40 appearance-none rounded-xl border-0 bg-[var(--app-toolbar-active-bg)] px-2.5 text-section-label font-medium leading-[1.25] text-foreground outline-none [box-shadow:var(--app-surface-shadow)] [field-sizing:content]'
     />
   );
 }

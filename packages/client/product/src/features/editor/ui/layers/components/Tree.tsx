@@ -85,7 +85,7 @@ export function LayersTree() {
   if (rootIds.length === 0) {
     return (
       <div className="px-5 py-2">
-        <span className="text-label text-foreground-muted">No layers</span>
+        <span className="text-section-label text-foreground-muted">No layers</span>
       </div>
     )
   }
