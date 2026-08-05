@@ -8,7 +8,7 @@ use crate::scene::paint_data::EffectKind;
 
 use super::types::{
     BleedContribution, EffectApplication, EffectDefinition, EffectScope, LodGate, PdfEmission,
-    ReachContribution,
+    ReachContribution, SnapshotFidelity,
 };
 
 /// A shadow cast onto whatever is behind the node: it sits below the body, casts
@@ -22,6 +22,7 @@ const DROP_SHADOW: EffectDefinition = EffectDefinition {
     lod: LodGate::WithShadows,
     blocks_blur_fusion: true,
     shadows_text_glyphs: true,
+    snapshot: SnapshotFidelity::Bakeable,
     pdf: PdfEmission::Rasterize,
 };
 
@@ -36,6 +37,7 @@ const INNER_SHADOW: EffectDefinition = EffectDefinition {
     lod: LodGate::WithShadows,
     blocks_blur_fusion: true,
     shadows_text_glyphs: false,
+    snapshot: SnapshotFidelity::Bakeable,
     pdf: PdfEmission::Rasterize,
 };
 
@@ -51,6 +53,7 @@ const LAYER_BLUR: EffectDefinition = EffectDefinition {
     lod: LodGate::Always,
     blocks_blur_fusion: false,
     shadows_text_glyphs: false,
+    snapshot: SnapshotFidelity::Bakeable,
     pdf: PdfEmission::Rasterize,
 };
 
@@ -72,6 +75,7 @@ const BACKGROUND_BLUR: EffectDefinition = EffectDefinition {
     lod: LodGate::Always,
     blocks_blur_fusion: true,
     shadows_text_glyphs: false,
+    snapshot: SnapshotFidelity::RequiresLiveBackdrop,
     pdf: PdfEmission::VectorWithoutEffect,
 };
 

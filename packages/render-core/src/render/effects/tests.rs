@@ -1376,6 +1376,9 @@ use std::path::PathBuf;
         claims_tile_bleed: bool,
         /// Forces the layered blur route instead of the fused-fill shortcut.
         blocks_blur_fusion: bool,
+        /// Still means the same thing when baked into an isolated offscreen
+        /// surface — the component-instance snapshot.
+        survives_isolation: bool,
         /// What the vector PDF emitter does with a node carrying it.
         pdf: PdfOutcome,
     }
@@ -1403,6 +1406,7 @@ use std::path::PathBuf;
                 widens_painted_bounds: true,
                 claims_tile_bleed: false,
                 blocks_blur_fusion: true,
+                survives_isolation: true,
                 pdf: PdfOutcome::Rasterize,
             },
             // SrcIn-clipped to the silhouette — never leaves the box.
@@ -1410,6 +1414,7 @@ use std::path::PathBuf;
                 widens_painted_bounds: false,
                 claims_tile_bleed: false,
                 blocks_blur_fusion: true,
+                survives_isolation: true,
                 pdf: PdfOutcome::Rasterize,
             },
             // Writes its 3σ tail outside the box AND samples the scratch.
@@ -1417,6 +1422,7 @@ use std::path::PathBuf;
                 widens_painted_bounds: true,
                 claims_tile_bleed: true,
                 blocks_blur_fusion: false,
+                survives_isolation: true,
                 pdf: PdfOutcome::Rasterize,
             },
             // Draws only inside the silhouette, but READS the backdrop past it.
@@ -1424,6 +1430,10 @@ use std::path::PathBuf;
                 widens_painted_bounds: false,
                 claims_tile_bleed: true,
                 blocks_blur_fusion: true,
+                // Reads the page behind the node, which an isolated snapshot
+                // surface does not contain — such a variant is kept off the
+                // snapshot path and painted inline instead.
+                survives_isolation: false,
                 pdf: PdfOutcome::VectorWithoutEffect,
             },
         }
@@ -1467,6 +1477,10 @@ use std::path::PathBuf;
             widens_painted_bounds: outset.iter().any(|side| *side > 0.0),
             claims_tile_bleed: bleed > 0,
             blocks_blur_fusion: fused_leaf_blur_sigma(&fusable, false, f32::INFINITY).is_none(),
+            survives_isolation: !node
+                .effects
+                .iter()
+                .any(crate::render::effects::requires_live_backdrop),
             pdf: match crate::export::pdf::effect_disposition(&node) {
                 crate::export::pdf::EffectDisposition::Plain => PdfOutcome::Vector,
                 crate::export::pdf::EffectDisposition::Rasterize => PdfOutcome::Rasterize,

@@ -95,8 +95,9 @@ pub use apply::{draw_effects_at, push_effect_layers_at};
 pub use registry::{
     blocks_blur_fusion, claims_bleed_margin, definition_for_kind, degrades_in_pdf,
     effect_definition, effects_in_scope, hidden_without_shadows, reach_contribution,
-    requires_pdf_raster, shadows_text_glyphs, BleedContribution, EffectApplication,
-    EffectDefinition, EffectScope, LodGate, PdfEmission, ReachContribution,
+    requires_live_backdrop, requires_pdf_raster, shadows_text_glyphs, BleedContribution,
+    EffectApplication, EffectDefinition, EffectScope, LodGate, PdfEmission, ReachContribution,
+    SnapshotFidelity,
 };
 pub use blur::{fused_leaf_blur_sigma, push_layer_blurs};
 pub use drop_shadow::draw_drop_shadows;

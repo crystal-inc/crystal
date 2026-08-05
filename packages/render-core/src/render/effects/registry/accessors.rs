@@ -10,6 +10,7 @@ use crate::scene::shape::Shape;
 use super::definitions::definition_of;
 use super::types::{
     BleedContribution, EffectDefinition, EffectScope, LodGate, PdfEmission, ReachContribution,
+    SnapshotFidelity,
 };
 
 /// The definition for one effect.
@@ -65,6 +66,19 @@ pub fn shadows_text_glyphs(effect: &Effect) -> bool {
 /// How `effect` reaches outside the node's transform box.
 pub fn reach_contribution(effect: &Effect) -> ReachContribution {
     definition_of(effect.kind).reach
+}
+
+/// Whether `effect` reads content behind its node, so baking it into an isolated
+/// snapshot surface would sample transparency instead of the page.
+///
+/// The component-instance snapshot asks this before promoting a variant: a
+/// variant carrying such an effect stays on the inline paint path, where the
+/// real backdrop exists. No amount of surface padding substitutes for it.
+pub fn requires_live_backdrop(effect: &Effect) -> bool {
+    matches!(
+        definition_of(effect.kind).snapshot,
+        SnapshotFidelity::RequiresLiveBackdrop
+    )
 }
 
 /// Whether a node carrying `effect` must be raster-isolated for vector PDF.

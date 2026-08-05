@@ -105,6 +105,26 @@ pub enum EffectApplication {
     Layer,
 }
 
+/// Whether an effect still means the same thing when its node is baked into an
+/// isolated offscreen surface — the component-instance snapshot, which paints a
+/// variant subtree once and blits it per instance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SnapshotFidelity {
+    /// Bakes faithfully, provided the surface covers the effect's reach. The
+    /// effect is a function of the node itself, so an offscreen surface has
+    /// everything it needs.
+    Bakeable,
+    /// Reads the composited content BEHIND the node, which an isolated surface
+    /// does not have — it would sample transparency and produce nothing.
+    ///
+    /// CSS names the same trap: `backdrop-filter` samples up to the nearest
+    /// *backdrop root*, and isolating a group creates one. A snapshot is an
+    /// accidental backdrop root — correct for content someone asked to isolate,
+    /// wrong for an instance, because nobody asked. Such a variant is kept off
+    /// the snapshot path entirely and painted inline.
+    RequiresLiveBackdrop,
+}
+
 /// Everything the renderer needs to know about one effect kind.
 #[derive(Clone, Copy, Debug)]
 pub struct EffectDefinition {
@@ -120,5 +140,6 @@ pub struct EffectDefinition {
     /// Whether a text node's glyphs cast this effect. Glyph shadows are cast
     /// from the laid-out runs rather than from the node's silhouette.
     pub shadows_text_glyphs: bool,
+    pub snapshot: SnapshotFidelity,
     pub pdf: PdfEmission,
 }
