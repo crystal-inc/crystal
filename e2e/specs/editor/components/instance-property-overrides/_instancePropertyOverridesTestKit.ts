@@ -42,6 +42,7 @@ export interface OverrideCollections {
   readonly customEffectsA: readonly EffectValue[];
   readonly customEffectsB: readonly EffectValue[];
   readonly mainEffectsC: readonly EffectValue[];
+  readonly mainWideShadowOnly: readonly EffectValue[];
   readonly mainSingleEffect: readonly EffectValue[];
   readonly instanceBCompleteEffects: readonly EffectValue[];
 }
@@ -145,6 +146,19 @@ export const OVERRIDE_COLLECTIONS = {
       spread: 3,
     },
     { type: 'Background Blur', radius: 11 },
+  ],
+  // The same wide shadow WITHOUT the background blur. A backdrop-reading effect
+  // takes a variant off the shared-snapshot path entirely, so a case that wants
+  // to observe how the snapshot itself handles reach must not carry one.
+  mainWideShadowOnly: [
+    {
+      type: 'Drop Shadow',
+      color: '#0000ff',
+      offsetX: 3,
+      offsetY: 6,
+      radius: 10,
+      spread: 3,
+    },
   ],
   mainSingleEffect: [
     {
