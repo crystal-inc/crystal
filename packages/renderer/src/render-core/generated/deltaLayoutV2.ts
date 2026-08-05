@@ -414,6 +414,7 @@ export const CHROME_SELECTION_FLAGS = {
 export const CHROME_LABEL_FLAGS = {
   SELECTED: 0x01,
   HOVERED: 0x02,
+  SIZE_BADGE: 0x04,
 } as const;
 export const CHROME_PATH_VERTEX_FLAGS = {
   HAS_IN: 0x01,

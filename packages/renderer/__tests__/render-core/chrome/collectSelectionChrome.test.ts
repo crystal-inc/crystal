@@ -39,6 +39,10 @@ const noPresence: PresenceProvider = {
   subscribe: () => () => {},
 } as unknown as PresenceProvider;
 
+/** A stand-in theme accent, 0xRRGGBBAA straight with a non-opaque alpha so the
+ *  badge's own opaque-alpha policy is observable. */
+const SELECTION_COLOR = 0x3b82f680;
+
 describe('collectSelectionChrome', () => {
   it('returns null when nothing is selected', () => {
     const graph = makeGraph({ a: makeNode('a') });
@@ -48,6 +52,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     expect(result).toEqual({ selection: [], sizeBadge: null });
   });
@@ -60,6 +65,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     expect(result.selection).toHaveLength(1);
     const sel = result.selection[0]!;
@@ -67,9 +73,13 @@ describe('collectSelectionChrome', () => {
     expect(sel.showHandles).toBe(true);
     expect(sel.isPrimary).toBe(true);
     expect(sel.handleMask).toBe(ALL_HANDLES_MASK);
-    // Size badge anchored below the box, text "100 × 50".
+    // Size badge over the box, text "100 × 50", flagged so render-core
+    // right-aligns it away from the container name label.
     expect(result.sizeBadge).not.toBeNull();
     expect(result.sizeBadge!.text).toBe('100 × 50');
+    expect(result.sizeBadge!.sizeBadge).toBe(true);
+    // The accent's RGB, forced opaque — the theme alpha never fades the badge.
+    expect(result.sizeBadge!.color).toBe(0x3b82f6ff);
   });
 
   it('converts the selected node rotation from engine degrees to wire radians', () => {
@@ -80,6 +90,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     // The engine speaks degrees; the chrome wire + Rust paint pass consume radians.
     expect(result.selection[0]!.bbox.rotation).toBeCloseTo(Math.PI / 2, 6);
@@ -93,6 +104,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     expect(result.selection).toEqual([]);
     expect(result.sizeBadge).toBeNull();
@@ -109,6 +121,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     // Two per-node records (no handles) + one combined bbox (with handles).
     expect(result.selection).toHaveLength(3);
@@ -132,6 +145,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     expect(result.selection[0]!.isComponent).toBe(true);
   });
@@ -147,6 +161,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     const dropTarget = result.selection.find((s) => s.isDropTarget);
     expect(dropTarget).toBeDefined();
@@ -174,6 +189,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     expect(result.selection[0]!.handleMask).toBe(HANDLE_BIT.e | HANDLE_BIT.w);
   });

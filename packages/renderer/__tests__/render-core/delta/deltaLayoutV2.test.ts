@@ -225,7 +225,7 @@ describe('delta layout v2', () => {
       SHOW_HANDLES: 0x04,
       IS_DROP_TARGET: 0x08,
     });
-    expect(CHROME_LABEL_FLAGS).toEqual({ SELECTED: 0x01, HOVERED: 0x02 });
+    expect(CHROME_LABEL_FLAGS).toEqual({ SELECTED: 0x01, HOVERED: 0x02, SIZE_BADGE: 0x04 });
   });
 
   it('generated view constants match the live LOD ladder + thresholds (drift guard)', () => {
