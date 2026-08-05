@@ -6,9 +6,20 @@ import {
   WORK_SPACE_DEFAULT_WIDTH,
   WORK_SPACE_MAX_WIDTH,
 } from '@/shared/app-shell';
+import {
+  editorPanelPersistence,
+  EDITOR_STORAGE_KEYS,
+} from '@/features/editor/core/storage/editorStorage';
+
+// The real editor adapter, not a stub: the point of the persistence assertion
+// below is to pin the production key format the editor template will supply.
+const persistence = editorPanelPersistence({
+  widthKey: EDITOR_STORAGE_KEYS.workSpaceWidth,
+  collapsedKey: EDITOR_STORAGE_KEYS.workSpaceCollapsed,
+});
 
 function Harness() {
-  const panel = useAppShellWorkSpaceController();
+  const panel = useAppShellWorkSpaceController({ persistence });
   return (
     <>
       <span data-width={panel.state.width}>{String(panel.state.collapsed)}</span>
