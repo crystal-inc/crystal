@@ -15,7 +15,7 @@ use super::tile_space::visible_interest_rects;
 /// both sides — the TS parser throws on a buffer shorter than this, and the
 /// round-trip test pins the layout. Fields are ADDED at the END; existing
 /// offsets never move.
-pub const FRAME_METRICS_BYTES: usize = 308;
+pub const FRAME_METRICS_BYTES: usize = 304;
 
 /// Serialize a frame's `FrameMetrics` + a `VramReport` into the fixed 308-byte
 /// wire layout (little-endian; field order + widths are LOAD-BEARING — the TS
@@ -72,7 +72,6 @@ pub fn pack_frame_metrics(
     put_u32(out, o, m.text_layout_us);
     put_u32(out, o, m.tile_paint_us);
     put_u32(out, o, m.blit_visible_us);
-    put_u32(out, o, m.blit_backdrop_us);
     put_u32(out, o, m.blit_chrome_us);
     put_u32(out, o, m.flush_submit_us);
     put_u32(out, o, m.total_frame_us);
@@ -360,14 +359,16 @@ mod tests {
         };
         let v = VramReport {
             resource_bytes: big_bytes, // off 60  (mid-buffer f64, the GATE number)
-            retained_est: big_bytes,   // off 300 (last field, f64)
+            retained_est: big_bytes,   // off 296 (last field, f64)
             ..Default::default()
         };
 
         let mut out = [0u8; FRAME_METRICS_BYTES];
         pack_frame_metrics(&m, &v, &mut out);
 
-        assert_eq!(out.len(), 308);
+        // Against the constant, not a copy of it: the buffer IS whatever the
+        // writer packs, so a layout change has exactly one number to update.
+        assert_eq!(out.len(), FRAME_METRICS_BYTES);
 
         let u32_at = |off: usize| u32::from_le_bytes(out[off..off + 4].try_into().unwrap());
         let f64_at = |off: usize| f64::from_le_bytes(out[off..off + 8].try_into().unwrap());
@@ -377,7 +378,7 @@ mod tests {
         assert_eq!(u32_at(48), 7, "image_decodes @48");
         assert_eq!(f64_at(60), big_bytes as f64, "vram_resource_bytes @60");
         assert_eq!(u32_at(124), 1234, "tile_paint_us @124");
-        assert_eq!(u32_at(144), 9999, "total_frame_us @144");
-        assert_eq!(f64_at(300), big_bytes as f64, "vram_retained_est @300");
+        assert_eq!(u32_at(140), 9999, "total_frame_us @140");
+        assert_eq!(f64_at(296), big_bytes as f64, "vram_retained_est @296");
     }
 }

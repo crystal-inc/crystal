@@ -662,7 +662,7 @@ impl RenderState {
         // baked world rect to the current device rect (current pan + continuous
         // scale × dpr), so tiles baked at a different scale still fill the screen
         // (stretched) — never a blank frame mid-zoom. The helper times each compose
-        // pass (blit_visible / blit_backdrop / blit_chrome / flush_submit).
+        // pass (blit_visible / blit_chrome / flush_submit).
         time_compose_passes(state);
 
         // 8e.1 PLACEHOLDER-THEN-UPGRADE. The placeholder frame is now SUBMITTED, so
