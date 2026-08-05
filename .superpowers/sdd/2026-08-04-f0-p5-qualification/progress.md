@@ -2,7 +2,7 @@
 
 ## Status
 
-`IN PROGRESS` — Tasks 1–5 complete and committed; Task 6 next.
+`IN PROGRESS` — Tasks 1–6 complete and committed; Task 7 next.
 
 ## Accepted basis
 
@@ -13,7 +13,7 @@
 
 ## Current task
 
-- Task 6 — Tier B primitives, detectors, and adversarial fixture corpora (TDD).
+- Task 7 — human-attested floor verifier (TDD).
 
 ## Scope guard
 
@@ -91,6 +91,17 @@
    actually saw) plus `candidateId` and full owner/run/artifact identity, and deliberately excludes
    the digest. Threat T8 stays closed; only the digest of a revision-mutable wrapper is dropped.
    Recorded as design 9.2.1.
+
+3. **Tier A hydration was refactored into a shared scene view (Task 6).** Tier A hydrated the
+   snapshot internally, and Tier B needs the same hydrated graph for world geometry and text.
+   Hydrating twice per commit is wasteful and would have invited a second geometry implementation,
+   so `openQualifiedScene` now opens ONE isolated view that both runners consume; the caller owns
+   `dispose()`. `runTierA(evidence, scene)` replaced `runTierA(evidence)`.
+4. **A whole class of silently-passing detector tests was found and closed (Task 6).** Text scenes
+   failed hydration on a missing font, which leaves `graph` null — every world box collapses to
+   zero and every text sample disappears, so geometry and contrast detectors "passed" by never
+   running. The fixture now builds a resource bundle that closes over the scene, and the Tier B
+   test helper asserts `view.failure === null` so this can never silently recur.
 
 ## Bounded-authority notes
 
@@ -203,4 +214,31 @@ applicability or a fail-closed rejection.
 - Task 5 targeted: 24/24 tests pass, one adversarial test per invariant plus a totality test proving
   three independent violations report three findings.
 - Full server after Task 5: 97 files, 798 tests pass, no type errors.
+- Server typecheck and `lint --max-warnings 0` pass.
+- Task 6 red: `domain/color`, `domain/tier-b/*` did not exist. Six further causal reds followed,
+  each a real fact about the engine's contracts rather than a test bug: `imageHash` is a 40-char
+  hex content hash (not a `sha256:` digest); `cornerRadius` is a distributed `CornerValue`
+  (`{ kind: 'uniform', value }`), never a bare number; gradient stops require stable ids;
+  `createNode` supplies DEFAULT fills, so a "no visible payload" fixture must zero them
+  explicitly; a placement binding needs a real post-placement digest; and — the important one —
+  `createWorkspaceFromNativeSnapshot` enforces font closure, so a text scene without its fonts
+  fails hydration and silently disables the detectors under test.
+- Task 6 green, private server commit `15b6a5c`:
+  - `openQualifiedScene` — one isolated hydration shared by Tier A and Tier B, caller-disposed;
+  - WCAG 2.2 colour arithmetic implemented verbatim, pinned at both canonical boundaries
+    (#767676/#777777 at 4.5:1 and #949494/#959595 at 3:1) and at the `0.04045` threshold that
+    distinguishes WCAG 2.2 from WCAG 2.0;
+  - geometry from `@repo/engine/geometry` and typography from the engine's own `scanTextStyles`
+    applied to a single-node scene view — no second world-transform implementation, no second
+    ProseMirror walk;
+  - 17 detectors: 13 blocking on `deductive-exact` certificates, 4 diagnostic for want of a
+    labelled corpus. Every count is scoped to candidate-created nodes, so a busy host document
+    can never fail a candidate;
+  - contrast applicability narrowed until the composite is DECIDABLE — an opaque solid text colour
+    over an opaque solid background, with gradient, image, translucent, blended, and effect-bearing
+    chains all resolving to not-applicable rather than to a guess;
+  - `resolveTierBChecks` rejects an unknown `checkId@detectorVersion` outright, and a demoted check
+    STILL RUNS at `major` severity rather than going silent.
+- Task 6 targeted: 35/35 tests pass (15 colour + 23 detector + 12 registry, minus overlap).
+- Full server after Task 6: 100 files, 848 tests pass, no type errors.
 - Server typecheck and `lint --max-warnings 0` pass.
