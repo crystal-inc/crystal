@@ -76,4 +76,5 @@ export { APP_SHELL_STORAGE_KEYS } from './storage/keys';
 export { useAppShellLeftPanelController } from './hooks/useAppShellLeftPanelController';
 export { useAppShellRightOverlayPanelController } from './hooks/useAppShellRightOverlayPanelController';
 export { useAppShellRightTrackPanelController } from './hooks/useAppShellRightTrackPanelController';
+export { useAppShellWorkSpaceController } from './hooks/useAppShellWorkSpaceController';
 export * from './metrics';
