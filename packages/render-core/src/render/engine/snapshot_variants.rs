@@ -2,10 +2,12 @@ use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
-use skia_safe::Image;
+use skia_safe::{Image, Rect};
 use crate::render::snapshot_variant;
-use crate::render::effects::painted_outset;
-use crate::render::instances::{referenced_variant_ids, snapshot_factor_stepped};
+use crate::render::effects::{painted_outset, requires_live_backdrop};
+use crate::render::instances::{
+    referenced_variant_ids, snapshot_bake_bounds, snapshot_blit_rect, snapshot_factor_stepped,
+};
 use crate::render::snapshot_cache::{SnapshotKey, stepped_snapshot_step};
 use crate::render::OverrideContext;
 use crate::scene::modifiers::Modifiers;
@@ -18,8 +20,10 @@ use super::tile_space::visible_interest_rects;
 use super::tiles::update_subtree_tiles;
 
 /// The extracted snapshots for the paint walk this frame (B.1a):
-/// `(variant_id, props_hash) → (Image, local_w, local_h)`.
-type ResolvedSnapshots = std::collections::HashMap<(u32, u64), (Image, f32, f32)>;
+/// `(variant_id, props_hash) → (Image, local rect)`. The rect is the variant box
+/// GROWN by its effect reach, so it starts at a negative offset when the variant
+/// paints outside its own box.
+type ResolvedSnapshots = std::collections::HashMap<(u32, u64), (Image, Rect)>;
 /// Per-instance `props_hash` map the walk reads back so its lookup key matches
 /// the bake key: `instance_id → props_hash`.
 type InstancePropsHashes = std::collections::HashMap<u32, u64>;
@@ -123,6 +127,53 @@ fn group_has_char_override(rep: Option<&[(u32, PropValue)]>, refs: &[u32]) -> bo
     props
         .iter()
         .any(|(d, v)| matches!(v, PropValue::Text(_)) && refs.contains(d))
+}
+
+/// Whether any node in a VARIANT subtree carries an effect that reads the
+/// content behind it, in which case the group must be FORCED INLINE rather than
+/// snapshot-promoted.
+///
+/// A snapshot is an isolated offscreen surface, so a backdrop filter inside one
+/// samples transparency and frosts nothing. Padding the surface does not help —
+/// the missing content is the page outside the instance, which no bake of the
+/// variant's own subtree can contain. The inline path paints into the tile,
+/// where that content exists.
+///
+/// Sibling of `group_has_char_override`: same escape hatch, same reason — the
+/// bake cannot reproduce something, so the group takes the path that can. The
+/// per-kind answer comes from the effects registry, so a new effect kind cannot
+/// be added without stating whether it survives isolation.
+fn variant_subtree_needs_live_backdrop(pool: &ShapesPool, variant_id: u32) -> bool {
+    const MAX_HOPS: usize = 10_000;
+    let mut stack: Vec<u32> = vec![variant_id];
+    let mut hops = 0usize;
+    while let Some(id) = stack.pop() {
+        hops += 1;
+        if hops > MAX_HOPS {
+            break;
+        }
+        if let Some(s) = pool.get(id) {
+            if s.effects
+                .iter()
+                .any(|e| e.visible && requires_live_backdrop(e))
+            {
+                return true;
+            }
+        }
+        stack.extend(pool.children_of(id).iter().copied());
+    }
+    false
+}
+
+/// The LOCAL rect a variant's snapshot occupies — its box plus the reach its
+/// effects paint outside it. `None` when the variant id is stale.
+///
+/// Copied out (a `Rect` is `Copy`) before the pool borrow has to end: every
+/// caller here goes on to touch `&mut state.snapshot_pool`, so holding a `&Shape`
+/// across that call would not borrow-check.
+fn variant_blit_rect(pool: &ShapesPool, variant_id: u32) -> Option<Rect> {
+    let variant = pool.get(variant_id)?;
+    Some(snapshot_blit_rect(variant, snapshot_bake_bounds(variant)))
 }
 
 /// Snapshot bakes performed SO FAR this frame, across BOTH pre-passes (variant
@@ -340,6 +391,7 @@ pub(super) fn snapshot_referenced_variants(
                     group_rep_props.get(&(vid, h)).and_then(|p| p.as_deref()),
                     variant_refs.get(&vid).map(|v| v.as_slice()).unwrap_or(&[]),
                 )
+                && !variant_subtree_needs_live_backdrop(&state.pool, vid)
         })
         .map(|(&g, _)| g)
         .collect();
@@ -349,15 +401,14 @@ pub(super) fn snapshot_referenced_variants(
     // step each promoted group last baked (`peek_any` — soft fallback, never BLANK).
     if is_mid_zoom_sweep(state) {
         for &(vid, h) in &promoted {
-            let Some(variant) = state.pool.get(vid) else {
+            let Some(blit) = variant_blit_rect(&state.pool, vid) else {
                 continue;
             };
-            let (vw, vh) = (variant.w, variant.h);
             if let Some(img) = state.snapshot_pool.peek_any(
                 SnapshotKey::ResolvedInstance { variant_id: vid, props_hash: h },
                 frame,
             ) {
-                out.insert((vid, h), (img.clone(), vw, vh));
+                out.insert((vid, h), (img.clone(), blit));
             }
         }
         return (out, instance_hashes);
@@ -390,15 +441,14 @@ pub(super) fn snapshot_referenced_variants(
         // SETTLE-BAKE BUDGET (shared with `bake_effect_leaves`). Over budget → blit
         // only an already-valid snapshot (peek_any); defer a needed re-bake.
         if snapshot_bakes_this_frame() >= MAX_SNAPSHOT_BAKES_PER_FRAME {
-            let Some(variant) = state.pool.get(vid) else {
+            let Some(blit) = variant_blit_rect(&state.pool, vid) else {
                 continue;
             };
-            let (vw, vh) = (variant.w, variant.h);
             if !state.snapshot_pool.is_valid(key, step, 0) {
                 state.deferred_bake_ids.push(vid);
             }
             if let Some(img) = state.snapshot_pool.peek_any(key, frame) {
-                out.insert((vid, h), (img.clone(), vw, vh));
+                out.insert((vid, h), (img.clone(), blit));
             }
             continue;
         }
@@ -406,8 +456,15 @@ pub(super) fn snapshot_referenced_variants(
         let Some(variant) = state.pool.get(vid).cloned() else {
             continue; // stale variant id — the subtree left the scene
         };
-        let (vx, vy, vw, vh) = (variant.x, variant.y, variant.w, variant.h);
-        let Some((factor, surf_w, surf_h)) = snapshot_factor_stepped(vw, vh, step) else {
+        // The surface covers the variant's box GROWN by what its effects paint
+        // outside it, and the bake origin moves with it. The blit rect carries
+        // the same offset back, so the variant's own box still lands at the
+        // instance origin and only the margin extends past it.
+        let bake = snapshot_bake_bounds(&variant);
+        let blit = snapshot_blit_rect(&variant, bake);
+        let (vx, vy) = (bake.left, bake.top);
+        let Some((factor, surf_w, surf_h)) = snapshot_factor_stepped(bake.width(), bake.height(), step)
+        else {
             continue; // degenerate variant box
         };
         // The group's override values (None for the zero-override key). Any
@@ -455,7 +512,7 @@ pub(super) fn snapshot_referenced_variants(
             .cloned();
 
         if let Some(image) = image {
-            out.insert((vid, h), (image, vw, vh));
+            out.insert((vid, h), (image, blit));
             if !was_valid {
                 baked_now.push((vid, h));
             }
@@ -479,6 +536,86 @@ pub(super) fn snapshot_referenced_variants(
 mod tests {
     use super::*;
     use crate::scene::shape::{Kind, Shape};
+
+    // ── force-inline: an effect the bake cannot reproduce ───────────────────
+
+    fn node(id: u32, parent: u32) -> Shape {
+        Shape {
+            id,
+            parent,
+            kind: Kind::Frame,
+            w: 60.0,
+            h: 60.0,
+            ..Shape::default()
+        }
+    }
+
+    fn visible_effect(kind: crate::scene::paint_data::EffectKind) -> crate::scene::paint_data::Effect {
+        crate::scene::paint_data::Effect {
+            kind,
+            blend_mode: crate::scene::paint_data::BlendMode::Normal,
+            visible: true,
+            rgba: 0x000000FF,
+            offset: (0.0, 0.0),
+            radius: 8.0,
+            spread: 0.0,
+        }
+    }
+
+    #[test]
+    fn a_variant_carrying_a_backdrop_effect_is_kept_off_the_snapshot_path() {
+        // A snapshot is an isolated surface, so this effect would sample
+        // transparency and frost nothing. The group has to take the inline path.
+        let mut pool = ShapesPool::new();
+        let mut variant = node(10, 0);
+        variant.effects = vec![visible_effect(crate::scene::paint_data::EffectKind::BackgroundBlur)];
+        pool.upsert(variant);
+
+        assert!(variant_subtree_needs_live_backdrop(&pool, 10));
+    }
+
+    #[test]
+    fn a_backdrop_effect_on_a_descendant_also_forces_the_group_inline() {
+        // The scan is over the whole subtree: the snapshot bakes descendants
+        // too, so a frosted child is just as unreproducible as a frosted root.
+        let mut pool = ShapesPool::new();
+        pool.upsert(node(10, 0));
+        let mut child = node(11, 10);
+        child.effects = vec![visible_effect(crate::scene::paint_data::EffectKind::BackgroundBlur)];
+        pool.upsert(child);
+
+        assert!(variant_subtree_needs_live_backdrop(&pool, 10));
+    }
+
+    #[test]
+    fn shadows_and_layer_blur_still_bake() {
+        // The padded surface reproduces these faithfully, so they must NOT cost
+        // the group its snapshot — that is the case the optimization exists for.
+        let mut pool = ShapesPool::new();
+        let mut variant = node(10, 0);
+        variant.effects = vec![
+            visible_effect(crate::scene::paint_data::EffectKind::DropShadow),
+            visible_effect(crate::scene::paint_data::EffectKind::InnerShadow),
+            visible_effect(crate::scene::paint_data::EffectKind::Blur),
+        ];
+        pool.upsert(variant);
+
+        assert!(!variant_subtree_needs_live_backdrop(&pool, 10));
+    }
+
+    #[test]
+    fn a_hidden_backdrop_effect_does_not_force_the_group_inline() {
+        // An invisible effect paints nothing, so it must not cost every instance
+        // of the component its shared bake.
+        let mut pool = ShapesPool::new();
+        let mut variant = node(10, 0);
+        let mut hidden = visible_effect(crate::scene::paint_data::EffectKind::BackgroundBlur);
+        hidden.visible = false;
+        variant.effects = vec![hidden];
+        pool.upsert(variant);
+
+        assert!(!variant_subtree_needs_live_backdrop(&pool, 10));
+    }
 
     // ── compute_props_hash — referenced-only, order-stable, zero fast-path ──
 
