@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import { Editor } from '@/features/editor/ui/editor';
 import { Panel } from '@/shared/panel';
 import {
@@ -9,6 +9,7 @@ import {
   WORK_SURFACE_GUTTER,
   useAppShellLeftPanelController,
   useAppShellRightOverlayPanelController,
+  useAppShellWorkSpaceController,
 } from '@/shared/app-shell';
 import { Sidebar } from './Sidebar';
 import { PrimaryToolbar } from './Toolbar';
@@ -42,6 +43,7 @@ import {
   useVariableManagerVisibilityValue,
 } from '@/features/variables/manager/hooks/useVariableManagerVisibility';
 import { PrimaryNavProvider } from './PrimaryNavProvider';
+import { WorkSpaceContext } from './WorkSpaceContext';
 import { TopBarPages } from './TopBarPages';
 import { TopBarPlay } from './TopBarPlay';
 import { TopBarResources } from './TopBarResources';
@@ -168,6 +170,21 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
       collapsedKey: EDITOR_STORAGE_KEYS.inspectorCollapsed,
     }),
   });
+  const workSpacePanel = useAppShellWorkSpaceController({
+    persistence: editorPanelPersistence({
+      widthKey: EDITOR_STORAGE_KEYS.workSpaceWidth,
+      collapsedKey: EDITOR_STORAGE_KEYS.workSpaceCollapsed,
+    }),
+  });
+  // The space's own panel context is scoped to the work row. Chrome that lives
+  // outside it (the left panel's nav) toggles the space through this value.
+  const workSpace = useMemo(
+    () => ({
+      open: !workSpacePanel.state.collapsed,
+      toggle: workSpacePanel.actions.toggle,
+    }),
+    [workSpacePanel.state.collapsed, workSpacePanel.actions],
+  );
   const [sidebarEntering, setSidebarEntering] = useState(
     () => !sidebarPanel.state.collapsed,
   );
@@ -201,104 +218,116 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
         }}
         meta={{}}
       >
-        <AppShell.Frame aria-label='Editor shell'>
-          {/*
-            One full-window renderer layer under the whole shell, never inside
-            AppShell.Main, Editor.Content, or the work-surface frame. The native
-            Metal surface stays pinned to the window while the shared frame's
-            inner box reports the visible hole left by opaque chrome.
-          */}
-          <div className='absolute inset-0 z-0'>
-            <Editor.Canvas />
-          </div>
+        <WorkSpaceContext value={workSpace}>
+          <AppShell.Frame aria-label='Editor shell'>
+            {/*
+              One full-window renderer layer under the whole shell, never inside
+              AppShell.Main, Editor.Content, or the work-surface frame. The
+              native Metal surface stays pinned to the window while the shared
+              frame's inner box reports the visible hole left by opaque chrome.
+            */}
+            <div className='absolute inset-0 z-0'>
+              <Editor.Canvas />
+            </div>
 
-          <AppShell.LeftPanel.CollapsedControls />
+            <AppShell.LeftPanel.CollapsedControls />
 
-          <AppShell.Main
-            className='pointer-events-none'
-            style={{ gridColumn: '1 / 4', gridRow: '1 / 3' }}
-          >
-            <Editor.Content>
-              <Panel.Provider {...sidebarPanel}>
-                <AppShell.LeftPanel aria-label='Sidebar'>
-                  <Panel.Docked
-                    as='div'
-                    className={
-                      sidebarEntering ? 'app-shell-panel-enter' : undefined
-                    }
-                    style={sidebarSurfaceStyle}
-                    onAnimationEnd={(event) => {
-                      if (event.target === event.currentTarget) {
-                        setSidebarEntering(false);
+            <AppShell.Main
+              className='pointer-events-none'
+              style={{ gridColumn: '1 / 4', gridRow: '1 / 3' }}
+            >
+              <Editor.Content>
+                <Panel.Provider {...sidebarPanel}>
+                  <AppShell.LeftPanel aria-label='Sidebar'>
+                    <Panel.Docked
+                      as='div'
+                      className={
+                        sidebarEntering ? 'app-shell-panel-enter' : undefined
                       }
-                    }}
+                      style={sidebarSurfaceStyle}
+                      onAnimationEnd={(event) => {
+                        if (event.target === event.currentTarget) {
+                          setSidebarEntering(false);
+                        }
+                      }}
+                    >
+                      <AppShell.LeftPanel.Titlebar />
+                      <Sidebar />
+                    </Panel.Docked>
+                  </AppShell.LeftPanel>
+                </Panel.Provider>
+
+                <div className='flex flex-col flex-1 min-w-0'>
+                  <AppShell.TopBar
+                    aria-label='Editor titlebar'
+                    style={EDITOR_CHROME_SURFACE_STYLE}
                   >
-                    <AppShell.LeftPanel.Titlebar />
-                    <Sidebar />
-                  </Panel.Docked>
-                </AppShell.LeftPanel>
-              </Panel.Provider>
-
-              <div className='flex flex-col flex-1 min-w-0'>
-                <AppShell.TopBar
-                  aria-label='Editor titlebar'
-                  style={EDITOR_CHROME_SURFACE_STYLE}
-                >
-                  <TopBarWorkspace collapsed={sidebarCollapsed} />
-                  <div className='ml-4 flex h-full min-w-0 max-w-[40vw] items-center'>
-                    <TopBarPages />
+                    <TopBarWorkspace collapsed={sidebarCollapsed} />
+                    <div className='ml-4 flex h-full min-w-0 max-w-[40vw] items-center'>
+                      <TopBarPages />
+                    </div>
+                    <ModeSwitcher />
+                    {/* Trailing cluster, sized to the properties-panel column so
+                        it lines up with the inspector below. Play closes the bar. */}
+                    <div
+                      className='pointer-events-auto ml-auto mr-3 flex h-full shrink-0 items-center justify-end gap-1.5'
+                      style={{ width: PROPERTIES_PANEL_DEFAULT_WIDTH }}
+                    >
+                      <TopBarResources />
+                      <TopBarPlay />
+                    </div>
+                  </AppShell.TopBar>
+                  {/* The work row. The space and the canvas frame are flex
+                      siblings, so opening the space narrows the canvas by
+                      taking the width — the frame republishes its own rect. */}
+                  <div className='flex min-h-0 min-w-0 flex-1'>
+                    <Panel.Provider {...workSpacePanel}>
+                      <AppShell.WorkSpace aria-label='Variables'>
+                        <></>
+                      </AppShell.WorkSpace>
+                    </Panel.Provider>
+                    <AppShell.WorkSurfaceFrame
+                      leftInset={sidebarCollapsed ? WORK_SURFACE_GUTTER : 0}
+                      shadow='inset'
+                      style={EDITOR_WORK_SURFACE_STYLE}
+                      surfaceRef={canvasViewportRef}
+                    />
                   </div>
-                  <ModeSwitcher />
-                  {/* Trailing cluster, sized to the properties-panel column so
-                      it lines up with the inspector below. Play closes the bar. */}
-                  <div
-                    className='pointer-events-auto ml-auto mr-3 flex h-full shrink-0 items-center justify-end gap-1.5'
-                    style={{ width: PROPERTIES_PANEL_DEFAULT_WIDTH }}
-                  >
-                    <TopBarResources />
-                    <TopBarPlay />
-                  </div>
-                </AppShell.TopBar>
-                <AppShell.WorkSurfaceFrame
-                  leftInset={sidebarCollapsed ? WORK_SURFACE_GUTTER : 0}
-                  shadow='inset'
-                  style={EDITOR_WORK_SURFACE_STYLE}
-                  surfaceRef={canvasViewportRef}
-                />
-              </div>
-            </Editor.Content>
-          </AppShell.Main>
+                </div>
+              </Editor.Content>
+            </AppShell.Main>
 
-          {inspectorComposed && (
-            <>
-              <Panel.Provider {...inspectorPanel}>
-                <AppShell.RightPanel.Overlay aria-label='Inspector'>
-                  <AppShell.RightPanel.Surface>
-                    <InspectorContent />
-                  </AppShell.RightPanel.Surface>
-                </AppShell.RightPanel.Overlay>
-              </Panel.Provider>
+            {inspectorComposed && (
+              <>
+                <Panel.Provider {...inspectorPanel}>
+                  <AppShell.RightPanel.Overlay aria-label='Inspector'>
+                    <AppShell.RightPanel.Surface>
+                      <InspectorContent />
+                    </AppShell.RightPanel.Surface>
+                  </AppShell.RightPanel.Overlay>
+                </Panel.Provider>
 
-              <AppShell.RightPanel.Controls>
-                <EditorZoomControl />
-                <AppShell.PanelToggle
-                  side='right'
-                  collapsedLabel='Show inspector'
-                  expandedLabel='Hide inspector'
-                />
-              </AppShell.RightPanel.Controls>
-            </>
-          )}
+                <AppShell.RightPanel.Controls>
+                  <EditorZoomControl />
+                  <AppShell.PanelToggle
+                    side='right'
+                    collapsedLabel='Show inspector'
+                    expandedLabel='Hide inspector'
+                  />
+                </AppShell.RightPanel.Controls>
+              </>
+            )}
 
-          <div
-            className='fixed left-1/2 z-50 -translate-x-1/2'
-            style={{
-              bottom: `calc(${TOOLBAR_EDGE_GAP}px + var(--safe-bottom))`,
-            }}
-          >
-            <PrimaryToolbar />
-          </div>
-        </AppShell.Frame>
+            <div
+              className='fixed left-1/2 z-50 -translate-x-1/2'
+              style={{
+                bottom: `calc(${TOOLBAR_EDGE_GAP}px + var(--safe-bottom))`,
+              }}
+            >
+              <PrimaryToolbar />
+            </div>
+          </AppShell.Frame>
+        </WorkSpaceContext>
       </AppShell.Provider>
     </Editor.Provider>
   );
