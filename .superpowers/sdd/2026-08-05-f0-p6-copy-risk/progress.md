@@ -2,7 +2,7 @@
 
 ## Status
 
-`IN PROGRESS` — Task 1 complete and committed; Task 2 next.
+`IN PROGRESS` — Tasks 1-2 complete and committed; Task 3 next.
 
 ## Accepted basis
 
@@ -12,7 +12,7 @@
 
 ## Current task
 
-- Task 2 — evidence resolution: bounded, hash-verified, strictly parsed copy-risk graph (TDD).
+- Task 3 — set-exactness: governed-source set, per-source results, family partition (TDD).
 
 ## Scope guard
 
@@ -63,4 +63,27 @@ roles; tombstone propagation beyond rejecting a tombstoned source is not P6's to
     names is therefore unrepresentable.
 - Task 1 targeted: 27/27 tests pass.
 - Full server after Task 1: 103 files, 901 tests pass, no type errors.
+- Server typecheck and `lint --max-warnings 0` pass.
+- Task 2 red: `domain/evidenceResolution` did not exist. Two further causal reds followed, both
+  real properties of the fixture rather than test bugs:
+  - signatures were being stamped BEFORE the serialization pass rewrote placeholder refs to their
+    real digests, so every signature covered a payload that no longer existed. Signing moved after
+    pointer rewriting.
+  - `rewritePointers` silently UNDID any test perturbation of a reference field, because it
+    replaced the mutated ref with the resolved one from the lookup table. Three tests were passing
+    for the wrong reason until a `perturb` hook was added that runs after rewriting and before
+    hashing.
+- Task 2 green, private server commit `eb023a6`:
+  - `resolveCopyRiskEvidence` reads, scope-checks, byte-bounds, re-digests, and strictly parses the
+    whole graph itself — decision, policy, rights manifest, evidence, every source, result, family,
+    attestation, and assignment — ignoring the payloads the commit path already parsed;
+  - explicit fan-out ceilings, so a hostile evidence artifact cannot turn one commit into thousands
+    of reads;
+  - the decision must bind the authoritative candidate, policy, and context; the evidence must bind
+    its decision's rights manifest and the authoritative render;
+  - a deterministic HMAC service signature over `(signedPayloadHash, principalId)` — binding the
+    principal INTO the signature is what stops one reviewer's signed decision being replayed under
+    another reviewer's identity.
+- Task 2 targeted: 15/15 tests pass.
+- Full server after Task 2: 104 files, 916 tests pass, no type errors.
 - Server typecheck and `lint --max-warnings 0` pass.
