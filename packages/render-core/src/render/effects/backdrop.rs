@@ -52,12 +52,6 @@ fn max_visible_background_blur_radius(shape: &Shape) -> Option<f32> {
         .fold(None, |acc, r| Some(acc.map_or(r, |a: f32| a.max(r))))
 }
 
-/// Whether `shape` carries a visible, non-zero `backgroundBlur`. Used by the PDF
-/// emitter to classify a node it cannot express as vector.
-pub fn is_backdrop_node(shape: &Shape) -> bool {
-    max_visible_background_blur_radius(shape).is_some()
-}
-
 /// Push the frosted-glass layer for `shape`'s visible backgroundBlur and return
 /// how many canvas saves the caller must restore (0 when the node has none).
 ///
@@ -146,7 +140,6 @@ mod tests {
             Some(12.0),
             "widest VISIBLE backgroundBlur wins; hidden ignored",
         );
-        assert!(is_backdrop_node(&s), "a node with a visible backgroundBlur is a backdrop node");
         s.effects = vec![Effect {
             kind: EffectKind::DropShadow,
             blend_mode: BlendMode::Normal,
@@ -156,6 +149,10 @@ mod tests {
             radius: 4.0,
             spread: 0.0,
         }];
-        assert!(!is_backdrop_node(&s), "a shadow-only node is not a backdrop node");
+        assert_eq!(
+            max_visible_background_blur_radius(&s),
+            None,
+            "a shadow-only node has no backgroundBlur radius",
+        );
     }
 }
