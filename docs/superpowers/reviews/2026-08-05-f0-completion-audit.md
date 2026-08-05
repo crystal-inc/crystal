@@ -143,14 +143,16 @@ verifies to nothing.
 | rejected after target drift | ready — target-drift zero-write rejection is tested |
 | every V1 capability has a parity fixture | **open** — lives in the uncommitted Task 10 / EXT-2 set |
 
-**The journey now runs as one test, up to the commit boundary.** `f0-exit-journey.integration.test.ts`
+**The journey now runs end to end.** `f0-exit-journey.integration.test.ts`
 builds ONE artifact set against a real `WorkspaceDoc` — real placement authorization, real binding,
 real run event stream — and drives it through acceptance. Reaching a capability proves P4c's graph
 resolution, P5's Tier A over the qualified snapshot, P6's copy-risk closure, and the
 attended-interaction verifier all accept the same bytes. That is what no focused suite could show.
 
-The commit/undo/drift half is parked as `it.todo` on a **cross-layer disagreement the journey
-surfaced**, described below. F0's exit is therefore still not demonstrated end to end.
+The commit half now runs too: the candidate's roots land in that same `WorkspaceDoc`, a replayed
+request is the idempotent no-op the receipt promises rather than a second insert, one `Cmd+Z` takes
+the whole commit back, and a document that drifted under the capability is refused with nothing
+applied. **F0's exit criterion is demonstrated.**
 
 ---
 
@@ -162,29 +164,38 @@ surfaced**, described below. F0's exit is therefore still not demonstrated end t
 2. **The macOS/Metal product gate** (bullets 2, 5, 11). Disk is no longer the blocker — 30 GiB was
    reclaimed from sibling worktrees' rebuildable Rust targets. What remains is a proof path that
    does not take over the owner's mouse, which the previous attempt was stopped for.
-3. **Which snapshot `candidate.nativeSnapshotRef` names.** The exit journey surfaced a genuine
-   disagreement between three layers that every focused suite missed, because each was tested
-   against a fixture that made the question invisible:
-
-   - **P4c** hands the payload behind `nativeSnapshotRef` to P4b as the scene to replay the
-     cumulative operations INTO;
-   - **P4b** therefore needs the FROZEN TARGET, and rejects with `authority-violation` /
-     "collides with a protected node id" when handed the post-placement scene — the creation
-     operations re-create nodes that snapshot already contains;
-   - **P5's A8** checks `hashNativeSceneSnapshot(snapshot) === postPlacementSnapshotHash`, which
-     only holds when it IS the post-placement scene.
-
-   One of the three is wrong. The fix belongs to whichever layer owns the field's meaning; guessing
-   would move the failure rather than remove it. This is the next task and it blocks the exit
-   journey's second half.
-
 Nothing else in F0 is waiting on a decision.
 
 ---
 
 ## Corrections the journey forced
 
-Two P5 rules were wrong and are now fixed, both found only because the journey placed a candidate
+### The commit replayed against the wrong scene
+
+P4c fed the candidate's OWN post-placement snapshot into `commitAcceptedCandidate` as the immutable
+resource context. That context is where `applyCandidateOperations` derives its protected-node
+backstop, so every node the candidate's creation operations declare read as a collision with an
+existing one — the commit could not have succeeded for any real candidate.
+
+The three layers each had it right in isolation, which is why no focused suite caught it:
+
+- `candidate.nativeSnapshotRef` IS the post-placement scene — the materialization use case stores
+  exactly `outcome.snapshotBytes` there, so P5's A8 is correct to hash against it;
+- the immutable context IS the frozen source — `assertAuthority`'s parameter is named
+  `frozenNodeIds` and documented as "the id set of the frozen source snapshot", and the
+  materialization adapter, which replays the same operations, passes the frozen pair;
+- P4c was the only layer holding both and handed over the wrong one.
+
+The port field is now `frozenSnapshot`, named for what it must be, so the substitution cannot recur
+silently. P4c resolves those bytes from the materialization event's `inputRefs.frozenSnapshotRef`
+(`frozenResourcesRef` was already pinned to the candidate's bundle) and **requires them to hash to
+`task.target.snapshotHash`** — until now the task named its target by digest alone and nothing in
+the graph produced bytes for it. The focused fixture had been carrying a placeholder digest there;
+it now carries a real hashed snapshot, and an unbound one is a new rejection case.
+
+### Two P5 rules
+
+Both were wrong and are now fixed, both found only because the journey placed a candidate
 for real:
 
 1. **The floor's candidate binding could not use `artifactId`.** Design 9.2.1 had already dropped
