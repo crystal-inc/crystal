@@ -2,7 +2,7 @@
 
 ## Status
 
-`IN PROGRESS` — Tasks 1-2 complete and committed; Task 3 next.
+`IMPLEMENTED` — all eight plan tasks complete and committed.
 
 ## Accepted basis
 
@@ -12,7 +12,7 @@
 
 ## Current task
 
-- Task 3 — set-exactness: governed-source set, per-source results, family partition (TDD).
+- P6 is done, and P4c Task 7 closed alongside it. Next: P1, P7, Task 10 macOS gate, F0 exit journey, audit.
 
 ## Scope guard
 
@@ -87,3 +87,43 @@ roles; tombstone propagation beyond rejecting a tombstoned source is not P6's to
 - Task 2 targeted: 15/15 tests pass.
 - Full server after Task 2: 104 files, 916 tests pass, no type errors.
 - Server typecheck and `lint --max-warnings 0` pass.
+- Tasks 3-7 red: `setExactness`, `derivedOutcomes`, `override`, the orchestration, and the module
+  did not exist. Four further causal reds, each a real property rather than a test bug:
+  - `rewritePointers` did not recurse into OBJECTS inside arrays, so `governedSources[]`
+    material refs kept placeholder digests forever and every rights comparison failed;
+  - `perturb` ran before signing, so a test tampering with a signature had its value overwritten
+    and the payload lost its hash entirely. It now runs last;
+  - a "same reviewer twice" fixture produced ONE artifact, so duplicate-ref detection fired before
+    the reviewer-distinctness rule. The test now builds two distinct artifacts naming one principal,
+    which is the actual threat;
+  - forcing `blocked` onto results whose metrics do not exceed is a derived-state LIE, not an
+    eligibility case. The test now uses genuinely exceeding scores so the decision is internally
+    consistent and eligibility is what refuses it.
+- Tasks 3-7 green, private server commit `e5741f7`:
+  - set-exactness over artifact IDENTITY: governed-source set equality, rights match on id, family
+    and material set, one-result-per-source, and an exact disjoint family partition. Counting would
+    let a well-chosen omission and a well-chosen duplicate cancel out;
+  - every threshold, `exceeded` flag, source outcome, family outcome, and the decision outcome
+    recomputed from the frozen policy — only the similarity SCORE is transported (design BA-1);
+  - the full override chain, whose load-bearing step is SET EQUALITY of the declared conflicted set
+    against the authoritative one. A subset check would let a forged assignment shrink the set until
+    the generator no longer appeared in it;
+  - HMAC service signatures binding the principal INTO the signature, so one reviewer's decision
+    cannot be replayed under another's identity;
+  - the module refuses to COMPOSE without a signing secret rather than failing at commit — an
+    unverifiable override is exactly the self-declaration section 23.5 forbids.
+- P6 targeted: 50/50 tests pass.
+
+## P4c Task 7 — closed alongside P6
+
+- Private server commit `f99fb29`:
+  - a real `signed-attended-interaction-verifier`: the server signs the exact
+    `(principal, session, intent, time)` tuple when it observes the human act, so a session cookie
+    alone, or a proof collected for a different candidate, verifies to nothing. This was the last
+    fail-closed placeholder blocking the F0 exit journey;
+  - `candidate-commit-authorities.conformance.test.ts` proves production composition registers NONE
+    of the three unavailable placeholders, resolves all three real authorities, accepts only an
+    intent-bound server-signed proof, rejects replay across intent/session/principal, and refuses to
+    compose an authority whose secret is absent.
+- Full server after P4c Task 7: 107 files, 957 tests pass, no type errors; typecheck,
+  `lint --max-warnings 0`, and OpenAPI export pass. `@repo/workspace` 591 pass + 1 skipped.
