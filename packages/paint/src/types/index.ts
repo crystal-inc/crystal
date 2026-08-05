@@ -22,4 +22,4 @@ export {
 } from './imageAdjustments';
 export type { Fill } from './fill';
 export type { Stroke, StrokeCap, StrokeWeight } from './stroke';
-export type { Effect, EffectType } from './effect';
+export { EFFECT_TYPES, type Effect, type EffectType } from './effect';

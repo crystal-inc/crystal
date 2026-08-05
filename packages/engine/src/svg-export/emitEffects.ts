@@ -1,4 +1,5 @@
 import { rgbaToHex, type Effect } from '@repo/paint';
+import { assertNever } from '../utils/assert';
 import { fmt } from './format';
 import type { SerializeContext } from './context';
 
@@ -64,6 +65,11 @@ export function emitEffectsFilter(
       case 'backgroundBlur':
         ctx.addDegradation('backdrop-unsupported', 'backgroundBlur has no SVG equivalent');
         break;
+      default:
+        // A new effect type must state its SVG mapping — or say it has none, as
+        // backgroundBlur does. Falling through silently would drop it from the
+        // export with no error anywhere.
+        assertNever(e.type);
     }
   }
   if (prims.length === 0) return null;
