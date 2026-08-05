@@ -2,7 +2,7 @@
 
 ## Status
 
-`IN PROGRESS` — Task 1 complete and committed; Task 2 next.
+`IN PROGRESS` — Tasks 1–2 complete and committed; Task 3 next.
 
 ## Accepted basis
 
@@ -13,7 +13,7 @@
 
 ## Current task
 
-- Task 2 — derived-state validator (TDD).
+- Task 3 — calibration authority: Clopper–Pearson bound, certificate verifier, detector registry (TDD).
 
 ## Scope guard
 
@@ -103,4 +103,24 @@ applicability or a fail-closed rejection.
     exhaustive terminal accounting.
 - Task 1 targeted: 48/48 tests pass.
 - Full server after Task 1: 90 files, 700 tests pass, no type errors.
+- Server typecheck and `lint --max-warnings 0` pass.
+- Task 2 red: `@/features/frontier-qualification/domain/derived-state` did not exist, so both the
+  unit suite and the property suite failed to collect.
+- Task 2 green, private server commit `1db1637`:
+  - three total classifiers (`recomputeTierAState`, `recomputeTierBState`,
+    `recomputeReadinessDecisionState`) that return every violation rather than the first, plus
+    `assertDerivedState` as the single throwing edge;
+  - Tier B's `passed` conjunct for "every applicable blocking detector passed" comes from the
+    RUNNER's own outcomes, never from the transported findings, so omitting a finding cannot buy a
+    pass;
+  - the §17.3 readiness mapping in full: `initialDisplayReady` derived from ship + initialReady +
+    anchor non-inferiority, reject/abstain forced to fail every readiness boolean, a ship decision
+    forbidden from carrying repair evidence, an estimated-but-unexecuted repair barred from passing,
+    a repair decision barred from making the unrepaired parent display ready, and an unknown anchor
+    result barred from passing;
+  - nine feature error classes with stable codes and generic public messages;
+  - the thrown message names fields and rules only — a property test asserts no violation detail
+    ever carries a digest.
+- Task 2 targeted: 33/33 tests pass (28 unit + 5 property).
+- Full server after Task 2: 92 files, 733 tests pass, no type errors.
 - Server typecheck and `lint --max-warnings 0` pass.
