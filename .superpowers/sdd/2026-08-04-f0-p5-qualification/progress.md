@@ -2,7 +2,7 @@
 
 ## Status
 
-`IN PROGRESS` — Tasks 1–2 complete and committed; Task 3 next.
+`IN PROGRESS` — Tasks 1–3 complete and committed; Task 4 next.
 
 ## Accepted basis
 
@@ -13,7 +13,7 @@
 
 ## Current task
 
-- Task 3 — calibration authority: Clopper–Pearson bound, certificate verifier, detector registry (TDD).
+- Task 4 — evidence resolution: bounded, hash-verified, strictly parsed artifact graph (TDD).
 
 ## Scope guard
 
@@ -123,4 +123,25 @@ applicability or a fail-closed rejection.
     ever carries a digest.
 - Task 2 targeted: 33/33 tests pass (28 unit + 5 property).
 - Full server after Task 2: 92 files, 733 tests pass, no type errors.
+- Server typecheck and `lint --max-warnings 0` pass.
+- Task 3 red: neither `calibration/clopperPearson` nor `calibration/certificate` existed, so all
+  three calibration suites failed to collect.
+- Task 3 green, private server commit `e433a18`:
+  - the exact one-sided Clopper–Pearson upper limit solved by deterministic bisection on NIST's
+    defining equation `BINCDF(x; p_u, n) = alpha` — no inverse-beta, no F-quantile, no dependency,
+    so the number that lets a detector reject a candidate is auditable line by line;
+  - log-space binomial pmf with a Lanczos log-gamma and log-sum-exp accumulation; the cheaper tail
+    is summed, so a realistic small failure count costs `x + 1` terms rather than `n`;
+  - a sample outside the exact-bound domain is REJECTED, never approximated;
+  - `certificateSatisfies` recomputes the claimed bound and rejects a certificate that cannot
+    reproduce its own number — the raw observed rate is systematically below the one-sided limit and
+    is explicitly proven insufficient by a test;
+  - `effectiveAction` is the only way a check acquires blocking authority: `block` in the policy plus
+    a satisfying certificate. No certificate, a mismatched one, or one whose bound exceeds the
+    policy limit all demote to diagnostic — the detector still runs and still reports.
+- Task 3 targeted: 23/23 tests pass (18 unit + 5 property).
+  Closed-form oracle `x = 0 ⇒ p_u = 1 − alpha^(1/n)` reproduced to 12 decimals across
+  `n ∈ {1 … 100000}` and `alpha ∈ {0.5 … 0.001}`; the defining equation reproduced to 9 decimals by
+  an independent direct binomial sum; monotonicity in `x`, `n`, and `alpha` proven by property test.
+- Full server after Task 3: 95 files, 756 tests pass, no type errors.
 - Server typecheck and `lint --max-warnings 0` pass.
