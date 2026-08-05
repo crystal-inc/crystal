@@ -63,11 +63,16 @@ vi.mock('@/features/editor/ui/editor', async () => {
   };
 });
 
-vi.mock('@/features/editor/templates/primary/Sidebar', () => {
-  return {
-    Sidebar: () => <div>Sidebar content</div>,
-  };
-});
+// The real `Sidebar` renders on purpose: it owns the `Variables` control this
+// suite clicks. Its layer tree is the one piece that cannot come along — it
+// reads a real `WorkspaceDoc` off a provider this file stubs out — so the tree
+// is mocked instead of the whole sidebar, which would take the button with it.
+vi.mock('@/features/editor/ui/layers', () => ({
+  Layers: {
+    Provider: ({ children }: { children: React.ReactNode }) => children,
+    Tree: () => null,
+  },
+}));
 
 vi.mock('@/features/editor/templates/primary/Toolbar', () => ({
   PrimaryToolbar: () => <div>Editor toolbar</div>,
@@ -106,8 +111,24 @@ vi.mock(
       children: React.ReactNode;
     }) => children,
     useVariableManagerVisibilityValue: () => ({}),
+    // Reached only because clicking `Variables` still swaps the sidebar view
+    // (today's behavior) instead of toggling the work space. Task 5 rewires the
+    // button; this stub just keeps the click from exploding until then.
+    useVariableManagerVisibility: () => ({
+      open: false,
+      minimized: false,
+      anchor: undefined,
+      toggle: () => undefined,
+      close: () => undefined,
+      minimize: () => undefined,
+      expand: () => undefined,
+    }),
   }),
 );
+
+vi.mock('@/features/variables/panel', () => ({
+  VariablesView: () => null,
+}));
 
 afterEach(() => {
   cleanup();
