@@ -5,6 +5,7 @@ import { LeftPanelTitlebar } from './components/LeftPanelTitlebar';
 import { CollapsedTitlebarControls } from './components/CollapsedTitlebarControls';
 import { AppShellTopBar } from './components/TopBar';
 import { AppShellMain } from './components/Main';
+import { AppShellWorkSpace } from './components/WorkSpace';
 import { AppShellWorkSurface } from './components/WorkSurface';
 import { AppShellWorkSurfaceFrame } from './components/WorkSurfaceFrame';
 import { AppShellRightTrack } from './components/RightTrack';
@@ -55,6 +56,7 @@ export const AppShell = {
   LeftPanel,
   TopBar: AppShellTopBar,
   Main: AppShellMain,
+  WorkSpace: AppShellWorkSpace,
   WorkSurface: AppShellWorkSurface,
   WorkSurfaceFrame: AppShellWorkSurfaceFrame,
   RightPanel: {
