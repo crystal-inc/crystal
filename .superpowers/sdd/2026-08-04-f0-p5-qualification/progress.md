@@ -2,7 +2,7 @@
 
 ## Status
 
-`IN PROGRESS` — design and plan accepted; Task 1 next.
+`IN PROGRESS` — Task 1 complete and committed; Task 2 next.
 
 ## Accepted basis
 
@@ -13,7 +13,7 @@
 
 ## Current task
 
-- Task 1 — strict contracts and canonical hashes (TDD).
+- Task 2 — derived-state validator (TDD).
 
 ## Scope guard
 
@@ -87,4 +87,20 @@ applicability or a fail-closed rejection.
 
 ## Verification log
 
-- (Task 1 pending.)
+- Task 1 red: `@/contracts/frontier-qualification` did not exist, so both contract suites failed to
+  collect. A second causal red followed once the modules existed: zod v3 rejects a `ZodEffects`
+  branch inside `z.discriminatedUnion`, so the calibration certificate's cross-field rule had to
+  move onto the union rather than onto one member.
+- Task 1 green, private server commit `6151964`:
+  - eight strict, bounded, deep-frozen contracts (discipline policy, finding, qualification result +
+    absolute floor, professional readiness decision, decision manifest, generation requirement,
+    detector calibration certificate) plus their shared bounded-clone entry point;
+  - `DesignDisciplinePolicyV1.policyHash` is DERIVED and verified by `superRefine`, so a policy
+    claiming a hash it does not have — or a body edited under a previously valid hash — is rejected;
+  - finding messages are refused when they embed an artifact digest (information control);
+  - typed tier findings replace P4c's deliberately loose `unknown[]` without loosening P4c;
+  - the strict `decision-manifest` payload P5 owns (handover gap 3) with closed fallback stages and
+    exhaustive terminal accounting.
+- Task 1 targeted: 48/48 tests pass.
+- Full server after Task 1: 90 files, 700 tests pass, no type errors.
+- Server typecheck and `lint --max-warnings 0` pass.
