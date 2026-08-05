@@ -2,7 +2,7 @@
 
 ## Status
 
-`IN PROGRESS` — Tasks 1–7 complete and committed; Task 8 next.
+`IN PROGRESS` — Tasks 1–8 complete and committed; Task 9 (review + closeout) next.
 
 ## Accepted basis
 
@@ -13,7 +13,7 @@
 
 ## Current task
 
-- Task 8 — orchestration, port widening, production adapter, module wiring (TDD).
+- Task 9 — exact-range review, full verification, evidence commit.
 
 ## Scope guard
 
@@ -102,6 +102,20 @@
    zero and every text sample disappears, so geometry and contrast detectors "passed" by never
    running. The fixture now builds a resource bundle that closes over the scene, and the Tier B
    test helper asserts `view.failure === null` so this can never silently recur.
+
+5. **The port RESULT was not widened after all (Task 8).** The design proposed adding
+   `tierAPassed`/`tierBPassed` literal-true fields plus `readinessDecisionHash`,
+   `evaluatedCheckIds`, and `blockingCheckIds`. Wiring it showed the two booleans are pure ceremony
+   (the throw-or-return contract already makes `false` unrepresentable) and that P4c consumes none
+   of the other three — its acceptance artifact has no slot for them. Widening a port with fields
+   no caller reads is surface, not evidence. Only the INPUT widened (two identifier refs, which
+   existing fakes ignore); the richer evidence is returned by P5's own orchestration type and
+   logged by the adapter.
+6. **Evidence resolution belongs in `domain/`, not `adapters/` (Task 8).** It was first placed under
+   `adapters/outbound/`, and `eslint-plugin-boundaries` correctly rejected `application -> adapters`.
+   The resolver holds no I/O of its own and receives the reader as an injected port, so it is
+   validation logic; it moved to `domain/evidenceResolution.ts`. The architecture guard found this,
+   which is what it is for.
 
 ## Bounded-authority notes
 
@@ -264,3 +278,22 @@ applicability or a fail-closed rejection.
 - Task 7 targeted: 19/19 tests pass, one per rejection plus the accepted-digest-drift case.
 - Full server after Task 7: 101 files, 867 tests pass, no type errors.
 - Server typecheck and `lint --max-warnings 0` pass.
+- Task 8 red: the production container resolved the fail-closed placeholder, and no orchestration
+  entry point existed. A second causal red came from the architecture guard: `application` may not
+  import `adapters`.
+- Task 8 green, private server commit `4a5e268`:
+  - `qualifyCandidateForCommit` runs the documented stage order, with the transported-boolean
+    comparison LAST so a candidate that merely agrees with itself cannot skip the real evaluation;
+  - an unimplemented detector fails closed before any work is done on its behalf;
+  - the ephemeral scene is disposed in `finally` on every path;
+  - the production adapter returns only what the commit path consumes and logs the rest, so the
+    commit boundary does not widen to carry node ids and check ids;
+  - `registerFrontierQualificationModule` runs AFTER `registerFrontierRunModule` and replaces its
+    placeholder — with a comment saying why the order matters.
+- Task 8 targeted: 4/4 composition tests pass, including a source-level guard that
+  `createUnavailableCandidateQualificationAuthority` never appears in production composition, and
+  an end-to-end qualification of a real candidate graph through the composed authority.
+- Full server after Task 8: 102 files, 871 tests pass, no type errors.
+- Server typecheck, `lint --max-warnings 0`, production build, and OpenAPI export pass.
+- Upstream suites P5 consumes: `@repo/workspace` 56 files / 591 pass + 1 skipped;
+  `@repo/engine` 210 files / 2792 pass.

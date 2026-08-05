@@ -155,6 +155,8 @@ apps/server/src/
 └── features/frontier-qualification/
     ├── frontier-qualification.module.ts
     ├── domain/
+    │   ├── evidenceResolution.ts     bounded, hash-verified, strictly parsed artifact graph
+    │   ├── scene.ts                  ONE isolated hydration shared by Tier A and Tier B
     │   ├── derived-state.ts          the normative boolean mapping + validator
     │   ├── tier-a/                   one module per invariant group + the runner
     │   ├── tier-b/                   detector registry, applicability, detectors
@@ -166,8 +168,12 @@ apps/server/src/
     ├── application/
     │   └── qualify-candidate-for-commit.ts     the one orchestration entry point
     └── adapters/outbound/
-        ├── candidate-qualification-authority.adapter.ts   implements P4c's port
-        └── artifact-graph-reader.adapter.ts               bounded reads via P4c's reader
+        └── candidate-qualification-authority.adapter.ts   implements P4c's port
+
+**Evidence resolution lives in `domain/`, not `adapters/` — correction found during Task 8.** It was
+first placed under `adapters/outbound/`, and `eslint-plugin-boundaries` correctly rejected
+`application -> adapters`. The resolver is not an adapter: it holds no I/O of its own and receives
+the reader as an injected port, so it is validation logic and belongs in the domain.
 ```
 
 `eslint-plugin-boundaries` classifies by layer, not by feature, so
@@ -208,22 +214,21 @@ bundle, the decision manifest, the canonical render, and the readiness decision.
 artifact's SHA-256 against its ref before parsing. It does **not** accept P4c's already-parsed
 objects, so a defect in P4c's parsing cannot become a qualification pass.
 
-The result type gains the fields P4c already needs plus the evidence P4c cross-checks:
+**The result type is UNCHANGED — correction found during Task 8.** The first draft widened it with
+`tierAPassed: true`, `tierBPassed: true`, `readinessDecisionHash`, `evaluatedCheckIds`, and
+`blockingCheckIds`. Two problems surfaced when wiring it:
 
-```ts
-export interface CandidateQualificationAuthorityResult {
-  readonly qualificationPolicyHash: string
-  readonly floorKind: 'human-attested' | 'calibrated-proxy'
-  readonly tierAPassed: true          // structurally impossible to be false — see §6.1
-  readonly tierBPassed: true
-  readonly readinessDecisionHash: string
-  readonly evaluatedCheckIds: readonly string[]
-  readonly blockingCheckIds: readonly string[]
-}
-```
+1. the two literal-`true` booleans are pure ceremony. The authority either returns a value or
+   throws, so `false` is already unrepresentable; carrying both encodings of the same fact invites
+   them to disagree;
+2. **P4c consumes none of the other three.** Its acceptance artifact has a `qualificationPolicyHash`
+   slot and a floor-kind check, and no slot for a readiness digest or a check-id list. Widening a
+   port with fields no caller reads is not evidence, it is surface.
 
-`tierAPassed` / `tierBPassed` are literal `true` types: the authority either returns a value or
-throws. A `false` is never representable, so no caller can accidentally ignore it.
+The richer evidence is therefore returned by P5's own orchestration type and **logged** by the
+adapter, where it belongs. `CandidateQualificationAuthorityResult` keeps exactly
+`{ qualificationPolicyHash, floorKind }`, and only the INPUT widens — which existing fakes ignore,
+so no test churn was manufactured for its own sake.
 
 ---
 
