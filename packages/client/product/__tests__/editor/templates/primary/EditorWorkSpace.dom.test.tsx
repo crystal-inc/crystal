@@ -102,32 +102,13 @@ vi.mock('@/features/variables/manager/components/VariableManager', () => ({
   VariableManager: () => null,
 }));
 
-vi.mock(
-  '@/features/variables/manager/hooks/useVariableManagerVisibility',
-  () => ({
-    VariableManagerVisibilityProvider: ({
-      children,
-    }: {
-      children: React.ReactNode;
-    }) => children,
-    useVariableManagerVisibilityValue: () => ({}),
-    // Reached only because clicking `Variables` still swaps the sidebar view
-    // (today's behavior) instead of toggling the work space. Task 5 rewires the
-    // button; this stub just keeps the click from exploding until then.
-    useVariableManagerVisibility: () => ({
-      open: false,
-      minimized: false,
-      anchor: undefined,
-      toggle: () => undefined,
-      close: () => undefined,
-      minimize: () => undefined,
-      expand: () => undefined,
-    }),
-  }),
-);
-
-vi.mock('@/features/variables/panel', () => ({
-  VariablesView: () => null,
+// This suite tests the work ROW's structure — that the space is a flex sibling
+// ordered before the canvas frame, and that the nav toggle opens and closes it.
+// It asserts nothing about what the space contains, and the real surface reads a
+// `WorkspaceDoc` off the provider this file stubs out. Its own contents are
+// covered by `__tests__/features/variables/VariablesSpace.dom.test.tsx`.
+vi.mock('@/features/variables/space', () => ({
+  VariablesSpace: () => <div>Variables surface</div>,
 }));
 
 afterEach(() => {
