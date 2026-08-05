@@ -177,6 +177,13 @@ Application dimensions come from the running browsing context's
 `innerWidth/innerHeight`. Requested outer window dimensions are never assumed
 to equal the usable application viewport.
 
+## Test catalogue
+
+Every test and the product rule it holds is listed in
+[`specs/README.md`](specs/README.md), in plain language. A new `it(...)` gets a
+line there — the list is what makes the suite reviewable as logic rather than as
+code.
+
 ## Authoring rules
 
 Product specs live under `e2e/specs`. Framework tests live under
