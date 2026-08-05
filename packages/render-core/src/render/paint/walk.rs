@@ -21,7 +21,7 @@ use crate::scene::shape::Kind;
 
 use super::cull::{gradient_below_perceptible, is_subpixel_leaf, rects_touch, shadow_perceptible};
 use super::fills::draw_shape_fills;
-use super::group::effective_drawables_for_root;
+use super::group::{effective_drawables, WithSubstitutedShape};
 use super::slice::draw_slice_marker;
 use super::telemetry::{bump_paint_kind, bump_save_layer_count, tracked_save_layer};
 use super::{OverrideContext, PaintPass};
@@ -190,7 +190,12 @@ pub(super) fn paint_subtree(
     // bug: a lone child that is itself a multi-drawable sub-group leaked (its
     // overlapping leaves each took the alpha independently → the overlap doubled).
     let needs_alpha_layer =
-        is_container && s.opacity < 1.0 && effective_drawables_for_root(pass.pool, id, s) > 1;
+        is_container
+            && s.opacity < 1.0
+            && effective_drawables(
+                &WithSubstitutedShape { inner: pass.pool, id, shape: s },
+                id,
+            ) > 1;
     // D4: PassThrough (container default) and Normal-on-a-LEAF need no blend
     // layer; any other blend (a real blend on any kind, or an explicit Normal
     // ISOLATION on a container — the deferred model-change follow-up) gets one.

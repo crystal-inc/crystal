@@ -255,7 +255,7 @@ export interface FrameMetricsSnapshot {
 
 /**
  * Fixed serialized byte size of the `read_frame_metrics` buffer. MUST match the
- * Rust `FRAME_METRICS_BYTES` constant in `wasm_api.rs` — the byte offsets are
+ * Rust `FRAME_METRICS_BYTES` constant used by `wasm_api::frame` — the byte offsets are
  * enumerated field-by-field in the layout table below (u32 = 4, f64 = 8). The
  * writer and this reader are CO-DEPLOYED (same repo, dist rebuilt in the same
  * commit); the length-gate constants below guard a short buffer, they are NOT a
@@ -309,7 +309,7 @@ export const FRAME_METRICS_BASE_BYTES = 160;
 /**
  * Decode render-core's `read_frame_metrics` buffer into a typed snapshot.
  *
- * Byte layout (all little-endian — matches the layout table in `wasm_api.rs`'s
+ * Byte layout (all little-endian — matches the packer used by `wasm_api::frame`'s
  * `read_frame_metrics`). Counts are u32; byte figures are f64:
  *
  *   off  type  field
@@ -453,7 +453,7 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
 
 /**
  * Read the 20-u32 paint-breakdown block (offset 208) into a {@link PaintBreakdown}.
- * Order MUST match the Rust packing in `wasm_api.rs` `read_frame_metrics` — 11
+ * Order MUST match the Rust packing used by `wasm_api::frame::read_frame_metrics` — 11
  * per-kind counts, then 9 per-op counts. Only called when the buffer carries the
  * block (`buf.byteLength >= FRAME_METRICS_BYTES`).
  */

@@ -15,19 +15,36 @@
  *     does not fire toggle or start marquee.
  */
 import { describe, it, expect, vi } from 'vitest';
+import * as Y from 'yjs';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import {
+  buildTextDocFragment,
   createNode,
   DEFAULT_TEXT_CREATION_PROPERTIES,
+  textFragmentToPmJson,
 } from '@repo/engine/nodes';
-import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
-import { LocalScene, type SceneGraph } from '@repo/engine/scene';
+import {
+  getWorldTransform,
+  WorldTransformCache,
+  SpatialIndex,
+} from '@repo/engine/geometry';
+import { LocalScene, SceneGraph } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
+import {
+  InteractionLayer,
+  type EscapeContext,
+} from '../../src/interactions/InteractionLayer';
+import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
+import { uniformValue } from '@repo/shared';
 
-function makeProvider(graph: SceneGraph, selectedIds: Set<string>) {
+function makeProvider(
+  graph: SceneGraph,
+  selectedIds: Set<string>,
+  getEditingPathId: () => string | null = () => null,
+) {
   const noop = () => {};
   const provider: CanvasStateProvider = {
     getScene: () => ({
@@ -51,7 +68,7 @@ function makeProvider(graph: SceneGraph, selectedIds: Set<string>) {
       backgroundPattern: 'dots',
       canvasColor: '#fff',
     }),
-    getEditingPathId: () => null,
+    getEditingPathId,
     getCreationProperties: ((type) =>
       type === 'text'
         ? DEFAULT_TEXT_CREATION_PROPERTIES
@@ -74,10 +91,10 @@ function makeProvider(graph: SceneGraph, selectedIds: Set<string>) {
       graph.insertCollectionItem(id, c, item, i),
     removeCollectionItem: (id, c, i) => graph.removeCollectionItem(id, c, i),
     toggleAutoLayoutOnSelection: vi.fn(),
-    commit: (_label, fn) => {
-      fn(graph);
+    commit: vi.fn((_label, fn) => {
+      graph.batchUpdate(() => fn(graph));
       return Promise.resolve();
-    },
+    }),
     commitEphemeral: (fn) => fn(),
     select: vi.fn((ids: string[]) => {
       selectedIds.clear();
@@ -129,13 +146,33 @@ interface Setup {
   selectedIds: Set<string>;
   canvas: HTMLCanvasElement;
   presence: { setLocalPresence: ReturnType<typeof vi.fn> };
+  ctx: SharedEngineContext;
+  ydoc: Y.Doc | null;
+  undo: Y.UndoManager | null;
+  pressKeydown(event: KeyboardEvent): void;
 }
 
 function setup(
   initialSelection: string[] = [],
-  opts: { hitTestLabel?: (x: number, y: number) => string | null } = {},
+  opts: {
+    hitTestLabel?: (x: number, y: number) => string | null;
+    editingPath?: boolean;
+    initializeHandler?: boolean;
+    undoable?: boolean;
+  } = {},
 ): Setup {
-  const graph = createStandaloneSceneGraph();
+  const ydoc = opts.undoable ? new Y.Doc() : null;
+  const yNodes = ydoc?.getMap<Y.Map<unknown>>('nodes') ?? null;
+  const graphOrigin = { kind: 'selection-handler-test' };
+  const graph = ydoc && yNodes
+    ? new SceneGraph(ydoc, yNodes, graphOrigin)
+    : createStandaloneSceneGraph();
+  const undo = yNodes
+    ? new Y.UndoManager(yNodes, {
+        trackedOrigins: new Set([graphOrigin]),
+        captureTimeout: 0,
+      })
+    : null;
   // Two well-separated rects so a click on (50, 50) hits 'a' and a click on
   // (220, 220) hits 'b'. The marquee handoff in test 2 stays inside 'a'.
   graph.addNode({
@@ -159,9 +196,36 @@ function setup(
     }),
     id: 'f',
   });
+  if (opts.editingPath) {
+    graph.addNode({
+      ...createNode('path', {
+        transform: { x: 300, y: 0, width: 100, height: 100, rotation: 0 },
+        path: {
+          subPaths: [
+            {
+              vertices: [
+                { x: 0, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
+                { x: 50, y: 50, handleIn: null, handleOut: null, vertexType: 'straight' },
+                { x: 100, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
+              ],
+              closed: false,
+            },
+          ],
+          fillRule: 'nonzero',
+        },
+      }),
+      id: 'path-1',
+    });
+  }
+
+  undo?.clear();
 
   const selectedIds = new Set<string>(initialSelection);
-  const state = makeProvider(graph, selectedIds);
+  const state = makeProvider(
+    graph,
+    selectedIds,
+    () => opts.editingPath ? 'path-1' : null,
+  );
 
   // Real spatial index populated from the graph, exactly as production does —
   // the handler's hit-test candidate filter searches it on every pointer event.
@@ -195,6 +259,7 @@ function setup(
       toJSON: () => ({}),
     }) as DOMRect;
 
+  const keydownListeners = new Set<(event: KeyboardEvent) => void>();
   const ctx = {
     app: {} as unknown,
     canvas,
@@ -206,7 +271,10 @@ function setup(
     state,
     presence,
     keyboard: {
-      onKeydown: vi.fn(() => () => {}),
+      onKeydown: vi.fn((listener: (event: KeyboardEvent) => void) => {
+        keydownListeners.add(listener);
+        return () => keydownListeners.delete(listener);
+      }),
       onKeyup: vi.fn(() => () => {}),
     } as unknown,
     dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
@@ -219,12 +287,26 @@ function setup(
     worldTransformCache: new WorldTransformCache(),
     spatialIndex,
     localScene: new LocalScene(graph),
+    interactionTasks: new InteractionTaskScope(),
   } as unknown as SharedEngineContext;
 
   const handler = new SelectionHandler();
-  handler.init(ctx);
+  if (opts.initializeHandler !== false) handler.init(ctx);
 
-  return { graph, handler, state, selectedIds, canvas, presence };
+  return {
+    graph,
+    handler,
+    state,
+    selectedIds,
+    canvas,
+    presence,
+    ctx,
+    ydoc,
+    undo,
+    pressKeydown: (event) => {
+      for (const listener of keydownListeners) listener(event);
+    },
+  };
 }
 
 function pointerEvent(
@@ -234,6 +316,7 @@ function pointerEvent(
     clientY: number;
     shiftKey?: boolean;
     altKey?: boolean;
+    metaKey?: boolean;
   },
 ): PointerEvent {
   return new PointerEvent(type, {
@@ -241,10 +324,51 @@ function pointerEvent(
     clientY: opts.clientY,
     shiftKey: opts.shiftKey ?? false,
     altKey: opts.altKey ?? false,
+    metaKey: opts.metaKey ?? false,
     button: 0,
     pointerId: 1,
     bubbles: true,
   });
+}
+
+function escapeContext(
+  canvas: HTMLCanvasElement,
+  clientX: number,
+  clientY: number,
+): EscapeContext {
+  return {
+    canvas,
+    pointerEvent: pointerEvent('pointerup', { clientX, clientY }),
+  };
+}
+
+function snapshotGraph(graph: SceneGraph) {
+  return new Map(
+    [...graph.getAllNodes()].map(([id, node]) => [id, structuredClone(node)]),
+  );
+}
+
+function findHierarchyCycle(graph: SceneGraph): string[] | null {
+  for (const startId of graph.getAllNodes().keys()) {
+    const path: string[] = [];
+    const pathIndex = new Map<string, number>();
+    let currentId: string | null = startId;
+    while (currentId !== null) {
+      const cycleStart = pathIndex.get(currentId);
+      if (cycleStart !== undefined) {
+        return [...path.slice(cycleStart), currentId];
+      }
+      pathIndex.set(currentId, path.length);
+      path.push(currentId);
+      currentId = graph.getNode(currentId)?.parentId ?? null;
+    }
+  }
+  return null;
+}
+
+async function drainInteractionTasks(ctx: SharedEngineContext): Promise<void> {
+  await ctx.interactionTasks.beginReset();
+  ctx.interactionTasks.endReset();
 }
 
 describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
@@ -442,5 +566,678 @@ describe('SelectionHandler — container label is a grab surface', () => {
     // a click that never moved leaves the frame exactly where it was
     expect(graph.getNode('f')!.components.transform.x).toBe(400);
     expect(graph.getNode('f')!.components.transform.y).toBe(400);
+  });
+});
+
+describe('SelectionHandler — Escape finalizes visible gestures', () => {
+  it('Alt-dragging rich text finalized by Escape preserves content in one undoable commit and ignores late pointerup', async () => {
+    const sourceId = 'source-text';
+    const {
+      graph,
+      handler,
+      state,
+      selectedIds,
+      canvas,
+      ctx,
+      ydoc,
+      undo,
+    } = setup([sourceId], { initializeHandler: false, undoable: true });
+    const source = createNode('text', {
+      transform: {
+        x: 300,
+        y: 100,
+        width: 180,
+        height: 60,
+        rotation: 0,
+      },
+    });
+    source.components.text!.doc = buildTextDocFragment([
+      {
+        attrs: {
+          textAlign: 'center',
+          paragraphSpacing: 8,
+          paragraphIndent: 12,
+        },
+        runs: [
+          {
+            text: 'Escape keeps me bold',
+            marks: [
+              {
+                type: 'fontWeight',
+                attrs: { value: 700, variableRef: null },
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+    graph.addNode({ ...source, id: sourceId });
+    reconcileSpatialIndex(graph, ctx.spatialIndex, new Set(['__all__']));
+    undo!.clear();
+
+    const expectedTextJson = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          attrs: {
+            textAlign: 'center',
+            paragraphSpacing: 8,
+            paragraphIndent: 12,
+          },
+          content: [
+            {
+              type: 'text',
+              marks: [
+                {
+                  type: 'fontWeight',
+                  attrs: { value: 700, variableRef: null },
+                },
+              ],
+              text: 'Escape keeps me bold',
+            },
+          ],
+        },
+      ],
+    } as const;
+    const undoBefore = undo!.undoStack.length;
+    const layer = new InteractionLayer();
+    layer.register(handler);
+    layer.initAll(ctx);
+
+    const nodeDrag = (
+      handler as unknown as {
+        nodeDrag: {
+          beginDragFor(
+            event: PointerEvent,
+            nodeId: string,
+            point: { x: number; y: number },
+          ): void;
+          onPointerMove(
+            event: PointerEvent,
+            point: { x: number; y: number },
+            canvasRect: DOMRect,
+          ): void;
+        };
+        activeInteraction: unknown;
+      }
+    ).nodeDrag;
+    (
+      handler as unknown as { activeInteraction: typeof nodeDrag }
+    ).activeInteraction = nodeDrag;
+
+    try {
+      nodeDrag.beginDragFor(
+        pointerEvent('pointerdown', {
+          clientX: 330,
+          clientY: 120,
+          altKey: true,
+        }),
+        sourceId,
+        { x: 330, y: 120 },
+      );
+      nodeDrag.onPointerMove(
+        pointerEvent('pointermove', {
+          clientX: 350,
+          clientY: 140,
+          altKey: true,
+        }),
+        { x: 350, y: 140 },
+        canvas.getBoundingClientRect(),
+      );
+      nodeDrag.onPointerMove(
+        pointerEvent('pointermove', {
+          clientX: 430,
+          clientY: 220,
+          altKey: true,
+        }),
+        { x: 430, y: 220 },
+        canvas.getBoundingClientRect(),
+      );
+
+      const copyId = [...selectedIds][0]!;
+      expect(copyId).not.toBe(sourceId);
+      expect(graph.getNode(copyId)).toBeUndefined();
+
+      await handler.onEscape(escapeContext(canvas, 430, 220)).task;
+
+      const original = graph.getNode(sourceId)!;
+      const duplicate = graph.getNode(copyId)!;
+      expect(duplicate.components.text!.doc).not.toBe(
+        original.components.text!.doc,
+      );
+      expect(textFragmentToPmJson(original.components.text!.doc)).toEqual(
+        expectedTextJson,
+      );
+      expect(textFragmentToPmJson(duplicate.components.text!.doc)).toEqual(
+        expectedTextJson,
+      );
+      expect(state.commit).toHaveBeenCalledTimes(1);
+      expect(undo!.undoStack.length).toBe(undoBefore + 1);
+
+      await handler.onPointerUp(
+        pointerEvent('pointerup', { clientX: 430, clientY: 220 }),
+        canvas,
+      );
+      expect(state.commit).toHaveBeenCalledTimes(1);
+      expect(undo!.undoStack.length).toBe(undoBefore + 1);
+
+      undo!.undo();
+      expect(graph.getNode(copyId)).toBeUndefined();
+      expect(
+        textFragmentToPmJson(graph.getNode(sourceId)!.components.text!.doc),
+      ).toEqual(expectedTextJson);
+    } finally {
+      layer.destroy();
+      undo?.destroy();
+      ydoc?.destroy();
+    }
+  });
+
+  it('Alt-drag overlapping staged absorbers stay acyclic', async () => {
+    const sourceIds = ['source-section-a', 'source-section-b'];
+    const ordinaryTargetId = 'ordinary-target';
+    const {
+      graph,
+      handler,
+      state,
+      selectedIds,
+      canvas,
+      ctx,
+      ydoc,
+      undo,
+    } = setup(sourceIds, { initializeHandler: false, undoable: true });
+    graph.addNode({
+      ...createNode('section', {
+        transform: {
+          x: 800,
+          y: 100,
+          width: 200,
+          height: 200,
+          rotation: 0,
+        },
+      }),
+      id: sourceIds[0]!,
+    });
+    graph.addNode({
+      ...createNode('section', {
+        transform: {
+          x: 850,
+          y: 120,
+          width: 200,
+          height: 200,
+          rotation: 0,
+        },
+      }),
+      id: sourceIds[1]!,
+    });
+    graph.addNode({
+      ...createNode('rect', {
+        transform: {
+          x: 1300,
+          y: 180,
+          width: 30,
+          height: 30,
+          rotation: 0,
+        },
+      }),
+      id: ordinaryTargetId,
+    });
+    reconcileSpatialIndex(graph, ctx.spatialIndex, new Set(['__all__']));
+    undo!.clear();
+
+    const layer = new InteractionLayer();
+    layer.register(handler);
+    layer.initAll(ctx);
+    const nodeDrag = (
+      handler as unknown as {
+        nodeDrag: {
+          beginDragFor(
+            event: PointerEvent,
+            nodeId: string,
+            point: { x: number; y: number },
+          ): void;
+          onPointerMove(
+            event: PointerEvent,
+            point: { x: number; y: number },
+            canvasRect: DOMRect,
+          ): void;
+        };
+        activeInteraction: unknown;
+      }
+    ).nodeDrag;
+    (
+      handler as unknown as { activeInteraction: typeof nodeDrag }
+    ).activeInteraction = nodeDrag;
+    const beforeGesture = snapshotGraph(graph);
+    const sourceBefore = sourceIds.map((id) =>
+      structuredClone(graph.getNode(id)),
+    );
+    const undoBefore = undo!.undoStack.length;
+    const moveNodeSpy = vi.spyOn(graph, 'moveNode');
+
+    try {
+      nodeDrag.beginDragFor(
+        pointerEvent('pointerdown', {
+          clientX: 810,
+          clientY: 150,
+          altKey: true,
+        }),
+        sourceIds[0]!,
+        { x: 810, y: 150 },
+      );
+      nodeDrag.onPointerMove(
+        pointerEvent('pointermove', {
+          clientX: 830,
+          clientY: 170,
+          altKey: true,
+        }),
+        { x: 830, y: 170 },
+        canvas.getBoundingClientRect(),
+      );
+
+      const copyIds = [...selectedIds];
+      expect(copyIds).toHaveLength(2);
+      expect(copyIds.every((id) => graph.getNode(id) === undefined)).toBe(
+        true,
+      );
+
+      nodeDrag.onPointerMove(
+        pointerEvent('pointermove', {
+          clientX: 1210,
+          clientY: 150,
+          altKey: true,
+        }),
+        { x: 1210, y: 150 },
+        canvas.getBoundingClientRect(),
+      );
+      const previewRootOrder = ctx.localScene
+        .getEffectiveChildEntries(null)
+        .map(({ id }) => id);
+
+      await handler.onEscape(escapeContext(canvas, 1210, 150)).task;
+
+      expect(findHierarchyCycle(graph)).toBeNull();
+      for (const [index, sourceId] of sourceIds.entries()) {
+        expect(graph.getNode(sourceId)).toEqual(sourceBefore[index]);
+      }
+      for (const copyId of copyIds) {
+        expect(graph.getNode(copyId)?.parentId).toBeNull();
+      }
+      expect(copyIds).toContain(graph.getNode(ordinaryTargetId)?.parentId);
+      expect(
+        moveNodeSpy.mock.calls.filter(
+          ([movedId, parentId]) =>
+            movedId === ordinaryTargetId && copyIds.includes(parentId as string),
+        ),
+      ).toHaveLength(1);
+      expect(graph.getRootIds()).toEqual(
+        previewRootOrder.filter((id) => id !== ordinaryTargetId),
+      );
+      expect(undo!.undoStack.length).toBe(undoBefore + 1);
+
+      const afterTerminal = snapshotGraph(graph);
+      await handler.onPointerUp(
+        pointerEvent('pointerup', {
+          clientX: 1210,
+          clientY: 150,
+          altKey: true,
+        }),
+        canvas,
+      );
+      expect(snapshotGraph(graph)).toEqual(afterTerminal);
+      expect(state.commit).toHaveBeenCalledTimes(1);
+      expect(undo!.undoStack.length).toBe(undoBefore + 1);
+
+      undo!.undo();
+      expect(snapshotGraph(graph)).toEqual(beforeGesture);
+    } finally {
+      moveNodeSpy.mockRestore();
+      layer.destroy();
+      undo?.destroy();
+      ydoc?.destroy();
+    }
+  });
+
+  it('Alt-drag finalized by Escape absorbs overlapping siblings in the same undo entry and ignores late pointerup', async () => {
+    const sectionLabelPoint = { clientX: 100, clientY: 340 };
+    const hitTestLabel = (x: number, y: number) =>
+      x === sectionLabelPoint.clientX && y === sectionLabelPoint.clientY
+        ? 'source-section'
+        : null;
+    const {
+      graph,
+      handler,
+      state,
+      selectedIds,
+      canvas,
+      ctx,
+      pressKeydown,
+      ydoc,
+      undo,
+    } = setup(
+      ['source-section'],
+      { hitTestLabel, initializeHandler: false, undoable: true },
+    );
+    const sourceSection = {
+      ...createNode('section', {
+        transform: {
+          x: 50,
+          y: 350,
+          width: 200,
+          height: 200,
+          rotation: 0,
+        },
+      }),
+      id: 'source-section',
+    };
+    const target = {
+      ...createNode('rect', {
+        transform: {
+          x: 600,
+          y: 110,
+          width: 40,
+          height: 40,
+          rotation: 0,
+        },
+      }),
+      id: 'absorption-target',
+    };
+    graph.addNode(sourceSection);
+    graph.addNode(target);
+    undo!.clear();
+
+    const layer = new InteractionLayer();
+    layer.register(handler);
+    layer.initAll(ctx);
+    const beforeGesture = snapshotGraph(graph);
+    const targetWorldBefore = getWorldTransform(graph, target.id);
+    const undoBefore = undo!.undoStack.length;
+
+    try {
+      layer.route(
+        pointerEvent('pointerdown', {
+          ...sectionLabelPoint,
+          altKey: true,
+        }),
+        canvas,
+      );
+      layer.route(
+        pointerEvent('pointermove', {
+          clientX: 120,
+          clientY: 360,
+          altKey: true,
+        }),
+        canvas,
+      );
+
+      const copyId = [...selectedIds][0]!;
+      expect(copyId).not.toBe(sourceSection.id);
+      expect(graph.getNode(copyId)).toBeUndefined();
+
+      layer.route(
+        pointerEvent('pointermove', {
+          clientX: 620,
+          clientY: 60,
+          altKey: true,
+        }),
+        canvas,
+      );
+
+      pressKeydown(
+        new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }),
+      );
+      await drainInteractionTasks(ctx);
+
+      expect(graph.getNode(target.id)?.parentId).toBe(copyId);
+      expect(getWorldTransform(graph, target.id)).toMatchObject(
+        targetWorldBefore,
+      );
+      expect(undo!.undoStack.length).toBe(undoBefore + 1);
+
+      const afterTerminal = snapshotGraph(graph);
+      layer.route(
+        pointerEvent('pointerup', {
+          clientX: 620,
+          clientY: 60,
+          altKey: true,
+        }),
+        canvas,
+      );
+      await Promise.resolve();
+      expect(snapshotGraph(graph)).toEqual(afterTerminal);
+      expect(state.commit).toHaveBeenCalledTimes(1);
+      expect(undo!.undoStack.length).toBe(undoBefore + 1);
+
+      undo!.undo();
+      expect(snapshotGraph(graph)).toEqual(beforeGesture);
+    } finally {
+      layer.destroy();
+      undo?.destroy();
+      ydoc?.destroy();
+    }
+  });
+
+  it('Alt-drag finalized by Escape is one undoable action and ignores late pointerup', async () => {
+    const labelPoint = { clientX: 450, clientY: 390 };
+    const hitTestLabel = (x: number, y: number) =>
+      x === labelPoint.clientX && y === labelPoint.clientY ? 'f' : null;
+    const {
+      graph,
+      handler,
+      state,
+      selectedIds,
+      canvas,
+      presence,
+      ctx,
+      pressKeydown,
+      ydoc,
+      undo,
+    } = setup(
+      ['f'],
+      { hitTestLabel, initializeHandler: false, undoable: true },
+    );
+    const layer = new InteractionLayer();
+    layer.register(handler);
+    layer.initAll(ctx);
+
+    const before = snapshotGraph(graph);
+
+    try {
+      layer.route(
+        pointerEvent('pointerdown', { ...labelPoint, altKey: true }),
+        canvas,
+      );
+      layer.route(
+        pointerEvent('pointermove', { clientX: 470, clientY: 410, altKey: true }),
+        canvas,
+      );
+      layer.route(
+        pointerEvent('pointermove', { clientX: 650, clientY: 650, altKey: true }),
+        canvas,
+      );
+
+      const stagedCopyId = [...selectedIds][0]!;
+      const preview = vi.mocked(presence.setLocalPresence).mock.calls.at(-1)?.[0];
+      expect(preview?.overrides.get(stagedCopyId)?.transform).toMatchObject({
+        x: 580,
+        y: 640,
+      });
+
+      // A long gesture must not rely on UndoManager's capture timeout to merge
+      // threshold-cross duplication with terminal movement.
+      undo!.stopCapturing();
+      pressKeydown(
+        new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }),
+      );
+      await vi.waitFor(() => expect(state.commit).toHaveBeenCalledTimes(1));
+
+      expect(graph.getNode(stagedCopyId)?.components.transform).toMatchObject({
+        x: 580,
+        y: 640,
+      });
+
+      layer.route(
+        pointerEvent('pointerup', { clientX: 650, clientY: 650, altKey: true }),
+        canvas,
+      );
+      await Promise.resolve();
+
+      expect(state.commit).toHaveBeenCalledTimes(1);
+      expect(graph.getRootIds()).toHaveLength(before.size + 1);
+
+      undo!.undo();
+      expect(graph.getAllNodes()).toEqual(before);
+    } finally {
+      layer.destroy();
+      undo?.destroy();
+      ydoc?.destroy();
+    }
+  });
+
+  it('routes Escape through InteractionLayer and commits a path vertex drag once', async () => {
+    const { graph, handler, state, canvas, ctx, pressKeydown } = setup(
+      ['path-1'],
+      { editingPath: true, initializeHandler: false },
+    );
+    const layer = new InteractionLayer();
+    layer.register(handler);
+    layer.initAll(ctx);
+
+    try {
+      layer.route(
+        pointerEvent('pointerdown', { clientX: 302, clientY: 2 }),
+        canvas,
+      );
+      layer.route(
+        pointerEvent('pointermove', { clientX: 322, clientY: 12 }),
+        canvas,
+      );
+
+      pressKeydown(
+        new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }),
+      );
+      await vi.waitFor(() => expect(state.commit).toHaveBeenCalledTimes(1));
+
+      layer.route(
+        pointerEvent('pointerup', { clientX: 322, clientY: 12 }),
+        canvas,
+      );
+
+      expect(state.commit).toHaveBeenCalledTimes(1);
+      expect(state.commit).toHaveBeenCalledWith(
+        'Edit path',
+        expect.any(Function),
+      );
+      expect(
+        graph.getNode('path-1')?.components.path?.subPaths[0]?.vertices[0],
+      ).toMatchObject({ x: 20, y: 10 });
+    } finally {
+      layer.destroy();
+    }
+  });
+
+  it('routes Escape through InteractionLayer and finishes scale at its visible preview', async () => {
+    const { graph, handler, state, canvas, ctx, pressKeydown } = setup(
+      ['a'],
+      { initializeHandler: false },
+    );
+    const layer = new InteractionLayer();
+    layer.register(handler);
+    layer.initAll(ctx);
+
+    try {
+      layer.route(
+        pointerEvent('pointerdown', {
+          clientX: 100,
+          clientY: 50,
+          metaKey: true,
+        }),
+        canvas,
+      );
+      layer.route(
+        pointerEvent('pointermove', {
+          clientX: 120,
+          clientY: 50,
+          metaKey: true,
+        }),
+        canvas,
+      );
+
+      pressKeydown(
+        new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }),
+      );
+      await vi.waitFor(() =>
+        expect(state.commit).toHaveBeenCalledWith('Scale', expect.any(Function)),
+      );
+
+      expect(graph.getNode('a')?.components.transform.width).toBe(120);
+    } finally {
+      layer.destroy();
+    }
+  });
+
+  it('finishes a node drag at the current preview instead of reverting it', async () => {
+    const { graph, handler, canvas } = setup(['a']);
+
+    handler.onPointerDown(pointerEvent('pointerdown', { clientX: 50, clientY: 50 }), canvas);
+    handler.onPointerMove(pointerEvent('pointermove', { clientX: 90, clientY: 70 }), canvas);
+
+    const resolution = handler.onEscape(escapeContext(canvas, 90, 70));
+    await resolution.task;
+
+    expect(graph.getNode('a')?.components.transform).toMatchObject({ x: 40, y: 20 });
+    expect(resolution.releasePointer).toBe(true);
+  });
+
+  it('finishes resize and rotate gestures at their visible previews', async () => {
+    const resize = setup(['a']);
+    resize.handler.onPointerDown(pointerEvent('pointerdown', { clientX: 100, clientY: 50 }), resize.canvas);
+    resize.handler.onPointerMove(pointerEvent('pointermove', { clientX: 120, clientY: 50 }), resize.canvas);
+    await resize.handler.onEscape(escapeContext(resize.canvas, 120, 50)).task;
+    expect(resize.graph.getNode('a')?.components.transform.width).toBe(120);
+
+    const rotate = setup(['a']);
+    rotate.handler.onPointerDown(pointerEvent('pointerdown', { clientX: -6, clientY: -6 }), rotate.canvas);
+    rotate.handler.onPointerMove(pointerEvent('pointermove', { clientX: 50, clientY: -50 }), rotate.canvas);
+    await rotate.handler.onEscape(escapeContext(rotate.canvas, 50, -50)).task;
+    expect(rotate.graph.getNode('a')?.components.transform.rotation).not.toBe(0);
+  });
+
+  it('finishes a corner-radius adjustment at the visible preview', async () => {
+    const { graph, handler, canvas } = setup(['a']);
+    graph.updateComponent('a', 'cornerRadius', { cornerRadius: uniformValue(0) });
+
+    handler.onPointerDown(pointerEvent('pointerdown', { clientX: 16, clientY: 16 }), canvas);
+    handler.onPointerMove(pointerEvent('pointermove', { clientX: 36, clientY: 36 }), canvas);
+    await handler.onEscape(escapeContext(canvas, 36, 36)).task;
+
+    expect(graph.getNode('a')?.components.cornerRadius?.cornerRadius).toEqual(uniformValue(36));
+  });
+
+  it('consumes Escape without ending an active marquee', () => {
+    const { handler, canvas } = setup();
+    handler.onPointerDown(pointerEvent('pointerdown', { clientX: 700, clientY: 500 }), canvas);
+    handler.onPointerMove(pointerEvent('pointermove', { clientX: 750, clientY: 550 }), canvas);
+
+    const resolution = handler.onEscape(escapeContext(canvas, 750, 550));
+
+    expect(resolution).toEqual({ handled: true, releasePointer: false });
+    expect(handler.marquee).not.toBeNull();
+  });
+
+  it('clears a pending Shift-toggle without changing selection', () => {
+    const { handler, selectedIds, canvas } = setup(['b']);
+    handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 50, clientY: 50, shiftKey: true }),
+      canvas,
+    );
+
+    const resolution = handler.onEscape(escapeContext(canvas, 50, 50));
+
+    expect(resolution).toEqual({ handled: true, releasePointer: true });
+    expect(selectedIds).toEqual(new Set(['b']));
+    handler.onPointerUp(pointerEvent('pointerup', { clientX: 50, clientY: 50 }), canvas);
+    expect(selectedIds).toEqual(new Set(['b']));
   });
 });

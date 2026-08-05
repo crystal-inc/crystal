@@ -14,11 +14,12 @@ mod platform;
 mod plugin_artifact_store;
 mod plugin_network;
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use tauri::Manager;
 
-use render_core::native_api::RenderHost;
+use render_core::native_api::{ExportTicket, RenderHost};
 use render_core::platform::metal::SendLayer;
 use render_core::render::Viewport;
 
@@ -29,7 +30,10 @@ pub(crate) struct AppState {
     /// the blocking read-back/`apply_deltas` commands can clone the handle into a
     /// `spawn_blocking` closure (off Tauri's main thread) without moving the
     /// non-`'static` `State` borrow.
-    pub(crate) host: Arc<Mutex<Option<RenderHost>>>,
+    pub(crate) host: Mutex<Option<Arc<RenderHost>>>,
+    /// Tickets accepted by the render thread and awaiting an explicit
+    /// `await_export` call from the webview.
+    pub(crate) export_tickets: Arc<Mutex<HashMap<u32, ExportTicket>>>,
     /// Main-thread-only layer handle for `set_layer_frame` updates (used by
     /// `set_canvas_rect`). Held so the injected layer outlives setup.
     pub(crate) main_layer: Mutex<Option<SendLayer>>,
@@ -69,8 +73,8 @@ fn sync_canvas_surface(app: &tauri::AppHandle, scale: Option<f64>) {
     };
     let Some((width, height)) = size else { return };
 
-    let host = state.host.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(host) = host.as_ref() {
+    let host = state.host.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(host) = host {
         let _ = host.resize_surface(width, height);
     }
 }
@@ -110,7 +114,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .manage(AppState {
-            host: Arc::new(Mutex::new(None)),
+            host: Mutex::new(None),
+            export_tickets: Arc::new(Mutex::new(HashMap::new())),
             main_layer: Mutex::new(None),
             #[cfg(target_os = "macos")]
             toolbar_glass: Mutex::new(platform::macos::toolbar_glass::ToolbarGlassState::new()),
@@ -156,7 +161,8 @@ pub fn run() {
                 {
                     Ok(host) => {
                         let state = app.state::<AppState>();
-                        *state.host.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
+                        *state.host.lock().unwrap_or_else(|e| e.into_inner()) =
+                            Some(Arc::new(host));
                         *state.main_layer.lock().unwrap_or_else(|e| e.into_inner()) =
                             Some(main_layer);
 
@@ -212,9 +218,11 @@ pub fn run() {
             commands::text_layout_snapshot,
             commands::read_frame_metrics,
             commands::sample_pixels,
-            commands::export_node,
+            commands::begin_export_node,
+            commands::begin_export_region,
+            commands::await_export,
+            commands::cancel_export,
             commands::export_node_pdf,
-            commands::export_region,
             commands::set_canvas_active,
             commands::set_toolbar_glass_rects,
             commands::host_platform,
@@ -241,9 +249,14 @@ pub fn run() {
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .take();
-                if let Some(mut host) = host {
+                if let Some(host) = host {
                     host.shutdown();
                 }
+                state
+                    .export_tickets
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .clear();
             }
         });
 }

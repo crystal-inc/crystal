@@ -176,7 +176,7 @@ describe('LocalWorkspaceCatalog', () => {
 
   it('resolves destroy when an immediate reacquire cancels deferred teardown', async () => {
     const dbName = 'designer-workspace-catalog-v1:test:rapid-reacquire';
-    const localModule = await import('../../src/catalog/LocalWorkspaceCatalog');
+    const localModule = await import('../../src/catalog/local/createLocalWorkspaceCatalog');
     const inspectResources =
       localModule.inspectLocalWorkspaceCatalogResourcesForTests;
     const generateId = vi
@@ -267,7 +267,7 @@ describe('LocalWorkspaceCatalog', () => {
 
   it('shares one pooled resource and tears it down only after the final facade release', async () => {
     const dbName = 'designer-workspace-catalog-v1:test:pool';
-    const localModule = await import('../../src/catalog/LocalWorkspaceCatalog');
+    const localModule = await import('../../src/catalog/local/createLocalWorkspaceCatalog');
     const inspectResources = (
       localModule as unknown as {
         inspectLocalWorkspaceCatalogResourcesForTests(name: string): number;
@@ -437,7 +437,7 @@ describe('LocalWorkspaceCatalog', () => {
     const first = await createLocalWorkspaceCatalog({ dbName, generateId });
     vi.resetModules();
     const isolatedModule =
-      await import('../../src/catalog/LocalWorkspaceCatalog');
+      await import('../../src/catalog/local/createLocalWorkspaceCatalog');
     const second = await isolatedModule.createLocalWorkspaceCatalog({
       dbName,
       generateId,
@@ -554,7 +554,7 @@ describe('LocalWorkspaceCatalog', () => {
     vi.stubGlobal('navigator', {});
     vi.resetModules();
     const isolatedModule =
-      await import('../../src/catalog/LocalWorkspaceCatalog');
+      await import('../../src/catalog/local/createLocalWorkspaceCatalog');
     const [first, second] = await Promise.all([
       createLocalWorkspaceCatalog({ dbName, generateId }),
       isolatedModule.createLocalWorkspaceCatalog({ dbName, generateId }),

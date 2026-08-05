@@ -172,8 +172,11 @@ pub(super) fn span_to_text_style(fonts: &FontStore, span: &TextSpan) -> TextStyl
     // `is_fallback` bit — emoji must always be reachable as a last resort.
     let mut families: Vec<&str> = Vec::with_capacity(1 + fonts.fallback_chain().len() + 1);
     families.push(span.font_alias.as_str());
+    fonts.append_secondary_family_faces(span.font_alias.as_str(), &mut families);
     for fb in fonts.fallback_chain() {
-        families.push(fb.as_str());
+        if !families.contains(&fb.as_str()) {
+            families.push(fb.as_str());
+        }
     }
     if let Some(emoji) = fonts.emoji_alias() {
         if !families.contains(&emoji) {

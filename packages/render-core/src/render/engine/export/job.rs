@@ -66,20 +66,16 @@
 //! explicit stack the job holds across steps — the same shape the resource walk
 //! already uses (`stack` + `hops` below).
 //!
-//! There is deliberately NO `Cancelled` phase and no rejected-request state. A
-//! rejected request simply never creates a job, and a cancelled one is
-//! `pending_export = None`; both then read as "no job", which `export_step`
-//! reports as `Full` and `take_export_bytes` as empty bytes — exactly the
-//! pre-existing "empty bytes = no export" contract, with no new state to reason
-//! about. What says WHO those empty bytes belong to is not the job but the
-//! export queue (`RenderState::export_queue`): the request stays at its front
-//! until one `take_export_bytes` answers it, so "no job" never means "no caller
-//! waiting".
+//! Cancellation and rejection are queue outcomes, not continuation phases. The
+//! queue drops this job on terminalization, releasing its scene pin exactly once.
 
 use skia_safe::{Color, Matrix, Surface};
 
-use super::super::TextLayoutCache;
+use super::super::{OverrideTextLayoutCache, TextLayoutCache};
+use super::super::resources::pinned_assets::AssetStore;
 use crate::scene::modifiers::Modifiers;
+use crate::scene::versioned::ScenePin;
+use crate::text::fonts::FontStore;
 
 /// Pops of the resource walk between deadline checks. The walk is ~0.1 ms per
 /// 1000 nodes, so a chunk is far below a frame even on the widest bench scene
@@ -117,7 +113,7 @@ pub(super) const EXPORT_TEXT_LAYOUTS_PER_STEP: u32 = 1;
 pub(super) const EXPORT_WALK_HOP_CAP: usize = 100_000;
 
 /// Which phase of the export runs next. Strictly forward: `Prepare` → `Paint` →
-/// `Encode` → `Done`.
+/// `EncodeBoundary` → `Encode` → `Done`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ExportPhase {
     /// Walk the roots (collecting referenced asset ids + text candidates),
@@ -128,12 +124,13 @@ pub(crate) enum ExportPhase {
     /// Clear once on entry, then paint the roots a slice at a time. Yields
     /// between slices.
     Paint,
+    /// Forces one host scheduling boundary before the atomic terminal work.
+    EncodeBoundary,
     /// `image_snapshot` + `encode_export`. ATOMIC — there is no dividing a
     /// codec, which is precisely why the preview bake encodes JPEG.
     Encode,
-    /// The bytes are ready in `bytes` (or the job failed closed and they are
-    /// `None`). `export_step` reports `Full`; `take_export_bytes` hands them out
-    /// and drops the job.
+    /// The bytes are ready in `bytes` (or encoding failed and they are `None`).
+    /// The queue converts this state into an explicit terminal outcome.
     Done,
 }
 
@@ -144,13 +141,15 @@ pub(crate) enum ExportPhase {
 /// anything it reads from `RenderState` mid-flight can be mutated underneath it by
 /// a `render()` in between — and a job that painted half against one state and
 /// half against another is precisely what the byte-identity guarantee forbids.
-/// Every input the phases need therefore lives HERE (the modifier snapshot, the
-/// laid-out text, the root list, the surface). The only inputs still read live are
-/// ones the job cannot own, and each has a cancel: the scene (`apply_deltas`), the
-/// font store (`register_font`) and the asset store (`register_asset`,
-/// `register_asset_rgba`, `unregister_asset`).
+/// Every logical input the phases need is selected through `pin`; mutable decoded
+/// assets and typefaces are materialized into export-local stores.
 pub(crate) struct ExportJob {
     // ── Captured at start, immutable for the job's life ──────────────────────
+    /// Retains the exact scene/resource revision until this job terminalizes.
+    pub pin: ScenePin,
+    /// Export-local materializations selected through `pin`.
+    pub assets: AssetStore,
+    pub fonts: FontStore,
     /// The offscreen target, allocated UP FRONT (0.01 ms) so a GPU alloc failure
     /// is a rejected request — "no job" — rather than a phase that can fail.
     ///
@@ -188,8 +187,7 @@ pub(crate) struct ExportJob {
     pub stack: Vec<u32>,
     /// Cumulative walk pops, checked against [`EXPORT_WALK_HOP_CAP`].
     pub hops: usize,
-    /// The ordered root list captured at start. A delta cancels the job rather
-    /// than letting this drift from the live scene.
+    /// The ordered root list captured from the request's retained scene revision.
     pub roots: Vec<u32>,
     /// How much of `roots` has been painted.
     pub painted_roots: usize,
@@ -210,6 +208,7 @@ pub(crate) struct ExportJob {
     /// steps take the glyphs out of a node this job already accounted for. Owning
     /// every layout makes that impossible rather than unlikely.
     pub subtree_text: TextLayoutCache,
+    pub override_text: OverrideTextLayoutCache,
     /// Referenced image asset ids, SORTED AND UNIQUE — the walk maintains that on
     /// insertion so the sweeps that read the list on every step re-establish
     /// nothing. KEPT (not drained) for the job's life: `Paint` re-materializes

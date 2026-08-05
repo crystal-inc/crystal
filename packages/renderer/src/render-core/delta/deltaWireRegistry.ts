@@ -41,6 +41,15 @@ export class DeltaWireRegistry {
   private nextFontId = 1;
 
   /**
+   * Physical subset-face ids. These never appear in scene deltas; they only
+   * distinguish the byte buffers attached to one logical `fontId`. The high
+   * half of u32 is reserved for them so a subset id can never accidentally
+   * equal its logical family id (canonical faces deliberately use that equality).
+   */
+  private readonly fontFaceIds = new Map<string, number>();
+  private nextFontFaceId = 0x8000_0000;
+
+  /**
    * `componentPropertyDef.id` (string) → interned u32 for the componentProps
    * section (B.1a). BOTH sides of a property reference this: a variant-child's
    * `componentPropertyReferences` (def-ids it binds to) AND an instance's
@@ -117,6 +126,26 @@ export class DeltaWireRegistry {
     if (existing !== undefined) return existing;
     const id = this.nextFontId++;
     this.fontIds.set(key, id);
+    return id;
+  }
+
+  /**
+   * Resolve the physical face id for one loaded binary. A canonical/full binary
+   * reuses the logical family id; tagged unicode subsets get their own stable id.
+   */
+  fontFaceIdFor(
+    family: string,
+    weight: number,
+    italic: boolean,
+    subsetTag?: string,
+  ): number {
+    const familyId = this.fontIdFor(family, weight, italic);
+    if (subsetTag === undefined) return familyId;
+    const key = `${family}|${weight}|${italic ? 1 : 0}|${subsetTag}`;
+    const existing = this.fontFaceIds.get(key);
+    if (existing !== undefined) return existing;
+    const id = this.nextFontFaceId++;
+    this.fontFaceIds.set(key, id);
     return id;
   }
 

@@ -107,7 +107,8 @@ export interface RenderCoreModule {
   // push used the serializer's fontId for that `(family, weight, italic)` tuple.
   // `style`: 0 = normal, 1 = italic. `flags` bit 0 = fallback, bit 1 = emoji.
   _register_font: (
-    id: number,
+    familyId: number,
+    faceId: number,
     ptr: number,
     len: number,
     weight: number,
@@ -152,16 +153,19 @@ export interface RenderCoreModule {
   // call. `_export_node` (a node's subtree at `scale`× its world visual bounds,
   // encoded as `format` 0 = PNG / 1 = JPEG @ `quality`) and `_export_region`
   // (the ordered roots through an explicit camera) START a job and produce no
-  // bytes; `_export_step(budgetMs)` advances it (0 = Full, 1 = Partial, negative
-  // = no state); `_export_take` stashes the finished bytes in a static buffer
+  // bytes and returns its request id; `_export_step()` advances production work,
+  // `_export_status(id)` reports the addressed state, `_export_cancel(id)` is
+  // idempotent, and `_export_take(id)` stashes that request's terminal bytes
   // and returns its pointer, then `_export_take_len` reports that buffer's
   // length (call AFTER — the same order contract as `_sample_pixels` / the text
   // snapshots). A zero pointer / zero length signals "no export" (unknown id /
   // non-positive scale / over-cap size / a job something cancelled).
-  _export_node: (id: number, scale: number, format: number, quality: number, contentsOnly: number) => void;
-  _export_region: (viewportX: number, viewportY: number, scale: number, width: number, height: number, dpr: number, background: number) => void;
-  _export_step: (budgetMs: number) => number;
-  _export_take: () => number;
+  _export_node: (id: number, scale: number, format: number, quality: number, contentsOnly: number) => number;
+  _export_region: (viewportX: number, viewportY: number, scale: number, width: number, height: number, dpr: number, background: number) => number;
+  _export_step: () => number;
+  _export_status: (id: number) => number;
+  _export_cancel: (id: number) => void;
+  _export_take: (id: number) => number;
   _export_take_len: () => number;
   // Vector PDF export (`export_node_pdf`). Emits node `id`'s subtree as
   // a resolution-independent PDF via krilla (no scale/format/quality), stashes the
@@ -276,7 +280,8 @@ export interface LoadedRenderCore {
    * every tile of every text node using the family (stale-fallback recovery).
    */
   registerFont: (
-    fontId: number,
+    familyId: number,
+    faceId: number,
     bytes: Uint8Array,
     opts: { weight: number; italic: boolean; isFallback?: boolean; isEmoji?: boolean },
   ) => void;
@@ -535,7 +540,8 @@ export async function loadRenderCore(
       module._free(ptr);
     },
     unregisterAsset: (assetId) => module._unregister_asset(assetId),
-    registerFont: (fontId, bytes, opts) => pushFont(module, fontId, bytes, opts),
+    registerFont: (familyId, faceId, bytes, opts) =>
+      pushFont(module, familyId, faceId, bytes, opts),
     unregisterFont: (fontId, weight, italic) =>
       module._unregister_font(fontId, weight, italic ? 1 : 0),
     setChrome: (bytes: Uint8Array) => {
@@ -585,7 +591,7 @@ export async function loadRenderCore(
       return { width, height };
     },
     layoutSnapshot: (nodeId: number) => {
-      // ORDER CONTRACT (`wasm_api.rs`): `_text_layout_snapshot(id)` SERIALIZES
+      // ORDER CONTRACT (`wasm_api::readback`): `_text_layout_snapshot(id)` SERIALIZES
       // into the static buffer and returns its pointer; `_len` returns the
       // length of THAT serialize — it must be read AFTER the snapshot call (else
       // it carries the previous snapshot's length and the slice runs off).

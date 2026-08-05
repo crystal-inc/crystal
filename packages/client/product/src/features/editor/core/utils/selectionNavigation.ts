@@ -1,8 +1,7 @@
 /**
- * Pure helpers for keyboard-driven selection navigation (Cmd+A scope, Tab /
- * Shift+Tab sibling cycling, Esc parent-bubble). Stateless — every helper
- * takes a `SceneGraphLike` and returns an id list the caller hands to
- * `setSelection`. Hidden / locked nodes are filtered out so navigation
+ * Pure helpers for Cmd+A scope and Tab / Shift+Tab sibling cycling. Stateless
+ * — every helper takes a `SceneGraphLike` and returns an id list the caller
+ * hands to `setSelection`. Hidden / locked nodes are filtered out so navigation
  * never lands on an invisible target.
  */
 
@@ -56,24 +55,4 @@ export function prevSibling(graph: SceneGraphLike, id: string): readonly string[
   const i = siblings.indexOf(id);
   if (i < 0 || siblings.length < 2) return [];
   return [siblings[(i - 1 + siblings.length) % siblings.length]];
-}
-
-/**
- * For Esc: if every selected node shares a single non-root parent, return that
- * parent's id. Otherwise return an empty list (caller clears the selection).
- */
-export function uniqueParentOrClear(
-  graph: SceneGraphLike,
-  ids: readonly string[],
-): readonly string[] {
-  if (ids.length === 0) return [];
-  const parents = new Set<string | null>();
-  for (const id of ids) {
-    const n = graph.getNode(id);
-    if (!n) return [];
-    parents.add(n.parentId);
-  }
-  if (parents.size !== 1) return [];
-  const [parentId] = [...parents];
-  return parentId === null ? [] : [parentId];
 }

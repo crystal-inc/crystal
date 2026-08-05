@@ -431,6 +431,53 @@ test('click activates a button-like property without keyboard editing', async ()
   assert.deepEqual(calls, ['click']);
 });
 
+test('chooseOption can filter a long picker before activating its visible option', async () => {
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        if (selector === 'aria/Font family') {
+          return [
+            {
+              async getTagName() {
+                return 'input';
+              },
+              async getValue() {
+                return 'Inter';
+              },
+            },
+          ];
+        }
+        if (selector === 'aria/Lobster') {
+          return [{}];
+        }
+        return [];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+  const calls: string[] = [];
+  const fontFamily = await createPropertyControl(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    recordingInput(calls),
+    'Font family',
+  );
+
+  await fontFamily.chooseOption('Lobster', { filter: true });
+
+  assert.deepEqual(calls, [
+    'click',
+    'press:Meta+a',
+    'type:Lobster',
+    'click',
+  ]);
+});
+
 test('setNumber rejects non-finite values before activating the control', async () => {
   _setGlobal(
     'browser',

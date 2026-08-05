@@ -3,7 +3,7 @@ export type { WorkspacePreviewRepository } from '../preview/types';
 export {
   createLocalWorkspaceCatalog,
   type LocalWorkspaceCatalogOptions,
-} from './LocalWorkspaceCatalog';
+} from './local/createLocalWorkspaceCatalog';
 export {
   CATALOG_SCHEMA_VERSION,
   CatalogCodecError,

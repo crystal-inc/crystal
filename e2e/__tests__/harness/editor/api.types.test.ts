@@ -239,7 +239,10 @@ type CanvasKeys = AssertTrue<
     | 'bounds'
     | 'point'
     | 'matchVisual'
+    | 'capturePng'
+    | 'captureNodePng'
     | 'nodePixel'
+    | 'canvasPixel'
     | keyof PointerTargetActions
   >
 >;

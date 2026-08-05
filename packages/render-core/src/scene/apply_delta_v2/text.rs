@@ -26,7 +26,7 @@ use crate::scene::paint_data::{
 use crate::text::doc::{TextData, TextParagraph, TextSpan};
 
 /// The font alias the FontStore is keyed by: `{font_id}-{weight}-{style}`,
-/// style = "italic"/"normal". MUST match A.4's `font_alias` in wasm_api.rs and
+/// style = "italic"/"normal". MUST match the render engine's `font_alias` and
 /// the TS `fontAlias` — derived here from the span's `fontId`/`fontWeight`/
 /// `fontStyle` (the wire doesn't carry the resolved alias).
 fn font_alias(font_id: u32, font_weight: i32, font_style: u8) -> String {

@@ -1,0 +1,100 @@
+- region "Workspace dashboard" [ref=e4]:
+  - complementary "Workspace navigation" [ref=e5]:
+    - generic [ref=e7]:
+      - toolbar "Window navigation" [ref=e9]:
+        - button "Hide sidebar" [ref=e10]
+        - button "Back" [ref=e13]
+        - button "Forward" [ref=e16]
+      - generic [ref=e19]:
+        - generic [ref=e20]:
+          - generic [ref=e21]: D
+          - generic [ref=e22]: Default
+        - navigation "Personal navigation" [ref=e26]:
+          - link "Recent" [ref=e27] [cursor=pointer]:
+            - /url: /recent
+          - link "Agent" [ref=e32] [cursor=pointer]:
+            - /url: /
+          - button "Plugins" [ref=e37]
+        - generic [ref=e41]:
+          - heading [level=2] [ref=e42]:
+            - button "Default's Team" [expanded] [ref=e43]
+          - navigation "Team navigation" [ref=e49]:
+            - link "Drafts" [ref=e50] [cursor=pointer]:
+              - /url: /drafts
+            - link "Projects" [ref=e54] [cursor=pointer]:
+              - /url: /projects
+            - button "Sources" [ref=e59]
+          - region "AI history content" [ref=e67]:
+            - navigation "AI history navigation" [ref=e68]:
+              - region [ref=e70]:
+                - heading [level=3] [ref=e71]:
+                  - button "Projects" [expanded] [ref=e72]
+                - generic [ref=e76]:
+                  - region [ref=e77]:
+                    - heading [level=4] [ref=e78]:
+                      - button "Trace Core" [expanded] [ref=e79]
+                    - list "Trace Core chats" [ref=e88]:
+                      - listitem [ref=e89]:
+                        - button "Refactor button tokens" [ref=e90]
+                  - region [ref=e92]:
+                    - heading [level=4] [ref=e93]:
+                      - button "Mobile Kit" [expanded] [ref=e94]
+                    - list "Mobile Kit chats" [ref=e103]:
+                      - listitem [ref=e104]:
+                        - button "Audit tab bar spacing" [ref=e105]
+                      - listitem [ref=e107]:
+                        - button "Generate dark variants" [ref=e108]
+              - region [ref=e111]:
+                - heading [level=3] [ref=e112]:
+                  - button "Chats" [expanded] [ref=e113]
+                - list "Standalone chats" [ref=e119]:
+                  - listitem [ref=e120]:
+                    - button "Landing page exploration" [ref=e121]
+                  - listitem [ref=e123]:
+                    - button "Continue canvas testing" [ref=e124]
+    - separator "Resize panel" [ref=e126]
+  - main [ref=e128]:
+    - generic [ref=e129]:
+      - generic [ref=e130]:
+        - generic "Workspace titlebar" [ref=e131]:
+          - heading "Agent" [level=1] [ref=e133]
+        - region "Agent" [ref=e135]:
+          - region "Start a chat" [ref=e137]:
+            - generic [ref=e138]:
+              - generic [ref=e139]:
+                - generic [ref=e140]: Scope
+                - generic [ref=e141]:
+                  - generic [ref=e142]: Destination
+                  - combobox "Destination" [ref=e147] [cursor=pointer]:
+                    - option "Website Redesign" [selected]
+                    - option "Drafts"
+                - generic [ref=e150]:
+                  - generic [ref=e151]: Sources
+                  - combobox "Sources" [ref=e158] [cursor=pointer]:
+                    - option "All sources" [selected]
+                    - option "Team library"
+                    - option "Web"
+              - generic [ref=e161]:
+                - generic [ref=e162]: Ask Glaze
+                - textbox "Ask Glaze" [ref=e163]:
+                  - /placeholder: Ask Glaze…
+                - generic [ref=e164]:
+                  - generic [ref=e165]:
+                    - button "Add context" [ref=e166] [cursor=pointer]
+                    - button "Auto-approve" [ref=e168] [cursor=pointer]
+                  - generic [ref=e172]:
+                    - button "Opus 5.0" [ref=e173] [cursor=pointer]
+                    - button "Submit prompt" [disabled] [ref=e176]
+            - generic [ref=e179]:
+              - paragraph [ref=e180]: Quick starts
+              - group "Quick starts" [ref=e181]:
+                - button "Start a workspace Create a new workspace or continue work in a project." [ref=e182]:
+                  - generic [ref=e186]: Start a workspace
+                  - generic [ref=e187]: Create a new workspace or continue work in a project.
+                - button "Organize sources Collect references and connect them with project context." [ref=e188]:
+                  - generic [ref=e194]: Organize sources
+                  - generic [ref=e195]: Collect references and connect them with project context.
+                - button "Research a topic Explore a question and turn the findings into useful work." [ref=e196]:
+                  - generic [ref=e200]: Research a topic
+                  - generic [ref=e201]: Explore a question and turn the findings into useful work.
+      - button "Show side panel" [ref=e203]

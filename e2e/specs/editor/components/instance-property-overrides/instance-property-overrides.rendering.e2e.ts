@@ -84,20 +84,23 @@ function pixelOf(harness: Harness, name: string): Promise<Rgba> {
 }
 
 /**
- * Just below and right of a node's box — where a drop shadow with a positive
- * offset falls. Sampling the node's own centre can never observe a shadow
+ * Just outside a node's box, where a drop shadow with a positive offset falls.
+ * Captured with padding so the region extends past the box, then sampled near
+ * its far corner. Sampling the node's centre could never observe a shadow
  * change, because an opaque fill covers it.
  */
-const SHADOW_FALL = { x: 1.04, y: 1.06 };
+const SHADOW_FALL = { padding: 16, at: { x: 0.97, y: 0.97 } };
 
 /**
- * Empty canvas, addressed relative to the History Sentinel: down and right of
- * it is open space in this fixture, clear of the component and every instance.
+ * Empty canvas, sampled from the top-left of the viewport — ahead of every
+ * fixture node, which start further down and to the right. A wrong reference
+ * here cannot make a case pass silently: every assertion that uses it compares
+ * a painted node AGAINST it, so a reference that is not bare fails loudly.
  */
-const BARE_CANVAS = { x: 1.33, y: 1.5 };
+const BARE_CANVAS = { x: 0.01, y: 0.01 };
 
 function bareCanvas(harness: Harness): Promise<Rgba> {
-  return harness.editor.canvas.nodePixel('History Sentinel', BARE_CANVAS);
+  return harness.editor.canvas.canvasPixel(BARE_CANVAS);
 }
 
 describe('editor component instance property overrides — rendering', () => {

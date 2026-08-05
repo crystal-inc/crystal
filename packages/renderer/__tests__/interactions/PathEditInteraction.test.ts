@@ -39,8 +39,6 @@ function setup(editingPathId: string | null = 'path_1') {
   const localScene = new LocalScene(graph);
   const commits: string[] = [];
   const setEditingPathId = vi.fn();
-  let keydownHandler: ((e: KeyboardEvent) => void) | null = null;
-
   const state = {
     getEditingPathId: () => editingPathId,
     setEditingPathId,
@@ -75,31 +73,15 @@ function setup(editingPathId: string | null = 'path_1') {
     presence,
     localScene,
     keyboard: {
-      onKeydown: (h: (e: KeyboardEvent) => void) => {
-        keydownHandler = h;
-        return () => {};
-      },
+      onKeydown: () => () => {},
     },
   } as unknown as SharedEngineContext;
 
-  return { ctx, graph, localScene, commits, setEditingPathId, getKeydown: () => keydownHandler };
+  return { ctx, graph, localScene, commits, setEditingPathId };
 }
 
 function pe(type: string): PointerEvent {
   return { type, shiftKey: false, altKey: false } as unknown as PointerEvent;
-}
-
-function escapeEvent(): KeyboardEvent {
-  return {
-    key: 'Escape',
-    code: 'Escape',
-    isComposing: false,
-    altKey: false,
-    shiftKey: false,
-    metaKey: false,
-    ctrlKey: false,
-    preventDefault: () => {},
-  } as unknown as KeyboardEvent;
 }
 
 const vertex0 = (graph: ReturnType<typeof setup>['graph']) =>
@@ -181,25 +163,6 @@ describe('PathEditInteraction — live-edit session (batch-on-release)', () => {
     expect(vertex0(graph)).toMatchObject({ x: 40, y: 0 });
   });
 
-  it('Escape mid-drag reverts: no commit, overlay released, graph pristine', async () => {
-    const { ctx, graph, localScene, commits, getKeydown } = setup();
-    const interaction = new PathEditInteraction(ctx);
-
-    interaction.onPointerDown(pe('pointerdown'), { x: 2, y: 2 }, {} as DOMRect);
-    interaction.onPointerMove(pe('pointermove'), { x: 22, y: 12 }, {} as DOMRect);
-    expect(localScene.isOverridden('path_1')).toBe(true);
-
-    getKeydown()!(escapeEvent());
-
-    expect(commits).toHaveLength(0);
-    expect(localScene.isOverridden('path_1')).toBe(false);
-    expect(vertex0(graph)).toMatchObject({ x: 0, y: 0 });
-
-    // A subsequent pointerup is a no-op (the gesture is already cancelled).
-    await interaction.onPointerUp(pe('pointerup'));
-    expect(commits).toHaveLength(0);
-  });
-
   it('pointercancel mid-drag reverts: no commit, overlay released, graph pristine', async () => {
     const { ctx, graph, localScene, commits } = setup();
     const interaction = new PathEditInteraction(ctx);
@@ -256,4 +219,5 @@ describe('PathEditInteraction — live-edit session (batch-on-release)', () => {
     expect(graph.getNode('path_1')!.components.path!.subPaths[0]!.vertices[1]!.handleOut).toMatchObject({ x: 30, y: 0 });
     expect(localScene.isOverridden('path_1')).toBe(false);
   });
+
 });

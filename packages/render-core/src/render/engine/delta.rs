@@ -1,8 +1,8 @@
-use crate::scene::apply_delta_v2::{AppliedDelta, DeltaError, apply_delta_v2};
-use crate::tiles::grid::TileGrid;
 use super::RenderState;
 use super::tile_space::clamped_bake_scale;
 use super::tiles::{invalidate_stale_textures, reindex_grid, update_subtree_tiles};
+use crate::scene::apply_delta_v2::{AppliedDelta, DeltaError, apply_delta_v2};
+use crate::tiles::grid::TileGrid;
 
 /// INSTANCE-SNAPSHOT INVALIDATION + INSTANCE REPAINT (C.7 + 8d.3 + #2/#3). A change
 /// inside a variant subtree (an edit OR a delete) does TWO things:
@@ -20,6 +20,18 @@ use super::tiles::{invalidate_stale_textures, reindex_grid, update_subtree_tiles
 /// was intact (`applied.dirty_variants`). `owning_variants_of` collects only TRUE
 /// variant roots (keys an instance references), so this is precise — no ancestor
 /// over-collection. The variant snapshots live in the unified `SnapshotPool`.
+pub(super) fn invalidate_variants_and_repaint_instances(
+    state: &mut RenderState,
+    dirty_variants: impl IntoIterator<Item = u32>,
+) {
+    for variant_id in dirty_variants {
+        state.snapshot_pool.invalidate_variant(variant_id);
+        for instance_id in state.pool.instances_of(variant_id) {
+            update_subtree_tiles(state, instance_id);
+        }
+    }
+}
+
 fn repaint_variant_instances(state: &mut RenderState, applied: &AppliedDelta) {
     // O(1) short-circuit: no instances in the scene → no shared snapshot, no repaint.
     if state.pool.instance_count() == 0 {
@@ -30,18 +42,8 @@ fn repaint_variant_instances(state: &mut RenderState, applied: &AppliedDelta) {
     for &id in &applied.upserted {
         dirty_variants.extend(state.pool.owning_variants_of(id));
     }
-    for v in dirty_variants {
-        // B.1a — a variant content change stales ALL its override groups (every
-        // `(v, props_hash)`), not just the zero-override key.
-        state.snapshot_pool.invalidate_variant(v);
-        // `instances_of` returns an owned Vec so the `&state.pool` borrow ends before
-        // `update_subtree_tiles` takes `&mut state` (collect-then-mutate).
-        for inst in state.pool.instances_of(v) {
-            update_subtree_tiles(state, inst);
-        }
-    }
+    invalidate_variants_and_repaint_instances(state, dirty_variants);
 }
-
 
 impl RenderState {
     /// Apply a TS delta buffer onto the scene pool, then re-index ONLY the touched
@@ -75,18 +77,6 @@ impl RenderState {
     pub fn apply_deltas(&mut self, buf: &[u8]) -> i32 {
         // BLOK 3.3: any applied delta may change any tile's content fingerprint.
         self.content_epoch = self.content_epoch.wrapping_add(1);
-        // AN IN-FLIGHT EXPORT IS CANCELLED BY A SCENE CHANGE. A job captured its
-        // root list, its surface size (for a node export, derived from bounds) and
-        // a partial paint of the OLD scene. Resuming across a delta would emit a
-        // hybrid of two documents, so the scene change wins and the caller
-        // re-requests. This is what makes byte-identity with a single-step export a
-        // real invariant rather than an assumption.
-        //
-        // Cancelled BEFORE the buffer is even parsed, deliberately: a body-level
-        // rejection can leave the pool partially mutated (see the status-code
-        // contract above), so "the delta was rejected" is not a promise that the
-        // scene the job captured is still intact.
-        self.pending_export = None;
         // METRICS (8a.1): wall-clock the whole delta apply and accumulate the
         // microseconds into `FrameMetrics.delta_apply_us`. `Instant` is the
         // monotonic wall clock on both native and `wasm32-unknown-emscripten`
@@ -215,5 +205,4 @@ impl RenderState {
         // the same accepted mid-sweep caveat as the stale-scale blit (see `render`).
         Ok(())
     }
-
 }

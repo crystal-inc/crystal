@@ -33,7 +33,7 @@
 //! The TS encoder lives in `apps/native/src/host/tauriRenderCoreHost.ts`; the
 //! `frame_commit_parity` guard test fails if the two sides' tags drift.
 
-use super::RenderState;
+use crate::render::RenderState;
 
 /// `'GLZF'` read as a little-endian u32 — the frame magic.
 pub(crate) const FRAME_MAGIC: u32 = 0x465a_4c47;
@@ -113,11 +113,9 @@ pub(crate) fn apply_frame(state: &mut RenderState, buf: &[u8]) -> i32 {
                 f32_at(body, 20),
             ),
             TAG_SET_CHROME => state.set_chrome(body),
-            TAG_SET_BACKGROUND => state.set_background(
-                u32_at(body, 0),
-                u32_at(body, 4),
-                u32_at(body, 8) as u8,
-            ),
+            TAG_SET_BACKGROUND => {
+                state.set_background(u32_at(body, 0), u32_at(body, 4), u32_at(body, 8) as u8)
+            }
             TAG_SET_MODIFIER => {
                 state.set_modifier(u32_at(body, 0), f32_at(body, 4), f32_at(body, 8))
             }
@@ -150,11 +148,11 @@ pub(crate) fn apply_frame(state: &mut RenderState, buf: &[u8]) -> i32 {
 /// takes a variable-length body (the delta and chrome blobs).
 fn fixed_body_len(tag: u8) -> Option<usize> {
     match tag {
-        TAG_SET_VIEWPORT => Some(24),          // 6 × f32
-        TAG_SET_BACKGROUND => Some(12),        // 3 × u32
-        TAG_SET_MODIFIER => Some(12),          // u32 id + 2 × f32
-        TAG_SET_MODIFIER_BOX => Some(24),      // u32 id + 5 × f32
-        TAG_SET_MODIFIER_CORNER => Some(20),   // u32 id + 4 × f32
+        TAG_SET_VIEWPORT => Some(24),        // 6 × f32
+        TAG_SET_BACKGROUND => Some(12),      // 3 × u32
+        TAG_SET_MODIFIER => Some(12),        // u32 id + 2 × f32
+        TAG_SET_MODIFIER_BOX => Some(24),    // u32 id + 5 × f32
+        TAG_SET_MODIFIER_CORNER => Some(20), // u32 id + 4 × f32
         TAG_CLEAN_MODIFIERS => Some(0),
         _ => None,
     }
@@ -281,7 +279,11 @@ mod tests {
         let seen: Vec<(u8, usize)> = Records::new(&buf).map(|(t, b)| (t, b.len())).collect();
         assert_eq!(
             seen,
-            vec![(TAG_APPLY_DELTAS, 3), (TAG_SET_VIEWPORT, 24), (TAG_CLEAN_MODIFIERS, 0)]
+            vec![
+                (TAG_APPLY_DELTAS, 3),
+                (TAG_SET_VIEWPORT, 24),
+                (TAG_CLEAN_MODIFIERS, 0)
+            ]
         );
     }
 

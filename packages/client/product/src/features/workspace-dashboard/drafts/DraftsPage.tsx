@@ -2,7 +2,6 @@ import { useCurrentTeam } from '@/features/workspace-catalog';
 import { CollectionError } from '../workspace-collection/CollectionError';
 import { CollectionLoading } from '../workspace-collection/CollectionLoading';
 import { CollectionPage } from '../workspace-collection/collection-page';
-import { DraftFrame } from './components/DraftFrame';
 import { DraftWorkspaces } from './components/DraftWorkspaces';
 
 export function DraftsPage() {
@@ -10,24 +9,26 @@ export function DraftsPage() {
 
   if (currentTeam.isPending) {
     return (
-      <DraftFrame>
+      <CollectionPage.Frame aria-label='Drafts workspace collection'>
+        <CollectionPage.Toolbar aria-label='Drafts actions' />
         <CollectionPage.Content>
           <CollectionLoading name='Drafts' />
         </CollectionPage.Content>
-      </DraftFrame>
+      </CollectionPage.Frame>
     );
   }
 
   if (currentTeam.isError || !currentTeam.data) {
     return (
-      <DraftFrame>
+      <CollectionPage.Frame aria-label='Drafts workspace collection'>
+        <CollectionPage.Toolbar aria-label='Drafts actions' />
         <CollectionPage.Content>
           <CollectionError
             title='Drafts'
             onRetry={() => void currentTeam.refetch()}
           />
         </CollectionPage.Content>
-      </DraftFrame>
+      </CollectionPage.Frame>
     );
   }
 

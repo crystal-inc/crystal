@@ -1,46 +1,47 @@
-import { browser } from "@wdio/globals";
+import { browser } from '@wdio/globals';
 
-import type { ExecutionContext } from "../../config/executionProfile.ts";
+import type { ExecutionContext } from '../../config/executionProfile.ts';
 import {
   elementBounds,
   findAllElements,
   findUniqueByAccessibleName,
   readAccessibleName,
   waitForUniqueByAccessibleName,
-} from "../core/accessibility/element.ts";
-import { readSerializedValue } from "../core/accessibility/serializedValue.ts";
-import type { Rect } from "../core/input/input.ts";
-import type { PointerInput } from "../core/input/input.ts";
-import type { E2ETarget } from "../core/runtime/target.ts";
-import type { AutomationProfile } from "../core/runtime/automationProfile.ts";
-import { accessibilityAdapterKey } from "../core/runtime/adapters.ts";
+} from '../core/accessibility/element.ts';
+import { readSerializedValue } from '../core/accessibility/serializedValue.ts';
+import type { Rect } from '../core/input/input.ts';
+import type { PointerInput } from '../core/input/input.ts';
+import type { E2ETarget } from '../core/runtime/target.ts';
+import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
+import { accessibilityAdapterKey } from '../core/runtime/adapters.ts';
 import {
   createPointerTarget,
   type PointerTargetActions,
-} from "./pointerTarget.ts";
-import { createCanvasViewport, type CanvasViewport } from "./viewport.ts";
-import { matchCanvasVisual } from "./visual/matchCanvasVisual.ts";
+} from './pointerTarget.ts';
+import { createCanvasViewport, type CanvasViewport } from './viewport.ts';
 import {
-  readCanvasNodePixel,
+  readCanvasPixel,
   type CanvasPixel,
   type CanvasSamplePoint,
-} from "./visual/canvasPixels.ts";
+} from './visual/canvasPixels.ts';
+import { cropPngToRect } from './visual/cropPng.ts';
+import { matchCanvasVisual } from './visual/matchCanvasVisual.ts';
 
-const CANVAS_NAME = "Canvas";
-const CANVAS_VISIBLE_RECT_NAME = "E2E canvas visible rect";
+const CANVAS_NAME = 'Canvas';
+const CANVAS_VISIBLE_RECT_NAME = 'E2E canvas visible rect';
 
 export function parseCanvasVisibleRect(serialized: string): Rect {
   const parsed: unknown = JSON.parse(serialized);
-  if (parsed === null || typeof parsed !== "object") {
-    throw new Error("E2E canvas visible rect must be an object");
+  if (parsed === null || typeof parsed !== 'object') {
+    throw new Error('E2E canvas visible rect must be an object');
   }
   const candidate = parsed as Readonly<Record<string, unknown>>;
   const { x, y, width, height } = candidate;
   if (
-    typeof x !== "number" ||
-    typeof y !== "number" ||
-    typeof width !== "number" ||
-    typeof height !== "number" ||
+    typeof x !== 'number' ||
+    typeof y !== 'number' ||
+    typeof width !== 'number' ||
+    typeof height !== 'number' ||
     !Number.isFinite(x) ||
     !Number.isFinite(y) ||
     !Number.isFinite(width) ||
@@ -50,7 +51,9 @@ export function parseCanvasVisibleRect(serialized: string): Rect {
     width <= 0 ||
     height <= 0
   ) {
-    throw new Error("E2E canvas visible rect must be a positive finite rectangle");
+    throw new Error(
+      'E2E canvas visible rect must be a positive finite rectangle',
+    );
   }
   return Object.freeze({ x, y, width, height });
 }
@@ -101,11 +104,7 @@ export async function resolveCanvasRoot(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
 ): Promise<WebdriverIO.Element> {
-  return waitForUniqueByAccessibleName(
-    target,
-    automationProfile,
-    CANVAS_NAME,
-  );
+  return waitForUniqueByAccessibleName(target, automationProfile, CANVAS_NAME);
 }
 
 /**
@@ -127,7 +126,7 @@ export async function resolveCanvasNode(
   name: string,
 ): Promise<WebdriverIO.Element> {
   const adapter = accessibilityAdapterKey(target, automationProfile);
-  if (adapter !== "web-aria") {
+  if (adapter !== 'web-aria') {
     return findUniqueByAccessibleName(
       target,
       automationProfile,
@@ -167,12 +166,20 @@ export async function resolveCanvasNode(
 
 export interface CanvasHarness extends CanvasViewport, PointerTargetActions {
   matchVisual(tag: string): Promise<void>;
+  capturePng(): Promise<Buffer>;
+  captureNodePng(name: string, padding?: number): Promise<Buffer>;
   /**
-   * The colour the renderer actually produced inside the named canvas node.
-   * Unlike every other observation the harness offers, this one fails when the
-   * model is right and the pixels are missing.
+   * The colour the renderer actually produced inside the named canvas node —
+   * `captureNodePng` sampled at one point. Unlike every other observation the
+   * harness offers, this one fails when the model is right and the pixels are
+   * missing.
    */
-  nodePixel(name: string, at?: CanvasSamplePoint): Promise<CanvasPixel>;
+  nodePixel(
+    name: string,
+    options?: { at?: CanvasSamplePoint; padding?: number },
+  ): Promise<CanvasPixel>;
+  /** The colour at a point of the whole canvas — used for a bare-canvas reference. */
+  canvasPixel(at?: CanvasSamplePoint): Promise<CanvasPixel>;
 }
 
 export function createEditorCanvas(
@@ -197,17 +204,42 @@ export function createEditorCanvas(
         tag,
       );
     },
+    async capturePng(): Promise<Buffer> {
+      return Buffer.from(
+        await browser.takeElementScreenshot(
+          (await resolveCanvasRoot(target, automationProfile)).elementId,
+        ),
+        'base64',
+      );
+    },
+    async captureNodePng(name: string, padding = 0): Promise<Buffer> {
+      const [root, node] = await Promise.all([
+        resolveCanvasRoot(target, automationProfile),
+        resolveCanvasNode(target, automationProfile, name),
+      ]);
+      const [rootBounds, nodeBounds, screenshot] = await Promise.all([
+        elementBounds(root),
+        elementBounds(node),
+        browser.takeElementScreenshot(root.elementId),
+      ]);
+      return cropPngToRect(
+        Buffer.from(screenshot, 'base64'),
+        rootBounds,
+        nodeBounds,
+        padding,
+      );
+    },
     async nodePixel(
       name: string,
-      at?: CanvasSamplePoint,
+      options: { at?: CanvasSamplePoint; padding?: number } = {},
     ): Promise<CanvasPixel> {
-      return readCanvasNodePixel(
-        target,
-        automationProfile,
-        await resolveCanvasRoot(target, automationProfile),
-        await resolveCanvasNode(target, automationProfile, name),
-        at,
+      return readCanvasPixel(
+        await this.captureNodePng(name, options.padding),
+        options.at,
       );
+    },
+    async canvasPixel(at?: CanvasSamplePoint): Promise<CanvasPixel> {
+      return readCanvasPixel(await this.capturePng(), at);
     },
   });
 }

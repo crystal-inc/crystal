@@ -1,29 +1,117 @@
-import { browser } from "@wdio/globals";
+import { browser } from '@wdio/globals';
 
 import {
   sessionAdapterKey,
   type SessionAdapterKey,
-} from "../runtime/adapters.ts";
+} from '../runtime/adapters.ts';
 import {
   observedValue,
   retryableObservation,
   waitUntilValue,
-} from "../wait.ts";
+} from '../wait.ts';
 import {
   findAllByAccessibleName,
   isRetryableElementLookupError,
   waitForUniqueByAccessibleName,
-} from "../accessibility/element.ts";
-import type { PointerInput } from "../input/input.ts";
-import type { E2ETarget } from "../runtime/target.ts";
-import type { AutomationProfile } from "../runtime/automationProfile.ts";
-import { requireNativeRuntimeCommand } from "../../../services/nativeRuntime/runtimeCommands.ts";
-import { E2E_WORKSPACE_LAUNCHER_NAME } from "./scenario.ts";
+} from '../accessibility/element.ts';
+import type { PointerInput } from '../input/input.ts';
+import type { E2ETarget } from '../runtime/target.ts';
+import type { AutomationProfile } from '../runtime/automationProfile.ts';
+import { requireNativeRuntimeCommand } from '../../../services/nativeRuntime/runtimeCommands.ts';
+import { E2E_WORKSPACE_LAUNCHER_NAME } from './scenario.ts';
 import {
   createSessionStorage,
   type SessionStorageHarness,
-} from "./sessionStorage.ts";
-import { RESET_STATUS_NAME } from "./reset.ts";
+} from './sessionStorage.ts';
+import { RESET_STATUS_NAME } from './reset.ts';
+import { readSerializedValue } from '../accessibility/serializedValue.ts';
+
+const STORAGE_RESET_CONTROL_NAME = 'Clear E2E application storage';
+const STORAGE_RESET_STATUS_NAME = 'E2E application storage reset status';
+
+type StorageResetStatus =
+  | { readonly state: 'idle' | 'applying' }
+  | {
+      readonly state: 'ready';
+      readonly indexedDbDatabases: number;
+      readonly cacheStorageEntries: number;
+    }
+  | { readonly state: 'failed'; readonly reason: string };
+
+function parseStorageResetStatus(serialized: string): StorageResetStatus {
+  const value: unknown = JSON.parse(serialized);
+  if (!value || typeof value !== 'object') {
+    throw new Error('E2E application storage reset status must be an object');
+  }
+  const candidate = value as Record<string, unknown>;
+  if (
+    !['idle', 'applying', 'ready', 'failed'].includes(String(candidate.state))
+  ) {
+    throw new Error(
+      'E2E application storage reset status has an invalid state',
+    );
+  }
+  if (
+    candidate.state === 'ready' &&
+    (typeof candidate.indexedDbDatabases !== 'number' ||
+      typeof candidate.cacheStorageEntries !== 'number')
+  ) {
+    throw new Error('Ready E2E application storage reset status is incomplete');
+  }
+  if (candidate.state === 'failed' && typeof candidate.reason !== 'string') {
+    throw new Error(
+      'Failed E2E application storage reset status has no reason',
+    );
+  }
+  return value as StorageResetStatus;
+}
+
+async function clearApplicationStorage(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  input: PointerInput,
+): Promise<void> {
+  await input.clickControl(
+    await waitForUniqueByAccessibleName(
+      target,
+      automationProfile,
+      STORAGE_RESET_CONTROL_NAME,
+    ),
+  );
+  await waitUntilValue(
+    async () => {
+      const matches = await findAllByAccessibleName(
+        target,
+        automationProfile,
+        STORAGE_RESET_STATUS_NAME,
+        browser,
+      );
+      if (matches.length !== 1) {
+        return retryableObservation(
+          new Error(
+            `Expected one ${JSON.stringify(STORAGE_RESET_STATUS_NAME)}, found ${matches.length}`,
+          ),
+        );
+      }
+      const status = await readSerializedValue(
+        matches[0]!,
+        parseStorageResetStatus,
+      );
+      if (status.state === 'failed') {
+        throw new Error(
+          `E2E application storage reset failed: ${status.reason}`,
+        );
+      }
+      return status.state === 'ready'
+        ? observedValue(status)
+        : retryableObservation(
+            new Error(`E2E application storage reset is ${status.state}`),
+          );
+    },
+    () => true,
+    { description: 'cleared E2E application storage' },
+  );
+}
 
 /**
  * The visible launcher that rebuilds the canonical E2E workspace. Reset drives
@@ -62,15 +150,15 @@ interface SessionLifecycleAdapter {
 }
 
 const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
-  "web-navigation": {
+  'web-navigation': {
     async prepareWorkspacePicker() {
-      await browser.url("/");
+      await browser.url('/');
     },
     async recoverApplicationSurface() {
-      await browser.url("/");
+      await browser.url('/');
     },
     async launch() {
-      await browser.url("/");
+      await browser.url('/');
     },
     async reloadCurrentSession() {
       // The E2E web build is served as static files without an SPA history
@@ -79,16 +167,16 @@ const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
       // through the app entry point rebuilds the web app while preserving this
       // tab's sessionStorage, which is the lifecycle property this operation
       // promises.
-      await browser.url("/");
+      await browser.url('/');
     },
     async close() {
       await browser.deleteSession();
     },
     async restartToPicker() {
-      await browser.url("/");
+      await browser.url('/');
     },
   },
-  "embedded-reset": {
+  'embedded-reset': {
     async prepareWorkspacePicker() {
       // The embedded WebDriver session starts with the packaged app at the
       // picker and remains alive for all subsequent visible fixture resets.
@@ -98,7 +186,7 @@ const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
     },
     async launch() {},
     async reloadCurrentSession() {
-      requireNativeRuntimeCommand(browser, "glazeReloadMainWebview");
+      requireNativeRuntimeCommand(browser, 'glazeReloadMainWebview');
       await browser.glazeReloadMainWebview();
     },
     async close() {
@@ -108,7 +196,7 @@ const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
       // The visible reset launcher is already mounted in the running app.
     },
   },
-  "appium-relaunch": {
+  'appium-relaunch': {
     async prepareWorkspacePicker() {
       // WDIO creates the Appium session and launches the packaged app at the
       // picker before the first spec command. Preserve that session so a spec
@@ -121,7 +209,7 @@ const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
       await browser.reloadSession();
     },
     async reloadCurrentSession() {
-      requireNativeRuntimeCommand(browser, "glazeReloadMainWebview");
+      requireNativeRuntimeCommand(browser, 'glazeReloadMainWebview');
       await browser.glazeReloadMainWebview();
     },
     async close() {
@@ -133,11 +221,12 @@ const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
   },
 };
 
-export type ApplicationSurface = "editor" | "picker";
+export type ApplicationSurface = 'editor' | 'picker';
 
 async function waitForApplicationSurface(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
+  expected?: ApplicationSurface,
 ): Promise<ApplicationSurface> {
   return waitUntilValue(
     async () => {
@@ -154,7 +243,7 @@ async function waitForApplicationSurface(
           );
         }
         if (resetStatuses.length === 1) {
-          return observedValue<ApplicationSurface>("editor");
+          return observedValue<ApplicationSurface>('editor');
         }
 
         const launcher = await findAllByAccessibleName(
@@ -169,10 +258,10 @@ async function waitForApplicationSurface(
           );
         }
         if (launcher.length === 1) {
-          return observedValue<ApplicationSurface>("picker");
+          return observedValue<ApplicationSurface>('picker');
         }
         return retryableObservation(
-          new Error("Application surface is not materialized"),
+          new Error('Application surface is not materialized'),
         );
       } catch (error: unknown) {
         if (isRetryableElementLookupError(error)) {
@@ -181,21 +270,26 @@ async function waitForApplicationSurface(
         throw error;
       }
     },
-    () => true,
-    { description: "application surface after current-session reload" },
+    (surface) => expected === undefined || surface === expected,
+    {
+      description:
+        expected === undefined
+          ? 'application surface after current-session reload'
+          : `${expected} application surface`,
+    },
   );
 }
 
 function automationSessionId(): string {
   const sessionId = browser.sessionId;
-  if (typeof sessionId !== "string" || sessionId.trim().length === 0) {
-    throw new Error("WebDriver automation session ID is unavailable");
+  if (typeof sessionId !== 'string' || sessionId.trim().length === 0) {
+    throw new Error('WebDriver automation session ID is unavailable');
   }
   return sessionId;
 }
 
 async function nativeBootId(): Promise<string> {
-  requireNativeRuntimeCommand(browser, "glazeGetNativeRuntimeIdentity");
+  requireNativeRuntimeCommand(browser, 'glazeGetNativeRuntimeIdentity');
   return (await browser.glazeGetNativeRuntimeIdentity()).bootId;
 }
 
@@ -229,36 +323,50 @@ export function createSession(
 ): Session {
   const adapter =
     SESSION_ADAPTERS[sessionAdapterKey(target, automationProfile)];
-  const hasNativeRuntime = target.os === "macos";
+  const hasNativeRuntime = target.os === 'macos';
+  const replaceApplicationContext = async (): Promise<void> => {
+    if (target.host === 'web') {
+      const previousContext = await browser.getWindowHandle();
+      const origin = new URL(await browser.getUrl()).origin;
+      await browser.newWindow(`${origin}/`);
+      const freshContext = await browser.getWindowHandle();
+      await browser.switchToWindow(previousContext);
+      await browser.closeWindow();
+      await browser.switchToWindow(freshContext);
+    } else {
+      await browser.reloadSession();
+    }
+    await waitForApplicationSurface(target, automationProfile);
+  };
   return {
     storage: createSessionStorage(target, automationProfile),
     contexts: {
       async current(): Promise<string> {
-        if (target.host !== "web") {
-          throw new Error("Independent window contexts are web-only");
+        if (target.host !== 'web') {
+          throw new Error('Independent window contexts are web-only');
         }
         return browser.getWindowHandle();
       },
       async openIndependent(): Promise<string> {
-        if (target.host !== "web") {
-          throw new Error("Independent window contexts are web-only");
+        if (target.host !== 'web') {
+          throw new Error('Independent window contexts are web-only');
         }
         const origin = new URL(await browser.getUrl()).origin;
         await browser.newWindow(`${origin}/`);
         return browser.getWindowHandle();
       },
       async switchTo(id: string): Promise<void> {
-        if (target.host !== "web") {
-          throw new Error("Independent window contexts are web-only");
+        if (target.host !== 'web') {
+          throw new Error('Independent window contexts are web-only');
         }
         if (id.trim().length === 0) {
-          throw new Error("Window context id cannot be empty");
+          throw new Error('Window context id cannot be empty');
         }
         await browser.switchToWindow(id);
       },
       async closeCurrent(): Promise<void> {
-        if (target.host !== "web") {
-          throw new Error("Independent window contexts are web-only");
+        if (target.host !== 'web') {
+          throw new Error('Independent window contexts are web-only');
         }
         await browser.closeWindow();
       },
@@ -291,26 +399,25 @@ export function createSession(
     },
     async reset(): Promise<void> {
       await adapter.restartToPicker();
+      await clearApplicationStorage(target, automationProfile, input);
+      await replaceApplicationContext();
       const launcher = await waitForUniqueByAccessibleName(
         target,
         automationProfile,
         E2E_WORKSPACE_LAUNCHER_NAME,
       );
       await input.clickControl(launcher);
+      const surface = await waitForApplicationSurface(
+        target,
+        automationProfile,
+        'editor',
+      );
+      if (surface !== 'editor') {
+        throw new Error('Cold E2E reset did not open the canonical workspace');
+      }
     },
     async startFresh(): Promise<void> {
-      if (target.host === "web") {
-        const previousContext = await browser.getWindowHandle();
-        const origin = new URL(await browser.getUrl()).origin;
-        await browser.newWindow(`${origin}/`);
-        const freshContext = await browser.getWindowHandle();
-        await browser.switchToWindow(previousContext);
-        await browser.closeWindow();
-        await browser.switchToWindow(freshContext);
-      } else {
-        await browser.reloadSession();
-      }
-      await waitForApplicationSurface(target, automationProfile);
+      await replaceApplicationContext();
     },
   };
 }
