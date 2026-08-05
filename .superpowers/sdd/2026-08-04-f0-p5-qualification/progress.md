@@ -2,7 +2,10 @@
 
 ## Status
 
-`IN PROGRESS` — Tasks 1–8 complete and committed; Task 9 (review + closeout) next.
+`IMPLEMENTED` — all nine plan tasks complete and committed.
+
+Not `COMPLETE / CLEAN`: that transition belongs to P4c Task 7, which runs the authority conformance
+suite against this production adapter alongside the P6 copy-risk authority.
 
 ## Accepted basis
 
@@ -13,7 +16,7 @@
 
 ## Current task
 
-- Task 9 — exact-range review, full verification, evidence commit.
+- P5 is done. Next in the F0 sequence: P6 copy-risk substrate, then P4c Task 7 closeout.
 
 ## Scope guard
 
@@ -297,3 +300,12 @@ applicability or a fail-closed rejection.
 - Server typecheck, `lint --max-warnings 0`, production build, and OpenAPI export pass.
 - Upstream suites P5 consumes: `@repo/workspace` 56 files / 591 pass + 1 skipped;
   `@repo/engine` 210 files / 2792 pass.
+- Task 9 review of the exact P5 range found one real hardening gap and closed it, private server
+  commit `5070c75`: Tier A and Tier B findings were constructed as plain objects, so the
+  finding contract's information-control refinement — which forbids an artifact digest in a message
+  — did not apply to them. Both paths now build findings THROUGH `parseQualificationFinding`, and
+  offender lists are bounded at 256. A structural guarantee replaces a test that had to remember to
+  check every code path; three tests pin it, including one over a many-failure candidate.
+- Final verification: server 102 files, 874 tests pass, no type errors; typecheck,
+  `lint --max-warnings 0`, production build, and OpenAPI export all pass; `git diff --check` clean
+  in both repositories.
