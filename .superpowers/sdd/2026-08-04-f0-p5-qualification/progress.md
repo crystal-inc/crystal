@@ -1,0 +1,90 @@
+# P5 Qualification Substrate — Progress
+
+## Status
+
+`IN PROGRESS` — design and plan accepted; Task 1 next.
+
+## Accepted basis
+
+- Design: `docs/superpowers/specs/2026-08-04-f0-p5-qualification-design.md`
+- Plan: `docs/superpowers/plans/2026-08-04-f0-p5-qualification.md`
+- Predecessors: P2 `COMPLETE`; P3a/P3b Tasks 1–9 `COMPLETE`; P4a/P4b `COMPLETE / CLEAN`;
+  P4c Tasks 1–6 `COMPLETE`, Task 7 gated on this work.
+
+## Current task
+
+- Task 1 — strict contracts and canonical hashes (TDD).
+
+## Scope guard
+
+- `.private/glaze-ai` and the complete uncommitted Task 10 / EXT-2 exact-PNG set are unrelated and
+  must remain untouched and unstaged.
+- P5 implementation lives in `.private/glaze-server`; only the private-repository pointer and these
+  P5 evidence documents may change in the parent worktree.
+- No GUI/mouse/keyboard automation. CLI, in-process Fastify injection, and headless runners only.
+
+## Research record
+
+- WCAG 2.2 SC 1.4.3 — 4.5:1 normal, 3:1 large scale ("18 point or 14 point bold"); relative
+  luminance `L = 0.2126 R + 0.7152 G + 0.0722 B` with the sRGB linearization threshold **`0.04045`**
+  (WCAG 2.1/2.2, not WCAG 2.0's `0.03928`), divisor `12.92`, offset `0.055`, divisor `1.055`,
+  exponent `2.4`; contrast ratio `(L1 + 0.05) / (L2 + 0.05)` with `L1` the lighter.
+  Sources: `https://www.w3.org/TR/WCAG22/`,
+  `https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html`.
+- WCAG 2.2 SC 2.5.8 — 24×24 CSS px with five verbatim exceptions (Spacing, Equivalent, Inline, User
+  Agent Control, Essential); the Spacing exception is the 24 CSS px diameter circle centred on each
+  undersized target's bounding box, non-intersecting with another target or another undersized
+  target's circle. A static native snapshot carries no interactive-role annotation, so the F0
+  detector ships diagnostic-only with an empty applicability set.
+  Source: `https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html`.
+- WebAuthn Level 3 — user presence, user verification, and consent are distinct; an authenticated
+  session is not a fresh human action. P5's complementary obligation is three-way principal equality
+  between the floor's attester, the verified attended interaction, and the authenticated request
+  principal. Source: `https://www.w3.org/TR/webauthn-3/`.
+- NIST exact binomial limits — the one-sided upper `100(1−α)%` limit solves
+  `BINCDF(x; p_u, n) = α`. `BINCDF` is strictly decreasing in `p`, so the limit is computable by
+  deterministic bisection with no inverse-beta or F-quantile dependency. A raw observed rate is
+  never promoted to a calibration bound. Sources:
+  `https://www.itl.nist.gov/div898/software/dataplot/refman1/auxillar/propconf.htm`,
+  `https://itl.nist.gov/div898/software/dataplot/refman2/auxillar/exacbici.htm`.
+- NIST AI RMF 1.0 — a measurement claim must name its method, data, and validity bound; the
+  calibration certificate contract carries all three.
+  Source: `https://nvlpubs.nist.gov/nistpubs/ai/NIST.AI.100-1.pdf`.
+
+## Design decisions taken during research
+
+1. **`CandidateQualificationResultV1.policyHash === DesignDisciplinePolicyV1.policyHash`.** The spec
+   names one policy in qualification scope and §17.2's blocking rules *are* that policy's `checks`
+   with `action: 'block'`. No second "qualification policy" artifact is invented.
+2. **Handover gap 1 resolved without loosening P4c.** P4c's commit view keeps its deliberately loose
+   `z.unknown()` finding arrays (structural bounding only); P5 re-parses the same object with the
+   strict `CandidateQualificationResultV1` schema. Two layers, two questions.
+3. **Handover gap 2 resolved by two identifier fields, not by transported verdicts.** The port gains
+   `taskRef` and `contextRef` — the same shape `CopyRiskAuthorityInput` already carries — and P5
+   resolves, hash-verifies, and strictly parses every other artifact itself. It consumes no object
+   P4c parsed.
+4. **Handover gap 3 resolved: P5 owns a strict `decision-manifest` payload contract**
+   (`CandidateDecisionManifestV1`). An open manifest would make §17.1's unhandled-fallback invariant
+   vacuous.
+5. **Handover gap 5 resolved by an `effectiveAction` derivation.** A policy check blocks only when
+   its registry entry carries a calibration certificate whose one-sided upper bound satisfies the
+   policy's `maximumFalsePositiveRate`; otherwise it is demoted to diagnostic but still runs. A
+   policy naming an unknown detector is a hard rejection, never a skip.
+6. **Handover gap 6 honored: `calibrated-proxy` stays unavailable.** No B0 holdout exists, so the
+   floor kind is rejected outright rather than fabricated. F0's path is `human-attested` only.
+7. **F0 ships a non-vacuous calibrated blocking subset without inventing a corpus.** Thirteen
+   detectors carry `deductive-exact` certificates — they decide properties of frozen artifacts
+   rather than estimating them, with applicability narrowed until the property is decidable. Four
+   detectors that genuinely need a labelled corpus remain diagnostic. The
+   `sampled-clopper-pearson` verifier is fully implemented and tested so the moment a corpus exists
+   the promotion is a data change, not a code change.
+
+## Bounded-authority notes
+
+Eight clauses F0 cannot fully prove are recorded in design §12 (BA-1 … BA-8), each naming the exact
+missing evidence and the phase that supplies it. None is a permissive default: each is a narrowed
+applicability or a fail-closed rejection.
+
+## Verification log
+
+- (Task 1 pending.)
