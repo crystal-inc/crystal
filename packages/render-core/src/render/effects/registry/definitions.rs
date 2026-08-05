@@ -7,13 +7,15 @@
 use crate::scene::paint_data::EffectKind;
 
 use super::types::{
-    BleedContribution, EffectDefinition, EffectScope, LodGate, PdfEmission, ReachContribution,
+    BleedContribution, EffectApplication, EffectDefinition, EffectScope, LodGate, PdfEmission,
+    ReachContribution,
 };
 
 /// A shadow cast onto whatever is behind the node: it sits below the body, casts
 /// past the silhouette, and is a geometric filter, so it needs painted bounds
 /// but no bleed margin. Cannot be expressed as vector in PDF.
 const DROP_SHADOW: EffectDefinition = EffectDefinition {
+    application: EffectApplication::Draw,
     scope: EffectScope::UnderBody,
     reach: ReachContribution::OffsetShadowTail,
     bleed: BleedContribution::None,
@@ -27,6 +29,7 @@ const DROP_SHADOW: EffectDefinition = EffectDefinition {
 ///
 /// `OverSubtree` rather than the CSS `OverBody` — see the note on that variant.
 const INNER_SHADOW: EffectDefinition = EffectDefinition {
+    application: EffectApplication::Draw,
     scope: EffectScope::OverSubtree,
     reach: ReachContribution::None,
     bleed: BleedContribution::None,
@@ -41,6 +44,7 @@ const INNER_SHADOW: EffectDefinition = EffectDefinition {
 /// changes the shape's own appearance, so dropping it would misrepresent the
 /// document rather than merely simplify it.
 const LAYER_BLUR: EffectDefinition = EffectDefinition {
+    application: EffectApplication::Layer,
     scope: EffectScope::AroundSubtree,
     reach: ReachContribution::UniformBlurTail,
     bleed: BleedContribution::BlurExtent,
@@ -61,6 +65,7 @@ const LAYER_BLUR: EffectDefinition = EffectDefinition {
 /// backdrop. The body is emitted and the lost frosting is reported as a
 /// structured degradation instead.
 const BACKGROUND_BLUR: EffectDefinition = EffectDefinition {
+    application: EffectApplication::Layer,
     scope: EffectScope::BehindBody,
     reach: ReachContribution::None,
     bleed: BleedContribution::BlurExtent,

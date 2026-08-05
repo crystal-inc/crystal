@@ -94,10 +94,22 @@ pub enum PdfEmission {
     VectorWithoutEffect,
 }
 
+/// How an effect is applied to the canvas — the two mechanics differ enough that
+/// the paint walk drives them separately: a drawn effect is painted and done, a
+/// layered one opens canvas saves the walk must restore at a defined point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EffectApplication {
+    /// Painted directly at its scope.
+    Draw,
+    /// Opens a layer at its scope; the walk restores it when the scope closes.
+    Layer,
+}
+
 /// Everything the renderer needs to know about one effect kind.
 #[derive(Clone, Copy, Debug)]
 pub struct EffectDefinition {
     pub scope: EffectScope,
+    pub application: EffectApplication,
     pub reach: ReachContribution,
     pub bleed: BleedContribution,
     pub lod: LodGate,

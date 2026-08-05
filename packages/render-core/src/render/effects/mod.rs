@@ -80,6 +80,7 @@
 // cast onto the backdrop) and popped before the children (they sit sharp on top
 // of the frost). See `push_background_blur`.
 
+mod apply;
 mod backdrop;
 mod registry;
 mod blur;
@@ -90,12 +91,13 @@ mod reach;
 #[cfg(test)]
 mod tests;
 
-pub use backdrop::{is_backdrop_node, push_background_blur};
+pub use apply::{draw_effects_at, push_effect_layers_at};
+pub use backdrop::is_backdrop_node;
 pub use registry::{
     blocks_blur_fusion, claims_bleed_margin, definition_for_kind, degrades_in_pdf,
     effect_definition, effects_in_scope, hidden_without_shadows, reach_contribution,
-    requires_pdf_raster, shadows_text_glyphs, BleedContribution, EffectDefinition, EffectScope,
-    LodGate, PdfEmission, ReachContribution,
+    requires_pdf_raster, shadows_text_glyphs, BleedContribution, EffectApplication,
+    EffectDefinition, EffectScope, LodGate, PdfEmission, ReachContribution,
 };
 pub use blur::{fused_leaf_blur_sigma, push_layer_blurs};
 pub use drop_shadow::draw_drop_shadows;

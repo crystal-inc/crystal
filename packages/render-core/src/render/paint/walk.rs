@@ -6,8 +6,8 @@
 use skia_safe::{Canvas, Matrix, Paint, Rect};
 
 use crate::render::effects::{
-    draw_drop_shadows, draw_inner_shadows, fused_leaf_blur_sigma, push_background_blur,
-    painted_outset_per_side, push_layer_blurs,
+    draw_effects_at, fused_leaf_blur_sigma, painted_outset_per_side, push_effect_layers_at,
+    EffectScope,
 };
 use crate::render::geometry::silhouette;
 use crate::render::images::draw_image;
@@ -327,7 +327,14 @@ pub(super) fn paint_subtree(
     let blur_layers = if fused_blur.is_some() {
         0
     } else {
-        push_layer_blurs(canvas, s, pass.blur_sigma_cap, blur_bounds)
+        push_effect_layers_at(
+            canvas,
+            s,
+            &eff,
+            EffectScope::AroundSubtree,
+            pass.blur_sigma_cap,
+            blur_bounds,
+        )
     };
     bump_save_layer_count(blur_layers as u32);
     crate::metrics::with_paint(|p| {
@@ -358,7 +365,7 @@ pub(super) fn paint_subtree(
             // gates it: painted while the global flag is on OR this shadow's own cast
             // is still big on screen (a huge shadow on a dot stays far zoomed out).
             if shadows_visible {
-                draw_drop_shadows(canvas, s, &eff, body_opacity);
+                draw_effects_at(canvas, s, &eff, EffectScope::UnderBody, body_opacity);
             }
             // BACKGROUND BLUR: frost what is ALREADY on this surface beneath the
             // node, then paint the body into that layer. The walk reaches this
@@ -370,8 +377,14 @@ pub(super) fn paint_subtree(
             // children (they sit sharp on top of the frost, not blurred by it).
             // σ shares the layer-blur cap so it can never sample past the bleed
             // margin this tile actually baked.
-            let frost_layers =
-                push_background_blur(canvas, s, &eff, pass.blur_sigma_cap);
+            let frost_layers = push_effect_layers_at(
+                canvas,
+                s,
+                &eff,
+                EffectScope::BehindBody,
+                pass.blur_sigma_cap,
+                None,
+            );
             bump_save_layer_count(frost_layers as u32);
             // IMAGE (C.5): an image node paints its decoded asset (or the gray
             // placeholder when unregistered) UNDER its fills/strokes — TS
@@ -580,6 +593,11 @@ pub(super) fn paint_subtree(
             for _ in 0..frost_layers {
                 canvas.restore();
             }
+            // The CSS position for an inset shadow: above the body, below the
+            // descendants. Unoccupied today — our inner shadow sits at
+            // `OverSubtree` — and present so that moving it is a change to the
+            // registry alone, never to this walk.
+            draw_effects_at(canvas, s, &eff, EffectScope::OverBody, body_opacity);
         }
     }
 
@@ -651,7 +669,7 @@ pub(super) fn paint_subtree(
         && shadows_visible
         && !matches!(s.kind, Kind::Slice)
     {
-        draw_inner_shadows(canvas, s, &eff, body_opacity);
+        draw_effects_at(canvas, s, &eff, EffectScope::OverSubtree, body_opacity);
     }
 
     // Pop the blur layers (each restore composites one blurred layer), then the
