@@ -57,17 +57,20 @@ export function readCanvasPixel(
   });
 }
 
-/** Whether two sampled colours are equal within `tolerance` per channel. */
-export function pixelsMatch(
-  actual: CanvasPixel,
-  expected: CanvasPixel,
-  tolerance = 8,
-): boolean {
-  return (
-    Math.abs(actual.r - expected.r) <= tolerance &&
-    Math.abs(actual.g - expected.g) <= tolerance &&
-    Math.abs(actual.b - expected.b) <= tolerance &&
-    Math.abs(actual.a - expected.a) <= tolerance
+/**
+ * How far apart two sampled colours are, as the largest per-channel difference.
+ *
+ * A distance rather than a boolean match, because both questions a pixel test
+ * asks are thresholds on it — "close enough to be the same node's colour" and
+ * "far enough apart to be visibly different" — and a failure has to report the
+ * distance it measured. Alpha is excluded: the canvas is opaque, so alpha is
+ * 255 everywhere and would only dilute the comparison.
+ */
+export function channelDistance(left: CanvasPixel, right: CanvasPixel): number {
+  return Math.max(
+    Math.abs(left.r - right.r),
+    Math.abs(left.g - right.g),
+    Math.abs(left.b - right.b),
   );
 }
 

@@ -1,5 +1,10 @@
 import type { Harness } from '../../../../harness/index.ts';
 import {
+  channelDistance,
+  formatPixel,
+  type CanvasPixel,
+} from '../../../../harness/editor/visual/canvasPixels.ts';
+import {
   OVERRIDE_COLLECTIONS,
   runInstancePropertyOverrideCase,
   selectInstance,
@@ -26,39 +31,28 @@ import {
 
 const MAIN = 'Default';
 
-interface Rgba {
-  readonly r: number;
-  readonly g: number;
-  readonly b: number;
-  readonly a: number;
-}
-
-function describePixel(pixel: Rgba): string {
-  return `rgba(${pixel.r}, ${pixel.g}, ${pixel.b}, ${pixel.a})`;
-}
-
-function channelDistance(left: Rgba, right: Rgba): number {
-  return Math.max(
-    Math.abs(left.r - right.r),
-    Math.abs(left.g - right.g),
-    Math.abs(left.b - right.b),
-  );
-}
-
 /** Two nodes render the same colour (antialiasing tolerance only). */
-function expectSameColour(actual: Rgba, expected: Rgba, because: string): void {
+function expectSameColour(
+  actual: CanvasPixel,
+  expected: CanvasPixel,
+  because: string,
+): void {
   if (channelDistance(actual, expected) > 8) {
     throw new Error(
-      `${because}: rendered ${describePixel(actual)}, expected ${describePixel(expected)}`,
+      `${because}: rendered ${formatPixel(actual)}, expected ${formatPixel(expected)}`,
     );
   }
 }
 
 /** Two nodes render visibly different colours. */
-function expectDifferentColour(actual: Rgba, other: Rgba, because: string): void {
+function expectDifferentColour(
+  actual: CanvasPixel,
+  other: CanvasPixel,
+  because: string,
+): void {
   if (channelDistance(actual, other) <= 24) {
     throw new Error(
-      `${because}: both rendered ${describePixel(actual)} and ${describePixel(other)}`,
+      `${because}: both rendered ${formatPixel(actual)} and ${formatPixel(other)}`,
     );
   }
 }
@@ -71,15 +65,15 @@ function expectDifferentColour(actual: Rgba, other: Rgba, because: string): void
  * on a node that vanished completely, which is precisely the regression this
  * case exists to catch. The bare canvas has to be sampled and compared against.
  */
-function expectPainted(pixel: Rgba, emptyCanvas: Rgba, name: string): void {
+function expectPainted(pixel: CanvasPixel, emptyCanvas: CanvasPixel, name: string): void {
   if (channelDistance(pixel, emptyCanvas) <= 24) {
     throw new Error(
-      `${name} rendered nothing: got ${describePixel(pixel)}, which is the bare canvas ${describePixel(emptyCanvas)}`,
+      `${name} rendered nothing: got ${formatPixel(pixel)}, which is the bare canvas ${formatPixel(emptyCanvas)}`,
     );
   }
 }
 
-function pixelOf(harness: Harness, name: string): Promise<Rgba> {
+function pixelOf(harness: Harness, name: string): Promise<CanvasPixel> {
   return harness.editor.canvas.nodePixel(name);
 }
 
@@ -99,7 +93,7 @@ const SHADOW_FALL = { padding: 16, at: { x: 0.97, y: 0.97 } };
  */
 const BARE_CANVAS = { x: 0.01, y: 0.01 };
 
-function bareCanvas(harness: Harness): Promise<Rgba> {
+function bareCanvas(harness: Harness): Promise<CanvasPixel> {
   return harness.editor.canvas.canvasPixel(BARE_CANVAS);
 }
 
