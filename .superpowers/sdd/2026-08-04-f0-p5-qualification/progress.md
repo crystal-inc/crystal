@@ -2,7 +2,7 @@
 
 ## Status
 
-`IN PROGRESS` — Tasks 1–4 complete and committed; Task 5 next.
+`IN PROGRESS` — Tasks 1–5 complete and committed; Task 6 next.
 
 ## Accepted basis
 
@@ -13,7 +13,7 @@
 
 ## Current task
 
-- Task 5 — Tier A fail-closed runner (TDD).
+- Task 6 — Tier B primitives, detectors, and adversarial fixture corpora (TDD).
 
 ## Scope guard
 
@@ -179,4 +179,28 @@ applicability or a fail-closed rejection.
 - Task 4 targeted: 18/18 tests pass, including proof that an oversized artifact is rejected before
   the read is attempted (asserted via the fixture's read log).
 - Full server after Task 4: 96 files, 774 tests pass, no type errors.
+- Server typecheck and `lint --max-warnings 0` pass.
+- Task 5 red: `domain/tier-a/runner` did not exist. Three further causal reds followed, each a real
+  fact about the upstream contracts rather than a test bug:
+  `NativeSceneNodeComponentsSnapshot.fills` is a `FillComponent` (`{ fills: Fill[] }`), not an
+  array; `parseCandidatePlacementBinding` already rejects a non-permutation of placement ordinals;
+  and `parseCandidateOperations` rejects a hand-written `updateComponent` patch that is not a
+  `{ component, value }` full-component patch.
+- Task 5 green, private server commit `701133d`:
+  - a TOTAL Tier A runner — every invariant group runs and every failure is collected, so a
+    rejection names all of a candidate's defects rather than the first;
+  - A1/A8/A10 proven by hydrating the qualified snapshot into an ISOLATED ephemeral workspace
+    through the shared `createCandidateImmutableResourceContext` ->
+    `createWorkspaceFromNativeSnapshot` -> `hashCandidateRootSubtree` path, disposed in `finally`.
+    P5 introduces no second snapshot parser, operation interpreter, or placement replayer;
+  - A3 source-map completeness plus fan-out, A4 duplicate/orphan/cycle/root integrity, A5 operation
+    and created-root bounds, A6 protected-node closure, A7 the full placement hash chain recomputed
+    rather than compared, A8 canonical replay closure, A9 required-state gate evidence, A11 a
+    genuine non-degenerate PNG check, A12 unhandled fallbacks and terminal accounting, A13 fail-
+    closed source repair, A14 the flattened-image substitute rule;
+  - A2's residual half: references the candidate carries but P5 never dereferences must still lie
+    inside the same owner scope and run.
+- Task 5 targeted: 24/24 tests pass, one adversarial test per invariant plus a totality test proving
+  three independent violations report three findings.
+- Full server after Task 5: 97 files, 798 tests pass, no type errors.
 - Server typecheck and `lint --max-warnings 0` pass.
