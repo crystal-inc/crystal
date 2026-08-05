@@ -15,6 +15,12 @@ vi.mock('@/features/editor/templates/primary/PrimaryNavContext', () => ({
   usePrimaryNav: () => ({ view: 'file', setView: vi.fn() }),
 }));
 
+// The `Variables` row toggles the work space, which the editor layout owns.
+// This suite renders the sidebar alone, so it stands the toggle in.
+vi.mock('@/features/editor/templates/primary/WorkSpaceContext', () => ({
+  useWorkSpace: () => ({ open: false, toggle: vi.fn() }),
+}));
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();

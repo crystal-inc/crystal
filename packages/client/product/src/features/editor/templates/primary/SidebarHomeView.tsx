@@ -1,14 +1,13 @@
 import { useRef, useState } from 'react';
 import { generateId } from '@repo/shared';
-import { ChatAdd } from '@repo/ui-kit/icons';
+import { Bookshelf, ChatAdd } from '@repo/ui-kit/icons';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { useDeferredAutoFocus, useDraftEditor } from '@repo/ui-kit/hooks';
 import { Layers } from '@/features/editor/ui/layers';
 import { AppShell } from '@/shared/app-shell';
 import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
-import { usePrimaryNav } from './PrimaryNavContext';
-import { PANEL_NAV_VIEWS } from './sidebarViews';
+import { useWorkSpace } from './WorkSpaceContext';
 
 /** How many tasks the list shows before the "Show more" affordance appears. */
 const COLLAPSED_TASK_COUNT = 5;
@@ -28,7 +27,7 @@ interface Chat {
  * instead of introducing a second type scale and a second grey in one column.
  */
 export function SidebarHomeView() {
-  const { setView } = usePrimaryNav();
+  const workSpace = useWorkSpace();
   const layersScrollContainerRef = useRef<HTMLDivElement>(null);
   const [chats, setChats] = useState<ReadonlyArray<Chat>>([]);
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
@@ -89,16 +88,14 @@ export function SidebarHomeView() {
               <ChatAdd aria-hidden='true' strokeWidth={1.5} />
               <span className='truncate'>New chat</span>
             </AppShell.Menu.Button>
-            {PANEL_NAV_VIEWS.map(({ key, label, Icon }) => (
-              <AppShell.Menu.Button
-                key={key}
-                emphasis='content'
-                onClick={() => setView(key)}
-              >
-                <Icon aria-hidden='true' strokeWidth={1.5} />
-                <span className='truncate'>{label}</span>
-              </AppShell.Menu.Button>
-            ))}
+            <AppShell.Menu.Button
+              emphasis='content'
+              pressed={workSpace.open}
+              onClick={workSpace.toggle}
+            >
+              <Bookshelf aria-hidden='true' strokeWidth={1.5} />
+              <span className='truncate'>Variables</span>
+            </AppShell.Menu.Button>
           </AppShell.Menu.Nav>
 
           {/* The `+` is the empty state: an idle section says what it is and

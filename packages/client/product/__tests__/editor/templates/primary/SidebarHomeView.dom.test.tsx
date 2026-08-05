@@ -9,10 +9,10 @@ import {
 } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 
-const setView = vi.hoisted(() => vi.fn());
+const toggleWorkSpace = vi.hoisted(() => vi.fn());
 
-vi.mock('@/features/editor/templates/primary/PrimaryNavContext', () => ({
-  usePrimaryNav: () => ({ view: 'file', setView }),
+vi.mock('@/features/editor/templates/primary/WorkSpaceContext', () => ({
+  useWorkSpace: () => ({ open: false, toggle: toggleWorkSpace }),
 }));
 
 afterEach(() => {
@@ -57,7 +57,7 @@ describe('SidebarHomeView', () => {
     ).toBe('true');
 
     await user.click(screen.getByRole('button', { name: 'Variables' }));
-    expect(setView).toHaveBeenCalledWith('variables');
+    expect(toggleWorkSpace).toHaveBeenCalledTimes(1);
 
     // Marketplace, Assets and Plugins are gone — nothing ships behind them.
     for (const name of ['Marketplace', 'Assets', 'Plugins']) {
