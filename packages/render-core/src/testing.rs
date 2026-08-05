@@ -1202,6 +1202,7 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             color: 0x0D99FFFF, // chrome blue, opaque
             selected: true,
             hovered: false,
+            size_badge: false,
             text: "Frame 1".to_string(),
         }],
         cursors: vec![ChromeCursor {
@@ -1369,6 +1370,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
             color: 0x0D99FFFF,
             selected: true,
             hovered: false,
+            size_badge: false,
             text: "130 × 100".to_string(),
         }],
         cursors: vec![],
@@ -1705,6 +1707,7 @@ pub fn draw_chrome_labels(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             color,
             selected,
             hovered: false,
+            size_badge: false,
             text: text.to_string(),
         }
     };
@@ -1772,6 +1775,7 @@ pub fn draw_chrome_labels_gated(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
                 color: 0x555555FF,
                 selected: false,
                 hovered: false,
+                size_badge: false,
                 text: "Frame 1".to_string(),
             },
             ChromeLabel {
@@ -1786,6 +1790,7 @@ pub fn draw_chrome_labels_gated(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
                 color: 0x0D99FFFF,
                 selected: true,
                 hovered: false,
+                size_badge: false,
                 text: "Selected".to_string(),
             },
         ],
@@ -1837,6 +1842,7 @@ pub fn draw_chrome_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         color: 0xFF0000FF, // measure red, straight alpha
         selected: false,
         hovered: false,
+        size_badge: false,
         text: text.to_string(),
     };
 
@@ -1929,6 +1935,7 @@ pub fn draw_chrome_equal_spacing(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         color: 0xFF00FFFF,
         selected: false,
         hovered: false,
+        size_badge: false,
         text: text.to_string(),
     };
 
@@ -2011,6 +2018,7 @@ pub fn draw_chrome_alt_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         color: 0xFF0000FF,
         selected: false,
         hovered: false,
+        size_badge: false,
         text: text.to_string(),
     };
 

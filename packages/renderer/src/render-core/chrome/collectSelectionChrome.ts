@@ -25,6 +25,13 @@ export interface CollectSelectionChromeInputs {
   graph: SceneGraphLike;
   presence: PresenceProvider;
   worldTransformCache: WorldTransformCache;
+  /**
+   * The theme selection accent, 0xRRGGBBAA straight (the chrome-wire format).
+   * The size badge paints in this accent's RGB, always opaque — its own alpha
+   * policy, so the theme's accent alpha (which the selection OUTLINE uses) never
+   * fades the badge text.
+   */
+  selectionColor: number;
 }
 
 export interface CollectedSelectionChrome {
@@ -42,12 +49,15 @@ function badgeText(width: number, height: number): string {
 }
 
 /**
- * Build a size-badge label anchored just below a world box's bottom edge. Color
- * 0 / fontSize as a marker — render-side decides the actual badge styling; the
- * label record is the transport. `selected: true` so a future render-side
- * styling switch can tell badges from container labels.
+ * Build the "W × H" size-badge label for a world box, in the selection accent.
+ * `sizeBadge: true` is what tells render-core to right-align the text to the
+ * box's top-RIGHT corner — container name labels anchor at the top-LEFT, so the
+ * two sit on opposite ends of the same edge instead of painting over each other.
  */
-function sizeBadge(box: { x: number; y: number; width: number; height: number }): FlatChromeLabel {
+function sizeBadge(
+  box: { x: number; y: number; width: number; height: number },
+  selectionColor: number,
+): FlatChromeLabel {
   return {
     x: box.x,
     y: box.y,
@@ -55,9 +65,11 @@ function sizeBadge(box: { x: number; y: number; width: number; height: number })
     h: box.height,
     rotation: 0,
     fontSize: SIZE_BADGE_FONT_PX,
-    color: 0xffffffff,
+    // Accent RGB, forced opaque (the wire color is 0xRRGGBBAA straight).
+    color: (((selectionColor >>> 8) << 8) | 0xff) >>> 0,
     selected: true,
     hovered: false,
+    sizeBadge: true,
     text: badgeText(box.width, box.height),
   };
 }
@@ -65,7 +77,8 @@ function sizeBadge(box: { x: number; y: number; width: number; height: number })
 export function collectSelectionChrome(
   inputs: CollectSelectionChromeInputs,
 ): CollectedSelectionChrome {
-  const { selectedIds, dropTargetFrameId, graph, presence, worldTransformCache } = inputs;
+  const { selectedIds, dropTargetFrameId, graph, presence, worldTransformCache, selectionColor } =
+    inputs;
   const selection: FlatChromeSelection[] = [];
   let sizeBadge_: FlatChromeLabel | null = null;
 
@@ -113,7 +126,10 @@ export function collectSelectionChrome(
           isDropTarget: false,
           handleMask: handleMaskForNode(node),
         });
-        sizeBadge_ = sizeBadge({ x: world.x, y: world.y, width: size.width, height: size.height });
+        sizeBadge_ = sizeBadge(
+          { x: world.x, y: world.y, width: size.width, height: size.height },
+          selectionColor,
+        );
       }
     }
   } else if (selectedIds.size > 1) {
@@ -164,7 +180,7 @@ export function collectSelectionChrome(
         isDropTarget: false,
         handleMask: ALL_HANDLES_MASK,
       });
-      sizeBadge_ = sizeBadge(bounds);
+      sizeBadge_ = sizeBadge(bounds, selectionColor);
     }
   }
 

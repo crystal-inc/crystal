@@ -118,6 +118,14 @@ export interface FlatChromeLabel {
   color: number;
   selected: boolean;
   hovered: boolean;
+  /**
+   * Marks the selection SIZE BADGE ("W × H") rather than a container name /
+   * measurement label. Render-side the badge is right-aligned to the box's
+   * top-RIGHT corner while every other label is left-aligned at the top-LEFT —
+   * that's what keeps a selected container's name and its size badge from
+   * painting over each other. Absent = an ordinary left-anchored label.
+   */
+  sizeBadge?: boolean;
   text: string;
 }
 
@@ -458,6 +466,7 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
     let recFlags = 0;
     if (label.selected) recFlags |= CHROME_LABEL_FLAGS.SELECTED;
     if (label.hovered) recFlags |= CHROME_LABEL_FLAGS.HOVERED;
+    if (label.sizeBadge) recFlags |= CHROME_LABEL_FLAGS.SIZE_BADGE;
     view.setUint8(off + CHROME_LABEL_OFFSETS.flags, recFlags);
     // _pad u8 @29 stays zero.
     view.setUint16(

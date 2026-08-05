@@ -238,6 +238,7 @@ export class ChromeProducer {
             graph,
             presence,
             worldTransformCache: wtc,
+            selectionColor,
           })
         : null;
 
