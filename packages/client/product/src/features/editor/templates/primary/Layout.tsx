@@ -42,6 +42,7 @@ import {
   VariableManagerVisibilityProvider,
   useVariableManagerVisibilityValue,
 } from '@/features/variables/manager/hooks/useVariableManagerVisibility';
+import { VariablesSpace } from '@/features/variables/space';
 import { PrimaryNavProvider } from './PrimaryNavProvider';
 import { WorkSpaceContext } from './WorkSpaceContext';
 import { TopBarPages } from './TopBarPages';
@@ -283,7 +284,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                   <div className='flex min-h-0 min-w-0 flex-1'>
                     <Panel.Provider {...workSpacePanel}>
                       <AppShell.WorkSpace aria-label='Variables'>
-                        <></>
+                        <VariablesSpace />
                       </AppShell.WorkSpace>
                     </Panel.Provider>
                     <AppShell.WorkSurfaceFrame
