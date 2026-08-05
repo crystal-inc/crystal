@@ -8,7 +8,7 @@ use skia_safe::Rect;
 
 use crate::render::effects::painted_outset;
 use crate::scene::shape::Shape;
-use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
+use crate::scene::shapes_pool::{ShapeSource, ShapesPool, ROOT_PARENT};
 use crate::tiles::grid::{Tile, TILE_SIZE};
 
 // ── Sub-pixel node skip (8c.2 — geometry LOD) ────────────────────────────────
@@ -56,7 +56,7 @@ const SUB_PX_THRESHOLD: f32 = 1.0;
 /// shape's painted reach (`painted_outset`) so a tiny node with a thick stroke /
 /// large shadow is not wrongly skipped.
 #[inline]
-pub(super) fn is_subpixel_leaf(s: &Shape, pool: &ShapesPool, factor: f32) -> bool {
+pub(super) fn is_subpixel_leaf(s: &Shape, pool: &dyn ShapeSource, factor: f32) -> bool {
     if !pool.children_of(s.id).is_empty() {
         return false; // container — descendants may exceed the parent's footprint
     }

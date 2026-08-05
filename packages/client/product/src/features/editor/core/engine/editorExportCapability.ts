@@ -1,0 +1,23 @@
+import type { ExportResult } from '@repo/engine/export';
+import type { ExportNodeOptions } from '@repo/renderer';
+import { createPublishedCapability } from '@/shared/capability/createPublishedCapability';
+
+export interface RasterExportChannel {
+  exportNode(
+    nodeId: string,
+    opts: ExportNodeOptions,
+  ): ExportResult | Promise<ExportResult>;
+}
+
+const editorExportCapability =
+  createPublishedCapability<RasterExportChannel>('editor-export');
+
+export function readEditorExportChannel(): RasterExportChannel | null {
+  return editorExportCapability.read();
+}
+
+export function publishEditorExportChannel(
+  channel: RasterExportChannel,
+): () => void {
+  return editorExportCapability.publish(channel);
+}

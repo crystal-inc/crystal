@@ -4,7 +4,7 @@ import type { WorkspacePreviewCheckpointScheduler } from './WorkspacePreviewChec
 
 type LifecycleWorkspace = Pick<
   WorkspaceDoc,
-  'captureSnapshot' | 'getPages' | 'subscribeRevision'
+  'captureSnapshot' | 'getPages' | 'getRevision' | 'subscribeRevision'
 >;
 
 export interface ConnectWorkspacePreviewLifecycleOptions {
@@ -45,6 +45,7 @@ export function connectWorkspacePreviewLifecycle(
   const unsubscribe = options.workspace.subscribeRevision((revision) =>
     options.scheduler.documentChanged(revision),
   );
+  options.scheduler.documentChanged(options.workspace.getRevision());
   document.addEventListener('visibilitychange', onVisibilityChange);
   window.addEventListener('pagehide', onPageHide);
   options.scheduler.setCaptureAllowed(document.visibilityState !== 'hidden');

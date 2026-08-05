@@ -22,6 +22,7 @@ const ORDINARY_CREATION_SPECS = [
   "specs/editor/creation/create-section.e2e.ts",
   "specs/editor/creation/create-slice.e2e.ts",
   "specs/editor/creation/create-star.e2e.ts",
+  'specs/editor/creation/text/font-family-paint.e2e.ts',
   "specs/editor/creation/text/text-creation.e2e.ts",
   'specs/editor/creation/text/text-properties.bindings.e2e.ts',
   'specs/editor/creation/text/text-properties.capture.e2e.ts',

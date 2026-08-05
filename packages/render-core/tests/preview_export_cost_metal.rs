@@ -1,294 +1,335 @@
-//! MEASUREMENT (not an assertion suite): what does baking a workspace-card
-//! preview cost on the SAME render-core instance that is driving the editor?
+//! Release-only measurement harness for the detached workspace-preview host.
 //!
-//! The preview design bakes through the editor's own instance rather than a
-//! second one, which trades a whole offscreen renderer for a full-scene paint
-//! plus an encode on the context that also paints the screen. That trade is
-//! only sound if the bake fits comfortably inside the idle window it is
-//! scheduled in — so this measures it against the real bench scenes.
+//! Production creates a dedicated renderer after the preview-host lease has
+//! gone idle, registers document resources, applies one complete page snapshot,
+//! and starts a region export without first painting an editor frame. Every
+//! measured sample below follows that COLD lifecycle with a fresh `RenderState`.
+//! This deliberately does not claim to model a warm editor or a second preview
+//! that happens to reuse an unexpired host lease.
 //!
-//! THE NUMBER THAT MATTERS IS THE STALL, NOT THE DURATION. An export is a
-//! budgeted, resumable job, so its total cost is spread over however many frames
-//! the caller drives it across; what reaches a user is the LONGEST SINGLE
-//! `export_step`, because that is the frame the editor could not paint. Every
-//! sample is therefore driven at the same [`BUDGET_MS`] a host would use, and
-//! each sample's own worst step — and own worst YIELDING step — is recorded, so
-//! every stall column comes in a median/max pair:
+//! Two equivalent labels are interleaved in alternating order. Their spread is
+//! the A/A noise floor for this machine and run. Timings are observations, never
+//! correctness thresholds or production constants.
 //!
-//! - `worst_yield_p50_ms` / `worst_yield_ms` — the longest step that YIELDED
-//!   (returned `Partial`). Such a step stops at the first chunk boundary past
-//!   the deadline, so the pair is the chunk sizes' report card: budget + one
-//!   chunk. `-` when no sample yielded, i.e. every one ran to completion in a
-//!   single call. `yields` counts the samples that contributed — a p50 over two
-//!   samples is not the same claim as a p50 over ten, and the column says which
-//!   you have.
-//! - `worst_step_p50_ms` / `worst_step_ms` — the longest step, full stop,
-//!   including the terminal one. THE STALL a user sees. The terminal step is
-//!   unbounded by construction: it runs the last of the work plus the atomic
-//!   `Encode`, which is where Skia flushes every command the paint phase merely
-//!   recorded, so no CPU-side deadline can cut it short.
+//! Run (release is mandatory):
+//! `cargo test --release --features metal --test preview_export_cost_metal -- --nocapture`
 //!
-//! NEVER MIX A MEDIAN WITH A MAX. The documented reading is
-//! `worst_step_p50_ms - worst_yield_p50_ms`: both are medians of per-sample
-//! maxima, so their difference is the part of the STEADY-STATE stall that
-//! chunking cannot fix, and a big one is a flush problem rather than a
-//! granularity problem. Subtracting across the pair boundary is meaningless and
-//! can even go negative, because a max over ten samples and a median of ten
-//! per-sample maxima are not comparable quantities.
-//!
-//! Each `*_ms` max column is one outlier away from unreproducible — the same
-//! binary on the same box has produced yield maxima from 8.0 ms to 20.7 ms — so
-//! treat every max as a tail SAMPLE and every p50 as the measurement. The gap
-//! within a pair is how much of that row is cold path rather than steady state.
-//!
-//! The three chunk sizes in that loop — `EXPORT_PAINT_ROOTS_PER_SLICE = 16` and
-//! `EXPORT_WALK_POPS_PER_CHUNK = 256` (`src/render/engine/export/job.rs`) and
-//! `MAX_TEXT_LAYOUTS_PER_FRAME = 64` (`src/render/engine/text_nodes.rs`) — were
-//! all chosen by argument, with no measurement behind any of them, and the yield
-//! pair is the first evidence about any of them.
-//!
-//! READ THAT PAIR NARROWLY — it only reports chunks a scene actually REACHED
-//! while yielding, and that is a much smaller set than the table suggests:
-//!
-//! - A scene whose whole export fits in one call contributes nothing, and the
-//!   scenes with the most expensive per-root paint are exactly the ones small
-//!   enough to do that. `steps_p50 = 1` marks them; `yields` shows how few
-//!   samples (sometimes none, sometimes one slow one) got as far as a boundary.
-//! - A scene that yields many times inside the TEXT drain is exercising
-//!   `MAX_TEXT_LAYOUTS_PER_FRAME`, not the paint slice. `text-5k` and
-//!   `real-file` are that shape.
-//! - The scenes that do yield inside the PAINT loop are flat-rect fixtures whose
-//!   roots cost microseconds, so sixteen of them are trivial by construction.
-//!
-//! So this harness CANNOT distinguish "16 is a good slice" from "16 of these
-//! roots are trivial", and it should not be read as validating
-//! `EXPORT_PAINT_ROOTS_PER_SLICE`. What it does support is the narrow claim, in
-//! the median column, only where `yields` covers every sample, and ONLY IN A
-//! RELEASE BUILD: there, `worst_yield_p50_ms` has stayed inside 8.00–8.12 ms
-//! against an 8.00 ms budget over six runs. The profile is part of the claim, not
-//! a detail of how it was taken — the Run line below used to be a DEBUG command,
-//! and following it puts most yielding rows outside that range (8.07–8.39 across
-//! the six that yield). That is the debug tax on a unit of work, not a
-//! granularity problem, and it is why the range and the profile are quoted
-//! together. The sibling note in `job.rs` says the same about its paint figures.
-//! The MAX column is a different and much noisier story — a
-//! single cold or descheduled sample has been observed more than 12 ms past the
-//! budget — which is why the categorical claim is made about the median alone. A
-//! row with a low `yields` count carries a p50 over a handful of samples and
-//! deserves no such claim at all.
-//! Sizing the paint slice against heavy roots needs a fixture that yields
-//! mid-paint on them, and none exists here. Either way this harness only
-//! REPORTS: retuning a constant is a separate change, with its own goldens and
-//! its own justification.
-//!
-//! Three things this harness does not control for, stated so nobody reads more
-//! into a row than it carries:
-//!
-//! 1. ONE `RenderState` runs every scene, in table order. Each scene's deltas
-//!    land on the state the previous scene left behind, so `warm_frame_ms` is a
-//!    context (pipelines, glyph atlas, image textures) already warmed by the
-//!    PREVIOUS scene — the warm-editor case the preview design cares about, and
-//!    emphatically NOT the cost of the first preview after launch.
-//! 2. Nothing is interleaved between steps. A real host paints a frame between
-//!    two `export_step`s; here they run back to back, so the stall columns are
-//!    the export's own, with no frame competing for the same GPU. Nor is the
-//!    first sample of a scene separated from the rest: it is the first export of
-//!    that scene on this context and can carry cold cost the other nine do not.
-//!    `export_max_ms` and `worst_step_ms` absorb it; `worst_step_p50_ms` does
-//!    not, which is what the pair is for. WHAT that cold cost is, this harness
-//!    does not isolate — first-time offscreen-layer allocation at export scale,
-//!    a driver-side cache, and pipeline compilation all fit the same shape, and
-//!    telling them apart needs a GPU capture, not a timer.
-//! 3. The job holds its offscreen render target from the request until `Encode`
-//!    releases it — not just for the step that paints. At this 960×600 preset
-//!    that is 2.20 MiB of RGBA8888 resident across every frame the export spans
-//!    (printed with the table); a user export at the 4096² `MAX_EXPORT_PX` cap is
-//!    64 MiB. `alloc_render_target` asks for it `Budgeted::Yes`, and
-//!    `run_priority_eviction_if_over_target` decides on `read_vram(&state.ctx)` —
-//!    the WHOLE resource cache. So the export surface is INSIDE the number the
-//!    eviction decision is made on while not being an evictable candidate: at
-//!    64 MiB it consumes the soft target's headroom and can force tiles to be
-//!    evicted around it, without ever being sheddable itself. Freeing it at
-//!    `Encode` rather than at `take_export_bytes` bounds that window to the job,
-//!    it does not close it.
-//!
-//! Run: cargo test --release --features metal --test preview_export_cost_metal -- --nocapture
-//! RELEASE is not optional — every figure above belongs to that profile, and a
-//! debug run reports numbers several times larger that are not comparable to any
-//! of them.
-//! Skipped (logged, not failed) on a box with no system-default Metal device,
-//! like the other native tests here.
+//! Optional controls:
+//! - `PREVIEW_EXPORT_BENCH_LABEL` identifies the binary/candidate in output;
+//! - `PREVIEW_EXPORT_BENCH_SAMPLES` sets measured samples per A/A label;
+//! - `PREVIEW_EXPORT_BENCH_WARMUPS` sets discarded cold-host warmups per scene;
+//! - `PREVIEW_EXPORT_BENCH_SCENE` restricts the run to one scene name.
 
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use render_core::render::engine::{RegionExportRequest, RenderState};
+use render_core::delta::generated_layout_v2::{
+    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
+    IMAGE_FIT_FILL, KIND_IMAGE, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
+    OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT,
+    SECTION_BIT_IMAGE, UPSERT_CORE_SIZE,
+};
+use render_core::render::engine::{ExportOutcome, RegionExportRequest, RenderState};
 use render_core::render::{FrameType, InstantClock, Viewport};
+use skia_safe::{image::CachingHint, AlphaType, ColorType, Data, Image, ImageInfo};
 
-/// The workspace-card preset.
 const CARD_W: f32 = 960.0;
 const CARD_H: f32 = 600.0;
-/// A generous editor surface, so the scene is genuinely resident on screen.
-const SURFACE_W: i32 = 1600;
-const SURFACE_H: i32 = 1000;
-const WARM_FRAMES: u32 = 8;
-const SAMPLES: u32 = 10;
-/// The per-step budget every sample is driven at — the slice a host scheduling
-/// the bake against a 120 Hz frame can hand over without dropping one.
+const SURFACE_W: i32 = 960;
+const SURFACE_H: i32 = 600;
 const BUDGET_MS: f64 = 8.0;
-/// Bytes of GPU render target the job holds from the request until `Encode`
-/// releases it: the preview preset's device size (dpr 1.0, so device px == card
-/// px) at RGBA8888.
-const EXPORT_SURFACE_BYTES: f64 = CARD_W as f64 * CARD_H as f64 * 4.0;
+const DEFAULT_SAMPLES: usize = 7;
+const DEFAULT_WARMUPS: usize = 2;
+const IMAGE_ASSET_ID: u32 = 73;
+const EXPORT_TARGET_BYTES: usize = SURFACE_W as usize * SURFACE_H as usize * 4;
+const REAL_IMAGE_BYTES: &[u8] = include_bytes!("../golden/image_fit.png");
 
-fn load_scene(scene: &str) -> Option<Vec<u8>> {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/scenes")
-        .join(format!("{scene}.delta.bin"));
-    std::fs::read(&path).ok()
+#[derive(Clone, Copy)]
+struct SceneFixture {
+    name: &'static str,
+    category: &'static str,
+    source: SceneSource,
 }
 
-#[test]
-fn preview_export_cost_on_the_live_instance() {
-    let Some((ctx, screen)) = render_core::platform::metal::offscreen_pair(SURFACE_W, SURFACE_H)
-    else {
-        eprintln!("[skip] no system-default Metal device");
-        return;
-    };
+#[derive(Clone, Copy)]
+enum SceneSource {
+    Committed(&'static str),
+    RealImage,
+}
 
+const SCENES: &[SceneFixture] = &[
+    SceneFixture { name: "light", category: "light", source: SceneSource::Committed("mixed-1k") },
+    SceneFixture { name: "text-heavy", category: "text", source: SceneSource::Committed("text-5k") },
+    SceneFixture { name: "nested", category: "deep/nested", source: SceneSource::Committed("real-file") },
+    SceneFixture { name: "wide-flat", category: "wide/flat", source: SceneSource::Committed("flat-100k") },
+    SceneFixture { name: "effects-heavy", category: "effects", source: SceneSource::Committed("heavy-mixed") },
+    SceneFixture { name: "real-image", category: "encoded-image", source: SceneSource::RealImage },
+];
+
+#[derive(Default)]
+struct Sample {
+    host_ms: f64,
+    load_ms: f64,
+    accept_ms: f64,
+    export_busy_ms: f64,
+    wall_ms: f64,
+    worst_step_ms: f64,
+    worst_yield_ms: Option<f64>,
+    steps: usize,
+    resource_before: usize,
+    resource_active: usize,
+    resource_after: usize,
+    encoded_bytes: usize,
+}
+
+fn load_committed_scene(name: &str) -> Option<Vec<u8>> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/scenes")
+        .join(format!("{name}.delta.bin"));
+    std::fs::read(path).ok()
+}
+
+fn image_scene() -> Vec<u8> {
+    let mut core = vec![0u8; UPSERT_CORE_SIZE];
+    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&1u32.to_le_bytes());
+    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&0u32.to_le_bytes());
+    core[OFFSET_KIND] = KIND_IMAGE;
+    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
+    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
+    for (offset, value) in [
+        (OFFSET_X, -1920.0f32),
+        (OFFSET_Y, -1200.0f32),
+        (OFFSET_W, 3840.0f32),
+        (OFFSET_H, 2400.0f32),
+        (OFFSET_OPACITY, 1.0f32),
+    ] {
+        core[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
+        .copy_from_slice(&SECTION_BIT_IMAGE.to_le_bytes());
+
+    let mut image = Vec::with_capacity(8);
+    image.extend_from_slice(&IMAGE_ASSET_ID.to_le_bytes());
+    image.push(IMAGE_FIT_FILL);
+    image.extend_from_slice(&[0; 3]);
+
+    let mut delta = Vec::new();
+    delta.extend_from_slice(&DELTA_MAGIC_BYTES);
+    delta.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+    delta.extend_from_slice(&1u32.to_le_bytes());
+    delta.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+    delta.push(OP_UPSERT);
+    delta.extend_from_slice(&[0; 3]);
+    delta.extend_from_slice(&((core.len() + image.len()) as u32).to_le_bytes());
+    delta.extend_from_slice(&core);
+    delta.extend_from_slice(&image);
+    delta
+}
+
+fn scene_bytes(scene: SceneFixture) -> Option<Vec<u8>> {
+    match scene.source {
+        SceneSource::Committed(name) => load_committed_scene(name),
+        SceneSource::RealImage => Some(image_scene()),
+    }
+}
+
+fn env_count(name: &str, default: usize) -> usize {
+    std::env::var(name)
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(default)
+}
+
+fn measure(scene: SceneFixture, bytes: &[u8], validate_image: bool) -> Option<Sample> {
+    let wall_started = Instant::now();
+    let mut probe_time = Duration::ZERO;
+    let host_started = Instant::now();
+    let (ctx, screen) = render_core::platform::metal::offscreen_pair(SURFACE_W, SURFACE_H)?;
     let viewport = Viewport {
         surface_w: SURFACE_W as f32,
         surface_h: SURFACE_H as f32,
         ..Viewport::default()
     };
     let mut state = RenderState::new(ctx, screen, viewport);
-    let clock = InstantClock::default();
-    // The editor always supplies one; `render` refuses to paint without it.
     state.set_background(0x00fa_fafa, 0x00e0_e0e0, 0);
+    let host_ms = elapsed_ms(host_started.elapsed());
+    let probe_started = Instant::now();
+    let resource_before = state.vram_report().resource_bytes;
+    probe_time += probe_started.elapsed();
 
-    println!(
-        "# budget {:.1} ms/step (RELEASE); job holds a {:.0}x{:.0} RGBA8888 render \
-         target ({:.2} MiB) until it encodes",
-        BUDGET_MS,
-        CARD_W,
-        CARD_H,
-        EXPORT_SURFACE_BYTES / (1024.0 * 1024.0),
-    );
-    println!(
-        "scene,nodes_bytes,warm_frame_ms,export_p50_ms,export_min_ms,export_max_ms,\
-         worst_yield_p50_ms,worst_yield_ms,yields,worst_step_p50_ms,worst_step_ms,\
-         steps_p50,encoded_kb"
-    );
+    let load_started = Instant::now();
+    if matches!(scene.source, SceneSource::RealImage) {
+        state.register_asset(IMAGE_ASSET_ID, REAL_IMAGE_BYTES.to_vec());
+    }
+    let code = state.apply_deltas(bytes);
+    assert_eq!(code, 0, "{}: bulk delta rejected ({code})", scene.name);
+    let load_ms = elapsed_ms(load_started.elapsed());
 
-    for scene in [
-        "mixed-1k",
-        "mixed-10k",
-        "text-5k",
-        "effects-2k",
-        "rects-50k",
-        "real-file",
-        "heavy-mixed",
-        "flat-100k",
-    ] {
-        let Some(bytes) = load_scene(scene) else {
-            eprintln!("[skip] missing fixture: {scene}");
+    let request = RegionExportRequest {
+        viewport_x: CARD_W / 2.0,
+        viewport_y: CARD_H / 2.0,
+        scale: 0.25,
+        width: CARD_W,
+        height: CARD_H,
+        dpr: 1.0,
+        background_rgb: 0x00fa_fafa,
+    };
+    let clock = InstantClock::default();
+    let accept_started = Instant::now();
+    let request_id = state.begin_region_export(request);
+    let accept_ms = elapsed_ms(accept_started.elapsed());
+    let probe_started = Instant::now();
+    let resource_active = state.vram_report().resource_bytes;
+    probe_time += probe_started.elapsed();
+    let mut sample = Sample {
+        host_ms,
+        load_ms,
+        accept_ms,
+        resource_before,
+        resource_active,
+        ..Sample::default()
+    };
+    loop {
+        let step_started = Instant::now();
+        let frame_type = state.export_step(BUDGET_MS, &clock);
+        let step_ms = elapsed_ms(step_started.elapsed());
+        sample.steps += 1;
+        sample.export_busy_ms += step_ms;
+        sample.worst_step_ms = sample.worst_step_ms.max(step_ms);
+        if frame_type == FrameType::Full {
+            break;
+        }
+        sample.worst_yield_ms = Some(sample.worst_yield_ms.unwrap_or(0.0).max(step_ms));
+    }
+    let encoded = match state.take_export_outcome(request_id) {
+        Some(ExportOutcome::Completed(bytes)) => bytes,
+        other => panic!("{}: unexpected export outcome {other:?}", scene.name),
+    };
+    let probe_started = Instant::now();
+    sample.resource_after = state.vram_report().resource_bytes;
+    probe_time += probe_started.elapsed();
+    sample.encoded_bytes = encoded.len();
+    sample.wall_ms = elapsed_ms(wall_started.elapsed().saturating_sub(probe_time));
+    assert!(sample.encoded_bytes > 0, "{}: empty export", scene.name);
+    if validate_image {
+        assert_visible_image(&encoded);
+    }
+    Some(sample)
+}
+
+fn assert_visible_image(encoded: &[u8]) {
+    let image = Image::from_encoded(Data::new_copy(encoded)).expect("decode real-image preview");
+    assert_eq!((image.width(), image.height()), (SURFACE_W, SURFACE_H));
+    let info = ImageInfo::new((SURFACE_W, SURFACE_H), ColorType::RGBA8888, AlphaType::Unpremul, None);
+    let mut pixels = vec![0u8; EXPORT_TARGET_BYTES];
+    assert!(image.read_pixels(
+        &info,
+        &mut pixels,
+        SURFACE_W as usize * 4,
+        (0, 0),
+        CachingHint::Disallow,
+    ));
+    let background = [0xfau8, 0xfa, 0xfa];
+    let visibly_different = pixels
+        .chunks_exact(4)
+        .step_by(97)
+        .filter(|pixel| {
+            pixel[..3]
+                .iter()
+                .zip(background)
+                .any(|(actual, expected)| actual.abs_diff(expected) > 12)
+        })
+        .count();
+    assert!(visibly_different > 100, "registered encoded image was not visibly painted");
+}
+
+fn elapsed_ms(duration: Duration) -> f64 {
+    duration.as_secs_f64() * 1000.0
+}
+
+fn percentile(values: &[f64], percentile: f64) -> f64 {
+    let mut sorted = values.to_vec();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    let index = ((sorted.len() as f64 * percentile).ceil() as usize).saturating_sub(1);
+    sorted[index.min(sorted.len() - 1)]
+}
+
+fn field(samples: &[Sample], get: impl Fn(&Sample) -> f64) -> Vec<f64> {
+    samples.iter().map(get).collect()
+}
+
+fn report(build: &str, label: &str, scene: SceneFixture, samples: &[Sample]) {
+    let yield_values: Vec<f64> = samples.iter().filter_map(|sample| sample.worst_yield_ms).collect();
+    let yield_p95 = if yield_values.is_empty() {
+        "-".to_string()
+    } else {
+        format!("{:.3}", percentile(&yield_values, 0.95))
+    };
+    let max_resource = samples
+        .iter()
+        .map(|sample| sample.resource_before.max(sample.resource_active).max(sample.resource_after))
+        .max()
+        .unwrap_or(0);
+    let encoded = samples.last().map_or(0, |sample| sample.encoded_bytes);
+    println!(
+        "{build},{label},{},{},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{},{},{},{},{:.1}",
+        scene.name,
+        scene.category,
+        samples.len(),
+        percentile(&field(samples, |sample| sample.host_ms), 0.50),
+        percentile(&field(samples, |sample| sample.load_ms), 0.50),
+        percentile(&field(samples, |sample| sample.accept_ms), 0.50),
+        percentile(&field(samples, |sample| sample.export_busy_ms), 0.50),
+        percentile(&field(samples, |sample| sample.export_busy_ms), 0.95),
+        percentile(&field(samples, |sample| sample.wall_ms), 0.50),
+        percentile(&field(samples, |sample| sample.wall_ms), 0.95),
+        percentile(&field(samples, |sample| sample.worst_step_ms), 0.95),
+        yield_p95,
+        percentile(&field(samples, |sample| sample.steps as f64), 0.50) as usize,
+        max_resource,
+        encoded,
+        EXPORT_TARGET_BYTES as f64 / (1024.0 * 1024.0),
+    );
+}
+
+#[test]
+fn preview_export_cost_on_a_cold_detached_host() {
+    let samples_per_label = env_count("PREVIEW_EXPORT_BENCH_SAMPLES", DEFAULT_SAMPLES);
+    let warmups = env_count("PREVIEW_EXPORT_BENCH_WARMUPS", DEFAULT_WARMUPS);
+    let build = std::env::var("PREVIEW_EXPORT_BENCH_LABEL").unwrap_or_else(|_| "baseline".into());
+    let scene_filter = std::env::var("PREVIEW_EXPORT_BENCH_SCENE").ok();
+
+    println!("# profile=release cohort=cold-detached budget_ms={BUDGET_MS:.1} warmups={warmups} samples_per_label={samples_per_label}");
+    println!("# fixture_image_bytes={} target_bytes={EXPORT_TARGET_BYTES}", REAL_IMAGE_BYTES.len());
+    println!("build,label,scene,category,samples,host_p50_ms,load_p50_ms,accept_p50_ms,busy_p50_ms,busy_p95_ms,wall_p50_ms,wall_p95_ms,worst_step_p95_ms,worst_yield_p95_ms,steps_p50,peak_resource_bytes,encoded_bytes,target_mib");
+
+    for scene in SCENES.iter().copied().filter(|scene| {
+        scene_filter.as_ref().is_none_or(|filter| filter == scene.name)
+    }) {
+        let Some(bytes) = scene_bytes(scene) else {
+            eprintln!("[skip] missing fixture: {}", scene.name);
             continue;
         };
-        let code = state.apply_deltas(&bytes);
-        assert_eq!(code, 0, "{scene}: bulk delta rejected ({code})");
-
-        // Warm the way an editor session does: paint the scene repeatedly, so
-        // glyph atlases and image textures become resident. A FIXED burst of
-        // WARM_FRAMES at a 16 ms budget — it does not read `render`'s
-        // `Full`/`Partial`, so the tile schedule is not GUARANTEED drained when it
-        // ends; "warm", not "settled".
-        let warm_start = Instant::now();
-        for _ in 0..WARM_FRAMES {
-            state.render(16.0, &clock);
+        for warmup in 0..warmups {
+            let Some(_) = measure(scene, &bytes, matches!(scene.source, SceneSource::RealImage) && warmup == 0) else {
+                eprintln!("[skip] no system-default Metal device");
+                return;
+            };
         }
-        let warm_ms = warm_start.elapsed().as_secs_f64() * 1000.0 / WARM_FRAMES as f64;
-
-        let request = RegionExportRequest {
-            viewport_x: CARD_W / 2.0,
-            viewport_y: CARD_H / 2.0,
-            scale: 0.25,
-            width: CARD_W,
-            height: CARD_H,
-            dpr: 1.0,
-            background_rgb: 0x00fa_fafa,
-        };
-
-        let mut samples = Vec::with_capacity(SAMPLES as usize);
-        let mut step_counts = Vec::with_capacity(SAMPLES as usize);
-        // EACH sample's own worst step, so the row can report a median stall as
-        // well as the maximum one. A max over ten samples is one outlier away
-        // from unreproducible; a median of per-sample maxima is neither an
-        // average of stalls nor hostage to a single cold run.
-        let mut sample_worst_ms = Vec::with_capacity(SAMPLES as usize);
-        // Per-sample worst YIELD, collected the same way and for the same reason.
-        // Only samples that actually yielded contribute, so this is shorter than
-        // `sample_worst_ms` whenever a scene sometimes completes in one call.
-        let mut sample_worst_yield_ms = Vec::with_capacity(SAMPLES as usize);
-        let mut encoded_len = 0usize;
-        for _ in 0..SAMPLES {
-            let started = Instant::now();
-            state.export_region(request);
-            let mut steps = 0u32;
-            let mut worst_this_sample_ms = 0.0f64;
-            let mut worst_yield_this_sample_ms: Option<f64> = None;
-            loop {
-                let step_started = Instant::now();
-                let frame_type = state.export_step(BUDGET_MS, &clock);
-                let step_ms = step_started.elapsed().as_secs_f64() * 1000.0;
-                steps += 1;
-                worst_this_sample_ms = worst_this_sample_ms.max(step_ms);
-                if frame_type == FrameType::Full {
-                    break;
-                }
-                // A step that got here yielded with work left, so it stopped at a
-                // chunk boundary — the granularity measurement, kept apart from
-                // the terminal step's unbounded flush.
-                worst_yield_this_sample_ms =
-                    Some(worst_yield_this_sample_ms.unwrap_or(0.0).max(step_ms));
+        let mut labels = [Vec::with_capacity(samples_per_label), Vec::with_capacity(samples_per_label)];
+        for round in 0..samples_per_label {
+            let order = if round % 2 == 0 { [0, 1] } else { [1, 0] };
+            for label in order {
+                let Some(sample) = measure(scene, &bytes, false) else {
+                    eprintln!("[skip] no system-default Metal device");
+                    return;
+                };
+                labels[label].push(sample);
             }
-            let encoded = state.take_export_bytes();
-            samples.push(started.elapsed().as_secs_f64() * 1000.0);
-            step_counts.push(steps);
-            sample_worst_ms.push(worst_this_sample_ms);
-            sample_worst_yield_ms.extend(worst_yield_this_sample_ms);
-            encoded_len = encoded.len();
         }
-        assert!(encoded_len > 0, "{scene}: export produced no bytes");
-        samples.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        step_counts.sort_unstable();
-        sample_worst_ms.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        sample_worst_yield_ms.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        // `-` when NO sample yielded. `yields` says how many did, because a p50
-        // over two samples is not the same claim as a p50 over ten.
-        let median_or_dash = |sorted: &[f64]| {
-            sorted
-                .get(sorted.len() / 2)
-                .map_or("-".to_string(), |ms| format!("{ms:.2}"))
-        };
-
-        println!(
-            "{},{},{:.2},{:.2},{:.2},{:.2},{},{},{},{:.2},{:.2},{},{:.1}",
-            scene,
-            bytes.len(),
-            warm_ms,
-            samples[samples.len() / 2],
-            samples[0],
-            samples[samples.len() - 1],
-            median_or_dash(&sample_worst_yield_ms),
-            sample_worst_yield_ms
-                .last()
-                .map_or("-".to_string(), |ms| format!("{ms:.2}")),
-            sample_worst_yield_ms.len(),
-            sample_worst_ms[sample_worst_ms.len() / 2],
-            sample_worst_ms[sample_worst_ms.len() - 1],
-            step_counts[step_counts.len() / 2],
-            encoded_len as f64 / 1024.0,
-        );
+        report(&build, "aa-a", scene, &labels[0]);
+        report(&build, "aa-b", scene, &labels[1]);
     }
 }

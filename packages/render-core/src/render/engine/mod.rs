@@ -47,11 +47,12 @@ use crate::render::text::CachedText;
 use crate::scene::chrome_state::ChromeState;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::shapes_pool::ShapesPool;
-use crate::text::fonts::FontStore;
+use crate::scene::versioned::PinRegistry;
 use crate::tiles::grid::{Tile, TileGrid};
 use crate::tiles::pending::PendingTiles;
 use crate::tiles::pool::TexturePool;
-use assets::AssetEntry;
+use resources::pinned_assets::AssetStore;
+use resources::pinned_fonts::FontResourceStore;
 use tile_space::zoom_step;
 
 mod providers;
@@ -60,6 +61,7 @@ mod assets;
 mod raster;
 mod fonts;
 mod text_nodes;
+mod text_overrides;
 mod input;
 mod tiles;
 mod tile_space;
@@ -75,6 +77,7 @@ mod evict;
 mod staleness;
 mod metrics;
 mod export;
+pub mod resources;
 
 /// SETTLE-BAKE BUDGET (BUG#5 follow-up — continuous-zoom stutter fix). The mid-sweep
 /// skip defers ALL snapshot bakes during a continuous zoom. When the zoom SETTLES the
@@ -107,9 +110,7 @@ pub const MAX_SNAPSHOT_BAKES_PER_FRAME: u32 = 12;
 pub const MAX_TILE_BAKES_PER_FRAME: usize = 48;
 pub use text_nodes::MAX_TEXT_LAYOUTS_PER_FRAME;
 pub use metrics::{pack_frame_metrics, FRAME_METRICS_BYTES};
-pub use export::RegionExportRequest;
-
-
+pub use export::{ExportOutcome, ExportRequestId, ExportStatus, NodeExportRequest, RegionExportRequest};
 /// Max LIVE layer-blur `save_layer`s baked per frame (the cost cap in `run_frame`).
 /// Tile COUNT is a poor flush-cost proxy for blur-heavy scenes: a single re-bake of
 /// 48 tiles carrying overlapping layer blurs measured 291 save_layers → 382 ms GPU
@@ -155,12 +156,6 @@ const SETTLE_FRAMES: u32 = 2;
 /// enough that a continuous gesture never drops out of fast-mode between ticks,
 /// short enough that the crisp full-fidelity re-bake lands promptly on release.
 const FAST_MODE_IDLE_FRAMES: u32 = 4;
-
-
-/// Registered image assets, keyed by the interned asset id the wire `ImageRef`
-/// carries. Bytes cross via the SEPARATE asset channel (`register_asset`), not
-/// the scene delta. Decode is lazy (see `AssetEntry`).
-type AssetStore = std::collections::HashMap<u32, AssetEntry>;
 
 
 /// Per-node laid-out text, keyed by the text node's id (B.1). Each entry is the
@@ -303,7 +298,7 @@ pub struct RenderState {
     /// The production text font registry (D14). Seeded with bundled defaults at
     /// init; app fonts pushed via `register_font` on a SEPARATE channel (bytes
     /// never travel in the scene delta — only a per-run font_id does).
-    fonts: FontStore,
+    fonts: FontResourceStore,
     /// PER-NODE LAID-OUT TEXT CACHE (B.1) — the SPEED MECHANISM. The `render()`
     /// pre-pass `layout_text_nodes` lays out each `Kind::Text` node ONCE, keyed
     /// by node id, re-laying-out only when the node's text version (`version_of`)
@@ -476,34 +471,8 @@ pub struct RenderState {
     /// referenced defs); cleared after the snapshot pre-pass rebuilds `variant_refs`.
     /// Starts TRUE so the first pass computes the cache.
     variant_refs_dirty: bool,
-    /// THE IN-FLIGHT OFFSCREEN EXPORT — the job of the request at the FRONT of
-    /// [`RenderState::export_queue`], when that request produced one. An export is
-    /// a job driven exactly like the frame loop — `export_step(budget_ms, clock)`
-    /// advances it within a deadline and reports `Full`/`Partial` — so a long
-    /// export never blocks the canvas.
-    ///
-    /// `None` means "no job", which is also how a REJECTED request and a
-    /// CANCELLED one read: `export_step` reports `Full` and `take_export_bytes`
-    /// returns empty bytes, the pre-existing "empty bytes = no export" contract.
-    /// Cancelling therefore clears THIS field and nothing else — the front
-    /// request keeps its turn (so its caller is still answered, with the empty
-    /// bytes) and the requests behind it are untouched, because none of them has
-    /// read a thing from the state a cancel is protecting them from.
-    pending_export: Option<export::ExportJob>,
-    /// THE EXPORTS THAT HAVE BEEN ASKED FOR AND NOT YET ANSWERED, oldest first.
-    /// The FRONT is the request whose turn it is now — `pending_export` is its job
-    /// — and everything behind it is a request nothing has looked at yet.
-    ///
-    /// ONE TURN, ONE ANSWER: a request enters at the back, becomes the front
-    /// exactly once, and leaves in `take_export_bytes`, which is also the one
-    /// place the next request starts. That is what lets a host with a single
-    /// step-and-take loop drain any number of exports with no extra API, and what
-    /// keeps each caller's bytes attached to the request that asked for them.
-    ///
-    /// Its length is exactly the number of callers holding an unanswered export,
-    /// so it is bounded by the host's own outstanding calls rather than by a cap
-    /// of its own — the same bound every other reply-carrying request already has.
-    export_queue: std::collections::VecDeque<export::ExportRequest>,
+    /// Canonical id owner for queued, active, and unconsumed terminal exports.
+    export_queue: export::queue::ExportQueue<export::ExportJob>,
 }
 
 
@@ -550,13 +519,14 @@ impl RenderState {
         // by a golden test). The bundled `FontStore` supplies the glyph warm draw;
         // it is then moved into `fonts` below (no second construction). Best-effort
         // + safe: tiny draws, run once, never per frame, never aborts init.
-        let fonts = FontStore::with_bundled();
+        let pin_registry = PinRegistry::new();
+        let fonts = FontResourceStore::with_bundled(pin_registry.clone());
         crate::render::warmup::warm_up_shaders(&mut ctx, &fonts);
 
         RenderState {
             ctx,
             screen,
-            pool: ShapesPool::new(),
+            pool: ShapesPool::with_pin_registry(pin_registry.clone()),
             grid: TileGrid::new(),
             modifiers: Modifiers::new(),
             // The tile pool's byte sub-budget is DERIVED from the global cap
@@ -578,7 +548,7 @@ impl RenderState {
             tracked_ids: std::collections::HashSet::new(),
             viewport,
             pending: None,
-            assets: AssetStore::new(),
+            assets: AssetStore::with_pin_registry(pin_registry),
             snapshot_pool: SnapshotPool::new(),
             // The warm-up's bundled store, reused (it warmed the glyph shader).
             fonts,
@@ -613,8 +583,7 @@ impl RenderState {
             phantom_temp: None,
             variant_refs: std::collections::HashMap::new(),
             variant_refs_dirty: true,
-            pending_export: None,
-            export_queue: std::collections::VecDeque::new(),
+            export_queue: export::queue::ExportQueue::new(),
         }
     }
 

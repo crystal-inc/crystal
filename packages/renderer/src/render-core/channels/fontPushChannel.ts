@@ -16,6 +16,8 @@ export interface FontPushChannelDeps {
   getCore(): RenderCoreHost | null;
   /** The active page's delta serializer (or `null` before bind / after destroy). */
   getSerializer(): DeltaSerializerV2 | null;
+  /** Repaint text nodes that previously resolved this tuple to fallback. */
+  markDirty(): void;
 }
 
 export interface FontPushChannel {
@@ -37,12 +39,24 @@ export function createFontPushChannel(deps: FontPushChannelDeps): FontPushChanne
   /** Push one font face's bytes under `serializer`'s wire fontId. */
   const pushFont = (
     serializer: DeltaSerializerV2,
-    entry: { family: string; weight: number; italic: boolean; buffer: ArrayBuffer },
+    entry: {
+      family: string;
+      weight: number;
+      italic: boolean;
+      buffer: ArrayBuffer;
+      subsetTag?: string;
+    },
   ): void => {
     const core = deps.getCore();
     if (!core) return;
-    const id = serializer.resolveFontId(entry.family, entry.weight, entry.italic);
-    core.registerFont(id, new Uint8Array(entry.buffer), {
+    const familyId = serializer.resolveFontId(entry.family, entry.weight, entry.italic);
+    const faceId = serializer.resolveFontFaceId(
+      entry.family,
+      entry.weight,
+      entry.italic,
+      entry.subsetTag,
+    );
+    core.registerFont(familyId, faceId, new Uint8Array(entry.buffer), {
       weight: entry.weight,
       italic: entry.italic,
     });
@@ -68,6 +82,11 @@ export function createFontPushChannel(deps: FontPushChannelDeps): FontPushChanne
         const live = deps.getSerializer();
         if (!live) return;
         pushFont(live, entry);
+        // A scene delta may already have painted this span with the fallback
+        // face. Font bytes arrive on a separate channel, so their registration
+        // does not dirty any scene node by itself. Wake a full diff/repaint only
+        // after the face is resident in render-core.
+        deps.markDirty();
       });
     },
   };

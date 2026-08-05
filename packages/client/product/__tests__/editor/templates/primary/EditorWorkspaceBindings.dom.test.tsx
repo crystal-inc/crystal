@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +9,7 @@ import type {
 } from '@/composition';
 import { WorkspaceCatalogProvider } from '@/features/workspace-catalog';
 import { WorkspacePreviewRuntimeProvider } from '@/features/workspace-preview';
+import type { WorkspacePreviewLifecycle } from '@/features/workspace-preview';
 import { createLocalProductServices } from '@/createLocalProductServices';
 import {
   createFakeWorkspaceCatalog,
@@ -106,6 +107,10 @@ import { PrimaryLayout } from '@/features/editor/templates/primary/Layout';
 
 const workspaceId = 'workspace-1';
 
+type LifecycleWorkspace = ComponentProps<
+  typeof WorkspacePreviewLifecycle
+>['workspace'];
+
 function fakeDocument() {
   const detachRevision = vi.fn();
   const subscribeRevision = vi.fn(() => detachRevision);
@@ -119,7 +124,8 @@ function fakeDocument() {
         revision: 'revision-1',
       }),
       getPages: () => [{ id: `${workspaceId}/first` }],
-    },
+      getRevision: () => 'revision-1',
+    } satisfies LifecycleWorkspace,
   };
 }
 

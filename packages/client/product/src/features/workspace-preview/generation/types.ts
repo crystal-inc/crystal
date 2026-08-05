@@ -20,15 +20,17 @@ export interface WorkspacePreviewCheckpoint {
 }
 
 export interface WorkspacePreviewRenderer {
-  render(input: {
-    snapshot: WorkspaceDocumentSnapshot;
-    width: number;
-    height: number;
-    fillRatio: number;
-    maxScale: number;
-    background: string;
-  }): Promise<WorkspacePreviewAsset>;
+  render(input: WorkspacePreviewRenderInput): Promise<WorkspacePreviewAsset>;
   destroy(): Promise<void>;
+}
+
+export interface WorkspacePreviewRenderInput {
+  snapshot: WorkspaceDocumentSnapshot;
+  width: number;
+  height: number;
+  fillRatio: number;
+  maxScale: number;
+  background: string;
 }
 
 export type WorkspacePreviewGenerationResult =
@@ -42,6 +44,7 @@ export interface WorkspacePreviewGenerator {
     checkpoint: WorkspacePreviewCheckpoint,
   ): Promise<WorkspacePreviewGenerationResult>;
   repair(workspaceId: WorkspaceId): Promise<void>;
+  close(): Promise<void>;
 }
 
 export interface PreviewImageResource {
@@ -54,6 +57,7 @@ export interface PreviewFontResource {
   weight: number;
   italic: boolean;
   bytes: Uint8Array;
+  subsetTag?: string;
 }
 
 export interface PreviewResources {

@@ -238,10 +238,10 @@ describe('createTauriRenderCoreHost — binary payloads', () => {
     expect(decodeFrame(frames[1]?.[1]).map((r) => r.tag)).toEqual([FRAME_RECORD.SET_CHROME]);
   });
 
-  it('registerFont prefixes a 16-byte LE header [id, weight, style, flags]', () => {
+  it('registerFont prefixes a 20-byte LE header [familyId, faceId, weight, style, flags]', () => {
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(undefined);
     const host = make(invoke);
-    host.registerFont(7, new Uint8Array([9, 9]), {
+    host.registerFont(7, 99, new Uint8Array([9, 9]), {
       weight: 700,
       italic: true,
       isFallback: true,
@@ -249,11 +249,12 @@ describe('createTauriRenderCoreHost — binary payloads', () => {
     });
     const body = invoke.mock.calls[0]![1] as Uint8Array;
     const dv = new DataView(body.buffer, body.byteOffset, body.byteLength);
-    expect(dv.getUint32(0, true)).toBe(7); // id
-    expect(dv.getUint32(4, true)).toBe(700); // weight
-    expect(dv.getUint32(8, true)).toBe(1); // style: italic → 1
-    expect(dv.getUint32(12, true)).toBe(0b01); // flags: isFallback bit0
-    expect(Array.from(body.slice(16))).toEqual([9, 9]); // font bytes after header
+    expect(dv.getUint32(0, true)).toBe(7); // logical family id
+    expect(dv.getUint32(4, true)).toBe(99); // physical face id
+    expect(dv.getUint32(8, true)).toBe(700); // weight
+    expect(dv.getUint32(12, true)).toBe(1); // style: italic → 1
+    expect(dv.getUint32(16, true)).toBe(0b01); // flags: isFallback bit0
+    expect(Array.from(body.slice(20))).toEqual([9, 9]); // font bytes after header
   });
 
   it('registerAsset prefixes a 4-byte LE id header', () => {
@@ -574,6 +575,30 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
     resolveIt(new ArrayBuffer(308));
   });
 
+  it('publishes a current-host metrics refresh across a scene delta', async () => {
+    let resolveMetrics!: (value: unknown) => void;
+    const invoke = vi.fn<TauriInvoke>((cmd) => {
+      if (cmd === 'read_frame_metrics') {
+        return new Promise((resolve) => {
+          resolveMetrics = resolve;
+        });
+      }
+      return Promise.resolve(0);
+    });
+    const host = make(invoke);
+
+    host.readFrameMetrics!();
+    host.applyDeltas(new Uint8Array([1]).buffer);
+
+    const metrics = new ArrayBuffer(308);
+    new DataView(metrics).setUint32(4, 13, true);
+    resolveMetrics(metrics);
+    await flush();
+
+    expect(host.readFrameMetrics!().tilesPainted).toBe(13);
+    host.teardown();
+  });
+
   it('samplePixel parses the 4 sampled bytes to RGBA 0-1', async () => {
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(new Uint8Array([255, 128, 0, 255]));
     const host = make(invoke);
@@ -587,61 +612,115 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
   });
 });
 
-describe('createTauriRenderCoreHost — region export', () => {
-  it('sends the camera as camelCase args the Rust snake_case params receive', async () => {
-    const invoke = vi.fn<TauriInvoke>().mockResolvedValue(new Uint8Array([1, 2, 3]));
-    const host = make(invoke);
-
-    const bytes = await host.asyncRasterExport!.exportRegion(10, 20, 2, 300, 150, 3, 0xff00ff);
-
-    // The Tauri command macro maps these keys onto `viewport_x`, `background_rgb`,
-    // …; a rename on either side silently drops the argument, so pin the shape.
-    expect(invoke).toHaveBeenCalledWith('export_region', {
-      viewportX: 10,
-      viewportY: 20,
-      scale: 2,
-      width: 300,
-      height: 150,
-      dpr: 3,
-      backgroundRgb: 0xff00ff,
+describe('createTauriRenderCoreHost — addressed native export', () => {
+  it('keeps direct PDF behind an unresolved ordered scene mutation', async () => {
+    let releaseFrame!: (value: unknown) => void;
+    const frame = new Promise((resolve) => {
+      releaseFrame = resolve;
     });
-    expect(bytes).toEqual(new Uint8Array([1, 2, 3]));
-  });
-
-  it('reports an empty host response as "no export" rather than empty bytes', async () => {
-    const invoke = vi.fn<TauriInvoke>().mockResolvedValue(new Uint8Array([]));
+    const reached: string[] = [];
+    const invoke = vi.fn<TauriInvoke>((command) => {
+      reached.push(command);
+      if (command === 'frame_commit') return frame;
+      if (command === 'export_node_pdf') return Promise.resolve(Uint8Array.from([7, 8]));
+      return Promise.resolve(undefined);
+    });
     const host = make(invoke);
-    await expect(host.asyncRasterExport!.exportRegion(0, 0, 1, 10, 10, 1, 0)).resolves.toBeNull();
+
+    const applied = host.applyDeltas(new Uint8Array([1]).buffer);
+    host.render();
+    const pdf = host.exportTransport!.submit({ kind: 'pdf', nodeId: 9, contentsOnly: false });
+
+    await flush();
+    expect(reached).toEqual(['frame_commit']);
+    releaseFrame(0);
+    await applied;
+    await expect(pdf.result).resolves.toEqual({
+      kind: 'completed',
+      bytes: Uint8Array.from([7, 8]),
+    });
+    expect(reached).toEqual(['frame_commit', 'export_node_pdf']);
   });
 
-  it('resolves null on a rejected export WITHOUT latching the host dead', async () => {
+  it('latches one fatal host notification when an accepted export loses its host', async () => {
     const onHostDead = vi.fn();
-    const invoke = vi.fn<TauriInvoke>().mockRejectedValue(new Error('export blew up'));
+    const invoke = vi.fn<TauriInvoke>((command) => {
+      if (command === 'begin_export_region') return Promise.resolve(43);
+      if (command === 'await_export' || command === 'cancel_export') {
+        return Promise.reject(new Error('host dead'));
+      }
+      return Promise.resolve(undefined);
+    });
     const host = make(invoke, onHostDead);
 
-    await expect(host.asyncRasterExport!.exportRegion(0, 0, 1, 10, 10, 1, 0)).resolves.toBeNull();
+    const ticket = host.exportTransport!.submit({
+      kind: 'region',
+      viewportX: 0,
+      viewportY: 0,
+      scale: 1,
+      width: 100,
+      height: 100,
+      dpr: 1,
+      background: 0xfafafa,
+    });
+    await expect(ticket.result).resolves.toMatchObject({ kind: 'failed' });
     await flush();
-    // An export is a one-shot user action, not a render fault (mirrors samplePixel).
-    expect(onHostDead).not.toHaveBeenCalled();
 
-    invoke.mockResolvedValue(new Uint8Array([7]));
-    await expect(host.asyncRasterExport!.exportRegion(0, 0, 1, 10, 10, 1, 0)).resolves.toEqual(
-      new Uint8Array([7]),
-    );
+    expect(onHostDead).toHaveBeenCalledTimes(1);
+    invoke.mockClear();
+    host.setDebugTiles(true);
+    expect(invoke).not.toHaveBeenCalled();
   });
 
-  it('returns null without invoking once the host is dead', async () => {
-    const invoke = vi.fn<TauriInvoke>().mockRejectedValue(new Error('ipc down'));
+  it('lets a frame commit and cancellation pass while an export wait is outstanding', async () => {
+    let resolveAwait!: (value: unknown) => void;
+    const reached: string[] = [];
+    const invoke = vi.fn<TauriInvoke>((cmd) => {
+      reached.push(cmd);
+      if (cmd === 'begin_export_region') return Promise.resolve(41);
+      if (cmd === 'await_export') {
+        return new Promise((resolve) => {
+          resolveAwait = resolve;
+        });
+      }
+      if (cmd === 'cancel_export') return Promise.resolve(true);
+      if (cmd === 'frame_commit') return Promise.resolve(0);
+      return Promise.resolve(undefined);
+    });
     const host = make(invoke);
-    // A rejected frame commit is what latches dead now that the per-frame state
-    // pushes are buffered rather than fired one IPC at a time.
-    host.setBackground(0, 0, 1);
+
+    const ticket = host.exportTransport!.submit({
+      kind: 'region',
+      viewportX: 1,
+      viewportY: 2,
+      scale: 3,
+      width: 400,
+      height: 300,
+      dpr: 2,
+      background: 0xfafafa,
+    });
+    await flush();
+    expect(reached).toEqual(['begin_export_region', 'await_export']);
+    expect(invoke).toHaveBeenCalledWith('begin_export_region', {
+      viewportX: 1,
+      viewportY: 2,
+      scale: 3,
+      width: 400,
+      height: 300,
+      dpr: 2,
+      backgroundRgb: 0xfafafa,
+    });
+
+    host.setViewport(1, 2, 3, 800, 600, 2);
     host.render(0, 16);
+    ticket.cancel();
     await flush();
 
-    invoke.mockClear();
-    await expect(host.asyncRasterExport!.exportRegion(0, 0, 1, 10, 10, 1, 0)).resolves.toBeNull();
-    expect(invoke).not.toHaveBeenCalled();
+    expect(reached).toContain('frame_commit');
+    expect(reached).toContain('cancel_export');
+
+    resolveAwait({ kind: 'cancelled' });
+    await expect(ticket.result).resolves.toEqual({ kind: 'cancelled' });
   });
 });
 
@@ -693,6 +772,23 @@ describe('createTauriRenderCoreHost — teardown', () => {
     await flush();
     // The queued read and toggle were dropped, not dispatched.
     expect(invoke).toHaveBeenCalledOnce();
+  });
+
+  it('settles an active frame when teardown cannot wait for native IPC', async () => {
+    const neverSettles = new Promise<unknown>(() => {});
+    const invoke = vi.fn<TauriInvoke>(() => neverSettles);
+    const host = make(invoke);
+    const delta = host.applyDeltas(new Uint8Array([1]).buffer);
+    let settlement: number | 'pending' = 'pending';
+    void Promise.resolve(delta).then((status) => {
+      settlement = status;
+    });
+
+    host.render();
+    host.teardown();
+    await flush();
+
+    expect(settlement).toBe(0);
   });
 
   it.each([
@@ -936,7 +1032,7 @@ describe('createTauriRenderCoreHost — frame batching (atomicity)', () => {
     // repaint DURING a window drag, not wait for a frame), and font/asset bytes
     // must land before any frame whose delta references them.
     host.resizeSurface(1600, 1200);
-    host.registerFont(1, new Uint8Array([1]), { weight: 400, italic: false });
+    host.registerFont(1, 1, new Uint8Array([1]), { weight: 400, italic: false });
     await flush();
 
     expect(invoke.mock.calls.map((c) => c[0])).toEqual(['resize_surface', 'register_font']);

@@ -110,7 +110,9 @@ impl TextLayoutProvider for TextLayouts<'_> {
 mod tests {
     use super::*;
     use crate::render::engine::assets::AssetEntry;
+    use crate::render::engine::resources::pinned_assets::AssetRegistration;
     use skia_safe::surfaces;
+    use std::sync::Arc;
 
     #[test]
     fn export_assets_use_native_cpu_source_when_viewport_texture_is_missing_or_downsampled() {
@@ -124,7 +126,7 @@ mod tests {
         assets.insert(
             7,
             AssetEntry {
-                bytes: vec![],
+                registration: Arc::new(AssetRegistration::rgba(vec![0; 4], 1, 1)),
                 cpu_source: Some(cpu),
                 gpu_texture: Some(gpu),
                 mipmapped: true,

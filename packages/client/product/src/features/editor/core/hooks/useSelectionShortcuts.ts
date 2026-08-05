@@ -4,7 +4,6 @@
  *   align/distribute combos (Alt+A/D/W/S/H/V, Alt+Cmd+H/V)
  *   Cmd/Ctrl+A         — select all in current scope
  *   Tab / Shift+Tab    — cycle to next/previous sibling (single selection)
- *   Escape             — select parent if unique, else clear selection
  *
  * Every shortcut is gated on `!isTypingInInput()` so typing in property /
  * layers / variables fields doesn't accidentally re-align the canvas.
@@ -26,7 +25,6 @@ import {
   currentScopeChildren,
   nextSibling,
   prevSibling,
-  uniqueParentOrClear,
 } from '@/features/editor/core/utils/selectionNavigation';
 
 interface AlignCombo {
@@ -66,7 +64,7 @@ export function useSelectionShortcuts(): void {
       const graph = useSceneStore.getState().graph;
       if (!graph) return;
 
-      const { selectedIds, setSelection, clearSelection } = useSelectionStore.getState();
+      const { selectedIds, setSelection } = useSelectionStore.getState();
       const ids = [...selectedIds];
 
       // --- Distribute (Alt+Cmd+H/V) — checked BEFORE align so it wins on H/V.
@@ -107,15 +105,6 @@ export function useSelectionShortcuts(): void {
         return;
       }
 
-      // --- Escape — parent-bubble or clear (standard selection navigation;
-      // single source of truth for the Escape key on the canvas).
-      if (isKey(e, 'escape') && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-        if (selectedIds.size === 0) return;
-        const target = uniqueParentOrClear(graph, ids);
-        if (target.length > 0) setSelection(target);
-        else clearSelection();
-        return;
-      }
     }, []),
   );
 }

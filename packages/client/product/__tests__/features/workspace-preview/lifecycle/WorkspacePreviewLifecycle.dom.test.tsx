@@ -27,6 +27,7 @@ function fakeWorkspace() {
         { id: 'workspace-1/first' },
         { id: 'workspace-1/second' },
       ],
+      getRevision: () => 'initial-revision',
       subscribeRevision: (listener: (revision: string) => void) => {
         revisionListener = listener;
         return detachRevision;

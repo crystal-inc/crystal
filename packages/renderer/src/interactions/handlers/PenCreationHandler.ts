@@ -1,11 +1,21 @@
 import { getParentWorldOffset, screenDistanceToWorld, screenToWorld } from '@repo/engine/geometry';
-import { createNode, type BaseNode, type PathVertex } from '@repo/engine/nodes';
+import {
+  cloneNode,
+  createNode,
+  type BaseNode,
+  type PathVertex,
+} from '@repo/engine/nodes';
 import { computeVertexBounds, normalizeVertices } from '@repo/engine/paths';
 import { findFrameAtPoint } from '@repo/engine/scene';
 import type { InteractionMode } from '../../types';
 import { CONNECT_DIST, type PenPreviewState } from '../../render-core/chrome/penChromeTypes';
 import { isKey } from '../../shortcuts/matching';
-import { BaseInputHandler, type InteractionCancelReason } from '../InteractionLayer';
+import {
+  BaseInputHandler,
+  type EscapeContext,
+  type EscapeResolution,
+  type InteractionCancelReason,
+} from '../InteractionLayer';
 import { StagedPathCreation } from '../StagedPathCreation';
 
 interface SubPath {
@@ -74,7 +84,7 @@ export class PenCreationHandler extends BaseInputHandler {
       this.completedSubPaths.push({ vertices: [...this.currentVertices], closed: true });
       this.currentVertices = [];
       this.projectPath();
-      return this.finishPath();
+      return this.finishPath(true);
     }
 
     this.currentVertices.push(straightVertex(localX, localY));
@@ -144,6 +154,8 @@ export class PenCreationHandler extends BaseInputHandler {
     this.parentOffset = this.parentFrameId
       ? getParentWorldOffset(graph, this.parentFrameId)
       : { x: 0, y: 0 };
+    // TODO(pen-resume-open-path): hit-test committed open-path endpoints and append
+    // to the existing path node instead of always allocating a fresh draft node.
     this.draftNode = createNode('path', {
       transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
     });
@@ -156,10 +168,10 @@ export class PenCreationHandler extends BaseInputHandler {
   }
 
   private onKeyDown = (event: KeyboardEvent): void => {
-    if (isKey(event, ['escape', 'enter'])) {
+    if (isKey(event, 'enter')) {
       event.stopPropagation();
       void this.context.interactionTasks
-        .track(this.finishPath())
+        .track(this.finishPath(true))
         .catch((error: unknown) => {
           console.error('[PenCreationHandler] finishPath failed', error);
         });
@@ -198,7 +210,7 @@ export class PenCreationHandler extends BaseInputHandler {
     const allVertices = subPaths.flatMap((subPath) => subPath.vertices);
     if (allVertices.length === 0) return null;
     const bounds = computeVertexBounds(allVertices);
-    const node = structuredClone(this.draftNode);
+    const node = cloneNode(this.draftNode);
     node.components.transform = {
       x: bounds.minX,
       y: bounds.minY,
@@ -216,7 +228,16 @@ export class PenCreationHandler extends BaseInputHandler {
     return node;
   }
 
-  private async finishPath(): Promise<void> {
+  onEscape(_context: EscapeContext): EscapeResolution {
+    if (!this.drawing) return { handled: false, releasePointer: false };
+    return {
+      handled: true,
+      releasePointer: true,
+      task: this.finishPath(false),
+    };
+  }
+
+  private async finishPath(returnToMove: boolean): Promise<void> {
     if (!this.drawing) return;
     if (this.currentVertices.length >= 2) {
       this.completedSubPaths.push({ vertices: [...this.currentVertices], closed: false });
@@ -232,7 +253,7 @@ export class PenCreationHandler extends BaseInputHandler {
     const node = await creation?.commit('Create path');
     if (!node) return;
     this.context.state.select([node.id]);
-    this.context.state.setActiveTool('move');
+    if (returnToMove) this.context.state.setActiveTool('move');
   }
 
   private cancelDrawing(): void {

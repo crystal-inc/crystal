@@ -15,12 +15,10 @@ import type { FrameMetricsSnapshot } from '../../src/render-core/readback/FrameM
 import {
   EXPORT_FORMAT_CODE,
   DEFAULT_JPEG_QUALITY,
+  type ExportRequest,
   type RenderCoreExportExports,
 } from '../../src/render-core/readback/ExportChannel';
-import {
-  registerAsset,
-  clearAssetRegistry,
-} from '../../src/render-core/channels/assetRegistry';
+import { registerAsset, clearAssetRegistry } from '../../src/render-core/channels/assetRegistry';
 import { DirtyTracker } from '../../src/core/DirtyTracker';
 import { ViewportManager } from '../../src/systems/ViewportManager';
 import { SpatialIndexSystem } from '../../src/systems/SpatialIndexSystem';
@@ -56,6 +54,12 @@ function isBulkBuffer(buf: ArrayBuffer): boolean {
   return (flags & 0x01) === 0x01;
 }
 
+function decodeDeltas(buffers: readonly ArrayBuffer[]): DecodedPoolV2 {
+  const pool = new DecodedPoolV2();
+  for (const buffer of buffers) applyDeltaV2ToPool(pool, buffer);
+  return pool;
+}
+
 /**
  * @param renderCodes optional script of `render` return codes consumed in order;
  *   once exhausted (or omitted) `render` returns 0 (Full). Lets a test stage a
@@ -80,7 +84,11 @@ function recordingCore(
   const applyCodes = applyDeltaCodes ? [...applyDeltaCodes] : [];
   const core: RenderCoreHandle = {
     applyDeltas: (buf) => {
-      calls.push({ kind: 'applyDeltas', bulk: isBulkBuffer(buf), byteLength: buf.byteLength });
+      calls.push({
+        kind: 'applyDeltas',
+        bulk: isBulkBuffer(buf),
+        byteLength: buf.byteLength,
+      });
       return applyCodes.length > 0 ? applyCodes.shift()! : 0;
     },
     setViewport: (x, y, scale) => calls.push({ kind: 'setViewport', x, y, scale }),
@@ -143,9 +151,16 @@ function makeStateProvider(initial: SceneGraph): {
   const subs = new Set<() => void>();
   let viewport = { x: 0, y: 0, scale: 1 };
   const provider = {
-    getScene: () => ({ nodes: graph.getAllNodes(), rootIds: graph.getRootIds() }),
+    getScene: () => ({
+      nodes: graph.getAllNodes(),
+      rootIds: graph.getRootIds(),
+    }),
     getGraph: () => graph,
-    getSelection: () => ({ selectedIds: new Set<string>(), hoveredId: null, dropTargetFrameId: null }),
+    getSelection: () => ({
+      selectedIds: new Set<string>(),
+      hoveredId: null,
+      dropTargetFrameId: null,
+    }),
     getViewport: () => viewport,
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getTheme: () => ({
@@ -160,22 +175,47 @@ function makeStateProvider(initial: SceneGraph): {
     getEditingPathId: () => null,
     getPages: () => [{ id: 'p1', name: 'Page 1' }],
     getActivePageId: () => 'p1',
-    getLocks: () => ({ isEscapeLocked: () => false, isEnterLocked: () => false }),
-    addNode: vi.fn(), removeNode: vi.fn(), moveNode: vi.fn(),
-    reorderChildren: vi.fn(), updateNode: vi.fn(), updateComponent: vi.fn(),
-    updateCollectionItem: vi.fn(), insertCollectionItem: vi.fn(), removeCollectionItem: vi.fn(),
+    getLocks: () => ({
+      isEscapeLocked: () => false,
+      isEnterLocked: () => false,
+    }),
+    addNode: vi.fn(),
+    removeNode: vi.fn(),
+    moveNode: vi.fn(),
+    reorderChildren: vi.fn(),
+    updateNode: vi.fn(),
+    updateComponent: vi.fn(),
+    updateCollectionItem: vi.fn(),
+    insertCollectionItem: vi.fn(),
+    removeCollectionItem: vi.fn(),
     commit: (_l: string, fn: () => void) => Promise.resolve(fn()),
     commitEphemeral: (fn: () => void) => fn(),
-    select: vi.fn(), deselect: vi.fn(), toggleSelect: vi.fn(),
-    clearSelection: vi.fn(), setHovered: vi.fn(), setDropTargetFrame: vi.fn(),
+    select: vi.fn(),
+    deselect: vi.fn(),
+    toggleSelect: vi.fn(),
+    clearSelection: vi.fn(),
+    setHovered: vi.fn(),
+    setDropTargetFrame: vi.fn(),
     setViewport: (v: Partial<typeof viewport>) => {
       viewport = { ...viewport, ...v };
     },
-    setActiveTool: vi.fn(), setActiveSubTool: vi.fn(), setCursor: vi.fn(),
+    setActiveTool: vi.fn(),
+    setActiveSubTool: vi.fn(),
+    setCursor: vi.fn(),
     setActivePage: vi.fn(),
-    setLock: vi.fn(), clearLock: vi.fn(), tryReleaseLock: vi.fn(), setEditingPathId: vi.fn(),
-    getEditingState: () => ({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null }),
-    enterEditing: vi.fn(), exitEditing: vi.fn(), updateEditingCursor: vi.fn(),
+    setLock: vi.fn(),
+    clearLock: vi.fn(),
+    tryReleaseLock: vi.fn(),
+    setEditingPathId: vi.fn(),
+    getEditingState: () => ({
+      nodeId: null,
+      cursorPos: 0,
+      selectionStart: null,
+      selectionEnd: null,
+    }),
+    enterEditing: vi.fn(),
+    exitEditing: vi.fn(),
+    updateEditingCursor: vi.fn(),
     createComponentFromSelection: vi.fn(),
     createInstance: vi.fn().mockReturnValue(null),
     removeComponent: vi.fn(),
@@ -241,8 +281,18 @@ afterEach(() => {
 
 function seedGraph(): SceneGraph {
   const g = createStandaloneSceneGraph();
-  g.addNode(createNode('rect', { transform: { x: 10, y: 20, width: 100, height: 50, rotation: 0 } }), null);
-  g.addNode(createNode('frame', { transform: { x: 200, y: 0, width: 300, height: 300, rotation: 0 } }), null);
+  g.addNode(
+    createNode('rect', {
+      transform: { x: 10, y: 20, width: 100, height: 50, rotation: 0 },
+    }),
+    null,
+  );
+  g.addNode(
+    createNode('frame', {
+      transform: { x: 200, y: 0, width: 300, height: 300, rotation: 0 },
+    }),
+    null,
+  );
   return g;
 }
 
@@ -483,7 +533,12 @@ describe('RenderCoreCanvasEngine', () => {
 
     // Swap the active graph (page switch): the scene-store shim re-points.
     const graph2 = createStandaloneSceneGraph();
-    graph2.addNode(createNode('ellipse', { transform: { x: 0, y: 0, width: 80, height: 80, rotation: 0 } }), null);
+    graph2.addNode(
+      createNode('ellipse', {
+        transform: { x: 0, y: 0, width: 80, height: 80, rotation: 0 },
+      }),
+      null,
+    );
     sp.setGraph(graph2);
     engine.markDirty();
     flushFrames(1);
@@ -517,9 +572,7 @@ describe('RenderCoreCanvasEngine', () => {
 
     const viewports = calls.filter((c) => c.kind === 'setViewport');
     expect(viewports.length).toBeGreaterThan(0);
-    expect(
-      viewports.some((c) => c.kind === 'setViewport' && c.x === -75 && c.y === 37.5 && c.scale === 2),
-    ).toBe(true);
+    expect(viewports.some((c) => c.kind === 'setViewport' && c.x === -75 && c.y === 37.5 && c.scale === 2)).toBe(true);
 
     engine.destroy();
   });
@@ -841,7 +894,10 @@ describe('RenderCoreCanvasEngine', () => {
      * mirror and asserted to UPSERT the changed node. The shared `recordingCore`
      * above only logs the bulk bit / byteLength — this variant keeps the bytes.
      */
-    function bufferRecordingCore(): { core: RenderCoreHandle; deltas: ArrayBuffer[] } {
+    function bufferRecordingCore(): {
+      core: RenderCoreHandle;
+      deltas: ArrayBuffer[];
+    } {
       const deltas: ArrayBuffer[] = [];
       const core: RenderCoreHandle = {
         applyDeltas: (buf) => {
@@ -955,11 +1011,16 @@ describe('RenderCoreCanvasEngine', () => {
       core: RenderCoreHandle;
       fonts: number[];
       assets: { id: number; len: number }[];
+      deltas: ArrayBuffer[];
     } {
       const fonts: number[] = [];
       const assets: { id: number; len: number }[] = [];
+      const deltas: ArrayBuffer[] = [];
       const core: RenderCoreHandle = {
-        applyDeltas: () => 0,
+        applyDeltas: (buffer) => {
+          deltas.push(buffer);
+          return 0;
+        },
         setViewport: () => {},
         setChrome: () => {},
         setBackground: () => {},
@@ -976,7 +1037,7 @@ describe('RenderCoreCanvasEngine', () => {
         samplePixel: () => null,
         teardown: () => {},
       };
-      return { core, fonts, assets };
+      return { core, fonts, assets, deltas };
     }
 
     /** A graph seeded with one image node carrying `src`. */
@@ -998,7 +1059,7 @@ describe('RenderCoreCanvasEngine', () => {
       // the data-URL/fetch decode resolved).
       registerAsset(src, new Uint8Array([1, 2, 3, 4, 5]));
 
-      const { core, assets } = pushRecordingCore();
+      const { core, assets, deltas } = pushRecordingCore();
       const sp = makeStateProvider(imageGraph(src));
       const engine = new RenderCoreCanvasEngine(core, makeCanvas());
       engine.systems.register(new SpatialIndexSystem());
@@ -1009,11 +1070,14 @@ describe('RenderCoreCanvasEngine', () => {
       expect(assets.length).toBeGreaterThanOrEqual(1);
       const five = assets.find((a) => a.len === 5);
       expect(five).toBeDefined();
-      // The push id must equal the wire id the serializer interns for this src.
-      const wireId = (engine as unknown as {
-        serializer: { resolveAssetId: (s: string) => number };
-      }).serializer.resolveAssetId(src);
-      expect(five!.id).toBe(wireId);
+      // The resource channel and scene delta must agree on the image's wire id.
+      const pool = decodeDeltas(deltas);
+      const imageShape = pool
+        .sortedIds()
+        .map((id) => pool.get(id))
+        .find((shape) => shape?.kind === 'image');
+      expect(imageShape?.image).not.toBeNull();
+      expect(five!.id).toBe(imageShape!.image!.assetId);
 
       engine.destroy();
     });
@@ -1049,11 +1113,16 @@ describe('RenderCoreCanvasEngine', () => {
       core: RenderCoreHandle;
       encoded: { id: number; len: number }[];
       rgba: { id: number; len: number; w: number; h: number }[];
+      deltas: ArrayBuffer[];
     } {
       const encoded: { id: number; len: number }[] = [];
       const rgba: { id: number; len: number; w: number; h: number }[] = [];
+      const deltas: ArrayBuffer[] = [];
       const core: RenderCoreHandle = {
-        applyDeltas: () => 0,
+        applyDeltas: (buffer) => {
+          deltas.push(buffer);
+          return 0;
+        },
         setViewport: () => {},
         setChrome: () => {},
         setBackground: () => {},
@@ -1071,15 +1140,12 @@ describe('RenderCoreCanvasEngine', () => {
         samplePixel: () => null,
         teardown: () => {},
       };
-      return { core, encoded, rgba };
+      return { core, encoded, rgba, deltas };
     }
 
     /** Stub `createImageBitmap` + `OffscreenCanvas` to decode to a `w×h` bitmap. */
     function stubOffThreadDecode(w: number, h: number): void {
-      vi.stubGlobal(
-        'createImageBitmap',
-        vi.fn().mockResolvedValue({ width: w, height: h, close: () => {} }),
-      );
+      vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: w, height: h, close: () => {} }));
       const data = new Uint8ClampedArray(w * h * 4).fill(200);
       class FakeOffscreenCanvas {
         constructor(
@@ -1104,7 +1170,7 @@ describe('RenderCoreCanvasEngine', () => {
       const src = 'img-rgba';
       registerAsset(src, new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
 
-      const { core, encoded, rgba } = rgbaRecordingCore();
+      const { core, encoded, rgba, deltas } = rgbaRecordingCore();
       const sp = makeStateProvider(imageGraph(src));
       const engine = new RenderCoreCanvasEngine(core, makeCanvas());
       engine.systems.register(new SpatialIndexSystem());
@@ -1119,11 +1185,13 @@ describe('RenderCoreCanvasEngine', () => {
       expect(pushed).toBeDefined();
       expect(pushed!.len).toBe(3 * 2 * 4);
       expect(encoded.length).toBe(0); // the C.5 render-thread decode is bypassed
-      // The id matches the wire id the serializer interns for this src.
-      const wireId = (engine as unknown as {
-        serializer: { resolveAssetId: (s: string) => number };
-      }).serializer.resolveAssetId(src);
-      expect(pushed!.id).toBe(wireId);
+      const pool = decodeDeltas(deltas);
+      const imageShape = pool
+        .sortedIds()
+        .map((id) => pool.get(id))
+        .find((shape) => shape?.kind === 'image');
+      expect(imageShape?.image).not.toBeNull();
+      expect(pushed!.id).toBe(imageShape!.image!.assetId);
 
       engine.destroy();
     });
@@ -1134,7 +1202,10 @@ describe('RenderCoreCanvasEngine', () => {
       vi.stubGlobal('createImageBitmap', vi.fn().mockRejectedValue(new Error('bad')));
       class FakeOffscreenCanvas {
         getContext() {
-          return { drawImage: () => {}, getImageData: () => ({ data: new Uint8ClampedArray(4) }) };
+          return {
+            drawImage: () => {},
+            getImageData: () => ({ data: new Uint8ClampedArray(4) }),
+          };
         }
       }
       vi.stubGlobal('OffscreenCanvas', FakeOffscreenCanvas);
@@ -1419,32 +1490,73 @@ describe('RenderCoreCanvasEngine', () => {
      * step reports Partial until `stepsToFull` are spent, and the take yields the
      * payload (the same job convention as `ExportChannel.test.ts`).
      */
-    function exportRecordingCore(payload: number[], stepsToFull = 1): {
+    function exportRecordingCore(
+      payload: number[],
+      stepsToFull = 1,
+    ): {
       core: RenderCoreHandle;
       calls: { id: number; scale: number; format: number; quality: number }[];
       counts: { steps: number; renders: number };
+      deltas: ArrayBuffer[];
+      exportLifecycle: {
+        beginIds: number[];
+        cancelledIds: number[];
+        takenIds: number[];
+        resetGeneration(): void;
+      };
     } {
       const PTR = 64;
       const heap = new Uint8Array(512);
       heap.set(payload, PTR);
-      const calls: { id: number; scale: number; format: number; quality: number }[] = [];
+      const calls: {
+        id: number;
+        scale: number;
+        format: number;
+        quality: number;
+      }[] = [];
       const counts = { steps: 0, renders: 0 };
+      const deltas: ArrayBuffer[] = [];
+      const beginIds: number[] = [];
+      const cancelledIds: number[] = [];
+      const takenIds: number[] = [];
       let remaining = 0;
       let takeLen = 0;
+      let nextRequestId = 0;
+      const statuses = new Map<number, number>();
       const rasterExport: RenderCoreExportExports = {
         _export_node: (id, scale, format, quality) => {
           calls.push({ id, scale, format, quality });
           remaining = stepsToFull;
+          const requestId = nextRequestId++;
+          beginIds.push(requestId);
+          statuses.set(requestId, 1);
+          return requestId;
+        },
+        _export_region: () => {
+          remaining = stepsToFull;
+          const requestId = nextRequestId++;
+          statuses.set(requestId, 1);
+          return requestId;
         },
         _export_step: () => {
           counts.steps += 1;
           if (remaining <= 0) return 0;
           remaining -= 1;
+          if (remaining === 0) {
+            for (const id of statuses.keys()) statuses.set(id, 3);
+          }
           return remaining > 0 ? 1 : 0;
         },
-        _export_take: () => {
+        _export_status: (id) => statuses.get(id) ?? 0,
+        _export_cancel: (id) => {
+          cancelledIds.push(id);
+          statuses.set(id, 5);
+        },
+        _export_take: (id) => {
+          takenIds.push(id);
           takeLen = remaining === 0 ? payload.length : 0;
           remaining = -1;
+          statuses.delete(id);
           return PTR;
         },
         _export_take_len: () => takeLen,
@@ -1453,7 +1565,10 @@ describe('RenderCoreCanvasEngine', () => {
         HEAPU8: heap,
       };
       const core: RenderCoreHandle = {
-        applyDeltas: () => 0,
+        applyDeltas: (buffer) => {
+          deltas.push(buffer);
+          return 0;
+        },
         setViewport: () => {},
         setChrome: () => {},
         setBackground: () => {},
@@ -1474,7 +1589,23 @@ describe('RenderCoreCanvasEngine', () => {
         teardown: () => {},
         rasterExport,
       };
-      return { core, calls, counts };
+      return {
+        core,
+        calls,
+        counts,
+        deltas,
+        exportLifecycle: {
+          beginIds,
+          cancelledIds,
+          takenIds,
+          resetGeneration() {
+            remaining = 0;
+            takeLen = 0;
+            nextRequestId = 0;
+            statuses.clear();
+          },
+        },
+      };
     }
 
     const FAKE_PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3];
@@ -1493,13 +1624,12 @@ describe('RenderCoreCanvasEngine', () => {
     }
 
     it('exposes a channel that forwards the interned id + encoded bytes to ExportChannel', async () => {
-      const { core, calls } = exportRecordingCore(FAKE_PNG);
+      const { core, calls, deltas } = exportRecordingCore(FAKE_PNG);
       const { engine, graph } = initExportEngine(core);
 
       const nodeId = graph.getRootIds()[0]!;
-      const interned = (
-        engine as unknown as { serializer: { internedId: (id: string) => number | undefined } }
-      ).serializer.internedId(nodeId);
+      const pool = decodeDeltas(deltas);
+      const interned = pool.sortedIds().find((id) => pool.get(id)?.kind === 'rect');
       expect(interned).toBeDefined();
 
       const channel = engine.getExportChannel();
@@ -1514,7 +1644,12 @@ describe('RenderCoreCanvasEngine', () => {
       // crossed the FFI.
       if (result.ok) expect(Array.from(result.bytes)).toEqual(FAKE_PNG);
       expect(calls).toEqual([
-        { id: interned, scale: 2, format: EXPORT_FORMAT_CODE.png, quality: DEFAULT_JPEG_QUALITY },
+        {
+          id: interned,
+          scale: 2,
+          format: EXPORT_FORMAT_CODE.png,
+          quality: DEFAULT_JPEG_QUALITY,
+        },
       ]);
 
       engine.destroy();
@@ -1529,33 +1664,56 @@ describe('RenderCoreCanvasEngine', () => {
       engine.destroy();
     });
 
-    it('builds an ASYNC channel from a native host (asyncRasterExport, no rasterExport)', async () => {
-      // A native (Tauri) host exposes NO sync `rasterExport` (no shared heap) —
-      // only an async `asyncRasterExport` over IPC. getExportChannel must fall to
-      // that branch and build an async ExportChannel whose exportNode is awaited.
-      const asyncCalls: { id: number; scale: number; format: number; quality: number }[] = [];
-      const { core } = exportRecordingCore(FAKE_PNG);
+    it('builds the shared channel from a native export transport', async () => {
+      const asyncCalls: {
+        id: number;
+        scale: number;
+        format: number;
+        quality: number;
+      }[] = [];
+      const { core, deltas } = exportRecordingCore(FAKE_PNG);
       delete (core as { rasterExport?: unknown }).rasterExport;
-      (core as { asyncRasterExport?: unknown }).asyncRasterExport = {
-        exportNode: (id: number, scale: number, format: number, quality: number) => {
-          asyncCalls.push({ id, scale, format, quality });
-          return Promise.resolve(Uint8Array.from(FAKE_PNG));
+      core.exportTransport = {
+        submit(request: ExportRequest) {
+          if (request.kind !== 'node') throw new Error('expected node export');
+          asyncCalls.push({
+            id: request.nodeId,
+            scale: request.scale,
+            format: request.format,
+            quality: request.quality,
+          });
+          return {
+            id: 1,
+            result: Promise.resolve({
+              kind: 'completed' as const,
+              bytes: Uint8Array.from(FAKE_PNG),
+            }),
+            cancel() {},
+          };
         },
+        dispose() {},
       };
       const { engine, graph } = initExportEngine(core);
       const nodeId = graph.getRootIds()[0]!;
-      const interned = (
-        engine as unknown as { serializer: { internedId: (id: string) => number | undefined } }
-      ).serializer.internedId(nodeId);
+      const pool = decodeDeltas(deltas);
+      const interned = pool.sortedIds().find((id) => pool.get(id)?.kind === 'rect');
 
       const channel = engine.getExportChannel();
       expect(channel).not.toBeNull();
-      const result = await channel!.exportNode(nodeId, { scale: 2, format: 'png' });
+      const result = await channel!.exportNode(nodeId, {
+        scale: 2,
+        format: 'png',
+      });
 
       expect(result.ok).toBe(true);
       if (result.ok) expect(Array.from(result.bytes)).toEqual(FAKE_PNG);
       expect(asyncCalls).toEqual([
-        { id: interned, scale: 2, format: EXPORT_FORMAT_CODE.png, quality: DEFAULT_JPEG_QUALITY },
+        {
+          id: interned,
+          scale: 2,
+          format: EXPORT_FORMAT_CODE.png,
+          quality: DEFAULT_JPEG_QUALITY,
+        },
       ]);
       engine.destroy();
     });
@@ -1564,17 +1722,20 @@ describe('RenderCoreCanvasEngine', () => {
       const { core, calls } = exportRecordingCore(FAKE_PNG);
       const { engine } = initExportEngine(core);
       const channel = engine.getExportChannel()!;
-      const result = await channel.exportNode('does-not-exist', { scale: 1, format: 'png' });
+      const result = await channel.exportNode('does-not-exist', {
+        scale: 1,
+        format: 'png',
+      });
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.error.kind).toBe('failed');
       expect(calls).toEqual([]); // the un-interned id short-circuits before the FFI
       engine.destroy();
     });
 
-    it('resolves the interned id against the LIVE serializer after a page switch', async () => {
-      // The channel reads this.serializer at CALL time, not registration time —
-      // so a page switch (fresh serializer, fresh interned-id space) stays correct.
-      const { core, calls } = exportRecordingCore(FAKE_PNG);
+    it('resolves node ids against the current page after a page switch', async () => {
+      // The channel resolves ids at call time, so a page switch to a fresh wire
+      // id space stays correct.
+      const { core, calls, deltas } = exportRecordingCore(FAKE_PNG);
       const graph1 = seedGraph();
       const sp = makeStateProvider(graph1);
       const engine = new RenderCoreCanvasEngine(core, makeCanvas());
@@ -1586,7 +1747,9 @@ describe('RenderCoreCanvasEngine', () => {
 
       const graph2 = createStandaloneSceneGraph();
       graph2.addNode(
-        createNode('ellipse', { transform: { x: 0, y: 0, width: 80, height: 80, rotation: 0 } }),
+        createNode('ellipse', {
+          transform: { x: 0, y: 0, width: 80, height: 80, rotation: 0 },
+        }),
         null,
       );
       sp.setGraph(graph2);
@@ -1594,9 +1757,8 @@ describe('RenderCoreCanvasEngine', () => {
       flushFrames(1); // page-switch BULK re-seed → graph2's node is interned now
 
       const g2NodeId = graph2.getRootIds()[0]!;
-      const g2Interned = (
-        engine as unknown as { serializer: { internedId: (id: string) => number | undefined } }
-      ).serializer.internedId(g2NodeId);
+      const pool = decodeDeltas(deltas);
+      const g2Interned = pool.sortedIds().find((id) => pool.get(id)?.kind === 'ellipse');
       expect(g2Interned).toBeDefined();
 
       calls.length = 0;
@@ -1605,16 +1767,20 @@ describe('RenderCoreCanvasEngine', () => {
       const result = await pending;
       expect(result.ok).toBe(true);
       expect(calls).toEqual([
-        { id: g2Interned, scale: 1, format: EXPORT_FORMAT_CODE.png, quality: DEFAULT_JPEG_QUALITY },
+        {
+          id: g2Interned,
+          scale: 1,
+          format: EXPORT_FORMAT_CODE.png,
+          quality: DEFAULT_JPEG_QUALITY,
+        },
       ]);
 
       engine.destroy();
     });
 
-    it('spends ONE export step per frame and keeps the loop awake until the job finishes', async () => {
-      // The engine owns the frame, so it owns the export cadence: a channel that
-      // drained the job itself would block the canvas for the whole export, which
-      // is the thing a budgeted export exists to stop.
+    it('schedules one budgeted export step at a time until the job finishes', async () => {
+      // The transport yields between steps instead of draining the whole export
+      // synchronously and blocking the canvas.
       const { core, counts } = exportRecordingCore(FAKE_PNG, 3);
       const { engine, graph } = initExportEngine(core);
       const nodeId = graph.getRootIds()[0]!;
@@ -1627,8 +1793,7 @@ describe('RenderCoreCanvasEngine', () => {
       expect(counts.steps).toBe(1);
       flushFrames(1);
       expect(counts.steps).toBe(2);
-      // An unfinished export must re-arm the loop by itself — the scene is
-      // otherwise idle, so nothing else would wake it.
+      // An unfinished export must re-arm its own scheduler — the scene is idle.
       flushFrames(1);
       expect(counts.steps).toBe(3);
 
@@ -1638,9 +1803,8 @@ describe('RenderCoreCanvasEngine', () => {
 
     it('cancels an export caught by teardown rather than stepping the bake out', async () => {
       // 100 steps left: finishing them inline would block `destroy()` for the
-      // rest of a bake the user is walking away from. Dropping the job is one
-      // `_export_take`, and the caller gets a named outcome instead of a
-      // promise that never settles.
+      // rest of a bake the user is walking away from. Addressed cancellation
+      // settles the caller instead of leaving a promise pending.
       const { core, counts } = exportRecordingCore(FAKE_PNG, 100);
       const { engine, graph } = initExportEngine(core);
       const nodeId = graph.getRootIds()[0]!;
@@ -1648,7 +1812,7 @@ describe('RenderCoreCanvasEngine', () => {
 
       const pending = channel.exportNode(nodeId, { scale: 1, format: 'png' });
       flushFrames(1); // one step in, 99 to go
-      engine.destroy(); // the rAF loop is gone — nothing else will ever step it
+      engine.destroy(); // the export scheduler is disposed
 
       const result = await pending;
       expect(result.ok).toBe(false);
@@ -1656,10 +1820,7 @@ describe('RenderCoreCanvasEngine', () => {
       expect(counts.steps).toBe(1);
     });
 
-    it('hands out ONE channel per engine, so the single export job has a single owner', () => {
-      // render-core keeps one export job and the channel's driver enforces that.
-      // A second channel over the same module would not know about the first's
-      // job, and one job's step would take the other's bytes.
+    it('hands out one stable channel for the engine lifecycle', () => {
       const { core } = exportRecordingCore(FAKE_PNG);
       const { engine } = initExportEngine(core);
 
@@ -1669,30 +1830,48 @@ describe('RenderCoreCanvasEngine', () => {
       expect(engine.getExportChannel()).toBeNull();
     });
 
-    it('keeps the render loop alive when an export step throws', () => {
-      // The step is FOREIGN code (the channel's). A throw escaping it must not
-      // skip the re-arm — that would leave `rafId` set with no frame queued, and
-      // the canvas would stop repainting entirely, not just the export.
-      const { core, counts } = exportRecordingCore(FAKE_PNG);
-      const { engine } = initExportEngine(core);
-      // Reach the scheduler directly: the channel catches its own FFI throws, so
-      // the only way to exercise the engine's guard is a step that misbehaves.
-      const scheduleStep = (
-        engine as unknown as { scheduleExportStep: (step: { run: () => void; abandon: () => void }) => void }
-      ).scheduleExportStep;
-      scheduleStep.call(engine, {
-        run: () => {
-          throw new Error('a step that misbehaves');
-        },
-        abandon: () => {},
+    it('replaces the export host generation after context restore', async () => {
+      const { core, exportLifecycle } = exportRecordingCore(FAKE_PNG, 2);
+      const { engine, graph } = initExportEngine(core);
+      const nodeId = graph.getRootIds()[0]!;
+      const oldChannel = engine.getExportChannel()!;
+      const oldExport = oldChannel.exportNode(nodeId, { scale: 1, format: 'png' });
+
+      exportLifecycle.resetGeneration();
+      engine.reapplyAfterRestore();
+
+      const restoredChannel = engine.getExportChannel()!;
+      expect(restoredChannel).not.toBe(oldChannel);
+      const oldResult = await oldExport;
+      expect(oldResult.ok).toBe(false);
+      if (!oldResult.ok) expect(oldResult.error.kind).toBe('cancelled');
+
+      const restoredExport = restoredChannel.exportNode(nodeId, {
+        scale: 1,
+        format: 'png',
       });
+      oldChannel.dispose();
+      flushFrames(2);
 
-      // The error still surfaces (a browser reports a throwing rAF callback
-      // rather than swallowing it) — what must NOT happen is the loop being left
-      // inconsistent behind it.
-      expect(() => flushFrames(1)).toThrow('a step that misbehaves');
+      expect((await restoredExport).ok).toBe(true);
+      expect(exportLifecycle.beginIds).toEqual([0, 0]);
+      expect(exportLifecycle.cancelledIds).toEqual([0]);
+      expect(exportLifecycle.takenIds).toEqual([0, 0]);
+      engine.destroy();
+    });
 
-      // The loop is still serviceable: a fresh invalidation still reaches render.
+    it('settles an export step failure without disturbing later live frames', async () => {
+      const { core, counts } = exportRecordingCore(FAKE_PNG);
+      core.rasterExport!._export_step = () => {
+        throw new Error('export step failed');
+      };
+      const { engine, graph } = initExportEngine(core);
+      const pending = engine.getExportChannel()!.exportNode(graph.getRootIds()[0]!, { scale: 1, format: 'png' });
+      flushFrames(1);
+      const result = await pending;
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error.kind).toBe('failed');
+
       const before = counts.renders;
       engine.markDirty();
       flushFrames(1);
@@ -1742,9 +1921,7 @@ describe('per-frame push deduplication', () => {
     // Two push sites run in the same frame — `ViewportManager.update` inside
     // `systems.update`, then the explicit `pushViewport` that covers a drain
     // frame where systems did NOT run. They must not BOTH reach the core.
-    expect(calls.filter((c) => c.kind === 'setViewport')).toEqual([
-      { kind: 'setViewport', x: -75, y: 37.5, scale: 2 },
-    ]);
+    expect(calls.filter((c) => c.kind === 'setViewport')).toEqual([{ kind: 'setViewport', x: -75, y: 37.5, scale: 2 }]);
 
     engine.destroy();
   });

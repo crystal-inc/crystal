@@ -33,9 +33,10 @@ export class PathEditInteraction implements CanvasInteraction {
    * The live-edit session for the current vertex/handle drag: previews the
    * moved subPaths through the interaction's owner-bound projection every frame (committed graph
    * untouched) and lands ONE atomic `commit` on release — so a >500ms pause
-   * mid-drag can no longer split the edit into two undo entries, and Escape /
-   * pointercancel revert cleanly. `null` between drags. Discrete edits (delete /
-   * toggle-vertex-type) don't go through here — they stay one-shot writes.
+   * mid-drag can no longer split the edit into two undo entries. Escape finishes
+   * the visible preview through that release path; pointercancel reverts it.
+   * `null` between drags. Discrete edits (delete / toggle-vertex-type) don't go
+   * through here — they stay one-shot writes.
    */
   private gesture: NodeLiveEditSession | null = null;
   /** Committed subPaths (JSON) at drag start — the no-op guard: a release that
@@ -50,14 +51,6 @@ export class PathEditInteraction implements CanvasInteraction {
   constructor(context: SharedEngineContext) {
     this.context = context;
     this.unsubKeyboard = context.keyboard.onKeydown((e: KeyboardEvent) => {
-      // Escape aborts an in-flight drag (revert to the committed path). Checked
-      // before the vertex-selection guard because a handle drag carries no
-      // `selectedVertices` entry.
-      if (this.gesture && isKey(e, ['escape'])) {
-        e.preventDefault();
-        this.cancelDrag();
-        return;
-      }
       if (this.selectedVertices.size === 0) return;
       if (isKey(e, ['delete', 'backspace'])) {
         e.preventDefault();

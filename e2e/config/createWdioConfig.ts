@@ -1,28 +1,28 @@
-import { fileURLToPath } from "node:url";
-import { resolve } from "node:path";
+import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 
-import type { Options } from "@wdio/types";
-import type { VisualServiceOptions } from "@wdio/visual-service";
+import type { Options } from '@wdio/types';
+import type { VisualServiceOptions } from '@wdio/visual-service';
 
 import {
   executionArtifactRoot,
   type ExecutionContext,
-} from "./executionProfile.ts";
+} from './executionProfile.ts';
 import {
   visualAdapterKey,
   type VisualAdapterKey,
-} from "../harness/core/runtime/adapters.ts";
-import { createFailureArtifactHooks } from "../reporting/failureArtifacts/hooks.ts";
-import { type E2ETarget } from "../harness/core/runtime/target.ts";
-import type { AutomationProfile } from "../harness/core/runtime/automationProfile.ts";
-import { supportsAutomationCapability } from "../harness/core/runtime/adapters.ts";
+} from '../harness/core/runtime/adapters.ts';
+import { createFailureArtifactHooks } from '../reporting/failureArtifacts/hooks.ts';
+import { type E2ETarget } from '../harness/core/runtime/target.ts';
+import type { AutomationProfile } from '../harness/core/runtime/automationProfile.ts';
+import { supportsAutomationCapability } from '../harness/core/runtime/adapters.ts';
 import {
   beginTestFile,
   endTestFile,
-} from "../harness/core/runtime/testFile.ts";
-import { createTargetExecutionPlan } from "./executionPlan.ts";
-import type { ProfileScope } from "./profileScope.ts";
-import { isVisualBaselineUpdate } from "./visualBaseline.ts";
+} from '../harness/core/runtime/testFile.ts';
+import { createTargetExecutionPlan } from './executionPlan.ts';
+import type { ProfileScope } from './profileScope.ts';
+import { isVisualBaselineUpdate } from './visualBaseline.ts';
 import {
   QUARANTINE,
   SUITE_NAMES,
@@ -31,16 +31,17 @@ import {
   resolveSpecSelection,
   type SuiteName,
   type WdioSuiteSpecs,
-} from "./suites.ts";
+} from './suites.ts';
 import {
   filterWdioSuiteSelection,
   parseExplicitWdioSpecSelection,
-} from "./wdioSelection.ts";
-import { parseWdioSpecPlan, WDIO_SPEC_PLAN_ENV } from "./wdioSpecPlan.ts";
-import { initializeApplicationViewport } from "../harness/core/viewport.ts";
+} from './wdioSelection.ts';
+import { parseWdioSpecPlan, WDIO_SPEC_PLAN_ENV } from './wdioSpecPlan.ts';
+import { initializeApplicationViewport } from '../harness/core/viewport.ts';
+import { FontFixtureService } from '../services/fontFixture/FontFixtureServer.ts';
 
-export const e2eRoot = fileURLToPath(new URL("..", import.meta.url));
-export const repoRoot = resolve(e2eRoot, "..");
+export const e2eRoot = fileURLToPath(new URL('..', import.meta.url));
+export const repoRoot = resolve(e2eRoot, '..');
 
 /**
  * Opt-in native screen recording for retried/failing native attempts. Selected
@@ -48,7 +49,7 @@ export const repoRoot = resolve(e2eRoot, "..");
  * argv-flag channel as `--update-visual-baseline`, so "which run records video"
  * stays a script/config choice.
  */
-const NATIVE_VIDEO_FLAG = "--native-video";
+const NATIVE_VIDEO_FLAG = '--native-video';
 
 function isNativeVideoCapture(): boolean {
   return process.argv.includes(NATIVE_VIDEO_FLAG);
@@ -68,7 +69,7 @@ function concreteSpecsForSuite(
   try {
     return filterWdioSuiteSelection(
       name,
-      resolveSpecSelection({ kind: "suites", names: [name] }, target),
+      resolveSpecSelection({ kind: 'suites', names: [name] }, target),
       QUARANTINE,
     );
   } catch (error) {
@@ -85,7 +86,7 @@ function planSpecsForProfile(
   explicitSelection: boolean = false,
 ): WdioSuiteSpecs {
   const eligibleSpecs =
-    profileScope === "eligible" && !explicitSelection
+    profileScope === 'eligible' && !explicitSelection
       ? concreteSpecs.filter((spec) =>
           isSpecProfileEligible(target, automationProfile, spec),
         )
@@ -94,9 +95,9 @@ function planSpecsForProfile(
     target,
     concreteSpecs: eligibleSpecs,
     profileSelection:
-      profileScope === "owned"
-        ? { mode: "auto" }
-        : { mode: "forced", profile: automationProfile },
+      profileScope === 'owned'
+        ? { mode: 'auto' }
+        : { mode: 'forced', profile: automationProfile },
   });
   const partition = plan.partitions.find(
     (candidate) => candidate.profile.id === automationProfile.id,
@@ -163,7 +164,7 @@ export function createWdioConfig(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
   execution: ExecutionContext,
-  profileScope: ProfileScope = "eligible",
+  profileScope: ProfileScope = 'eligible',
   argv: readonly string[] = process.argv,
   environment: Readonly<Record<string, string | undefined>> = process.env,
 ): Options.Testrunner {
@@ -180,10 +181,10 @@ export function createWdioConfig(
   const serializedSpecPlan = environment[WDIO_SPEC_PLAN_ENV];
   const publicSelectionArgument = argv.find(
     (argument) =>
-      argument === "--suite" ||
-      argument.startsWith("--suite=") ||
-      argument === "--spec" ||
-      argument.startsWith("--spec="),
+      argument === '--suite' ||
+      argument.startsWith('--suite=') ||
+      argument === '--spec' ||
+      argument.startsWith('--spec='),
   );
   if (
     serializedSpecPlan !== undefined &&
@@ -207,7 +208,7 @@ export function createWdioConfig(
   const explicitConcreteSpecs =
     explicitSpecPath === undefined
       ? undefined
-      : resolveSpecSelection({ kind: "spec", path: explicitSpecPath }, target);
+      : resolveSpecSelection({ kind: 'spec', path: explicitSpecPath }, target);
   const targetSuites = planSuitesForProfile(
     target,
     automationProfile,
@@ -225,21 +226,21 @@ export function createWdioConfig(
     },
   );
   const visualServiceOptions = {
-    screenshotPath: artifactPath(execution, "visual"),
-    formatImageName: "{tag}",
+    screenshotPath: artifactPath(execution, 'visual'),
+    formatImageName: '{tag}',
     autoSaveBaseline: isVisualBaselineUpdate(),
   } satisfies VisualServiceOptions;
   const visualServices = {
-    "web-wdio-visual": [["visual", visualServiceOptions]],
-    "macos-png": [],
+    'web-wdio-visual': [['visual', visualServiceOptions]],
+    'macos-png': [],
   } satisfies Record<
     VisualAdapterKey,
-    NonNullable<Options.Testrunner["services"]>
+    NonNullable<Options.Testrunner['services']>
   >;
 
   return {
-    runner: "local",
-    framework: "mocha",
+    runner: 'local',
+    framework: 'mocha',
     // Resettable specs share one app boot in this worker and use the visible
     // test-build reset between independently reported `it(...)` cases.
     maxInstances: 1,
@@ -262,15 +263,18 @@ export function createWdioConfig(
     suites: targetSuites,
     waitforTimeout: 10_000,
     mochaOpts: { timeout: E2E_TEST_TIMEOUT_MS },
-    reporters: ["spec"],
+    reporters: ['spec'],
     outputDir: executionArtifactRoot(e2eRoot, execution),
-    services: supportsAutomationCapability(
-      target,
-      automationProfile,
-      "visualComparison",
-    )
-      ? visualServices[visualAdapterKey(target, automationProfile)]
-      : [],
+    services: [
+      [FontFixtureService, {}],
+      ...(supportsAutomationCapability(
+        target,
+        automationProfile,
+        'visualComparison',
+      )
+        ? visualServices[visualAdapterKey(target, automationProfile)]
+        : []),
+    ],
     async before(): Promise<void> {
       await initializeApplicationViewport(target);
     },
