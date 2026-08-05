@@ -18,15 +18,6 @@ use super::drop_shadow::draw_drop_shadows;
 use super::inner_shadow::draw_inner_shadows;
 use super::registry::{definition_for_kind, EffectApplication, EffectScope};
 
-/// Every kind, so a scope pass can ask each whether it belongs here. Tied to the
-/// exhaustive registry match, which is what refuses to compile for a new variant.
-const ALL_KINDS: [EffectKind; 4] = [
-    EffectKind::DropShadow,
-    EffectKind::InnerShadow,
-    EffectKind::Blur,
-    EffectKind::BackgroundBlur,
-];
-
 fn acts_here(
     shape: &Shape,
     kind: EffectKind,
@@ -52,7 +43,7 @@ pub fn draw_effects_at(
     scope: EffectScope,
     world_opacity: f32,
 ) {
-    for kind in ALL_KINDS {
+    for kind in EffectKind::ALL {
         if !acts_here(shape, kind, scope, EffectApplication::Draw) {
             continue;
         }
@@ -78,7 +69,7 @@ pub fn push_effect_layers_at(
     bounds: Option<Rect>,
 ) -> usize {
     let mut pushed = 0;
-    for kind in ALL_KINDS {
+    for kind in EffectKind::ALL {
         if !acts_here(shape, kind, scope, EffectApplication::Layer) {
             continue;
         }

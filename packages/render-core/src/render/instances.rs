@@ -157,11 +157,20 @@ pub fn draw_instance(
 /// the shadow entirely and hand back a hard-edged body whose interior, which the
 /// blur never changes, looks untouched.
 ///
-/// KNOWN v1 LIMIT (shared with the tile indexer, see `painted_outset_per_side`):
-/// the reach is PER-NODE. A descendant protruding outside the variant box can
-/// still bleed past these bounds.
+/// The reach is rounded UP to whole local units. The body has to keep landing on
+/// the same pixel grid it did unpadded: a fractional left/top pad shifts the blit
+/// rect by a fraction of a pixel, and with linear sampling that resamples the
+/// WHOLE instance — every interior edge softens, not just the margin. Standard
+/// shadow presets produce exactly such pads (the tail is `1.5 × radius`, so an
+/// odd radius lands on `.5`).
+///
+/// KNOWN v1 LIMITS (shared with the tile indexer, see `painted_outset_per_side`):
+/// the reach is PER-NODE, so a descendant protruding outside the variant box can
+/// still bleed past these bounds; and it is measured in the variant's own frame,
+/// so under rotation the padding lands on the unrotated sides. Both over-cover
+/// rather than under-cover, which is the safe direction.
 pub fn snapshot_bake_bounds(variant: &Shape) -> Rect {
-    let [l, t, r, b] = painted_outset_per_side(variant);
+    let [l, t, r, b] = painted_outset_per_side(variant).map(f32::ceil);
     Rect::new(
         variant.x - l,
         variant.y - t,
@@ -197,6 +206,14 @@ pub fn resolved_painted_outset_per_side(shapes: &dyn ShapeSource, shape: &Shape)
         own[2].max(from_variant[2]),
         own[3].max(from_variant[3]),
     ]
+}
+
+/// The scalar counterpart of `resolved_painted_outset_per_side`, for the callers
+/// that inflate a world AABB uniformly rather than per side.
+pub fn resolved_painted_outset(shapes: &dyn ShapeSource, shape: &Shape) -> f32 {
+    resolved_painted_outset_per_side(shapes, shape)
+        .into_iter()
+        .fold(0.0_f32, f32::max)
 }
 
 /// Where a snapshot baked over `bake_bounds` lands in an INSTANCE's local space.
@@ -378,7 +395,7 @@ mod tests {
         // retuning what an effect reaches can never leave the bake behind. A
         // hand-computed expectation would pass a stale value straight through.
         let variant = variant_with_drop_shadow();
-        let [l, t, r, b] = painted_outset_per_side(&variant);
+        let [l, t, r, b] = painted_outset_per_side(&variant).map(f32::ceil);
         assert!(r > 0.0 && b > 0.0, "a down-right shadow reaches right and down");
 
         let bounds = snapshot_bake_bounds(&variant);
@@ -386,6 +403,32 @@ mod tests {
         assert_eq!(bounds.top, variant.y - t);
         assert_eq!(bounds.width(), variant.w + l + r);
         assert_eq!(bounds.height(), variant.h + t + b);
+    }
+
+    #[test]
+    fn the_blit_rect_lands_on_whole_units_for_a_fractional_reach() {
+        // A shadow's tail is `1.5 x radius`, so an odd radius reaches a half unit.
+        // Left unrounded, the blit rect would start at a fraction and the linear
+        // sampler would resample the ENTIRE body — every interior edge softens,
+        // not just the margin, and only on displays where the fraction does not
+        // land on a whole device pixel.
+        let mut variant = frame(1, 0, 20.0, 20.0, 240.0, 140.0);
+        variant.effects = vec![crate::scene::paint_data::Effect {
+            kind: crate::scene::paint_data::EffectKind::DropShadow,
+            blend_mode: crate::scene::paint_data::BlendMode::Normal,
+            visible: true,
+            rgba: 0x000000FF,
+            offset: (0.0, 0.0),
+            radius: 5.0, // → 7.5 per side before rounding
+            spread: 0.0,
+        }];
+        let raw = painted_outset_per_side(&variant);
+        assert!(raw.iter().any(|side| side.fract() != 0.0), "the fixture reach is fractional");
+
+        let dst = snapshot_blit_rect(&variant, snapshot_bake_bounds(&variant));
+        for edge in [dst.left, dst.top, dst.right, dst.bottom] {
+            assert_eq!(edge.fract(), 0.0, "every blit edge is a whole unit: {dst:?}");
+        }
     }
 
     #[test]
@@ -412,7 +455,7 @@ mod tests {
         // has to stay at the instance origin, or every instance of a shadowed
         // component would visibly shift by the shadow's reach.
         let variant = variant_with_drop_shadow();
-        let [l, t, ..] = painted_outset_per_side(&variant);
+        let [l, t, ..] = painted_outset_per_side(&variant).map(f32::ceil);
         let dst = snapshot_blit_rect(&variant, snapshot_bake_bounds(&variant));
 
         assert_eq!(dst.left, -l, "the surface starts at the negative left reach");
@@ -698,8 +741,8 @@ mod tests {
         );
     }
 
-    /// A visible `backgroundBlur` effect — the one effect kind whose body the
-    /// tile walk defers to the SCREEN-SPACE `draw_backdrop_pass` (C.6).
+    /// A visible `backgroundBlur` effect — the one kind that reads the content
+    /// already painted beneath the node rather than the node's own paint.
     fn background_blur(radius: f32) -> crate::scene::paint_data::Effect {
         crate::scene::paint_data::Effect {
             kind: crate::scene::paint_data::EffectKind::BackgroundBlur,
@@ -717,6 +760,10 @@ mod tests {
     /// regressions below; `instance_renders_the_variant_pixels_through_the_full_walk`
     /// is their blur-free control.
     fn paint_inline_tile(pool: &ShapesPool) -> skia_safe::Surface {
+        paint_inline_tile_at(pool, (0, 0))
+    }
+
+    fn paint_inline_tile_at(pool: &ShapesPool, tile: (i32, i32)) -> skia_safe::Surface {
         let vp = Viewport {
             tx: 0.0,
             ty: 0.0,
@@ -728,7 +775,7 @@ mod tests {
         let mut surface = surfaces::raster_n32_premul((512, 512)).expect("tile surface");
         paint_tile(
             surface.canvas(),
-            (0, 0),
+            tile,
             0,
             pool,
             &Modifiers::new(),
@@ -762,12 +809,11 @@ mod tests {
 
     #[test]
     fn an_instance_of_a_background_blur_variant_still_paints_the_variant_body() {
-        // C.6 defers a backdrop node's own body out of the tiles because the
-        // screen-space `draw_backdrop_pass` repaints it over the blurred backdrop.
-        // That compensation is keyed on the node's OWN pool identity, so it can
-        // never reach a variant body painted at an INSTANCE's position: deferring
-        // there drops the instance's content entirely and the instance renders as
-        // an empty frosted hole.
+        // A frosted variant must still paint its body wherever an instance puts
+        // it. The failure this pins is a walk that treats a backdrop node as
+        // something other than ordinary tile content: the frosted region lands
+        // somewhere the instance is not, and the instance itself renders as an
+        // empty hole while its model stays perfectly correct.
         let (mut pool, mut variant) = green_variant_and_instance();
         variant.effects = vec![background_blur(7.0)];
         pool.upsert(variant);
@@ -802,6 +848,43 @@ mod tests {
             [0x33, 0xCC, 0x66, 255],
             4,
             "instance with a backgroundBlur effects override still shows its body",
+        );
+    }
+
+    #[test]
+    fn an_inheriting_instances_shadow_paints_in_a_tile_its_box_never_touches() {
+        // The per-tile cull sizes a node by what it paints outside its box. An
+        // inheriting instance carries no effects of its own, so a cull reading
+        // only its own bag prunes it from every tile the box does not cover — and
+        // the shadow stops dead at that edge. TILE_SIZE is 512 at scale 1, so a
+        // reach wider than one tile is what makes the crossing certain rather
+        // than a function of where the instance happens to sit.
+        let mut pool = ShapesPool::new();
+        let mut variant = frame(10, 0, 0.0, 0.0, 60.0, 60.0);
+        variant.fills = solid_fill(0x33CC66FF);
+        variant.effects = vec![crate::scene::paint_data::Effect {
+            kind: crate::scene::paint_data::EffectKind::DropShadow,
+            blend_mode: crate::scene::paint_data::BlendMode::Normal,
+            visible: true,
+            rgba: 0x000000FF,
+            offset: (400.0, 0.0), // pushed a full tile to the right
+            radius: 60.0,
+            spread: 40.0,
+        }];
+        pool.upsert(variant);
+        // Instance box sits wholly inside tile (0,0); its shadow lands in (1,0).
+        let mut instance = frame(20, 0, 300.0, 200.0, 60.0, 60.0);
+        instance.kind = Kind::Instance;
+        instance.instance_variant = Some(10);
+        pool.upsert(instance);
+
+        let mut neighbour = paint_inline_tile_at(&pool, (1, 0));
+        // Tile-local x: world 700 is 188 into tile (1,0), inside the shadow's
+        // core (box right edge 360 + offset 400 = 760, minus spread/blur).
+        let px = read_px(&mut neighbour, 188, 232);
+        assert!(
+            px[3] > 0,
+            "the shadow reaches the neighbouring tile, so the instance must not be culled from it: {px:?}",
         );
     }
 
@@ -874,8 +957,8 @@ mod tests {
         pool.upsert(variant.clone());
 
         let bake = snapshot_bake_bounds(&variant);
-        let [pad_l, pad_t, pad_r, pad_b] = painted_outset_per_side(&variant);
-        assert!(pad_r > 0.0 && pad_b > 0.0, "the fixture shadow reaches down-right");
+        let [pad_l, pad_t, pad_r, _] = painted_outset_per_side(&variant).map(f32::ceil);
+        assert!(pad_r > 0.0, "the fixture shadow reaches right");
 
         let (factor, sw, sh) = snapshot_factor(bake.width(), bake.height()).expect("factor");
         let mut surface = surfaces::raster_n32_premul((sw, sh)).expect("snapshot surface");
@@ -909,7 +992,6 @@ mod tests {
             4,
             "the variant body sits inside the padded surface, unmoved",
         );
-        let _ = pad_b;
     }
 
     #[test]

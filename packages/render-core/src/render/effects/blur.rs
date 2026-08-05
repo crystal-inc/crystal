@@ -1,6 +1,8 @@
 //! Layer blur: one `save_layer` per visible layer-blur effect (σ = radius/2),
-//! wrapping the node's whole painting scope. BackgroundBlur is NOT here — it is
-//! the screen-space backdrop pass (`backdrop.rs`).
+//! wrapping the node's whole painting scope. BackgroundBlur is a different
+//! mechanic and lives in `backdrop.rs`: its layer carries a BACKDROP filter, so
+//! it blurs what is already on the surface beneath the node rather than the
+//! node itself.
 
 use skia_safe::{canvas::SaveLayerRec, image_filters, Canvas, Paint, Rect};
 
@@ -61,10 +63,10 @@ pub fn fused_leaf_blur_sigma(shape: &Shape, is_container: bool, sigma_cap: f32) 
 /// radius/2 each, array order = nested order), returning how many layers were
 /// pushed so the caller can
 /// `restore()` them after painting the node's WHOLE scope (shadows, body,
-/// children — see the blur-children note in `paint.rs`). BackgroundBlur is
-/// NOT a per-node tile effect (it reads the composited backdrop beneath the
-/// node, which a single tile never holds) — it is painted in the separate
-/// SCREEN-SPACE `draw_backdrop_pass` after the tile blit (C.6, see below).
+/// children — see the blur-children note in `paint.rs`). BackgroundBlur takes a
+/// different route: its layer carries a backdrop filter, so it reads the tile
+/// content already beneath the node (`push_background_blur`) rather than
+/// blurring the node's own paint.
 ///
 /// `sigma_cap` (LOCAL units) is the Penpot `EFFECT_BLEED_PX` rule: on the tile
 /// path the bleed margin bounds how far the blur may SAMPLE past the tile
@@ -90,7 +92,7 @@ pub fn push_layer_blurs(
     let mut pushed = 0;
     for effect in &shape.effects {
         if !effect.visible || effect.kind != EffectKind::Blur || effect.radius <= 0.0 {
-            continue; // BackgroundBlur → draw_backdrop_pass (screen-space, C.6)
+            continue; // only a visible, non-zero LAYER blur opens a layer here
         }
         let sigma = shadow_sigma(effect.radius).min(sigma_cap);
         let mut paint = Paint::default();

@@ -650,7 +650,7 @@ use std::path::PathBuf;
         assert_eq!(painted_outset_per_side(&s), [0.0, 14.0, 44.0, 14.0]);
 
         // Inner shadow is SrcIn-clipped to the silhouette; backgroundBlur
-        // paints in the screen-space backdrop pass — neither reaches outward.
+        // draws only inside the silhouette — neither reaches outward.
         let mut s = filled_rect(0.0, 0.0, 10.0, 10.0, RED);
         s.effects = vec![inner_shadow(BLACK, (10.0, 10.0), 20.0, 5.0)];
         assert_eq!(painted_outset_per_side(&s), [0.0; 4]);
@@ -1141,7 +1141,7 @@ use std::path::PathBuf;
         assert_image_close(&png, &expected, 2, 0.01);
     }
 
-    // ── (C.6) backgroundBlur: the screen-space backdrop pass ─────────────────
+    // ── backgroundBlur: a backdrop filter over the tile content beneath it ───
 
     fn background_blur(radius: f32) -> Effect {
         Effect {
@@ -1221,18 +1221,24 @@ use std::path::PathBuf;
         pool.upsert(backdrop_node(92.0, 92.0, 200.0, 200.0, 0xFFFFFF80, 40.0));
         let mut surface = backdrop_over_split(&pool, 192.0);
 
-        // 30px LEFT of the seam, deep inside the node: red has bled in from the
-        // right (a sharp seam would leave R at the 50%-white level only).
-        let left = read_px(&mut surface, 162, 192);
-        // 30px RIGHT of the seam: blue has bled in from the left.
-        let right = read_px(&mut surface, 222, 192);
+        // Each probe is compared against a CONTROL on its own side, deep enough
+        // inside the node to sit beyond the blur's reach. An absolute threshold
+        // cannot work here: the node's own 50% white fill already puts both
+        // channels well above any fixed floor, so a test that only checked
+        // "R and B are both high" would pass with the frost switched off
+        // entirely. What only frosting can produce is a DIFFERENCE between a
+        // pixel near the seam and one far from it on the same side.
+        let near_left = read_px(&mut surface, 187, 192);
+        let far_left = read_px(&mut surface, 110, 192);
+        let near_right = read_px(&mut surface, 197, 192);
+        let far_right = read_px(&mut surface, 274, 192);
         assert!(
-            left[0] > 40 && left[2] > 40,
-            "frosted seam mixes both colours left of it: {left:?}",
+            i16::from(near_left[0]) - i16::from(far_left[0]) > 30,
+            "red bleeds LEFT across the seam: near {near_left:?} vs far {far_left:?}",
         );
         assert!(
-            right[0] > 40 && right[2] > 40,
-            "frosted seam mixes both colours right of it: {right:?}",
+            i16::from(near_right[2]) - i16::from(far_right[2]) > 30,
+            "blue bleeds RIGHT across the seam: near {near_right:?} vs far {far_right:?}",
         );
 
         // Far ABOVE the node (y=20, well outside [92,292] vertically), 5 px left
@@ -1347,12 +1353,19 @@ use std::path::PathBuf;
             * skia_safe::Matrix::translate((50.0, 50.0));
         let mut surface = paint_over_split(&pool, 180.0, &base, 2.0, 512);
 
-        // Inside the node, just RIGHT of the seam (device x=190, y=220): the node
-        // covers it (red backdrop) and the blur bleeds blue from the seam → B>0.
-        // If the frost did not follow the node's transform this pixel would stay
-        // pure red (B==0).
-        let inside = read_px(&mut surface, 190, 220);
-        assert!(inside[2] > 20, "frosted region follows the node transform (blue bled in): {inside:?}");
+        // Inside the node, just right of the seam, against a control deeper in
+        // where the blur cannot reach. The node's own 50% white fill puts blue at
+        // 128 everywhere it covers, so an absolute floor here would hold with the
+        // frost switched off; only the near-vs-far DIFFERENCE is something the
+        // frost alone produces, and it appears only if the frost landed where the
+        // node's matrix put it.
+        let near_seam = read_px(&mut surface, 190, 220);
+        let deep_inside = read_px(&mut surface, 250, 220);
+        assert!(
+            i16::from(near_seam[2]) - i16::from(deep_inside[2]) > 20,
+            "the frost follows the node transform, so blue bleeds in only near the seam: \
+             near {near_seam:?} vs deep {deep_inside:?}",
+        );
     }
 
     // ── EFFECT POLICY MATRIX ─────────────────────────────────────────────────

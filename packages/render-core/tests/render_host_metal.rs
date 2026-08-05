@@ -273,8 +273,8 @@ fn host_export_parity_smoke() {
     let metrics = host.read_frame_metrics().unwrap();
     assert_eq!(
         metrics.len(),
-        308,
-        "frame-metrics buffer is the fixed 308-byte wire"
+        render_core::render::engine::FRAME_METRICS_BYTES,
+        "frame-metrics buffer is the fixed wire layout"
     );
 
     // ── text read-backs on a MISSING id → documented wasm miss conventions ────

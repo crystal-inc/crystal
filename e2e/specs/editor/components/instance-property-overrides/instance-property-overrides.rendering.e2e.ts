@@ -86,12 +86,12 @@ function pixelOf(harness: Harness, name: string): Promise<CanvasPixel> {
 const SHADOW_FALL = { padding: 16, at: { x: 0.97, y: 0.97 } };
 
 /**
- * Empty canvas, sampled from the top-left of the viewport — ahead of every
- * fixture node, which start further down and to the right. A wrong reference
- * here cannot make a case pass silently: every assertion that uses it compares
- * a painted node AGAINST it, so a reference that is not bare fails loudly.
+ * Empty canvas, near the top-left of the UNOBSTRUCTED canvas rect — ahead of
+ * every fixture node, which start further down and to the right. `canvasPixel`
+ * samples inside that rect rather than the canvas element, which spans the whole
+ * window underneath the panels.
  */
-const BARE_CANVAS = { x: 0.01, y: 0.01 };
+const BARE_CANVAS = { x: 0.02, y: 0.02 };
 
 function bareCanvas(harness: Harness): Promise<CanvasPixel> {
   return harness.editor.canvas.canvasPixel(BARE_CANVAS);

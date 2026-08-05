@@ -13,7 +13,7 @@ import type {
  * Presence is checked independently from item count, so an explicit empty
  * collection still overrides a non-empty variant collection.
  */
-export function resolveInstanceCollection<K extends CollectionKey>(
+function resolveInstanceCollection<K extends CollectionKey>(
   graph: Pick<SceneGraphLike, 'getNode'>,
   node: BaseNode,
   key: K,

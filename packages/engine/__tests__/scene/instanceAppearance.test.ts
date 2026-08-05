@@ -3,11 +3,11 @@ import { createInstanceNode } from '@repo/engine/nodes';
 import { createStandaloneSceneGraph, createTestNode } from '@repo/engine/testing';
 import {
   materializeInstanceCollectionOverride,
-  resolveInstanceCollection,
+  resolveInstanceCollectionItems,
 } from '@repo/engine/scene';
 import { solidFill } from '@repo/paint';
 
-describe('resolveInstanceCollection', () => {
+describe('resolveInstanceCollectionItems', () => {
   it('returns the active variant collection when an instance has no override', () => {
     const graph = createStandaloneSceneGraph();
     const inheritedFill = solidFill({ r: 1, g: 0, b: 0, a: 1 });
@@ -21,9 +21,7 @@ describe('resolveInstanceCollection', () => {
     const instance = { ...base, components };
     graph.addNode(instance);
 
-    expect(resolveInstanceCollection(graph, instance, 'fills')).toEqual({
-      fills: [inheritedFill],
-    });
+    expect(resolveInstanceCollectionItems(graph, instance, 'fills')).toEqual([inheritedFill]);
   });
 
   it('treats an explicit empty instance collection as an override', () => {
@@ -39,7 +37,7 @@ describe('resolveInstanceCollection', () => {
     instance.components.fills = { fills: [] };
     graph.addNode(instance);
 
-    expect(resolveInstanceCollection(graph, instance, 'fills')).toEqual({ fills: [] });
+    expect(resolveInstanceCollectionItems(graph, instance, 'fills')).toEqual([]);
   });
 
   it('materializes the complete effective collection only for the first override', () => {

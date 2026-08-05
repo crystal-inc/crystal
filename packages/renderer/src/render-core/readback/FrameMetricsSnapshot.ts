@@ -264,7 +264,7 @@ export const FRAME_METRICS_BYTES = 304;
 /**
  * Layout size through the paint-breakdown block (text pre-pass counters follow).
  */
-export const FRAME_METRICS_PAINT_BYTES = 288;
+export const FRAME_METRICS_PAINT_BYTES = 284;
 
 /**
  * Layout size through the text pre-pass block (`retainedTiles` follows).
@@ -371,7 +371,7 @@ export const FRAME_METRICS_BASE_BYTES = 156;
  *   284  u32   textNodesScanned
  *   288  u32   textNodesLaidOut
  *   292  u32   retainedTiles
- *   296  f64   vramRetainedEst      (not parsed here; 308 = FRAME_METRICS_BYTES)
+ *   296  f64   vramRetainedEst      (not parsed here; 304 = FRAME_METRICS_BYTES)
  *
  * Length-tolerant by design (append-only readback): a buffer at least
  * {@link FRAME_METRICS_BASE_BYTES} long is parsed; the bake-together snapshot
@@ -454,7 +454,7 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
  * block (`buf.byteLength >= FRAME_METRICS_BYTES`).
  */
 function readPaintBreakdown(view: DataView): PaintBreakdown {
-  let o = FRAME_METRICS_PHANTOM_US_BYTES; // 208 — first paint counter
+  let o = FRAME_METRICS_PHANTOM_US_BYTES; // 204 — first paint counter
   const u = (): number => {
     const v = view.getUint32(o, true);
     o += 4;

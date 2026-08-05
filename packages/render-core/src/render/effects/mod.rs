@@ -94,7 +94,7 @@ mod tests;
 pub use apply::{draw_effects_at, push_effect_layers_at};
 pub use registry::{
     blocks_blur_fusion, claims_bleed_margin, definition_for_kind, degrades_in_pdf,
-    effect_definition, effects_in_scope, hidden_without_shadows, reach_contribution,
+    hidden_without_shadows, reach_contribution,
     requires_live_backdrop, requires_pdf_raster, shadows_text_glyphs, BleedContribution,
     EffectApplication, EffectDefinition, EffectScope, LodGate, PdfEmission, ReachContribution,
     SnapshotFidelity,
