@@ -592,11 +592,39 @@ P5 reads `floor.decisionRef` through the bounded reader and requires:
 - `decisionRef.kind === 'professional-readiness-decision'` and its owner scope equals the
   candidate's;
 - the payload parses strictly as `ProfessionalReadinessDecisionV1`;
-- `decision.candidateId === candidateId` and `decision.candidateRef` is byte-identical (by canonical
-  hash) to the authoritative `candidateRef`;
+- `decision.candidateId === candidateId`;
+- `decision.candidateRef` agrees with the authoritative `candidateRef` on `tenantId`,
+  `workspaceId`, `ownerId`, `runId`, `artifactId`, and `kind` — **but not on `sha256`** (see §9.2.1);
 - `decision.initialCanonicalRenderHash === canonicalRenderRef.sha256`;
 - `decision.readyDefinitionVersion` is in the frozen `READY_DEFINITION_VERSIONS` allow-list;
 - `decision.anchorSetHash` and `decision.ratingProtocolHash` are well-formed digests.
+
+#### 9.2.1 Why the candidate digest is deliberately excluded — correction found during Task 4
+
+The first draft of §9.2 required `decision.candidateRef` to be byte-identical to the authoritative
+`candidateRef`. **That rule is unsatisfiable**, and building the evidence fixture proved it: the
+candidate artifact carries `qualification.floor.decisionRef`, and the readiness decision carries
+`candidateRef`. Both are content-addressed, so requiring digest equality demands that each artifact's
+hash be an input to the other's.
+
+The real lifecycle has no cycle. §17.3: a candidate is finalized, a human then attests, and "each
+later human outcome is a separate content-addressed `professional-readiness-decision` artifact bound
+to the exact candidate". The commit-time candidate is a later revision that carries the floor, so its
+digest necessarily differs from the digest of the revision the human reviewed.
+
+The binding is therefore made on the properties that are stable across a floor-only re-finalization
+and that actually pin what the human saw:
+
+- **`initialCanonicalRenderHash === canonicalRenderRef.sha256`** — the substantive binding. The
+  attestation is about the rendered output, and two different candidates cannot share a canonical
+  render hash without producing identical pixels.
+- **`candidateId` plus full owner scope, run, artifact id, and kind** — logical identity, which a
+  lineage violation elsewhere already forbids duplicating.
+
+This keeps threat T8 closed: forging an attestation for a different candidate would require a
+decision whose canonical render hash matches this candidate's, i.e. a decision that genuinely
+describes this candidate's visual output. What is dropped is only the digest of a mutable-by-revision
+wrapper, never the evidence of what was reviewed.
 
 The anchor-set and rating-protocol **values** are deliberately unconstrained. §17.3 states a
 `human-attested` floor "is never evidence in a confirmatory quality study", so requiring it to bind

@@ -2,7 +2,7 @@
 
 ## Status
 
-`IN PROGRESS` — Tasks 1–3 complete and committed; Task 4 next.
+`IN PROGRESS` — Tasks 1–4 complete and committed; Task 5 next.
 
 ## Accepted basis
 
@@ -13,7 +13,7 @@
 
 ## Current task
 
-- Task 4 — evidence resolution: bounded, hash-verified, strictly parsed artifact graph (TDD).
+- Task 5 — Tier A fail-closed runner (TDD).
 
 ## Scope guard
 
@@ -78,6 +78,19 @@
    detectors that genuinely need a labelled corpus remain diagnostic. The
    `sampled-clopper-pearson` verifier is fully implemented and tested so the moment a corpus exists
    the promotion is a data change, not a code change.
+
+## Design corrections found during execution
+
+1. **Design 9.2 required an unsatisfiable binding (found in Task 4).** The first draft required the
+   readiness decision's `candidateRef` to be byte-identical to the authoritative `candidateRef`.
+   Building the evidence fixture proved that impossible: the candidate carries
+   `qualification.floor.decisionRef` and the decision carries `candidateRef`, so digest equality
+   would require each artifact's hash to be an input to the other's. The real lifecycle has no
+   cycle — the human attests a finalized candidate, and the commit-time candidate is a later
+   revision carrying the floor. The binding now uses `initialCanonicalRenderHash` (what the human
+   actually saw) plus `candidateId` and full owner/run/artifact identity, and deliberately excludes
+   the digest. Threat T8 stays closed; only the digest of a revision-mutable wrapper is dropped.
+   Recorded as design 9.2.1.
 
 ## Bounded-authority notes
 
@@ -144,4 +157,26 @@ applicability or a fail-closed rejection.
   `n ∈ {1 … 100000}` and `alpha ∈ {0.5 … 0.001}`; the defining equation reproduced to 9 decimals by
   an independent direct binomial sum; monotonicity in `x`, `n`, and `alpha` proven by property test.
 - Full server after Task 3: 95 files, 756 tests pass, no type errors.
+- Server typecheck and `lint --max-warnings 0` pass.
+- Task 4 red: `adapters/outbound/artifact-graph-reader.adapter` did not exist. A second causal red
+  followed once the fixture ran: `parseCandidatePlacementAuthorization` DERIVES `authorizationHash`
+  from the payload, so a fixture inventing a digest was rejected by the real contract — the fixture
+  now computes it with `hashCandidatePlacementAuthorizationPayload` exactly as production does.
+- Task 4 green, private server commit `fb76e09`:
+  - `resolveQualificationEvidence` resolves the whole graph from
+    `(candidateRef, taskRef, contextRef, canonicalRenderRef, reader)` and consumes NO object the
+    orchestration layer parsed;
+  - every artifact is scope-checked, run-checked, byte-bounded BEFORE the read, length-checked, and
+    re-digested with `sha256Bytes` against its own reference;
+  - candidate lineage, canonical render, discipline policy hash, qualification policy hash, and
+    frozen target are each cross-checked against the authoritative anchors;
+  - the discipline policy is re-derived from the context artifact, so a policy claiming a hash it
+    does not have is rejected at resolution time;
+  - the resolved evidence is deep-frozen, so no detector can mutate what it was handed.
+  - a shared `_evidenceGraph` fixture builds a genuinely hash-consistent artifact graph through the
+    REAL engine snapshot codec, resource-bundle codec, and workspace placement contracts, so an
+    upstream shape change breaks the fixture instead of silently invalidating every P5 test.
+- Task 4 targeted: 18/18 tests pass, including proof that an oversized artifact is rejected before
+  the read is attempted (asserted via the fixture's read log).
+- Full server after Task 4: 96 files, 774 tests pass, no type errors.
 - Server typecheck and `lint --max-warnings 0` pass.
