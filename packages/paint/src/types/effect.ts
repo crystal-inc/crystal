@@ -3,6 +3,34 @@ import type { BlendMode } from './blend';
 
 export type EffectType = 'dropShadow' | 'innerShadow' | 'blur' | 'backgroundBlur';
 
+/**
+ * Every effect type, in the order they are offered to the user.
+ *
+ * The single list every consumer enumerates from — the properties panel's
+ * picker, the scene-snapshot validator, the exporters. Written out by hand
+ * anywhere else, a list silently omits a newly added type: the effect exists in
+ * the model but cannot be added in the UI, fails validation on serialization, or
+ * vanishes from an export, all without a compile error.
+ *
+ * `EXHAUSTIVE_EFFECT_TYPES` below is what prevents that — it fails to typecheck
+ * unless this tuple covers `EffectType` exactly.
+ */
+export const EFFECT_TYPES = [
+  'dropShadow',
+  'innerShadow',
+  'blur',
+  'backgroundBlur',
+] as const satisfies readonly EffectType[];
+
+/**
+ * Compile-time proof that `EFFECT_TYPES` is complete. Adding a member to
+ * `EffectType` without listing it here makes this alias resolve to `never` and
+ * the assignment below fails, which is the error that sends you to the list.
+ */
+type MissingEffectType = Exclude<EffectType, (typeof EFFECT_TYPES)[number]>;
+const EXHAUSTIVE_EFFECT_TYPES: [MissingEffectType] extends [never] ? true : never = true;
+void EXHAUSTIVE_EFFECT_TYPES;
+
 export interface Effect {
   /**
    * Stable reference identifier for external systems (variable binding,
