@@ -1371,7 +1371,8 @@ use std::path::PathBuf;
     enum PdfOutcome {
         Vector,
         Rasterize,
-        BackdropOmitted,
+        /// Body emits as vector; the effect itself is lost and reported.
+        VectorWithoutEffect,
     }
 
     const ALL_EFFECT_KINDS: [EffectKind; 4] = [
@@ -1410,7 +1411,7 @@ use std::path::PathBuf;
                 widens_painted_bounds: false,
                 claims_tile_bleed: true,
                 blocks_blur_fusion: true,
-                pdf: PdfOutcome::BackdropOmitted,
+                pdf: PdfOutcome::VectorWithoutEffect,
             },
         }
     }
@@ -1456,8 +1457,8 @@ use std::path::PathBuf;
             pdf: match crate::export::pdf::effect_disposition(&node) {
                 crate::export::pdf::EffectDisposition::Plain => PdfOutcome::Vector,
                 crate::export::pdf::EffectDisposition::Rasterize => PdfOutcome::Rasterize,
-                crate::export::pdf::EffectDisposition::BackdropOmitted => {
-                    PdfOutcome::BackdropOmitted
+                crate::export::pdf::EffectDisposition::VectorWithoutEffect => {
+                    PdfOutcome::VectorWithoutEffect
                 }
             },
         }

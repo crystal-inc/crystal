@@ -26,21 +26,18 @@ pub fn fused_leaf_blur_sigma(shape: &Shape, is_container: bool, sigma_cap: f32) 
     }
     let mut blur_radius: Option<f32> = None;
     for e in shape.effects.iter().filter(|e| e.visible) {
-        match e.kind {
-            EffectKind::Blur if e.radius > 0.0 => {
-                if blur_radius.is_some() {
-                    return None; // stacked blurs — keep the layered route
-                }
-                blur_radius = Some(e.radius);
+        // Fusion carries ONE layer blur on the fill paint and nothing else, so
+        // any effect the registry marks as blocking it — a shadow that would
+        // have to blur too, a frosted backdrop that would stay sharp — sends
+        // the node down the layered route instead.
+        if crate::render::effects::blocks_blur_fusion(e) {
+            return None;
+        }
+        if e.kind == EffectKind::Blur && e.radius > 0.0 {
+            if blur_radius.is_some() {
+                return None; // stacked blurs — keep the layered route
             }
-            EffectKind::Blur => {}
-            // A layer blur must blur shadows too — fusion can't.
-            EffectKind::DropShadow | EffectKind::InnerShadow => return None,
-            // Nor can it blur a frosted backdrop: fusion rides the σ on the FILL
-            // paint, which would leave the backgroundBlur layer sharp while the
-            // layered route blurs it with everything else. Two routes, two
-            // results for one document — so a frosted node keeps the layer.
-            EffectKind::BackgroundBlur => return None,
+            blur_radius = Some(e.radius);
         }
     }
     let radius = blur_radius?;

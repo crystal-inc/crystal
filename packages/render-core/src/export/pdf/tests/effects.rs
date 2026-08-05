@@ -161,13 +161,18 @@ fn layer_blur_node_raster_isolates_and_records() {
     assert!(!contains(&bytes, b"Shading"), "no double-paint of the gradient fill");
 }
 
-/// A `backgroundBlur` node is honestly OMITTED (`backdrop-unsupported`, status
-/// Omitted): its frost body is not vector-emitted (no `Shading`), no island is
-/// rasterized (no `Image`), and it is never silently dropped.
+/// A `backgroundBlur` node emits its BODY as ordinary vector content while the
+/// frosting itself is reported lost (`backdrop-unsupported`, status Omitted).
+///
+/// It is not rasterized: an island bakes the node's own subtree, and a backdrop
+/// filter reads everything outside it, so isolation would trade the node's
+/// vector fidelity for a blur of an empty backdrop. Dropping the body instead —
+/// which is what "omit the backdrop" used to do — exported a hole where a
+/// frosted panel is.
 #[test]
-fn background_blur_node_reports_backdrop_unsupported_omitted() {
+fn background_blur_node_emits_its_body_and_reports_the_lost_frost() {
     let pool = effect_rect(effect_of(EffectKind::BackgroundBlur, 10.0));
-    // No island needed — a backdrop is omitted, not rasterized.
+    // No island needed — the body is vector, only the frost is unrepresentable.
     let (bytes, report) = emit_fx(&pool, 1, &NoEffects).expect("emit");
     assert!(is_pdf(&bytes));
     assert!(report.has(DegradationCode::BackdropUnsupported), "backdrop is recorded");
@@ -180,8 +185,8 @@ fn background_blur_node_reports_backdrop_unsupported_omitted() {
     assert_eq!(d.code.status(), DegradationStatus::Omitted);
     assert!(!report.has(DegradationCode::EffectRasterized), "a backdrop is not rasterized");
     assert!(
-        !contains(&bytes, b"Shading"),
-        "the frost body is omitted, not vector-emitted"
+        contains(&bytes, b"Shading"),
+        "the node's own body still vector-emits"
     );
 }
 
@@ -212,7 +217,7 @@ fn effect_disposition_classifies_each_kind() {
     let backdrop = effect_rect(effect_of(EffectKind::BackgroundBlur, 10.0));
     assert_eq!(
         effect_disposition(backdrop.get(1).unwrap()),
-        EffectDisposition::BackdropOmitted
+        EffectDisposition::VectorWithoutEffect
     );
     let mut plain = ShapesPool::new();
     plain.upsert(base_shape(1, Kind::Rect, 0.0, 0.0, 40.0, 40.0));

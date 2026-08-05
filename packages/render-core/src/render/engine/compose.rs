@@ -174,11 +174,7 @@ pub(crate) fn tile_bleed_bucket(
     for &id in relevant {
         let Some(s) = pool.get(id) else { continue };
         for e in s.effects.iter().filter(|e| e.visible) {
-            if matches!(
-                e.kind,
-                crate::scene::paint_data::EffectKind::Blur
-                    | crate::scene::paint_data::EffectKind::BackgroundBlur
-            ) {
+            if crate::render::effects::claims_bleed_margin(e) {
                 need = need.max(1.5 * e.radius);
             }
         }
