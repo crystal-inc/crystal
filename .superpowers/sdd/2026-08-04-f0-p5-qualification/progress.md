@@ -2,7 +2,7 @@
 
 ## Status
 
-`IN PROGRESS` — Tasks 1–6 complete and committed; Task 7 next.
+`IN PROGRESS` — Tasks 1–7 complete and committed; Task 8 next.
 
 ## Accepted basis
 
@@ -13,7 +13,7 @@
 
 ## Current task
 
-- Task 7 — human-attested floor verifier (TDD).
+- Task 8 — orchestration, port widening, production adapter, module wiring (TDD).
 
 ## Scope guard
 
@@ -241,4 +241,26 @@ applicability or a fail-closed rejection.
     STILL RUNS at `major` severity rather than going silent.
 - Task 6 targeted: 35/35 tests pass (15 colour + 23 detector + 12 registry, minus overlap).
 - Full server after Task 6: 100 files, 848 tests pass, no type errors.
+- Server typecheck and `lint --max-warnings 0` pass.
+- Task 7 red: `domain/floor/humanAttestedFloor` did not exist; a second red exposed that the
+  evidence fixture overwrote the readiness decision's derived bindings AFTER `mutate` ran, so a
+  test could not perturb them — the fixture gained `patchReadinessDecision` and `patchFloor` hooks
+  applied at the right point in the build order.
+- Task 7 green, private server commit `1bcbf09`:
+  - `not-evaluated` and `calibrated-proxy` floors are both REJECTED — B0 has not run, so there is
+    no calibrated proxy to trust and nothing is fabricated in its place;
+  - the decision artifact is re-read, re-digested, and re-parsed by the floor verifier itself;
+  - the SUBSTANTIVE binding is `initialCanonicalRenderHash` — the attestation is about the rendered
+    output, and two candidates cannot share a canonical render hash without identical pixels;
+  - candidate identity is bound on id plus full owner/run/artifact identity but deliberately NOT on
+    digest (design 9.2.1), with a test proving a differing digest is accepted and a differing
+    artifact id is not;
+  - three-way principal equality between attester, verified attended principal, and authenticated
+    request principal;
+  - five independent freshness rules, including "you attest, then you act" — an attestation minted
+    after the verified interaction was not what the human was present for;
+  - F0 admits only an unrepaired `ship` decision, so a repaired verdict can never authorize
+    committing the unrepaired parent.
+- Task 7 targeted: 19/19 tests pass, one per rejection plus the accepted-digest-drift case.
+- Full server after Task 7: 101 files, 867 tests pass, no type errors.
 - Server typecheck and `lint --max-warnings 0` pass.
