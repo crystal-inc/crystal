@@ -36,8 +36,134 @@ async function setup(): Promise<{
   return { doc, wrapper };
 }
 
-describe('useFill', () => {
-  it('returns the first node fills list for 1-id selection', async () => {
+describe("useFill", () => {
+  it("reads inherited fills reactively from an instance active variant", async () => {
+    const { doc, wrapper } = await setup();
+    const graph = doc.getPages()[0].sceneGraph;
+    const variant = {
+      ...createTestNode("frame", { fills: { fills: [RED] } }),
+      id: "variant",
+    };
+    graph.addNode(variant);
+    const base = createTestNode("frame", {
+      instance: { mainComponentId: "set", activeVariantId: variant.id },
+    });
+    const {
+      fills: _fills,
+      strokes: _strokes,
+      effects: _effects,
+      ...components
+    } = base.components;
+    graph.addNode({ ...base, id: "instance", components });
+
+    const { result } = renderHook(() => useFill(["instance"]), { wrapper });
+    expect(result.current.fills).toEqual([RED]);
+
+    act(() => graph.replaceCollectionItems(variant.id, "fills", [GREEN]));
+    expect(result.current.fills).toEqual([GREEN]);
+  });
+
+  it("does not create an override or history when an inherited fill is set to its effective value", async () => {
+    const { doc, wrapper } = await setup();
+    const graph = doc.getPages()[0].sceneGraph;
+    const variant = {
+      ...createTestNode("frame", { fills: { fills: [RED, BLUE] } }),
+      id: "variant",
+    };
+    graph.addNode(variant);
+    const base = createTestNode("frame", {
+      instance: { mainComponentId: "set", activeVariantId: variant.id },
+    });
+    const {
+      fills: _fills,
+      strokes: _strokes,
+      effects: _effects,
+      ...components
+    } = base.components;
+    graph.addNode({ ...base, id: "instance", components });
+    doc.undo.stopCapturing();
+    const version = graph.getVersion();
+    const undoEntries = doc.undo.undoStackLength;
+
+    const { result } = renderHook(() => useFill(["instance"]), { wrapper });
+    await act(async () => {
+      result.current.updateFill(0, { paint: RED.paint });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(graph.getNode("instance")?.components.fills).toBeUndefined();
+    expect(graph.getVersion()).toBe(version);
+    expect(doc.undo.undoStackLength).toBe(undoEntries);
+  });
+
+  it("captures the complete inherited collection when adding an instance fill", async () => {
+    const { doc, wrapper } = await setup();
+    const graph = doc.getPages()[0].sceneGraph;
+    const variant = {
+      ...createTestNode("frame", { fills: { fills: [RED, BLUE] } }),
+      id: "variant",
+    };
+    graph.addNode(variant);
+    const base = createTestNode("frame", {
+      instance: { mainComponentId: "set", activeVariantId: variant.id },
+    });
+    const {
+      fills: _fills,
+      strokes: _strokes,
+      effects: _effects,
+      ...components
+    } = base.components;
+    graph.addNode({ ...base, id: "instance", components });
+
+    const { result } = renderHook(() => useFill(["instance"]), { wrapper });
+    await act(async () => result.current.addFill());
+
+    const overridden = graph.getNode("instance")?.components.fills?.fills;
+    expect(overridden?.slice(0, 2)).toEqual([RED, BLUE]);
+    expect(overridden).toHaveLength(3);
+  });
+
+  it("undo and redo restore override presence as well as its fill value", async () => {
+    const { doc, wrapper } = await setup();
+    const graph = doc.getPages()[0].sceneGraph;
+    const variant = {
+      ...createTestNode("frame", { fills: { fills: [GREEN] } }),
+      id: "variant",
+    };
+    graph.addNode(variant);
+    const base = createTestNode("frame", {
+      instance: { mainComponentId: "set", activeVariantId: variant.id },
+    });
+    const {
+      fills: _fills,
+      strokes: _strokes,
+      effects: _effects,
+      ...components
+    } = base.components;
+    graph.addNode({ ...base, id: "instance", components });
+    doc.undo.clear();
+
+    const { result } = renderHook(() => useFill(["instance"]), { wrapper });
+    await act(async () => result.current.updateFill(0, { paint: BLUE.paint }));
+    expect(graph.getNode("instance")?.components.fills?.fills).toEqual([BLUE]);
+
+    await act(async () => doc.undo.undoAsync());
+    expect(graph.getNode("instance")?.components.fills).toBeUndefined();
+    expect(result.current.fills).toEqual([GREEN]);
+
+    await act(async () => doc.undo.redoAsync());
+    expect(graph.getNode("instance")?.components.fills?.fills).toEqual([BLUE]);
+
+    await act(async () =>
+      doc.atomic("change main fill", () => {
+        graph.replaceCollectionItems(variant.id, "fills", [RED]);
+      }),
+    );
+    expect(result.current.fills).toEqual([BLUE]);
+  });
+
+  it("returns the first node fills list for 1-id selection", async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({

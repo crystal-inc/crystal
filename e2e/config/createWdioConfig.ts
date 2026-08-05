@@ -138,6 +138,27 @@ function planSuitesForProfile(
   ) as Record<SuiteName, WdioSuiteSpecs>;
 }
 
+/**
+ * The per-test ceiling, shared by every target.
+ *
+ * This is a HANG budget, not a performance target: a test that needs longer
+ * than this is assumed stuck, and raising it can never turn a passing test into
+ * a failing one. It lives here as one constant because the alternative — a
+ * per-spec `this.timeout(...)` wherever a scenario outgrew the ceiling — spread
+ * the same decision across five places and silently disagreed with itself.
+ *
+ * Sized from measurement, not taste. The slowest maintained scenario runs ~84s
+ * on Chromium and ~122s on Mac2, where every accessibility round-trip costs
+ * ~170ms; 240s leaves roughly 2x headroom over the slower of the two. WDIO's
+ * own Mocha default (10s) is below the harness's longest single waits
+ * (`READINESS_TIMEOUT_MS` = 30s cold-build readiness), so it can never be used.
+ *
+ * Individual harness waits keep their own much shorter `waitforTimeout`, so a
+ * genuinely stuck wait still reports in seconds with a specific message — this
+ * ceiling is only the backstop behind them.
+ */
+export const E2E_TEST_TIMEOUT_MS = 240_000;
+
 export function createWdioConfig(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
@@ -240,13 +261,7 @@ export function createWdioConfig(
     // launching a profile instead of widening the run back to a broad glob.
     suites: targetSuites,
     waitforTimeout: 10_000,
-    // Per-test timeout floor. WDIO's Mocha default is 10s — SHORTER than the
-    // harness's own longest single waits (performance.ts `READINESS_TIMEOUT_MS`
-    // = 30s cold-build readiness; `SCALE_MATERIALIZATION_BUDGET_MS["100k"]` =
-    // 10s), so a legitimate wait would abort the test before its own timeout.
-    // 60s sits above every harness wait. Mobile configs replace this with a
-    // higher floor for device latency.
-    mochaOpts: { timeout: 60_000 },
+    mochaOpts: { timeout: E2E_TEST_TIMEOUT_MS },
     reporters: ["spec"],
     outputDir: executionArtifactRoot(e2eRoot, execution),
     services: supportsAutomationCapability(

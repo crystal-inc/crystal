@@ -1,7 +1,10 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { BaseNode } from '../nodes/types';
-import { createNode } from '../nodes/factory';
-import { deepCloneSubtree, isComponentSetVariant } from '../scene/componentHelpers';
+import { createInstanceNode } from '../nodes/factory';
+import {
+  deepCloneSubtree,
+  isComponentSetVariant,
+} from '../scene/componentHelpers';
 import { getWorldTransform } from '../geometry';
 
 /**
@@ -58,7 +61,7 @@ function duplicateVariantAsInstance(graph: SceneGraphLike, variant: BaseNode): s
     : { x: 0, y: 0, rotation: 0 };
 
   const t = variant.components.transform;
-  const instance = createNode('frame', {
+  const instance = createInstanceNode({
     transform: {
       x: variantWorld.x - targetParentWorld.x,
       y: variantWorld.y - targetParentWorld.y,
@@ -66,7 +69,8 @@ function duplicateVariantAsInstance(graph: SceneGraphLike, variant: BaseNode): s
       height: t.height,
       rotation: variantWorld.rotation - targetParentWorld.rotation,
     },
-    instance: { mainComponentId: setId, activeVariantId: variant.id },
+    mainComponentId: setId,
+    activeVariantId: variant.id,
   });
   graph.addNode({ ...instance, parentId: targetParentId }, targetParentId);
   return instance.id;

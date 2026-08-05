@@ -12,7 +12,6 @@ import {
 import { BLACK, type Effect } from '@repo/paint';
 import type { BindingTarget } from '@repo/engine/variables';
 import { useStableTargetKey } from '@/features/editor/core/values/hooks';
-import { useSceneNode } from '@/features/editor/core/stores/scene';
 import { Properties } from '../index';
 import { PropertyInput, ColorInput } from '../inputs';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
@@ -47,18 +46,12 @@ export function EffectRow({
   const position = index + 1;
 
   const effectKey = useStableTargetKey(effect.referenceId);
-  // This effect's position in `effects[]` — passed to the write-back as
-  // `itemIndex` so a commit targets THIS effect even when several effects are
-  // still unstamped (see engine `ensureCollectionReferenceId`). Derived here
-  // (rather than passed from the parent) via the same graph shadow the `effect`
-  // prop comes from, so `indexOf` by reference is reliable; -1 (not found /
-  // multi-select) falls back to the engine's first-unstamped strategy.
-  const node = useSceneNode(nodeId);
-  const itemIndex = node?.components.effects?.effects.indexOf(effect) ?? -1;
-  const target = (field: EffectField): BindingTarget =>
-    itemIndex >= 0
-      ? { kind: 'effect', effectKey, field, itemIndex }
-      : { kind: 'effect', effectKey, field };
+  const target = (field: EffectField): BindingTarget => ({
+    kind: 'effect',
+    effectKey,
+    field,
+    itemIndex: index,
+  });
 
   return (
     <div role="group" aria-label={`Effect ${position}`}>

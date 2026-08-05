@@ -130,9 +130,7 @@ async function prepareScenarioAndInstallProbe(): Promise<Rect> {
   return bounds;
 }
 
-describe("macOS embedded native pointer delivery gate", function () {
-  this.timeout(120_000);
-
+describe("macOS embedded native pointer delivery gate", () => {
   it("delivers a trusted primary pointer stream to WKWebView", async () => {
     const harness = createHarness();
     const canvas = await prepareScenarioAndInstallProbe();

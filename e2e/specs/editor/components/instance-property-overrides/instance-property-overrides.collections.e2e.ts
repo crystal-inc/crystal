@@ -51,7 +51,10 @@ describe('editor component instance property overrides — collections', () => {
       await selectInstance(harness, 'Instance A');
       await expectEffects(harness, OVERRIDE_COLLECTIONS.mainSingleEffect);
       await selectInstance(harness, 'Instance B');
-      await expectEffects(harness, OVERRIDE_COLLECTIONS.instanceBCompleteEffects);
+      await expectEffects(
+        harness,
+        OVERRIDE_COLLECTIONS.instanceBCompleteEffects,
+      );
     });
   });
 

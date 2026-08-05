@@ -526,6 +526,49 @@ mod tests {
     }
 
     #[test]
+    fn zoom_stepped_snapshot_fills_the_variant_box_at_a_nonzero_scene_position() {
+        // Regression for the real component fixture: the variant lives at (20,20)
+        // inside its component set and the native Retina renderer bakes it at 2×.
+        // The snapshot must cancel that scene position AND apply the bake factor
+        // to the canvas, otherwise only an unscaled 240×140 island is painted into
+        // the 480×280 texture and instances display it at half size with padding.
+        let mut pool = ShapesPool::new();
+        let mut variant = frame(10, 0, 20.0, 20.0, 240.0, 140.0);
+        variant.fills = solid_fill(0x33CC66FF);
+        pool.upsert(variant.clone());
+
+        let (factor, sw, sh) =
+            snapshot_factor_stepped(variant.w, variant.h, 2.0).expect("factor");
+        assert_eq!((factor, sw, sh), (2.0, 480, 280));
+        let mut surface = surfaces::raster_n32_premul((sw, sh)).expect("snapshot surface");
+        snapshot_variant(
+            surface.canvas(),
+            &pool,
+            &Modifiers::new(),
+            &EmptyImageProvider,
+            &crate::text::fonts::FontStore::new(),
+            variant.id,
+            variant.x,
+            variant.y,
+            factor,
+            None,
+        );
+
+        assert_close(
+            read_px(&mut surface, 8, 8),
+            [0x33, 0xCC, 0x66, 255],
+            4,
+            "snapshot top-left fills the variant box",
+        );
+        assert_close(
+            read_px(&mut surface, sw - 9, sh - 9),
+            [0x33, 0xCC, 0x66, 255],
+            4,
+            "snapshot bottom-right fills the variant box",
+        );
+    }
+
+    #[test]
     fn instance_with_a_missing_snapshot_paints_nothing_no_panic() {
         // An instance whose variant has no snapshot in the provider → the tile
         // shows only the white clear where the instance is (no panic, no
@@ -577,8 +620,11 @@ mod tests {
         let mut variant = frame(10, 0, 0.0, 0.0, 40.0, 40.0);
         variant.fills = solid_fill(0x33CC66FF); // green body
         pool.upsert(variant.clone());
-        let mut sub = frame(11, 10, 20.0, 20.0, 20.0, 20.0);
-        sub.fills = solid_fill(0xCC33CCFF); // magenta sub-box (sharp seam at x=20,y=20)
+        // Keep the seam off the 1× pixel grid. An integer-aligned rect is
+        // losslessly representable even in a flat snapshot, so it cannot prove
+        // that the higher-resolution bake preserves additional edge detail.
+        let mut sub = frame(11, 10, 20.25, 20.25, 19.75, 19.75);
+        sub.fills = solid_fill(0xCC33CCFF); // magenta sub-box (sub-pixel seam)
         pool.upsert(sub);
         (pool, variant)
     }

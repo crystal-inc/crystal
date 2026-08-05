@@ -29,6 +29,7 @@ The default selection is `full`. The current public suite tree is:
 ```text
 full
 └── editor
+    ├── components
     └── creation
         └── smoke
 ```
@@ -38,7 +39,9 @@ Select a suite, a spec, or a Mocha test name:
 ```sh
 pnpm e2e:web --suite smoke
 pnpm e2e:macos --suite smoke
+pnpm e2e:web --suite components
 pnpm e2e:web --suite creation
+pnpm e2e:web --spec specs/editor/components/instance-property-overrides/instance-property-overrides.propagation.e2e.ts
 pnpm e2e:web --spec specs/editor/creation/create-frame.e2e.ts
 pnpm e2e:web --suite creation --grep "Rectangle"
 ```
@@ -139,12 +142,16 @@ catalog contains only:
 
 ```text
 empty
+text-properties
+component-instance-property-overrides
 ```
 
-This is intentional. Add a scenario only when a maintained test needs prepared
-scene data. Do not create a second workspace for every case, and do not add
-fixture UI that performs actions a user should perform through the real
-toolbar, canvas, properties panel, keyboard, or pointer.
+`component-instance-property-overrides` prepares a main component and three
+instances with distinct, observable appearance collections for the component
+override propagation contracts. Add a scenario only when a maintained test
+needs prepared scene data. Do not create a second workspace for every case,
+and do not add fixture UI that performs actions a user should perform through
+the real toolbar, canvas, properties panel, keyboard, or pointer.
 
 To add a prepared scene:
 
@@ -187,6 +194,9 @@ Keep product files grouped by domain:
 ```text
 specs/
 └── editor/
+    ├── components/
+    │   └── instance-property-overrides/
+    │       └── instance-property-overrides.propagation.e2e.ts
     └── creation/
         ├── _runShapeCreationScenario.ts
         ├── creation.contracts.ts

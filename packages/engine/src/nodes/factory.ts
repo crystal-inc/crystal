@@ -30,6 +30,12 @@ export interface CreateNodeOptions<Type extends NodeType> {
   readonly content?: NodeCreationContentByType[Type];
 }
 
+export interface CreateInstanceNodeInit {
+  readonly transform: TransformComponent;
+  readonly mainComponentId: string;
+  readonly activeVariantId: string;
+}
+
 const DEFAULT_APPEARANCE: AppearanceComponent = {
   opacity: 1,
   visible: true,
@@ -77,6 +83,30 @@ export function createNode<Type extends NodeType>(
       transform: normalizedTransform,
     },
   };
+}
+
+/**
+ * Create an inheriting component instance.
+ *
+ * A frame's normal appearance collections are creation defaults for a new
+ * standalone frame. They must not be copied onto an instance: collection
+ * presence on an instance is reserved for explicit whole-collection overrides.
+ */
+export function createInstanceNode(init: CreateInstanceNodeInit): BaseNode {
+  const base = createNode('frame', {
+    transform: init.transform,
+    instance: {
+      mainComponentId: init.mainComponentId,
+      activeVariantId: init.activeVariantId,
+    },
+  });
+  const {
+    fills: _fills,
+    strokes: _strokes,
+    effects: _effects,
+    ...components
+  } = base.components;
+  return { ...base, components };
 }
 
 export function createImageNode(

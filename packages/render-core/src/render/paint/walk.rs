@@ -21,7 +21,7 @@ use crate::scene::shape::Kind;
 
 use super::cull::{gradient_below_perceptible, is_subpixel_leaf, rects_touch, shadow_perceptible};
 use super::fills::draw_shape_fills;
-use super::group::effective_drawables;
+use super::group::effective_drawables_for_root;
 use super::slice::draw_slice_marker;
 use super::telemetry::{bump_paint_kind, bump_save_layer_count, tracked_save_layer};
 use super::{OverrideContext, PaintPass};
@@ -60,8 +60,30 @@ pub(super) fn paint_subtree(
     world_opacity: f32,
     depth: usize,
 ) {
-    let Some(s) = pass.pool.get(id) else {
+    let Some(source) = pass.pool.get(id) else {
         return;
+    };
+    let overridden = pass.overrides.and_then(|ov| ov.apply_appearance(id, source));
+    let instance_body = if overridden.is_none()
+        && matches!(source.kind, Kind::Instance)
+        && source.instance_appearance_overrides != 0
+    {
+        // An instance's own appearance sections are override payload for its
+        // active variant root, not a second body painted on the outer instance.
+        let mut body = source.clone();
+        body.fills.clear();
+        body.strokes.clear();
+        body.effects.clear();
+        Some(body)
+    } else {
+        None
+    };
+    let s = if let Some(effective) = overridden.as_ref() {
+        effective
+    } else if let Some(body) = instance_body.as_ref() {
+        body
+    } else {
+        source
     };
 
     // Skip invisible subtrees entirely (children inherit invisibility).
@@ -168,7 +190,7 @@ pub(super) fn paint_subtree(
     // bug: a lone child that is itself a multi-drawable sub-group leaked (its
     // overlapping leaves each took the alpha independently → the overlap doubled).
     let needs_alpha_layer =
-        is_container && s.opacity < 1.0 && effective_drawables(pass.pool, id) > 1;
+        is_container && s.opacity < 1.0 && effective_drawables_for_root(pass.pool, id, s) > 1;
     // D4: PassThrough (container default) and Normal-on-a-LEAF need no blend
     // layer; any other blend (a real blend on any kind, or an explicit Normal
     // ISOLATION on a container — the deferred model-change follow-up) gets one.
@@ -200,7 +222,14 @@ pub(super) fn paint_subtree(
     // the node), so the LOCAL rect is inflated per side BEFORE mapping to the
     // world AABB — inflating the mapped AABB by local side reaches would be
     // wrong under rotation.
-    let [reach_l, reach_t, reach_r, reach_b] = painted_outset_per_side(s);
+    let cull_shape = if matches!(source.kind, Kind::Instance)
+        && source.instance_appearance_overrides != 0
+    {
+        source
+    } else {
+        s
+    };
+    let [reach_l, reach_t, reach_r, reach_b] = painted_outset_per_side(cull_shape);
     // Text can overflow its box DOWNWARD (content taller than the fixed height); cull
     // by the glyph extent (`total_height`) so an overflowing paragraph isn't pruned in
     // the tiles BELOW its box (→ the ragged bottom-cut). Non-text keeps the box height
@@ -305,6 +334,7 @@ pub(super) fn paint_subtree(
         p.blur_layers = p.blur_layers.saturating_add(blur_layers as u32)
     });
 
+
     // BACKGROUND BLUR (C.6): a backdrop node's OWN body (fills/strokes/shadows)
     // is NOT baked into any tile — it reads the composited backdrop beneath it,
     // which a tile never holds, so it's painted in the SCREEN-SPACE
@@ -393,11 +423,11 @@ pub(super) fn paint_subtree(
                 // effective variant is the instance's own `instance_variant` —
                 // UNCHANGED (the un-swapped path is byte-identical to before).
                 let swapped = pass.overrides.and_then(|ov| {
-                    s.component_prop_refs
+                    source.component_prop_refs
                         .and_then(|refs| refs[2])
                         .and_then(|swap_def| ov.resolve_swap(swap_def))
                 });
-                if let Some(variant) = swapped.or(s.instance_variant) {
+                if let Some(variant) = swapped.or(source.instance_variant) {
                     // B.1a — the RESOLVED-instance snapshot key: (variant, props_hash).
                     // The pre-pass computed `props_hash` (a stable digest of the
                     // REFERENCED value subset) and the walk reads it back so the
@@ -414,7 +444,7 @@ pub(super) fn paint_subtree(
                         // override lens, so a per-instance-hidden child is skipped.
                         // `component_props` present ⇒ build the lens; absent ⇒ None
                         // (renders the variant as-is, exactly as before B.1a).
-                        let overrides = s.component_props.as_deref().map(OverrideContext::new);
+                        let overrides = OverrideContext::for_instance(source, variant);
                         let (vx, vy) = (v.x, v.y);
                         canvas.save();
                         canvas.translate((-vx, -vy));

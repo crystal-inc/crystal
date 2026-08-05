@@ -97,6 +97,11 @@ pub(super) fn parse_upsert(buf: &[u8], body_off: usize, body_end: usize) -> Resu
     } else {
         None
     };
+    let instance_appearance_overrides = if matches!(kind, Kind::Instance) {
+        section_mask & (SECTION_BIT_FILLS | SECTION_BIT_STROKES | SECTION_BIT_EFFECTS)
+    } else {
+        0
+    };
 
     Ok(Shape {
         id: u32_at(core, OFFSET_ID),
@@ -122,6 +127,7 @@ pub(super) fn parse_upsert(buf: &[u8], body_off: usize, body_end: usize) -> Resu
         fills,
         strokes,
         effects,
+        instance_appearance_overrides,
         points,
         path,
         image,

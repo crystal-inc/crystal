@@ -213,7 +213,10 @@ pub fn snapshot_variant(
         overrides,
     };
     let base = crate::render::instances::snapshot_base_matrix(variant_x, variant_y, factor);
+    canvas.save();
+    canvas.concat(&base);
     paint_subtree(canvas, &pass, variant_id, &base, 1.0, 0);
+    canvas.restore();
 }
 
 /// Render node `id`'s subtree into `canvas` for an OFFSCREEN EXPORT (X2 — PNG/JPG

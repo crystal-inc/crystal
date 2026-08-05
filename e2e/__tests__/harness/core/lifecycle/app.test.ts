@@ -93,7 +93,9 @@ function installScenarioBrowser(
     x: number,
     selected?: () => boolean,
   ): FakeElement => {
-    rects.set(name, { x, y: 0, width: 100, height: 20 });
+    // Mac2 activation is viewport-aware: a control sits INSIDE the app
+    // window, so it needs no scroll before the click.
+    rects.set(name, { x, y: 400, width: 100, height: 20 });
     return {
       name,
       elementId: name,
@@ -237,11 +239,23 @@ function installScenarioBrowser(
     ]),
   );
 
+  // Resolve the click the way a real one lands: by which control's rect the
+  // point falls inside. Targets differ per transport — web clicks a rect's
+  // center, Mac2 a quarter inset — so matching an exact coordinate would pin the
+  // fake to one transport's arithmetic instead of to the control that was hit.
+  function controlAt(x: number): string | undefined {
+    for (const [name, rect] of rects) {
+      if (x >= rect.x && x < rect.x + rect.width) return name;
+    }
+    return undefined;
+  }
+
   function performClickAt(x: number): void {
-    if (x === 50) {
+    const control = controlAt(x);
+    if (control === "workspace") {
       clicked.push("workspace");
       screen = "editor";
-    } else if (x === 750) {
+    } else if (control === "reset-control") {
       clicked.push("reset");
       resetGeneration += 1;
       const resetFails = remainingCheapResetFailures > 0;
@@ -301,6 +315,19 @@ function installScenarioBrowser(
         if (x !== undefined) performClickAt(x);
       },
       async inputReleaseActions() {},
+      // Mac2 activates a control with a COORDINATE W3C pointer program, not an
+      // element-targeted `macos: click` — the same shape the BiDi fake above
+      // decodes, delivered through the W3C command set.
+      async performActions(
+        sources: readonly {
+          actions: readonly { type: string; x?: number }[];
+        }[],
+      ) {
+        const x = sources[0]?.actions.find(
+          (step) => step.type === "pointerMove",
+        )?.x;
+        if (x !== undefined) performClickAt(x);
+      },
       async releaseActions() {},
       async glazeReleaseNativePointer() {
         return {
@@ -380,6 +407,9 @@ function installScenarioBrowser(
         selectors.push(selector);
         const name = selectorToName.get(selector);
         return name === undefined ? [] : matches(name);
+      },
+      async getWindowRect() {
+        return { x: 0, y: 0, width: 1440, height: 900 };
       },
       async getElementRect(elementId: string) {
         const rect = rects.get(elementId);
