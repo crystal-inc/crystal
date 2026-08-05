@@ -36,7 +36,11 @@ pub fn fused_leaf_blur_sigma(shape: &Shape, is_container: bool, sigma_cap: f32) 
             EffectKind::Blur => {}
             // A layer blur must blur shadows too — fusion can't.
             EffectKind::DropShadow | EffectKind::InnerShadow => return None,
-            EffectKind::BackgroundBlur => {}
+            // Nor can it blur a frosted backdrop: fusion rides the σ on the FILL
+            // paint, which would leave the backgroundBlur layer sharp while the
+            // layered route blurs it with everything else. Two routes, two
+            // results for one document — so a frosted node keeps the layer.
+            EffectKind::BackgroundBlur => return None,
         }
     }
     let radius = blur_radius?;

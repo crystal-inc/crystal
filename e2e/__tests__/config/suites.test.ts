@@ -56,6 +56,7 @@ const COMPONENT_OVERRIDE_SPECS = [
   "specs/editor/components/instance-property-overrides/instance-property-overrides.lifecycle.e2e.ts",
   "specs/editor/components/instance-property-overrides/instance-property-overrides.presence.e2e.ts",
   "specs/editor/components/instance-property-overrides/instance-property-overrides.propagation.e2e.ts",
+  "specs/editor/components/instance-property-overrides/instance-property-overrides.rendering.e2e.ts",
 ] as const;
 const NATIVE_GATES = [
   "specs/editor/creation/native-pointer.delivery.gate.e2e.ts",

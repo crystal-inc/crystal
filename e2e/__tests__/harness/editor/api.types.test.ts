@@ -236,7 +236,11 @@ type HandleKeys = AssertTrue<
 type CanvasKeys = AssertTrue<
   Exact<
     keyof CanvasHarness,
-    'bounds' | 'point' | 'matchVisual' | keyof PointerTargetActions
+    | 'bounds'
+    | 'point'
+    | 'matchVisual'
+    | 'nodePixel'
+    | keyof PointerTargetActions
   >
 >;
 type NodeBounds = AssertTrue<Exact<EditorNode['bounds'], () => Promise<Rect>>>;

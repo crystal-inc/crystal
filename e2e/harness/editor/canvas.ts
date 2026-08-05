@@ -20,6 +20,11 @@ import {
 } from "./pointerTarget.ts";
 import { createCanvasViewport, type CanvasViewport } from "./viewport.ts";
 import { matchCanvasVisual } from "./visual/matchCanvasVisual.ts";
+import {
+  readCanvasNodePixel,
+  type CanvasPixel,
+  type CanvasSamplePoint,
+} from "./visual/canvasPixels.ts";
 
 const CANVAS_NAME = "Canvas";
 const CANVAS_VISIBLE_RECT_NAME = "E2E canvas visible rect";
@@ -162,6 +167,12 @@ export async function resolveCanvasNode(
 
 export interface CanvasHarness extends CanvasViewport, PointerTargetActions {
   matchVisual(tag: string): Promise<void>;
+  /**
+   * The colour the renderer actually produced inside the named canvas node.
+   * Unlike every other observation the harness offers, this one fails when the
+   * model is right and the pixels are missing.
+   */
+  nodePixel(name: string, at?: CanvasSamplePoint): Promise<CanvasPixel>;
 }
 
 export function createEditorCanvas(
@@ -184,6 +195,18 @@ export function createEditorCanvas(
         execution,
         await resolveCanvasRoot(target, automationProfile),
         tag,
+      );
+    },
+    async nodePixel(
+      name: string,
+      at?: CanvasSamplePoint,
+    ): Promise<CanvasPixel> {
+      return readCanvasNodePixel(
+        target,
+        automationProfile,
+        await resolveCanvasRoot(target, automationProfile),
+        await resolveCanvasNode(target, automationProfile, name),
+        at,
       );
     },
   });

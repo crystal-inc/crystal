@@ -568,6 +568,147 @@ mod tests {
         );
     }
 
+    /// A visible `backgroundBlur` effect — the one effect kind whose body the
+    /// tile walk defers to the SCREEN-SPACE `draw_backdrop_pass` (C.6).
+    fn background_blur(radius: f32) -> crate::scene::paint_data::Effect {
+        crate::scene::paint_data::Effect {
+            kind: crate::scene::paint_data::EffectKind::BackgroundBlur,
+            blend_mode: BlendMode::Normal,
+            visible: true,
+            rgba: 0,
+            offset: (0.0, 0.0),
+            radius,
+            spread: 0.0,
+        }
+    }
+
+    /// Paint tile (0,0) at scale 1 with no baked snapshots, so every instance
+    /// takes the INLINE variant-subtree fallback. Shared by the backgroundBlur
+    /// regressions below; `instance_renders_the_variant_pixels_through_the_full_walk`
+    /// is their blur-free control.
+    fn paint_inline_tile(pool: &ShapesPool) -> skia_safe::Surface {
+        let vp = Viewport {
+            tx: 0.0,
+            ty: 0.0,
+            scale: 1.0,
+            dpr: 1.0,
+            surface_w: 512.0,
+            surface_h: 512.0,
+        };
+        let mut surface = surfaces::raster_n32_premul((512, 512)).expect("tile surface");
+        paint_tile(
+            surface.canvas(),
+            (0, 0),
+            0,
+            pool,
+            &Modifiers::new(),
+            &vp,
+            &EmptyImageProvider,
+            &EmptyInstanceProvider, // no snapshot → inline variant walk
+            &crate::text::fonts::FontStore::new(),
+            &crate::render::text::EmptyTextLayoutProvider,
+            crate::render::lod::lod_flags_for(vp.scale),
+            false,
+            None,
+        );
+        surface
+    }
+
+    /// Variant (10) at the origin with a green body, plus one instance (20) of it
+    /// at world (200, 100). The instance box is world 200..260 × 100..160.
+    fn green_variant_and_instance() -> (ShapesPool, Shape) {
+        let mut pool = ShapesPool::new();
+        let mut variant = frame(10, 0, 0.0, 0.0, 60.0, 60.0);
+        variant.fills = solid_fill(0x33CC66FF);
+        pool.upsert(variant.clone());
+        let mut inst = instance(20, 0, Some(10));
+        inst.x = 200.0;
+        inst.y = 100.0;
+        inst.w = 60.0;
+        inst.h = 60.0;
+        pool.upsert(inst);
+        (pool, variant)
+    }
+
+    #[test]
+    fn an_instance_of_a_background_blur_variant_still_paints_the_variant_body() {
+        // C.6 defers a backdrop node's own body out of the tiles because the
+        // screen-space `draw_backdrop_pass` repaints it over the blurred backdrop.
+        // That compensation is keyed on the node's OWN pool identity, so it can
+        // never reach a variant body painted at an INSTANCE's position: deferring
+        // there drops the instance's content entirely and the instance renders as
+        // an empty frosted hole.
+        let (mut pool, mut variant) = green_variant_and_instance();
+        variant.effects = vec![background_blur(7.0)];
+        pool.upsert(variant);
+
+        let mut surface = paint_inline_tile(&pool);
+
+        assert_close(
+            read_px(&mut surface, 230, 130),
+            [0x33, 0xCC, 0x66, 255],
+            4,
+            "instance of a backgroundBlur variant still shows the variant body",
+        );
+    }
+
+    #[test]
+    fn an_instance_overriding_effects_with_a_background_blur_still_paints_its_body() {
+        // Same rule reached through an instance appearance override: the effects
+        // collection lives on the INSTANCE and is applied to the resolved variant
+        // root by the paint-time lens, so the resulting backdrop node is even
+        // further from anything the screen-space pass can repaint.
+        let (mut pool, _variant) = green_variant_and_instance();
+        let mut inst = pool.get(20).expect("instance").clone();
+        inst.effects = vec![background_blur(7.0)];
+        inst.instance_appearance_overrides =
+            crate::delta::generated_layout_v2::SECTION_BIT_EFFECTS;
+        pool.upsert(inst);
+
+        let mut surface = paint_inline_tile(&pool);
+
+        assert_close(
+            read_px(&mut surface, 230, 130),
+            [0x33, 0xCC, 0x66, 255],
+            4,
+            "instance with a backgroundBlur effects override still shows its body",
+        );
+    }
+
+    #[test]
+    fn a_background_blur_variant_bakes_a_non_empty_snapshot() {
+        // The promoted path: a snapshot surface is an offscreen intermediate with
+        // no composited backdrop and no screen-space pass over it, so a deferred
+        // body bakes a fully transparent texture that every instance then blits.
+        let mut pool = ShapesPool::new();
+        let mut variant = frame(10, 0, 0.0, 0.0, 60.0, 60.0);
+        variant.fills = solid_fill(0x33CC66FF);
+        variant.effects = vec![background_blur(7.0)];
+        pool.upsert(variant.clone());
+
+        let (factor, sw, sh) = snapshot_factor(60.0, 60.0).expect("factor");
+        let mut surface = surfaces::raster_n32_premul((sw, sh)).expect("snapshot surface");
+        snapshot_variant(
+            surface.canvas(),
+            &pool,
+            &Modifiers::new(),
+            &EmptyImageProvider,
+            &crate::text::fonts::FontStore::new(),
+            variant.id,
+            variant.x,
+            variant.y,
+            factor,
+            None,
+        );
+
+        assert_close(
+            read_px(&mut surface, sw / 2, sh / 2),
+            [0x33, 0xCC, 0x66, 255],
+            4,
+            "a backgroundBlur variant bakes its body into the snapshot",
+        );
+    }
+
     #[test]
     fn instance_with_a_missing_snapshot_paints_nothing_no_panic() {
         // An instance whose variant has no snapshot in the provider → the tile

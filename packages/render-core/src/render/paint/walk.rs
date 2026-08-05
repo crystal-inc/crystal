@@ -6,7 +6,7 @@
 use skia_safe::{Canvas, Matrix, Paint, Rect};
 
 use crate::render::effects::{
-    draw_drop_shadows, draw_inner_shadows, fused_leaf_blur_sigma, is_backdrop_node,
+    draw_drop_shadows, draw_inner_shadows, fused_leaf_blur_sigma, push_background_blur,
     painted_outset_per_side, push_layer_blurs,
 };
 use crate::render::geometry::silhouette;
@@ -335,17 +335,7 @@ pub(super) fn paint_subtree(
     });
 
 
-    // BACKGROUND BLUR (C.6): a backdrop node's OWN body (fills/strokes/shadows)
-    // is NOT baked into any tile — it reads the composited backdrop beneath it,
-    // which a tile never holds, so it's painted in the SCREEN-SPACE
-    // `draw_backdrop_pass` after the blit (see effects.rs). Skipping the body here
-    // keeps the sharp (un-frosted) fill out of the tile texture. The node's clip +
-    // children walk still run below (a backdrop node may be a non-clipping frame
-    // with children — those are normal tile content). v1: backdrop nodes are
-    // typically leaf frosted panels, so the body is the whole node.
-    let is_backdrop = is_backdrop_node(s);
-
-    if intersects && !is_backdrop {
+    if intersects {
         // PAINT BREAKDOWN: this node paints its body into this tile — tally its kind.
         bump_paint_kind(&s.kind);
         if matches!(s.kind, Kind::Slice) {
@@ -370,6 +360,19 @@ pub(super) fn paint_subtree(
             if shadows_visible {
                 draw_drop_shadows(canvas, s, &eff, body_opacity);
             }
+            // BACKGROUND BLUR: frost what is ALREADY on this surface beneath the
+            // node, then paint the body into that layer. The walk reaches this
+            // node only after everything behind it is painted, so the blur input
+            // is simply the surface — no screen-space pass, no separate bucket,
+            // and identical in a tile, a variant snapshot and an export. Pushed
+            // AFTER the drop shadows (a shadow is cast ONTO the backdrop, so
+            // clipping it to the silhouette would erase it) and popped BEFORE the
+            // children (they sit sharp on top of the frost, not blurred by it).
+            // σ shares the layer-blur cap so it can never sample past the bleed
+            // margin this tile actually baked.
+            let frost_layers =
+                push_background_blur(canvas, s, &eff, pass.blur_sigma_cap);
+            bump_save_layer_count(frost_layers as u32);
             // IMAGE (C.5): an image node paints its decoded asset (or the gray
             // placeholder when unregistered) UNDER its fills/strokes — TS
             // parity: ImageLoader adds the sprite, then `drawFillsAndStrokes`
@@ -574,6 +577,9 @@ pub(super) fn paint_subtree(
             // halve it.
             // FAST-MODE (B1): stroke edge AA off while moving (matches the fill pass).
             draw_shape_strokes(canvas, s, &eff, body_opacity, flatten_gradient, !pass.fast_mode);
+            for _ in 0..frost_layers {
+                canvas.restore();
+            }
         }
     }
 
@@ -643,7 +649,6 @@ pub(super) fn paint_subtree(
     // Renders in fast-mode too — a cached tile must carry its inner shadow.
     if intersects
         && shadows_visible
-        && !is_backdrop
         && !matches!(s.kind, Kind::Slice)
     {
         draw_inner_shadows(canvas, s, &eff, body_opacity);

@@ -3,7 +3,6 @@ use crate::render::{LodFlags, Viewport, paint_tile};
 use crate::render::background::{paint_background, paint_pixel_grid_overlay};
 use crate::render::bleed::{bake_tile_with_bleed, bleed_bucket_for};
 use crate::render::chrome::paint_chrome;
-use crate::render::effects::{draw_backdrop_pass, is_backdrop_node};
 use crate::render::images::ImageProvider;
 use crate::render::instances::InstanceProvider;
 use crate::render::paint::relevant_ids_for_tile;
@@ -156,11 +155,16 @@ pub(super) fn paint_one_tile(
 }
 
 /// The bleed bucket a tile's bake needs: the smallest bucket covering the
-/// largest LAYER-blur write extent (3σ = 1.5·radius × device factor) among the
-/// tile's relevant nodes (candidates ∪ ancestors — a blurred container wraps
-/// its subtree, so it is in the ancestor closure whenever its content is).
-/// Drop/inner shadows are geometric filters and need no margin (see
-/// `render/bleed.rs`).
+/// largest blur extent (3σ = 1.5·radius × device factor) among the tile's
+/// relevant nodes (candidates ∪ ancestors — a blurred container wraps its
+/// subtree, so it is in the ancestor closure whenever its content is).
+///
+/// BOTH blur kinds count, for mirrored reasons: a LAYER blur WRITES up to 3σ
+/// past the tile edge, and a BACKGROUND blur READS up to 3σ past it (its
+/// backdrop filter samples the scratch's rendered pixels). Either way the
+/// margin band has to hold real neighbouring content, or the two sides of a
+/// tile boundary resolve the same blur differently and it seams. Drop/inner
+/// shadows are geometric filters and need no margin (see `render/bleed.rs`).
 pub(super) fn tile_bleed_bucket(
     pool: &ShapesPool,
     relevant: &std::collections::HashSet<u32>,
@@ -170,7 +174,11 @@ pub(super) fn tile_bleed_bucket(
     for &id in relevant {
         let Some(s) = pool.get(id) else { continue };
         for e in s.effects.iter().filter(|e| e.visible) {
-            if matches!(e.kind, crate::scene::paint_data::EffectKind::Blur) {
+            if matches!(
+                e.kind,
+                crate::scene::paint_data::EffectKind::Blur
+                    | crate::scene::paint_data::EffectKind::BackgroundBlur
+            ) {
                 need = need.max(1.5 * e.radius);
             }
         }
@@ -185,8 +193,8 @@ pub(super) fn tile_bleed_bucket(
 /// sync-by-construction. No clip, no transform on the canvas — `paint_chrome`
 /// projects each world box to device px itself. Empty `ChromeState` draws nothing.
 /// Run + TIME the four compose passes the paint path ends with:
-/// `blit_visible` (incl. the canvas-background pass), `blit_backdrop`,
-/// `blit_chrome`, and the GPU `flush_and_submit`. Each pass is bracketed with the
+/// `blit_visible` (incl. the canvas-background pass), `blit_chrome`, and the
+/// GPU `flush_and_submit`. Each pass is bracketed with the
 /// REAL monotonic clock (`metrics::now`) and its µs stamped onto the per-frame
 /// metrics.
 /// DEV-TOOLS: outline each cached tile on the screen canvas using the SAME
@@ -241,12 +249,8 @@ pub(super) fn time_compose_passes(state: &mut RenderState) {
         draw_tile_debug_overlay(state);
     }
 
-    let t = crate::metrics::now();
-    blit_backdrop(state);
-    crate::metrics::with_metrics(|m| m.blit_backdrop_us = crate::metrics::elapsed_us(t));
-
     // PIXEL-GRID OVERLAY: the fine 1px grid drawn OVER the composited content
-    // (and backdrop) and UNDER chrome — a precision aid that reads on TOP of
+    // and UNDER chrome — a precision aid that reads on TOP of
     // elements at high zoom. A no-op below the pixel-grid fade-in band (a single
     // comparison), so it costs nothing at normal working zoom — untimed for that
     // reason (no metrics-struct field for a pass that's usually a no-op).
@@ -263,7 +267,7 @@ pub(super) fn time_compose_passes(state: &mut RenderState) {
 
 
 /// The fine pixel-grid PRECISION OVERLAY (see `paint_pixel_grid_overlay`), drawn
-/// OVER the composited content + backdrop and UNDER chrome so at high zoom the grid
+/// OVER the composited content and UNDER chrome so at high zoom the grid
 /// reads on TOP of elements. A no-op below the pixel-grid fade-in band.
 fn blit_pixel_grid_overlay(state: &mut RenderState) {
     let background = state
@@ -283,42 +287,6 @@ fn blit_chrome(state: &mut RenderState) {
         // LOD gate (8c.1): the held `show_labels` flag (with hysteresis) hides
         // container labels below LOD_MIN_LABEL.
         state.lod_flags.show_labels,
-    );
-}
-
-
-/// C.6: the SCREEN-SPACE backgroundBlur (frosted glass) pass. Run AFTER
-/// `blit_visible` (the screen holds the composited tiles) and BEFORE
-/// `blit_chrome` — a backdrop filter reads the composited scene beneath each
-/// frosted node, blurs it, and draws the node's translucent body over it. The
-/// node's own fill is NOT baked into any tile (the tile walk skips a backdrop
-/// node's body — see `paint.rs`), so this is the ONLY place a backgroundBlur node
-/// paints; it is excluded from the L2 tile cache by construction and does not
-/// touch the tile pipeline.
-///
-/// Backdrop nodes are the effect-bearing nodes with a visible backgroundBlur,
-/// SORTED by id for a deterministic z-order (the v1 "panels on top, in document
-/// order" simplification — see the effects.rs C.6 note). Cheap when the scene has
-/// no effect nodes (the `effect_node_count` gate short-circuits to an empty list).
-fn blit_backdrop(state: &mut RenderState) {
-    if state.pool.effect_node_count() == 0 {
-        return; // O(1) short-circuit: no effect nodes → no backdrop nodes
-    }
-    let mut ids: Vec<u32> = state
-        .pool
-        .effect_node_ids()
-        .filter(|&id| state.pool.get(id).is_some_and(is_backdrop_node))
-        .collect();
-    if ids.is_empty() {
-        return;
-    }
-    ids.sort_unstable(); // deterministic z-order (v1: panels on top, doc order)
-    draw_backdrop_pass(
-        state.screen.canvas(),
-        &state.pool,
-        &state.modifiers,
-        &state.viewport,
-        &ids,
     );
 }
 
@@ -499,4 +467,64 @@ fn blit_visible(state: &mut RenderState) {
         m.tiles_blitted = blitted_count;
         m.stale_tiles_blitted = stale_blitted_count;
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tile_bleed_bucket;
+    use crate::scene::paint_data::{BlendMode, Effect, EffectKind};
+    use crate::scene::shape::{Kind, Shape};
+    use crate::scene::shapes_pool::ShapesPool;
+
+    fn blurred(id: u32, kind: EffectKind, radius: f32) -> Shape {
+        Shape {
+            id,
+            kind: Kind::Rect,
+            w: 100.0,
+            h: 100.0,
+            effects: vec![Effect {
+                kind,
+                blend_mode: BlendMode::Normal,
+                visible: true,
+                rgba: 0,
+                offset: (0.0, 0.0),
+                radius,
+                spread: 0.0,
+            }],
+            ..Shape::default()
+        }
+    }
+
+    /// A backgroundBlur READS the scratch's rendered pixels just as a layer blur
+    /// WRITES into them, so it must claim the same margin. Budgeting only the
+    /// layer blur leaves a frosted panel straddling a tile boundary resolving
+    /// its blur against blank margin on one side — a seam down the join.
+    #[test]
+    fn both_blur_kinds_claim_the_same_bleed_margin() {
+        let mut layer = ShapesPool::new();
+        layer.upsert(blurred(1, EffectKind::Blur, 40.0));
+        let mut backdrop = ShapesPool::new();
+        backdrop.upsert(blurred(1, EffectKind::BackgroundBlur, 40.0));
+        let relevant = std::collections::HashSet::from([1u32]);
+
+        let layer_bucket = tile_bleed_bucket(&layer, &relevant, 1.0);
+        assert!(layer_bucket > 0, "a layer blur needs a margin");
+        assert_eq!(
+            tile_bleed_bucket(&backdrop, &relevant, 1.0),
+            layer_bucket,
+            "a backgroundBlur of the same radius needs the same margin",
+        );
+    }
+
+    /// A shadow is a geometric filter Skia evaluates from the path, so it lands
+    /// correctly however far outside the scratch it sits — no margin owed.
+    #[test]
+    fn a_shadow_alone_claims_no_bleed_margin() {
+        let mut pool = ShapesPool::new();
+        pool.upsert(blurred(1, EffectKind::DropShadow, 40.0));
+        assert_eq!(
+            tile_bleed_bucket(&pool, &std::collections::HashSet::from([1u32]), 1.0),
+            0,
+        );
+    }
 }
