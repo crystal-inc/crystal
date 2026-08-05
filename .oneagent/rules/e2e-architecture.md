@@ -164,6 +164,27 @@ To add a prepared scene:
 
 Builders add only scene data. The reset coordinator owns shared cleanup.
 
+### Opening a scenario by hand
+
+The same fixture the suite drives can be opened in a browser, which is how you
+see what a failing pixel assertion is actually looking at:
+
+```sh
+pnpm --filter web exec vite --mode e2e
+```
+
+Then `Open E2E workspace`, followed by the `Prepare E2E scenario: <id>` control.
+The controls are ordinary accessible buttons, so anything the harness can do is
+reachable by clicking.
+
+The mode matters and the flag has to reach Vite. `pnpm --filter web dev -- --mode
+e2e` does NOT pass it through — the app boots with `VITE_E2E` false and no
+scenario controls appear at all.
+
+Rendering behaviour additionally depends on a built WASM artifact, so a
+render-core change is invisible here until `pnpm --filter @repo/render-core
+build:wasm` has run.
+
 ## Exact viewport preconditions
 
 Creation tests verify behavior at exact pan, zoom, and application dimensions.

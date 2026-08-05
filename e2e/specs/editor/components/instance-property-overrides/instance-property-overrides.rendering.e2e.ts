@@ -202,6 +202,35 @@ describe('editor component instance property overrides — rendering', () => {
     });
   });
 
+  it('CMP-OVR-R06 — an inheriting instance renders the component effects that fall outside its box', async () => {
+    await runInstancePropertyOverrideCase(async (harness) => {
+      // Sampled outside the instance's own box, where the inherited drop shadow
+      // lands. Every other rendering case samples a node's CENTRE, which an
+      // opaque fill covers — so an instance that renders its fills and nothing
+      // else passes all of them while showing no effects at all on screen.
+      const before = await harness.editor.canvas.nodePixel('Instance A', SHADOW_FALL);
+
+      await selectMain(harness);
+      await setEffects(harness, OVERRIDE_COLLECTIONS.mainEffectsC);
+
+      const after = await harness.editor.canvas.nodePixel('Instance A', SHADOW_FALL);
+      expectDifferentColour(
+        after,
+        before,
+        'an inheriting instance casts the shadow its main component defines',
+      );
+      // The component and its instance must land on the SAME answer. Asserting
+      // only that the instance moved would still pass if the two rendered the
+      // component's effects differently, which is precisely what happens when
+      // one of them is drawn from a cached image and the other is not.
+      expectDifferentColour(
+        await harness.editor.canvas.nodePixel(MAIN, SHADOW_FALL),
+        before,
+        'the main component casts it too',
+      );
+    });
+  });
+
   it('CMP-OVR-R04 — the main component keeps rendering when its effects include a background blur', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       const empty = await bareCanvas(harness);
