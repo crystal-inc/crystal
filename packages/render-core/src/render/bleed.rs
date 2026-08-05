@@ -31,8 +31,9 @@ pub const EFFECT_BLEED_PX: i32 = 128;
 /// sides → 512 + 2 × 128 = 768.
 pub const BLEED_SURFACE_PX: i32 = TILE_SIZE as i32 + 2 * EFFECT_BLEED_PX;
 
-/// ADAPTIVE BLEED (audit BLOK 4 / P1). Only a LAYER blur actually samples the
-/// scratch's rendered pixels (its `save_layer` wraps the painted subtree) —
+/// ADAPTIVE BLEED (audit BLOK 4 / P1). Only the BLUR kinds actually sample the
+/// scratch's rendered pixels — a layer blur's `save_layer` wraps the painted
+/// subtree, and a background blur's backdrop filter reads what is beneath it —
 /// drop/inner shadows are GEOMETRIC image filters Skia evaluates from the
 /// path, so they land correctly however far the geometry sits outside the
 /// scratch (pinned by `far_reaching_shadow_tail_paints_past_the_tile_boundary`).

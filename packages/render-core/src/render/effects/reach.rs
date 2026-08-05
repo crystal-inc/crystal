@@ -98,8 +98,10 @@ pub fn painted_outset_per_side(shape: &Shape) -> [f32; 4] {
                 }
             }
             // Inner shadow: SrcIn-clipped to the silhouette — never paints
-            // outside the box. BackgroundBlur: painted in the screen-space
-            // backdrop pass, not into tiles. Both are 0 outward.
+            // outside the box. BackgroundBlur: clipped to the silhouette too —
+            // it READS the backdrop past the box (which the tile BLEED margin
+            // covers, see `tile_bleed_bucket`) but never WRITES outside it, and
+            // reach is a write-extent budget. Both are 0 outward.
             EffectKind::InnerShadow | EffectKind::BackgroundBlur => {}
         }
     }

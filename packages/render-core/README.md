@@ -92,7 +92,7 @@ Each frame runs under a shared deadline:
 2. Update dirty-space indexes and tile priorities.
 3. Layout budgeted text and prepare assets/instance snapshots.
 4. Paint dirty tiles with required bleed for effects.
-5. Compose retained tiles, background/backdrop passes, and screen-space chrome.
+5. Compose retained tiles, the canvas background, and screen-space chrome.
 6. Present the surface and publish frame metrics.
 
 The tile index is stable across ordinary zoom movement. A settled zoom changes the bake scale and refreshes texture content without rebuilding scene ownership for every tile.
@@ -157,7 +157,7 @@ Metal tests cover native-host parity, surface resizing, effects, text budgets, i
 
 - Nested component instances are not recursively expanded inside an instance snapshot.
 - Encoded-image registration may decode on the render thread; the web host normally avoids this by registering decoded RGBA bytes.
-- Background blur is a separate screen-space pass and does not yet inherit clipping from an ancestor container.
+- A background blur samples only the tile plus its bleed margin, so a radius wide enough to reach beyond that margin blurs against the clamped edge rather than the true neighbouring content — the same bound the layer-blur path accepts.
 - The wire representation does not currently distinguish a normal-blend container that explicitly requests isolation from pass-through behavior.
 
 ## Development rules
