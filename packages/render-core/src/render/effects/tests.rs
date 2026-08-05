@@ -1267,28 +1267,41 @@ use std::path::PathBuf;
     }
 
     #[test]
-    fn a_layer_blur_alone_pushes_no_frosted_layer() {
-        // The selectivity guard: only backgroundBlur frosts. A layer blur changes
-        // the node's OWN pixels and must never open a backdrop layer.
-        let mut s = filled_rect(92.0, 92.0, 200.0, 200.0, 0xFFFFFF80);
-        s.effects = vec![layer_blur(40.0)];
-        let eff = Modifiers::new().effective_local(&s);
+    fn only_a_background_blur_occupies_the_behind_body_scope() {
+        // The selectivity guard, asked through the seam the paint walk uses: a
+        // layer blur changes the node's OWN pixels and belongs to a different
+        // scope, so asking `BehindBody` for it must open nothing.
+        let mut layer_only = filled_rect(92.0, 92.0, 200.0, 200.0, 0xFFFFFF80);
+        layer_only.effects = vec![layer_blur(40.0)];
+        let layer_eff = Modifiers::new().effective_local(&layer_only);
         let mut surface = surfaces::raster_n32_premul((8, 8)).expect("raster surface");
         assert_eq!(
-            push_background_blur(surface.canvas(), &s, &eff, f32::INFINITY),
+            push_effect_layers_at(
+                surface.canvas(),
+                &layer_only,
+                &layer_eff,
+                EffectScope::BehindBody,
+                f32::INFINITY,
+                None,
+            ),
             0,
-            "a layer-blur-only node opens no frosted layer",
+            "a layer-blur-only node opens nothing behind its body",
         );
 
         let frosted = backdrop_node(92.0, 92.0, 200.0, 200.0, 0xFFFFFF80, 40.0);
         let frosted_eff = Modifiers::new().effective_local(&frosted);
-        assert_eq!(
-            push_background_blur(surface.canvas(), &frosted, &frosted_eff, f32::INFINITY),
-            2,
-            "a backgroundBlur node opens its clip + layer",
+        let pushed = push_effect_layers_at(
+            surface.canvas(),
+            &frosted,
+            &frosted_eff,
+            EffectScope::BehindBody,
+            f32::INFINITY,
+            None,
         );
-        surface.canvas().restore();
-        surface.canvas().restore();
+        assert_eq!(pushed, 2, "a backgroundBlur node opens its clip + layer");
+        for _ in 0..pushed {
+            surface.canvas().restore();
+        }
     }
 
     #[test]

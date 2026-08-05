@@ -13,5 +13,5 @@ pub use accessors::{
     requires_pdf_raster, shadows_text_glyphs,
 };
 pub use types::{
-    BleedContribution, EffectDefinition, EffectScope, LodGate, PdfEmission, ReachContribution,
+    BleedContribution, EffectApplication, EffectDefinition, EffectScope, LodGate, PdfEmission, ReachContribution,
 };
