@@ -86,7 +86,6 @@ export const PASS_DESCRIPTORS: readonly PassDescriptor[] = [
   { key: 'textLayoutUs', label: 'text', color: '#9b59b6' },
   { key: 'tilePaintUs', label: 'tile_paint', color: '#e74c3c' },
   { key: 'blitVisibleUs', label: 'blit_visible', color: '#2ecc71' },
-  { key: 'blitBackdropUs', label: 'blit_backdrop', color: '#27ae60' },
   { key: 'blitChromeUs', label: 'blit_chrome', color: '#16a085' },
   { key: 'flushSubmitUs', label: 'flush_submit', color: '#f1c40f' },
   // Opt-in phantom-pixel probe — its own pass so enabling it never inflates

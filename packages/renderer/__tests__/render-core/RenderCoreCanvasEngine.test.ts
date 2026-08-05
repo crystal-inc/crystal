@@ -1286,7 +1286,6 @@ describe('RenderCoreCanvasEngine', () => {
         textLayoutUs: 0,
         tilePaintUs: 0,
         blitVisibleUs: 0,
-        blitBackdropUs: 0,
         blitChromeUs: 0,
         flushSubmitUs: 0,
         totalFrameUs: 0,

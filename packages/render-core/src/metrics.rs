@@ -195,9 +195,6 @@ pub struct FrameMetrics {
     /// µs composing cached tiles onto the screen (`blit_visible`, incl. the
     /// canvas-background pass). Nonzero every frame (the screen is always recomposed).
     pub blit_visible_us: u32,
-    /// µs in the backgroundBlur backdrop pass (`blit_backdrop`). ~0 with no
-    /// backdrop nodes (the `effect_node_count` short-circuit).
-    pub blit_backdrop_us: u32,
     /// µs in the screen-space chrome pass (`blit_chrome`). ~0 with empty chrome.
     pub blit_chrome_us: u32,
     /// µs in the GPU `flush_and_submit` (command-buffer submit). The cost of the
@@ -330,7 +327,6 @@ thread_local! {
         text_layout_us: 0,
         tile_paint_us: 0,
         blit_visible_us: 0,
-        blit_backdrop_us: 0,
         blit_chrome_us: 0,
         flush_submit_us: 0,
         total_frame_us: 0,
@@ -483,7 +479,7 @@ pub struct VramReport {
     /// DIAGNOSTIC COUNTS (not bytes): `snapshot_variant_count` = cached
     /// `SnapshotKey::Variant` entries (the textures summed in `instance_est`);
     /// `effect_node_count` = scene nodes with ≥1 visible effect (drives the
-    /// backdrop pass short-circuit + the bake-together re-filter expectations).
+    /// bake-together re-filter expectations).
     pub snapshot_variant_count: usize,
     pub effect_node_count: usize,
 }
@@ -609,7 +605,6 @@ mod tests {
             m.text_layout_us = 13;
             m.tile_paint_us = 15;
             m.blit_visible_us = 16;
-            m.blit_backdrop_us = 17;
             m.blit_chrome_us = 18;
             m.flush_submit_us = 19;
             m.total_frame_us = 200;
@@ -621,7 +616,6 @@ mod tests {
         assert_eq!(m.text_layout_us, 13);
         assert_eq!(m.tile_paint_us, 15);
         assert_eq!(m.blit_visible_us, 16);
-        assert_eq!(m.blit_backdrop_us, 17);
         assert_eq!(m.blit_chrome_us, 18);
         assert_eq!(m.flush_submit_us, 19);
         assert_eq!(m.total_frame_us, 200);
