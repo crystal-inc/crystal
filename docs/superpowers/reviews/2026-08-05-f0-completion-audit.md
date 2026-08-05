@@ -37,7 +37,26 @@ committing that set**, which is Task 10's business.
 
 ### 3. Minimal priced model call through the real server path, passing durable preflight
 
-**BLOCKED — external dependency.** What exists:
+**BLOCKED — provider billing, not implementation.** Updated 2026-08-05 after the owner authorized
+paid calls and pointed at the configured Kimi and Google credentials.
+
+Measured, not assumed:
+
+- the configured **Moonshot/Kimi key is rejected** by both `api.moonshot.cn` and `api.moonshot.ai`
+  with `invalid_authentication_error`;
+- the configured **Google key is valid** — `GET /v1beta/models` returns the model list — but a real
+  `generateContent` call returns HTTP 429 `RESOURCE_EXHAUSTED`: *"Your prepayment credits are
+  depleted."*
+
+So the real server path reached the real provider and got a real answer; it stopped at the payment
+boundary, not at a code fault. The adapter behaved correctly under it, classifying 429 as a
+retryable `RateLimitError` rather than an empty completion.
+
+The Google adapter's `complete` and `listModels` were implemented in this session (they were
+`not implemented` skeletons), so the priced path now exists for both providers. Closing this bullet
+needs **credits on the Google project, or a working Kimi key** — nothing else.
+
+What exists:
 
 - `ProviderPriceAnchorV1`: an independently signed price/version anchor with a derived hash;
 - `runPricingPreflight`: refuses an anchor the server signed for itself, an unverifiable signature,
@@ -46,10 +65,8 @@ committing that set**, which is Task 10's business.
 - `PINNED_MODEL_PRICES` stays empty on purpose, so an unpriced model reports `unknown` rather than
   a confident `0.0000` (§23.6).
 
-What is missing is only the paid call itself: **no provider API key is present in the environment,
-and making a real priced call spends the owner's money.** That is an owner decision, not an
-implementation gap. Once a key and a signed anchor exist, the remaining work is one measured smoke
-against the real path.
+Once the account can bill, the remaining work is one measured smoke plus a signed anchor carrying
+the provider's published rates.
 
 ### 4. Durable run, branch reservations, cumulative ledger, cancellation/recovery, owner-scoped reads
 
@@ -135,11 +152,12 @@ passing unit suites does not substitute for it.
 
 ## What is actually blocking F0
 
-1. **A paid provider call** (bullet 3). Needs a key and the owner's consent to spend. Everything
-   around it is built and tested.
-2. **The macOS/Metal product gate** (bullets 2, 5, 11). Needs (a) disk — the worktree had 2.3 GiB
-   free against ~40 GiB of reclaimable Rust build artifacts across sibling worktrees, and (b) a
-   proof path that does not take over the owner's mouse, which the previous attempt was stopped for.
+1. **Provider billing** (bullet 3). The Kimi key is invalid and the Google project has no
+   prepayment credits. The code path is implemented and unit-covered; only the account state blocks
+   the measured run.
+2. **The macOS/Metal product gate** (bullets 2, 5, 11). Disk is no longer the blocker — 30 GiB was
+   reclaimed from sibling worktrees' rebuildable Rust targets. What remains is a proof path that
+   does not take over the owner's mouse, which the previous attempt was stopped for.
 3. **The end-to-end exit journey**, which is unblocked but unwritten.
 
 Nothing else in F0 is waiting on a decision.
