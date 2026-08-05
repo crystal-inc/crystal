@@ -169,6 +169,7 @@ Metal tests cover native-host parity, surface resizing, effects, text budgets, i
 
 ## Development rules
 
+- Never branch on `EffectKind` in a caller. Per-effect behaviour is stated once in `render/effects/registry`; add a field there and read it through an accessor. The registry is exhaustive, so a new kind cannot compile until every question — paint scope, painted reach, tile bleed, level-of-detail, blur fusion, text glyphs, PDF emission — has an answer.
 - Keep platform conditionals inside platform/context/host boundaries.
 - Keep render-core read-only over the document model.
 - Keep protocol inputs validated before changing mirror state.

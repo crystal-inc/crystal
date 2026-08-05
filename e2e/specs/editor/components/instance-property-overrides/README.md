@@ -63,58 +63,10 @@ who follows.
 
 ## The contracts
 
-### Propagation — who follows the main component
-
-| | |
-|---|---|
-| **CMP-OVR-001** | Change the main fills. All three inheriting instances show the new fills. |
-| **CMP-OVR-002** | Override B's strokes, then change the main strokes. A and C follow, B keeps its own — and editing B did not alter the main component. |
-| **CMP-OVR-003** | Give A and B different effects, then change the main effects. Only C, which never overrode, follows. |
-
-### Presence — an override, once created, stays
-
-| | |
-|---|---|
-| **CMP-OVR-004** | Set an inherited collection to the value it already shows. Nothing happens: no override, and Undo reverses the *earlier* unrelated change instead — proving the no-op never reached the document. Then a main change still propagates. |
-| **CMP-OVR-005** | Override A's strokes, then manually type the main component's values back. It looks identical, but the override is still there: a later main change does not reach it. |
-| **CMP-OVR-006** | Change the main effects to match A's override exactly, then change them again. The moment of equality did not dissolve the override. |
-
-### Whole collections and independence
-
-| | |
-|---|---|
-| **CMP-OVR-007** | Edit only fill 1 on A. A later main change to fill 2 does not reach it — the override captured both. |
-| **CMP-OVR-008** | Add a stroke to the main component. The inheriting instance gains it; the overridden one does not. |
-| **CMP-OVR-009** | Remove an effect from the main component. The inheriting instance loses it; the overridden one keeps its full collection. |
-| **CMP-OVR-010** | Override only A's fills, then change all three main collections. A keeps its fills and still receives the new strokes and effects. |
-
-### Lifecycle and history
-
-| | |
-|---|---|
-| **CMP-OVR-011** | A new instance created after A was overridden starts clean: it takes the current main values and keeps following later ones. |
-| **CMP-OVR-012** | Duplicating an overridden instance copies the override. Editing the duplicate afterwards leaves the original alone — they do not share state. |
-| **CMP-OVR-013** | Undo removes the override itself, not just its value: the instance goes back to following the main component. Redo restores both. |
-
-### Rendering — what is actually on the canvas
-
-The cases above read the inspector, which describes the **model**. A renderer
-can leave the model, the accessibility tree, the selection outline and every
-inspector field correct while the node's pixels are missing entirely — and the
-whole suite still passes. That happened: an instance carrying a background blur
-rendered as an empty hole and thirteen green tests walked straight past it.
-
-These cases sample the canvas itself. They compare rendered nodes against **each
-other** rather than against fixed colours, so they survive antialiasing, colour
-management and device pixel ratios — none of which are the contract.
-
-| | |
-|---|---|
-| **CMP-OVR-R01** | An inheriting instance renders what the main component renders. Override it and the two visibly diverge, while the main component is untouched. |
-| **CMP-OVR-R02** | Change the main component's fill: the component itself repaints, and its inheriting instances land on the same appearance. |
-| **CMP-OVR-R03** | An instance whose effects override includes a background blur still renders its body. |
-| **CMP-OVR-R04** | The same for the main component when its own effects include one. |
-| **CMP-OVR-R05** | A main-component *effect* change reaches the canvas — sampled outside the node's box, where a drop shadow falls, because an opaque fill hides any change at the centre. |
+Every case is listed with what it checks in the
+[E2E catalogue](../../../README.md#editor--components--instance-property-overrides).
+Kept there rather than here so there is one list to update, not two that can
+disagree.
 
 ## When one fails
 
