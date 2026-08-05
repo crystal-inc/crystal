@@ -2,7 +2,7 @@
 
 ## Status
 
-`IN PROGRESS` — design and plan accepted; Task 1 next.
+`IN PROGRESS` — Task 1 complete and committed; Task 2 next.
 
 ## Accepted basis
 
@@ -12,7 +12,7 @@
 
 ## Current task
 
-- Task 1 — shared bounded-parse move plus the ten copy-risk contracts (TDD).
+- Task 2 — evidence resolution: bounded, hash-verified, strictly parsed copy-risk graph (TDD).
 
 ## Scope guard
 
@@ -48,4 +48,19 @@ roles; tombstone propagation beyond rejecting a tombstoned source is not P6's to
 
 ## Verification log
 
-- (Task 1 pending.)
+- Task 1 green, private server commit `1215a7b`:
+  - `bounded-parse` moved to `contracts/shared/boundedParse.ts` and its entry point renamed
+    `parseBoundedArtifact`, since the name no longer belongs to qualification. The P5 suites staying
+    green through the move was the regression signal.
+  - the ten §23.5 families, strict and bounded, with two structural guarantees beyond the spec text:
+    `CopyRiskPolicyV1.policyHash` is DERIVED and verified on parse, and an override is
+    STRUCTURALLY impossible on `not-applicable`, `blocked`, and `abstained` — a blocked decision
+    that tried to attach a human override fails to parse rather than relying on a validator rule
+    someone could forget;
+  - `permittedForSimilarityEvaluation` and `unanimousSafe` are pinned to literal `true`, and an
+    override is a fixed-length pair, so "two reviewers" is a type rather than a count check;
+  - a family result's member lists are non-empty by contract — one of the partition defects §23.5
+    names is therefore unrepresentable.
+- Task 1 targeted: 27/27 tests pass.
+- Full server after Task 1: 103 files, 901 tests pass, no type errors.
+- Server typecheck and `lint --max-warnings 0` pass.
