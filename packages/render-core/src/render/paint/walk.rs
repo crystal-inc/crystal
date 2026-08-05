@@ -6,12 +6,11 @@
 use skia_safe::{Canvas, Matrix, Paint, Rect};
 
 use crate::render::effects::{
-    draw_effects_at, fused_leaf_blur_sigma, painted_outset_per_side, push_effect_layers_at,
-    EffectScope,
+    draw_effects_at, fused_leaf_blur_sigma, push_effect_layers_at, EffectScope,
 };
 use crate::render::geometry::silhouette;
 use crate::render::images::draw_image;
-use crate::render::instances::draw_instance;
+use crate::render::instances::{draw_instance, resolved_painted_outset_per_side};
 use crate::render::paints::apply_user_blend;
 use crate::render::strokes::draw_shape_strokes;
 use crate::render::text::{override_text_hash, paint_text, paint_text_shadows, text_extent_height};
@@ -234,7 +233,12 @@ pub(super) fn paint_subtree(
     } else {
         s
     };
-    let [reach_l, reach_t, reach_r, reach_b] = painted_outset_per_side(cull_shape);
+    // Resolved through an instance to its variant, matching the tile INDEXER's
+    // twin: an inheriting instance's own bag is empty while the snapshot it
+    // blits carries the variant's reach, and a cull narrower than the index
+    // would prune the node from a tile the index promised it to.
+    let [reach_l, reach_t, reach_r, reach_b] =
+        resolved_painted_outset_per_side(pass.pool, cull_shape);
     // Text can overflow its box DOWNWARD (content taller than the fixed height); cull
     // by the glyph extent (`total_height`) so an overflowing paragraph isn't pruned in
     // the tiles BELOW its box (→ the ragged bottom-cut). Non-text keeps the box height

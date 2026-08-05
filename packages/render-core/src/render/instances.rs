@@ -41,8 +41,8 @@ use skia_safe::{Canvas, Image, Matrix, Paint, Rect, SamplingOptions};
 
 use crate::render::effects::painted_outset_per_side;
 use crate::render::snapshot_cache::MAX_SNAPSHOT_TEXTURE_PX;
-use crate::scene::shape::Shape;
-use crate::scene::shapes_pool::ShapesPool;
+use crate::scene::shape::{Kind, Shape};
+use crate::scene::shapes_pool::{ShapeSource, ShapesPool};
 
 /// The largest snapshot surface dimension (device px). A variant whose `box ×
 /// step` would exceed this in either axis has its bake step reduced to fit (down
@@ -168,6 +168,35 @@ pub fn snapshot_bake_bounds(variant: &Shape) -> Rect {
         variant.x + variant.w + r,
         variant.y + variant.h + b,
     )
+}
+
+/// `painted_outset_per_side`, resolved THROUGH an instance to the variant it
+/// draws.
+///
+/// An inheriting instance carries no effects of its own — the appearance lives on
+/// the variant — while the snapshot it blits covers that variant's reach. Reading
+/// only the instance's own bag would report a node that paints nothing outside
+/// its box, so the tiles holding its shadow would neither be scheduled nor
+/// dirtied, and the shadow would stop at the first tile boundary it crosses.
+///
+/// The per-side MAX of the two: an instance carrying an appearance override has
+/// its own effects applied to the variant root, and the variant's descendants
+/// still reach on their own.
+pub fn resolved_painted_outset_per_side(shapes: &dyn ShapeSource, shape: &Shape) -> [f32; 4] {
+    let own = painted_outset_per_side(shape);
+    if !matches!(shape.kind, Kind::Instance) {
+        return own;
+    }
+    let Some(variant) = shape.instance_variant.and_then(|id| shapes.get(id)) else {
+        return own;
+    };
+    let from_variant = painted_outset_per_side(variant);
+    [
+        own[0].max(from_variant[0]),
+        own[1].max(from_variant[1]),
+        own[2].max(from_variant[2]),
+        own[3].max(from_variant[3]),
+    ]
 }
 
 /// Where a snapshot baked over `bake_bounds` lands in an INSTANCE's local space.
@@ -773,6 +802,61 @@ mod tests {
             [0x33, 0xCC, 0x66, 255],
             4,
             "instance with a backgroundBlur effects override still shows its body",
+        );
+    }
+
+    #[test]
+    fn an_inheriting_instance_reports_its_variants_reach() {
+        // The tile index and the per-tile cull both size a node by this. An
+        // inheriting instance carries no effects of its own, so reading only its
+        // own bag would promise the tiles nothing outside its box — and the
+        // shadow the snapshot does contain would stop at the first tile edge.
+        let mut pool = ShapesPool::new();
+        let mut variant = frame(10, 0, 0.0, 0.0, 60.0, 60.0);
+        variant.effects = variant_with_drop_shadow().effects;
+        pool.upsert(variant.clone());
+        let mut instance = frame(20, 0, 200.0, 0.0, 60.0, 60.0);
+        instance.kind = Kind::Instance;
+        instance.instance_variant = Some(10);
+        pool.upsert(instance.clone());
+
+        assert_eq!(painted_outset_per_side(&instance), [0.0; 4], "its own bag is empty");
+        assert_eq!(
+            resolved_painted_outset_per_side(&pool, &instance),
+            painted_outset_per_side(&variant),
+            "an inheriting instance reaches exactly as far as the variant it draws",
+        );
+    }
+
+    #[test]
+    fn an_instance_reach_never_shrinks_below_its_own() {
+        // An appearance override puts effects on the instance itself. Resolving
+        // through the variant must not lose them — the two are combined, not
+        // swapped.
+        let mut pool = ShapesPool::new();
+        pool.upsert(frame(10, 0, 0.0, 0.0, 60.0, 60.0)); // variant: no effects
+        let mut instance = frame(20, 0, 200.0, 0.0, 60.0, 60.0);
+        instance.kind = Kind::Instance;
+        instance.instance_variant = Some(10);
+        instance.effects = variant_with_drop_shadow().effects;
+        pool.upsert(instance.clone());
+
+        assert_eq!(
+            resolved_painted_outset_per_side(&pool, &instance),
+            painted_outset_per_side(&instance),
+        );
+    }
+
+    #[test]
+    fn a_non_instance_reach_is_unchanged_by_resolution() {
+        // Every other node type must take the identical path it always did.
+        let mut pool = ShapesPool::new();
+        let shape = variant_with_drop_shadow();
+        pool.upsert(shape.clone());
+
+        assert_eq!(
+            resolved_painted_outset_per_side(&pool, &shape),
+            painted_outset_per_side(&shape),
         );
     }
 

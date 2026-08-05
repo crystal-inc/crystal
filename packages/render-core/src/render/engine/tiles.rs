@@ -1,5 +1,6 @@
 use skia_safe::Surface;
-use crate::render::effects::{painted_outset, painted_outset_per_side};
+use crate::render::effects::painted_outset;
+use crate::render::instances::resolved_painted_outset_per_side;
 use crate::render::text::text_extent_height;
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::{Affine, local_affine};
@@ -223,7 +224,11 @@ pub(super) fn update_subtree_tiles(state: &mut RenderState, root: u32) {
         // PER-SIDE REACH (P3): inflate the LOCAL rect per side (the shadow
         // offset is local — it rotates with the node), THEN map to a world
         // AABB. Matches the per-tile cull twin in `paint/walk.rs`.
-        let [reach_l, reach_t, reach_r, reach_b] = painted_outset_per_side(shape);
+        // Resolved through an instance to its variant: the snapshot an instance
+        // blits covers the variant's reach, so the tiles that hold its shadow have
+        // to be indexed for it.
+        let [reach_l, reach_t, reach_r, reach_b] =
+            resolved_painted_outset_per_side(&state.pool, shape);
         let aabb = world.map_rect_aabb_ltrb(
             -reach_l,
             -reach_t,
