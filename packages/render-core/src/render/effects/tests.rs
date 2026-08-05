@@ -1341,3 +1341,218 @@ use std::path::PathBuf;
         let inside = read_px(&mut surface, 190, 220);
         assert!(inside[2] > 20, "frosted region follows the node transform (blue bled in): {inside:?}");
     }
+
+    // ── EFFECT POLICY MATRIX ─────────────────────────────────────────────────
+    //
+    // One row per effect kind, covering the decisions that are spread across the
+    // paint walk, the reach budget, the tile bleed budget, the blur-fusion fast
+    // path and the PDF emitter. Each of those sites answers for one kind in its
+    // own file, so nothing today shows them together and nothing forces a new
+    // kind to answer them all — a kind simply omitted from a site compiles and
+    // silently does nothing there.
+    //
+    // The table is built through an EXHAUSTIVE match, so a fifth kind cannot be
+    // added without stating its answers here, and the assertions read them back
+    // from the real functions rather than from a copy of their logic.
+
+    #[derive(Debug, PartialEq)]
+    struct EffectPolicy {
+        /// Widens the node's painted bounds, so tiles around it must schedule.
+        widens_painted_bounds: bool,
+        /// Reads or writes past the tile edge, so the bake needs a bleed margin.
+        claims_tile_bleed: bool,
+        /// Forces the layered blur route instead of the fused-fill shortcut.
+        blocks_blur_fusion: bool,
+        /// What the vector PDF emitter does with a node carrying it.
+        pdf: PdfOutcome,
+    }
+
+    #[derive(Debug, PartialEq)]
+    enum PdfOutcome {
+        Vector,
+        Rasterize,
+        BackdropOmitted,
+    }
+
+    const ALL_EFFECT_KINDS: [EffectKind; 4] = [
+        EffectKind::DropShadow,
+        EffectKind::InnerShadow,
+        EffectKind::Blur,
+        EffectKind::BackgroundBlur,
+    ];
+
+    fn expected_policy(kind: EffectKind) -> EffectPolicy {
+        match kind {
+            // Casts outside the silhouette and is a geometric filter Skia
+            // evaluates from the path, so it needs bounds but no margin.
+            EffectKind::DropShadow => EffectPolicy {
+                widens_painted_bounds: true,
+                claims_tile_bleed: false,
+                blocks_blur_fusion: true,
+                pdf: PdfOutcome::Rasterize,
+            },
+            // SrcIn-clipped to the silhouette — never leaves the box.
+            EffectKind::InnerShadow => EffectPolicy {
+                widens_painted_bounds: false,
+                claims_tile_bleed: false,
+                blocks_blur_fusion: true,
+                pdf: PdfOutcome::Rasterize,
+            },
+            // Writes its 3σ tail outside the box AND samples the scratch.
+            EffectKind::Blur => EffectPolicy {
+                widens_painted_bounds: true,
+                claims_tile_bleed: true,
+                blocks_blur_fusion: false,
+                pdf: PdfOutcome::Rasterize,
+            },
+            // Draws only inside the silhouette, but READS the backdrop past it.
+            EffectKind::BackgroundBlur => EffectPolicy {
+                widens_painted_bounds: false,
+                claims_tile_bleed: true,
+                blocks_blur_fusion: true,
+                pdf: PdfOutcome::BackdropOmitted,
+            },
+        }
+    }
+
+    fn effect_of(kind: EffectKind, radius: f32) -> Effect {
+        match kind {
+            EffectKind::DropShadow => drop_shadow(0x000000FF, (0.0, 0.0), radius, 0.0),
+            EffectKind::InnerShadow => inner_shadow(0x000000FF, (0.0, 0.0), radius, 0.0),
+            EffectKind::Blur => layer_blur(radius),
+            EffectKind::BackgroundBlur => background_blur(radius),
+        }
+    }
+
+    fn actual_policy(kind: EffectKind) -> EffectPolicy {
+        let mut node = filled_rect(0.0, 0.0, 100.0, 100.0, 0xFFFFFFFF);
+        node.effects = vec![effect_of(kind, 40.0)];
+
+        let outset = painted_outset_per_side(&node);
+        let mut pool = ShapesPool::new();
+        pool.upsert(node.clone());
+        let bleed = crate::render::engine::tile_bleed_bucket(
+            &pool,
+            &std::collections::HashSet::from([node.id]),
+            1.0,
+        );
+
+        // Fusion is only ever offered to a leaf carrying ONE layer blur, so the
+        // question is whether adding this kind alongside it forces the layered
+        // route. The layer blur is the fusion SUBJECT, so it is not added twice
+        // — stacked blurs decline fusion on their own, which would otherwise
+        // report every kind as blocking.
+        let mut fusable = filled_rect(0.0, 0.0, 100.0, 100.0, 0xFFFFFFFF);
+        fusable.effects = if kind == EffectKind::Blur {
+            vec![layer_blur(10.0)]
+        } else {
+            vec![layer_blur(10.0), effect_of(kind, 10.0)]
+        };
+
+        EffectPolicy {
+            widens_painted_bounds: outset.iter().any(|side| *side > 0.0),
+            claims_tile_bleed: bleed > 0,
+            blocks_blur_fusion: fused_leaf_blur_sigma(&fusable, false, f32::INFINITY).is_none(),
+            pdf: match crate::export::pdf::effect_disposition(&node) {
+                crate::export::pdf::EffectDisposition::Plain => PdfOutcome::Vector,
+                crate::export::pdf::EffectDisposition::Rasterize => PdfOutcome::Rasterize,
+                crate::export::pdf::EffectDisposition::BackdropOmitted => {
+                    PdfOutcome::BackdropOmitted
+                }
+            },
+        }
+    }
+
+    #[test]
+    fn every_effect_kind_answers_every_policy_question() {
+        for kind in ALL_EFFECT_KINDS {
+            assert_eq!(
+                actual_policy(kind),
+                expected_policy(kind),
+                "policy drift for {kind:?}",
+            );
+        }
+    }
+
+    // ── EFFECT CONTEXT MATRIX ────────────────────────────────────────────────
+    //
+    // The same node must render in every context that paints one: an ordinary
+    // tile, a variant snapshot (what every instance blits) and an offscreen
+    // export. An effect whose body is reachable in one context but not another
+    // is exactly how a frosted instance became an empty hole while its model,
+    // bounds and inspector all stayed correct.
+
+    const BODY: u32 = 0x3366CCFF;
+
+    fn body_pixel_in_tile(node: &Shape) -> [u8; 4] {
+        let mut pool = ShapesPool::new();
+        pool.upsert(node.clone());
+        let mut surface = tile_surface(&pool, (0, 0), &test_viewport());
+        read_px(&mut surface, 50, 50)
+    }
+
+    fn body_pixel_in_snapshot(node: &Shape) -> [u8; 4] {
+        let mut pool = ShapesPool::new();
+        pool.upsert(node.clone());
+        let mut surface = surfaces::raster_n32_premul((100, 100)).expect("snapshot surface");
+        crate::render::paint::snapshot_variant(
+            surface.canvas(),
+            &pool,
+            &Modifiers::new(),
+            &crate::render::EmptyImageProvider,
+            &crate::text::fonts::FontStore::new(),
+            node.id,
+            node.x,
+            node.y,
+            1.0,
+            None,
+        );
+        read_px(&mut surface, 50, 50)
+    }
+
+    fn body_pixel_in_export(node: &Shape) -> [u8; 4] {
+        let mut pool = ShapesPool::new();
+        pool.upsert(node.clone());
+        let mut surface = surfaces::raster_n32_premul((100, 100)).expect("export surface");
+        crate::render::paint::paint_export_roots(
+            surface.canvas(),
+            &pool,
+            &Modifiers::new(),
+            &crate::render::EmptyImageProvider,
+            &crate::render::instances::EmptyInstanceProvider,
+            &crate::text::fonts::FontStore::new(),
+            &crate::render::text::EmptyTextLayoutProvider,
+            &[node.id],
+            &skia_safe::Matrix::new_identity(),
+            1.0,
+            Color::TRANSPARENT,
+        );
+        read_px(&mut surface, 50, 50)
+    }
+
+    #[test]
+    fn every_effect_kind_renders_its_body_in_every_context() {
+        for kind in ALL_EFFECT_KINDS {
+            let mut node = filled_rect(0.0, 0.0, 100.0, 100.0, BODY);
+            node.effects = vec![effect_of(kind, 8.0)];
+            for (context, pixel) in [
+                ("tile", body_pixel_in_tile(&node)),
+                ("snapshot", body_pixel_in_snapshot(&node)),
+                ("export", body_pixel_in_export(&node)),
+            ] {
+                assert!(
+                    pixel[3] > 200,
+                    "{kind:?} rendered no body in the {context} context: {pixel:?}",
+                );
+                let want = [0x33, 0x66, 0xCC, 255];
+                let drift = (0..4)
+                    .map(|c| (pixel[c] as i16 - want[c] as i16).abs())
+                    .max()
+                    .unwrap_or(0);
+                assert!(
+                    drift <= 24,
+                    "{kind:?} body colour in the {context} context: {pixel:?} vs {want:?}",
+                );
+            }
+        }
+    }

@@ -165,7 +165,7 @@ pub(super) fn paint_one_tile(
 /// margin band has to hold real neighbouring content, or the two sides of a
 /// tile boundary resolve the same blur differently and it seams. Drop/inner
 /// shadows are geometric filters and need no margin (see `render/bleed.rs`).
-pub(super) fn tile_bleed_bucket(
+pub(crate) fn tile_bleed_bucket(
     pool: &ShapesPool,
     relevant: &std::collections::HashSet<u32>,
     factor: f32,

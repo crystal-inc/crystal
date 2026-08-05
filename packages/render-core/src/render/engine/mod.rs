@@ -65,6 +65,11 @@ mod tiles;
 mod tile_space;
 mod snapshot_variants;
 mod compose;
+/// The per-tile bleed budget, re-exported for the effect policy matrix that
+/// checks every effect kind's answer to it alongside its other decisions.
+/// Test-only: production callers reach it through `compose` itself.
+#[cfg(test)]
+pub(crate) use compose::tile_bleed_bucket;
 mod frame;
 mod evict;
 mod staleness;
