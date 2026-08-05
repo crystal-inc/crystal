@@ -39,18 +39,19 @@ pub(super) fn emit_node(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u3
     // image — its descendants are NOT also vector-emitted (no double-paint); a
     // backdrop (`backgroundBlur`) is omitted honestly (its frost samples the
     // composited backdrop beneath, which a minimal subtree bake can't capture).
-    let mut skip_body = false;
     match effect_disposition(&shape) {
         EffectDisposition::Rasterize => {
             emit_effect_island(surface, ctx, id);
             surface.pop(); // local
             return; // the island IS the whole subtree — no vector body/children
         }
-        EffectDisposition::BackdropOmitted => {
+        EffectDisposition::VectorWithoutEffect => {
+            // The body emits as ordinary vector content; only the effect is
+            // lost, and the report says so. Skipping the body would take the
+            // node's fills and strokes with it — the export would show a hole
+            // where a frosted panel is, which is not what "omit the frost"
+            // should ever have meant.
             ctx.report.note(DegradationCode::BackdropUnsupported, id);
-            // The frost body is skipped (matching the raster walk's `is_backdrop`
-            // body skip); the clip + children still emit as normal content.
-            skip_body = true;
         }
         EffectDisposition::Plain => {}
     }
@@ -75,9 +76,7 @@ pub(super) fn emit_node(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u3
         false
     };
 
-    if !skip_body {
-        emit_body(surface, ctx, &shape, &eff, id);
-    }
+    emit_body(surface, ctx, &shape, &eff, id);
 
     for &child in ctx.pool.children_of(id) {
         if ctx.hard_error.is_some() {

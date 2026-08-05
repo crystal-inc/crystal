@@ -7,7 +7,6 @@ use std::collections::HashSet;
 use skia_safe::Rect;
 
 use crate::render::effects::painted_outset;
-use crate::scene::paint_data::EffectKind;
 use crate::scene::shape::Shape;
 use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
 use crate::tiles::grid::{Tile, TILE_SIZE};
@@ -121,9 +120,10 @@ pub(super) fn shadow_perceptible(shape: &Shape, factor: f32) -> bool {
     shape
         .effects
         .iter()
-        .filter(|e| {
-            e.visible && matches!(e.kind, EffectKind::DropShadow | EffectKind::InnerShadow)
-        })
+        // Only the kinds the LOD gate can drop are worth asking about: an
+        // always-painted effect is never at risk of being hidden, so its
+        // footprint cannot justify overriding the gate.
+        .filter(|e| e.visible && crate::render::effects::hidden_without_shadows(e))
         .any(|e| {
             let footprint = e.radius + e.spread + e.offset.0.abs().max(e.offset.1.abs());
             footprint * factor >= SHADOW_MIN_DEVICE_PX
