@@ -121,6 +121,12 @@ pub struct Shape {
     pub fills: Vec<Fill>,
     pub strokes: Vec<Stroke>,
     pub effects: Vec<Effect>,
+    /// Presence mask for appearance sections carried by an INSTANCE. Unlike an
+    /// ordinary shape, an instance uses these vectors as a read-only override
+    /// payload for its active variant root. Presence matters independently of
+    /// item count: an emitted zero-count section is an explicit empty override.
+    /// Only the fills/strokes/effects section bits may be set here.
+    pub instance_appearance_overrides: u16,
     /// Polyline data — line/arrow kinds only.
     pub points: Option<PointsData>,
     pub path: Option<PathData>,
@@ -192,6 +198,7 @@ impl Default for Shape {
             fills: Vec::new(),
             strokes: Vec::new(),
             effects: Vec::new(),
+            instance_appearance_overrides: 0,
             points: None,
             path: None,
             image: None,

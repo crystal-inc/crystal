@@ -3,6 +3,7 @@ import { browser } from '@wdio/globals';
 import {
   findAllByAccessibleName,
   isRetryableElementLookupError,
+  readElementFocused,
 } from '../core/accessibility/element.ts';
 import type { E2ETarget } from '../core/runtime/target.ts';
 import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
@@ -154,6 +155,52 @@ async function requireUniqueControl(
   return controls[0];
 }
 
+async function propertyActivationOptions(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): Promise<Parameters<PropertyControlInput['clickControl']>[1]> {
+  if (automationProfile.id !== 'macos-mac2') return undefined;
+  const inspectors = await findAllByAccessibleName(
+    target,
+    automationProfile,
+    'Inspector',
+    browser,
+  );
+  if (inspectors.length !== 1 || inspectors[0] === undefined) {
+    throw new Error(
+      `Expected one Inspector scroll viewport, found ${inspectors.length}`,
+    );
+  }
+  return { scrollContainer: inspectors[0] };
+}
+
+async function waitForControlFocused(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  name: string,
+): Promise<void> {
+  await waitUntilValue(
+    async () => {
+      try {
+        return observedValue(
+          await readElementFocused(
+            target,
+            automationProfile,
+            await requireUniqueControl(target, automationProfile, name),
+          ),
+        );
+      } catch (error: unknown) {
+        if (isRetryableElementLookupError(error)) {
+          return retryableObservation(error);
+        }
+        throw error;
+      }
+    },
+    (focused) => focused,
+    { description: `property control ${JSON.stringify(name)} to own keyboard focus` },
+  );
+}
+
 export async function createPropertyControl(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
@@ -171,7 +218,11 @@ export async function createPropertyControl(
     }
     await input.clickControl(
       await requireUniqueControl(target, automationProfile, name),
+      await propertyActivationOptions(target, automationProfile),
     );
+    if (automationProfile.id === 'macos-mac2') {
+      await waitForControlFocused(target, automationProfile, name);
+    }
     await input.keyboard.press('Meta+a');
     await input.keyboard.type(value);
     await input.keyboard.press('Enter');
@@ -191,6 +242,7 @@ export async function createPropertyControl(
     async click(): Promise<void> {
       await input.clickControl(
         await requireUniqueControl(target, automationProfile, name),
+        await propertyActivationOptions(target, automationProfile),
       );
     },
     setValue,

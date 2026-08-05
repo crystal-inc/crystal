@@ -88,6 +88,25 @@ fn compute_props_hash(values: &[(u32, PropValue)], referenced: &[u32]) -> u64 {
     }
 }
 
+/// Appearance overrides are painted inline so the root-level collection lens
+/// can consume the exact instance payload without materializing a scene clone or
+/// teaching the snapshot cache about a second style serialization. Give each
+/// such instance a distinct non-zero lookup hash, guaranteeing it cannot reuse
+/// the shared base snapshot; the promotion predicate below also excludes these
+/// groups explicitly.
+fn compute_instance_override_hash(instance_id: u32, props_hash: u64, appearance_mask: u16) -> u64 {
+    if appearance_mask == 0 {
+        return props_hash;
+    }
+    let mut hasher = DefaultHasher::new();
+    "instance-appearance-inline".hash(&mut hasher);
+    instance_id.hash(&mut hasher);
+    props_hash.hash(&mut hasher);
+    appearance_mask.hash(&mut hasher);
+    let h = hasher.finish();
+    if h == 0 { 1 } else { h }
+}
+
 
 /// CP-D — whether a `(variant, props_hash)` GROUP carries a characters (text)
 /// override on a REFERENCED def, in which case it must be FORCED INLINE rather than
@@ -273,6 +292,7 @@ pub(super) fn snapshot_referenced_variants(
     // group → a representative instance's override values (None for the
     // zero-override key — that bake applies no lens, exactly today's behavior).
     let mut group_rep_props: HashMap<(u32, u64), Option<OverrideValues>> = HashMap::new();
+    let mut appearance_groups: HashSet<(u32, u64)> = HashSet::new();
     for &iid in &instance_ids {
         let Some(s) = state.pool.get(iid) else {
             continue;
@@ -281,11 +301,15 @@ pub(super) fn snapshot_referenced_variants(
             continue;
         };
         let refs = variant_refs.get(&vid).map(|v| v.as_slice()).unwrap_or(&[]);
-        let h = s
+        let props_hash = s
             .component_props
             .as_deref()
             .map(|p| compute_props_hash(p, refs))
             .unwrap_or(0);
+        let h = compute_instance_override_hash(iid, props_hash, s.instance_appearance_overrides);
+        if s.instance_appearance_overrides != 0 {
+            appearance_groups.insert((vid, h));
+        }
         instance_hashes.insert(iid, h);
         *group_counts.entry((vid, h)).or_insert(0) += 1;
         group_instances.entry((vid, h)).or_default().push(iid);
@@ -311,6 +335,7 @@ pub(super) fn snapshot_referenced_variants(
         .iter()
         .filter(|(&(vid, h), &c)| {
             c >= VARIANT_SNAPSHOT_MIN_INSTANCES
+                && !appearance_groups.contains(&(vid, h))
                 && !group_has_char_override(
                     group_rep_props.get(&(vid, h)).and_then(|p| p.as_deref()),
                     variant_refs.get(&vid).map(|v| v.as_slice()).unwrap_or(&[]),
@@ -512,6 +537,15 @@ mod tests {
             compute_props_hash(&a, &referenced),
             compute_props_hash(&b, &referenced),
         );
+    }
+
+    #[test]
+    fn appearance_override_hash_forces_instances_off_the_shared_snapshot_key() {
+        assert_eq!(compute_instance_override_hash(7, 0, 0), 0);
+        let first = compute_instance_override_hash(7, 0, 1);
+        let second = compute_instance_override_hash(8, 0, 1);
+        assert_ne!(first, 0);
+        assert_ne!(first, second);
     }
 
     // ── collect_referenced_defids — subtree walk, deduped + sorted ──

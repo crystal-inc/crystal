@@ -37,6 +37,12 @@ import {
   type Variable,
   type VariableType,
 } from '@repo/engine/variables';
+import {
+  materializeInstanceCollectionOverride,
+  resolveInstanceCollectionItems,
+  type CollectionKey,
+  type SceneGraph,
+} from '@repo/engine/scene';
 import type { OperationResult } from '@repo/workspace/operations';
 import { requireGraph } from '../../stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
@@ -58,6 +64,47 @@ interface ResolveEnv {
   baseFontSize: number;
 }
 
+function collectionKeyForTarget(target: BindingTarget): CollectionKey | null {
+  switch (target.kind) {
+    case 'fill':
+      return 'fills';
+    case 'stroke':
+    case 'borderSide':
+      return 'strokes';
+    case 'effect':
+      return 'effects';
+    default:
+      return null;
+  }
+}
+
+/**
+ * Collection fields displayed by an inheriting instance are still sourced
+ * from its active variant. A direct PropertyInput commit bypasses the
+ * collection hooks, so establish the same whole-collection override here
+ * before the generic value-source writer addresses one item.
+ */
+function materializeInheritedTargetCollection(
+  graph: SceneGraph,
+  nodeId: string,
+  target: BindingTarget,
+): CollectionKey | null {
+  const key = collectionKeyForTarget(target);
+  if (key === null) return null;
+  const node = graph.getNode(nodeId);
+  if (
+    node?.components.instance === undefined ||
+    node.components[key] !== undefined
+  ) {
+    return null;
+  }
+  const inherited = resolveInstanceCollectionItems(graph, node, key);
+  return inherited !== undefined &&
+    materializeInstanceCollectionOverride(graph, nodeId, key, inherited)
+    ? key
+    : null;
+}
+
 /**
  * Internal logic for `setValueSource` — pure work, no atomic boundary. Use
  * `setValueSource` (without underscore) from external callers.
@@ -70,13 +117,24 @@ function _setValueSource(input: SetValueSourceInput, env: ResolveEnv): Operation
 
   if (parsed.kind === 'invalid') {
     // No write — the caller reverts the field to its prior value.
-    return { ok: false, error: { code: 'invalid-value', message: `Cannot parse "${text}"` } };
+    return {
+      ok: false,
+      error: { code: 'invalid-value', message: `Cannot parse "${text}"` },
+    };
   }
 
   // A trivial plain number is a unitless dimension literal (`100`). Nothing to
   // remember — drop any prior source and land the bare number.
   const isTrivial =
-    parsed.kind === 'literal' && parsed.value.type === 'dimension' && parsed.value.unit === null;
+    parsed.kind === 'literal' &&
+    parsed.value.type === 'dimension' &&
+    parsed.value.unit === null;
+
+  const materializedKey = materializeInheritedTargetCollection(
+    graph,
+    nodeId,
+    target,
+  );
 
   if (isTrivial) {
     clearValueSourceEntries(graph, nodeId, [bindingTargetKey(target)]);
@@ -93,7 +151,12 @@ function _setValueSource(input: SetValueSourceInput, env: ResolveEnv): Operation
     // won't roll back — clear the entry we just wrote so no orphan
     // `valueSources` record (dead `=` glyph, stale index seed) is committed.
     clearValueSourceEntries(graph, nodeId, [bindingTargetKey(target)]);
-    return { ok: false, error: { code: 'unresolved-value', message: `Cannot resolve "${text}"` } };
+    if (materializedKey !== null)
+      graph.removeComponent(nodeId, materializedKey);
+    return {
+      ok: false,
+      error: { code: 'unresolved-value', message: `Cannot resolve "${text}"` },
+    };
   }
   return { ok: true };
 }
@@ -106,13 +169,18 @@ function _setValueSource(input: SetValueSourceInput, env: ResolveEnv): Operation
 export async function setValueSource(input: SetValueSourceInput): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) {
-    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
   }
   const env: ResolveEnv = {
     context: doc.variableStore.getFlatContext(),
     baseFontSize: doc.variableStore.getBaseFontSize(),
   };
-  return runWorkspaceAction(doc, 'Edit value', () => _setValueSource(input, env));
+  return runWorkspaceAction(doc, 'Edit value', () =>
+    _setValueSource(input, env),
+  );
 }
 
 /**
@@ -134,7 +202,10 @@ function _clearValueSource(input: ClearValueSourceInput): OperationResult {
 export async function clearValueSource(input: ClearValueSourceInput): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) {
-    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
   }
   return runWorkspaceAction(doc, 'Edit value', () => _clearValueSource(input));
 }

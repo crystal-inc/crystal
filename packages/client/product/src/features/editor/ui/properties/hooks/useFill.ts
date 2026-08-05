@@ -1,9 +1,14 @@
 import { useMemo } from 'react';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
-import { useSceneStore, useSceneNodes, requireGraph } from '@/features/editor/core/stores/scene';
+import {
+  useSceneStore,
+  requireGraph,
+} from '@/features/editor/core/stores/scene';
 import { useImperativeEdit } from '@/features/editor/ui/properties/hooks/useImperativeEdit';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
+import { useInstanceCollections } from '@/features/editor/ui/properties/hooks/useInstanceCollections';
 import { isMixed, reduceToMixed } from '@/features/editor/core/utils/mixed';
+import { materializeInstanceCollectionOverride } from '@repo/engine/scene';
 import { equalFill, type Fill, type Paint } from '@repo/paint';
 
 const EMPTY_FILLS: readonly Fill[] = [];
@@ -40,17 +45,16 @@ export function useFill(ids: readonly string[]) {
   const removeItem = useSceneStore((s) => s.removeCollectionItem);
   const editImperative = useImperativeEdit(ids);
   const editPatch = useEditSelection(ids);
-  const nodes = useSceneNodes(ids);
-  const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+  const { nodes, itemsById } = useInstanceCollections(ids, 'fills');
 
   const fillsOrMixed = useMemo(
     () =>
       reduceToMixed<readonly Fill[]>(
-        nodes.map((n) => n.components.fills?.fills ?? EMPTY_FILLS),
+        nodes.map((n) => itemsById.get(n.id) ?? EMPTY_FILLS),
         EMPTY_FILLS,
         sameFillList,
       ),
-    [nodes],
+    [itemsById, nodes],
   );
   const mixed = isMixed(fillsOrMixed);
   const fills = mixed ? EMPTY_FILLS : fillsOrMixed;
@@ -67,9 +71,12 @@ export function useFill(ids: readonly string[]) {
     index: number,
     patch: Partial<Fill>,
   ): { fills: { fills: Fill[] } } | undefined => {
-    const cur = nodeById.get(id)?.components.fills?.fills;
+    const cur = itemsById.get(id);
     if (!cur || !cur[index]) return undefined;
-    const next = cur.map((f, i) => (i === index ? { ...f, ...patch } : f));
+    const current = cur[index];
+    const updated = { ...current, ...patch };
+    if (equalFill(current, updated)) return undefined;
+    const next = cur.map((f, i) => (i === index ? updated : f));
     return { fills: { fills: next } };
   };
 
@@ -78,7 +85,10 @@ export function useFill(ids: readonly string[]) {
 
   /** Remove every fill on `id` (high→low so indices stay valid mid-loop). */
   const clearFillsOn = (id: string) => {
-    const count = requireGraph().getNode(id)?.components.fills?.fills.length ?? 0;
+    if (materializeInstanceCollectionOverride(requireGraph(), id, 'fills', []))
+      return;
+    const count =
+      requireGraph().getNode(id)?.components.fills?.fills.length ?? 0;
     for (let i = count - 1; i >= 0; i--) removeItem(id, 'fills', i);
   };
 
@@ -91,9 +101,32 @@ export function useFill(ids: readonly string[]) {
   return {
     fills,
     mixed,
-    addFill: () => editImperative('Add fill', (id) => insertItem(id, 'fills', newFill)),
+    addFill: () =>
+      editImperative('Add fill', (id) => {
+        const inherited = itemsById.get(id) ?? EMPTY_FILLS;
+        if (
+          materializeInstanceCollectionOverride(requireGraph(), id, 'fills', [
+            ...inherited,
+            newFill,
+          ])
+        )
+          return;
+        insertItem(id, 'fills', newFill);
+      }),
     removeFill: (index: number) =>
-      editImperative('Remove fill', (id) => removeItem(id, 'fills', index)),
+      editImperative('Remove fill', (id) => {
+        const inherited = itemsById.get(id) ?? EMPTY_FILLS;
+        if (
+          materializeInstanceCollectionOverride(
+            requireGraph(),
+            id,
+            'fills',
+            inherited.filter((_, itemIndex) => itemIndex !== index),
+          )
+        )
+          return;
+        removeItem(id, 'fills', index);
+      }),
     updateFill: (index: number, patch: Partial<Fill>) => {
       writeUpdate(EDIT_LABEL.fill, index, patch);
     },
@@ -109,7 +142,9 @@ export function useFill(ids: readonly string[]) {
      * while the one-click "Replace mixed fills" button is a single discrete atomic.
      */
     collapseTo: (paint: Paint, opacity: number) =>
-      editPatch('Replace fill', () => ({ fills: { fills: [{ paint, opacity, visible: true }] } })),
+      editPatch('Replace fill', () => ({
+        fills: { fills: [{ paint, opacity, visible: true }] },
+      })),
     /** Remove every fill from every selected node. */
     clearAll: () => editImperative('Clear fills', clearFillsOn),
   };

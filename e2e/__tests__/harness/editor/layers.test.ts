@@ -22,6 +22,7 @@ interface FakeLayer {
 
 function layerElement(layer: FakeLayer): WebdriverIO.Element {
   return {
+    elementId: `${layer.name}-${layer.y}`,
     async getAttribute(name: string) {
       assert.equal(name, "selected");
       return String(layer.selected);
@@ -76,16 +77,31 @@ test("Mac2 resolves a duplicate child name relative to its preceding layer path"
         assert.equal(await condition(), true);
         return true;
       },
+      async getElementRect(elementId: string) {
+        const layer = [...elements].find(
+          ([, element]) => element.elementId === elementId,
+        )?.[0];
+        if (layer === undefined) throw new Error('unknown fake layer');
+        return { x: 100, y: layer.y, width: 200, height: 28 };
+      },
     },
     false,
   );
   const clicked: FakeLayer[] = [];
+  const boundsClicks: unknown[] = [];
+  const pressed: string[] = [];
   const input = noopInput();
   input.clickControl = async (element) => {
     const layer = [...elements].find(([, candidate]) => candidate === element)?.[0];
     if (layer === undefined) throw new Error("unknown fake layer");
     layer.selected = true;
     clicked.push(layer);
+  };
+  input.clickBounds = async (bounds, options) => {
+    boundsClicks.push({ bounds, options });
+  };
+  input.keyboard.press = async (chord) => {
+    pressed.push(chord);
   };
 
   await createLayerActions(
@@ -95,6 +111,8 @@ test("Mac2 resolves a duplicate child name relative to its preceding layer path"
   ).selectLayerPath([parent.name, instanceChild.name]);
 
   assert.deepEqual(clicked, [parent, instanceChild]);
+  assert.equal(boundsClicks.length, 0);
+  assert.deepEqual(pressed, []);
 });
 
 test("renames the uniquely selected layer through the Layers UI", async () => {
@@ -164,6 +182,89 @@ test("renames the uniquely selected layer through the Layers UI", async () => {
     "press:Meta+a",
     "type:Instance D",
     "press:Enter",
+  ]);
+});
+
+test('Mac2 renames the selected layer through the visible Inspector UI', async () => {
+  const selected = { name: 'Instance C' };
+  let editing = false;
+  const row = {
+    elementId: 'selected-layer',
+    async getAttribute(name: string) {
+      assert.equal(name, 'title');
+      return selected.name;
+    },
+  } as WebdriverIO.Element;
+  const rename = { elementId: 'rename-selected-layer' } as WebdriverIO.Element;
+  const inspector = { elementId: 'inspector' } as WebdriverIO.Element;
+  const nodeName = {
+    elementId: 'node-name',
+    async getAttribute(name: string) {
+      assert.equal(name, 'focused');
+      return 'true';
+    },
+  } as WebdriverIO.Element;
+  const tree = {
+    async $$(selector: string) {
+      assert.equal(selector, '-ios predicate string:selected == 1');
+      return [row];
+    },
+  };
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        if (selector.includes("title == 'Layer tree'")) return [tree];
+        if (selector.includes("title == 'Inspector'")) return [inspector];
+        if (selector.includes("title == 'Rename selected layer'")) return [rename];
+        if (selector.includes("title == 'Node name'")) return editing ? [nodeName] : [];
+        return [];
+      },
+      async glazeReadAccessibleControlValue(name: string) {
+        assert.equal(name, 'Node name');
+        return {
+          status: 'success',
+          protocolVersion: 1,
+          command: 'read_accessible_control_value',
+          controlName: name,
+          value: selected.name,
+        };
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+  const calls: string[] = [];
+  const input = noopInput();
+  input.clickControl = async (element, options) => {
+    calls.push(
+      `click:${element.elementId}@${options?.scrollContainer?.elementId ?? 'window'}`,
+    );
+    if (element === rename) editing = true;
+  };
+  input.keyboard.press = async (chord) => {
+    calls.push(`press:${chord}`);
+    if (chord === 'Enter') selected.name = 'Instance D';
+  };
+  input.keyboard.type = async (value) => {
+    calls.push(`type:${value}`);
+  };
+
+  await createLayerActions(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    input,
+  ).renameSelectedLayer('Instance D');
+
+  assert.deepEqual(calls, [
+    'click:rename-selected-layer@inspector',
+    'click:node-name@inspector',
+    'press:Meta+a',
+    'type:Instance D',
+    'press:Enter',
   ]);
 });
 

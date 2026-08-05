@@ -3,7 +3,7 @@
 //! per-drawable, ≥2 = isolate the subtree into one layer).
 
 use crate::scene::paint_data::BlendMode;
-use crate::scene::shape::Kind;
+use crate::scene::shape::{Kind, Shape};
 use crate::scene::shapes_pool::ShapesPool;
 
 /// Recursion-depth cap for `effective_drawables_at` (P0 #13, defense-in-depth) —
@@ -35,11 +35,29 @@ const MAX_DRAWABLES_DEPTH: usize = 10_000;
 /// only possible error is a NEEDLESS `save_layer` (slow but correct), never an
 /// elided layer that was needed (the leak).
 #[inline]
+#[cfg(test)]
 pub(super) fn effective_drawables(pool: &ShapesPool, id: u32) -> usize {
-    effective_drawables_at(pool, id, 0)
+    effective_drawables_at(pool, id, None, 0)
 }
 
-fn effective_drawables_at(pool: &ShapesPool, id: u32, depth: usize) -> usize {
+/// The same count with a paint-time effective shape for the root. Instance
+/// appearance overrides replace only that root's collections, so descendants
+/// continue to resolve from the pool.
+#[inline]
+pub(super) fn effective_drawables_for_root(
+    pool: &ShapesPool,
+    id: u32,
+    effective_root: &Shape,
+) -> usize {
+    effective_drawables_at(pool, id, Some(effective_root), 0)
+}
+
+fn effective_drawables_at(
+    pool: &ShapesPool,
+    id: u32,
+    effective_root: Option<&Shape>,
+    depth: usize,
+) -> usize {
     // Defense-in-depth cycle guard (P0 #13) — see `MAX_DRAWABLES_DEPTH`.
     // Returning the cap (not 0) preserves the function's documented
     // one-directional bias: an unresolved depth can only force a needless
@@ -47,7 +65,7 @@ fn effective_drawables_at(pool: &ShapesPool, id: u32, depth: usize) -> usize {
     if depth >= MAX_DRAWABLES_DEPTH {
         return 2;
     }
-    let Some(s) = pool.get(id) else {
+    let Some(s) = effective_root.or_else(|| pool.get(id)) else {
         return 0;
     };
     if !s.visible {
@@ -88,7 +106,7 @@ fn effective_drawables_at(pool: &ShapesPool, id: u32, depth: usize) -> usize {
         count += if self_isolating {
             1
         } else {
-            effective_drawables_at(pool, child, depth + 1)
+            effective_drawables_at(pool, child, None, depth + 1)
         };
         if count >= 2 {
             return 2;
@@ -100,7 +118,7 @@ fn effective_drawables_at(pool: &ShapesPool, id: u32, depth: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene::paint_data::{ImageFit, ImageRef};
+    use crate::scene::paint_data::{BlendMode, Fill, ImageFit, ImageRef, Paint};
     use crate::scene::shape::Shape;
 
     fn leaf(id: u32, parent: u32, kind: Kind) -> Shape {
@@ -116,6 +134,28 @@ mod tests {
 
     fn image_ref() -> Option<ImageRef> {
         Some(ImageRef { asset_id: 1, fit: ImageFit::Fill, ..Default::default() })
+    }
+
+    fn fill(rgba: u32) -> Fill {
+        Fill {
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            opacity: 1.0,
+            paint: Paint::Solid { rgba },
+        }
+    }
+
+    #[test]
+    fn effective_root_collections_drive_the_drawable_count() {
+        let mut pool = ShapesPool::new();
+        let mut base = leaf(1, 0, Kind::Frame);
+        base.fills = vec![fill(0xFF0000FF)];
+        pool.upsert(base.clone());
+        let mut effective = base;
+        effective.fills.push(fill(0x00FF00FF));
+
+        assert_eq!(effective_drawables(&pool, 1), 1);
+        assert_eq!(effective_drawables_for_root(&pool, 1, &effective), 2);
     }
 
     // P0 AUDIT FIX #3: `effective_drawables` counted only fills/strokes, so an

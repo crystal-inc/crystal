@@ -1,5 +1,6 @@
 import {
   buildTextDocFragment,
+  createInstanceNode,
   createNode,
   DEFAULT_TEXT_CREATION_PROPERTIES,
   type BaseNode,
@@ -532,12 +533,10 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
     index++,
   );
   const instance = {
-    ...createNode('frame', {
+    ...createInstanceNode({
       transform: { x: 360, y: 820, width: 220, height: 100, rotation: 0 },
-      instance: {
-        mainComponentId: componentSetId,
-        activeVariantId: componentVariantId,
-      },
+      mainComponentId: componentSetId,
+      activeVariantId: componentVariantId,
     }),
     id: 'e2e-text-component-instance',
     name: 'E2E text component instance',
@@ -741,20 +740,12 @@ function buildComponentInstancePropertyOverridesScenario(
       rotation: number;
     },
   ): void => {
-    const base = createNode('frame', {
+    const base = createInstanceNode({
       transform,
-      instance: {
-        mainComponentId: COMPONENT_OVERRIDE_SET_ID,
-        activeVariantId: COMPONENT_OVERRIDE_VARIANT_ID,
-      },
+      mainComponentId: COMPONENT_OVERRIDE_SET_ID,
+      activeVariantId: COMPONENT_OVERRIDE_VARIANT_ID,
     });
-    const {
-      fills: _fills,
-      strokes: _strokes,
-      effects: _effects,
-      ...components
-    } = base.components;
-    graph.addNode({ ...base, id, name, components });
+    graph.addNode({ ...base, id, name });
   };
   addInstance('e2e-component-override-instance-a', 'Instance A', {
     x: 380,

@@ -221,6 +221,34 @@ async function waitForSelectedLayerName(
   );
 }
 
+async function isActionableLayerMaterialized(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  name: string,
+  level: number,
+  parentRow: WebdriverIO.Element,
+): Promise<boolean> {
+  const layers = await waitForUniqueByAccessibleName(
+    target,
+    automationProfile,
+    'Layer tree',
+  );
+  const rows = await actionableLayerRows(
+    target,
+    automationProfile,
+    layers,
+    name,
+    level,
+    parentRow,
+  );
+  if (rows.length > 1) {
+    throw new Error(
+      `Expected at most one actionable layer ${JSON.stringify(name)}, found ${rows.length}`,
+    );
+  }
+  return rows.length === 1;
+}
+
 export function createLayerActions(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
@@ -252,7 +280,27 @@ export function createLayerActions(
           parentRow,
         );
         if (index < path.length - 1) {
-          await input.keyboard.press('ArrowRight');
+          if (accessibilityAdapterKey(target, automationProfile) === 'macos-xctest') {
+            const childMaterialized = await isActionableLayerMaterialized(
+              target,
+              automationProfile,
+              path[index + 1]!,
+              index + 2,
+              row,
+            );
+            if (!childMaterialized) {
+              const bounds = await elementBounds(row);
+              const chevronCenter = Math.min(
+                (index * 16 + 11) / bounds.width,
+                0.5,
+              );
+              await input.clickBounds(bounds, {
+                at: { x: chevronCenter, y: 0.5 },
+              });
+            }
+          } else {
+            await input.keyboard.press('ArrowRight');
+          }
         }
         parentRow = row;
       }
@@ -265,17 +313,36 @@ export function createLayerActions(
         target,
         automationProfile,
       );
-      await input.doubleClick(await elementBounds(row));
-      await waitForUniqueByAccessibleName(
-        target,
-        automationProfile,
-        'Layer name',
-      );
+      const isMac2 = accessibilityAdapterKey(target, automationProfile) === 'macos-xctest';
+      const controlName = isMac2 ? 'Node name' : 'Layer name';
+      if (isMac2) {
+        // XCTest does not turn either its W3C pointer sequence or native
+        // doubleClick command into WebKit's DOM `dblclick`. Use the selected
+        // node header's visible rename affordance in the Inspector instead.
+        const rename = await waitForUniqueByAccessibleName(
+          target,
+          automationProfile,
+          'Rename selected layer',
+        );
+        const inspector = await waitForUniqueByAccessibleName(
+          target,
+          automationProfile,
+          'Inspector',
+        );
+        await input.clickControl(rename, { scrollContainer: inspector });
+      } else {
+        await input.doubleClick(await elementBounds(row), {
+          // Stay away from the layer icon, whose own double-click focuses the
+          // node on canvas instead of entering inline rename.
+          at: { x: 0.75, y: 0.5 },
+        });
+      }
+      await waitForUniqueByAccessibleName(target, automationProfile, controlName);
       const layerName = await createPropertyControl(
         target,
         automationProfile,
         input,
-        'Layer name',
+        controlName,
       );
       await layerName.setValue(name);
       await waitForSelectedLayerName(target, automationProfile, name);

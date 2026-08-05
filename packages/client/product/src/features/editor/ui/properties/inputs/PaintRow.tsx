@@ -62,7 +62,7 @@ export function PaintRow({
           min={0}
           max={100}
           variant="inline"
-          className="!w-[54px] !px-1"
+          className="!w-[70px] !px-1"
         />
       </InputRow>
     </Properties.Field>

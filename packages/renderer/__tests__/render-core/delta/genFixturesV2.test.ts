@@ -29,11 +29,18 @@ import { fileURLToPath } from 'node:url';
 
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
-import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
+import {
+  buildTextDocFragment,
+  createInstanceNode,
+  createNode,
+} from '@repo/engine/nodes';
 import { solidFill } from '@repo/paint';
 
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
-import { serializeChrome, type FlatChromeState } from '../../../src/render-core/chrome/encodeChrome';
+import {
+  serializeChrome,
+  type FlatChromeState,
+} from '../../../src/render-core/chrome/encodeChrome';
 import { dumpBuffersJsonV2 } from './_deltaDecodeV2';
 
 const FIXTURES_DIR = resolve(
@@ -199,7 +206,14 @@ function buildMixedKinds(): Fixture {
   g.addNode(rect, null);
 
   const ellipse = createNode('ellipse', {
-    transform: { x: 200, y: 120, width: 90, height: 70, flipHorizontal: true, rotation: 0 },
+    transform: {
+      x: 200,
+      y: 120,
+      width: 90,
+      height: 70,
+      flipHorizontal: true,
+      rotation: 0,
+    },
     fills: {
       fills: [
         {
@@ -209,7 +223,11 @@ function buildMixedKinds(): Fixture {
             radius: { x: 0.5, y: 0.6 },
             stops: [
               { id: 'stop-0', position: 0, color: { r: 1, g: 1, b: 1, a: 1 } },
-              { id: 'stop-0.5', position: 0.5, color: { r: 1, g: 0, b: 1, a: 0.5 } },
+              {
+                id: 'stop-0.5',
+                position: 0.5,
+                color: { r: 1, g: 0, b: 1, a: 0.5 },
+              },
               { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 0, a: 1 } },
             ],
             // A non-identity 2×3 transform (rotation + shear) — exercises the
@@ -238,12 +256,20 @@ function buildMixedKinds(): Fixture {
 
   const line = createNode('line', {
     transform: { x: 300, y: 10, width: 120, height: 20, rotation: 0 },
-    points: { points: [[0, 0], [60.5, 20.25], [120, 0]] },
+    points: {
+      points: [
+        [0, 0],
+        [60.5, 20.25],
+        [120, 0],
+      ],
+    },
     arrowheads: { startArrowhead: 'circle', endArrowhead: 'arrow' },
   });
   g.addNode(line, null);
 
-  const arrow = createNode('arrow', { transform: { x: 300, y: 60, width: 100, height: 1, rotation: 0 } });
+  const arrow = createNode('arrow', {
+    transform: { x: 300, y: 60, width: 100, height: 1, rotation: 0 },
+  });
   g.addNode(arrow, null);
 
   const path = createNode('path', {
@@ -254,16 +280,46 @@ function buildMixedKinds(): Fixture {
         {
           closed: true,
           vertices: [
-            { x: 0, y: 0, handleIn: null, handleOut: { x: 10.5, y: 0 }, vertexType: 'mirrored' },
-            { x: 50, y: 0, handleIn: { x: 40, y: -5.25 }, handleOut: null, vertexType: 'asymmetric' },
-            { x: 25, y: 40, handleIn: null, handleOut: null, vertexType: 'straight' },
+            {
+              x: 0,
+              y: 0,
+              handleIn: null,
+              handleOut: { x: 10.5, y: 0 },
+              vertexType: 'mirrored',
+            },
+            {
+              x: 50,
+              y: 0,
+              handleIn: { x: 40, y: -5.25 },
+              handleOut: null,
+              vertexType: 'asymmetric',
+            },
+            {
+              x: 25,
+              y: 40,
+              handleIn: null,
+              handleOut: null,
+              vertexType: 'straight',
+            },
           ],
         },
         {
           closed: false,
           vertices: [
-            { x: 60, y: 60, handleIn: null, handleOut: null, vertexType: 'disconnected' },
-            { x: 80, y: 90, handleIn: { x: 70, y: 80 }, handleOut: { x: 90, y: 100 }, vertexType: 'mirrored' },
+            {
+              x: 60,
+              y: 60,
+              handleIn: null,
+              handleOut: null,
+              vertexType: 'disconnected',
+            },
+            {
+              x: 80,
+              y: 90,
+              handleIn: { x: 70, y: 80 },
+              handleOut: { x: 90, y: 100 },
+              vertexType: 'mirrored',
+            },
           ],
         },
       ],
@@ -288,12 +344,16 @@ function buildMixedKinds(): Fixture {
   });
   g.addNode(path, null);
 
-  const slice = createNode('slice', { transform: { x: 0, y: 600, width: 200, height: 100, rotation: 0 } });
+  const slice = createNode('slice', {
+    transform: { x: 0, y: 600, width: 200, height: 100, rotation: 0 },
+  });
   g.addNode(slice, null);
 
   const section = createNode('section', {
     transform: { x: 500, y: 0, width: 300, height: 200, rotation: 0 },
-    effects: { effects: [{ type: 'backgroundBlur', visible: true, radius: 12 }] },
+    effects: {
+      effects: [{ type: 'backgroundBlur', visible: true, radius: 12 }],
+    },
   });
   g.addNode(section, null);
   const image = createNode('image', {
@@ -442,7 +502,13 @@ function buildRemoveCascadeWithSections(): Fixture {
   g.addNode(filled, frame.id);
   const polyline = createNode('line', {
     transform: { x: 80, y: 80, width: 100, height: 30, rotation: 0 },
-    points: { points: [[0, 0], [50, 30], [100, 0]] },
+    points: {
+      points: [
+        [0, 0],
+        [50, 30],
+        [100, 0],
+      ],
+    },
     arrowheads: { startArrowhead: 'none', endArrowhead: 'circle' },
   });
   g.addNode(polyline, frame.id);
@@ -504,9 +570,10 @@ function buildInstanceSnapshot(): Fixture {
   });
   g.addNode(variantChild, variant.id);
 
-  const instance = createNode('frame', {
+  const instance = createInstanceNode({
     transform: { x: 300, y: 200, width: 80, height: 60, rotation: 0 },
-    instance: { mainComponentId: set.id, activeVariantId: variant.id },
+    mainComponentId: set.id,
+    activeVariantId: variant.id,
   });
   g.addNode(instance, null);
 
@@ -548,7 +615,10 @@ function buildText(): Fixture {
           text: 'italic',
           marks: [
             { type: 'fontStyle', attrs: { value: 'italic' } },
-            { type: 'lineHeight', attrs: { value: { unit: 'percent', value: 120 } } },
+            {
+              type: 'lineHeight',
+              attrs: { value: { unit: 'percent', value: 120 } },
+            },
             { type: 'textDecoration', attrs: { value: 'underline' } },
             { type: 'textDecorationStyle', attrs: { value: 'wavy' } },
           ],
@@ -557,7 +627,12 @@ function buildText(): Fixture {
     },
     {
       attrs: { textAlign: 'center', paragraphSpacing: 8 },
-      runs: [{ text: 'green', marks: [{ type: 'color', attrs: { value: '#00ff00' } }] }],
+      runs: [
+        {
+          text: 'green',
+          marks: [{ type: 'color', attrs: { value: '#00ff00' } }],
+        },
+      ],
     },
   ]);
 
@@ -639,12 +714,18 @@ function buildAdvancedSections(): Fixture {
   // 2. Image with fit 'tile' + a non-default tileScale (→ the TILE flag block).
   const tiled = createNode('image', {
     transform: { x: 0, y: 60, width: 120, height: 90, rotation: 0 },
-    image: { src: 'https://example.com/pattern.png', fit: 'tile', tileScale: 2.5 },
+    image: {
+      src: 'https://example.com/pattern.png',
+      fit: 'tile',
+      tileScale: 2.5,
+    },
   });
   g.addNode(tiled, null);
 
   // 3. Swap target: a componentSet with a default variant (the instanceSwap points here).
-  const swapVariant = createNode('frame', { transform: { x: 500, y: 0, width: 20, height: 20, rotation: 0 } });
+  const swapVariant = createNode('frame', {
+    transform: { x: 500, y: 0, width: 20, height: 20, rotation: 0 },
+  });
   g.addNode(swapVariant, null);
   const swapTarget = createNode('frame', {
     transform: { x: 500, y: 0, width: 20, height: 20, rotation: 0 },
@@ -660,14 +741,21 @@ function buildAdvancedSections(): Fixture {
       definitions: [
         { id: 'showLabel', name: 'Show', type: 'boolean', defaultValue: true },
         { id: 'label', name: 'Label', type: 'text', defaultValue: 'A' },
-        { id: 'icon', name: 'Icon', type: 'instanceSwap', defaultValue: swapTarget.id },
+        {
+          id: 'icon',
+          name: 'Icon',
+          type: 'instanceSwap',
+          defaultValue: swapTarget.id,
+        },
       ],
     },
   });
   g.addNode(set, null);
   g.updateComponent(set.id, 'component', { isComponent: true });
 
-  const variant = createNode('frame', { transform: { x: 200, y: 0, width: 80, height: 60, rotation: 0 } });
+  const variant = createNode('frame', {
+    transform: { x: 200, y: 0, width: 80, height: 60, rotation: 0 },
+  });
   g.addNode(variant, set.id);
   g.updateComponent(variant.id, 'component', { isComponent: true });
   g.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
@@ -681,12 +769,15 @@ function buildAdvancedSections(): Fixture {
   g.addNode(variantChild, variant.id);
 
   // INSTANCE carrying values for all three defs — bool + text + swap (→ ref).
-  const instance = createNode('frame', {
+  const instance = createInstanceNode({
     transform: { x: 300, y: 200, width: 80, height: 60, rotation: 0 },
-    instance: { mainComponentId: set.id, activeVariantId: variant.id },
-    componentProperties: { values: { showLabel: false, label: 'Hi', icon: swapTarget.id } },
+    mainComponentId: set.id,
+    activeVariantId: variant.id,
   });
   g.addNode(instance, null);
+  g.updateComponent(instance.id, 'componentProperties', {
+    values: { showLabel: false, label: 'Hi', icon: swapTarget.id },
+  });
 
   const buf = new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk();
   return {
