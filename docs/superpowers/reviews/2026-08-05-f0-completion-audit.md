@@ -9,9 +9,13 @@ what verifies it, and what is genuinely missing. It does not grade on effort.
 
 ## Verdict
 
-**F0 is NOT complete.** Nine of the eleven bullets are done. Two are blocked on things this work
-cannot supply on its own: a paid provider call (money and credentials) and a macOS/Metal product
-gate (disk plus a non-interfering proof path). The exit journey is consequently unproven end to end.
+**F0 is NOT complete.** Ten of the eleven bullets are done. The exit journey now runs end to end.
+
+One bullet remains blocked on money: a paid provider call. The macOS/Metal gate is no longer
+blocked on disk — the engine half now MEASURES green (see bullet 11) — but its two remaining
+pieces are owned elsewhere: the parity-fixture set is Task 10's to commit, and the Appium-driven
+product journey is gated by the owner's own standing instruction not to take over their desktop
+session, not by anything this work can supply.
 
 Everything claimed below is backed by a committed test. Server suite at audit time: **109 files,
 982 tests, no type errors**; typecheck, `lint --max-warnings 0`, production build, and OpenAPI
@@ -39,6 +43,15 @@ committing that set**, which is Task 10's business.
 
 **BLOCKED — provider billing, not implementation.** Updated 2026-08-05 after the owner authorized
 paid calls and pointed at the configured Kimi and Google credentials.
+
+**The D5 Claude Code arm does NOT close this bullet, and must not be read as closing it.** That arm
+is live-proven as of 2026-08-06 — `claude-code-cli.live.test.ts` drives the real binary, gets `OK`
+back, and reads real usage off the envelope — but it is quality-only by declaration
+(`opensPaidBranches: false`), its tokens are spent on the operator's subscription, and the observed
+cost is deliberately kept out of `CompletionResponse`. A bullet asking for a PRICED call through our
+provider path cannot be satisfied by an arm defined to open no paid branch. What the live test does
+buy is a guard the recorded-envelope unit suite cannot give: if the CLI changes the fields the
+adapter parses, that now fails loudly instead of silently reporting absent usage.
 
 Measured, not assumed:
 
@@ -121,6 +134,29 @@ verifies to nothing.
 ### 11. Cost display, terminal-state honesty, unknown usage, complete failure denominators
 
 **DONE** (P2), with bullet 3's preflight now feeding it a verified table rather than constants.
+
+---
+
+## The macOS/Metal gate, measured
+
+Disk was the blocker; it is gone. Run 2026-08-06 on this machine:
+
+| Suite | Result |
+|---|---|
+| `cargo test --features metal` (render-core) | **791 passed, 0 failed** — native-host parity, goldens, effects, text budgets, images, cache eviction, sampling, exports |
+| `pnpm --filter native test:macos` | **116 passed** |
+| `cargo test` (apps/native/src-tauri) | **58 passed** |
+
+One caveat recorded rather than swept up: a first full run failed
+`per_pass_timing_attributes_work_to_the_right_pass` on `Σ per-pass µs * 2 >= total`, by 0.8%
+(3292 vs 6636). It is load-sensitive, not a regression — the run overlapped a live CLI test, and the
+assertion passed 6/6 in isolation and in a second full run on a quiet machine. The threshold is
+exactly 50%, so it has no headroom under concurrent load. Left alone deliberately: the neighbouring
+`src/render/effects/*.rs` belong to the preserved Task 10 / EXT-2 working set, and widening a timing
+bound is how a real attribution regression gets hidden.
+
+**Still open, and not by disk:** the V1 parity-fixture set (uncommitted, Task 10's) and the Appium
+Mac2 product journey (the owner asked for no desktop takeover; that instruction stands).
 
 ---
 
