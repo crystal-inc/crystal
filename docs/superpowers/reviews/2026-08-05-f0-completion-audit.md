@@ -9,13 +9,17 @@ what verifies it, and what is genuinely missing. It does not grade on effort.
 
 ## Verdict
 
-**F0 is NOT complete.** Ten of the eleven bullets are done. The exit journey now runs end to end.
+**F0 is one bullet from complete.** Ten of eleven are done, the exit journey runs end to end, and
+the V1 parity-fixture set is committed.
 
-One bullet remains blocked on money: a paid provider call. The macOS/Metal gate is no longer
-blocked on disk — the engine half now MEASURES green (see bullet 11) — but its two remaining
-pieces are owned elsewhere: the parity-fixture set is Task 10's to commit, and the Appium-driven
-product journey is gated by the owner's own standing instruction not to take over their desktop
-session, not by anything this work can supply.
+What is left is bullet 3, the minimal PRICED provider call, and it is blocked on money rather than
+implementation — the owner deprioritized it on 2026-08-06. Two live provider arms were proven in
+that session and neither substitutes for it, for the same structural reason: both are subscription
+surfaces that open no per-token account to settle against.
+
+One F0 clause remains unexercised rather than unbuilt: the Appium Mac2 product journey. Its harness,
+spec and baseline are now committed and its engine layer measures green; running it needs the
+owner's desktop session, which their standing no-takeover instruction reserves.
 
 Everything claimed below is backed by a committed test. Server suite at audit time: **109 files,
 982 tests, no type errors**; typecheck, `lint --max-warnings 0`, production build, and OpenAPI
@@ -34,10 +38,14 @@ skipped.
 
 ### 2. Close the engine capability gap (EXT-2)
 
-**IMPLEMENTED, PROOF UNCOMMITTED.** `alignSelf`, `wrap`, cross-axis distribution, and the resolved-
-transform parity fixture exist in the preserved Task 10 / EXT-2 working set. That set is
-deliberately uncommitted and was preserved untouched throughout this work. **Closing it requires
-committing that set**, which is Task 10's business.
+**DONE.** The engine half (`alignSelf`, `wrap`, cross-axis distribution) was already on the
+mainline. The preserved Task 10 / EXT-2 working set turned out to be the parity half, and the owner
+authorized committing it on 2026-08-06: `ef31dffe3` lands the `v2-autolayout-resolved` fixture pair,
+the render-core roundtrip and export changes, the product `frontier-render` e2e-fixture bridge, and
+the `candidate-render.exact-png` spec with its `web-chromium-wasm` baseline.
+
+Verified before committing, not after: renderer 1493, render-core `fixtures_roundtrip` 10,
+`cargo test --features metal` 791, e2e framework 304, `e2e` and `@repo/product` typechecks clean.
 
 ### 3. Minimal priced model call through the real server path, passing durable preflight
 
@@ -210,7 +218,7 @@ Mac2 product journey (the owner asked for no desktop takeover; that instruction 
 | committed once | ready — P4b CAS and single-use capability |
 | undone once | ready — one labelled undo group, proven against a real `WorkspaceDoc` |
 | rejected after target drift | ready — target-drift zero-write rejection is tested |
-| every V1 capability has a parity fixture | **open** — lives in the uncommitted Task 10 / EXT-2 set |
+| every V1 capability has a parity fixture | ready — committed as `ef31dffe3`, baseline under `candidate-render.exact-png.e2e.snapshots/` |
 
 **The journey now runs end to end.** `f0-exit-journey.integration.test.ts`
 builds ONE artifact set against a real `WorkspaceDoc` — real placement authorization, real binding,
