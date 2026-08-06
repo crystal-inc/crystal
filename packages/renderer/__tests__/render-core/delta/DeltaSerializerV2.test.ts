@@ -1146,6 +1146,58 @@ describe('DeltaSerializerV2', () => {
     expect(nestedMainRef).toBe(outerValueDef);
   });
 
+  it('a variant that comes back re-emits its instances with the new wire number', () => {
+    // An instance carries its variant by interned number. Interning is
+    // monotonic and a REMOVE retires the entry, so a deleted-then-undone variant
+    // returns under a DIFFERENT number while the untouched instances still hold
+    // the old one — which resolves to nothing. On screen the component reappears
+    // in the layers panel and every instance of it stays blank.
+    const g = createStandaloneSceneGraph();
+    const set = createTestNode('frame');
+    g.addNode(set, null);
+    g.updateComponent(set.id, 'component', { isComponent: true });
+    g.updateComponent(set.id, 'children', {});
+    const variant = createTestNode('frame');
+    g.addNode(variant, set.id);
+    g.updateComponent(variant.id, 'component', { isComponent: true });
+    g.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
+    const instance = createInstanceNode({
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      mainComponentId: set.id,
+      activeVariantId: variant.id,
+    });
+    g.addNode(instance, null);
+
+    const s = new DeltaSerializerV2(g, new LocalScene(g));
+    s.serializeBulk();
+    const firstVariantRef = s.internedId(variant.id);
+
+    // Delete the variant, then put it back — what an undo does.
+    g.removeNode(variant.id);
+    s.serializeIncremental();
+    const restored = { ...variant };
+    g.addNode(restored, set.id);
+    g.updateComponent(restored.id, 'component', { isComponent: true });
+
+    const view = new DataView(s.serializeIncremental());
+    const records = readRecords(view);
+    const secondVariantRef = s.internedId(variant.id);
+    expect(secondVariantRef).not.toBe(firstVariantRef);
+
+    const instanceRecord = records.find(
+      (r) =>
+        r.op === OPS.UPSERT &&
+        view.getUint32(r.bodyOff + CORE_OFFSETS.id, true) === s.internedId(instance.id),
+    );
+    expect(
+      instanceRecord,
+      'the instance must be re-emitted, or it keeps pointing at a number nothing answers to',
+    ).toBeDefined();
+    expect(
+      view.getUint32((instanceRecord as DecodedRecord).bodyOff + CORE_OFFSETS._reserved, true),
+    ).toBe(secondVariantRef);
+  });
+
   it('incremental REMOVE: a deleted leaf emits one REMOVE and retires its id', () => {
     const g = createStandaloneSceneGraph();
     const r = createTestNode('rect');
