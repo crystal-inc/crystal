@@ -41,11 +41,26 @@ fn label(parent: u32) -> Shape {
 
 /// The same label, placed and sized by the caller.
 fn label_at(id: u32, parent: u32, x: f32, y: f32, w: f32, h: f32, font_size: f32) -> Shape {
+    label_saying(id, parent, x, y, w, h, font_size, "Label")
+}
+
+/// The same label again, with the caller's string in it.
+#[allow(clippy::too_many_arguments)]
+fn label_saying(
+    id: u32,
+    parent: u32,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    font_size: f32,
+    text: &str,
+) -> Shape {
     let span = TextSpan {
         font_id: 0,
         font_alias: "inter-400-normal".to_string(),
         pm_start: 0,
-        text: "Label".to_string(),
+        text: text.to_string(),
         font_size,
         font_weight: 400,
         color: 0x000000FF,
@@ -252,5 +267,77 @@ fn a_bake_waits_for_captions_the_text_pass_has_not_measured_yet() {
          held nothing but card fill (first few: {:?})",
         blank.len(),
         &blank[..blank.len().min(6)],
+    );
+}
+
+/// A component whose caption is a PROPERTY, overridden identically by every
+/// instance of it.
+///
+/// The bake used to render no text at all, so a group carrying a characters
+/// override was excluded from promotion — the inline path was the only one that
+/// could draw the overridden string. Now that the bake gets the same layouts the
+/// tile walk does, including the per-(node, string) override layouts, the
+/// exclusion would only mean a slower path for the same picture.
+#[test]
+fn a_promoted_component_shows_the_string_its_instances_override() {
+    const CAPTION_PROP: u32 = 77;
+    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+        eprintln!("instance text: no Metal device; skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SIZE as f32,
+        surface_h: SIZE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::new(ctx, screen, viewport);
+    crate::testing::configure_test_background(&mut state);
+
+    // The component is parked off screen and its own caption is BLANK, so any
+    // ink inside an instance can only have come from the override.
+    let mut variant = frame(VARIANT, 0, 6000.0, 6000.0, 180.0, 60.0);
+    variant.fills = white_fill();
+    state.pool.upsert(variant);
+    let mut caption = label_saying(LABEL, VARIANT, 6.0, 6.0, 160.0, 40.0, 28.0, "    ");
+    caption.component_prop_refs = Some([None, Some(CAPTION_PROP), None]);
+    state.pool.upsert(caption);
+
+    // Every instance overrides it with the SAME string, so they stay one group
+    // and the group is promoted on count alone.
+    for i in 0..INSTANCES {
+        let mut inst = frame(1000 + i, 0, 40.0, 40.0 + f32::from(i as u16) * 120.0, 180.0, 60.0);
+        inst.kind = Kind::Instance;
+        inst.instance_variant = Some(VARIANT);
+        inst.component_props = Some(vec![(
+            CAPTION_PROP,
+            crate::scene::shape::PropValue::Text("Hello".into()),
+        )]);
+        state.pool.upsert(inst);
+    }
+    let ids: Vec<u32> = state.pool.ids().collect();
+    for id in ids {
+        update_subtree_tiles(&mut state, id);
+    }
+
+    let clock = InstantClock::new();
+    let mut bakes = 0u32;
+    for _ in 0..40 {
+        let frame_type = state.render(1000.0, &clock);
+        bakes += crate::metrics::frame_metrics().instance_rebakes;
+        if matches!(frame_type, FrameType::Full) {
+            break;
+        }
+    }
+
+    // Without this the test would pass on the inline path too, and prove nothing
+    // about the bake.
+    assert!(bakes > 0, "the group was not promoted, so this proves nothing about the bake");
+    let ink = darkest(&mut state, 44, 44, 150, 40);
+    assert!(
+        ink < 100,
+        "a promoted component must draw the caption its instances override it with — \
+         darkest pixel in the caption box was {ink}, and the component's own caption is blank",
     );
 }
