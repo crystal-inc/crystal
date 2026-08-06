@@ -41,6 +41,19 @@ pub(super) fn emit_node(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u3
     // composited backdrop beneath, which a minimal subtree bake can't capture).
     match effect_disposition(&shape) {
         EffectDisposition::Rasterize => {
+            // A node can carry BOTH: a shadow that rasterizes faithfully and a
+            // backdrop the island cannot reproduce, because an island bakes the
+            // node's own subtree on a transparent surface and a backdrop filter
+            // reads everything outside it. Rasterizing wins the routing — it is
+            // the better picture — but reporting only that would call the export
+            // faithful while the frosting is gone.
+            if shape
+                .effects
+                .iter()
+                .any(|e| e.visible && crate::render::effects::degrades_in_pdf(e))
+            {
+                ctx.report.note(DegradationCode::BackdropUnsupported, id);
+            }
             emit_effect_island(surface, ctx, id);
             surface.pop(); // local
             return; // the island IS the whole subtree — no vector body/children
@@ -102,6 +115,13 @@ pub(super) fn emit_node(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u3
 /// materialized (an over-cap / absent island still records — the subtree just paints
 /// no pixels, mirroring the raster export's over-cap→empty policy).
 fn emit_effect_island(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u32) {
+    draw_island(surface, ctx, id);
+    ctx.report.note(DegradationCode::EffectRasterized, id);
+}
+
+/// Draw a node's raster island, if one was baked. Shared by every reason a node
+/// can lose its vector form; the caller reports which one.
+fn draw_island(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u32) {
     if let Some(island) = ctx.effects.rasterize(id) {
         let (lx, ly, lw, lh) = island.local_rect;
         if island.px_w > 0 && island.px_h > 0 {
@@ -113,7 +133,6 @@ fn emit_effect_island(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u32)
             }
         }
     }
-    ctx.report.note(DegradationCode::EffectRasterized, id);
 }
 
 /// The node's own painted content, in the raster order: image, then fills
@@ -135,8 +154,13 @@ fn emit_body(
             return;
         }
         Kind::Instance => {
-            // Instance/variant vectorization is a follow-up; the raster path bakes
-            // a snapshot, which has no vector analog here yet.
+            // Vectorizing a variant subtree is a follow-up. Until then the node
+            // is raster-isolated rather than skipped: dropping it put a hole
+            // where a component was, and the same export rendered a SIBLING
+            // instance in full whenever it happened to carry an effect, because
+            // the effect branch above isolated it first. One rule now, whichever
+            // way the node arrives here.
+            draw_island(surface, ctx, id);
             ctx.report.note(DegradationCode::InstanceNotVectorized, id);
             return;
         }
