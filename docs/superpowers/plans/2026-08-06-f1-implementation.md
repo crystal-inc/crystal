@@ -1,0 +1,58 @@
+# F1 — implementation plan
+
+**Date:** 2026-08-06
+**Design:** `docs/superpowers/specs/2026-08-06-f1-authoring-representation-design.md`
+
+Covers only F1's **unblocked** half — the design's execution steps 1–5 and 7. Steps 6, 8 and 9 need
+provider credits and a rater panel and are not planned here.
+
+## Done
+
+- **T1 — bound registry + capability profile.** `e7bee8c`. 43 bound keys derived from
+  `NATIVE_SCENE_SNAPSHOT_LIMITS`, widening refused at parse time, feature→evidence map with four
+  features marked `unfixtured` and therefore undeclarable by a V1 profile.
+
+## Rounds
+
+Tasks inside a round are independent and run in parallel. Nothing commits inside a round — a
+recorded hazard is that parallel committing agents corrupt each other's history — so each round ends
+with a single serialized commit and a full-suite verification.
+
+### Round 1
+
+- **T2 — `DesignProgramV1` node tree** (§10.5). The seven node kinds, screens, viewports, responsive
+  variants, declared states, decision records. Bounded parse enforcing the T1 registry: every count
+  and scalar in the tree is checked against `resolveCandidateBounds(profile.tightenedBounds)`, not
+  against ad-hoc literals.
+- **T3 — `DirectionHypothesisV1` + `DesignLanguageContractV1`** (§10.3, §10.4). Including the
+  generated-token union, typography/spacing/radius/elevation/imagery/component-usage rules, and the
+  `expectedDisciplinePolicyHash` field the compiler will bind against.
+- **T4 — closed server-owned assignment** (§27 bullet 3). Server-decided, append-only, immutable.
+  Binds the **measured** provider model identity alongside the requested one and refuses to open a
+  scored run when they disagree. Blinding: nothing on the rating path may read the arm.
+
+### Round 2
+
+- **T5 — the compiler** (§10.6). `DesignProgramV1` → `readonly CandidateOperation[]` +
+  `DesignProgramSourceMapV1` + diagnostics. Single discipline-policy authority from the context
+  bundle, structurally unable to accept another. Aesthetic neutrality proven by exact accounting:
+  every emitted node, paint, effect and run traces to a source node.
+
+### Round 3
+
+- **T6 — A0 harness** (§25.2). Three recovery policies per representation, equal cost and deadline,
+  the eight measures. Security / authorization / unsupported-capability / copy-risk / design-policy
+  failures never repairable. The frozen policy is an artifact with a hash A1 binds.
+- **T7 — A1/A2 harness + preregistration.** Frozen allowance per cell, `Y[t,s,m,r]` derived from a
+  hash-bound `ProfessionalReadinessDecisionV1`, terminal outcomes retained, MVE tier recorded as a
+  required field, dropped fourth arm recorded as an untested hypothesis.
+
+## Rules for every task
+
+- Contracts land in `apps/server/src/contracts/frontier-authoring/`, features in
+  `apps/server/src/features/frontier-authoring/`. Server-private, never the public package.
+- Follow F0's conventions: `parseBoundedArtifact` for untrusted input, derived hashes via
+  `hashCanonicalJsonValue`, errors as named classes, `superRefine` for structural cross-field rules.
+- Tests colocate under `apps/server/__tests__/features/frontier-authoring/`.
+- **No git operations.** No `git add`, `git commit`, `git reset`, `git checkout`.
+- Verify with `pnpm --filter server test`, `check-types`, `lint` before reporting.
