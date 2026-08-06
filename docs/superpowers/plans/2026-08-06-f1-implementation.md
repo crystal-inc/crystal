@@ -6,6 +6,39 @@
 Covers only F1's **unblocked** half — the design's execution steps 1–5 and 7. Steps 6, 8 and 9 need
 provider credits and a rater panel and are not planned here.
 
+## Status: the unblocked half is COMPLETE
+
+All three rounds landed. Server suite at completion: **1367 passing, 4 skipped, no type errors,
+lint clean at `--max-warnings 0`**. What remains of F1 needs provider credits (A0's run) and a rater
+panel (A1/A2), neither of which code can supply.
+
+| Task | Commit |
+| --- | --- |
+| T1 bound registry + capability profile | `e7bee8c` |
+| T2/T3/T4 program, direction, language, assignment | `20099fb` |
+| T5 compiler | `f212fd7` |
+| T6/T7 A0 harness + A1/A2 preregistration | `d49086d` |
+
+### What the rounds found that the design did not anticipate
+
+**Three independent analyses converged on the same undeclarable set.** `FEATURE_EVIDENCE` marked
+`component-instance`, `native-fragment` and `responsive-variants` `unfixtured` on render-parity
+grounds; the compiler independently refused the same three as *not expressible* in the closed
+`CandidateOperation` set, with a construction argument (`createInstance` inserts at the document root
+and takes the default variant, so a nested instance with variant properties cannot be said). Two
+different questions, one answer — good evidence the V1 profile is drawn in the right place.
+
+**P7's repair artifact accounts only for the repair stage**, which is free by construction on a
+`disabled` cell — so an A0 ceiling debited from the artifact alone would never be reached. The
+attempt record therefore carries realization usage from the port and reports TOTALS, with any
+unmeasured half making the total absent rather than smaller.
+
+**The MVE fixture demonstrated the bug it was written to encode.** §25.0 demotes
+`native-dsl-v1-control` "to diagnostic", which is not dropping it; the manifest's two-state model
+recorded the demoted control as an untested hypothesis, stating something false about work that was
+done. Fixed with a third state whose abuse is closed by requiring a positive assignment count — a
+cell with no data has no diagnostic reading, so it is a drop.
+
 ## Done
 
 - **T1 — bound registry + capability profile.** `e7bee8c`. 43 bound keys derived from
