@@ -9,6 +9,7 @@ import {
   waitForUniqueByAccessibleName,
 } from '../core/accessibility/element.ts';
 import { readSerializedValue } from '../core/accessibility/serializedValue.ts';
+import { observedValue, waitUntilValue } from '../core/wait.ts';
 import type { Rect } from '../core/input/input.ts';
 import type { PointerInput } from '../core/input/input.ts';
 import type { E2ETarget } from '../core/runtime/target.ts';
@@ -120,19 +121,51 @@ export async function resolveCanvasNamed(
   return findUniqueByAccessibleName(target, automationProfile, name, root);
 }
 
+/**
+ * The scene node with this accessible name, waiting for the mirror to publish it.
+ *
+ * The mirror is rebuilt from the document, so a query issued while an edit is
+ * still propagating can see the tree without the node in it. That is not the
+ * node being absent — it is the observation being early — so this waits the way
+ * every other harness observation does instead of failing on the first miss.
+ * A name that never appears still fails, with the count it kept seeing.
+ */
 export async function resolveCanvasNode(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
   name: string,
 ): Promise<WebdriverIO.Element> {
+  const result = await waitUntilValue(
+    async () =>
+      observedValue(await queryCanvasNode(target, automationProfile, name)),
+    (observed) => observed.kind === 'found',
+    { description: `canvas node named ${JSON.stringify(name)}` },
+  );
+  if (result.kind !== 'found') {
+    throw new Error(`Expected one accessible name ${JSON.stringify(name)}`);
+  }
+  return result.element;
+}
+
+async function queryCanvasNode(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  name: string,
+): Promise<
+  | { readonly kind: 'found'; readonly element: WebdriverIO.Element }
+  | { readonly kind: 'missing' }
+> {
   const adapter = accessibilityAdapterKey(target, automationProfile);
   if (adapter !== 'web-aria') {
-    return findUniqueByAccessibleName(
-      target,
-      automationProfile,
-      name,
-      await resolveCanvasRoot(target, automationProfile),
-    );
+    return {
+      kind: 'found',
+      element: await findUniqueByAccessibleName(
+        target,
+        automationProfile,
+        name,
+        await resolveCanvasRoot(target, automationProfile),
+      ),
+    } as const;
   }
 
   // WebKit can return a fresh element reference for the same ARIA root and then
@@ -149,19 +182,19 @@ export async function resolveCanvasNode(
   );
   const matches = treeItems.filter((_, index) => names[index] === name);
 
-  if (matches.length !== 1) {
+  // AMBIGUOUS is fatal and NOT-YET is not. Two nodes answering to one name is a
+  // scene the test cannot mean, and no amount of waiting resolves it; zero is
+  // the ordinary case of asking while the mirror is still catching up.
+  if (matches.length > 1) {
     throw new Error(
       `Expected one accessible name ${JSON.stringify(name)}, found ${matches.length}`,
     );
   }
-
   const match = matches[0];
   if (match === undefined) {
-    throw new Error(
-      `Accessible-name query lost its sole match for ${JSON.stringify(name)}`,
-    );
+    return { kind: 'missing' } as const;
   }
-  return match;
+  return { kind: 'found', element: match } as const;
 }
 
 export interface CanvasHarness extends CanvasViewport, PointerTargetActions {
