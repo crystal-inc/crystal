@@ -1,4 +1,5 @@
 import { browser } from '@wdio/globals';
+import { inspectorScrollContainer } from './inspector.ts';
 
 import {
   findAllByAccessibleName,
@@ -162,26 +163,25 @@ async function requireUniqueControl(
 }
 
 /**
- * How a property control is clicked when the click must leave it holding
- * keyboard focus — every edit here continues with typing, so it must.
+ * How a property control is clicked when the click must leave it HOLDING
+ * KEYBOARD FOCUS, because typing follows it.
  */
 async function propertyActivationOptions(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
 ): Promise<Parameters<PropertyControlInput['clickControl']>[1]> {
-  if (automationProfile.id !== 'macos-mac2') return { takesFocus: true };
-  const inspectors = await findAllByAccessibleName(
-    target,
-    automationProfile,
-    'Inspector',
-    browser,
-  );
-  if (inspectors.length !== 1 || inspectors[0] === undefined) {
-    throw new Error(
-      `Expected one Inspector scroll viewport, found ${inspectors.length}`,
-    );
-  }
-  return { scrollContainer: inspectors[0], takesFocus: true };
+  return {
+    ...(await inspectorScrollContainer(target, automationProfile)),
+    mustBeAimed: 'takes-focus',
+  };
+}
+
+/** How a property control is clicked when it is only being activated. */
+async function propertyPressOptions(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): Promise<Parameters<PropertyControlInput['clickControl']>[1]> {
+  return inspectorScrollContainer(target, automationProfile);
 }
 
 async function waitForControlFocused(
@@ -250,9 +250,11 @@ export async function createPropertyControl(
       );
     },
     async click(): Promise<void> {
+      // Activation only — a button-like property control, with no typing after
+      // it. Asking for focus here would claim something this does not need.
       await input.clickControl(
         await requireUniqueControl(target, automationProfile, name),
-        await propertyActivationOptions(target, automationProfile),
+        await propertyPressOptions(target, automationProfile),
       );
     },
     async chooseOption(
@@ -262,19 +264,21 @@ export async function createPropertyControl(
       if (value.trim().length === 0) {
         throw new Error('Property option name cannot be empty');
       }
+      // A filtered chooser is typed into, so opening it has to leave it holding
+      // focus; an unfiltered one is only being opened.
       await input.clickControl(
         await requireUniqueControl(target, automationProfile, name),
+        options.filter === true
+          ? await propertyActivationOptions(target, automationProfile)
+          : await propertyPressOptions(target, automationProfile),
       );
       if (options.filter === true) {
         await input.keyboard.press('Meta+a');
         await input.keyboard.type(value);
       }
       await input.clickControl(
-        await waitForUniqueByAccessibleName(
-          target,
-          automationProfile,
-          value,
-        ),
+        await waitForUniqueByAccessibleName(target, automationProfile, value),
+        await propertyPressOptions(target, automationProfile),
       );
     },
     setValue,
