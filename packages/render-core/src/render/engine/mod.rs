@@ -64,15 +64,22 @@ mod text_nodes;
 mod text_overrides;
 mod input;
 mod tiles;
-mod tile_space;
-mod snapshot_variants;
+mod tile_space;mod snapshot_variants;
 mod compose;
+/// The per-tile bleed budget, re-exported for the effect policy matrix that
+/// checks every effect kind's answer to it alongside its other decisions.
+/// Test-only: production callers reach it through `compose` itself.
+#[cfg(test)]
+pub(crate) use compose::tile_bleed_bucket;
 mod frame;
 mod evict;
 mod staleness;
 mod metrics;
 mod export;
 pub mod resources;
+
+#[cfg(test)]
+mod instance_text_metal_tests;
 
 /// SETTLE-BAKE BUDGET (BUG#5 follow-up — continuous-zoom stutter fix). The mid-sweep
 /// skip defers ALL snapshot bakes during a continuous zoom. When the zoom SETTLES the
@@ -461,7 +468,7 @@ pub struct RenderState {
     /// pre-pass recomputes it lazily gated on `variant_refs_dirty`, so a continuous
     /// zoom sweep (no deltas) reuses it and pays ZERO per-variant subtree walks on
     /// the interaction-hot path (was O(Σ variant-subtree) EVERY frame).
-    variant_refs: std::collections::HashMap<u32, Vec<u32>>,
+    variant_facts: std::collections::HashMap<u32, snapshot_variants::VariantFacts>,
     /// Set TRUE by `apply_deltas` (any scene mutation may change a variant subtree's
     /// referenced defs); cleared after the snapshot pre-pass rebuilds `variant_refs`.
     /// Starts TRUE so the first pass computes the cache.
@@ -576,7 +583,7 @@ impl RenderState {
             bleed_scratches: BleedScratches::default(),
             phantom_check: false,
             phantom_temp: None,
-            variant_refs: std::collections::HashMap::new(),
+            variant_facts: std::collections::HashMap::new(),
             variant_refs_dirty: true,
             export_queue: export::queue::ExportQueue::new(),
         }

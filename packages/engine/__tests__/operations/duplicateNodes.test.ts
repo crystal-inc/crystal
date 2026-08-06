@@ -103,11 +103,17 @@ describe('duplicateNodes', () => {
 
   it('duplicates a single root node — new id, same parent, preserves children', () => {
     const graph = createStandaloneSceneGraph();
-    const parent = createNode('frame', { transform: { x: 50, y: 100, width: 400, height: 400, rotation: 0 } });
+    const parent = createNode('frame', {
+      transform: { x: 50, y: 100, width: 400, height: 400, rotation: 0 },
+    });
     graph.addNode(parent);
-    const source = createNode('rect', { transform: { x: 10, y: 20, width: 50, height: 50, rotation: 0 } });
+    const source = createNode('rect', {
+      transform: { x: 10, y: 20, width: 50, height: 50, rotation: 0 },
+    });
     graph.addNode(source, parent.id);
-    const child = createNode('rect', { transform: { x: 5, y: 5, width: 10, height: 10, rotation: 0 } });
+    const child = createNode('rect', {
+      transform: { x: 5, y: 5, width: 10, height: 10, rotation: 0 },
+    });
     graph.addNode(child, source.id);
 
     const [newId] = duplicateNodes(graph, [source.id]);
@@ -125,8 +131,12 @@ describe('duplicateNodes', () => {
 
   it('duplicates multiple nodes — returns array in input order', () => {
     const graph = createStandaloneSceneGraph();
-    const a = createNode('rect', { transform: { x: 25, y: 50, width: 50, height: 50, rotation: 0 } });
-    const b = createNode('rect', { transform: { x: 175, y: 50, width: 50, height: 50, rotation: 0 } });
+    const a = createNode('rect', {
+      transform: { x: 25, y: 50, width: 50, height: 50, rotation: 0 },
+    });
+    const b = createNode('rect', {
+      transform: { x: 175, y: 50, width: 50, height: 50, rotation: 0 },
+    });
     graph.addNode(a);
     graph.addNode(b);
 
@@ -160,16 +170,22 @@ describe('duplicateNodes', () => {
     const graph = createStandaloneSceneGraph();
 
     // ComponentSet at non-zero position to catch transform-space bugs
-    const set = createNode('frame', { transform: { x: 100, y: 50, width: 200, height: 100, rotation: 0 } });
+    const set = createNode('frame', {
+      transform: { x: 100, y: 50, width: 200, height: 100, rotation: 0 },
+    });
     graph.addNode(set);
     graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
     graph.updateComponent(set.id, 'component', { isComponent: true });
     graph.updateComponent(set.id, 'children', {});
 
-    const variant = createNode('frame', { transform: { x: 10, y: 20, width: 100, height: 100, rotation: 0 } });
+    const variant = createNode('frame', {
+      transform: { x: 10, y: 20, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(variant, set.id);
     graph.updateComponent(variant.id, 'component', { isComponent: true });
-    graph.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
+    graph.updateComponent(set.id, 'componentSet', {
+      defaultVariantId: variant.id,
+    });
 
     const [newId] = duplicateNodes(graph, [variant.id]);
     expect(newId).toBeDefined();
@@ -178,6 +194,9 @@ describe('duplicateNodes', () => {
     expect(newNode.components.instance).toBeDefined();
     expect(newNode.components.instance?.mainComponentId).toBe(set.id);
     expect(newNode.components.instance?.activeVariantId).toBe(variant.id);
+    expect(newNode.components.fills).toBeUndefined();
+    expect(newNode.components.strokes).toBeUndefined();
+    expect(newNode.components.effects).toBeUndefined();
   });
 
   it('variant instance preserves the source variant world position', () => {
@@ -187,17 +206,23 @@ describe('duplicateNodes', () => {
     const graph = createStandaloneSceneGraph();
 
     // ComponentSet sits at world (100, 50) under root
-    const set = createNode('frame', { transform: { x: 100, y: 50, width: 200, height: 100, rotation: 0 } });
+    const set = createNode('frame', {
+      transform: { x: 100, y: 50, width: 200, height: 100, rotation: 0 },
+    });
     graph.addNode(set);
     graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
     graph.updateComponent(set.id, 'component', { isComponent: true });
     graph.updateComponent(set.id, 'children', {});
 
     // Variant at local (10, 20) → world (110, 70)
-    const variant = createNode('frame', { transform: { x: 10, y: 20, width: 100, height: 100, rotation: 0 } });
+    const variant = createNode('frame', {
+      transform: { x: 10, y: 20, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(variant, set.id);
     graph.updateComponent(variant.id, 'component', { isComponent: true });
-    graph.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
+    graph.updateComponent(set.id, 'componentSet', {
+      defaultVariantId: variant.id,
+    });
 
     const variantWorld = getWorldTransform(graph, variant.id);
     expect(variantWorld).toMatchObject({ x: 110, y: 70 });
@@ -214,19 +239,27 @@ describe('duplicateNodes', () => {
     // Same invariant under a deeper ancestor chain: outerFrame > set > variant.
     const graph = createStandaloneSceneGraph();
 
-    const outerFrame = createNode('frame', { transform: { x: 30, y: 40, width: 800, height: 600, rotation: 0 } });
+    const outerFrame = createNode('frame', {
+      transform: { x: 30, y: 40, width: 800, height: 600, rotation: 0 },
+    });
     graph.addNode(outerFrame);
 
-    const set = createNode('frame', { transform: { x: 50, y: 60, width: 200, height: 100, rotation: 0 } });
+    const set = createNode('frame', {
+      transform: { x: 50, y: 60, width: 200, height: 100, rotation: 0 },
+    });
     graph.addNode(set, outerFrame.id);
     graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
     graph.updateComponent(set.id, 'component', { isComponent: true });
     graph.updateComponent(set.id, 'children', {});
 
-    const variant = createNode('frame', { transform: { x: 10, y: 20, width: 100, height: 100, rotation: 0 } });
+    const variant = createNode('frame', {
+      transform: { x: 10, y: 20, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(variant, set.id);
     graph.updateComponent(variant.id, 'component', { isComponent: true });
-    graph.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
+    graph.updateComponent(set.id, 'componentSet', {
+      defaultVariantId: variant.id,
+    });
 
     // variant world = outer(30,40) + set(50,60) + variant(10,20) = (90, 120)
     const variantWorld = getWorldTransform(graph, variant.id);
@@ -246,19 +279,27 @@ describe('duplicateNodes', () => {
   it('variant instance lands as sibling of the ComponentSet, not inside it', () => {
     const graph = createStandaloneSceneGraph();
 
-    const outerFrame = createNode('frame', { transform: { x: 80, y: 120, width: 800, height: 600, rotation: 0 } });
+    const outerFrame = createNode('frame', {
+      transform: { x: 80, y: 120, width: 800, height: 600, rotation: 0 },
+    });
     graph.addNode(outerFrame);
 
-    const set = createNode('frame', { transform: { x: 40, y: 20, width: 200, height: 100, rotation: 0 } });
+    const set = createNode('frame', {
+      transform: { x: 40, y: 20, width: 200, height: 100, rotation: 0 },
+    });
     graph.addNode(set, outerFrame.id);
     graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
     graph.updateComponent(set.id, 'component', { isComponent: true });
     graph.updateComponent(set.id, 'children', {});
 
-    const variant = createNode('frame', { transform: { x: 5, y: 15, width: 100, height: 100, rotation: 0 } });
+    const variant = createNode('frame', {
+      transform: { x: 5, y: 15, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(variant, set.id);
     graph.updateComponent(variant.id, 'component', { isComponent: true });
-    graph.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
+    graph.updateComponent(set.id, 'componentSet', {
+      defaultVariantId: variant.id,
+    });
 
     const [newId] = duplicateNodes(graph, [variant.id]);
     expect(newId).toBeDefined();
@@ -274,10 +315,16 @@ describe('duplicateNodes', () => {
 
   it('returns slots index-aligned with input: null for missing sources, new id for successful clones', () => {
     const graph = createStandaloneSceneGraph();
-    const rect = createNode('rect', { transform: { x: 200, y: 75, width: 50, height: 50, rotation: 0 } });
+    const rect = createNode('rect', {
+      transform: { x: 200, y: 75, width: 50, height: 50, rotation: 0 },
+    });
     graph.addNode(rect);
 
-    const result = duplicateNodes(graph, ['does-not-exist', rect.id, 'also-missing']);
+    const result = duplicateNodes(graph, [
+      'does-not-exist',
+      rect.id,
+      'also-missing',
+    ]);
     expect(result).toHaveLength(3);
     expect(result[0]).toBeNull();
     expect(result[1]).not.toBeNull();
@@ -287,11 +334,17 @@ describe('duplicateNodes', () => {
 
   it('deep-clone preserves child→parent relationships under new ids', () => {
     const graph = createStandaloneSceneGraph();
-    const root = createNode('frame', { transform: { x: 25, y: 35, width: 100, height: 100, rotation: 0 } });
+    const root = createNode('frame', {
+      transform: { x: 25, y: 35, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(root);
-    const child1 = createNode('rect', { transform: { x: 5, y: 5, width: 20, height: 20, rotation: 0 } });
+    const child1 = createNode('rect', {
+      transform: { x: 5, y: 5, width: 20, height: 20, rotation: 0 },
+    });
     graph.addNode(child1, root.id);
-    const child2 = createNode('rect', { transform: { x: 30, y: 5, width: 20, height: 20, rotation: 0 } });
+    const child2 = createNode('rect', {
+      transform: { x: 30, y: 5, width: 20, height: 20, rotation: 0 },
+    });
     graph.addNode(child2, root.id);
 
     const [newRootId] = duplicateNodes(graph, [root.id]);

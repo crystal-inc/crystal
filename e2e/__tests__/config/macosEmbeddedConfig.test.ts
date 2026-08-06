@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+
+import { E2E_TEST_TIMEOUT_MS } from "../../config/createWdioConfig.ts";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
@@ -88,7 +90,10 @@ test("macOS embedded execution uses one retry-free session", () => {
   assert.equal(config.maxInstances, 1);
   assert.equal(config.connectionRetryCount, 0);
   assert.equal(config.waitforTimeout, 10_000);
-  assert.deepEqual(config.mochaOpts, { timeout: 120_000, retries: 0 });
+  assert.deepEqual(config.mochaOpts, {
+    timeout: E2E_TEST_TIMEOUT_MS,
+    retries: 0,
+  });
   assert.equal(config.specFileRetries, 0);
 });
 

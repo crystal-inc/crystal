@@ -19,13 +19,16 @@ interface PaintRowProps {
   onToggleVisibility: () => void;
   onRemove: () => void;
   extraPickerTabs?: ReactNode;
+  rowLabel: string;
+  kind: 'fill' | 'stroke';
+  position: number;
 }
 
 export function PaintRow({
   nodeId, paint, opacity, visible,
   paintTarget, opacityTarget,
   onPaintChange, onOpacityChange, onToggleVisibility, onRemove,
-  extraPickerTabs,
+  extraPickerTabs, rowLabel, kind, position,
 }: PaintRowProps) {
   // The show/hide + remove are per-fill actions → the gutter, so the input pill
   // holds only the color + opacity and every fill input ends on the same line.
@@ -33,8 +36,8 @@ export function PaintRow({
     <Properties.Field
       gutter={
         <>
-          <IconButton icon={visible ? Eye : EyeOff} variant="compact" onClick={onToggleVisibility} />
-          <IconButton icon={Minus} variant="compact" onClick={onRemove} />
+          <IconButton icon={visible ? Eye : EyeOff} variant="compact" ariaLabel={`${visible ? 'Hide' : 'Show'} ${kind} ${position}`} onClick={onToggleVisibility} />
+          <IconButton icon={Minus} variant="compact" ariaLabel={`Remove ${kind} ${position}`} onClick={onRemove} />
         </>
       }
     >
@@ -46,6 +49,7 @@ export function PaintRow({
           nodeId={nodeId}
           target={paintTarget}
           extraPickerTabs={extraPickerTabs}
+          ariaLabel={`${rowLabel} color`}
         />
         <div className="w-px h-4 bg-[var(--panel-separator)]" />
         <PropertyInput
@@ -53,11 +57,12 @@ export function PaintRow({
           onChange={(v) => onOpacityChange(v / 100)}
           nodeId={nodeId}
           target={opacityTarget}
+          ariaLabel={`${rowLabel} opacity`}
           suffix="%"
           min={0}
           max={100}
           variant="inline"
-          className="!w-[54px] !px-1"
+          className="!w-[70px] !px-1"
         />
       </InputRow>
     </Properties.Field>

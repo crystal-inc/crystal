@@ -580,7 +580,6 @@ fn per_pass_timing_attributes_work_to_the_right_pass() {
         + cold.text_layout_us
         + cold.tile_paint_us
         + cold.blit_visible_us
-        + cold.blit_backdrop_us
         + cold.blit_chrome_us
         + cold.flush_submit_us;
     assert!(

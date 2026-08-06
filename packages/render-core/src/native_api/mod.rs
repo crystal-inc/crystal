@@ -9,6 +9,7 @@ mod messages;
 
 pub use frame_target::{FrameTarget, OffscreenTarget};
 pub use host::{BuiltTarget, ExportTicket, HostConfig, HostDead, RenderHost, ResizeFn, SpawnError};
+pub use messages::PdfExport;
 
 #[cfg(test)]
 use crate::render::engine::{ExportOutcome, NodeExportRequest, RegionExportRequest};

@@ -74,6 +74,10 @@ export {
   resolveTextOverride,
   resolveInstanceSwapTarget,
 } from './componentProperties';
+export {
+  materializeInstanceCollectionOverride,
+  resolveInstanceCollectionItems,
+} from './instanceAppearance';
 export { getEditingNode, isTextEditingActive } from './editingState';
 export { LocalScene, type NodeId } from './LocalScene';
 export type {

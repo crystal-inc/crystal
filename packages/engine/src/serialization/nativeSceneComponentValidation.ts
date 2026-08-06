@@ -10,7 +10,7 @@ import {
   RADIAL_MAX_INNER_RATIO,
   RADIAL_MIN_INNER_RATIO,
 } from '../nodes/radialShape';
-import { BLEND_MODES, IMAGE_ADJUSTMENT_ORDER } from '@repo/paint';
+import { BLEND_MODES, EFFECT_TYPES, IMAGE_ADJUSTMENT_ORDER } from '@repo/paint';
 import { CORNER_KEYS, SIDE_KEYS } from '@repo/shared';
 import {
   NATIVE_SCENE_SNAPSHOT_LIMITS,
@@ -424,11 +424,10 @@ function validateEffect(value: unknown, label: string): void {
     label,
   );
   assertRequiredKeys(value, ['type', 'visible', 'radius'], label);
-  assertEnum(
-    value.type,
-    ['dropShadow', 'innerShadow', 'blur', 'backgroundBlur'],
-    `${label}.type`,
-  );
+  // The canonical list, not a copy of it: a snapshot must accept exactly the
+  // effect types the model defines, and a hand-written duplicate here would
+  // reject a newly added one at serialization time with nothing to point at.
+  assertEnum(value.type, EFFECT_TYPES, `${label}.type`);
   assertBoolean(value.visible, `${label}.visible`);
   assertNumber(value.radius, `${label}.radius`);
   if (value.referenceId !== undefined)

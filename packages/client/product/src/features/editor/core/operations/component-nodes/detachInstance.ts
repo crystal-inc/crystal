@@ -4,7 +4,16 @@ import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { hasComponent } from '@repo/engine/nodes';
-import { deepCloneSubtree } from '@repo/engine/scene';
+import {
+  deepCloneSubtree,
+  materializeInstanceCollectionOverride,
+  resolveInstanceCollectionItems,
+} from '@repo/engine/scene';
+
+/** Appearance an instance inherits per collection, with override semantics. */
+const INHERITED_APPEARANCE = ['fills', 'strokes', 'effects'] as const;
+/** Shape-level appearance that lives only on the variant root. */
+const VARIANT_ROOT_APPEARANCE = ['cornerRadius', 'cornerSmoothing'] as const;
 
 /**
  * Internal logic for detachInstance — pure work, no atomic boundary.
@@ -29,12 +38,40 @@ async function _detachInstance(
 
     const variantChildrenIds = [...graph.getChildIds(variantId)];
 
-    // Give the node a children bag so it can act as a regular frame.
-    if (!hasComponent(graph.getNode(input.instanceId)!, 'children')) {
-      scene.updateComponent(input.instanceId, 'children', {
-        clipContent: true,
-      });
+    // Take over the appearance the node was DISPLAYING but does not own. An
+    // inheriting instance carries no fills, strokes or effects of its own — it
+    // shows the variant's — so dropping the link without copying them first
+    // turns a component into an empty frame in front of the user. Must run
+    // BEFORE the flag comes off: materializing is defined for an instance.
+    for (const key of INHERITED_APPEARANCE) {
+      const items = resolveInstanceCollectionItems(graph, instance, key);
+      if (items !== undefined) {
+        materializeInstanceCollectionOverride(graph, input.instanceId, key, items);
+      }
     }
+    // The same for the shape-level appearance, which has no override mechanism
+    // and therefore lives only on the variant root. An instance's own copy is a
+    // factory default nobody chose and nobody ever saw — the renderer paints the
+    // variant root — so the variant's value wins outright, and its ABSENCE wins
+    // too. The node has to look the same the instant after detaching as the
+    // instant before.
+    for (const key of VARIANT_ROOT_APPEARANCE) {
+      const inherited = variant.components[key];
+      if (inherited !== undefined) {
+        scene.updateComponent(input.instanceId, key, { ...inherited });
+      } else if (hasComponent(instance, key)) {
+        scene.removeComponent(input.instanceId, key);
+      }
+    }
+
+    // Give the node a children bag so it can act as a regular frame, clipping as
+    // the VARIANT did. The renderer draws an instance by painting the variant
+    // root, so the variant's value is what the user was seeing — an instance's
+    // own bag carries a default nobody chose. A component that let its content
+    // overflow must keep letting it.
+    scene.updateComponent(input.instanceId, 'children', {
+      clipContent: variant.components.children.clipContent,
+    });
 
     // Drop the `instance` flag — the node is now a plain frame and can
     // accept children through the normal hierarchy rules.

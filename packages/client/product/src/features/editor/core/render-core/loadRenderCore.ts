@@ -175,6 +175,12 @@ export interface RenderCoreModule {
   // degenerate root).
   _export_node_pdf: (id: number, contentsOnly: number) => number;
   _export_node_pdf_len: () => number;
+  // The degradation report for the PDF the LAST `_export_node_pdf` produced —
+  // published beside the bytes and read with the same call, because the next
+  // export overwrites it. A loss the emitter recorded and nobody read is a
+  // silent export.
+  _export_node_pdf_report: () => number;
+  _export_node_pdf_report_len: () => number;
 }
 
 export interface LoadedRenderCore {

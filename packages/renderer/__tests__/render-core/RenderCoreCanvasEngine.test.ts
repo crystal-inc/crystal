@@ -1286,7 +1286,6 @@ describe('RenderCoreCanvasEngine', () => {
         textLayoutUs: 0,
         tilePaintUs: 0,
         blitVisibleUs: 0,
-        blitBackdropUs: 0,
         blitChromeUs: 0,
         flushSubmitUs: 0,
         totalFrameUs: 0,
@@ -1562,6 +1561,8 @@ describe('RenderCoreCanvasEngine', () => {
         _export_take_len: () => takeLen,
         _export_node_pdf: () => PTR,
         _export_node_pdf_len: () => payload.length,
+        _export_node_pdf_report: () => 0,
+        _export_node_pdf_report_len: () => 0,
         HEAPU8: heap,
       };
       const core: RenderCoreHandle = {

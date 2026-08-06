@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+
+import { E2E_TEST_TIMEOUT_MS } from "../../../../config/createWdioConfig.ts";
+
 import { resolve } from "node:path";
 import test from "node:test";
 
@@ -233,7 +236,7 @@ test("base WDIO config pins serial execution, artifacts, and renderer baselines"
   assert.equal(config.waitforTimeout, 10_000);
   // Web inherits a per-test timeout floor above every harness wait
   // (READINESS_TIMEOUT_MS = 30s); native configs replace it with a higher one.
-  assert.deepEqual(config.mochaOpts, { timeout: 60_000 });
+  assert.deepEqual(config.mochaOpts, { timeout: E2E_TEST_TIMEOUT_MS });
   assert.equal(
     config.outputDir,
     resolve(e2eRoot, "artifacts", execution.profile.key, execution.runId),
@@ -600,7 +603,7 @@ test("macOS WDIO config binds Appium Mac2 to the packaged Metal app derived from
   const { config, execution } =
     await import("../../../../config/targets/macos.ts");
 
-  assert.deepEqual(config.mochaOpts, { timeout: 120_000 });
+  assert.deepEqual(config.mochaOpts, { timeout: E2E_TEST_TIMEOUT_MS });
   assert.deepEqual(config.services, [
     [FontFixtureService, {}],
     [

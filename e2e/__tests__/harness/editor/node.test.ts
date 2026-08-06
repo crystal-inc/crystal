@@ -43,6 +43,13 @@ test("web editor node resolves the canvas scene treeitem by its accessible name"
   _setGlobal(
     "browser",
     {
+      async waitUntil(condition: () => Promise<boolean>) {
+        // The scene mirror is queried through an observable wait, so a stub of
+        // the canvas has to answer one: poll until the node shows up, exactly
+        // as WDIO does, and let a fatal observation break out on its own.
+        while (!(await condition())) {}
+        return true;
+      },
       async $$(selector: string) {
         assert.equal(
           selector,
@@ -85,6 +92,13 @@ test("editor node rejects an ambiguous name inside Canvas", async () => {
   _setGlobal(
     "browser",
     {
+      async waitUntil(condition: () => Promise<boolean>) {
+        // The scene mirror is queried through an observable wait, so a stub of
+        // the canvas has to answer one: poll until the node shows up, exactly
+        // as WDIO does, and let a fatal observation break out on its own.
+        while (!(await condition())) {}
+        return true;
+      },
       async $$(selector: string) {
         assert.equal(
           selector,
@@ -121,6 +135,13 @@ test("an editor node re-resolves bounds once for every shared physical action", 
   _setGlobal(
     "browser",
     {
+      async waitUntil(condition: () => Promise<boolean>) {
+        // The scene mirror is queried through an observable wait, so a stub of
+        // the canvas has to answer one: poll until the node shows up, exactly
+        // as WDIO does, and let a fatal observation break out on its own.
+        while (!(await condition())) {}
+        return true;
+      },
       async $$(selector: string) {
         assert.equal(
           selector,

@@ -24,7 +24,16 @@ export type ExportRequest =
     };
 
 export type TransportOutcome =
-  | { readonly kind: 'completed'; readonly bytes: Uint8Array }
+  | {
+      readonly kind: 'completed';
+      readonly bytes: Uint8Array;
+      /**
+       * render-core's degradation report as JSON, for the formats that produce
+       * one (vector PDF). Absent for the raster paths, which have nothing to
+       * lose in conversion.
+       */
+      readonly reportJson?: string;
+    }
   | { readonly kind: 'rejected' }
   | { readonly kind: 'cancelled' }
   | { readonly kind: 'failed'; readonly detail: string };

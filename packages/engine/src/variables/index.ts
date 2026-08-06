@@ -26,7 +26,7 @@ export {
   type VariableResolutionLookup,
 } from './resolution';
 export { parseSource, type ParsedSource } from './source/parseSource';
-export { type ParsedLiteral } from './source/literalParsers';
+export { formatNumberLiteral, type ParsedLiteral } from './source/literalParsers';
 export {
   findReferences,
   containsReference,

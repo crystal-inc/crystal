@@ -7,8 +7,7 @@ use std::collections::HashMap;
 
 use skia_safe::Matrix;
 
-use crate::render::effects::is_backdrop_node;
-use crate::scene::paint_data::EffectKind;
+use crate::render::effects::{degrades_in_pdf, requires_pdf_raster};
 use crate::scene::shape::Shape;
 
 /// The device cap for an effect island (same 4096² limit the raster export honors).
@@ -73,31 +72,38 @@ pub enum EffectDisposition {
     /// A visible drop/inner shadow or layer blur — raster-isolate the smallest safe
     /// subtree (the node + descendants + effect reach) and embed it as one image.
     Rasterize,
-    /// A visible `backgroundBlur` (backdrop) — omit the frost honestly (a minimal
-    /// subtree bake can't capture the composited backdrop beneath it).
-    BackdropOmitted,
+    /// The node emits as ordinary vector content and the effect itself is lost.
+    /// Raster isolation could not reproduce it either — an island bakes the
+    /// node's OWN subtree, and a backdrop filter reads everything OUTSIDE it —
+    /// so rasterizing would trade the node's vector fidelity for a blur of an
+    /// empty backdrop. The emitter reports the loss instead of hiding it.
+    VectorWithoutEffect,
 }
 
-/// Classify a node's effects for the emitter. A backdrop wins (it also suppresses the
-/// node's own body, matching the raster walk's `is_backdrop_node` skip); otherwise a
-/// visible drop/inner/layer effect triggers raster isolation; otherwise the node is a
-/// plain vector node. Deterministic in the shape's effect bag.
+/// Classify a node's effects for the emitter. A kind the registry marks as
+/// unreproducible in raster wins and degrades the node to vector-without-effect;
+/// otherwise a visible drop/inner/layer effect triggers raster isolation;
+/// otherwise the node is a plain vector node. Deterministic in the shape's
+/// effect bag.
+///
+/// Degrading concerns the EFFECT only — the node's body emits either way, the
+/// same as the raster walk paints it. Both paths lose the frosted region and
+/// keep the node.
 pub fn effect_disposition(shape: &Shape) -> EffectDisposition {
-    if is_backdrop_node(shape) {
-        return EffectDisposition::BackdropOmitted;
+    // Read per-kind policy from the effect registry rather than re-deciding it
+    // here: `render/effects/registry` is where an effect states what a vector
+    // emitter can do with it, and a kind added there must not need a second
+    // answer in this file.
+    let mut disposition = EffectDisposition::Plain;
+    for effect in shape.effects.iter().filter(|e| e.visible) {
+        if requires_pdf_raster(effect) {
+            return EffectDisposition::Rasterize;
+        }
+        if degrades_in_pdf(effect) {
+            disposition = EffectDisposition::VectorWithoutEffect;
+        }
     }
-    let has_raster_effect = shape.effects.iter().any(|e| {
-        e.visible
-            && matches!(
-                e.kind,
-                EffectKind::DropShadow | EffectKind::InnerShadow | EffectKind::Blur
-            )
-    });
-    if has_raster_effect {
-        EffectDisposition::Rasterize
-    } else {
-        EffectDisposition::Plain
-    }
+    disposition
 }
 
 /// The device size, world-cancel base matrix, and node-LOCAL rect for an effect

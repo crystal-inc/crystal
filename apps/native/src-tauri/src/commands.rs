@@ -492,10 +492,18 @@ pub async fn cancel_export(state: State<'_, AppState>, id: u32) -> Result<bool, 
     .map_err(|_| "host dead".to_string())?
 }
 
-/// `export_node_pdf` — `{ id, contents_only }` → VECTOR PDF bytes. Emits the node
-/// subtree as a resolution-independent PDF (a read-back: renders-until-`Full`
-/// first) via the krilla emitter. The native twin of the wasm `export_node_pdf`
-/// FFI. An empty response = a hard `PdfExportError` (unknown / hidden / degenerate).
+/// `export_node_pdf` — `{ id, contents_only }` → the VECTOR PDF and what emitting
+/// it cost. Emits the node subtree as a resolution-independent PDF (a read-back:
+/// renders-until-`Full` first) via the krilla emitter. The native twin of the
+/// wasm `export_node_pdf` FFI.
+///
+/// FRAMED, because a Tauri `Response` is one byte run and this call has two
+/// things to say: `[report_len: u32 LE][report JSON, utf-8][pdf bytes]`. The
+/// report travels WITH the export it describes — a degradation the emitter
+/// recorded and the caller never receives is a silent export, and the wasm side
+/// keeps the same promise by publishing its report beside the bytes for the same
+/// call. An empty frame (no report, no bytes) = a hard `PdfExportError` (unknown
+/// / hidden / degenerate root).
 #[tauri::command]
 pub async fn export_node_pdf(
     state: State<'_, AppState>,
@@ -504,13 +512,19 @@ pub async fn export_node_pdf(
 ) -> Result<Response, String> {
     log_first_command("export_node_pdf");
     let host = clone_host(state.inner())?;
-    let bytes = tauri::async_runtime::spawn_blocking(move || {
+    let export = tauri::async_runtime::spawn_blocking(move || {
         host.export_node_pdf(id, contents_only)
             .map_err(|_| "host dead".to_string())
     })
     .await
     .map_err(|_| "host dead".to_string())??;
-    Ok(Response::new(bytes))
+
+    let report = export.report_json.into_bytes();
+    let mut framed = Vec::with_capacity(4 + report.len() + export.bytes.len());
+    framed.extend_from_slice(&(report.len() as u32).to_le_bytes());
+    framed.extend_from_slice(&report);
+    framed.extend_from_slice(&export.bytes);
+    Ok(Response::new(framed))
 }
 
 // ── canvas geometry (layer frame only; main-thread hop) ──────────────────────

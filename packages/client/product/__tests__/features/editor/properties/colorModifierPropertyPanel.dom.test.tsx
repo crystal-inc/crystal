@@ -41,7 +41,6 @@ const PLAIN_COLOR: RGBA = { r: 0.85, g: 0.85, b: 0.85, a: 1 };
 interface Seeded {
   doc: Awaited<ReturnType<typeof renderWithDoc>>['doc'];
   user: Awaited<ReturnType<typeof renderWithDoc>>['user'];
-  container: HTMLElement;
   nodeId: string;
 }
 
@@ -65,7 +64,7 @@ async function setupBoundFill(): Promise<Seeded> {
       });
     },
   });
-  const { doc, user, container } = rendered;
+  const { doc, user } = rendered;
 
   setCurrentDoc(doc);
   const page = doc.getPages()[0]!;
@@ -85,13 +84,13 @@ async function setupBoundFill(): Promise<Seeded> {
 
   rendered.rerender(<FillInputs ids={[rect.id]} />);
 
-  return { doc, user, container, nodeId: rect.id };
+  return { doc, user, nodeId: rect.id };
 }
 
 /** Render FillInputs for a single rect whose fill is a PLAIN grey (no binding). */
 async function setupPlainFill(): Promise<Seeded> {
   const rendered = await renderWithDoc(<div />);
-  const { doc, user, container } = rendered;
+  const { doc, user } = rendered;
 
   setCurrentDoc(doc);
   const page = doc.getPages()[0]!;
@@ -106,7 +105,7 @@ async function setupPlainFill(): Promise<Seeded> {
 
   rendered.rerender(<FillInputs ids={[rect.id]} />);
 
-  return { doc, user, container, nodeId: rect.id };
+  return { doc, user, nodeId: rect.id };
 }
 
 function readFillEntry(s: Seeded) {
@@ -129,14 +128,10 @@ function luma(p: SolidPaint): number {
 }
 
 /**
- * Open the color picker off the fill swatch. The swatch is a `ColorSwatch`
- * button (no accessible name) distinguished by its `rounded-[5px]` class — the
- * section header's "+" add-fill button comes first, so scope to the swatch.
+ * Open the color picker through the first fill's named color control.
  */
 async function openColorPicker(s: Seeded) {
-  const swatch = s.container.querySelector('button[class*="rounded-[5px]"]');
-  if (!swatch) throw new Error('no swatch button');
-  await s.user.click(swatch);
+  await s.user.click(screen.getByRole('button', { name: 'Fill 1 color' }));
 }
 
 /** Toggle the Advanced disclosure inside the open color picker. */

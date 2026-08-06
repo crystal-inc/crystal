@@ -1,4 +1,10 @@
-import { exportError, exportOk, type ExportResult } from '@repo/engine/export';
+import {
+  exportError,
+  exportOk,
+  type ExportReport,
+  type ExportResult,
+} from '@repo/engine/export';
+import { decodePdfExportReport } from './pdfReport';
 import type {
   ExportRequest,
   ExportTicket,
@@ -41,7 +47,7 @@ function runTicket(
   ticket: ExportTicket,
   signal: AbortSignal | undefined,
   maxMs: number | undefined,
-  complete: (bytes: Uint8Array) => ExportResult,
+  complete: (bytes: Uint8Array, report: ExportReport) => ExportResult,
 ): Promise<ExportResult> {
   return new Promise((resolve) => {
     let settled = false;
@@ -87,7 +93,19 @@ function runTicket(
     }
 
     ticket.result.then(
-      (outcome) => finish(outcome.kind === 'completed' ? complete(outcome.bytes) : outcomeError(outcome)),
+      (outcome) =>
+        finish(
+          outcome.kind === 'completed'
+            ? complete(
+                outcome.bytes,
+                // The renderer's own record of what the conversion cost. Empty
+                // for the raster formats, which lose nothing in conversion.
+                outcome.reportJson === undefined
+                  ? EMPTY_REPORT
+                  : decodePdfExportReport(outcome.reportJson),
+              )
+            : outcomeError(outcome),
+        ),
       (error) => finish(failedSubmission(error)),
     );
   });
@@ -136,7 +154,7 @@ export function createExportChannel(
       }
       const signal = opts.format === 'pdf' ? undefined : opts.signal;
       const maxMs = opts.format === 'pdf' ? undefined : opts.limits?.maxMs;
-      return runTicket(ticket, signal, maxMs, (bytes) =>
+      return runTicket(ticket, signal, maxMs, (bytes, report) =>
         finishNodeExport(
           nodeId,
           preflight.source,
@@ -144,6 +162,7 @@ export function createExportChannel(
           bytes,
           planFrom(opts),
           opts.limits?.maxBytes,
+          report,
         ),
       );
     },

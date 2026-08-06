@@ -133,8 +133,6 @@ export interface FrameMetricsSnapshot {
   tilePaintUs: number;
   /** µs composing cached tiles onto the screen (incl. canvas background). */
   blitVisibleUs: number;
-  /** µs in the backgroundBlur backdrop pass (~0 with no backdrop nodes). */
-  blitBackdropUs: number;
   /** µs in the screen-space chrome pass (~0 with empty chrome). */
   blitChromeUs: number;
   /** µs in the GPU flush_and_submit (command-buffer submit). */
@@ -261,50 +259,50 @@ export interface FrameMetricsSnapshot {
  * commit); the length-gate constants below guard a short buffer, they are NOT a
  * cross-version compatibility scheme.
  */
-export const FRAME_METRICS_BYTES = 308;
+export const FRAME_METRICS_BYTES = 304;
 
 /**
  * Layout size through the paint-breakdown block (text pre-pass counters follow).
  */
-export const FRAME_METRICS_PAINT_BYTES = 288;
+export const FRAME_METRICS_PAINT_BYTES = 284;
 
 /**
  * Layout size through the text pre-pass block (`retainedTiles` follows).
  */
-export const FRAME_METRICS_TEXT_BYTES = 296;
+export const FRAME_METRICS_TEXT_BYTES = 292;
 
 /**
  * The phantom-pixel-counters layout size (through `phantomChecked`).
  */
-export const FRAME_METRICS_PHANTOM_BYTES = 204;
+export const FRAME_METRICS_PHANTOM_BYTES = 200;
 
 /**
  * The phantom-timing layout size (everything through `phantomUs`); the paint-
  * breakdown block starts here.
  */
-export const FRAME_METRICS_PHANTOM_US_BYTES = 208;
+export const FRAME_METRICS_PHANTOM_US_BYTES = 204;
 
 /**
  * The snapshot-diagnostics layout size (everything through `effectNodeCount`).
  */
-export const FRAME_METRICS_SNAPSHOT_BYTES = 168;
+export const FRAME_METRICS_SNAPSHOT_BYTES = 164;
 
 /**
  * The ghost / stale-tile layout size (everything through `liveScaleMilli`).
  */
-export const FRAME_METRICS_GHOST_BYTES = 188;
+export const FRAME_METRICS_GHOST_BYTES = 184;
 
 /**
  * The content-staleness layout size (everything through `visibleCachedTiles`).
  */
-export const FRAME_METRICS_CONTENT_BYTES = 196;
+export const FRAME_METRICS_CONTENT_BYTES = 192;
 
 /**
  * The pre-diagnostics layout size (everything through `blitStretchMilli`). A
  * buffer at least this long is always parseable; later blocks are read only
  * when the buffer carries them (short-buffer guard).
  */
-export const FRAME_METRICS_BASE_BYTES = 160;
+export const FRAME_METRICS_BASE_BYTES = 156;
 
 /**
  * Decode render-core's `read_frame_metrics` buffer into a typed snapshot.
@@ -342,39 +340,38 @@ export const FRAME_METRICS_BASE_BYTES = 160;
  *   120  u32   textLayoutUs
  *   124  u32   tilePaintUs
  *   128  u32   blitVisibleUs
- *   132  u32   blitBackdropUs
- *   136  u32   blitChromeUs
- *   140  u32   flushSubmitUs
- *   144  u32   totalFrameUs
- *   148  u32   imageUploads         (GPU (re)uploads this frame, 8e.2)
- *   152  u32   blankVisibleTiles
- *   156  u32   blitStretchMilli     (live/bake × 1000; blur proxy)
+ *   132  u32   blitChromeUs
+ *   136  u32   flushSubmitUs
+ *   140  u32   totalFrameUs
+ *   144  u32   imageUploads         (GPU (re)uploads this frame, 8e.2)
+ *   148  u32   blankVisibleTiles
+ *   152  u32   blitStretchMilli     (live/bake × 1000; blur proxy)
  *   ── snapshot-pool diagnostics ──
- *   160  u32   snapshotVariantCount
- *   164  u32   effectNodeCount
+ *   156  u32   snapshotVariantCount
+ *   160  u32   effectNodeCount
  *   ── ghost / stale-tile detection (bake_scale-mismatch bug) ──
- *   168  u32   tilesBlitted
- *   172  u32   staleTilesBlitted    (ghosts on screen this frame)
- *   176  u32   ghostsPruned
- *   180  u32   bakeScaleMilli       (bake_scale × 1000)
- *   184  u32   liveScaleMilli       (viewport.scale × 1000)
+ *   164  u32   tilesBlitted
+ *   168  u32   staleTilesBlitted    (ghosts on screen this frame)
+ *   172  u32   ghostsPruned
+ *   176  u32   bakeScaleMilli       (bake_scale × 1000)
+ *   180  u32   liveScaleMilli       (viewport.scale × 1000)
  *   ── content-staleness detection (drag-trail / "ślad" bug) ──
- *   188  u32   staleContentTiles    (visible tiles whose painted content ≠ live scene)
- *   192  u32   visibleCachedTiles   (denominator: cached tiles on-screen)
+ *   184  u32   staleContentTiles    (visible tiles whose painted content ≠ live scene)
+ *   188  u32   visibleCachedTiles   (denominator: cached tiles on-screen)
  *   ── phantom-pixel detection (general correctness probe, opt-in) ──
- *   196  u32   phantomPixels        (pixels where a cached tile ≠ its clean re-bake)
- *   200  u32   phantomChecked       (1 if the probe ran this frame, else 0)
- *   204  u32   phantomUs            (probe timing — its own pass, not folded into tilePaint)
+ *   192  u32   phantomPixels        (pixels where a cached tile ≠ its clean re-bake)
+ *   196  u32   phantomChecked       (1 if the probe ran this frame, else 0)
+ *   200  u32   phantomUs            (probe timing — its own pass, not folded into tilePaint)
  *   ── paint breakdown (per-kind + per-op draw tally → snap.paint) ──
- *   208  u32   paint.rect           ┐ 11 per-KIND shape counts
+ *   204  u32   paint.rect           ┐ 11 per-KIND shape counts
  *   …                               ┘ (frame, ellipse, line, arrow, path, slice, section, image, instance, text)
- *   252  u32   paint.solidFills     ┐ 9 per-OP draw counts
+ *   248  u32   paint.solidFills     ┐ 9 per-OP draw counts
  *   …                               ┘ (gradientFills, strokes, glyphRuns, imageDraws, clips, dropShadows, innerShadows, blurLayers)
- *   284  u32   paint.blurLayers
- *   288  u32   textNodesScanned
- *   292  u32   textNodesLaidOut
- *   296  u32   retainedTiles
- *   300  f64   vramRetainedEst      (not parsed here; 308 = FRAME_METRICS_BYTES)
+ *   280  u32   paint.blurLayers
+ *   284  u32   textNodesScanned
+ *   288  u32   textNodesLaidOut
+ *   292  u32   retainedTiles
+ *   296  f64   vramRetainedEst      (not parsed here; 304 = FRAME_METRICS_BYTES)
  *
  * Length-tolerant by design (append-only readback): a buffer at least
  * {@link FRAME_METRICS_BASE_BYTES} long is parsed; the bake-together snapshot
@@ -396,7 +393,7 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
   const hasPhantomUs = buf.byteLength >= FRAME_METRICS_PHANTOM_US_BYTES;
   const hasPaint = buf.byteLength >= FRAME_METRICS_PAINT_BYTES;
   const hasTextInstr = buf.byteLength >= FRAME_METRICS_TEXT_BYTES;
-  const hasRetain = buf.byteLength >= 300; // through retainedTiles (the final f64 is not parsed)
+  const hasRetain = buf.byteLength >= 296; // through retainedTiles (the final f64 is not parsed)
   return {
     frameType: view.getUint32(0, true),
     tilesPainted: view.getUint32(4, true),
@@ -425,29 +422,28 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
     textLayoutUs: view.getUint32(120, true),
     tilePaintUs: view.getUint32(124, true),
     blitVisibleUs: view.getUint32(128, true),
-    blitBackdropUs: view.getUint32(132, true),
-    blitChromeUs: view.getUint32(136, true),
-    flushSubmitUs: view.getUint32(140, true),
-    totalFrameUs: view.getUint32(144, true),
-    imageUploads: view.getUint32(148, true),
-    blankVisibleTiles: view.getUint32(152, true),
-    blitStretchMilli: view.getUint32(156, true),
-    snapshotVariantCount: hasSnapshotDiag ? view.getUint32(160, true) : 0,
-    effectNodeCount: hasSnapshotDiag ? view.getUint32(164, true) : 0,
-    tilesBlitted: hasGhostDiag ? view.getUint32(168, true) : 0,
-    staleTilesBlitted: hasGhostDiag ? view.getUint32(172, true) : 0,
-    ghostsPruned: hasGhostDiag ? view.getUint32(176, true) : 0,
-    bakeScaleMilli: hasGhostDiag ? view.getUint32(180, true) : 0,
-    liveScaleMilli: hasGhostDiag ? view.getUint32(184, true) : 0,
-    staleContentTiles: hasContentDiag ? view.getUint32(188, true) : 0,
-    visibleCachedTiles: hasContentDiag ? view.getUint32(192, true) : 0,
-    phantomPixels: hasPhantomDiag ? view.getUint32(196, true) : 0,
-    phantomChecked: hasPhantomDiag ? view.getUint32(200, true) : 0,
-    phantomUs: hasPhantomUs ? view.getUint32(204, true) : 0,
+    blitChromeUs: view.getUint32(132, true),
+    flushSubmitUs: view.getUint32(136, true),
+    totalFrameUs: view.getUint32(140, true),
+    imageUploads: view.getUint32(144, true),
+    blankVisibleTiles: view.getUint32(148, true),
+    blitStretchMilli: view.getUint32(152, true),
+    snapshotVariantCount: hasSnapshotDiag ? view.getUint32(156, true) : 0,
+    effectNodeCount: hasSnapshotDiag ? view.getUint32(160, true) : 0,
+    tilesBlitted: hasGhostDiag ? view.getUint32(164, true) : 0,
+    staleTilesBlitted: hasGhostDiag ? view.getUint32(168, true) : 0,
+    ghostsPruned: hasGhostDiag ? view.getUint32(172, true) : 0,
+    bakeScaleMilli: hasGhostDiag ? view.getUint32(176, true) : 0,
+    liveScaleMilli: hasGhostDiag ? view.getUint32(180, true) : 0,
+    staleContentTiles: hasContentDiag ? view.getUint32(184, true) : 0,
+    visibleCachedTiles: hasContentDiag ? view.getUint32(188, true) : 0,
+    phantomPixels: hasPhantomDiag ? view.getUint32(192, true) : 0,
+    phantomChecked: hasPhantomDiag ? view.getUint32(196, true) : 0,
+    phantomUs: hasPhantomUs ? view.getUint32(200, true) : 0,
     paint: hasPaint ? readPaintBreakdown(view) : { ...PAINT_BREAKDOWN_ZERO },
-    textNodesScanned: hasTextInstr ? view.getUint32(288, true) : 0,
-    textNodesLaidOut: hasTextInstr ? view.getUint32(292, true) : 0,
-    retainedTiles: hasRetain ? view.getUint32(296, true) : 0,
+    textNodesScanned: hasTextInstr ? view.getUint32(284, true) : 0,
+    textNodesLaidOut: hasTextInstr ? view.getUint32(288, true) : 0,
+    retainedTiles: hasRetain ? view.getUint32(292, true) : 0,
   };
 }
 
@@ -458,7 +454,7 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
  * block (`buf.byteLength >= FRAME_METRICS_BYTES`).
  */
 function readPaintBreakdown(view: DataView): PaintBreakdown {
-  let o = FRAME_METRICS_PHANTOM_US_BYTES; // 208 — first paint counter
+  let o = FRAME_METRICS_PHANTOM_US_BYTES; // 204 — first paint counter
   const u = (): number => {
     const v = view.getUint32(o, true);
     o += 4;

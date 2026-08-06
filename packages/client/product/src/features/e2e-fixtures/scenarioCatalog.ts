@@ -1,5 +1,6 @@
 import {
   buildTextDocFragment,
+  createInstanceNode,
   createNode,
   DEFAULT_TEXT_CREATION_PROPERTIES,
   type BaseNode,
@@ -9,6 +10,7 @@ import {
 } from '@repo/engine/nodes';
 import type { ViewportState } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
+import type { Effect, Fill, Stroke } from '@repo/paint';
 import {
   parseVariableId,
   type Variable,
@@ -32,7 +34,10 @@ export const TEXT_PROPERTIES_PROBE_REGION = {
   height: 90,
 } as const;
 
-export type E2EScenarioId = 'empty' | 'text-properties';
+export type E2EScenarioId =
+  | 'empty'
+  | 'text-properties'
+  | 'component-instance-property-overrides';
 export type E2ESessionStorageMode = 'clear' | 'preserve';
 
 export interface E2EViewportPrecondition {
@@ -95,6 +100,58 @@ const FONT_SIZE_50_A = 'e2e.font-size-50-a';
 const FONT_SIZE_50_B = 'e2e.font-size-50-b';
 const TYPOGRAPHY = 'e2e.typography';
 const DANGLING_FONT_SIZE = 'e2e.missing-font-size';
+const COMPONENT_OVERRIDE_SET_ID = 'e2e-component-override-set';
+const COMPONENT_OVERRIDE_VARIANT_ID = 'e2e-component-override-variant';
+const COMPONENT_OVERRIDE_CAPTION_ID = 'e2e-component-override-caption';
+const COMPONENT_OVERRIDE_GRAY = 128 / 255; // #808080
+
+const COMPONENT_OVERRIDE_BASE_FILLS: readonly Fill[] = [
+  {
+    paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+    opacity: 1,
+    visible: true,
+  },
+  {
+    paint: { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } },
+    opacity: 0.2,
+    visible: true,
+  },
+];
+const COMPONENT_OVERRIDE_BASE_STROKES: readonly Stroke[] = [
+  {
+    paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+    weight: { kind: 'uniform', value: 1 },
+    opacity: 1,
+    position: 'center',
+    visible: true,
+  },
+  {
+    paint: {
+      type: 'solid',
+      color: {
+        r: COMPONENT_OVERRIDE_GRAY,
+        g: COMPONENT_OVERRIDE_GRAY,
+        b: COMPONENT_OVERRIDE_GRAY,
+        a: 1,
+      },
+    },
+    weight: { kind: 'uniform', value: 2 },
+    opacity: 1,
+    position: 'center',
+    visible: true,
+  },
+];
+const COMPONENT_OVERRIDE_BASE_EFFECTS: readonly Effect[] = [
+  {
+    type: 'dropShadow',
+    visible: true,
+    color: { r: 0, g: 0, b: 0, a: 1 },
+    offset: { x: 0, y: 4 },
+    radius: 4,
+    spread: 0,
+  },
+  { type: 'blur', visible: true, radius: 4 },
+];
 
 function requirePage(
   context: E2EScenarioBuildContext,
@@ -477,12 +534,10 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
     index++,
   );
   const instance = {
-    ...createNode('frame', {
+    ...createInstanceNode({
       transform: { x: 360, y: 820, width: 220, height: 100, rotation: 0 },
-      instance: {
-        mainComponentId: componentSetId,
-        activeVariantId: componentVariantId,
-      },
+      mainComponentId: componentSetId,
+      activeVariantId: componentVariantId,
     }),
     id: 'e2e-text-component-instance',
     name: 'E2E text component instance',
@@ -647,6 +702,112 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
   graph.addNode(rectangle);
 }
 
+function buildComponentInstancePropertyOverridesScenario(
+  context: E2EScenarioBuildContext,
+): void {
+  const graph = requirePage(context, 'main');
+  addGlobalSet(context.variables);
+  const set = {
+    ...createNode('frame', {
+      transform: { x: 40, y: 40, width: 280, height: 180, rotation: 0 },
+      component: { isComponent: true },
+      componentSet: { defaultVariantId: COMPONENT_OVERRIDE_VARIANT_ID },
+    }),
+    id: COMPONENT_OVERRIDE_SET_ID,
+    name: 'Main Component',
+  };
+  const variant = {
+    ...createNode('frame', {
+      transform: { x: 20, y: 20, width: 240, height: 140, rotation: 0 },
+      component: { isComponent: true },
+      fills: { fills: [...COMPONENT_OVERRIDE_BASE_FILLS] },
+      strokes: { strokes: [...COMPONENT_OVERRIDE_BASE_STROKES] },
+      effects: { effects: [...COMPONENT_OVERRIDE_BASE_EFFECTS] },
+    }),
+    id: COMPONENT_OVERRIDE_VARIANT_ID,
+    name: 'Default',
+  };
+  graph.addNode(set);
+  graph.addNode(variant, set.id);
+  // A caption INSIDE the component. Text is the one thing an instance can only
+  // show if the path that paints it carries the frame's text layout, and which
+  // path an instance takes depends on how many instances there are — so a
+  // component with a label is the shape that tells the two apart. Placed in the
+  // upper band, clear of the centre every other case samples.
+  const captionProperties = { ...BASELINE, fontSize: 32 };
+  const captionBase = createNode(
+    'text',
+    { transform: { x: 12, y: 10, width: 200, height: 44, rotation: 0 } },
+    { creationProperties: captionProperties },
+  );
+  const captionText = captionBase.components.text;
+  if (!captionText) throw new Error('Text factory omitted text data');
+  graph.addNode(
+    {
+      ...captionBase,
+      id: COMPONENT_OVERRIDE_CAPTION_ID,
+      name: 'Caption',
+      components: {
+        ...captionBase.components,
+        text: {
+          ...captionText,
+          autoResize: 'fixed',
+          verticalAlign: captionProperties.verticalAlignment,
+          doc: buildTextDocFragment([paragraph('Label', captionProperties)]),
+        },
+      },
+    },
+    variant.id,
+  );
+
+  const addInstance = (
+    id: string,
+    name: string,
+    transform: {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      rotation: number;
+    },
+  ): void => {
+    const base = createInstanceNode({
+      transform,
+      mainComponentId: COMPONENT_OVERRIDE_SET_ID,
+      activeVariantId: COMPONENT_OVERRIDE_VARIANT_ID,
+    });
+    graph.addNode({ ...base, id, name });
+  };
+  addInstance('e2e-component-override-instance-a', 'Instance A', {
+    x: 380,
+    y: 40,
+    width: 240,
+    height: 140,
+    rotation: 0,
+  });
+  addInstance('e2e-component-override-instance-b', 'Instance B', {
+    x: 680,
+    y: 40,
+    width: 240,
+    height: 140,
+    rotation: 0,
+  });
+  addInstance('e2e-component-override-instance-c', 'Instance C', {
+    x: 380,
+    y: 240,
+    width: 240,
+    height: 140,
+    rotation: 0,
+  });
+  graph.addNode({
+    ...createNode('rect', {
+      transform: { x: 40, y: 280, width: 120, height: 80, rotation: 0 },
+    }),
+    id: 'e2e-component-override-history-sentinel',
+    name: 'History Sentinel',
+  });
+}
+
 export const E2E_SCENARIOS: Record<E2EScenarioId, E2EScenarioEntry> = {
   empty: {
     id: 'empty',
@@ -661,6 +822,13 @@ export const E2E_SCENARIOS: Record<E2EScenarioId, E2EScenarioEntry> = {
     activePageKey: MAIN_PAGE.key,
     viewport: { x: 0, y: 0, scale: 1 },
     build: buildTextPropertiesScenario,
+  },
+  'component-instance-property-overrides': {
+    id: 'component-instance-property-overrides',
+    pages: [MAIN_PAGE],
+    activePageKey: MAIN_PAGE.key,
+    viewport: { x: 0, y: 0, scale: 1 },
+    build: buildComponentInstancePropertyOverridesScenario,
   },
 };
 

@@ -4,8 +4,12 @@ export * from './radialShape';
 export * from './guards';
 export * from './presets';
 export * from './typeConfig';
-export { createNode, createImageNode } from './factory';
-export type { CreateNodeInit, CreateNodeOptions } from './factory';
+export { createNode, createImageNode, createInstanceNode } from './factory';
+export type {
+  CreateInstanceNodeInit,
+  CreateNodeInit,
+  CreateNodeOptions,
+} from './factory';
 export {
   parseFinitePoint,
   parseNodeTransformGeometry,

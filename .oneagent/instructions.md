@@ -91,6 +91,24 @@ This repo is building a professional design tool — most "single-use" helpers a
 - **Behavior minimal, structure generic** — the extracted helper does exactly what today's caller needs, with no branch nobody asked for. But its interfaces and structure stay **generic and extensible**: a *plausible* next feature / data type / case must be a small local change, never a rewrite. YAGNI cuts only what **definitely** won't come — no parameter or config for a future nobody can name. Generality that makes the next feature trivial is good structure; speculative behavior is not. Forward-looking applies to the *shell* (file, folder, export surface) AND to keeping the *contents* extensible — never to speculative behavior.
 - **Consolidate after every extraction** — when you pull a piece of logic into a new helper/file, immediately grep the rest of the repo for inline copies of the same pattern. If you find any, **list them to the user and ask before migrating** — don't silently rewrite unrelated files, but don't pretend they aren't there either. Large refactors are welcome, they just need a one-line "yes" first.
 
+## Planning documents stay local
+
+`docs/` is gitignored. Design docs, implementation plans and handoffs — anything
+under `docs/superpowers/` — live on the author's machine and are **never
+committed**, even though the work they describe is.
+
+This repository is public, and a planning document describes intent, tradeoffs
+and unshipped direction that nobody has decided to publish. The code is the
+deliverable; the reasoning that produced it is not.
+
+Skills that generate these documents are configured accordingly, but they are
+third-party defaults and can drift back on update — so if you find a plan or
+spec tracked by git, it was force-added past the ignore rule. Remove it from
+history rather than from the tip, or it stays published in the commits.
+
+Documentation that belongs to the code — a package README, a rule, a test
+catalogue — is a different thing and is committed as normal.
+
 ## Guidelines
 
 - Use composition over inheritance

@@ -6,8 +6,6 @@ use std::collections::HashSet;
 
 use skia_safe::Rect;
 
-use crate::render::effects::painted_outset;
-use crate::scene::paint_data::EffectKind;
 use crate::scene::shape::Shape;
 use crate::scene::shapes_pool::{ShapeSource, ShapesPool, ROOT_PARENT};
 use crate::tiles::grid::{Tile, TILE_SIZE};
@@ -61,7 +59,9 @@ pub(super) fn is_subpixel_leaf(s: &Shape, pool: &dyn ShapeSource, factor: f32) -
     if !pool.children_of(s.id).is_empty() {
         return false; // container — descendants may exceed the parent's footprint
     }
-    let reach = painted_outset(s);
+    // Resolved through an instance to its variant: a small instance whose
+    // variant casts a large shadow is not a sub-pixel leaf.
+    let reach = crate::render::instances::resolved_painted_outset(pool, s);
     let painted = s.w.max(s.h) + 2.0 * reach;
     painted * factor < SUB_PX_THRESHOLD
 }
@@ -121,9 +121,10 @@ pub(super) fn shadow_perceptible(shape: &Shape, factor: f32) -> bool {
     shape
         .effects
         .iter()
-        .filter(|e| {
-            e.visible && matches!(e.kind, EffectKind::DropShadow | EffectKind::InnerShadow)
-        })
+        // Only the kinds the LOD gate can drop are worth asking about: an
+        // always-painted effect is never at risk of being hidden, so its
+        // footprint cannot justify overriding the gate.
+        .filter(|e| e.visible && crate::render::effects::hidden_without_shadows(e))
         .any(|e| {
             let footprint = e.radius + e.spread + e.offset.0.abs().max(e.offset.1.abs());
             footprint * factor >= SHADOW_MIN_DEVICE_PX

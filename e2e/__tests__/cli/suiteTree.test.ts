@@ -40,6 +40,19 @@ test("the recursive tree retains arbitrary-depth ancestry", () => {
   });
 });
 
+test("components is a sibling of creation below editor", () => {
+  const components = flattenSuiteTree(SUITE_TREE).find(
+    (entry) => entry.kind === "suite" && entry.name === "components",
+  );
+
+  assert.deepEqual(components, {
+    kind: "suite",
+    name: "components",
+    depth: 3,
+    ancestors: ["full", "editor"],
+  });
+});
+
 test("smoke is the leaf below the complete creation suite", () => {
   const smoke = flattenSuiteTree(SUITE_TREE).find(
     (entry) => entry.kind === "suite" && entry.name === "smoke",

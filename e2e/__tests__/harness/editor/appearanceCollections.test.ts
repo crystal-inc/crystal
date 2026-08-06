@@ -1,0 +1,302 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { _setGlobal } from '@wdio/globals';
+
+import { noopInput } from '../core/input/_fakeInput.ts';
+import {
+  MACOS_MAC2_PROFILE,
+  WEB_CHROMIUM_PROFILE,
+} from '../../../harness/core/runtime/automationProfile.ts';
+import {
+  MACOS_TARGET,
+  WEB_TARGET,
+} from '../../../harness/core/runtime/target.ts';
+import {
+  createAppearanceCollectionControl,
+  type AppearanceCollectionControl,
+} from '../../../harness/editor/appearanceCollections.ts';
+import type { Input } from '../../../harness/core/input/input.ts';
+
+function recordingInput(calls: string[] = []): Input {
+  const input = noopInput();
+  input.clickControl = async () => {
+    calls.push('click');
+  };
+  input.keyboard.press = async (chord) => {
+    calls.push(`press:${chord}`);
+  };
+  input.keyboard.type = async (value) => {
+    calls.push(`type:${value}`);
+  };
+  return input;
+}
+
+function collectionBrowser(
+  present: ReadonlySet<string>,
+  selectors: string[],
+): void {
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        selectors.push(selector);
+        const name = selector.replace(/^aria\//, '');
+        if (!present.has(name)) return [];
+        return [
+          {
+            async getValue() {
+              return '100';
+            },
+          },
+        ];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+}
+
+test('appearance collections enumerate and act through indexed accessible names', async () => {
+  const selectors: string[] = [];
+  collectionBrowser(
+    new Set([
+      'Fill 1',
+      'Fill 2',
+      'Fill 2 opacity',
+      'Remove fill 2',
+      'Add fill',
+    ]),
+    selectors,
+  );
+  const calls: string[] = [];
+  const fills = createAppearanceCollectionControl(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    recordingInput(calls),
+    'fill',
+  );
+
+  assert.equal(await fills.count(), 2);
+  assert.equal(fills.item(2).position, 2);
+  await fills.item(2).control('opacity');
+  await fills.item(2).remove();
+  await fills.add();
+
+  assert.ok(selectors.includes('aria/Fill 1'));
+  assert.ok(selectors.includes('aria/Fill 2'));
+  assert.ok(selectors.includes('aria/Fill 3'));
+  assert.ok(selectors.includes('aria/Fill 2 opacity'));
+  assert.ok(selectors.includes('aria/Remove fill 2'));
+  assert.ok(selectors.includes('aria/Add fill'));
+  assert.deepEqual(calls, ['click', 'click']);
+});
+
+test('appearance collections choose a real menu option after adding', async () => {
+  const selectors: string[] = [];
+  collectionBrowser(new Set(['Add effect', 'Drop Shadow']), selectors);
+  const calls: string[] = [];
+  const effects = createAppearanceCollectionControl(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    recordingInput(calls),
+    'effect',
+  );
+
+  await effects.add('Drop Shadow');
+
+  assert.deepEqual(selectors, ['aria/Add effect', 'aria/Drop Shadow']);
+  assert.deepEqual(calls, ['click', 'click']);
+});
+
+test('appearance collections reject invalid visible positions and names', async () => {
+  const selectors: string[] = [];
+  collectionBrowser(new Set(), selectors);
+  const fills = createAppearanceCollectionControl(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    recordingInput(),
+    'fill',
+  );
+
+  assert.throws(() => fills.item(0), /one-based/i);
+  await assert.rejects(fills.item(1).hasControl('   '), /field/i);
+  await assert.rejects(fills.item(1).control('   '), /field/i);
+  await assert.rejects(fills.add('   '), /option/i);
+  assert.deepEqual(selectors, []);
+});
+
+test('hasControl observes an accessible control once without waiting', async () => {
+  const selectors: string[] = [];
+  let waitCalled = false;
+  collectionBrowser(new Set(), selectors);
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        selectors.push(selector);
+        return [];
+      },
+      async waitUntil() {
+        waitCalled = true;
+        return true;
+      },
+    },
+    false,
+  );
+  const fills = createAppearanceCollectionControl(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    recordingInput(),
+    'fill',
+  );
+
+  assert.equal(await fills.item(2).hasControl('opacity'), false);
+  assert.deepEqual(selectors, ['aria/Fill 2 opacity']);
+  assert.equal(waitCalled, false);
+});
+
+test('waitForCount polls indexed row visibility until the expected count appears', async () => {
+  let count = 1;
+  const selectors: string[] = [];
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        selectors.push(selector);
+        const match = /^aria\/Fill (\d+)$/.exec(selector);
+        return match !== null && Number(match[1]) <= count ? [{}] : [];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), false);
+        count = 2;
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+  const fills = createAppearanceCollectionControl(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    recordingInput(),
+    'fill',
+  );
+
+  await fills.waitForCount(2);
+
+  assert.deepEqual(selectors, [
+    'aria/Fill 1',
+    'aria/Fill 2',
+    'aria/Fill 1',
+    'aria/Fill 2',
+    'aria/Fill 3',
+  ]);
+});
+
+test('appearance collections wait for an indexed control to become visible', async () => {
+  let radiusVisible = false;
+  const selectors: string[] = [];
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        selectors.push(selector);
+        if (selector !== 'aria/Effect 1 radius' || !radiusVisible) return [];
+        return [
+          {
+            async getValue() {
+              return '4';
+            },
+          },
+        ];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), false);
+        radiusVisible = true;
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+  const effects = createAppearanceCollectionControl(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    recordingInput(),
+    'effect',
+  );
+
+  const radius = await effects.item(1).waitForControl('radius');
+
+  assert.equal(await radius.value(), '4');
+  assert.deepEqual(selectors, [
+    'aria/Effect 1 radius',
+    'aria/Effect 1 radius',
+    'aria/Effect 1 radius',
+    'aria/Effect 1 radius',
+  ]);
+});
+
+test('Mac2 uses the same indexed names through native title selectors', async () => {
+  const selectors: string[] = [];
+  const present = new Set([
+    'Fill 1',
+    'Fill 2 opacity',
+    'Remove fill 2',
+    'Add fill',
+  ]);
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        selectors.push(selector);
+        const match = /title == '(.+)'/.exec(selector);
+        if (match === null || !present.has(match[1] ?? '')) return [];
+        return [
+          {
+            async getValue() {
+              return '100';
+            },
+          },
+        ];
+      },
+      async glazeReadAccessibleControlValue() {
+        return {
+          status: 'success',
+          protocolVersion: 1,
+          command: 'read_accessible_control_value',
+          controlName: 'Fill 2 opacity',
+          value: '100',
+        };
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+  const fills: AppearanceCollectionControl = createAppearanceCollectionControl(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    recordingInput(),
+    'fill',
+  );
+
+  assert.equal(await fills.count(), 1);
+  await fills.item(2).control('opacity');
+  await fills.item(2).remove();
+  await fills.add();
+
+  assert.deepEqual(selectors, [
+    "-ios predicate string:title == 'Fill 1'",
+    "-ios predicate string:title == 'Fill 2'",
+    "-ios predicate string:title == 'Fill 2 opacity'",
+    "-ios predicate string:title == 'Remove fill 2'",
+    "-ios predicate string:title == 'Add fill'",
+  ]);
+});

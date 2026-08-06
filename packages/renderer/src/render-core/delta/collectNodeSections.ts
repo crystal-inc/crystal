@@ -86,7 +86,27 @@ export function variantRef(graph: SceneGraph, registry: DeltaWireRegistry, varia
  */
 export function sectionsOf(node: BaseNode, graph: SceneGraph, registry: DeltaWireRegistry): NodeSections {
   const sections: NodeSections = { mask: 0 };
-  if (node.components.instance !== undefined) {
+  const isInstance = node.components.instance !== undefined;
+  const fills = node.components.fills?.fills;
+  if (fills !== undefined && (isInstance || fills.length > 0)) {
+    sections.fills = fills;
+    sections.mask |= SECTION_BITS.fills;
+  }
+  const strokes = node.components.strokes?.strokes;
+  if (strokes !== undefined && (isInstance || strokes.length > 0)) {
+    sections.strokes = strokes.map((stroke) => ({
+      stroke,
+      borderContour: borderContourFor(node, stroke),
+    }));
+    sections.mask |= SECTION_BITS.strokes;
+  }
+  const effects = node.components.effects?.effects;
+  if (effects !== undefined && (isInstance || effects.length > 0)) {
+    sections.effects = effects;
+    sections.mask |= SECTION_BITS.effects;
+  }
+
+  if (isInstance) {
     // Instance: bare CORE (variant snapshot) + a componentProps section carrying
     // its `componentPropertyReferences` PREFIX (CP-E — a NESTED instance binds
     // its `mainComponent` to an outer's INSTANCE_SWAP def; an outer instance has
@@ -100,33 +120,23 @@ export function sectionsOf(node: BaseNode, graph: SceneGraph, registry: DeltaWir
     if (values.length > 0 || hasRefs) {
       sections.componentProps = {
         role: 'instance',
-        visible: refs?.visible !== undefined ? registry.componentPropDefIdFor(refs.visible) : 0,
-        characters: refs?.characters !== undefined ? registry.componentPropDefIdFor(refs.characters) : 0,
-        mainComponent: refs?.mainComponent !== undefined ? registry.componentPropDefIdFor(refs.mainComponent) : 0,
+        visible:
+          refs?.visible !== undefined
+            ? registry.componentPropDefIdFor(refs.visible)
+            : 0,
+        characters:
+          refs?.characters !== undefined
+            ? registry.componentPropDefIdFor(refs.characters)
+            : 0,
+        mainComponent:
+          refs?.mainComponent !== undefined
+            ? registry.componentPropDefIdFor(refs.mainComponent)
+            : 0,
         values,
       };
       sections.mask |= SECTION_BITS.componentProps;
     }
     return sections;
-  }
-
-  const fills = node.components.fills?.fills;
-  if (fills !== undefined && fills.length > 0) {
-    sections.fills = fills;
-    sections.mask |= SECTION_BITS.fills;
-  }
-  const strokes = node.components.strokes?.strokes;
-  if (strokes !== undefined && strokes.length > 0) {
-    sections.strokes = strokes.map((stroke) => ({
-      stroke,
-      borderContour: borderContourFor(node, stroke),
-    }));
-    sections.mask |= SECTION_BITS.strokes;
-  }
-  const effects = node.components.effects?.effects;
-  if (effects !== undefined && effects.length > 0) {
-    sections.effects = effects;
-    sections.mask |= SECTION_BITS.effects;
   }
   const points = node.components.points;
   if (points !== undefined && points.points.length > 0) {
@@ -172,9 +182,18 @@ export function sectionsOf(node: BaseNode, graph: SceneGraph, registry: DeltaWir
   ) {
     sections.componentProps = {
       role: 'refs',
-      visible: refs.visible !== undefined ? registry.componentPropDefIdFor(refs.visible) : 0,
-      characters: refs.characters !== undefined ? registry.componentPropDefIdFor(refs.characters) : 0,
-      mainComponent: refs.mainComponent !== undefined ? registry.componentPropDefIdFor(refs.mainComponent) : 0,
+      visible:
+        refs.visible !== undefined
+          ? registry.componentPropDefIdFor(refs.visible)
+          : 0,
+      characters:
+        refs.characters !== undefined
+          ? registry.componentPropDefIdFor(refs.characters)
+          : 0,
+      mainComponent:
+        refs.mainComponent !== undefined
+          ? registry.componentPropDefIdFor(refs.mainComponent)
+          : 0,
     };
     sections.mask |= SECTION_BITS.componentProps;
   }
@@ -189,7 +208,10 @@ export function sectionsOf(node: BaseNode, graph: SceneGraph, registry: DeltaWir
  * hit-test + SVG export use, so render / selection / export can't drift. An
  * all-zero per-side weight paints nothing → `undefined` (scalar-width path).
  */
-function borderContourFor(node: BaseNode, stroke: Stroke): SubPath[] | undefined {
+function borderContourFor(
+  node: BaseNode,
+  stroke: Stroke,
+): SubPath[] | undefined {
   if (stroke.weight.kind !== 'per-side') return undefined;
   if (getGeometryConfig(node).primitive !== 'rect') return undefined;
   const t = node.components.transform;
@@ -232,7 +254,10 @@ function flattenInstanceComponentProps(
     if (typeof value === 'boolean') {
       flat = { kind: 'bool', value };
     } else if (defTypes.get(defId) === 'instanceSwap') {
-      flat = { kind: 'ref', target: swapTargetVariantRef(value, graph, registry) };
+      flat = {
+        kind: 'ref',
+        target: swapTargetVariantRef(value, graph, registry),
+      };
     } else {
       flat = { kind: 'text', text: value };
     }
@@ -269,7 +294,11 @@ function instanceDefs(instance: BaseNode, graph: SceneGraph): ComponentPropertyD
 function swapTargetVariantRef(targetSetId: string, graph: SceneGraph, registry: DeltaWireRegistry): number {
   const set = graph.getNode(targetSetId);
   if (set !== undefined && hasComponent(set, 'componentSet')) {
-    return variantRef(graph, registry, set.components.componentSet.defaultVariantId);
+    return variantRef(
+      graph,
+      registry,
+      set.components.componentSet.defaultVariantId,
+    );
   }
   return 0;
 }

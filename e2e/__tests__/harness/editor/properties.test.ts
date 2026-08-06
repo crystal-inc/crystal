@@ -110,6 +110,50 @@ test('Mac2 reads the DOM control value through the native page side-channel', as
   assert.deepEqual(names, ['Font family', 'Font family']);
 });
 
+test('Mac2 activates property controls within the visible Inspector viewport', async () => {
+  const property = { elementId: 'property-control' } as WebdriverIO.Element;
+  const inspector = { elementId: 'inspector' } as WebdriverIO.Element;
+  const activations: unknown[] = [];
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        if (selector.includes("title == 'Opacity'")) return [property];
+        if (selector.includes("title == 'Inspector'")) return [inspector];
+        return [];
+      },
+      async glazeReadAccessibleControlValue(name: string) {
+        return {
+          status: 'success',
+          protocolVersion: 1,
+          command: 'read_accessible_control_value',
+          controlName: name,
+          value: '100',
+        };
+      },
+    },
+    false,
+  );
+
+  const opacity = await createPropertyControl(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    {
+      async clickControl(element, options) {
+        activations.push({ element, options });
+      },
+      keyboard: recordingInput().keyboard,
+    },
+    'Opacity',
+  );
+
+  await opacity.click();
+
+  assert.deepEqual(activations, [
+    { element: property, options: { scrollContainer: inspector } },
+  ]);
+});
+
 test('property rejects an ambiguous accessible name', async () => {
   _setGlobal(
     'browser',
@@ -303,6 +347,57 @@ test('setValue preserves unit-bearing text through ordinary input actions', asyn
     'click',
     'press:Meta+a',
     'type:100%',
+    'press:Enter',
+  ]);
+});
+
+test('Mac2 waits for the editable control to own focus before replacing its value', async () => {
+  let focused = false;
+  _setGlobal(
+    'browser',
+    {
+      async $$() {
+        return [
+          {
+            async getAttribute(name: string) {
+              assert.equal(name, 'focused');
+              return focused ? 'true' : 'false';
+            },
+          },
+        ];
+      },
+      async glazeReadAccessibleControlValue(name: string) {
+        return {
+          status: 'success',
+          protocolVersion: 1,
+          command: 'read_accessible_control_value',
+          controlName: name,
+          value: '1',
+        };
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), false);
+        focused = true;
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+  const calls: string[] = [];
+  const width = await createPropertyControl(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    recordingInput(calls),
+    'Stroke 1 width',
+  );
+
+  await width.setNumber(5);
+
+  assert.deepEqual(calls, [
+    'click',
+    'press:Meta+a',
+    'type:5',
     'press:Enter',
   ]);
 });

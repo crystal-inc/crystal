@@ -21,11 +21,19 @@ import {
 } from '../../../../harness/core/runtime/automationProfile.ts';
 import { noopPointerInput } from '../input/_fakeInput.ts';
 
+/**
+ * The launcher as it really sits on screen: inside the app window, clear of the
+ * top chrome. Mac2 activates a control by CLICKING ITS COORDINATES, so a control
+ * placed under the window's top margin would be scrolled first and the reset
+ * path would no longer be the plain find-then-click this test pins.
+ */
+const LAUNCHER_RECT = { x: 620, y: 430, width: 200, height: 44 } as const;
+
 const LAUNCHER = {
   elementId: 'reset-launcher',
   async scrollIntoView() {},
   async execute() {
-    return JSON.stringify({ x: 10, y: 20, width: 30, height: 40 });
+    return JSON.stringify(LAUNCHER_RECT);
   },
 } as const;
 
@@ -120,7 +128,17 @@ function installSessionBrowser(): { readonly log: string[] } {
       },
       async getElementRect(elementId: string) {
         log.push(`getElementRect:${elementId}`);
-        return { x: 10, y: 20, width: 30, height: 40 };
+        return LAUNCHER_RECT;
+      },
+      async getWindowRect() {
+        log.push("getWindowRect");
+        return { x: 0, y: 0, width: 1440, height: 900 };
+      },
+      async performActions() {
+        log.push("performActions");
+      },
+      async releaseActions() {
+        log.push("releaseActions");
       },
       async browsingContextGetTree() {
         log.push('browsingContextGetTree');
@@ -350,8 +368,10 @@ test('native reset relaunches then clicks the visible launcher via the Mac2 comm
     'reloadSession',
     'waitUntil',
     "$$:-ios predicate string:title == 'Clear E2E application storage'",
+    'getWindowRect',
     'getElementRect:reset-launcher',
-    'execute:macos: click',
+    'performActions',
+    'releaseActions',
     'waitUntil',
     "$$:-ios predicate string:title == 'E2E application storage reset status'",
     'reloadSession',
@@ -359,8 +379,10 @@ test('native reset relaunches then clicks the visible launcher via the Mac2 comm
     "$$:-ios predicate string:title == 'E2E reset status'",
     'waitUntil',
     "$$:-ios predicate string:title == 'Open E2E workspace'",
+    'getWindowRect',
     'getElementRect:reset-launcher',
-    'execute:macos: click',
+    'performActions',
+    'releaseActions',
     'waitUntil',
     "$$:-ios predicate string:title == 'E2E reset status'",
   ]);

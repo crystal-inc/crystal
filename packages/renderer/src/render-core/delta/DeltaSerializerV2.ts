@@ -339,6 +339,7 @@ export class DeltaSerializerV2 {
   private withDependentInstances(
     changedIds: ReadonlySet<string>,
   ): ReadonlySet<string> {
+    const expandedForReinterning = this.withInstancesOfReinternedVariants(changedIds);
     const sourceSets = new Set<string>();
     for (const id of changedIds) {
       const wasOwner = this.componentDefOwnerIds.has(id);
@@ -348,13 +349,48 @@ export class DeltaSerializerV2 {
       if (isOwner) this.componentDefOwnerIds.add(id);
       else this.componentDefOwnerIds.delete(id);
     }
-    if (sourceSets.size === 0) return changedIds;
-    const expanded = new Set(changedIds);
+    if (sourceSets.size === 0) return expandedForReinterning;
+    const expanded = new Set(expandedForReinterning);
     for (const node of this.graph.getAllNodes().values()) {
       const setId = node.components.instance?.mainComponentId;
       if (setId !== undefined && sourceSets.has(setId)) expanded.add(node.id);
     }
     return expanded;
+  }
+
+  /**
+   * Re-emit every instance whose variant was assigned a NEW wire number.
+   *
+   * An instance carries its variant by that number. Interning is monotonic and a
+   * REMOVE retires the entry, so a variant that comes back — an undone delete —
+   * is a different number to the mirror while the untouched instances still hold
+   * the old one and resolve to nothing. On screen the component reappears in the
+   * layers panel and its instances stay blank until something unrelated forces
+   * them to re-emit.
+   *
+   * Only a RETURN triggers the scene walk — a node interned for the first time
+   * is nobody's stale reference — so an ordinary incremental never pays for it.
+   */
+  private withInstancesOfReinternedVariants(
+    changedIds: ReadonlySet<string>,
+  ): ReadonlySet<string> {
+    // Read off the changed set itself, which is small, so the scene walk below
+    // happens only when something actually returns.
+    let returning: Set<string> | null = null;
+    for (const id of changedIds) {
+      if (this.registry.wasRetired(id)) (returning ??= new Set()).add(id);
+    }
+    if (returning === null) return changedIds;
+
+    let expanded: Set<string> | null = null;
+    for (const node of this.graph.getAllNodes().values()) {
+      const variantId = node.components.instance?.activeVariantId;
+      if (variantId === undefined || !returning.has(variantId)) continue;
+      if (changedIds.has(node.id)) continue;
+      expanded ??= new Set(changedIds);
+      expanded.add(node.id);
+    }
+    return expanded ?? changedIds;
   }
 
   /**

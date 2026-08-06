@@ -100,11 +100,15 @@ use std::collections::HashSet;
 
 use skia_safe::Rect;
 
+use crate::delta::generated_layout_v2::{
+    SECTION_BIT_EFFECTS, SECTION_BIT_FILLS, SECTION_BIT_STROKES,
+};
 use crate::render::images::ImageProvider;
 use crate::render::instances::InstanceProvider;
 use crate::render::text::TextLayoutProvider;
 use crate::scene::modifiers::Modifiers;
-use crate::scene::shape::PropValue;
+use crate::scene::paint_data::{Effect, Fill, Stroke};
+use crate::scene::shape::{PropValue, Shape};
 use crate::scene::shapes_pool::ShapeSource;
 use crate::text::fonts::FontStore;
 
@@ -138,12 +142,65 @@ pub use telemetry::{reset_save_layer_count, save_layer_count};
 #[derive(Clone, Copy)]
 pub struct OverrideContext<'a> {
     values: &'a [(u32, PropValue)],
+    appearance: Option<InstanceAppearanceOverride<'a>>,
+}
+
+#[derive(Clone, Copy)]
+struct InstanceAppearanceOverride<'a> {
+    root_id: u32,
+    mask: u16,
+    fills: &'a [Fill],
+    strokes: &'a [Stroke],
+    effects: &'a [Effect],
 }
 
 impl<'a> OverrideContext<'a> {
     /// Wrap an instance's `componentProperties` values as an override lens.
     pub fn new(values: &'a [(u32, PropValue)]) -> Self {
-        Self { values }
+        Self { values, appearance: None }
+    }
+
+    /// Build the complete paint-time lens for one instance. Component-property
+    /// values continue to affect bound descendants; appearance collections
+    /// affect only the resolved variant root. `None` keeps the no-override fast
+    /// path allocation-free.
+    pub fn for_instance(instance: &'a Shape, root_id: u32) -> Option<Self> {
+        let values = instance.component_props.as_deref().unwrap_or(&[]);
+        let mask = instance.instance_appearance_overrides;
+        if values.is_empty() && mask == 0 {
+            return None;
+        }
+        Some(Self {
+            values,
+            appearance: (mask != 0).then_some(InstanceAppearanceOverride {
+                root_id,
+                mask,
+                fills: &instance.fills,
+                strokes: &instance.strokes,
+                effects: &instance.effects,
+            }),
+        })
+    }
+
+    /// Return an effective variant-root shape when this lens carries appearance
+    /// overrides. The scene mirror stays untouched; the short-lived clone exists
+    /// only for the current paint walk.
+    fn apply_appearance(&self, id: u32, base: &Shape) -> Option<Shape> {
+        let appearance = self.appearance?;
+        if id != appearance.root_id {
+            return None;
+        }
+        let mut effective = base.clone();
+        if appearance.mask & SECTION_BIT_FILLS != 0 {
+            effective.fills = appearance.fills.to_vec();
+        }
+        if appearance.mask & SECTION_BIT_STROKES != 0 {
+            effective.strokes = appearance.strokes.to_vec();
+        }
+        if appearance.mask & SECTION_BIT_EFFECTS != 0 {
+            effective.effects = appearance.effects.to_vec();
+        }
+        Some(effective)
     }
 
     /// This instance's EFFECTIVE value for a `visible` def bound by a variant-child,

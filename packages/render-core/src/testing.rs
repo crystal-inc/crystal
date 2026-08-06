@@ -2236,17 +2236,19 @@ pub fn draw_background_pixel_grid(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
     paint_pixel_grid_overlay(canvas, &bg, &viewport);
 }
 
-/// C.6: the backgroundBlur (frosted glass) backdrop pass golden. Paints a SHARP
-/// two-color backdrop (left half deep blue, right half orange) straight to the
-/// canvas, then runs `draw_backdrop_pass` over a single translucent frosted panel
-/// straddling the color seam. EXPECT: a rounded panel in the middle whose region
-/// shows the two colors BLURRED into each other across the seam (frosted glass)
-/// while the seam OUTSIDE the panel stays a hard edge — proving backgroundBlur now
-/// paints a blurred backdrop instead of nothing (the phase-9 regression fix).
-/// GPU-agnostic (any Skia canvas), so the same reference runs on Metal + raster.
+/// C.6: the backgroundBlur (frosted glass) golden. The whole scene — a SHARP
+/// two-color backdrop (left half deep blue, right half orange) plus a single
+/// translucent frosted panel straddling the seam — goes through the ordinary
+/// paint walk, because backgroundBlur IS an ordinary in-tile effect: the walk
+/// reaches the panel after the two halves are already on the surface, so the
+/// frost simply blurs what is beneath it. EXPECT: inside the rounded panel the
+/// two colors bleed into each other across the seam, while the seam OUTSIDE the
+/// panel stays a hard edge. GPU-agnostic (any Skia canvas), so the same
+/// reference runs on Metal + raster.
 pub fn draw_background_blur(canvas: &skia_safe::Canvas, w: f32, h: f32) {
-    use crate::render::effects::draw_backdrop_pass;
-    use crate::render::Viewport;
+    use crate::render::paint::paint_export_roots;
+    use crate::render::{EmptyImageProvider, EmptyTextLayoutProvider};
+    use crate::render::instances::EmptyInstanceProvider;
     use crate::scene::modifiers::Modifiers;
     use crate::scene::paint_data::{BlendMode, Effect, EffectKind, Fill, Paint as PaintData};
     use crate::scene::shape::{Kind, Shape};
@@ -2254,55 +2256,58 @@ pub fn draw_background_blur(canvas: &skia_safe::Canvas, w: f32, h: f32) {
 
     let seam = w * 0.5;
 
-    // SHARP backdrop: left deep blue, right orange — the composited screen the
-    // frosted panel reads + blurs.
-    let mut left = skia_safe::Paint::default();
-    left.set_color(skia_safe::Color::from_argb(255, 30, 60, 200));
-    canvas.draw_rect(skia_safe::Rect::new(0.0, 0.0, seam, h), &left);
-    let mut right = skia_safe::Paint::default();
-    right.set_color(skia_safe::Color::from_argb(255, 230, 140, 30));
-    canvas.draw_rect(skia_safe::Rect::new(seam, 0.0, w, h), &right);
+    fn solid(id: u32, x: f32, y: f32, w: f32, h: f32, rgba: u32) -> Shape {
+        Shape {
+            id,
+            parent: 0,
+            kind: Kind::Rect,
+            x,
+            y,
+            w,
+            h,
+            fills: vec![Fill {
+                visible: true,
+                blend_mode: BlendMode::Normal,
+                opacity: 1.0,
+                paint: PaintData::Solid { rgba },
+            }],
+            ..Shape::default()
+        }
+    }
+
+    let mut pool = ShapesPool::new();
+    // The composited backdrop the panel reads, as real scene content.
+    pool.upsert(solid(1, 0.0, 0.0, seam, h, 0x1E3CC8FF));
+    pool.upsert(solid(2, seam, 0.0, w - seam, h, 0xE68C1EFF));
 
     // A translucent rounded panel straddling the seam, with a backgroundBlur.
-    let panel = Shape {
-        id: 1,
-        parent: 0,
-        kind: Kind::Rect,
-        x: w * 0.2,
-        y: h * 0.25,
-        w: w * 0.6,
-        h: h * 0.5,
-        corner_radius: [w * 0.06; 4],
-        fills: vec![Fill {
-            visible: true,
-            blend_mode: BlendMode::Normal,
-            opacity: 0.35, // translucent — required for the frost to show
-            paint: PaintData::Solid { rgba: 0xFFFFFFFF },
-        }],
-        effects: vec![Effect {
-            kind: EffectKind::BackgroundBlur,
-            blend_mode: BlendMode::Normal,
-            visible: true,
-            rgba: 0,
-            offset: (0.0, 0.0),
-            radius: w * 0.08, // a healthy blur radius relative to the panel
-            spread: 0.0,
-        }],
-        ..Shape::default()
-    };
-    let mut pool = ShapesPool::new();
+    let mut panel = solid(3, w * 0.2, h * 0.25, w * 0.6, h * 0.5, 0xFFFFFFFF);
+    panel.corner_radius = [w * 0.06; 4];
+    panel.fills[0].opacity = 0.35; // translucent — required for the frost to show
+    panel.effects = vec![Effect {
+        kind: EffectKind::BackgroundBlur,
+        blend_mode: BlendMode::Normal,
+        visible: true,
+        rgba: 0,
+        offset: (0.0, 0.0),
+        radius: w * 0.08, // a healthy blur radius relative to the panel
+        spread: 0.0,
+    }];
     pool.upsert(panel);
 
-    let viewport = Viewport {
-        tx: 0.0,
-        ty: 0.0,
-        scale: 1.0,
-        dpr: 1.0,
-        surface_w: w,
-        surface_h: h,
-    };
-    let ids: Vec<u32> = pool.effect_node_ids().collect();
-    draw_backdrop_pass(canvas, &pool, &Modifiers::new(), &viewport, &ids);
+    paint_export_roots(
+        canvas,
+        &pool,
+        &Modifiers::new(),
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &crate::text::fonts::FontStore::new(),
+        &EmptyTextLayoutProvider,
+        &[1, 2, 3],
+        &skia_safe::Matrix::new_identity(),
+        1.0,
+        skia_safe::Color::TRANSPARENT,
+    );
 }
 
 /// Configure an explicit neutral background for tests that drive `RenderState`

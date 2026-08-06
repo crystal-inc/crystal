@@ -56,6 +56,32 @@ async function setupLastInteracted(
 }
 
 describe('layers multi-rename', () => {
+  it('updates a visible row when the node is renamed outside the Layers panel', async () => {
+    const { doc } = await renderWithDoc(<LayersHarness />, {
+      setup: (d) => {
+        const page = d.getPages()[0];
+        attachSceneGraph(page.sceneGraph);
+        page.sceneGraph.addNode({
+          ...createTestNode('rect'),
+          id: 'a',
+          name: 'Instance A',
+        });
+      },
+    });
+
+    expect(screen.getByRole('treeitem', { name: 'Instance A' })).toBeDefined();
+
+    act(() => {
+      doc.getPages()[0].sceneGraph.updateNode('a', { name: 'Instance D' });
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('treeitem', { name: 'Instance D' }),
+      ).toBeDefined();
+    });
+  });
+
   it('F2 with 3 selected renames every node in DFS order via pattern', async () => {
     const { doc, user } = await renderWithDoc(<LayersHarness />, {
       setup: (d) => {

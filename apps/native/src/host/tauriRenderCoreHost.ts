@@ -113,12 +113,12 @@
  *                       |                     |   w,h = pixels; rgba = w·h·4 unpremult bytes
  *   textExtents         | text_extents        | { id } → [w, h] — world-units extents
  *   layoutSnapshot      | text_layout_snapshot| { id } → ArrayBuffer
- *   readFrameMetrics    | read_frame_metrics  | (none) → 308-byte metrics buffer
+ *   readFrameMetrics    | read_frame_metrics  | (none) → fixed-layout metrics buffer
  *   samplePixel         | sample_pixels       | { x, y, w:1, h:1 } → 4 RGBA bytes
  *                       |                     |   x,y = DEVICE px, top-left origin
  *   exportNode          | begin_export_node   | { id, scale, format, quality, contentsOnly }
  *                       |                     |   → request id
- *   exportNodePdf       | export_node_pdf     | { id, contentsOnly } → PDF bytes
+ *   exportNodePdf       | export_node_pdf     | { id, contentsOnly } → [reportLen u32][report][pdf]
  *   exportRegion        | begin_export_region | { viewportX, viewportY, scale, width, height,
  *                       |                     |   dpr, backgroundRgb } — an EXPLICIT camera in
  *                       |                     |   the same units as setViewport, so the bake

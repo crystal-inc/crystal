@@ -82,6 +82,21 @@ pub const SOFT_TARGET_FRACTION: f32 = 0.8;
 /// derived sub-budget is `min(global × 0.5, TILE_POOL_BYTES, per-target cap)`.
 pub const TILE_POOL_GLOBAL_FRACTION: f32 = 0.5;
 
+/// The MOST of the global cap ONE cached variant snapshot may claim: 1/16.
+///
+/// The snapshot exists to make a component drawn many times cheap — paint once,
+/// blit per instance. A variant whose surface rivals the whole tile pool has
+/// inverted that trade: it evicts everything else to serve a handful of nodes,
+/// while the inline walk renders it correctly for free. The surface can grow far
+/// beyond the variant's box, because it must also cover what the variant's
+/// effects paint outside it — a 100x100 variant carrying a 1000-radius blur pads
+/// to 3100x3100, which is 38 MiB the texture cap alone does not refuse.
+///
+/// 1/16 is 32 MiB on desktop and 16 MiB on the iPad target: comfortably above
+/// any ordinary component (a 320x200 card with a shadow bakes 1.7 MiB at a 2x
+/// step) and below the pathological ones.
+pub const SNAPSHOT_VARIANT_MAX_CAP_FRACTION: f32 = 0.0625;
+
 /// Hard cap on the tile-pool sub-budget for the iPad/mobile target: 64 MiB ⇒ 64
 /// resident tile slots. On a 256 MiB global cap the 50% fraction would allow
 /// 128 MiB, but tiles crowding out text/image/instance textures on a

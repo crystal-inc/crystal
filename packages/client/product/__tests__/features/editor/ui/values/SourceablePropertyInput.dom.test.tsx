@@ -78,6 +78,114 @@ function Harness({ doc, nodeId }: { doc: WorkspaceDoc; nodeId: string }) {
   );
 }
 
+/**
+ * A percent field: it DISPLAYS a 0..1 model value scaled by 100 and its
+ * `onChange` scales back. `appearance.opacity` is the real one in the panel.
+ */
+function PercentInner({ nodeId }: { nodeId: string }) {
+  const node = useSceneNode(nodeId);
+  const opacity = node?.components.appearance.opacity ?? 1;
+  return (
+    <SourceablePropertyInput
+      nodeId={nodeId}
+      target={{ kind: 'appearance', field: 'opacity' }}
+      value={Math.round(opacity * 100)}
+      onChange={(v) => {
+        requireGraph().updateComponent(nodeId, 'appearance', { opacity: v / 100 });
+      }}
+      suffix="%"
+      ariaLabel="Opacity"
+    />
+  );
+}
+
+function PercentHarness({ doc, nodeId }: { doc: WorkspaceDoc; nodeId: string }) {
+  return (
+    <WorkspaceDocProvider value={doc}>
+      <PercentInner nodeId={nodeId} />
+    </WorkspaceDocProvider>
+  );
+}
+
+describe('SourceablePropertyInput — percent fields', () => {
+  afterEach(() => cleanup());
+
+  it('commits a bare number as a percent, not as the raw fraction', async () => {
+    // The field shows `40` beside a `%` suffix. Committing that back must mean
+    // 40 PERCENT — handing it to the generic value writer would store 40 in a
+    // 0..1 field and the row would read back 4000%.
+    const { doc, user } = await renderWithDoc(<div />, {});
+    const { page, rect } = seedRect(doc);
+    cleanup();
+    render(<PercentHarness doc={doc} nodeId={rect.id} />);
+
+    const input = screen.getByLabelText('Opacity');
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '40');
+    await user.tab();
+
+    await waitFor(() => {
+      expect(page.sceneGraph.getNode(rect.id)?.components.appearance.opacity).toBeCloseTo(0.4, 5);
+    });
+    expect(page.sceneGraph.getNode(rect.id)?.components.valueSources).toBeUndefined();
+  });
+
+  it('a token-bound percent field collapses to a number in ONE undo entry', async () => {
+    // Committing a bare number over a source has two effects — drop the entry,
+    // write the value — and the workspace runner rejects a nested action, so
+    // doing them as two calls would split one user edit into two undo entries:
+    // the first Cmd+Z would restore the token without restoring the value.
+    const { doc, user } = await renderWithDoc(<div />, {});
+    const { page, rect } = seedRect(doc);
+    cleanup();
+    render(<PercentHarness doc={doc} nodeId={rect.id} />);
+
+    const input = screen.getByLabelText('Opacity');
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '1rem'); // any source entry will do
+    await user.tab();
+    await waitFor(() => {
+      expect(page.sceneGraph.getNode(rect.id)?.components.valueSources).toBeDefined();
+    });
+
+    doc.undo.stopCapturing();
+    doc.undo.clear();
+
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '40');
+    await user.tab();
+    await waitFor(() => {
+      expect(page.sceneGraph.getNode(rect.id)?.components.appearance.opacity).toBeCloseTo(0.4, 5);
+    });
+
+    expect(page.sceneGraph.getNode(rect.id)?.components.valueSources).toBeUndefined();
+    expect(doc.undo.undoStackLength).toBe(1);
+  });
+
+  it('an explicit percent literal still goes the generic route', async () => {
+    // Typing the unit out is the advanced path: the value writer converts it
+    // itself. Guards the obvious wrong fix — stripping a `%` and treating it as
+    // a bare number would halve the value here.
+    const { doc, user } = await renderWithDoc(<div />, {});
+    const { page, rect } = seedRect(doc);
+    cleanup();
+    render(<PercentHarness doc={doc} nodeId={rect.id} />);
+
+    const input = screen.getByLabelText('Opacity');
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '25%');
+    await user.tab();
+
+    await waitFor(() => {
+      expect(page.sceneGraph.getNode(rect.id)?.components.appearance.opacity).toBeCloseTo(0.25, 5);
+    });
+  });
+});
+
 describe('SourceablePropertyInput', () => {
   afterEach(() => cleanup());
 

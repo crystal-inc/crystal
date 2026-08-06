@@ -1,6 +1,6 @@
 import type { OperationResult } from '@repo/workspace/operations';
 import type { ExportSetting } from '@repo/engine/nodes';
-import type { ExportError } from '@repo/engine/export';
+import type { ExportError, ExportReport } from '@repo/engine/export';
 import { getNodeVisualBounds } from '@repo/engine/geometry';
 import { serializeNodeToSvg } from '@repo/engine/svg-export';
 import { notify } from '@repo/ui-kit/feedback/notify';
@@ -112,8 +112,11 @@ function exportFilename(name: string, setting: ExportSetting): string {
  *                 returns `ok:false` — never a truncated/empty file.
  *  - `pdf`      → the render-core vector PDF (krilla) through the same
  *                 export channel (`export_node_pdf`). Same never-silent contract as
- *                 the raster path; needs the render-core renderer (krilla lives
- *                 there), so no channel → `raster-unavailable`, `ok:false`.
+ *                 the raster path, and the same one the SVG path keeps: the
+ *                 emitter's degradation report travels back with the bytes and
+ *                 every non-vector outcome is surfaced via `notify`. Needs the
+ *                 render-core renderer (krilla lives there), so no channel →
+ *                 `raster-unavailable`, `ok:false`.
  */
 export async function runExport(
   input: RunExportInput,
@@ -164,16 +167,9 @@ async function runExportUnsafe(
     }
     // Every non-`vector` outcome is a genuinely dropped feature (angular/diamond
     // gradient, backdrop blur, an unapplied blend mode, arrowheads, dropped image
-    // attributes, unpositioned text) — surface the count (never-silent); the file
-    // still downloads.
-    const dropped = report.outcomes.filter(
-      (outcome) => outcome.kind !== 'vector',
-    ).length;
-    if (dropped > 0) {
-      notify(
-        `Exported ${filename} with ${dropped} approximation${dropped === 1 ? '' : 's'}`,
-      );
-    }
+    // attributes, unpositioned text) — surface the count; the file still
+    // downloads.
+    notifyApproximations(filename, report);
     return { ok: true, data: { filename, svg } };
   }
 
@@ -254,5 +250,26 @@ async function runExportUnsafe(
       },
     };
   }
+  notifyApproximations(filename, result.report);
   return { ok: true, data: { filename, bytes } };
+}
+
+/**
+ * Say what the export cost, when it cost anything.
+ *
+ * Every non-`vector` outcome is a real fidelity loss the emitter chose to
+ * record — a frosted panel that could not be expressed, an effect baked to
+ * pixels, an instance that could not stay vector. The file still saves; what is
+ * not acceptable is the user discovering the loss by opening the file, which is
+ * the standing complaint against tools that drop a blur from a PDF in silence.
+ *
+ * Both export paths report through here, so a loss reads the same whichever
+ * produced it — the never-silent contract stated once.
+ */
+function notifyApproximations(filename: string, report: ExportReport): void {
+  const dropped = report.outcomes.filter((outcome) => outcome.kind !== 'vector').length;
+  if (dropped === 0) return;
+  notify(
+    `Exported ${filename} with ${dropped} approximation${dropped === 1 ? '' : 's'}`,
+  );
 }

@@ -5,11 +5,19 @@ import {
   createTestNode,
 } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
-import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
+import {
+  buildTextDocFragment,
+  createInstanceNode,
+  createNode,
+} from '@repo/engine/nodes';
 import { solidFill } from '@repo/paint';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
 import { fontAlias } from '../../../src/render-core/channels/registerFont';
-import { DecodedPoolV2, applyDeltaV2ToPool, dumpPoolJsonV2 } from './_deltaDecodeV2';
+import {
+  DecodedPoolV2,
+  applyDeltaV2ToPool,
+  dumpPoolJsonV2,
+} from './_deltaDecodeV2';
 import {
   DELTA_V2_VERSION,
   HEADER_SIZE,
@@ -74,8 +82,16 @@ describe('DeltaSerializerV2', () => {
                 type: 'linear-gradient',
                 angle: 45,
                 stops: [
-                  { id: 'stop-0', position: 0, color: { r: 0, g: 0, b: 1, a: 1 } },
-                  { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 1, a: 0 } },
+                  {
+                    id: 'stop-0',
+                    position: 0,
+                    color: { r: 0, g: 0, b: 1, a: 1 },
+                  },
+                  {
+                    id: 'stop-1',
+                    position: 1,
+                    color: { r: 0, g: 0, b: 1, a: 0 },
+                  },
                 ],
               },
               opacity: 1,
@@ -89,7 +105,14 @@ describe('DeltaSerializerV2', () => {
     const buf = new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk();
     const view = new DataView(buf);
     // Header sanity: magic + version 2 + BULK flag.
-    expect(String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3))).toBe('GLZD');
+    expect(
+      String.fromCharCode(
+        view.getUint8(0),
+        view.getUint8(1),
+        view.getUint8(2),
+        view.getUint8(3),
+      ),
+    ).toBe('GLZD');
     expect(view.getUint16(4, true)).toBe(DELTA_V2_VERSION);
     expect(view.getUint16(10, true) & HEADER_FLAGS.BULK).toBe(HEADER_FLAGS.BULK);
 
@@ -120,8 +143,14 @@ describe('DeltaSerializerV2', () => {
       createTestNode('rect', {
         fills: {
           fills: [
-            { ...solidFill({ r: 0, g: 0, b: 0, a: 1 }), blendMode: 'linear-dodge' },
-            { ...solidFill({ r: 1, g: 1, b: 1, a: 1 }), blendMode: 'linear-burn' },
+            {
+              ...solidFill({ r: 0, g: 0, b: 0, a: 1 }),
+              blendMode: 'linear-dodge',
+            },
+            {
+              ...solidFill({ r: 1, g: 1, b: 1, a: 1 }),
+              blendMode: 'linear-burn',
+            },
           ],
         },
       }),
@@ -223,8 +252,13 @@ describe('DeltaSerializerV2', () => {
 
   it('flipHorizontal sets CORE flag bit', () => {
     const g = createStandaloneSceneGraph();
-    g.addNode(createTestNode('rect', { transform: { flipHorizontal: true } }), null);
-    const view = new DataView(new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk());
+    g.addNode(
+      createTestNode('rect', { transform: { flipHorizontal: true } }),
+      null,
+    );
+    const view = new DataView(
+      new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk(),
+    );
     const flags = view.getUint8(FIRST_BODY_OFF + CORE_OFFSETS.flags);
     expect(flags & CORE_FLAGS.FLIP_HORIZONTAL).toBe(CORE_FLAGS.FLIP_HORIZONTAL);
     expect(flags & CORE_FLAGS.VISIBLE).toBe(CORE_FLAGS.VISIBLE);
@@ -617,9 +651,21 @@ describe('DeltaSerializerV2', () => {
                 center: { x: 0.5, y: 0.5 },
                 radius: { x: 0.5, y: 0.5 },
                 stops: [
-                  { id: 'stop-0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
-                  { id: 'stop-0.5', position: 0.5, color: { r: 0, g: 1, b: 0, a: 1 } },
-                  { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+                  {
+                    id: 'stop-0',
+                    position: 0,
+                    color: { r: 1, g: 0, b: 0, a: 1 },
+                  },
+                  {
+                    id: 'stop-0.5',
+                    position: 0.5,
+                    color: { r: 0, g: 1, b: 0, a: 1 },
+                  },
+                  {
+                    id: 'stop-1',
+                    position: 1,
+                    color: { r: 0, g: 0, b: 1, a: 1 },
+                  },
                 ],
               },
               opacity: 1,
@@ -733,14 +779,27 @@ describe('DeltaSerializerV2', () => {
 
   it("container blendMode 'normal' → 0 (pass-through) on a frame but → 1 on a rect", () => {
     const g = createStandaloneSceneGraph();
-    g.addNode(createTestNode('frame', { appearance: { blendMode: 'normal' } }), null);
-    g.addNode(createTestNode('rect', { appearance: { blendMode: 'normal' } }), null);
-    g.addNode(createTestNode('frame', { appearance: { blendMode: 'multiply' } }), null);
-    g.addNode(createTestNode('section', { appearance: { blendMode: 'normal' } }), null);
+    g.addNode(
+      createTestNode('frame', { appearance: { blendMode: 'normal' } }),
+      null,
+    );
+    g.addNode(
+      createTestNode('rect', { appearance: { blendMode: 'normal' } }),
+      null,
+    );
+    g.addNode(
+      createTestNode('frame', { appearance: { blendMode: 'multiply' } }),
+      null,
+    );
+    g.addNode(
+      createTestNode('section', { appearance: { blendMode: 'normal' } }),
+      null,
+    );
 
     const view = new DataView(new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk());
     const records = readRecords(view);
-    const blendOf = (r: DecodedRecord) => view.getUint8(r.bodyOff + CORE_OFFSETS.blendMode);
+    const blendOf = (r: DecodedRecord) =>
+      view.getUint8(r.bodyOff + CORE_OFFSETS.blendMode);
     expect(blendOf(recordAt(records, 0))).toBe(BLEND_MODES['pass-through']); // frame, normal → 0
     expect(blendOf(recordAt(records, 1))).toBe(BLEND_MODES.normal); // rect, normal → 1
     expect(blendOf(recordAt(records, 2))).toBe(BLEND_MODES.multiply); // frame, explicit → mapped
@@ -764,8 +823,10 @@ describe('DeltaSerializerV2', () => {
     g.updateComponent(variant.id, 'component', { isComponent: true });
     g.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
 
-    const instance = createTestNode('frame', {
-      instance: { mainComponentId: set.id, activeVariantId: variant.id },
+    const instance = createInstanceNode({
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      mainComponentId: set.id,
+      activeVariantId: variant.id,
     });
     g.addNode(instance, null);
 
@@ -780,8 +841,47 @@ describe('DeltaSerializerV2', () => {
     const { bodyOff, bodyLen } = instanceRecord as DecodedRecord;
     expect(view.getUint8(bodyOff + CORE_OFFSETS.kind)).toBe(KINDS_V2.instance);
     expect(view.getUint16(bodyOff + CORE_OFFSETS.sectionMask, true)).toBe(0);
-    expect(bodyLen).toBe(UPSERT_CORE_SIZE); // no sections despite the frame's default fill
-    expect(view.getUint32(bodyOff + CORE_OFFSETS._reserved, true)).toBe(s.internedId(variant.id));
+    expect(bodyLen).toBe(UPSERT_CORE_SIZE);
+    expect(view.getUint32(bodyOff + CORE_OFFSETS._reserved, true)).toBe(
+      s.internedId(variant.id),
+    );
+  });
+
+  it('instance appearance overrides use collection section presence, including an explicit empty collection', () => {
+    const g = createStandaloneSceneGraph();
+    const variant = createTestNode('frame');
+    g.addNode(variant);
+    const instance = createInstanceNode({
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      mainComponentId: 'set',
+      activeVariantId: variant.id,
+    });
+    g.addNode(instance);
+    g.replaceCollectionItems(instance.id, 'fills', [
+      solidFill({ r: 1, g: 0, b: 0, a: 1 }),
+    ]);
+    g.replaceCollectionItems(instance.id, 'effects', []);
+
+    const s = new DeltaSerializerV2(g, new LocalScene(g));
+    const view = new DataView(s.serializeBulk());
+    const record = readRecords(view).find(
+      (entry) =>
+        view.getUint32(entry.bodyOff + CORE_OFFSETS.id, true) ===
+        s.internedId(instance.id),
+    );
+    expect(record).toBeDefined();
+    const mask = view.getUint16(
+      record!.bodyOff + CORE_OFFSETS.sectionMask,
+      true,
+    );
+    expect(mask & SECTION_BITS.fills).toBeTruthy();
+    expect(mask & SECTION_BITS.strokes).toBe(0);
+    expect(mask & SECTION_BITS.effects).toBeTruthy();
+
+    const fillsSection = record!.bodyOff + UPSERT_CORE_SIZE;
+    expect(view.getUint16(fillsSection, true)).toBe(1);
+    const effectsSection = fillsSection + 2 + 13;
+    expect(view.getUint16(effectsSection, true)).toBe(0);
   });
 
   it('instance with a missing variant serializes _reserved = 0 (paints nothing)', () => {
@@ -819,10 +919,12 @@ describe('DeltaSerializerV2', () => {
     g.addNode(child, null);
     // Instance: a frame carrying the `instance` marker + a componentProperties
     // value for `p1`. An instance serializes as bare CORE + the values section.
-    const instance = createTestNode('frame', {
-      instance: { mainComponentId: 'set', activeVariantId: 'variant' },
-      componentProperties: { values: { p1: false } },
+    const instance = createInstanceNode({
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      mainComponentId: 'set',
+      activeVariantId: 'variant',
     });
+    instance.components.componentProperties = { values: { p1: false } };
     g.addNode(instance, null);
 
     const s = new DeltaSerializerV2(g, new LocalScene(g));
@@ -888,8 +990,10 @@ describe('DeltaSerializerV2', () => {
       },
     });
     g.addNode(set, null);
-    const instance = createTestNode('frame', {
-      instance: { mainComponentId: set.id, activeVariantId: variant.id },
+    const instance = createInstanceNode({
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      mainComponentId: set.id,
+      activeVariantId: variant.id,
     });
     g.addNode(instance, null);
 
@@ -905,7 +1009,11 @@ describe('DeltaSerializerV2', () => {
     const defaultText = values + 8;
     expect(bulk.getUint8(defaultText + 4)).toBe(1);
     const defaultTextLength = bulk.getUint32(defaultText + 5, true);
-    expect(new TextDecoder().decode(new Uint8Array(bulk.buffer, defaultText + 9, defaultTextLength))).toBe('Default');
+    expect(
+      new TextDecoder().decode(
+        new Uint8Array(bulk.buffer, defaultText + 9, defaultTextLength),
+      ),
+    ).toBe('Default');
 
     g.updateComponent(set.id, 'componentPropertyDefs', {
       definitions: [
@@ -929,9 +1037,11 @@ describe('DeltaSerializerV2', () => {
     expect(incremental.getUint8(editedValues + 7)).toBe(0);
     const editedText = editedValues + 8;
     const editedTextLength = incremental.getUint32(editedText + 5, true);
-    expect(new TextDecoder().decode(new Uint8Array(incremental.buffer, editedText + 9, editedTextLength))).toBe(
-      'Edited',
-    );
+    expect(
+      new TextDecoder().decode(
+        new Uint8Array(incremental.buffer, editedText + 9, editedTextLength),
+      ),
+    ).toBe('Edited');
   });
 
   it('ordinary incrementals do not scan all nodes for default dependents', () => {
@@ -980,23 +1090,21 @@ describe('DeltaSerializerV2', () => {
     g.addNode(sourceSet, null);
 
     // Nested instance: an instance carrying a mainComponent ref to `swap1`.
-    const nested = createTestNode('frame', {
-      instance: {
-        mainComponentId: sourceSet.id,
-        activeVariantId: targetVariant.id,
-      },
-      componentPropertyRefs: { mainComponent: 'swap1' },
+    const nested = createInstanceNode({
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      mainComponentId: sourceSet.id,
+      activeVariantId: targetVariant.id,
     });
+    nested.components.componentPropertyRefs = { mainComponent: 'swap1' };
     g.addNode(nested, null);
 
     // Outer instance-of-S: swaps `swap1` to target set Y.
-    const outer = createTestNode('frame', {
-      instance: {
-        mainComponentId: sourceSet.id,
-        activeVariantId: targetVariant.id,
-      },
-      componentProperties: { values: { swap1: targetSet.id } },
+    const outer = createInstanceNode({
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      mainComponentId: sourceSet.id,
+      activeVariantId: targetVariant.id,
     });
+    outer.components.componentProperties = { values: { swap1: targetSet.id } };
     g.addNode(outer, null);
 
     const s = new DeltaSerializerV2(g, new LocalScene(g));
@@ -1036,6 +1144,58 @@ describe('DeltaSerializerV2', () => {
     // The wire join: the nested instance's mainComponent ref and the outer's swap
     // value key are the SAME interned def-id (`swap1`).
     expect(nestedMainRef).toBe(outerValueDef);
+  });
+
+  it('a variant that comes back re-emits its instances with the new wire number', () => {
+    // An instance carries its variant by interned number. Interning is
+    // monotonic and a REMOVE retires the entry, so a deleted-then-undone variant
+    // returns under a DIFFERENT number while the untouched instances still hold
+    // the old one — which resolves to nothing. On screen the component reappears
+    // in the layers panel and every instance of it stays blank.
+    const g = createStandaloneSceneGraph();
+    const set = createTestNode('frame');
+    g.addNode(set, null);
+    g.updateComponent(set.id, 'component', { isComponent: true });
+    g.updateComponent(set.id, 'children', {});
+    const variant = createTestNode('frame');
+    g.addNode(variant, set.id);
+    g.updateComponent(variant.id, 'component', { isComponent: true });
+    g.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
+    const instance = createInstanceNode({
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      mainComponentId: set.id,
+      activeVariantId: variant.id,
+    });
+    g.addNode(instance, null);
+
+    const s = new DeltaSerializerV2(g, new LocalScene(g));
+    s.serializeBulk();
+    const firstVariantRef = s.internedId(variant.id);
+
+    // Delete the variant, then put it back — what an undo does.
+    g.removeNode(variant.id);
+    s.serializeIncremental();
+    const restored = { ...variant };
+    g.addNode(restored, set.id);
+    g.updateComponent(restored.id, 'component', { isComponent: true });
+
+    const view = new DataView(s.serializeIncremental());
+    const records = readRecords(view);
+    const secondVariantRef = s.internedId(variant.id);
+    expect(secondVariantRef).not.toBe(firstVariantRef);
+
+    const instanceRecord = records.find(
+      (r) =>
+        r.op === OPS.UPSERT &&
+        view.getUint32(r.bodyOff + CORE_OFFSETS.id, true) === s.internedId(instance.id),
+    );
+    expect(
+      instanceRecord,
+      'the instance must be re-emitted, or it keeps pointing at a number nothing answers to',
+    ).toBeDefined();
+    expect(
+      view.getUint32((instanceRecord as DecodedRecord).bodyOff + CORE_OFFSETS._reserved, true),
+    ).toBe(secondVariantRef);
   });
 
   it('incremental REMOVE: a deleted leaf emits one REMOVE and retires its id', () => {
@@ -1116,7 +1276,9 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
     overlay.forOwner('test').addGhost(child, frame.id);
     overlay.forOwner('test').addGhost(ellipse, frame.id);
     overlay.forOwner('test').addGhost(rootRect, null);
-    const ghostDump = dumpOf(new DeltaSerializerV2(empty, overlay).serializeBulk());
+    const ghostDump = dumpOf(
+      new DeltaSerializerV2(empty, overlay).serializeBulk(),
+    );
 
     expect(ghostDump).toBe(committedDump);
   });
@@ -1166,7 +1328,9 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
       null,
       'zzzz',
     );
-    const mergedDump = dumpOf(new DeltaSerializerV2(baseGraph, overlay).serializeBulk());
+    const mergedDump = dumpOf(
+      new DeltaSerializerV2(baseGraph, overlay).serializeBulk(),
+    );
 
     expect(mergedDump).toBe(finalDump);
   });
@@ -1299,7 +1463,11 @@ describe('DeltaSerializerV2 font-id ↔ register_font alias round-trip (9b.6)', 
     // resolving the tuple via the PUBLIC hook MUST return the id the span
     // carries — so the font-push registers under the id the run will resolve.
     for (const span of spans) {
-      const expected = s.resolveFontId('Inter', span.fontWeight, span.fontStyle === 1);
+      const expected = s.resolveFontId(
+        'Inter',
+        span.fontWeight,
+        span.fontStyle === 1,
+      );
       expect(span.fontId).toBe(expected);
     }
 
@@ -1326,13 +1494,17 @@ describe('DeltaSerializerV2 font-id ↔ register_font alias round-trip (9b.6)', 
       const id = s.resolveFontId('Inter', weight, italic);
       // The TS-side alias the loader's registerFont uses, and the Rust-side
       // alias the wire span resolves to, are the SAME string.
-      expect(fontAlias(id, weight, italic)).toBe(`${id}-${weight}-${italic ? 'italic' : 'normal'}`);
+      expect(fontAlias(id, weight, italic)).toBe(
+        `${id}-${weight}-${italic ? 'italic' : 'normal'}`,
+      );
     }
 
     // A fetched font (different family) gets its own fresh id, distinct from
     // every Inter slot — registers under its own alias on load.
     const fetchedId = s.resolveFontId('Roboto', 500, false);
-    const interIds = new Set(slots.map(([w, i]) => s.resolveFontId('Inter', w, i)));
+    const interIds = new Set(
+      slots.map(([w, i]) => s.resolveFontId('Inter', w, i)),
+    );
     expect(interIds.has(fetchedId)).toBe(false);
     expect(fontAlias(fetchedId, 500, false)).toBe(`${fetchedId}-500-normal`);
   });

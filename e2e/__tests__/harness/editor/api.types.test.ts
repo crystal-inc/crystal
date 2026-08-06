@@ -19,6 +19,11 @@ import type { EditorHandle } from '../../../harness/editor/handles.ts';
 import type { EditorNode } from '../../../harness/editor/node.ts';
 import type { PointerTargetActions } from '../../../harness/editor/pointerTarget.ts';
 import type { PropertyControl } from '../../../harness/editor/properties.ts';
+import type { SelectionSnapshot } from '../../../harness/editor/selection.ts';
+import type {
+  AppearanceCollectionControl,
+  AppearanceCollectionKind,
+} from '../../../harness/editor/appearanceCollections.ts';
 import type { TextEditorHarness } from '../../../harness/editor/text.ts';
 import type { Harness } from '../../../harness/index.ts';
 
@@ -126,10 +131,14 @@ type EditorKeys = AssertTrue<
     | 'node'
     | 'handle'
     | 'property'
+    | 'appearance'
     | 'selectLayerPath'
+    | 'renameSelectedLayer'
     | 'selectPage'
     | 'selectedNames'
     | 'waitForSelectedNames'
+    | 'selectionSnapshot'
+    | 'waitForSelectionChange'
     | 'position'
     | 'waitForPosition'
     | 'selectTool'
@@ -166,6 +175,15 @@ type HandleReturn = AssertTrue<
 type PropertyReturn = AssertTrue<
   Exact<ReturnType<EditorHarness['property']>, Promise<PropertyControl>>
 >;
+type AppearanceReturn = AssertTrue<
+  Exact<
+    EditorHarness['appearance'],
+    (kind: AppearanceCollectionKind) => AppearanceCollectionControl
+  >
+>;
+type RenameSelectedLayer = AssertTrue<
+  Exact<EditorHarness['renameSelectedLayer'], (name: string) => Promise<void>>
+>;
 type SelectPage = AssertTrue<
   Exact<EditorHarness['selectPage'], (name: string) => Promise<void>>
 >;
@@ -176,6 +194,18 @@ type WaitForSelectedReturn = AssertTrue<
   Exact<
     EditorHarness['waitForSelectedNames'],
     (expected: readonly string[]) => Promise<void>
+  >
+>;
+type SelectionSnapshotReturn = AssertTrue<
+  Exact<
+    ReturnType<EditorHarness['selectionSnapshot']>,
+    Promise<SelectionSnapshot>
+  >
+>;
+type WaitForSelectionChange = AssertTrue<
+  Exact<
+    EditorHarness['waitForSelectionChange'],
+    (previous: SelectionSnapshot) => Promise<void>
   >
 >;
 type PositionReturn = AssertTrue<
@@ -211,6 +241,8 @@ type CanvasKeys = AssertTrue<
     | 'matchVisual'
     | 'capturePng'
     | 'captureNodePng'
+    | 'nodePixel'
+    | 'canvasPixel'
     | keyof PointerTargetActions
   >
 >;
@@ -257,6 +289,8 @@ const PUBLIC_SURFACE_PROOF: readonly [
   NodeReturn,
   HandleReturn,
   PropertyReturn,
+  AppearanceReturn,
+  RenameSelectedLayer,
   SelectPage,
   SelectedReturn,
   WaitForSelectedReturn,
@@ -277,9 +311,9 @@ const PUBLIC_SURFACE_PROOF: readonly [
   CanvasActions,
   CanvasPoint,
   CanvasVisual,
-] = Array.from({ length: 40 }, () => true) as never;
+] = Array.from({ length: 42 }, () => true) as never;
 
 test('public editor API exposes one exact physical surface and typed actions', () => {
-  assert.equal(PUBLIC_SURFACE_PROOF.length, 40);
+  assert.equal(PUBLIC_SURFACE_PROOF.length, 42);
   assert.equal(PUBLIC_SURFACE_PROOF.every(Boolean), true);
 });

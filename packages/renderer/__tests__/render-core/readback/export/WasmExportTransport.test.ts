@@ -52,6 +52,8 @@ function wasmModule() {
       return PTR;
     },
     _export_node_pdf_len: () => BYTES.length,
+    _export_node_pdf_report: () => 0,
+    _export_node_pdf_report_len: () => 0,
     HEAPU8: heap,
   };
   return { mod, statuses, cancelled, taken, pdfCalls };
@@ -131,7 +133,13 @@ describe('WasmExportTransport', () => {
       contentsOnly: false,
     });
 
-    expect(await ticket.result).toEqual({ kind: 'completed', bytes: Uint8Array.from(BYTES) });
+    // The degradation report rides with the bytes it describes — read in the
+    // same call, because the buffer is overwritten by the next export.
+    expect(await ticket.result).toEqual({
+      kind: 'completed',
+      bytes: Uint8Array.from(BYTES),
+      reportJson: '',
+    });
     expect(host.pdfCalls).toEqual([{ nodeId: 8, contentsOnly: 0 }]);
     expect(schedules).toBe(0);
   });

@@ -355,9 +355,7 @@ async function numericProperty(
   return value;
 }
 
-describe("macOS embedded native pointer acceptance gate", function () {
-  this.timeout(180_000);
-
+describe("macOS embedded native pointer acceptance gate", () => {
   it("creates one rectangle by trusted captured native click", async () => {
     const harness = createHarness();
     await prepareEmptyScenario(harness);
