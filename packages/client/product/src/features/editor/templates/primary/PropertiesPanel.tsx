@@ -16,7 +16,7 @@ import { resolveStyleTargetIds } from '@repo/engine/scene';
 import { Properties } from '@/features/editor/ui/properties';
 import {
   NodeNameInput,
-  FramePresetsGrid,
+  FramePresetsPanel,
   TransformInputs,
   LayoutGridSection,
   FillInputs,
@@ -69,7 +69,7 @@ function PropertiesPanelContent() {
     case 'frame-presets':
       return (
         <div className='pt-3'>
-          <FramePresetsGrid />
+          <FramePresetsPanel />
         </div>
       );
     case 'default':
