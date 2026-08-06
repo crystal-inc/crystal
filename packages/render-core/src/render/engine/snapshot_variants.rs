@@ -31,9 +31,9 @@ type InstancePropsHashes = std::collections::HashMap<u32, u64>;
 /// One instance's component-property override VALUES (B.1a).
 type OverrideValues = Vec<(u32, PropValue)>;
 
-/// What one variant subtree tells the snapshot pre-pass. Both facts come from a
-/// SINGLE walk: the subtree is the expensive part, and asking it two questions
-/// costs no more than asking it one.
+/// What one variant subtree tells the passes that read it. Every fact comes from
+/// a SINGLE walk: the subtree is the expensive part, and asking it three
+/// questions costs no more than asking it one.
 pub(super) struct VariantFacts {
     /// The DISTINCT component-property def-ids any descendant BINDS to
     /// (`component_prop_refs`, any of the three slots) — the props that ACTUALLY
@@ -66,7 +66,7 @@ pub(super) struct VariantFacts {
     text_ids: Vec<u32>,
 }
 
-/// Derive both facts for one variant subtree.
+/// Derive every fact for one variant subtree.
 ///
 /// Iterative DFS with a hop cap (matching the crate's `owning_variants_of`
 /// convention) plus a visited set, so a pathological or cyclic subtree can't
@@ -132,8 +132,10 @@ fn collect_variant_facts(pool: &ShapesPool, variant_id: u32) -> VariantFacts {
 /// Make sure `variant_facts` holds an entry for every id in `variants`.
 ///
 /// The facts are structural, so they survive every frame that applies no delta
-/// (a continuous zoom sweep walks nothing). A delta raises `variant_refs_dirty`,
-/// which drops the whole map here — on whichever pass asks first.
+/// (a continuous zoom sweep walks nothing). An applied delta drops the entries
+/// it made stale as it lands; `variant_refs_dirty` is the fallback for one that
+/// FAILED part-way and so cannot say which those were — it drops the whole map
+/// here, on whichever pass asks first.
 pub(super) fn ensure_variant_facts(state: &mut RenderState, variants: impl Iterator<Item = u32>) {
     if state.variant_refs_dirty {
         state.variant_facts.clear();
@@ -535,10 +537,15 @@ pub(super) fn snapshot_referenced_variants(
         // this is a normal frame, not an error. Defer the bake instead; the
         // instances paint inline meanwhile, which is correct, and the pending id
         // keeps the frame Partial so the loop comes back.
-        if variant_facts
-            .get(&vid)
-            .is_some_and(|facts| facts.text_ids.iter().any(|t| !state.text_layout.contains_key(t)))
-        {
+        // The `text.is_some()` half is the pre-pass's own admission predicate,
+        // asked here so the two sides share one definition of "text this frame
+        // will measure". A node the pass would never admit must not hold a bake.
+        if variant_facts.get(&vid).is_some_and(|facts| {
+            facts.text_ids.iter().any(|&t| {
+                !state.text_layout.contains_key(&t)
+                    && state.pool.get(t).is_some_and(|node| node.text.is_some())
+            })
+        }) {
             state.deferred_bake_ids.push(vid);
             if let Some((img, blit)) = state
                 .snapshot_pool
