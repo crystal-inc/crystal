@@ -3,8 +3,8 @@
 
     use crate::render::{FrameType, InstantClock, RenderState, Viewport};
     use crate::scene::paint_data::{
-        BlendMode, Fill, ImageFit, ImageRef, LetterSpacingUnit, LineHeightUnit, ListStyle, Paint as PaintData,
-        TextAlign, TextCase, TextDecoration,
+        BlendMode, Effect, EffectKind, Fill, ImageFit, ImageRef, LetterSpacingUnit, LineHeightUnit,
+        ListStyle, Paint as PaintData, TextAlign, TextCase, TextDecoration,
     };
     use crate::scene::shape::{Kind, Shape};
     use crate::text::doc::{TextData, TextParagraph, TextSpan};
@@ -477,4 +477,87 @@
         let mut pixel = [0u8; 4];
         assert!(image.read_pixels(&info, &mut pixel, 4, (200, 160), CachingHint::Allow));
         assert_eq!(pixel, [255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn export_node_preserves_background_blur_body_and_frosted_pixels() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!(
+                "export_node_preserves_background_blur_body_and_frosted_pixels: no \
+                 system-default Metal device available; skipping (needs a GUI/GPU session)"
+            );
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+        state.pool.upsert(Shape {
+            id: 100,
+            parent: ROOT_PARENT,
+            kind: Kind::Frame,
+            x: 400.0,
+            y: 250.0,
+            w: 120.0,
+            h: 80.0,
+            ..Shape::default()
+        });
+        let mut left = solid_rect_shape(101, 0.0, 0.0, 60.0, 80.0, 0x0000FFFF);
+        left.parent = 100;
+        state.pool.upsert(left);
+        let mut right = solid_rect_shape(102, 60.0, 0.0, 60.0, 80.0, 0xFF0000FF);
+        right.parent = 100;
+        state.pool.upsert(right);
+        let mut panel = solid_rect_shape(103, 30.0, 15.0, 60.0, 50.0, 0xFFFFFF66);
+        panel.parent = 100;
+        panel.effects = vec![Effect {
+            kind: EffectKind::BackgroundBlur,
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            rgba: 0,
+            offset: (0.0, 0.0),
+            radius: 32.0,
+            spread: 0.0,
+        }];
+        state.pool.upsert(panel);
+
+        let png = state.export_node(100, 2.0, EXPORT_FORMAT_PNG, 100, true);
+        assert!(!png.is_empty(), "export produced bytes");
+        let image = Image::from_encoded(Data::new_copy(&png)).expect("decode export png");
+        assert_eq!((image.width(), image.height()), (240, 160));
+        let info = ImageInfo::new((1, 1), ColorType::RGBA8888, AlphaType::Unpremul, None);
+
+        let mut frosted = [0u8; 4];
+        assert!(image.read_pixels(&info, &mut frosted, 4, (90, 80), CachingHint::Allow));
+        assert!(
+            frosted[0] > 80 && frosted[1] > 70 && frosted[2] > 180,
+            "inside the panel must contain its white body plus red/blue frost; got {frosted:?}"
+        );
+
+        let mut sharp = [0u8; 4];
+        assert!(image.read_pixels(&info, &mut sharp, 4, (20, 80), CachingHint::Allow));
+        assert_eq!(sharp, [0, 0, 255, 255], "outside the panel stays sharp blue");
+
+        assert!(
+            state.export_node(999, 1.0, EXPORT_FORMAT_PNG, 100, true).is_empty(),
+            "unknown selected id fails closed with no partial encoding"
+        );
+        state.pool.upsert(Shape {
+            id: 201,
+            parent: 202,
+            kind: Kind::Frame,
+            w: 20.0,
+            h: 20.0,
+            ..Shape::default()
+        });
+        state.pool.upsert(Shape {
+            id: 202,
+            parent: 201,
+            kind: Kind::Frame,
+            w: 20.0,
+            h: 20.0,
+            ..Shape::default()
+        });
+        assert!(
+            state.export_node(201, 1.0, EXPORT_FORMAT_PNG, 100, true).is_empty(),
+            "reachable cycle fails preflight before any partial encoding"
+        );
     }

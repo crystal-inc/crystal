@@ -247,6 +247,21 @@ pub fn draw_backdrop_pass(
     let device = Matrix::translate((viewport.tx * factor, viewport.ty * factor))
         * Matrix::scale((factor, factor));
 
+    draw_backdrop_pass_with_device(canvas, pool, modifiers, &device, ids)
+}
+
+/// Shared backdrop loop for callers that already own the world→device matrix.
+/// The live viewport pass above and detached raster export both delegate here,
+/// so selection, visibility, blur/body math, and draw order cannot drift.
+/// `ids` is consumed in caller-provided order; live composition and export both
+/// provide their established deterministic sorted-id sequence.
+pub(crate) fn draw_backdrop_pass_with_device(
+    canvas: &Canvas,
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    device: &Matrix,
+    ids: &[u32],
+) -> u32 {
     let mut drawn = 0u32;
     for &id in ids {
         let Some(shape) = pool.get(id) else {
@@ -270,7 +285,7 @@ pub fn draw_backdrop_pass(
         let Some(world) = backdrop_world_matrix(pool, id, modifiers) else {
             continue;
         };
-        draw_one_backdrop(canvas, shape, &eff, &world, &device, radius, shape.opacity);
+        draw_one_backdrop(canvas, shape, &eff, &world, device, radius, shape.opacity);
         drawn += 1;
     }
     drawn

@@ -1,9 +1,11 @@
-import type { ExecutionContext } from "../config/executionProfile.ts";
-import { createApp, type AppHarness } from "./core/lifecycle/app.ts";
-import { currentExecution } from "./core/runtime/execution.ts";
-import { currentTarget, type E2ETarget } from "./core/runtime/target.ts";
-import { createInput, type Input } from "./core/input/input.ts";
-import { createEditor, type EditorHarness } from "./editor/editor.ts";
+import type { ExecutionContext } from '../config/executionProfile.ts';
+import { createApp, type AppHarness } from './core/lifecycle/app.ts';
+import { currentExecution } from './core/runtime/execution.ts';
+import { currentTarget, type E2ETarget } from './core/runtime/target.ts';
+import { createInput, type Input } from './core/input/input.ts';
+import { createEditor, type EditorHarness } from './editor/editor.ts';
+
+export { createFrontierRenderHarness } from './frontier-render/frontierRender.ts';
 
 export interface Harness {
   readonly app: AppHarness;

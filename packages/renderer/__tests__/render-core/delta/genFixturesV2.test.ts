@@ -28,12 +28,18 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { DEFAULT_LAYOUT_CONFIG } from '@repo/engine/layout';
 import { LocalScene } from '@repo/engine/scene';
 import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
 import { solidFill } from '@repo/paint';
 
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
 import { serializeChrome, type FlatChromeState } from '../../../src/render-core/chrome/encodeChrome';
+import { SceneGeometryProjection } from '../../../src/systems/SceneGeometryProjection';
+import {
+  graphGeometryRead,
+  writeGeometryPlan,
+} from '../../../src/systems/sceneGeometry/readPlan';
 import { dumpBuffersJsonV2 } from './_deltaDecodeV2';
 
 const FIXTURES_DIR = resolve(
@@ -787,6 +793,81 @@ function buildPerSideStroke(): Fixture {
 }
 
 /**
+ * `v2-autolayout-resolved` (EXT-2) — layout policy remains TypeScript-only.
+ * The real geometry projection resolves a constrained wrapping row, including
+ * one wrapped-line child with `alignSelf: max`, and ONLY those resulting
+ * transforms and the established child order cross the existing v2 wire.
+ */
+function buildAutolayoutResolved(): Fixture {
+  const graph = createStandaloneSceneGraph();
+  const frame = createNode('frame', {
+    transform: { x: 0, y: 0, width: 140, height: 1 },
+    children: {
+      layout: {
+        ...DEFAULT_LAYOUT_CONFIG,
+        mode: 'horizontal',
+        crossAxisAlign: 'min',
+        paddingTop: 10,
+        paddingRight: 10,
+        paddingBottom: 10,
+        paddingLeft: 10,
+        gap: 10,
+        widthSizing: 'fixed',
+        heightSizing: 'hug',
+        wrap: true,
+      },
+    },
+  });
+  graph.addNode(frame);
+  const firstTall = createNode('rect', {
+    transform: { x: 500, y: 500, width: 60, height: 40 },
+  });
+  const firstShort = createNode('rect', {
+    transform: { x: 500, y: 500, width: 50, height: 20 },
+  });
+  const secondTall = createNode('rect', {
+    transform: { x: 500, y: 500, width: 70, height: 30 },
+  });
+  const secondPinned = createNode('rect', {
+    transform: { x: 500, y: 500, width: 40, height: 10 },
+    layoutChild: {
+      sizingAlongPrimary: 'fixed',
+      sizingAlongCross: 'fixed',
+      isAbsolute: false,
+      alignSelf: 'max',
+    },
+  });
+  for (const child of [firstTall, firstShort, secondTall, secondPinned]) {
+    graph.addNode(child, frame.id);
+  }
+
+  const projection = new SceneGeometryProjection();
+  const first = projection.project(graphGeometryRead(graph));
+  expect(first.diagnostics).toEqual([]);
+  writeGeometryPlan(graph, first.patches);
+  expect(graph.getNode(frame.id)?.components.transform).toMatchObject({
+    width: 140,
+    height: 100,
+  });
+  expect(graph.getNode(firstTall.id)?.components.transform).toMatchObject({ x: 10, y: 10 });
+  expect(graph.getNode(firstShort.id)?.components.transform).toMatchObject({ x: 80, y: 10 });
+  expect(graph.getNode(secondTall.id)?.components.transform).toMatchObject({ x: 10, y: 60 });
+  expect(graph.getNode(secondPinned.id)?.components.transform).toMatchObject({ x: 90, y: 80 });
+
+  const second = projection.project(graphGeometryRead(graph));
+  expect(second.diagnostics).toEqual([]);
+  expect(second.patches.size).toBe(0);
+
+  const buf = new DeltaSerializerV2(graph, new LocalScene(graph)).serializeBulk();
+  const expectedJson = dumpBuffersJsonV2([buf]);
+  expect(expectedJson).not.toMatch(/wrap|alignSelf|autoLayout|layoutChild/);
+  return {
+    bins: [{ file: 'v2-autolayout-resolved.bin', buf }],
+    expectedJson,
+  };
+}
+
+/**
  * `chrome` — the chrome CHANNEL fixture (a SEPARATE wire from the scene delta).
  * Encodes a known `FlatChromeState` (a marquee + 2 snap lines + a label "Frame 1"
  * + a cursor "Ann" + a corner-handle record + a path-vertex record + two measure
@@ -889,6 +970,7 @@ describe('cross-language v2 delta fixtures (generator + drift guard)', () => {
     'v2-advanced-sections': buildAdvancedSections,
     'v2-radial-shapes': buildRadialShapes,
     'v2-perside-stroke': buildPerSideStroke,
+    'v2-autolayout-resolved': buildAutolayoutResolved,
   };
 
   for (const [name, build] of Object.entries(fixtures)) {

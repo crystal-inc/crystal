@@ -1,39 +1,31 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, relative } from "node:path";
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, relative } from 'node:path';
 
-import { browser } from "@wdio/globals";
+import { browser } from '@wdio/globals';
 
-import type { ExecutionContext } from "../../../config/executionProfile.ts";
+import type { ExecutionContext } from '../../../config/executionProfile.ts';
 import {
   visualAdapterKey,
   type VisualAdapterKey,
-} from "../../core/runtime/adapters.ts";
-import type { E2ETarget } from "../../core/runtime/target.ts";
-import { currentTestFile } from "../../core/runtime/testFile.ts";
-import { recordArtifactError } from "../../../reporting/failureArtifacts/state.ts";
-import { isVisualBaselineUpdate } from "../../../config/visualBaseline.ts";
+} from '../../core/runtime/adapters.ts';
+import type { E2ETarget } from '../../core/runtime/target.ts';
+import { currentTestFile } from '../../core/runtime/testFile.ts';
+import { recordArtifactError } from '../../../reporting/failureArtifacts/state.ts';
+import { isVisualBaselineUpdate } from '../../../config/visualBaseline.ts';
 import {
   assertVisualTag,
   E2E_ROOT,
   macOsVisualArtifactPaths,
   macOsVisualBaselinePath,
   visualBaselineDirectory,
-} from "./baselinePaths.ts";
+} from './baselinePaths.ts';
 import {
+  assertPngMismatchWithinTolerance,
   comparePngs,
+  MAX_PNG_MISMATCH_PERCENT,
   validateMacOsScreenshot,
   type PngComparison,
-} from "./pngComparison.ts";
-
-const MAX_MISMATCH_PERCENT = 0.5;
-
-function assertMismatch(tag: string, mismatch: number): void {
-  if (mismatch > MAX_MISMATCH_PERCENT) {
-    throw new Error(
-      `Canvas visual ${JSON.stringify(tag)} differs by ${mismatch}%; maximum is ${MAX_MISMATCH_PERCENT}%`,
-    );
-  }
-}
+} from './pngComparison.ts';
 
 async function matchMacOsCanvasVisual(
   target: Readonly<E2ETarget>,
@@ -50,7 +42,7 @@ async function matchMacOsCanvasVisual(
   );
   const actualPng = Buffer.from(
     await browser.takeElementScreenshot(root.elementId),
-    "base64",
+    'base64',
   );
 
   if (isVisualBaselineUpdate()) {
@@ -64,7 +56,7 @@ async function matchMacOsCanvasVisual(
   try {
     baselinePng = await readFile(baselinePath);
   } catch (error: unknown) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
       const { actual } = macOsVisualArtifactPaths(target, execution, tag);
       await mkdir(dirname(actual), { recursive: true })
         .then(() => writeFile(actual, actualPng))
@@ -93,7 +85,7 @@ async function matchMacOsCanvasVisual(
       }),
     );
     for (const [index, result] of results.entries()) {
-      if (result.status !== "rejected") continue;
+      if (result.status !== 'rejected') continue;
       const file = files[index];
       if (file !== undefined) {
         recordArtifactError(relative(E2E_ROOT, file[0]), result.reason);
@@ -108,10 +100,10 @@ async function matchMacOsCanvasVisual(
     await writeDiagnostics();
     throw error;
   }
-  if (comparison.mismatch > MAX_MISMATCH_PERCENT) {
+  if (comparison.mismatch > MAX_PNG_MISMATCH_PERCENT) {
     await writeDiagnostics(comparison.diffPng);
   }
-  assertMismatch(tag, comparison.mismatch);
+  assertPngMismatchWithinTolerance('Canvas visual', tag, comparison.mismatch);
 }
 
 export async function matchCanvasVisual(
@@ -140,17 +132,17 @@ type VisualAdapter = (
 ) => Promise<void>;
 
 const VISUAL_ADAPTERS: Record<VisualAdapterKey, VisualAdapter> = {
-  "web-wdio-visual": async (_target, execution, root, tag, specFile) => {
+  'web-wdio-visual': async (_target, execution, root, tag, specFile) => {
     const mismatch = await browser.checkElement(root, tag, {
       baselineFolder: visualBaselineDirectory(specFile, execution),
       ignoreAntialiasing: true,
     });
-    if (typeof mismatch !== "number") {
+    if (typeof mismatch !== 'number') {
       throw new Error(
-        "Canvas visual comparison requires a single-browser numeric mismatch result",
+        'Canvas visual comparison requires a single-browser numeric mismatch result',
       );
     }
-    assertMismatch(tag, mismatch);
+    assertPngMismatchWithinTolerance('Canvas visual', tag, mismatch);
   },
-  "macos-png": matchMacOsCanvasVisual,
+  'macos-png': matchMacOsCanvasVisual,
 };

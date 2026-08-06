@@ -81,6 +81,7 @@ mod reach;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use backdrop::draw_backdrop_pass_with_device;
 pub use backdrop::{draw_backdrop_pass, is_backdrop_node};
 pub use blur::{fused_leaf_blur_sigma, push_layer_blurs};
 pub use drop_shadow::draw_drop_shadows;
