@@ -25,6 +25,8 @@ export const EDITOR_STORAGE_KEYS = {
   workSpaceWidth: 'panel:workSpace:width',
   workSpaceCollapsed: 'panel:workSpace:collapsed',
   canvasPreferences: 'canvasPreferences',
+  /** User-defined frame sizes shown in the "Create Frame" inspector's Custom group. */
+  customFramePresets: 'customFramePresets',
 } as const;
 
 const PREFIX = 'editor:';
