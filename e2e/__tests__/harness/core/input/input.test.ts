@@ -760,20 +760,17 @@ test("control activation is adapter-keyed: Mac2 names a control, aims only when 
     elementId: "native-control",
   } as WebdriverIO.Element);
   assert.deepEqual(mac.performCalls, []);
-  assert.deepEqual(
-    mac.executeCalls.filter((call) => call.command === "macos: click"),
-    [{ command: "macos: click", parameters: { elementId: "native-control" } }],
-  );
+  // Total, not filtered: naming a control is the ONLY driver command it takes.
+  assert.deepEqual(mac.executeCalls, [
+    { command: "macos: click", parameters: { elementId: "native-control" } },
+  ]);
 
   const focusing = installMacBrowser();
   await createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).clickControl(
     { elementId: "value-field" } as WebdriverIO.Element,
-    { takesFocus: true },
+    { mustBeAimed: 'takes-focus' },
   );
-  assert.deepEqual(
-    focusing.executeCalls.filter((call) => call.command === "macos: click"),
-    [],
-  );
+  assert.deepEqual(focusing.executeCalls, []);
   assert.equal(focusing.performCalls.length, 1);
 
   const web = installWebBrowser();
@@ -792,47 +789,41 @@ test("control activation is adapter-keyed: Mac2 names a control, aims only when 
   assert.deepEqual(web.executeCalls, []);
 });
 
-test('Mac2 scrolls an offscreen control into the window before clicking it', async () => {
-  const executeCalls: Array<{
-    command: string;
-    parameters: Readonly<Record<string, unknown>>;
-  }> = [];
-  let rectReads = 0;
+test('Mac2 dispatches no wheel for a control with no named scroll container', async () => {
+  // A wheel is dispatched AT A POINT, so scrolling "the window" means firing one
+  // wherever the control happens to be — over the document, for anything in the
+  // app's own chrome. The document scrolls: this used to pan the canvas four
+  // times before clicking a page tab, and every viewport assertion afterwards
+  // measured a scene the harness had moved.
+  const executeCalls: string[] = [];
+  let performCalls = 0;
   _setGlobal(
     'browser',
     {
       async getWindowRect() {
-        return { x: 120, y: 48, width: 1200, height: 800 };
+        return { x: 0, y: 0, width: 1440, height: 900 };
       },
       async getElementRect() {
-        rectReads += 1;
-        return rectReads === 1
-          ? { x: 1060, y: 1166, width: 20, height: 20 }
-          : { x: 1060, y: 740, width: 20, height: 20 };
+        // Far above any clickable band — the shape that used to provoke it.
+        return { x: 753, y: 54, width: 139, height: 30 };
       },
-      async execute(
-        command: string,
-        parameters: Readonly<Record<string, unknown>>,
-      ) {
-        executeCalls.push({ command, parameters });
+      async execute(command: string) {
+        executeCalls.push(command);
       },
-      async performActions() {},
+      async performActions() {
+        performCalls += 1;
+      },
       async releaseActions() {},
     },
     false,
   );
 
-  await createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).clickControl(
-    { elementId: 'offscreen-control' } as WebdriverIO.Element,
-    { takesFocus: true },
-  );
+  await createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).clickControl({
+    elementId: 'top-bar-tab',
+  } as WebdriverIO.Element);
 
-  assert.deepEqual(executeCalls, [
-    {
-      command: 'macos: scroll',
-      parameters: { x: 1070, y: 768, deltaX: 0, deltaY: -408 },
-    },
-  ]);
+  assert.deepEqual(executeCalls, ['macos: click']);
+  assert.equal(performCalls, 0);
 });
 
 test('Mac2 scrolls a property control within its explicit Inspector viewport', async () => {
@@ -872,7 +863,7 @@ test('Mac2 scrolls a property control within its explicit Inspector viewport', a
     { elementId: 'property-control' } as WebdriverIO.Element,
     {
       scrollContainer: { elementId: 'inspector' } as WebdriverIO.Element,
-      takesFocus: true,
+      mustBeAimed: 'takes-focus',
     },
   );
 
@@ -880,49 +871,6 @@ test('Mac2 scrolls a property control within its explicit Inspector viewport', a
     {
       command: 'macos: scroll',
       parameters: { x: 1086, y: 820, deltaX: 0, deltaY: -24 },
-    },
-  ]);
-});
-
-test('Mac2 scrolls an above-window control from inside the app content before clicking it', async () => {
-  const executeCalls: Array<{
-    command: string;
-    parameters: Readonly<Record<string, unknown>>;
-  }> = [];
-  let rectReads = 0;
-  _setGlobal(
-    'browser',
-    {
-      async getWindowRect() {
-        return { x: 120, y: 48, width: 1200, height: 800 };
-      },
-      async getElementRect() {
-        rectReads += 1;
-        return rectReads === 1
-          ? { x: 1060, y: 12, width: 20, height: 20 }
-          : { x: 1060, y: 200, width: 20, height: 20 };
-      },
-      async execute(
-        command: string,
-        parameters: Readonly<Record<string, unknown>>,
-      ) {
-        executeCalls.push({ command, parameters });
-      },
-      async performActions() {},
-      async releaseActions() {},
-    },
-    false,
-  );
-
-  await createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).clickControl(
-    { elementId: 'above-window-control' } as WebdriverIO.Element,
-    { takesFocus: true },
-  );
-
-  assert.deepEqual(executeCalls, [
-    {
-      command: 'macos: scroll',
-      parameters: { x: 1070, y: 208, deltaX: 0, deltaY: 186 },
     },
   ]);
 });
@@ -999,7 +947,7 @@ test('Mac2 clicks the control bounds it already verified, without a second geome
     { elementId: 'property-control' } as WebdriverIO.Element,
     {
       scrollContainer: { elementId: 'inspector' } as WebdriverIO.Element,
-      takesFocus: true,
+      mustBeAimed: 'takes-focus',
     },
   );
 
@@ -1020,7 +968,10 @@ test('Mac2 refuses to click a control that remains outside the window after scro
       async getWindowRect() {
         return { x: 0, y: 0, width: 1440, height: 900 };
       },
-      async getElementRect() {
+      async getElementRect(elementId: string) {
+        if (elementId === 'inspector') {
+          return { x: 1044, y: 132, width: 264, height: 704 };
+        }
         return { x: 1110, y: 12, width: 142, height: 18 };
       },
       async execute() {},
@@ -1033,9 +984,13 @@ test('Mac2 refuses to click a control that remains outside the window after scro
   );
 
   await assert.rejects(
-    createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).clickControl({
-      elementId: 'stuck-offscreen-control',
-    } as WebdriverIO.Element, { takesFocus: true }),
+    createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).clickControl(
+      { elementId: 'stuck-offscreen-control' } as WebdriverIO.Element,
+      {
+        scrollContainer: { elementId: 'inspector' } as WebdriverIO.Element,
+        mustBeAimed: 'takes-focus',
+      },
+    ),
     /remained outside the clickable window after 4 scroll attempts/i,
   );
   assert.equal(performCalls, 0);
@@ -1077,6 +1032,41 @@ test('Mac2 still clicks a named control no scroll can bring into the window', as
     1,
   );
   assert.equal(performCalls, 0);
+});
+
+test('Mac2 aims at a menu item, which naming does not activate', async () => {
+  // Measured on the running app: naming a menu item left the menu open and the
+  // item unfired, so a sub-tool was never picked. The caller says WHY it cannot
+  // be named, and the mechanism follows from that.
+  const executeCalls: string[] = [];
+  let performCalls = 0;
+  _setGlobal(
+    'browser',
+    {
+      async getWindowRect() {
+        return { x: 0, y: 0, width: 1440, height: 900 };
+      },
+      async getElementRect() {
+        return { x: 676, y: 546, width: 120, height: 28 };
+      },
+      async execute(command: string) {
+        executeCalls.push(command);
+      },
+      async performActions() {
+        performCalls += 1;
+      },
+      async releaseActions() {},
+    },
+    false,
+  );
+
+  await createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).clickControl(
+    { elementId: 'rectangle-row' } as WebdriverIO.Element,
+    { mustBeAimed: 'menu-item' },
+  );
+
+  assert.deepEqual(executeCalls, []);
+  assert.equal(performCalls, 1);
 });
 
 test("web control activation resolves visual geometry only through its supplied DOM element", async () => {
@@ -1184,7 +1174,7 @@ test("appium-touch control activation generically delegates one pointer source a
   assert.deepEqual(recording.sequenceTransportCalls, []);
 });
 
-test("control activation stays generic and delegates Mac2 physical clicks to the transport", () => {
+test("control activation stays generic and delegates the Mac2 driver command to the transport", () => {
   const activation = readFileSync(
     new URL(
       "../../../../harness/core/input/controlActivation.ts",
