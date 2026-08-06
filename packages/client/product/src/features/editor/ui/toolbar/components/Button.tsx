@@ -75,6 +75,11 @@ export function ToolbarButton({
       onClick={onClick}
       title={title}
       aria-label={label ?? title}
+      // A tool button is a TOGGLE: it stays on until another tool takes over.
+      // Without this, assistive technology is told the text tool was pressed but
+      // never that it is the one currently in effect — while the tools that open
+      // menus, which carry the attribute, announce theirs.
+      aria-pressed={active}
       icon={
         <>
           {ownsSelection ? <SelectionBubble /> : null}
