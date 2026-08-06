@@ -18,6 +18,7 @@ import fc from 'fast-check'
 
 import type { SceneGraph } from '@repo/engine/scene'
 import { hasComponent, type NodeId } from '@repo/engine/nodes'
+import { uniformValue } from '@repo/shared'
 import { useSceneStore } from '@/features/editor/core/stores/scene'
 import { useSelectionStore } from '@/features/editor/core/stores/selection'
 
@@ -285,6 +286,7 @@ describe('Component-system invariants (I-CS*)', () => {
     graph.addNode(makeFrame('set'))
     graph.updateComponent('set', 'children', { clipContent: false })
     graph.addNode(makeFrame('var1'), 'set')
+    graph.updateComponent('var1', 'children', { clipContent: false })
     graph.updateComponent('var1', 'component', { isComponent: true })
     graph.addNode(makeRect('r1'), 'var1')
     graph.updateComponent('set', 'componentSet', { defaultVariantId: 'var1' })
@@ -308,6 +310,41 @@ describe('Component-system invariants (I-CS*)', () => {
     expect(hasComponent(detached, 'children')).toBe(true)
     // One child cloned from the variant's rect.
     expect(graph.getChildIds(detached.id).length).toBe(1)
+    // The variant let its content overflow; the detached frame must too, rather
+    // than adopting a clipping default the component never had.
+    expect(detached.components.children?.clipContent).toBe(false)
+    assertComponentSystemInvariants(graph)
+  })
+
+  it('I-CS7: detachInstance keeps the appearance the node was displaying', async () => {
+    // An inheriting instance owns no fills — it shows the variant's. Dropping
+    // the link without taking them over turns a component into an empty frame
+    // in front of the user, with no undo-free way back.
+    graph.addNode(makeFrame('set2'))
+    graph.addNode(makeFrame('var2'), 'set2')
+    graph.updateComponent('var2', 'component', { isComponent: true })
+    graph.insertCollectionItem('var2', 'fills', {
+      paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+      opacity: 1,
+      visible: true,
+    })
+    graph.updateComponent('var2', 'cornerRadius', { cornerRadius: uniformValue(12) })
+    graph.updateComponent('set2', 'componentSet', { defaultVariantId: 'var2' })
+    graph.updateComponent('set2', 'component', { isComponent: true })
+
+    const instResult = createInstanceSync({
+      componentSetId: 'set2',
+      position: { x: 300, y: 300 },
+    })
+    expect(instResult.ok).toBe(true)
+    const instId = instResult.data!.instanceId
+    expect(graph.getNode(instId)!.components.fills).toBeUndefined()
+
+    await detachInstance({ instanceId: instId })
+
+    const detached = graph.getNode(instId)!
+    expect(detached.components.fills?.fills).toHaveLength(1)
+    expect(detached.components.cornerRadius?.cornerRadius).toEqual(uniformValue(12))
     assertComponentSystemInvariants(graph)
   })
 })
