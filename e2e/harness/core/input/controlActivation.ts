@@ -4,6 +4,7 @@ import type { AutomationProfile } from "../runtime/automationProfile.ts";
 import type { E2ETarget } from "../runtime/target.ts";
 import { domElementBounds } from "../accessibility/element.ts";
 import { clickGesture } from "./gesture.ts";
+import { clickMac2ControlById } from "./transport/mac2.ts";
 import type { InputBinding } from "./binding.ts";
 import type { InputProgramExecutor } from "./composer.ts";
 import {
@@ -20,6 +21,18 @@ interface PreparedControlActivation {
 
 export interface ControlActivationOptions {
   readonly scrollContainer?: ControlElement;
+  /**
+   * The control must OWN KEYBOARD FOCUS afterwards, not merely have been
+   * activated — a value field about to be typed into, a rename box.
+   *
+   * It decides how the click is delivered, because on Mac2 the two are not the
+   * same act. Naming the control reaches it through the accessibility bridge and
+   * activates it, but does not move focus into a web input; a physical click at
+   * a point inside it does. The point is only available where the bridge reports
+   * the control's true geometry, which for some it does not — see the activation
+   * table — so activation-only controls take the naming path.
+   */
+  readonly takesFocus?: boolean;
 }
 
 export interface ControlElement {
@@ -36,6 +49,7 @@ interface ControlActivation {
 interface ActivationRequest {
   readonly elementId: string;
   readonly program: InputProgram;
+  readonly takesFocus: boolean;
 }
 
 type ActivationHandler = (request: ActivationRequest) => Promise<void>;
@@ -70,10 +84,28 @@ const ACTIVATION_HANDLERS = Object.freeze({
     async ({ program }) => {
       await executeProgram(program);
     },
+  // A CONTROL IS NAMED; A POINT IS AIMED AT — and on Mac2 the choice is forced.
+  //
+  // The native accessibility bridge reports geometry for a web control that is
+  // not always the control's own: measured, a 32pt square button reported 174pt
+  // wide, inflated leftward across the menu triggers preceding it, right edge
+  // correct and left edge not, while the buttons that ARE menus reported their
+  // true width. A point derived from such a rect lands on a neighbouring control
+  // — silently, and only on this profile.
+  //
+  // So an activation-only control is NAMED: XCTest sends a real click to the
+  // real control, and it is the only party that knows where the control is. A
+  // control that must end up holding keyboard focus is AIMED AT, because naming
+  // one activates it without moving focus into a web input, and those controls
+  // (value fields, rename boxes) are ones whose reported geometry is right.
   "macos-w3c":
-    ({ executeProgram }) =>
-    async ({ program }) => {
-      await executeProgram(program);
+    ({ driver, executeProgram }) =>
+    async ({ elementId, program, takesFocus }) => {
+      if (takesFocus) {
+        await executeProgram(program);
+        return;
+      }
+      await clickMac2ControlById(driver, elementId);
     },
   "macos-native-pointer":
     ({ executeProgram }) =>
@@ -139,7 +171,8 @@ function clamp(value: number, min: number, max: number): number {
 async function scrollMac2ControlIntoView(
   element: ControlElement,
   driver: WebdriverIO.Browser,
-  scrollContainer?: ControlElement,
+  scrollContainer: ControlElement | undefined,
+  reach: 'must-be-reachable' | 'reach-if-possible',
 ): Promise<ElementBounds> {
   const viewport =
     scrollContainer === undefined
@@ -187,6 +220,9 @@ async function scrollMac2ControlIntoView(
   }
 
   const bounds = await driver.getElementRect(element.elementId);
+  if (reach === 'reach-if-possible') {
+    return bounds;
+  }
   throw new Error(
     `Mac2 control ${JSON.stringify(element.elementId)} remained outside the clickable window after ${MAC2_SCROLL_ATTEMPTS} scroll attempts: ${JSON.stringify(bounds)}`,
   );
@@ -206,12 +242,22 @@ export function createControlActivation(
       activationOptions: ControlActivationOptions = {},
     ): Promise<PreparedControlActivation> {
       await prepareControlForPointer(key, element);
+      // Every Mac2 control is scrolled toward the clickable area: a control the
+      // window has scrolled away from does not answer a click, named or aimed.
+      // What differs is whether failing to get it there is an ERROR. A point can
+      // only be aimed inside the clickable area, so an unreachable control is
+      // fatal there. A named control is clicked wherever it is — including the
+      // app's own top bar, which no scroll can move — so being unable to bring
+      // it in is not a failure, just nothing gained.
       const scrolledBounds =
         key === 'macos-w3c'
           ? await scrollMac2ControlIntoView(
               element,
               options.driver,
               activationOptions.scrollContainer,
+              (activationOptions.takesFocus ?? false)
+                ? 'must-be-reachable'
+                : 'reach-if-possible',
             )
           : undefined;
       const point = pointInBounds(
@@ -221,6 +267,7 @@ export function createControlActivation(
       const request = Object.freeze({
         elementId: element.elementId,
         program: clickGesture(point),
+        takesFocus: activationOptions.takesFocus ?? false,
       });
       return Object.freeze({
         point,

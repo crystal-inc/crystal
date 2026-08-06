@@ -149,8 +149,13 @@ test('Mac2 activates property controls within the visible Inspector viewport', a
 
   await opacity.click();
 
+  // Every property edit continues with typing, so the click has to leave the
+  // control holding keyboard focus — which on Mac2 decides how it is delivered.
   assert.deepEqual(activations, [
-    { element: property, options: { scrollContainer: inspector } },
+    {
+      element: property,
+      options: { scrollContainer: inspector, takesFocus: true },
+    },
   ]);
 });
 

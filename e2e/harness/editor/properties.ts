@@ -161,11 +161,15 @@ async function requireUniqueControl(
   return controls[0];
 }
 
+/**
+ * How a property control is clicked when the click must leave it holding
+ * keyboard focus — every edit here continues with typing, so it must.
+ */
 async function propertyActivationOptions(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
 ): Promise<Parameters<PropertyControlInput['clickControl']>[1]> {
-  if (automationProfile.id !== 'macos-mac2') return undefined;
+  if (automationProfile.id !== 'macos-mac2') return { takesFocus: true };
   const inspectors = await findAllByAccessibleName(
     target,
     automationProfile,
@@ -177,7 +181,7 @@ async function propertyActivationOptions(
       `Expected one Inspector scroll viewport, found ${inspectors.length}`,
     );
   }
-  return { scrollContainer: inspectors[0] };
+  return { scrollContainer: inspectors[0], takesFocus: true };
 }
 
 async function waitForControlFocused(
