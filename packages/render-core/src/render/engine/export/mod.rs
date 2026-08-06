@@ -18,7 +18,7 @@
 
 use skia_safe::{EncodedImageFormat, Matrix};
 
-use crate::render::effects::painted_outset;
+use crate::render::instances::resolved_painted_outset;
 use crate::render::transform::local_matrix;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::shapes_pool::{ShapeSource, ROOT_PARENT};
@@ -140,7 +140,7 @@ pub(super) fn export_bounds(
         let Some(shape) = pool.get(nid) else { continue };
         if let Some(aabb) = pool
             .world_aabb(nid, modifiers)
-            .map(|b| b.outset(painted_outset(shape)))
+            .map(|b| b.outset(resolved_painted_outset(pool, shape)))
         {
             if aabb.w > 0.0 && aabb.h > 0.0 {
                 union = Some(match union {

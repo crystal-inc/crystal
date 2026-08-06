@@ -4,6 +4,7 @@ import {
   applyMarkToYFragment,
   applyParagraphAttrToYFragment,
   cloneNode,
+  createInstanceNode,
   createNode,
   getAutoLayoutConfig,
   hasComponent,
@@ -27,7 +28,11 @@ import {
   type SceneGraphLike,
 } from '@repo/engine/scene';
 import { alignNodes, distributeNodes } from '@repo/engine/operations';
-import { DEFAULT_LAYOUT_CONFIG, hasAutoLayout, type LayoutConfig } from '@repo/engine/layout';
+import {
+  DEFAULT_LAYOUT_CONFIG,
+  hasAutoLayout,
+  type LayoutConfig,
+} from '@repo/engine/layout';
 import type { TransformComponent } from '@repo/engine/nodes';
 import type { Operation } from './types';
 
@@ -149,7 +154,10 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
       const setNode = getEffectiveNode(localScene, mainScene, op.input.componentSetId);
       const setComponent = setNode?.components.componentSet;
       if (!setComponent) {
-        console.warn('[applyOpToLocalScene] createInstance: componentSet not found', op.input.componentSetId);
+        console.warn(
+          '[applyOpToLocalScene] createInstance: componentSet not found',
+          op.input.componentSetId,
+        );
         return;
       }
       const activeVariantId = op.input.variantId ?? setComponent.defaultVariantId;
@@ -182,7 +190,7 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
           (id) => localScene.getEffectiveParent(id),
         ),
       );
-      const base = createNode('frame', {
+      const base = createInstanceNode({
         transform: {
           x: localX,
           y: localY,
@@ -190,10 +198,8 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
           height,
           rotation: 0,
         },
-        instance: {
-          mainComponentId: op.input.componentSetId,
-          activeVariantId,
-        },
+        mainComponentId: op.input.componentSetId,
+        activeVariantId,
       });
       const ghost = patchOpacity(base, 0.5);
       localScene.addGhost(ghost, parentId);
@@ -284,9 +290,12 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
 
     case 'replaceCollectionItems': {
       const { nodeId, collection, items } = op.input;
-      if (collection === 'fills') localScene.overrideNode(nodeId, { fills: { fills: [...items] } });
-      else if (collection === 'strokes') localScene.overrideNode(nodeId, { strokes: { strokes: [...items] } });
-      else localScene.overrideNode(nodeId, { effects: { effects: [...items] } });
+      if (collection === 'fills')
+        localScene.overrideNode(nodeId, { fills: { fills: [...items] } });
+      else if (collection === 'strokes')
+        localScene.overrideNode(nodeId, { strokes: { strokes: [...items] } });
+      else
+        localScene.overrideNode(nodeId, { effects: { effects: [...items] } });
       return;
     }
 
@@ -432,10 +441,7 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
         y: 'worldY',
       });
       if (!point.ok) return;
-      const geometry = parseNodeTransformGeometry(
-        op.input,
-        'insert-at-point',
-      );
+      const geometry = parseNodeTransformGeometry(op.input, 'insert-at-point');
       if (!geometry.ok) return;
       const {
         node: raw,
@@ -468,7 +474,9 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
       // Mirror the real createPresetFrame: a root-level frame with the preset
       // dimensions at the requested position, named `<preset.name> <N>` where
       // N counts existing frames + 1.
-      const existingFrames = [...mainScene.getAllNodes().values()].filter((n) => n.type === 'frame').length;
+      const existingFrames = [...mainScene.getAllNodes().values()].filter(
+        (n) => n.type === 'frame',
+      ).length;
       const base = createNode('frame', {
         transform: {
           x: op.input.position.x,
@@ -507,7 +515,11 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
     }
 
     case 'wrapVariantInComponentSet': {
-      const variant = getEffectiveNode(localScene, mainScene, op.input.variantId);
+      const variant = getEffectiveNode(
+        localScene,
+        mainScene,
+        op.input.variantId,
+      );
       if (!variant) return;
       // A ghost componentSet sized to the variant, with the variant virtually
       // reparented inside it. Mirrors the createComponent ghost shape.
@@ -543,7 +555,12 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
     }
 
     case 'alignSelection': {
-      const deltas = alignNodes(mainScene, op.input.nodeIds, op.input.axis, op.input.anchor);
+      const deltas = alignNodes(
+        mainScene,
+        op.input.nodeIds,
+        op.input.axis,
+        op.input.anchor,
+      );
       for (const [id, delta] of deltas) {
         localScene.overrideNode(id, { transform: delta });
       }
@@ -551,7 +568,11 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
     }
 
     case 'distributeSelection': {
-      const deltas = distributeNodes(mainScene, op.input.nodeIds, op.input.axis);
+      const deltas = distributeNodes(
+        mainScene,
+        op.input.nodeIds,
+        op.input.axis,
+      );
       for (const [id, delta] of deltas) {
         localScene.overrideNode(id, { transform: delta });
       }
@@ -578,9 +599,14 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
             range: op.input.range,
           });
         } else if (op.kind === 'applyParagraphAttr') {
-          applyParagraphAttrToYFragment(fragment, op.input.attrName, op.input.value, {
-            range: op.input.range,
-          });
+          applyParagraphAttrToYFragment(
+            fragment,
+            op.input.attrName,
+            op.input.value,
+            {
+              range: op.input.range,
+            },
+          );
         } else {
           applyListKindToYFragment(fragment, op.input.kind, {
             range: op.input.range,
@@ -618,8 +644,13 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
       // the renderer rework, so they just store the value here).
       const setId = instance.components.instance.mainComponentId;
       const setNode = mainScene.getNode(setId);
-      if (setNode && hasComponent(setNode, 'componentSet') && hasComponent(setNode, 'children')) {
-        const defaultVariantId = setNode.components.componentSet.defaultVariantId;
+      if (
+        setNode &&
+        hasComponent(setNode, 'componentSet') &&
+        hasComponent(setNode, 'children')
+      ) {
+        const defaultVariantId =
+          setNode.components.componentSet.defaultVariantId;
         const getChildren = (parentId: string): BaseNode[] =>
           mainScene
             .getChildIds(parentId)

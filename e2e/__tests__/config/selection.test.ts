@@ -37,10 +37,30 @@ const ORDINARY_CREATION_SPECS = [
   'specs/editor/creation/text/text-properties.values.e2e.ts',
 ] as const;
 const FRAME_SPEC = "specs/editor/creation/create-frame.e2e.ts";
+const COMPONENT_OVERRIDE_SPECS = [
+  "specs/editor/components/instance-property-overrides/instance-property-overrides.collections.e2e.ts",
+  "specs/editor/components/instance-property-overrides/instance-property-overrides.lifecycle.e2e.ts",
+  "specs/editor/components/instance-property-overrides/instance-property-overrides.presence.e2e.ts",
+  "specs/editor/components/instance-property-overrides/instance-property-overrides.propagation.e2e.ts",
+  "specs/editor/components/instance-property-overrides/instance-property-overrides.rendering.e2e.ts",
+] as const;
 const NATIVE_GATES = [
   "specs/editor/creation/native-pointer.delivery.gate.e2e.ts",
   "specs/editor/creation/native-pointer.gate.e2e.ts",
 ] as const;
+
+const ORDINARY_PRODUCT_SPECS = [
+  ...ORDINARY_CREATION_SPECS,
+  ...COMPONENT_OVERRIDE_SPECS,
+].toSorted();
+
+test("components resolves the instance property override contracts", () => {
+  assert.deepEqual(resolveSuiteCandidates("components"), COMPONENT_OVERRIDE_SPECS);
+  assert.deepEqual(
+    resolveSpecSelection({ kind: "suites", names: ["components"] }, WEB_TARGET),
+    COMPONENT_OVERRIDE_SPECS,
+  );
+});
 
 test("creation resolves deterministic concrete registry candidates", () => {
   assert.deepEqual(
@@ -57,11 +77,11 @@ test("smoke resolves exactly the complete Frame creation contract", () => {
   );
 });
 
-test("full, editor, and creation resolve all ordinary creation contracts", () => {
-  for (const name of ["full", "editor", "creation"] as const) {
+test("full and editor resolve all ordinary component and creation contracts", () => {
+  for (const name of ["full", "editor"] as const) {
     assert.deepEqual(
       resolveSpecSelection({ kind: "suites", names: [name] }, WEB_TARGET),
-      ORDINARY_CREATION_SPECS,
+      ORDINARY_PRODUCT_SPECS,
       name,
     );
   }
@@ -72,11 +92,11 @@ test("multi-suite selection unions overlapping suites exactly once", () => {
     resolveSpecSelection(
       {
         kind: "suites",
-        names: ["full", "editor", "creation", "smoke"],
+        names: ["full", "editor", "components", "creation", "smoke"],
       },
       WEB_TARGET,
     ),
-    ORDINARY_CREATION_SPECS,
+    ORDINARY_PRODUCT_SPECS,
   );
 });
 
@@ -93,7 +113,13 @@ test("multi-suite selection rejects an empty suite list defensively", () => {
 
 test("named suites exclude explicit-only gates", () => {
   assert.deepEqual(EXPLICIT_ONLY_SPECS, NATIVE_GATES);
-  for (const name of ["full", "editor", "creation", "smoke"] as const) {
+  for (const name of [
+    "full",
+    "editor",
+    "components",
+    "creation",
+    "smoke",
+  ] as const) {
     const selected = resolveSpecSelection(
       { kind: "suites", names: [name] },
       MACOS_TARGET,
@@ -124,6 +150,7 @@ test("unknown suites list only current canonical names", () => {
       assert.deepEqual(error.knownSuiteNames, [
         "full",
         "editor",
+        "components",
         "creation",
         "smoke",
       ]);

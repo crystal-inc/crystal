@@ -71,7 +71,7 @@ describe('StrokeInputs — per-side rectangle stroke', () => {
       perSideValue({ top: 4, right: 4, bottom: 4, left: 4 }),
     );
 
-    const top = screen.getByLabelText('Stroke width top') as HTMLInputElement;
+    const top = screen.getByLabelText('Stroke 1 width top') as HTMLInputElement;
     await user.click(top);
     await user.clear(top);
     await user.type(top, '12');
@@ -102,7 +102,7 @@ describe('StrokeInputs — per-side rectangle stroke', () => {
     doc.undo.stopCapturing();
     const baseline = doc.undo.undoStackLength;
 
-    const top = screen.getByLabelText('Stroke width top') as HTMLInputElement;
+    const top = screen.getByLabelText('Stroke 1 width top') as HTMLInputElement;
     await user.click(top);
     await user.clear(top);
     await user.type(top, '9');
@@ -122,7 +122,7 @@ describe('StrokeInputs — per-side rectangle stroke', () => {
   it('the per-side toggle is ABSENT for a non-rect (ellipse) stroke', async () => {
     await setupStroke('ellipse', uniformValue(4));
     // The single width input is still there (byte-identical uniform path)…
-    expect(screen.getByLabelText('Stroke width')).toBeTruthy();
+    expect(screen.getByLabelText('Stroke 1 width')).toBeTruthy();
     // …but the per-side link/unlink toggle never appears for a non-rect node.
     expect(screen.queryByRole('button', { name: TOGGLE_NAME })).toBeNull();
   });

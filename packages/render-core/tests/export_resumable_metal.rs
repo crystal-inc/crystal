@@ -75,14 +75,25 @@ fn a_stepped_export_is_byte_identical_to_a_single_step_one() {
         };
         let whole_id = whole.begin_region_export(REQUEST);
         let (single, single_steps) = drive(&mut whole, whole_id, f64::INFINITY);
-        assert_eq!(single_steps, 1, "{scene}: an unbounded budget must not yield");
+        // An unbounded budget spends nothing on budget yields, and stops exactly
+        // once — at the encode boundary, which exists to hand the host a
+        // scheduling point before the codec runs (it cannot be divided, so it
+        // must not start on a step that already spent its time). Two steps, and
+        // the second is only that terminal work.
+        assert_eq!(
+            single_steps, 2,
+            "{scene}: an unbounded budget must yield at the encode boundary and nowhere else",
+        );
         assert!(!single.is_empty(), "{scene}: produced no bytes");
 
         let mut stepped = state_with(scene).expect("second state");
         let stepped_id = stepped.begin_region_export(REQUEST);
         let (chunked, steps) = drive(&mut stepped, stepped_id, 2.0);
 
-        assert!(steps > 1, "{scene}: a 2ms budget must force at least one yield");
+        assert!(
+            steps > single_steps,
+            "{scene}: a 2ms budget must force a yield the unbounded one does not",
+        );
         assert_eq!(single, chunked, "{scene}: stepping changed the output");
     }
 }

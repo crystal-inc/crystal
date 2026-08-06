@@ -172,6 +172,7 @@ function StrokeRow({
   const paintTarget: BindingTarget = { kind: 'stroke', strokeKey, field: 'paint', itemIndex: index };
   const opacityTarget: BindingTarget = { kind: 'stroke', strokeKey, field: 'opacity', itemIndex: index };
   const widthTarget: BindingTarget = { kind: 'stroke', strokeKey, field: 'width', itemIndex: index };
+  const position = index + 1;
 
   const perSide = stroke.weight.kind === 'per-side';
   const showPerSide = supportsPerSide && perSide;
@@ -183,7 +184,7 @@ function StrokeRow({
       nodeId={nodeId}
       target={widthTarget}
       label={<StrokeWidthIcon />}
-      ariaLabel="Stroke width"
+      ariaLabel={`Stroke ${position} width`}
       value={strokeScalarWidth(stroke.weight)}
       onChange={onWidthChange}
       min={0}
@@ -193,7 +194,7 @@ function StrokeRow({
   );
   const positionSelect = (
     <Select
-      aria-label="Stroke position"
+      aria-label={`Stroke ${position} position`}
       value={stroke.position}
       onChange={(v) => onPositionChange(v as Stroke['position'])}
       options={POSITION_OPTIONS}
@@ -240,20 +241,24 @@ function StrokeRow({
   };
 
   return (
-    <Properties.Stack>
-      <PaintRow
-        nodeId={nodeId}
-        paint={stroke.paint}
-        opacity={stroke.opacity}
-        visible={stroke.visible}
-        paintTarget={paintTarget}
-        opacityTarget={opacityTarget}
-        onPaintChange={onPaintChange}
-        onOpacityChange={onOpacityChange}
-        onToggleVisibility={onToggleVisibility}
-        onRemove={onRemove}
-        extraPickerTabs={<DocumentColors onSelect={onPickColor} />}
-      />
+    <div role="group" aria-label={`Stroke ${position}`}>
+      <Properties.Stack>
+        <PaintRow
+          nodeId={nodeId}
+          paint={stroke.paint}
+          opacity={stroke.opacity}
+          visible={stroke.visible}
+          paintTarget={paintTarget}
+          opacityTarget={opacityTarget}
+          onPaintChange={onPaintChange}
+          onOpacityChange={onOpacityChange}
+          onToggleVisibility={onToggleVisibility}
+          onRemove={onRemove}
+          extraPickerTabs={<DocumentColors onSelect={onPickColor} />}
+          rowLabel={`Stroke ${position}`}
+          kind="stroke"
+          position={position}
+        />
       {supportsPerSide ? (
         <>
           <Properties.Field className={showPerSide ? '!items-start' : undefined} gutter={perSideToggle}>
@@ -265,7 +270,7 @@ function StrokeRow({
                     nodeId={nodeId}
                     target={{ kind: 'borderSide', side, aspect: 'width' }}
                     label={<Icon />}
-                    ariaLabel={`Stroke width ${side}`}
+                    ariaLabel={`Stroke ${position} width ${side}`}
                     value={sideValueAt(stroke.weight, side)}
                     onChange={(v) => onSideChange(side, v)}
                     min={0}
@@ -296,7 +301,7 @@ function StrokeRow({
       <Properties.Field>
         <InputRow className="group">
           <Select
-            aria-label="Stroke style"
+            aria-label={`Stroke ${position} style`}
             value={dashStyle}
             onChange={(v) => onDashStyleChange(v as DashStyle)}
             options={DASH_STYLE_OPTIONS}
@@ -310,7 +315,7 @@ function StrokeRow({
             <PropertyInput
               nodeId={nodeId}
               label="Dash"
-              ariaLabel="Dash length"
+              ariaLabel={`Stroke ${position} dash length`}
               value={dashLen}
               onChange={(d) => onPatch({ dashPattern: [d, dashGap] })}
               min={0}
@@ -320,7 +325,7 @@ function StrokeRow({
             <PropertyInput
               nodeId={nodeId}
               label="Gap"
-              ariaLabel="Dash gap"
+              ariaLabel={`Stroke ${position} dash gap`}
               value={dashGap}
               onChange={(g) => onPatch({ dashPattern: [dashLen, g] })}
               min={0}
@@ -330,7 +335,7 @@ function StrokeRow({
             <PropertyInput
               nodeId={nodeId}
               label="Offset"
-              ariaLabel="Dash offset"
+              ariaLabel={`Stroke ${position} dash offset`}
               value={dashOffset}
               onChange={(o) => onPatch({ dashOffset: o })}
               variant="inline"
@@ -343,7 +348,7 @@ function StrokeRow({
         <Properties.Field>
           <InputRow>
             <Select
-              aria-label="Stroke blend mode"
+              aria-label={`Stroke ${position} blend mode`}
               value={stroke.blendMode}
               onChange={(v) => onBlendModeChange(v as BlendMode)}
               options={BLEND_OPTIONS}
@@ -352,6 +357,7 @@ function StrokeRow({
           </InputRow>
         </Properties.Field>
       )}
-    </Properties.Stack>
+      </Properties.Stack>
+    </div>
   );
 }

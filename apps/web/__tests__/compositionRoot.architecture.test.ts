@@ -10,6 +10,9 @@ const productCompositionSource = readFileSync(
   join(process.cwd(), 'src/productComposition.ts'),
   'utf8',
 );
+const packageJson = JSON.parse(
+  readFileSync(join(process.cwd(), 'package.json'), 'utf8'),
+) as { scripts: Record<string, string> };
 
 describe('web composition root', () => {
   it('imports the product and installs the web host before rendering', () => {
@@ -25,5 +28,20 @@ describe('web composition root', () => {
     expect(productCompositionSource).toContain("import type { ProductComposition }");
     expect(productCompositionSource).toContain('satisfies ProductComposition');
     expect(productCompositionSource).toMatch(/screens:\s*\{\s*\}/);
+  });
+
+  it('prepares the render-core WASM artifact before web startup commands', () => {
+    expect(packageJson.scripts['prepare:wasm']).toBe(
+      'pnpm --filter @repo/render-core ensure:wasm',
+    );
+    expect(packageJson.scripts['prepare:web']).toBe(
+      'bash ../../scripts/ensure-links.sh && pnpm prepare:wasm',
+    );
+    for (const lifecycle of ['predev', 'prebuild', 'prebuild:e2e']) {
+      expect(packageJson.scripts[lifecycle]).toBe('pnpm prepare:web');
+    }
+    expect(packageJson.scripts.dev).toBe('vite');
+    expect(packageJson.scripts.build).toBe('tsc -b && vite build');
+    expect(packageJson.scripts['build:e2e']).toBe('tsc -b && vite build --mode e2e');
   });
 });

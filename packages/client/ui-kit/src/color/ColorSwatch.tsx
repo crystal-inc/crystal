@@ -7,6 +7,8 @@ interface ColorSwatchProps {
   size?: number;
   onClick?: (e: React.MouseEvent) => void;
   className?: string;
+  ariaLabel?: string;
+  value?: string;
   /**
    * Multi-selection: paints diverge across the selection. Renders a brand-
    * gradient "M" on a neutral swatch instead of the paint preview — a compact
@@ -18,7 +20,7 @@ interface ColorSwatchProps {
   mixed?: boolean;
 }
 
-export function ColorSwatch({ paint, size = 20, onClick, className, mixed }: ColorSwatchProps) {
+export function ColorSwatch({ paint, size = 20, onClick, className, mixed, ariaLabel, value }: ColorSwatchProps) {
   const classes = `rounded-[5px] border border-border shrink-0 relative overflow-hidden transition-shadow hover:border-border-hover ${className ?? ''}`;
   const style = { width: size, height: size, boxShadow: '0 0.5px 2px rgba(0,0,0,0.06)' };
   const inner = mixed ? (
@@ -55,7 +57,7 @@ export function ColorSwatch({ paint, size = 20, onClick, className, mixed }: Col
     );
   }
   return (
-    <button type="button" onClick={onClick} className={classes} style={style}>
+    <button type="button" onClick={onClick} aria-label={ariaLabel} value={value} className={classes} style={style}>
       {inner}
     </button>
   );

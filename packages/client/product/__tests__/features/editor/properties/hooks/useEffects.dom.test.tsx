@@ -37,8 +37,67 @@ const shadow: Effect = {
   spread: 0,
 };
 
-describe('useEffects', () => {
-  it('returns the first node effects for 1-id selection', async () => {
+describe("useEffects", () => {
+  it("reads inherited effects reactively from an instance active variant", async () => {
+    const { doc, wrapper } = await setup();
+    const graph = doc.getPages()[0].sceneGraph;
+    const updated: Effect = { type: "blur", visible: true, radius: 12 };
+    const variant = {
+      ...createTestNode("frame", { effects: { effects: [shadow] } }),
+      id: "variant",
+    };
+    graph.addNode(variant);
+    const base = createTestNode("frame", {
+      instance: { mainComponentId: "set", activeVariantId: variant.id },
+    });
+    const {
+      fills: _fills,
+      strokes: _strokes,
+      effects: _effects,
+      ...components
+    } = base.components;
+    graph.addNode({ ...base, id: "instance", components });
+
+    const { result } = renderHook(() => useEffects(["instance"]), { wrapper });
+    expect(result.current.effects).toEqual([shadow]);
+
+    act(() => graph.replaceCollectionItems(variant.id, "effects", [updated]));
+    expect(result.current.effects).toEqual([updated]);
+  });
+
+  it("does not create an override when an inherited effect patch changes no visible value", async () => {
+    const { doc, wrapper } = await setup();
+    const graph = doc.getPages()[0].sceneGraph;
+    const variant = {
+      ...createTestNode("frame", { effects: { effects: [shadow] } }),
+      id: "variant",
+    };
+    graph.addNode(variant);
+    const base = createTestNode("frame", {
+      instance: { mainComponentId: "set", activeVariantId: variant.id },
+    });
+    const {
+      fills: _fills,
+      strokes: _strokes,
+      effects: _effects,
+      ...components
+    } = base.components;
+    graph.addNode({ ...base, id: "instance", components });
+    doc.undo.stopCapturing();
+    const undoEntries = doc.undo.undoStackLength;
+
+    const { result } = renderHook(() => useEffects(["instance"]), { wrapper });
+    await act(async () => {
+      result.current.updateEffect(0, { radius: shadow.radius });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(graph.getNode("instance")?.components.effects).toBeUndefined();
+    expect(doc.undo.undoStackLength).toBe(undoEntries);
+  });
+
+  it("returns the first node effects for 1-id selection", async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({

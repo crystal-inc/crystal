@@ -117,6 +117,10 @@ describe("scenario reset lifecycle", () => {
       "Prepare E2E scenario: empty",
     );
     assert.equal(
+      prepareScenarioLabel('component-instance-property-overrides'),
+      'Prepare E2E scenario: component-instance-property-overrides',
+    );
+    assert.equal(
       prepareScenarioLabel('text-properties', "preserve"),
       'Prepare E2E scenario preserving session storage: text-properties',
     );

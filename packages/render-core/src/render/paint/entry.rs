@@ -151,10 +151,11 @@ pub fn paint_tile(
 /// descendants ride along. The walk reuses the SAME `paint_subtree` as a tile
 /// paint, so nested fills/strokes/effects/clips/images all render correctly.
 ///
-/// NESTED INSTANCES (v1 limitation): an instance INSIDE the variant subtree
-/// gets an `EmptyInstanceProvider` here, so it snapshots nothing — instance-of-
-/// instance nesting isn't supported in v1 (it would need a recursive snapshot
-/// pre-pass; deferred). Nested IMAGES render normally via the passed `images`.
+/// NESTED INSTANCES: an instance INSIDE the variant subtree gets an
+/// `EmptyInstanceProvider` here, so it has no snapshot of its own to blit and
+/// the walk paints its variant subtree inline instead — correct content, one
+/// bake deep rather than a cache per level. Nested IMAGES render normally via
+/// the passed `images`.
 /// NO LOD / pan: a snapshot is the variant's full content at bake scale.
 #[allow(clippy::too_many_arguments)]
 pub fn snapshot_variant(
@@ -172,6 +173,7 @@ pub fn snapshot_variant(
     // hidden child is skipped in the snapshot); `None` bakes the variant as-is
     // (the zero-override / shared-per-variant snapshot, today's behavior).
     overrides: Option<&super::OverrideContext>,
+    text_layout: &dyn crate::render::text::TextLayoutProvider,
 ) {
     canvas.clear(Color::TRANSPARENT);
     let pass = PaintPass {
@@ -198,10 +200,11 @@ pub fn snapshot_variant(
         // A snapshot wants the WHOLE variant subtree (no tile prune).
         relevant: None,
         fonts,
-        // Text inside an instance snapshot is deferred (v1 limitation, mirrors
-        // nested instances) — an empty provider so any variant text paints
-        // nothing rather than reaching into the live node's layout cache.
-        text_layout: &crate::render::text::EmptyTextLayoutProvider,
+        // The SAME layouts a tile paint uses. A bake that cannot see them draws a
+        // component's card without its caption, and the promotion threshold then
+        // decides whether a label exists — which is not a decision a cache is
+        // allowed to make. The caller lays text out first and passes it here.
+        text_layout,
         // A snapshot bakes the variant's full path detail (no geometry LOD) —
         // 0.0 is the identity threshold (8c.3).
         path_simplify_area: 0.0,
@@ -213,7 +216,10 @@ pub fn snapshot_variant(
         overrides,
     };
     let base = crate::render::instances::snapshot_base_matrix(variant_x, variant_y, factor);
+    canvas.save();
+    canvas.concat(&base);
     paint_subtree(canvas, &pass, variant_id, &base, 1.0, 0);
+    canvas.restore();
 }
 
 /// Render node `id`'s subtree into `canvas` for an OFFSCREEN EXPORT (X2 — PNG/JPG
@@ -314,8 +320,12 @@ pub fn paint_export_root_slice(
         show_shadows: true,
         screen_scale: factor,
         images,
-        // LIVE instance snapshots (unlike a variant snapshot, which defers nested
-        // instances) — an exported subtree's component instances paint.
+        // Whatever the caller supplies. Both export callers pass an EMPTY map,
+        // so every instance takes the walk's inline fallback and paints its
+        // variant subtree live, through its own override lens — correct, and the
+        // only route that works for a variant reading the backdrop, which is
+        // never snapshot-baked. Threading a real map through here would need the
+        // same fidelity gate the tile pre-pass applies.
         instances,
         // Whole subtree — no tile prune.
         relevant: None,

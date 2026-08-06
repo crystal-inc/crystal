@@ -41,6 +41,16 @@ use crate::render::engine::{
 /// `mpsc::sync_channel(1)` per call; the handler sends exactly one value.
 pub(crate) type Reply<T> = SyncSender<T>;
 
+/// One vector-PDF export: the bytes, and what the emit had to give up producing
+/// them. Carried together because a degradation the caller never receives is a
+/// silent export — the never-silent contract lives or dies at this boundary.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PdfExport {
+    pub bytes: Vec<u8>,
+    /// The report as JSON, ready to hand to the application layer.
+    pub report_json: String,
+}
+
 /// One variant per wasm export (see the module doc for the exclusions).
 pub(crate) enum Msg {
     // ── mutations (fire-and-forget) ──────────────────────────────────────────
@@ -183,7 +193,7 @@ pub(crate) enum Msg {
     ExportNodePdf {
         id: u32,
         contents_only: bool,
-        reply: Reply<Vec<u8>>,
+        reply: Reply<PdfExport>,
     },
     ExportRegion {
         request: RegionExportRequest,

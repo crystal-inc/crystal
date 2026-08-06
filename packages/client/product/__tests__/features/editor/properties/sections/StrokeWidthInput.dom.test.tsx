@@ -89,7 +89,7 @@ describe('StrokeInputs — width commit', () => {
 
     expect(strokeWidth(doc, nodeId)).toBe(1);
 
-    const input = screen.getByLabelText('Stroke width') as HTMLInputElement;
+    const input = screen.getByLabelText('Stroke 1 width') as HTMLInputElement;
     await user.click(input);
     await user.clear(input);
     await user.type(input, '8');
@@ -103,7 +103,7 @@ describe('StrokeInputs — width commit', () => {
   it('typing "12" then blur persists strokes[0].width = 12', async () => {
     const { doc, user, nodeId } = await setupStroke();
 
-    const input = screen.getByLabelText('Stroke width') as HTMLInputElement;
+    const input = screen.getByLabelText('Stroke 1 width') as HTMLInputElement;
     await user.click(input);
     await user.clear(input);
     await user.type(input, '12');
@@ -117,12 +117,11 @@ describe('StrokeInputs — width commit', () => {
     expect(strokeWidthAt(doc, nodeId, 0)).toBe(1);
     expect(strokeWidthAt(doc, nodeId, 1)).toBe(3);
 
-    const inputs = screen.getAllByLabelText('Stroke width') as HTMLInputElement[];
-    expect(inputs).toHaveLength(2);
+    const input = screen.getByLabelText('Stroke 2 width') as HTMLInputElement;
 
-    await user.click(inputs[1]!);
-    await user.clear(inputs[1]!);
-    await user.type(inputs[1]!, '9');
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '9');
     await user.keyboard('{Enter}');
 
     // The SECOND stroke got the value; the first (where the mis-target bug
@@ -135,17 +134,18 @@ describe('StrokeInputs — width commit', () => {
 
   it('typing into strokes[0] then strokes[1] lands each value on its own stroke', async () => {
     const { doc, user, nodeId } = await setupTwoStrokes();
-    const inputs = screen.getAllByLabelText('Stroke width') as HTMLInputElement[];
+    const firstInput = screen.getByLabelText('Stroke 1 width') as HTMLInputElement;
+    const secondInput = screen.getByLabelText('Stroke 2 width') as HTMLInputElement;
 
-    await user.click(inputs[0]!);
-    await user.clear(inputs[0]!);
-    await user.type(inputs[0]!, '5');
+    await user.click(firstInput);
+    await user.clear(firstInput);
+    await user.type(firstInput, '5');
     await user.keyboard('{Enter}');
     await waitFor(() => expect(strokeWidthAt(doc, nodeId, 0)).toBe(5));
 
-    await user.click(inputs[1]!);
-    await user.clear(inputs[1]!);
-    await user.type(inputs[1]!, '7');
+    await user.click(secondInput);
+    await user.clear(secondInput);
+    await user.type(secondInput, '7');
     await user.keyboard('{Enter}');
     await waitFor(() => expect(strokeWidthAt(doc, nodeId, 1)).toBe(7));
 

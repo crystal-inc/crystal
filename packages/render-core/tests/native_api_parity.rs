@@ -34,6 +34,15 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     // status; the native host publishes the corresponding explicit outcome.
     "export_take_len",
     "export_node_pdf_len",
+    // The PDF degradation report reaches the native host INSIDE the
+    // `ExportNodePdf` reply (`PdfExport { bytes, report_json }`), which a
+    // request-reply channel can carry in one round trip. The wasm side has no
+    // such envelope — a `*const u8` return can hand back one buffer — so it
+    // publishes the report beside the bytes and the caller reads it with the
+    // same call. Different plumbing, same guarantee: the report always leaves
+    // the renderer with the export it describes.
+    "export_node_pdf_report",
+    "export_node_pdf_report_len",
     // No `Msg` twin BY DESIGN, not by drift: the native render thread steps its
     // OWN export between frames and replies once with the finished bytes (see
     // `native_api::mod`), so there is no per-step message to send and nothing

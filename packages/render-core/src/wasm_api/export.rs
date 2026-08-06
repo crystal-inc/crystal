@@ -9,6 +9,7 @@ use super::state::with_state_mut;
 const EXPORT_STEP_BUDGET_MS: f64 = 4.0;
 static mut EXPORT_BUF: Vec<u8> = Vec::new();
 static mut EXPORT_NODE_PDF_BUF: Vec<u8> = Vec::new();
+static mut EXPORT_NODE_PDF_REPORT_BUF: Vec<u8> = Vec::new();
 
 #[no_mangle]
 pub extern "C" fn export_node(
@@ -106,14 +107,29 @@ pub extern "C" fn export_take_len() -> usize {
 
 #[no_mangle]
 pub extern "C" fn export_node_pdf(id: u32, contents_only: u32) -> *const u8 {
-    let value = with_state_mut(|state| {
+    let (bytes, report) = with_state_mut(|state| {
         state
             .and_then(|state| state.export_node_pdf(id, contents_only != 0).ok())
-            .map(|(bytes, _report)| bytes)
-            .unwrap_or_default()
+            .map(|(bytes, report)| (bytes, report.to_json()))
+            .unwrap_or_else(|| (Vec::new(), String::from("[]")))
     });
-    unsafe { EXPORT_NODE_PDF_BUF = value };
+    // The report is published beside the bytes, for the same call. A degradation
+    // the emitter recorded and the host dropped is a silent export with extra
+    // steps — the never-silent contract is only true if the record leaves here.
+    unsafe { EXPORT_NODE_PDF_BUF = bytes };
+    unsafe { EXPORT_NODE_PDF_REPORT_BUF = report.into_bytes() };
     unsafe { (*(&raw const EXPORT_NODE_PDF_BUF)).as_ptr() }
+}
+
+/// The JSON degradation report for the PDF the LAST `export_node_pdf` produced.
+#[no_mangle]
+pub extern "C" fn export_node_pdf_report() -> *const u8 {
+    unsafe { (*(&raw const EXPORT_NODE_PDF_REPORT_BUF)).as_ptr() }
+}
+
+#[no_mangle]
+pub extern "C" fn export_node_pdf_report_len() -> usize {
+    unsafe { (*&raw const EXPORT_NODE_PDF_REPORT_BUF).len() }
 }
 
 #[no_mangle]

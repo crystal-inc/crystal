@@ -42,6 +42,7 @@ import {
   type VariableType,
 } from '@repo/engine/variables';
 import { planCompositeBindings, type CompositeBindingLeg } from './composite';
+import { materializeInheritedTargetCollection } from './instanceCollectionOverride';
 
 export interface ApplyOptions {
   /**
@@ -189,6 +190,15 @@ export function applyVariable(
   // selection and bind that single slot.
   const targets = options?.target ? [options.target] : defaultTargetsForVariable(node, variable.type);
   if (targets.length === 0) return false;
+
+  // An inheriting instance owns no collection, so there is no fill / stroke /
+  // effect item for the binding to land on: the entry would be written and the
+  // value silently dropped, leaving a variable pill on a row that never changes
+  // colour. Binding IS an edit, so unlike a no-op numeric commit this
+  // materialization stays.
+  for (const target of targets) {
+    materializeInheritedTargetCollection(graph, nodeId, target);
+  }
 
   writeValueSourceEntries(
     graph,

@@ -4,6 +4,7 @@ import { actionFailure, recordAction } from "./actionTrace.ts";
 import { inputAdapterKey, type InputAdapterKey } from "../runtime/adapters.ts";
 import {
   createControlActivation,
+  type ControlActivationOptions,
   type ControlElement,
 } from "./controlActivation.ts";
 import {
@@ -144,7 +145,10 @@ async function performPinchWithTrace(
 }
 
 export interface PointerInput {
-  clickControl(element: ControlElement): Promise<void>;
+  clickControl(
+    element: ControlElement,
+    options?: ControlActivationOptions,
+  ): Promise<void>;
   movePointerTo(bounds: Rect, at?: RelativePoint): Promise<void>;
   clickBounds(bounds: Rect, options?: ClickOptions): Promise<void>;
   doubleClick(bounds: Rect, options?: ClickOptions): Promise<void>;
@@ -262,8 +266,11 @@ export function createInput(
     async releaseAll(): Promise<void> {
       await releaseAllInputActions(automationProfile, browser);
     },
-    async clickControl(element: ControlElement): Promise<void> {
-      const activation = await controlActivation.prepare(element);
+    async clickControl(
+      element: ControlElement,
+      options: ControlActivationOptions = {},
+    ): Promise<void> {
+      const activation = await controlActivation.prepare(element, options);
       await activation.activate();
     },
     async movePointerTo(

@@ -18,12 +18,19 @@ interface PreparedControlActivation {
   activate(): Promise<void>;
 }
 
+export interface ControlActivationOptions {
+  readonly scrollContainer?: ControlElement;
+}
+
 export interface ControlElement {
   readonly elementId: string;
 }
 
 interface ControlActivation {
-  prepare(element: ControlElement): Promise<PreparedControlActivation>;
+  prepare(
+    element: ControlElement,
+    options?: ControlActivationOptions,
+  ): Promise<PreparedControlActivation>;
 }
 
 interface ActivationRequest {
@@ -32,10 +39,16 @@ interface ActivationRequest {
 }
 
 type ActivationHandler = (request: ActivationRequest) => Promise<void>;
+type ElementBounds = Readonly<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}>;
 type BoundsResolver = (
   element: ControlElement,
   driver: WebdriverIO.Browser,
-) => Promise<Readonly<{ x: number; y: number; width: number; height: number }>>;
+) => Promise<ElementBounds>;
 type ActivationHandlerFactory = (options: {
   readonly driver: WebdriverIO.Browser;
   readonly executeProgram: InputProgramExecutor;
@@ -58,9 +71,9 @@ const ACTIVATION_HANDLERS = Object.freeze({
       await executeProgram(program);
     },
   "macos-w3c":
-    ({ driver }) =>
-    async ({ elementId }) => {
-      await driver.execute("macos: click", { elementId });
+    ({ executeProgram }) =>
+    async ({ program }) => {
+      await executeProgram(program);
     },
   "macos-native-pointer":
     ({ executeProgram }) =>
@@ -104,6 +117,81 @@ async function prepareControlForPointer(
   });
 }
 
+const MAC2_HORIZONTAL_SCROLL_MARGIN = 16;
+const MAC2_VERTICAL_SCROLL_MARGIN = 80;
+const MAC2_BOTTOM_EDGE_CLICK_TOLERANCE = 24;
+const MAC2_TOP_SCROLL_POINTER_INSET = 80;
+const MAC2_SCROLL_ATTEMPTS = 4;
+const MAC2_SCROLL_CONTAINER_INSET = 16;
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
+}
+
+/**
+ * Bring a Mac2 control inside the clickable viewport and return the bounds that
+ * were just verified to be there. Returning them is what keeps the activation to
+ * ONE geometry round-trip: an Appium `getElementRect` costs ~190ms, and asking
+ * again for the rect this loop has already measured would both double that cost
+ * and reintroduce a window where the control could move between the check and
+ * the click point.
+ */
+async function scrollMac2ControlIntoView(
+  element: ControlElement,
+  driver: WebdriverIO.Browser,
+  scrollContainer?: ControlElement,
+): Promise<ElementBounds> {
+  const viewport =
+    scrollContainer === undefined
+      ? await driver.getWindowRect()
+      : await driver.getElementRect(scrollContainer.elementId);
+  const verticalInset =
+    scrollContainer === undefined
+      ? MAC2_VERTICAL_SCROLL_MARGIN
+      : MAC2_SCROLL_CONTAINER_INSET;
+  const horizontalInset =
+    scrollContainer === undefined
+      ? MAC2_HORIZONTAL_SCROLL_MARGIN
+      : MAC2_SCROLL_CONTAINER_INSET;
+  const bottomTolerance =
+    scrollContainer === undefined ? MAC2_BOTTOM_EDGE_CLICK_TOLERANCE : 0;
+  const top = viewport.y + verticalInset;
+  const bottom = viewport.y + viewport.height - verticalInset;
+  const left = viewport.x + horizontalInset;
+  const right = viewport.x + viewport.width - horizontalInset;
+
+  for (let attempt = 0; attempt < MAC2_SCROLL_ATTEMPTS; attempt += 1) {
+    const bounds = await driver.getElementRect(element.elementId);
+    const centerX = bounds.x + bounds.width / 2;
+    const centerY = bounds.y + bounds.height / 2;
+    if (
+      centerY >= top &&
+      centerY <= bottom + bottomTolerance
+    ) {
+      return bounds;
+    }
+
+    // The top clickable boundary overlaps the app chrome. An upward-hidden
+    // control therefore needs its wheel event dispatched farther inside the
+    // content area so the event reaches the control's scroll container.
+    const targetY =
+      centerY < top
+        ? Math.min(top + MAC2_TOP_SCROLL_POINTER_INSET, bottom)
+        : bottom;
+    await driver.execute('macos: scroll', {
+      x: Math.round(clamp(centerX, left, right)),
+      y: Math.round(targetY),
+      deltaX: 0,
+      deltaY: Math.round(targetY - centerY),
+    });
+  }
+
+  const bounds = await driver.getElementRect(element.elementId);
+  throw new Error(
+    `Mac2 control ${JSON.stringify(element.elementId)} remained outside the clickable window after ${MAC2_SCROLL_ATTEMPTS} scroll attempts: ${JSON.stringify(bounds)}`,
+  );
+}
+
 export function createControlActivation(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
@@ -113,9 +201,23 @@ export function createControlActivation(
   const activate = ACTIVATION_HANDLERS[key](options);
   const resolveBounds = CONTROL_BOUNDS_RESOLVERS[key];
   return Object.freeze({
-    async prepare(element: ControlElement): Promise<PreparedControlActivation> {
+    async prepare(
+      element: ControlElement,
+      activationOptions: ControlActivationOptions = {},
+    ): Promise<PreparedControlActivation> {
       await prepareControlForPointer(key, element);
-      const point = pointInBounds(await resolveBounds(element, options.driver));
+      const scrolledBounds =
+        key === 'macos-w3c'
+          ? await scrollMac2ControlIntoView(
+              element,
+              options.driver,
+              activationOptions.scrollContainer,
+            )
+          : undefined;
+      const point = pointInBounds(
+        scrolledBounds ?? (await resolveBounds(element, options.driver)),
+        key === 'macos-w3c' ? { x: 0.25, y: 0.5 } : undefined,
+      );
       const request = Object.freeze({
         elementId: element.elementId,
         program: clickGesture(point),

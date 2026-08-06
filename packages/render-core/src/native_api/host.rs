@@ -12,7 +12,7 @@ use crate::render::engine::{
 use crate::render::Viewport;
 
 use super::frame_target::FrameTarget;
-use super::messages::{Msg, Reply};
+use super::messages::{Msg, Reply, PdfExport};
 use super::r#loop::run_thread;
 
 pub type ResizeFn = Box<dyn FnMut(&mut DirectContext, i32, i32) -> Option<Surface>>;
@@ -359,7 +359,9 @@ impl RenderHost {
         self.request(|reply| Msg::ExportCancel { id, reply })
     }
 
-    pub fn export_node_pdf(&self, id: u32, contents_only: bool) -> Result<Vec<u8>, HostDead> {
+    /// The PDF bytes AND the degradation report the emit recorded. Both, always:
+    /// a loss the emitter noted and the caller never sees is a silent export.
+    pub fn export_node_pdf(&self, id: u32, contents_only: bool) -> Result<PdfExport, HostDead> {
         self.request(|reply| Msg::ExportNodePdf {
             id,
             contents_only,

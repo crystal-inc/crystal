@@ -2511,7 +2511,7 @@ use crate::tiles::grid::TILE_SIZE;
     // snapshot) the instance paints the variant subtree INLINE through the lens —
     // the exact production path for the bug.
     #[test]
-    fn instance_visibility_override_is_bidirectional() {
+fn instance_visibility_override_is_bidirectional() {
         const VISIBLE_DEF: u32 = 7;
 
         // A variant root frame (transparent, at world (0,0)) with one child rect
@@ -2563,14 +2563,81 @@ use crate::tiles::grid::TILE_SIZE;
 
         // HIDE: default-shown child (visible=true), instance sets FALSE → skipped.
         let mut hidden = paint_to_surface(&scene(true, false), &modifiers, &vp);
-        assert_eq!(
-            read_px(&mut hidden, px, py),
-            [0, 0, 0, 0],
-            "default-shown child must be HIDDEN when the instance overrides visible=false",
-        );
-    }
+    assert_eq!(
+        read_px(&mut hidden, px, py),
+        [0, 0, 0, 0],
+        "default-shown child must be HIDDEN when the instance overrides visible=false",
+    );
+}
 
-    // ── B.1a override lens: resolve_visible / resolve_text / resolve_swap edges ──
+#[test]
+fn instance_appearance_override_replaces_only_the_variant_root_collection() {
+    use crate::delta::generated_layout_v2::SECTION_BIT_FILLS;
+
+    let mut pool = ShapesPool::new();
+    pool.upsert(frame(10, ROOT_PARENT, 0.0, 0.0, 100.0, 100.0, 0xFF0000FF));
+    pool.upsert(rect(11, 10, 25.0, 25.0, 50.0, 50.0, 0x0000FFFF));
+    pool.upsert(Shape {
+        id: 20,
+        parent: ROOT_PARENT,
+        kind: Kind::Instance,
+        x: 200.0,
+        y: 200.0,
+        w: 100.0,
+        h: 100.0,
+        fills: solid_fills(0x00FF00FF),
+        instance_appearance_overrides: SECTION_BIT_FILLS,
+        instance_variant: Some(10),
+        ..Shape::default()
+    });
+
+    let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+    assert_eq!(
+        read_px(&mut surface, 210, 210),
+        [0, 255, 0, 255],
+        "the instance fill replaces the active variant root fill"
+    );
+    assert_eq!(
+        read_px(&mut surface, 250, 250),
+        [0, 0, 255, 255],
+        "variant children keep their own appearance"
+    );
+    assert_eq!(
+        read_px(&mut surface, 10, 10),
+        [255, 0, 0, 255],
+        "the source variant remains unchanged"
+    );
+}
+
+#[test]
+fn explicit_empty_instance_fill_override_removes_the_inherited_root_fill() {
+    use crate::delta::generated_layout_v2::SECTION_BIT_FILLS;
+
+    let mut pool = ShapesPool::new();
+    pool.upsert(frame(10, ROOT_PARENT, 0.0, 0.0, 100.0, 100.0, 0xFF0000FF));
+    pool.upsert(Shape {
+        id: 20,
+        parent: ROOT_PARENT,
+        kind: Kind::Instance,
+        x: 200.0,
+        y: 200.0,
+        w: 100.0,
+        h: 100.0,
+        instance_appearance_overrides: SECTION_BIT_FILLS,
+        instance_variant: Some(10),
+        ..Shape::default()
+    });
+
+    let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+    assert_eq!(
+        read_px(&mut surface, 250, 250),
+        [0, 0, 0, 0],
+        "a present zero-count section is an explicit empty override"
+    );
+    assert_eq!(read_px(&mut surface, 50, 50), [255, 0, 0, 255]);
+}
+
+// ── B.1a override lens: resolve_visible / resolve_text / resolve_swap edges ──
     // The lens methods are pure lookups over an instance's componentProperties
     // values. The bidirectional visibility PAINT is covered above; the swap/text
     // PAINT lives behind the metal integration tests. These pin the DEFENSIVE

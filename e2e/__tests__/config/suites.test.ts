@@ -52,20 +52,42 @@ const ORDINARY_SPECS = [
   'specs/editor/creation/text/text-properties.values.e2e.ts',
 ] as const;
 const FRAME_SPEC = "specs/editor/creation/create-frame.e2e.ts";
+const COMPONENT_OVERRIDE_SPECS = [
+  "specs/editor/components/instance-property-overrides/instance-property-overrides.collections.e2e.ts",
+  "specs/editor/components/instance-property-overrides/instance-property-overrides.lifecycle.e2e.ts",
+  "specs/editor/components/instance-property-overrides/instance-property-overrides.presence.e2e.ts",
+  "specs/editor/components/instance-property-overrides/instance-property-overrides.propagation.e2e.ts",
+  "specs/editor/components/instance-property-overrides/instance-property-overrides.rendering.e2e.ts",
+] as const;
 const NATIVE_GATES = [
   "specs/editor/creation/native-pointer.delivery.gate.e2e.ts",
   "specs/editor/creation/native-pointer.gate.e2e.ts",
 ] as const;
-const ALL_PRODUCT_SPECS = [...ORDINARY_SPECS, ...NATIVE_GATES].toSorted();
+const ALL_PRODUCT_SPECS = [
+  ...ORDINARY_SPECS,
+  ...COMPONENT_OVERRIDE_SPECS,
+  ...NATIVE_GATES,
+].toSorted();
 
 function flattenEntries(entries: readonly (string | string[])[]): string[] {
   return entries.flatMap((entry) => (Array.isArray(entry) ? entry : [entry]));
 }
 
-test("the public taxonomy is exactly full -> editor -> creation -> smoke", () => {
+test("the public taxonomy is exactly full -> editor -> components and creation -> smoke", () => {
   assert.deepEqual(PRIMARY_SUITE_NAMES, ["editor"]);
-  assert.deepEqual(COMPOSED_SUITE_NAMES, ["full", "creation", "smoke"]);
-  assert.deepEqual(SUITE_NAMES, ["full", "editor", "creation", "smoke"]);
+  assert.deepEqual(COMPOSED_SUITE_NAMES, [
+    "full",
+    "components",
+    "creation",
+    "smoke",
+  ]);
+  assert.deepEqual(SUITE_NAMES, [
+    "full",
+    "editor",
+    "components",
+    "creation",
+    "smoke",
+  ]);
   assert.deepEqual(FULL_SUITE_MEMBERS, ["editor"]);
   assert.deepEqual(PRIMARY_SUITES.editor, {
     dir: "specs/editor",
@@ -100,6 +122,9 @@ test("ordinary creation is shared while native gates are explicit-only", () => {
       assert.ok(patterns.includes(`!${e2eSpec(gate)}`), `${name}: ${gate}`);
     }
   }
+  assert.deepEqual(web.components, [
+    [e2eSpec("specs/editor/components/**/*.e2e.ts")],
+  ]);
   assert.deepEqual(web.smoke, [[e2eSpec(FRAME_SPEC)]]);
 });
 

@@ -3,7 +3,10 @@
  * runtime-independent, so the two narrow unions are intentionally maintained
  * at their lifecycle boundary.
  */
-export type E2EScenarioId = "empty" | 'text-properties';
+export type E2EScenarioId =
+  | "empty"
+  | 'text-properties'
+  | 'component-instance-property-overrides';
 export type E2ESessionStorageMode = "clear" | "preserve";
 
 export interface E2EViewportPrecondition {

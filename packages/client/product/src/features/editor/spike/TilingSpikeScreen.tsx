@@ -674,7 +674,7 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
             {`evict:    ${metrics.evictions}  decodes: ${metrics.imageDecodes}  uploads: ${metrics.imageUploads}  reindex: ${metrics.reindexActive}\n`}
             {`timing µs: total ${metrics.totalFrameUs}  delta ${metrics.deltaApplyUs}  reindex ${metrics.reindexUs}  decode ${metrics.decodeUs}\n`}
             {`  inst ${metrics.instanceSnapshotUs}  text ${metrics.textLayoutUs}  tile_paint ${metrics.tilePaintUs}\n`}
-            {`  blit ${metrics.blitVisibleUs}  backdrop ${metrics.blitBackdropUs}  chrome ${metrics.blitChromeUs}  flush ${metrics.flushSubmitUs}\n`}
+            {`  blit ${metrics.blitVisibleUs}  chrome ${metrics.blitChromeUs}  flush ${metrics.flushSubmitUs}\n`}
             {`vram:     ${(metrics.vramResourceBytes / 1_048_576).toFixed(1)} MiB (${metrics.vramResourceCount} res, ${(metrics.vramPurgeableBytes / 1_048_576).toFixed(1)} MiB purgeable)\n`}
             {`  tile:   ${(metrics.vramTileEst / 1_048_576).toFixed(1)} MiB  inst: ${(metrics.vramInstanceEst / 1_048_576).toFixed(1)} MiB  img: ${(metrics.vramImageEst / 1_048_576).toFixed(1)} MiB`}
           </pre>
