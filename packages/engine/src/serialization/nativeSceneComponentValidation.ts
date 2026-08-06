@@ -1,6 +1,6 @@
 import type { NodeType } from '../nodes/types';
 import type { ExportResourceLimits } from '../export/ExportPlan';
-import { MAX_ABS_SKEW_DEG } from '../geometry/affine';
+import { isPersistableSkew, MAX_ABS_SKEW_DEG } from '../geometry/affine';
 import {
   RADIAL_MAX_POINT_COUNT,
   RADIAL_MIN_POINT_COUNT,
@@ -456,9 +456,9 @@ function validateComponentPayload(
       requiredNumbers(['x', 'y', 'width', 'height', 'rotation']);
       if (value.skew !== undefined) {
         assertNumber(value.skew, `${label}.skew`);
-        if (Math.abs(value.skew) >= MAX_ABS_SKEW_DEG) {
+        if (!isPersistableSkew(value.skew)) {
           throw new Error(
-            `${label}.skew must be strictly between -${MAX_ABS_SKEW_DEG} and ${MAX_ABS_SKEW_DEG} degrees`,
+            `${label}.skew must be strictly between -${MAX_ABS_SKEW_DEG} and ${MAX_ABS_SKEW_DEG} degrees, clear of the singular boundary`,
           );
         }
       }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   invertAffine,
+  isPersistableSkew,
   MAX_ABS_SKEW_DEG,
   transformAffine,
 } from '../../src/geometry/affine';
@@ -57,6 +58,112 @@ describe('transformAffine — skew', () => {
   });
 });
 
+// Rotations chosen so sin and cos are both comfortably away from zero: this
+// block is about exact bit patterns, and near-zero entries would be rewritten
+// by the module's own near-zero snap before the assertion could see them.
+const SAFE_ROTATIONS = [30, 37, 137, -22, 250];
+
+describe('transformAffine — the Y column when skew is absent', () => {
+  it.each(SAFE_ROTATIONS)(
+    'is bit-for-bit (-sin, cos) at rotation %s',
+    (rotation) => {
+      const radians = (rotation * Math.PI) / 180;
+      const m = transformAffine(box({ rotation }));
+
+      // toBe, not toBeCloseTo: adding the field must change the pre-existing
+      // matrix by exactly nothing, which is what lets Tasks 4 and 5 assert
+      // their migrations are no-ops without reaching for a tolerance.
+      expect(m.c).toBe(-Math.sin(radians));
+      expect(m.d).toBe(Math.cos(radians));
+    },
+  );
+
+  it('is identical whether skew is absent or an explicit zero', () => {
+    expect(transformAffine(box({ rotation: 37 }))).toEqual(
+      transformAffine(box({ rotation: 37, skew: 0 })),
+    );
+  });
+});
+
+describe('transformAffine — flip and skew together', () => {
+  it('negates the X column and leaves the Y column untouched', () => {
+    const plain = transformAffine(box({ rotation: 25, skew: 40 }));
+    const flipped = transformAffine(
+      box({ rotation: 25, skew: 40, flipHorizontal: true }),
+    );
+
+    expect(flipped.a).toBe(-plain.a);
+    expect(flipped.b).toBe(-plain.b);
+    expect(flipped.c).toBe(plain.c);
+    expect(flipped.d).toBe(plain.d);
+  });
+
+  it('keeps the sheared Y axis unit-length under a flip', () => {
+    const m = transformAffine(
+      box({ rotation: 25, skew: 40, flipHorizontal: true }),
+    );
+    expect(hypot(m.a, m.b)).toBeCloseTo(1, 10);
+    expect(hypot(m.c, m.d)).toBeCloseTo(1, 10);
+  });
+
+  it('flips the sign of the determinant, which is why the docs say ±cos(skew)', () => {
+    const skew = 40;
+    const plain = transformAffine(box({ rotation: 25, skew }));
+    const flipped = transformAffine(
+      box({ rotation: 25, skew, flipHorizontal: true }),
+    );
+    const expected = Math.cos((skew * Math.PI) / 180);
+
+    expect(determinant(plain)).toBeCloseTo(expected, 12);
+    expect(determinant(flipped)).toBeCloseTo(-expected, 12);
+  });
+});
+
+// The load-bearing claim under MAX_ABS_SKEW_DEG: everything the bound rejects
+// beyond the singular angles is a DUPLICATE of something it accepts, so the
+// bound removes ambiguity rather than expressiveness. These call transformAffine
+// with skews the validators reject — deliberately, since the whole point is to
+// show what is lost by rejecting them, which is nothing.
+describe('transformAffine — skew ±180° is the same matrix under a flip', () => {
+  const expectSameLinearPart = (
+    left: ReturnType<typeof transformAffine>,
+    right: ReturnType<typeof transformAffine>,
+  ) => {
+    expect(left.a).toBeCloseTo(right.a, 12);
+    expect(left.b).toBeCloseTo(right.b, 12);
+    expect(left.c).toBeCloseTo(right.c, 12);
+    expect(left.d).toBeCloseTo(right.d, 12);
+  };
+
+  it('re-encodes an out-of-range skew as an in-range one', () => {
+    expectSameLinearPart(
+      transformAffine(box({ rotation: 0, skew: 120 })),
+      transformAffine(box({ rotation: 180, skew: -60, flipHorizontal: true })),
+    );
+  });
+
+  it.each([
+    [0, 100],
+    [37, 95],
+    [-64, 179],
+    [211, -140],
+  ])(
+    'holds at rotation %s with an out-of-range skew of %s',
+    (rotation, skew) => {
+      expectSameLinearPart(
+        transformAffine(box({ rotation, skew })),
+        transformAffine(
+          box({
+            rotation: rotation + 180,
+            skew: skew - 180,
+            flipHorizontal: true,
+          }),
+        ),
+      );
+    },
+  );
+});
+
 // Why MAX_ABS_SKEW_DEG exists, pinned as behaviour instead of left to prose:
 // the determinant is `±cos(skew)` (negative under a flip), so the bound sits
 // exactly where the matrix stops being invertible.
@@ -75,5 +182,51 @@ describe('transformAffine — the singular boundary', () => {
     const m = transformAffine(box({ skew: MAX_ABS_SKEW_DEG }));
     expect(determinant(m)).toBeCloseTo(0, 10);
     expect(() => invertAffine(m)).toThrow(/singular/);
+  });
+});
+
+describe('isPersistableSkew', () => {
+  // The guarantee, stated as an implication rather than as a threshold, so it
+  // survives any retune of either the angle bound or the determinant epsilon.
+  it.each([
+    0,
+    30,
+    -30,
+    MAX_ABS_SKEW_DEG - 1,
+    MAX_ABS_SKEW_DEG - 1e-6,
+    MAX_ABS_SKEW_DEG - 1e-10,
+    MAX_ABS_SKEW_DEG - 1e-11,
+    MAX_ABS_SKEW_DEG,
+    MAX_ABS_SKEW_DEG + 30,
+    -(MAX_ABS_SKEW_DEG + 30),
+    180,
+  ])('accepting %s implies the matrix can be inverted', (skew) => {
+    const invert = () => invertAffine(transformAffine(box({ skew })));
+
+    if (isPersistableSkew(skew)) {
+      expect(invert).not.toThrow();
+    } else {
+      expect(isPersistableSkew(skew)).toBe(false);
+    }
+  });
+
+  // The gap the angle bound alone leaves: strictly inside ±90, still singular.
+  it('rejects a skew inside the angle bound whose determinant is still zero', () => {
+    const nearlySquare = 89.9999999999999;
+
+    expect(Math.abs(nearlySquare)).toBeLessThan(MAX_ABS_SKEW_DEG);
+    expect(isPersistableSkew(nearlySquare)).toBe(false);
+    expect(() =>
+      invertAffine(transformAffine(box({ skew: nearlySquare }))),
+    ).toThrow(/singular/);
+  });
+
+  it('accepts a skew close enough to the bound to still invert', () => {
+    const steep = MAX_ABS_SKEW_DEG - 1e-9;
+
+    expect(isPersistableSkew(steep)).toBe(true);
+    expect(() =>
+      invertAffine(transformAffine(box({ skew: steep }))),
+    ).not.toThrow();
   });
 });

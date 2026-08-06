@@ -1,4 +1,4 @@
-import { MAX_ABS_SKEW_DEG } from '../geometry/affine';
+import { isPersistableSkew, MAX_ABS_SKEW_DEG } from '../geometry/affine';
 import type { TransformComponent } from './types';
 
 export type InsertPointTransformGeometry = Pick<
@@ -265,9 +265,9 @@ export function parseTransformGeometry(
   if (!skewParse.ok) return skewParse;
   const skew = skewParse.value;
 
-  if (skew !== undefined && Math.abs(skew) >= MAX_ABS_SKEW_DEG) {
+  if (skew !== undefined && !isPersistableSkew(skew)) {
     return invalid(
-      `Transform skew must be strictly between -${MAX_ABS_SKEW_DEG} and ${MAX_ABS_SKEW_DEG} degrees`,
+      `Transform skew must be strictly between -${MAX_ABS_SKEW_DEG} and ${MAX_ABS_SKEW_DEG} degrees, clear of the singular boundary`,
     );
   }
 

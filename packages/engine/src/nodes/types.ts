@@ -44,9 +44,10 @@ export interface TransformComponent {
    *  another: `rotation=45, skew=0` is a diamond whose corners are 90°, whereas
    *  `rotation=0, skew=45` is a parallelogram with 45°/135° corners.
    *
-   *  `|skew|` stays strictly below `MAX_ABS_SKEW_DEG`; at the boundary the two
-   *  axes coincide and the matrix stops being invertible. Both parse boundaries
-   *  reject anything outside — see that constant for why nothing is lost by it.
+   *  Every stored value satisfies `isPersistableSkew`: `|skew|` strictly below
+   *  `MAX_ABS_SKEW_DEG`, AND far enough from it that the matrix is still
+   *  invertible. Both parse boundaries reject anything else — see that predicate
+   *  for why the angle bound alone would not be enough, and why nothing is lost.
    *
    *  Build the matrix ONLY through `transformAffine` (or `nodeLocalAffine`,
    *  which is its node-shaped wrapper) — see the test
