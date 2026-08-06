@@ -192,7 +192,7 @@ export function parseFinitePoint(
     );
     if (!inspected.ok) return inspected;
     const value = inspected.value;
-    if (typeof value !== 'number' || !Number.isFinite(value)) {
+    if (!isFiniteNumber(value)) {
       return invalid(`World point ${canonicalField} must be a finite number`);
     }
     captured[canonicalField] = value;
@@ -240,10 +240,12 @@ export function parseTransformGeometry(
     );
     if (!inspected.ok) return inspected;
     const value = inspected.value;
+    // Two distinct diagnostics, deliberately: "this isn't a transform at all"
+    // versus "this field is Infinity/NaN". Only the second names the field.
     if (typeof value !== 'number') {
       return invalid(requiredGeometryMessage);
     }
-    if (!Number.isFinite(value)) {
+    if (!isFiniteNumber(value)) {
       return invalid(`Transform ${field} must be finite`);
     }
     captured[field] = value;

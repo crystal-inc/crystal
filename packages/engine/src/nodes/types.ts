@@ -31,20 +31,20 @@ export interface TransformComponent {
   width: number;
   height: number;
   rotation: number;
-  /** Odchylenie osi Y od prostopadłości, w stopniach. 0 = prostokąt.
+  /** Deviation of the Y axis from perpendicular, in degrees. 0 = a rectangle.
    *
-   *  Razem z `width`/`height`/`rotation` daje 4 stopnie swobody — tyle, ile ma
-   *  ogólna macierz 2×2 — więc model wyraża każdy transform afiniczny.
-   *  Konwencja: oś X to `(cos θ, sin θ)`, oś Y to `(cos(θ + 90° − skew),
-   *  sin(θ + 90° − skew))`; obie JEDNOSTKOWE, kąt między nimi `90° − skew`.
-   *  Stąd `width`/`height` są DŁUGOŚCIAMI BOKÓW równoległoboku, a nie wymiarami
-   *  sprzed pochylenia.
+   *  Together with `width`/`height`/`rotation` this gives 4 degrees of freedom —
+   *  as many as a general 2×2 matrix has — so the model expresses every affine
+   *  transform. Convention: the X axis is `(cos θ, sin θ)` and the Y axis is
+   *  `(cos(θ + 90° − skew), sin(θ + 90° − skew))`; both are UNIT vectors and the
+   *  angle between them is `90° − skew`. `width`/`height` are therefore the SIDE
+   *  LENGTHS of the parallelogram, not the pre-shear dimensions.
    *
-   *  `rotation` i `skew` są niezależne i nie da się ich scalić: `rotation=45,
-   *  skew=0` to romb o kątach 90°, a `rotation=0, skew=45` to równoległobok
-   *  o kątach 45°/135°.
+   *  `rotation` and `skew` are independent and cannot be collapsed into one
+   *  another: `rotation=45, skew=0` is a diamond whose corners are 90°, whereas
+   *  `rotation=0, skew=45` is a parallelogram with 45°/135° corners.
    *
-   *  Buduj macierz WYŁĄCZNIE przez `nodeLocalAffine` — patrz test
+   *  Build the matrix ONLY through `nodeLocalAffine` — see the test
    *  `__tests__/architecture/canonicalTransform.test.ts`. */
   skew?: number;
   /** Reflection across the vertical axis. The vertical-flip operation is
