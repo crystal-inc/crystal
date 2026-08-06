@@ -32,16 +32,48 @@ pub(super) fn invalidate_variants_and_repaint_instances(
     }
 }
 
+/// Every variant whose drawn result this delta made stale.
+///
+/// `owning_variants_of` walks PARENTS, which finds the variant an edited node
+/// lives in. That is not the whole answer once components nest: a variant that
+/// contains an INSTANCE of another variant draws that other variant's content
+/// too. The inner variant is nowhere in the outer's ancestor chain — it is used
+/// BY it, not contained in it — so an edit to the inner one left the outer's
+/// instances alone: change an icon component and the button that uses it keeps
+/// showing the old icon.
+///
+/// So the parent walk is closed over the nesting graph — instances of a stale
+/// variant make THEIR owning variants stale, transitively. The worklist admits
+/// each variant once, so a cycle of components using each other terminates.
+pub(super) fn stale_variants(
+    pool: &crate::scene::shapes_pool::ShapesPool,
+    applied: &AppliedDelta,
+) -> std::collections::HashSet<u32> {
+    let mut stale: std::collections::HashSet<u32> =
+        applied.dirty_variants.iter().copied().collect();
+    for &id in &applied.upserted {
+        stale.extend(pool.owning_variants_of(id));
+    }
+
+    let mut worklist: Vec<u32> = stale.iter().copied().collect();
+    while let Some(variant) = worklist.pop() {
+        for instance in pool.instances_of(variant) {
+            for owner in pool.owning_variants_of(instance) {
+                if stale.insert(owner) {
+                    worklist.push(owner);
+                }
+            }
+        }
+    }
+    stale
+}
+
 fn repaint_variant_instances(state: &mut RenderState, applied: &AppliedDelta) {
-    // O(1) short-circuit: no instances in the scene → no shared snapshot, no repaint.
+    // O(1) short-circuit: no instances in the scene → nothing draws a variant.
     if state.pool.instance_count() == 0 {
         return;
     }
-    let mut dirty_variants: std::collections::HashSet<u32> =
-        applied.dirty_variants.iter().copied().collect();
-    for &id in &applied.upserted {
-        dirty_variants.extend(state.pool.owning_variants_of(id));
-    }
+    let dirty_variants = stale_variants(&state.pool, applied);
     invalidate_variants_and_repaint_instances(state, dirty_variants);
 }
 
@@ -209,5 +241,86 @@ impl RenderState {
         // mix spaces until the settle re-tile bumps `bake_scale` to the live band —
         // the same accepted mid-sweep caveat as the stale-scale blit (see `render`).
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene::shape::{Kind, Shape};
+    use crate::scene::shapes_pool::ShapesPool;
+
+    fn node(id: u32, parent: u32) -> Shape {
+        Shape { id, parent, kind: Kind::Frame, w: 60.0, h: 60.0, ..Shape::default() }
+    }
+
+    fn instance(id: u32, parent: u32, variant: u32) -> Shape {
+        let mut s = node(id, parent);
+        s.kind = Kind::Instance;
+        s.instance_variant = Some(variant);
+        s
+    }
+
+    fn upserted(ids: &[u32]) -> AppliedDelta {
+        AppliedDelta { upserted: ids.to_vec(), ..AppliedDelta::default() }
+    }
+
+    /// Outer variant 10 contains an instance of inner variant 20; both are
+    /// referenced by top-level instances, which is what makes them variant keys.
+    fn nested_component_scene() -> ShapesPool {
+        let mut pool = ShapesPool::new();
+        pool.upsert(node(10, 0));
+        pool.upsert(instance(11, 10, 20)); // the nested usage
+        pool.upsert(node(20, 0));
+        pool.upsert(node(21, 20)); // the inner variant's own content
+        pool.upsert(instance(30, 0, 10));
+        pool.upsert(instance(31, 0, 20));
+        pool
+    }
+
+    #[test]
+    fn editing_a_nested_component_makes_the_outer_one_stale() {
+        // The outer variant draws the inner one, so its result depends on content
+        // the ancestor walk alone never reaches — the inner variant is not an
+        // ancestor of the outer, it is used by it.
+        let pool = nested_component_scene();
+
+        let stale = stale_variants(&pool, &upserted(&[21]));
+
+        assert!(stale.contains(&20), "the edited variant itself");
+        assert!(
+            stale.contains(&10),
+            "and the component that draws it, or its instances keep the old picture",
+        );
+    }
+
+    #[test]
+    fn editing_the_outer_component_leaves_the_inner_one_alone() {
+        // Staleness flows one way — from what is drawn to whoever draws it. An
+        // over-eager set would repaint every component in the file on any edit.
+        let mut pool = nested_component_scene();
+        pool.upsert(node(12, 10)); // more content in the OUTER variant
+
+        let stale = stale_variants(&pool, &upserted(&[12]));
+
+        assert!(stale.contains(&10));
+        assert!(!stale.contains(&20), "the inner component did not change");
+    }
+
+    #[test]
+    fn a_nesting_cycle_terminates() {
+        // Two components each using the other. The worklist admits each variant
+        // once, so the closure ends rather than chasing the loop.
+        let mut pool = ShapesPool::new();
+        pool.upsert(node(10, 0));
+        pool.upsert(instance(11, 10, 20));
+        pool.upsert(node(20, 0));
+        pool.upsert(instance(21, 20, 10));
+        pool.upsert(instance(30, 0, 10));
+        pool.upsert(instance(31, 0, 20));
+
+        let stale = stale_variants(&pool, &upserted(&[11]));
+
+        assert!(stale.contains(&10) && stale.contains(&20));
     }
 }
