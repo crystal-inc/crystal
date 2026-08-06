@@ -48,6 +48,20 @@ describe('aspectPreviewShape', () => {
     expect(shape!.height).toBe(3);
   });
 
+  it('honours a non-default box and minSide rather than merely accepting them', () => {
+    // Deliberately off the defaults (box 20, minSide 3): at the defaults an
+    // assertion cannot tell "parameter honoured" from "parameter ignored", so
+    // do not simplify these values back down.
+    expect(aspectPreviewShape(1000, 500, 32, 6)).toEqual({
+      width: 28,
+      height: 14,
+    });
+    expect(aspectPreviewShape(1000, 10, 32, 6)).toEqual({
+      width: 28,
+      height: 6,
+    });
+  });
+
   it('rejects non-finite and non-positive input', () => {
     expect(aspectPreviewShape(Number.NaN, 100, 20, 3)).toBeNull();
     expect(aspectPreviewShape(100, Number.POSITIVE_INFINITY, 20, 3)).toBeNull();
