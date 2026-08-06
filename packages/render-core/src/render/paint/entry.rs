@@ -317,8 +317,12 @@ pub fn paint_export_root_slice(
         show_shadows: true,
         screen_scale: factor,
         images,
-        // LIVE instance snapshots (unlike a variant snapshot, which defers nested
-        // instances) — an exported subtree's component instances paint.
+        // Whatever the caller supplies. Both export callers pass an EMPTY map,
+        // so every instance takes the walk's inline fallback and paints its
+        // variant subtree live, through its own override lens — correct, and the
+        // only route that works for a variant reading the backdrop, which is
+        // never snapshot-baked. Threading a real map through here would need the
+        // same fidelity gate the tile pre-pass applies.
         instances,
         // Whole subtree — no tile prune.
         relevant: None,

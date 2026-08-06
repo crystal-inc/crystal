@@ -6,7 +6,6 @@ use std::collections::HashSet;
 
 use skia_safe::Rect;
 
-use crate::render::effects::painted_outset;
 use crate::scene::shape::Shape;
 use crate::scene::shapes_pool::{ShapeSource, ShapesPool, ROOT_PARENT};
 use crate::tiles::grid::{Tile, TILE_SIZE};
@@ -60,7 +59,9 @@ pub(super) fn is_subpixel_leaf(s: &Shape, pool: &dyn ShapeSource, factor: f32) -
     if !pool.children_of(s.id).is_empty() {
         return false; // container — descendants may exceed the parent's footprint
     }
-    let reach = painted_outset(s);
+    // Resolved through an instance to its variant: a small instance whose
+    // variant casts a large shadow is not a sub-pixel leaf.
+    let reach = crate::render::instances::resolved_painted_outset(pool, s);
     let painted = s.w.max(s.h) + 2.0 * reach;
     painted * factor < SUB_PX_THRESHOLD
 }

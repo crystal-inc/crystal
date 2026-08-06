@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { FRAME_METRICS_BYTES } from '@repo/renderer';
 import {
   createTauriRenderCoreHost,
   type TauriInvoke,
@@ -503,7 +504,7 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
   });
 
   it('applyDeltas invalidates the TEXT read caches but RETAINS frame metrics', async () => {
-    const metricsBuf = new ArrayBuffer(308);
+    const metricsBuf = new ArrayBuffer(FRAME_METRICS_BYTES);
     new DataView(metricsBuf).setUint32(4, 9, true); // tilesPainted @ offset 4
     const invoke = vi.fn<TauriInvoke>((cmd) => {
       if (cmd === 'read_frame_metrics') return Promise.resolve(metricsBuf);
@@ -531,7 +532,7 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
   });
 
   it('readFrameMetrics returns a zero snapshot on miss, then the parsed snapshot', async () => {
-    const buf = new ArrayBuffer(308);
+    const buf = new ArrayBuffer(FRAME_METRICS_BYTES);
     new DataView(buf).setUint32(4, 9, true); // tilesPainted @ offset 4
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(buf);
     const host = make(invoke);
@@ -545,7 +546,7 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
     let tiles = 1;
     const invoke = vi.fn<TauriInvoke>((cmd) => {
       if (cmd === 'read_frame_metrics') {
-        const buf = new ArrayBuffer(308);
+        const buf = new ArrayBuffer(FRAME_METRICS_BYTES);
         new DataView(buf).setUint32(4, tiles, true);
         return Promise.resolve(buf);
       }
@@ -572,7 +573,7 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
     host.readFrameMetrics!();
     host.readFrameMetrics!(); // in-flight → deduped, no second invoke
     expect(invoke).toHaveBeenCalledTimes(1);
-    resolveIt(new ArrayBuffer(308));
+    resolveIt(new ArrayBuffer(FRAME_METRICS_BYTES));
   });
 
   it('publishes a current-host metrics refresh across a scene delta', async () => {
@@ -590,7 +591,7 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
     host.readFrameMetrics!();
     host.applyDeltas(new Uint8Array([1]).buffer);
 
-    const metrics = new ArrayBuffer(308);
+    const metrics = new ArrayBuffer(FRAME_METRICS_BYTES);
     new DataView(metrics).setUint32(4, 13, true);
     resolveMetrics(metrics);
     await flush();
@@ -810,7 +811,7 @@ describe('createTauriRenderCoreHost — teardown', () => {
       name: 'frame metrics',
       start: (host: ReturnType<typeof make>) => host.readFrameMetrics!(),
       result: (() => {
-        const bytes = new ArrayBuffer(308);
+        const bytes = new ArrayBuffer(FRAME_METRICS_BYTES);
         new DataView(bytes).setUint32(4, 9, true);
         return bytes;
       })(),

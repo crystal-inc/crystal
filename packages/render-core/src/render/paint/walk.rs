@@ -394,7 +394,12 @@ pub(super) fn paint_subtree(
                 pass.blur_sigma_cap,
                 None,
             );
-            bump_save_layer_count(frost_layers as u32);
+            // ONE layer, whatever the restore depth. `push_background_blur`
+            // returns 2 because the caller must restore a clip as well, but the
+            // budget this feeds measures heavy GPU filter passes — charging the
+            // clip as a second one would halve how many tiles a frame bakes for
+            // every frosted node.
+            bump_save_layer_count(u32::from(frost_layers > 0));
             // IMAGE (C.5): an image node paints its decoded asset (or the gray
             // placeholder when unregistered) UNDER its fills/strokes — TS
             // parity: ImageLoader adds the sprite, then `drawFillsAndStrokes`
