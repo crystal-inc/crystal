@@ -110,6 +110,7 @@ import {
   TRANSFORM_FLIP_HORIZONTAL,
   TRANSFORM_HEIGHT,
   TRANSFORM_ROTATION,
+  TRANSFORM_SKEW,
   TRANSFORM_WIDTH,
   TRANSFORM_X,
   TRANSFORM_Y,
@@ -234,6 +235,7 @@ function writeTransform(
   yNode.set(TRANSFORM_WIDTH, r.width);
   yNode.set(TRANSFORM_HEIGHT, r.height);
   yNode.set(TRANSFORM_ROTATION, r.rotation);
+  yNode.set(TRANSFORM_SKEW, r.skew ?? 0);
   yNode.set(TRANSFORM_FLIP_HORIZONTAL, r.flipHorizontal ?? false);
 }
 
@@ -439,6 +441,7 @@ function writeTransformPartial(
   if (r.width !== undefined) yNode.set(TRANSFORM_WIDTH, r.width);
   if (r.height !== undefined) yNode.set(TRANSFORM_HEIGHT, r.height);
   if (r.rotation !== undefined) yNode.set(TRANSFORM_ROTATION, r.rotation);
+  if (r.skew !== undefined) yNode.set(TRANSFORM_SKEW, r.skew);
   if (r.flipHorizontal !== undefined) yNode.set(TRANSFORM_FLIP_HORIZONTAL, r.flipHorizontal);
 }
 

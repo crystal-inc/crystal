@@ -88,6 +88,7 @@ import {
   TRANSFORM_FLIP_HORIZONTAL,
   TRANSFORM_HEIGHT,
   TRANSFORM_ROTATION,
+  TRANSFORM_SKEW,
   TRANSFORM_WIDTH,
   TRANSFORM_X,
   TRANSFORM_Y,
@@ -163,12 +164,16 @@ function assignComponent(
   switch (prefix) {
     case 'transform': {
       const flipH = !!(yNode.get(TRANSFORM_FLIP_HORIZONTAL) as boolean | undefined);
+      // Like `flipHorizontal`, the default is omitted from the POJO so an
+      // unsheared node reads back exactly as it was authored.
+      const skew = (yNode.get(TRANSFORM_SKEW) as number | undefined) ?? 0;
       components.transform = {
         x: yNode.get(TRANSFORM_X) as number,
         y: yNode.get(TRANSFORM_Y) as number,
         width: yNode.get(TRANSFORM_WIDTH) as number,
         height: yNode.get(TRANSFORM_HEIGHT) as number,
         rotation: yNode.get(TRANSFORM_ROTATION) as number,
+        ...(skew === 0 ? {} : { skew }),
         ...(flipH ? { flipHorizontal: true } : {}),
       };
       return;
