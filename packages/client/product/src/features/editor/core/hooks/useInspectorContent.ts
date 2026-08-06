@@ -12,7 +12,8 @@ import { useActiveTool } from './useTool';
  * with the `SelectionInspector` component, which is only the `'selection'` arm.
  *
  *   - 'path'          — a path is being edited (vertex editor)
- *   - 'frame-presets' — the frame tool is active (preset sizes)
+ *   - 'frame-presets' — the frame tool is active AND on its Frame sub-tool
+ *                       (preset sizes)
  *   - 'selection'     — one or more nodes selected
  *   - 'default'       — nothing to inspect: the document view (page + preferences)
  *
@@ -20,16 +21,27 @@ import { useActiveTool } from './useTool';
  * explicit request for the size list, so it must not be shadowed by whatever
  * happened to be selected beforehand. Path editing outranks both — the vertex
  * editor is a mode the frame tool cannot be entered from.
+ *
+ * The sub-tool check is NOT redundant — do not simplify it away. Slice is a
+ * sub-tool of the frame family (`setSubTool('frame', 'slice')`, shortcut `s`),
+ * so it also sets `activeTool === 'frame'`; without the sub-tool test, reaching
+ * for Slice would replace the selected node's properties with the frame preset
+ * list. The predicate is deliberately the same expression `FrameTool` uses for
+ * its active state, so the panel and the toolbar can never disagree about
+ * whether the Frame tool is the one in hand.
  */
 export type InspectorContent = 'path' | 'frame-presets' | 'selection' | 'default';
 
 export function useInspectorContent(): InspectorContent {
   const selectedIds = useSelectedIds();
   const editingPathId = useEditingPathId();
-  const { activeTool } = useActiveTool();
+  const { activeTool, activeSubTools } = useActiveTool();
+
+  const frameToolActive =
+    activeTool === 'frame' && (activeSubTools['frame'] ?? 'frame') === 'frame';
 
   if (editingPathId) return 'path';
-  if (activeTool === 'frame') return 'frame-presets';
+  if (frameToolActive) return 'frame-presets';
   if (selectedIds.size > 0) return 'selection';
   return 'default';
 }
