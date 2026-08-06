@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { parseLiteral } from '../../../src/variables/source/literalParsers';
+import {
+  formatNumberLiteral,
+  parseLiteral,
+} from '../../../src/variables/source/literalParsers';
 
 describe('parseLiteral', () => {
   describe('dimension family', () => {
@@ -64,5 +67,30 @@ describe('parseLiteral', () => {
     it('keyword case-insensitive', () => {
       expect(parseLiteral('Bold', 'fontWeight')).toEqual({ type: 'fontWeight', value: 700 });
     });
+  });
+});
+
+describe('formatNumberLiteral', () => {
+  it('round-trips a value small enough that String would go exponential', () => {
+    // A percent field divides by a hundred, so 0.00001 typed by a user arrives
+    // here as 1e-7 — which `String` writes with an exponent the dimension
+    // grammar has no rule for, so the edit that produced it would be rejected.
+    const text = formatNumberLiteral(0.00001 / 100);
+
+    expect(text).not.toMatch(/e/i);
+    expect(parseLiteral(text, 'opacity')).toEqual({
+      type: 'dimension',
+      value: 1e-7,
+      unit: null,
+    });
+  });
+
+  it('leaves an ordinary number exactly as it reads', () => {
+    // Anything the plain conversion already writes without an exponent must
+    // come back unchanged — a formatter that reshaped 0.5 into 0.50000 would
+    // put noise into every document it touched.
+    for (const value of [0, 1, 0.5, 0.01, 100, 1234567.89, -0.25]) {
+      expect(formatNumberLiteral(value)).toBe(String(value));
+    }
   });
 });

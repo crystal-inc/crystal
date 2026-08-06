@@ -17,10 +17,6 @@
  *  - **Invalid** — no write at all. The caller reverts the field to its prior
  *    value.
  *
- * `clearValueSource` is the scrub-collapse companion: drop the source entry
- * but leave the current numeric component value untouched (it is already the
- * resolved px).
- *
  * Mirrors the doc/graph/context wiring of `apply.ts` — `requireGraph()` for
  * the scene, `getCurrentDoc()` for the atomic boundary + the flat resolution
  * context + the base font size (read BEFORE entering the pure `_op`).
@@ -50,11 +46,6 @@ export interface SetValueSourceInput {
   nodeId: string;
   target: BindingTarget;
   text: string;
-}
-
-export interface ClearValueSourceInput {
-  nodeId: string;
-  target: BindingTarget;
 }
 
 interface ResolveEnv {
@@ -147,29 +138,3 @@ export async function setValueSource(input: SetValueSourceInput): Promise<Operat
   );
 }
 
-/**
- * Internal logic for `clearValueSource` — pure work, no atomic boundary. Use
- * `clearValueSource` (without underscore) from external callers.
- */
-function _clearValueSource(input: ClearValueSourceInput): OperationResult {
-  const graph = requireGraph();
-  // Leave the numeric component value as-is — it's already the resolved px.
-  clearValueSourceEntries(graph, input.nodeId, [bindingTargetKey(input.target)]);
-  return { ok: true };
-}
-
-/**
- * Canonical `clearValueSource` — drop the source entry at the target without
- * touching the resolved numeric value. Used by scrub-collapse (the user grabs
- * a `1rem` field and drags: collapse to the bare resolved number).
- */
-export async function clearValueSource(input: ClearValueSourceInput): Promise<OperationResult> {
-  const doc = getCurrentDoc();
-  if (!doc) {
-    return {
-      ok: false,
-      error: { code: 'no-doc', message: 'No active workspace document' },
-    };
-  }
-  return runWorkspaceAction(doc, 'Edit value', () => _clearValueSource(input));
-}

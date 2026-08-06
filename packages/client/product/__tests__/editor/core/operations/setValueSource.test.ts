@@ -14,12 +14,11 @@ import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import {
   setValueSource,
-  clearValueSource,
 } from '@/features/editor/core/operations/values';
 import { addTestSet, setTestVariable } from '../../../_variableTestUtils';
 
 /**
- * Integration tests for `setValueSource` / `clearValueSource`. Each test boots
+ * Integration tests for `setValueSource`. Each test boots
  * a fresh in-memory `WorkspaceDoc` (no IDB), attaches the scene store shim,
  * adds a node, then asserts against the GRAPH (resolved component value AND
  * the `valueSources` entry) — engine truth, not spies.
@@ -507,27 +506,3 @@ describe('setValueSource — inherited instance collection target', () => {
   });
 });
 
-describe('clearValueSource', () => {
-  it('drops the entry after a "1rem" set, leaves width as resolved px', async () => {
-    const { doc, graph } = await setup();
-    const node = createNode('rect', {
-      transform: { width: 10, x: 0, y: 0, height: 100, rotation: 0 },
-    });
-    await addNode(doc, graph, node);
-
-    await setValueSource({ nodeId: node.id, target: WIDTH, text: '1rem' });
-    expect(graph.getNode(node.id)!.components.transform.width).toBe(16);
-    expect(
-      graph.getNode(node.id)!.components.valueSources?.sources[
-        'transform:width'
-      ],
-    ).toBeDefined();
-
-    const res = await clearValueSource({ nodeId: node.id, target: WIDTH });
-    expect(res.ok).toBe(true);
-    const updated = graph.getNode(node.id)!;
-    // Entry gone; numeric component value left intact (already the resolved px).
-    expect(updated.components.valueSources).toBeUndefined();
-    expect(updated.components.transform.width).toBe(16);
-  });
-});

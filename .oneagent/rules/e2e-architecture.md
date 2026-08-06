@@ -148,7 +148,10 @@ component-instance-property-overrides
 
 `component-instance-property-overrides` prepares a main component and three
 instances with distinct, observable appearance collections for the component
-override propagation contracts. Add a scenario only when a maintained test
+override propagation contracts. The component also carries a caption, because
+which path paints an instance is decided by how many instances share it and only
+one of those paths used to draw text — it sits in the upper band of the card, so
+a new case sampling the centre is unaffected and one sampling the top is not. Add a scenario only when a maintained test
 needs prepared scene data. Do not create a second workspace for every case,
 and do not add fixture UI that performs actions a user should perform through
 the real toolbar, canvas, properties panel, keyboard, or pointer.

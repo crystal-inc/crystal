@@ -309,6 +309,9 @@ describe('editor component instance property overrides — rendering', () => {
     // caption showed it at one instance and lost it at the third. The fixture
     // has three, which is exactly the count that switches paths.
     await runInstancePropertyOverrideCase(async (harness) => {
+      // The component itself never takes an instance path, so this half is a
+      // control: it fails only if the fixture stopped drawing text at all, which
+      // would make the assertion below meaningless rather than wrong.
       await expectCaptionPainted(harness, MAIN);
       await expectCaptionPainted(harness, 'Instance A');
     });

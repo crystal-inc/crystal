@@ -532,11 +532,13 @@ pub(super) fn snapshot_referenced_variants(
         }
         // TEXT GATE — a snapshot is CACHED, so baking a variant whose caption has
         // not been measured yet would outlive the frame that dropped it: the
-        // instances would keep blitting a blank card long after the layout landed.
-        // The text pre-pass works to a deadline and defers what does not fit, so
-        // this is a normal frame, not an error. Defer the bake instead; the
-        // instances paint inline meanwhile, which is correct, and the pending id
-        // keeps the frame Partial so the loop comes back.
+        // instances would keep blitting a blank card long after the layout
+        // landed. The text pre-pass works to a deadline and defers what does not
+        // fit, so this is a normal frame, not an error. The bake waits instead,
+        // and the pending id keeps the frame Partial so the loop comes back.
+        // Meanwhile the instances show the PREVIOUS snapshot if there is one
+        // (`peek_any`, one frame of an older caption) and paint inline if there
+        // is not — never a card with a hole where the caption goes.
         // The `text.is_some()` half is the pre-pass's own admission predicate,
         // asked here so the two sides share one definition of "text this frame
         // will measure". A node the pass would never admit must not hold a bake.
