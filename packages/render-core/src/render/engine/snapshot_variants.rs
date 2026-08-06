@@ -195,11 +195,33 @@ pub(super) fn group_is_promotable(
     has_appearance_override: bool,
     has_char_override: bool,
     needs_live_backdrop: bool,
+    fits_snapshot_budget: bool,
 ) -> bool {
     instance_count >= VARIANT_SNAPSHOT_MIN_INSTANCES
         && !has_appearance_override
         && !has_char_override
         && !needs_live_backdrop
+        && fits_snapshot_budget
+}
+
+/// Whether one variant's snapshot is worth its VRAM at this bake step.
+///
+/// The surface covers the variant's box plus everything its effects paint
+/// outside it, so it is not bounded by the variant's size — and the texture cap
+/// only refuses a single dimension over 4096, which a very wide effect reaches
+/// while staying under. Past the budget share the trade has inverted: the inline
+/// walk renders the same picture for no resident bytes at all.
+fn snapshot_fits_budget(pool: &ShapesPool, variant_id: u32, step: f32, cap_bytes: usize) -> bool {
+    let Some(variant) = pool.get(variant_id) else {
+        return false;
+    };
+    let bake = snapshot_bake_bounds(variant);
+    let Some((_, surf_w, surf_h)) = snapshot_factor_stepped(bake.width(), bake.height(), step)
+    else {
+        return false; // degenerate box — nothing to bake
+    };
+    let bytes = (surf_w as usize).saturating_mul(surf_h as usize).saturating_mul(4);
+    bytes <= (cap_bytes as f32 * crate::budget::SNAPSHOT_VARIANT_MAX_CAP_FRACTION) as usize
 }
 
 /// The LOCAL rect a variant's snapshot occupies — its box plus the reach its
@@ -417,6 +439,7 @@ pub(super) fn snapshot_referenced_variants(
     // snapshot at its current step and the blit stretches it; a mass re-bake fires
     // on settle, landing the snapshot exactly as sharp as the surrounding tiles.
     let step = band_snapshot_step(state);
+    let cap_bytes = state.budget.cap_bytes();
     let frame = state.frame_counter;
 
     // PROMOTED groups: total instance count ≥ the P7 threshold. Below it a group's
@@ -439,6 +462,7 @@ pub(super) fn snapshot_referenced_variants(
                 // A variant with no cached facts has not been scanned, so nothing
                 // has cleared it for isolation.
                 facts.is_none_or(|f| f.needs_live_backdrop),
+                snapshot_fits_budget(&state.pool, vid, step, cap_bytes),
             )
         })
         .map(|(&g, _)| g)
@@ -724,7 +748,7 @@ mod tests {
 
     #[test]
     fn a_shared_plain_variant_is_promotable() {
-        assert!(group_is_promotable(VARIANT_SNAPSHOT_MIN_INSTANCES, false, false, false));
+        assert!(group_is_promotable(VARIANT_SNAPSHOT_MIN_INSTANCES, false, false, false, true));
     }
 
     #[test]
@@ -732,10 +756,39 @@ mod tests {
         // One case per reason, each with everything else satisfied — so removing
         // any single clause from the rule turns exactly one of these red.
         let shared = VARIANT_SNAPSHOT_MIN_INSTANCES;
-        assert!(!group_is_promotable(shared - 1, false, false, false), "too few instances");
-        assert!(!group_is_promotable(shared, true, false, false), "appearance override");
-        assert!(!group_is_promotable(shared, false, true, false), "text override");
-        assert!(!group_is_promotable(shared, false, false, true), "reads the backdrop");
+        assert!(!group_is_promotable(shared - 1, false, false, false, true), "too few instances");
+        assert!(!group_is_promotable(shared, true, false, false, true), "appearance override");
+        assert!(!group_is_promotable(shared, false, true, false, true), "text override");
+        assert!(!group_is_promotable(shared, false, false, true, true), "reads the backdrop");
+        assert!(!group_is_promotable(shared, false, false, false, false), "over the VRAM share");
+    }
+
+    #[test]
+    fn an_ordinary_component_fits_the_snapshot_budget_and_a_vast_effect_does_not() {
+        // Thresholds read from the budget rather than restated, so retuning the
+        // share cannot leave this test asserting the old one.
+        let cap = crate::budget::VramBudget::desktop().cap_bytes();
+        let mut pool = ShapesPool::new();
+
+        // A card with an ordinary shadow, at the sharpest bake step.
+        let mut card = node(10, 0);
+        (card.w, card.h) = (320.0, 200.0);
+        card.effects = vec![visible_effect(crate::scene::paint_data::EffectKind::DropShadow)];
+        pool.upsert(card);
+        assert!(snapshot_fits_budget(&pool, 10, 2.0, cap), "an everyday component fits");
+
+        // The same box carrying an effect whose reach dwarfs it. The texture cap
+        // alone does not refuse this — both dimensions stay under 4096.
+        let mut vast = node(11, 0);
+        (vast.w, vast.h) = (320.0, 200.0);
+        let mut wide = visible_effect(crate::scene::paint_data::EffectKind::Blur);
+        wide.radius = 1000.0;
+        vast.effects = vec![wide];
+        pool.upsert(vast);
+        assert!(
+            !snapshot_fits_budget(&pool, 11, 2.0, cap),
+            "a surface that would evict the rest of the cache to serve a few nodes does not",
+        );
     }
 
     // ── compute_props_hash — referenced-only, order-stable, zero fast-path ──
