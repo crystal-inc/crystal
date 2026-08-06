@@ -127,7 +127,50 @@ dollars to reserve, and the honest equal-allowance control is a TOKEN ceiling. T
 require a metered provider or add a token-denominated reservation; it must not silently compare
 cells under an unenforced allowance.
 
-## Open defect, verified 2026-08-06 — the compiler's image handle is unvalidated
+## Round 5–6 — the arms, the composition, and three measurement corruptions
+
+| Task | Commit |
+| --- | --- |
+| `native-dsl-v1-control` + `html-css-v1` arms | `929b3ca` |
+| image-handle validation + three-arm parity | `5d47cc6` |
+| module + `main` wiring, A2 eligibility, confirmatory corpus | `a78fa7b` |
+| post-repair validity | `6a872ee` |
+
+**All three A1 arms exist**, sharing one attempt core so §25.2's "same allowance, same authorized
+context" is a property of a single value rather than an agreement between three call sites. The
+feature composes into a running server and refuses at composition — no provider, no offline
+renderer, no repair implementation for the block's source kind, or an allowance the PROBED accounting
+cannot debit.
+
+### Three defects that would have corrupted A0's measures
+
+1. **The control arm could reference material the challenger's compiler refuses.** Bias *for* the
+   control, i.e. against the hypothesis under test. Brought to parity by requiring every native
+   handle a batch names to be one the authorized context granted.
+2. **Compiler diagnostics never reached the repair stage** — the vocabularies overlap on 2 of 18
+   codes. A candidate refused for `compiler:token-unresolved` is fully source-valid, so the repair
+   stage reported `not-needed` and A0 would have recorded a candidate the compiler had already
+   refused as **first-pass valid**.
+3. **Nothing re-evaluated the repaired source.** A patch that answered a diagnostic was recorded as a
+   recovery without anything proving the arm would now accept it. Now `recoveredValid: false` +
+   `invalidRepair: true`, and a claimed recovery arriving unjudged throws rather than being trusted.
+   This also fixed `runCell`'s retry loop: a repair that did not recover used to end the cell.
+
+### Known and recorded, not closed
+
+- A `not-needed` artifact whose source the arm refuses is visible on the evidence but not acted on.
+  Unreachable for `design-program-v1` (the relay closes it); reachable for the other two arms, which
+  relay no diagnostics. **The next gap in the same family.**
+- The native-DSL arm's declaration is `unenforced`: it cannot honour its capability envelope by
+  construction. A2 stamps every declaration with its enforcement and reports
+  `capabilityEnvelopeRespected: boolean | null` where `null` means nobody checked. The cheapest way
+  to pay this bill is computing the envelope post-hoc from the produced native scene — which is not
+  a reverse compiler.
+- Four of §25.2's six A2 task profiles are ineligible on every arm today; three of those are
+  `feature-unevidenced`, i.e. **fixtures we owe**, not representation weaknesses.
+- A0's declined-probe sampling rate is unspecified by §25.2 and needs preregistering.
+
+## CLOSED defect — the compiler's image handle was unvalidated
 
 `resolveDesignValues.ts` emits `{ type: 'image', imageHash: material.nativeHandle }` directly, and no
 compiler test passes the compiled result through `parseNativeSceneSnapshot`. The codec requires a
