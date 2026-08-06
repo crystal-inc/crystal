@@ -19,6 +19,37 @@ panel (A1/A2), neither of which code can supply.
 | T5 compiler | `f212fd7` |
 | T6/T7 A0 harness + A1/A2 preregistration | `d49086d` |
 
+### Round 4 — what A0 actually needed
+
+The design said A0 waited only on credits. That was wrong, and only checking found it:
+`A0AttemptPort` existed as an interface with no implementation, `frontier-authoring` had no adapters
+at all, and P7 had no deterministic normalizer for `design-program-v1`. A0 could not have run with a
+full wallet.
+
+| Task | Commit |
+| --- | --- |
+| T9 attempt adapter, observed accounting, calibration corpus | `6453e26` |
+| T8 deterministic normalizer + bounded model patch | `83fee7a` |
+| repair-sequence correction | `079cb53` |
+
+**A0 is now runnable on a subscription key.** The allowance is token-denominated, provider accounting
+is derived from real responses rather than configured, and cost records as `unknown` — never `0`.
+
+### The defect the round surfaced
+
+§10.6a specifies repair as "deterministic normalization **followed by** at most one bounded model
+patch", and P7's artifact carries three refs to express exactly that sequence. But
+`validateRepairArtifact` forced the patch's base to be the RAW input, making the sequence
+unrepresentable — with no rationale comment, and covered only as a table row. Two consequences:
+A0's cell 3 was "normalization OR patch" rather than §25.2's "normalization PLUS patch", so the study
+would have compared something other than what it claimed; and a fenced payload with a deeper fault
+could never reach the model patch, losing a whole class of recoverable source.
+
+Fixed: the patch base is now whatever the artifact's own chain names — the normalized source when one
+exists, the input otherwise. The rule's real purpose is preserved and now stated: the base must be a
+source THIS ARTIFACT names. Every hash equality P7 states was re-verified against the new flow and
+none was loosened.
+
 ### What the rounds found that the design did not anticipate
 
 **Three independent analyses converged on the same undeclarable set.** `FEATURE_EVIDENCE` marked
