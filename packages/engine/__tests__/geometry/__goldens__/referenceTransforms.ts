@@ -44,6 +44,20 @@ export const REFERENCE_SHEAR_45 = {
  * Note: the reference tool reports X/Y as the top-left corner of the rotated
  * node's AABB, not as a transformed corner — which is why the centres here are
  * computed rather than read off directly.
+ *
+ * ── ROTATION SIGN: READ BEFORE USING `deltaDeg` ──────────────────────────────
+ * `deltaDeg` carries the REFERENCE TOOL's sign, which is the opposite of ours.
+ * In that tool a positive rotation runs counter-clockwise on screen; our
+ * `transformAffine` uses `[cos, −sin; sin, cos]`, which in y-down space runs
+ * CLOCKWISE. `REFERENCE_SHEAR_45` above is already converted (its `rotationDeg`
+ * is the negative `atan2` value, −25.65, not the +45 the tool displayed) — this
+ * sample is NOT.
+ *
+ * A consumer must therefore apply `-deltaDeg`, or compare the centres as an
+ * unordered set. Applying `+deltaDeg` with our sign produces the same two
+ * points with `expectedCenters[0]` and `[1]` SWAPPED — which looks like a
+ * plausible pass on a symmetric assertion and is exactly the trap this note
+ * exists to stop. `expectedBounds` is symmetric and unaffected either way.
  */
 export const REFERENCE_RIGID_ROTATE = {
   input: [
