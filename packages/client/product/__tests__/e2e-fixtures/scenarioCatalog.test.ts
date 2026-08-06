@@ -88,11 +88,17 @@ describe("scenarioCatalog", () => {
       expect([...nodesByName.keys()]).toEqual([
         'Main Component',
         'Default',
+        'Caption',
         'Instance A',
         'Instance B',
         'Instance C',
         'History Sentinel',
       ]);
+      // The caption is what makes this component tell the two instance paint
+      // paths apart: only one of them draws text.
+      expect(nodesByName.get('Caption')?.parentId).toBe(
+        'e2e-component-override-variant',
+      );
       expect(nodesByName.get('Main Component')?.components.componentSet).toEqual({
         defaultVariantId: 'e2e-component-override-variant',
       });

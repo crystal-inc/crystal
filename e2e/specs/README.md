@@ -184,3 +184,4 @@ pixels, because a node can be entirely correct in the model and absent on screen
 | `CMP-OVR-R04 — the main component keeps rendering when its effects include a background blur` | the same for the component itself |
 | `CMP-OVR-R05 — a main-component effect change reaches the canvas` | an effect edit is visible outside the node's box, where its shadow falls |
 | `CMP-OVR-R06 — an inheriting instance renders the component effects that fall outside its box` | an instance casts the component's shadow, and not only the fills a centre sample would see |
+| `CMP-OVR-R07 — an instance renders the text inside the component` | a component's caption survives the path an instance takes once three of them share it |
