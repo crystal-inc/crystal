@@ -25,7 +25,10 @@ use super::shadow_sigma;
 // filter, paint the body into that layer, restore. Being ordinary tile content
 // is what makes it behave: it is baked into the tile texture, invalidated by the
 // same dirty-tile bookkeeping as every other effect, and rendered identically by
-// a tile paint, a variant snapshot bake and an offscreen export.
+// a tile paint and an offscreen export — both of which hold the content behind
+// the node. A variant snapshot does NOT: it is an isolated surface with nothing
+// behind it, which is why a variant whose subtree carries this effect is kept off
+// the snapshot path entirely (`SnapshotFidelity::RequiresLiveBackdrop`).
 //
 // PAINT ORDER. Drop shadows stay OUTSIDE the layer (a shadow is cast onto the
 // backdrop, and clipping it to the silhouette would erase it). Children stay
@@ -91,6 +94,9 @@ pub fn push_background_blur(
         .backdrop(&blur)
         .backdrop_tile_mode(TileMode::Mirror);
     canvas.save_layer(&rec);
+    // A filtered re-bake, counted like every other one so the diagnostic does not
+    // read ~0 on a scene doing real filter work.
+    crate::metrics::bump_effect_rebakes(1);
     2
 }
 

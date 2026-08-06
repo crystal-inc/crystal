@@ -8,6 +8,7 @@ use crate::render::instances::InstanceProvider;
 use crate::render::paint::relevant_ids_for_tile;
 use crate::render::text::TextLayoutProvider;
 use crate::scene::modifiers::Modifiers;
+use crate::scene::shape::Shape;
 use crate::scene::shapes_pool::ShapesPool;
 use crate::text::fonts::FontStore;
 use crate::tiles::grid::{TILE_SIZE, Tile, TileGrid};
@@ -173,13 +174,30 @@ pub(crate) fn tile_bleed_bucket(
     let mut need: f32 = 0.0;
     for &id in relevant {
         let Some(s) = pool.get(id) else { continue };
-        for e in s.effects.iter().filter(|e| e.visible) {
-            if crate::render::effects::claims_bleed_margin(e) {
-                need = need.max(1.5 * e.radius);
-            }
+        need = need.max(margin_claimed_by(s));
+        // An INSTANCE carries no effects of its own while inheriting, and the
+        // variant it draws is not in `relevant` — the tile's ancestor closure
+        // walks parents, and a variant is not an instance's parent. Reading only
+        // the instance's own bag hands a blurred component a zero margin, and it
+        // seams at every tile boundary it crosses. The snapshot path is not an
+        // escape: a variant whose subtree reads the backdrop is deliberately kept
+        // off it, so this IS where a frosted component paints.
+        if let Some(variant) = s.instance_variant.and_then(|vid| pool.get(vid)) {
+            need = need.max(margin_claimed_by(variant));
         }
     }
     bleed_bucket_for(need * factor)
+}
+
+/// The bleed margin one shape's own visible effects claim, in local units.
+fn margin_claimed_by(shape: &Shape) -> f32 {
+    let mut need: f32 = 0.0;
+    for e in shape.effects.iter().filter(|e| e.visible) {
+        if crate::render::effects::claims_bleed_margin(e) {
+            need = need.max(1.5 * e.radius);
+        }
+    }
+    need
 }
 
 
@@ -509,6 +527,36 @@ mod tests {
             tile_bleed_bucket(&backdrop, &relevant, 1.0),
             layer_bucket,
             "a backgroundBlur of the same radius needs the same margin",
+        );
+    }
+
+    /// An INSTANCE inherits its appearance, so its own effects bag is empty and
+    /// the variant it draws is not in the tile's relevant set — that set walks
+    /// parents, and a variant is not an instance's parent. Reading only the
+    /// instance would budget nothing, and a frosted component would seam at every
+    /// tile boundary it crosses. Not hypothetical: a variant whose subtree reads
+    /// the backdrop is deliberately kept off the snapshot path, so this is
+    /// exactly where such a component paints.
+    #[test]
+    fn an_inheriting_instance_claims_the_margin_its_variant_needs() {
+        let mut pool = ShapesPool::new();
+        pool.upsert(blurred(10, EffectKind::BackgroundBlur, 40.0));
+        let mut instance = Shape {
+            id: 20,
+            kind: Kind::Instance,
+            w: 100.0,
+            h: 100.0,
+            ..Shape::default()
+        };
+        instance.instance_variant = Some(10);
+        pool.upsert(instance);
+
+        let direct = tile_bleed_bucket(&pool, &std::collections::HashSet::from([10u32]), 1.0);
+        assert!(direct > 0, "the variant itself needs a margin");
+        assert_eq!(
+            tile_bleed_bucket(&pool, &std::collections::HashSet::from([20u32]), 1.0),
+            direct,
+            "an instance of it needs the same margin, though it carries no effects",
         );
     }
 

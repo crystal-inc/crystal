@@ -493,7 +493,8 @@ fn contents_only_false_unions_a_child_drop_shadow_reaching_past_the_frame() {
     // The child's VISUAL bounds = its world AABB inflated by its painted reach
     // (drop-shadow spread + blur), computed with the SAME helper export uses.
     let frame_box = pool.world_aabb(1, &modifiers).expect("frame aabb");
-    let child_reach = painted_outset(pool.get(2).expect("child"));
+    let child_reach =
+        crate::render::effects::painted_outset(pool.get(2).expect("child"));
     let child_visual = pool.world_aabb(2, &modifiers).expect("child aabb").outset(child_reach);
 
     let exp_l = frame_box.x.min(child_visual.x);

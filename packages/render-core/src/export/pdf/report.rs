@@ -63,9 +63,9 @@ pub enum DegradationCode {
     EffectRasterized,
     /// A node carried a visible `backgroundBlur` (backdrop) effect. A backdrop
     /// samples the composited screen content BENEATH the node, which a minimal
-    /// subtree bake can't faithfully capture — so it is honestly OMITTED (the
-    /// node's own frost body is not painted), never faked. Status:
-    /// `Omitted`.
+    /// subtree bake can't faithfully capture. The node's body IS emitted as
+    /// ordinary vector content; only the frosting is lost, and it is reported
+    /// here rather than faked or dropped in silence. Status: `Omitted`.
     BackdropUnsupported,
 }
 

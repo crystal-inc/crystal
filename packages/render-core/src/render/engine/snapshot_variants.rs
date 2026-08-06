@@ -666,7 +666,7 @@ mod tests {
     }
 
     #[test]
-    fn a_backdrop_effect_inside_a_NESTED_instance_forces_the_group_inline() {
+    fn a_backdrop_effect_inside_a_nested_instance_forces_the_group_inline() {
         // The bake hands nested instances an empty provider, so such a node takes
         // the walk's INLINE fallback and paints its own variant's subtree — onto
         // this isolated surface. A scan that only followed pool children would
