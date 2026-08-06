@@ -1,6 +1,7 @@
 import type { Harness } from '../../../../harness/index.ts';
 import {
   channelDistance,
+  darkestCanvasPixel,
   formatPixel,
   type CanvasPixel,
 } from '../../../../harness/editor/visual/canvasPixels.ts';
@@ -95,6 +96,45 @@ const BARE_CANVAS = { x: 0.02, y: 0.02 };
 
 function bareCanvas(harness: Harness): Promise<CanvasPixel> {
   return harness.editor.canvas.canvasPixel(BARE_CANVAS);
+}
+
+/**
+ * The component's caption, and a patch of the same card with nothing on it.
+ *
+ * Both as fractions of the node box, so they hold for the main component and
+ * for every instance of it. The caption sits in the upper band; the control is
+ * taken below it, where the card is bare fill.
+ */
+const CAPTION = { x: 0.06, y: 0.09, width: 0.74, height: 0.27 };
+const BARE_CARD = { x: 0.1, y: 0.55, width: 0.8, height: 0.35 };
+
+/** The darkest thing drawn in a region of a node — ink, or the fill under it. */
+async function darkestIn(
+  harness: Harness,
+  name: string,
+  region: typeof CAPTION,
+): Promise<CanvasPixel> {
+  return darkestCanvasPixel(
+    await harness.editor.canvas.captureNodePng(name),
+    region,
+  );
+}
+
+/** A node's caption is actually drawn, not just modelled. */
+async function expectCaptionPainted(
+  harness: Harness,
+  name: string,
+): Promise<void> {
+  const [caption, card] = await Promise.all([
+    darkestIn(harness, name, CAPTION),
+    darkestIn(harness, name, BARE_CARD),
+  ]);
+  if (channelDistance(caption, card) <= 24) {
+    throw new Error(
+      `${name} drew no caption: its caption box is ${formatPixel(caption)}, ` +
+        `the same as the bare card at ${formatPixel(card)}`,
+    );
+  }
 }
 
 describe('editor component instance property overrides — rendering', () => {
@@ -260,6 +300,17 @@ describe('editor component instance property overrides — rendering', () => {
         after,
         'an inheriting instance renders the same body as its main component',
       );
+    });
+  });
+
+  it('CMP-OVR-R07 — an instance renders the text inside the component', async () => {
+    // Which path paints an instance depends on how many instances share the
+    // component, and only one of them used to draw text — so a component with a
+    // caption showed it at one instance and lost it at the third. The fixture
+    // has three, which is exactly the count that switches paths.
+    await runInstancePropertyOverrideCase(async (harness) => {
+      await expectCaptionPainted(harness, MAIN);
+      await expectCaptionPainted(harness, 'Instance A');
     });
   });
 });

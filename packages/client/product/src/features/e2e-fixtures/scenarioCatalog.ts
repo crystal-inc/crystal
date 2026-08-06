@@ -102,6 +102,7 @@ const TYPOGRAPHY = 'e2e.typography';
 const DANGLING_FONT_SIZE = 'e2e.missing-font-size';
 const COMPONENT_OVERRIDE_SET_ID = 'e2e-component-override-set';
 const COMPONENT_OVERRIDE_VARIANT_ID = 'e2e-component-override-variant';
+const COMPONENT_OVERRIDE_CAPTION_ID = 'e2e-component-override-caption';
 const COMPONENT_OVERRIDE_GRAY = 128 / 255; // #808080
 
 const COMPONENT_OVERRIDE_BASE_FILLS: readonly Fill[] = [
@@ -728,6 +729,36 @@ function buildComponentInstancePropertyOverridesScenario(
   };
   graph.addNode(set);
   graph.addNode(variant, set.id);
+  // A caption INSIDE the component. Text is the one thing an instance can only
+  // show if the path that paints it carries the frame's text layout, and which
+  // path an instance takes depends on how many instances there are — so a
+  // component with a label is the shape that tells the two apart. Placed in the
+  // upper band, clear of the centre every other case samples.
+  const captionProperties = { ...BASELINE, fontSize: 32 };
+  const captionBase = createNode(
+    'text',
+    { transform: { x: 12, y: 10, width: 200, height: 44, rotation: 0 } },
+    { creationProperties: captionProperties },
+  );
+  const captionText = captionBase.components.text;
+  if (!captionText) throw new Error('Text factory omitted text data');
+  graph.addNode(
+    {
+      ...captionBase,
+      id: COMPONENT_OVERRIDE_CAPTION_ID,
+      name: 'Caption',
+      components: {
+        ...captionBase.components,
+        text: {
+          ...captionText,
+          autoResize: 'fixed',
+          verticalAlign: captionProperties.verticalAlignment,
+          doc: buildTextDocFragment([paragraph('Label', captionProperties)]),
+        },
+      },
+    },
+    variant.id,
+  );
 
   const addInstance = (
     id: string,

@@ -77,3 +77,62 @@ export function channelDistance(left: CanvasPixel, right: CanvasPixel): number {
 export function formatPixel(pixel: CanvasPixel): string {
   return `rgba(${pixel.r}, ${pixel.g}, ${pixel.b}, ${pixel.a})`;
 }
+
+/** A sub-rectangle of a capture, as 0..1 fractions of it. */
+export interface CanvasSampleRegion {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * The darkest pixel inside a region of a captured canvas rect.
+ *
+ * A single sample cannot answer "is there text here": glyphs are strokes with
+ * gaps between them, so one pixel lands on ink or on the fill behind it
+ * depending on the font, the zoom and the device pixel ratio — none of which
+ * are the contract. The darkest pixel in the box is stable under all three: ink
+ * is there or it is not, and only ink is darker than the surface it sits on.
+ */
+export function darkestCanvasPixel(
+  png: Buffer,
+  region: CanvasSampleRegion,
+): CanvasPixel {
+  requireFraction(region.x, 'x');
+  requireFraction(region.y, 'y');
+  requireFraction(region.x + region.width, 'x + width');
+  requireFraction(region.y + region.height, 'y + height');
+
+  const image = decodeRgbaImage(png, 'Canvas capture');
+  const left = Math.min(Math.round(region.x * image.width), image.width - 1);
+  const top = Math.min(Math.round(region.y * image.height), image.height - 1);
+  const right = Math.min(
+    Math.round((region.x + region.width) * image.width),
+    image.width,
+  );
+  const bottom = Math.min(
+    Math.round((region.y + region.height) * image.height),
+    image.height,
+  );
+
+  let darkest: CanvasPixel | null = null;
+  let darkestSum = Number.POSITIVE_INFINITY;
+  for (let y = top; y < bottom; y += 1) {
+    for (let x = left; x < right; x += 1) {
+      const offset = (y * image.width + x) * 4;
+      const r = image.data[offset] ?? 0;
+      const g = image.data[offset + 1] ?? 0;
+      const b = image.data[offset + 2] ?? 0;
+      const sum = r + g + b;
+      if (sum < darkestSum) {
+        darkestSum = sum;
+        darkest = Object.freeze({ r, g, b, a: image.data[offset + 3] ?? 0 });
+      }
+    }
+  }
+  if (!darkest) {
+    throw new Error('Canvas sample region is empty');
+  }
+  return darkest;
+}
