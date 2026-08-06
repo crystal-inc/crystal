@@ -654,7 +654,7 @@ mod tests {
             variant.x,
             variant.y,
             factor,
-            None, // no per-instance overrides,
+            None, // no per-instance overrides
             &crate::render::text::EmptyTextLayoutProvider,
         );
         let snap_image = snap_surface.image_snapshot();
@@ -1108,7 +1108,7 @@ mod tests {
             variant.x,
             variant.y,
             factor,
-            None, // no per-instance overrides,
+            None, // no per-instance overrides
             &crate::render::text::EmptyTextLayoutProvider,
         );
         surf.image_snapshot()

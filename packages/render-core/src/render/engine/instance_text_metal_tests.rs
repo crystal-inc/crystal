@@ -18,8 +18,10 @@ use super::tiles::update_subtree_tiles;
 const SIZE: i32 = 900;
 const VARIANT: u32 = 10;
 const LABEL: u32 = 11;
-/// One more than `VARIANT_SNAPSHOT_MIN_INSTANCES`, so the group is promoted.
-const INSTANCES: u32 = 4;
+/// One more than the promotion threshold, so the group is promoted. Derived from
+/// the constant rather than written out: retuning the threshold must not quietly
+/// turn these into tests of the inline path, which draws text either way.
+const INSTANCES: u32 = super::snapshot_variants::VARIANT_SNAPSHOT_MIN_INSTANCES + 1;
 
 fn frame(id: u32, parent: u32, x: f32, y: f32, w: f32, h: f32) -> Shape {
     Shape { id, parent, kind: Kind::Frame, x, y, w, h, opacity: 1.0, visible: true, ..Shape::default() }
@@ -110,7 +112,7 @@ fn darkest(state: &mut RenderState, x: i32, y: i32, w: i32, h: i32) -> u8 {
 
 /// Darkest pixel inside the first instance's caption box, with the component
 /// definition placed at `(variant_x, variant_y)`. `None` = no Metal device.
-fn label_ink_of_first_instance(variant_x: f32, variant_y: f32) -> Option<u8> {
+fn label_ink_of_first_instance(variant_x: f32, variant_y: f32) -> Option<(u8, u32)> {
     let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
         eprintln!("instance text: no Metal device; skipping");
         return None;
@@ -146,21 +148,25 @@ fn label_ink_of_first_instance(variant_x: f32, variant_y: f32) -> Option<u8> {
     }
 
     let clock = InstantClock::new();
+    let mut bakes = 0u32;
     for _ in 0..40 {
-        if matches!(state.render(1000.0, &clock), FrameType::Full) {
+        let frame_type = state.render(1000.0, &clock);
+        bakes += crate::metrics::frame_metrics().instance_rebakes;
+        if matches!(frame_type, FrameType::Full) {
             break;
         }
     }
 
     // The first instance's card sits at (40, 40); its label is drawn 6px in.
-    Some(darkest(&mut state, 44, 44, 150, 40))
+    Some((darkest(&mut state, 44, 44, 150, 40), bakes))
 }
 
 #[test]
 fn a_promoted_component_still_shows_its_label() {
-    let Some(ink) = label_ink_of_first_instance(0.0, 0.0) else {
+    let Some((ink, bakes)) = label_ink_of_first_instance(0.0, 0.0) else {
         return;
     };
+    assert!(bakes > 0, "the group was not promoted, so this proves nothing about the bake");
     assert!(
         ink < 100,
         "a promoted component must still draw its label — darkest pixel in the caption box was {ink}, \
@@ -175,9 +181,10 @@ fn a_promoted_component_still_shows_its_label() {
 /// variant's caption unmeasured — and the bake that follows draws a blank card.
 #[test]
 fn a_promoted_component_off_screen_still_shows_its_label() {
-    let Some(ink) = label_ink_of_first_instance(6000.0, 6000.0) else {
+    let Some((ink, bakes)) = label_ink_of_first_instance(6000.0, 6000.0) else {
         return;
     };
+    assert!(bakes > 0, "the group was not promoted, so this proves nothing about the bake");
     assert!(
         ink < 100,
         "a component parked off screen must still draw its label through its instances — \
@@ -194,6 +201,23 @@ fn a_promoted_component_off_screen_still_shows_its_label() {
 /// valid, which no later frame repairs.
 #[test]
 fn a_bake_waits_for_captions_the_text_pass_has_not_measured_yet() {
+    blank_caption_boxes_after_settling(INSTANCES, 0.0);
+}
+
+/// The same component used ONCE, which is below the promotion threshold, so its
+/// single instance paints through the inline walk rather than a bake.
+///
+/// The pre-pass measures the captions over several frames either way. What
+/// differs is who repaints when one catches up: a bake dirties the instances it
+/// belongs to, and the inline path has nothing of the kind — the caption lives
+/// inside a component parked off canvas, so re-deriving ITS tiles dirties a
+/// region nobody is looking at.
+#[test]
+fn a_component_used_once_still_shows_every_caption_once_settled() {
+    blank_caption_boxes_after_settling(1, 6000.0);
+}
+
+fn blank_caption_boxes_after_settling(instances: u32, component_at: f32) {
     let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
         eprintln!("instance text: no Metal device; skipping");
         return;
@@ -216,7 +240,7 @@ fn a_bake_waits_for_captions_the_text_pass_has_not_measured_yet() {
     let mut state = RenderState::new(ctx, screen, viewport);
     crate::testing::configure_test_background(&mut state);
 
-    let mut variant = frame(VARIANT, 0, 0.0, 0.0, COLS as f32 * CELL_W, rows as f32 * CELL_H);
+    let mut variant = frame(VARIANT, 0, component_at, component_at, COLS as f32 * CELL_W, rows as f32 * CELL_H);
     variant.fills = white_fill();
     state.pool.upsert(variant);
     for i in 0..labels {
@@ -233,7 +257,7 @@ fn a_bake_waits_for_captions_the_text_pass_has_not_measured_yet() {
     }
     // One instance on screen; the rest parked off it. Promotion counts every
     // instance, so the group is promoted while only one card is under the lens.
-    for i in 0..INSTANCES {
+    for i in 0..instances {
         let far = if i == 0 { 0.0 } else { 6000.0 };
         let mut inst = frame(1000 + i, 0, 20.0 + far, 20.0, COLS as f32 * CELL_W, rows as f32 * CELL_H);
         inst.kind = Kind::Instance;
@@ -263,7 +287,7 @@ fn a_bake_waits_for_captions_the_text_pass_has_not_measured_yet() {
         .collect();
     assert!(
         blank.is_empty(),
-        "a settled frame must show every caption of a promoted component — {} of {labels} boxes \
+        "a settled frame must show every caption of the component — {} of {labels} boxes \
          held nothing but card fill (first few: {:?})",
         blank.len(),
         &blank[..blank.len().min(6)],
@@ -413,5 +437,110 @@ fn a_caption_added_to_a_component_reaches_the_instances_already_on_screen() {
         ink < 100,
         "a caption added to a component must reach its instances — darkest pixel below the \
          first one was {ink}, so the new label was never measured or never baked",
+    );
+}
+
+/// A component edited while nothing uses it, then used again.
+///
+/// The per-variant facts are a cached summary of the component's subtree, and
+/// the delta path drops the ones an edit made stale by walking INSTANCE links.
+/// A component with no instances has none to walk, so an edit made in that
+/// window names nothing — and the summary is still there, describing the
+/// component as it was, when someone drags a fresh instance out of it.
+///
+/// Detach the last instance, add a caption, place a new instance: the ordinary
+/// way a component gets a label. Detaching leaves the node in the scene — it
+/// just stops being an instance — so there is no removal to fall back on, and
+/// the edit has to be attributed by the subtree it lands in.
+#[test]
+fn a_component_edited_while_nothing_used_it_still_renders_its_new_caption() {
+    const SECOND_CAPTION: u32 = 13;
+    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+        eprintln!("instance text: no Metal device; skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SIZE as f32,
+        surface_h: SIZE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::new(ctx, screen, viewport);
+    crate::testing::configure_test_background(&mut state);
+
+    // Off canvas, so its text is only ever measured through an instance.
+    let mut variant = frame(VARIANT, 0, 6000.0, 6000.0, 180.0, 120.0);
+    variant.fills = white_fill();
+    state.pool.upsert(variant);
+    state.pool.upsert(label(VARIANT));
+    let mut instance = frame(1000, 0, 40.0, 40.0, 180.0, 120.0);
+    instance.kind = Kind::Instance;
+    instance.instance_variant = Some(VARIANT);
+    state.pool.upsert(instance);
+    let ids: Vec<u32> = state.pool.ids().collect();
+    for id in ids {
+        update_subtree_tiles(&mut state, id);
+    }
+    let clock = InstantClock::new();
+    let mut settle = |state: &mut RenderState| {
+        for _ in 0..40 {
+            if matches!(state.render(1000.0, &clock), FrameType::Full) {
+                break;
+            }
+        }
+    };
+    settle(&mut state);
+    assert!(
+        darkest(&mut state, 44, 44, 150, 40) < 100,
+        "precondition: the component's first caption is on screen",
+    );
+
+    // Detach it: the node stays, it just stops being an instance of anything.
+    let mut detached = frame(1000, 0, 40.0, 40.0, 180.0, 120.0);
+    detached.fills = white_fill();
+    state.pool.upsert(detached);
+    super::tiles::update_subtree_tiles(&mut state, 1000);
+    super::delta::invalidate_stale_variants(
+        &mut state,
+        &crate::scene::apply_delta_v2::AppliedDelta {
+            upserted: vec![1000],
+            ..Default::default()
+        },
+    );
+    settle(&mut state);
+
+    // The edit nobody is looking at.
+    state.pool.upsert(label_at(SECOND_CAPTION, VARIANT, 6.0, 56.0, 160.0, 40.0, 28.0));
+    super::tiles::update_subtree_tiles(&mut state, SECOND_CAPTION);
+    super::delta::invalidate_stale_variants(
+        &mut state,
+        &crate::scene::apply_delta_v2::AppliedDelta {
+            upserted: vec![SECOND_CAPTION],
+            ..Default::default()
+        },
+    );
+
+    // And it is used again, somewhere the detached node is not.
+    let mut fresh = frame(1001, 0, 40.0, 240.0, 180.0, 120.0);
+    fresh.kind = Kind::Instance;
+    fresh.instance_variant = Some(VARIANT);
+    state.pool.upsert(fresh);
+    super::tiles::update_subtree_tiles(&mut state, 1001);
+    super::delta::invalidate_stale_variants(
+        &mut state,
+        &crate::scene::apply_delta_v2::AppliedDelta {
+            upserted: vec![1001],
+            ..Default::default()
+        },
+    );
+    settle(&mut state);
+
+    let ink = darkest(&mut state, 44, 294, 150, 40);
+    assert!(
+        ink < 100,
+        "a caption added while the component was unused must render once it is used \
+         again — darkest pixel below the first one was {ink}, so the cached summary of \
+         the component was never dropped",
     );
 }
