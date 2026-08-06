@@ -464,3 +464,16 @@ export function createMac2InputTransport(
     },
   };
 }
+
+/**
+ * Click a control the driver can NAME, rather than a point.
+ *
+ * The command vocabulary lives here with the rest of the Mac2 transport, so the
+ * layers above stay free of driver strings.
+ */
+export async function clickMac2ControlById(
+  driver: WebdriverIO.Browser,
+  elementId: string,
+): Promise<void> {
+  await driver.execute("macos: click", { elementId });
+}
