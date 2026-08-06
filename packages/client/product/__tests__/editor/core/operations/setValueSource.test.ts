@@ -2,7 +2,7 @@ import { uniformValue } from '@repo/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
-import type { SceneGraph } from '@repo/engine/scene';
+import { resolveInstanceCollectionItems, type SceneGraph } from '@repo/engine/scene';
 import type { Variable, VariableSet } from '@repo/engine/variables';
 import {
   createInstanceNode,
@@ -402,6 +402,76 @@ describe('setValueSource — inherited instance collection target', () => {
       { type: 'dropShadow', radius: 4 },
       { type: 'blur', radius: 7 },
     ]);
+  });
+
+  it('committing the value already shown leaves the instance inheriting', async () => {
+    // A property field commits on blur, so clicking into any appearance number
+    // and clicking away commits the value it already displayed. An override is
+    // permanent and invisible — nothing in the UI tells an instance that owns
+    // its appearance from one still following its component — so treating that
+    // as an edit detaches the instance silently and forever.
+    const { doc, graph } = await setup();
+    const main = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      effects: { effects: [{ type: 'blur', visible: true, radius: 7 }] },
+    });
+    const instance = createInstanceNode({
+      mainComponentId: main.id,
+      activeVariantId: main.id,
+      transform: { x: 200, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    await doc.atomic('add component fixture', () => {
+      graph.addNode(main);
+      graph.addNode(instance);
+    });
+
+    const res = await setValueSource({
+      nodeId: instance.id,
+      target: { kind: 'effect', effectKey: 'effect-1', field: 'radius', itemIndex: 0 },
+      text: '7', // exactly what the field was showing
+    });
+
+    expect(res.ok).toBe(true);
+    expect(graph.getNode(instance.id)!.components.effects).toBeUndefined();
+
+    // Proven the only way override presence can be: change the component and
+    // see whether this instance still follows.
+    await doc.atomic('edit main', () => {
+      graph.updateCollectionItem(main.id, 'effects', 0, { radius: 21 });
+    });
+    const node = graph.getNode(instance.id)!;
+    expect(
+      resolveInstanceCollectionItems(graph, node, 'effects'),
+    ).toMatchObject([{ radius: 21 }]);
+  });
+
+  it('a real edit through the same path does create the override', async () => {
+    // The other half of the rule: the discard must not swallow an actual change.
+    const { doc, graph } = await setup();
+    const main = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      effects: { effects: [{ type: 'blur', visible: true, radius: 7 }] },
+    });
+    const instance = createInstanceNode({
+      mainComponentId: main.id,
+      activeVariantId: main.id,
+      transform: { x: 200, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    await doc.atomic('add component fixture', () => {
+      graph.addNode(main);
+      graph.addNode(instance);
+    });
+
+    const res = await setValueSource({
+      nodeId: instance.id,
+      target: { kind: 'effect', effectKey: 'effect-1', field: 'radius', itemIndex: 0 },
+      text: '18',
+    });
+
+    expect(res.ok).toBe(true);
+    expect(
+      graph.getNode(instance.id)!.components.effects?.effects,
+    ).toMatchObject([{ radius: 18 }]);
   });
 
   it('leaves an inheriting instance inheriting when the edit cannot resolve', async () => {
