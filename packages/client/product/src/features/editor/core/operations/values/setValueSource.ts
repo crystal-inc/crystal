@@ -38,11 +38,9 @@ import {
   type VariableType,
 } from '@repo/engine/variables';
 import {
-  materializeInstanceCollectionOverride,
-  resolveInstanceCollectionItems,
-  type CollectionKey,
-  type SceneGraph,
-} from '@repo/engine/scene';
+  discardUnchangedMaterialization,
+  materializeInheritedTargetCollection,
+} from './instanceCollectionOverride';
 import type { OperationResult } from '@repo/workspace/operations';
 import { requireGraph } from '../../stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
@@ -62,46 +60,6 @@ export interface ClearValueSourceInput {
 interface ResolveEnv {
   context: ReadonlyMap<string, Variable>;
   baseFontSize: number;
-}
-
-function collectionKeyForTarget(target: BindingTarget): CollectionKey | null {
-  switch (target.kind) {
-    case 'fill':
-      return 'fills';
-    case 'stroke':
-    case 'borderSide':
-      return 'strokes';
-    case 'effect':
-      return 'effects';
-    default:
-      return null;
-  }
-}
-
-/**
- * Collection fields displayed by an inheriting instance are still sourced
- * from its active variant. A direct PropertyInput commit bypasses the
- * collection hooks, so establish the same whole-collection override here
- * before the generic value-source writer addresses one item.
- */
-function materializeInheritedTargetCollection(
-  graph: SceneGraph,
-  nodeId: string,
-  target: BindingTarget,
-): CollectionKey | null {
-  const key = collectionKeyForTarget(target);
-  if (key === null) return null;
-  const node = graph.getNode(nodeId);
-  if (node === undefined) return null;
-  // Whether this node is an instance that still inherits `key` is stated once,
-  // inside `materializeInstanceCollectionOverride`, which returns false and
-  // writes nothing for every other case. Restating it here would be a second
-  // copy of the rule to keep in step with the first.
-  const inherited = resolveInstanceCollectionItems(graph, node, key);
-  return inherited !== undefined &&
-    materializeInstanceCollectionOverride(graph, nodeId, key, inherited)
-    ? key
-    : null;
 }
 
 /**
@@ -129,15 +87,23 @@ function _setValueSource(input: SetValueSourceInput, env: ResolveEnv): Operation
     parsed.value.type === 'dimension' &&
     parsed.value.unit === null;
 
-  const materializedKey = materializeInheritedTargetCollection(
-    graph,
-    nodeId,
-    target,
-  );
+  const materialized = materializeInheritedTargetCollection(graph, nodeId, target);
 
   if (isTrivial) {
     clearValueSourceEntries(graph, nodeId, [bindingTargetKey(target)]);
     resolveAndWriteSource(graph, nodeId, target, text, env.context, env.baseFontSize);
+    // Committing the value already shown is not an edit, and an override is
+    // forever: nothing in the UI distinguishes an instance that owns its
+    // appearance from one still following its component, so a stray focus and
+    // blur on any number field would detach it silently and permanently. The
+    // appearance hooks reject the same no-op before writing; this path cannot,
+    // because the collection has to exist before the item can be addressed —
+    // so it undoes the materialization afterwards instead.
+    //
+    // A source string is a different matter: typing `1rem` is an edit even when
+    // it resolves to the pixel value already displayed, so only this literal
+    // path discards.
+    discardUnchangedMaterialization(graph, nodeId, materialized);
     return { ok: true };
   }
 
@@ -150,8 +116,7 @@ function _setValueSource(input: SetValueSourceInput, env: ResolveEnv): Operation
     // won't roll back — clear the entry we just wrote so no orphan
     // `valueSources` record (dead `=` glyph, stale index seed) is committed.
     clearValueSourceEntries(graph, nodeId, [bindingTargetKey(target)]);
-    if (materializedKey !== null)
-      graph.removeComponent(nodeId, materializedKey);
+    if (materialized !== null) graph.removeComponent(nodeId, materialized.key);
     return {
       ok: false,
       error: { code: 'unresolved-value', message: `Cannot resolve "${text}"` },
