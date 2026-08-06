@@ -258,11 +258,23 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
             </>
           )}
 
+          {/*
+            Centred by the layout, not by a transform. `left-1/2` plus
+            `-translate-x-1/2` is the usual way to write this, and it puts the
+            whole toolbar under a CSS transform — which the macOS accessibility
+            bridge does not resolve: every control inside reported a frame
+            shifted by half the toolbar's width, so anything navigating by
+            geometry was pointed at the wrong control. The strip spans the width
+            and passes pointer events through; only the toolbar itself takes
+            them.
+          */}
           <div
-            className='fixed left-1/2 z-50 -translate-x-1/2'
+            className='pointer-events-none fixed inset-x-0 z-50 flex justify-center'
             style={{ bottom: 'calc(12px + var(--safe-bottom))' }}
           >
-            <PrimaryToolbar />
+            <div className='pointer-events-auto'>
+              <PrimaryToolbar />
+            </div>
           </div>
         </AppShell.Frame>
       </AppShell.Provider>
