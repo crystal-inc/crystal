@@ -341,3 +341,77 @@ fn a_promoted_component_shows_the_string_its_instances_override() {
          darkest pixel in the caption box was {ink}, and the component's own caption is blank",
     );
 }
+
+/// A caption ADDED to a component after its instances are already on screen.
+///
+/// The variant's facts — including which text it draws — are cached across
+/// frames, and only a delta drops them. Dropping only the entries a delta made
+/// stale is what keeps an edit from re-walking every component in the file, but
+/// it means an eviction that misses this variant leaves the new caption out of
+/// the text pass forever: never measured, so never baked, so never seen.
+#[test]
+fn a_caption_added_to_a_component_reaches_the_instances_already_on_screen() {
+    const SECOND: u32 = 12;
+    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+        eprintln!("instance text: no Metal device; skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SIZE as f32,
+        surface_h: SIZE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::new(ctx, screen, viewport);
+    crate::testing::configure_test_background(&mut state);
+
+    // Off screen, so the only way its text is measured is through the instances.
+    let mut variant = frame(VARIANT, 0, 6000.0, 6000.0, 180.0, 120.0);
+    variant.fills = white_fill();
+    state.pool.upsert(variant);
+    state.pool.upsert(label(VARIANT));
+    for i in 0..INSTANCES {
+        let mut inst = frame(1000 + i, 0, 40.0, 40.0 + f32::from(i as u16) * 160.0, 180.0, 120.0);
+        inst.kind = Kind::Instance;
+        inst.instance_variant = Some(VARIANT);
+        state.pool.upsert(inst);
+    }
+    let ids: Vec<u32> = state.pool.ids().collect();
+    for id in ids {
+        update_subtree_tiles(&mut state, id);
+    }
+    let clock = InstantClock::new();
+    for _ in 0..40 {
+        if matches!(state.render(1000.0, &clock), FrameType::Full) {
+            break;
+        }
+    }
+    assert!(
+        darkest(&mut state, 44, 44, 150, 40) < 100,
+        "precondition: the component's first caption is on screen",
+    );
+
+    // The edit: a second caption below the first, applied the way a delta does.
+    state.pool.upsert(label_at(SECOND, VARIANT, 6.0, 56.0, 160.0, 40.0, 28.0));
+    super::tiles::update_subtree_tiles(&mut state, SECOND);
+    super::delta::invalidate_stale_variants(
+        &mut state,
+        &crate::scene::apply_delta_v2::AppliedDelta {
+            upserted: vec![SECOND],
+            ..Default::default()
+        },
+    );
+    for _ in 0..40 {
+        if matches!(state.render(1000.0, &clock), FrameType::Full) {
+            break;
+        }
+    }
+
+    let ink = darkest(&mut state, 44, 94, 150, 40);
+    assert!(
+        ink < 100,
+        "a caption added to a component must reach its instances — darkest pixel below the \
+         first one was {ink}, so the new label was never measured or never baked",
+    );
+}

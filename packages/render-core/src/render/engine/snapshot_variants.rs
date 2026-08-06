@@ -419,9 +419,6 @@ pub(super) fn snapshot_referenced_variants(
     let mut group_counts: HashMap<(u32, u64), u32> = HashMap::new();
     // group → its instance ids (drives the post-bake instance repaint).
     let mut group_instances: HashMap<(u32, u64), Vec<u32>> = HashMap::new();
-    // group → a representative instance's override values (None for the
-    // zero-override key — that bake applies no lens, exactly today's behavior).
-    let mut group_rep_props: HashMap<(u32, u64), Option<OverrideValues>> = HashMap::new();
     let mut appearance_groups: HashSet<(u32, u64)> = HashSet::new();
     for &iid in &instance_ids {
         let Some(s) = state.pool.get(iid) else {
@@ -446,9 +443,6 @@ pub(super) fn snapshot_referenced_variants(
         instance_hashes.insert(iid, h);
         *group_counts.entry((vid, h)).or_insert(0) += 1;
         group_instances.entry((vid, h)).or_default().push(iid);
-        group_rep_props
-            .entry((vid, h))
-            .or_insert_with(|| if h == 0 { None } else { s.component_props.clone() });
     }
 
     // DEBOUNCED BAKE STEP (mirrors the tile re-tiling debounce): derived from the
@@ -574,8 +568,20 @@ pub(super) fn snapshot_referenced_variants(
         // The group's override values (None for the zero-override key). Any
         // representative works: all instances in a group share every REFERENCED
         // value, so the visible-skip is identical regardless of which is chosen.
-        let rep_props: Option<OverrideValues> =
-            group_rep_props.get(&(vid, h)).cloned().flatten();
+        //
+        // Read here rather than collected with the groups, so the only values
+        // copied are the ones a bake is about to apply — a thousand instances
+        // with a thousand distinct overrides copy nothing until one of them is
+        // actually promoted, visible, and due for a bake.
+        let rep_props: Option<OverrideValues> = if h == 0 {
+            None
+        } else {
+            group_instances
+                .get(&(vid, h))
+                .and_then(|ids| ids.first())
+                .and_then(|&iid| state.pool.get(iid))
+                .and_then(|instance| instance.component_props.clone())
+        };
 
         // Split the borrow (see the C.7 note): `get_or_bake` needs `&mut
         // snapshot_pool`; the closure needs `&mut ctx` + `&pool`/`&assets`/`&fonts`.

@@ -68,12 +68,26 @@ pub(super) fn stale_variants(
     stale
 }
 
-fn repaint_variant_instances(state: &mut RenderState, applied: &AppliedDelta) {
+/// Everything one delta makes stale about the variants it touched: their cached
+/// subtree facts, their baked snapshots, and the tiles their instances sit in.
+///
+/// One staleness set, computed once. The facts (which props a variant subtree
+/// references, whether it reads the backdrop, which text it draws) are a summary
+/// of the same subtree the snapshot bakes, so anything that invalidates one
+/// invalidates the other — and dropping only the touched entries is what keeps a
+/// live edit from re-walking every component in the file on every frame.
+pub(super) fn invalidate_stale_variants(state: &mut RenderState, applied: &AppliedDelta) {
     // O(1) short-circuit: no instances in the scene → nothing draws a variant.
     if state.pool.instance_count() == 0 {
         return;
     }
     let dirty_variants = stale_variants(&state.pool, applied);
+    for &variant_id in &dirty_variants {
+        state.variant_facts.remove(&variant_id);
+    }
+    // The precise answer replaces the blanket one the apply raised in case it
+    // failed part-way; see `apply_deltas_inner`.
+    state.variant_refs_dirty = false;
     invalidate_variants_and_repaint_instances(state, dirty_variants);
 }
 
@@ -149,15 +163,18 @@ impl RenderState {
 
     fn apply_deltas_inner(&mut self, buf: &[u8]) -> Result<(), DeltaError> {
         // A scene mutation may change which component-property def-ids a variant
-        // subtree references, or whether one reads the backdrop, so the cached
-        // per-variant facts are stale — the snapshot pre-pass rebuilds them
-        // lazily. (A pan/zoom applies no delta, so the cache stays warm across a
-        // whole zoom sweep.)
+        // subtree references, whether one reads the backdrop, or what text it
+        // draws, so the cached per-variant facts are stale — the passes that read
+        // them rebuild lazily. (A pan/zoom applies no delta, so the cache stays
+        // warm across a whole zoom sweep.)
         //
-        // Marked BEFORE the apply, not after: a body-level failure can leave
-        // records 1..N-1 already written, and those may include the very edits
-        // the cache summarises. Marking after would skip the invalidation on
-        // exactly the path that mutated the pool without finishing.
+        // This is the BLANKET answer — drop every entry — and it is raised BEFORE
+        // the apply on purpose: a body-level failure can leave records 1..N-1
+        // already written, including the very edits the cache summarises, and
+        // there is no `applied` to say which variants those were. A successful
+        // apply replaces it immediately with the precise set
+        // (`invalidate_stale_variants`), so the wholesale drop only ever survives
+        // a failed delta.
         self.variant_refs_dirty = true;
         let applied = apply_delta_v2(&mut self.pool, buf)?;
 
@@ -170,6 +187,9 @@ impl RenderState {
             // these anyway (the pool's text versions reset), but clearing here
             // is the explicit new-scene reset.
             self.text_layout.clear();
+            // A new id space: every cached fact describes a subtree that no
+            // longer exists under that id.
+            self.variant_facts.clear();
             self.grid = TileGrid::new();
             self.tracked_ids.clear();
             self.pending = None;
@@ -224,7 +244,7 @@ impl RenderState {
         // instances sit elsewhere on the canvas — the edited subtree's own tile-dirty
         // above never reaches them). TS parity with InstanceRenderer's per-variant
         // regeneration, extended to the instance tiles the snapshot-only path missed.
-        repaint_variant_instances(self, &applied);
+        invalidate_stale_variants(self, &applied);
         // REORDER changes paint order only (membership + geometry untouched), so
         // the MOVED children's tiles must re-rasterize to show the new z-order.
         // `apply_delta_v2` already diffed old vs new order and handed us exactly
