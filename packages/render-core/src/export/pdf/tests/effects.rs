@@ -132,7 +132,7 @@ fn drop_shadow_node_raster_isolates_and_records_effect_rasterized() {
     assert_eq!(d.code.code(), "effect-rasterized");
     assert_eq!(d.node, 1);
     assert_eq!(d.code.status(), DegradationStatus::Rasterized);
-    assert!(contains(&bytes, b"Image"), "the island embeds as a raster image XObject");
+    assert!(contains(&bytes, b"/XObject"), "the island embeds as a raster image XObject");
     assert!(
         !contains(&bytes, b"Shading"),
         "the isolated subtree must NOT also vector-emit its gradient fill (no double-paint)"
@@ -206,6 +206,62 @@ fn plain_node_without_effects_is_unchanged_vector_output() {
     assert!(!report.has(DegradationCode::BackdropUnsupported));
 }
 
+/// A node carrying BOTH a rasterizing effect and a backdrop-reading one keeps
+/// the better picture (the island) AND reports the loss. Reporting only the
+/// rasterization would call the export faithful while the frosting is gone: an
+/// island bakes the node's own subtree on a transparent surface, so a backdrop
+/// filter inside it has nothing to sample.
+#[test]
+fn a_node_with_both_effects_rasterizes_and_still_reports_the_lost_frost() {
+    let mut pool = ShapesPool::new();
+    let mut rect = base_shape(1, Kind::Rect, 0.0, 0.0, 40.0, 40.0);
+    rect.fills = vec![gradient_fill()];
+    rect.effects = vec![drop_shadow(), effect_of(EffectKind::BackgroundBlur, 10.0)];
+    pool.upsert(rect);
+
+    assert_eq!(
+        effect_disposition(pool.get(1).unwrap()),
+        EffectDisposition::Rasterize,
+        "the raster island is the better picture, so it wins the routing",
+    );
+
+    let (_, report) = emit_fx(&pool, 1, &NoEffects).expect("emit");
+    assert!(report.has(DegradationCode::EffectRasterized));
+    assert!(
+        report.has(DegradationCode::BackdropUnsupported),
+        "the frost is lost too, and an export that does not say so claims more than it did",
+    );
+}
+
+/// An INSTANCE has no vector form here yet, but dropping it left a hole where a
+/// component was — and a sibling instance that happened to carry an effect
+/// rendered in full, because the effect branch isolated it first. Both routes
+/// isolate now.
+#[test]
+fn an_instance_is_raster_isolated_rather_than_dropped() {
+    let mut pool = ShapesPool::new();
+    let mut variant = base_shape(1, Kind::Frame, 0.0, 0.0, 40.0, 40.0);
+    variant.fills = vec![gradient_fill()];
+    pool.upsert(variant);
+    let mut instance = base_shape(2, Kind::Instance, 100.0, 0.0, 40.0, 40.0);
+    instance.instance_variant = Some(1);
+    pool.upsert(instance);
+    let map = island_map(2, (0.0, 0.0, 40.0, 40.0));
+
+    let (bytes, report) = emit_fx(&pool, 2, &map).expect("emit");
+    assert!(is_pdf(&bytes));
+    // `/XObject` rather than `Image`: the latter appears in PDF boilerplate
+    // whether or not anything was embedded, so it cannot tell the two apart.
+    assert!(
+        contains(&bytes, b"/XObject"),
+        "the instance embeds as a raster image rather than leaving a hole",
+    );
+    assert!(
+        report.has(DegradationCode::InstanceNotVectorized),
+        "and the loss of vector fidelity is still reported",
+    );
+}
+
 /// `effect_disposition` classifies each effect kind deterministically.
 #[test]
 fn effect_disposition_classifies_each_kind() {
@@ -260,3 +316,4 @@ fn effect_island_geometry_is_the_node_box_plus_outset_not_the_page() {
         "an over-cap island is rejected"
     );
 }
+
