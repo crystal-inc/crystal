@@ -14,7 +14,10 @@ const COMPLETE_TRANSFORM_FIELD_FIXTURE = {
   width: true,
   height: true,
   rotation: true,
-} satisfies Record<Exclude<keyof TransformComponent, 'flipHorizontal'>, true>;
+} satisfies Record<
+  Exclude<keyof TransformComponent, 'skew' | 'flipHorizontal'>,
+  true
+>;
 void COMPLETE_TRANSFORM_FIELD_FIXTURE;
 
 const COMPLETE_TRANSFORM = {
@@ -191,6 +194,50 @@ describe('parseTransformGeometry', () => {
       ok: false,
       error: { code: 'invalid-node-geometry' },
     });
+  });
+
+  it('carries an optional skew through both modes', () => {
+    const transform = { ...COMPLETE_TRANSFORM, skew: 30 };
+
+    expect(parseTransformGeometry(transform, 'complete')).toEqual({
+      ok: true,
+      value: transform,
+    });
+    expect(parseTransformGeometry(transform, 'insert-at-point')).toEqual({
+      ok: true,
+      value: { width: 100, height: 80, rotation: 0, skew: 30 },
+    });
+  });
+
+  it.each([['30'], [Number.NaN], [Number.POSITIVE_INFINITY], [undefined]])(
+    'rejects a skew that is not a finite number (%s)',
+    (skew) => {
+      expect(
+        parseTransformGeometry({ ...COMPLETE_TRANSFORM, skew }, 'complete'),
+      ).toMatchObject({
+        ok: false,
+        error: { code: 'invalid-node-geometry' },
+      });
+    },
+  );
+
+  it('inspects the optional skew descriptor exactly once', () => {
+    let descriptorReads = 0;
+    const transform = new Proxy(
+      { ...COMPLETE_TRANSFORM, skew: 30 },
+      {
+        getOwnPropertyDescriptor: (target, field) => {
+          if (field === 'skew') descriptorReads += 1;
+          return Reflect.getOwnPropertyDescriptor(target, field);
+        },
+      },
+    );
+
+    expect(parseTransformGeometry(transform, 'complete')).toEqual({
+      ok: true,
+      value: { ...COMPLETE_TRANSFORM, skew: 30 },
+    });
+    expect(descriptorReads).toBe(1);
   });
 
   it('inspects the optional flip descriptor exactly once', () => {

@@ -81,6 +81,7 @@ const COMPONENT_FIELD_KEYS: Record<
     'width',
     'height',
     'rotation',
+    'skew',
     'flipHorizontal',
   ]),
   appearance: new Set(['opacity', 'visible', 'locked', 'blendMode']),
@@ -452,6 +453,7 @@ function validateComponentPayload(
   switch (key) {
     case 'transform':
       requiredNumbers(['x', 'y', 'width', 'height', 'rotation']);
+      if (value.skew !== undefined) assertNumber(value.skew, `${label}.skew`);
       if (value.flipHorizontal !== undefined)
         assertBoolean(value.flipHorizontal, `${label}.flipHorizontal`);
       return;

@@ -2,7 +2,7 @@ import type { TransformComponent } from './types';
 
 export type InsertPointTransformGeometry = Pick<
   TransformComponent,
-  'width' | 'height' | 'rotation' | 'flipHorizontal'
+  'width' | 'height' | 'rotation' | 'skew' | 'flipHorizontal'
 >;
 
 export interface InvalidNodeGeometryError {
@@ -39,13 +39,14 @@ export interface ParsedNodeTransformGeometry<TInput, TTransform> {
 }
 
 type TransformGeometryMode = 'complete' | 'insert-at-point';
+type OptionalTransformField = 'skew' | 'flipHorizontal';
 type RequiredTransformField = Exclude<
   keyof TransformComponent,
-  'flipHorizontal'
+  OptionalTransformField
 >;
 type InsertPointRequiredField = Exclude<
   keyof InsertPointTransformGeometry,
-  'flipHorizontal'
+  OptionalTransformField
 >;
 
 // Keep the concrete runtime ledger and its compile-time exhaustiveness proof
@@ -123,6 +124,41 @@ function readEnumerableValue(
   } catch {
     return invalid(`Unable to read ${String(field)} geometry`);
   }
+}
+
+/**
+ * Reads an optional transform field under the same protocol the required ones
+ * use: one descriptor inspection, one value read, then a type check. A missing
+ * own descriptor yields `undefined` (the field is simply not carried), while a
+ * present-but-wrongly-typed value — `undefined` included — is invalid geometry.
+ */
+function parseOptionalTransformField<T>(
+  candidate: Record<PropertyKey, unknown>,
+  field: string,
+  isValid: (value: unknown) => value is T,
+  invalidMessage: string,
+): TransformGeometryResult<T | undefined> {
+  const inspection = inspectOwnPropertyDescriptor(candidate, field);
+  if (!inspection.ok) return inspection;
+  if (inspection.value === undefined) return { ok: true, value: undefined };
+
+  const read = readEnumerableValue(
+    candidate,
+    field,
+    inspection.value,
+    invalidMessage,
+  );
+  if (!read.ok) return read;
+  if (!isValid(read.value)) return invalid(invalidMessage);
+  return { ok: true, value: read.value };
+}
+
+function isBoolean(value: unknown): value is boolean {
+  return typeof value === 'boolean';
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
 }
 
 function copyComponentOverrides(
@@ -217,30 +253,28 @@ export function parseTransformGeometry(
     return invalid('Transform width and height must be non-negative');
   }
 
-  const flipInspection = inspectOwnPropertyDescriptor(
+  const skewParse = parseOptionalTransformField(
+    candidate,
+    'skew',
+    isFiniteNumber,
+    'Transform skew must be an own enumerable finite number property',
+  );
+  if (!skewParse.ok) return skewParse;
+  const skew = skewParse.value;
+
+  const flipParse = parseOptionalTransformField(
     candidate,
     'flipHorizontal',
+    isBoolean,
+    'Transform flipHorizontal must be an own enumerable boolean property',
   );
-  if (!flipInspection.ok) return flipInspection;
-  const flipDescriptor = flipInspection.value;
+  if (!flipParse.ok) return flipParse;
+  const flipHorizontal = flipParse.value;
 
-  let flipHorizontal: boolean | undefined;
-  if (flipDescriptor !== undefined) {
-    const inspected = readEnumerableValue(
-      candidate,
-      'flipHorizontal',
-      flipDescriptor,
-      'Transform flipHorizontal must be an own enumerable boolean property',
-    );
-    if (!inspected.ok) return inspected;
-    const value = inspected.value;
-    if (typeof value !== 'boolean') {
-      return invalid(
-        'Transform flipHorizontal must be an own enumerable boolean property',
-      );
-    }
-    flipHorizontal = value;
-  }
+  const optional = {
+    ...(skew === undefined ? {} : { skew }),
+    ...(flipHorizontal === undefined ? {} : { flipHorizontal }),
+  };
 
   if (mode === 'complete') {
     return {
@@ -251,7 +285,7 @@ export function parseTransformGeometry(
         width: captured.width!,
         height: captured.height!,
         rotation: captured.rotation!,
-        ...(flipHorizontal === undefined ? {} : { flipHorizontal }),
+        ...optional,
       },
     };
   }
@@ -262,7 +296,7 @@ export function parseTransformGeometry(
       width: captured.width!,
       height: captured.height!,
       rotation: captured.rotation!,
-      ...(flipHorizontal === undefined ? {} : { flipHorizontal }),
+      ...optional,
     },
   };
 }
