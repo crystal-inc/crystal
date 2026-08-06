@@ -244,6 +244,31 @@ pub(super) fn layout_text_batch(
     result
 }
 
+/// Add every text node inside a variant that `visible_ids` reference through an
+/// instance, including one nested a component deep.
+///
+/// The subtree walk itself lives in `snapshot_variants` — it is the same walk
+/// that decides what a variant references and whether it can be isolated, so
+/// this pass reads its cached answer rather than repeating it. Deduped by
+/// VARIANT there, so a component used a hundred times walks once.
+fn collect_text_in_referenced_variants(
+    state: &mut RenderState,
+    visible_ids: &[u32],
+    out: &mut std::collections::HashSet<u32>,
+) {
+    let variants: Vec<u32> = visible_ids
+        .iter()
+        .filter_map(|id| state.pool.get(*id).and_then(|s| s.instance_variant))
+        .collect();
+    if variants.is_empty() {
+        return;
+    }
+    super::snapshot_variants::ensure_variant_facts(state, variants.iter().copied());
+    for vid in variants {
+        out.extend(super::snapshot_variants::variant_text_ids(state, vid));
+    }
+}
+
 pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_ms: impl Fn() -> f64) {
     // O(1) SHORT-CIRCUIT: no text nodes → nothing to lay out. Drop any lingering
     // cache (equivalent to the `retain` against an empty live set below) and skip
@@ -291,11 +316,18 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
             w: (br.x + br.w) - tl.x,
             h: (br.y + br.h) - tl.y,
         };
-        for id in state.grid.ids_in_world(&world) {
-            if state.pool.get(id).is_some_and(|s| s.text.is_some()) {
-                visible.insert(id);
+        let ids: Vec<u32> = state.grid.ids_in_world(&world).into_iter().collect();
+        for id in &ids {
+            if state.pool.get(*id).is_some_and(|s| s.text.is_some()) {
+                visible.insert(*id);
             }
         }
+        // A variant's text is painted where its INSTANCES are, not where the
+        // variant is — a component library parked off-canvas still draws its
+        // labels through every instance on screen. Culling by the text node's own
+        // cells therefore misses it, and a variant baked from an unlaid-out label
+        // renders a card with no caption on it.
+        collect_text_in_referenced_variants(state, &ids, &mut visible);
     }
 
     // TEXT PRE-PASS INSTRUMENTATION: the scan count (every text node iterated) — the

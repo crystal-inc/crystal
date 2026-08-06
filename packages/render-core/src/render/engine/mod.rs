@@ -65,6 +65,8 @@ mod text_overrides;
 mod input;
 mod tiles;
 mod tile_space;
+#[cfg(test)]
+mod instance_text_metal_tests;
 mod snapshot_variants;
 mod compose;
 /// The per-tile bleed budget, re-exported for the effect policy matrix that

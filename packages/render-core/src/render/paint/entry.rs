@@ -172,6 +172,7 @@ pub fn snapshot_variant(
     // hidden child is skipped in the snapshot); `None` bakes the variant as-is
     // (the zero-override / shared-per-variant snapshot, today's behavior).
     overrides: Option<&super::OverrideContext>,
+    text_layout: &dyn crate::render::text::TextLayoutProvider,
 ) {
     canvas.clear(Color::TRANSPARENT);
     let pass = PaintPass {
@@ -198,10 +199,11 @@ pub fn snapshot_variant(
         // A snapshot wants the WHOLE variant subtree (no tile prune).
         relevant: None,
         fonts,
-        // Text inside an instance snapshot is deferred (v1 limitation, mirrors
-        // nested instances) — an empty provider so any variant text paints
-        // nothing rather than reaching into the live node's layout cache.
-        text_layout: &crate::render::text::EmptyTextLayoutProvider,
+        // The SAME layouts a tile paint uses. A bake that cannot see them draws a
+        // component's card without its caption, and the promotion threshold then
+        // decides whether a label exists — which is not a decision a cache is
+        // allowed to make. The caller lays text out first and passes it here.
+        text_layout,
         // A snapshot bakes the variant's full path detail (no geometry LOD) —
         // 0.0 is the identity threshold (8c.3).
         path_simplify_area: 0.0,
