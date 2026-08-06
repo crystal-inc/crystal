@@ -8,7 +8,7 @@ import {
   expectedTypeForTarget,
 } from '@repo/engine/variables';
 import type { NodeComponents } from '@repo/engine/nodes';
-import { setValueSource } from '@/features/editor/core/operations/values';
+import { clearValueSource, setValueSource } from '@/features/editor/core/operations/values';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useNodeValueSources } from '@/features/editor/core/values/hooks/useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
@@ -196,6 +196,22 @@ export function SourceablePropertyInput({
       editBinding.begin();
       editBinding.write(numericValue);
       editBinding.end();
+      setError(false);
+      return;
+    }
+    if (suffix === '%' && trimmed.length > 0 && Number.isFinite(numericValue)) {
+      // A percent field DISPLAYS a fraction scaled by 100 and its `onChange`
+      // scales back — so a bare number typed here is a percent, and only the
+      // parent knows the factor. Handing it to the generic value writer instead
+      // would store the percent as the fraction: 40 lands in a 0..1 field and
+      // the row reads back 4000%.
+      //
+      // Same reasoning as the domain-binding branch above: where a field owns a
+      // conversion the generic writer cannot see, it owns the keyboard commit
+      // too, not just the scrub. An explicit `40%` or `{token}` still goes the
+      // generic route, which converts the unit itself.
+      await clearValueSource({ nodeId, target });
+      onChange(numericValue);
       setError(false);
       return;
     }
