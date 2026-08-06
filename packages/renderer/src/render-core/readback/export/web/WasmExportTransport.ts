@@ -31,6 +31,8 @@ export interface RenderCoreExportExports {
   _export_take_len(): number;
   _export_node_pdf(id: number, contentsOnly: number): number;
   _export_node_pdf_len(): number;
+  _export_node_pdf_report(): number;
+  _export_node_pdf_report_len(): number;
   HEAPU8: Uint8Array;
 }
 
@@ -138,6 +140,24 @@ export class WasmExportTransport implements ExportTransport {
     }
   }
 
+  /**
+   * The degradation report render-core published for the export just produced.
+   * Empty on any doubt — a report is a rider on the export, never a reason for
+   * one to fail.
+   */
+  private readReport(): string {
+    try {
+      const bytes = copyWasmExportBuffer(
+        this.mod,
+        this.mod._export_node_pdf_report(),
+        this.mod._export_node_pdf_report_len(),
+      );
+      return bytes ? new TextDecoder().decode(bytes) : '';
+    } catch {
+      return '';
+    }
+  }
+
   private submitPdf(request: Extract<ExportRequest, { kind: 'pdf' }>): ExportTicket {
     const id = this.nextImmediateId--;
     let outcome: TransportOutcome;
@@ -145,8 +165,11 @@ export class WasmExportTransport implements ExportTransport {
       const ptr = this.mod._export_node_pdf(request.nodeId, request.contentsOnly ? 1 : 0);
       const len = this.mod._export_node_pdf_len();
       const bytes = copyWasmExportBuffer(this.mod, ptr, len);
+      // Read in the same call: the buffer holds the report for the export just
+      // produced, and a later call would describe a different one.
+      const reportJson = this.readReport();
       outcome = bytes
-        ? { kind: 'completed', bytes }
+        ? { kind: 'completed', bytes, reportJson }
         : { kind: 'failed', detail: 'render-core produced an empty PDF buffer' };
     } catch (error) {
       outcome = {

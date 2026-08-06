@@ -1561,6 +1561,8 @@ describe('RenderCoreCanvasEngine', () => {
         _export_take_len: () => takeLen,
         _export_node_pdf: () => PTR,
         _export_node_pdf_len: () => payload.length,
+        _export_node_pdf_report: () => 0,
+        _export_node_pdf_report_len: () => 0,
         HEAPU8: heap,
       };
       const core: RenderCoreHandle = {

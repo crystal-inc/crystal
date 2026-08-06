@@ -81,6 +81,8 @@ export function finishNodeExport(
   bytes: Uint8Array,
   plan: ExportPlan,
   maxBytes: number | undefined,
+  /** What the conversion cost, as the renderer recorded it. */
+  report: ExportReport,
 ): ExportResult {
   const current = idResolver(nodeId);
   if (
@@ -95,8 +97,5 @@ export function finishNodeExport(
       EMPTY_REPORT,
     );
   }
-  return (
-    byteBudgetBlock(plan, bytes.length, maxBytes) ??
-    exportOk(bytes, EMPTY_REPORT)
-  );
+  return byteBudgetBlock(plan, bytes.length, maxBytes) ?? exportOk(bytes, report);
 }

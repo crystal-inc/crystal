@@ -118,7 +118,7 @@
  *                       |                     |   x,y = DEVICE px, top-left origin
  *   exportNode          | begin_export_node   | { id, scale, format, quality, contentsOnly }
  *                       |                     |   → request id
- *   exportNodePdf       | export_node_pdf     | { id, contentsOnly } → PDF bytes
+ *   exportNodePdf       | export_node_pdf     | { id, contentsOnly } → [reportLen u32][report][pdf]
  *   exportRegion        | begin_export_region | { viewportX, viewportY, scale, width, height,
  *                       |                     |   dpr, backgroundRgb } — an EXPLICIT camera in
  *                       |                     |   the same units as setViewport, so the bake

@@ -85,6 +85,29 @@ function remoteOutcome(value: unknown): TransportOutcome {
   }
 }
 
+/**
+ * Split the native host's framed PDF response:
+ * `[report_len: u32 LE][report JSON, utf-8][pdf bytes]`.
+ *
+ * One call carries both because the report describes THAT export — a second
+ * round trip could only describe a different one. `null` when the frame is too
+ * short to be one, which the caller reads as an empty export rather than
+ * guessing at the split.
+ */
+function unframePdfExport(
+  framed: Uint8Array,
+): { readonly reportJson: string; readonly bytes: Uint8Array } | null {
+  if (framed.byteLength < 4) return null;
+  const view = new DataView(framed.buffer, framed.byteOffset, framed.byteLength);
+  const reportLen = view.getUint32(0, true);
+  const bodyStart = 4 + reportLen;
+  if (bodyStart > framed.byteLength) return null;
+  return {
+    reportJson: new TextDecoder().decode(framed.subarray(4, bodyStart)),
+    bytes: framed.slice(bodyStart),
+  };
+}
+
 export class NativeExportTransport implements ExportTransport {
   private readonly orderedInvoke: NativeExportInvoke;
   private readonly invoke: NativeExportInvoke;
@@ -184,9 +207,14 @@ export class NativeExportTransport implements ExportTransport {
       contentsOnly: request.contentsOnly,
     }).then<TransportOutcome, TransportOutcome>(
       (value) => {
-        const bytes = bytesFrom(value);
-        return bytes && bytes.length > 0
-          ? { kind: 'completed', bytes: bytes.slice() }
+        const framed = bytesFrom(value);
+        const unframed = framed ? unframePdfExport(framed) : null;
+        return unframed && unframed.bytes.length > 0
+          ? {
+              kind: 'completed',
+              bytes: unframed.bytes,
+              reportJson: unframed.reportJson,
+            }
           : {
               kind: 'failed',
               detail: 'native host produced an empty PDF buffer',

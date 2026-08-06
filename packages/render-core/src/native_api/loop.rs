@@ -9,7 +9,7 @@ use super::export_replies::ExportReplies;
 use super::frame_commit;
 use super::frame_target::FrameTarget;
 use super::host::ResizeFn;
-use super::messages::Msg;
+use super::messages::{Msg, PdfExport};
 
 const DRAWABLE_RETRY_INTERVAL: Duration = Duration::from_millis(16);
 const EXPORT_STEP_BUDGET_MS: f64 = 4.0;
@@ -136,9 +136,11 @@ pub(crate) fn reply_empty_to_unready_readback(message: Msg) -> Option<Msg> {
         }
         Msg::SelectionRectsFor { reply, .. }
         | Msg::TextLayoutSnapshot { reply, .. }
-        | Msg::SamplePixels { reply, .. }
-        | Msg::ExportNodePdf { reply, .. } => {
+        | Msg::SamplePixels { reply, .. } => {
             let _ = reply.send(Vec::new());
+        }
+        Msg::ExportNodePdf { reply, .. } => {
+            let _ = reply.send(PdfExport::default());
         }
         Msg::PmPosAtPoint { reply, .. } => {
             let _ = reply.send(0);
@@ -380,11 +382,14 @@ fn handle(
             contents_only,
             reply,
         } => {
-            let bytes = state
+            let export = state
                 .export_node_pdf(id, contents_only)
-                .map(|(bytes, _report)| bytes)
+                .map(|(bytes, report)| PdfExport {
+                    bytes,
+                    report_json: report.to_json(),
+                })
                 .unwrap_or_default();
-            let _ = reply.send(bytes);
+            let _ = reply.send(export);
             false
         }
         Msg::Shutdown => false,
