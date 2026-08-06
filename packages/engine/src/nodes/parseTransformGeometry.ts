@@ -1,3 +1,4 @@
+import { MAX_ABS_SKEW_DEG } from '../geometry/affine';
 import type { TransformComponent } from './types';
 
 export type InsertPointTransformGeometry = Pick<
@@ -263,6 +264,12 @@ export function parseTransformGeometry(
   );
   if (!skewParse.ok) return skewParse;
   const skew = skewParse.value;
+
+  if (skew !== undefined && Math.abs(skew) >= MAX_ABS_SKEW_DEG) {
+    return invalid(
+      `Transform skew must be strictly between -${MAX_ABS_SKEW_DEG} and ${MAX_ABS_SKEW_DEG} degrees`,
+    );
+  }
 
   const flipParse = parseOptionalTransformField(
     candidate,

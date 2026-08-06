@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MAX_ABS_SKEW_DEG } from '../../src/geometry/affine';
 import { validateComponents } from '../../src/serialization/nativeSceneComponentValidation';
 
 function componentsWith(transform: Record<string, unknown>) {
@@ -32,5 +33,25 @@ describe('transform validation — skew', () => {
     expect(() =>
       validateComponents(componentsWith({ ...BOX, skew: '30' }), 'node'),
     ).toThrow(/transform\.skew must be a finite number/);
+  });
+
+  it.each([
+    [MAX_ABS_SKEW_DEG],
+    [-MAX_ABS_SKEW_DEG],
+    [MAX_ABS_SKEW_DEG + 30],
+    [-(MAX_ABS_SKEW_DEG + 30)],
+  ])('rejects a skew at or past the singular boundary (%s)', (skew) => {
+    expect(() =>
+      validateComponents(componentsWith({ ...BOX, skew }), 'node'),
+    ).toThrow(/transform\.skew must be strictly between/);
+  });
+
+  it('accepts a skew just inside the singular boundary', () => {
+    expect(() =>
+      validateComponents(
+        componentsWith({ ...BOX, skew: MAX_ABS_SKEW_DEG - 0.001 }),
+        'node',
+      ),
+    ).not.toThrow();
   });
 });
