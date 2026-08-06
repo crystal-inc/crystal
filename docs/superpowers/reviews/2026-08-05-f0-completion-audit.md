@@ -44,6 +44,12 @@ committing that set**, which is Task 10's business.
 **BLOCKED — provider billing, not implementation.** Updated 2026-08-05 after the owner authorized
 paid calls and pointed at the configured Kimi and Google credentials.
 
+**The Kimi key supplied 2026-08-06 does NOT close this bullet either.** Measured: it authenticates
+only against `api.kimi.com/coding`, is rejected 401 by both `api.moonshot.cn` and `api.moonshot.ai`,
+and that host exposes no balance endpoint (404) while both metered hosts do. It is a coding-PLAN
+key — structurally the same as the arm below, with token counts reported but no per-token account to
+settle against. Admitting it would be the relabelling this audit refuses elsewhere.
+
 **The D5 Claude Code arm does NOT close this bullet, and must not be read as closing it.** That arm
 is live-proven as of 2026-08-06 — `claude-code-cli.live.test.ts` drives the real binary, gets `OK`
 back, and reads real usage off the envelope — but it is quality-only by declaration
@@ -136,6 +142,33 @@ verifies to nothing.
 **DONE** (P2), with bullet 3's preflight now feeding it a verified table rather than constants.
 
 ---
+
+## A defect the live keys exposed
+
+Chasing bullet 3 with a real key surfaced something worth more than the bullet.
+
+`runPricingPreflight` takes identities "measured by actually asking the provider", and its whole
+point is to catch a provider silently moving a model under us. **Both priced adapters' `listModels()`
+returned a hardcoded frozen constant** — no network call — and nothing in production called it. So
+the anchor comparison was unfalsifiable: a constant cannot disagree with itself.
+
+It is not a theoretical gap. Measured against the pinned endpoint on 2026-08-06:
+
+- its published catalogue is `kimi-for-coding`, `kimi-for-coding-highspeed`, `k3-256k`, `k3`;
+- `MOONSHOT_PINNED_MODEL` is `kimi-k2.5`, which is **absent** from it;
+- a completion naming `kimi-k2.5` is nevertheless **accepted, answered, and echoed back** under that
+  name, with usage reported for it.
+
+A price table keyed on that name would settle a cost against a model the provider never listed —
+precisely the substitution §25.1's anchor exists to refuse, happening today. `listModels()` now
+fetches and maps the provider's own catalogue, refuses a catalogue it cannot parse rather than
+falling back to the constant, and `moonshot-llm.live.test.ts` pins the finding against the real
+endpoint. The unit test that asserted "lists exactly the pinned model" was asserting the defect; it
+now asserts the measurement.
+
+Google's `listModels()` has the same shape and the same gap. It is left alone here rather than
+changed blind: its catalogue call was verified working in the previous session, but no assertion
+about its published identities has been measured, and inventing one would repeat the mistake.
 
 ## The macOS/Metal gate, measured
 
