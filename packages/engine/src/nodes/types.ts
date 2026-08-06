@@ -31,6 +31,22 @@ export interface TransformComponent {
   width: number;
   height: number;
   rotation: number;
+  /** Odchylenie osi Y od prostopadłości, w stopniach. 0 = prostokąt.
+   *
+   *  Razem z `width`/`height`/`rotation` daje 4 stopnie swobody — tyle, ile ma
+   *  ogólna macierz 2×2 — więc model wyraża każdy transform afiniczny.
+   *  Konwencja: oś X to `(cos θ, sin θ)`, oś Y to `(cos(θ + 90° − skew),
+   *  sin(θ + 90° − skew))`; obie JEDNOSTKOWE, kąt między nimi `90° − skew`.
+   *  Stąd `width`/`height` są DŁUGOŚCIAMI BOKÓW równoległoboku, a nie wymiarami
+   *  sprzed pochylenia.
+   *
+   *  `rotation` i `skew` są niezależne i nie da się ich scalić: `rotation=45,
+   *  skew=0` to romb o kątach 90°, a `rotation=0, skew=45` to równoległobok
+   *  o kątach 45°/135°.
+   *
+   *  Buduj macierz WYŁĄCZNIE przez `nodeLocalAffine` — patrz test
+   *  `__tests__/architecture/canonicalTransform.test.ts`. */
+  skew?: number;
   /** Reflection across the vertical axis. The vertical-flip operation is
    *  derivable (flipV = flipH ∘ rotation(180°)) and therefore not stored —
    *  see `@repo/engine/geometry`'s `flipTransform()`. */
