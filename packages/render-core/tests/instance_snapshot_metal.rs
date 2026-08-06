@@ -1414,3 +1414,107 @@ fn per_instance_characters_override_renders_different_text_per_outer_value() {
          (diff {base_diff})"
     );
 }
+
+/// A component five levels deep: variant 10 draws an instance of 20, which draws
+/// one of 30, and so on down to variant 50 — whose own child rect is the only
+/// coloured thing in the chain. Three instances of the OUTERMOST component, far
+/// from every variant, so they are promoted and nothing incidental re-bakes them.
+///
+/// Ids are `10 * depth`, and each level's nested instance is `variant + 1`.
+fn five_deep_component_chain() -> Vec<u8> {
+    const DEPTH: u32 = 5;
+    let fmask = SECTION_BIT_FILLS;
+    // 5 variant frames + 4 nested instances + 1 innermost child + 3 top instances.
+    let mut buf = bulk_header(DEPTH + (DEPTH - 1) + 1 + 3);
+    for depth in 1..=DEPTH {
+        let variant = depth * 10;
+        write_upsert(
+            &mut buf,
+            &core_bytes(variant, 0, KIND_FRAME, 0.0, 0.0, 100.0, 100.0, fmask, 0),
+            &fills_section(GREEN),
+        );
+        if depth < DEPTH {
+            // The level's whole content: an instance of the level below it.
+            write_upsert(
+                &mut buf,
+                &core_bytes(variant + 1, variant, KIND_INSTANCE, 0.0, 0.0, 100.0, 100.0, 0, (depth + 1) * 10),
+                &[],
+            );
+        } else {
+            // The innermost component's own content — the pixel under test.
+            write_upsert(
+                &mut buf,
+                &core_bytes(variant + 1, variant, KIND_RECT, 50.0, 50.0, 40.0, 40.0, fmask, 0),
+                &fills_section(MAGENTA),
+            );
+        }
+    }
+    for (i, (x, y)) in [(700.0, 700.0), (700.0, 500.0), (500.0, 700.0)].into_iter().enumerate() {
+        write_upsert(
+            &mut buf,
+            &core_bytes(60 + i as u32, 0, KIND_INSTANCE, x, y, 100.0, 100.0, 0, 10),
+            &[],
+        );
+    }
+    buf
+}
+
+/// Recolour the INNERMOST component's child — five levels below the component the
+/// on-screen instances are of.
+fn recolor_innermost_child() -> Vec<u8> {
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
+    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+    buf.extend_from_slice(&1u32.to_le_bytes());
+    buf.extend_from_slice(&0u16.to_le_bytes()); // incremental
+    write_upsert(
+        &mut buf,
+        &core_bytes(51, 50, KIND_RECT, 50.0, 50.0, 40.0, 40.0, SECTION_BIT_FILLS, 0),
+        &fills_section(CYAN),
+    );
+    buf
+}
+
+#[test]
+fn editing_a_component_five_levels_down_repaints_the_instances_on_screen() {
+    // Staleness has to travel the nesting graph, not the parent chain: variant 50
+    // is not an ancestor of variant 10, it is something variant 10 draws. An
+    // invalidation that only walks ancestors leaves every instance on screen
+    // showing the old picture until an unrelated edit happens to repaint it.
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("five-deep chain: no Metal device — skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
+    state.apply_deltas(&five_deep_component_chain());
+    let clock = InstantClock { start: Instant::now() };
+    state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    state.render(1000.0, &clock);
+
+    // Instance 60 sits at (700,700); the innermost child lands at local (50,50)
+    // through all five levels, so device (750,750)–(790,790).
+    let before = px(&state.read_screen_rgba_for_test(), 770, 770);
+    assert!(
+        before.0 > 150 && before.2 > 150 && before.1 < 120,
+        "precondition: five levels of component still draw the innermost child, got {before:?}",
+    );
+
+    state.apply_deltas(&recolor_innermost_child());
+    state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    state.render(1000.0, &clock);
+
+    let after = px(&state.read_screen_rgba_for_test(), 770, 770);
+    assert!(
+        after.1 > 150 && after.2 > 150 && after.0 < 120,
+        "editing the innermost component must reach the instances five levels above it: \
+         its child region should be CYAN, got {after:?}",
+    );
+}
