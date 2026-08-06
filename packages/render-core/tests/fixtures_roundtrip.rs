@@ -163,6 +163,44 @@ fn v2_perside_stroke() {
 }
 
 #[test]
+fn v2_autolayout_resolved() {
+    // TypeScript owns layout policy. Rust consumes only the resolved geometry
+    // and established child order; wrap/alignSelf never enter the scene wire.
+    assert_fixture_v2(&["v2-autolayout-resolved.bin"], "v2-autolayout-resolved");
+
+    let buf = fs::read(fixtures_dir().join("v2-autolayout-resolved.bin"))
+        .expect("read v2-autolayout-resolved.bin");
+    let mut pool = ShapesPool::new();
+    let applied = apply_delta_v2(&mut pool, &buf).expect("resolved layout delta applies");
+    assert_eq!(applied.upserted.len(), 5);
+
+    let frame_id = applied.upserted[0];
+    let frame = pool.get(frame_id).expect("resolved parent frame");
+    assert_eq!(
+        (frame.x, frame.y, frame.w, frame.h),
+        (0.0, 0.0, 140.0, 100.0)
+    );
+    assert_eq!(pool.children_of(frame_id), &applied.upserted[1..]);
+
+    let resolved = applied.upserted[1..]
+        .iter()
+        .map(|id| {
+            let shape = pool.get(*id).expect("resolved child");
+            (shape.x, shape.y, shape.w, shape.h)
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        resolved,
+        vec![
+            (10.0, 10.0, 60.0, 40.0),
+            (80.0, 10.0, 50.0, 20.0),
+            (10.0, 60.0, 70.0, 30.0),
+            (90.0, 80.0, 40.0, 10.0),
+        ]
+    );
+}
+
+#[test]
 fn v2_text() {
     // The cross-language dump parity (Rust reader vs TS-authored expected.json).
     assert_fixture_v2(&["v2-text.bin"], "v2-text");

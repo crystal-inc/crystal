@@ -1,6 +1,9 @@
 use super::*;
 
-use super::encoded::encode_export;
+use super::encoded::{
+    encode_export, paint_raster_export_subtree, prepare_export_backdrops,
+    prepare_export_backdrops_with_limit, with_export_backdrop_preflight, MAX_EXPORT_SUBTREE_NODES,
+};
 use crate::export::pdf::effect_island_geometry;
 use crate::render::effects::painted_outset_per_side;
 use crate::render::paint::paint_export_subtree;
@@ -507,4 +510,292 @@ fn export_device_size_is_the_single_capped_source_for_both_hosts() {
     assert_eq!(export_device_size(100.0, 50.0, 2.0), Some((200, 100)));
     // A non-positive scale collapses to 0 device px → rejected on both hosts.
     assert!(export_device_size(100.0, 50.0, 0.0).is_none());
+}
+
+fn background_blur(radius: f32) -> Effect {
+    Effect {
+        kind: EffectKind::BackgroundBlur,
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        rgba: 0,
+        offset: (0.0, 0.0),
+        radius,
+        spread: 0.0,
+    }
+}
+
+fn translucent_backdrop(
+    id: u32,
+    parent: u32,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    rgba: u32,
+    radius: f32,
+) -> Shape {
+    let mut shape = solid_rect(id, x, y, w, h, rgba);
+    shape.parent = parent;
+    shape.effects = vec![background_blur(radius)];
+    shape
+}
+
+#[test]
+fn raster_export_backdrop_uses_non_commuting_world_to_device_transform_and_filters_subtree() {
+    let mut pool = ShapesPool::new();
+    let modifiers = Modifiers::new();
+
+    pool.upsert(Shape {
+        id: 900,
+        parent: ROOT_PARENT,
+        kind: Kind::Frame,
+        x: 173.0,
+        y: 91.0,
+        w: 300.0,
+        h: 260.0,
+        rotation: -13.0,
+        ..Shape::default()
+    });
+    pool.upsert(Shape {
+        id: 100,
+        parent: 900,
+        kind: Kind::Frame,
+        x: 37.0,
+        y: 29.0,
+        w: 160.0,
+        h: 120.0,
+        rotation: 21.0,
+        ..Shape::default()
+    });
+
+    let mut left = solid_rect(101, 0.0, 0.0, 90.0, 120.0, 0x0000FFFF);
+    left.parent = 100;
+    pool.upsert(left);
+    let mut right = solid_rect(102, 90.0, 0.0, 70.0, 120.0, 0xFF0000FF);
+    right.parent = 100;
+    pool.upsert(right);
+    pool.upsert(translucent_backdrop(
+        103, 100, 45.0, 25.0, 70.0, 70.0, 0xFFFFFF66, 40.0,
+    ));
+
+    // Same effect kind, but not reachable from export root 100. A pool-wide
+    // backdrop scan would draw two nodes and violate isolated export semantics.
+    pool.upsert(translucent_backdrop(
+        50,
+        ROOT_PARENT,
+        0.0,
+        0.0,
+        160.0,
+        120.0,
+        0x00FF00CC,
+        40.0,
+    ));
+
+    let scale = 2.25;
+    let (device_left, device_top, dw, dh) =
+        compute_node_export_geometry(&pool, &modifiers, 100, scale, true).expect("geometry");
+    let origin_x = device_left as f32 / scale;
+    let origin_y = device_top as f32 / scale;
+    let plan = prepare_export_backdrops(&pool, 100).expect("valid export preflight");
+    let mut surface = surfaces::raster_n32_premul((dw, dh)).expect("raster surface");
+
+    let drawn = paint_raster_export_subtree(
+        surface.canvas(),
+        &pool,
+        &modifiers,
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &FontStore::new(),
+        &EmptyTextLayoutProvider,
+        100,
+        origin_x,
+        origin_y,
+        scale,
+        Color::TRANSPARENT,
+        &plan,
+    );
+    assert_eq!(drawn, 1, "only the selected subtree's backdrop may draw");
+
+    let panel = pool
+        .world_aabb(103, &modifiers)
+        .expect("panel world bounds");
+    let panel_x = ((panel.x + panel.w * 0.5 - origin_x) * scale).round() as i32;
+    let panel_y = ((panel.y + panel.h * 0.5 - origin_y) * scale).round() as i32;
+    assert!((0..dw).contains(&panel_x) && (0..dh).contains(&panel_y));
+    let frosted = read_px(&mut surface, panel_x, panel_y);
+    assert!(
+        frosted[0] > 110 && frosted[1] > 90 && frosted[2] > 180,
+        "panel center must land at its transformed device point and contain white tint + red/blue blur; got {frosted:?}"
+    );
+
+    let sharp = pool
+        .world_aabb(101, &modifiers)
+        .expect("left detail bounds");
+    let sharp_x = ((sharp.x + sharp.w * 0.20 - origin_x) * scale).round() as i32;
+    let sharp_y = ((sharp.y + sharp.h * 0.50 - origin_y) * scale).round() as i32;
+    let outside = read_px(&mut surface, sharp_x, sharp_y);
+    assert_eq!(
+        &outside[0..3],
+        &[0, 0, 255],
+        "pixels outside the transformed panel remain sharp"
+    );
+}
+
+#[test]
+fn raster_export_backdrops_use_live_sorted_id_order_not_child_insertion_order() {
+    let mut pool = ShapesPool::new();
+    let modifiers = Modifiers::new();
+    let mut root = solid_rect(1, 0.0, 0.0, 100.0, 100.0, 0xFFFFFFFF);
+    root.kind = Kind::Frame;
+    pool.upsert(root);
+
+    // Insert high id first and low id second. Child/DFS order is 30 → 10, while
+    // live `blit_backdrop` order is sorted 10 → 30.
+    pool.upsert(translucent_backdrop(
+        30, 1, 20.0, 20.0, 60.0, 60.0, 0xFF000080, 4.0,
+    ));
+    pool.upsert(translucent_backdrop(
+        10, 1, 20.0, 20.0, 60.0, 60.0, 0x0000FF80, 4.0,
+    ));
+
+    let plan = prepare_export_backdrops(&pool, 1).expect("valid export preflight");
+    let mut surface = surfaces::raster_n32_premul((100, 100)).expect("raster surface");
+    let drawn = paint_raster_export_subtree(
+        surface.canvas(),
+        &pool,
+        &modifiers,
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &FontStore::new(),
+        &EmptyTextLayoutProvider,
+        1,
+        0.0,
+        0.0,
+        1.0,
+        Color::TRANSPARENT,
+        &plan,
+    );
+    assert_eq!(drawn, 2);
+    let overlap = read_px(&mut surface, 50, 50);
+    assert!(
+        overlap[0] > overlap[2] && overlap[2] > overlap[1],
+        "sorted 10-blue then 30-red must leave R > B > G; insertion order would leave B > R; got {overlap:?}"
+    );
+}
+
+#[test]
+fn raster_export_backdrop_preflight_is_fail_closed_for_unknown_cycle_and_limit() {
+    assert_eq!(MAX_EXPORT_SUBTREE_NODES, 100_000);
+    let empty = ShapesPool::new();
+    assert!(prepare_export_backdrops(&empty, 404).is_none());
+
+    let mut cyclic = ShapesPool::new();
+    cyclic.upsert(Shape {
+        id: 1,
+        parent: 2,
+        kind: Kind::Frame,
+        w: 20.0,
+        h: 20.0,
+        ..Shape::default()
+    });
+    cyclic.upsert(Shape {
+        id: 2,
+        parent: 1,
+        kind: Kind::Frame,
+        w: 20.0,
+        h: 20.0,
+        ..Shape::default()
+    });
+    assert!(prepare_export_backdrops(&cyclic, 1).is_none());
+
+    let mut cyclic_ancestors = ShapesPool::new();
+    cyclic_ancestors.upsert(Shape {
+        id: 1,
+        parent: 2,
+        kind: Kind::Frame,
+        w: 20.0,
+        h: 20.0,
+        ..Shape::default()
+    });
+    cyclic_ancestors.upsert(Shape {
+        id: 2,
+        parent: 1,
+        kind: Kind::Frame,
+        w: 20.0,
+        h: 20.0,
+        ..Shape::default()
+    });
+    cyclic_ancestors.upsert(Shape {
+        id: 3,
+        parent: 1,
+        kind: Kind::Rect,
+        w: 10.0,
+        h: 10.0,
+        ..Shape::default()
+    });
+    assert!(
+        prepare_export_backdrops(&cyclic_ancestors, 3).is_none(),
+        "a valid leaf below a cyclic ancestor chain must fail preflight"
+    );
+
+    let mut over_limit = ShapesPool::new();
+    over_limit.upsert(Shape {
+        id: 10,
+        parent: ROOT_PARENT,
+        kind: Kind::Frame,
+        w: 20.0,
+        h: 20.0,
+        ..Shape::default()
+    });
+    over_limit.upsert(Shape {
+        id: 11,
+        parent: 10,
+        kind: Kind::Rect,
+        w: 10.0,
+        h: 10.0,
+        ..Shape::default()
+    });
+    over_limit.upsert(Shape {
+        id: 12,
+        parent: 10,
+        kind: Kind::Rect,
+        w: 10.0,
+        h: 10.0,
+        ..Shape::default()
+    });
+    assert!(prepare_export_backdrops_with_limit(&over_limit, 10, 2).is_none());
+
+    for (label, pool, id, max_nodes) in [
+        ("unknown", &empty, 404, MAX_EXPORT_SUBTREE_NODES),
+        ("selected cycle", &cyclic, 1, MAX_EXPORT_SUBTREE_NODES),
+        (
+            "cyclic ancestors",
+            &cyclic_ancestors,
+            3,
+            MAX_EXPORT_SUBTREE_NODES,
+        ),
+        ("node limit", &over_limit, 10, 2),
+    ] {
+        for format in [EXPORT_FORMAT_PNG, EXPORT_FORMAT_JPEG] {
+            let mut sentinel = surfaces::raster_n32_premul((8, 8)).expect("sentinel surface");
+            sentinel.canvas().clear(Color::from_argb(255, 7, 19, 31));
+            let before = read_px(&mut sentinel, 4, 4);
+
+            let encoded = with_export_backdrop_preflight(pool, id, max_nodes, |_backdrops| {
+                // This callback stands in for every post-preflight production
+                // side effect: allocation/clear/paint, snapshot, then encode.
+                // `RenderState::export_node` is required to use this same gate.
+                sentinel.canvas().clear(Color::RED);
+                let image = sentinel.image_snapshot();
+                encode_export(&image, None, format, 90)
+            });
+
+            assert!(encoded.is_none(), "{label} must not produce encoded bytes");
+            assert_eq!(
+                read_px(&mut sentinel, 4, 4),
+                before,
+                "{label} must not run any post-preflight side effect"
+            );
+        }
+    }
 }
