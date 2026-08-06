@@ -28,11 +28,27 @@ export const useCustomFramePresetsStore = create<CustomFramePresetsStore>(
     presets: readCustomFramePresets(),
 
     addPreset: (input) => {
+      // The guard belongs here, not only in the UI: this store is exported to
+      // the whole package, and `CustomFramePresetInput` cannot express
+      // positivity — `0`, `NaN`, `Infinity`, `-100` and `''` are all
+      // type-legal. Without it a bad size would be persisted, silently dropped
+      // by `readCustomFramePresets` on the next load, and vanish from under the
+      // user. Silent rejection, not a throw: Task 7's form validates first and
+      // owns the user-facing message.
+      const name = input.name.trim();
+      if (
+        name.length === 0 ||
+        !isPositiveFinite(input.width) ||
+        !isPositiveFinite(input.height)
+      ) {
+        return;
+      }
+
       const next = deepFreeze([
         ...get().presets,
         {
           id: generateId(),
-          name: input.name,
+          name,
           width: input.width,
           height: input.height,
         },
