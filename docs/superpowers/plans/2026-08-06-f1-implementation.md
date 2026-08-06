@@ -127,6 +127,25 @@ dollars to reserve, and the honest equal-allowance control is a TOKEN ceiling. T
 require a metered provider or add a token-denominated reservation; it must not silently compare
 cells under an unenforced allowance.
 
+## Open defect, verified 2026-08-06 — the compiler's image handle is unvalidated
+
+`resolveDesignValues.ts` emits `{ type: 'image', imageHash: material.nativeHandle }` directly, and no
+compiler test passes the compiled result through `parseNativeSceneSnapshot`. The codec requires a
+40-character lowercase hex hash; the shared `_compilerFixtures.IMAGE_MATERIAL.nativeHandle` is
+`'image-hero'`, which is not one.
+
+So a candidate carrying an image fill would compile cleanly and fail at MATERIALIZATION — after the
+provider was already paid for it. That is the exact failure the bound registry was derived from
+engine limits to prevent, reappearing as a handle-format problem rather than a size one.
+
+Two fixes, both owed:
+1. the compiler validates a material's `nativeHandle` against the codec's handle grammar before
+   emitting it, and reports a diagnostic rather than a materialization-time surprise;
+2. at least one compiler test pushes emitted operations through the snapshot codec, so "the compiler
+   accepted it" stops being weaker than "the engine can hold it".
+
+Found by the `native-dsl-v1-control` arm while building legal fixtures for itself.
+
 ## Rules for every task
 
 - Contracts land in `apps/server/src/contracts/frontier-authoring/`, features in
