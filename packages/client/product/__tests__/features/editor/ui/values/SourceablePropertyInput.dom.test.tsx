@@ -131,6 +131,40 @@ describe('SourceablePropertyInput — percent fields', () => {
     expect(page.sceneGraph.getNode(rect.id)?.components.valueSources).toBeUndefined();
   });
 
+  it('a token-bound percent field collapses to a number in ONE undo entry', async () => {
+    // Committing a bare number over a source has two effects — drop the entry,
+    // write the value — and the workspace runner rejects a nested action, so
+    // doing them as two calls would split one user edit into two undo entries:
+    // the first Cmd+Z would restore the token without restoring the value.
+    const { doc, user } = await renderWithDoc(<div />, {});
+    const { page, rect } = seedRect(doc);
+    cleanup();
+    render(<PercentHarness doc={doc} nodeId={rect.id} />);
+
+    const input = screen.getByLabelText('Opacity');
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '1rem'); // any source entry will do
+    await user.tab();
+    await waitFor(() => {
+      expect(page.sceneGraph.getNode(rect.id)?.components.valueSources).toBeDefined();
+    });
+
+    doc.undo.stopCapturing();
+    doc.undo.clear();
+
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '40');
+    await user.tab();
+    await waitFor(() => {
+      expect(page.sceneGraph.getNode(rect.id)?.components.appearance.opacity).toBeCloseTo(0.4, 5);
+    });
+
+    expect(page.sceneGraph.getNode(rect.id)?.components.valueSources).toBeUndefined();
+    expect(doc.undo.undoStackLength).toBe(1);
+  });
+
   it('an explicit percent literal still goes the generic route', async () => {
     // Typing the unit out is the advanced path: the value writer converts it
     // itself. Guards the obvious wrong fix — stripping a `%` and treating it as

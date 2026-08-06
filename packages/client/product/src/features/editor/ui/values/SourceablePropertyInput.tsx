@@ -8,7 +8,7 @@ import {
   expectedTypeForTarget,
 } from '@repo/engine/variables';
 import type { NodeComponents } from '@repo/engine/nodes';
-import { clearValueSource, setValueSource } from '@/features/editor/core/operations/values';
+import { setValueSource } from '@/features/editor/core/operations/values';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useNodeValueSources } from '@/features/editor/core/values/hooks/useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
@@ -199,23 +199,27 @@ export function SourceablePropertyInput({
       setError(false);
       return;
     }
-    if (suffix === '%' && trimmed.length > 0 && Number.isFinite(numericValue)) {
-      // A percent field DISPLAYS a fraction scaled by 100 and its `onChange`
-      // scales back — so a bare number typed here is a percent, and only the
-      // parent knows the factor. Handing it to the generic value writer instead
-      // would store the percent as the fraction: 40 lands in a 0..1 field and
-      // the row reads back 4000%.
-      //
-      // Same reasoning as the domain-binding branch above: where a field owns a
-      // conversion the generic writer cannot see, it owns the keyboard commit
-      // too, not just the scrub. An explicit `40%` or `{token}` still goes the
-      // generic route, which converts the unit itself.
-      await clearValueSource({ nodeId, target });
-      onChange(numericValue);
-      setError(false);
-      return;
-    }
-    const result = await setValueSource({ nodeId, target, text: committed });
+    // A percent field DISPLAYS a fraction scaled by 100, so a bare number typed
+    // here is a percent and the stored value is a hundredth of it. Committing
+    // the text as written would put 40 in a 0..1 field and the row would read
+    // back 4000%.
+    //
+    // Scaled here rather than routed through `onChange`, because that would take
+    // TWO workspace actions — the source entry has to be dropped as well, and
+    // the runner rejects nesting, so a token-bound field would split one edit
+    // into two undo entries. One `setValueSource` clears the entry and writes
+    // the value together, and a bare fraction is still a trivial literal, so a
+    // plain percent edit leaves no source entry behind, exactly as before.
+    //
+    // An explicit `40%` or `{token}` is untouched: the generic writer converts
+    // the unit itself.
+    const isBarePercent =
+      suffix === '%' && trimmed.length > 0 && Number.isFinite(numericValue);
+    const result = await setValueSource({
+      nodeId,
+      target,
+      text: isBarePercent ? String(numericValue / 100) : committed,
+    });
     if (!result.ok) {
       // Fail closed — the field reverts to the prior px (text falls back to
       // pxText now that focused is false) and a brief inline error is shown.
