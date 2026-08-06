@@ -16,7 +16,11 @@ export interface Shortcut {
 export const SHORTCUTS: Shortcut[] = [
   { key: 'v', tool: 'move', subTool: 'move' },
   { key: 'h', tool: 'move', subTool: 'hand' },
-  { key: 'f', tool: 'frame' },
+  // `subTool` is REQUIRED here, not redundant: without it `useToolShortcuts`
+  // calls plain `setTool('frame')`, which early-returns while the tool is
+  // already 'frame' — so after `s` (Slice, same family) `f` could never get
+  // back to the Frame sub-tool.
+  { key: 'f', tool: 'frame', subTool: 'frame' },
   { key: 's', tool: 'frame', subTool: 'slice' },
   { key: 'r', tool: 'shapes', subTool: 'rect' },
   { key: 'o', tool: 'shapes', subTool: 'ellipse' },
