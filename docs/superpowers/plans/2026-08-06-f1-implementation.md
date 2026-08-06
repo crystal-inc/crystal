@@ -47,6 +47,22 @@ with a single serialized commit and a full-suite verification.
   hash-bound `ProfessionalReadinessDecisionV1`, terminal outcomes retained, MVE tier recorded as a
   required field, dropped fourth arm recorded as an untested hypothesis.
 
+## Two integration findings for Round 3, verified 2026-08-06
+
+**P7's policy modes are A0's three cells, exactly.** `disabled` / `deterministic-only` /
+`deterministic-plus-one-model-patch` map 1:1 onto A0's "terminal rejection then fresh realization" /
+"deterministic normalization only" / "normalization plus at most one bounded patch". T6 selects and
+freezes among policies that already exist rather than defining new ones, and P7's seven-path artifact
+discriminant is where A0's per-attempt measures (first-pass validity, recovered validity, changed
+bytes, invalid repair) are read from.
+
+**A0's cost control has no home yet.** §25.2 requires "equal maximum cost and deadline" per cell, but
+F0's branch reservation ledger is denominated in USD only (`reservedCostUsd`). On a metered provider
+that is fine. On a subscription arm — which is what both currently available keys are — there are no
+dollars to reserve, and the honest equal-allowance control is a TOKEN ceiling. T6 must either
+require a metered provider or add a token-denominated reservation; it must not silently compare
+cells under an unenforced allowance.
+
 ## Rules for every task
 
 - Contracts land in `apps/server/src/contracts/frontier-authoring/`, features in
