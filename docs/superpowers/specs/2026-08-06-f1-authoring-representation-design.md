@@ -91,7 +91,7 @@ A `DesignProgramV1` is model-authored. It arrives as untrusted bytes, exactly li
 `CandidateOperation` does, and gets the same treatment F0 established in `parseCandidateOperations`:
 exact keys, byte and depth budgets, deep freeze, and total validation before anything reads a field.
 
-The bound keys are already enumerated — `CandidateBoundKeyV1` in §10.6 has 44 members covering
+The bound keys are already enumerated — `CandidateBoundKeyV1` in §10.6 has 43 members covering
 structure, scalars, and text volume. **Those bounds are the contract's teeth.** A representation
 study where one arm can emit a 40,000-node program and another cannot is not measuring
 representation quality; it is measuring who had a looser limit. Bounds are frozen per capability
