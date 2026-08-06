@@ -623,7 +623,10 @@ describe('createTauriRenderCoreHost — addressed native export', () => {
     const invoke = vi.fn<TauriInvoke>((command) => {
       reached.push(command);
       if (command === 'frame_commit') return frame;
-      if (command === 'export_node_pdf') return Promise.resolve(Uint8Array.from([7, 8]));
+      // Framed as the command returns it: `[reportLen u32 LE][report][pdf]`,
+      // so the degradation report reaches the caller with its own export.
+      if (command === 'export_node_pdf')
+        return Promise.resolve(Uint8Array.from([2, 0, 0, 0, 0x5b, 0x5d, 7, 8]));
       return Promise.resolve(undefined);
     });
     const host = make(invoke);
@@ -639,6 +642,7 @@ describe('createTauriRenderCoreHost — addressed native export', () => {
     await expect(pdf.result).resolves.toEqual({
       kind: 'completed',
       bytes: Uint8Array.from([7, 8]),
+      reportJson: '[]',
     });
     expect(reached).toEqual(['frame_commit', 'export_node_pdf']);
   });

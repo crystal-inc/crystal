@@ -49,6 +49,16 @@ export type ExportDegradationCode =
   | 'image-attributes-dropped'
   | 'text-unpositioned'
   | 'effect-rasterized'
+  // Produced by the vector-PDF emitter, which speaks the same vocabulary. Listed
+  // here because this union IS the product's vocabulary for an export loss: a
+  // code the renderer can emit and this set cannot name would have to be
+  // flattened into something vaguer on the way to the user.
+  | 'gradient-transform-approximated'
+  | 'stroke-gradient-flattened'
+  | 'image-asset-missing'
+  | 'instance-not-vectorized'
+  | 'text-outlines-deferred'
+  | 'unconverted-glyphs'
   | 'unsupported-node';
 
 /**
@@ -67,6 +77,12 @@ export const EXPORT_DEGRADATION_CODES: readonly ExportDegradationCode[] = Object
   'image-attributes-dropped',
   'text-unpositioned',
   'effect-rasterized',
+  'gradient-transform-approximated',
+  'stroke-gradient-flattened',
+  'image-asset-missing',
+  'instance-not-vectorized',
+  'text-outlines-deferred',
+  'unconverted-glyphs',
   'unsupported-node',
 ]);
 

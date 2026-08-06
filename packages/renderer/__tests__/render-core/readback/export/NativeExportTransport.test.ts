@@ -92,8 +92,13 @@ describe('NativeExportTransport', () => {
     });
   });
 
-  it('dispatches direct PDF through the ordered mutation lane', async () => {
-    const orderedInvoke = vi.fn().mockResolvedValue(Uint8Array.from([7, 8]));
+  it('dispatches direct PDF through the ordered mutation lane, unframing the report', async () => {
+    // The native host frames the response `[report_len u32 LE][report][pdf]`, so
+    // the report reaches the caller with the export it describes rather than
+    // needing a second round trip that could only describe a different one.
+    const report = new TextEncoder().encode('[]');
+    const framed = Uint8Array.from([report.length, 0, 0, 0, ...report, 7, 8]);
+    const orderedInvoke = vi.fn().mockResolvedValue(framed);
     const invoke = vi.fn();
     const transport = new NativeExportTransport({ orderedInvoke, invoke });
 
@@ -106,6 +111,7 @@ describe('NativeExportTransport', () => {
     await expect(ticket.result).resolves.toEqual({
       kind: 'completed',
       bytes: Uint8Array.from([7, 8]),
+      reportJson: '[]',
     });
     expect(orderedInvoke).toHaveBeenCalledWith('export_node_pdf', {
       id: 9,
