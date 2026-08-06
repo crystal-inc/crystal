@@ -52,8 +52,7 @@ pub(super) struct VariantFacts {
     /// bake of the variant's own subtree can contain. The inline path paints
     /// into the tile, where that content exists.
     ///
-    /// Sibling of `group_has_char_override`: same escape hatch, same reason — the
-    /// bake cannot reproduce something, so the group takes the path that can. The
+    /// The bake cannot reproduce this, so the group takes the path that can. The
     /// per-kind answer comes from the effects registry, so a new effect kind
     /// cannot be added without stating whether it survives isolation.
     needs_live_backdrop: bool,
@@ -207,38 +206,24 @@ fn compute_instance_override_hash(instance_id: u32, props_hash: u64, appearance_
 }
 
 
-/// CP-D — whether a `(variant, props_hash)` GROUP carries a characters (text)
-/// override on a REFERENCED def, in which case it must be FORCED INLINE rather than
-/// snapshot-promoted: the snapshot bake path renders NO text (`EmptyTextLayoutProvider`),
-/// so a promoted group would drop its override text entirely. The inline paint path
-/// DOES render text (and resolves the per-(node, string) override layout), so routing
-/// these groups inline is where the override string actually paints. `rep` is the
-/// group's representative override values (`None` for the zero-override key → never a
-/// text override); `refs` is the variant subtree's referenced def-ids. A `PropValue::Text`
-/// is produced ONLY by a characters property, so its presence on a referenced def marks
-/// the group. ("text in snapshots" is the documented v1 follow-up — see the module note.)
-fn group_has_char_override(rep: Option<&[(u32, PropValue)]>, refs: &[u32]) -> bool {
-    let Some(props) = rep else { return false };
-    props
-        .iter()
-        .any(|(d, v)| matches!(v, PropValue::Text(_)) && refs.contains(d))
-}
-
 /// Whether one `(variant, props_hash)` group may be snapshot-promoted.
 ///
 /// Every exclusion is a case the bake cannot reproduce, so the group takes the
-/// inline paint path instead — correct in all four cases, merely slower. Stated
+/// inline paint path instead — correct in all three cases, merely slower. Stated
 /// once, as data, so each reason can be exercised on its own.
+///
+/// A characters override used to be a fourth: the bake rendered no text, so a
+/// promoted group dropped the string its instances put in it. The bake now gets
+/// the same layouts the tile walk does, override layouts included, so the
+/// exclusion would buy a slower path to the same picture.
 pub(super) fn group_is_promotable(
     instance_count: u32,
     has_appearance_override: bool,
-    has_char_override: bool,
     needs_live_backdrop: bool,
     fits_snapshot_budget: bool,
 ) -> bool {
     instance_count >= VARIANT_SNAPSHOT_MIN_INSTANCES
         && !has_appearance_override
-        && !has_char_override
         && !needs_live_backdrop
         && fits_snapshot_budget
 }
@@ -477,9 +462,6 @@ pub(super) fn snapshot_referenced_variants(
     // PROMOTED groups: total instance count ≥ the P7 threshold. Below it a group's
     // instances paint the variant subtree INLINE (through their own override lens),
     // sharper at zoom and cheaper in VRAM for the common used-once-or-twice case.
-    // CP-D FORCE-INLINE: a group with a characters (text) override is NEVER promoted —
-    // the snapshot bake renders no text, so it would drop the override; the inline path
-    // is where the override string paints (see `group_has_char_override`).
     let promoted: HashSet<(u32, u64)> = group_counts
         .iter()
         .filter(|(&(vid, h), &c)| {
@@ -487,10 +469,6 @@ pub(super) fn snapshot_referenced_variants(
             group_is_promotable(
                 c,
                 appearance_groups.contains(&(vid, h)),
-                group_has_char_override(
-                    group_rep_props.get(&(vid, h)).and_then(|p| p.as_deref()),
-                    facts.map(|f| f.referenced_defids.as_slice()).unwrap_or(&[]),
-                ),
                 // A variant with no cached facts has not been scanned, so nothing
                 // has cleared it for isolation.
                 facts.is_none_or(|f| f.needs_live_backdrop),
@@ -808,7 +786,7 @@ mod tests {
 
     #[test]
     fn a_shared_plain_variant_is_promotable() {
-        assert!(group_is_promotable(VARIANT_SNAPSHOT_MIN_INSTANCES, false, false, false, true));
+        assert!(group_is_promotable(VARIANT_SNAPSHOT_MIN_INSTANCES, false, false, true));
     }
 
     #[test]
@@ -816,11 +794,10 @@ mod tests {
         // One case per reason, each with everything else satisfied — so removing
         // any single clause from the rule turns exactly one of these red.
         let shared = VARIANT_SNAPSHOT_MIN_INSTANCES;
-        assert!(!group_is_promotable(shared - 1, false, false, false, true), "too few instances");
-        assert!(!group_is_promotable(shared, true, false, false, true), "appearance override");
-        assert!(!group_is_promotable(shared, false, true, false, true), "text override");
-        assert!(!group_is_promotable(shared, false, false, true, true), "reads the backdrop");
-        assert!(!group_is_promotable(shared, false, false, false, false), "over the VRAM share");
+        assert!(!group_is_promotable(shared - 1, false, false, true), "too few instances");
+        assert!(!group_is_promotable(shared, true, false, true), "appearance override");
+        assert!(!group_is_promotable(shared, false, true, true), "reads the backdrop");
+        assert!(!group_is_promotable(shared, false, false, false), "over the VRAM share");
     }
 
     #[test]
@@ -952,33 +929,4 @@ mod tests {
         assert!(collect_variant_facts(&pool, 10).referenced_defids.is_empty());
     }
 
-    // ── CP-D — group_has_char_override (force-inline predicate) ──
-
-    #[test]
-    fn char_override_group_forces_inline() {
-        // A referenced Text value → the group is a characters override → force inline.
-        let refs = [1u32];
-        let props = vec![(1u32, PropValue::Text("Submit".into()))];
-        assert!(group_has_char_override(Some(&props), &refs));
-    }
-
-    #[test]
-    fn zero_override_and_non_text_groups_stay_promotable() {
-        let refs = [1u32];
-        // The zero-override key (None rep) never forces inline.
-        assert!(!group_has_char_override(None, &refs));
-        // A Bool (visibility) override on the same referenced def does NOT force inline
-        // — visibility resolves in the snapshot bake fine (CP-C).
-        let bool_props = vec![(1u32, PropValue::Bool(false))];
-        assert!(!group_has_char_override(Some(&bool_props), &refs));
-    }
-
-    #[test]
-    fn a_text_value_on_an_unreferenced_def_does_not_force_inline() {
-        // A Text value whose def is NOT bound by any characters ref in the variant
-        // subtree doesn't affect the render → it stays promotable.
-        let refs = [7u32];
-        let props = vec![(3u32, PropValue::Text("stray".into()))];
-        assert!(!group_has_char_override(Some(&props), &refs));
-    }
 }
