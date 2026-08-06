@@ -151,10 +151,11 @@ pub fn paint_tile(
 /// descendants ride along. The walk reuses the SAME `paint_subtree` as a tile
 /// paint, so nested fills/strokes/effects/clips/images all render correctly.
 ///
-/// NESTED INSTANCES (v1 limitation): an instance INSIDE the variant subtree
-/// gets an `EmptyInstanceProvider` here, so it snapshots nothing — instance-of-
-/// instance nesting isn't supported in v1 (it would need a recursive snapshot
-/// pre-pass; deferred). Nested IMAGES render normally via the passed `images`.
+/// NESTED INSTANCES: an instance INSIDE the variant subtree gets an
+/// `EmptyInstanceProvider` here, so it has no snapshot of its own to blit and
+/// the walk paints its variant subtree inline instead — correct content, one
+/// bake deep rather than a cache per level. Nested IMAGES render normally via
+/// the passed `images`.
 /// NO LOD / pan: a snapshot is the variant's full content at bake scale.
 #[allow(clippy::too_many_arguments)]
 pub fn snapshot_variant(

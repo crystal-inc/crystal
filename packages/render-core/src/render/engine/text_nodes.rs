@@ -396,10 +396,27 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
     // A previously-DEFERRED node caught up: its tiles may hold textless bakes from
     // the waiting frames — re-derive + dirty its range so the glyphs paint
     // (grid.update dirties even an unchanged range).
+    let mut caught_up: Vec<u32> = Vec::new();
     for id in fresh.keys().copied().collect::<Vec<_>>() {
-        if state.deferred_text_ids.remove(&id) && !reindex_overflow.contains(&id) {
-            reindex_overflow.push(id);
+        if state.deferred_text_ids.remove(&id) {
+            caught_up.push(id);
+            if !reindex_overflow.contains(&id) {
+                reindex_overflow.push(id);
+            }
         }
+    }
+    // Text inside a COMPONENT is not painted where it sits. A component parked
+    // off canvas is drawn only through its instances, elsewhere entirely, so
+    // re-deriving the caption's own range dirties a region nobody is looking at
+    // and the instances keep the textless tiles they baked while waiting. The
+    // promoted path is covered by its own post-bake repaint; the inline one —
+    // a component used once or twice, the common case — has nothing of the kind.
+    let owners: Vec<u32> = caught_up
+        .iter()
+        .flat_map(|&id| state.pool.owning_variants_of(id))
+        .collect();
+    if !owners.is_empty() {
+        super::delta::invalidate_variants_and_repaint_instances(state, owners);
     }
     state.text_layout.extend(fresh);
     // Re-derive the grid range for any overflowing text NOW (layout is cached, so

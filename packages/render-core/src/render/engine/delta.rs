@@ -2,6 +2,7 @@ use super::RenderState;
 use super::tile_space::clamped_bake_scale;
 use super::tiles::{invalidate_stale_textures, reindex_grid, update_subtree_tiles};
 use crate::scene::apply_delta_v2::{AppliedDelta, DeltaError, apply_delta_v2};
+use crate::scene::shapes_pool::ROOT_PARENT;
 use crate::tiles::grid::TileGrid;
 
 /// INSTANCE-SNAPSHOT INVALIDATION + INSTANCE REPAINT (C.7 + 8d.3 + #2/#3). A change
@@ -77,18 +78,62 @@ pub(super) fn stale_variants(
 /// invalidates the other — and dropping only the touched entries is what keeps a
 /// live edit from re-walking every component in the file on every frame.
 pub(super) fn invalidate_stale_variants(state: &mut RenderState, applied: &AppliedDelta) {
-    // O(1) short-circuit: no instances in the scene → nothing draws a variant.
+    evict_stale_variant_facts(state, applied);
+    // O(1) short-circuit: no instances in the scene → nothing DRAWS a variant, so
+    // no snapshot and no instance tiles are at stake. The facts above are, which
+    // is why they are dropped first: a component gets edited precisely while
+    // nothing uses it.
     if state.pool.instance_count() == 0 {
         return;
     }
     let dirty_variants = stale_variants(&state.pool, applied);
-    for &variant_id in &dirty_variants {
-        state.variant_facts.remove(&variant_id);
+    invalidate_variants_and_repaint_instances(state, dirty_variants);
+}
+
+/// Drop the cached subtree facts this delta made stale.
+///
+/// NOT the same question as which snapshots to invalidate, and it took a bug to
+/// see why. A snapshot belongs to a variant something is an INSTANCE of, so
+/// `stale_variants` walks instance links to find it. The facts are a summary of
+/// a SUBTREE, and a subtree can be edited while nothing is an instance of it —
+/// delete the last instance of a component, give it a label, drag a fresh
+/// instance out, and the instance-link walk names nothing at either step. The
+/// summary then still describes the component as it was: its label never
+/// measured, a backdrop effect it gained never noticed, a property it now binds
+/// missing from the cache key, so every new instance hashes to the shared bake
+/// and none of them gets its own values.
+///
+/// So an UPSERT drops every cached ancestor of the touched node — which is
+/// exactly "a summary whose subtree changed" — and a REMOVE falls back to the
+/// blanket drop, because the parent chain that would attribute it is already
+/// gone by the time we are called. Removals are rare next to the per-frame edits
+/// this cache exists for, so the fallback costs nothing that matters.
+fn evict_stale_variant_facts(state: &mut RenderState, applied: &AppliedDelta) {
+    if applied.bulk {
+        return; // the bulk branch clears the whole map — a new id space
+    }
+    if !applied.removed.is_empty() {
+        state.variant_facts.clear();
+        state.variant_refs_dirty = false;
+        return;
+    }
+    const MAX_HOPS: usize = 10_000;
+    for &id in &applied.upserted {
+        let mut current = id;
+        let mut hops = 0usize;
+        loop {
+            state.variant_facts.remove(&current);
+            let Some(shape) = state.pool.get(current) else { break };
+            if shape.parent == ROOT_PARENT || hops >= MAX_HOPS {
+                break;
+            }
+            current = shape.parent;
+            hops += 1;
+        }
     }
     // The precise answer replaces the blanket one the apply raised in case it
     // failed part-way; see `apply_deltas_inner`.
     state.variant_refs_dirty = false;
-    invalidate_variants_and_repaint_instances(state, dirty_variants);
 }
 
 impl RenderState {

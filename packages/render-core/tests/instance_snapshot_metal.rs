@@ -1220,9 +1220,10 @@ fn per_instance_swap_repoints_the_nested_instance_per_outer_value() {
 // to a TEXT def. Two outer instances give that def DIFFERENT override strings → the
 // text child renders DIFFERENT content in each — even though both share ONE source
 // variant. A third instance leaves the override UNSET → the text child renders its
-// OWN base string. All three instances sit below the promotion threshold (< 3) so
-// they paint INLINE (where text renders), exercising the override lens end-to-end
-// with no snapshot involved. Text is BLACK on the light background, so per-instance
+// OWN base string. Three DISTINCT override values are three groups of ONE instance
+// each, and promotion counts per group — so every one of them is below the
+// threshold and paints INLINE, exercising the override lens end-to-end with no
+// snapshot involved. Text is BLACK on the light background, so per-instance
 // INK COVERAGE (dark pixels in the text box) tells the strings apart.
 
 /// An INSTANCE componentProps section whose value is a characters (TEXT) override:
@@ -1372,11 +1373,14 @@ fn per_instance_characters_override_renders_different_text_per_outer_value() {
         state.render(1000.0, &clock);
         total_rebakes += frame_metrics().instance_rebakes;
     }
-    // Below the threshold → painted inline, never snapshot-baked (a snapshot would
-    // render NO text — the CP-D force-inline / inline-first scope).
+    // Three distinct overrides split into three groups of one, each below the
+    // promotion threshold, so nothing here is baked. (A promoted group WOULD draw
+    // its override string — `a_promoted_component_shows_the_string_its_instances_override`
+    // pins that — but then one bake would serve every instance in the group, which
+    // is not what this case is about.)
     assert_eq!(
         total_rebakes, 0,
-        "three instances (< threshold) paint inline — no snapshot bake, got {total_rebakes}"
+        "three one-instance groups paint inline — no snapshot bake, got {total_rebakes}"
     );
 
     let full = state.read_screen_rgba_for_test();
