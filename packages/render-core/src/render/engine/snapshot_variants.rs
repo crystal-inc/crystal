@@ -16,7 +16,7 @@ use crate::scene::shape::PropValue;
 use crate::scene::shapes_pool::ShapesPool;
 use crate::tiles::grid::{Bounds, TileRange, world_to_tiles};
 use super::{MAX_SNAPSHOT_BAKES_PER_FRAME, RenderState, SETTLE_FRAMES, alloc_render_target};
-use super::providers::DecodedAssets;
+use super::providers::{DecodedAssets, TextLayouts};
 use super::tile_space::visible_interest_rects;
 use super::tiles::update_subtree_tiles;
 
@@ -57,6 +57,14 @@ pub(super) struct VariantFacts {
     /// per-kind answer comes from the effects registry, so a new effect kind
     /// cannot be added without stating whether it survives isolation.
     needs_live_backdrop: bool,
+    /// Every TEXT node the subtree draws, nested components included.
+    ///
+    /// Two callers, one walk. The text pre-pass adds them to its layout
+    /// candidates — a component parked off screen is not in the viewport query,
+    /// so without this its caption is never measured — and the bake refuses to
+    /// run until all of them HAVE a layout, because a snapshot is cached and a
+    /// blank one would outlive the frame that produced it.
+    text_ids: Vec<u32>,
 }
 
 /// Derive both facts for one variant subtree.
@@ -76,6 +84,7 @@ fn collect_variant_facts(pool: &ShapesPool, variant_id: u32) -> VariantFacts {
     const MAX_HOPS: usize = 10_000;
     let mut referenced_defids: Vec<u32> = Vec::new();
     let mut needs_live_backdrop = false;
+    let mut text_ids: Vec<u32> = Vec::new();
     let mut visited: HashSet<u32> = HashSet::new();
     // (id, whether this node's def-ids belong to THIS variant's key)
     let mut stack: Vec<(u32, bool)> = vec![(variant_id, true)];
@@ -103,6 +112,9 @@ fn collect_variant_facts(pool: &ShapesPool, variant_id: u32) -> VariantFacts {
             {
                 needs_live_backdrop = true;
             }
+            if s.text.is_some() {
+                text_ids.push(id);
+            }
             if let Some(nested) = s.instance_variant {
                 stack.push((nested, false));
             }
@@ -114,7 +126,34 @@ fn collect_variant_facts(pool: &ShapesPool, variant_id: u32) -> VariantFacts {
     VariantFacts {
         referenced_defids,
         needs_live_backdrop,
+        text_ids,
     }
+}
+
+/// Make sure `variant_facts` holds an entry for every id in `variants`.
+///
+/// The facts are structural, so they survive every frame that applies no delta
+/// (a continuous zoom sweep walks nothing). A delta raises `variant_refs_dirty`,
+/// which drops the whole map here — on whichever pass asks first.
+pub(super) fn ensure_variant_facts(state: &mut RenderState, variants: impl Iterator<Item = u32>) {
+    if state.variant_refs_dirty {
+        state.variant_facts.clear();
+        state.variant_refs_dirty = false;
+    }
+    for vid in variants {
+        if !state.variant_facts.contains_key(&vid) {
+            let facts = collect_variant_facts(&state.pool, vid);
+            state.variant_facts.insert(vid, facts);
+        }
+    }
+}
+
+/// The text nodes a variant subtree draws — the text pre-pass's extra candidates.
+pub(super) fn variant_text_ids(state: &RenderState, variant_id: u32) -> &[u32] {
+    state
+        .variant_facts
+        .get(&variant_id)
+        .map_or(&[][..], |facts| &facts.text_ids)
 }
 
 /// A STABLE digest of an instance's component-property values over ONLY the
@@ -386,14 +425,7 @@ pub(super) fn snapshot_referenced_variants(
     // subtree walks run ONCE after an edit and are skipped on every sweep frame.
     // Output is byte-identical either way — the cached values are exactly what the
     // per-frame rebuild produced.
-    if state.variant_refs_dirty {
-        state.variant_facts.clear();
-        for &vid in &referenced {
-            let facts = collect_variant_facts(&state.pool, vid);
-            state.variant_facts.insert(vid, facts);
-        }
-        state.variant_refs_dirty = false;
-    }
+    ensure_variant_facts(state, referenced.iter().copied());
     let variant_facts = &state.variant_facts;
     let instance_ids: Vec<u32> = state.pool.instance_ids().collect();
     // group → total instance count (camera-independent — the P7 promotion gate,
@@ -524,6 +556,28 @@ pub(super) fn snapshot_referenced_variants(
             }
             continue;
         }
+        // TEXT GATE — a snapshot is CACHED, so baking a variant whose caption has
+        // not been measured yet would outlive the frame that dropped it: the
+        // instances would keep blitting a blank card long after the layout landed.
+        // The text pre-pass works to a deadline and defers what does not fit, so
+        // this is a normal frame, not an error. Defer the bake instead; the
+        // instances paint inline meanwhile, which is correct, and the pending id
+        // keeps the frame Partial so the loop comes back.
+        if variant_facts
+            .get(&vid)
+            .is_some_and(|facts| facts.text_ids.iter().any(|t| !state.text_layout.contains_key(t)))
+        {
+            state.deferred_bake_ids.push(vid);
+            if let Some((img, blit)) = state
+                .snapshot_pool
+                .peek_any(key, frame)
+                .cloned()
+                .zip(variant_blit_rect(&state.pool, vid))
+            {
+                out.insert((vid, h), (img, blit));
+            }
+            continue;
+        }
         let was_valid = state.snapshot_pool.is_valid(key, step, 0);
         let Some(variant) = state.pool.get(vid).cloned() else {
             continue; // stale variant id — the subtree left the scene
@@ -554,8 +608,13 @@ pub(super) fn snapshot_referenced_variants(
             assets,
             modifiers,
             fonts,
+            text_layout,
+            text_override_layout,
             ..
         } = state;
+        // The layouts this frame's text pre-pass produced — the same ones a tile
+        // paint reads. The pre-pass runs FIRST for exactly this reason.
+        let text = TextLayouts(text_layout, text_override_layout);
         let image = snapshot_pool
             .get_or_bake(key, step, 0, frame, || {
                 let surface = alloc_render_target(ctx, surf_w, surf_h);
@@ -575,6 +634,7 @@ pub(super) fn snapshot_referenced_variants(
                     vy,
                     factor,
                     overrides.as_ref(),
+                    &text,
                 );
                 let snapshot = surface.image_snapshot();
                 crate::metrics::bump_instance_rebakes();

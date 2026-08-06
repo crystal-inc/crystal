@@ -654,7 +654,8 @@ mod tests {
             variant.x,
             variant.y,
             factor,
-            None, // no per-instance overrides
+            None, // no per-instance overrides,
+            &crate::render::text::EmptyTextLayoutProvider,
         );
         let snap_image = snap_surface.image_snapshot();
         let mut map = std::collections::HashMap::new();
@@ -725,6 +726,7 @@ mod tests {
             variant.y,
             factor,
             None,
+            &crate::render::text::EmptyTextLayoutProvider,
         );
 
         assert_close(
@@ -973,6 +975,7 @@ mod tests {
             bake.top,
             factor,
             None,
+            &crate::render::text::EmptyTextLayoutProvider,
         );
 
         // Just past the box's right edge, vertically centred — inside the padded
@@ -1018,6 +1021,7 @@ mod tests {
             variant.y,
             factor,
             None,
+            &crate::render::text::EmptyTextLayoutProvider,
         );
 
         assert_close(
@@ -1104,7 +1108,8 @@ mod tests {
             variant.x,
             variant.y,
             factor,
-            None, // no per-instance overrides
+            None, // no per-instance overrides,
+            &crate::render::text::EmptyTextLayoutProvider,
         );
         surf.image_snapshot()
     }

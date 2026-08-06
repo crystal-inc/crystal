@@ -1,0 +1,256 @@
+//! A promoted component must still show its text.
+//!
+//! Metal-gated because a variant snapshot is baked into a GPU render target —
+//! the promotion path does not exist without one.
+
+#![cfg(all(target_os = "macos", feature = "metal"))]
+
+use crate::render::{FrameType, InstantClock, RenderState, Viewport};
+use crate::scene::paint_data::{
+    BlendMode, Fill, LetterSpacingUnit, LineHeightUnit, ListStyle, Paint, TextAlign, TextCase,
+    TextDecoration,
+};
+use crate::scene::shape::{Kind, Shape};
+use crate::text::doc::{TextData, TextParagraph, TextSpan};
+
+use super::tiles::update_subtree_tiles;
+
+const SIZE: i32 = 900;
+const VARIANT: u32 = 10;
+const LABEL: u32 = 11;
+/// One more than `VARIANT_SNAPSHOT_MIN_INSTANCES`, so the group is promoted.
+const INSTANCES: u32 = 4;
+
+fn frame(id: u32, parent: u32, x: f32, y: f32, w: f32, h: f32) -> Shape {
+    Shape { id, parent, kind: Kind::Frame, x, y, w, h, opacity: 1.0, visible: true, ..Shape::default() }
+}
+
+fn white_fill() -> Vec<Fill> {
+    vec![Fill {
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        opacity: 1.0,
+        paint: Paint::Solid { rgba: 0xFFFFFFFF },
+    }]
+}
+
+/// A black label inside the variant — the thing a component with a caption has.
+fn label(parent: u32) -> Shape {
+    label_at(LABEL, parent, 6.0, 6.0, 160.0, 40.0, 28.0)
+}
+
+/// The same label, placed and sized by the caller.
+fn label_at(id: u32, parent: u32, x: f32, y: f32, w: f32, h: f32, font_size: f32) -> Shape {
+    let span = TextSpan {
+        font_id: 0,
+        font_alias: "inter-400-normal".to_string(),
+        pm_start: 0,
+        text: "Label".to_string(),
+        font_size,
+        font_weight: 400,
+        color: 0x000000FF,
+        letter_spacing: 0.0,
+        letter_spacing_unit: LetterSpacingUnit::default(),
+        line_height: 0.0,
+        line_height_unit: LineHeightUnit::default(),
+        italic: false,
+        text_case: TextCase::default(),
+        decoration: TextDecoration::default(),
+        decoration_style: 0,
+        decoration_color: 0,
+        decoration_thickness: 0.0,
+        decoration_offset: 0.0,
+    };
+    Shape {
+        id,
+        parent,
+        kind: Kind::Text,
+        x,
+        y,
+        w,
+        h,
+        opacity: 1.0,
+        visible: true,
+        text: Some(TextData {
+            paragraphs: vec![TextParagraph {
+                align: TextAlign::default(),
+                list_style: ListStyle::default(),
+                paragraph_spacing: 0.0,
+                paragraph_indent: 0.0,
+                list_level: 0,
+                spans: vec![span],
+            }],
+            ..Default::default()
+        }),
+        ..Shape::default()
+    }
+}
+
+/// Darkest pixel in a box — glyphs are black on white, so a box holding text
+/// reads far darker than one holding only the card's fill.
+fn darkest(state: &mut RenderState, x: i32, y: i32, w: i32, h: i32) -> u8 {
+    let px = state.sample_pixels(x, y, w, h);
+    px.chunks(4).map(|c| c[0]).min().unwrap_or(255)
+}
+
+/// Darkest pixel inside the first instance's caption box, with the component
+/// definition placed at `(variant_x, variant_y)`. `None` = no Metal device.
+fn label_ink_of_first_instance(variant_x: f32, variant_y: f32) -> Option<u8> {
+    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+        eprintln!("instance text: no Metal device; skipping");
+        return None;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SIZE as f32,
+        surface_h: SIZE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::new(ctx, screen, viewport);
+    crate::testing::configure_test_background(&mut state);
+
+    // The component: a white card with a black label.
+    let mut variant = frame(VARIANT, 0, variant_x, variant_y, 180.0, 60.0);
+    variant.fills = white_fill();
+    state.pool.upsert(variant);
+    state.pool.upsert(label(VARIANT));
+
+    // Enough instances to cross the promotion threshold — which is the whole
+    // point: the same component below the threshold renders correctly, so a
+    // count is what decides whether the caption survives.
+    for i in 0..INSTANCES {
+        let mut inst = frame(1000 + i, 0, 40.0, 40.0 + f32::from(i as u16) * 120.0, 180.0, 60.0);
+        inst.kind = Kind::Instance;
+        inst.instance_variant = Some(VARIANT);
+        state.pool.upsert(inst);
+    }
+    let ids: Vec<u32> = state.pool.ids().collect();
+    for id in ids {
+        update_subtree_tiles(&mut state, id);
+    }
+
+    let clock = InstantClock::new();
+    for _ in 0..40 {
+        if matches!(state.render(1000.0, &clock), FrameType::Full) {
+            break;
+        }
+    }
+
+    // The first instance's card sits at (40, 40); its label is drawn 6px in.
+    Some(darkest(&mut state, 44, 44, 150, 40))
+}
+
+#[test]
+fn a_promoted_component_still_shows_its_label() {
+    let Some(ink) = label_ink_of_first_instance(0.0, 0.0) else {
+        return;
+    };
+    assert!(
+        ink < 100,
+        "a promoted component must still draw its label — darkest pixel in the caption box was {ink}, \
+         which is the card fill with no glyphs on it",
+    );
+}
+
+/// The editor's actual layout: the main component lives somewhere else on the
+/// canvas, usually far off screen, while its instances are what the user is
+/// looking at. Nothing inside the visible area belongs to the variant, so a
+/// text pass that lays out only what the viewport query returns leaves the
+/// variant's caption unmeasured — and the bake that follows draws a blank card.
+#[test]
+fn a_promoted_component_off_screen_still_shows_its_label() {
+    let Some(ink) = label_ink_of_first_instance(6000.0, 6000.0) else {
+        return;
+    };
+    assert!(
+        ink < 100,
+        "a component parked off screen must still draw its label through its instances — \
+         darkest pixel in the caption box was {ink}, which is the card fill with no glyphs on it",
+    );
+}
+
+/// A component with more captions than the text pre-pass measures in one frame.
+///
+/// The pre-pass works to a deadline and a per-frame cap, so the first frame
+/// leaves some of these unmeasured. That is ordinary; what must not happen is
+/// the bake running anyway, because its output is CACHED — the instances would
+/// go on blitting a card with holes in it for as long as the snapshot stays
+/// valid, which no later frame repairs.
+#[test]
+fn a_bake_waits_for_captions_the_text_pass_has_not_measured_yet() {
+    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+        eprintln!("instance text: no Metal device; skipping");
+        return;
+    };
+    // One more label than the pre-pass will measure in a single frame, so at
+    // least one is guaranteed to be deferred past the first bake opportunity.
+    let labels = super::text_nodes::MAX_TEXT_LAYOUTS_PER_FRAME + 6;
+    const COLS: u32 = 10;
+    const CELL_W: f32 = 80.0;
+    const CELL_H: f32 = 40.0;
+    let rows = labels.div_ceil(COLS);
+
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SIZE as f32,
+        surface_h: SIZE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::new(ctx, screen, viewport);
+    crate::testing::configure_test_background(&mut state);
+
+    let mut variant = frame(VARIANT, 0, 0.0, 0.0, COLS as f32 * CELL_W, rows as f32 * CELL_H);
+    variant.fills = white_fill();
+    state.pool.upsert(variant);
+    for i in 0..labels {
+        let (col, row) = (i % COLS, i / COLS);
+        state.pool.upsert(label_at(
+            100 + i,
+            VARIANT,
+            f32::from(col as u16) * CELL_W + 4.0,
+            f32::from(row as u16) * CELL_H + 4.0,
+            CELL_W - 8.0,
+            CELL_H - 8.0,
+            20.0,
+        ));
+    }
+    // One instance on screen; the rest parked off it. Promotion counts every
+    // instance, so the group is promoted while only one card is under the lens.
+    for i in 0..INSTANCES {
+        let far = if i == 0 { 0.0 } else { 6000.0 };
+        let mut inst = frame(1000 + i, 0, 20.0 + far, 20.0, COLS as f32 * CELL_W, rows as f32 * CELL_H);
+        inst.kind = Kind::Instance;
+        inst.instance_variant = Some(VARIANT);
+        state.pool.upsert(inst);
+    }
+    let ids: Vec<u32> = state.pool.ids().collect();
+    for id in ids {
+        update_subtree_tiles(&mut state, id);
+    }
+
+    let clock = InstantClock::new();
+    for _ in 0..80 {
+        if matches!(state.render(1000.0, &clock), FrameType::Full) {
+            break;
+        }
+    }
+
+    // Every caption box, on the one visible card.
+    let blank: Vec<u32> = (0..labels)
+        .filter(|i| {
+            let (col, row) = (i % COLS, i / COLS);
+            let x = 20 + (col * CELL_W as u32) as i32 + 4;
+            let y = 20 + (row * CELL_H as u32) as i32 + 4;
+            darkest(&mut state, x, y, CELL_W as i32 - 8, CELL_H as i32 - 8) >= 100
+        })
+        .collect();
+    assert!(
+        blank.is_empty(),
+        "a settled frame must show every caption of a promoted component — {} of {labels} boxes \
+         held nothing but card fill (first few: {:?})",
+        blank.len(),
+        &blank[..blank.len().min(6)],
+    );
+}

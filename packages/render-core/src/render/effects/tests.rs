@@ -1547,6 +1547,7 @@ use std::path::PathBuf;
             node.y,
             1.0,
             None,
+            &crate::render::text::EmptyTextLayoutProvider,
         );
         read_px(&mut surface, 50, 50)
     }
