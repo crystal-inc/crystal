@@ -3,6 +3,7 @@ import { Input } from '@repo/ui-kit/inputs/Input';
 import {
   asPureReference,
   bindingTargetKey,
+  formatNumberLiteral,
   type BindingTarget,
   type VariableType,
   expectedTypeForTarget,
@@ -218,7 +219,7 @@ export function SourceablePropertyInput({
     const result = await setValueSource({
       nodeId,
       target,
-      text: isBarePercent ? String(numericValue / 100) : committed,
+      text: isBarePercent ? formatNumberLiteral(numericValue / 100) : committed,
     });
     if (!result.ok) {
       // Fail closed — the field reverts to the prior px (text falls back to

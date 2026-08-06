@@ -64,10 +64,7 @@ mod text_nodes;
 mod text_overrides;
 mod input;
 mod tiles;
-mod tile_space;
-#[cfg(test)]
-mod instance_text_metal_tests;
-mod snapshot_variants;
+mod tile_space;mod snapshot_variants;
 mod compose;
 /// The per-tile bleed budget, re-exported for the effect policy matrix that
 /// checks every effect kind's answer to it alongside its other decisions.
@@ -80,6 +77,9 @@ mod staleness;
 mod metrics;
 mod export;
 pub mod resources;
+
+#[cfg(test)]
+mod instance_text_metal_tests;
 
 /// SETTLE-BAKE BUDGET (BUG#5 follow-up — continuous-zoom stutter fix). The mid-sweep
 /// skip defers ALL snapshot bakes during a continuous zoom. When the zoom SETTLES the

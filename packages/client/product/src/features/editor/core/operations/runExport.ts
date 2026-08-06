@@ -167,16 +167,9 @@ async function runExportUnsafe(
     }
     // Every non-`vector` outcome is a genuinely dropped feature (angular/diamond
     // gradient, backdrop blur, an unapplied blend mode, arrowheads, dropped image
-    // attributes, unpositioned text) — surface the count (never-silent); the file
-    // still downloads.
-    const dropped = report.outcomes.filter(
-      (outcome) => outcome.kind !== 'vector',
-    ).length;
-    if (dropped > 0) {
-      notify(
-        `Exported ${filename} with ${dropped} approximation${dropped === 1 ? '' : 's'}`,
-      );
-    }
+    // attributes, unpositioned text) — surface the count; the file still
+    // downloads.
+    notifyApproximations(filename, report);
     return { ok: true, data: { filename, svg } };
   }
 
@@ -270,8 +263,8 @@ async function runExportUnsafe(
  * not acceptable is the user discovering the loss by opening the file, which is
  * the standing complaint against tools that drop a blur from a PDF in silence.
  *
- * The SVG path says the same thing in the same words a few lines above; this is
- * the render-core half of that one contract.
+ * Both export paths report through here, so a loss reads the same whichever
+ * produced it — the never-silent contract stated once.
  */
 function notifyApproximations(filename: string, report: ExportReport): void {
   const dropped = report.outcomes.filter((outcome) => outcome.kind !== 'vector').length;

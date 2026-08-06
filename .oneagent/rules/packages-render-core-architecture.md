@@ -162,7 +162,7 @@ Metal tests cover native-host parity, surface resizing, effects, text budgets, i
 
 ## Known limitations
 
-- Nested component instances are not recursively expanded inside an instance snapshot.
+- A component instance nested inside a baked snapshot paints inline within that bake rather than getting a cached snapshot of its own, so the content is correct but the amortization is one level deep.
 - Encoded-image registration may decode on the render thread; the web host normally avoids this by registering decoded RGBA bytes.
 - A background blur samples only the tile plus its bleed margin, so a radius wide enough to reach beyond that margin blurs against the clamped edge rather than the true neighbouring content — the same bound the layer-blur path accepts.
 - The wire representation does not currently distinguish a normal-blend container that explicitly requests isolation from pass-through behavior.
