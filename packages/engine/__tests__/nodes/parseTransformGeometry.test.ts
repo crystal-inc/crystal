@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TransformComponent } from '../../src/nodes/types';
+import { MAX_ABS_SKEW_DEG } from '../../src/geometry/affine';
 import {
   parseFinitePoint,
   parseNodeTransformGeometry,
@@ -220,6 +221,37 @@ describe('parseTransformGeometry', () => {
       });
     },
   );
+
+  it.each([
+    [MAX_ABS_SKEW_DEG],
+    [-MAX_ABS_SKEW_DEG],
+    [MAX_ABS_SKEW_DEG + 30],
+    [-(MAX_ABS_SKEW_DEG + 30)],
+  ])('rejects a skew at or past the singular boundary (%s)', (skew) => {
+    const transform = { ...COMPLETE_TRANSFORM, skew };
+    const rejected = {
+      ok: false,
+      error: { code: 'invalid-node-geometry' },
+    };
+
+    expect(parseTransformGeometry(transform, 'complete')).toMatchObject(
+      rejected,
+    );
+    expect(parseTransformGeometry(transform, 'insert-at-point')).toMatchObject(
+      rejected,
+    );
+  });
+
+  it('accepts a skew just inside the singular boundary', () => {
+    const skew = MAX_ABS_SKEW_DEG - 0.001;
+
+    expect(
+      parseTransformGeometry({ ...COMPLETE_TRANSFORM, skew }, 'complete'),
+    ).toEqual({
+      ok: true,
+      value: { ...COMPLETE_TRANSFORM, skew },
+    });
+  });
 
   it('inspects the optional skew descriptor exactly once', () => {
     let descriptorReads = 0;

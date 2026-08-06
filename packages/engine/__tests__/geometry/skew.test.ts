@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { transformAffine } from '../../src/geometry/affine';
+import {
+  invertAffine,
+  MAX_ABS_SKEW_DEG,
+  transformAffine,
+} from '../../src/geometry/affine';
 import type { TransformComponent } from '../../src/nodes/types';
 import { REFERENCE_SHEAR_45 } from './__goldens__/referenceTransforms';
 
@@ -15,6 +19,8 @@ const box = (over: Partial<TransformComponent> = {}): TransformComponent => ({
 const hypot = (x: number, y: number) => Math.sqrt(x * x + y * y);
 const dot = (m: { a: number; b: number; c: number; d: number }) =>
   m.a * m.c + m.b * m.d;
+const determinant = (m: { a: number; b: number; c: number; d: number }) =>
+  m.a * m.d - m.b * m.c;
 
 describe('transformAffine — skew', () => {
   it('leaves the axes perpendicular when skew is absent', () => {
@@ -48,5 +54,26 @@ describe('transformAffine — skew', () => {
   it('rotation and skew are independent — a rotated square is not a sheared one', () => {
     expect(dot(transformAffine(box({ rotation: 45 })))).toBeCloseTo(0, 10);
     expect(dot(transformAffine(box({ skew: 45 })))).not.toBeCloseTo(0, 3);
+  });
+});
+
+// Why MAX_ABS_SKEW_DEG exists, pinned as behaviour instead of left to prose:
+// the determinant is `±cos(skew)` (negative under a flip), so the bound sits
+// exactly where the matrix stops being invertible.
+describe('transformAffine — the singular boundary', () => {
+  it('has determinant cos(skew) at any rotation', () => {
+    const m = transformAffine(box({ rotation: 37, skew: 25 }));
+    expect(determinant(m)).toBeCloseTo(Math.cos((25 * Math.PI) / 180), 10);
+  });
+
+  it('stays invertible immediately below the bound', () => {
+    const m = transformAffine(box({ skew: MAX_ABS_SKEW_DEG - 0.001 }));
+    expect(() => invertAffine(m)).not.toThrow();
+  });
+
+  it('collapses to a singular matrix at the bound', () => {
+    const m = transformAffine(box({ skew: MAX_ABS_SKEW_DEG }));
+    expect(determinant(m)).toBeCloseTo(0, 10);
+    expect(() => invertAffine(m)).toThrow(/singular/);
   });
 });

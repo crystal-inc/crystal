@@ -1,5 +1,6 @@
 import type { NodeType } from '../nodes/types';
 import type { ExportResourceLimits } from '../export/ExportPlan';
+import { MAX_ABS_SKEW_DEG } from '../geometry/affine';
 import {
   RADIAL_MAX_POINT_COUNT,
   RADIAL_MIN_POINT_COUNT,
@@ -453,7 +454,14 @@ function validateComponentPayload(
   switch (key) {
     case 'transform':
       requiredNumbers(['x', 'y', 'width', 'height', 'rotation']);
-      if (value.skew !== undefined) assertNumber(value.skew, `${label}.skew`);
+      if (value.skew !== undefined) {
+        assertNumber(value.skew, `${label}.skew`);
+        if (Math.abs(value.skew) >= MAX_ABS_SKEW_DEG) {
+          throw new Error(
+            `${label}.skew must be strictly between -${MAX_ABS_SKEW_DEG} and ${MAX_ABS_SKEW_DEG} degrees`,
+          );
+        }
+      }
       if (value.flipHorizontal !== undefined)
         assertBoolean(value.flipHorizontal, `${label}.flipHorizontal`);
       return;
