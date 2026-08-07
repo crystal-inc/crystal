@@ -198,8 +198,16 @@ export interface AffineDecomposition {
 
 const RAD_TO_DEG = 180 / Math.PI;
 
-/** Wrap an angle in degrees into `[-180, 180)`. */
-function wrapSignedDegrees(degrees: number): number {
+/**
+ * Wrap an angle in degrees into `[-180, 180)` — the canonical representative of
+ * a turn.
+ *
+ * Exported because a caller working in angles rather than matrices needs the
+ * SAME representative {@link decomposeAffine} reports, and a second copy of the
+ * formula is a second place for the half-turn boundary to be resolved the other
+ * way.
+ */
+export function wrapSignedDegrees(degrees: number): number {
   return ((((degrees + 180) % 360) + 360) % 360) - 180;
 }
 

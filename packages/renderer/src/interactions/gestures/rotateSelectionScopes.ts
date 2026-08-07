@@ -1,4 +1,4 @@
-import type { Point, TransformSnapshot } from '@repo/engine/geometry';
+import { wrapSignedDegrees, type Point, type TransformSnapshot } from '@repo/engine/geometry';
 import {
   applyScopeTransform,
   rotateScope,
@@ -26,8 +26,7 @@ const RAD_TO_DEG = 180 / Math.PI;
  * could quietly end.
  */
 function shortestTurnDeg(fromAngleRad: number, toAngleRad: number): number {
-  const raw = (toAngleRad - fromAngleRad) * RAD_TO_DEG;
-  return ((((raw + 180) % 360) + 360) % 360) - 180;
+  return wrapSignedDegrees((toAngleRad - fromAngleRad) * RAD_TO_DEG);
 }
 
 /**
