@@ -4,6 +4,7 @@ import {
   concatAffine,
   getRotatedCornersWorld,
   mapAffinePoint,
+  rotationAffine,
   transformAffine,
   IDENTITY_AFFINE,
   type Affine2D,
@@ -85,15 +86,6 @@ describe('applyScopeTransform', () => {
   });
 });
 
-/**
- * A rotation about the ORIGIN of parent space, built through the canonical
- * converter: a zero-sized box has its centre at its origin, so rotating it about
- * that centre is a pure rotation with no translation.
- */
-function rotationAboutOrigin(degrees: number): Affine2D {
-  return transformAffine({ x: 0, y: 0, width: 0, height: 0, rotation: degrees });
-}
-
 /** Assert every field the model can hold is present, then read the patch as the
  *  complete box it describes. */
 function boxOf(patch: Partial<TransformComponent>): TransformComponent {
@@ -168,7 +160,7 @@ const AFFINE_CASES: ReadonlyArray<{
   },
   {
     name: 'a rotation about the origin, member offset from it',
-    matrix: rotationAboutOrigin(30),
+    matrix: rotationAffine(30),
     member: { x: 100, y: 40, width: 80, height: 30, rotation: 20 },
   },
   {
@@ -188,7 +180,7 @@ const AFFINE_CASES: ReadonlyArray<{
   },
   {
     name: 'a member that is already sheared',
-    matrix: rotationAboutOrigin(30),
+    matrix: rotationAffine(30),
     member: { x: 30, y: 60, width: 120, height: 40, rotation: 15, skew: 25 },
   },
   {
@@ -198,12 +190,12 @@ const AFFINE_CASES: ReadonlyArray<{
   },
   {
     name: 'a member that is already mirrored',
-    matrix: rotationAboutOrigin(30),
+    matrix: rotationAffine(30),
     member: { x: 30, y: 60, width: 120, height: 40, rotation: 25, flipHorizontal: true },
   },
   {
     name: 'rotation, scale and translation at once',
-    matrix: concatAffine(rotationAboutOrigin(30), {
+    matrix: concatAffine(rotationAffine(30), {
       a: 2,
       b: 0,
       c: 0,
@@ -240,7 +232,7 @@ describe('applyScopeTransform composition order', () => {
    */
   it('applies the scope matrix AFTER the member transform', () => {
     const scope = scopeWith([{ id: 'a', x: 100, y: 0, width: 10, height: 10, rotation: 0 }]);
-    const patch = applyScopeTransform(scope, rotationAboutOrigin(90)).get('a')!;
+    const patch = applyScopeTransform(scope, rotationAffine(90)).get('a')!;
     expect(patch.x).toBeCloseTo(-10, 9);
     expect(patch.y).toBeCloseTo(100, 9);
     expect(patch.rotation).toBeCloseTo(90, 9);
