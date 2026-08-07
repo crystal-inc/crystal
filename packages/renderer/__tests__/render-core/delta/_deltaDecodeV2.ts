@@ -266,6 +266,7 @@ export interface DecodedShapeV2 {
   w: number;
   h: number;
   rotation: number;
+  skew: number;
   opacity: number;
   visible: boolean;
   clipContent: boolean;
@@ -770,6 +771,7 @@ function decodeUpsertV2(view: DataView, bodyOff: number, bodyEnd: number): Decod
     w: view.getFloat32(bodyOff + CORE_OFFSETS.w, true),
     h: view.getFloat32(bodyOff + CORE_OFFSETS.h, true),
     rotation: view.getFloat32(bodyOff + CORE_OFFSETS.rotation, true),
+    skew: view.getFloat32(bodyOff + CORE_OFFSETS.skew, true),
     opacity: view.getFloat32(bodyOff + CORE_OFFSETS.opacity, true),
     visible: (flags & CORE_FLAGS.VISIBLE) !== 0,
     clipContent: (flags & CORE_FLAGS.CLIP_CONTENT) !== 0,
@@ -1025,6 +1027,7 @@ function shapeToCanonicalJsonV2(pool: DecodedPoolV2, s: DecodedShapeV2): string 
     `,"w_bits":${f32Bits(s.w)}` +
     `,"h_bits":${f32Bits(s.h)}` +
     `,"rotation_bits":${f32Bits(s.rotation)}` +
+    `,"skew_bits":${f32Bits(s.skew)}` +
     `,"opacity_bits":${f32Bits(s.opacity)}` +
     `,"visible":${s.visible}` +
     `,"clip_content":${s.clipContent}` +

@@ -89,6 +89,28 @@ impl Affine {
         }
     }
 
+    /// `K(skew°)` — the shear that tilts the Y axis off perpendicular (the twin
+    /// of `render/transform.rs::skew_matrix`). X stays `(1, 0)`, Y becomes
+    /// `(sin s, cos s)`, so composing it under `rotate_deg(θ)` puts the axes on
+    /// the model's convention (`Shape::skew`): `(cos θ, sin θ)` and
+    /// `(cos(θ + 90° − s), sin(θ + 90° − s))`, both UNIT vectors with
+    /// `90° − s` between them.
+    ///
+    /// A separate factor rather than a fused rotate-skew so `skew == 0` is
+    /// EXACTLY the identity (`sin 0`/`cos 0` are exactly `0`/`1`) and the
+    /// unskewed composition below reproduces its pre-skew result bit-for-bit.
+    fn skew_deg(deg: f32) -> Affine {
+        let (sin, cos) = deg.to_radians().sin_cos();
+        Affine {
+            a: 1.0,
+            b: 0.0,
+            c: sin,
+            d: cos,
+            tx: 0.0,
+            ty: 0.0,
+        }
+    }
+
     fn scale(sx: f32, sy: f32) -> Affine {
         Affine {
             a: sx,
@@ -153,18 +175,22 @@ impl Affine {
 /// The node-local transform per D10 (parity matrix §1) — the SAME formula as
 /// `render/transform.rs::local_matrix` (the painting twin; the two MUST stay in
 /// lockstep or the dirty-tile footprint desyncs from the pixels):
-/// `T(x + w/2, y + h/2) · R(rotation°) · F(flipH) · T(-w/2, -h/2)`
+/// `T(x + w/2, y + h/2) · R(rotation°) · K(skew°) · F(flipH) · T(-w/2, -h/2)`
 /// over the gesture-effective values (`Modifiers::effective_local` — box
 /// override replaces x/y/w/h/rotation, drag translation already folded into
 /// `eff.x`/`eff.y`, composing BEFORE the local matrix so descendants ride
-/// along). Flip stays the shape's own. Public so a subtree walker (the tile
-/// re-indexer in `wasm_api`) can compose ONE local matrix per visited node
-/// onto a precomposed parent `Affine` instead of re-walking the ancestor
-/// chain per descendant.
+/// along). Flip and skew stay the shape's own. The shear sits BETWEEN the
+/// rotation and the flip: `K·F` shears an already-mirrored X axis and leaves
+/// the Y column alone (a flip preserves the skew), `F·K` would mirror the
+/// shear itself. Public so a subtree walker (the tile re-indexer in
+/// `wasm_api`) can compose ONE local matrix per visited node onto a
+/// precomposed parent `Affine` instead of re-walking the ancestor chain per
+/// descendant.
 pub fn local_affine(s: &Shape, eff: &EffectiveLocal) -> Affine {
     let flip_x = if s.flip_horizontal { -1.0 } else { 1.0 };
     Affine::translate(eff.x + eff.w * 0.5, eff.y + eff.h * 0.5)
         .concat(&Affine::rotate_deg(eff.rotation))
+        .concat(&Affine::skew_deg(eff.skew))
         .concat(&Affine::scale(flip_x, 1.0))
         .concat(&Affine::translate(-eff.w * 0.5, -eff.h * 0.5))
 }

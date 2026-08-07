@@ -1,7 +1,8 @@
 //! The node-local affine as a `skia_safe::Matrix` — the paint side of the D10
 //! transform model, shared by the paint walk and the backdrop pass.
 //!
-//! D10 (parity matrix §1): `T(x + w/2, y + h/2) · R(rotation°) · F(flipH) · T(-w/2, -h/2)`
+//! D10 (parity matrix §1):
+//! `T(x + w/2, y + h/2) · R(rotation°) · K(skew°) · F(flipH) · T(-w/2, -h/2)`
 //! — pivot at the shape's center, position stored as the unrotated top-left.
 //! Geometry comes from the gesture-effective values (`Modifiers::effective_local`):
 //! a box override replaces x/y/w/h/rotation, a drag translation is already folded
@@ -17,10 +18,44 @@ use skia_safe::Matrix;
 
 use crate::scene::modifiers::EffectiveLocal;
 
+/// `K(skew°)` — the shear that tilts the Y axis off perpendicular, the factor
+/// that turns the shape's box into a parallelogram.
+///
+/// Its columns are the axes the local frame is defined by BEFORE rotation:
+/// X stays `(1, 0)`, Y becomes `(sin s, cos s)`. Left-multiplying by `R(θ)`
+/// therefore lands the axes on the model's convention (`Shape::skew`) —
+/// `R(θ)·(1, 0) = (cos θ, sin θ)` and `R(θ)·(sin s, cos s) = (cos(θ + 90° − s),
+/// sin(θ + 90° − s))`, both UNIT vectors with `90° − s` between them, so
+/// `w`/`h` stay the parallelogram's SIDE lengths. The 2×2 determinant is
+/// `cos s`, non-zero because the engine rejects `|skew| >= 90°` before the
+/// value can be stored.
+///
+/// Kept a SEPARATE factor rather than folded into a hand-rolled rotate-skew
+/// matrix so the `skew == 0` path stays bit-for-bit what it was: `sin 0` and
+/// `cos 0` are exactly `0`/`1`, making this the exact identity, and Skia's
+/// concat of an exact identity reproduces the other operand bit-for-bit.
+/// Evaluating the Y axis at the summed angle `θ + 90 − s` instead would
+/// re-round every rotation by ~1e-8 — see the same reasoning in the TS twin
+/// `geometry/affine.ts::transformAffine`.
+#[inline]
+fn skew_matrix(skew_deg: f32) -> Matrix {
+    let (sin, cos) = skew_deg.to_radians().sin_cos();
+    // Skia's `new_all` is row-major: `(scale_x, skew_x, trans_x, skew_y,
+    // scale_y, trans_y, …)` maps `x' = scale_x·x + skew_x·y + trans_x`, so the
+    // Y axis `(sin, cos)` is the (skew_x, scale_y) pair, NOT (skew_y, scale_y).
+    Matrix::new_all(1.0, sin, 0.0, 0.0, cos, 0.0, 0.0, 0.0, 1.0)
+}
+
 /// The node-local transform matrix (see the module doc for the D10 formula).
 /// `flip_horizontal` is the shape's own flip (no flip overlay exists). Skia
 /// `a * b` = `Matrix::concat(a, b)` applies `b` FIRST — the rightmost factor is
 /// innermost, matching the formula read left-to-right.
+///
+/// The shear sits BETWEEN the rotation and the flip, and the order is
+/// load-bearing: `K·F` shears an already-mirrored X axis (leaving the Y column
+/// alone, which is what makes a flip preserve the skew), while `F·K` would
+/// mirror the shear itself and turn a flipped skewed node into its own mirror
+/// image.
 ///
 /// `#[inline]`: called once per node in the paint walk — inlined so the cross-module
 /// extraction adds ZERO call overhead vs the pre-refactor in-file version.
@@ -29,6 +64,7 @@ pub(crate) fn local_matrix(eff: &EffectiveLocal, flip_horizontal: bool) -> Matri
     let flip_x = if flip_horizontal { -1.0 } else { 1.0 };
     Matrix::translate((eff.x + eff.w * 0.5, eff.y + eff.h * 0.5))
         * Matrix::rotate_deg(eff.rotation)
+        * skew_matrix(eff.skew)
         * Matrix::scale((flip_x, 1.0))
         * Matrix::translate((-eff.w * 0.5, -eff.h * 0.5))
 }

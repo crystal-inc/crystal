@@ -3,11 +3,11 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 export const DELTA_MAGIC_LE = 0x445a4c47;
 export const DELTA_MAGIC_BYTES: readonly number[] = [0x47, 0x4c, 0x5a, 0x44];
-export const DELTA_V2_VERSION = 3;
+export const DELTA_V2_VERSION = 4;
 
 export const HEADER_SIZE = 12;
 export const RECORD_TAG_V2_SIZE = 8;
-export const UPSERT_CORE_SIZE = 64;
+export const UPSERT_CORE_SIZE = 68;
 export const REMOVE_SIZE = 4;
 
 export const OPS = {
@@ -457,12 +457,13 @@ export const CORE_OFFSETS = {
   w: 20,
   h: 24,
   rotation: 28,
-  opacity: 32,
-  cornerRadius: 36,
-  cornerSmoothing: 52,
-  sectionMask: 56,
-  _pad2: 58,
-  _reserved: 60,
+  skew: 32,
+  opacity: 36,
+  cornerRadius: 40,
+  cornerSmoothing: 56,
+  sectionMask: 60,
+  _pad2: 62,
+  _reserved: 64,
 } as const;
 
 // View constants shared with the Rust core (zoom ladder + LOD thresholds).

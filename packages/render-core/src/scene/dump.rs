@@ -452,6 +452,8 @@ fn write_shape_v2(out: &mut String, pool: &ShapesPool, s: &Shape) {
     push_bits(out, s.h);
     out.push_str(",\"rotation_bits\":");
     push_bits(out, s.rotation);
+    out.push_str(",\"skew_bits\":");
+    push_bits(out, s.skew);
     out.push_str(",\"opacity_bits\":");
     push_bits(out, s.opacity);
     out.push_str(",\"visible\":");

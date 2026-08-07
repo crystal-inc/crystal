@@ -110,6 +110,14 @@ pub struct Shape {
     pub w: f32,
     pub h: f32,
     pub rotation: f32,
+    /// Deviation of the Y axis from perpendicular, in DEGREES (0 = a rectangle).
+    /// The X axis is `(cos θ, sin θ)` and the Y axis is
+    /// `(cos(θ + 90° − skew), sin(θ + 90° − skew))` — both UNIT vectors, so
+    /// `w`/`h` are the parallelogram's SIDE LENGTHS. The engine rejects
+    /// `|skew| >= 90°` at every persistence boundary, so this side may assume
+    /// the local matrix is invertible. Consumed ONLY through
+    /// `render::transform::local_matrix` / `scene::shapes_pool::local_affine`.
+    pub skew: f32,
     pub opacity: f32,
     pub visible: bool,
     pub clip_content: bool,
@@ -188,6 +196,7 @@ impl Default for Shape {
             w: 0.0,
             h: 0.0,
             rotation: 0.0,
+            skew: 0.0,
             opacity: 1.0,
             visible: true,
             clip_content: false,

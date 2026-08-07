@@ -39,6 +39,19 @@ const dimension = fc.float({
   noDefaultInfinity: true,
 });
 
+/**
+ * A persistable skew, in degrees. Bounded strictly inside the engine's
+ * `MAX_ABS_SKEW_DEG` (and away from it) because `createNode` validates the
+ * field: at |skew| = 90 the two axes coincide and the local matrix stops being
+ * invertible, so the model refuses to store it.
+ */
+const skewDeg = fc.float({
+  min: Math.fround(-89),
+  max: Math.fround(89),
+  noNaN: true,
+  noDefaultInfinity: true,
+});
+
 const unit01 = fc.float({
   min: Math.fround(0),
   max: Math.fround(1),
@@ -261,6 +274,7 @@ export interface NodeSpecV2 {
   w: number;
   h: number;
   rotation: number;
+  skew: number;
   opacity: number;
   visible: boolean;
   clipContent: boolean;
@@ -308,6 +322,7 @@ function nodeSpecV2(depth: number): fc.Arbitrary<NodeSpecV2> {
     w: dimension,
     h: dimension,
     rotation: finiteCoord,
+    skew: skewDeg,
     opacity: unit01,
     visible: fc.boolean(),
     clipContent: fc.boolean(),
@@ -343,6 +358,7 @@ function specToNodeV2(spec: NodeSpecV2): BaseNode {
       width: spec.w,
       height: spec.h,
       rotation: spec.rotation,
+      skew: spec.skew,
       flipHorizontal: spec.flipHorizontal,
     },
     appearance: { visible: spec.visible, opacity: spec.opacity, blendMode: spec.blendMode },

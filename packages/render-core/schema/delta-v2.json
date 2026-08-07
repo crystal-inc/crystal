@@ -1,5 +1,5 @@
 {
-  "magic": "GLZD", "version": 3,
+  "magic": "GLZD", "version": 4,
   "header": [
     { "name": "magic", "type": "u8x4" },
     { "name": "version", "type": "u16" },
@@ -25,6 +25,7 @@
     { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
     { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" },
     { "name": "rotation", "type": "f32" },
+    { "name": "skew", "type": "f32" },
     { "name": "opacity", "type": "f32" },
     { "name": "cornerRadius", "type": "f32x4" },
     { "name": "cornerSmoothing", "type": "f32" },
