@@ -1,6 +1,11 @@
 import type { SceneGraphLike } from "../scene/SceneGraphLike";
-import type { WorldTransform } from './types';
-import { decomposeAffine, mapAffinePoint, nodeWorldAffine } from './affine';
+import type { Point, WorldTransform } from './types';
+import {
+  decomposeAffine,
+  invertAffine,
+  mapAffinePoint,
+  nodeWorldAffine,
+} from './affine';
 
 /**
  * Where a node's LOCAL BOX ends up in world space.
@@ -50,6 +55,21 @@ export function getWorldTransform(
     y: centre.y - height / 2,
     // Canonical [0, 360): one representation per orientation, so two equal
     // placements built by different routes compare equal.
+    //
+    // This IS a change of value, not only of range — the old summing model
+    // returned the raw accumulated angle, so a node at -30 now reports 330 even
+    // with no ancestor rotation. Nothing is lost: an accumulated angle is not
+    // recoverable from a matrix at all (720° and 0° are the same matrix), so
+    // some representative had to be chosen once the chain is composed, and a
+    // canonical one is the only choice that makes equal orientations compare
+    // equal. Every consumer feeds this to trigonometry or a render payload,
+    // where it is periodic and the choice is invisible.
+    //
+    // The exception is SUBTRACTING two of these to get a local angle: the
+    // difference of two independently wrapped values can land ±360 from the
+    // intended one, which would be stored and shown to the user. Callers must
+    // therefore compose LOCAL rotations rather than difference world ones —
+    // see `duplicateNodes`, the only place that needed it.
     rotation: ((rotation % 360) + 360) % 360,
     skew,
     scaleX,
@@ -76,4 +96,42 @@ export function getParentWorldOffset(
   if (!parentId) return { x: 0, y: 0 };
   const wt = getWorldTransform(graph, parentId);
   return { x: wt.x, y: wt.y };
+}
+
+/**
+ * The local `x`/`y` a node needs UNDER `parentId` to stay exactly where it is on
+ * screen — the primitive every reparent-preserving operation needs.
+ *
+ * SUBTRACTING TWO WORLD POSITIONS IS NOT THIS. `world(node) - world(parent)` is
+ * a vector in WORLD axes; a local position is measured along the PARENT's axes.
+ * The two coincide only while the parent is unrotated, so the difference has to
+ * be mapped through the parent's inverse rather than merely taken. Under a
+ * parent rotated by θ the un-mapped difference is off by exactly `R(θ)`, which
+ * silently teleports the node the moment it is reparented.
+ *
+ * The box CENTRE is the point carried across, for the reason given on
+ * {@link getWorldTransform}: it is where rotation and skew act, so it maps
+ * cleanly and the origin follows by subtracting half the size.
+ *
+ * Reads the node's CURRENT placement, so callers must call it BEFORE moving
+ * anything — including before moving any OTHER node that this one descends from.
+ */
+export function localPositionUnderParent(
+  graph: SceneGraphLike,
+  id: string,
+  parentId: string | null,
+): Point {
+  const node = graph.getNode(id);
+  if (!node) return { x: 0, y: 0 };
+
+  const world = getWorldTransform(graph, id);
+  // A root-level node's local space IS world space.
+  if (!parentId) return { x: world.x, y: world.y };
+
+  const { width, height } = node.components.transform;
+  const centre = mapAffinePoint(invertAffine(nodeWorldAffine(graph, parentId)), {
+    x: world.x + width / 2,
+    y: world.y + height / 2,
+  });
+  return { x: centre.x - width / 2, y: centre.y - height / 2 };
 }

@@ -8,6 +8,53 @@ import {
 } from '../../src/operations/absorbOverlappingNodes';
 import { getWorldTransform } from '../../src/geometry';
 import { getParentingConfig } from '../../src/nodes/typeConfig/accessors';
+import { expectSamePoints, worldCorners } from './_worldPlacement';
+
+describe('absorbOverlappingNodes — under a rotated ancestor', () => {
+  // The absorbed sibling's stored position is measured along the ABSORBER's
+  // axes. Taking `world(sibling) - world(absorber)` yields a WORLD-axis vector
+  // instead, which under this 90° ancestor is the local delta turned a quarter
+  // turn: (20,30) arrives as (50,20) and the node visibly jumps.
+  const build = () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 400, height: 400, rotation: 90 },
+    });
+    graph.addNode(frame);
+    const section = createNode('section', {
+      transform: { x: 100, y: 100, width: 100, height: 100, rotation: 0 },
+    });
+    graph.addNode(section, frame.id);
+    const sibling = createNode('rect', {
+      transform: { x: 120, y: 130, width: 20, height: 20, rotation: 0 },
+    });
+    graph.addNode(sibling, frame.id);
+    return { graph, sectionId: section.id, siblingId: sibling.id };
+  };
+
+  it('stores the position along the absorber axes, not the world delta', () => {
+    const { graph, sectionId, siblingId } = build();
+
+    const prepared = prepareSiblingAbsorption(graph, sectionId)!;
+    expect(prepared).not.toBeNull();
+    const child = prepared.children.find((c) => c.id === siblingId)!;
+
+    // The section is unrotated INSIDE the frame, so the sibling's position
+    // within it is just the difference of their frame-local positions.
+    expect(child.localX).toBeCloseTo(20, 9);
+    expect(child.localY).toBeCloseTo(30, 9);
+  });
+
+  it('leaves the absorbed sibling exactly where it was drawn', () => {
+    const { graph, sectionId, siblingId } = build();
+    const before = worldCorners(graph, siblingId);
+
+    absorbOverlappingNodes(graph, sectionId);
+
+    expect(graph.getNode(siblingId)!.parentId).toBe(sectionId);
+    expectSamePoints(worldCorners(graph, siblingId), before);
+  });
+});
 
 describe('absorbOverlappingNodes', () => {
   it('absorbs siblings whose center falls inside the section bounds', () => {
