@@ -183,4 +183,92 @@ describe('FramePresetsPanel', () => {
     expect(frames[0].components.transform.width).toBe(320);
     expect(frames[0].components.transform.height).toBe(568);
   });
+
+  it('expands every matching group while searching and hides the rest', async () => {
+    const { user } = await renderPanel();
+
+    await user.type(screen.getByLabelText('Search sizes'), 'ipad');
+
+    expect(screen.getByRole('button', { name: 'Tablet' })).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: /^iPad Pro 11" 834 × 1194$/ }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Social' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: /^iPhone 16 393 × 852$/ }),
+    ).toBeNull();
+  });
+
+  it('opens every matching group at once, not only the first', async () => {
+    const { user } = await renderPanel();
+
+    // 1080 is a height in Desktop and Presentation and a dimension of several
+    // Social sizes — three groups have to be open simultaneously, which the
+    // one-group-at-a-time accordion would otherwise prevent.
+    await user.type(screen.getByLabelText('Search sizes'), '1080');
+
+    expect(groupHeaderLabels()).toEqual(['Desktop', 'Presentation', 'Social']);
+    expect(
+      screen.getByRole('button', { name: /^Slide 16:9 1920 × 1080$/ }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: /^Instagram post 1080 × 1080$/ }),
+    ).toBeTruthy();
+  });
+
+  it('matches on dimensions as well as names', async () => {
+    const { user } = await renderPanel();
+
+    await user.type(screen.getByLabelText('Search sizes'), '2560');
+
+    expect(
+      screen.getByRole('button', { name: /^YouTube banner 2560 × 1440$/ }),
+    ).toBeTruthy();
+  });
+
+  it('matches regardless of query case', async () => {
+    const { user } = await renderPanel();
+
+    await user.type(screen.getByLabelText('Search sizes'), 'IPAD');
+
+    expect(
+      screen.getByRole('button', { name: /^iPad Pro 11" 834 × 1194$/ }),
+    ).toBeTruthy();
+  });
+
+  it('treats a whitespace-only query as no query', async () => {
+    const { user } = await renderPanel();
+
+    await user.type(screen.getByLabelText('Search sizes'), '   ');
+
+    expect(groupHeaderLabels()).toEqual(GROUP_LABELS);
+    expect(screen.getAllByRole('button', { expanded: true })).toHaveLength(1);
+    expect(
+      screen.getByRole('button', { name: /^iPhone 16 393 × 852$/ }),
+    ).toBeTruthy();
+    expect(screen.queryByText('No sizes match')).toBeNull();
+  });
+
+  it('restores the previous accordion state when the query is cleared', async () => {
+    const { user } = await renderPanel();
+
+    await user.click(screen.getByRole('button', { name: 'Watch' }));
+    const search = screen.getByLabelText('Search sizes');
+    await user.type(search, 'ipad');
+    await user.clear(search);
+
+    expect(
+      screen.getByRole('button', { name: /^Apple Watch 45mm 198 × 242$/ }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^iPad Pro 11" / })).toBeNull();
+  });
+
+  it('reports when nothing matches', async () => {
+    const { user } = await renderPanel();
+
+    await user.type(screen.getByLabelText('Search sizes'), 'zzzz');
+
+    expect(screen.getByText('No sizes match')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Phone' })).toBeNull();
+  });
 });
