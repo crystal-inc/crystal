@@ -19,6 +19,78 @@
  */
 
 /**
+ * Probe N1 — the X field on a multi-selection, MEASURED (4 captures,
+ * 2026-08-06), on the same scene and in the same run as
+ * {@link PANEL_WIDTH_PER_ELEMENT}.
+ *
+ * Two 100×100 rectangles under one frame, at x = 100 and x = 400. The two
+ * disagree, so the field reads `Mixed`. Typing `0`:
+ *
+ *   - gives EACH element x = 0, so the two land exactly on top of one another;
+ *   - the reported selection box collapses from 400 × 100 to 100 × 100 and the
+ *     field stops reading `Mixed`.
+ *
+ * IT LOOKS DRASTIC AND IT IS STILL THE MEASUREMENT. Stacking a selection on one
+ * coordinate is a real thing to ask for ("put these all at the left margin"),
+ * and it is the only rule under which what the field shows and what it writes
+ * share a unit — the field READS one element's x, never the box's.
+ *
+ * THE TWO X VALUES MUST DIFFER for this fixture to be worth anything. Two
+ * elements sharing an x cannot tell an absolute per-element write from a
+ * translation of the selection box, because the box's left edge IS their common
+ * value and both rules then land on the same answer. See
+ * `rejectedSelectionBoxTranslate`: it agrees with the measurement on `a` (which
+ * sits on the box's edge) and differs by 300 on `b`, so `b` is the element that
+ * decides the case.
+ */
+export const PANEL_X_PER_ELEMENT = {
+  members: [
+    { id: 'a', x: 100, y: 100, width: 100, height: 100 },
+    { id: 'b', x: 400, y: 100, width: 100, height: 100 },
+  ],
+  typedX: 0,
+  expected: [
+    { id: 'a', x: 0, y: 100 },
+    { id: 'b', x: 0, y: 100 },
+  ],
+  /** Reported by the tool after the write: the two elements coincide. */
+  selectionBoxWidth: 100,
+  /**
+   * The answer the REPLACED implementation gave: it read the typed number as the
+   * selection BOX's left edge and moved every element by that one delta, so the
+   * two stayed 300 apart. It agrees on `a` and only `b` separates the rules.
+   */
+  rejectedSelectionBoxTranslate: [
+    { id: 'a', x: 0 },
+    { id: 'b', x: 300 },
+  ],
+} as const;
+
+/**
+ * The Y field, by the same rule as {@link PANEL_X_PER_ELEMENT}. N1 measured the
+ * X field; Y shares the rule and shared the defect, and the two setters are
+ * separate code paths, so it is pinned separately. The geometry is OURS — the
+ * transpose of N1's, so the same "the two values must differ" argument holds on
+ * the other axis.
+ */
+export const PANEL_Y_PER_ELEMENT = {
+  members: [
+    { id: 'a', x: 100, y: 100, width: 100, height: 100 },
+    { id: 'b', x: 100, y: 400, width: 100, height: 100 },
+  ],
+  typedY: 0,
+  expected: [
+    { id: 'a', x: 100, y: 0 },
+    { id: 'b', x: 100, y: 0 },
+  ],
+  selectionBoxHeight: 100,
+  rejectedSelectionBoxTranslate: [
+    { id: 'a', y: 0 },
+    { id: 'b', y: 300 },
+  ],
+} as const;
+
+/**
  * Probe N1 — the WIDTH field on a multi-selection, MEASURED (4 captures,
  * 2026-08-06), with an arithmetic cross-check on the reported selection box and
  * on the reported gap.

@@ -1,12 +1,7 @@
 import {
   flipTransform,
-  computeCombinedPositionBounds,
   getParentWorldOffset,
-  invertAffine,
-  mapAffineVector,
-  nodeWorldAffine,
   type FlipAxis,
-  type Point,
 } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { BaseNode, TransformComponent } from '@repo/engine/nodes';
@@ -17,17 +12,15 @@ import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEdit
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 import { getNodePanelPosition } from '@/features/editor/ui/properties/utils/nodePanelPosition';
 
-function worldDeltaToParentLocal(
-  graph: SceneGraphLike,
-  node: BaseNode,
-  delta: Point,
-): Point {
-  if (!node.parentId) return delta;
-  return mapAffineVector(
-    invertAffine(nodeWorldAffine(graph, node.parentId)),
-    delta,
-  );
-}
+/**
+ * The transform fields a panel field writes ONE NUMBER onto.
+ *
+ * Deliberately narrower than `keyof TransformComponent`: that type also admits
+ * `flipHorizontal`, which is a boolean, and `skew`, which has no field — and a
+ * computed key over the wider type would let a number land in either without the
+ * checker saying a word.
+ */
+type PerElementField = 'x' | 'y' | 'width' | 'height' | 'rotation';
 
 /**
  * Reactive transform bindings for a selection.
@@ -48,12 +41,13 @@ function worldDeltaToParentLocal(
  * are the minimum endpoint coordinates; changing either translates the stored
  * canonical transform without changing its length or rotation.
  *
- * W / H / ROTATION WRITE PER ELEMENT, AND SO DOES A MULTI-SELECTION. Typing a
- * number sets it on each selected element independently: three elements at 10°,
- * 45° and 80° all become 30° when 30 is typed, each spinning about its own
- * centre and none of them moving. MEASURED — probes N1 (width, with numbers) and
- * R4 (rotation, in prose); `__tests__/.../__goldens__/panelTransformFields.ts`
- * carries the readings.
+ * EVERY FIELD WRITES PER ELEMENT, AND SO DOES A MULTI-SELECTION. Typing a number
+ * sets it on each selected element independently: three elements at 10°, 45° and
+ * 80° all become 30° when 30 is typed, each spinning about its own centre and
+ * none of them moving; and typing one X STACKS the whole selection on that
+ * coordinate, so two elements 300 apart end up on top of one another. MEASURED —
+ * probe N1 (X and width, with numbers) and R4 (rotation, in prose);
+ * `__tests__/.../__goldens__/panelTransformFields.ts` carries the readings.
  *
  * SO THE PANEL IS NOT A SECOND SPELLING OF THE CANVAS GESTURE, and it does not
  * route through the selection-scope pipeline that `@repo/renderer` drives. A
@@ -64,14 +58,19 @@ function worldDeltaToParentLocal(
  * a pivot would be answering the drag's question.
  *
  * It is also the only reading under which what the field SHOWS and what it
- * WRITES share a unit. These fields have always READ per element (`MIXED` when
- * the selection disagrees), while W and H used to write the selection BOX's
- * size — so a user looking at `100` and typing `200` halved both elements.
+ * WRITES share a unit. Every one of these fields has always READ per element
+ * (`MIXED` when the selection disagrees), while W and H used to write the
+ * selection BOX's size and X and Y used to translate the whole selection until
+ * its box's edge landed on the typed number — so a user looking at `100` and
+ * typing `200` halved both elements, and a user typing an X moved elements to
+ * coordinates none of them displayed.
  *
- * - X/Y still translate the selection by `Δ = target - bbox.{x,y}` (linear nodes
- *   from endpoint bounds). N1 measured these per element too; migrating them is
- *   a separate change with its own visible consequence — typing one X stacks the
- *   selection on that coordinate — and is NOT done here.
+ * - X/Y are the one pair whose displayed value is not always the stored one: a
+ *   line/arrow shows the MINIMUM ENDPOINT coordinate rather than the canonical
+ *   transform's origin, so their write closes the gap between the two and leaves
+ *   length and rotation untouched. `getNodePanelPosition` is the single reader
+ *   both the display and the write go through, which is what keeps them in the
+ *   same unit.
  * - Flip (`toggleFlipHorizontal` / `toggleFlipVertical`) applies per node
  *   uniformly — there's no "flip the selection as a group" mode yet.
  */
@@ -88,6 +87,11 @@ export function useTransform(ids: readonly string[]) {
    * node's current transform, apply the change, convert x/y local→world. Returns
    * `null` when the node is gone.
    *
+   * The partial arrives as a FUNCTION OF THE NODE, so this is the one place that
+   * looks the node up. Callers need it — the X/Y write reads the node's panel
+   * position, the flip reads its rotation and skew — and taking a plain object
+   * would make each of them repeat the lookup and the missing-node guard.
+   *
    * The partial is typed against the transform COMPONENT, not `TransformSnapshot`
    * — that type carries only x/y/width/height/rotation, while `flipTransform`
    * also produces `flipHorizontal` and `skew`, and those have to be part of the
@@ -96,13 +100,12 @@ export function useTransform(ids: readonly string[]) {
   const transformTarget = (
     graph: SceneGraphLike,
     id: string,
-    localPartial: Partial<TransformComponent>,
+    localPartial: (node: BaseNode) => Partial<TransformComponent>,
   ): NodeLiveEditIntent | null => {
     const node = graph.getNode(id);
-    const cur = node?.components.transform;
-    if (!cur) return null;
-    const merged = { ...cur, ...localPartial };
-    const off = getParentWorldOffset(graph, node!.parentId);
+    if (!node) return null;
+    const merged = { ...node.components.transform, ...localPartial(node) };
+    const off = getParentWorldOffset(graph, node.parentId);
     return {
       kind: 'node',
       id,
@@ -122,99 +125,51 @@ export function useTransform(ids: readonly string[]) {
     write(label, targets);
   };
 
-  const setX = (v: number) => {
-    if (ids.length === 1) {
-      emit(EDIT_LABEL.x, (g) => {
-        const node = g.getNode(ids[0]);
-        if (!node) return [];
-        const panelPosition = getNodePanelPosition(node);
-        return [
-          transformTarget(
-            g,
-            ids[0],
-            {
-              x: node.components.transform.x + v - panelPosition.x,
-            },
-          ),
-        ];
-      });
-      return;
-    }
-    emit(EDIT_LABEL.x, (g) => {
-      const bounds = computeCombinedPositionBounds(g, new Set(ids));
-      const dx = v - bounds.x;
-      return ids.map((id) => {
-        const node = g.getNode(id);
-        if (!node) return null;
-        const t = node.components.transform;
-        const localDelta = worldDeltaToParentLocal(g, node, { x: dx, y: 0 });
-        return transformTarget(g, id, {
-          x: t.x + localDelta.x,
-          y: t.y + localDelta.y,
-        });
-      });
-    });
-  };
+  /**
+   * Write one field's typed value onto every selected element.
+   *
+   * `valueFor` resolves against the node instead of being a constant because two
+   * of the five fields do not display what the transform stores: a polyline's
+   * X/Y are its endpoint bounds, so the write has to move the stored origin by
+   * the difference. W/H/R ignore the argument.
+   */
+  const setOnEach = (
+    label: string,
+    field: PerElementField,
+    valueFor: (node: BaseNode) => number,
+  ) =>
+    emit(label, (g) =>
+      ids.map((id) =>
+        transformTarget(g, id, (node) => ({ [field]: valueFor(node) })),
+      ),
+    );
 
-  const setY = (v: number) => {
-    if (ids.length === 1) {
-      emit(EDIT_LABEL.y, (g) => {
-        const node = g.getNode(ids[0]);
-        if (!node) return [];
-        const panelPosition = getNodePanelPosition(node);
-        return [
-          transformTarget(
-            g,
-            ids[0],
-            {
-              y: node.components.transform.y + v - panelPosition.y,
-            },
-          ),
-        ];
-      });
-      return;
-    }
-    emit(EDIT_LABEL.y, (g) => {
-      const bounds = computeCombinedPositionBounds(g, new Set(ids));
-      const dy = v - bounds.y;
-      return ids.map((id) => {
-        const node = g.getNode(id);
-        if (!node) return null;
-        const t = node.components.transform;
-        const localDelta = worldDeltaToParentLocal(g, node, { x: 0, y: dy });
-        return transformTarget(g, id, {
-          x: t.x + localDelta.x,
-          y: t.y + localDelta.y,
-        });
-      });
-    });
-  };
+  /** The stored origin that puts this node's DISPLAYED coordinate on `v`. */
+  const panelOrigin = (node: BaseNode, axis: 'x' | 'y', v: number) =>
+    node.components.transform[axis] + v - getNodePanelPosition(node)[axis];
 
-  /** Write one field's typed value onto every selected element, unchanged. */
-  const setOnEach = (label: string, field: keyof TransformComponent, v: number) =>
-    emit(label, (g) => ids.map((id) => transformTarget(g, id, { [field]: v })));
-
-  const setWidth = (v: number) => setOnEach(EDIT_LABEL.width, 'width', v);
-  const setHeight = (v: number) => setOnEach(EDIT_LABEL.height, 'height', v);
-  const setRotation = (v: number) => setOnEach(EDIT_LABEL.rotation, 'rotation', v);
+  const setX = (v: number) =>
+    setOnEach(EDIT_LABEL.x, 'x', (n) => panelOrigin(n, 'x', v));
+  const setY = (v: number) =>
+    setOnEach(EDIT_LABEL.y, 'y', (n) => panelOrigin(n, 'y', v));
+  const setWidth = (v: number) => setOnEach(EDIT_LABEL.width, 'width', () => v);
+  const setHeight = (v: number) => setOnEach(EDIT_LABEL.height, 'height', () => v);
+  const setRotation = (v: number) =>
+    setOnEach(EDIT_LABEL.rotation, 'rotation', () => v);
 
   // Flip applies per-node uniformly — toggleFlipHorizontal on a multi-selection
   // flips each node in place using its own transform rather than mirroring
   // across the bbox center. Group-flip semantics are not in scope here.
   const writeFlip = (label: string, axis: FlipAxis) =>
     emit(label, (g) =>
-      ids.map((id) => {
-        const t = g.getNode(id)?.components.transform;
-        if (!t) return null;
-        return transformTarget(
-          g,
-          id,
+      ids.map((id) =>
+        transformTarget(g, id, ({ components: { transform: t } }) =>
           flipTransform(
             { flipHorizontal: t.flipHorizontal ?? false, rotation: t.rotation, skew: t.skew },
             axis,
           ),
-        );
-      }),
+        ),
+      ),
     );
 
   return {
