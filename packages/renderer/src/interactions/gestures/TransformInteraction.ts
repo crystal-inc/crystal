@@ -630,13 +630,15 @@ export class TransformInteraction implements CanvasInteraction {
     }
     this.state.lastUpdates = normalizedUpdates;
 
-    // --- Frame constraint reflow (PREVIEW ONLY) ---
+    // --- Frame constraint reflow ---
     // Resolve each constraining frame's children against its LIVE override size,
-    // cascading into nested constraining frames. The LOCAL patches feed the
-    // presence `overrides` map ONLY — never `lastUpdates` — so the commit path
-    // is untouched and `SceneGeometrySystem` stays the single post-commit writer
-    // (same resolver, same inputs → preview == commit, one write, no double
-    // application).
+    // cascading into nested constraining frames. The LOCAL patches are kept
+    // apart from `lastUpdates` because the two sets are written differently —
+    // these carry no world coordinates to convert — but both land in the SAME
+    // atomic on release (see onPointerUp), so a gesture stays one undo item.
+    // `SceneGeometrySystem` runs the same resolver on the same inputs after the
+    // commit, and `markConstraintSizesCommitted` advances its baseline so it
+    // agrees rather than reflowing them again.
     //
     // ONE CASCADE PER SELECTED CONTAINER, off ITS OWN new size. A frame does not
     // reflow differently for being dragged next to something else, so the number
@@ -785,9 +787,11 @@ export class TransformInteraction implements CanvasInteraction {
       }
 
       // Preview on the presence overlay (the gesture's `kind` stamps the frame).
-      // The committed graph is NEVER touched mid-drag; constraint children ride
-      // presence too but are excluded from the commit body (see onPointerUp), so
-      // SceneGeometrySystem stays their sole post-commit writer — no double-apply.
+      // The committed graph is NEVER touched mid-drag. Constraint children ride
+      // presence alongside the transformed nodes and are committed with them, in
+      // the same atomic (see onPointerUp); `markConstraintSizesCommitted` then
+      // advances SceneGeometrySystem's baseline so its next poll does not reflow
+      // them a second time.
       gesture.preview({
         kind: 'node',
         id,
