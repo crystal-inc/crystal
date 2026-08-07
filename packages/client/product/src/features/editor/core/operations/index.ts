@@ -21,6 +21,7 @@ import { addVariant } from './component-nodes/addVariant';
 import { createInstance } from './component-nodes/createInstance';
 import { detachInstance } from './component-nodes/detachInstance';
 import { setInstanceProperty } from './component-nodes/setInstanceProperty';
+import { resetInstance, resetInstanceOverride } from './component-nodes/resetInstance';
 import {
   addComponentProperty,
   editComponentProperty,
@@ -134,6 +135,8 @@ export {
   createInstance,
   detachInstance,
   setInstanceProperty,
+  resetInstance,
+  resetInstanceOverride,
   addComponentProperty,
   editComponentProperty,
   deleteComponentProperty,
