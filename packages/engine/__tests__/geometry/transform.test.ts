@@ -23,7 +23,7 @@ import type { TransformComponent } from '../../src/nodes/types';
  */
 describe('getRotatedCornersWorld — characterization + skew', () => {
   it('returns the unrotated box corners when rotation is zero', () => {
-    const corners = getRotatedCornersWorld(10, 20, 100, 50, 0);
+    const corners = getRotatedCornersWorld(10, 20, 100, 50, 0, 0);
     expect(corners).toEqual([
       { x: 10, y: 20 },
       { x: 110, y: 20 },
@@ -33,7 +33,7 @@ describe('getRotatedCornersWorld — characterization + skew', () => {
   });
 
   it('keeps all four corners on the circumscribed circle under rotation', () => {
-    const corners = getRotatedCornersWorld(0, 0, 100, 100, 37);
+    const corners = getRotatedCornersWorld(0, 0, 100, 100, 37, 0);
     const centre = { x: 50, y: 50 };
     const radius = Math.hypot(50, 50);
     for (const c of corners) {

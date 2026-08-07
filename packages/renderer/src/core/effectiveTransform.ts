@@ -21,6 +21,13 @@ export interface EffectiveWorldTransform {
   x: number;
   y: number;
   rotation: number;
+  /**
+   * Shear, in degrees — carried for the same reason as `rotation`: everything
+   * downstream that turns this into corners feeds `getRotatedCornersWorld`,
+   * which needs BOTH angles to describe the shape. Dropping it here would make
+   * every chrome surface draw a rectangle around a parallelogram.
+   */
+  skew: number;
 }
 
 export interface EffectiveLocalSize {
@@ -45,12 +52,19 @@ export function getEffectiveWorldTransform(
 ): EffectiveWorldTransform {
   const world = worldTransformCache.get(graph, nodeId);
   const override = presence.getLocalPresence()?.overrides.get(nodeId);
-  if (!override) return { x: world.x, y: world.y, rotation: world.rotation };
+  if (!override) {
+    return { x: world.x, y: world.y, rotation: world.rotation, skew: world.skew };
+  }
 
   return {
     x: override.transform?.x ?? world.x,
     y: override.transform?.y ?? world.y,
     rotation: override.transform?.rotation ?? world.rotation,
+    // `skew` is optional on a transform, so an override that carries no shear
+    // falls through to the composed world value — the committed shear keeps
+    // showing during a gesture that does not touch it. No gesture produces skew
+    // yet; when one does it lands here with no further change.
+    skew: override.transform?.skew ?? world.skew,
   };
 }
 

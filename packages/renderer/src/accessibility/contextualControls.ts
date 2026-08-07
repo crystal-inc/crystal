@@ -224,7 +224,14 @@ export function projectSelectionHandleControls(
   if (width === 0 || height === 0) return [];
 
   const world = getWorldTransform(graph, nodeId);
-  const corners = getRotatedCornersWorld(world.x, world.y, width, height, world.rotation);
+  const corners = getRotatedCornersWorld(
+    world.x,
+    world.y,
+    width,
+    height,
+    world.rotation,
+    world.skew,
+  );
   // Faithful to render-core: emit only the resize handles this node's type shows.
   return emitBoxHandleControls(nodeId, node.name, corners, viewport, handleSize, handleMaskForNode(node));
 }
