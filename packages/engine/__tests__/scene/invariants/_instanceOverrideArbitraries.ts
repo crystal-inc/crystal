@@ -1,5 +1,6 @@
 import { fc } from '@fast-check/vitest';
 import { createInstanceNode } from '@repo/engine/nodes';
+import { COLLECTION_KEYS, type CollectionKey } from '@repo/engine/scene';
 import { createStandaloneSceneGraph, createTestNode } from '@repo/engine/testing';
 
 /**
@@ -16,21 +17,29 @@ export interface DivergedInstance extends fc.WithToStringMethod {
 /** Which ways this instance was made to differ from its component. */
 interface Divergence {
   name: boolean;
-  fills: boolean;
-  strokes: boolean;
-  effects: boolean;
+  /** One flag per array-backed collection the enumeration walks. */
+  collections: Readonly<Record<CollectionKey, boolean>>;
   size: boolean;
   properties: readonly string[];
 }
 
+/**
+ * Built FROM `COLLECTION_KEYS`, not from a hand-written list beside it.
+ *
+ * Spelling the collections out here once generated two of the three, leaving a
+ * `COLLECTION_KEYS` entry that the branch's central invariant — what the menu
+ * offers is what the code can undo — never once saw. Deriving the record makes
+ * a fourth collection impossible to miss: it arrives generated.
+ */
+const collectionFlags = fc.record(
+  Object.fromEntries(COLLECTION_KEYS.map((key) => [key, fc.boolean()])) as {
+    [K in CollectionKey]: fc.Arbitrary<boolean>;
+  },
+);
+
 const divergence: fc.Arbitrary<Divergence> = fc.record({
   name: fc.boolean(),
-  fills: fc.boolean(),
-  strokes: fc.boolean(),
-  // The third collection the enumeration walks. Generating two of the three
-  // left a `COLLECTION_KEYS` entry that the branch's central invariant — what
-  // the menu offers is what the code can undo — never once saw.
-  effects: fc.boolean(),
+  collections: collectionFlags,
   size: fc.boolean(),
   properties: fc.uniqueArray(fc.constantFrom('p-label', 'p-icon', 'p-state'), { maxLength: 3 }),
 });
@@ -73,9 +82,9 @@ export const divergedInstance: fc.Arbitrary<DivergedInstance> = divergence.map((
   graph.addNode(instance);
 
   if (spec.name) graph.updateNode(instance.id, { name: 'Hero card' });
-  if (spec.fills) graph.replaceCollectionItems(instance.id, 'fills', []);
-  if (spec.strokes) graph.replaceCollectionItems(instance.id, 'strokes', []);
-  if (spec.effects) graph.replaceCollectionItems(instance.id, 'effects', []);
+  for (const key of COLLECTION_KEYS) {
+    if (spec.collections[key]) graph.replaceCollectionItems(instance.id, key, []);
+  }
   if (spec.size) graph.updateComponent(instance.id, 'transform', { width: 500 });
   if (spec.properties.length > 0) {
     graph.updateComponent(instance.id, 'componentProperties', {

@@ -1,10 +1,21 @@
 import type { Fill, Stroke, Effect } from '@repo/paint';
 import type { BaseNode, NodeComponents, OptionalComponentKey } from '../nodes/types';
 
+/**
+ * Array-backed components on a node, as a VALUE so callers can iterate them.
+ *
+ * Every consumer that walks "all the collections" walks this one list, and the
+ * type below is derived from it — so a fourth collection is added in one place
+ * and cannot be missed by a loop or a test fixture that spelled the set out by
+ * hand. The branch that added instance overrides shipped exactly that bug: an
+ * arbitrary generated two of the three, leaving the third never exercised.
+ */
+export const COLLECTION_KEYS = ['fills', 'strokes', 'effects'] as const;
+
 /** Array-backed components on a node. Individual entries must be edited
  *  through the dedicated `*CollectionItem` methods — generic
  *  `updateComponent` does NOT patch these. */
-export type CollectionKey = 'fills' | 'strokes' | 'effects';
+export type CollectionKey = (typeof COLLECTION_KEYS)[number];
 
 export type CollectionItem<K extends CollectionKey> =
   K extends 'fills' ? Fill :

@@ -1,8 +1,5 @@
 import type { BaseNode, NodeComponents, OptionalComponentKey } from '../nodes/types';
-import type { CollectionKey, SceneGraphLike } from './SceneGraphLike';
-
-/** The appearance collections an instance can own instead of inheriting. */
-const COLLECTION_KEYS = ['fills', 'strokes', 'effects'] as const;
+import { COLLECTION_KEYS, type CollectionKey, type SceneGraphLike } from './SceneGraphLike';
 
 /**
  * One thing an instance says differently from the component it is an instance
