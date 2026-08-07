@@ -55,6 +55,8 @@ describe('<Input mixed> scrub', () => {
     expect(commits).toEqual([]);
     // The gesture never began, so it never took the pointer either.
     expect(HTMLElement.prototype.requestPointerLock).not.toHaveBeenCalled();
+    // …and the label does not INVITE the drag it is about to refuse.
+    expect(label.className).not.toContain('cursor-ew-resize');
   });
 
   it('still scrubs normally once the field is not mixed', () => {
@@ -67,5 +69,8 @@ describe('<Input mixed> scrub', () => {
     // guard doing its work and not the harness failing to drive a scrub at all.
     expect(commits).toEqual([20]);
     expect(HTMLElement.prototype.requestPointerLock).toHaveBeenCalledTimes(1);
+    // The affordance is back with the gesture, which is what makes its absence
+    // above a statement about `mixed` rather than about this component.
+    expect(label.className).toContain('cursor-ew-resize');
   });
 });

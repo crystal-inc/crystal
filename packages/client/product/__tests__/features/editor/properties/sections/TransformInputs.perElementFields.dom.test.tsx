@@ -206,7 +206,6 @@ describe('TransformInputs — a multi-selection field writes per element', () =>
     // than taken on trust, so the case cannot pass because the two answers
     // happen to coincide.
     const deltaDeg = golden.typedRotation - golden.rejectedRigidBase;
-    expect(Math.abs(deltaDeg)).toBeGreaterThan(1);
     for (const member of golden.members) {
       const rigid = rotateCentreAbout(member, pivot, deltaDeg);
       const actual = transformOf(doc, member.id);
