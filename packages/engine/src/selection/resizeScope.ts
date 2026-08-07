@@ -56,7 +56,11 @@ export const MIN_RESIZE_SCALE = 1e-4;
  * exchanges — and is projected into the frame here, so a caller cannot forget a
  * conversion that would look correct on every unturned selection.
  *
- * `scope.bounds` is never read, for the reason given on `scopeFrameBounds`.
+ * `scope.bounds` is never read here — a resize measures the frame box, not the
+ * axis-aligned hull. Note that {@link scopePivot} reads `bounds` and nothing
+ * else, on measured evidence, so a rotation and a resize on the same selection
+ * now hold different centres; `scopeFrameBounds` carries the whole account of
+ * why, and of which task owns closing the gap.
  *
  * MEMBERS TURNED RELATIVE TO THE SCOPE COME OUT SHEARED, and that is the
  * intended result, not an edge case to defend against: stretching a selection

@@ -70,8 +70,10 @@ export const ORIENTED_PAIR: readonly MemberSpec[] = [
 export const ORIENTED_PAIR_FRAME_CENTRE = { x: 48.528857, y: 114.509619 } as const;
 
 /**
- * The whole union box in the SCOPE frame, read off the same derivation as the
- * pivot above — the box whose edges carry the resize handles the user grabs.
+ * The whole union box in the SCOPE frame, read off the same derivation as
+ * {@link ORIENTED_PAIR_FRAME_CENTRE} above — the box whose edges carry the
+ * handles a RESIZE drags. Not the box the selection chrome draws, and not the
+ * one a rotation pivots on; both of those are the axis-aligned union below.
  *
  *     x ∈ [18.301270, 180.262794] → width  161.961524
  *     y ∈ [−75.096189, 224.903811] → height 300
