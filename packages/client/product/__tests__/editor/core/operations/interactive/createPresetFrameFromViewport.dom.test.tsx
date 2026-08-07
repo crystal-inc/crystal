@@ -47,13 +47,16 @@ describe('createPresetFrameFromViewport', () => {
       height: 852,
     });
 
-    const frames = [...opened.getPages()[0].sceneGraph.getAllNodes().values()]
-      .filter((node) => node.type === 'frame');
+    const frames = [
+      ...opened.getPages()[0].sceneGraph.getAllNodes().values(),
+    ].filter((node) => node.type === 'frame');
 
     expect(frames).toHaveLength(1);
     expect(frames[0].components.transform.width).toBe(393);
     expect(frames[0].components.transform.height).toBe(852);
-    expect([...useSelectionStore.getState().selectedIds]).toEqual([frames[0].id]);
+    expect([...useSelectionStore.getState().selectedIds]).toEqual([
+      frames[0].id,
+    ]);
     expect(useToolStore.getState().activeTool).toBe('move');
   });
 });

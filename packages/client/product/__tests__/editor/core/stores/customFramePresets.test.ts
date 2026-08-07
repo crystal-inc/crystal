@@ -37,9 +37,8 @@ describe('custom frame presets', () => {
     // Asserting against the `beforeEach` seed would only test zustand's
     // `setState`, so hydrate from genuinely empty storage instead.
     vi.resetModules();
-    const { useCustomFramePresetsStore: reloaded } = await import(
-      '@/features/editor/core/stores/customFramePresets'
-    );
+    const { useCustomFramePresetsStore: reloaded } =
+      await import('@/features/editor/core/stores/customFramePresets');
 
     expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull();
     expect(reloaded.getState().presets).toEqual([]);
@@ -106,7 +105,9 @@ describe('custom frame presets', () => {
     store.addPreset({ name: 'Second', width: 200, height: 200 });
 
     expect(
-      useCustomFramePresetsStore.getState().presets.map((preset) => preset.name),
+      useCustomFramePresetsStore
+        .getState()
+        .presets.map((preset) => preset.name),
     ).toEqual(['First', 'Second']);
     expect(
       (
@@ -122,7 +123,11 @@ describe('custom frame presets', () => {
     store.addPreset({ name: 'Zero', width: 0, height: 100 });
     store.addPreset({ name: 'Negative', width: -100, height: 100 });
     store.addPreset({ name: 'NaN', width: Number.NaN, height: 100 });
-    store.addPreset({ name: 'Infinite', width: Number.POSITIVE_INFINITY, height: 100 });
+    store.addPreset({
+      name: 'Infinite',
+      width: Number.POSITIVE_INFINITY,
+      height: 100,
+    });
     store.addPreset({ name: 'Bad height', width: 100, height: 0 });
 
     expect(useCustomFramePresetsStore.getState().presets).toEqual([]);
@@ -180,9 +185,8 @@ describe('custom frame presets', () => {
     );
 
     vi.resetModules();
-    const { useCustomFramePresetsStore: reloaded } = await import(
-      '@/features/editor/core/stores/customFramePresets'
-    );
+    const { useCustomFramePresetsStore: reloaded } =
+      await import('@/features/editor/core/stores/customFramePresets');
 
     expect(reloaded.getState().presets).toEqual([
       { id: 'c1', name: 'Hero', width: 1200, height: 400 },
@@ -199,9 +203,8 @@ describe('custom frame presets', () => {
     );
 
     vi.resetModules();
-    const { useCustomFramePresetsStore: reloaded } = await import(
-      '@/features/editor/core/stores/customFramePresets'
-    );
+    const { useCustomFramePresetsStore: reloaded } =
+      await import('@/features/editor/core/stores/customFramePresets');
 
     expect(reloaded.getState().presets).toEqual([
       { id: 'ok', name: 'Good', width: 100, height: 100 },

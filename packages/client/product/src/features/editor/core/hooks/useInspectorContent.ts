@@ -30,7 +30,11 @@ import { useActiveTool } from './useTool';
  * its active state, so the panel and the toolbar can never disagree about
  * whether the Frame tool is the one in hand.
  */
-export type InspectorContent = 'path' | 'frame-presets' | 'selection' | 'default';
+export type InspectorContent =
+  | 'path'
+  | 'frame-presets'
+  | 'selection'
+  | 'default';
 
 export function useInspectorContent(): InspectorContent {
   const selectedIds = useSelectedIds();
