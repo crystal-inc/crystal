@@ -2,6 +2,7 @@ export * from './types';
 export { DEFAULT_VIEWPORT } from './defaults';
 export {
   IDENTITY_AFFINE,
+  transformAffine,
   nodeLocalAffine,
   nodeWorldAffine,
   mapAffinePoint,

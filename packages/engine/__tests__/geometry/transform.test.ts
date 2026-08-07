@@ -5,7 +5,56 @@ import {
   computeRotate,
   computeScale,
   computeScaleSingle,
+  getRotatedCornersWorld,
 } from '../../src/geometry/transform';
+
+/**
+ * The first two cases characterise the behaviour that existed BEFORE the corners
+ * were derived from `transformAffine`: they must keep passing across the
+ * migration, which is the whole proof that routing through the canonical
+ * converter changes nothing at `skew = 0`.
+ */
+describe('getRotatedCornersWorld — characterization + skew', () => {
+  it('returns the unrotated box corners when rotation is zero', () => {
+    const corners = getRotatedCornersWorld(10, 20, 100, 50, 0);
+    expect(corners).toEqual([
+      { x: 10, y: 20 },
+      { x: 110, y: 20 },
+      { x: 110, y: 70 },
+      { x: 10, y: 70 },
+    ]);
+  });
+
+  it('keeps all four corners on the circumscribed circle under rotation', () => {
+    const corners = getRotatedCornersWorld(0, 0, 100, 100, 37);
+    const centre = { x: 50, y: 50 };
+    const radius = Math.hypot(50, 50);
+    for (const c of corners) {
+      expect(Math.hypot(c.x - centre.x, c.y - centre.y)).toBeCloseTo(radius, 6);
+    }
+  });
+
+  it('produces a parallelogram with unequal diagonals when sheared', () => {
+    const c = getRotatedCornersWorld(0, 0, 100, 100, 0, 30);
+    const diagonal = (a: number, b: number) =>
+      Math.hypot(c[b]!.x - c[a]!.x, c[b]!.y - c[a]!.y);
+    expect(diagonal(0, 2)).not.toBeCloseTo(diagonal(1, 3), 3);
+  });
+
+  it('keeps opposite sides parallel when sheared', () => {
+    const c = getRotatedCornersWorld(0, 0, 100, 100, 15, 25);
+    const side = (a: number, b: number) => ({ x: c[b]!.x - c[a]!.x, y: c[b]!.y - c[a]!.y });
+    const cross = (p: { x: number; y: number }, q: { x: number; y: number }) =>
+      p.x * q.y - p.y * q.x;
+    const dot = (p: { x: number; y: number }, q: { x: number; y: number }) =>
+      p.x * q.x + p.y * q.y;
+    // Parallelism alone also holds for a rectangle, so the shear has to be shown
+    // to have happened at all: adjacent sides must NOT meet at a right angle.
+    expect(dot(side(0, 1), side(1, 2))).not.toBeCloseTo(0, 3);
+    expect(cross(side(0, 1), side(3, 2))).toBeCloseTo(0, 6);
+    expect(cross(side(1, 2), side(0, 3))).toBeCloseTo(0, 6);
+  });
+});
 
 describe('computeResize', () => {
   it('resizes east handle', () => {

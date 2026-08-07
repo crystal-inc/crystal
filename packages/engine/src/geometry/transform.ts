@@ -7,6 +7,7 @@ import type {
   TransformSnapshot,
 } from './types';
 import { getWorldTransform } from './worldTransform';
+import { mapAffinePoint, transformAffine } from './affine';
 import type { SceneGraphLike } from "../scene/SceneGraphLike";
 import { hasComponent } from '../nodes/guards';
 import { getParentingConfig } from '../nodes/typeConfig';
@@ -33,17 +34,19 @@ export function boundsFromPoints(points: readonly Point[]): Bounds {
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
 }
 
-/** Rotation-aware AABB for one rectangular box. This is the reusable primitive
- * for consumers that need the bounds of the same translate/center-rotate
- * transform emitted by the canvas and SVG serializers. */
+/** Transform-aware AABB for one box. This is the reusable primitive for
+ * consumers that need the bounds of the same transform the canvas and SVG
+ * serializers emit. A sheared box is a parallelogram, so this is its enclosing
+ * axis-aligned rectangle, not the box itself. */
 export function boundsForTransformedBox(
   x: number,
   y: number,
   width: number,
   height: number,
   rotation: number,
+  skew = 0,
 ): Bounds {
-  return boundsFromPoints(getRotatedCornersWorld(x, y, width, height, rotation));
+  return boundsFromPoints(getRotatedCornersWorld(x, y, width, height, rotation, skew));
 }
 
 /** Apply one node's local translate / center-rotation / horizontal flip to a
@@ -107,8 +110,8 @@ export function computeCombinedBounds(
     const node = graph.getNode(id);
     if (!node) continue;
     const world = getWorldTransform(graph, id);
-    const { width, height } = node.components.transform;
-    const bounds = boundsForTransformedBox(world.x, world.y, width, height, world.rotation);
+    const { width, height, skew } = node.components.transform;
+    const bounds = boundsForTransformedBox(world.x, world.y, width, height, world.rotation, skew ?? 0);
     points.push(
       { x: bounds.x, y: bounds.y },
       { x: bounds.x + bounds.width, y: bounds.y + bounds.height },
@@ -118,25 +121,36 @@ export function computeCombinedBounds(
   return boundsFromPoints(points);
 }
 
+/**
+ * The four corners of a box in world space, in the order top-left, top-right,
+ * bottom-right, bottom-left of the box's own local frame.
+ *
+ * The matrix comes from `transformAffine`, the single source of truth — no
+ * trigonometry is done here, so the corners cannot drift from what the renderer
+ * draws. Under a non-zero skew the result is a parallelogram, which is why the
+ * corner order is defined in local terms rather than by compass direction.
+ */
 export function getRotatedCornersWorld(
   wx: number,
   wy: number,
   w: number,
   h: number,
   rotationDeg: number,
+  skewDeg = 0,
 ): Point[] {
-  const rad = (rotationDeg * Math.PI) / 180;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
-  const cx = wx + w / 2;
-  const cy = wy + h / 2;
-  const hw = w / 2;
-  const hh = h / 2;
+  const matrix = transformAffine({
+    x: wx,
+    y: wy,
+    width: w,
+    height: h,
+    rotation: rotationDeg,
+    skew: skewDeg,
+  });
   return [
-    { x: cx + -hw * cos - -hh * sin, y: cy + -hw * sin + -hh * cos },
-    { x: cx + hw * cos - -hh * sin, y: cy + hw * sin + -hh * cos },
-    { x: cx + hw * cos - hh * sin, y: cy + hw * sin + hh * cos },
-    { x: cx + -hw * cos - hh * sin, y: cy + -hw * sin + hh * cos },
+    mapAffinePoint(matrix, { x: 0, y: 0 }),
+    mapAffinePoint(matrix, { x: w, y: 0 }),
+    mapAffinePoint(matrix, { x: w, y: h }),
+    mapAffinePoint(matrix, { x: 0, y: h }),
   ];
 }
 
