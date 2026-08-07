@@ -189,6 +189,57 @@ Two fixes, both owed:
 
 Found by the `native-dsl-v1-control` arm while building legal fixtures for itself.
 
+## The first live A0 pilot, 2026-08-07 — a negative result worth having
+
+One representation (`design-program-v1`), three cells, 2 calibration tasks, `kimi-for-coding`.
+13 paid calls. **Zero parseable programs; the compiler was never reached.**
+
+`totalOutputTokens` was `32,768 = 4 × 8,192` — EXACTLY the cap, on every call, with
+`finish_reason: 'length'` and empty `content`. `kimi-for-coding` is a reasoning model whose
+`reasoning_tokens` count inside `completion_tokens`; on the realization prompt it spent the whole
+budget thinking and never began emitting content. The adapter read only `content`, so every candidate
+source was the empty string — its digest appears as `inputSourceHash` on all twelve artifacts.
+
+**The pilot measured our output cap against a reasoning model's thinking budget, not the
+representation.** It supports no statement about `design-program-v1`. The apparent cell difference
+(`invalidRepair` 0/4/4) is policy shape, not behaviour: `disabled` terminates before producing an
+artifact; the other two build one from the same empty input.
+
+### What it fixed, and what it exposed
+
+**Fixed at once:** the accounting probe sent `temperature: 0`, which this endpoint rejects with
+`400`. Every A0 block therefore refused to compose on the one surface the token denomination exists
+for. Temperature cannot affect whether a provider reports usage.
+
+**Then fixed properly (`41e6331`):**
+
+1. **Truncation was indistinguishable from invalidity.** "0/12 first-pass valid" would have reported
+   a property of our cap as a property of the representation. Truncation is now recorded with the
+   REALIZATION — only the attempt core can see it, since everything downstream receives bytes and
+   bytes cannot say whether the model stopped or the cap stopped it. A truncated attempt is still an
+   attempt (it is recorded and its spend debited), but it leaves the DENOMINATOR:
+   `firstPassMeasuredCount` is the honest one, mirroring the discipline `recoveryMeasuredCount`
+   already applied a stage later.
+2. **Reasoning tokens were invisible**, so the content budget was unknowable in advance — which is
+   what made this pilot uninterpretable. Now carried on the usage and the record, and never
+   subtracted: providers count them inside the completion total, so the allowance still debits the
+   full amount; the split only explains where it went. The same defect was fixed in the Google
+   adapter.
+3. **The model-patch cell composed and could not be served.** Sharper than first thought: it does not
+   crash — `createLlmSourcePatchModel` swallows `generateObject`'s `not implemented` into
+   `unusable-output`, which P7 records as `failed-model-output`. §25.2 would then read "the repair
+   model produced nothing usable" as a MEASUREMENT of `deterministic-plus-one-model-patch` when the
+   policy was never executable. Now a composition refusal, reading the provider's own catalogue for
+   `capabilities.structuredOutput`. The whole model-patch composition path had had no test coverage.
+
+### Two decisions the pilot leaves to the owner
+
+- **Re-run scope.** A useful A0 needs a cap well past the reasoning budget (`k3-256k` has headroom)
+  or an adapter that reads `reasoning_content` separately. That is spend.
+- **The model-patch cell cannot run on this provider.** Either drop it and report a two-way
+  comparison, or point the block at a structured-output-capable provider. The pilot script no longer
+  composes as configured, which is the correct outcome rather than a regression.
+
 ## Rules for every task
 
 - Contracts land in `apps/server/src/contracts/frontier-authoring/`, features in
