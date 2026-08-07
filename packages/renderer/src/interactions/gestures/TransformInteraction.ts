@@ -1,8 +1,6 @@
 import {
   getParentWorldOffset,
   computeCombinedBounds,
-  computeResize,
-  computeResizeSingle,
   computeScale,
   computeScaleSingle,
   collectDescendantSnapshots,
@@ -37,6 +35,7 @@ import type { SnapGuideStore } from '../../render-core/chrome/SnapGuideStore';
 import { hasMod } from '@repo/shared';
 import { isModifierKeyEvent } from '../../shortcuts/matching';
 import { markConstraintSizesCommitted } from '../constraintCommitCoordinator';
+import { resizeSelectionScopes } from './resizeSelectionScopes';
 import { rotateSelectionScopes } from './rotateSelectionScopes';
 
 type TransformMode = 'resize' | 'scale' | 'rotate';
@@ -80,8 +79,15 @@ interface TransformState {
    * twice is how the two would come to disagree.
    */
   worldSpaceIds: Set<string>;
-  /** Final updates map from the last pointermove — committed on pointerup. */
-  lastUpdates: Map<string, Partial<TransformSnapshot>>;
+  /**
+   * Final updates map from the last pointermove — committed on pointerup.
+   *
+   * A full transform partial, not a box one: a resize composed in the scope
+   * pipeline can shear a member (`skew`) or mirror it (`flipHorizontal`), and a
+   * patch that dropped those two fields would render the parallelogram as a
+   * rectangle and the reflection as nothing at all.
+   */
+  lastUpdates: Map<string, Partial<TransformComponent>>;
   /** Point geometry synchronized with the final transform size. */
   lastPointUpdates: Map<string, PointsComponent>;
   /**
@@ -162,6 +168,26 @@ function firstEntry<K, V>(map: Map<K, V>): [K, V] {
   const entry = map.entries().next();
   if (entry.done) throw new Error('firstEntry called on empty map');
   return entry.value;
+}
+
+/**
+ * Move a transform partial's POSITION between a parent's space and world space.
+ *
+ * `sign` is `+1` to lift into world and `-1` to put it back. Only `x`/`y` are
+ * touched — a size, an angle, a shear and a reflection are the same number in
+ * either space. A field the patch does not carry stays absent, so a width-only
+ * patch is never given a position it never had.
+ */
+function liftPosition(
+  partial: Partial<TransformComponent>,
+  offset: Point,
+  sign: 1 | -1,
+): Partial<TransformComponent> {
+  return {
+    ...partial,
+    ...(partial.x !== undefined && { x: partial.x + sign * offset.x }),
+    ...(partial.y !== undefined && { y: partial.y + sign * offset.y }),
+  };
 }
 
 function pointUpdateForTransform(
@@ -305,23 +331,29 @@ export class TransformInteraction implements CanvasInteraction {
       handle = hit.position;
     }
 
-    // A single constraining (frame/section), non-auto-layout container resizes
-    // its OWN box but reflows its children by their per-child constraints.
-    // Snapshot the subtree at gesture start so `applyTransform` previews that
-    // reflow LIVE in presence — the same pure resolver the geometry projection runs
-    // post-commit, so preview == commit. A group (forced to `scale` above) and
-    // an auto-layout frame are both excluded.
-    let constraintFrames: Map<string, ConstraintFrameSnapshot> | undefined;
-    if (mode === 'resize' && startNodes.size === 1) {
-      const [onlyId] = firstEntry(startNodes);
-      const only = graph.getNode(onlyId);
-      if (only) {
-        const cfg = getParentingConfig(only);
-        if (cfg.acceptsChildren && cfg.constrainsChildren && !hasAutoLayout(only)) {
-          constraintFrames = captureConstraintFrames(graph, onlyId);
+    // EVERY constraining (frame/section), non-auto-layout container in the
+    // selection resizes its OWN box and reflows its children by their per-child
+    // constraints. Snapshot each subtree at gesture start so `applyTransform`
+    // previews that reflow LIVE in presence — the same pure resolver the geometry
+    // projection runs post-commit, so preview == commit.
+    //
+    // NOT GATED ON THE SELECTION SIZE. Whether a child moves is decided by its
+    // parent's size change and its own constraint; a frame that reflows when
+    // dragged alone must reflow identically when something else happens to be
+    // selected too. `captureConstraintFrames` is the eligibility test as well as
+    // the capture — a group (`constrainsChildren: false`), an auto-layout frame
+    // and a leaf all return nothing — so a selection of mixed kinds needs no
+    // per-kind branch here.
+    const constraintFrameEntries = new Map<string, ConstraintFrameSnapshot>();
+    if (mode === 'resize') {
+      for (const id of startNodes.keys()) {
+        for (const [frameId, snapshot] of captureConstraintFrames(graph, id)) {
+          constraintFrameEntries.set(frameId, snapshot);
         }
       }
     }
+    const constraintFrames =
+      constraintFrameEntries.size > 0 ? constraintFrameEntries : undefined;
 
     // Presence covers the selection, any scaled descendants, AND every captured
     // constraint child (a Set dedupes the frame case where descendants already
@@ -361,11 +393,11 @@ export class TransformInteraction implements CanvasInteraction {
       startBounds,
       startCenter,
       startAngle,
-      // Resize and scale measure their result in world space, because their
-      // start snapshots are world boxes. The rotation path composes one matrix
-      // per scope in that scope's parent space, so its patches come back local
-      // and nothing in the map is world.
-      worldSpaceIds: mode === 'rotate' ? new Set() : new Set(startNodes.keys()),
+      // Only the SCALE path still measures its result in world space, because
+      // its start snapshots are world boxes. Resize and rotate both compose one
+      // matrix per scope in that scope's parent space, so their patches come
+      // back local and nothing in the map is world.
+      worldSpaceIds: mode === 'scale' ? new Set(startNodes.keys()) : new Set(),
       lastUpdates: new Map(),
       lastPointUpdates: new Map(),
       constraintFrames,
@@ -413,20 +445,18 @@ export class TransformInteraction implements CanvasInteraction {
       y: worldPoint.y - startWorldCursor.y,
     };
 
-    let updates: Map<string, Partial<TransformSnapshot>>;
+    const graph = this.context.state.getGraph();
+    let updates: Map<string, Partial<TransformComponent>>;
 
     if ((mode === 'resize' || mode === 'scale') && handle) {
-      const isSingle = startNodes.size === 1;
-      const [firstId, firstSnap] = isSingle ? firstEntry(startNodes) : [null, null];
-
       if (mode === 'resize') {
-        updates = isSingle
-          ? new Map([[firstId!, computeResizeSingle(firstSnap!, handle, delta, { shift, alt })]])
-          : computeResize(startNodes, startBounds, handle, delta, {
-              shift,
-              alt,
-            });
+        // One matrix per scope, in that scope's parent space. A lone element is
+        // a one-member scope and goes through exactly this path, so the two can
+        // never drift apart on shear or on mirroring.
+        updates = resizeSelectionScopes(scopes, handle, delta, { shift, alt });
       } else {
+        const isSingle = startNodes.size === 1;
+        const [firstId, firstSnap] = isSingle ? firstEntry(startNodes) : [null, null];
         updates = isSingle
           ? computeScaleSingle(firstId!, firstSnap!, handle, delta, { shift, alt }, startDescendants)
           : computeScale(startNodes, startCenter, handle, delta, startBounds, startDescendants, { shift, alt });
@@ -438,13 +468,28 @@ export class TransformInteraction implements CanvasInteraction {
     }
 
     // --- Snap logic (resize mode only, unrotated, no shift, no mod bypass) ---
+    //
+    // Snap targets are WORLD boxes while a resize patch is PARENT-LOCAL, so the
+    // patches are lifted, snapped, and put back. That conversion is a pure
+    // translation and is therefore EXACT wherever the snap is allowed to run at
+    // all: both branches below are gated on every involved node having WORLD
+    // rotation 0, and an ancestor that leaves its child unrotated contributes no
+    // rotation for a translation to fail to undo.
     if (mode === 'resize' && handle && !shift && !snapBypass) {
       const snapGuideStore = this.context.getPlugin<SnapGuideStore>('snap');
       const isSingle = startNodes.size === 1;
+      const offsets = new Map<string, Point>();
+      const world = new Map<string, Partial<TransformComponent>>();
+      for (const [id, partial] of updates) {
+        const node = graph.getNode(id);
+        const offset = node ? getParentWorldOffset(graph, node.parentId) : { x: 0, y: 0 };
+        offsets.set(id, offset);
+        world.set(id, liftPosition(partial, offset, 1));
+      }
 
       if (isSingle) {
         const [firstId] = firstEntry(startNodes);
-        const update = updates.get(firstId!)!;
+        const update = world.get(firstId!)!;
         const startSnap = startNodes.get(firstId!)!;
 
         if (
@@ -461,13 +506,12 @@ export class TransformInteraction implements CanvasInteraction {
             height: update.height,
           };
           const freeEdges = getFreeEdges(handle, alt);
-          const graph = this.context.state.getGraph();
           const targets = getSnapTargets(graph, [firstId!]);
           const viewport = this.context.state.getViewport();
           const threshold = screenDistanceToWorld(SNAP_THRESHOLD, viewport);
           const snapResult = computeResizeSnap(resizedBounds, freeEdges, targets, threshold);
 
-          updates.set(firstId!, {
+          world.set(firstId!, {
             ...update,
             x: snapResult.bounds.x,
             y: snapResult.bounds.y,
@@ -484,14 +528,12 @@ export class TransformInteraction implements CanvasInteraction {
         if (hasRotated) {
           snapGuideStore?.clearGuides();
         } else {
-          const graph = this.context.state.getGraph();
-
           // Compute the AABB of the resized result
           let minX = Infinity,
             minY = Infinity,
             maxX = -Infinity,
             maxY = -Infinity;
-          for (const [id, partial] of updates) {
+          for (const [id, partial] of world) {
             if (!startNodes.has(id)) continue;
             const x = partial.x ?? 0;
             const y = partial.y ?? 0;
@@ -526,13 +568,13 @@ export class TransformInteraction implements CanvasInteraction {
             const sx = resizedBounds.width > 0 ? snapResult.bounds.width / resizedBounds.width : 1;
             const sy = resizedBounds.height > 0 ? snapResult.bounds.height / resizedBounds.height : 1;
 
-            for (const [id, partial] of updates) {
+            for (const [id, partial] of world) {
               if (!startNodes.has(id)) continue;
               const x = partial.x ?? 0;
               const y = partial.y ?? 0;
               const w = partial.width ?? 0;
               const h = partial.height ?? 0;
-              updates.set(id, {
+              world.set(id, {
                 ...partial,
                 x: snapResult.bounds.x + (x - resizedBounds.x) * sx,
                 y: snapResult.bounds.y + (y - resizedBounds.y) * sy,
@@ -545,6 +587,10 @@ export class TransformInteraction implements CanvasInteraction {
           snapGuideStore?.setGuides(snapResult.guides);
         }
       }
+
+      for (const [id, partial] of world) {
+        updates.set(id, liftPosition(partial, offsets.get(id)!, -1));
+      }
     } else if (mode === 'resize') {
       // Shift held, no handle, or Ctrl/Cmd snap-bypass — clear the chrome guide feed.
       this.context.getPlugin<SnapGuideStore>('snap')?.clearGuides();
@@ -553,7 +599,6 @@ export class TransformInteraction implements CanvasInteraction {
     // Auto-layout: strip resize on axes the parent's layout owns. Fill
     // sizing is driven by the layout engine, so a manual drag on those
     // axes would be overwritten by the next auto-layout projection.
-    const graph = this.context.state.getGraph();
     for (const [id, partial] of updates) {
       const node = graph.getNode(id);
       if (!node) continue;
@@ -575,7 +620,7 @@ export class TransformInteraction implements CanvasInteraction {
 
     // Normalize through the engine-owned per-type write policy so the preview
     // and the persisted transform use the same precision.
-    const normalizedUpdates = new Map<string, Partial<TransformSnapshot>>();
+    const normalizedUpdates = new Map<string, Partial<TransformComponent>>();
     for (const [id, partial] of updates) {
       const node = graph.getNode(id);
       normalizedUpdates.set(
@@ -592,10 +637,13 @@ export class TransformInteraction implements CanvasInteraction {
     // is untouched and `SceneGeometrySystem` stays the single post-commit writer
     // (same resolver, same inputs → preview == commit, one write, no double
     // application).
+    //
+    // ONE CASCADE PER SELECTED CONTAINER, off ITS OWN new size. A frame does not
+    // reflow differently for being dragged next to something else, so the number
+    // of selected nodes decides nothing here.
     const constraintPatches = new Map<string, ConstraintPatch>();
     const constraintSizes = new Map<string, { width: number; height: number }>();
-    if (this.state.constraintFrames && startNodes.size === 1) {
-      const [rootId] = firstEntry(startNodes);
+    if (this.state.constraintFrames) {
       const frames = this.state.constraintFrames;
       const cascade = (frameId: string, newSize: { width: number; height: number }): void => {
         const snap = frames.get(frameId);
@@ -603,6 +651,11 @@ export class TransformInteraction implements CanvasInteraction {
         constraintSizes.set(frameId, newSize);
         const patches = resolveConstraints(snap.oldSize, newSize, snap.children);
         for (const [childId, patch] of patches) {
+          // A child the gesture is ALSO transforming owns its own box: it has a
+          // scope patch of its own, and letting an ancestor's reflow land on it
+          // too would apply two answers to one node — the reflow's, because it
+          // is written last.
+          if (startNodes.has(childId)) continue;
           constraintPatches.set(childId, patch);
           // A nested constraining frame whose SIZE changed reflows its own
           // children off its new box (mirrors the constraint projection stage).
@@ -615,9 +668,10 @@ export class TransformInteraction implements CanvasInteraction {
           }
         }
       };
-      const rootUpdate = normalizedUpdates.get(rootId);
-      const rootSnap = frames.get(rootId);
-      if (rootUpdate && rootSnap) {
+      for (const rootId of startNodes.keys()) {
+        const rootUpdate = normalizedUpdates.get(rootId);
+        const rootSnap = frames.get(rootId);
+        if (!rootUpdate || !rootSnap) continue;
         cascade(rootId, {
           width: rootUpdate.width ?? rootSnap.oldSize.width,
           height: rootUpdate.height ?? rootSnap.oldSize.height,
@@ -635,7 +689,7 @@ export class TransformInteraction implements CanvasInteraction {
     // (`constraintChildIds`) because their patches arrive RAW — they still need
     // the engine's write-time precision policy applied so preview equals commit
     // (see the override loop).
-    const presenceSource = new Map<string, Partial<TransformSnapshot>>(normalizedUpdates);
+    const presenceSource = new Map<string, Partial<TransformComponent>>(normalizedUpdates);
     const constraintChildIds = new Set<string>();
     for (const [id, patch] of constraintPatches) {
       if (!presenceSource.has(id)) {
@@ -708,6 +762,14 @@ export class TransformInteraction implements CanvasInteraction {
       if (partial.width !== undefined) transform.width = partial.width;
       if (partial.height !== undefined) transform.height = partial.height;
       if (partial.rotation !== undefined) transform.rotation = partial.rotation;
+      // A stretched selection turns a member sitting at an angle into a
+      // parallelogram and a drag past the anchor mirrors it. Both are fields of
+      // the transform, so a preview that dropped them would show a rectangle
+      // that squares up on release and a reflection that only appears then.
+      if (partial.skew !== undefined) transform.skew = partial.skew;
+      if (partial.flipHorizontal !== undefined) {
+        transform.flipHorizontal = partial.flipHorizontal;
+      }
 
       // Preview on the presence overlay (the gesture's `kind` stamps the frame).
       // The committed graph is NEVER touched mid-drag; constraint children ride
@@ -787,6 +849,13 @@ export class TransformInteraction implements CanvasInteraction {
             ...(partial.height !== undefined && { height: partial.height }),
             ...(partial.rotation !== undefined && {
               rotation: partial.rotation,
+            }),
+            // The shear and the reflection a resize can produce. Omitting a
+            // field leaves the stored one alone, so dropping these would strand
+            // the previous shear on a member the new matrix has straightened.
+            ...(partial.skew !== undefined && { skew: partial.skew }),
+            ...(partial.flipHorizontal !== undefined && {
+              flipHorizontal: partial.flipHorizontal,
             }),
           });
           graph.updateComponent(id, 'transform', localPartial);
