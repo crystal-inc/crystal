@@ -155,6 +155,43 @@ export const SPATIAL_ACCESSIBILITY_CASES = [
     },
   },
   {
+    name: 'child of sheared parent',
+    build: (graph) => {
+      // A shear is the one transform an axis-aligned mirror cannot fake: it
+      // widens the world AABB by `height · sin(skew)` and shortens it by
+      // `height · (1 − cos(skew))`, so a mirror that dropped the skew — or that
+      // sheared without cancelling the `sec(skew)` stretch CSS `skewX` adds to
+      // the Y axis — lands outside the tolerance rather than merely looking odd.
+      // Rotated as well, because a shear at `rotation: 0` alone cannot tell the
+      // two apart.
+      const parent = addNode(graph, 'frame', 'Sheared parent frame', {
+        x: 120,
+        y: 120,
+        width: 200,
+        height: 200,
+        rotation: 20,
+        skew: 35,
+      });
+      // Upright in its OWN space: everything about its world position comes from
+      // composing the parent's sheared matrix, which is where a wrong CSS
+      // function ORDER shows up and a single node would not.
+      const child = addNode(
+        graph,
+        'rect',
+        'Child under sheared parent',
+        { x: 30, y: 40, width: 60, height: 50, rotation: 0 },
+        parent,
+      );
+      return {
+        viewport: { x: 0, y: 0, scale: 1 },
+        targets: [
+          { id: parent, role: 'group', name: 'Sheared parent frame' },
+          { id: child, role: 'img', name: 'Child under sheared parent' },
+        ],
+      };
+    },
+  },
+  {
     name: 'horizontal flip',
     build: (graph) => {
       // The parent is reflected across its own vertical centre. A child hugging
@@ -366,7 +403,7 @@ export const SPATIAL_ACCESSIBILITY_CASES = [
 
 /**
  * Fixture for the standalone hidden-node absence assertion (kept off the
- * `SPATIAL_ACCESSIBILITY_CASES` table, which is exactly the 12 spatial cases).
+ * `SPATIAL_ACCESSIBILITY_CASES` table, which holds only spatial cases).
  * Adds a visible companion plus a hidden node; the hidden node must be ABSENT
  * from the accessibility tree, not merely styled away.
  */

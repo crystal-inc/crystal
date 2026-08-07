@@ -2,15 +2,51 @@ import type { AccessibleSceneNode } from '@repo/engine/accessibility';
 import type { AccessibleContextualControl } from '@repo/renderer/accessibility';
 import type { ViewportState } from '@repo/engine/geometry';
 
+const DEG_TO_RAD = Math.PI / 180;
+
+/**
+ * Mirror one node's box as CSS. The matrix this resolves to must EQUAL
+ * `transformAffine(node.localTransform)` — the mirror is the geometry an E2E run
+ * measures, so one that merely looks right reports a falsehood the suite then
+ * certifies as true.
+ *
+ * Why this particular function list:
+ *
+ * `transformAffine` builds the Y axis as `R(rotation) · (sin skew, cos skew)` —
+ * a UNIT vector at `90° − skew` from the X axis. CSS `skewX(a)` instead sends the
+ * Y axis to `R(rotation) · (tan a, 1)`, and two things follow, of which only the
+ * first is obvious:
+ *
+ *   1. `tan a = sin skew / cos skew` gives `a = skew`. The sign passes straight
+ *      through — `skewX` shears in the same direction our positive skew does, so
+ *      there is nothing to negate.
+ *   2. `(tan a, 1)` is `sec skew` LONG where ours is unit. Without the
+ *      `scaleY(cos skew)` that cancels it, a sheared node would be mirrored
+ *      TALLER than it is on canvas — 41% taller at 45° — while still passing any
+ *      check that only looks for the word `skew` in this string.
+ *
+ * `scaleX` stays last because `transformAffine` applies the reflection to the
+ * RIGHT of its rotate-skew matrix, negating the X column alone; moving it any
+ * earlier would negate the sheared Y column too.
+ *
+ * `transform-origin: center center` supplies the `translate(±w/2, ±h/2)` pair
+ * `transformAffine` wraps its linear part in. Both that pair and the leading
+ * `translate(x, y)` are translations, so they commute and the two matrices come
+ * out equal rather than merely similar.
+ */
 function applyNodeStyle(element: HTMLElement, node: AccessibleSceneNode): void {
-  const { x, y, width, height, rotation, flipHorizontal } = node.localTransform;
+  const { x, y, width, height, rotation, skew, flipHorizontal } = node.localTransform;
+  const skewDeg = skew ?? 0;
   element.style.position = 'absolute';
   element.style.left = '0';
   element.style.top = '0';
   element.style.width = `${width}px`;
   element.style.height = `${height}px`;
   element.style.transformOrigin = 'center center';
-  element.style.transform = `translate(${x}px, ${y}px) rotate(${rotation}deg) scaleX(${flipHorizontal ? -1 : 1})`;
+  element.style.transform =
+    `translate(${x}px, ${y}px) rotate(${rotation}deg) ` +
+    `skewX(${skewDeg}deg) scaleY(${Math.cos(skewDeg * DEG_TO_RAD)}) ` +
+    `scaleX(${flipHorizontal ? -1 : 1})`;
   element.style.pointerEvents = 'none';
   element.style.overflow = node.clipsChildren ? 'hidden' : 'visible';
 }

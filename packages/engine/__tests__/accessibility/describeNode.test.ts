@@ -91,8 +91,12 @@ describe('describeAccessibleNode', () => {
     });
 
     it('exposes the node transform as localTransform by identity', () => {
+      // `skew` is in the fixture because the accessibility mirror renders the
+      // descriptor and nothing else: a shear that stopped here would leave the
+      // mirror reporting an unsheared box, and every measurement taken through it
+      // would agree with itself while disagreeing with the canvas.
       const node = createNode(type, {
-        transform: { x: 12, y: 34, width: 56, height: 78, rotation: 15 },
+        transform: { x: 12, y: 34, width: 56, height: 78, rotation: 15, skew: 25 },
       });
       const descriptor = describeAccessibleNode(node, IDLE);
 
@@ -103,6 +107,7 @@ describe('describeAccessibleNode', () => {
         width: 56,
         height: 78,
         rotation: 15,
+        skew: 25,
       });
     });
   });

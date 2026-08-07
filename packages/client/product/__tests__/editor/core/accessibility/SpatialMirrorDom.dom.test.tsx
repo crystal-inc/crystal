@@ -1,6 +1,14 @@
 import type { AccessibleSceneNode } from '@repo/engine/accessibility';
+import { transformAffine } from '@repo/engine/geometry';
 import { describe, expect, it } from 'vitest';
 import { SpatialMirrorDom } from '@/features/editor/core/accessibility/SpatialMirrorDom';
+import {
+  aboutOrigin,
+  centerOrigin,
+  evaluateCssTransform,
+  expectAffineEqual,
+  MIRROR_AFFINE_CASES,
+} from './_mirrorAffine';
 
 const rectangle = {
   id: 'rect-1',
@@ -15,6 +23,14 @@ const rectangle = {
   clipsChildren: false,
   localTransform: { x: 200, y: 200, width: 100, height: 80, rotation: 15 },
 } as const satisfies AccessibleSceneNode;
+
+/**
+ * Absolute tolerance on a matrix component. Both sides are computed here in
+ * double precision, so the only gap is accumulated rounding over a handful of
+ * multiplies on components up to ~250 — several orders of magnitude under this,
+ * and several orders under the O(1) gap any real disagreement opens.
+ */
+const MATRIX_TOLERANCE = 1e-9;
 
 function element(host: ParentNode, selector: string): HTMLElement {
   const match = host.querySelector<HTMLElement>(selector);
@@ -115,7 +131,9 @@ describe('SpatialMirrorDom', () => {
     expect(node.style.width).toBe('100px');
     expect(node.style.height).toBe('80px');
     expect(node.style.transformOrigin).toBe('center center');
-    expect(node.style.transform).toBe('translate(200px, 200px) rotate(15deg) scaleX(1)');
+    expect(node.style.transform).toBe(
+      'translate(200px, 200px) rotate(15deg) skewX(0deg) scaleY(1) scaleX(1)',
+    );
     expect(node.style.pointerEvents).toBe('none');
     expect(node.style.overflow).toBe('visible');
     expect(node.style.transition).toBe('');
@@ -123,6 +141,32 @@ describe('SpatialMirrorDom', () => {
     expect(node.childElementCount).toBe(0);
     expect(node.textContent).toBe('');
     expect(mirror.getElement('rect-1')).toBe(node);
+  });
+
+  // The mirror is the geometry an E2E run measures, so "looks plausible" is not
+  // a passing grade: its CSS must resolve to the SAME matrix the canvas draws.
+  // Ground truth is `transformAffine` itself — never a matrix re-derived here —
+  // and the mirror's side is read by evaluating its CSS list under the CSS
+  // grammar, so a changed order, a flipped sign or a dropped function all land as
+  // a different matrix rather than as prose that still reads correctly.
+  describe.each(MIRROR_AFFINE_CASES)('geometry for $name', ({ transform }) => {
+    it('resolves to the canonical affine of the same transform', () => {
+      const host = document.createElement('div');
+      const mirror = new SpatialMirrorDom(host);
+
+      mirror.upsert({ ...rectangle, localTransform: transform });
+
+      const node = element(host, '[data-node-id="rect-1"]');
+      expect(node.style.transformOrigin).toBe('center center');
+      expect(node.style.width).toBe(`${transform.width}px`);
+      expect(node.style.height).toBe(`${transform.height}px`);
+      expectAffineEqual(
+        aboutOrigin(evaluateCssTransform(node.style.transform), centerOrigin(node)),
+        transformAffine(transform),
+        MATRIX_TOLERANCE,
+        'mirrored transform',
+      );
+    });
   });
 
   it('updates pan and zoom with one scene-layer transform', () => {
@@ -159,7 +203,9 @@ describe('SpatialMirrorDom', () => {
     expect(updated?.getAttribute('aria-label')).toBe('Renamed rectangle');
     expect(updated?.getAttribute('aria-disabled')).toBe('true');
     expect(updated?.style.overflow).toBe('hidden');
-    expect(updated?.style.transform).toBe('translate(320px, 200px) rotate(15deg) scaleX(-1)');
+    expect(updated?.style.transform).toBe(
+      'translate(320px, 200px) rotate(15deg) skewX(0deg) scaleY(1) scaleX(-1)',
+    );
     expect(host.querySelectorAll('[data-node-id]')).toHaveLength(1);
 
     mirror.upsert(rectangle);
