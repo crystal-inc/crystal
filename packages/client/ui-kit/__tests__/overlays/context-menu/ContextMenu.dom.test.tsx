@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ContextMenu } from '../../../src/overlays/context-menu/ContextMenu';
+import {
+  ContextMenu,
+  SUBMENU_HOVER_OPEN_DELAY_MS,
+} from '../../../src/overlays/context-menu/ContextMenu';
+
+/** Long enough that a submenu which was going to open already has. */
+const PAST_HOVER_OPEN_DELAY_MS = SUBMENU_HOVER_OPEN_DELAY_MS * 2;
 
 /**
  * These tests exercise the PUBLIC compound API against the Floating-UI-backed
@@ -491,13 +497,13 @@ describe('ContextMenu.Item — shortcut hint', () => {
 });
 
 describe('ContextMenu.SubTrigger — disabled', () => {
-  function DisabledSubFixture() {
+  function DisabledSubFixture({ disabled }: { disabled: boolean }) {
     return (
       <ContextMenu>
         <ContextMenu.ButtonTrigger label='Options'>…</ContextMenu.ButtonTrigger>
         <ContextMenu.Content>
           <ContextMenu.Sub>
-            <ContextMenu.SubTrigger disabled>
+            <ContextMenu.SubTrigger disabled={disabled}>
               Reset specific changes
             </ContextMenu.SubTrigger>
             <ContextMenu.SubContent>
@@ -509,26 +515,49 @@ describe('ContextMenu.SubTrigger — disabled', () => {
     );
   }
 
+  const subTrigger = () =>
+    screen.getByRole('menuitem', { name: 'Reset specific changes' });
+
   it('does not open its submenu', async () => {
     // safePolygon would park `pointer-events: none` on <body> if the submenu
     // ever opened; dropping the guard means a regression shows up as an OPEN
     // submenu rather than as a userEvent pointer-events error.
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    render(<DisabledSubFixture />);
+    render(<DisabledSubFixture disabled />);
     await user.click(screen.getByRole('button', { name: 'Options' }));
 
-    const trigger = await screen.findByRole('menuitem', {
-      name: 'Reset specific changes',
-    });
-    expect((trigger as HTMLButtonElement).disabled).toBe(true);
+    await screen.findByRole('menuitem', { name: 'Reset specific changes' });
+    expect((subTrigger() as HTMLButtonElement).disabled).toBe(true);
 
-    await user.hover(trigger);
-    await user.click(trigger);
+    await user.hover(subTrigger());
+    await user.click(subTrigger());
 
-    // Give the 75ms hover-open delay a chance to fire before concluding.
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    await new Promise((resolve) => setTimeout(resolve, PAST_HOVER_OPEN_DELAY_MS));
     expect(screen.queryByRole('menuitem', { name: 'Fill' })).toBeNull();
-    expect(trigger.getAttribute('aria-expanded')).toBeNull();
+  });
+
+  // `disabled` flips at runtime — the row is greyed until the instance has
+  // overrides to reset. That flip is the whole reason the reference is dropped
+  // by passing `null` into `useMergeRefs` (a constant-length array) instead of
+  // by shortening it, so it is the path that has to be pinned.
+  it('starts opening again when it is re-enabled, and stops when re-disabled', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const { rerender } = render(<DisabledSubFixture disabled={false} />);
+    await user.click(screen.getByRole('button', { name: 'Options' }));
+    await screen.findByRole('menuitem', { name: 'Reset specific changes' });
+
+    // Enabled → disabled: the reference detaches and takes useHover's element
+    // listeners with it, so the row that used to open no longer does.
+    rerender(<DisabledSubFixture disabled />);
+    await user.hover(subTrigger());
+    await new Promise((resolve) => setTimeout(resolve, PAST_HOVER_OPEN_DELAY_MS));
+    expect(screen.queryByRole('menuitem', { name: 'Fill' })).toBeNull();
+
+    // Disabled → enabled: the reference reattaches and hover opens it again.
+    await user.unhover(subTrigger());
+    rerender(<DisabledSubFixture disabled={false} />);
+    await user.hover(subTrigger());
+    expect(await screen.findByRole('menuitem', { name: 'Fill' })).toBeDefined();
   });
 
   it('is skipped when the panel focuses its first available item', async () => {

@@ -42,6 +42,13 @@ const SUBMENU_MIN_WIDTH = 200;
 const AVAILABLE_MENU_ITEM_SELECTOR =
   '[role="menuitem"]:not(:disabled):not([aria-disabled="true"])';
 
+/**
+ * Hover grace before a submenu opens. Exported so a test asserting that a
+ * submenu did NOT open can wait this out by name — retuning the delay then
+ * retunes the wait instead of silently gutting the negative assertion.
+ */
+export const SUBMENU_HOVER_OPEN_DELAY_MS = 75;
+
 /** Glass-surface styling shared by the root menu + every submenu panel. */
 const MENU_SURFACE_STYLE: CSSProperties = {
   background: 'var(--glass-bg)',
@@ -215,7 +222,7 @@ function MenuLevel({ children }: { children: ReactNode }): JSX.Element {
   // the SubTrigger. The root menu opens only via right-click (`openAt`).
   const hover = useHover(context, {
     enabled: !isRoot,
-    delay: { open: 75 },
+    delay: { open: SUBMENU_HOVER_OPEN_DELAY_MS },
     handleClose: safePolygon({ blockPointerEvents: true }),
   });
   const click = useClick(context, {
