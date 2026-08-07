@@ -1,13 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
-import { WorkspaceTesting } from '@repo/workspace/testing';
 import { instanceOverrides } from '@repo/engine/scene';
-import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { setInstanceProperty } from '@/features/editor/core/operations/component-nodes/setInstanceProperty';
+import { openEditorDoc } from './_editorDoc';
 
 /**
  * The per-axis dropdown is how a designer switches variants: the property panel
@@ -35,16 +33,8 @@ afterEach(() => {
  * showing the small one.
  */
 async function componentWithASizedAxis() {
-  const doc = await WorkspaceTesting.open({
-    workspaceId: `set-instance-property-${Math.random().toString(36).slice(2)}`,
-  });
-  setCurrentDoc(doc);
-  const graph = doc.getPages()[0]!.sceneGraph;
-  const detach = attachSceneGraph(graph);
-  cleanups.push(() => {
-    detach();
-    setCurrentDoc(null);
-  });
+  const { doc, graph, cleanup } = await openEditorDoc('set-instance-property');
+  cleanups.push(cleanup);
 
   const frame = createTestNode('frame', { transform: { ...SMALL } });
   graph.addNode(frame);

@@ -1,8 +1,6 @@
 import { createInstanceNode } from '@repo/engine/nodes';
 import { createTestNode } from '@repo/engine/testing';
-import { WorkspaceTesting } from '@repo/workspace/testing';
-import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { openEditorDoc } from './_editorDoc';
 
 const BOX = { x: 0, y: 0, width: 240, height: 140, rotation: 0 } as const;
 
@@ -22,14 +20,7 @@ const BOX = { x: 0, y: 0, width: 240, height: 140, rotation: 0 } as const;
  * ignored `defId` would clear one it was never asked to.
  */
 export async function sceneWithTwoInstances() {
-  // The wiring `setValueSource.test.ts` uses: a fresh in-memory doc, registered as
-  // the current one (the operations resolve it through `getCurrentDoc`), with the
-  // scene store shim attached to its first page. `detach` must run in `afterEach`.
-  const doc = await WorkspaceTesting.open({ workspaceId: `reset-${Math.random().toString(36).slice(2)}` });
-  setCurrentDoc(doc);
-  const page = doc.getPages()[0]!;
-  const graph = page.sceneGraph;
-  const detach = attachSceneGraph(graph);
+  const { doc, graph, cleanup } = await openEditorDoc('reset');
 
   // Named the way the product names a component: `createComponent` puts the
   // component's name on the SET and calls its first variant 'Default', and
@@ -84,11 +75,6 @@ export async function sceneWithTwoInstances() {
 
   const frame = createTestNode('frame', { transform: { ...BOX } });
   graph.addNode(frame);
-
-  const cleanup = () => {
-    detach();
-    setCurrentDoc(null);
-  };
 
   return {
     doc,

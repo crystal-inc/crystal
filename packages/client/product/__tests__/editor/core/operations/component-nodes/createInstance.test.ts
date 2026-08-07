@@ -1,11 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
-import { WorkspaceTesting } from '@repo/workspace/testing';
 import { instanceOverrides } from '@repo/engine/scene';
-import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
+import { openEditorDoc } from './_editorDoc';
 
 /**
  * An instance built the way the PRODUCT builds one — `createComponent` then
@@ -24,23 +22,10 @@ afterEach(() => {
   for (const fn of cleanups.splice(0)) fn();
 });
 
-async function editor() {
-  const doc = await WorkspaceTesting.open({
-    workspaceId: `create-instance-${Math.random().toString(36).slice(2)}`,
-  });
-  setCurrentDoc(doc);
-  const graph = doc.getPages()[0]!.sceneGraph;
-  const detach = attachSceneGraph(graph);
-  cleanups.push(() => {
-    detach();
-    setCurrentDoc(null);
-  });
-  return { doc, graph };
-}
-
 /** A component out of one frame, and one instance of it, through the real ops. */
 async function componentWithInstance(containerName?: string) {
-  const { doc, graph } = await editor();
+  const { doc, graph, cleanup } = await openEditorDoc('create-instance');
+  cleanups.push(cleanup);
   const frame = createTestNode('frame', {
     transform: { x: 0, y: 0, width: 240, height: 140, rotation: 0 },
   });
