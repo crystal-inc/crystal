@@ -174,15 +174,14 @@ impl Affine {
 
 /// The node-local transform per D10 (parity matrix §1) — the SAME formula as
 /// `render/transform.rs::local_matrix` (the painting twin; the two MUST stay in
-/// lockstep or the dirty-tile footprint desyncs from the pixels):
-/// `T(x + w/2, y + h/2) · R(rotation°) · K(skew°) · F(flipH) · T(-w/2, -h/2)`
-/// over the gesture-effective values (`Modifiers::effective_local` — box
-/// override replaces x/y/w/h/rotation, drag translation already folded into
-/// `eff.x`/`eff.y`, composing BEFORE the local matrix so descendants ride
-/// along). Flip and skew stay the shape's own. The shear sits BETWEEN the
-/// rotation and the flip: `K·F` shears an already-mirrored X axis and leaves
-/// the Y column alone (a flip preserves the skew), `F·K` would mirror the
-/// shear itself. Public so a subtree walker (the tile re-indexer in
+/// lockstep or the dirty-tile footprint desyncs from the pixels). That module's
+/// header is where the factorisation is written out; it is deliberately not
+/// repeated here, because a formula in two comments is a formula that can be
+/// updated in one. What this side adds: it runs over the gesture-effective
+/// values (`Modifiers::effective_local` — box override replaces
+/// x/y/w/h/rotation, drag translation already folded into `eff.x`/`eff.y`,
+/// composing BEFORE the local matrix so descendants ride along), and flip and
+/// skew stay the shape's own. Public so a subtree walker (the tile re-indexer in
 /// `wasm_api`) can compose ONE local matrix per visited node onto a
 /// precomposed parent `Affine` instead of re-walking the ancestor chain per
 /// descendant.

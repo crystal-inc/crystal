@@ -1,12 +1,24 @@
 //! The node-local affine as a `skia_safe::Matrix` — the paint side of the D10
 //! transform model, shared by the paint walk and the backdrop pass.
 //!
+//! THIS MODULE HEADER IS THE ONE PLACE THE FORMULA IS WRITTEN OUT. Every other
+//! doc comment that needs it links here instead of restating it. It used to be
+//! spelled out in five places; when `skew` was added, two of them were missed
+//! and went on describing a model the code no longer had, which is worse than
+//! no comment at all — a reader has no way to tell which copy is current.
+//!
 //! D10 (parity matrix §1):
 //! `T(x + w/2, y + h/2) · R(rotation°) · K(skew°) · F(flipH) · T(-w/2, -h/2)`
 //! — pivot at the shape's center, position stored as the unrotated top-left.
+//! `K` shears the Y axis off perpendicular (see `skew_matrix` below); it sits
+//! BETWEEN the rotation and the flip, so a mirror reflects the already-sheared
+//! X axis and leaves the Y column alone (a flip preserves the shear).
 //! Geometry comes from the gesture-effective values (`Modifiers::effective_local`):
 //! a box override replaces x/y/w/h/rotation, a drag translation is already folded
 //! into `eff.x`/`eff.y`.
+//!
+//! The TypeScript twin of this formula is `geometry/affine.ts::transformAffine`,
+//! which the engine pins as its only matrix builder.
 //!
 //! TWIN: `scene/shapes_pool.rs::local_affine` is the tile-indexing twin of this
 //! function — the mirror's own dependency-free `Affine`, not a `skia_safe::Matrix`.

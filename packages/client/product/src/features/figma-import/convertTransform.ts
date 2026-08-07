@@ -32,8 +32,12 @@ export function convertTransform(
   const det = matrix ? matrix.m00 * matrix.m11 - matrix.m01 * matrix.m10 : 1;
   const mirrored = det < 0;
 
-  // Rotation. render-core builds the node-local matrix as `R(rotation) · F(flipH)`
-  // where `F` is `scale(-1, 1)` (see render-core `transform.rs` / `flip.ts`), so:
+  // Rotation. render-core builds the node-local matrix's linear part as
+  // `R(rotation) · K(skew) · F(flipH)` where `F` is `scale(-1, 1)` (the full
+  // factorisation is written out once, in render-core `render/transform.rs`'s
+  // module header). This importer only ever sees `K = I`: the source matrix's
+  // linear part is orthonormal, so it carries no shear to recover — which is
+  // what makes the two cases below the complete set here:
   //  - no mirror  → linear part is R(θ) with m00 = cos θ, m10 = sin θ  → θ = atan2(m10, m00).
   //  - mirror     → linear part is R(φ) · reflectX = | -cos φ -sin φ ; -sin φ cos φ |,
   //                 so m11 = cos φ, m10 = -sin φ  → φ = atan2(-m10, m11).

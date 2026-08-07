@@ -244,7 +244,8 @@ impl ShapesPool {
     /// The shape's WORLD-space axis-aligned bounds under the D10 hierarchical
     /// transform model (parity matrix §1 / D10): the gesture-effective local
     /// rect `(0, 0, eff.w, eff.h)` mapped through the composed ancestor-chain
-    /// matrix (each node's center-pivot `T·R·F·T` local matrix,
+    /// matrix (each node's center-pivot local matrix — `local_affine` below,
+    /// factorisation written out once in `render/transform.rs`'s module header —
     /// parent_world · local). `modifiers` supplies the per-id gesture overlays
     /// (translation / box / corner; pass `&Modifiers::new()` when no gesture is
     /// active — `ShapesPool` taking `&Modifiers` directly is the deliberate
