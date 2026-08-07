@@ -362,6 +362,8 @@ fn transform_equivalence_matches_ts_corpus() {
             inputs.modifier.w,
             inputs.modifier.h,
             inputs.modifier.rotation,
+            0.0,
+            false,
         );
         let aabb_mod = pool
             .world_aabb(LEAF_ID, &mods)

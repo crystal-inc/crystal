@@ -69,7 +69,14 @@ export interface RenderCoreHost {
   setBackground(bgColor: number, dotColor: number, pattern: number): void;
   /** Set a per-node drag override (interned id, world translation). */
   setModifier(internedId: number, tx: number, ty: number): void;
-  /** Set a per-node full-box override (interned id, LOCAL box + rotation°). */
+  /**
+   * Set a per-node full-box override (interned id, LOCAL box + rotation° +
+   * shear° + mirror bit) — the resize / rotate / scale gesture in flight.
+   * REPLACES the committed local box wholesale: a multi-selection resize shears
+   * a member that sits at an angle to the selection box and mirrors it once the
+   * drag passes the anchor, so a box without those two fields would preview a
+   * rectangle for a parallelogram and no reflection at all.
+   */
   setModifierBox(
     internedId: number,
     x: number,
@@ -77,6 +84,8 @@ export interface RenderCoreHost {
     w: number,
     h: number,
     rotation: number,
+    skew: number,
+    flipHorizontal: boolean,
   ): void;
   /** Set a per-node corner-radius override (interned id, [tl, tr, br, bl]). */
   setModifierCorner(internedId: number, r0: number, r1: number, r2: number, r3: number): void;

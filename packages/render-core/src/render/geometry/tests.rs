@@ -690,6 +690,7 @@ fn silhouette_uses_effective_geometry_not_the_base_shape() {
         h: 100.0,
         rotation: 0.0,
         skew: 0.0,
+        flip_horizontal: false,
         corner_radius: [12.0; 4],
     };
     let path = silhouette(&s, &eff).expect("rect silhouette");

@@ -23,9 +23,11 @@
  *   - `set_modifier(id, tx, ty)` is a LOCAL translation DELTA off the node's local
  *     position: `tx = override_world − bodyParentOffset − base` (base = the local
  *     box, same transform the serializer mirrored). Zero when the override has no x/y.
- *   - `set_modifier_box(id, x, y, w, h, rotation)` replaces the LOCAL box; the world
- *     override x/y convert to local as `override_world − bodyParentOffset` (omitted
- *     fields fall back to `base`).
+ *   - `set_modifier_box(id, x, y, w, h, rotation, skew, flipHorizontal)` replaces the
+ *     LOCAL box WHOLE — shear and mirror bit included, because a multi-selection
+ *     resize shears members that sit at an angle to the selection box and mirrors
+ *     them past the anchor. The world override x/y convert to local as
+ *     `override_world − bodyParentOffset` (omitted fields fall back to `base`).
  *
  * PER-FRAME DISCIPLINE (P0 #20, render-core audit
  * `docs/render-core-audit/02-modifiers-presence.md`): `apply()` DIFFS the
@@ -79,6 +81,10 @@ export interface BaseLocalBox {
   width: number;
   height: number;
   rotation: number;
+  /** Shear in degrees — 0 for a node the model never sheared. */
+  skew: number;
+  /** Reflection across the vertical axis. */
+  flipHorizontal: boolean;
 }
 
 /** Resolves a string node id to its committed local box. */
@@ -118,6 +124,8 @@ export interface ModifierSink {
     w: number,
     h: number,
     rotation: number,
+    skew: number,
+    flipHorizontal: boolean,
   ): void;
   setModifierCorner(
     internedId: number,
@@ -145,7 +153,17 @@ export interface PresenceModifierBridge {
  */
 type ResolvedCall =
   | { kind: 'modifier'; internedId: number; tx: number; ty: number }
-  | { kind: 'box'; internedId: number; x: number; y: number; w: number; h: number; rotation: number }
+  | {
+      kind: 'box';
+      internedId: number;
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      rotation: number;
+      skew: number;
+      flipHorizontal: boolean;
+    }
   | { kind: 'corner'; internedId: number; r0: number; r1: number; r2: number; r3: number };
 
 /**
@@ -299,16 +317,26 @@ function resolveOne(
       const w = t?.width ?? base?.width;
       const h = t?.height ?? base?.height;
       const rotation = t?.rotation ?? base?.rotation;
+      // A resize composed across a multi-selection SHEARS a member that sits at
+      // an angle to the selection box and MIRRORS it once the drag passes the
+      // anchor. Both ride the same replace-the-whole-box override as the size,
+      // so both fall back to the committed value the same way — which is also
+      // what lets a gesture that straightens a member CLEAR a committed shear
+      // rather than leaving it stranded under the new box.
+      const skew = t?.skew ?? base?.skew;
+      const flipHorizontal = t?.flipHorizontal ?? base?.flipHorizontal;
       if (
         x === undefined ||
         y === undefined ||
         w === undefined ||
         h === undefined ||
-        rotation === undefined
+        rotation === undefined ||
+        skew === undefined ||
+        flipHorizontal === undefined
       ) {
         return null;
       }
-      return { kind: 'box', internedId, x, y, w, h, rotation };
+      return { kind: 'box', internedId, x, y, w, h, rotation, skew, flipHorizontal };
     }
 
     default:
@@ -323,7 +351,16 @@ function dispatch(sink: ModifierSink, call: ResolvedCall): void {
       sink.setModifier(call.internedId, call.tx, call.ty);
       return;
     case 'box':
-      sink.setModifierBox(call.internedId, call.x, call.y, call.w, call.h, call.rotation);
+      sink.setModifierBox(
+        call.internedId,
+        call.x,
+        call.y,
+        call.w,
+        call.h,
+        call.rotation,
+        call.skew,
+        call.flipHorizontal,
+      );
       return;
     case 'corner':
       sink.setModifierCorner(call.internedId, call.r0, call.r1, call.r2, call.r3);
@@ -350,7 +387,9 @@ function sameCall(a: ResolvedCall, b: ResolvedCall): boolean {
         a.y === b.y &&
         a.w === b.w &&
         a.h === b.h &&
-        a.rotation === b.rotation
+        a.rotation === b.rotation &&
+        a.skew === b.skew &&
+        a.flipHorizontal === b.flipHorizontal
       );
     case 'corner':
       return (

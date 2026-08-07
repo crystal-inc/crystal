@@ -5,7 +5,6 @@
 // by `tests/transform_equivalence.rs` — move them byte-for-byte.
 
 use super::super::modifiers::EffectiveLocal;
-use super::super::shape::Shape;
 
 /// Axis-aligned world bounds of a transformed shape (`world_aabb`). Plain
 /// floats — `scene/` stays Skia-free (the tiles layer converts to its own
@@ -178,15 +177,14 @@ impl Affine {
 /// header is where the factorisation is written out; it is deliberately not
 /// repeated here, because a formula in two comments is a formula that can be
 /// updated in one. What this side adds: it runs over the gesture-effective
-/// values (`Modifiers::effective_local` — box override replaces
-/// x/y/w/h/rotation, drag translation already folded into `eff.x`/`eff.y`,
-/// composing BEFORE the local matrix so descendants ride along), and flip and
-/// skew stay the shape's own. Public so a subtree walker (the tile re-indexer in
-/// `wasm_api`) can compose ONE local matrix per visited node onto a
-/// precomposed parent `Affine` instead of re-walking the ancestor chain per
-/// descendant.
-pub fn local_affine(s: &Shape, eff: &EffectiveLocal) -> Affine {
-    let flip_x = if s.flip_horizontal { -1.0 } else { 1.0 };
+/// values (`Modifiers::effective_local` — a box override replaces the WHOLE
+/// local box, shear and mirror bit included, and a drag translation is already
+/// folded into `eff.x`/`eff.y`, composing BEFORE the local matrix so descendants
+/// ride along). Public so a subtree walker (the tile re-indexer in `wasm_api`)
+/// can compose ONE local matrix per visited node onto a precomposed parent
+/// `Affine` instead of re-walking the ancestor chain per descendant.
+pub fn local_affine(eff: &EffectiveLocal) -> Affine {
+    let flip_x = if eff.flip_horizontal { -1.0 } else { 1.0 };
     Affine::translate(eff.x + eff.w * 0.5, eff.y + eff.h * 0.5)
         .concat(&Affine::rotate_deg(eff.rotation))
         .concat(&Affine::skew_deg(eff.skew))

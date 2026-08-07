@@ -59,9 +59,11 @@ fn skew_matrix(skew_deg: f32) -> Matrix {
 }
 
 /// The node-local transform matrix (see the module doc for the D10 formula).
-/// `flip_horizontal` is the shape's own flip (no flip overlay exists). Skia
-/// `a * b` = `Matrix::concat(a, b)` applies `b` FIRST — the rightmost factor is
-/// innermost, matching the formula read left-to-right.
+/// EVERY factor comes from the gesture-effective values, the mirror bit
+/// included: a resize that drags a handle past its anchor flips the node, and a
+/// preview reading the shape's committed bit instead would only reflect it on
+/// release. Skia `a * b` = `Matrix::concat(a, b)` applies `b` FIRST — the
+/// rightmost factor is innermost, matching the formula read left-to-right.
 ///
 /// The shear sits BETWEEN the rotation and the flip, and the order is
 /// load-bearing: `K·F` shears an already-mirrored X axis (leaving the Y column
@@ -72,8 +74,8 @@ fn skew_matrix(skew_deg: f32) -> Matrix {
 /// `#[inline]`: called once per node in the paint walk — inlined so the cross-module
 /// extraction adds ZERO call overhead vs the pre-refactor in-file version.
 #[inline]
-pub(crate) fn local_matrix(eff: &EffectiveLocal, flip_horizontal: bool) -> Matrix {
-    let flip_x = if flip_horizontal { -1.0 } else { 1.0 };
+pub(crate) fn local_matrix(eff: &EffectiveLocal) -> Matrix {
+    let flip_x = if eff.flip_horizontal { -1.0 } else { 1.0 };
     Matrix::translate((eff.x + eff.w * 0.5, eff.y + eff.h * 0.5))
         * Matrix::rotate_deg(eff.rotation)
         * skew_matrix(eff.skew)

@@ -280,6 +280,8 @@ impl RenderHost {
         w: f32,
         h: f32,
         rotation: f32,
+        skew: f32,
+        flip_horizontal: bool,
     ) -> Result<(), HostDead> {
         self.send(Msg::SetModifierBox {
             id,
@@ -288,6 +290,8 @@ impl RenderHost {
             w,
             h,
             rotation,
+            skew,
+            flip_horizontal,
         })
     }
 
