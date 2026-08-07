@@ -4,11 +4,11 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 pub const DELTA_MAGIC_LE: u32 = 0x445a4c47;
 pub const DELTA_MAGIC_BYTES: [u8; 4] = [0x47, 0x4c, 0x5a, 0x44];
-pub const DELTA_V2_VERSION: u16 = 3;
+pub const DELTA_V2_VERSION: u16 = 4;
 
 pub const HEADER_SIZE: usize = 12;
 pub const RECORD_TAG_V2_SIZE: usize = 8;
-pub const UPSERT_CORE_SIZE: usize = 64;
+pub const UPSERT_CORE_SIZE: usize = 68;
 pub const REMOVE_SIZE: usize = 4;
 
 pub const OP_UPSERT: u8 = 1;
@@ -363,12 +363,13 @@ pub const OFFSET_Y: usize = 16;
 pub const OFFSET_W: usize = 20;
 pub const OFFSET_H: usize = 24;
 pub const OFFSET_ROTATION: usize = 28;
-pub const OFFSET_OPACITY: usize = 32;
-pub const OFFSET_CORNERRADIUS: usize = 36;
-pub const OFFSET_CORNERSMOOTHING: usize = 52;
-pub const OFFSET_SECTIONMASK: usize = 56;
-pub const OFFSET__PAD2: usize = 58;
-pub const OFFSET__RESERVED: usize = 60;
+pub const OFFSET_SKEW: usize = 32;
+pub const OFFSET_OPACITY: usize = 36;
+pub const OFFSET_CORNERRADIUS: usize = 40;
+pub const OFFSET_CORNERSMOOTHING: usize = 56;
+pub const OFFSET_SECTIONMASK: usize = 60;
+pub const OFFSET__PAD2: usize = 62;
+pub const OFFSET__RESERVED: usize = 64;
 
 // View constants shared with the TS shell (zoom ladder + LOD thresholds).
 pub const ZOOM_LADDER: [f32; 7] = [0.1, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0];
@@ -384,18 +385,25 @@ mod tests {
     #[test]
     fn layout_constants_v2() {
         assert_eq!(DELTA_MAGIC_LE, 0x445a4c47);
-        assert_eq!(DELTA_V2_VERSION, 3);
+        assert_eq!(DELTA_V2_VERSION, 4);
         assert_eq!(HEADER_SIZE, 12);
         assert_eq!(RECORD_TAG_V2_SIZE, 8);
-        assert_eq!(UPSERT_CORE_SIZE, 64);
+        // The CORE record size is the TS↔Rust layout contract: the TS writer
+        // sizes every UPSERT body with its own copy of this number
+        // (deltaLayoutV2.test.ts pins the same 68), so a schema edit that lands
+        // on only one side turns this red instead of shifting every section
+        // read by a few bytes at runtime.
+        assert_eq!(UPSERT_CORE_SIZE, 68);
         assert_eq!(REMOVE_SIZE, 4);
         assert_eq!(OFFSET_ID, 0);
         assert_eq!(OFFSET_KIND, 8);
         assert_eq!(OFFSET_BLENDMODE, 10);
         assert_eq!(OFFSET_X, 12);
-        assert_eq!(OFFSET_CORNERRADIUS, 36);
-        assert_eq!(OFFSET_CORNERSMOOTHING, 52);
-        assert_eq!(OFFSET_SECTIONMASK, 56);
+        assert_eq!(OFFSET_ROTATION, 28);
+        assert_eq!(OFFSET_SKEW, 32);
+        assert_eq!(OFFSET_CORNERRADIUS, 40);
+        assert_eq!(OFFSET_CORNERSMOOTHING, 56);
+        assert_eq!(OFFSET_SECTIONMASK, 60);
         assert_eq!(OP_UPSERT, 1);
         assert_eq!(OP_REMOVE, 2);
         assert_eq!(OP_REORDER, 3);

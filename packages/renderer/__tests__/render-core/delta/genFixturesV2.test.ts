@@ -112,7 +112,7 @@ function reconcileFixture(name: string, fixture: Fixture): void {
  *     ANGULAR gradient fill;
  *   rect — three fills (INVISIBLE solid, linear gradient with a TRANSPARENT
  *     stop, half-opacity solid), inside stroke, dropShadow, corner-radius
- *     TUPLE + smoothing, blend 'multiply';
+ *     TUPLE + smoothing, blend 'multiply', non-zero rotation AND skew;
  *   ellipse — RADIAL gradient fill, flipHorizontal, OUTSIDE stroke, blur
  *     effect;
  *   line — explicit 3-point polyline + circle/arrow arrowheads;
@@ -157,7 +157,11 @@ function buildMixedKinds(): Fixture {
   g.addNode(frameChild, frame.id);
 
   const rect = createNode('rect', {
-    transform: { x: 100, y: 50, width: 80, height: 60, rotation: 30.5 },
+    // Rotation AND skew both non-zero, with opposite signs — the CORE block's
+    // only cross-language proof that the two are independent fields at
+    // independent offsets (a swapped/aliased pair would still round-trip if
+    // they matched).
+    transform: { x: 100, y: 50, width: 80, height: 60, rotation: 30.5, skew: -22.25 },
     appearance: { opacity: 0.9, blendMode: 'multiply' },
     fills: {
       fills: [

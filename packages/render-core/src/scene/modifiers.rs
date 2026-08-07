@@ -30,6 +30,11 @@ pub struct EffectiveLocal {
     pub w: f32,
     pub h: f32,
     pub rotation: f32,
+    /// The shape's own skew in degrees (see `Shape::skew`). NO overlay writes
+    /// it: `set_box` is the resize / rotate / scale gesture and carries no
+    /// shear, so a box override replaces x/y/w/h/rotation and leaves the shear
+    /// alone — dragging a handle on a skewed node keeps it skewed.
+    pub skew: f32,
     /// Corner order `[tl, tr, br, bl]` (engine model).
     pub corner_radius: [f32; 4],
 }
@@ -43,6 +48,7 @@ impl EffectiveLocal {
             w: s.w,
             h: s.h,
             rotation: s.rotation,
+            skew: s.skew,
             corner_radius: s.corner_radius,
         }
     }

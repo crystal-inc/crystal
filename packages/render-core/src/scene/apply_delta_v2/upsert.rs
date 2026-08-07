@@ -1,4 +1,4 @@
-// One UPSERT body → a `Shape`: the fixed 64 B CORE block, then the mask-gated
+// One UPSERT body → a `Shape`: the fixed `UPSERT_CORE_SIZE` CORE block, then the mask-gated
 // sections in FIXED wire order (fills → strokes → effects → points → path →
 // image → text → component-props). The parsed length must land exactly on the
 // declared `body_end` or it's `BodyLenMismatch`.
@@ -13,8 +13,8 @@ use super::text::parse_text;
 use crate::delta::generated_layout_v2::{
     CORE_FLAG_CLIP_CONTENT, CORE_FLAG_FLIP_HORIZONTAL, CORE_FLAG_VISIBLE, OFFSET_BLENDMODE,
     OFFSET_CORNERRADIUS, OFFSET_CORNERSMOOTHING, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
-    OFFSET_OPACITY, OFFSET_PARENT, OFFSET_ROTATION, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X,
-    OFFSET_Y, OFFSET__RESERVED, SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS,
+    OFFSET_OPACITY, OFFSET_PARENT, OFFSET_ROTATION, OFFSET_SECTIONMASK, OFFSET_SKEW, OFFSET_W,
+    OFFSET_X, OFFSET_Y, OFFSET__RESERVED, SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS,
     SECTION_BIT_IMAGE, SECTION_BIT_PATH, SECTION_BIT_POINTS, SECTION_BIT_STROKES, SECTION_BIT_TEXT,
     UPSERT_CORE_SIZE,
 };
@@ -112,6 +112,7 @@ pub(super) fn parse_upsert(buf: &[u8], body_off: usize, body_end: usize) -> Resu
         w: f32_at(core, OFFSET_W),
         h: f32_at(core, OFFSET_H),
         rotation: f32_at(core, OFFSET_ROTATION),
+        skew: f32_at(core, OFFSET_SKEW),
         opacity: f32_at(core, OFFSET_OPACITY),
         visible: flags & CORE_FLAG_VISIBLE != 0,
         clip_content: flags & CORE_FLAG_CLIP_CONTENT != 0,

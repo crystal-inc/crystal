@@ -75,23 +75,30 @@ import { LOD_SHADOWS, LOD_SOLID_FILLS, LOD_HIDE_TEXT, LOD_MIN_LABEL } from '../.
 
 describe('delta layout v2', () => {
   it('pins core layout constants', () => {
-    expect(DELTA_V2_VERSION).toBe(3);
+    expect(DELTA_V2_VERSION).toBe(4);
     expect(HEADER_SIZE).toBe(12);
     expect(RECORD_TAG_V2_SIZE).toBe(8); // op u8 + pad3 + bodyLen u32
-    expect(UPSERT_CORE_SIZE).toBe(64);
+    // The CORE record size is the TS↔Rust layout contract: the Rust reader
+    // slices every UPSERT body with its own copy of this number
+    // (`generated_layout_v2.rs`'s `layout_constants_v2` pins the same 68), so a
+    // schema edit that lands on only one side turns this red instead of
+    // shifting every section read by a few bytes at runtime.
+    expect(UPSERT_CORE_SIZE).toBe(68);
     expect(CORE_OFFSETS.id).toBe(0);
     expect(CORE_OFFSETS.kind).toBe(8);
     expect(CORE_OFFSETS.blendMode).toBe(10);
     expect(CORE_OFFSETS.x).toBe(12);
-    expect(CORE_OFFSETS.cornerRadius).toBe(36);
-    expect(CORE_OFFSETS.cornerSmoothing).toBe(52);
-    expect(CORE_OFFSETS.sectionMask).toBe(56);
+    expect(CORE_OFFSETS.rotation).toBe(28);
+    expect(CORE_OFFSETS.skew).toBe(32);
+    expect(CORE_OFFSETS.cornerRadius).toBe(40);
+    expect(CORE_OFFSETS.cornerSmoothing).toBe(56);
+    expect(CORE_OFFSETS.sectionMask).toBe(60);
     expect(KINDS_V2.section).toBe(8);
     expect(KINDS_V2.text).toBe(10);
     expect(KINDS_V2.instance).toBe(11);
     // C.7: the instance's interned activeVariantId rides in the CORE _reserved
     // u32 slot — pinned so a CORE-layout reshuffle can't silently move it.
-    expect(CORE_OFFSETS._reserved).toBe(60);
+    expect(CORE_OFFSETS._reserved).toBe(64);
     expect(PAINT_TYPES.diamond).toBe(5);
     expect(EFFECT_TYPES.backgroundBlur).toBe(4);
     expect(SECTION_BITS.fills).toBe(1);

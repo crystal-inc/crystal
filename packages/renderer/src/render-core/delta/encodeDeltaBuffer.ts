@@ -105,7 +105,8 @@ function writeSections(view: DataView, off: number, s: NodeSections, registry: D
 }
 
 /**
- * Write the fixed 64 B CORE block. Pads/_reserved stay zero (fresh buffer).
+ * Write the fixed CORE block (`UPSERT_CORE_SIZE` bytes). Pads/_reserved stay
+ * zero (fresh buffer).
  * `parentId` is the EFFECTIVE parent the record was visited under — never
  * `node.parentId` (a LocalScene-reparented real node keeps its committed
  * parent on the node object).
@@ -153,6 +154,9 @@ function writeCore(
   view.setFloat32(off + CORE_OFFSETS.w, t.width, true);
   view.setFloat32(off + CORE_OFFSETS.h, t.height, true);
   view.setFloat32(off + CORE_OFFSETS.rotation, t.rotation, true);
+  // `skew` is optional on the component and absent means "no shear", so the
+  // wire carries the 0 the Rust twin would otherwise have to invent.
+  view.setFloat32(off + CORE_OFFSETS.skew, t.skew ?? 0, true);
   view.setFloat32(off + CORE_OFFSETS.opacity, a.opacity, true);
 
   const corner = cornerRadiusToWireTuple(node.components.cornerRadius);
