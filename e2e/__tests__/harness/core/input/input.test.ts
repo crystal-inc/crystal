@@ -991,7 +991,7 @@ test('Mac2 refuses to click a control that remains outside the window after scro
         mustBeAimed: 'takes-focus',
       },
     ),
-    /remained outside the clickable window after 4 scroll attempts/i,
+    /remained outside its scroll container after 4 scroll attempts/i,
   );
   assert.equal(performCalls, 0);
 });
@@ -1032,6 +1032,83 @@ test('Mac2 still clicks a named control no scroll can bring into the window', as
     1,
   );
   assert.equal(performCalls, 0);
+});
+
+test('a named Mac2 click is recorded in the action trace', async () => {
+  // Failure evidence is the promise the E2E docs make, and a click that reaches
+  // the driver without passing the recording boundary leaves the step missing
+  // from it entirely — on the one live native profile. It has no coordinates,
+  // and saying so is the point: it went to an element, not to a point.
+  clearActionTrace();
+  const mac = installMacBrowser();
+
+  await createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).clickControl({
+    elementId: 'named-control',
+  } as WebdriverIO.Element);
+
+  const entries = readActionTrace();
+  assert.equal(entries.length, 1);
+  const entry = entries[0];
+  assert.ok(entry !== undefined && !('kind' in entry));
+  assert.deepEqual(
+    {
+      gesture: entry.gesture,
+      transport: entry.transport,
+      outcome: entry.outcome,
+      geometry: entry.geometry,
+      sources: entry.sources,
+    },
+    {
+      gesture: 'click',
+      transport: 'macos-w3c',
+      outcome: 'succeeded',
+      geometry: [],
+      sources: [],
+    },
+  );
+  assert.deepEqual(mac.performCalls, []);
+});
+
+test('Mac2 scrolls UP for a control hiding above its container', async () => {
+  // The only cover for the upward branch: with it inverted, a control above the
+  // container would be scrolled further away and the direction would ship
+  // silently, since every other case here hides below the fold.
+  const wheels: Array<Record<string, unknown>> = [];
+  let rectReads = 0;
+  _setGlobal(
+    'browser',
+    {
+      async getElementRect(elementId: string) {
+        if (elementId === 'inspector') {
+          return { x: 1044, y: 132, width: 264, height: 704 };
+        }
+        rectReads += 1;
+        return rectReads === 1
+          ? { x: 1060, y: 40, width: 52, height: 20 }
+          : { x: 1060, y: 400, width: 52, height: 20 };
+      },
+      async execute(command: string, parameters: Record<string, unknown>) {
+        if (command === 'macos: scroll') wheels.push(parameters);
+      },
+      async performActions() {},
+      async releaseActions() {},
+    },
+    false,
+  );
+
+  await createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).clickControl(
+    { elementId: 'above-fold-control' } as WebdriverIO.Element,
+    {
+      scrollContainer: { elementId: 'inspector' } as WebdriverIO.Element,
+      mustBeAimed: 'takes-focus',
+    },
+  );
+
+  // One wheel, dispatched at the container's top edge and carrying a POSITIVE
+  // delta — towards the control, not away from it.
+  assert.equal(wheels.length, 1);
+  assert.equal(wheels[0]?.y, 148);
+  assert.equal(wheels[0]?.deltaY, 98);
 });
 
 test('Mac2 aims at a menu item, which naming does not activate', async () => {
