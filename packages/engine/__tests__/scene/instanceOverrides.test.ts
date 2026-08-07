@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createInstanceNode } from '@repo/engine/nodes';
 import { createStandaloneSceneGraph, createTestNode } from '@repo/engine/testing';
-import { instanceOverrides } from '@repo/engine/scene';
+import { clearInstanceOverride, instanceOverrides } from '@repo/engine/scene';
 import { solidFill } from '@repo/paint';
 
 const VARIANT_BOX = { x: 0, y: 0, width: 240, height: 140, rotation: 0 } as const;
@@ -137,5 +137,66 @@ describe('instanceOverrides', () => {
     graph.addNode(plain);
 
     expect(instanceOverrides(graph, plain)).toEqual([]);
+  });
+});
+
+describe('clearInstanceOverride', () => {
+  it('drops an owned collection so the variant is the source again', () => {
+    const { graph, instanceId } = sceneWithInstance();
+    graph.replaceCollectionItems(instanceId, 'fills', [solidFill({ r: 1, g: 0, b: 0, a: 1 })]);
+
+    const changed = clearInstanceOverride(graph, instanceId, {
+      kind: 'collection',
+      key: 'fills',
+      label: 'Fill',
+    });
+
+    expect(changed).toBe(true);
+    expect(graph.getNode(instanceId)!.components.fills).toBeUndefined();
+  });
+
+  it('deletes one property value and leaves the others alone', () => {
+    const { graph, instanceId } = sceneWithInstance();
+    graph.updateComponent(instanceId, 'componentProperties', {
+      values: { 'p-label': 'Buy now', 'p-icon': 'star' },
+    });
+
+    clearInstanceOverride(graph, instanceId, { kind: 'property', defId: 'p-label', label: 'Label' });
+
+    expect(graph.getNode(instanceId)!.components.componentProperties!.values).toEqual({
+      'p-icon': 'star',
+    });
+  });
+
+  it('restores the name the component gives', () => {
+    const { graph, instanceId } = sceneWithInstance();
+    graph.updateNode(instanceId, { name: 'Hero card' });
+
+    clearInstanceOverride(graph, instanceId, { kind: 'name', label: 'Name' });
+
+    expect(graph.getNode(instanceId)!.name).toBe('Card');
+  });
+
+  it('restores the size without moving the instance', () => {
+    // Position is placement, chosen every time an instance is dropped.
+    const { graph, instanceId } = sceneWithInstance();
+    graph.updateComponent(instanceId, 'transform', { width: 500, height: 500 });
+
+    clearInstanceOverride(graph, instanceId, { kind: 'size', label: 'Size' });
+
+    expect(graph.getNode(instanceId)!.components.transform).toMatchObject({
+      x: 400,
+      width: 240,
+      height: 140,
+    });
+  });
+
+  it('reports no change when there was nothing to undo', () => {
+    // Lets a caller decline to open a transaction, so no empty undo entry.
+    const { graph, instanceId } = sceneWithInstance();
+
+    expect(
+      clearInstanceOverride(graph, instanceId, { kind: 'collection', key: 'fills', label: 'Fill' }),
+    ).toBe(false);
   });
 });
