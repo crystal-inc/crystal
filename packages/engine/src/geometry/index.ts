@@ -45,7 +45,6 @@ export {
   getNodeBoundsRelativeToAncestor,
   getRotatedCornersWorld,
   computeResize,
-  computeResizeSingle,
   computeScale,
   computeScaleSingle,
   computeRotate,

@@ -61,11 +61,15 @@ const OFFENCE =
 /**
  * Functions that build a NODE TRANSFORM and are already routed through the
  * canonical converter. The list is per-function, not per-file, because
- * `geometry/transform.ts` also hosts GESTURE mathematics (`computeResizeSingle`,
- * `computeScaleSingle`, `computeRotate`) which projects a cursor delta onto a
- * node's local axes and legitimately owns its own trigonometry until it migrates
- * in its own phase. A file-scoped rule here would therefore be red for a reason
- * that is not a defect, and exempting the whole file would protect nothing.
+ * `geometry/transform.ts` also hosts GESTURE mathematics (`computeScaleSingle`,
+ * `computeRotate`) which projects a cursor delta onto a node's local axes and
+ * legitimately owns its own trigonometry until it migrates in its own phase. A
+ * file-scoped rule here would therefore be red for a reason that is not a
+ * defect, and exempting the whole file would protect nothing.
+ *
+ * The resize half of that list has migrated: `@repo/engine/selection` composes
+ * one matrix per scope and `applyScopeTransform` decomposes it, so nothing on
+ * that path builds a transform from an angle of its own.
  *
  * ADD to this list as those functions migrate. It may grow; it must never
  * shrink — an entry that no longer holds means the migration regressed, and

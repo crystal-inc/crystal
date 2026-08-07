@@ -3,7 +3,6 @@ import {
   boundsFromPoints,
   computeCombinedBounds,
   computeResize,
-  computeResizeSingle,
   computeRotate,
   computeScale,
   computeScaleSingle,
@@ -188,71 +187,6 @@ describe('computeResize', () => {
       alt: false,
     });
     expect(result.get('a')!.width).toBeGreaterThan(0);
-  });
-});
-
-describe('computeResizeSingle', () => {
-  const snap = { x: 0, y: 0, width: 100, height: 100, rotation: 0 };
-
-  it('resizes east handle without rotation', () => {
-    const result = computeResizeSingle(snap, 'e', { x: 50, y: 0 }, { shift: false, alt: false });
-    expect(result.width).toBe(150);
-    expect(result.height).toBe(100);
-  });
-
-  it('resizes south handle', () => {
-    const result = computeResizeSingle(snap, 's', { x: 0, y: 30 }, { shift: false, alt: false });
-    expect(result.height).toBe(130);
-    expect(result.width).toBe(100);
-  });
-
-  it('resizes se corner', () => {
-    const result = computeResizeSingle(snap, 'se', { x: 20, y: 30 }, { shift: false, alt: false });
-    expect(result.width).toBe(120);
-    expect(result.height).toBe(130);
-  });
-
-  it('resizes nw corner — anchors opposite (se) corner', () => {
-    const result = computeResizeSingle(snap, 'nw', { x: -20, y: -10 }, { shift: false, alt: false });
-    expect(result.width).toBe(120);
-    expect(result.height).toBe(110);
-    // The se corner should stay fixed — so x+width and y+height should equal originals
-    expect(result.x! + result.width!).toBeCloseTo(100);
-    expect(result.y! + result.height!).toBeCloseTo(100);
-  });
-
-  it('shift preserves aspect ratio on corner handle', () => {
-    const result = computeResizeSingle(snap, 'se', { x: 50, y: 0 }, { shift: true, alt: false });
-    expect(result.width).toBe(150);
-    expect(result.height).toBe(150);
-  });
-
-  it('shift preserves aspect ratio on edge handle', () => {
-    const wideSnap = { x: 0, y: 0, width: 200, height: 100, rotation: 0 };
-    const result = computeResizeSingle(wideSnap, 'e', { x: 100, y: 0 }, { shift: true, alt: false });
-    expect(result.width).toBe(300);
-    expect(result.height).toBe(150);
-  });
-
-  it('alt anchors from center', () => {
-    const result = computeResizeSingle(snap, 'e', { x: 50, y: 0 }, { shift: false, alt: true });
-    expect(result.width).toBe(200);
-    expect(result.x).toBe(-50);
-    expect(result.y).toBe(0);
-  });
-
-  it('handles 45-degree rotation — projects delta onto local axes', () => {
-    const rotatedSnap = { x: 0, y: 0, width: 100, height: 100, rotation: 45 };
-    const diag = 50 * Math.SQRT2;
-    const result = computeResizeSingle(rotatedSnap, 'e', { x: diag, y: diag }, { shift: false, alt: false });
-    // At 45°, a diagonal world delta maps entirely to the local x axis
-    expect(result.width).toBeCloseTo(200);
-  });
-
-  it('flips and clamps width when dragged past opposite edge', () => {
-    const result = computeResizeSingle(snap, 'e', { x: -200, y: 0 }, { shift: false, alt: false });
-    // width = 100 + (-200) = -100 → flipped to 100
-    expect(result.width).toBe(100);
   });
 });
 
