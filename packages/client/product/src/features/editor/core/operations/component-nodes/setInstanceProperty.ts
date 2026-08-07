@@ -6,6 +6,7 @@ import { deriveVariantAxes, getVariantsOf, resolveVariantId } from '@repo/engine
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { variantSizeToAdopt } from './variantSizeToAdopt';
 
 function graphChildren(graph: SceneGraphLike, parentId: string): BaseNode[] {
   return graph.getChildIds(parentId)
@@ -53,7 +54,19 @@ async function _setInstanceProperty(input: SetInstancePropertyInput): Promise<Op
           variants,
           defaultVariantId || instance.components.instance.activeVariantId,
         );
+        // Picking an axis value IS switching variants, so it owes the same
+        // answer about size as the manual picker — and it lands in this same
+        // transaction, so the swap and the resize are one undo entry.
+        const adopted = variantSizeToAdopt(
+          graph,
+          instance,
+          instance.components.instance.activeVariantId,
+          resolved,
+        );
         scene.updateComponent(input.instanceId, 'instance', { activeVariantId: resolved });
+        if (adopted !== null) {
+          scene.updateComponent(input.instanceId, 'transform', adopted);
+        }
       }
     }
 
