@@ -80,8 +80,10 @@ export {
 } from './instanceAppearance';
 export {
   clearInstanceOverride,
+  groupInstanceOverrides,
   instanceOverrides,
   type InstanceOverride,
+  type InstanceOverrideRow,
 } from './instanceOverrides';
 export { getEditingNode, isTextEditingActive } from './editingState';
 export { LocalScene, type NodeId } from './LocalScene';

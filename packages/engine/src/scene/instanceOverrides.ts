@@ -104,6 +104,46 @@ function overriddenPropertyLabels(
 }
 
 /**
+ * One line in a reset menu, and every override it stands for.
+ *
+ * Keyed by what a person READS, not by identity: two components can each define
+ * a property named "Label", and a menu listing "Label" twice with no way to
+ * distinguish the rows is worse than one row that resets both. `kind` stays in
+ * the key so a property named "Fill" never merges with the fill collection.
+ */
+export interface InstanceOverrideRow {
+  kind: InstanceOverride['kind'];
+  label: string;
+  overrides: readonly InstanceOverride[];
+}
+
+/**
+ * The union of several instances' overrides, in first-seen order.
+ *
+ * Pure: it reads only the descriptors it is handed, so a caller enumerates each
+ * selected instance once and merges without touching the graph again.
+ */
+export function groupInstanceOverrides(
+  lists: readonly (readonly InstanceOverride[])[],
+): readonly InstanceOverrideRow[] {
+  const rows = new Map<string, InstanceOverrideRow & { overrides: InstanceOverride[] }>();
+  for (const list of lists) {
+    for (const override of list) {
+      // `kind` is a closed set of identifiers with no colon in it, so this key
+      // splits back into exactly one (kind, label) pair for any label.
+      const key = `${override.kind}:${override.label}`;
+      const existing = rows.get(key);
+      if (existing === undefined) {
+        rows.set(key, { kind: override.kind, label: override.label, overrides: [override] });
+      } else {
+        existing.overrides.push(override);
+      }
+    }
+  }
+  return [...rows.values()];
+}
+
+/**
  * The graph verbs undoing an override needs, stated structurally rather than
  * `Pick`ed off `SceneGraphLike` — the product's scene store satisfies exactly
  * this shape (its `updateNode` accepts only `name`, which is all this needs)
