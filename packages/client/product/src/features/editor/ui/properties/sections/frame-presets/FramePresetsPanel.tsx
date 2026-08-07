@@ -6,7 +6,9 @@ import {
 } from '@repo/engine/nodes';
 import { Section } from '@repo/ui-kit/layout/Section';
 import { Search } from '@repo/ui-kit/icons';
+import { useCustomFramePresetsStore } from '@/features/editor/core/stores/customFramePresets';
 import { Properties } from '../../index';
+import { CustomFramePresetsSection } from './CustomFramePresetsSection';
 import { FramePresetRow } from './FramePresetRow';
 import { matchesFramePreset } from './framePresetSearch';
 
@@ -32,9 +34,33 @@ export function FramePresetsPanel(): JSX.Element {
   );
   const [query, setQuery] = useState('');
 
+  const customPresets = useCustomFramePresetsStore((state) => state.presets);
+
   const normalized = query.trim().toLowerCase();
   const searching = normalized.length > 0;
   const groups = visibleGroups(normalized);
+
+  // Whether the Custom group still has something to show. The `!searching`
+  // short-circuit is what keeps `matchesFramePreset` from being asked about an
+  // empty query — `''` is a substring of every name, so it would answer `true`
+  // for everything and hide the fact that filtering was skipped.
+  const hasCustomMatch =
+    !searching ||
+    customPresets.some((preset) => matchesFramePreset(preset, normalized));
+
+  // While searching, every rendered group is forced open, so the state `Section`
+  // reports back is a constant `false` — it carries no information, and
+  // honouring it would null the accordion while the section stays visually open:
+  // a dead header that silently discards the state the query-clearing path
+  // restores. Read the click for what it means instead — "this is the group I
+  // care about" — so clearing the query lands on the group the user was reading.
+  const handleOpenChange = (id: FramePresetSectionId, next: boolean) => {
+    if (searching) {
+      setExpandedId(id);
+      return;
+    }
+    setExpandedId(next ? id : null);
+  };
 
   return (
     <div>
@@ -68,23 +94,9 @@ export function FramePresetsPanel(): JSX.Element {
           // While searching, the accordion is bypassed so every hit is visible
           // at once. Typing never touches `expandedId`, so clearing the query
           // returns to whatever the user had open — or to the group whose
-          // header they clicked while filtered (see `onOpenChange`).
+          // header they clicked while filtered (see `handleOpenChange`).
           open={searching || expandedId === group.id}
-          onOpenChange={(next) => {
-            // `Section` is fully controlled, and while searching `open` is
-            // forced to `true` for every rendered group — so `next` is derived
-            // from that constant and is always `false`. It carries no
-            // information, and honouring it would null the accordion while the
-            // section stays visually open: a dead header that silently discards
-            // the state the comment above promises to restore. Read the click
-            // for what it means instead — "this is the group I care about" — so
-            // clearing the query lands on the group the user was just reading.
-            if (searching) {
-              setExpandedId(group.id);
-              return;
-            }
-            setExpandedId(next ? group.id : null);
-          }}
+          onOpenChange={(next) => handleOpenChange(group.id, next)}
           bodyClassName='pb-1'
         >
           {group.presets.map((preset) => (
@@ -93,7 +105,19 @@ export function FramePresetsPanel(): JSX.Element {
         </Section>
       ))}
 
-      {groups.length === 0 && (
+      {/* The eighth group is a sibling of the mapped built-ins: `visibleGroups`
+          returns the engine's closed `FramePresetGroup` list, whose ids cannot
+          name a local group. */}
+      <CustomFramePresetsSection
+        open={expandedId === 'custom'}
+        onOpenChange={(next) => handleOpenChange('custom', next)}
+        query={normalized}
+      />
+
+      {/* `CustomFramePresetsSection` renders nothing while searching with no
+          hits, so this is the single message shown when the WHOLE catalog
+          misses — never a "nothing found" sitting above a found custom row. */}
+      {groups.length === 0 && !hasCustomMatch && (
         <div className='px-3 pb-2'>
           <Properties.EmptyState>No sizes match</Properties.EmptyState>
         </div>
