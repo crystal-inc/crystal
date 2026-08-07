@@ -3,8 +3,8 @@ import { createInstanceNode } from '@repo/engine/nodes';
 import { createStandaloneSceneGraph, createTestNode } from '@repo/engine/testing';
 import {
   clearInstanceOverride,
-  groupInstanceOverrides,
-  instanceOverrides,
+  mergeInstanceOverrides,
+  listInstanceOverrides,
 } from '@repo/engine/scene';
 import { solidFill } from '@repo/paint';
 
@@ -46,13 +46,13 @@ function sceneWithInstance(): {
   return { graph, setId: set.id, variantId: variant.id, instanceId: instance.id };
 }
 
-describe('instanceOverrides', () => {
+describe('listInstanceOverrides', () => {
   it('reports nothing for an instance that has diverged in nothing', () => {
     // The answer a menu needs in order to say "there is nothing to reset"
     // instead of offering an action that does nothing.
     const { graph, instanceId } = sceneWithInstance();
 
-    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
+    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
   });
 
   it('reports a collection the instance owns, empty or not', () => {
@@ -61,7 +61,7 @@ describe('instanceOverrides', () => {
     const { graph, instanceId } = sceneWithInstance();
     graph.replaceCollectionItems(instanceId, 'fills', []);
 
-    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
+    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
       { kind: 'collection', key: 'fills', label: 'Fill' },
     ]);
   });
@@ -72,11 +72,11 @@ describe('instanceOverrides', () => {
     const { graph, instanceId } = sceneWithInstance();
     graph.updateComponent(instanceId, 'transform', { x: 900, y: 900 });
 
-    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
+    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
 
     graph.updateComponent(instanceId, 'transform', { width: 300 });
 
-    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
+    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
       { kind: 'size', label: 'Size' },
     ]);
   });
@@ -85,7 +85,7 @@ describe('instanceOverrides', () => {
     const { graph, instanceId } = sceneWithInstance();
     graph.updateNode(instanceId, { name: 'Hero card' });
 
-    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
+    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
       { kind: 'name', label: 'Name' },
     ]);
   });
@@ -99,10 +99,10 @@ describe('instanceOverrides', () => {
     const { graph, setId, variantId, instanceId } = sceneWithInstance();
 
     graph.updateNode(variantId, { name: 'Variant 2' });
-    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
+    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
 
     graph.updateNode(setId, { name: 'Product card' });
-    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
+    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
       { kind: 'name', label: 'Name' },
     ]);
   });
@@ -120,7 +120,7 @@ describe('instanceOverrides', () => {
       values: { 'def-1': false },
     });
 
-    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
+    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
       { kind: 'property', defId: 'def-1', label: 'Show icon' },
     ]);
   });
@@ -133,7 +133,7 @@ describe('instanceOverrides', () => {
       values: { 'def-gone': 'x' },
     });
 
-    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
+    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
   });
 
   it('never reports the variant choice, which is configuration and not a change', () => {
@@ -161,7 +161,7 @@ describe('instanceOverrides', () => {
       values: { 'variant:Size': 'L', 'p-label': 'Buy now' },
     });
 
-    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
+    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
       { kind: 'property', defId: 'p-label', label: 'Label' },
     ]);
   });
@@ -189,7 +189,7 @@ describe('instanceOverrides', () => {
       values: { 'variant:Size': 'L' },
     });
 
-    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
+    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
   });
 
   it('reports nothing for a node that is not an instance', () => {
@@ -197,7 +197,7 @@ describe('instanceOverrides', () => {
     const plain = createTestNode('frame', { fills: { fills: [solidFill({ r: 1, g: 0, b: 0, a: 1 })] } });
     graph.addNode(plain);
 
-    expect(instanceOverrides(graph, plain)).toEqual([]);
+    expect(listInstanceOverrides(graph, plain)).toEqual([]);
   });
 });
 
@@ -265,11 +265,11 @@ describe('clearInstanceOverride', () => {
   });
 });
 
-describe('groupInstanceOverrides', () => {
+describe('mergeInstanceOverrides', () => {
   it('offers the union across a selection', () => {
     // One instance overriding its fill and another its size give a menu that
     // offers both; each entry resets it wherever it exists.
-    const rows = groupInstanceOverrides([
+    const rows = mergeInstanceOverrides([
       [{ kind: 'collection', key: 'fills', label: 'Fill' }],
       [{ kind: 'size', label: 'Size' }],
     ]);
@@ -280,7 +280,7 @@ describe('groupInstanceOverrides', () => {
   it('folds descriptors that read the same into one row', () => {
     // Two components can each define a property named "Label". Keyed by defId
     // the menu would print the same word twice with no way to tell them apart.
-    const rows = groupInstanceOverrides([
+    const rows = mergeInstanceOverrides([
       [{ kind: 'property', defId: 'a', label: 'Label' }],
       [{ kind: 'property', defId: 'b', label: 'Label' }],
     ]);
@@ -293,7 +293,7 @@ describe('groupInstanceOverrides', () => {
   });
 
   it('keeps a property that happens to be named after a collection separate', () => {
-    const rows = groupInstanceOverrides([
+    const rows = mergeInstanceOverrides([
       [{ kind: 'collection', key: 'fills', label: 'Fill' }],
       [{ kind: 'property', defId: 'p', label: 'Fill' }],
     ]);

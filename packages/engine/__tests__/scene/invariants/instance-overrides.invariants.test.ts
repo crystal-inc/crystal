@@ -1,6 +1,6 @@
 import { expect } from 'vitest';
 import { it } from '@fast-check/vitest';
-import { clearInstanceOverride, instanceOverrides } from '@repo/engine/scene';
+import { clearInstanceOverride, listInstanceOverrides } from '@repo/engine/scene';
 import { divergedInstance } from './_instanceOverrideArbitraries';
 
 it.prop([divergedInstance])(
@@ -9,18 +9,18 @@ it.prop([divergedInstance])(
     // The invariant the whole feature rests on: what the menu OFFERS and what
     // the code can UNDO are the same set. A reset that runs and leaves
     // something behind is exactly the defect this catches.
-    for (const override of instanceOverrides(graph, graph.getNode(instanceId)!)) {
+    for (const override of listInstanceOverrides(graph, graph.getNode(instanceId)!)) {
       clearInstanceOverride(graph, instanceId, override);
     }
 
-    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
+    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
   },
 );
 
 it.prop([divergedInstance])('never moves the instance', ({ graph, instanceId }) => {
   const before = { ...graph.getNode(instanceId)!.components.transform };
 
-  for (const override of instanceOverrides(graph, graph.getNode(instanceId)!)) {
+  for (const override of listInstanceOverrides(graph, graph.getNode(instanceId)!)) {
     clearInstanceOverride(graph, instanceId, override);
   }
 

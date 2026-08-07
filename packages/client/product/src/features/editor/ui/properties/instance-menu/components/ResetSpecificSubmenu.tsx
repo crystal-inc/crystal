@@ -10,7 +10,7 @@ import { useInstanceMenu } from '../context/InstanceMenuContext';
  * is why the whole list rides on the action — and it is rendered under the key
  * that MERGED it, rather than a string rebuilt here that could disagree.
  */
-export function ResetSpecificSub() {
+export function ResetSpecificSubmenu() {
   const { state, actions, meta } = useInstanceMenu();
   return (
     <ContextMenu.Sub>

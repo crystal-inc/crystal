@@ -81,9 +81,9 @@ export {
 } from './instanceAppearance';
 export {
   clearInstanceOverride,
-  groupInstanceOverrides,
-  instanceOverrides,
   isInstanceSizedLike,
+  listInstanceOverrides,
+  mergeInstanceOverrides,
   overrideRowKey,
   type InstanceOverride,
   type InstanceOverrideRow,

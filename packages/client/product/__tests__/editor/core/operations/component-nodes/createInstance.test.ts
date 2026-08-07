@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
-import { instanceOverrides } from '@repo/engine/scene';
+import { listInstanceOverrides } from '@repo/engine/scene';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { openEditorDoc } from './_editorDoc';
@@ -50,7 +50,7 @@ describe('createInstance', () => {
     // they never did.
     const { graph, instanceId } = await componentWithInstance();
 
-    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
+    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
   });
 
   it('names the instance after the component, not after the variant', async () => {
@@ -70,6 +70,6 @@ describe('createInstance', () => {
     const { graph, setId, instanceId } = await componentWithInstance();
 
     expect(graph.getNode(setId)!.name).toBe('Component');
-    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
+    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
   });
 });

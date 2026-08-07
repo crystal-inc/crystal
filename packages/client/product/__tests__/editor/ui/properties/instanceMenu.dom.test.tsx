@@ -3,7 +3,7 @@
  *
  * Every assertion reads the graph the menu just wrote to, or the accessible
  * names a user would see — never a callback spy. What the menu offers is
- * derived from `instanceOverrides`, so a menu that listed something the
+ * derived from `listInstanceOverrides`, so a menu that listed something the
  * document does not override would fail here rather than in front of a user.
  *
  * `@testing-library/jest-dom` is not a dependency in this repo, so there is no
@@ -13,7 +13,7 @@
 import { describe, expect, it, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { instanceOverrides } from '@repo/engine/scene';
+import { listInstanceOverrides } from '@repo/engine/scene';
 import { clearAllToasts, getToastsSnapshot } from '@repo/ui-kit/feedback/notify';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { InstanceMenu } from '@/features/editor/ui/properties/instance-menu';
@@ -45,7 +45,7 @@ async function renderInstanceMenu({ diverged }: { diverged: boolean }) {
       <InstanceMenu.Trigger />
       <InstanceMenu.Content>
         <InstanceMenu.ResetAllItem />
-        <InstanceMenu.ResetSpecificSub />
+        <InstanceMenu.ResetSpecificSubmenu />
         <ContextMenu.Separator />
         <InstanceMenu.DetachItem />
       </InstanceMenu.Content>
@@ -86,7 +86,7 @@ describe('InstanceMenu', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Reset instance' }));
 
     await waitFor(() =>
-      expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]),
+      expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]),
     );
 
     // Reopening is what pins the re-derivation: a menu computed once would go
@@ -105,7 +105,7 @@ describe('InstanceMenu', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Fill' }));
 
     await waitFor(() =>
-      expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
+      expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
         { kind: 'property', defId: expect.any(String), label: 'Label' },
       ]),
     );
@@ -173,7 +173,7 @@ describe('InstanceMenu', () => {
     await waitFor(() => expect(getToastsSnapshot().map((t) => t.error)).toEqual([true]));
     write.mockRestore();
     // And the failed action was rolled back, so nothing half-reset is left.
-    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).not.toEqual([]);
+    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).not.toEqual([]);
   });
 
   it('detaches the instance the menu was given', async () => {

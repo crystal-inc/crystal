@@ -49,7 +49,7 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
             <InstanceMenu.Trigger />
             <InstanceMenu.Content>
               <InstanceMenu.ResetAllItem />
-              <InstanceMenu.ResetSpecificSub />
+              <InstanceMenu.ResetSpecificSubmenu />
               <ContextMenu.Separator />
               <InstanceMenu.DetachItem />
             </InstanceMenu.Content>

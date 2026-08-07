@@ -1,7 +1,7 @@
 import type { OperationResult } from '@repo/workspace/operations';
 import {
   clearInstanceOverride,
-  instanceOverrides,
+  listInstanceOverrides,
   type InstanceOverride,
   type SceneGraphLike,
 } from '@repo/engine/scene';
@@ -33,7 +33,7 @@ function planReset(
     // A selection is whatever the user had selected. Nodes that are not
     // instances are not an error, they are simply not the subject.
     if (!node || !hasComponent(node, 'instance')) continue;
-    const chosen = pick(instanceOverrides(graph, node));
+    const chosen = pick(listInstanceOverrides(graph, node));
     if (chosen.length > 0) plan.push([id, chosen]);
   }
   return plan;
@@ -51,7 +51,7 @@ export async function resetInstance(
  * row can resolve to several descriptors — two components can each define a
  * property named "Label".
  */
-export async function resetInstanceOverride(
+export async function resetInstanceOverrides(
   input: { instanceIds: readonly string[]; overrides: readonly InstanceOverride[] },
 ): Promise<OperationResult> {
   const label = input.overrides[0]?.label;
