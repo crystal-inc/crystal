@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { hasComponent } from '@repo/engine/nodes';
+import type { SceneGraph } from '@repo/engine/scene';
+import { clearAllToasts, getToastsSnapshot } from '@repo/ui-kit/feedback/notify';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { detachInstanceFromSelection } from '@/features/editor/core/operations/interactive/detachInstanceFromSelection';
 import { sceneWithTwoInstances } from '../component-nodes/_instanceScene';
 
 /**
  * The keyboard entry point for detaching. It reads the selection itself, so the
- * assertions are about what a SELECTION does to the graph — a mixed selection
- * must detach the instances in it and leave everything else untouched.
+ * assertions are about what a SELECTION does to the graph: a whole selection
+ * detaches as one gesture, or none of it does.
  */
 
 const cleanups: Array<() => void> = [];
@@ -16,6 +18,7 @@ afterEach(() => {
   // A leaked current-doc registration would poison the next test.
   for (const fn of cleanups.splice(0)) fn();
   useSelectionStore.getState().clearSelection();
+  clearAllToasts();
 });
 
 async function scene() {
@@ -24,29 +27,73 @@ async function scene() {
   return built;
 }
 
+const isInstance = (graph: SceneGraph, id: string) =>
+  hasComponent(graph.getNode(id)!, 'instance');
+
 describe('detachInstanceFromSelection', () => {
   it('detaches every selected instance and ignores the rest', async () => {
-    const { graph, instanceA, plainFrame } = await scene();
-    useSelectionStore.getState().setSelection([instanceA, plainFrame]);
+    const { doc, graph, instanceA, instanceB, plainFrame } = await scene();
+    // Two instances of two DIFFERENT components, plus a node that is not one:
+    // the loop over N is the only reason this module exists rather than the
+    // single-instance op the panel button calls.
+    useSelectionStore.getState().setSelection([instanceA, plainFrame, instanceB]);
+    const before = doc.undo.undoStackLength;
 
     await detachInstanceFromSelection();
 
-    expect(hasComponent(graph.getNode(instanceA)!, 'instance')).toBe(false);
-    // The plain frame was in the same selection: a non-instance is skipped, not
-    // removed and not mistaken for one.
+    expect(isInstance(graph, instanceA)).toBe(false);
+    expect(isInstance(graph, instanceB)).toBe(false);
+    // One gesture, one entry — not one per instance.
+    expect(doc.undo.undoStackLength).toBe(before + 1);
+    // The frame was in the same selection: a non-instance is skipped, not an
+    // error that would have stopped the instances beside it — and detaching is
+    // not something that can be done TO it, so it gains no cloned children.
     expect(graph.getNode(plainFrame)).toBeDefined();
-    expect(hasComponent(graph.getNode(plainFrame)!, 'instance')).toBe(false);
+    expect(graph.getChildIds(plainFrame)).toEqual([]);
+    expect(getToastsSnapshot()).toEqual([]);
   });
 
-  it('does nothing with an empty selection', async () => {
+  it('brings the whole selection back with one undo', async () => {
+    const { doc, graph, instanceA, instanceB } = await scene();
+    useSelectionStore.getState().setSelection([instanceA, instanceB]);
+
+    await detachInstanceFromSelection();
+    doc.undo.undo();
+
+    expect(isInstance(graph, instanceA)).toBe(true);
+    expect(isInstance(graph, instanceB)).toBe(true);
+  });
+
+  it('detaches nothing when one instance in the selection cannot be detached', async () => {
+    // Half a detached selection is the failure mode a per-instance transaction
+    // would produce: the first instance gone, the rest still linked, and no
+    // single undo that puts it back.
+    const { doc, graph, instanceA, instanceB } = await scene();
+    const brokenVariantId = graph.getNode(instanceB)!.components.instance!.activeVariantId;
+    graph.removeNode(brokenVariantId);
+    useSelectionStore.getState().setSelection([instanceA, instanceB]);
+    const before = doc.undo.undoStackLength;
+
+    await detachInstanceFromSelection();
+
+    expect(isInstance(graph, instanceA)).toBe(true);
+    expect(isInstance(graph, instanceB)).toBe(true);
+    expect(doc.undo.undoStackLength).toBe(before);
+    // And the user is told, because nothing on screen moved to tell them.
+    expect(getToastsSnapshot().map((t) => t.error)).toEqual([true]);
+  });
+
+  it('does nothing and says nothing with an empty selection', async () => {
     const { doc } = await scene();
     useSelectionStore.getState().setSelection([]);
     const before = doc.undo.undoStackLength;
 
     await detachInstanceFromSelection();
 
-    // An empty step in the history is worse than no action at all.
+    // An empty step in the history is worse than no action at all — and an
+    // empty selection is not a failure to report either.
     expect(doc.undo.undoStackLength).toBe(before);
+    expect(getToastsSnapshot()).toEqual([]);
   });
 
   it('leaves the other instances of the same component alone', async () => {
@@ -57,6 +104,6 @@ describe('detachInstanceFromSelection', () => {
 
     await detachInstanceFromSelection();
 
-    expect(hasComponent(graph.getNode(cleanInstance)!, 'instance')).toBe(true);
+    expect(isInstance(graph, cleanInstance)).toBe(true);
   });
 });

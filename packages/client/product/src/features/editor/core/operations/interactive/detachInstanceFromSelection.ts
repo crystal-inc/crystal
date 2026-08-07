@@ -1,7 +1,7 @@
-import { hasComponent, type NodeId } from '@repo/engine/nodes';
+import type { NodeId } from '@repo/engine/nodes';
+import { notify } from '@repo/ui-kit/feedback/notify';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { requireGraph } from '@/features/editor/core/stores/scene';
-import { detachInstance } from '@/features/editor/core/operations/component-nodes/detachInstance';
+import { detachInstances } from '@/features/editor/core/operations/component-nodes/detachInstance';
 
 /**
  * Interactive ⌥⌘B behavior — detach whatever instances the selection holds.
@@ -9,17 +9,17 @@ import { detachInstance } from '@/features/editor/core/operations/component-node
  * selection holding other things: a shortcut fires on whatever the user had
  * selected, not on a set someone curated for it.
  *
- * The canonical op wraps EACH detach in its own labeled workspace action, so a
- * multi-instance selection lands as one undo entry per instance.
+ * The canonical op puts the whole selection in ONE labeled workspace action, so
+ * the gesture is a single undo entry and a step that fails takes the rest back
+ * with it. It reports that failure rather than rejecting — the shortcut
+ * dispatcher does not await this call, so a rejection would go unhandled.
  */
 export async function detachInstanceFromSelection(): Promise<void> {
   const { selectedIds } = useSelectionStore.getState();
   if (selectedIds.size === 0) return;
-  const graph = requireGraph();
 
-  for (const id of selectedIds) {
-    const node = graph.getNode(id);
-    if (!node || !hasComponent(node, 'instance')) continue;
-    await detachInstance({ instanceId: id as NodeId });
-  }
+  const result = await detachInstances({ instanceIds: [...selectedIds] as NodeId[] });
+  // A keystroke has no other channel: nothing on screen moved, so a silent
+  // failure is indistinguishable from a shortcut that never fired.
+  if (!result.ok) notify('Detach failed', { error: true });
 }
