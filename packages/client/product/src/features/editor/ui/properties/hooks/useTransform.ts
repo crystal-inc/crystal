@@ -230,7 +230,7 @@ export function useTransform(ids: readonly string[]) {
       const deltaRad = (deltaDeg * Math.PI) / 180;
       const center = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
       const cursor = { x: center.x + Math.cos(deltaRad), y: center.y + Math.sin(deltaRad) };
-      const deltas = computeRotate(snaps, center, 0, cursor, false);
+      const deltas = computeRotate(snaps, center, 0, cursor);
       return [...deltas].map(([id, partial]) => transformTarget(g, id, partial));
     });
   };

@@ -566,23 +566,31 @@ export function collectDescendantSnapshots(
   return result;
 }
 
+/**
+ * Turn every snapshot by the angle the cursor has swept about `center`, as one
+ * rigid body.
+ *
+ * PURE GEOMETRY, NO SNAPPING. Which angles a gesture is allowed to land on is
+ * selection POLICY — it depends on the orientation the selection already has,
+ * which is a fact about the selection and not about any one box — and it is
+ * stated once, in `snapAnchorDelta`. This used to carry a second copy that
+ * rounded the bare DELTA against a hardcoded step, which is a different rule
+ * with a dead zone in it: an element at 7 degrees nudged by 6 rounded its delta
+ * to zero and did not move at all, where snapping the resulting ORIENTATION
+ * takes it to 15. A caller that wants snapping snaps its angle first and hands
+ * the result to `rotateScope`.
+ */
 export function computeRotate(
   startNodes: Map<string, TransformSnapshot>,
   center: Point,
   startAngle: number,
   currentCursor: Point,
-  shift: boolean,
 ): Map<string, Partial<TransformSnapshot>> {
   const currentAngle = Math.atan2(
     currentCursor.y - center.y,
     currentCursor.x - center.x,
   );
-  let deltaAngle = currentAngle - startAngle;
-
-  if (shift) {
-    const snap = (Math.PI / 180) * 15;
-    deltaAngle = Math.round(deltaAngle / snap) * snap;
-  }
+  const deltaAngle = currentAngle - startAngle;
 
   const result = new Map<string, Partial<TransformSnapshot>>();
   const cos = Math.cos(deltaAngle);
