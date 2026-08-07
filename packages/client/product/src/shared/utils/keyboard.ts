@@ -48,6 +48,28 @@ export const MOD_KEY_SYMBOL = modKeySymbol();
 /** Symbol for the Alt/Option modifier. */
 export const ALT_KEY_SYMBOL = isApplePlatform ? '⌥' : 'Alt';
 
+const KEY_SYMBOLS: Record<string, string> = {
+  ctrl: MOD_KEY_SYMBOL,
+  shift: '⇧',
+  alt: ALT_KEY_SYMBOL,
+};
+
+/**
+ * A `SHORTCUT_KEYS` key list as a person reads it — `['ctrl','alt','B']` → `⌘⌥B`
+ * on Apple, `Ctrl+Alt+B` elsewhere. Lives beside the platform symbols it is made
+ * of, so the toolbar badge and the instance menu print the same shortcut the
+ * same way.
+ *
+ * The separator follows the vocabulary: Apple's glyphs are read as one token and
+ * run together, while spelled-out modifier names need something between them or
+ * `Ctrl` and `Alt` fuse into a word.
+ */
+export function formatShortcutKeys(keys: readonly string[]): string {
+  return keys
+    .map((key) => KEY_SYMBOLS[key.toLowerCase()] ?? key.toUpperCase())
+    .join(isApplePlatform ? '' : '+');
+}
+
 /**
  * Tag names where keystrokes should be treated as user typing (and global
  * shortcuts suppressed). Kept as a typed tuple so a `string` mistakenly
