@@ -1,0 +1,99 @@
+import type { BaseNode } from '../nodes/types';
+import type { CollectionKey, SceneGraphLike } from './SceneGraphLike';
+
+/** The appearance collections an instance can own instead of inheriting. */
+const COLLECTION_KEYS = ['fills', 'strokes', 'effects'] as const;
+
+/**
+ * One thing an instance says differently from the component it is an instance
+ * of, addressed precisely enough to be undone on its own.
+ *
+ * `kind` is the mechanism, because that is what undoing it depends on:
+ * a collection is dropped, a property value is deleted, a name and a size are
+ * copied back. `label` is the user's word for it, and the caller shows exactly
+ * these — a menu built from anything else can offer to reset something that is
+ * not overridden, which reads as a broken button.
+ */
+export type InstanceOverride =
+  | { kind: 'collection'; key: CollectionKey; label: string }
+  | { kind: 'property'; defId: string; label: string }
+  | { kind: 'name'; label: string }
+  | { kind: 'size'; label: string };
+
+const COLLECTION_LABELS: Record<CollectionKey, string> = {
+  fills: 'Fill',
+  strokes: 'Stroke',
+  effects: 'Effects',
+};
+
+/**
+ * Everything this instance overrides, in the order a menu should offer it.
+ *
+ * Empty for a node that is not an instance, and empty for an instance that has
+ * diverged in nothing — which is the answer a caller needs in order to say
+ * "there is nothing to reset" rather than offering a no-op.
+ *
+ * SIZE counts, position does not. Where an instance sits is placement, chosen
+ * every time one is dropped on the canvas; how big it is was decided by the
+ * component until someone resized this one.
+ *
+ * What is NOT here, because the document cannot express it: an override on a
+ * CHILD of the instance. An instance owns no children — it draws the variant's
+ * — so a child's fill belongs to the component and changing it changes every
+ * instance. Per-child overrides need addressing that does not exist yet, and
+ * this enumeration grows a `kind` when it does.
+ */
+export function instanceOverrides(
+  graph: Pick<SceneGraphLike, 'getNode'>,
+  node: BaseNode,
+): readonly InstanceOverride[] {
+  const instance = node.components.instance;
+  if (instance === undefined) return [];
+  const variant = graph.getNode(instance.activeVariantId);
+  if (variant === undefined) return [];
+
+  const overrides: InstanceOverride[] = [];
+
+  if (node.name !== variant.name) {
+    overrides.push({ kind: 'name', label: 'Name' });
+  }
+  for (const key of COLLECTION_KEYS) {
+    // Presence IS the override — an explicitly empty collection still overrides
+    // a variant that paints something.
+    if (node.components[key] !== undefined) {
+      overrides.push({ kind: 'collection', key, label: COLLECTION_LABELS[key] });
+    }
+  }
+  if (
+    node.components.transform.width !== variant.components.transform.width ||
+    node.components.transform.height !== variant.components.transform.height
+  ) {
+    overrides.push({ kind: 'size', label: 'Size' });
+  }
+  for (const [defId, label] of overriddenPropertyLabels(graph, node, instance.mainComponentId)) {
+    overrides.push({ kind: 'property', defId, label });
+  }
+  return overrides;
+}
+
+/**
+ * The property values this instance carries, named as the component names them.
+ *
+ * A value equal to the definition's default is still an override: the user set
+ * it, the component can move underneath it, and resetting is what re-attaches
+ * it to whatever the component says next.
+ */
+function overriddenPropertyLabels(
+  graph: Pick<SceneGraphLike, 'getNode'>,
+  node: BaseNode,
+  mainComponentId: string,
+): readonly (readonly [string, string])[] {
+  const values = node.components.componentProperties?.values;
+  if (values === undefined) return [];
+  const definitions =
+    graph.getNode(mainComponentId)?.components.componentPropertyDefs?.definitions ?? [];
+  const nameOf = new Map(definitions.map((def) => [def.id, def.name]));
+  return Object.keys(values)
+    .filter((defId) => nameOf.has(defId))
+    .map((defId) => [defId, nameOf.get(defId) as string] as const);
+}

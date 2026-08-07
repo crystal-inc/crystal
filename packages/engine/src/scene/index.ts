@@ -78,6 +78,10 @@ export {
   materializeInstanceCollectionOverride,
   resolveInstanceCollectionItems,
 } from './instanceAppearance';
+export {
+  instanceOverrides,
+  type InstanceOverride,
+} from './instanceOverrides';
 export { getEditingNode, isTextEditingActive } from './editingState';
 export { LocalScene, type NodeId } from './LocalScene';
 export type {
