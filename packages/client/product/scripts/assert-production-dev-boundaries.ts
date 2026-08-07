@@ -33,6 +33,7 @@ export const forbiddenMarkers = [
   "__FRONTIER_BLINDED_EVALUATOR_DEV_V1__",
   "/dev/frontier-evaluator",
   "Frontier blinded evaluator",
+  "__ASSISTED_DRAFT_ATTENDED_SURFACE_DEV_V1__",
 ] as const;
 
 interface PackageManagerRuntime {
