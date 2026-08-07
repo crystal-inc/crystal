@@ -8,26 +8,22 @@
  * on the SAME numbers within tolerance over the constrained subspace where the
  * two transform models are provably equivalent.
  *
- * THE LOAD-BEARING CONSTRAINT — TS's `getWorldTransform` composes ancestor
- * transforms ADDITIVELY (ancestor rotations SUM, child positions are NOT
- * rotated by ancestor rotation, scale fixed at 1 — a documented pre-existing
- * engine model; see the `getNodeRotatedVisualBounds` note in bounds.ts). Rust
- * does FULL hierarchical matrix composition. The two AGREE only when every
- * ANCESTOR rotation ≡ 0. A rotated LEAF is fine (and important to test); a
- * rotated ANCESTOR is the intentional-divergence forbidden region. The
- * generator below constrains ALL ancestor-chain rotations to exactly 0; the
- * leaf node's rotation is free. That constraint is the whole reason the
- * equivalence holds.
+ * WHY ANCESTOR ROTATIONS ARE PINNED TO 0 — historical, and no longer a
+ * correctness requirement. TS's `getWorldTransform` used to compose ancestors
+ * ADDITIVELY (rotations summed, child positions NOT rotated by the ancestor,
+ * scale fixed at 1), which agreed with Rust's full hierarchical composition ONLY
+ * when every ancestor rotation was 0 — so the generator below pinned them there.
+ * TS now composes the chain as matrices too (`nodeWorldAffine`), so a rotated
+ * ancestor is no longer a divergence, and this corpus is byte-identical across
+ * that change precisely BECAUSE it stays inside the subspace where the two
+ * models always agreed.
  *
- * HONEST SCOPE — what this gate does and does NOT prove: it proves TS hit-test
- * math (`@repo/engine/geometry`) ↔ Rust render-cull math agree on world-space
- * AABBs ONLY where the engine's `getWorldTransform` additive model is exact —
- * i.e. when every ANCESTOR rotation is 0 (a rotated LEAF is covered; a rotated
- * ANCESTOR is intentionally out of scope). Under a rotated ancestor, TS (additive
- * sum) and Rust (full matrix composition) diverge by the documented pre-existing
- * engine limitation — that case is NOT closed by this gate and remains a separate
- * engine-fidelity item. So "hit-test stays TS" is licensed WITHIN this envelope,
- * not universally.
+ * SCOPE — the constraint now narrows COVERAGE rather than preventing a false
+ * failure: the rotated-ancestor case is correct on both sides but is not
+ * exercised here. Widening the generator means regenerating a committed
+ * cross-language fixture and re-running the Rust `transform_equivalence.rs`
+ * against it, which is its own change; the TS side of the composed chain is
+ * pinned meanwhile by `worldTransform.test.ts`. A rotated LEAF is covered here.
  *
  * This TS test (a) generates N constrained cases with a FIXED fast-check seed
  * (reproducible/committable — no Date.now/random drift), (b) computes the TS
@@ -482,7 +478,7 @@ function generateCorpus(): Corpus {
 describe('transform-math TS↔Rust equivalence corpus (§14.7)', () => {
   const corpus = generateCorpus();
 
-  it('every ancestor-chain rotation is exactly 0 (the load-bearing constraint)', () => {
+  it('every ancestor-chain rotation is exactly 0 (the corpus subspace)', () => {
     for (const { inputs } of corpus.cases) {
       for (const anc of inputs.ancestors) {
         // ChainNode carries no rotation field — it is pinned 0 at build time.
