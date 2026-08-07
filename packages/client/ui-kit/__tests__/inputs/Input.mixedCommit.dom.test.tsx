@@ -78,4 +78,19 @@ describe('<Input mixed> commit', () => {
 
     expect(commits).toEqual([]);
   });
+
+  it('Enter on an untouched mixed field commits nothing and keeps it mixed', async () => {
+    const user = userEvent.setup();
+    const commits: number[] = [];
+    const input = renderMixed((v) => commits.push(v));
+
+    await user.click(input);
+    await user.keyboard('{Enter}');
+
+    expect(commits).toEqual([]);
+    // Still MIXED, still empty — Enter on nothing is not an edit, so the field
+    // must not fall through to a concrete value or a stale draft.
+    expect(input.value).toBe('');
+    expect(input.placeholder).toBe('Mixed');
+  });
 });
