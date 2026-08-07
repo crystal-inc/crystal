@@ -99,8 +99,17 @@ export function getParentWorldOffset(
 }
 
 /**
- * The local `x`/`y` a node needs UNDER `parentId` to stay exactly where it is on
- * screen — the primitive every reparent-preserving operation needs.
+ * The local `x`/`y` a node needs UNDER `parentId` for its box CENTRE to land
+ * where it is now — the primitive every reparent-preserving operation needs.
+ *
+ * THE CENTRE IS ALL THAT IS PRESERVED. This returns a position and nothing else,
+ * while the node's own `rotation`/`skew` are LOCAL and stay untouched, so its
+ * ORIENTATION turns by however much the two parents' orientations differ: pull a
+ * node out of a frame rotated 30° to the root and the centre holds, but the node
+ * spins -30° on screen. A caller that needs the whole pose held must write the
+ * angles itself — `duplicateNodes` is the only one that does, composing the two
+ * LOCAL rotations for its single-level hop (see {@link getWorldTransform} for why
+ * it composes rather than differencing two world angles).
  *
  * SUBTRACTING TWO WORLD POSITIONS IS NOT THIS. `world(node) - world(parent)` is
  * a vector in WORLD axes; a local position is measured along the PARENT's axes.

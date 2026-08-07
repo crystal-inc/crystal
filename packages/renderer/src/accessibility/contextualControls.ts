@@ -232,7 +232,21 @@ export function projectSelectionHandleControls(
     world.rotation,
     world.skew,
   );
-  // Faithful to render-core: emit only the resize handles this node's type shows.
+  // The handle SET is faithful to render-core — `handleMaskForNode` is the same
+  // helper the chrome path calls. The handle POSITIONS are not, for a SHEARED
+  // node: the corners above are projected through `world.skew`, so this mirror
+  // reports a parallelogram, while the wire that actually paints them cannot
+  // express a shear at all. `FlatChromeBox` (`render-core/chrome/encodeChrome.ts`)
+  // is `{x, y, w, h, rotation}`, so all three `bbox` literals in
+  // `collectSelectionChrome` (drop target, single selection, per-node outline)
+  // send rotation only and render-core draws a rotated RECTANGLE around a
+  // parallelogram. THE MIRROR IS THE CORRECT SIDE and the canvas the stale one —
+  // which is the dangerous direction, because the mirror is the oracle the E2E
+  // suite reads: an E2E can certify handle positions the canvas never draws.
+  // Closing it is a tracked follow-up, deliberately not done here: it means adding
+  // skew to that wire (`encodeChrome.ts` + `collectSelectionChrome.ts`) and to its
+  // Rust decoder in `render-core/src/scene/chrome_state/`, then teaching
+  // `render/chrome/` to draw the sheared box.
   return emitBoxHandleControls(nodeId, node.name, corners, viewport, handleSize, handleMaskForNode(node));
 }
 

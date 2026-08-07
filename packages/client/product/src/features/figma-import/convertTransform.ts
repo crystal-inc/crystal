@@ -27,22 +27,43 @@ export function convertTransform(
   const height = size?.y ?? 0;
 
   // Mirror detection. The linear part | m00 m01 ; m10 m11 | of a .fig transform
-  // is orthonormal (scale lives in `size`), so its determinant is +1 for a pure
-  // rotation and −1 once a flip is baked in.
+  // has UNIT columns (scale lives in `size`), but the two are NOT necessarily
+  // perpendicular: the source format's axis vectors are documented as unit and
+  // free to shear (spec §2, citing the producer's own docs). The determinant is
+  // therefore ±cos(shear), not ±1 — its SIGN is what discriminates, and the sign
+  // survives shear because |shear| < 90° keeps cos positive, so it goes negative
+  // exactly when a flip is baked in.
   const det = matrix ? matrix.m00 * matrix.m11 - matrix.m01 * matrix.m10 : 1;
   const mirrored = det < 0;
 
   // Rotation. render-core builds the node-local matrix's linear part as
   // `R(rotation) · K(skew) · F(flipH)` where `F` is `scale(-1, 1)` (the full
   // factorisation is written out once, in render-core `render/transform.rs`'s
-  // module header). This importer only ever sees `K = I`: the source matrix's
-  // linear part is orthonormal, so it carries no shear to recover — which is
-  // what makes the two cases below the complete set here:
-  //  - no mirror  → linear part is R(θ) with m00 = cos θ, m10 = sin θ  → θ = atan2(m10, m00).
-  //  - mirror     → linear part is R(φ) · reflectX = | -cos φ -sin φ ; -sin φ cos φ |,
-  //                 so m11 = cos φ, m10 = -sin φ  → φ = atan2(-m10, m11).
-  // Recovering φ (not θ) is what lets a mirrored node import as flipHorizontal +
-  // the correct angle instead of a bare 180°-off rotation (the old behaviour).
+  // module header). THIS IMPORTER RECOVERS ONLY `R` AND `F` — it has no `skew`
+  // to write into, so a sheared source node imports as a plain rotated rectangle
+  // with its shear silently squared off:
+  //  - no mirror  → the X column IS R(θ)'s: m00 = cos θ, m10 = sin θ  → θ = atan2(m10, m00).
+  //                 Shear moves the Y column only, so this angle stays correct
+  //                 and the shear alone is lost.
+  //  - mirror     → `F` negates the X column, so the source's own angle is
+  //                 atan2(-m10, -m00). The branch below instead reads it off the
+  //                 Y column (unsheared: m11 = cos φ, m10 = -sin φ  → φ =
+  //                 atan2(-m10, m11)), which is the SAME value only while the
+  //                 shear is 0. With shear a mirrored node therefore imports at a
+  //                 WRONG ANGLE as well, not merely unsheared.
+  //                 Reading φ (not θ) is still what makes a mirrored node import
+  //                 as flipHorizontal + an angle rather than a bare 180°-off
+  //                 rotation (the old behaviour).
+  // Recovering the shear is one substitution, not a rewrite: engine
+  // `geometry/affine.ts`'s `decomposeAffine` solves exactly this system, mirror
+  // branch included, and returns `{rotation, skew}`. The cost is an export from
+  // `@repo/engine/geometry` (that function is engine-internal today), a `skew`
+  // field on `TransformResult` — `convertNode` spreads this result straight into
+  // `createNode`, so it would flow through — and one confirmation: our model reads
+  // `width`/`height` as the parallelogram's SIDE LENGTHS, and spec §4.2 measured
+  // that convention in the source app's panel, but the `.fig` `size` field itself
+  // is UNVERIFIED here. The x/y below needs no change either way: it maps the
+  // local CENTRE through the whole matrix, which is exact under shear too.
   const rotationRad = matrix
     ? mirrored
       ? Math.atan2(-matrix.m10, matrix.m11)
