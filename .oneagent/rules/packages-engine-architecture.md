@@ -7,7 +7,7 @@ applyTo: "packages/engine/**"
 
 # @repo/engine
 
-Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `VariableStore`, geometry, paths, layout, snapping, and the variable resolver. The consuming layers (`@repo/workspace`, `@repo/renderer`, `apps/web`) compose these pieces — nothing domain-specific lives above this package.
+Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `VariableStore`, geometry, selection scopes, paths, layout, snapping, and the variable resolver. The consuming layers (`@repo/workspace`, `@repo/renderer`, `apps/web`) compose these pieces — nothing domain-specific lives above this package.
 
 **Dependencies:** `@repo/paint`, `@repo/shared`, `yjs`, `jittered-fractional-indexing`, `expr-eval`, `polyclip-ts`, `rbush`.
 
@@ -19,6 +19,8 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Vari
                             mark ops (applyMarkToYFragment, applyParagraphAttrToYFragment, findActiveMark)
 @repo/engine/scene       — SceneGraph + queries (hierarchy, traversal, componentHelpers)
 @repo/engine/geometry    — Point, Bounds, transforms, coordinates, resize/rotate/scale
+@repo/engine/selection   — selection scopes: resolveScopes, rotateScope, resizeScope,
+                            applyScopeTransform, selectionBoxDeg, snapAnchorDelta
 @repo/engine/operations  — higher-level atomic scene mutations (wrap, unwrap, absorb, move-preserving-world-pos)
 @repo/engine/paths       — bezier paths (boolean ops, smoothing, conversion)
 @repo/engine/snapping    — snap targets + snap computation
@@ -82,6 +84,17 @@ src/
 │   ├── rename.ts              — rewriteRefsInVariableValue / rewriteExpression + RemapReport
 │   ├── apply.ts               — defaultTargetsForVariable / compatibleTargetsForVariable (single source of truth for left-click apply fan-out)
 │   ├── usage.ts, validation.ts, narrowing.ts
+├── selection/             — one affine per selection scope, per gesture frame
+│   ├── types.ts               — Scope, ScopeMember, SelectionBehavior
+│   ├── behavior.ts            — getSelectionBehavior() (scopeBy, snap step, epsilons)
+│   ├── resolveScopes.ts       — the ONLY graph read: selection → frozen Scope[]
+│   ├── rotateScope.ts         — rigid turn about the scope's pivot
+│   ├── resizeScope.ts         — scale about a named anchor, in the handle box's frame
+│   ├── applyScopeTransform.ts — matrix → per-member transform patches
+│   ├── selectionBoxDeg.ts     — angle of the box the handles ride (whole selection)
+│   ├── snapAnchorDelta.ts     — Shift: snap the ANCHOR's resulting orientation
+│   ├── scopePivot.ts          — internal: centre of the axis-aligned union
+│   └── memberCorners.ts       — internal: the one outline derivation
 ├── operations/            — atomic scene mutations (positional args, raw returns)
 │   ├── moveNode.ts            — moveNodePreservingWorldPosition
 │   ├── wrapInContainer.ts     — wrapInContainer (frame or section wrapper)
@@ -517,7 +530,7 @@ Rule of thumb: if you can ask "could another type want this?" and answer "plausi
 
 Screen ↔ world coordinates, world transforms through nested frames, world-space AABB for rotated nodes, combined bounds for multi-selection, and scale with multi-node and modifier-key behavior (shift = proportional, alt = symmetric).
 
-**Resizing and rotating a SELECTION is not here.** Those compose one matrix per selection scope in `src/selection/` and apply it through `applyScopeTransform`, so the general affine case — shear on a member turned relative to the box, mirroring past an anchor — falls out of the model instead of being special-cased per gesture. The AABB-based `computeResize` / `computeRotate` that used to live here had no callers left and were deleted.
+**Resizing and rotating a SELECTION is not here** — see [Selection](#selection-repoengineselection). Those compose one matrix per selection scope in `src/selection/` and apply it through `applyScopeTransform`, so the general affine case — shear on a member turned relative to the box, mirroring past an anchor — falls out of the model instead of being special-cased per gesture. The AABB-based `computeResize` / `computeRotate` that used to live here had no callers left and were deleted.
 
 ```ts
 screenToWorld(clientX, clientY, viewport);
@@ -558,6 +571,150 @@ index.size                            // getter
 ```
 
 `update` keeps a `Map<id, item>` alongside the tree so RBush gets the exact stored object reference back — its default `remove` compares by reference, so there's no per-entry equals scan. `bulkLoad` is preferred over per-id `insert` on a full rebuild.
+
+## Selection (`@repo/engine/selection`)
+
+Transforming a SELECTION — rotate, resize — rather than a single node. A gesture
+splits its selection into **scopes**, builds **one affine matrix per scope per
+frame**, and composes that matrix onto every member. Because every gesture
+reduces to a matrix, rotation, shear and mirroring are handled once instead of
+once per gesture, and a new gesture only has to say what its matrix is.
+
+`@repo/renderer` owns the gestures; this module owns the geometry.
+
+### `Scope` — a frozen snapshot, not a query
+
+A `Scope` is a group of selected nodes that **share a parent**, together with a
+copy of each member's transform. Everything is expressed in the **parent's local
+space** — the only space in which the group's transform is well defined — and
+`parentWorld` is the bridge back out to world space.
+
+```ts
+interface Scope {
+  readonly parentId: string | null;   // null = page root; parentWorld is identity
+  readonly members: readonly ScopeMember[];  // { id, transform } snapshots
+  readonly parentWorld: Affine2D;
+  readonly bounds: Bounds;            // union of the members' boxes, parent space
+  readonly orientation: number;       // members' shared rotation, or 0 if they differ
+}
+```
+
+It is built **once, when the gesture starts**, and is immutable until the gesture
+ends. That is a correctness requirement, not an optimisation: every stage
+measures its matrix against the state the drag STARTED from and then moves the
+very members it measured. Re-reading them mid-drag would feed the result into its
+own input — the pivot would chase the members it is turning, and one pointer
+position would give a different answer on every frame. The freeze also keeps a
+gesture off mid-transaction reads, where `SceneGraph`'s shadow still reports
+pre-gesture state.
+
+`resolveScopes(ids, graph)` is the **only** function in the module that touches
+the graph. Scope order follows each parent's first appearance in `ids`; ids
+absent from the graph are skipped.
+
+### The pipeline
+
+```ts
+import {
+  resolveScopes,
+  rotateScope,
+  resizeScope,
+  applyScopeTransform,
+  selectionBoxDeg,
+  snapAnchorDelta,
+  type Scope,
+} from '@repo/engine/selection';
+
+// ONCE, on gesture start:
+const scopes = resolveScopes(selectedIds, graph);
+const boxDeg = selectionBoxDeg(scopes);   // one box angle for the WHOLE selection
+
+// EVERY FRAME, per scope:
+const matrix = rotateScope(scope, { deltaDeg });                  // …or
+const matrix = resizeScope(scope, { handle, delta, anchor, coupling, boxDeg });
+const patches = applyScopeTransform(scope, matrix); // Map<id, Partial<TransformComponent>>
+```
+
+- **`rotateScope(scope, { deltaDeg, pivot? })`** — `translate(pivot) · rotate(δ) ·
+  translate(-pivot)`, a rigid-body turn. The pivot defaults to the centre of the
+  scope's bounds; the override exists for the gesture that lets the user drag the
+  rotation centre elsewhere.
+- **`resizeScope(scope, { handle, delta, anchor, coupling, boxDeg })`** — a scale
+  about a fixed point, measured **in the frame of the box the handles ride**.
+  It knows nothing about the keyboard: `anchor` (`'opposite' | 'center'`) and
+  `coupling` (`'free' | 'uniform'`) are what a modifier means, so re-mapping a key
+  never reaches the geometry. `delta` arrives in the scope's parent space.
+  Dragging a handle past its anchor inverts the factor and MIRRORS the selection;
+  only exactly-zero is refused, pushed out to a floor (`MIN_RESIZE_SCALE`, in
+  `resizeScope.ts`) with its sign kept, because a singular matrix decomposes to a
+  ±90° skew the write path rejects.
+- **`applyScopeTransform(scope, matrix)`** — the one place a gesture meets a
+  member. Pure, over the snapshot. It composes the matrix onto each member,
+  decomposes the result, and emits box fields: the size absorbs the scale, the
+  position is derived from the CENTRE (the one point that survives the trip at
+  any orientation), and `skew` and `flipHorizontal` are ALWAYS emitted — a patch
+  is merged, so omitting a field would strand a shear or a reflection the new
+  matrix has undone.
+
+`scopePivot` and `memberCorners` stay private. A caller measuring a scope itself
+would be measuring it a second way, and two derivations only disagree on the
+turned, sheared and mirrored cases nobody checks by hand.
+
+### `orientation` anchors the Shift-snap, and nothing else
+
+`Scope.orientation` is the members' shared rotation (0 when they disagree, within
+`orientationEpsilonDeg`). Its ONLY consumer is `snapAnchorDelta(anchor,
+rawDeltaDeg)`, which snaps the **resulting orientation** rather than the bare
+delta: the anchor's current orientation is added in, the SUM is snapped to
+`rotationSnapDegrees`, and the orientation is taken back out. An anchor already
+at 7° therefore snaps to 15, not to 7 + 15, and there is no dead zone — from 29°
+the stop at 30 is a legal one-degree move. Ties resolve to the higher stop on
+both sides of zero, which keeps the rule monotonic. The caller applies the
+returned delta to EVERY scope, including the anchor, so a scope that sat 3° off
+its neighbour stays 3° off it.
+
+It is deliberately NOT the input to a resize — see `selectionBoxDeg` below, whose
+measurement ruled that out.
+
+### The measured rules
+
+These come from an audit of a reference design tool (2026-08-06/07) and are
+frozen. The readings live in `__tests__/selection/__goldens__/scopeTransforms.ts`;
+changing an expectation needs a fresh measurement, not a patched digit.
+
+- **The selection box is axis-aligned from two elements upward, and rotated for a
+  single element.** MEASURED: two rectangles sharing a 30° rotation report a box
+  of 963.62 × 650.11 — the axis-aligned union of the two turned rectangles, where
+  the union measured in their shared 30° frame would be 986.32 × 300.00. A lone
+  element's box IS that element, drawn turned with it. This is what
+  `selectionBoxDeg(scopes)` answers, for the whole selection at once; deriving it
+  per scope would hand a turned box to each member of a two-frame selection,
+  which is not what the user is dragging.
+- **The rotation pivot is that box's centre**, i.e. the centre of the
+  axis-aligned union. One consequence is worth knowing: an axis-aligned box is
+  remeasured against axes that did not turn, so its centre is NOT carried along
+  by the rotation it anchors — turn a lopsided selection, release, grab again,
+  and the pivot has moved. That is a property of the measured behaviour, pinned
+  by a test so it cannot be quietly "fixed".
+- **Stretching a multi-element selection SHEARS members turned relative to the
+  box** — that is the measured result, and it is why the model carries `skew` and
+  why `applyScopeTransform` decomposes rather than assigning a width. A lone
+  element is never sheared, because its box is its own.
+- **The properties panel is a different verb and does NOT use this pipeline.** A
+  panel field writes one absolute value onto each selected element independently
+  — typing a rotation gives every element that angle without moving any of them,
+  typing an X stacks the selection on that coordinate. A rotate DRAG snaps the
+  anchor scope's orientation and shares the delta; the measurement separating the
+  two landed on 30 and 29 where an absolute rule would have given 30 and 30. The
+  panel lives in `@repo/product` and reaching for a pivot there would be
+  answering the drag's question.
+
+Behaviour constants live in `behavior.ts` behind `getSelectionBehavior()` — keep
+callers on the accessor so retuning one stays a single-file change. `scopeBy`
+(`'common-parent'`) and `rotationSnapDegrees` (15) are measured;
+`orientationEpsilonDeg` is a floating-point tolerance, not a measurement; and
+`marqueeHit` is declared but UNMEASURED and read by nobody yet — the field exists
+so that pinning it down later does not change the shape of the config.
 
 ## Traversal (`@repo/engine/scene`)
 
@@ -697,6 +854,7 @@ Gotcha: **never attach `observeDeep` on an ancestor of `yNodes`**. Yjs delivers 
 - **`deepCloneSubtree` returns clones with `parentId` links only** — the scene graph derives each parent's child list from those links. Callers pass the clones through `addNode(clone, clone.parentId)` and the `byParent` index is populated by the graph itself.
 - **Every insertion path must CALL `canAcceptChild` (`canAcceptChildInGraph` when a graph is at hand)** — don't reimplement the rules, and don't assume the graph enforces them. `SceneGraph.addNode` / `moveNode` write whatever parent link they're handed; the check is the caller's job and nothing catches a caller that skips it.
 - **Hooks must not mutate synchronously.** Defer with `queueMicrotask()` if you must.
+- **Resolve selection scopes ONCE per gesture and never re-measure one.** Hold the `Scope`, feed it back unchanged on every frame, and read its published `bounds` rather than deriving a box or a pivot in the caller — a second derivation only disagrees on the turned, sheared and mirrored cases nobody checks by hand.
 - **Never import `@repo/engine/testing` from production code** — the subpath export exists so test-only usage stays visible in imports.
 
 ## Testing
