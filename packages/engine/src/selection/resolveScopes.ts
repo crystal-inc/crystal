@@ -1,12 +1,7 @@
-import {
-  boundsFromPoints,
-  getRotatedCornersWorld,
-  nodeWorldAffine,
-  IDENTITY_AFFINE,
-  type Point,
-} from '../geometry';
+import { boundsFromPoints, nodeWorldAffine, IDENTITY_AFFINE } from '../geometry';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import { getSelectionBehavior } from './behavior';
+import { memberCorners } from './memberCorners';
 import type { Scope, ScopeMember } from './types';
 
 /** Members accumulated for one scope, before it is measured. */
@@ -19,11 +14,12 @@ interface ScopeBucket {
  * Split a selection into scopes — groups sharing a parent.
  *
  * THE ONLY function in the pipeline that touches the graph. Call it ONCE, when
- * the gesture starts: the result is an immutable snapshot, which is what keeps
- * `bounds` — and therefore the pivot taken from its centre — from drifting
- * while the pointer is down. It also keeps the gesture off mid-transaction
- * reads: `SceneGraph` rebuilds its shadow AFTER a transaction, so a read taken
- * during one can still report pre-gesture state.
+ * the gesture starts: the result is an immutable snapshot, and every later stage
+ * measures against it rather than against the members it is in the middle of
+ * moving — see {@link Scope} for why re-reading mid-drag would make a gesture
+ * chase its own output. It also keeps the gesture off mid-transaction reads:
+ * `SceneGraph` rebuilds its shadow AFTER a transaction, so a read taken during
+ * one can still report pre-gesture state.
  *
  * Scope order follows the parent's first appearance in `ids` — deterministic.
  * Ids absent from the graph are skipped.
@@ -61,25 +57,6 @@ export function resolveScopes(
     bounds: boundsFromPoints(bucket.members.flatMap(memberCorners)),
     orientation: commonOrientation(bucket.members, behavior.orientationEpsilonDeg),
   }));
-}
-
-/**
- * A member's four corners, in the parent's local space.
- *
- * `getRotatedCornersWorld` is named for its usual caller but is pure box maths:
- * it returns corners in whichever space `x`/`y` are expressed in, here the
- * parent's. `flipHorizontal` is deliberately not passed — the reflection is
- * about the box's own centre, so it permutes the corner SET without moving it,
- * and the enclosing box is identical either way.
- *
- * Exported because `scopePivot` measures the SAME union in a different frame. A
- * second derivation of a member's outline is a second place for a skewed or
- * mirrored member to be measured differently, and the two answers would only
- * disagree on the shapes nobody tests by hand.
- */
-export function memberCorners(member: ScopeMember): Point[] {
-  const { x, y, width, height, rotation, skew } = member.transform;
-  return getRotatedCornersWorld(x, y, width, height, rotation, skew ?? 0);
 }
 
 /** The members' shared rotation, or 0 when they differ. Compared with a

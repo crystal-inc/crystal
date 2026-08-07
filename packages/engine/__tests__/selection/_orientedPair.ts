@@ -26,6 +26,18 @@ export interface MemberSpec extends TransformComponent {
  */
 export const ORIENTED_PAIR_ORIENTATION = 30;
 
+// The 45° trap, ENFORCED rather than described. A multiple of 45 (0 included)
+// makes the wrongly-signed frame land on the right answer, so retuning this
+// angle to one would silently turn every consumer's discriminating case into a
+// vacuous one. Guarded at module level, not in one spec, because the property
+// belongs to the fixture and every file that imports it depends on it.
+if (ORIENTED_PAIR_ORIENTATION % 45 === 0) {
+  throw new Error(
+    `ORIENTED_PAIR_ORIENTATION must not be a multiple of 45°, got ${ORIENTED_PAIR_ORIENTATION}: ` +
+      'at those angles a frame-sign error is invisible.',
+  );
+}
+
 export const ORIENTED_PAIR: readonly MemberSpec[] = [
   { id: 'a', x: 0, y: 0, width: 100, height: 100, rotation: ORIENTED_PAIR_ORIENTATION },
   { id: 'b', x: 100, y: 0, width: 20, height: 300, rotation: ORIENTED_PAIR_ORIENTATION },

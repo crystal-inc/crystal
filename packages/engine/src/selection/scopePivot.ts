@@ -1,5 +1,5 @@
 import { boundsFromPoints, mapAffinePoint, rotationAffine, type Point } from '../geometry';
-import { memberCorners } from './resolveScopes';
+import { memberCorners } from './memberCorners';
 import type { Scope } from './types';
 
 /**

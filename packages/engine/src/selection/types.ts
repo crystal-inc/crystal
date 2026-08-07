@@ -13,8 +13,12 @@ export interface ScopeMember {
  * transforms operate on.
  *
  * Built ONCE, when the gesture starts, and immutable until it ends. That is not
- * an optimisation but a correctness requirement: `bounds` must not change
- * mid-rotation, because the pivot derived from its centre would start drifting.
+ * an optimisation but a correctness requirement: every gesture measures its
+ * matrix against the state the drag STARTED from and then moves the very members
+ * it measured. Re-reading them mid-drag would feed the result back into its own
+ * input — the pivot a rotation turns about, the anchor a resize holds still and
+ * the extent it divides by would each chase the members they are moving, so one
+ * pointer position would give a different answer on every frame.
  *
  * Everything is expressed in the PARENT'S LOCAL space — the only space in which
  * the scope's transform is well defined.
