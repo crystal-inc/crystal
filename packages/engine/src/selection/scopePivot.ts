@@ -1,37 +1,45 @@
-import { mapAffinePoint, rotationAffine, type Point } from '../geometry';
-import { scopeFrameBounds } from './scopeFrameBounds';
+import type { Point } from '../geometry';
 import type { Scope } from './types';
 
 /**
- * The point a scope turns about — the centre of the selection box the USER SEES.
+ * The point a scope turns about — the centre of the selection box the USER SEES,
+ * which is the AXIS-ALIGNED union of its members.
  *
- * `scope.bounds` is an axis-aligned box in PARENT space, and its centre is the
- * obvious candidate. It is the wrong one as soon as the members share a
- * rotation: the box drawn around a turned selection is turned with it (that is
- * what `orientation` records), and an oriented box and its axis-aligned hull
- * only share a centre when the layout happens to be symmetric. Turning a
- * selection about a point outside the frame the user grabbed is a defect they
- * can see, so the union is measured in the scope's own frame — see
- * {@link scopeFrameBounds} — and the centre of THAT box is carried back into
- * parent space, which is the only space the rest of the pipeline speaks.
+ * MEASURED, and measured twice. Two rectangles sharing a 30° rotation, one a
+ * square and one a long bar so the layout is lopsided, report a selection box of
+ * 963.62 × 650.11 in the reference tool. That is the axis-aligned union of the
+ * two turned rectangles to two decimals on both axes; the union measured in the
+ * members' shared 30° frame is 986.32 × 300.00, which is nothing like it. A
+ * second capture lets the pivot be solved directly and it lands on the centre of
+ * the axis-aligned union. See `__tests__/selection/__goldens__/scopeTransforms.ts`.
  *
- * At `orientation === 0` the scope frame IS the parent frame, both rotations
- * collapse to the identity, and the result is bit-for-bit the centre of
- * `scope.bounds` — every frozen audit value is a rotation-0 case and none of
- * them shifts.
+ * SO THE BOX DOES NOT TURN WITH THE SELECTION. An earlier reading of the audit
+ * had it that a turned selection is drawn in its own frame, and this function
+ * measured the union there. The principle behind that reading survives — a
+ * selection must not swing about a point outside the box the user grabbed — but
+ * the box was the wrong one, and the correction is what this now implements:
+ * pivot and drawn box are both the axis-aligned union, so they agree by
+ * construction rather than by two derivations happening to match.
  *
- * A scope whose members DISAGREE about their rotation reports orientation 0
- * (see `resolveScopes`), and the axis-aligned centre is then the honest answer:
- * there is no shared frame to measure a tighter box in.
+ * ONE CONSEQUENCE IS WORTH KNOWING. An axis-aligned box is remeasured against
+ * axes that did not turn, so its centre is NOT carried along by the rotation it
+ * anchors: turn a lopsided selection, release, and grab again, and the pivot has
+ * moved. That is a property of the measured behaviour, not a defect introduced
+ * here, and it is pinned in `rotateScope.test.ts` so nobody can quietly "fix" it
+ * back to a frame that turns.
  *
- * Reads `members` and `orientation` and nothing else. `bounds` is deliberately
- * untouched — reaching for it is precisely the mistake above.
+ * `bounds` is expressed in the scope's PARENT space, which is where the rest of
+ * the pipeline works. Under an unrotated ancestor that is the centre of the
+ * world box the chrome draws, offset by the parent's position.
+ *
+ * Reads `bounds` and nothing else. Re-deriving the union from `members` would be
+ * a second measurement of a quantity `resolveScopes` already published, and the
+ * two would only disagree on the turned and mirrored cases nobody checks by
+ * hand — so the ban is enforced by a test, not merely described.
  */
 export function scopePivot(scope: Scope): Point {
-  const inScopeFrame = scopeFrameBounds(scope);
-
-  return mapAffinePoint(rotationAffine(scope.orientation), {
-    x: inScopeFrame.x + inScopeFrame.width / 2,
-    y: inScopeFrame.y + inScopeFrame.height / 2,
-  });
+  return {
+    x: scope.bounds.x + scope.bounds.width / 2,
+    y: scope.bounds.y + scope.bounds.height / 2,
+  };
 }
