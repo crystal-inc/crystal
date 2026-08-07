@@ -104,6 +104,7 @@ import {
 import { IS_DEV } from '../utils/env';
 import { decodeCanonicalConstraints } from './constraintsSchema';
 import { decodeCanonicalRadialShape } from './radialShapeSchema';
+import { decodeCanonicalSkew } from './transformSkewSchema';
 import { decodeStrokeWeight } from './strokeWeightSchema';
 import { SceneSchemaError } from './errors';
 import { decodeCornerRadius } from './cornerRadiusSchema';
@@ -165,8 +166,11 @@ function assignComponent(
     case 'transform': {
       const flipH = !!(yNode.get(TRANSFORM_FLIP_HORIZONTAL) as boolean | undefined);
       // Like `flipHorizontal`, the default is omitted from the POJO so an
-      // unsheared node reads back exactly as it was authored.
-      const skew = (yNode.get(TRANSFORM_SKEW) as number | undefined) ?? 0;
+      // unsheared node reads back exactly as it was authored. Decoded rather
+      // than cast: this is where bytes written by a REMOTE peer or by an
+      // earlier session first become a TransformComponent the geometry layer
+      // will trust, and the local write guard cannot speak for those.
+      const skew = decodeCanonicalSkew(yNode.get(TRANSFORM_SKEW));
       components.transform = {
         x: yNode.get(TRANSFORM_X) as number,
         y: yNode.get(TRANSFORM_Y) as number,

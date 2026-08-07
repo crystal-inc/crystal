@@ -40,6 +40,7 @@ import { shallowEqual } from '../utils/equality';
 import { indexAfter } from '../crdt/FractionalIndex';
 import { decodeCanonicalConstraints } from './constraintsSchema';
 import { decodeCanonicalRadialShape } from './radialShapeSchema';
+import { decodeCanonicalSkew } from './transformSkewSchema';
 import { IS_DEV } from '../utils/env';
 import { decodeCornerRadius } from './cornerRadiusSchema';
 import {
@@ -455,6 +456,10 @@ function transformForWrite<T extends Partial<NodeComponents['transform']>>(
     normalized.x = transform.x;
     normalized.y = transform.y;
   }
+  // Both write paths funnel through here — the full-node write and the partial
+  // update — so this is the one place that keeps a singular skew out of the
+  // document. Validate the NORMALIZED value, since that is what gets stored.
+  decodeCanonicalSkew(normalized.skew);
   return normalized;
 }
 
