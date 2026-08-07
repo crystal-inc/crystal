@@ -1,6 +1,7 @@
 import type { ToolId } from '@/features/editor/core/types/tools';
 import type { ModifierKey } from '@/shared/utils/keyboard';
 import { openImagePicker } from '@/features/editor/core/utils/imagePicker';
+import { detachInstanceFromSelection } from '@/features/editor/core/operations/interactive/detachInstanceFromSelection';
 import { unwrapContainerFromSelection } from '@/features/editor/core/operations/interactive/unwrapContainerFromSelection';
 import { wrapInContainerFromSelection } from '@/features/editor/core/operations/interactive/wrapInContainerFromSelection';
 
@@ -39,6 +40,11 @@ export const SHORTCUTS: Shortcut[] = [
   { key: 'g', modifiers: ['ctrl'], tool: 'move', subTool: 'group', onSelect: () => wrapInContainerFromSelection('group'), action: true },
   { key: 'g', modifiers: ['ctrl', 'shift'], tool: 'move', subTool: 'ungroup', onSelect: unwrapContainerFromSelection, action: true },
   { key: 'backspace', modifiers: ['ctrl'], tool: 'move', subTool: 'ungroup', onSelect: unwrapContainerFromSelection, action: true },
+  // Detach is a selection action, like wrap/unwrap above — it needs no engine
+  // context, so it belongs in this table rather than the renderer's.
+  // `subTool` is the key SHORTCUT_KEYS indexes by; the instance menu reads its
+  // hint from there so the shortcut and its label have one source.
+  { key: 'b', modifiers: ['ctrl', 'alt'], tool: 'move', subTool: 'detach-instance', onSelect: detachInstanceFromSelection, action: true },
 ];
 
 /** Shortcut display keys indexed by tool/subTool ID — e.g. SHORTCUT_KEYS['rect'] → ['R'] */
