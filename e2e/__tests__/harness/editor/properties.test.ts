@@ -149,6 +149,9 @@ test('Mac2 activates property controls within the visible Inspector viewport', a
 
   await opacity.click();
 
+  // `click()` only activates the control, so it asks for the Inspector as its
+  // scroll container and nothing more. Asking for focus would claim something a
+  // button-like control does not need — `setValue`, which types, asks for it.
   assert.deepEqual(activations, [
     { element: property, options: { scrollContainer: inspector } },
   ]);

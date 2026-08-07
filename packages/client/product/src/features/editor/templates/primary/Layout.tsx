@@ -223,8 +223,18 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
               <div className='flex flex-col flex-1 min-w-0'>
                 <AppShell.TopBar aria-label='Editor titlebar'>
                   <TopBarWorkspace collapsed={sidebarCollapsed} />
-                  <div className='absolute left-1/2 top-0 h-full max-w-[50vw] -translate-x-1/2'>
-                    <TopBarPages />
+                  {/*
+                    Centred by the layout for the same reason as the toolbar
+                    below: a CSS transform leaves the macOS accessibility bridge
+                    describing every control inside at the untransformed
+                    position, and these are the page tabs — real navigation
+                    controls. Measured before the change, a tab reported its
+                    frame starting 70pt left of the tab strip that contains it.
+                  */}
+                  <div className='pointer-events-none absolute inset-x-0 top-0 flex h-full justify-center'>
+                    <div className='pointer-events-auto max-w-[50vw]'>
+                      <TopBarPages />
+                    </div>
                   </div>
                   <ModeSwitcher />
                   <TopBarResources />
@@ -258,11 +268,23 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
             </>
           )}
 
+          {/*
+            Centred by the layout, not by a transform. `left-1/2` plus
+            `-translate-x-1/2` is the usual way to write this, and it puts the
+            whole toolbar under a CSS transform — which the macOS accessibility
+            bridge does not resolve: every control inside reported a frame
+            shifted by half the toolbar's width, so anything navigating by
+            geometry was pointed at the wrong control. The strip spans the width
+            and passes pointer events through; only the toolbar itself takes
+            them.
+          */}
           <div
-            className='fixed left-1/2 z-50 -translate-x-1/2'
+            className='pointer-events-none fixed inset-x-0 z-50 flex justify-center'
             style={{ bottom: 'calc(12px + var(--safe-bottom))' }}
           >
-            <PrimaryToolbar />
+            <div className='pointer-events-auto'>
+              <PrimaryToolbar />
+            </div>
           </div>
         </AppShell.Frame>
       </AppShell.Provider>

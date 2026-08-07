@@ -86,11 +86,11 @@ describe('PrimaryToolbar', () => {
     const { container } = render(<PrimaryToolbar />);
 
     await user.click(screen.getByRole('button', { name: 'Move menu' }));
-    await user.click(screen.getByRole('button', { name: /Hand/ }));
+    await user.click(screen.getByRole('menuitemradio', { name: /Hand/ }));
     expect(useToolStore.getState().activeSubTools.move).toBe('hand');
 
     await user.click(screen.getByRole('button', { name: 'Frame menu' }));
-    await user.click(screen.getByRole('button', { name: /Section/ }));
+    await user.click(screen.getByRole('menuitemradio', { name: /Section/ }));
 
     expect(useToolStore.getState().activeTool).toBe('section');
     expect(selectionBubbles(container)).toHaveLength(1);
