@@ -154,6 +154,38 @@ describe('snapAnchorDelta lands on the stop nearest the raw target', () => {
   });
 });
 
+/**
+ * A scope is built ONCE per gesture and stays immutable until it ends (see the
+ * contract on `Scope`), because the same object is fed back in on every
+ * pointer-move frame. A snap that wrote its result onto the anchor would make
+ * the orientation ratchet: frame two would snap from an already-snapped angle,
+ * and the rotation would run away from the cursor.
+ *
+ * `readonly` states this at compile time, but it is erased at runtime, so it
+ * cannot catch a write made through a cast. Freezing does.
+ */
+describe('snapAnchorDelta leaves the anchor untouched', () => {
+  it('never writes to the scope it is given', () => {
+    const anchor = Object.freeze(anchorWith(7));
+
+    // Module code is strict, so a write to a frozen field throws here rather
+    // than failing silently.
+    expect(() => snapAnchorDelta(anchor, 6)).not.toThrow();
+    expect(snapAnchorDelta(anchor, 6)).toBeCloseTo(8, 9);
+    expect(anchor.orientation).toBe(7);
+  });
+
+  it('returns the same delta when called repeatedly with the same input', () => {
+    // The frame-by-frame call pattern: a fresh raw delta against an anchor that
+    // must still be the one the gesture started with.
+    const anchor = anchorWith(7);
+    const first = snapAnchorDelta(anchor, 6);
+
+    expect(snapAnchorDelta(anchor, 6)).toBeCloseTo(first, 9);
+    expect(snapAnchorDelta(anchor, 6)).toBeCloseTo(first, 9);
+  });
+});
+
 describe('snapAnchorDelta reads nothing but the orientation', () => {
   it('never touches the members, the bounds or the parent', () => {
     // The snap rule is about the scope's ANGLE. Reaching for `bounds` — the
