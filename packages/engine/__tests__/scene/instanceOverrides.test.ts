@@ -101,6 +101,36 @@ describe('instanceOverrides', () => {
     expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
   });
 
+  it('never reports the variant choice, which is configuration and not a change', () => {
+    // Variant axes are stored as component property defs by `syncVariantDefs`
+    // and their chosen value lands in `componentProperties.values` like any
+    // other property. Offering to reset one would delete the value while
+    // `activeVariantId` still points at the chosen variant.
+    const { graph, instanceId } = sceneWithInstance();
+    const instance = graph.getNode(instanceId)!;
+    const setId = instance.components.instance!.mainComponentId;
+
+    graph.updateComponent(setId, 'componentPropertyDefs', {
+      definitions: [
+        {
+          id: 'variant:Size',
+          name: 'Size',
+          type: 'variant',
+          defaultValue: 'S',
+          variantOptions: ['S', 'L'],
+        },
+        { id: 'p-label', name: 'Label', type: 'text', defaultValue: '' },
+      ],
+    });
+    graph.updateComponent(instanceId, 'componentProperties', {
+      values: { 'variant:Size': 'L', 'p-label': 'Buy now' },
+    });
+
+    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
+      { kind: 'property', defId: 'p-label', label: 'Label' },
+    ]);
+  });
+
   it('reports nothing for a node that is not an instance', () => {
     const graph = createStandaloneSceneGraph();
     const plain = createTestNode('frame', { fills: { fills: [solidFill({ r: 1, g: 0, b: 0, a: 1 })] } });
