@@ -76,7 +76,6 @@ export {
   type CanonicalLinearSegment,
 } from './linearSegment';
 export {
-  computeCombinedPositionBounds,
   getNodePositionBoundsInParent,
   getNodePositionBoundsInWorld,
 } from './positionBounds';
