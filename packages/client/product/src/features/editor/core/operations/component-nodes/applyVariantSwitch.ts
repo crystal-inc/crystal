@@ -1,7 +1,6 @@
 import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
-import type { SceneGraphLike } from '@repo/engine/scene';
+import { variantSizeToAdopt, type SceneGraphLike } from '@repo/engine/scene';
 import type { SceneState } from '@/features/editor/core/stores/scene';
-import { variantSizeToAdopt } from './variantSizeToAdopt';
 
 /** An instance node, already narrowed by its caller's `hasComponent` guard. */
 type InstanceNode = BaseNode & { components: Required<Pick<NodeComponents, 'instance'>> };

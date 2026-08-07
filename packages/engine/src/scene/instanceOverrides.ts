@@ -24,6 +24,25 @@ const COLLECTION_LABELS: Record<CollectionKey, string> = {
 };
 
 /**
+ * Whether this instance is still exactly the size the variant says.
+ *
+ * The one question the document can answer about an instance's box, asked from
+ * three directions: enumerating a `size` override reports a NO, undoing one
+ * stops on a YES, and a variant switch adopts the incoming size only for an
+ * instance that answers YES about the variant it is leaving. Three hand-written
+ * comparisons would agree only by coincidence, and disagreeing means a switch
+ * that fabricates the very override the enumeration then offers to reset.
+ *
+ * Position is not part of it. Where an instance sits is placement, chosen every
+ * time one is dropped on the canvas.
+ */
+export function isInstanceSizedLike(instance: BaseNode, variant: BaseNode): boolean {
+  const own = instance.components.transform;
+  const theirs = variant.components.transform;
+  return own.width === theirs.width && own.height === theirs.height;
+}
+
+/**
  * Everything this instance overrides, in the order a menu should offer it.
  *
  * Empty for a node that is not an instance, and empty for an instance that has
@@ -68,10 +87,7 @@ export function instanceOverrides(
       overrides.push({ kind: 'collection', key, label: COLLECTION_LABELS[key] });
     }
   }
-  if (
-    node.components.transform.width !== variant.components.transform.width ||
-    node.components.transform.height !== variant.components.transform.height
-  ) {
+  if (!isInstanceSizedLike(node, variant)) {
     overrides.push({ kind: 'size', label: 'Size' });
   }
   for (const [defId, label] of overriddenPropertyLabels(graph, node, instance.mainComponentId)) {
@@ -243,9 +259,8 @@ export function clearInstanceOverride(
       return true;
     }
     case 'size': {
+      if (isInstanceSizedLike(node, variant)) return false;
       const { width, height } = variant.components.transform;
-      const own = node.components.transform;
-      if (own.width === width && own.height === height) return false;
       graph.updateComponent(instanceId, 'transform', { width, height });
       return true;
     }
