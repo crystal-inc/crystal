@@ -1,13 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
-import { WorkspaceTesting } from '@repo/workspace/testing';
 import { instanceOverrides } from '@repo/engine/scene';
-import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { switchInstanceVariant } from '@/features/editor/core/operations/component-nodes/switchInstanceVariant';
+import { openEditorDoc } from './_editorDoc';
 
 /**
  * Switching an instance between variants of DIFFERENT natural sizes.
@@ -30,16 +28,8 @@ afterEach(() => {
 
 /** A component with a small default variant and a large second one, plus an instance of it. */
 async function componentWithTwoSizes() {
-  const doc = await WorkspaceTesting.open({
-    workspaceId: `switch-variant-${Math.random().toString(36).slice(2)}`,
-  });
-  setCurrentDoc(doc);
-  const graph = doc.getPages()[0]!.sceneGraph;
-  const detach = attachSceneGraph(graph);
-  cleanups.push(() => {
-    detach();
-    setCurrentDoc(null);
-  });
+  const { doc, graph, cleanup } = await openEditorDoc('switch-variant');
+  cleanups.push(cleanup);
 
   const frame = createTestNode('frame', { transform: { ...SMALL } });
   graph.addNode(frame);
