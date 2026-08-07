@@ -539,6 +539,66 @@ function Content({
 }
 
 // ---------------------------------------------------------------------------
+// Menu row — the treatment every row in a menu wears, whether it selects
+// something (`Item`) or opens a submenu (`SubTrigger`). The two differ in what
+// they DO; a reader scanning the menu cannot tell them apart, so the look, the
+// list registration and the disabled state are stated once here.
+// ---------------------------------------------------------------------------
+
+const MENU_ROW_BASE =
+  'flex w-full items-center px-3 py-1.5 text-label text-left outline-none';
+const MENU_ROW_DISABLED = 'text-foreground-muted cursor-default';
+const MENU_ROW_ENABLED =
+  'text-foreground hover:bg-foreground/8 focus:bg-foreground/8 cursor-default';
+const MENU_ROW_DESTRUCTIVE =
+  'text-red-400 hover:bg-foreground/8 focus:bg-foreground/8 cursor-default';
+/** Lit because list navigation is on it — or, for a trigger, because the
+ *  submenu it owns is open. A disabled row is never lit. */
+const MENU_ROW_HIGHLIGHTED = 'bg-foreground/8';
+
+function menuRowClass(options: {
+  disabled?: boolean;
+  destructive?: boolean;
+  highlighted: boolean;
+}): string {
+  return cn(
+    MENU_ROW_BASE,
+    options.disabled
+      ? MENU_ROW_DISABLED
+      : options.destructive
+        ? MENU_ROW_DESTRUCTIVE
+        : MENU_ROW_ENABLED,
+    !options.disabled && options.highlighted && MENU_ROW_HIGHLIGHTED,
+  );
+}
+
+/**
+ * Register a row with the menu it is an item OF, and report whether list
+ * navigation is currently on it.
+ *
+ * `owningLevel` differs between the two rows and is the reason this is a
+ * parameter: an `Item` belongs to the level it renders in, while a `SubTrigger`
+ * renders inside the level it OPENS and belongs to the one around it.
+ */
+function useMenuRow(
+  owningLevel: MenuLevelValue | null,
+  children: ReactNode,
+  disabled: boolean | undefined,
+): { ref: (node: HTMLElement | null) => void; index: number; isActive: boolean } {
+  // A composed child leaves the row without a typeahead label — see `ItemProps`.
+  const label = typeof children === 'string' ? children : undefined;
+  // `null` keeps a disabled row out of typeahead and list navigation.
+  const { ref, index } = useListItem({ label: disabled ? null : label });
+  return { ref, index, isActive: owningLevel?.activeIndex === index };
+}
+
+/** The two attributes a disabled row carries — the DOM one that stops the
+ *  click, and the data one styling and tests read it by. */
+function disabledRowProps(disabled: boolean | undefined) {
+  return { 'data-disabled': disabled || undefined, disabled };
+}
+
+// ---------------------------------------------------------------------------
 // Item — a selectable leaf. Registers with its level's FloatingList.
 // ---------------------------------------------------------------------------
 
@@ -570,26 +630,16 @@ function Item({
 }: ItemProps): JSX.Element {
   const level = useMenuLevel();
   const tree = useFloatingTree();
-  const label = typeof children === 'string' ? children : undefined;
-  const { ref, index } = useListItem({ label: disabled ? null : label });
-  const isActive = level.activeIndex === index;
+  // An Item belongs to the level it renders in.
+  const { ref, isActive } = useMenuRow(level, children, disabled);
 
   return (
     <button
       type="button"
       ref={ref}
       role="menuitem"
-      data-disabled={disabled || undefined}
-      disabled={disabled}
-      className={cn(
-        'flex w-full items-center px-3 py-1.5 text-label text-left outline-none',
-        disabled
-          ? 'text-foreground-muted cursor-default'
-          : destructive
-            ? 'text-red-400 hover:bg-foreground/8 focus:bg-foreground/8 cursor-default'
-            : 'text-foreground hover:bg-foreground/8 focus:bg-foreground/8 cursor-default',
-        isActive && !disabled && 'bg-foreground/8',
-      )}
+      {...disabledRowProps(disabled)}
+      className={menuRowClass({ disabled, destructive, highlighted: isActive })}
       tabIndex={isActive ? 0 : -1}
       {...level.getItemProps({
         onClick: () => {
@@ -641,11 +691,9 @@ function SubTrigger({
 }): JSX.Element {
   const level = useMenuLevel(); // this Sub's own level (the submenu it opens)
   const parentLevel = useParentLevel(); // the menu this trigger is an item of
-  const label = typeof children === 'string' ? children : undefined;
-  // `null` keeps a disabled row out of typeahead and list navigation, exactly
-  // as `Item` does.
-  const item = useListItem({ label: disabled ? null : label });
-  const isActive = parentLevel?.activeIndex === item.index;
+  // A SubTrigger renders inside the level it OPENS but belongs to the one
+  // around it, so the parent is what decides whether navigation is on this row.
+  const { ref: listItemRef, isActive } = useMenuRow(parentLevel, children, disabled);
 
   // A disabled trigger is not this level's floating reference at all. Both
   // halves of "opens the submenu" have to go: `useClick` arrives through the
@@ -655,7 +703,7 @@ function SubTrigger({
   // and the array keeps its length so its ref-callback deps stay stable.
   const ref = useMergeRefs([
     disabled ? null : level.floatingRefs.setReference,
-    item.ref,
+    listItemRef,
   ]);
 
   // Compose the parent's item props (roving focus, list nav) with this level's
@@ -672,15 +720,13 @@ function SubTrigger({
       role="menuitem"
       aria-haspopup="menu"
       aria-expanded={disabled ? undefined : level.open}
-      data-disabled={disabled || undefined}
-      disabled={disabled}
+      {...disabledRowProps(disabled)}
       tabIndex={isActive ? 0 : -1}
+      // A trigger also stays lit while the submenu it owns is open, and reserves
+      // the trailing edge for its chevron.
       className={cn(
-        'flex w-full items-center justify-between px-3 py-1.5 text-label text-left outline-none',
-        disabled
-          ? 'text-foreground-muted cursor-default'
-          : 'text-foreground hover:bg-foreground/8 focus:bg-foreground/8 cursor-default',
-        !disabled && (isActive || level.open) && 'bg-foreground/8',
+        menuRowClass({ disabled, highlighted: isActive || level.open }),
+        'justify-between',
       )}
       {...mergedProps}
     >
