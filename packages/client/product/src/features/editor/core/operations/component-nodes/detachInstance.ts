@@ -174,9 +174,17 @@ async function runDetach(
 }
 
 /**
- * Detach ONE instance. The properties-panel button's entry point: that button
- * is only ever offered on an instance, so a node that is not one is a caller
- * error and is reported as `not-instance` rather than quietly skipped.
+ * Detach ONE instance, NAMED.
+ *
+ * No user gesture arrives here — the shortcut and the instance menu both act on
+ * a selection and go through `detachInstances`. What is left is the programmatic
+ * surface: the `Operation` dispatch, and the `actions` bag the workspace surface
+ * hands to plugins and the AI layer.
+ *
+ * That is what justifies the strict policy. A caller naming one node has
+ * asserted which node it is, so a node that turns out not to be an instance is a
+ * caller error and is reported as `not-instance` rather than quietly skipped —
+ * the opposite reading from `detachInstances`, which is handed a selection.
  */
 export async function detachInstance(
   input: { instanceId: NodeId },

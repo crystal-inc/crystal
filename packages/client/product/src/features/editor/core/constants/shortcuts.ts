@@ -14,6 +14,15 @@ export interface Shortcut {
   action?: boolean;
 }
 
+/**
+ * The `SHORTCUT_KEYS` id the instance menu reads the detach hint by.
+ *
+ * Shared with the table entry below rather than spelled out at both ends: the
+ * id is a plain string, so a rename on one side compiles and the menu quietly
+ * renders no hint at all. One constant makes it one edit.
+ */
+export const DETACH_INSTANCE_SHORTCUT_ID = 'detach-instance';
+
 export const SHORTCUTS: Shortcut[] = [
   { key: 'v', tool: 'move', subTool: 'move' },
   { key: 'h', tool: 'move', subTool: 'hand' },
@@ -44,7 +53,7 @@ export const SHORTCUTS: Shortcut[] = [
   // context, so it belongs in this table rather than the renderer's.
   // `subTool` is the key SHORTCUT_KEYS indexes by; the instance menu reads its
   // hint from there so the shortcut and its label have one source.
-  { key: 'b', modifiers: ['ctrl', 'alt'], tool: 'move', subTool: 'detach-instance', onSelect: detachInstanceFromSelection, action: true },
+  { key: 'b', modifiers: ['ctrl', 'alt'], tool: 'move', subTool: DETACH_INSTANCE_SHORTCUT_ID, onSelect: detachInstanceFromSelection, action: true },
 ];
 
 /** Shortcut display keys indexed by tool/subTool ID — e.g. SHORTCUT_KEYS['rect'] → ['R'] */
