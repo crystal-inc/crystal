@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { hasComponent } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
 import { clearAllToasts, getToastsSnapshot } from '@repo/ui-kit/feedback/notify';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { detachInstanceFromSelection } from '@/features/editor/core/operations/interactive/detachInstanceFromSelection';
 import { sceneWithTwoInstances } from '../component-nodes/_instanceScene';
@@ -94,6 +95,19 @@ describe('detachInstanceFromSelection', () => {
     // empty selection is not a failure to report either.
     expect(doc.undo.undoStackLength).toBe(before);
     expect(getToastsSnapshot()).toEqual([]);
+  });
+
+  it('says so when there is no scene graph left to read', async () => {
+    // The graph is read before the per-instance loop, so a page torn down
+    // mid-gesture takes this path. The shortcut dispatcher does not await, so
+    // a throw here would be an unhandled rejection and a silent no-op.
+    const { instanceA } = await scene();
+    useSelectionStore.getState().setSelection([instanceA]);
+    useSceneStore.setState({ graph: null } as never);
+
+    await detachInstanceFromSelection();
+
+    expect(getToastsSnapshot().map((t) => t.error)).toEqual([true]);
   });
 
   it('leaves the other instances of the same component alone', async () => {
