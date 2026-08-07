@@ -62,6 +62,7 @@ import {
   Minimize2 as Minimize2Data,
   Minus as MinusData,
   Moon as MoonData,
+  MoreHorizontal as MoreHorizontalData,
   MousePointer2 as MousePointer2Data,
   MoveHorizontal as MoveHorizontalData,
   MoveVertical as MoveVerticalData,
@@ -195,6 +196,7 @@ export const MessageCircle = createIcon(MessageCircleData, 'MessageCircle');
 export const Minimize2 = createIcon(Minimize2Data, 'Minimize2');
 export const Minus = createIcon(MinusData, 'Minus');
 export const Moon = createIcon(MoonData, 'Moon');
+export const MoreHorizontal = createIcon(MoreHorizontalData, 'MoreHorizontal');
 export const MousePointer2 = createIcon(MousePointer2Data, 'MousePointer2');
 export const MoveHorizontal = createIcon(MoveHorizontalData, 'MoveHorizontal');
 export const MoveVertical = createIcon(MoveVerticalData, 'MoveVertical');
