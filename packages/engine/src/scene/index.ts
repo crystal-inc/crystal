@@ -83,6 +83,7 @@ export {
   clearInstanceOverride,
   groupInstanceOverrides,
   instanceOverrides,
+  overrideRowKey,
   type InstanceOverride,
   type InstanceOverrideRow,
 } from './instanceOverrides';
