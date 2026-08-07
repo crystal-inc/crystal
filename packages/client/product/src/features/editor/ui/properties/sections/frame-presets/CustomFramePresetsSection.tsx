@@ -47,15 +47,34 @@ export function CustomFramePresetsSection({
     ? presets.filter((preset) => matchesFramePreset(preset, query))
     : presets;
 
+  const filteredAway = searching && visible.length === 0;
+  /** Whether the rows and the draft row are on screen at all. */
+  const bodyShowing = !filteredAway && (searching || open);
+
+  // The draft row is one of `Section`'s children, and `Section` renders its body
+  // only while open — so collapsing the group, or filtering it away below,
+  // UNMOUNTS the form while this component (which owns the flag) stays mounted.
+  // The flag has to be brought back in step with the body it describes, or
+  // reopening the group shows an empty form nobody asked for, on top of values
+  // that were silently discarded — and that invisible form also suppresses the
+  // `No custom sizes` line for a user who has no saved sizes.
+  //
+  // Reset during render rather than from an effect: it is a state/props
+  // contradiction, not a side effect, so it is resolved before anything is
+  // painted. Deriving it from `bodyShowing` also covers every way the body can
+  // go away at once — there is no per-exit reset to forget when a new one
+  // appears.
+  if (draftOpen && !bodyShowing) setDraftOpen(false);
+
   // A searching group with no hits disappears entirely, exactly like the
   // built-in groups — a lone "Custom / No sizes match" header sitting below a
   // filtered list would read as a broken group rather than an empty one.
-  if (searching && visible.length === 0) return null;
+  if (filteredAway) return null;
 
   return (
     <Section
       label='Custom'
-      open={searching || open}
+      open={bodyShowing}
       onOpenChange={onOpenChange}
       bodyClassName='pb-1'
       action={
@@ -98,6 +117,9 @@ export function CustomFramePresetsSection({
   );
 }
 
+/** The draft fields that hold a dimension, and so can be flagged as unusable. */
+type DraftDimension = 'width' | 'height';
+
 /**
  * Name / width / height entry for a new custom size.
  *
@@ -119,7 +141,15 @@ function CustomFramePresetDraftRow({
   const [name, setName] = useState('');
   const [width, setWidth] = useState('');
   const [height, setHeight] = useState('');
-  const [invalid, setInvalid] = useState<'width' | 'height' | null>(null);
+  const [invalid, setInvalid] = useState<DraftDimension | null>(null);
+
+  /**
+   * Drops the marker only when it belongs to the field being edited — typing a
+   * height must not clear a "this width is unusable" flag while the width is
+   * still unusable.
+   */
+  const clearMarker = (field: DraftDimension) =>
+    setInvalid((current) => (current === field ? null : current));
 
   const commit = () => {
     const parsedWidth = toPositiveNumber(width);
@@ -161,6 +191,7 @@ function CustomFramePresetDraftRow({
         label='Name'
         value={name}
         placeholder='Name'
+        autoFocus
         onChange={setName}
         onKeyDown={handleKeyDown}
         className='min-w-0 flex-1'
@@ -172,7 +203,7 @@ function CustomFramePresetDraftRow({
         invalid={invalid === 'width'}
         onChange={(next) => {
           setWidth(next);
-          setInvalid(null);
+          clearMarker('width');
         }}
         onKeyDown={handleKeyDown}
         className='w-11 shrink-0'
@@ -184,7 +215,7 @@ function CustomFramePresetDraftRow({
         invalid={invalid === 'height'}
         onChange={(next) => {
           setHeight(next);
-          setInvalid(null);
+          clearMarker('height');
         }}
         onKeyDown={handleKeyDown}
         className='w-11 shrink-0'
@@ -205,6 +236,7 @@ function DraftField({
   value,
   placeholder,
   invalid,
+  autoFocus,
   onChange,
   onKeyDown,
   className,
@@ -213,6 +245,9 @@ function DraftField({
   value: string;
   placeholder: string;
   invalid?: boolean;
+  /** Explicit rather than derived from `label`: focus is behaviour, and reading
+   *  it off a display string breaks silently the day the label is reworded. */
+  autoFocus?: boolean;
   onChange: (next: string) => void;
   onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
   className?: string;
@@ -222,7 +257,7 @@ function DraftField({
       type='text'
       aria-label={label}
       aria-invalid={invalid || undefined}
-      autoFocus={label === 'Name'}
+      autoFocus={autoFocus}
       value={value}
       placeholder={placeholder}
       onChange={(event) => onChange(event.target.value)}
