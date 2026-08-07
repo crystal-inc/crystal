@@ -1,0 +1,57 @@
+import type { Affine2D, Bounds } from '../geometry';
+import type { TransformComponent } from '../nodes/types';
+
+/** A scope member together with a snapshot of its transform taken at the moment
+ *  the gesture started. */
+export interface ScopeMember {
+  readonly id: string;
+  readonly transform: TransformComponent;
+}
+
+/**
+ * A group of selected nodes that SHARE a parent — the unit that selection
+ * transforms operate on.
+ *
+ * Built ONCE, when the gesture starts, and immutable until it ends. That is not
+ * an optimisation but a correctness requirement: `bounds` must not change
+ * mid-rotation, because the pivot derived from its centre would start drifting.
+ *
+ * Everything is expressed in the PARENT'S LOCAL space — the only space in which
+ * the scope's transform is well defined.
+ */
+export interface Scope {
+  /** The shared parent. `null` = the page root; `parentWorld` is then the
+   *  identity. */
+  readonly parentId: string | null;
+  readonly members: readonly ScopeMember[];
+  /** The parent's affine in world space — the bridge between scope space and
+   *  world space. */
+  readonly parentWorld: Affine2D;
+  /** Union of the members' boxes, in parent space. */
+  readonly bounds: Bounds;
+  /** The members' shared rotation, or 0 when they differ. Input to the snap
+   *  rule. */
+  readonly orientation: number;
+}
+
+export interface SelectionBehavior {
+  /** How a selection splits into independently transformed scopes.
+   *  SOURCE: audit of a reference design tool, 2026-08-07, probe R5. MEASURED. */
+  readonly scopeBy: 'common-parent' | 'element';
+
+  /** Rotation snapping step under Shift, in degrees.
+   *  SOURCE: probes R3 / R3b / R3c. MEASURED. */
+  readonly rotationSnapDegrees: number;
+
+  /** Tolerance for treating two members' rotations as "the same", in degrees.
+   *  Rotations come out of floating-point maths — two identically rotated
+   *  elements can differ by 1e-13. This is NOT a measured value, it is a
+   *  numeric threshold. */
+  readonly orientationEpsilonDeg: number;
+
+  /** Does a marquee catch an element it merely intersects, or only one it fully
+   *  contains?
+   *  UNMEASURED — waiting on probe Z1. Not read in phase 2; the field exists so
+   *  that pinning it down later does not change the shape of the config. */
+  readonly marqueeHit: 'intersect' | 'contain';
+}
