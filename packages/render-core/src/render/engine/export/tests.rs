@@ -302,7 +302,7 @@ fn effect_island_bakes_the_drop_shadow_into_an_isolated_raster() {
     let shape = pool.get(1).unwrap();
     let eff = modifiers.effective_local(shape);
     let reach = painted_outset_per_side(shape);
-    let local = local_matrix(&eff, shape.flip_horizontal);
+    let local = local_matrix(&eff);
     let scale = 2.0;
     let geo =
         effect_island_geometry(eff.w, eff.h, reach, &local, scale).expect("island geometry");

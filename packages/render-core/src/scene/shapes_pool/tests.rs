@@ -522,7 +522,7 @@ fn local_affine_axes_follow_the_skew_convention() {
             s.rotation = rotation;
             s.skew = skew;
             let eff = EffectiveLocal::from_shape(&s);
-            let m = local_affine(&s, &eff);
+            let m = local_affine(&eff);
 
             let origin = map_local_point(&m, 0.0, 0.0);
             let x_end = map_local_point(&m, s.w, 0.0);
@@ -563,7 +563,7 @@ fn local_affine_flip_negates_the_x_axis_and_leaves_the_skewed_y_axis_alone() {
     flipped.flip_horizontal = true;
 
     let axes = |s: &Shape| {
-        let m = local_affine(s, &EffectiveLocal::from_shape(s));
+        let m = local_affine(&EffectiveLocal::from_shape(s));
         let origin = map_local_point(&m, 0.0, 0.0);
         let x_end = map_local_point(&m, s.w, 0.0);
         let y_end = map_local_point(&m, 0.0, s.h);

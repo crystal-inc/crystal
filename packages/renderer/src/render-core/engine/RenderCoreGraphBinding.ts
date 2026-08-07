@@ -124,6 +124,12 @@ export class RenderCoreGraphBinding {
               width: transform.width,
               height: transform.height,
               rotation: transform.rotation,
+              // `skew` / `flipHorizontal` are optional on the component and
+              // absent on a node the model never sheared or mirrored; the
+              // override falls back to these, so they must be the neutral
+              // values rather than `undefined`.
+              skew: transform.skew ?? 0,
+              flipHorizontal: transform.flipHorizontal ?? false,
             };
           },
           (id) => effectiveBodyParentOffset(graph, localScene, id),

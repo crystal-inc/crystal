@@ -944,13 +944,9 @@ use crate::tiles::grid::TILE_SIZE;
                                 // Skia side: parent_local · child_local, map the
                                 // child's local rect.
                                 let no_mods = Modifiers::new();
-                                let skia_world = local_matrix(
-                                    &no_mods.effective_local(&parent),
-                                    parent.flip_horizontal,
-                                ) * local_matrix(
-                                    &no_mods.effective_local(&child),
-                                    child.flip_horizontal,
-                                );
+                                let skia_world =
+                                    local_matrix(&no_mods.effective_local(&parent))
+                                        * local_matrix(&no_mods.effective_local(&child));
                                 let expected =
                                     skia_world.map_rect(Rect::from_wh(child.w, child.h)).0;
 
@@ -982,9 +978,11 @@ use crate::tiles::grid::TILE_SIZE;
         // Box-override case: a rotated box + translation overlay on the child
         // must produce the SAME AABB on the indexing (Affine) side as on the
         // painting (Skia) side — the paint↔indexing twin for gesture overlays.
-        // Both nodes are skewed: `set_box` carries no shear, so `EffectiveLocal`
-        // keeps each shape's OWN skew under the override, and this pins that
-        // both twins read it from the same place.
+        // The override REPLACES the shear and the mirror bit as well, and it is
+        // given the OPPOSITE of each on purpose: the child is committed sheared
+        // and mirrored, the override arrives sheared the other way and
+        // unmirrored, so a twin that read either field off the shape instead of
+        // off `EffectiveLocal` reports a different AABB here.
         let mut parent = frame(1, 0, 12.5, 30.0, 200.0, 120.0, 0);
         parent.rotation = 20.0;
         parent.skew = -15.0;
@@ -993,12 +991,14 @@ use crate::tiles::grid::TILE_SIZE;
         child.flip_horizontal = true;
 
         let mut mods = Modifiers::new();
-        mods.set_box(2, 40.0, -5.0, 160.0, 90.0, 33.0);
+        mods.set_box(2, 40.0, -5.0, 160.0, 90.0, 33.0, -24.0, false);
         mods.set_modifier(2, 7.0, -3.0); // translation composes ON TOP of the box
 
         let eff_child = mods.effective_local(&child);
-        let skia_world = local_matrix(&mods.effective_local(&parent), parent.flip_horizontal)
-            * local_matrix(&eff_child, child.flip_horizontal);
+        assert_eq!(eff_child.skew, -24.0, "the override owns the shear");
+        assert!(!eff_child.flip_horizontal, "the override owns the mirror bit");
+        let skia_world =
+            local_matrix(&mods.effective_local(&parent)) * local_matrix(&eff_child);
         let expected = skia_world
             .map_rect(Rect::from_wh(eff_child.w, eff_child.h))
             .0;
@@ -1039,7 +1039,7 @@ use crate::tiles::grid::TILE_SIZE;
                 let mut s = rect(1, 0, 10.0, 20.0, w, h, 0);
                 s.rotation = rotation;
                 s.skew = skew;
-                let m = local_matrix(&Modifiers::new().effective_local(&s), s.flip_horizontal);
+                let m = local_matrix(&Modifiers::new().effective_local(&s));
                 let origin = m.map_point((0.0, 0.0));
                 let x_end = m.map_point((w, 0.0));
                 let y_end = m.map_point((0.0, h));
@@ -1124,7 +1124,7 @@ use crate::tiles::grid::TILE_SIZE;
         let mut pool = ShapesPool::new();
         pool.upsert(rect(1, 0, 10.0, 10.0, 50.0, 50.0, 0xFF0000FF));
         let mut mods = Modifiers::new();
-        mods.set_box(1, 10.0, 10.0, 100.0, 100.0, 0.0);
+        mods.set_box(1, 10.0, 10.0, 100.0, 100.0, 0.0, 0.0, false);
 
         let mut surface = paint_to_surface(&pool, &mods, &test_viewport());
         assert_eq!(read_px(&mut surface, 95, 95), [255, 0, 0, 255]);
@@ -1160,7 +1160,7 @@ use crate::tiles::grid::TILE_SIZE;
         let mut pool = ShapesPool::new();
         pool.upsert(rect(1, 0, 100.0, 100.0, 100.0, 20.0, 0xFF0000FF));
         let mut mods = Modifiers::new();
-        mods.set_box(1, 100.0, 100.0, 100.0, 20.0, 90.0);
+        mods.set_box(1, 100.0, 100.0, 100.0, 20.0, 90.0, 0.0, false);
 
         let mut surface = paint_to_surface(&pool, &mods, &test_viewport());
         // Inside the rotated body, outside the unrotated one.

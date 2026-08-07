@@ -215,7 +215,7 @@ pub(super) fn update_subtree_tiles(state: &mut RenderState, root: u32) {
             continue;
         };
         let eff = state.modifiers.effective_local(shape);
-        let world = parent_affine.concat(&local_affine(shape, &eff));
+        let world = parent_affine.concat(&local_affine(&eff));
         // A TEXT node's glyphs can extend BELOW its box (content taller than the fixed
         // height): the AABB must cover the laid-out glyph extent (`total_height`), not
         // just the box, or the tiles below the box exclude the node → the paint walk

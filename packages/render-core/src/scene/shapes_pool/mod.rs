@@ -40,7 +40,7 @@ pub trait ShapeSource {
         while current.parent != ROOT_PARENT && hops < 10_000 {
             let Some(parent) = self.get(current.parent) else { break };
             let eff = modifiers.effective_local(parent);
-            acc = local_affine(parent, &eff).concat(&acc);
+            acc = local_affine(&eff).concat(&acc);
             current = parent;
             hops += 1;
         }
@@ -52,7 +52,7 @@ pub trait ShapeSource {
         let eff = modifiers.effective_local(shape);
         let world = self
             .parent_world_affine(id, modifiers)?
-            .concat(&local_affine(shape, &eff));
+            .concat(&local_affine(&eff));
         Some(world.map_rect_aabb(eff.w, eff.h))
     }
 }
@@ -260,13 +260,13 @@ impl ShapesPool {
         let eff = modifiers.effective_local(shape);
         let world = self
             .parent_world_affine(id, modifiers)?
-            .concat(&local_affine(shape, &eff));
+            .concat(&local_affine(&eff));
         Some(world.map_rect_aabb(eff.w, eff.h))
     }
 
     /// The composed WORLD matrix of `id`'s PARENT chain — every ancestor's
     /// local matrix multiplied root-down, EXCLUDING `id`'s own local matrix
-    /// (concat `local_affine(shape, …)` onto the result to get the node's full
+    /// (concat `local_affine(…)` onto the result to get the node's full
     /// world matrix, as `world_aabb` does). Walks node→root accumulating the
     /// product via left-multiplication (`acc = local(parent) · acc`) — no
     /// per-node allocation. `modifiers` supplies each ancestor's gesture
@@ -289,7 +289,7 @@ impl ShapesPool {
             // Left-multiply: the nearer ancestor was applied LAST, so each
             // farther ancestor wraps the accumulated product from the left —
             // yielding local(root) · … · local(nearest parent).
-            acc = local_affine(parent, &eff).concat(&acc);
+            acc = local_affine(&eff).concat(&acc);
             current = parent;
             hops += 1;
         }

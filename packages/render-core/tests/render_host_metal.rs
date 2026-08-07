@@ -245,7 +245,7 @@ fn host_export_parity_smoke() {
     host.set_phantom_check(true).unwrap();
     host.set_phantom_check(false).unwrap();
     host.set_modifier(1, 5.0, 5.0).unwrap();
-    host.set_modifier_box(1, 0.0, 0.0, 40.0, 40.0, 0.0).unwrap();
+    host.set_modifier_box(1, 0.0, 0.0, 40.0, 40.0, 0.0, 0.0, false).unwrap();
     host.set_modifier_corner(1, [2.0, 2.0, 2.0, 2.0]).unwrap();
     host.clean_modifiers().unwrap();
 

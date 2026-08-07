@@ -292,8 +292,10 @@ fn handle(
             w,
             h,
             rotation,
+            skew,
+            flip_horizontal,
         } => {
-            state.set_modifier_box(id, x, y, w, h, rotation);
+            state.set_modifier_box(id, x, y, w, h, rotation, skew, flip_horizontal);
             true
         }
         Msg::SetModifierCorner { id, radii } => {

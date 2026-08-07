@@ -29,7 +29,7 @@ pub(super) fn emit_node(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u3
         _ => return,
     };
     let eff = ctx.modifiers.effective_local(&shape);
-    let local = local_matrix(&eff, shape.flip_horizontal);
+    let local = local_matrix(&eff);
 
     surface.push_transform(&matrix_to_krilla(&local));
 
