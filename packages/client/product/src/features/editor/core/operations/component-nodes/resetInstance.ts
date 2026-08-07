@@ -3,38 +3,40 @@ import {
   clearInstanceOverride,
   instanceOverrides,
   type InstanceOverride,
+  type SceneGraphLike,
 } from '@repo/engine/scene';
 import { hasComponent } from '@repo/engine/nodes';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
+/** What a reset is about to undo, per instance. Instances with nothing to
+ *  undo are absent, so an EMPTY plan means "this action writes nothing". */
+type ResetPlan = readonly (readonly [string, readonly InstanceOverride[]])[];
+
 /**
- * Put back the changes made to instances, and report whether anything moved.
+ * Work out what a reset would put back, without putting any of it back.
  *
  * `pick` chooses what a reset means: everything this instance says differently,
- * or the subset a menu row stands for. Both run through the same loop, so
- * "reset everything" can never drift from "reset one thing" — they ARE the
- * same code reading the same enumeration.
+ * or the subset a menu row stands for. Both run through this one enumeration,
+ * so "reset everything" can never drift from "reset one thing" — they ARE the
+ * same code reading the same list.
  */
-function _reset(
+function planReset(
+  graph: Pick<SceneGraphLike, 'getNode'>,
   instanceIds: readonly string[],
   pick: (available: readonly InstanceOverride[]) => readonly InstanceOverride[],
-): boolean {
-  const scene = useSceneStore.getState();
-  const graph = requireGraph();
-  let changed = false;
-
+): ResetPlan {
+  const plan: (readonly [string, readonly InstanceOverride[]])[] = [];
   for (const id of instanceIds) {
     const node = graph.getNode(id);
     // A selection is whatever the user had selected. Nodes that are not
     // instances are not an error, they are simply not the subject.
     if (!node || !hasComponent(node, 'instance')) continue;
-    for (const override of pick(instanceOverrides(graph, node))) {
-      if (clearInstanceOverride(scene, id, override)) changed = true;
-    }
+    const chosen = pick(instanceOverrides(graph, node));
+    if (chosen.length > 0) plan.push([id, chosen]);
   }
-  return changed;
+  return plan;
 }
 
 /** Every change on every given instance, as one undoable action. */
@@ -91,6 +93,12 @@ function sameOverride(a: InstanceOverride, b: InstanceOverride): boolean {
 /**
  * Run one reset as a single undoable action, and REPORT what happened.
  *
+ * The plan is worked out ONCE, before the transaction opens. That is what makes
+ * "an action that writes nothing writes no undo entry" structural: the same
+ * list decides whether to open a transaction at all and what to do inside it,
+ * so the two can no longer disagree — which two hand-written enumerations,
+ * filtered by the same `pick` and expected to match, eventually would.
+ *
  * Everything that can throw is inside the try, because the declared
  * `OperationResult` is the whole contract the callers are written to: the menu
  * fires these without awaiting them, so a rejection would surface as an
@@ -110,19 +118,16 @@ async function runReset(
   }
 
   try {
-    // Ask BEFORE opening a transaction: an atomic that writes nothing still
-    // leaves an entry the user has to undo past.
-    const graph = requireGraph();
-    const willChange = instanceIds.some((id) => {
-      const node = graph.getNode(id);
-      return node !== undefined && hasComponent(node, 'instance')
-        ? pick(instanceOverrides(graph, node)).length > 0
-        : false;
-    });
-    if (!willChange) return { ok: true };
+    const plan = planReset(requireGraph(), instanceIds, pick);
+    // An atomic that writes nothing still leaves an entry the user has to undo
+    // past, so an empty plan opens no transaction.
+    if (plan.length === 0) return { ok: true };
 
     await runWorkspaceAction(doc, label, () => {
-      _reset(instanceIds, pick);
+      const scene = useSceneStore.getState();
+      for (const [id, overrides] of plan) {
+        for (const override of overrides) clearInstanceOverride(scene, id, override);
+      }
     });
     return { ok: true };
   } catch (error) {
