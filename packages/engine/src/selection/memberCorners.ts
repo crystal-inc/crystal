@@ -5,10 +5,11 @@ import type { ScopeMember } from './types';
  * A member's four corners, in the parent's local space.
  *
  * THE ONE outline derivation in this module. `resolveScopes` unions these points
- * to measure a scope in parent space and `scopeFrameBounds` unions the same
- * points in the scope's own frame; a second derivation would be a second place
- * for a skewed or mirrored member to be measured differently, and the two
- * answers would only disagree on the shapes nobody checks by hand.
+ * to measure a scope in parent space, and `resizeScope` unions the same points
+ * in a turned frame on the one path that has no published box to read; a second
+ * derivation would be a second place for a skewed or mirrored member to be
+ * measured differently, and the two answers would only disagree on the shapes
+ * nobody checks by hand.
  *
  * `getRotatedCornersWorld` is named for its usual caller but is pure box maths:
  * it returns corners in whichever space `x`/`y` are expressed in, here the
