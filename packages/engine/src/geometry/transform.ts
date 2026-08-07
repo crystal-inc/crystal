@@ -37,14 +37,16 @@ export function boundsFromPoints(points: readonly Point[]): Bounds {
 /** Transform-aware AABB for one box. This is the reusable primitive for
  * consumers that need the bounds of the same transform the canvas and SVG
  * serializers emit. A sheared box is a parallelogram, so this is its enclosing
- * axis-aligned rectangle, not the box itself. */
+ * axis-aligned rectangle, not the box itself.
+ *
+ * `skew` is REQUIRED for the reason given on {@link getRotatedCornersWorld}. */
 export function boundsForTransformedBox(
   x: number,
   y: number,
   width: number,
   height: number,
   rotation: number,
-  skew = 0,
+  skew: number,
 ): Bounds {
   return boundsFromPoints(getRotatedCornersWorld(x, y, width, height, rotation, skew));
 }
@@ -121,6 +123,14 @@ export function computeCombinedBounds(
  * trigonometry is done here, so the corners cannot drift from what the renderer
  * draws. Under a non-zero skew the result is a parallelogram, which is why the
  * corner order is defined in local terms rather than by compass direction.
+ *
+ * `skewDeg` HAS NO DEFAULT, deliberately. Every caller holds a world transform
+ * that carries a skew, and omitting it does not fail loudly: it returns the
+ * corners of a DIFFERENT, unsheared shape, so a skewed node would get a
+ * parallelogram AABB with rectangular selection chrome and no error anywhere.
+ * A default parameter is exactly what hides that from the compiler; without one
+ * the arity check makes every future call site state its choice. The absence of
+ * the default is pinned by `__tests__/architecture/canonicalTransform.test.ts`.
  */
 export function getRotatedCornersWorld(
   wx: number,
@@ -128,7 +138,7 @@ export function getRotatedCornersWorld(
   w: number,
   h: number,
   rotationDeg: number,
-  skewDeg = 0,
+  skewDeg: number,
 ): Point[] {
   const matrix = transformAffine({
     x: wx,

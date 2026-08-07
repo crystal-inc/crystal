@@ -142,7 +142,14 @@ export function collectSelectionChrome(
       });
 
       if (presenceActive) {
-        for (const c of getRotatedCornersWorld(world.x, world.y, size.width, size.height, world.rotation)) {
+        for (const c of getRotatedCornersWorld(
+          world.x,
+          world.y,
+          size.width,
+          size.height,
+          world.rotation,
+          world.skew,
+        )) {
           if (c.x < minX) minX = c.x;
           if (c.y < minY) minY = c.y;
           if (c.x > maxX) maxX = c.x;

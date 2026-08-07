@@ -250,7 +250,7 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
     const producer = new ChromeProducer(makeContext({}, { graph }), hitMeasure);
     // Label anchor (text bottom-left) in screen space at scale 1, no pan.
     const anchor = computeContainerLabelLayout(
-      10, 20, 300, 150, 0, { x: 0, y: 0, scale: 1 }, CONTAINER_LABEL_GAP_PX,
+      10, 20, 300, 150, 0, 0, { x: 0, y: 0, scale: 1 }, CONTAINER_LABEL_GAP_PX,
     );
     const textWidth = 'Frame 1'.length * 8; // 56
     return { producer, id, anchor, textWidth };
@@ -283,7 +283,7 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
       hitMeasure,
     );
     const anchor = computeContainerLabelLayout(
-      10, 20, 300, 150, 0, { x: 0, y: 0, scale: 1 }, CONTAINER_LABEL_GAP_PX,
+      10, 20, 300, 150, 0, 0, { x: 0, y: 0, scale: 1 }, CONTAINER_LABEL_GAP_PX,
     );
     expect(producer.hitTestLabel(anchor.x + 2, anchor.y - 2)).toBeNull();
   });

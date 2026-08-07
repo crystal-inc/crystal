@@ -335,7 +335,14 @@ function computeExpected(inputs: CaseInputs): CaseExpected {
 
   // Pair 1 — corners + bounds of the leaf at its world transform.
   const cornersBounds = boundsFromPoints(
-    getRotatedCornersWorld(world.x, world.y, inputs.leaf.w, inputs.leaf.h, world.rotation),
+    getRotatedCornersWorld(
+      world.x,
+      world.y,
+      inputs.leaf.w,
+      inputs.leaf.h,
+      world.rotation,
+      world.skew,
+    ),
   );
 
   // Pair 2 — rotated visual bounds with NO stroke/effect padding. We build a
@@ -378,7 +385,14 @@ function computeExpected(inputs: CaseInputs): CaseExpected {
   const eff = getEffectiveWorldTransform(graph, cache, presence, leafId);
   const effSize = getEffectiveLocalSize(graph, presence, leafId)!;
   const modifierAabb = boundsFromPoints(
-    getRotatedCornersWorld(eff.x, eff.y, effSize.width, effSize.height, eff.rotation),
+    getRotatedCornersWorld(
+      eff.x,
+      eff.y,
+      effSize.width,
+      effSize.height,
+      eff.rotation,
+      eff.skew,
+    ),
   );
 
   // Pair 6 — scalar painted reach: the max over PER-SIDE write extents,

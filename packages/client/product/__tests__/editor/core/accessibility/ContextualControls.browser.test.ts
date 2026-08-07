@@ -108,7 +108,7 @@ function nodeCorners(graph: SceneGraph, id: string): Point[] {
   const node = graph.getNode(id)!;
   const world = getWorldTransform(graph, id);
   const { width, height } = node.components.transform;
-  return getRotatedCornersWorld(world.x, world.y, width, height, world.rotation);
+  return getRotatedCornersWorld(world.x, world.y, width, height, world.rotation, world.skew);
 }
 
 /** Physical center of the off-corner rotation band, away from the box center. */
