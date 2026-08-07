@@ -114,23 +114,36 @@ describe('InstanceMenu', () => {
     expect(screen.queryByRole('menuitem', { name: 'Fill' })).toBeNull();
   });
 
-  it('re-reads when the VARIANT moves, not only the instance', async () => {
-    // An override is a disagreement, and the variant holds the other side of it.
-    // Renaming the variant makes the instance start overriding its name without
-    // the instance being written to at all — the menu has to notice while it is
-    // open, so this fails outright if only the instances are subscribed to.
+  it('re-reads when the COMPONENT or the VARIANT moves, not only the instance', async () => {
+    // An override is a disagreement, and the instance holds only one side of it.
+    // The COMPONENT supplies the name being compared against and the VARIANT
+    // supplies the size, so a write to either can start an override without the
+    // instance being touched at all — and the menu has to notice while it is
+    // open. Both halves are probed, because subscribing to one node and not the
+    // other passes a test that only exercises the one.
     const { user, graph, doc, instanceId } = await renderInstanceMenu({ diverged: true });
-    const variantId = graph.getNode(instanceId)!.components.instance!.activeVariantId;
+    const instance = graph.getNode(instanceId)!.components.instance!;
 
     await user.click(screen.getByRole('button', { name: 'Instance options' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Reset specific changes' }));
     expect(screen.queryByRole('menuitem', { name: 'Name' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Size' })).toBeNull();
 
-    await doc.atomic('rename variant', () => {
-      graph.updateNode(variantId, { name: 'Card v2' });
+    await doc.atomic('rename component', () => {
+      graph.updateNode(instance.mainComponentId, { name: 'Card v2' });
     });
 
     expect(await screen.findByRole('menuitem', { name: 'Name' })).toBeDefined();
+
+    // Resizing the main component does not propagate to instances, so the
+    // instance's unchanged box now disagrees with the variant's. That staleness
+    // is a known consequence of having no propagation; what it pins HERE is that
+    // the variant is subscribed to.
+    await doc.atomic('resize variant', () => {
+      graph.updateComponent(instance.activeVariantId, 'transform', { width: 999 });
+    });
+
+    expect(await screen.findByRole('menuitem', { name: 'Size' })).toBeDefined();
   });
 
   it('shows the detach shortcut', async () => {
