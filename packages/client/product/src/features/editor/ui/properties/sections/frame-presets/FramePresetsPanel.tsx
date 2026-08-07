@@ -66,10 +66,25 @@ export function FramePresetsPanel(): JSX.Element {
           key={group.id}
           label={group.label}
           // While searching, the accordion is bypassed so every hit is visible
-          // at once. `expandedId` is left untouched, so clearing the query
-          // returns to whatever the user had open.
+          // at once. Typing never touches `expandedId`, so clearing the query
+          // returns to whatever the user had open — or to the group whose
+          // header they clicked while filtered (see `onOpenChange`).
           open={searching || expandedId === group.id}
-          onOpenChange={(next) => setExpandedId(next ? group.id : null)}
+          onOpenChange={(next) => {
+            // `Section` is fully controlled, and while searching `open` is
+            // forced to `true` for every rendered group — so `next` is derived
+            // from that constant and is always `false`. It carries no
+            // information, and honouring it would null the accordion while the
+            // section stays visually open: a dead header that silently discards
+            // the state the comment above promises to restore. Read the click
+            // for what it means instead — "this is the group I care about" — so
+            // clearing the query lands on the group the user was just reading.
+            if (searching) {
+              setExpandedId(group.id);
+              return;
+            }
+            setExpandedId(next ? group.id : null);
+          }}
           bodyClassName='pb-1'
         >
           {group.presets.map((preset) => (
