@@ -16,22 +16,36 @@ pub(super) fn world_to_device(wx: f32, wy: f32, vp: &Viewport) -> (f32, f32) {
     ((wx + vp.tx) * factor, (wy + vp.ty) * factor)
 }
 
-/// The four corners of a rotated world box, projected to device px, in
-/// TL/TR/BR/BL order. Rotation is about the box center, applied in WORLD space
-/// BEFORE projection (GATE 7's approach) so a rotated box gets a tight outline.
+/// The four corners of a world box, projected to device px, in TL/TR/BR/BL
+/// order. Rotation and shear are applied about the box center in WORLD space
+/// BEFORE projection (GATE 7's approach) so the outline is tight.
+///
+/// The shear is the SAME factor the body's local matrix carries (the D10
+/// `R(rotation)·K(skew)` pair — see `render/transform.rs`): X stays
+/// `(cos θ, sin θ)` and Y becomes `(cos(θ + 90° − s), sin(θ + 90° − s))`, both
+/// unit vectors, so `w`/`h` remain the parallelogram's SIDE LENGTHS. Applying
+/// the shear here rather than pre-baking corners on the wire is what keeps the
+/// chrome record the same five numbers the engine's transform holds.
+///
+/// `skew == 0` is the exact identity (`sin 0`/`cos 0` are exactly `0`/`1`), so
+/// an unsheared box maps bit-for-bit to what it did before the field existed.
 pub(super) fn device_corners(b: &ChromeBox, vp: &Viewport) -> [(f32, f32); 4] {
     let cx = b.x + b.w * 0.5;
     let cy = b.y + b.h * 0.5;
     let (sin, cos) = b.rotation.sin_cos();
-    let rotate = |px: f32, py: f32| -> (f32, f32) {
+    let (sin_k, cos_k) = b.skew.sin_cos();
+    let map = |px: f32, py: f32| -> (f32, f32) {
         let ox = px - cx;
         let oy = py - cy;
-        (cx + ox * cos - oy * sin, cy + ox * sin + oy * cos)
+        // K first (the Y axis tilts off perpendicular), then R.
+        let sx = ox + oy * sin_k;
+        let sy = oy * cos_k;
+        (cx + sx * cos - sy * sin, cy + sx * sin + sy * cos)
     };
-    let tl = rotate(b.x, b.y);
-    let tr = rotate(b.x + b.w, b.y);
-    let br = rotate(b.x + b.w, b.y + b.h);
-    let bl = rotate(b.x, b.y + b.h);
+    let tl = map(b.x, b.y);
+    let tr = map(b.x + b.w, b.y);
+    let br = map(b.x + b.w, b.y + b.h);
+    let bl = map(b.x, b.y + b.h);
     [
         world_to_device(tl.0, tl.1, vp),
         world_to_device(tr.0, tr.1, vp),

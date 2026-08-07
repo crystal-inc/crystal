@@ -255,6 +255,7 @@ fn decodes_full_chrome_buffer() {
             w: 100.0,
             h: 50.0,
             rotation: 0.5,
+            skew: 0.0,
         }
     );
     assert!(sel.is_component);
@@ -276,6 +277,7 @@ fn decodes_full_chrome_buffer() {
             w: 7.0,
             h: 8.0,
             rotation: 0.0,
+            skew: 0.0,
         })
     );
     assert_eq!(chrome.hover, None);
@@ -307,6 +309,7 @@ fn decodes_full_chrome_buffer() {
             w: 100.0,
             h: 50.0,
             rotation: 0.5,
+            skew: 0.0,
         }
     );
     assert_eq!(ch.radii, [4.0, 8.0, 12.0, 16.0]);
@@ -345,6 +348,7 @@ fn decodes_full_chrome_buffer() {
                 w: 60.0,
                 h: 40.0,
                 rotation: 0.3,
+                skew: 0.0,
             },
             color: 0x33CC88FF,
         }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { WorldTransformCache } from '@repo/engine/geometry';
+import { getRotatedCornersWorld, WorldTransformCache } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { PresenceProvider } from '../../src/core/PresenceProvider';
@@ -86,6 +86,52 @@ describe('buildSelectionHitGeometry', () => {
       handles: [],
       corners: [],
     });
+  });
+
+  /**
+   * A node the model SHEARED is a parallelogram, and its handles have to ride
+   * that shape — otherwise the user grabs where nothing is drawn, and the
+   * accessibility mirror (which projects the shear) certifies positions the
+   * canvas never painted.
+   *
+   * The oracle is the engine's own corner projection, so this pins the two to
+   * each other rather than restating the shear convention a second time.
+   * Angles are 30° / −18°: neither 0 (where a shear is invisible) nor 45°
+   * (where a sign error lands on the right answer), and `width != height` so a
+   * transposed axis cannot pass either.
+   */
+  it('rides the parallelogram of a sheared node, not a rotated rectangle', () => {
+    const box = { x: 10, y: 20, width: 100, height: 50, rotation: 30, skew: -18 };
+    const graph = makeGraph({ a: makeNode('a', box) });
+    const geom = buildSelectionHitGeometry(inputs(graph, new Set(['a'])));
+
+    const [nw, ne, se, sw] = getRotatedCornersWorld(
+      box.x,
+      box.y,
+      box.width,
+      box.height,
+      box.rotation,
+      box.skew,
+    );
+    for (const [position, want] of [
+      ['nw', nw],
+      ['ne', ne],
+      ['se', se],
+      ['sw', sw],
+    ] as const) {
+      const got = geom.handles.find((h) => h.position === position)!;
+      expect(got.screenX, position).toBeCloseTo(want!.x, 6);
+      expect(got.screenY, position).toBeCloseTo(want!.y, 6);
+    }
+
+    // …and the case is not vacuous: an UNSHEARED node of the same size and
+    // rotation puts its south-west handle somewhere else entirely.
+    const plain = makeGraph({ a: makeNode('a', { ...box, skew: 0 }) });
+    const plainGeom = buildSelectionHitGeometry(inputs(plain, new Set(['a'])));
+    const plainSw = plainGeom.handles.find((h) => h.position === 'sw')!;
+    const shearedSw = geom.handles.find((h) => h.position === 'sw')!;
+    expect(Math.hypot(plainSw.screenX - shearedSw.screenX, plainSw.screenY - shearedSw.screenY))
+      .toBeGreaterThan(1);
   });
 
   it('emits the combined-bbox 8 handles for a multi-selection', () => {

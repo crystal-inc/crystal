@@ -62,16 +62,18 @@ describe('selectionGeometry', () => {
   describe('screenBoxFromWorld', () => {
     it('projects a world box through scale + pan', () => {
       const box = screenBoxFromWorld(
-        { x: 10, y: 20, width: 100, height: 50, rotation: 30 },
+        { x: 10, y: 20, width: 100, height: 50, rotation: 30, skew: -12 },
         { x: 5, y: 7, scale: 2 },
       );
-      expect(box).toEqual({ x: 25, y: 47, w: 200, h: 100, rotation: 30 });
+      // Both angles survive the projection unchanged — a uniform scale plus a
+      // translation cannot turn or shear anything.
+      expect(box).toEqual({ x: 25, y: 47, w: 200, h: 100, rotation: 30, skew: -12 });
     });
   });
 
   describe('rotatedScreenCorners', () => {
     it('gives 4 axis-aligned corners for a 0-rotation box', () => {
-      const corners = rotatedScreenCorners({ x: 10, y: 20, w: 40, h: 30, rotation: 0 });
+      const corners = rotatedScreenCorners({ x: 10, y: 20, w: 40, h: 30, rotation: 0, skew: 0 });
       // nw, ne, se, sw
       expect(corners[0]).toEqual({ x: 10, y: 20 });
       expect(corners[1]).toEqual({ x: 50, y: 20 });
@@ -82,7 +84,7 @@ describe('selectionGeometry', () => {
 
   describe('handlePointsFromCorners', () => {
     it('produces the 8 handle screen points in nw,n,ne,e,se,s,sw,w order', () => {
-      const corners = rotatedScreenCorners({ x: 0, y: 0, w: 40, h: 20, rotation: 0 });
+      const corners = rotatedScreenCorners({ x: 0, y: 0, w: 40, h: 20, rotation: 0, skew: 0 });
       const pts = handlePointsFromCorners(corners);
       expect(pts.nw).toEqual({ x: 0, y: 0 });
       expect(pts.n).toEqual({ x: 20, y: 0 });

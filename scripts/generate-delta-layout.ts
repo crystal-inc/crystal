@@ -938,10 +938,10 @@ mod tests {
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONOFFSET, 48);
         // CHROME channel — fixed-record sizes + key offsets + flag bits.
         assert_eq!(CHROME_HEADER_SIZE, 32);
-        assert_eq!(CHROME_SELECTION_RECORD_SIZE, 24);
+        assert_eq!(CHROME_SELECTION_RECORD_SIZE, 28);
         assert_eq!(CHROME_SNAP_LINE_RECORD_SIZE, 8);
         assert_eq!(CHROME_MARQUEE_RECT_SIZE, 16);
-        assert_eq!(CHROME_HOVER_RECT_SIZE, 20);
+        assert_eq!(CHROME_HOVER_RECT_SIZE, 24);
         assert_eq!(CHROME_LABEL_RECORD_SIZE, 32);
         assert_eq!(CHROME_CURSOR_RECORD_SIZE, 16);
         assert_eq!(CHROME_CORNER_HANDLE_RECORD_SIZE, 36);
@@ -978,8 +978,10 @@ mod tests {
         assert_eq!(CHROME_CORNER_HANDLE_OFFSET_R0, 20);
         assert_eq!(CHROME_CORNER_HANDLE_OFFSET_R3, 32);
         assert_eq!(CHROME_SELECTION_OFFSET_ROTATION, 16);
-        assert_eq!(CHROME_SELECTION_OFFSET_FLAGS, 20);
-        assert_eq!(CHROME_SELECTION_OFFSET_HANDLEMASK, 21);
+        assert_eq!(CHROME_SELECTION_OFFSET_SKEW, 20);
+        assert_eq!(CHROME_SELECTION_OFFSET_FLAGS, 24);
+        assert_eq!(CHROME_SELECTION_OFFSET_HANDLEMASK, 25);
+        assert_eq!(CHROME_HOVER_OFFSET_SKEW, 20);
         assert_eq!(CHROME_SNAP_LINE_OFFSET_VALUE, 4);
         assert_eq!(CHROME_LABEL_OFFSET_COLOR, 24);
         assert_eq!(CHROME_LABEL_OFFSET_TEXTBYTELEN, 30);

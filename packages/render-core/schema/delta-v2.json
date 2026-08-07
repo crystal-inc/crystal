@@ -88,7 +88,7 @@
     "selectionRecord": [
       { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
       { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" },
-      { "name": "rotation", "type": "f32" },
+      { "name": "rotation", "type": "f32" }, { "name": "skew", "type": "f32" },
       { "name": "flags", "type": "u8", "bits": ["isComponent", "isPrimary", "showHandles", "isDropTarget"] },
       { "name": "handleMask", "type": "u8" },
       { "name": "_pad", "type": "u16" }
@@ -104,7 +104,7 @@
     "hoverRect": [
       { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
       { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" },
-      { "name": "rotation", "type": "f32" }
+      { "name": "rotation", "type": "f32" }, { "name": "skew", "type": "f32" }
     ],
     "labelRecord": [
       { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },

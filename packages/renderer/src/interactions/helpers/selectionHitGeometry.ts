@@ -109,8 +109,11 @@ export function buildSelectionHitGeometry(
     if (width === 0 || height === 0) return EMPTY;
 
     const world = getEffectiveWorldTransform(graph, worldTransformCache, presence, id);
+    // The shear rides with the rotation: a node the model sheared is a
+    // parallelogram, and handles derived from a rectangle would sit off its
+    // corners — the user would grab where nothing is drawn.
     const screenBox = screenBoxFromWorld(
-      { x: world.x, y: world.y, width, height, rotation: world.rotation },
+      { x: world.x, y: world.y, width, height, rotation: world.rotation, skew: world.skew },
       viewport,
     );
     const cx = screenBox.x + screenBox.w / 2;

@@ -898,7 +898,11 @@ function buildChromeState(): FlatChromeState {
   return {
     selection: [
       {
-        bbox: { x: 10, y: 20, w: 100, h: 50, rotation: 0.5 },
+        // A SHEARED selection box (rotation AND skew, both in radians): a
+        // multi-selection resize turns a member sitting at an angle into a
+        // parallelogram, and the outline has to follow it. Distinct from
+        // `rotation` so a swapped pair of offsets cannot pass.
+        bbox: { x: 10, y: 20, w: 100, h: 50, rotation: 0.5, skew: -0.25 },
         isComponent: true,
         isPrimary: true,
         showHandles: true,
@@ -914,7 +918,7 @@ function buildChromeState(): FlatChromeState {
     // A populated hover box (rotation in RADIANS) — exercises the hover record
     // POPULATED across the wire, closing the one offset-drift blind spot where
     // only its ABSENCE was previously tested.
-    hover: { x: 11, y: 22, w: 33, h: 44, rotation: Math.PI / 6 },
+    hover: { x: 11, y: 22, w: 33, h: 44, rotation: Math.PI / 6, skew: 0.125 },
     labels: [
       {
         x: 1,

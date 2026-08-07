@@ -62,8 +62,10 @@ export function getEffectiveWorldTransform(
     rotation: override.transform?.rotation ?? world.rotation,
     // `skew` is optional on a transform, so an override that carries no shear
     // falls through to the composed world value — the committed shear keeps
-    // showing during a gesture that does not touch it. No gesture produces skew
-    // yet; when one does it lands here with no further change.
+    // showing during a gesture that does not touch it. A multi-selection resize
+    // DOES produce one (it stretches every member along the selection box's
+    // axes, which shears a member sitting at an angle to that box), and it
+    // arrives here through the same slot.
     skew: override.transform?.skew ?? world.skew,
   };
 }

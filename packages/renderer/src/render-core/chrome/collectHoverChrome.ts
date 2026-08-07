@@ -51,5 +51,8 @@ export function collectHoverChrome(inputs: CollectHoverChromeInputs): FlatChrome
     w: size.width,
     h: size.height,
     rotation: degToRad(world.rotation),
+    // A node the model sheared is a parallelogram; an outline that carried only
+    // its rotation would box it instead of hugging it.
+    skew: degToRad(world.skew),
   };
 }
