@@ -114,10 +114,13 @@ export function wrapInContainer(
   wrapper.components.transform.width = localBounds.width;
   wrapper.components.transform.height = localBounds.height;
 
-  // Resolved BEFORE any mutation. A selection may contain both a container and
-  // something inside it, so moving one node can change another's placement
-  // mid-loop; reading every position up front makes the result independent of
-  // the order the nodes happen to be listed in.
+  // Resolved BEFORE any mutation, so the values are read from a graph nobody is
+  // part-way through rewriting. Ordering is not the reason: `SceneGraph.getNode`
+  // reads the shadow, which is rebuilt only in the post-transaction
+  // `observeDeep` phase, so every read inside the `batchUpdate` below would see
+  // pre-batch state anyway — a selection holding both a container and its own
+  // descendant cannot make the loop order-dependent either way. Hoisting the
+  // reads simply stops the result from RESTING on that staleness.
   //
   // NOTE: cannot use `moveNodePreservingWorldPosition` here — the wrapper is
   // added in the same transaction, so Yjs defers the shadow rebuild and the

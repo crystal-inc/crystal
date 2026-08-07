@@ -13,7 +13,7 @@ import {
   type TransformSnapshot,
 } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import type { BaseNode } from '@repo/engine/nodes';
+import type { BaseNode, TransformComponent } from '@repo/engine/nodes';
 import type { NodeLiveEditIntent } from '@repo/renderer';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useSceneNodes, requireGraph } from '@/features/editor/core/stores/scene';
@@ -75,11 +75,16 @@ export function useTransform(ids: readonly string[]) {
    * Build a per-id FULL-transform WORLD patch from a LOCAL partial: spread the
    * node's current transform, apply the change, convert x/y local→world. Returns
    * `null` when the node is gone.
+   *
+   * The partial is typed against the transform COMPONENT, not `TransformSnapshot`
+   * — the bbox-delta helpers only ever produce the snapshot's five fields, but
+   * `flipTransform` also produces `flipHorizontal` and `skew`, and those have to
+   * be part of the checked contract rather than surviving on the spread alone.
    */
   const transformTarget = (
     graph: SceneGraphLike,
     id: string,
-    localPartial: Partial<TransformSnapshot>,
+    localPartial: Partial<TransformComponent>,
   ): NodeLiveEditIntent | null => {
     const node = graph.getNode(id);
     const cur = node?.components.transform;
@@ -241,7 +246,10 @@ export function useTransform(ids: readonly string[]) {
         return transformTarget(
           g,
           id,
-          flipTransform({ flipHorizontal: t.flipHorizontal ?? false, rotation: t.rotation }, axis),
+          flipTransform(
+            { flipHorizontal: t.flipHorizontal ?? false, rotation: t.rotation, skew: t.skew },
+            axis,
+          ),
         );
       }),
     );
