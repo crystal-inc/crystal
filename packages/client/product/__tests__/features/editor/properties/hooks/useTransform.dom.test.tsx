@@ -605,4 +605,47 @@ describe('useTransform', () => {
     expect(page.sceneGraph.getNode('a')?.components.transform.flipHorizontal).toBe(true);
     expect(page.sceneGraph.getNode('b')?.components.transform.flipHorizontal).toBe(true);
   });
+
+  it('a flip negates the stored skew instead of wiping it', async () => {
+    // The engine proves `flipTransform` negates skew; this proves the panel
+    // actually HANDS it the node's skew and persists what comes back. Without
+    // that one argument the helper defaults to 0 and the spread that builds the
+    // patch writes it — silently shearing a skewed node flat on every flip,
+    // with every engine test still green.
+    const { doc, wrapper } = await setup();
+    const page = doc.getPages()[0];
+    page.sceneGraph.addNode({
+      ...createNode('rect', {
+        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0, skew: 23 },
+      }),
+      id: 'a',
+    });
+
+    const { result } = renderHook(() => useTransform(['a']), { wrapper });
+    await act(async () => {
+      result.current.toggleFlipHorizontal();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(page.sceneGraph.getNode('a')?.components.transform.skew).toBeCloseTo(-23, 10);
+
+    // Flip back on the VERTICAL axis rather than the horizontal one. The wire
+    // is axis-independent — `writeFlip` takes `axis` as a pure pass-through and
+    // this layer has no axis branch — so the assertion above already catches
+    // the argument going missing, and this is NOT a second test of the
+    // negation. What it covers is the other public entry point:
+    // `toggleFlipVertical` is a separate export, and only this half fails if
+    // the two toggles ever stop sharing one `writeFlip`.
+    await act(async () => {
+      result.current.toggleFlipVertical();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(page.sceneGraph.getNode('a')?.components.transform.skew).toBeCloseTo(23, 10);
+    // Two flips on different axes = a half turn, and the node is unmirrored again.
+    expect(page.sceneGraph.getNode('a')?.components.transform.flipHorizontal ?? false).toBe(false);
+    expect(page.sceneGraph.getNode('a')?.components.transform.rotation).toBeCloseTo(180, 10);
+  });
 });
