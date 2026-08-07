@@ -27,11 +27,28 @@ export type FlipAxis = 'horizontal' | 'vertical';
  *                          = reflectX ∘ rotate(180° + θ) ∘ shape
  *                          = rotate(-(180° + θ)) ∘ reflectX ∘ shape
  *               → stored: { flipH: !flipH, rotation: 180° - θ }
+ *
+ * SKEW IS NEGATED FOR THE SAME REASON THE ROTATION IS. The stored linear map is
+ * really `rotateSkew(θ, k)` composed with the reflection, where `rotateSkew`
+ * sends the X axis to `(cos θ, sin θ)` and the Y axis to
+ * `(cos(θ + 90° − k), sin(θ + 90° − k))` — so `k` is the Y axis's lean, MEASURED
+ * OFF THAT X AXIS. The step the derivation above performs — pushing the new
+ * reflection through to the right of the stored one — conjugates the rotate-skew
+ * factor by `reflectX`, and a reflection reverses the X axis, so the lean
+ * measured against it reverses with it:
+ *
+ *   horizontal: reflectX ∘ rotateSkew(θ, k) ∘ reflectX = rotateSkew(-θ,       -k)
+ *   vertical:   reflectY ∘ rotateSkew(θ, k) ∘ reflectX = rotateSkew(180° - θ, -k)
+ *
+ * The rotation half of each is exactly the identity derived above, unchanged by
+ * the presence of a skew. And because negation preserves magnitude, `|-k| = |k|`:
+ * a `skew` that satisfied `isPersistableSkew` on the way in still satisfies it on
+ * the way out, so the result is always safe to hand to a guarded write path.
  */
 export function flipTransform(
-  t: { flipHorizontal: boolean; rotation: number },
+  t: { flipHorizontal: boolean; rotation: number; skew?: number },
   axis: FlipAxis,
-): { flipHorizontal: boolean; rotation: number } {
+): { flipHorizontal: boolean; rotation: number; skew: number } {
   const target = axis === 'horizontal' ? -t.rotation : 180 - t.rotation;
   // Safe modulo — JS `%` preserves the sign of the dividend, so a raw
   // `target % 360` returns negative values for negative inputs. Normalize
@@ -39,6 +56,11 @@ export function flipTransform(
   return {
     flipHorizontal: !t.flipHorizontal,
     rotation: ((target % 360) + 360) % 360,
+    // `0 - k` rather than `-k`: unary negation of a zero skew produces `-0`,
+    // which is indistinguishable from `0` under `===` but NOT under `Object.is`
+    // — enough to make an unsheared node's canonical form depend on how many
+    // times it has been flipped. Subtracting from zero yields `+0`.
+    skew: 0 - (t.skew ?? 0),
   };
 }
 
