@@ -17,11 +17,11 @@ import type { SceneGraphLike } from '@repo/engine/scene';
  * A RESIZED instance keeps its own size. That one IS the user's answer, and a
  * switch must not discard it.
  *
- * Every writer of `activeVariantId` asks this — the manual variant picker and
- * the per-axis dropdowns both switch variants, and an instance may not end up a
- * different size depending on which control the designer reached for. Each
- * applies the answer in the same transaction as the switch, so the swap and the
- * resize are one undo entry.
+ * Asked by `applyVariantSwitch`, which is the only writer of `activeVariantId`
+ * — the manual variant picker and the per-axis dropdowns both switch variants,
+ * and an instance may not end up a different size depending on which control
+ * the designer reached for. The answer is applied in the same transaction as
+ * the switch, so the swap and the resize are one undo entry.
  */
 export function variantSizeToAdopt(
   graph: Pick<SceneGraphLike, 'getNode'>,
