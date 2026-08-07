@@ -53,6 +53,9 @@ const MENU_SURFACE_STYLE: CSSProperties = {
 
 type GetProps = (userProps?: Record<string, unknown>) => Record<string, unknown>;
 
+/** Which end of a menu's item list takes focus. */
+type MenuItemFocusEnd = 'first' | 'last';
+
 // ---------------------------------------------------------------------------
 // Per-level menu context.
 //
@@ -92,6 +95,15 @@ interface MenuLevelValue {
    * only place that writes it.
    */
   setButtonTrigger?: (node: HTMLElement | null) => void;
+  /**
+   * Root-only: which end of the list should take focus when the panel next
+   * mounts, or `null` for "leave focus alone". A keyboard-opened `ButtonTrigger`
+   * records the intent here because the items do not exist yet at key-press
+   * time — `Content` reads it back as the panel mounts.
+   */
+  openFocusEnd?: MenuItemFocusEnd | null;
+  /** Root-only: record the focus intent above. */
+  setOpenFocusEnd?: (end: MenuItemFocusEnd | null) => void;
 }
 
 const MenuLevelCtx = createContext<MenuLevelValue | null>(null);
@@ -128,6 +140,7 @@ function MenuLevel({ children }: { children: ReactNode }): JSX.Element {
 
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const [openFocusEnd, setOpenFocusEnd] = useState<MenuItemFocusEnd | null>(null);
 
   const elementsRef = useRef<Array<HTMLButtonElement | null>>([]);
   const labelsRef = useRef<Array<string | null>>([]);
@@ -136,7 +149,10 @@ function MenuLevel({ children }: { children: ReactNode }): JSX.Element {
     (next: boolean, event?: Event, reason?: string) => {
       if (!next && reason === 'escape-key') event?.stopPropagation();
       setOpen(next);
-      if (!next) setActiveIndex(null);
+      if (!next) {
+        setActiveIndex(null);
+        setOpenFocusEnd(null);
+      }
       if (next && !isRoot && tree) {
         tree.events.emit('menuopen', { parentId, nodeId });
       }
@@ -233,6 +249,8 @@ function MenuLevel({ children }: { children: ReactNode }): JSX.Element {
       labelsRef,
       openAt: isRoot ? openAt : undefined,
       setButtonTrigger: isRoot ? setButtonTrigger : undefined,
+      openFocusEnd: isRoot ? openFocusEnd : null,
+      setOpenFocusEnd: isRoot ? setOpenFocusEnd : undefined,
     }),
     [
       isRoot,
@@ -245,6 +263,7 @@ function MenuLevel({ children }: { children: ReactNode }): JSX.Element {
       activeIndex,
       openAt,
       setButtonTrigger,
+      openFocusEnd,
     ],
   );
 
@@ -255,6 +274,7 @@ function MenuLevel({ children }: { children: ReactNode }): JSX.Element {
   const close = useCallback(() => {
     setOpen(false);
     setActiveIndex(null);
+    setOpenFocusEnd(null);
   }, []);
   useTreeCoordination(tree, nodeId, parentId, close);
 
@@ -310,6 +330,32 @@ function Root({ children }: { children: ReactNode }): JSX.Element {
 // Trigger — the right-click surface for the root menu.
 // ---------------------------------------------------------------------------
 
+/**
+ * Move DOM focus to the first / last non-disabled item of an ALREADY-OPEN
+ * level. Reports whether an item took focus, so a caller can leave the key
+ * event alone when the panel has nothing focusable in it.
+ *
+ * Shared by both triggers: the panel is portalled away from either of them, so
+ * "step into the list" is the same job whichever opened it.
+ */
+function focusAvailableItem(level: MenuLevelValue, end: MenuItemFocusEnd): boolean {
+  const availableItems = level.elementsRef.current.filter(
+    (item): item is HTMLButtonElement => item !== null && !item.disabled,
+  );
+  const target =
+    end === 'first' ? availableItems[0] : availableItems[availableItems.length - 1];
+  if (!target) return false;
+  target.focus();
+  return true;
+}
+
+/** ArrowDown steps to the top of the list, ArrowUp to the bottom. */
+function arrowFocusEnd(key: string): MenuItemFocusEnd | null {
+  if (key === 'ArrowDown') return 'first';
+  if (key === 'ArrowUp') return 'last';
+  return null;
+}
+
 function Trigger({
   children,
   className,
@@ -319,22 +365,9 @@ function Trigger({
 }): JSX.Element {
   const level = useMenuLevel();
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (
-      !level.open ||
-      (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')
-    ) {
-      return;
-    }
-    const availableItems = level.elementsRef.current.filter(
-      (item): item is HTMLButtonElement => item !== null && !item.disabled,
-    );
-    const target =
-      event.key === 'ArrowDown'
-        ? availableItems[0]
-        : availableItems[availableItems.length - 1];
-    if (!target) return;
-    event.preventDefault();
-    target.focus();
+    const end = arrowFocusEnd(event.key);
+    if (!level.open || !end) return;
+    if (focusAvailableItem(level, end)) event.preventDefault();
   };
 
   return (
@@ -377,6 +410,13 @@ function ButtonTrigger({
     [setButtonTrigger],
   );
 
+  /** Anchor the menu to the button and open it, focusing `end` of the list. */
+  const openMenu = (button: HTMLButtonElement, end: MenuItemFocusEnd | null) => {
+    level.setOpenFocusEnd?.(end);
+    level.floatingRefs.setPositionReference(button);
+    level.floatingContext.onOpenChange(true);
+  };
+
   return (
     <button
       type='button'
@@ -386,8 +426,23 @@ function ButtonTrigger({
       aria-label={label}
       className={className}
       onClick={(event) => {
-        level.floatingRefs.setPositionReference(event.currentTarget);
-        level.floatingContext.onOpenChange(!level.open);
+        if (level.open) {
+          level.floatingContext.onOpenChange(false);
+          return;
+        }
+        // A click synthesized by Enter / Space (or by assistive tech) reports
+        // `detail: 0`; a real pointer click reports 1. Only the keyboard should
+        // pull focus into the menu — a mouse user keeps focus on the button.
+        openMenu(event.currentTarget, event.detail === 0 ? 'first' : null);
+      }}
+      onKeyDown={(event) => {
+        const end = arrowFocusEnd(event.key);
+        if (!end) return;
+        event.preventDefault();
+        // Already open means it was opened by mouse, so focus is still on the
+        // button and the items exist — step straight into them.
+        if (level.open) focusAvailableItem(level, end);
+        else openMenu(event.currentTarget, end);
       }}
     >
       {children}
@@ -395,20 +450,29 @@ function ButtonTrigger({
   );
 }
 
-function useFirstAvailableItemFocus(level: MenuLevelValue) {
-  const firstItemRef = useRef<HTMLButtonElement | null>(null);
+/**
+ * Resolve one end of the panel's available items as the panel mounts, so
+ * `FloatingFocusManager` can take initial focus there. The query runs in the
+ * callback ref, where the items are already in the DOM — no assumption about
+ * when the FloatingList registers them.
+ */
+function useAvailableItemFocus(level: MenuLevelValue, end: MenuItemFocusEnd) {
+  const itemRef = useRef<HTMLButtonElement | null>(null);
   const setFloating = useCallback(
     (node: HTMLElement | null) => {
       level.floatingRefs.setFloating(node);
-      firstItemRef.current =
-        node?.querySelector<HTMLButtonElement>(
-          AVAILABLE_MENU_ITEM_SELECTOR,
-        ) ?? null;
+      const items = node
+        ? Array.from(
+            node.querySelectorAll<HTMLButtonElement>(AVAILABLE_MENU_ITEM_SELECTOR),
+          )
+        : [];
+      itemRef.current =
+        (end === 'first' ? items[0] : items[items.length - 1]) ?? null;
     },
-    [level.floatingRefs],
+    [level.floatingRefs, end],
   );
 
-  return { firstItemRef, setFloating };
+  return { itemRef, setFloating };
 }
 
 // ---------------------------------------------------------------------------
@@ -429,7 +493,12 @@ function Content({
 }): JSX.Element | null {
   const level = useMenuLevel();
   const tree = useFloatingTree();
-  const { firstItemRef, setFloating } = useFirstAvailableItemFocus(level);
+  // An explicit `initialFocus` wins. Otherwise a keyboard-opened ButtonTrigger
+  // says which end to focus, and anything else (right-click, mouse click on the
+  // button) focuses nothing and leaves the caret where the user left it.
+  const focusEnd: MenuItemFocusEnd | null =
+    initialFocus === 'first-item' ? 'first' : (level.openFocusEnd ?? null);
+  const { itemRef, setFloating } = useAvailableItemFocus(level, focusEnd ?? 'first');
 
   if (!level.open) return null;
 
@@ -438,7 +507,7 @@ function Content({
       <FloatingFocusManager
         context={level.floatingContext}
         modal={false}
-        initialFocus={initialFocus === 'first-item' ? firstItemRef : -1}
+        initialFocus={focusEnd ? itemRef : -1}
       >
         <div
           ref={setFloating}
@@ -571,7 +640,7 @@ function SubTrigger({ children }: { children: ReactNode }): JSX.Element {
 
 function SubContent({ children }: { children: ReactNode }): JSX.Element | null {
   const level = useMenuLevel();
-  const { firstItemRef, setFloating } = useFirstAvailableItemFocus(level);
+  const { itemRef, setFloating } = useAvailableItemFocus(level, 'first');
 
   if (!level.open) return null;
 
@@ -580,7 +649,7 @@ function SubContent({ children }: { children: ReactNode }): JSX.Element | null {
       <FloatingFocusManager
         context={level.floatingContext}
         modal={false}
-        initialFocus={firstItemRef}
+        initialFocus={itemRef}
       >
         <div
           ref={setFloating}
