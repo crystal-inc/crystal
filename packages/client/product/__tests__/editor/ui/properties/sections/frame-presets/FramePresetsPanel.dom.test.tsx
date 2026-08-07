@@ -34,6 +34,9 @@ const GROUP_LABELS = [
   'Social',
 ];
 
+/** Every group header in render order: the built-ins, then the local Custom group. */
+const ALL_GROUP_LABELS = [...GROUP_LABELS, 'Custom'];
+
 /** Group headers are the only buttons in the panel carrying `aria-expanded`. */
 function groupHeaderLabels(): string[] {
   return screen
@@ -42,11 +45,22 @@ function groupHeaderLabels(): string[] {
     .map((button) => button.textContent?.trim() ?? '');
 }
 
-/** Preset rows are the buttons that are not group headers. */
+/**
+ * Preset rows: the buttons that are neither group headers (which carry
+ * `aria-expanded`) nor controls (which carry an `aria-label`). A row's
+ * accessible name is its own content — "iPhone 16 393 × 852" — and it never has
+ * a label attribute, while the Custom group's `+` and its per-row remove
+ * buttons only have one. Without the second clause a saved custom size counts as
+ * two rows and the Custom header's `+` counts as one.
+ */
 function rowButtons(): HTMLElement[] {
   return screen
     .getAllByRole('button')
-    .filter((button) => !button.hasAttribute('aria-expanded'));
+    .filter(
+      (button) =>
+        !button.hasAttribute('aria-expanded') &&
+        !button.hasAttribute('aria-label'),
+    );
 }
 
 function presetsInGroup(id: string) {
@@ -106,7 +120,9 @@ describe('FramePresetsPanel', () => {
   it('renders the groups in catalog order', async () => {
     await renderPanel();
 
-    expect(groupHeaderLabels()).toEqual(GROUP_LABELS);
+    // Catalog order, with the local Custom group last — the user's own sizes sit
+    // below the built-in catalog rather than interleaved with it.
+    expect(groupHeaderLabels()).toEqual(ALL_GROUP_LABELS);
   });
 
   it('expands exactly one group at a time', async () => {
@@ -241,7 +257,7 @@ describe('FramePresetsPanel', () => {
 
     await user.type(screen.getByLabelText('Search sizes'), '   ');
 
-    expect(groupHeaderLabels()).toEqual(GROUP_LABELS);
+    expect(groupHeaderLabels()).toEqual(ALL_GROUP_LABELS);
     expect(screen.getAllByRole('button', { expanded: true })).toHaveLength(1);
     expect(
       screen.getByRole('button', { name: /^iPhone 16 393 × 852$/ }),
