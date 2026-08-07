@@ -1,0 +1,599 @@
+/**
+ * TransformInteraction — the RESIZE gesture, driven end-to-end through the
+ * selection-scope pipeline.
+ *
+ * Two things change here and both are user-visible.
+ *
+ * 1. A resize is one matrix per SCOPE, composed onto that scope's members. A
+ *    selection under one parent still behaves as one box; a selection reaching
+ *    into two frames now grows each of them from its own anchor instead of being
+ *    laid out again inside a shared world hull.
+ *
+ * 2. A container reflows its constrained children by ITS OWN size change,
+ *    whether it was dragged alone or as part of a selection. Whether a child
+ *    moves is a property of the parent and the child, never of how many things
+ *    happen to be selected.
+ *
+ * Everything asserts the COMMITTED graph after `onPointerUp`, in each member's
+ * own PARENT-LOCAL space, and the gesture is always entered by grabbing the
+ * handle the selection chrome actually advertises — never a coordinate the test
+ * guessed — so the box the handles ride and the box the resize measures are
+ * compared rather than assumed equal.
+ *
+ * PRECISION. A rect's transform write policy snaps `x`/`y`/`width`/`height` to
+ * whole pixels, so a committed box meets a hand-derived value to within half a
+ * pixel. `skew` and `rotation` are never rounded and are asserted tightly.
+ */
+import { describe, it, expect, vi } from 'vitest';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { LocalScene } from '@repo/engine/scene';
+import { createNode } from '@repo/engine/nodes';
+import { WorldTransformCache, type HandlePosition, type Point } from '@repo/engine/geometry';
+import type { ConstraintsComponent } from '@repo/engine/nodes';
+import type { CanvasStateProvider } from '../../src/types';
+import type { SharedEngineContext } from '../../src/core/EnginePlugin';
+import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
+import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
+
+// ── Scaffolding ─────────────────────────────────────────────────────────────
+
+const RECT = { left: 0, top: 0 } as DOMRect;
+/** Viewport identity — screen coordinates ARE world coordinates in these tests. */
+const VIEWPORT = { x: 0, y: 0, scale: 1 };
+
+type Graph = ReturnType<typeof createStandaloneSceneGraph>;
+
+function ptr(type: string, x: number, y: number): PointerEvent {
+  return {
+    clientX: x,
+    clientY: y,
+    shiftKey: false,
+    altKey: false,
+    metaKey: false,
+    ctrlKey: false,
+    type,
+  } as unknown as PointerEvent;
+}
+
+function makeCtx(graph: Graph, selectedIds: Set<string>) {
+  let lastPresence: unknown = null;
+  const commits: string[] = [];
+
+  const state = {
+    getGraph: () => graph,
+    getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
+    getViewport: () => VIEWPORT,
+    getEditingState: () => ({ nodeId: null }),
+    commit: async (label: string, fn: (scene: Graph) => void): Promise<void> => {
+      commits.push(label);
+      fn(graph);
+    },
+    commitEphemeral: (write: () => void) => write(),
+  } as unknown as CanvasStateProvider;
+
+  const presence = {
+    getLocalPresence: () => lastPresence,
+    setLocalPresence: (p: unknown) => {
+      lastPresence = p;
+    },
+  };
+
+  const ctx = {
+    state,
+    localScene: new LocalScene(graph),
+    keyboard: { onKeydown: () => () => {}, onKeyup: () => () => {} },
+    worldTransformCache: new WorldTransformCache(),
+    presence,
+    getPlugin: (name: string) =>
+      name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined,
+  } as unknown as SharedEngineContext;
+
+  return { ctx, commits };
+}
+
+interface RectSpec {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly rotation?: number;
+  readonly constraints?: ConstraintsComponent;
+}
+
+function addRect(graph: Graph, spec: RectSpec, parentId?: string): void {
+  graph.addNode(
+    {
+      ...createNode('rect', {
+        transform: {
+          x: spec.x,
+          y: spec.y,
+          width: spec.width,
+          height: spec.height,
+          rotation: spec.rotation ?? 0,
+        },
+      }),
+      id: spec.id,
+    },
+    parentId,
+  );
+  if (spec.constraints) graph.updateComponent(spec.id, 'constraints', spec.constraints);
+}
+
+function addFrame(
+  graph: Graph,
+  id: string,
+  box: { x: number; y: number; width: number; height: number },
+  parentId?: string,
+): void {
+  graph.addNode(
+    {
+      ...createNode('frame', { transform: { ...box, rotation: 0 } }),
+      id,
+    },
+    parentId,
+  );
+}
+
+/**
+ * The world point of the handle the selection chrome ADVERTISES.
+ *
+ * Entering the gesture through this is the whole point: for a lone element the
+ * chrome puts the handles on its own turned box, for a selection it puts them on
+ * the axis-aligned hull, and a test that computed a grab point itself could not
+ * tell whether the resize measures the same box the user grabbed.
+ */
+function handlePoint(
+  graph: Graph,
+  ctx: SharedEngineContext,
+  selectedIds: Set<string>,
+  position: HandlePosition,
+): Point {
+  const geometry = buildSelectionHitGeometry({
+    selectedIds,
+    graph,
+    presence: ctx.presence,
+    worldTransformCache: ctx.worldTransformCache,
+    viewport: VIEWPORT,
+    editingNodeId: null,
+    hoveredId: null,
+  });
+  const handle = geometry.handles.find((h) => h.position === position);
+  if (!handle) throw new Error(`selection advertises no ${position} handle`);
+  return { x: handle.screenX, y: handle.screenY };
+}
+
+/** Grab `position` and drag it by `delta`, then release. */
+async function resize(
+  graph: Graph,
+  ctx: SharedEngineContext,
+  selectedIds: Set<string>,
+  position: HandlePosition,
+  delta: Point,
+): Promise<void> {
+  const grab = handlePoint(graph, ctx, selectedIds, position);
+  const interaction = new TransformInteraction(ctx);
+  expect(interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT)).toBe(true);
+  const target = { x: grab.x + delta.x, y: grab.y + delta.y };
+  interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
+  await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
+}
+
+const transformOf = (graph: Graph, id: string) => graph.getNode(id)!.components.transform;
+
+// ── Change #2: the same frame reflows its children in both contexts ─────────
+
+/**
+ * `TransformInteraction` used to capture the constraint subtree only when the
+ * selection held exactly one node, so a frame reflowed its children when dragged
+ * alone and left them where they were when dragged as part of a selection. That
+ * was an implementation limit, not a rule: whether a child moves is decided by
+ * the parent's size change and the child's own constraint.
+ *
+ * The assertion is the EQUALITY of the two runs, not a particular number — the
+ * question is whether one frame behaves the same way twice. Whether the
+ * constraint rule itself is right is pinned by `constraintReflow.test.ts`.
+ */
+describe('TransformInteraction resize — a frame reflows its children the same way alone and in a selection', () => {
+  /** `f` is 200×200 at the root, its child pinned to the right edge with zero margin. */
+  function seed(graph: Graph): void {
+    addFrame(graph, 'f', { x: 0, y: 0, width: 200, height: 200 });
+    addRect(
+      graph,
+      { id: 'kid', x: 150, y: 150, width: 50, height: 50, constraints: { horizontal: 'max', vertical: 'min' } },
+      'f',
+    );
+  }
+
+  it('moves the child by the frame growth whether or not something else is selected', async () => {
+    // ── Run A: the frame alone. Its own box is the selection box, so the east
+    // handle sits at x = 200 and a drag of +100 takes it to 300 wide.
+    const soloGraph = createStandaloneSceneGraph();
+    seed(soloGraph);
+    const soloSelection = new Set(['f']);
+    const solo = makeCtx(soloGraph, soloSelection);
+    await resize(soloGraph, solo.ctx, soloSelection, 'e', { x: 100, y: 0 });
+
+    expect(solo.commits).toEqual(['Resize']);
+    expect(transformOf(soloGraph, 'f').width).toBe(300);
+    const xSolo = transformOf(soloGraph, 'kid').x;
+
+    // ── Run B: the same frame inside a two-element selection. The hull spans
+    // x ∈ [0, 450] (the frame plus `other` at 400..450), so a drag of +225 makes
+    // the factor (450 + 225) / 450 = 1.5 and takes the frame from 200 to 300 —
+    // the SAME growth as run A, reached through the scope path.
+    const multiGraph = createStandaloneSceneGraph();
+    seed(multiGraph);
+    addRect(multiGraph, { id: 'other', x: 400, y: 0, width: 50, height: 50 });
+    const multiSelection = new Set(['f', 'other']);
+    const multi = makeCtx(multiGraph, multiSelection);
+    await resize(multiGraph, multi.ctx, multiSelection, 'e', { x: 225, y: 0 });
+
+    expect(multi.commits).toEqual(['Resize']);
+    expect(transformOf(multiGraph, 'f').width).toBe(300);
+    const xInSelection = transformOf(multiGraph, 'kid').x;
+
+    // THE CLAIM: one frame, one behaviour.
+    expect(xInSelection).toBe(xSolo);
+    // …and it is the reflow, not both runs failing to move the child. A right
+    // pin with a zero margin follows the whole +100: 150 → 250.
+    expect(xSolo).toBe(250);
+  });
+});
+
+// ── The divergence: mirror vs reflect ───────────────────────────────────────
+
+/**
+ * Dragging a handle PAST its anchor mirrors the selection. The single-element
+ * path used to reflect its box into positive extent instead and leave the node
+ * un-mirrored, because its patch type carried no `flipHorizontal` to put the
+ * reflection in — so the same gesture produced different content depending on
+ * how many things were selected. Both paths now compose one affine and read the
+ * reflection back off it.
+ */
+describe('TransformInteraction resize — dragging past the anchor mirrors, whatever is selected', () => {
+  it('mirrors a lone element exactly as it mirrors one of a pair', async () => {
+    // ── Lone: a 100-wide box, east handle dragged 200 to the left. The factor is
+    // −1 about the west edge at x = 0, so the box lands on −100..0, mirrored.
+    const loneGraph = createStandaloneSceneGraph();
+    addRect(loneGraph, { id: 'a', x: 0, y: 0, width: 100, height: 100 });
+    const loneSelection = new Set(['a']);
+    const lone = makeCtx(loneGraph, loneSelection);
+    await resize(loneGraph, lone.ctx, loneSelection, 'e', { x: -200, y: 0 });
+
+    const loneBox = transformOf(loneGraph, 'a');
+    expect(loneBox.flipHorizontal).toBe(true);
+    expect(loneBox.width).toBe(100);
+    expect(loneBox.x).toBe(-100);
+
+    // ── In a pair: the hull is 400 wide, so the same −1 factor needs a drag of
+    // 800. `a` was adjacent to the anchor and stays adjacent to it.
+    const pairGraph = createStandaloneSceneGraph();
+    addRect(pairGraph, { id: 'a', x: 0, y: 0, width: 100, height: 100 });
+    addRect(pairGraph, { id: 'b', x: 300, y: 0, width: 100, height: 100 });
+    const pairSelection = new Set(['a', 'b']);
+    const pair = makeCtx(pairGraph, pairSelection);
+    await resize(pairGraph, pair.ctx, pairSelection, 'e', { x: -800, y: 0 });
+
+    const pairBox = transformOf(pairGraph, 'a');
+    expect(pairBox.flipHorizontal).toBe(true);
+    expect(pairBox.width).toBe(100);
+    expect(pairBox.x).toBe(-100);
+    expect(transformOf(pairGraph, 'b').flipHorizontal).toBe(true);
+
+    // THE CLAIM: the same gesture on the same box, one answer.
+    expect(loneBox.flipHorizontal).toBe(pairBox.flipHorizontal);
+  });
+});
+
+// ── A lone element still measures its own turned box ────────────────────────
+
+const DEG = Math.PI / 180;
+
+/** Rotate a vector about the origin — written out here so the expectation does
+ *  not restate the code under test. */
+function turn(v: Point, deg: number): Point {
+  return {
+    x: v.x * Math.cos(deg * DEG) - v.y * Math.sin(deg * DEG),
+    y: v.x * Math.sin(deg * DEG) + v.y * Math.cos(deg * DEG),
+  };
+}
+
+/**
+ * CHARACTERISATION. A lone element's selection box is drawn turned with it, so
+ * its east handle grows it along its OWN axis and leaves it a rectangle. That is
+ * how the single-element path always behaved, and routing it through the scope
+ * pipeline must not quietly move it into the parent's frame — where the same
+ * drag would shear it.
+ *
+ * Hand-derived for a 100×100 square at 30° with its origin at the parent origin:
+ *
+ *     centre (50, 50); east-handle world point = centre + R(30)·(50, 0)
+ *                                              = (93.301270, 75)
+ *     west-edge midpoint (the anchor)          = centre − R(30)·(50, 0)
+ *                                              = (6.698730, 25)
+ *     after a drag of +100 along its own X the centre is anchor + 100·(cos30, sin30)
+ *                                              = (93.301270, 75)
+ *     so the box origin is that centre less half of the NEW 200×100 size
+ *                                              = (−6.698730, 25)
+ */
+describe('TransformInteraction resize — a lone turned element grows along its own axis', () => {
+  const ANGLE = 30;
+
+  it('keeps it a rectangle and grows it by exactly the drag', async () => {
+    expect(ANGLE % 45).not.toBe(0);
+    const graph = createStandaloneSceneGraph();
+    addRect(graph, { id: 'r', x: 0, y: 0, width: 100, height: 100, rotation: ANGLE });
+    const selectedIds = new Set(['r']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+
+    // The chrome puts the east handle on the element's own east edge.
+    const grab = handlePoint(graph, ctx, selectedIds, 'e');
+    expect(grab.x).toBeCloseTo(93.301270, 5);
+    expect(grab.y).toBeCloseTo(75, 5);
+
+    await resize(graph, ctx, selectedIds, 'e', turn({ x: 100, y: 0 }, ANGLE));
+
+    expect(commits).toEqual(['Resize']);
+    const box = transformOf(graph, 'r');
+    expect(box.width).toBe(200);
+    expect(box.height).toBe(100);
+    expect(box.rotation).toBeCloseTo(ANGLE, 9);
+    // NOT sheared — the drag ran along an axis the element is aligned with.
+    expect(box.skew ?? 0).toBeCloseTo(0, 9);
+    expect(box.x).toBeCloseTo(-6.698730, 0);
+    expect(box.y).toBeCloseTo(25, 0);
+  });
+});
+
+/**
+ * A ROTATED ANCESTOR is the only case that can tell the drag's two spellings
+ * apart. The gesture measures its drag in WORLD space and every scope works in
+ * its parent's, and under an unrotated ancestor those differ by a translation —
+ * which a direction vector cannot see, so every other case in this file passes
+ * either way.
+ *
+ * Here the frame is turned by 40°, so the element's own east axis points 40° off
+ * world east. A drag ALONG that axis must grow the element by its full length;
+ * a drag left in world space would contribute only its projection, `cos 40`, and
+ * the element would come out 176.6 wide instead of 200.
+ *
+ * Only the COMMIT is asserted. The live preview lifts a parent-local patch to
+ * world with the parent's offset, which is exact only while the ancestors are
+ * unrotated — a limitation every local partial in `TransformInteraction` shares
+ * and which is not this test's subject.
+ */
+describe('TransformInteraction resize — an element inside a turned frame', () => {
+  const FRAME_ROTATION = 40;
+
+  it('grows by the whole drag measured along the box own axis', async () => {
+    expect(FRAME_ROTATION % 45).not.toBe(0);
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'turned', { x: 500, y: 300, width: 2000, height: 2000 });
+    graph.updateComponent('turned', 'transform', { rotation: FRAME_ROTATION });
+    addRect(graph, { id: 'child', x: 100, y: 100, width: 100, height: 100 }, 'turned');
+
+    const selectedIds = new Set(['child']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+    await resize(graph, ctx, selectedIds, 'e', turn({ x: 100, y: 0 }, FRAME_ROTATION));
+
+    expect(commits).toEqual(['Resize']);
+    const box = transformOf(graph, 'child');
+    expect(box.width).toBe(200);
+    expect(box.height).toBe(100);
+    // Written in the PARENT's space: a patch that stayed in world would land
+    // hundreds of units away, because the child orbits its turned frame.
+    expect(box.x).toBe(100);
+    expect(box.y).toBe(100);
+    // The frame's 40° is the frame's, and none of it leaks into the child.
+    expect(box.rotation).toBeCloseTo(0, 9);
+    expect(box.skew ?? 0).toBeCloseTo(0, 9);
+  });
+});
+
+// ── A multi-element selection measures the axis-aligned hull ────────────────
+
+/**
+ * MEASURED: a multi-element selection's box stays axis-aligned even when every
+ * member shares a rotation, and stretching it SHEARS those members (see the
+ * header of `packages/engine/__tests__/selection/__goldens__/scopeTransforms.ts`).
+ * A resize measured in the members' shared frame would leave each of them a
+ * rectangle, which is how the two are told apart.
+ *
+ * The pair below is the audit's shape — a square and a long bar, both at 30°, so
+ * the layout is lopsided along the shared frame's own axis and the two candidate
+ * boxes cannot coincide. Their union in parent space is hand-derived:
+ *
+ *     square centre  (50, 50), 100×100 at 30° → ±68.301270 on both axes
+ *     bar    centre (110, 150),  20×300 at 30° → ±83.660254 on x, ±134.903811 on y
+ *     union x ∈ [−18.301270, 193.660254] → width  211.961524
+ *     union y ∈ [−18.301270, 284.903811] → height 303.205081
+ */
+describe('TransformInteraction resize — a turned multi-selection is stretched along world axes', () => {
+  const ANGLE = 30;
+  const ORIGIN = { x: 500, y: 300 };
+  const HULL = { x: -18.301270, y: -18.301270, width: 211.961524, height: 303.205081 };
+  const DRAG = 100;
+  const MEMBERS: readonly RectSpec[] = [
+    { id: 'square', x: 0, y: 0, width: 100, height: 100, rotation: ANGLE },
+    { id: 'bar', x: 100, y: 0, width: 20, height: 300, rotation: ANGLE },
+  ];
+
+  it('shears every member and grows the hull by exactly the drag', async () => {
+    expect(ANGLE % 45).not.toBe(0);
+    const graph = createStandaloneSceneGraph();
+    // The frame sits away from the origin, so a patch that never left world
+    // space would land 500/300 out in every assertion below.
+    addFrame(graph, 'f1', { ...ORIGIN, width: 2000, height: 2000 });
+    for (const m of MEMBERS) addRect(graph, m, 'f1');
+
+    const selectedIds = new Set(MEMBERS.map((m) => m.id));
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+
+    // The chrome puts the east handle on the hull's east edge, in world space.
+    const grab = handlePoint(graph, ctx, selectedIds, 'e');
+    expect(grab.x).toBeCloseTo(ORIGIN.x + HULL.x + HULL.width, 4);
+    expect(grab.y).toBeCloseTo(ORIGIN.y + HULL.y + HULL.height / 2, 4);
+
+    await resize(graph, ctx, selectedIds, 'e', { x: DRAG, y: 0 });
+    expect(commits).toEqual(['Resize']);
+
+    // Closed form for a member turned by `ANGLE` under diag(f, 1), derived from
+    // the two column directions rather than by composing and decomposing again.
+    const f = (HULL.width + DRAG) / HULL.width;
+    const sin = Math.sin(ANGLE * DEG);
+    const cos = Math.cos(ANGLE * DEG);
+    const expectedSkew =
+      (Math.atan2(sin, f * cos) - Math.atan2(f * sin, cos)) / DEG;
+    expect(expectedSkew).toBeLessThan(-1); // the case is not vacuous
+
+    for (const m of MEMBERS) {
+      const box = transformOf(graph, m.id);
+      expect(box.skew, m.id).toBeCloseTo(expectedSkew, 6);
+      expect(box.width, m.id).toBeCloseTo(m.width * Math.hypot(f * cos, sin), 0);
+      expect(box.height, m.id).toBeCloseTo(m.height * Math.hypot(f * sin, cos), 0);
+    }
+
+    // …and the west edge of the hull did not move, while the east edge moved by
+    // exactly the drag. Both are read back through the chrome's own geometry, so
+    // the box the user drags and the box the gesture grew are the same box.
+    const after = handlePoint(graph, ctx, selectedIds, 'e');
+    expect(after.x).toBeCloseTo(grab.x + DRAG, 0);
+    const west = handlePoint(graph, ctx, selectedIds, 'w');
+    expect(west.x).toBeCloseTo(ORIGIN.x + HULL.x, 0);
+  });
+});
+
+// ── Two parents are two scopes ─────────────────────────────────────────────
+
+/**
+ * A selection spanning two frames is two scopes, and each of them grows from its
+ * OWN anchor — the same split the rotation gesture was measured to make (probe
+ * R5). One rigid body over the world hull would lay both members out again
+ * inside a shared box and give neither of them its own factor.
+ *
+ * The two scopes are given DIFFERENT widths on purpose: with equal boxes both
+ * models produce the same factor and the case proves nothing.
+ */
+describe('TransformInteraction resize — each scope grows from its own anchor', () => {
+  it('gives two frames two different factors from one drag', async () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'f1', { x: 500, y: 300, width: 2000, height: 2000 });
+    addFrame(graph, 'f2', { x: 1000, y: 700, width: 2000, height: 2000 });
+    addRect(graph, { id: 'a', x: 100, y: 100, width: 100, height: 100 }, 'f1');
+    addRect(graph, { id: 'd', x: 150, y: 150, width: 200, height: 100 }, 'f2');
+
+    const selectedIds = new Set(['a', 'd']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+
+    // The hull spans world x ∈ [600, 1350]; its east handle is what the user
+    // grabs, and a drag of +100 is shared by both scopes.
+    const grab = handlePoint(graph, ctx, selectedIds, 'e');
+    expect(grab.x).toBeCloseTo(1350, 6);
+
+    await resize(graph, ctx, selectedIds, 'e', { x: 100, y: 0 });
+    expect(commits).toEqual(['Resize']);
+
+    // Scope A's box is 100 wide → factor 2. Scope B's is 200 wide → factor 1.5.
+    // Each anchors on its own west edge, so neither origin moves.
+    const a = transformOf(graph, 'a');
+    expect(a.x).toBe(100);
+    expect(a.width).toBe(200);
+    const d = transformOf(graph, 'd');
+    expect(d.x).toBe(150);
+    expect(d.width).toBe(300);
+    // Neither scope was dragged vertically, so nothing moved on Y.
+    expect(a.y).toBe(100);
+    expect(d.y).toBe(150);
+  });
+
+  /**
+   * The box angle belongs to the SELECTION, not to a scope. Two turned elements
+   * in two frames are two ONE-MEMBER scopes, and a rule keyed on a scope's own
+   * member count would hand each of them its own turned box — growing each along
+   * its own axis and leaving both rectangles, while the box the user is dragging
+   * is the axis-aligned hull drawn over the pair.
+   *
+   * Both scopes are turned by the same angle so the shear is the ONLY thing that
+   * can tell the two rules apart, and their boxes are different widths so the
+   * per-scope factor is exercised at the same time. Hand-derived scope widths:
+   *
+   *     a: 100×100 at 30° → ±(50cos30 + 50sin30)  = ±68.301270 → 136.602540
+   *     d: 200×100 at 30° → ±(100cos30 + 50sin30) = ±111.602540 → 223.205081
+   */
+  it('shears two turned single-member scopes rather than turning each box', async () => {
+    const ANGLE = 30;
+    const DRAG = 100;
+    const WIDTH_A = 136.602540;
+    const WIDTH_D = 223.205081;
+
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'f1', { x: 500, y: 300, width: 2000, height: 2000 });
+    addFrame(graph, 'f2', { x: 1000, y: 700, width: 2000, height: 2000 });
+    addRect(graph, { id: 'a', x: 100, y: 100, width: 100, height: 100, rotation: ANGLE }, 'f1');
+    addRect(graph, { id: 'd', x: 150, y: 150, width: 200, height: 100, rotation: ANGLE }, 'f2');
+
+    const selectedIds = new Set(['a', 'd']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+    await resize(graph, ctx, selectedIds, 'e', { x: DRAG, y: 0 });
+    expect(commits).toEqual(['Resize']);
+
+    const sin = Math.sin(ANGLE * DEG);
+    const cos = Math.cos(ANGLE * DEG);
+    const skewUnder = (f: number) =>
+      (Math.atan2(sin, f * cos) - Math.atan2(f * sin, cos)) / DEG;
+
+    const cases = [
+      { id: 'a', f: (WIDTH_A + DRAG) / WIDTH_A, width: 100, height: 100 },
+      { id: 'd', f: (WIDTH_D + DRAG) / WIDTH_D, width: 200, height: 100 },
+    ];
+    // Different boxes, different factors — so this is not one factor twice.
+    expect(Math.abs(cases[0]!.f - cases[1]!.f)).toBeGreaterThan(0.1);
+
+    for (const c of cases) {
+      const box = transformOf(graph, c.id);
+      expect(box.skew, c.id).toBeCloseTo(skewUnder(c.f), 6);
+      expect(box.skew, c.id).toBeLessThan(-1); // not vacuously zero
+      expect(box.width, c.id).toBeCloseTo(c.width * Math.hypot(c.f * cos, sin), 0);
+      expect(box.height, c.id).toBeCloseTo(c.height * Math.hypot(c.f * sin, cos), 0);
+    }
+  });
+});
+
+// ── The write boundary is fail-closed ──────────────────────────────────────
+
+/**
+ * `decodeCanonicalSkew` THROWS on a skew that cannot be persisted rather than
+ * clamping it, and every scene write funnels through it. Dragging a handle right
+ * onto its anchor asks for a singular matrix, which composed onto a turned member
+ * decomposes to a skew of ±90° — exactly what that gate rejects. `resizeScope`
+ * floors the factor for this reason, and this is the end-to-end proof that the
+ * WIRED path cannot throw: the unit guard covers the matrix, not the commit.
+ */
+describe('TransformInteraction resize — collapsing the selection onto its anchor commits', () => {
+  it('survives a drag onto the anchor with a turned member in the selection', async () => {
+    const graph = createStandaloneSceneGraph();
+    // Mixed rotations: the scope reports no shared orientation, so the turned
+    // member sits at an angle inside a box that is not turned with it and takes
+    // the full shear.
+    addRect(graph, { id: 'flat', x: 0, y: 0, width: 400, height: 100 });
+    addRect(graph, { id: 'turned', x: 150, y: 0, width: 100, height: 100, rotation: 30 });
+
+    const selectedIds = new Set(['flat', 'turned']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+
+    // The hull is 400 wide; dragging the east handle 400 to the left lands it
+    // exactly on the anchored west edge.
+    await expect(
+      resize(graph, ctx, selectedIds, 'e', { x: -400, y: 0 }),
+    ).resolves.toBeUndefined();
+
+    expect(commits).toEqual(['Resize']);
+    for (const id of selectedIds) {
+      const box = transformOf(graph, id);
+      expect(Number.isFinite(box.width), id).toBe(true);
+      expect(Number.isFinite(box.height), id).toBe(true);
+      expect(Math.abs(box.skew ?? 0), id).toBeLessThan(90);
+    }
+  });
+});
