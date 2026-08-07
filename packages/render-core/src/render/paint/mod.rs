@@ -21,11 +21,10 @@
 // TRANSFORM (hierarchical composition):
 //   Transforms compose as `absoluteTransform = parent × relative`. A shape's stored
 //   (x, y) is LOCAL — parent-relative, the UNROTATED top-left. Its node-local
-//   matrix is
-//
-//     T(x + w/2, y + h/2) · R(rotation°) · F(flipH: scale(-1,1)) · T(-w/2, -h/2)
-//
-//   — pivot at the shape's own center, rotation in degrees.
+//   matrix is built by `render/transform.rs::local_matrix`, whose module header
+//   is the single place the factorisation is written out — read it there rather
+//   than trusting a copy here (this comment carried a rotation-only version of
+//   the formula for a while after `skew` landed).
 //   World matrix = product down the ancestor chain (parent_world · local), so
 //   a child of a rotated frame ORBITS and rotates with it — its POSITION
 //   rotates too, not just its body. Scale through ancestors stays 1 (no scale
