@@ -49,31 +49,12 @@ export function boundsForTransformedBox(
   return boundsFromPoints(getRotatedCornersWorld(x, y, width, height, rotation, skew));
 }
 
-/** Apply one node's local translate / center-rotation / horizontal flip to a
- * point expressed in that node's local coordinate space. */
-function transformPointByNodeBox(
-  point: Point,
-  transform: TransformSnapshot & { flipHorizontal?: boolean },
-): Point {
-  const cx = transform.width / 2;
-  const cy = transform.height / 2;
-  const px = transform.flipHorizontal ? transform.width - point.x : point.x;
-  const dx = px - cx;
-  const dy = point.y - cy;
-  const rad = (transform.rotation * Math.PI) / 180;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
-  return {
-    x: transform.x + cx + dx * cos - dy * sin,
-    y: transform.y + cy + dx * sin + dy * cos,
-  };
-}
-
 /**
  * Exact axis-aligned bounds of `id` in `ancestorId`'s LOCAL coordinate space.
  * The ancestor's own transform is intentionally excluded. Every intermediate
- * local transform is composed point-by-point, so nested rotations/flips move
- * descendant translations exactly as SVG nested groups do.
+ * local matrix comes from `transformAffine`, the single source of truth, so
+ * nested rotations / shears / flips move descendant translations exactly as
+ * SVG nested groups do — and exactly as the renderer draws them.
  */
 export function getNodeBoundsRelativeToAncestor(
   graph: SceneGraphLike,
@@ -91,7 +72,8 @@ export function getNodeBoundsRelativeToAncestor(
   ];
   let current = node;
   while (current.id !== ancestorId) {
-    points = points.map((point) => transformPointByNodeBox(point, current.components.transform));
+    const local = transformAffine(current.components.transform);
+    points = points.map((point) => mapAffinePoint(local, point));
     if (current.parentId === null) break;
     const parent = graph.getNode(current.parentId);
     if (!parent) break;
@@ -111,7 +93,7 @@ export function computeCombinedBounds(
     if (!node) continue;
     const world = getWorldTransform(graph, id);
     const { width, height, skew } = node.components.transform;
-    const bounds = boundsForTransformedBox(world.x, world.y, width, height, world.rotation, skew ?? 0);
+    const bounds = boundsForTransformedBox(world.x, world.y, width, height, world.rotation, skew);
     points.push(
       { x: bounds.x, y: bounds.y },
       { x: bounds.x + bounds.width, y: bounds.y + bounds.height },

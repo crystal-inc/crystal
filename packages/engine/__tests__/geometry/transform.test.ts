@@ -5,8 +5,11 @@ import {
   computeRotate,
   computeScale,
   computeScaleSingle,
+  getNodeBoundsRelativeToAncestor,
   getRotatedCornersWorld,
 } from '../../src/geometry/transform';
+import { createStandaloneSceneGraph, createTestNode } from '../../src/testing';
+import type { TransformComponent } from '../../src/nodes/types';
 
 /**
  * The first two cases characterise the behaviour that existed BEFORE the corners
@@ -41,7 +44,7 @@ describe('getRotatedCornersWorld — characterization + skew', () => {
     expect(diagonal(0, 2)).not.toBeCloseTo(diagonal(1, 3), 3);
   });
 
-  it('keeps opposite sides parallel when sheared', () => {
+  it('keeps opposite sides parallel while adjacent sides stop meeting at a right angle', () => {
     const c = getRotatedCornersWorld(0, 0, 100, 100, 15, 25);
     const side = (a: number, b: number) => ({ x: c[b]!.x - c[a]!.x, y: c[b]!.y - c[a]!.y });
     const cross = (p: { x: number; y: number }, q: { x: number; y: number }) =>
@@ -53,6 +56,108 @@ describe('getRotatedCornersWorld — characterization + skew', () => {
     expect(dot(side(0, 1), side(1, 2))).not.toBeCloseTo(0, 3);
     expect(cross(side(0, 1), side(3, 2))).toBeCloseTo(0, 6);
     expect(cross(side(1, 2), side(0, 3))).toBeCloseTo(0, 6);
+  });
+});
+
+/**
+ * A three-level chain root → middle → leaf, in which only the middle node
+ * carries an interesting transform. `getNodeBoundsRelativeToAncestor` composes
+ * every INTERMEDIATE local transform and deliberately excludes the ancestor's
+ * own, so the middle node's transform is exactly what must show up in the
+ * result — and the root's must not.
+ *
+ * Expectations below are written against these names rather than the numbers
+ * they happen to produce, so retuning the fixture cannot silently weaken a
+ * case into a tautology.
+ */
+const LEAF_X = 10;
+const LEAF_Y = 20;
+const LEAF_W = 50;
+const LEAF_H = 30;
+const MID_X = 100;
+const MID_Y = 70;
+const MID_W = 200;
+const MID_H = 100;
+/** Every local transform pivots about its own box centre. */
+const MID_CX = MID_W / 2;
+const MID_CY = MID_H / 2;
+
+function chain(middle: Partial<TransformComponent>) {
+  const graph = createStandaloneSceneGraph();
+  const root = createTestNode('frame', {
+    transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
+  });
+  graph.addNode(root);
+  const middleNode = createTestNode('frame', {
+    transform: { x: MID_X, y: MID_Y, width: MID_W, height: MID_H, rotation: 0, ...middle },
+  });
+  graph.addNode(middleNode, root.id);
+  const leaf = createTestNode('rect', {
+    transform: { x: LEAF_X, y: LEAF_Y, width: LEAF_W, height: LEAF_H, rotation: 0 },
+  });
+  graph.addNode(leaf, middleNode.id);
+  return { graph, rootId: root.id, middleId: middleNode.id, leafId: leaf.id };
+}
+
+describe('getNodeBoundsRelativeToAncestor', () => {
+  /**
+   * The first three cases characterise the behaviour that existed BEFORE the
+   * nesting walk was routed through `transformAffine`: they must keep passing
+   * across the migration, which is what proves the converter reproduces the
+   * hand-written trigonometry at `skew = 0`.
+   */
+  it('composes an intermediate rotation into the ancestor-relative box', () => {
+    const { graph, rootId, leafId } = chain({ rotation: 90 });
+    const bounds = getNodeBoundsRelativeToAncestor(graph, leafId, rootId);
+    // A quarter turn about the middle node's centre sends local (x, y) to
+    // (cx − (y − cy), cy + (x − cx)): the leaf's extents swap, its leading edge
+    // in x comes from its trailing edge in y, and the offset travels with it.
+    expect(bounds.x).toBeCloseTo(MID_X + MID_CX - (LEAF_Y + LEAF_H - MID_CY), 6);
+    expect(bounds.y).toBeCloseTo(MID_Y + MID_CY + (LEAF_X - MID_CX), 6);
+    expect(bounds.width).toBeCloseTo(LEAF_H, 6);
+    expect(bounds.height).toBeCloseTo(LEAF_W, 6);
+  });
+
+  it('composes an intermediate horizontal flip into the ancestor-relative box', () => {
+    const { graph, rootId, leafId } = chain({ flipHorizontal: true });
+    // Mirrored about the middle node's vertical centre line, so the leaf's
+    // leading edge becomes its trailing edge measured from the other side.
+    expect(getNodeBoundsRelativeToAncestor(graph, leafId, rootId)).toEqual({
+      x: MID_X + MID_W - LEAF_X - LEAF_W,
+      y: MID_Y + LEAF_Y,
+      width: LEAF_W,
+      height: LEAF_H,
+    });
+  });
+
+  it("excludes the ancestor's own transform", () => {
+    const { graph, middleId, leafId } = chain({ rotation: 90 });
+    // Asking for the leaf relative to the very node that rotates it: here the
+    // rotation belongs to the ancestor, so none of it — and none of the
+    // ancestor's own offset — may appear.
+    expect(getNodeBoundsRelativeToAncestor(graph, leafId, middleId)).toEqual({
+      x: LEAF_X,
+      y: LEAF_Y,
+      width: LEAF_W,
+      height: LEAF_H,
+    });
+  });
+
+  it('shears a descendant through an intermediate skew', () => {
+    const skewDeg = 30;
+    const skewRad = (skewDeg * Math.PI) / 180;
+    const shear = Math.sin(skewRad);
+    const squash = Math.cos(skewRad);
+    const { graph, rootId, leafId } = chain({ skew: skewDeg });
+    const bounds = getNodeBoundsRelativeToAncestor(graph, leafId, rootId);
+    // Shearing about the middle node's centre slides x by sin(skew) per unit of
+    // y off that centre and compresses y by cos(skew). The leaf box therefore
+    // widens by its own height times the shear and shortens by the cosine —
+    // neither of which happens if the walk keeps ignoring the parent's skew.
+    expect(bounds.x).toBeCloseTo(MID_X + LEAF_X + shear * (LEAF_Y - MID_CY), 6);
+    expect(bounds.y).toBeCloseTo(MID_Y + MID_CY + squash * (LEAF_Y - MID_CY), 6);
+    expect(bounds.width).toBeCloseTo(LEAF_W + LEAF_H * shear, 6);
+    expect(bounds.height).toBeCloseTo(LEAF_H * squash, 6);
   });
 });
 
