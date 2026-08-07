@@ -42,6 +42,12 @@ export function ToolbarButton({
       <button
         type="button"
         aria-label={label ?? title}
+        // A menu of sub-tools is a choice among alternatives — exactly one is in
+        // effect — so each row is a radio item, not a toggle. `aria-pressed` is
+        // not allowed on a menu item at all, and a row that says nothing leaves
+        // a screen-reader user unable to tell which sub-tool is running.
+        role="menuitemradio"
+        aria-checked={active}
         onClick={() => {
           onClick?.();
           menuCtx.closeMenu();
