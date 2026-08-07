@@ -79,6 +79,7 @@ export {
   resolveInstanceCollectionItems,
 } from './instanceAppearance';
 export {
+  clearInstanceOverride,
   instanceOverrides,
   type InstanceOverride,
 } from './instanceOverrides';

@@ -1,4 +1,4 @@
-import type { BaseNode } from '../nodes/types';
+import type { BaseNode, NodeComponents, OptionalComponentKey } from '../nodes/types';
 import type { CollectionKey, SceneGraphLike } from './SceneGraphLike';
 
 /** The appearance collections an instance can own instead of inheriting. */
@@ -101,4 +101,71 @@ function overriddenPropertyLabels(
   return Object.keys(values)
     .filter((defId) => nameOf.has(defId))
     .map((defId) => [defId, nameOf.get(defId) as string] as const);
+}
+
+/**
+ * The graph verbs undoing an override needs, stated structurally rather than
+ * `Pick`ed off `SceneGraphLike` — the product's scene store satisfies exactly
+ * this shape (its `updateNode` accepts only `name`, which is all this needs)
+ * and callers pass the store, not the raw graph.
+ */
+interface OverrideWriter {
+  getNode(id: string): BaseNode | undefined;
+  updateNode(id: string, partial: Partial<Pick<BaseNode, 'name'>>): void;
+  updateComponent<K extends keyof NodeComponents>(
+    id: string,
+    key: K,
+    partial: Partial<NonNullable<NodeComponents[K]>>,
+  ): void;
+  removeComponent<K extends OptionalComponentKey>(id: string, key: K): void;
+  removeComponentPropertyValue(id: string, defId: string): void;
+}
+
+/**
+ * Put one override back the way the component says it, and report whether that
+ * changed anything.
+ *
+ * Dispatching on `kind` is the point: `kind` records the MECHANISM, which is
+ * exactly what undoing depends on. A collection is dropped so inheritance
+ * resumes, a property value is deleted so the definition is read again, a name
+ * and a size are copied back from the variant.
+ *
+ * Position is never touched. Where an instance sits is placement.
+ */
+export function clearInstanceOverride(
+  graph: OverrideWriter,
+  instanceId: string,
+  override: InstanceOverride,
+): boolean {
+  const node = graph.getNode(instanceId);
+  const variantId = node?.components.instance?.activeVariantId;
+  if (node === undefined || variantId === undefined) return false;
+  const variant = graph.getNode(variantId);
+  if (variant === undefined) return false;
+
+  switch (override.kind) {
+    case 'collection': {
+      if (node.components[override.key] === undefined) return false;
+      graph.removeComponent(instanceId, override.key);
+      return true;
+    }
+    case 'property': {
+      const values = node.components.componentProperties?.values;
+      if (values === undefined || !(override.defId in values)) return false;
+      graph.removeComponentPropertyValue(instanceId, override.defId);
+      return true;
+    }
+    case 'name': {
+      if (node.name === variant.name) return false;
+      graph.updateNode(instanceId, { name: variant.name });
+      return true;
+    }
+    case 'size': {
+      const { width, height } = variant.components.transform;
+      const own = node.components.transform;
+      if (own.width === width && own.height === height) return false;
+      graph.updateComponent(instanceId, 'transform', { width, height });
+      return true;
+    }
+  }
 }
