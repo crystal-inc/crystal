@@ -15,6 +15,7 @@
     "./operations": "./src/operations/index.ts",
     "./paths": "./src/paths/index.ts",
     "./scene": "./src/scene/index.ts",
+    "./selection": "./src/selection/index.ts",
     "./serialization": "./src/serialization/index.ts",
     "./snapping": "./src/snapping/index.ts",
     "./svg-export": "./src/svg-export/index.ts",
