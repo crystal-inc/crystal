@@ -12,7 +12,10 @@ import {
   resetInstance,
   resetInstanceOverride,
 } from '@/features/editor/core/operations/component-nodes/resetInstance';
-import { detachInstances } from '@/features/editor/core/operations/component-nodes/detachInstance';
+import {
+  DETACH_FAILED_MESSAGE,
+  detachInstances,
+} from '@/features/editor/core/operations/component-nodes/detachInstance';
 
 /**
  * What the instance menu knows, in the `{ state, actions, meta }` shape the
@@ -105,7 +108,7 @@ export function InstanceMenuProvider({
     actions: {
       // Scoped to the ids this menu was handed, NOT to the live selection — the
       // menu names one instance in its header and must act on that one.
-      detach: () => run(detachInstances({ instanceIds }), 'Detach failed'),
+      detach: () => run(detachInstances({ instanceIds }), DETACH_FAILED_MESSAGE),
       resetAll: () => run(resetInstance({ instanceIds }), 'Reset failed'),
       resetRow: (row) =>
         run(resetInstanceOverride({ instanceIds, overrides: row.overrides }), 'Reset failed'),

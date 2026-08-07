@@ -1,7 +1,10 @@
 import type { NodeId } from '@repo/engine/nodes';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { detachInstances } from '@/features/editor/core/operations/component-nodes/detachInstance';
+import {
+  DETACH_FAILED_MESSAGE,
+  detachInstances,
+} from '@/features/editor/core/operations/component-nodes/detachInstance';
 
 /**
  * Interactive ⌥⌘B behavior — detach whatever instances the selection holds.
@@ -21,5 +24,5 @@ export async function detachInstanceFromSelection(): Promise<void> {
   const result = await detachInstances({ instanceIds: [...selectedIds] as NodeId[] });
   // A keystroke has no other channel: nothing on screen moved, so a silent
   // failure is indistinguishable from a shortcut that never fired.
-  if (!result.ok) notify('Detach failed', { error: true });
+  if (!result.ok) notify(DETACH_FAILED_MESSAGE, { error: true });
 }
