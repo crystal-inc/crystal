@@ -317,13 +317,24 @@ function boxCentre(points: readonly Point[]): Point {
   };
 }
 
-/** Centre of the box the USER SEES — the union measured in the scope's own frame. */
+/**
+ * Centre of the union measured in the members' own frame — the pivot to NOT use.
+ *
+ * It was the rule until the reference tool was measured on a lopsided selection
+ * sharing a rotation (see the header of
+ * `packages/engine/__tests__/selection/__goldens__/scopeTransforms.ts`), which
+ * showed the selection box staying axis-aligned. Kept because a fixture that
+ * cannot name the rejected answer cannot prove it was rejected.
+ */
 function orientedPivot(members: readonly MemberSpec[], orientation: number): Point {
   const inFrame = members.flatMap(cornersOf).map((p) => turn(p, -orientation));
   return turn(boxCentre(inFrame), orientation);
 }
 
-/** Centre of the axis-aligned hull in PARENT space — the pivot to NOT use. */
+/**
+ * Centre of the axis-aligned hull in PARENT space — the box the USER SEES, and
+ * the point a rotation turns about.
+ */
 function axisAlignedPivot(members: readonly MemberSpec[]): Point {
   return boxCentre(members.flatMap(cornersOf));
 }
