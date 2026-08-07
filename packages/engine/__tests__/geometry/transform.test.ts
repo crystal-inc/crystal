@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  boundsFromPoints,
   computeCombinedBounds,
   computeResize,
   computeResizeSingle,
@@ -9,7 +10,6 @@ import {
   getNodeBoundsRelativeToAncestor,
   getRotatedCornersWorld,
 } from '../../src/geometry/transform';
-import { boundsFromPoints } from '../../src/geometry/transform';
 import { mapAffinePoint, nodeWorldAffine } from '../../src/geometry/affine';
 import { createNode } from '../../src/nodes/factory';
 import { createStandaloneSceneGraph, createTestNode } from '../../src/testing';

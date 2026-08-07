@@ -5,7 +5,7 @@ import {
   deepCloneSubtree,
   isComponentSetVariant,
 } from '../scene/componentHelpers';
-import { getWorldTransform } from '../geometry';
+import { localPositionUnderParent } from '../geometry';
 
 export interface PreparedDuplicateNodes {
   /** Root ids aligned with the requested source ids. */
@@ -89,25 +89,28 @@ function prepareVariantAsInstance(
   const setNode = graph.getNode(setId);
   const targetParentId = setNode?.parentId ?? null;
 
-  // Variant's local transform is relative to its ComponentSet, but the new
-  // instance is parented as a sibling of the ComponentSet — a different
-  // coordinate space. Use the variant's world transform end-to-end (position
-  // AND rotation), then subtract the target parent's world offset / rotation
-  // so the instance lands at the same on-screen pose as the source variant.
-  // Mirrors `moveNodePreservingWorldPosition` semantics.
-  const variantWorld = getWorldTransform(graph, variant.id);
-  const targetParentWorld = targetParentId
-    ? getWorldTransform(graph, targetParentId)
-    : { x: 0, y: 0, rotation: 0 };
+  // The variant's local transform is relative to its ComponentSet, but the new
+  // instance is parented as a SIBLING of that set — one level up, a different
+  // coordinate space. Resolve the position against the target parent's axes so
+  // the instance lands at the same on-screen pose. Subtracting the two world
+  // positions instead would be a world-axis vector, wrong by the ancestors'
+  // rotation. Mirrors `moveNodePreservingWorldPosition` semantics.
+  const local = localPositionUnderParent(graph, variant.id, targetParentId);
 
   const t = variant.components.transform;
   const instance = createInstanceNode({
     transform: {
-      x: variantWorld.x - targetParentWorld.x,
-      y: variantWorld.y - targetParentWorld.y,
+      x: local.x,
+      y: local.y,
       width: t.width,
       height: t.height,
-      rotation: variantWorld.rotation - targetParentWorld.rotation,
+      // Composed from the two LOCAL rotations rather than differenced from two
+      // WORLD ones. Going up exactly one level absorbs the set's own rotation,
+      // so this is the same angle — but it never subtracts two independently
+      // wrapped values, which could land ±360 from the source and show up in
+      // the properties panel as a rotation the user never applied.
+      rotation:
+        t.rotation + (setNode?.components.transform.rotation ?? 0),
     },
     mainComponentId: setId,
     activeVariantId: variant.id,

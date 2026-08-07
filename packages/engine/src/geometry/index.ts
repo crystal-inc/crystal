@@ -10,7 +10,11 @@ export {
   invertAffine,
   type Affine2D,
 } from './affine';
-export { getWorldTransform, getParentWorldOffset } from './worldTransform';
+export {
+  getWorldTransform,
+  getParentWorldOffset,
+  localPositionUnderParent,
+} from './worldTransform';
 export { WorldTransformCache } from './WorldTransformCache';
 export {
   DROP_OVERLAP_THRESHOLD,
