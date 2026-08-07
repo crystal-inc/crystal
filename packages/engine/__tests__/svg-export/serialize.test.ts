@@ -183,6 +183,30 @@ describe('serializeNodeToSvg — hierarchy & transforms', () => {
     // and the child to x=95..105; union with the root remains 0..110 × 0..100.
     expect(svg).toContain('viewBox="0 0 110 100"');
   });
+
+  it('contentsOnly:false unions the SHEARED corners of a skewed descendant', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    graph.addNode(frame);
+    const child = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0, skew: 45 },
+      fills: { fills: [redFill] },
+    });
+    graph.addNode(child, frame.id);
+
+    const { svg } = serializeNodeToSvg(graph, frame.id, { contentsOnly: false });
+
+    // At skew 45 the Y axis tilts to (sin 45, cos 45), so the box shears about
+    // its own centre: the corners land at x = ∓35.355 and 64.645 / 135.355, and
+    // y shrinks to 14.645..85.355. Union with the frame's own 100×100 box gives
+    // x = -35.355..135.355 and y = 0..100.
+    //
+    // This is the assertion the deleted private converter could not satisfy: it
+    // rebuilt the matrix from `rotation` alone, so it reported this child as an
+    // upright 100×100 box and left the viewBox at "0 0 100 100" — no error, just
+    // an export cropped through the shape.
+    expect(svg).toContain('viewBox="-35.355 0 170.711 100"');
+  });
 });
 
 describe('serializeNodeToSvg — node appearance blend modes', () => {

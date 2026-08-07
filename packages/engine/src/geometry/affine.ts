@@ -27,7 +27,13 @@ function translateAffine(tx: number, ty: number): Affine2D {
   return { ...IDENTITY_AFFINE, tx, ty };
 }
 
-function concatAffine(left: Affine2D, right: Affine2D): Affine2D {
+/**
+ * `left · right` — apply `right` first, then `left`. This is how a parent's
+ * matrix carries a child: `concatAffine(parentWorld, childLocal)` places the
+ * child's local space inside the parent's, which is the composition rule the
+ * renderer and the SVG serializer both walk a subtree with.
+ */
+export function concatAffine(left: Affine2D, right: Affine2D): Affine2D {
   return {
     a: normalize(left.a * right.a + left.c * right.b),
     b: normalize(left.b * right.a + left.d * right.b),
