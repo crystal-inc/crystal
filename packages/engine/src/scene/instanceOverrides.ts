@@ -54,7 +54,14 @@ export function instanceOverrides(
 
   const overrides: InstanceOverride[] = [];
 
-  if (node.name !== variant.name) {
+  // The name belongs to the COMPONENT, not to the variant currently on show.
+  // An instance is created carrying the component's name, the panel header
+  // above the menu prints that same name, and switching variants does not
+  // rename anything — so comparing against a variant (called 'Default', or
+  // 'Variant 2') would report a name override on every instance in the
+  // document. Missing component: nothing to compare against, so no claim.
+  const mainComponent = graph.getNode(instance.mainComponentId);
+  if (mainComponent !== undefined && node.name !== mainComponent.name) {
     overrides.push({ kind: 'name', label: 'Name' });
   }
   for (const key of COLLECTION_KEYS) {
@@ -178,9 +185,9 @@ export function clearInstanceOverride(
   override: InstanceOverride,
 ): boolean {
   const node = graph.getNode(instanceId);
-  const variantId = node?.components.instance?.activeVariantId;
-  if (node === undefined || variantId === undefined) return false;
-  const variant = graph.getNode(variantId);
+  const instance = node?.components.instance;
+  if (node === undefined || instance === undefined) return false;
+  const variant = graph.getNode(instance.activeVariantId);
   if (variant === undefined) return false;
 
   switch (override.kind) {
@@ -196,8 +203,12 @@ export function clearInstanceOverride(
       return true;
     }
     case 'name': {
-      if (node.name === variant.name) return false;
-      graph.updateNode(instanceId, { name: variant.name });
+      // The COMPONENT's name — the one a fresh instance is created with and the
+      // one the panel header shows. Restoring the variant's would rename the
+      // user's layer to 'Default'.
+      const mainComponent = graph.getNode(instance.mainComponentId);
+      if (mainComponent === undefined || node.name === mainComponent.name) return false;
+      graph.updateNode(instanceId, { name: mainComponent.name });
       return true;
     }
     case 'size': {

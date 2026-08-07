@@ -36,7 +36,12 @@ const divergence: fc.Arbitrary<Divergence> = fc.record({
  */
 export const divergedInstance: fc.Arbitrary<DivergedInstance> = divergence.map((spec) => {
   const graph = createStandaloneSceneGraph();
-  const set = createTestNode('frame', { componentSet: { defaultVariantId: 'v' } });
+  // Named as the product names one: the SET carries the component's name, its
+  // first variant is 'Default', and an instance is created under the SET's name.
+  const set = {
+    ...createTestNode('frame', { componentSet: { defaultVariantId: 'v' } }),
+    name: 'Card',
+  };
   graph.addNode(set);
   graph.updateComponent(set.id, 'componentPropertyDefs', {
     definitions: [
@@ -48,7 +53,7 @@ export const divergedInstance: fc.Arbitrary<DivergedInstance> = divergence.map((
 
   const variant = {
     ...createTestNode('frame', { transform: { x: 0, y: 0, width: 240, height: 140, rotation: 0 } }),
-    name: 'Card',
+    name: 'Default',
   };
   graph.addNode(variant, set.id);
 

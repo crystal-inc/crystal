@@ -31,14 +31,19 @@ export async function sceneWithTwoInstances() {
   const graph = page.sceneGraph;
   const detach = attachSceneGraph(graph);
 
+  // Named the way the product names a component: `createComponent` puts the
+  // component's name on the SET and calls its first variant 'Default', and
+  // `createInstance` names a new instance after the SET. Giving the instance the
+  // VARIANT's name instead would make every instance here look untouched to a
+  // comparison against either node, and hide which one is actually read.
   const makeComponent = (name: string, propertyId: string) => {
-    const set = createTestNode('frame', { componentSet: { defaultVariantId: 'v' } });
+    const set = { ...createTestNode('frame', { componentSet: { defaultVariantId: 'v' } }), name };
     graph.addNode(set);
     // Same display name across components, different id — see the note above.
     graph.updateComponent(set.id, 'componentPropertyDefs', {
       definitions: [{ id: propertyId, name: 'Label', type: 'text', defaultValue: '' }],
     });
-    const variant = { ...createTestNode('frame', { transform: { ...BOX } }), name };
+    const variant = { ...createTestNode('frame', { transform: { ...BOX } }), name: 'Default' };
     graph.addNode(variant, set.id);
     return { setId: set.id, variantId: variant.id, name, propertyId };
   };

@@ -10,15 +10,29 @@ import { solidFill } from '@repo/paint';
 
 const VARIANT_BOX = { x: 0, y: 0, width: 240, height: 140, rotation: 0 } as const;
 
+/**
+ * A component named as the product names one, with an instance of it.
+ *
+ * The three names are DELIBERATELY distinct, because production makes them so:
+ * `createComponent` names the set from the container ('Card') and its first
+ * variant 'Default', and `createInstance` names a new instance after the SET.
+ * A fixture that gave the instance the VARIANT's name would agree with a
+ * comparison against either one, and would therefore prove nothing about which
+ * of them the enumeration reads.
+ */
 function sceneWithInstance(): {
   graph: ReturnType<typeof createStandaloneSceneGraph>;
+  setId: string;
   variantId: string;
   instanceId: string;
 } {
   const graph = createStandaloneSceneGraph();
-  const set = createTestNode('frame', { componentSet: { defaultVariantId: 'v' } });
+  const set = {
+    ...createTestNode('frame', { componentSet: { defaultVariantId: 'v' } }),
+    name: 'Card',
+  };
   graph.addNode(set);
-  const variant = { ...createTestNode('frame', { transform: { ...VARIANT_BOX } }), name: 'Card' };
+  const variant = { ...createTestNode('frame', { transform: { ...VARIANT_BOX } }), name: 'Default' };
   graph.addNode(variant, set.id);
   const instance = {
     ...createInstanceNode({
@@ -29,7 +43,7 @@ function sceneWithInstance(): {
     name: 'Card',
   };
   graph.addNode(instance);
-  return { graph, variantId: variant.id, instanceId: instance.id };
+  return { graph, setId: set.id, variantId: variant.id, instanceId: instance.id };
 }
 
 describe('instanceOverrides', () => {
@@ -71,6 +85,23 @@ describe('instanceOverrides', () => {
     const { graph, instanceId } = sceneWithInstance();
     graph.updateNode(instanceId, { name: 'Hero card' });
 
+    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
+      { kind: 'name', label: 'Name' },
+    ]);
+  });
+
+  it('measures the name against the COMPONENT, not the variant it happens to show', () => {
+    // `createInstance` names a new instance after the component SET, and the
+    // panel header above the menu shows that same name. Comparing against the
+    // VARIANT would report a name override on every instance the product has
+    // ever made, and accepting the offer would rename the user's layer to
+    // 'Default' — or to 'Variant 2' after a switch.
+    const { graph, setId, variantId, instanceId } = sceneWithInstance();
+
+    graph.updateNode(variantId, { name: 'Variant 2' });
+    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
+
+    graph.updateNode(setId, { name: 'Product card' });
     expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
       { kind: 'name', label: 'Name' },
     ]);
@@ -135,6 +166,32 @@ describe('instanceOverrides', () => {
     ]);
   });
 
+  it('reports nothing at all for an instance whose only value IS the variant axis', () => {
+    // The case a switched-but-otherwise-untouched instance is actually in: one
+    // value, and it is the axis. The test above proves the axis is filtered out
+    // of a LIST; this one proves the list it leaves behind is empty, which is
+    // what the menu reads to grey itself out.
+    const { graph, instanceId } = sceneWithInstance();
+    const setId = graph.getNode(instanceId)!.components.instance!.mainComponentId;
+
+    graph.updateComponent(setId, 'componentPropertyDefs', {
+      definitions: [
+        {
+          id: 'variant:Size',
+          name: 'Size',
+          type: 'variant',
+          defaultValue: 'S',
+          variantOptions: ['S', 'L'],
+        },
+      ],
+    });
+    graph.updateComponent(instanceId, 'componentProperties', {
+      values: { 'variant:Size': 'L' },
+    });
+
+    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
+  });
+
   it('reports nothing for a node that is not an instance', () => {
     const graph = createStandaloneSceneGraph();
     const plain = createTestNode('frame', { fills: { fills: [solidFill({ r: 1, g: 0, b: 0, a: 1 })] } });
@@ -172,7 +229,10 @@ describe('clearInstanceOverride', () => {
     });
   });
 
-  it('restores the name the component gives', () => {
+  it('restores the name the COMPONENT gives, not the variant on show', () => {
+    // The name a fresh instance is created with, so undoing a rename puts the
+    // layer back to what the panel header says — the variant is called
+    // 'Default' and must never end up on the layer.
     const { graph, instanceId } = sceneWithInstance();
     graph.updateNode(instanceId, { name: 'Hero card' });
 
