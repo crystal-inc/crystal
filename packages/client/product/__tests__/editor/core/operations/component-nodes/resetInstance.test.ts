@@ -58,26 +58,36 @@ describe('resetInstance', () => {
   });
 
   it('skips nodes in the selection that are not instances', async () => {
-    const { instanceA, plainFrame } = await scene();
+    const { graph, instanceA, plainFrame } = await scene();
 
     const result = await resetInstance({ instanceIds: [plainFrame, instanceA] });
 
     expect(result.ok).toBe(true);
+    // Skipping the frame must not stop the instance beside it being reset —
+    // `ok` alone is also what an operation that skipped everything reports.
+    expect(instanceOverrides(graph, graph.getNode(instanceA)!)).toEqual([]);
   });
 });
 
 describe('resetInstanceOverride', () => {
   it('applies a descriptor only where it applies', async () => {
     // A selection can mix components: one instance's property def is a word the
-    // other has never heard.
-    const { graph, instanceA, instanceB } = await scene();
+    // other has never heard. Both instances DO override a property named
+    // "Label", so only the def id tells the two apart.
+    const { graph, instanceA, instanceB, cardPropertyId, badgePropertyId } = await scene();
 
     await resetInstanceOverride({
       instanceIds: [instanceA, instanceB],
-      overrides: [{ kind: 'property', defId: 'p-label', label: 'Label' }],
+      overrides: [{ kind: 'property', defId: cardPropertyId, label: 'Label' }],
     });
 
     expect(graph.getNode(instanceA)!.components.componentProperties?.values ?? {}).toEqual({});
+    // Same kind, same label, different def — matching on `kind` alone would
+    // have cleared this too.
+    expect(graph.getNode(instanceB)!.components.componentProperties?.values ?? {}).toEqual({
+      [badgePropertyId]: 'Sale',
+    });
+    // And a property descriptor reaches no other mechanism.
     expect(graph.getNode(instanceB)!.components.transform.width).toBe(500);
   });
 });
