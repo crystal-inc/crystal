@@ -11,7 +11,6 @@ import {
   variantValuesFor,
 } from '@repo/engine/scene'
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant'
-import { detachInstance } from '@/features/editor/core/operations/component-nodes/detachInstance'
 import { setInstanceProperty } from '@/features/editor/core/operations/component-nodes/setInstanceProperty'
 import { setComponentPropertyRef } from '@/features/editor/core/operations/component-nodes/setComponentPropertyRef'
 import { renameComponentNode } from '@/features/editor/core/operations/component-nodes/renameComponentNode'
@@ -223,7 +222,6 @@ export function useComponentSection(nodeId: string) {
         setComponentPropertyRef({ nodeId, field: 'mainComponent', defId }),
       switchVariant: (variantId: string) =>
         switchInstanceVariant({ instanceId: nodeId, variantId }),
-      detach: () => detachInstance({ instanceId: nodeId }),
       goToComponent: setNode?.id ?? null,
     }
   }
