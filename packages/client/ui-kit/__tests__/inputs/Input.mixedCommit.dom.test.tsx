@@ -79,6 +79,27 @@ describe('<Input mixed> commit', () => {
     expect(commits).toEqual([]);
   });
 
+  /**
+   * WHAT KEEPS THIS GREEN IS THE GUARD, not the arithmetic underneath it.
+   *
+   * `Value`'s Enter handler checks for a non-empty draft before committing, the
+   * same check blur makes. Today that check is invisible from out here: with it
+   * removed, Enter calls `commitEdit('')`, `Provider` runs `parseFloat('')`, and
+   * the `NaN` is refused before `onChange` — so this case passes either way on
+   * the CURRENT provider.
+   *
+   * It is written at this level anyway, because the contract worth pinning is
+   * the user-visible one and its `blur` sibling above pins the same thing the
+   * same way. But the moment `commitEdit` does ANYTHING with an empty draft —
+   * coerces it, defaults it, reports it — the guard becomes the only thing
+   * standing between an idle keystroke and a value nobody typed, and this case
+   * becomes the one that catches it. Verified by pairing the two changes:
+   * with `parseFloat(raw) || 0` in `Provider`, the guarded handler still commits
+   * nothing and the unguarded one writes a 0.
+   *
+   * Do not "simplify" this to a spy on `commitEdit`. That would pin an internal
+   * call name against the convention of every other case in this file.
+   */
   it('Enter on an untouched mixed field commits nothing and keeps it mixed', async () => {
     const user = userEvent.setup();
     const commits: number[] = [];
