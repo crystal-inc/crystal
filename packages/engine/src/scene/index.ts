@@ -5,11 +5,12 @@ export {
   type StructureListener,
   type AllListener,
 } from './SceneGraph';
-export type {
-  AddNodeOptions,
-  SceneGraphLike,
-  CollectionKey,
-  CollectionItem,
+export {
+  COLLECTION_KEYS,
+  type AddNodeOptions,
+  type SceneGraphLike,
+  type CollectionKey,
+  type CollectionItem,
 } from './SceneGraphLike';
 export type { NodeLifecycleHooks } from './NodeLifecycleHooks';
 export {

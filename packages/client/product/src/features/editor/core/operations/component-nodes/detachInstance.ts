@@ -5,13 +5,12 @@ import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import {
+  COLLECTION_KEYS,
   deepCloneSubtree,
   materializeInstanceCollectionOverride,
   resolveInstanceCollectionItems,
 } from '@repo/engine/scene';
 
-/** Appearance an instance inherits per collection, with override semantics. */
-const INHERITED_APPEARANCE = ['fills', 'strokes', 'effects'] as const;
 /** Shape-level appearance that lives only on the variant root. */
 const VARIANT_ROOT_APPEARANCE = ['cornerRadius', 'cornerSmoothing'] as const;
 
@@ -67,7 +66,9 @@ function _detachInstance(instanceId: NodeId): OperationFailure | null {
     // shows the variant's — so dropping the link without copying them first
     // turns a component into an empty frame in front of the user. Must run
     // BEFORE the flag comes off: materializing is defined for an instance.
-    for (const key of INHERITED_APPEARANCE) {
+    // Every array-backed collection inherits, so this walks the engine's list
+    // rather than one spelled out here — a fourth one is covered on arrival.
+    for (const key of COLLECTION_KEYS) {
       const items = resolveInstanceCollectionItems(graph, instance, key);
       if (items !== undefined) {
         materializeInstanceCollectionOverride(graph, instanceId, key, items);
