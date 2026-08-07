@@ -92,6 +92,20 @@ lets it lose a budget race to something admitted earlier in a higher-precedence 
 The property test states it as an experiment: delete every optional candidate, and the required
 admissions must not move.
 
+### D8 — "no oracle or judge may use an unrevealed candidate" is a brand, not a comment
+
+§25.3's rule is what makes B1 mean anything: a selector that peeked at the other seven candidates
+measures nothing while producing numbers that look exactly like a result. So `RevealedSubsetV1` is a
+branded type produced only by `revealSubset`, and the selection ports accept nothing else. A caller
+holding a whole `MasterPoolV1` cannot hand it to a judge, and cannot assemble a subset by hand.
+
+Follows the precedent already set by `CompilerAuthorizedContextV1`, whose brand exists for the same
+reason: a runtime check inside the consumer satisfies the letter of a rule the caller can still walk
+around.
+
+The complement is `subsetContains`. A judge is a model and can NAME a candidate it was never shown,
+and §25.3's rule covers use — naming an unrevealed candidate is use.
+
 ### D7 — the F5 audit is total over all five confirmatory studies
 
 A study whose binding was not supplied is reported as `assignment:binding-missing`, not skipped. §27
@@ -131,7 +145,8 @@ line covers `*.types.test.ts` only.
 | Moonshot `generateObject` | done — committed `0edb8bb` |
 | F2 context assembly (§11) — admission, budgets, omission manifest | done — committed `a3cc3e9` |
 | F2 context assembly — retrieval, extraction, contextual renders | not started |
-| Carry the repair-patch failure class and regime into A0's record | in progress |
+| Carry the repair-patch failure class and regime into A0's record | done — committed `85c03b2` |
+| F2 multi-direction master-pool protocol | done — committed `aaa4437` |
 
 ## Carried, not hidden
 
