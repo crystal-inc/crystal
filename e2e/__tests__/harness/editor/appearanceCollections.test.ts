@@ -248,6 +248,10 @@ test('Mac2 uses the same indexed names through native title selectors', async ()
     'Fill 2 opacity',
     'Remove fill 2',
     'Add fill',
+    // These controls live in the Inspector, so clicking one locates the panel
+    // first — it is the scroll container, and only a named container is ever
+    // scrolled toward.
+    'Inspector',
   ]);
   _setGlobal(
     'browser',
@@ -297,6 +301,8 @@ test('Mac2 uses the same indexed names through native title selectors', async ()
     "-ios predicate string:title == 'Fill 2'",
     "-ios predicate string:title == 'Fill 2 opacity'",
     "-ios predicate string:title == 'Remove fill 2'",
+    "-ios predicate string:title == 'Inspector'",
     "-ios predicate string:title == 'Add fill'",
+    "-ios predicate string:title == 'Inspector'",
   ]);
 });

@@ -5,6 +5,7 @@ import {
   waitForUniqueByAccessibleName,
 } from '../core/accessibility/element.ts';
 import type { Input } from '../core/input/input.ts';
+import { inspectorScrollContainer } from './inspector.ts';
 import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
 import type { E2ETarget } from '../core/runtime/target.ts';
 import { observedValue, waitUntilValue } from '../core/wait.ts';
@@ -134,6 +135,7 @@ export function createAppearanceCollectionControl(
             automationProfile,
             `Remove ${kind} ${position}`,
           ),
+          await inspectorScrollContainer(target, automationProfile),
         );
       },
     });
@@ -160,6 +162,7 @@ export function createAppearanceCollectionControl(
           automationProfile,
           `Add ${kind}`,
         ),
+        await inspectorScrollContainer(target, automationProfile),
       );
       if (option !== undefined) {
         await input.clickControl(
@@ -168,6 +171,7 @@ export function createAppearanceCollectionControl(
             automationProfile,
             option,
           ),
+          await inspectorScrollContainer(target, automationProfile),
         );
       }
     },
