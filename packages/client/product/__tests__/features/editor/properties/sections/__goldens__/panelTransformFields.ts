@@ -38,10 +38,15 @@
  * THE TWO X VALUES MUST DIFFER for this fixture to be worth anything. Two
  * elements sharing an x cannot tell an absolute per-element write from a
  * translation of the selection box, because the box's left edge IS their common
- * value and both rules then land on the same answer. See
- * `rejectedSelectionBoxTranslate`: it agrees with the measurement on `a` (which
- * sits on the box's edge) and differs by 300 on `b`, so `b` is the element that
- * decides the case.
+ * value and both rules then land on the same answer.
+ *
+ * THE ANSWER THIS RULES OUT is the replaced implementation's: it read the typed
+ * number as the box's LEFT EDGE and moved every element by that one delta, so
+ * `a` still landed on 0 (it sat on the edge) while `b` landed on 300 and the box
+ * stayed 400 wide. So `b` is the element that decides the case, and
+ * `selectionBoxWidth` is where the difference is visible in one number. Both are
+ * assertions on the WRITTEN scene rather than on this data — a fixture cannot
+ * rule anything out by describing itself.
  */
 export const PANEL_X_PER_ELEMENT = {
   members: [
@@ -55,15 +60,6 @@ export const PANEL_X_PER_ELEMENT = {
   ],
   /** Reported by the tool after the write: the two elements coincide. */
   selectionBoxWidth: 100,
-  /**
-   * The answer the REPLACED implementation gave: it read the typed number as the
-   * selection BOX's left edge and moved every element by that one delta, so the
-   * two stayed 300 apart. It agrees on `a` and only `b` separates the rules.
-   */
-  rejectedSelectionBoxTranslate: [
-    { id: 'a', x: 0 },
-    { id: 'b', x: 300 },
-  ],
 } as const;
 
 /**
@@ -84,10 +80,6 @@ export const PANEL_Y_PER_ELEMENT = {
     { id: 'b', x: 100, y: 0 },
   ],
   selectionBoxHeight: 100,
-  rejectedSelectionBoxTranslate: [
-    { id: 'a', y: 0 },
-    { id: 'b', y: 300 },
-  ],
 } as const;
 
 /**
@@ -126,15 +118,6 @@ export const PANEL_WIDTH_PER_ELEMENT = {
   selectionBoxWidth: 500,
   /** Reported by the tool after the write; derived here as `400 − 300`. */
   gapAfter: 100,
-  /**
-   * The answer the REPLACED implementation gave, kept so the fixture can name
-   * what it rules out: it read the typed number as the selection box's width, so
-   * a 400-wide box scaled by 0.5 and both elements SHRANK to 50.
-   */
-  rejectedSelectionBoxScale: [
-    { id: 'a', x: 100, width: 50 },
-    { id: 'b', x: 250, width: 50 },
-  ],
 } as const;
 
 /**
@@ -174,6 +157,11 @@ export const PANEL_ROTATION_PER_ELEMENT = {
  * The HEIGHT field, by the same rule as {@link PANEL_WIDTH_PER_ELEMENT}. The
  * audit measured the width field; height shares the rule and shared the defect,
  * and the two setters are separate code paths, so it is pinned separately.
+ *
+ * The answer this rules out is the box being scaled TO the typed number: a
+ * 400-tall box taken to 250 would have left the box AT 250 and shrunk both
+ * elements to 63. The test asserts the box instead grows to 550, which is the
+ * one number the two rules cannot both produce.
  */
 export const PANEL_HEIGHT_PER_ELEMENT = {
   members: [
@@ -184,10 +172,5 @@ export const PANEL_HEIGHT_PER_ELEMENT = {
   expected: [
     { id: 'a', y: 0, height: 250 },
     { id: 'b', y: 300, height: 250 },
-  ],
-  /** The selection box scaled to 250 tall would have halved both elements. */
-  rejectedSelectionBoxScale: [
-    { id: 'a', y: 0, height: 63 },
-    { id: 'b', y: 188, height: 63 },
   ],
 } as const;
