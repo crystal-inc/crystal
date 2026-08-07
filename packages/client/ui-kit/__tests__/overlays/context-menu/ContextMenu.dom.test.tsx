@@ -293,6 +293,52 @@ describe('ContextMenu — selection', () => {
   });
 });
 
+describe('ContextMenu.ButtonTrigger', () => {
+  function ButtonMenuFixture() {
+    return (
+      <ContextMenu>
+        <ContextMenu.ButtonTrigger label='Instance options'>
+          …
+        </ContextMenu.ButtonTrigger>
+        <ContextMenu.Content>
+          <ContextMenu.Item onSelect={() => {}}>Detach instance</ContextMenu.Item>
+        </ContextMenu.Content>
+      </ContextMenu>
+    );
+  }
+
+  it('opens the menu on a left click and says so', async () => {
+    const user = userEvent.setup();
+    render(<ButtonMenuFixture />);
+
+    const trigger = screen.getByRole('button', { name: 'Instance options' });
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+
+    await user.click(trigger);
+
+    expect(
+      await screen.findByRole('menuitem', { name: 'Detach instance' }),
+    ).toBeDefined();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('closes again on a second click', async () => {
+    const user = userEvent.setup();
+    render(<ButtonMenuFixture />);
+    const trigger = screen.getByRole('button', { name: 'Instance options' });
+
+    await user.click(trigger);
+    // Assert the menu actually opened, so the close assertion below can't pass
+    // just because the first click never did anything.
+    await screen.findByRole('menuitem', { name: 'Detach instance' });
+
+    await user.click(trigger);
+
+    await waitFor(() => expect(screen.queryByRole('menuitem')).toBeNull());
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  });
+});
+
 describe('ContextMenu — dismissal', () => {
   it('Escape closes the menu without reaching a window fallback', async () => {
     const user = userEvent.setup();

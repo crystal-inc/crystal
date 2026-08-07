@@ -86,6 +86,12 @@ interface MenuLevelValue {
   labelsRef: React.MutableRefObject<Array<string | null>>;
   /** Root-only: place the menu at the cursor point on right-click. */
   openAt?: (e: React.MouseEvent) => void;
+  /**
+   * Root-only: register the element of a `ButtonTrigger`, so dismiss can ignore
+   * it. A setter rather than the ref itself — the level owns the ref and is the
+   * only place that writes it.
+   */
+  setButtonTrigger?: (node: HTMLElement | null) => void;
 }
 
 const MenuLevelCtx = createContext<MenuLevelValue | null>(null);
@@ -175,7 +181,19 @@ function MenuLevel({ children }: { children: ReactNode }): JSX.Element {
     activeIndex,
     onMatch: setActiveIndex,
   });
-  const dismiss = useDismiss(context, { bubbles: true });
+  // A ButtonTrigger is INSIDE the trigger area but OUTSIDE the floating panel,
+  // so an outside-press dismiss would fire on pointerdown and the button's own
+  // click would reopen the menu it just closed. Registering the element lets
+  // dismiss skip it and leaves the toggle to the button.
+  const buttonTriggerRef = useRef<HTMLElement | null>(null);
+  const setButtonTrigger = useCallback((node: HTMLElement | null) => {
+    buttonTriggerRef.current = node;
+  }, []);
+  const dismiss = useDismiss(context, {
+    bubbles: true,
+    outsidePress: (event) =>
+      !buttonTriggerRef.current?.contains(event.target as Node),
+  });
   const role = useRole(context, { role: 'menu' });
   // Submenus open on hover (with a safe-polygon grace area) AND on click of
   // the SubTrigger. The root menu opens only via right-click (`openAt`).
@@ -214,8 +232,20 @@ function MenuLevel({ children }: { children: ReactNode }): JSX.Element {
       elementsRef,
       labelsRef,
       openAt: isRoot ? openAt : undefined,
+      setButtonTrigger: isRoot ? setButtonTrigger : undefined,
     }),
-    [isRoot, open, refs, context, floatingStyles, nodeId, interactions, activeIndex, openAt],
+    [
+      isRoot,
+      open,
+      refs,
+      context,
+      floatingStyles,
+      nodeId,
+      interactions,
+      activeIndex,
+      openAt,
+      setButtonTrigger,
+    ],
   );
 
   // Tree coordination: collapse this level when an item is selected anywhere
@@ -315,6 +345,53 @@ function Trigger({
     >
       {children}
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// ButtonTrigger — the left-click surface for the root menu.
+// ---------------------------------------------------------------------------
+
+/**
+ * A menu opened by a left click on a button — the three-dots affordance.
+ *
+ * A separate component rather than a mode on `Trigger`: the two anchor
+ * differently (a cursor point versus the button itself) and respond to
+ * different events, so one component with a flag would branch on it everywhere.
+ */
+function ButtonTrigger({
+  children,
+  label,
+  className,
+}: {
+  children: ReactNode;
+  label: string;
+  className?: string;
+}): JSX.Element {
+  const level = useMenuLevel();
+  const { setButtonTrigger } = level;
+  const setRef = useCallback(
+    (node: HTMLButtonElement | null) => {
+      setButtonTrigger?.(node);
+    },
+    [setButtonTrigger],
+  );
+
+  return (
+    <button
+      type='button'
+      ref={setRef}
+      aria-haspopup='menu'
+      aria-expanded={level.open}
+      aria-label={label}
+      className={className}
+      onClick={(event) => {
+        level.floatingRefs.setPositionReference(event.currentTarget);
+        level.floatingContext.onOpenChange(!level.open);
+      }}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -532,6 +609,7 @@ function SubContent({ children }: { children: ReactNode }): JSX.Element | null {
 
 export const ContextMenu = Object.assign(Root, {
   Trigger,
+  ButtonTrigger,
   Content,
   Item,
   Separator,
