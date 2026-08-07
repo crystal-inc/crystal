@@ -169,14 +169,6 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 /**
- * Bring a Mac2 control inside the clickable viewport and return the bounds that
- * were just verified to be there. Returning them is what keeps the activation to
- * ONE geometry round-trip: an Appium `getElementRect` costs ~190ms, and asking
- * again for the rect this loop has already measured would both double that cost
- * and reintroduce a window where the control could move between the check and
- * the click point.
- */
-/**
  * Bring a control inside the scroll container the CALLER NAMED, and return the
  * bounds the loop last measured.
  *
@@ -187,6 +179,11 @@ function clamp(value: number, min: number, max: number): number {
  * never be brought into the band, so four wheel events went into the document
  * instead and moved what the test was about to measure. A caller that knows its
  * control lives in a scrollable region names it; nothing else is guessed at.
+ *
+ * Returning the bounds keeps the activation to ONE geometry round-trip: an
+ * Appium `getElementRect` costs ~190ms, and asking again for the rect this loop
+ * has already measured would both double that cost and reopen a window in which
+ * the control could move between the check and the click point.
  */
 async function scrollMac2ControlIntoView(
   element: ControlElement,
@@ -195,22 +192,16 @@ async function scrollMac2ControlIntoView(
   reach: 'must-be-reachable' | 'reach-if-possible',
 ): Promise<ElementBounds> {
   const viewport = await driver.getElementRect(scrollContainer.elementId);
-  const verticalInset = MAC2_SCROLL_CONTAINER_INSET;
-  const horizontalInset = MAC2_SCROLL_CONTAINER_INSET;
-  const bottomTolerance = 0;
-  const top = viewport.y + verticalInset;
-  const bottom = viewport.y + viewport.height - verticalInset;
-  const left = viewport.x + horizontalInset;
-  const right = viewport.x + viewport.width - horizontalInset;
+  const top = viewport.y + MAC2_SCROLL_CONTAINER_INSET;
+  const bottom = viewport.y + viewport.height - MAC2_SCROLL_CONTAINER_INSET;
+  const left = viewport.x + MAC2_SCROLL_CONTAINER_INSET;
+  const right = viewport.x + viewport.width - MAC2_SCROLL_CONTAINER_INSET;
 
   for (let attempt = 0; attempt < MAC2_SCROLL_ATTEMPTS; attempt += 1) {
     const bounds = await driver.getElementRect(element.elementId);
     const centerX = bounds.x + bounds.width / 2;
     const centerY = bounds.y + bounds.height / 2;
-    if (
-      centerY >= top &&
-      centerY <= bottom + bottomTolerance
-    ) {
+    if (centerY >= top && centerY <= bottom) {
       return bounds;
     }
 
@@ -230,7 +221,7 @@ async function scrollMac2ControlIntoView(
     return bounds;
   }
   throw new Error(
-    `Mac2 control ${JSON.stringify(element.elementId)} remained outside the clickable window after ${MAC2_SCROLL_ATTEMPTS} scroll attempts: ${JSON.stringify(bounds)}`,
+    `Mac2 control ${JSON.stringify(element.elementId)} remained outside its scroll container after ${MAC2_SCROLL_ATTEMPTS} scroll attempts: ${JSON.stringify(bounds)}`,
   );
 }
 

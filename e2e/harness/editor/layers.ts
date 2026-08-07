@@ -10,6 +10,10 @@ import {
 } from '../core/accessibility/element.ts';
 import type { Input } from '../core/input/input.ts';
 import { accessibilityAdapterKey } from '../core/runtime/adapters.ts';
+import {
+  inspectorScrollContainer,
+  sidebarScrollContainer,
+} from './inspector.ts';
 import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
 import type { E2ETarget } from '../core/runtime/target.ts';
 import {
@@ -271,7 +275,12 @@ export function createLayerActions(
           index + 1,
           parentRow,
         );
-        await input.clickControl(row);
+        // A row below the fold has to be brought into the panel before it can
+        // be reached, and the panel is the only thing that may be scrolled.
+        await input.clickControl(
+          row,
+          await sidebarScrollContainer(target, automationProfile),
+        );
         await waitForSelectedLayer(
           target,
           automationProfile,
@@ -324,12 +333,10 @@ export function createLayerActions(
           automationProfile,
           'Rename selected layer',
         );
-        const inspector = await waitForUniqueByAccessibleName(
-          target,
-          automationProfile,
-          'Inspector',
+        await input.clickControl(
+          rename,
+          await inspectorScrollContainer(target, automationProfile),
         );
-        await input.clickControl(rename, { scrollContainer: inspector });
       } else {
         await input.doubleClick(await elementBounds(row), {
           // Stay away from the layer icon, whose own double-click focuses the
