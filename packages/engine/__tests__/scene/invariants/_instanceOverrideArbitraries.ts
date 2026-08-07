@@ -18,6 +18,7 @@ interface Divergence {
   name: boolean;
   fills: boolean;
   strokes: boolean;
+  effects: boolean;
   size: boolean;
   properties: readonly string[];
 }
@@ -26,6 +27,10 @@ const divergence: fc.Arbitrary<Divergence> = fc.record({
   name: fc.boolean(),
   fills: fc.boolean(),
   strokes: fc.boolean(),
+  // The third collection the enumeration walks. Generating two of the three
+  // left a `COLLECTION_KEYS` entry that the branch's central invariant — what
+  // the menu offers is what the code can undo — never once saw.
+  effects: fc.boolean(),
   size: fc.boolean(),
   properties: fc.uniqueArray(fc.constantFrom('p-label', 'p-icon', 'p-state'), { maxLength: 3 }),
 });
@@ -70,6 +75,7 @@ export const divergedInstance: fc.Arbitrary<DivergedInstance> = divergence.map((
   if (spec.name) graph.updateNode(instance.id, { name: 'Hero card' });
   if (spec.fills) graph.replaceCollectionItems(instance.id, 'fills', []);
   if (spec.strokes) graph.replaceCollectionItems(instance.id, 'strokes', []);
+  if (spec.effects) graph.replaceCollectionItems(instance.id, 'effects', []);
   if (spec.size) graph.updateComponent(instance.id, 'transform', { width: 500 });
   if (spec.properties.length > 0) {
     graph.updateComponent(instance.id, 'componentProperties', {
