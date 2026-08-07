@@ -88,7 +88,7 @@ function makeCtx(graph: Graph, selectedIds: Set<string>) {
       name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined,
   } as unknown as SharedEngineContext;
 
-  return { ctx, commits };
+  return { ctx, presence, commits };
 }
 
 interface RectSpec {
@@ -275,14 +275,22 @@ describe('TransformInteraction resize — dragging past the anchor mirrors, what
     const pair = makeCtx(pairGraph, pairSelection);
     await resize(pairGraph, pair.ctx, pairSelection, 'e', { x: -800, y: 0 });
 
+    // THE CLAIM: the same gesture on the same box, one answer. The pair's
+    // numbers are pinned to the lone run rather than to literals of their own,
+    // so this comparison is the only thing holding them — restate them and the
+    // two runs could drift apart while every assertion stayed green.
     const pairBox = transformOf(pairGraph, 'a');
-    expect(pairBox.flipHorizontal).toBe(true);
-    expect(pairBox.width).toBe(100);
-    expect(pairBox.x).toBe(-100);
+    expect({
+      x: pairBox.x,
+      width: pairBox.width,
+      flipHorizontal: pairBox.flipHorizontal,
+    }).toEqual({
+      x: loneBox.x,
+      width: loneBox.width,
+      flipHorizontal: loneBox.flipHorizontal,
+    });
+    // …and its sibling mirrored too, so this is the whole scope and not one box.
     expect(transformOf(pairGraph, 'b').flipHorizontal).toBe(true);
-
-    // THE CLAIM: the same gesture on the same box, one answer.
-    expect(loneBox.flipHorizontal).toBe(pairBox.flipHorizontal);
   });
 });
 
@@ -388,6 +396,42 @@ describe('TransformInteraction resize — an element inside a turned frame', () 
     // The frame's 40° is the frame's, and none of it leaks into the child.
     expect(box.rotation).toBeCloseTo(0, 9);
     expect(box.skew ?? 0).toBeCloseTo(0, 9);
+  });
+
+  /**
+   * A presence override's `rotation` is read as the node's WORLD angle — that is
+   * what makes chrome and remote peers independent of which parent a node sits
+   * under — while a scope patch carries the node's OWN. Under an unrotated
+   * ancestor the two are the same number, so a patch written straight into the
+   * slot is invisible everywhere except here.
+   *
+   * Unlike the position lift, this one is EXACT: `getWorldTransform` sums
+   * ancestor rotations additively, so the ancestors' share is the difference
+   * between the two committed angles and carries across unchanged.
+   */
+  it('previews the WORLD angle, not the local one it just wrote', () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'turned', { x: 500, y: 300, width: 2000, height: 2000 });
+    graph.updateComponent('turned', 'transform', { rotation: FRAME_ROTATION });
+    addRect(graph, { id: 'child', x: 100, y: 100, width: 100, height: 100 }, 'turned');
+
+    const selectedIds = new Set(['child']);
+    const { ctx, presence } = makeCtx(graph, selectedIds);
+    const grab = handlePoint(graph, ctx, selectedIds, 'e');
+    const interaction = new TransformInteraction(ctx);
+    interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT);
+    const drag = turn({ x: 100, y: 0 }, FRAME_ROTATION);
+    const target = { x: grab.x + drag.x, y: grab.y + drag.y };
+    interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
+
+    const preview = (
+      presence.getLocalPresence() as {
+        overrides: Map<string, { transform?: { rotation: number; width: number } }>;
+      }
+    ).overrides.get('child')!.transform!;
+    expect(preview.width).toBe(200);
+    // The child's LOCAL angle is 0 and its WORLD angle is the frame's 40.
+    expect(preview.rotation).toBeCloseTo(FRAME_ROTATION, 9);
   });
 });
 
@@ -591,8 +635,15 @@ describe('TransformInteraction resize — collapsing the selection onto its anch
     expect(commits).toEqual(['Resize']);
     for (const id of selectedIds) {
       const box = transformOf(graph, id);
-      expect(Number.isFinite(box.width), id).toBe(true);
-      expect(Number.isFinite(box.height), id).toBe(true);
+      // AND IT SURVIVES THE COLLAPSE. The gesture floors the scale factor, not
+      // the size, so a 400-wide box lands on 0.04 — which the rounded write
+      // policy would store as 0. A node with no extent advertises no handles
+      // (`buildSelectionHitGeometry` returns EMPTY) and has no ratio to grow
+      // back from (`axisFactor` answers 1 at extent 0), so a zero committed here
+      // is a box the user cannot get back. `roundTransform` is what keeps a
+      // POSITIVE extent positive.
+      expect(box.width, id).toBeGreaterThan(0);
+      expect(box.height, id).toBeGreaterThan(0);
       expect(Math.abs(box.skew ?? 0), id).toBeLessThan(90);
     }
   });

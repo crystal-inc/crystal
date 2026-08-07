@@ -681,12 +681,13 @@ export class TransformInteraction implements CanvasInteraction {
     this.state.lastConstraintPatches = constraintPatches;
     this.state.lastConstraintSizes = constraintSizes;
 
-    // Presence source = the frame's own box + any group-scaled descendants
-    // (both already normalized, from `normalizedUpdates`) PLUS the preview-only
+    // Presence source = every transformed node's own box + any group-scaled
+    // descendants (both already normalized, from `normalizedUpdates`) PLUS the
     // constraint child patches. Child patches are LOCAL partials for ids not in
-    // `startNodes`, so the world-lift below handles them identically to a scaled
-    // group descendant. Constraint children are tracked separately
-    // (`constraintChildIds`) because their patches arrive RAW — they still need
+    // `startNodes` — the cascade skips a child the gesture is already
+    // transforming — so the world-lift below handles them identically to a
+    // scaled group descendant. Constraint children are tracked separately
+    // (`constraintChildIds`) because their patches arrive RAW: they still need
     // the engine's write-time precision policy applied so preview equals commit
     // (see the override loop).
     const presenceSource = new Map<string, Partial<TransformComponent>>(normalizedUpdates);
@@ -761,7 +762,19 @@ export class TransformInteraction implements CanvasInteraction {
       if (partial.y !== undefined) transform.y = partial.y + offset.y;
       if (partial.width !== undefined) transform.width = partial.width;
       if (partial.height !== undefined) transform.height = partial.height;
-      if (partial.rotation !== undefined) transform.rotation = partial.rotation;
+      if (partial.rotation !== undefined) {
+        // This slot holds the WORLD angle, and a local partial carries the
+        // node's OWN. The ancestors' share is the difference between the two
+        // committed values, and `getWorldTransform` sums ancestor rotations
+        // additively — so carrying it across is exact, not an approximation
+        // like the offset lift above. Under an unrotated ancestor the two
+        // angles are the same number and this changes nothing, which is why a
+        // patch written straight into the slot went unnoticed until a resize
+        // could reach a turned frame.
+        transform.rotation = liftToWorld
+          ? world.rotation - committed.rotation + partial.rotation
+          : partial.rotation;
+      }
       // A stretched selection turns a member sitting at an angle into a
       // parallelogram and a drag past the anchor mirrors it. Both are fields of
       // the transform, so a preview that dropped them would show a rectangle
@@ -816,13 +829,14 @@ export class TransformInteraction implements CanvasInteraction {
     // overlay whether the commit landed, threw, or was a no-op (no preview →
     // bare handle-click, no undo entry).
     try {
-      // The finalize REPLACES the primitive's default `writeOverridesToGraph`:
-      // the committed set is `lastUpdates` (the resized nodes) — which EXCLUDES
-      // the preview-only constraint children accumulated in presence. Writing
-      // only the frame box + group descendants keeps `SceneGeometrySystem` the sole
-      // post-commit writer of the children (it reflows them off the parent's new
-      // box), so they can't double-apply. `gesture.commit` skips the atomic
-      // entirely when nothing was previewed, so a bare click adds no undo entry.
+      // The finalize REPLACES the primitive's default `writeOverridesToGraph`.
+      // It writes TWO sets, in this order: `lastUpdates` (the transformed nodes)
+      // and then `lastConstraintPatches` (the children their containers
+      // reflowed). Both land in ONE atomic, so a gesture stays one undo item,
+      // and `markConstraintSizesCommitted` below advances `SceneGeometrySystem`'s
+      // baseline afterwards so its next poll does not reflow them a second time.
+      // `gesture.commit` skips the atomic entirely when nothing was previewed,
+      // so a bare click adds no undo entry.
       await gesture.commit(label, (graph) => {
         for (const [id, partial] of lastUpdates) {
           const node = graph.getNode(id);
