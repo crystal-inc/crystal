@@ -26,7 +26,12 @@ afterEach(() => {
   useSelectionStore.setState({ selectedIds: new Set(), editingPathId: null });
   useToolStore.setState({
     activeTool: 'move',
-    activeSubTools: { move: 'move', frame: 'frame', shapes: 'rect', pen: 'pen' },
+    activeSubTools: {
+      move: 'move',
+      frame: 'frame',
+      shapes: 'rect',
+      pen: 'pen',
+    },
   });
 });
 
