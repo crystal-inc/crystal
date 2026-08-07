@@ -65,6 +65,14 @@ type PerElementField = 'x' | 'y' | 'width' | 'height' | 'rotation';
  * typing `200` halved both elements, and a user typing an X moved elements to
  * coordinates none of them displayed.
  *
+ * A SCRUB SHARES THESE SETTERS and needs no rule of its own: `useScrub` adds its
+ * travel to the value it captured at pointer-down and hands over the ABSOLUTE
+ * result, so a drag is the same write a typed number is. It cannot run on a
+ * MIXED field at all — there is no value to scrub from, and `Input.Provider`
+ * refuses the gesture rather than starting it from the 0 the panel passes as a
+ * display fallback, which would have flung the whole selection to the origin on
+ * the first frame.
+ *
  * - X/Y are the one pair whose displayed value is not always the stored one: a
  *   line/arrow shows the MINIMUM ENDPOINT coordinate rather than the canonical
  *   transform's origin, so their write closes the gap between the two and leaves
