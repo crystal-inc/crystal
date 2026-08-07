@@ -53,11 +53,13 @@ export const REFERENCE_SHEAR_45 = {
  * is the negative `atan2` value, −25.65, not the +45 the tool displayed) — this
  * sample is NOT.
  *
- * A consumer must therefore apply `-deltaDeg`, or compare the centres as an
- * unordered set. Applying `+deltaDeg` with our sign produces the same two
- * points with `expectedCenters[0]` and `[1]` SWAPPED — which looks like a
- * plausible pass on a symmetric assertion and is exactly the trap this note
- * exists to stop. `expectedBounds` is symmetric and unaffected either way.
+ * A consumer must therefore apply `-deltaDeg`. Applying `+deltaDeg` with our
+ * sign yields (170.1, 75) and (429.9, 225) — both centres mirrored across the
+ * horizontal line through the pivot, and a DIFFERENT pair of points from the
+ * expectations below. Any assertion that looks at the centres therefore catches
+ * the mistake, ordered or unordered. What does NOT catch it is asserting only
+ * on `expectedBounds`: that is symmetric under a sign flip and passes either
+ * way, so it must never stand in as the sign check.
  */
 export const REFERENCE_RIGID_ROTATE = {
   input: [
