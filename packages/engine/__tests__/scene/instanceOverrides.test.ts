@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createInstanceNode } from '@repo/engine/nodes';
 import { createStandaloneSceneGraph, createTestNode } from '@repo/engine/testing';
-import { clearInstanceOverride, instanceOverrides } from '@repo/engine/scene';
+import {
+  clearInstanceOverride,
+  groupInstanceOverrides,
+  instanceOverrides,
+} from '@repo/engine/scene';
 import { solidFill } from '@repo/paint';
 
 const VARIANT_BOX = { x: 0, y: 0, width: 240, height: 140, rotation: 0 } as const;
@@ -198,5 +202,42 @@ describe('clearInstanceOverride', () => {
     expect(
       clearInstanceOverride(graph, instanceId, { kind: 'collection', key: 'fills', label: 'Fill' }),
     ).toBe(false);
+  });
+});
+
+describe('groupInstanceOverrides', () => {
+  it('offers the union across a selection', () => {
+    // One instance overriding its fill and another its size give a menu that
+    // offers both; each entry resets it wherever it exists.
+    const rows = groupInstanceOverrides([
+      [{ kind: 'collection', key: 'fills', label: 'Fill' }],
+      [{ kind: 'size', label: 'Size' }],
+    ]);
+
+    expect(rows.map((row) => row.label)).toEqual(['Fill', 'Size']);
+  });
+
+  it('folds descriptors that read the same into one row', () => {
+    // Two components can each define a property named "Label". Keyed by defId
+    // the menu would print the same word twice with no way to tell them apart.
+    const rows = groupInstanceOverrides([
+      [{ kind: 'property', defId: 'a', label: 'Label' }],
+      [{ kind: 'property', defId: 'b', label: 'Label' }],
+    ]);
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.overrides).toEqual([
+      { kind: 'property', defId: 'a', label: 'Label' },
+      { kind: 'property', defId: 'b', label: 'Label' },
+    ]);
+  });
+
+  it('keeps a property that happens to be named after a collection separate', () => {
+    const rows = groupInstanceOverrides([
+      [{ kind: 'collection', key: 'fills', label: 'Fill' }],
+      [{ kind: 'property', defId: 'p', label: 'Fill' }],
+    ]);
+
+    expect(rows).toHaveLength(2);
   });
 });
