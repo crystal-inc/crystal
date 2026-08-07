@@ -255,12 +255,68 @@ describe('FramePresetsPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Watch' }));
     const search = screen.getByLabelText('Search sizes');
     await user.type(search, 'ipad');
+
+    // Mid-flow: without this the case would also pass against an inert input
+    // whose value never reached the filter, since the post-clear state is the
+    // same as the state before typing.
+    expect(
+      screen.getByRole('button', { name: /^iPad Pro 11" 834 × 1194$/ }),
+    ).toBeTruthy();
+
     await user.clear(search);
 
     expect(
       screen.getByRole('button', { name: /^Apple Watch 45mm 198 × 242$/ }),
     ).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^iPad Pro 11" / })).toBeNull();
+  });
+
+  it('returns to the group whose header was clicked while searching', async () => {
+    const { user } = await renderPanel();
+
+    await user.click(screen.getByRole('button', { name: 'Watch' }));
+    const search = screen.getByLabelText('Search sizes');
+    await user.type(search, 'ipad');
+    await user.click(screen.getByRole('button', { name: 'Tablet' }));
+    await user.clear(search);
+
+    // A header click while filtered must MEAN something. Forcing every matching
+    // group open makes the `Section`'s reported next state a constant `false`,
+    // so a naive controlled toggle would null the accordion and leave the user
+    // with seven collapsed headers and no rows.
+    expect(
+      screen
+        .getAllByRole('button', { expanded: true })
+        .map((button) => button.textContent?.trim()),
+    ).toEqual(['Tablet']);
+    expect(
+      screen.getByRole('button', { name: /^iPad Pro 11" 834 × 1194$/ }),
+    ).toBeTruthy();
+  });
+
+  it('does not match every size for a query with no digits in it', async () => {
+    const { user } = await renderPanel();
+
+    // `x` is a substring of the `WxH` dimension spelling of all 55 presets, so
+    // an unguarded predicate turns this query into "show everything".
+    await user.type(screen.getByLabelText('Search sizes'), 'x');
+
+    // Only the two groups holding a NAME with an `x`: the X sizes in Social,
+    // and the "… Pro Max" phones. Five rows, not fifty-five.
+    const nameHits = FRAME_PRESET_GROUPS.flatMap(
+      (group) => group.presets,
+    ).filter((preset) => preset.name.toLowerCase().includes('x'));
+    expect(groupHeaderLabels()).toEqual(['Phone', 'Social']);
+    expect(rowButtons()).toHaveLength(nameHits.length);
+    expect(
+      screen.getByRole('button', { name: /^X post 1600 × 900$/ }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: /^X header 1500 × 500$/ }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: /^iPhone 16 393 × 852$/ }),
+    ).toBeNull();
   });
 
   it('reports when nothing matches', async () => {
