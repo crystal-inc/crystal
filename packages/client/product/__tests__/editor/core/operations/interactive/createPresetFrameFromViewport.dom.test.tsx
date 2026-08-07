@@ -41,6 +41,7 @@ describe('createPresetFrameFromViewport', () => {
     useToolStore.setState({ activeTool: 'frame' });
 
     await createPresetFrameFromViewport({
+      id: 'iphone-16',
       name: 'iPhone 16',
       width: 393,
       height: 852,
