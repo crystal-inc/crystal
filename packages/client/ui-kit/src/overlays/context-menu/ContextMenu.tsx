@@ -584,12 +584,12 @@ function useMenuRow(
   owningLevel: MenuLevelValue | null,
   children: ReactNode,
   disabled: boolean | undefined,
-): { ref: (node: HTMLElement | null) => void; index: number; isActive: boolean } {
+): { ref: (node: HTMLElement | null) => void; isActive: boolean } {
   // A composed child leaves the row without a typeahead label — see `ItemProps`.
   const label = typeof children === 'string' ? children : undefined;
   // `null` keeps a disabled row out of typeahead and list navigation.
   const { ref, index } = useListItem({ label: disabled ? null : label });
-  return { ref, index, isActive: owningLevel?.activeIndex === index };
+  return { ref, isActive: owningLevel?.activeIndex === index };
 }
 
 /** The two attributes a disabled row carries — the DOM one that stops the

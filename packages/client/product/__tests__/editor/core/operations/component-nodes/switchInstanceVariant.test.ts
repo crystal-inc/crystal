@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
-import { instanceOverrides } from '@repo/engine/scene';
+import { listInstanceOverrides } from '@repo/engine/scene';
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
@@ -73,7 +73,7 @@ describe('switchInstanceVariant', () => {
     await switchInstanceVariant({ instanceId, variantId: largeVariantId });
 
     expect(boxOf(instanceId)).toEqual({ width: LARGE.width, height: LARGE.height });
-    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
+    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
     // The adopted size rides in the switch's own transaction, so one gesture is
     // still one undo entry.
     expect(doc.undo.undoStackLength).toBe(before + 1);
@@ -87,7 +87,7 @@ describe('switchInstanceVariant', () => {
     await switchInstanceVariant({ instanceId, variantId: smallVariantId });
 
     expect(boxOf(instanceId)).toEqual({ width: SMALL.width, height: SMALL.height });
-    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
+    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
   });
 
   it('leaves a RESIZED instance at the size the user gave it', async () => {
@@ -102,7 +102,7 @@ describe('switchInstanceVariant', () => {
 
     expect(boxOf(instanceId)).toEqual({ width: 300, height: 150 });
     // And it still reads as the override it is, so the menu can undo it.
-    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
+    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
       { kind: 'size', label: 'Size' },
     ]);
   });

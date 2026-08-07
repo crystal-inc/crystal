@@ -1,7 +1,7 @@
 import { createContext, use, type ReactNode } from 'react';
 import {
-  groupInstanceOverrides,
-  instanceOverrides,
+  listInstanceOverrides,
+  mergeInstanceOverrides,
   type InstanceOverrideRow,
 } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
@@ -10,7 +10,7 @@ import { notify } from '@repo/ui-kit/feedback/notify';
 import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
 import {
   resetInstance,
-  resetInstanceOverride,
+  resetInstanceOverrides,
 } from '@/features/editor/core/operations/component-nodes/resetInstance';
 import {
   DETACH_FAILED_MESSAGE,
@@ -60,7 +60,7 @@ function relatedNodeIds(nodes: readonly BaseNode[]): readonly string[] {
  * total: a REJECTED one would otherwise be silent on screen and an unhandled
  * rejection in the console, which is the defect this reporting exists to fix.
  */
-function run(operation: Promise<OperationResult>, failureMessage: string): void {
+function fireAndReportFailure(operation: Promise<OperationResult>, failureMessage: string): void {
   void operation
     .then((result) => {
       if (!result.ok) notify(failureMessage, { error: true });
@@ -103,17 +103,20 @@ export function InstanceMenuProvider({
   const rows =
     graph === null
       ? []
-      : groupInstanceOverrides(nodes.map((node) => instanceOverrides(graph, node)));
+      : mergeInstanceOverrides(nodes.map((node) => listInstanceOverrides(graph, node)));
 
   const value: InstanceMenuValue = {
     state: { rows },
     actions: {
       // Scoped to the ids this menu was handed, NOT to the live selection — the
       // menu names one instance in its header and must act on that one.
-      detach: () => run(detachInstances({ instanceIds }), DETACH_FAILED_MESSAGE),
-      resetAll: () => run(resetInstance({ instanceIds }), 'Reset failed'),
+      detach: () => fireAndReportFailure(detachInstances({ instanceIds }), DETACH_FAILED_MESSAGE),
+      resetAll: () => fireAndReportFailure(resetInstance({ instanceIds }), 'Reset failed'),
       resetRow: (row) =>
-        run(resetInstanceOverride({ instanceIds, overrides: row.overrides }), 'Reset failed'),
+        fireAndReportFailure(
+          resetInstanceOverrides({ instanceIds, overrides: row.overrides }),
+          'Reset failed',
+        ),
     },
     meta: { hasOverrides: rows.length > 0 },
   };

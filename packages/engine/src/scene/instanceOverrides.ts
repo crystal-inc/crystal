@@ -59,7 +59,7 @@ export function isInstanceSizedLike(instance: BaseNode, variant: BaseNode): bool
  * instance. Per-child overrides need addressing that does not exist yet, and
  * this enumeration grows a `kind` when it does.
  */
-export function instanceOverrides(
+export function listInstanceOverrides(
   graph: Pick<SceneGraphLike, 'getNode'>,
   node: BaseNode,
 ): readonly InstanceOverride[] {
@@ -143,7 +143,7 @@ export interface InstanceOverrideRow {
  * Pure: it reads only the descriptors it is handed, so a caller enumerates each
  * selected instance once and merges without touching the graph again.
  */
-export function groupInstanceOverrides(
+export function mergeInstanceOverrides(
   lists: readonly (readonly InstanceOverride[])[],
 ): readonly InstanceOverrideRow[] {
   const rows = new Map<string, InstanceOverrideRow & { overrides: InstanceOverride[] }>();

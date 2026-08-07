@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { instanceOverrides } from '@repo/engine/scene';
+import { listInstanceOverrides } from '@repo/engine/scene';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import {
   resetInstance,
-  resetInstanceOverride,
+  resetInstanceOverrides,
 } from '@/features/editor/core/operations/component-nodes/resetInstance';
 import { sceneWithTwoInstances } from './_instanceScene';
 
@@ -34,8 +34,8 @@ describe('resetInstance', () => {
     await resetInstance({ instanceIds: [instanceA, instanceB] });
 
     expect(doc.undo.undoStackLength).toBe(before + 1);
-    expect(instanceOverrides(graph, graph.getNode(instanceA)!)).toEqual([]);
-    expect(instanceOverrides(graph, graph.getNode(instanceB)!)).toEqual([]);
+    expect(listInstanceOverrides(graph, graph.getNode(instanceA)!)).toEqual([]);
+    expect(listInstanceOverrides(graph, graph.getNode(instanceB)!)).toEqual([]);
   });
 
   it('brings all of them back with one undo', async () => {
@@ -44,8 +44,8 @@ describe('resetInstance', () => {
     await resetInstance({ instanceIds: [instanceA, instanceB] });
     doc.undo.undo();
 
-    expect(instanceOverrides(graph, graph.getNode(instanceA)!)).not.toEqual([]);
-    expect(instanceOverrides(graph, graph.getNode(instanceB)!)).not.toEqual([]);
+    expect(listInstanceOverrides(graph, graph.getNode(instanceA)!)).not.toEqual([]);
+    expect(listInstanceOverrides(graph, graph.getNode(instanceB)!)).not.toEqual([]);
   });
 
   it('writes no undo entry when there is nothing to reset', async () => {
@@ -77,7 +77,7 @@ describe('resetInstance', () => {
     // Rolled back, so nothing half-reset survives and no entry is left behind.
     expect(doc.undo.undoStackLength).toBe(before);
     write.mockRestore();
-    expect(instanceOverrides(graph, graph.getNode(instanceA)!)).not.toEqual([]);
+    expect(listInstanceOverrides(graph, graph.getNode(instanceA)!)).not.toEqual([]);
   });
 
   it('REPORTS a missing scene graph instead of throwing out of the operation', async () => {
@@ -100,18 +100,18 @@ describe('resetInstance', () => {
     expect(result.ok).toBe(true);
     // Skipping the frame must not stop the instance beside it being reset —
     // `ok` alone is also what an operation that skipped everything reports.
-    expect(instanceOverrides(graph, graph.getNode(instanceA)!)).toEqual([]);
+    expect(listInstanceOverrides(graph, graph.getNode(instanceA)!)).toEqual([]);
   });
 });
 
-describe('resetInstanceOverride', () => {
+describe('resetInstanceOverrides', () => {
   it('applies a descriptor only where it applies', async () => {
     // A selection can mix components: one instance's property def is a word the
     // other has never heard. Both instances DO override a property named
     // "Label", so only the def id tells the two apart.
     const { graph, instanceA, instanceB, cardPropertyId, badgePropertyId } = await scene();
 
-    await resetInstanceOverride({
+    await resetInstanceOverrides({
       instanceIds: [instanceA, instanceB],
       overrides: [{ kind: 'property', defId: cardPropertyId, label: 'Label' }],
     });
