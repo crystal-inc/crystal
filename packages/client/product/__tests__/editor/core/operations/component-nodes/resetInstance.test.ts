@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { instanceOverrides } from '@repo/engine/scene';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
 import {
   resetInstance,
   resetInstanceOverride,
@@ -55,6 +56,40 @@ describe('resetInstance', () => {
     await resetInstance({ instanceIds: [cleanInstance] });
 
     expect(doc.undo.undoStackLength).toBe(before);
+  });
+
+  it('REPORTS a failed write instead of rejecting', async () => {
+    // The declared return type is the contract every caller is written to: the
+    // menu fires these actions without awaiting them, so a rejection is an
+    // unhandled promise and a user who is told nothing.
+    const { doc, graph, instanceA } = await scene();
+    const write = vi
+      .spyOn(graph, 'removeComponentPropertyValue')
+      .mockImplementation(() => {
+        throw new Error('boom');
+      });
+    const before = doc.undo.undoStackLength;
+
+    const result = await resetInstance({ instanceIds: [instanceA] });
+
+    expect(result.ok).toBe(false);
+    expect(result.error?.code).toBe('reset-instance-failed');
+    // Rolled back, so nothing half-reset survives and no entry is left behind.
+    expect(doc.undo.undoStackLength).toBe(before);
+    write.mockRestore();
+    expect(instanceOverrides(graph, graph.getNode(instanceA)!)).not.toEqual([]);
+  });
+
+  it('REPORTS a missing scene graph instead of throwing out of the operation', async () => {
+    // The graph is read before any guard runs, so this is the path a page
+    // teardown mid-gesture takes.
+    const { instanceA } = await scene();
+    useSceneStore.setState({ graph: null } as never);
+
+    const result = await resetInstance({ instanceIds: [instanceA] });
+
+    expect(result.ok).toBe(false);
+    expect(result.error?.code).toBe('reset-instance-failed');
   });
 
   it('skips nodes in the selection that are not instances', async () => {
