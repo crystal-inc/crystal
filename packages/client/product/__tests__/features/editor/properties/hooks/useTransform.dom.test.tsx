@@ -3,7 +3,6 @@ import { renderHook, act } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
 import {
   canonicalLinearSegment,
-  computeCombinedPositionBounds,
   getNodePointBoundsInParent,
   getNodePositionBoundsInWorld,
 } from '@repo/engine/geometry';
@@ -15,6 +14,7 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useTransform } from '@/features/editor/ui/properties/hooks/useTransform';
+import { getNodePanelPosition } from '@/features/editor/ui/properties/utils/nodePanelPosition';
 import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { MIXED } from '@/features/editor/core/utils/mixed';
 import { createNode } from '@repo/engine/nodes';
@@ -219,9 +219,12 @@ describe('useTransform', () => {
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
   });
 
-  it('multi-id setX (typed edit) translates the whole selection by bbox delta in ONE entry', async () => {
+  it('multi-id setX (typed edit) gives EVERY element the typed X in ONE entry', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
+    // The two X values MUST differ: at a shared X, an absolute per-element write
+    // and a translation of the selection box land on the same answer, because
+    // the box's left edge IS that shared value.
     page.sceneGraph.addNode({
       ...createNode('rect', { transform: { x: 10, y: 0, width: 10, height: 10 , rotation: 0 } }),
       id: 'a',
@@ -230,7 +233,6 @@ describe('useTransform', () => {
       ...createNode('rect', { transform: { x: 30, y: 0, width: 10, height: 10 , rotation: 0 } }),
       id: 'b',
     });
-    // bbox.x = 10 → setting X to 100 means dx = 90 → a.x=100, b.x=120.
     doc.undo.stopCapturing();
 
     const baseline = doc.undo.undoStackLength;
@@ -239,8 +241,10 @@ describe('useTransform', () => {
       result.current.setX(100);
     });
 
+    // Both land ON 100 and therefore overlap. Translating the box by the same
+    // delta would have left them 20 apart, at 100 and 120.
     expect(page.sceneGraph.getNode('a')?.components.transform.x).toBe(100);
-    expect(page.sceneGraph.getNode('b')?.components.transform.x).toBe(120);
+    expect(page.sceneGraph.getNode('b')?.components.transform.x).toBe(100);
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
 
     await act(async () => {
@@ -299,22 +303,27 @@ describe('useTransform', () => {
     await act(async () => {
       result.current.setX(500);
     });
-    expect(
-      computeCombinedPositionBounds(
-        page.sceneGraph,
-        new Set([line.id, arrow.id]),
-      ).x,
-    ).toBeCloseTo(500, 12);
-
     await act(async () => {
       result.current.setY(-80);
     });
-    const movedBounds = computeCombinedPositionBounds(
-      page.sceneGraph,
-      new Set([line.id, arrow.id]),
+
+    // Each element's DISPLAYED position — its endpoint bounds, in its OWN
+    // parent — takes the typed number. The two parents sit hundreds of units
+    // apart, so a single world-space translation could not put both there.
+    for (const id of [line.id, arrow.id]) {
+      const panel = getNodePanelPosition(page.sceneGraph.getNode(id)!);
+      expect(panel.x).toBeCloseTo(500, 12);
+      expect(panel.y).toBeCloseTo(-80, 12);
+    }
+    // …and the consequence, stated the other way round: identical local
+    // coordinates under different parents are DIFFERENT places on the canvas.
+    expect(
+      getNodePositionBoundsInWorld(page.sceneGraph, line.id).x,
+    ).not.toBeCloseTo(
+      getNodePositionBoundsInWorld(page.sceneGraph, arrow.id).x,
+      6,
     );
-    expect(movedBounds.x).toBeCloseTo(500, 12);
-    expect(movedBounds.y).toBeCloseTo(-80, 12);
+
     expect(page.sceneGraph.getNode(line.id)!.components.transform.width)
       .toBeCloseTo(lineGeometry.transform.width, 12);
     expect(page.sceneGraph.getNode(line.id)!.components.transform.rotation)
@@ -325,7 +334,7 @@ describe('useTransform', () => {
       .toBeCloseTo(arrowGeometry.transform.rotation, 12);
   });
 
-  it('multi line+arrow X/Y translates purely in world axes under differently rotated parents', async () => {
+  it('multi line+arrow X/Y writes each element in its OWN parent space under rotated parents', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     const firstParent = {
@@ -390,46 +399,45 @@ describe('useTransform', () => {
       wrapper,
     });
 
+    const beforePanel = new Map(
+      [line.id, arrow.id].map((id) => [
+        id,
+        getNodePanelPosition(page.sceneGraph.getNode(id)!),
+      ]),
+    );
+
     await act(async () => {
       result.current.setX(500);
     });
-    const afterX = new Map(
-      [line.id, arrow.id].map((id) => [
-        id,
-        getNodePositionBoundsInWorld(page.sceneGraph, id),
-      ]),
-    );
-    expect(
-      computeCombinedPositionBounds(
-        page.sceneGraph,
-        new Set([line.id, arrow.id]),
-      ).x,
-    ).toBeCloseTo(500, 10);
+    // X is a LOCAL coordinate, written absolutely — so the field lands on 500 in
+    // each element's own parent, and the OTHER local axis is untouched.
     for (const id of [line.id, arrow.id]) {
-      expect(afterX.get(id)!.y).toBeCloseTo(before.get(id)!.y, 10);
+      const panel = getNodePanelPosition(page.sceneGraph.getNode(id)!);
+      expect(panel.x).toBeCloseTo(500, 10);
+      expect(panel.y).toBeCloseTo(beforePanel.get(id)!.y, 10);
+    }
+    // The sharp consequence, and the thing that separates this from a world-space
+    // translation: a parent turned 31 degrees carries a move along ITS x-axis
+    // into world Y as well, so typing an X moves these elements diagonally on
+    // the canvas. Under the replaced rule the world Y was the quantity held
+    // fixed — the exact opposite claim.
+    for (const id of [line.id, arrow.id]) {
+      expect(
+        getNodePositionBoundsInWorld(page.sceneGraph, id).y,
+      ).not.toBeCloseTo(before.get(id)!.y, 6);
     }
 
     await act(async () => {
       result.current.setY(-80);
     });
-    const afterY = new Map(
-      [line.id, arrow.id].map((id) => [
-        id,
-        getNodePositionBoundsInWorld(page.sceneGraph, id),
-      ]),
-    );
-    const movedBounds = computeCombinedPositionBounds(
-      page.sceneGraph,
-      new Set([line.id, arrow.id]),
-    );
-    expect(movedBounds.x).toBeCloseTo(500, 10);
-    expect(movedBounds.y).toBeCloseTo(-80, 10);
     for (const id of [line.id, arrow.id]) {
-      expect(afterY.get(id)!.x).toBeCloseTo(afterX.get(id)!.x, 10);
+      const panel = getNodePanelPosition(page.sceneGraph.getNode(id)!);
+      expect(panel.x).toBeCloseTo(500, 10);
+      expect(panel.y).toBeCloseTo(-80, 10);
     }
   });
 
-  it('multi line+rect X/Y unions endpoint and transformed-box position geometry', async () => {
+  it('multi line+rect X/Y puts BOTH on the typed coordinate, each read its own way', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     const geometry = canonicalLinearSegment(
@@ -468,12 +476,22 @@ describe('useTransform', () => {
       result.current.setY(400);
     });
 
-    const bounds = computeCombinedPositionBounds(
-      page.sceneGraph,
-      new Set([line.id, rect.id]),
-    );
-    expect(bounds.x).toBeCloseTo(250, 12);
-    expect(bounds.y).toBeCloseTo(400, 12);
+    // Two node kinds whose panel position is read two different ways — the line
+    // from its endpoint bounds, the rect from its transform origin — and BOTH
+    // land on the typed pair. Asserting the selection's combined bounds instead
+    // would prove nothing: the minimum of two coordinates is the typed number
+    // whether both moved onto it or only the leftmost one did.
+    for (const id of [line.id, rect.id]) {
+      const panel = getNodePanelPosition(page.sceneGraph.getNode(id)!);
+      expect(panel.x).toBeCloseTo(250, 12);
+      expect(panel.y).toBeCloseTo(400, 12);
+    }
+    // The rect's stored origin IS its panel position; the line's is not, and the
+    // gap between the two is exactly what `getNodePanelPosition` closes.
+    expect(page.sceneGraph.getNode(rect.id)!.components.transform.x)
+      .toBeCloseTo(250, 12);
+    expect(page.sceneGraph.getNode(line.id)!.components.transform.x)
+      .not.toBeCloseTo(250, 6);
   });
 
   it('a single-id X scrub previews on the overlay then collapses to ONE undo entry', async () => {

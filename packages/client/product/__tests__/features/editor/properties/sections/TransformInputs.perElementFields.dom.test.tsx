@@ -25,6 +25,8 @@ import {
   PANEL_HEIGHT_PER_ELEMENT,
   PANEL_ROTATION_PER_ELEMENT,
   PANEL_WIDTH_PER_ELEMENT,
+  PANEL_X_PER_ELEMENT,
+  PANEL_Y_PER_ELEMENT,
 } from './__goldens__/panelTransformFields';
 
 interface Member {
@@ -97,6 +99,100 @@ async function typeInto(
 
 describe('TransformInputs — a multi-selection field writes per element', () => {
   afterEach(() => cleanup());
+
+  it('X gives EVERY element the typed coordinate, stacking them on it', async () => {
+    const golden = PANEL_X_PER_ELEMENT;
+    const { doc, user } = await renderSelection(golden.members);
+
+    // The two disagree, so the field reads MIXED — which is the ONLY state in
+    // which "one absolute value for all" and "one delta for all" differ.
+    const field = screen.getByLabelText('X') as HTMLInputElement;
+    expect(field.value).toBe('');
+    expect(field.placeholder).toBe('Mixed');
+
+    await typeInto(user, 'X', golden.typedX);
+
+    await waitFor(() =>
+      expect(transformOf(doc, golden.expected[0].id).x).toBe(
+        golden.expected[0].x,
+      ),
+    );
+    for (const want of golden.expected) {
+      const got = transformOf(doc, want.id);
+      expect(got.x).toBe(want.x);
+      // The other axis is untouched: this is a write to ONE field, not a move.
+      expect(got.y).toBe(want.y);
+    }
+
+    // The elements now coincide, so the selection box is one element wide.
+    const first = transformOf(doc, golden.members[0].id);
+    const second = transformOf(doc, golden.members[1].id);
+    expect(
+      Math.max(first.x + first.width, second.x + second.width) -
+        Math.min(first.x, second.x),
+    ).toBe(golden.selectionBoxWidth);
+
+    // NAME THE REJECTED ANSWER. The replaced rule read the typed number as the
+    // selection BOX's left edge and gave every element the same delta.
+    for (const rejected of golden.rejectedSelectionBoxTranslate) {
+      expect(transformOf(doc, rejected.id).x).toBe(
+        golden.expected.find((e) => e.id === rejected.id)!.x,
+      );
+    }
+    // …and the fixture can only rule that out because the two elements start at
+    // DIFFERENT x. Assert the rejection is a different ANSWER, not merely a
+    // different sentence — on `a` the two rules agree, and a fixture where they
+    // agreed everywhere would pass under either implementation.
+    expect(
+      golden.rejectedSelectionBoxTranslate.some(
+        (rejected) =>
+          rejected.x !==
+          golden.expected.find((e) => e.id === rejected.id)!.x,
+      ),
+    ).toBe(true);
+  });
+
+  it('Y gives EVERY element the typed coordinate, stacking them on it', async () => {
+    const golden = PANEL_Y_PER_ELEMENT;
+    const { doc, user } = await renderSelection(golden.members);
+
+    const field = screen.getByLabelText('Y') as HTMLInputElement;
+    expect(field.value).toBe('');
+    expect(field.placeholder).toBe('Mixed');
+
+    await typeInto(user, 'Y', golden.typedY);
+
+    await waitFor(() =>
+      expect(transformOf(doc, golden.expected[0].id).y).toBe(
+        golden.expected[0].y,
+      ),
+    );
+    for (const want of golden.expected) {
+      const got = transformOf(doc, want.id);
+      expect(got.y).toBe(want.y);
+      expect(got.x).toBe(want.x);
+    }
+
+    const first = transformOf(doc, golden.members[0].id);
+    const second = transformOf(doc, golden.members[1].id);
+    expect(
+      Math.max(first.y + first.height, second.y + second.height) -
+        Math.min(first.y, second.y),
+    ).toBe(golden.selectionBoxHeight);
+
+    for (const rejected of golden.rejectedSelectionBoxTranslate) {
+      expect(transformOf(doc, rejected.id).y).toBe(
+        golden.expected.find((e) => e.id === rejected.id)!.y,
+      );
+    }
+    expect(
+      golden.rejectedSelectionBoxTranslate.some(
+        (rejected) =>
+          rejected.y !==
+          golden.expected.find((e) => e.id === rejected.id)!.y,
+      ),
+    ).toBe(true);
+  });
 
   it('R gives EVERY element the typed angle and moves none of them', async () => {
     const golden = PANEL_ROTATION_PER_ELEMENT;
@@ -207,9 +303,17 @@ describe('TransformInputs — a multi-selection field writes per element', () =>
     expect(second.x - (first.x + first.width)).toBe(golden.gapAfter);
     expect(second.x + second.width - first.x).toBe(golden.selectionBoxWidth);
 
+    // NAME THE REJECTED ANSWER — and note WHERE it is ruled out. Every element's
+    // width is pinned above, so a `.not.toBe(50)` here could never fail; what
+    // separates the two rules is the assertion that already ran, on the
+    // SELECTION BOX. The replaced rule read the typed number as the box's width,
+    // so it would leave the box at the typed 200 rather than growing it to 500.
+    // This guards that the fixture actually distinguishes them.
     for (const rejected of golden.rejectedSelectionBoxScale) {
-      expect(transformOf(doc, rejected.id).width).not.toBe(rejected.width);
+      const want = golden.expected.find((e) => e.id === rejected.id)!;
+      expect(rejected.width).not.toBe(want.width);
     }
+    expect(golden.selectionBoxWidth).not.toBe(golden.typedWidth);
   });
 
   it('H gives EVERY element the typed height and leaves the gap alone', async () => {
@@ -232,8 +336,26 @@ describe('TransformInputs — a multi-selection field writes per element', () =>
       expect(got.y).toBe(want.y);
     }
 
+    // The SELECTION BOX is what separates the two rules, exactly as for W:
+    // writing per element leaves the origins alone, so the box grows to the far
+    // element's new bottom edge, while the replaced rule scaled the box TO the
+    // typed number. Derived from the fixture rather than taken on trust.
+    const first = transformOf(doc, golden.members[0].id);
+    const last = transformOf(doc, golden.members[1].id);
+    const boxHeight =
+      Math.max(first.y + first.height, last.y + last.height) -
+      Math.min(first.y, last.y);
+    expect(boxHeight).toBe(
+      golden.members[1].y + golden.typedHeight - golden.members[0].y,
+    );
+    expect(boxHeight).not.toBe(golden.typedHeight);
+
+    // Every element's height is pinned above, so asserting the rejected heights
+    // are absent could never fail. Guard instead that the fixture DISTINGUISHES
+    // the rules — that the rejected answer is a different answer.
     for (const rejected of golden.rejectedSelectionBoxScale) {
-      expect(transformOf(doc, rejected.id).height).not.toBe(rejected.height);
+      const want = golden.expected.find((e) => e.id === rejected.id)!;
+      expect(rejected.height).not.toBe(want.height);
     }
   });
 });
