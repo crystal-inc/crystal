@@ -71,7 +71,11 @@ test("Mac2 resolves a duplicate child name relative to its preceding layer path"
     "browser",
     {
       async $$(selector: string) {
-        return selector.includes("Layer tree") ? [tree] : [];
+        if (selector.includes("Layer tree")) return [tree];
+        // Clicking a row names the panel as its scroll container, so a stub of
+        // the layers panel has to contain one.
+        if (selector.includes("Sidebar")) return [{ elementId: "sidebar" }];
+        return [];
       },
       async waitUntil(condition: () => Promise<boolean>) {
         assert.equal(await condition(), true);
