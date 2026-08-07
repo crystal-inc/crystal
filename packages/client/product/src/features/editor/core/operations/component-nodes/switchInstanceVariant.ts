@@ -4,7 +4,7 @@ import { hasComponent } from '@repo/engine/nodes';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
-import { variantSizeToAdopt } from './variantSizeToAdopt';
+import { applyVariantSwitch } from './applyVariantSwitch';
 
 /**
  * Switch an instance's active variant — the manual variant picker in the
@@ -28,17 +28,7 @@ async function _switchInstanceVariant(
       return { ok: false, error: { code: 'not-instance', message: 'node is not an instance' } };
     }
 
-    const adopted = variantSizeToAdopt(
-      graph,
-      instance,
-      instance.components.instance.activeVariantId,
-      input.variantId,
-    );
-
-    scene.updateComponent(input.instanceId, 'instance', { activeVariantId: input.variantId });
-    if (adopted !== null) {
-      scene.updateComponent(input.instanceId, 'transform', adopted);
-    }
+    applyVariantSwitch(scene, graph, instance, input.variantId);
     return { ok: true };
   } catch (e) {
     return {
