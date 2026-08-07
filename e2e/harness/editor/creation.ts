@@ -199,6 +199,22 @@ export function createCreationActions(
   canvas: CanvasHarness,
 ): CreationActions {
   return {
+    // TODO(route-randomisation): pick the ROUTE at random, not just this one.
+    //
+    // A tool can be chosen from the toolbar and by its keyboard shortcut, and
+    // only the toolbar is ever exercised — `useToolShortcuts` has no E2E
+    // coverage at all today. Choosing between them here, rather than writing a
+    // second spec per tool, keeps the specs saying what the user wanted and lets
+    // both routes be covered over a series of runs.
+    //
+    // Two things this needs to be worth having. The run's SEED has to reach the
+    // failure evidence, or a route-specific failure is unreproducible; and the
+    // route actually taken has to reach the action trace, or the evidence says
+    // an action failed without saying how it was attempted. A route the profile
+    // cannot offer — no keyboard, no native menu — is skipped, never failed.
+    //
+    // The same applies wherever the product genuinely offers two ways: undo,
+    // delete, copy/paste, zoom, changing page, renaming a layer.
     async selectTool(tool: CreationTool): Promise<void> {
       const selection = TOOL_SELECTIONS[tool];
       if ("menu" in selection) {
