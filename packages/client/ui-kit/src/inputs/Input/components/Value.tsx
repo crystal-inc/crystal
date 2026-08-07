@@ -91,9 +91,17 @@ export function Value(props: ValueProps) {
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
-              actions.commitEdit(mixedDraftRef.current);
-              mixedDraftRef.current = '';
-              setMixedDraft('');
+              // Same guard as blur, for the same reason: an UNTOUCHED mixed
+              // field has nothing to commit, and leaving one handler
+              // unconditional means the two answer differently the moment
+              // `commitEdit` does anything at all with an empty draft. Today it
+              // refuses one downstream, so the asymmetry is invisible — which is
+              // exactly how it survived.
+              if (mixedDraftRef.current !== '') {
+                actions.commitEdit(mixedDraftRef.current);
+                mixedDraftRef.current = '';
+                setMixedDraft('');
+              }
               (e.currentTarget as HTMLInputElement).blur();
             }
             if (e.key === 'Escape') {
