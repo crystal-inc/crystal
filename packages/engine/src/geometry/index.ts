@@ -5,10 +5,13 @@ export {
   transformAffine,
   nodeLocalAffine,
   nodeWorldAffine,
+  concatAffine,
+  decomposeAffine,
   mapAffinePoint,
   mapAffineVector,
   invertAffine,
   type Affine2D,
+  type AffineDecomposition,
 } from './affine';
 export {
   getWorldTransform,
