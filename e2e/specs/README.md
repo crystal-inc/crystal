@@ -100,6 +100,7 @@ you selected, the last thing you typed, a variable, a paste, another session.
 | test | what it checks |
 |---|---|
 | `TXT-DEF-025 — resolves one uniform variable source and creates raw properties` | text bound to a variable creates from the variable's resolved value |
+| `TXT-DEF-026 — treats a fixture as mixed provenance even when resolved values match` | two runs whose numbers agree but whose sources differ are still mixed, so creation does not adopt a value nobody set |
 | `TXT-DEF-027 — an unresolvable variable preserves the previous complete snapshot` | a broken binding falls back to the last good snapshot rather than the baseline |
 | `TXT-DEF-028 — resolves a typography variable to the seven raw creation fields` | a composite typography token expands into every field it defines |
 | `TXT-DEF-029 — properties outside the seven-field snapshot do not propagate` | fields the snapshot does not cover are left alone |
@@ -128,6 +129,12 @@ you selected, the last thing you typed, a variable, a paste, another session.
 | `TXT-DEF-040 — unavailable reads fall back atomically to the baseline` | with storage unreadable, the fallback is all-or-nothing, never half a snapshot |
 | `TXT-DEF-040 — unavailable writes keep the captured snapshot in memory until reload` | with storage unwritable, the session still works and only forgets on reload |
 | `TXT-DEF-040 — <payload> falls back as one invalid payload` | corrupt stored data is rejected whole, not partially trusted |
+
+### Fonts
+
+| test | what it checks |
+|---|---|
+| `TXT-FONT-001 — cold-loads and paints the selected family as real glyphs` | choosing a family the app has never loaded ends with that family's glyphs on the canvas, not a fallback wearing its name |
 
 ---
 

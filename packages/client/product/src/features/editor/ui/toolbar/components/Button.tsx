@@ -42,6 +42,12 @@ export function ToolbarButton({
       <button
         type="button"
         aria-label={label ?? title}
+        // A menu of sub-tools is a choice among alternatives — exactly one is in
+        // effect — so each row is a radio item, not a toggle. `aria-pressed` is
+        // not allowed on a menu item at all, and a row that says nothing leaves
+        // a screen-reader user unable to tell which sub-tool is running.
+        role="menuitemradio"
+        aria-checked={active}
         onClick={() => {
           onClick?.();
           menuCtx.closeMenu();
@@ -75,6 +81,11 @@ export function ToolbarButton({
       onClick={onClick}
       title={title}
       aria-label={label ?? title}
+      // A tool button is a TOGGLE: it stays on until another tool takes over.
+      // Without this, assistive technology is told the text tool was pressed but
+      // never that it is the one currently in effect — while the tools that open
+      // menus, which carry the attribute, announce theirs.
+      aria-pressed={active}
       icon={
         <>
           {ownsSelection ? <SelectionBubble /> : null}

@@ -4,22 +4,39 @@ import type { AutomationProfile } from "../runtime/automationProfile.ts";
 import type { E2ETarget } from "../runtime/target.ts";
 import { domElementBounds } from "../accessibility/element.ts";
 import { clickGesture } from "./gesture.ts";
+import { clickMac2ControlById } from "./transport/mac2.ts";
 import type { InputBinding } from "./binding.ts";
 import type { InputProgramExecutor } from "./composer.ts";
 import {
   encodeW3cInputProgram,
   type W3cPointerInputSource,
 } from "./encoding/w3c.ts";
-import type { InputProgram, ViewportPoint } from "./program.ts";
+import type { InputProgram } from "./program.ts";
 import { pointInBounds } from "./geometry.ts";
 
 interface PreparedControlActivation {
-  readonly point: ViewportPoint;
   activate(): Promise<void>;
 }
 
 export interface ControlActivationOptions {
   readonly scrollContainer?: ControlElement;
+  /**
+   * Why this control cannot be reached by NAME, when it cannot.
+   *
+   * On Mac2 a control is normally activated through the accessibility bridge by
+   * naming it, which asks nothing of its reported geometry — see the handler
+   * table below for why that matters. Two kinds of control are not reachable
+   * that way, and each says which it is:
+   *
+   * - `'takes-focus'` — typing follows the click. Naming activates a web input
+   *   without moving focus into it, so the keystrokes would go nowhere.
+   * - `'menu-item'` — the bridge does not activate a menu item by name at all:
+   *   measured, the menu stayed open and the item never fired.
+   *
+   * Either way the click is aimed at a point instead, which is only sound where
+   * the reported geometry is the control's own.
+   */
+  readonly mustBeAimed?: 'takes-focus' | 'menu-item';
 }
 
 export interface ControlElement {
@@ -35,7 +52,9 @@ interface ControlActivation {
 
 interface ActivationRequest {
   readonly elementId: string;
-  readonly program: InputProgram;
+  /** Absent when the control is named rather than aimed at — see the handlers. */
+  readonly program: InputProgram | undefined;
+  readonly aimed: boolean;
 }
 
 type ActivationHandler = (request: ActivationRequest) => Promise<void>;
@@ -55,6 +74,13 @@ type ActivationHandlerFactory = (options: {
   readonly touchBinding?: InputBinding;
 }) => ActivationHandler;
 
+function requireProgram(program: InputProgram | undefined): InputProgram {
+  if (program === undefined) {
+    throw new Error("This control activation aims at a point and has none");
+  }
+  return program;
+}
+
 function requirePointerSource(program: InputProgram): W3cPointerInputSource {
   const sources = encodeW3cInputProgram(program);
   const [source] = sources;
@@ -68,17 +94,35 @@ const ACTIVATION_HANDLERS = Object.freeze({
   "web-bidi":
     ({ executeProgram }) =>
     async ({ program }) => {
-      await executeProgram(program);
+      await executeProgram(requireProgram(program));
     },
+  // A CONTROL IS NAMED; A POINT IS AIMED AT — and on Mac2 the choice is forced.
+  //
+  // The native accessibility bridge reports geometry for a web control that is
+  // not always the control's own: measured, a 32pt square button reported 174pt
+  // wide, inflated leftward across the menu triggers preceding it, right edge
+  // correct and left edge not, while the buttons that ARE menus reported their
+  // true width. A point derived from such a rect lands on a neighbouring control
+  // — silently, and only on this profile.
+  //
+  // So an activation-only control is NAMED: XCTest sends a real click to the
+  // real control, and it is the only party that knows where the control is. A
+  // control that must end up holding keyboard focus is AIMED AT, because naming
+  // one activates it without moving focus into a web input, and those controls
+  // (value fields, rename boxes) are ones whose reported geometry is right.
   "macos-w3c":
-    ({ executeProgram }) =>
-    async ({ program }) => {
-      await executeProgram(program);
+    ({ driver, executeProgram }) =>
+    async ({ elementId, program, aimed }) => {
+      if (aimed) {
+        await executeProgram(requireProgram(program));
+        return;
+      }
+      await clickMac2ControlById(driver, elementId);
     },
   "macos-native-pointer":
     ({ executeProgram }) =>
     async ({ program }) => {
-      await executeProgram(program);
+      await executeProgram(requireProgram(program));
     },
   "appium-touch": ({ touchBinding }) => {
     if (touchBinding === undefined) {
@@ -88,7 +132,7 @@ const ACTIVATION_HANDLERS = Object.freeze({
     }
     return async ({ elementId, program }) => {
       await touchBinding.performControlClick(
-        requirePointerSource(program),
+        requirePointerSource(requireProgram(program)),
         elementId,
       );
     };
@@ -117,10 +161,6 @@ async function prepareControlForPointer(
   });
 }
 
-const MAC2_HORIZONTAL_SCROLL_MARGIN = 16;
-const MAC2_VERTICAL_SCROLL_MARGIN = 80;
-const MAC2_BOTTOM_EDGE_CLICK_TOLERANCE = 24;
-const MAC2_TOP_SCROLL_POINTER_INSET = 80;
 const MAC2_SCROLL_ATTEMPTS = 4;
 const MAC2_SCROLL_CONTAINER_INSET = 16;
 
@@ -136,25 +176,28 @@ function clamp(value: number, min: number, max: number): number {
  * and reintroduce a window where the control could move between the check and
  * the click point.
  */
+/**
+ * Bring a control inside the scroll container the CALLER NAMED, and return the
+ * bounds the loop last measured.
+ *
+ * Only a named container is scrolled, and that is the whole rule. A wheel event
+ * is dispatched at a POINT, so scrolling "the window" means firing one wherever
+ * the control happens to be — over the document, for anything the window cannot
+ * scroll. The document scrolls: a control in the application's own chrome could
+ * never be brought into the band, so four wheel events went into the document
+ * instead and moved what the test was about to measure. A caller that knows its
+ * control lives in a scrollable region names it; nothing else is guessed at.
+ */
 async function scrollMac2ControlIntoView(
   element: ControlElement,
   driver: WebdriverIO.Browser,
-  scrollContainer?: ControlElement,
+  scrollContainer: ControlElement,
+  reach: 'must-be-reachable' | 'reach-if-possible',
 ): Promise<ElementBounds> {
-  const viewport =
-    scrollContainer === undefined
-      ? await driver.getWindowRect()
-      : await driver.getElementRect(scrollContainer.elementId);
-  const verticalInset =
-    scrollContainer === undefined
-      ? MAC2_VERTICAL_SCROLL_MARGIN
-      : MAC2_SCROLL_CONTAINER_INSET;
-  const horizontalInset =
-    scrollContainer === undefined
-      ? MAC2_HORIZONTAL_SCROLL_MARGIN
-      : MAC2_SCROLL_CONTAINER_INSET;
-  const bottomTolerance =
-    scrollContainer === undefined ? MAC2_BOTTOM_EDGE_CLICK_TOLERANCE : 0;
+  const viewport = await driver.getElementRect(scrollContainer.elementId);
+  const verticalInset = MAC2_SCROLL_CONTAINER_INSET;
+  const horizontalInset = MAC2_SCROLL_CONTAINER_INSET;
+  const bottomTolerance = 0;
   const top = viewport.y + verticalInset;
   const bottom = viewport.y + viewport.height - verticalInset;
   const left = viewport.x + horizontalInset;
@@ -171,13 +214,9 @@ async function scrollMac2ControlIntoView(
       return bounds;
     }
 
-    // The top clickable boundary overlaps the app chrome. An upward-hidden
-    // control therefore needs its wheel event dispatched farther inside the
-    // content area so the event reaches the control's scroll container.
-    const targetY =
-      centerY < top
-        ? Math.min(top + MAC2_TOP_SCROLL_POINTER_INSET, bottom)
-        : bottom;
+    // Dispatch the wheel inside the container, at the edge the control is
+    // hiding beyond, so the event reaches the container's own scroller.
+    const targetY = centerY < top ? top : bottom;
     await driver.execute('macos: scroll', {
       x: Math.round(clamp(centerX, left, right)),
       y: Math.round(targetY),
@@ -187,6 +226,9 @@ async function scrollMac2ControlIntoView(
   }
 
   const bounds = await driver.getElementRect(element.elementId);
+  if (reach === 'reach-if-possible') {
+    return bounds;
+  }
   throw new Error(
     `Mac2 control ${JSON.stringify(element.elementId)} remained outside the clickable window after ${MAC2_SCROLL_ATTEMPTS} scroll attempts: ${JSON.stringify(bounds)}`,
   );
@@ -206,24 +248,42 @@ export function createControlActivation(
       activationOptions: ControlActivationOptions = {},
     ): Promise<PreparedControlActivation> {
       await prepareControlForPointer(key, element);
+      // Scrolling happens only inside a container the caller named — see
+      // `scrollMac2ControlIntoView` for why nothing else is scrolled. Failing to
+      // get the control there is an ERROR only when a point will be aimed at it,
+      // since a point can only be aimed where the control actually is; a named
+      // control is clicked wherever it sits.
+      const aimed = activationOptions.mustBeAimed !== undefined;
+      const scrollContainer = activationOptions.scrollContainer;
       const scrolledBounds =
-        key === 'macos-w3c'
+        key === 'macos-w3c' && scrollContainer !== undefined
           ? await scrollMac2ControlIntoView(
               element,
               options.driver,
-              activationOptions.scrollContainer,
+              scrollContainer,
+              aimed ? 'must-be-reachable' : 'reach-if-possible',
             )
           : undefined;
-      const point = pointInBounds(
-        scrolledBounds ?? (await resolveBounds(element, options.driver)),
-        key === 'macos-w3c' ? { x: 0.25, y: 0.5 } : undefined,
-      );
+      // A named click needs no point, so it reads no geometry: an Appium
+      // `getElementRect` costs ~190ms and would be spent on an answer nobody
+      // consults.
+      const aims = key !== 'macos-w3c' || aimed;
+      const program = aims
+        ? clickGesture(
+            pointInBounds(
+              scrolledBounds ?? (await resolveBounds(element, options.driver)),
+              // Left of centre on Mac2: a property row's control sits at the
+              // start of its row, and the row is what the tree names.
+              key === 'macos-w3c' ? { x: 0.25, y: 0.5 } : undefined,
+            ),
+          )
+        : undefined;
       const request = Object.freeze({
         elementId: element.elementId,
-        program: clickGesture(point),
+        program,
+        aimed,
       });
       return Object.freeze({
-        point,
         async activate(): Promise<void> {
           await activate(request);
         },
