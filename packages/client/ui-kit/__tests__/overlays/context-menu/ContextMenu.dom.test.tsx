@@ -337,6 +337,108 @@ describe('ContextMenu.ButtonTrigger', () => {
     await waitFor(() => expect(screen.queryByRole('menuitem')).toBeNull());
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
   });
+
+  it('still closes on a press outside the button', async () => {
+    const user = userEvent.setup();
+    render(<ButtonMenuFixture />);
+    const trigger = screen.getByRole('button', { name: 'Instance options' });
+
+    await user.click(trigger);
+    await screen.findByRole('menuitem', { name: 'Detach instance' });
+
+    await user.click(document.body);
+
+    await waitFor(() => expect(screen.queryByRole('menuitem')).toBeNull());
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  });
+});
+
+describe('ContextMenu.ButtonTrigger — keyboard', () => {
+  function ButtonMenuPairFixture() {
+    return (
+      <ContextMenu>
+        <ContextMenu.ButtonTrigger label='Instance options'>
+          …
+        </ContextMenu.ButtonTrigger>
+        <ContextMenu.Content>
+          <ContextMenu.Item onSelect={() => {}}>Reset overrides</ContextMenu.Item>
+          <ContextMenu.Item onSelect={() => {}}>Detach instance</ContextMenu.Item>
+        </ContextMenu.Content>
+      </ContextMenu>
+    );
+  }
+
+  const firstItem = () => screen.getByRole('menuitem', { name: 'Reset overrides' });
+  const lastItem = () => screen.getByRole('menuitem', { name: 'Detach instance' });
+
+  it('opens on Enter with focus on the first item', async () => {
+    const user = userEvent.setup();
+    render(<ButtonMenuPairFixture />);
+    screen.getByRole('button', { name: 'Instance options' }).focus();
+
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => expect(document.activeElement).toBe(firstItem()));
+  });
+
+  it('opens on Space with focus on the first item', async () => {
+    const user = userEvent.setup();
+    render(<ButtonMenuPairFixture />);
+    screen.getByRole('button', { name: 'Instance options' }).focus();
+
+    await user.keyboard(' ');
+
+    await waitFor(() => expect(document.activeElement).toBe(firstItem()));
+  });
+
+  it('opens on ArrowDown with focus on the first item', async () => {
+    const user = userEvent.setup();
+    render(<ButtonMenuPairFixture />);
+    screen.getByRole('button', { name: 'Instance options' }).focus();
+
+    await user.keyboard('{ArrowDown}');
+
+    await waitFor(() => expect(document.activeElement).toBe(firstItem()));
+  });
+
+  it('opens on ArrowUp with focus on the last item', async () => {
+    const user = userEvent.setup();
+    render(<ButtonMenuPairFixture />);
+    screen.getByRole('button', { name: 'Instance options' }).focus();
+
+    await user.keyboard('{ArrowUp}');
+
+    await waitFor(() => expect(document.activeElement).toBe(lastItem()));
+  });
+
+  it('keeps focus on the button when opened by mouse, then steps in on ArrowDown', async () => {
+    const user = userEvent.setup();
+    render(<ButtonMenuPairFixture />);
+    const trigger = screen.getByRole('button', { name: 'Instance options' });
+
+    await user.click(trigger);
+
+    await screen.findByRole('menu');
+    expect(document.activeElement).toBe(trigger);
+
+    await user.keyboard('{ArrowDown}');
+
+    expect(document.activeElement).toBe(firstItem());
+  });
+
+  it('returns focus to the button on Escape', async () => {
+    const user = userEvent.setup();
+    render(<ButtonMenuPairFixture />);
+    const trigger = screen.getByRole('button', { name: 'Instance options' });
+    trigger.focus();
+
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(document.activeElement).toBe(firstItem()));
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
 });
 
 describe('ContextMenu — dismissal', () => {
@@ -359,5 +461,41 @@ describe('ContextMenu — dismissal', () => {
     } finally {
       window.removeEventListener('keydown', canvasFallback);
     }
+  });
+
+  // The root level narrows `useDismiss`'s `outsidePress` so a ButtonTrigger
+  // press is not treated as an outside press. These two pin the behaviour that
+  // narrowing must NOT cost: an ordinary press anywhere else still dismisses,
+  // at every level of the compound.
+  it('a press outside closes the root menu', async () => {
+    const user = userEvent.setup();
+    render(<MenuFixture />);
+    openRoot();
+    expect(screen.getByText('Top item')).toBeDefined();
+
+    await user.click(document.body);
+
+    await waitFor(() => {
+      expect(screen.queryByText('Top item')).toBeNull();
+      expect(screen.queryByText('Sizing')).toBeNull();
+    });
+  });
+
+  it('a press outside closes an open submenu together with its parent', async () => {
+    // safePolygon parks `pointer-events: none` on <body> during the hover grace
+    // window, so open the submenu by CLICK and drop userEvent's guard — same
+    // reasoning as the SubContent selection test above.
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    render(<MenuFixture />);
+    openRoot();
+    await user.click(screen.getByRole('menuitem', { name: 'Sizing' }));
+    await screen.findByText('Width');
+
+    await user.click(document.body);
+
+    await waitFor(() => {
+      expect(screen.queryByText('Width')).toBeNull();
+      expect(screen.queryByText('Top item')).toBeNull();
+    });
   });
 });
