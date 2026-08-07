@@ -110,13 +110,13 @@ function overriddenPropertyLabels(
 /**
  * One line in a reset menu, and every override it stands for.
  *
- * Keyed by what a person READS, not by identity: two components can each define
- * a property named "Label", and a menu listing "Label" twice with no way to
- * distinguish the rows is worse than one row that resets both. `kind` stays in
- * the key so a property named "Fill" never merges with the fill collection.
+ * `key` is what decided the merge, and the caller renders the row under it — so
+ * the list on screen is keyed by the same answer that built it rather than by a
+ * string rebuilt in the view.
  */
 export interface InstanceOverrideRow {
   kind: InstanceOverride['kind'];
+  key: string;
   label: string;
   overrides: readonly InstanceOverride[];
 }
@@ -133,18 +133,52 @@ export function groupInstanceOverrides(
   const rows = new Map<string, InstanceOverrideRow & { overrides: InstanceOverride[] }>();
   for (const list of lists) {
     for (const override of list) {
-      // `kind` is a closed set of identifiers with no colon in it, so this key
-      // splits back into exactly one (kind, label) pair for any label.
-      const key = `${override.kind}:${override.label}`;
+      const key = overrideRowKey(override);
       const existing = rows.get(key);
       if (existing === undefined) {
-        rows.set(key, { kind: override.kind, label: override.label, overrides: [override] });
+        rows.set(key, { kind: override.kind, key, label: override.label, overrides: [override] });
       } else {
         existing.overrides.push(override);
       }
     }
   }
   return [...rows.values()];
+}
+
+/**
+ * What makes this override its OWN row in a reset menu.
+ *
+ * Exhaustive on `kind`, and deliberately in the same file as
+ * `clearInstanceOverride` — a new kind has to answer "what distinguishes my
+ * rows" right beside "how do I undo one". The per-child override this
+ * enumeration is documented as growing is exactly why: `clearInstanceOverride`
+ * and `sameOverride` both refuse to compile for a new kind, but merging is the
+ * one part of the seam that would NOT — a fallthrough on `label` alone would
+ * fold two children that each override Fill into one row, and resetting it
+ * would reset both. That is the failure `sameOverride` exists to prevent,
+ * escaping one layer earlier.
+ *
+ * `kind` prefixes every key, so a property named "Fill" never merges with the
+ * fill collection. It is a closed set of identifiers with no colon in it, so
+ * the key splits back into exactly one pair whatever the rest holds.
+ */
+export function overrideRowKey(override: InstanceOverride): string {
+  switch (override.kind) {
+    // The collection IS the row, and its label is its name — the same partition
+    // either way, stated in terms of the thing rather than the word for it.
+    case 'collection':
+      return `collection:${override.key}`;
+    // By what a person READS, not by `defId`: two components can each define a
+    // property named "Label", and a menu printing "Label" twice with no way to
+    // tell the rows apart is worse than one row that resets both.
+    case 'property':
+      return `property:${override.label}`;
+    // An instance has exactly one name and one size, so kind IS identity.
+    case 'name':
+      return 'name';
+    case 'size':
+      return 'size';
+  }
 }
 
 /**
