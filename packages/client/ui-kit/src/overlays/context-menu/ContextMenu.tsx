@@ -536,13 +536,31 @@ function Content({
 // ---------------------------------------------------------------------------
 
 interface ItemProps {
+  /**
+   * Keep this a string. The typeahead label is derived from
+   * `typeof children === 'string'`, so a composed child element would silently
+   * disable menu typeahead — which is why the shortcut is a slot, not a child.
+   */
   children: ReactNode;
   onSelect: () => void;
   destructive?: boolean;
   disabled?: boolean;
+  /**
+   * A keyboard-shortcut hint painted at the trailing edge of the row. Purely
+   * decorative: it is hidden from the accessibility tree so the row keeps being
+   * called by its command name, and so a screen reader doesn't read the
+   * modifier glyphs out as text.
+   */
+  shortcut?: ReactNode;
 }
 
-function Item({ children, onSelect, destructive, disabled }: ItemProps): JSX.Element {
+function Item({
+  children,
+  onSelect,
+  destructive,
+  disabled,
+  shortcut,
+}: ItemProps): JSX.Element {
   const level = useMenuLevel();
   const tree = useFloatingTree();
   const label = typeof children === 'string' ? children : undefined;
@@ -577,6 +595,11 @@ function Item({ children, onSelect, destructive, disabled }: ItemProps): JSX.Ele
       })}
     >
       {children}
+      {shortcut !== undefined && (
+        <span className="ml-auto pl-6 text-foreground-muted" aria-hidden>
+          {shortcut}
+        </span>
+      )}
     </button>
   );
 }
@@ -601,18 +624,36 @@ function Sub({ children }: { children: ReactNode }): JSX.Element {
   return <MenuLevel>{children}</MenuLevel>;
 }
 
-function SubTrigger({ children }: { children: ReactNode }): JSX.Element {
+function SubTrigger({
+  children,
+  disabled,
+}: {
+  children: ReactNode;
+  /** Nothing inside to offer — the row is shown, greyed and unopenable. */
+  disabled?: boolean;
+}): JSX.Element {
   const level = useMenuLevel(); // this Sub's own level (the submenu it opens)
   const parentLevel = useParentLevel(); // the menu this trigger is an item of
   const label = typeof children === 'string' ? children : undefined;
-  const item = useListItem({ label });
+  // `null` keeps a disabled row out of typeahead and list navigation, exactly
+  // as `Item` does.
+  const item = useListItem({ label: disabled ? null : label });
   const isActive = parentLevel?.activeIndex === item.index;
 
-  const ref = useMergeRefs([level.floatingRefs.setReference, item.ref]);
+  // A disabled trigger is not this level's floating reference at all. Both
+  // halves of "opens the submenu" have to go: `useClick` arrives through the
+  // reference PROPS, but `useHover` attaches its mouseenter listeners straight
+  // to the reference ELEMENT, so withholding the props alone would leave a
+  // greyed row that still opens on hover. `useMergeRefs` skips null entries,
+  // and the array keeps its length so its ref-callback deps stay stable.
+  const ref = useMergeRefs([
+    disabled ? null : level.floatingRefs.setReference,
+    item.ref,
+  ]);
 
   // Compose the parent's item props (roving focus, list nav) with this level's
-  // reference props (hover/click to open its submenu).
-  const referenceProps = level.getReferenceProps();
+  // reference props (click to open its submenu).
+  const referenceProps = disabled ? {} : level.getReferenceProps();
   const mergedProps = parentLevel
     ? parentLevel.getItemProps(referenceProps)
     : referenceProps;
@@ -623,12 +664,16 @@ function SubTrigger({ children }: { children: ReactNode }): JSX.Element {
       ref={ref}
       role="menuitem"
       aria-haspopup="menu"
-      aria-expanded={level.open}
+      aria-expanded={disabled ? undefined : level.open}
+      data-disabled={disabled || undefined}
+      disabled={disabled}
       tabIndex={isActive ? 0 : -1}
       className={cn(
         'flex w-full items-center justify-between px-3 py-1.5 text-label text-left outline-none',
-        'text-foreground hover:bg-foreground/8 focus:bg-foreground/8 cursor-default',
-        (isActive || level.open) && 'bg-foreground/8',
+        disabled
+          ? 'text-foreground-muted cursor-default'
+          : 'text-foreground hover:bg-foreground/8 focus:bg-foreground/8 cursor-default',
+        !disabled && (isActive || level.open) && 'bg-foreground/8',
       )}
       {...mergedProps}
     >

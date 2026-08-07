@@ -441,6 +441,128 @@ describe('ContextMenu.ButtonTrigger — keyboard', () => {
   });
 });
 
+describe('ContextMenu.Item — shortcut hint', () => {
+  function ShortcutMenuFixture() {
+    return (
+      <ContextMenu>
+        <ContextMenu.ButtonTrigger label='Options'>…</ContextMenu.ButtonTrigger>
+        <ContextMenu.Content>
+          <ContextMenu.Item onSelect={() => {}} shortcut='⌥⌘B'>
+            Detach instance
+          </ContextMenu.Item>
+        </ContextMenu.Content>
+      </ContextMenu>
+    );
+  }
+
+  it('shows the hint beside the label without disturbing the name', async () => {
+    const user = userEvent.setup();
+    render(<ShortcutMenuFixture />);
+    await user.click(screen.getByRole('button', { name: 'Options' }));
+
+    // The hint is a decorative slot: it is painted…
+    const item = await screen.findByRole('menuitem', { name: /Detach instance/ });
+    expect(item.textContent).toContain('⌥⌘B');
+    // …but it is not part of what the row is called, so callers (and the
+    // typeahead label) keep addressing the command by its own name.
+    expect(screen.getByRole('menuitem', { name: 'Detach instance' })).toBe(item);
+  });
+
+  it('still selects and closes when the row carrying a hint is clicked', async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    render(
+      <ContextMenu>
+        <ContextMenu.ButtonTrigger label='Options'>…</ContextMenu.ButtonTrigger>
+        <ContextMenu.Content>
+          <ContextMenu.Item onSelect={onSelect} shortcut='⌥⌘B'>
+            Detach instance
+          </ContextMenu.Item>
+        </ContextMenu.Content>
+      </ContextMenu>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Options' }));
+
+    await user.click(await screen.findByRole('menuitem', { name: 'Detach instance' }));
+
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole('menuitem')).toBeNull());
+  });
+});
+
+describe('ContextMenu.SubTrigger — disabled', () => {
+  function DisabledSubFixture() {
+    return (
+      <ContextMenu>
+        <ContextMenu.ButtonTrigger label='Options'>…</ContextMenu.ButtonTrigger>
+        <ContextMenu.Content>
+          <ContextMenu.Sub>
+            <ContextMenu.SubTrigger disabled>
+              Reset specific changes
+            </ContextMenu.SubTrigger>
+            <ContextMenu.SubContent>
+              <ContextMenu.Item onSelect={() => {}}>Fill</ContextMenu.Item>
+            </ContextMenu.SubContent>
+          </ContextMenu.Sub>
+        </ContextMenu.Content>
+      </ContextMenu>
+    );
+  }
+
+  it('does not open its submenu', async () => {
+    // safePolygon would park `pointer-events: none` on <body> if the submenu
+    // ever opened; dropping the guard means a regression shows up as an OPEN
+    // submenu rather than as a userEvent pointer-events error.
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    render(<DisabledSubFixture />);
+    await user.click(screen.getByRole('button', { name: 'Options' }));
+
+    const trigger = await screen.findByRole('menuitem', {
+      name: 'Reset specific changes',
+    });
+    expect((trigger as HTMLButtonElement).disabled).toBe(true);
+
+    await user.hover(trigger);
+    await user.click(trigger);
+
+    // Give the 75ms hover-open delay a chance to fire before concluding.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(screen.queryByRole('menuitem', { name: 'Fill' })).toBeNull();
+    expect(trigger.getAttribute('aria-expanded')).toBeNull();
+  });
+
+  it('is skipped when the panel focuses its first available item', async () => {
+    render(
+      <ContextMenu>
+        <ContextMenu.Trigger>
+          <button type='button'>Instance actions</button>
+        </ContextMenu.Trigger>
+        <ContextMenu.Content initialFocus='first-item'>
+          <ContextMenu.Sub>
+            <ContextMenu.SubTrigger disabled>
+              Reset specific changes
+            </ContextMenu.SubTrigger>
+            <ContextMenu.SubContent>
+              <ContextMenu.Item onSelect={() => {}}>Fill</ContextMenu.Item>
+            </ContextMenu.SubContent>
+          </ContextMenu.Sub>
+          <ContextMenu.Item onSelect={() => {}}>Detach instance</ContextMenu.Item>
+        </ContextMenu.Content>
+      </ContextMenu>,
+    );
+
+    const trigger = screen.getByRole('button', { name: 'Instance actions' });
+    trigger.focus();
+    fireEvent.contextMenu(trigger);
+
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('menuitem', { name: 'Detach instance' }),
+      ),
+    );
+  });
+});
+
 describe('ContextMenu — dismissal', () => {
   it('Escape closes the menu without reaching a window fallback', async () => {
     const user = userEvent.setup();
