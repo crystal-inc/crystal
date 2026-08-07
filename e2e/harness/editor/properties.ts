@@ -264,21 +264,25 @@ export async function createPropertyControl(
       if (value.trim().length === 0) {
         throw new Error('Property option name cannot be empty');
       }
-      // A filtered chooser is typed into, so opening it has to leave it holding
-      // focus; an unfiltered one is only being opened.
+      // Opening a chooser only activates it. The trigger is a button, and a
+      // click never leaves a button holding focus on either route — what
+      // receives the filter text is the popup's own search field, which focuses
+      // itself on mount. Claiming otherwise would also make this click aim at a
+      // rect it does not need, and fail when that rect cannot be brought into
+      // view.
       await input.clickControl(
         await requireUniqueControl(target, automationProfile, name),
-        options.filter === true
-          ? await propertyActivationOptions(target, automationProfile)
-          : await propertyPressOptions(target, automationProfile),
+        await propertyPressOptions(target, automationProfile),
       );
       if (options.filter === true) {
         await input.keyboard.press('Meta+a');
         await input.keyboard.type(value);
       }
+      // The option list is portalled to the document body, so the Inspector is
+      // not its scroll container and naming it would fire wheels into a panel
+      // under an open popup — moving the anchor the popup is positioned against.
       await input.clickControl(
         await waitForUniqueByAccessibleName(target, automationProfile, value),
-        await propertyPressOptions(target, automationProfile),
       );
     },
     setValue,

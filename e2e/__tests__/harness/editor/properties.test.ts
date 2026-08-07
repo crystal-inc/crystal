@@ -157,6 +157,72 @@ test('Mac2 activates property controls within the visible Inspector viewport', a
   ]);
 });
 
+test('a property edit asks to hold focus; opening a chooser does not', async () => {
+  // Typing follows an edit, and naming a control activates a web input without
+  // focusing it — so the edit says why it must be aimed at. Opening a chooser
+  // says nothing, because a click never leaves a button holding focus and
+  // claiming otherwise would make it fail when the rect cannot be reached.
+  const activations: unknown[] = [];
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        const match = /title == '(.+)'/.exec(selector);
+        const name = match?.[1];
+        if (name === 'Inspector') return [{ elementId: 'inspector' }];
+        if (name === 'Opacity' || name === 'Solid') {
+          return [
+            {
+              elementId: `control:${name}`,
+              async getTagName() {
+                return name === 'Opacity' ? 'input' : 'button';
+              },
+              async getValue() {
+                return '100';
+              },
+            },
+          ];
+        }
+        return [];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        while (!(await condition())) {}
+        return true;
+      },
+      async glazeReadAccessibleControlValue() {
+        return {
+          status: 'success',
+          protocolVersion: 1,
+          command: 'read_accessible_control_value',
+          controlName: 'Opacity',
+          value: '100',
+        };
+      },
+    },
+    false,
+  );
+
+  const input = recordingInput();
+  input.clickControl = async (_element, options) => {
+    activations.push(options);
+  };
+  const opacity = await createPropertyControl(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    input,
+    'Opacity',
+  );
+
+  await opacity.chooseOption('Solid');
+
+  assert.deepEqual(activations, [
+    // opening the chooser: activation only, inside the Inspector
+    { scrollContainer: { elementId: 'inspector' } },
+    // the option itself: portalled out of the Inspector, so no container
+    undefined,
+  ]);
+});
+
 test('property rejects an ambiguous accessible name', async () => {
   _setGlobal(
     'browser',
