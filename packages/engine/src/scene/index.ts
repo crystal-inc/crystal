@@ -83,10 +83,12 @@ export {
   clearInstanceOverride,
   groupInstanceOverrides,
   instanceOverrides,
+  isInstanceSizedLike,
   overrideRowKey,
   type InstanceOverride,
   type InstanceOverrideRow,
 } from './instanceOverrides';
+export { variantSizeToAdopt } from './variantSizeToAdopt';
 export { getEditingNode, isTextEditingActive } from './editingState';
 export { LocalScene, type NodeId } from './LocalScene';
 export type {
