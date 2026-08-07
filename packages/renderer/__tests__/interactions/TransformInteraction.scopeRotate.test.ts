@@ -22,7 +22,12 @@ import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
-import { getWorldTransform, WorldTransformCache, type Point } from '@repo/engine/geometry';
+import {
+  computeCombinedBounds,
+  getWorldTransform,
+  WorldTransformCache,
+  type Point,
+} from '@repo/engine/geometry';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
@@ -541,10 +546,10 @@ describe('TransformInteraction rotate — each scope turns about its own pivot',
   });
 });
 
-describe('TransformInteraction rotate — the pivot is the box the user sees', () => {
-  // 37, not 45: at 45 a frame turned the wrong way lands on the SAME point, so
-  // a sign mistake in the scope frame would pass. And not 0, where the scope
-  // frame IS the parent frame and the two pivots below coincide by definition.
+describe('TransformInteraction rotate — the pivot is the box the chrome draws', () => {
+  // 37, not 45: at 45 a frame turned the wrong way lands on the SAME point, so a
+  // sign mistake in the rejected candidate below would pass. And not 0, where
+  // the two candidates coincide by definition.
   const ORIENTATION = 37;
   const DELTA = -23;
   const MEMBERS: readonly MemberSpec[] = [
@@ -552,14 +557,25 @@ describe('TransformInteraction rotate — the pivot is the box the user sees', (
     { id: 'm2', x: 300, y: 180, width: 60, height: 200, rotation: ORIENTATION },
   ];
 
-  it('turns an oriented selection about its oriented centre, not its hull centre', async () => {
+  /**
+   * The selection box stays AXIS-ALIGNED even when every member shares a
+   * rotation — measured in the reference tool, see the header of
+   * `packages/engine/__tests__/selection/__goldens__/scopeTransforms.ts`. So the
+   * pivot is the centre of the hull, which is also what `computeCombinedBounds`
+   * hands the chrome: the gesture and the drawn box agree by construction.
+   *
+   * The rejected candidate — the union measured in the members' own 37° frame —
+   * is computed here too, so the fixture proves the two are far apart rather
+   * than assuming it.
+   */
+  it('turns an oriented selection about its hull centre, not its oriented centre', async () => {
     expect(ORIENTATION % 45).not.toBe(0);
-    const scopeCentre = orientedPivot(MEMBERS, ORIENTATION);
     const hullCentre = axisAlignedPivot(MEMBERS);
-    // The fixture must keep the two candidate pivots apart by much more than
-    // the half-pixel the write policy costs, or this test proves nothing.
+    const frameCentre = orientedPivot(MEMBERS, ORIENTATION);
+    // The fixture must keep the two candidates apart by much more than the
+    // half-pixel the write policy costs, or this test proves nothing.
     expect(
-      Math.hypot(scopeCentre.x - hullCentre.x, scopeCentre.y - hullCentre.y),
+      Math.hypot(hullCentre.x - frameCentre.x, hullCentre.y - frameCentre.y),
     ).toBeGreaterThan(5);
 
     const graph = createStandaloneSceneGraph();
@@ -572,17 +588,41 @@ describe('TransformInteraction rotate — the pivot is the box the user sees', (
     for (const member of MEMBERS) {
       const start = { x: member.x + member.width / 2, y: member.y + member.height / 2 };
       const spun = turn(
-        { x: start.x - scopeCentre.x, y: start.y - scopeCentre.y },
+        { x: start.x - hullCentre.x, y: start.y - hullCentre.y },
         DELTA,
       );
       const centre = committedCentre(graph, member.id);
-      expect(centre.x).toBeCloseTo(scopeCentre.x + spun.x, 0);
-      expect(centre.y).toBeCloseTo(scopeCentre.y + spun.y, 0);
+      expect(centre.x).toBeCloseTo(hullCentre.x + spun.x, 0);
+      expect(centre.y).toBeCloseTo(hullCentre.y + spun.y, 0);
       expect(graph.getNode(member.id)!.components.transform.rotation).toBeCloseTo(
         ORIENTATION + DELTA,
         9,
       );
     }
+  });
+
+  /**
+   * The gesture measures its drag angle about the centre of `computeCombinedBounds`
+   * — the same box the chrome draws its handles on — and now turns about that
+   * same point. Asserting they coincide is what keeps the two from drifting
+   * apart again: an oriented pivot paired with an axis-aligned box would leave
+   * the selection swinging around a point the user cannot see.
+   */
+  it('pivots on the centre of the box the selection chrome measures', () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'f3', { x: 700, y: 400 }, MEMBERS);
+    const selectedIds = new Set(MEMBERS.map((m) => m.id));
+
+    const drawn = computeCombinedBounds(graph, selectedIds);
+    const drawnCentre = {
+      x: drawn.x + drawn.width / 2,
+      y: drawn.y + drawn.height / 2,
+    };
+    // `axisAlignedPivot` works in the frame's local space; the chrome's box is
+    // in world. An unrotated frame separates them by its origin alone.
+    const hullCentre = axisAlignedPivot(MEMBERS);
+    expect(drawnCentre.x).toBeCloseTo(hullCentre.x + 700, 9);
+    expect(drawnCentre.y).toBeCloseTo(hullCentre.y + 400, 9);
   });
 });
 

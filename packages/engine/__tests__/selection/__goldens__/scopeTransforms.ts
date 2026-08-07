@@ -21,6 +21,28 @@
  * raw sign; a re-measurement has to update both.
  */
 
+/**
+ * ── THE SELECTION BOX IS AXIS-ALIGNED, EVEN AT A SHARED ROTATION ─────────────
+ * Measured 2026-08-07, after the probes below and after a first implementation
+ * had assumed otherwise. Two rectangles in one frame, both rotated 30°,
+ * deliberately lopsided (a 100×100 square and a 20×300 bar). Selected together,
+ * the tool reports the selection box as **963.62 × 650.11**:
+ *
+ *   - axis-aligned union of the two turned rectangles: 963.62 × 650.11 — matches
+ *     to two decimals on BOTH axes;
+ *   - union measured in the shared 30° frame:          986.32 × 300.00 — no.
+ *
+ * A second capture (45° → 135°) solves the pivot directly at (254.855, 191.355),
+ * the centre of the axis-aligned union. That configuration is degenerate — two
+ * identical squares put both candidate centres on the same point — so it
+ * corroborates rather than decides; the 30° box size is what decides.
+ *
+ * The source geometry of those two captures was not exported, so there is no
+ * reproducible fixture here — only the finding. What it settles is `scopePivot`:
+ * the pivot is the centre of the axis-aligned union. The probes below are all at
+ * rotation 0, where both candidates coincide, so none of their numbers moves.
+ */
+
 /** Probe R1 run 1: two squares under a shared parent, one scope. */
 export const ROTATE_TWO_IN_ONE_PARENT = {
   members: [

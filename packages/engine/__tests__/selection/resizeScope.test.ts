@@ -16,7 +16,8 @@ import {
   ORIENTED_PAIR_AABB_WEST_MID,
   ORIENTED_PAIR_FRAME_BOX,
   ORIENTED_PAIR_ORIENTATION,
-  ORIENTED_PAIR_PIVOT,
+  ORIENTED_PAIR_AABB,
+  ORIENTED_PAIR_FRAME_CENTRE,
   type MemberSpec,
 } from './_orientedPair';
 import type { HandlePosition } from '../../src/geometry';
@@ -141,15 +142,22 @@ describe('resizeScope anchors the far side of whichever handle is dragged', () =
   });
 });
 
-/** The oriented fixture as a scope. `bounds` is a ZERO BOX on purpose: the box a
- *  resize measures comes from the members in the scope's own frame, so anything
- *  that reached for `bounds` would divide by zero rather than agree by luck. */
+/**
+ * The oriented fixture as a scope, carrying the axis-aligned union production
+ * would publish.
+ *
+ * `resizeScope` must not read `bounds` at all — the box it measures comes from
+ * the members in the scope's own frame — and that ban is enforced by a Proxy
+ * further down rather than by starving the field. Supplying the real union is
+ * what lets a case here compare the resize anchor against `scopePivot`, which
+ * reads nothing else.
+ */
 function orientedScope(members: readonly MemberSpec[] = ORIENTED_PAIR): Scope {
   return {
     parentId: 'f1',
     members: members.map((m) => ({ id: m.id, transform: { ...m } })),
     parentWorld: IDENTITY_AFFINE,
-    bounds: { x: 0, y: 0, width: 0, height: 0 },
+    bounds: ORIENTED_PAIR_AABB,
     orientation: ORIENTED_PAIR_ORIENTATION,
   };
 }
@@ -248,20 +256,28 @@ describe('resizeScope scales in the scope frame, not the parent frame', () => {
     expect(after.x).toBeCloseTo(ORIENTED_PAIR_FRAME_BOX.x, 5);
   });
 
-  it('anchors on the point `scopePivot` reports when asked for the centre', () => {
-    // Rotation and resize share one centre. Two derivations of it would drift
-    // apart exactly where the layout is lopsided, which is here.
+  it('anchors on the centre of the box it measures — NOT on the rotation pivot', () => {
+    // The two gestures no longer share a centre, and this lopsided pair is where
+    // that is visible. A resize holds the middle of the box it is resizing: the
+    // union measured in the members' own frame, whose edges carry the handles
+    // being dragged. A rotation turns about the middle of the AXIS-ALIGNED union,
+    // because that is the box the reference tool was measured to draw
+    // (see `__goldens__/scopeTransforms.ts`).
+    //
+    // Whether they SHOULD differ is a real question and an open one — the
+    // measurement settled the rotation pivot and the drawn box, not the resize
+    // anchor. Pinning the gap is what stops it from being discovered by a user.
     const s = orientedScope();
     const matrix = resizeScope(s, {
       handle: 'e', delta: dragAlongFrameX(FRAME_DRAG), anchor: 'center', coupling: 'free',
     });
+    const image = mapAffinePoint(matrix, ORIENTED_PAIR_FRAME_CENTRE);
+    expect(image.x).toBeCloseTo(ORIENTED_PAIR_FRAME_CENTRE.x, 6);
+    expect(image.y).toBeCloseTo(ORIENTED_PAIR_FRAME_CENTRE.y, 6);
+
     const pivot = scopePivot(s);
-    const image = mapAffinePoint(matrix, pivot);
-    expect(image.x).toBeCloseTo(pivot.x, 6);
-    expect(image.y).toBeCloseTo(pivot.y, 6);
-    // …and that pivot is the hand-derived one, not whatever the matrix fixes.
-    expect(pivot.x).toBeCloseTo(ORIENTED_PAIR_PIVOT.x, 5);
-    expect(pivot.y).toBeCloseTo(ORIENTED_PAIR_PIVOT.y, 5);
+    const gap = Math.hypot(pivot.x - ORIENTED_PAIR_FRAME_CENTRE.x, pivot.y - ORIENTED_PAIR_FRAME_CENTRE.y);
+    expect(gap).toBeGreaterThan(1);
   });
 });
 

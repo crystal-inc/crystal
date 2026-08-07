@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { scopePivot } from '../../src/selection/scopePivot';
 import { resolveScopes } from '../../src/selection/resolveScopes';
-import { IDENTITY_AFFINE } from '../../src/geometry';
+import { IDENTITY_AFFINE, type Bounds } from '../../src/geometry';
 import { createNode } from '../../src/nodes/factory';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import {
   ORIENTED_PAIR,
+  ORIENTED_PAIR_AABB,
   ORIENTED_PAIR_AABB_CENTRE,
+  ORIENTED_PAIR_FRAME_CENTRE,
   ORIENTED_PAIR_ORIENTATION,
-  ORIENTED_PAIR_PIVOT,
   type MemberSpec,
 } from './_orientedPair';
 import { ROTATE_TWO_IN_ONE_PARENT, ROTATE_TWO_SCOPES } from './__goldens__/scopeTransforms';
@@ -16,26 +17,37 @@ import type { Scope } from '../../src/selection/types';
 import type { BaseNode } from '../../src/nodes/types';
 
 /**
- * A scope carrying nothing but its members and its orientation.
+ * A scope whose `bounds` are HANDED IN rather than derived.
  *
- * `bounds` is deliberately a ZERO BOX: the pivot is measured from the members,
- * and a pivot that reached for `bounds` instead would answer `(0, 0)` here
- * rather than quietly agreeing with the right value.
+ * The pivot is a read of the union `resolveScopes` published, so every
+ * expectation below is met by supplying that union from a frozen or hand-derived
+ * value — never by recomputing it the way the production code would. `members`
+ * and `orientation` come along because a `Scope` has them; nothing here should
+ * make the answer depend on either, and the last test in this file enforces it.
  */
-function scopeWith(members: readonly MemberSpec[], orientation = 0): Scope {
+function scopeWith(
+  members: readonly MemberSpec[],
+  bounds: Bounds,
+  orientation = 0,
+): Scope {
   return {
     parentId: 'f1',
     members: members.map((m) => ({ id: m.id, transform: { ...m } })),
     parentWorld: IDENTITY_AFFINE,
-    bounds: { x: 0, y: 0, width: 0, height: 0 },
+    bounds,
     orientation,
   };
 }
 
+/** A degenerate box AT a point — its centre is that point, exactly. */
+function boxAt(point: { x: number; y: number }): Bounds {
+  return { x: point.x, y: point.y, width: 0, height: 0 };
+}
+
 /**
- * The same members, but resolved through the real pipeline so the scope carries
- * the `bounds` PRODUCTION would give it. The bit-identity claim below is only
- * worth anything against that value, not against one the test computed itself.
+ * The same members resolved through the real pipeline, so the scope carries the
+ * `bounds` PRODUCTION would give it. Used where the claim is about the pivot
+ * agreeing with the published union rather than about a frozen number.
  */
 function resolvedScope(members: readonly MemberSpec[]): Scope {
   const graph = createStandaloneSceneGraph();
@@ -70,33 +82,70 @@ function resolvedScope(members: readonly MemberSpec[]): Scope {
 }
 
 describe('scopePivot on the audit goldens', () => {
+  // Each golden's `pivot` IS the centre of its members' axis-aligned union —
+  // they are rotation-0 scopes, so there is only one candidate. Resolving them
+  // through the real pipeline is what makes these more than a tautology: the
+  // union `resolveScopes` publishes has to land on the frozen number.
   it('centres probe R1 on the pair box', () => {
     const g = ROTATE_TWO_IN_ONE_PARENT;
-    expect(scopePivot(scopeWith(g.members))).toEqual(g.pivot);
+    expect(scopePivot(resolvedScope(g.members))).toEqual(g.pivot);
   });
 
   it('centres probe R5 scope A on its pair box', () => {
     const g = ROTATE_TWO_SCOPES.scopeA;
-    expect(scopePivot(scopeWith(g.members))).toEqual(g.pivot);
+    expect(scopePivot(resolvedScope(g.members))).toEqual(g.pivot);
   });
 
   it('puts a lone member on its own centre', () => {
     const g = ROTATE_TWO_SCOPES.scopeB;
-    expect(scopePivot(scopeWith(g.members))).toEqual(g.pivot);
+    expect(scopePivot(resolvedScope(g.members))).toEqual(g.pivot);
   });
 });
 
 /**
- * At orientation 0 the scope frame IS the parent frame, so the general
- * measurement has to collapse onto the plain AABB centre — and not merely to
- * within a tolerance. Every frozen audit value is a rotation-0 case, so any
- * drift here would quietly re-baseline all of them.
- *
- * Stated against the `bounds` the production `resolveScopes` produced, with
- * `toBe` (`Object.is`), because a claim that holds "to six places" would not
- * actually protect the goldens.
+ * THE CASE THE MEASUREMENT DECIDED. At a shared 30° the two candidate boxes come
+ * apart, and the reference tool draws — and turns about — the AXIS-ALIGNED one.
+ * See `scopePivot`'s own note and the goldens header for the numbers that settled
+ * it.
  */
-const UNROTATED_CORPUS: ReadonlyArray<{
+describe('scopePivot on a scope whose members share a rotation', () => {
+  const oriented = scopeWith(ORIENTED_PAIR, ORIENTED_PAIR_AABB, ORIENTED_PAIR_ORIENTATION);
+
+  it('is the centre of the axis-aligned union, the box the chrome draws', () => {
+    const pivot = scopePivot(oriented);
+    expect(pivot.x).toBeCloseTo(ORIENTED_PAIR_AABB_CENTRE.x, 6);
+    expect(pivot.y).toBeCloseTo(ORIENTED_PAIR_AABB_CENTRE.y, 6);
+  });
+
+  it('is NOT the centre of the box measured in the members own frame', () => {
+    // The candidate the first implementation used. It is ~43 units away here,
+    // and `resizeScope` still anchors on it — so the two gestures genuinely
+    // measure different boxes and this gap is the thing that shows it.
+    const pivot = scopePivot(oriented);
+    const gap = Math.hypot(
+      pivot.x - ORIENTED_PAIR_FRAME_CENTRE.x,
+      pivot.y - ORIENTED_PAIR_FRAME_CENTRE.y,
+    );
+    expect(gap).toBeGreaterThan(1);
+  });
+
+  it('follows a lone rotated member to its own centre', () => {
+    // A single box's axis-aligned union is centred on the box, at every angle —
+    // so a lone member spins in place whatever it is turned to.
+    const lone: MemberSpec[] = [{ id: 'a', x: 150, y: 150, width: 100, height: 100, rotation: 37 }];
+    const pivot = scopePivot(resolvedScope(lone));
+    expect(pivot.x).toBeCloseTo(200, 9);
+    expect(pivot.y).toBeCloseTo(200, 9);
+  });
+});
+
+/**
+ * The pivot must be the centre of the union `resolveScopes` PUBLISHED, on every
+ * shape of selection — bit for bit, not to a tolerance. A second derivation
+ * would agree on most of these and come apart on the turned and lopsided ones,
+ * which is precisely the corpus below.
+ */
+const CORPUS: ReadonlyArray<{
   readonly name: string;
   readonly members: readonly MemberSpec[];
 }> = [
@@ -134,6 +183,10 @@ const UNROTATED_CORPUS: ReadonlyArray<{
     ],
   },
   {
+    name: 'members that SHARE a lopsided rotation',
+    members: ORIENTED_PAIR,
+  },
+  {
     name: 'members whose rotations DISAGREE, so the scope reports orientation 0',
     members: [
       { id: 'a', x: 100, y: 100, width: 100, height: 100, rotation: 22 },
@@ -142,76 +195,32 @@ const UNROTATED_CORPUS: ReadonlyArray<{
   },
 ];
 
-describe('scopePivot at orientation zero is the centre of the scope bounds', () => {
-  it.each(UNROTATED_CORPUS)('$name — bit for bit', ({ members }) => {
+describe('scopePivot is the centre of the scope bounds', () => {
+  it.each(CORPUS)('$name — bit for bit', ({ members }) => {
     const scope = resolvedScope(members);
-    expect(scope.orientation).toBe(0);
-
     const pivot = scopePivot(scope);
     expect(pivot.x).toBe(scope.bounds.x + scope.bounds.width / 2);
     expect(pivot.y).toBe(scope.bounds.y + scope.bounds.height / 2);
   });
 });
 
-describe('scopePivot on a scope with a shared orientation', () => {
-  it('measures the union in the SCOPE frame, not in the parent frame', () => {
-    const pivot = scopePivot(scopeWith(ORIENTED_PAIR, ORIENTED_PAIR_ORIENTATION));
-    expect(pivot.x).toBeCloseTo(ORIENTED_PAIR_PIVOT.x, 6);
-    expect(pivot.y).toBeCloseTo(ORIENTED_PAIR_PIVOT.y, 6);
-  });
-
-  it('lands nowhere near the centre of the parent-space AABB', () => {
-    // The point of the whole module: for a turned selection the box the user
-    // grabs is oriented, and its centre is not the AABB's.
-    const pivot = scopePivot(scopeWith(ORIENTED_PAIR, ORIENTED_PAIR_ORIENTATION));
-    const gap = Math.hypot(
-      pivot.x - ORIENTED_PAIR_AABB_CENTRE.x,
-      pivot.y - ORIENTED_PAIR_AABB_CENTRE.y,
-    );
-    expect(gap).toBeGreaterThan(1);
-  });
-
-  it('follows a lone rotated member to its own centre', () => {
-    // One member is its own oriented box, so its centre is the pivot whatever
-    // angle it sits at.
-    const pivot = scopePivot(
-      scopeWith([{ id: 'a', x: 150, y: 150, width: 100, height: 100, rotation: 37 }], 37),
-    );
-    expect(pivot.x).toBeCloseTo(200, 9);
-    expect(pivot.y).toBeCloseTo(200, 9);
-  });
-
-  it('agrees with the AABB centre again when the layout is SYMMETRIC', () => {
-    // Not a property worth having — a statement about what a fixture can prove.
-    // Two equal squares placed symmetrically put both centres on the same point
-    // at every orientation, which is why the discriminating pair above is
-    // lopsided. A symmetric fixture would pass against either pivot.
-    const symmetric = scopeWith(
-      [
-        { id: 'a', x: 0, y: 0, width: 100, height: 100, rotation: 30 },
-        { id: 'b', x: 200, y: 0, width: 100, height: 100, rotation: 30 },
-      ],
-      30,
-    );
-    const pivot = scopePivot(symmetric);
-    expect(pivot.x).toBeCloseTo(150, 6);
-    expect(pivot.y).toBeCloseTo(50, 6);
-  });
-});
-
-describe('scopePivot reads nothing but the members and the orientation', () => {
-  it('never touches bounds, the parent or the parent affine', () => {
-    // `bounds` is the AABB in PARENT space. Reading it is exactly the mistake
-    // this module exists to avoid, so the ban is enforced rather than described.
-    const readable = new Set<PropertyKey>(['members', 'orientation']);
-    const guarded = new Proxy(scopeWith(ORIENTED_PAIR, ORIENTED_PAIR_ORIENTATION), {
-      get(target, property, receiver) {
-        if (!readable.has(property)) {
-          throw new Error(`scopePivot read scope.${String(property)}`);
-        }
-        return Reflect.get(target, property, receiver);
+describe('scopePivot reads nothing but the published bounds', () => {
+  it('never touches the members, the orientation, the parent or its affine', () => {
+    // `bounds` is what `resolveScopes` measured. Measuring it a SECOND time from
+    // `members` is the mistake this ban exists to catch: the two would agree on
+    // an unrotated corpus and come apart on a skewed or mirrored one.
+    const readable = new Set<PropertyKey>(['bounds']);
+    const guarded = new Proxy(
+      scopeWith(ORIENTED_PAIR, ORIENTED_PAIR_AABB, ORIENTED_PAIR_ORIENTATION),
+      {
+        get(target, property, receiver) {
+          if (!readable.has(property)) {
+            throw new Error(`scopePivot read scope.${String(property)}`);
+          }
+          return Reflect.get(target, property, receiver);
+        },
       },
-    });
+    );
     expect(() => scopePivot(guarded)).not.toThrow();
   });
 });
@@ -220,17 +229,17 @@ describe('scopePivot is a pure read of the snapshot', () => {
   it('never writes to the scope it is given', () => {
     // The scope is built once and fed back on every pointer-move frame, so a
     // pivot that wrote to it would make the point drift mid-drag.
-    const scope = scopeWith(ORIENTED_PAIR, ORIENTED_PAIR_ORIENTATION);
+    const scope = scopeWith(ORIENTED_PAIR, ORIENTED_PAIR_AABB, ORIENTED_PAIR_ORIENTATION);
     Object.freeze(scope);
-    Object.freeze(scope.members);
-    for (const member of scope.members) Object.freeze(member.transform);
+    Object.freeze(scope.bounds);
 
     expect(() => scopePivot(scope)).not.toThrow();
-    expect(scope.members[0]!.transform.x).toBe(0);
+    expect(scope.bounds.x).toBe(ORIENTED_PAIR_AABB.x);
   });
 
   it('returns the same point when called repeatedly', () => {
-    const scope = scopeWith(ORIENTED_PAIR, ORIENTED_PAIR_ORIENTATION);
+    const scope = scopeWith(ORIENTED_PAIR, boxAt({ x: 12, y: -7 }), ORIENTED_PAIR_ORIENTATION);
+    expect(scopePivot(scope)).toEqual({ x: 12, y: -7 });
     expect(scopePivot(scope)).toEqual(scopePivot(scope));
   });
 });
