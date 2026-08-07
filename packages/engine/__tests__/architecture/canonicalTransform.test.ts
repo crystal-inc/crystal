@@ -30,9 +30,27 @@ const SRC = join(__dirname, '../../src');
  * Any of these means a function is deriving a matrix from an angle by hand.
  * `Math.PI` is included on purpose: `(deg * Math.PI) / 180` is the first line of
  * every hand-rolled converter, and catching it catches the copy before its
- * `cos`/`sin` are even written.
+ * `cos`/`sin` are even written. The inverse functions are here because a matrix
+ * can also be built by SOLVING for angles (an SVD-style `rotate·scale·rotate`
+ * decomposition reaches for `acos`), not only by evaluating them.
+ *
+ * `Math.hypot` is deliberately absent: it measures a length, which the guarded
+ * files may legitimately do.
  */
-const TRIGONOMETRY = /Math\.(?:sin|cos|tan|atan2?|PI)\b/;
+const TRIGONOMETRY = /Math\.(?:sin|cos|tan|asin|acos|atan2?|sinh|cosh|tanh|PI)\b/;
+
+/**
+ * SVG's two named shear operations. Both take an angle and need no `Math.*` at
+ * all, so they slip past {@link TRIGONOMETRY} entirely — and the naive
+ * `skewX(skew)` is WRONG for this model: SVG's `skewX` builds the Y axis as
+ * `(tan k, 1)`, which is not a unit vector, whereas the engine's `K` builds
+ * `(sin k, cos k)`, which is. The faithful named form is `skewX(k) scale(1, cos k)`.
+ *
+ * That is render-core's mutation M4 from the previous task, in a second
+ * notation: there it was caught only by a side-LENGTH assertion, because the
+ * shear is present and merely the wrong size.
+ */
+const SVG_NAMED_SHEAR = /\bskew[XY]\s*\(/;
 
 const OFFENCE =
   'This builds a transform from an angle itself instead of calling ' +
@@ -70,8 +88,7 @@ const MUST_BE_TRIG_FREE: ReadonlyArray<readonly [file: string, fn: string]> = [
  * the world-transform composition, the two bounds surfaces, the flip algebra,
  * and both halves of the SVG export (`serialize.ts` is where the deleted
  * duplicate lived; `svgTransform.ts` is the remaining place the engine still
- * describes a transform in its own notation, and the way to give it `skew` is
- * to emit `transformAffine`'s matrix, never to compute a shear here).
+ * describes a transform in its own notation).
  */
 const FILES_WITHOUT_TRIGONOMETRY: readonly string[] = [
   'geometry/worldTransform.ts',
@@ -154,6 +171,33 @@ describe('the canonical converter is the only matrix builder', () => {
 
   it.each(FILES_WITHOUT_TRIGONOMETRY)('%s does no trigonometry anywhere', (file) => {
     expect(TRIGONOMETRY.test(codeOf(file)), `${file}: ${OFFENCE}`).toBe(false);
+  });
+
+  /**
+   * What this DOES and does NOT guarantee, stated precisely because the
+   * distinction is the whole value of the rule.
+   *
+   * It closes the one hole trigonometry-hunting cannot see. Together the two
+   * rules leave `svgTransform.ts` no way to express a shear in SVG's named
+   * operations: the faithful form needs `Math.cos` and is caught above, the
+   * naive form needs nothing and is caught here. What remains is
+   * `matrix(a b c d e f)` taken straight from `transformAffine` — which is the
+   * intended fix for this file's documented skew gap, and the only form that
+   * cannot drift from the canonical converter at all.
+   *
+   * It does NOT verify that what the file emits is FAITHFUL. Nothing here reads
+   * the emitted attribute. Only closing the gap and pinning the parsed output
+   * against `transformAffine` over a sheared corpus would do that, and that test
+   * cannot be written while the gap is open, because it would be red.
+   */
+  it('svg-export/svgTransform.ts encodes no shear in SVG named operations', () => {
+    expect(
+      SVG_NAMED_SHEAR.test(codeOf('svg-export/svgTransform.ts')),
+      'svgTransform.ts emits an SVG skewX/skewY. Bare `skewX(k)` builds a ' +
+        'NON-UNIT Y axis — a shear of the wrong size, drawn with no error. The ' +
+        'faithful named form needs a `scale(1, cos k)` alongside it, which the ' +
+        'trigonometry rule then rejects. Emit `transformAffine`s matrix instead.',
+    ).toBe(false);
   });
 
   it.each(SKEW_MUST_BE_EXPLICIT)(
