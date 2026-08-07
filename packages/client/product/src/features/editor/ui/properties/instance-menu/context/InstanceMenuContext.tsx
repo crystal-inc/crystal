@@ -49,11 +49,18 @@ function relatedNodeIds(nodes: readonly BaseNode[]): readonly string[] {
  * Selecting a row closes the menu and nothing else moves on screen, so an
  * operation that reported a failure into a dropped promise is indistinguishable
  * from a row that never fired — the same reason the ⌥⌘B shortcut toasts.
+ *
+ * The `.catch` is the helper's own, so it stays correct on its own terms rather
+ * than on the current fact that every operation wired to it happens to be
+ * total: a REJECTED one would otherwise be silent on screen and an unhandled
+ * rejection in the console, which is the defect this reporting exists to fix.
  */
 function run(operation: Promise<OperationResult>, failureMessage: string): void {
-  void operation.then((result) => {
-    if (!result.ok) notify(failureMessage, { error: true });
-  });
+  void operation
+    .then((result) => {
+      if (!result.ok) notify(failureMessage, { error: true });
+    })
+    .catch(() => notify(failureMessage, { error: true }));
 }
 
 export function useInstanceMenu(): InstanceMenuValue {
