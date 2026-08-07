@@ -130,7 +130,10 @@ impl Affine {
         }
     }
 
-    fn map_point(&self, x: f32, y: f32) -> (f32, f32) {
+    /// Map one LOCAL point through this affine. `pub(crate)` so a twin test can
+    /// compare another projection's corners against the body's own matrix
+    /// rather than against a second copy of the formula.
+    pub(crate) fn map_point(&self, x: f32, y: f32) -> (f32, f32) {
         (
             self.a * x + self.c * y + self.tx,
             self.b * x + self.d * y + self.ty,

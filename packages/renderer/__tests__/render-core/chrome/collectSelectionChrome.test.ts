@@ -63,7 +63,7 @@ describe('collectSelectionChrome', () => {
     });
     expect(result.selection).toHaveLength(1);
     const sel = result.selection[0]!;
-    expect(sel.bbox).toEqual({ x: 10, y: 20, w: 100, h: 50, rotation: 0 });
+    expect(sel.bbox).toEqual({ x: 10, y: 20, w: 100, h: 50, rotation: 0, skew: 0 });
     expect(sel.showHandles).toBe(true);
     expect(sel.isPrimary).toBe(true);
     expect(sel.handleMask).toBe(ALL_HANDLES_MASK);
@@ -117,7 +117,7 @@ describe('collectSelectionChrome', () => {
     expect(perNode).toHaveLength(2);
     expect(combined).toHaveLength(1);
     // Combined bbox spans both nodes: x 0..300, y 0..150.
-    expect(combined[0]!.bbox).toEqual({ x: 0, y: 0, w: 300, h: 150, rotation: 0 });
+    expect(combined[0]!.bbox).toEqual({ x: 0, y: 0, w: 300, h: 150, rotation: 0, skew: 0 });
     expect(combined[0]!.handleMask).toBe(ALL_HANDLES_MASK);
     expect(result.sizeBadge!.text).toBe('300 × 150');
   });
@@ -152,6 +152,58 @@ describe('collectSelectionChrome', () => {
     expect(dropTarget).toBeDefined();
     expect(dropTarget!.showHandles).toBe(false);
     expect(dropTarget!.handleMask).toBe(0);
+  });
+
+  /**
+   * A multi-selection resize stretches its members along the selection box's
+   * axes, so a member sitting at an angle to that box becomes a PARALLELOGRAM.
+   * The outline has to follow it: the record carries the node's shear as well
+   * as its rotation, in radians like every other angle on this wire.
+   *
+   * The fixture shears AND rotates by different, non-multiple-of-45 angles, so
+   * a producer that sent the rotation twice — or swapped the two — reads back
+   * wrong.
+   */
+  it('sends the shear of a sheared node on its selection record', () => {
+    const ROTATION = 30;
+    const SKEW = -18;
+    const graph = makeGraph({
+      a: makeNode('a', { x: 10, y: 20, width: 100, height: 50, rotation: ROTATION, skew: SKEW }),
+    });
+    const result = collectSelectionChrome({
+      selectedIds: new Set(['a']),
+      dropTargetFrameId: null,
+      graph,
+      presence: noPresence,
+      worldTransformCache: new WorldTransformCache(),
+    });
+    const bbox = result.selection[0]!.bbox;
+    expect(bbox.rotation).toBeCloseTo((ROTATION * Math.PI) / 180, 9);
+    expect(bbox.skew).toBeCloseTo((SKEW * Math.PI) / 180, 9);
+  });
+
+  /**
+   * The per-node outlines a MULTI-selection draws are each that node's own box,
+   * so a sheared member's outline is sheared too — even though the box drawn
+   * over the whole selection is not.
+   */
+  it('sends each members own shear on the per-node outlines', () => {
+    const SKEW = -18;
+    const graph = makeGraph({
+      a: makeNode('a', { x: 0, y: 0, width: 100, height: 50, rotation: 30, skew: SKEW }),
+      b: makeNode('b', { x: 200, y: 100, width: 100, height: 50 }),
+    });
+    const result = collectSelectionChrome({
+      selectedIds: new Set(['a', 'b']),
+      dropTargetFrameId: null,
+      graph,
+      presence: noPresence,
+      worldTransformCache: new WorldTransformCache(),
+    });
+    const outlines = result.selection.filter((s) => !s.showHandles && !s.isDropTarget);
+    expect(outlines).toHaveLength(2);
+    expect(outlines[0]!.bbox.skew).toBeCloseTo((SKEW * Math.PI) / 180, 9);
+    expect(outlines[1]!.bbox.skew).toBe(0);
   });
 
   it('restricts the handle mask for an auto-width text node', () => {

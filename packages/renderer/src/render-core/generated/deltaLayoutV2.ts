@@ -258,10 +258,10 @@ export const SNAP_AXES = {
 // records carry no blob content (they sit before the blob, after the cursors —
 // corner handles, then path vertices, then measure lines, then remote selections).
 export const CHROME_HEADER_SIZE = 32;
-export const CHROME_SELECTION_RECORD_SIZE = 24;
+export const CHROME_SELECTION_RECORD_SIZE = 28;
 export const CHROME_SNAP_LINE_RECORD_SIZE = 8;
 export const CHROME_MARQUEE_RECT_SIZE = 16;
-export const CHROME_HOVER_RECT_SIZE = 20;
+export const CHROME_HOVER_RECT_SIZE = 24;
 export const CHROME_LABEL_RECORD_SIZE = 32;
 export const CHROME_CURSOR_RECORD_SIZE = 16;
 export const CHROME_CORNER_HANDLE_RECORD_SIZE = 36;
@@ -295,9 +295,10 @@ export const CHROME_SELECTION_OFFSETS = {
   w: 8,
   h: 12,
   rotation: 16,
-  flags: 20,
-  handleMask: 21,
-  _pad: 22,
+  skew: 20,
+  flags: 24,
+  handleMask: 25,
+  _pad: 26,
 } as const;
 
 export const CHROME_SNAP_LINE_OFFSETS = {
@@ -319,6 +320,7 @@ export const CHROME_HOVER_OFFSETS = {
   w: 8,
   h: 12,
   rotation: 16,
+  skew: 20,
 } as const;
 
 export const CHROME_LABEL_OFFSETS = {

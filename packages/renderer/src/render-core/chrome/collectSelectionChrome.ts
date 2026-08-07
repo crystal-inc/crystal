@@ -81,7 +81,14 @@ export function collectSelectionChrome(
       );
       const size = getEffectiveLocalSize(graph, presence, dropTargetFrameId) ?? node.components.transform;
       selection.push({
-        bbox: { x: world.x, y: world.y, w: size.width, h: size.height, rotation: degToRad(world.rotation) },
+        bbox: {
+          x: world.x,
+          y: world.y,
+          w: size.width,
+          h: size.height,
+          rotation: degToRad(world.rotation),
+          skew: degToRad(world.skew),
+        },
         isComponent: false,
         isPrimary: false,
         showHandles: false,
@@ -106,6 +113,7 @@ export function collectSelectionChrome(
             w: size.width,
             h: size.height,
             rotation: degToRad(world.rotation),
+            skew: degToRad(world.skew),
           },
           isComponent: hasComponent(node, 'component'),
           isPrimary: true,
@@ -133,7 +141,14 @@ export function collectSelectionChrome(
       const size = getEffectiveLocalSize(graph, presence, id) ?? node.components.transform;
       const world = getEffectiveWorldTransform(graph, worldTransformCache, presence, id);
       selection.push({
-        bbox: { x: world.x, y: world.y, w: size.width, h: size.height, rotation: degToRad(world.rotation) },
+        bbox: {
+          x: world.x,
+          y: world.y,
+          w: size.width,
+          h: size.height,
+          rotation: degToRad(world.rotation),
+          skew: degToRad(world.skew),
+        },
         isComponent: hasComponent(node, 'component'),
         isPrimary: false,
         showHandles: false,
@@ -164,7 +179,7 @@ export function collectSelectionChrome(
 
     if (Number.isFinite(bounds.x) && Number.isFinite(bounds.y)) {
       selection.push({
-        bbox: { x: bounds.x, y: bounds.y, w: bounds.width, h: bounds.height, rotation: 0 },
+        bbox: { x: bounds.x, y: bounds.y, w: bounds.width, h: bounds.height, rotation: 0, skew: 0 },
         isComponent: false,
         isPrimary: true,
         showHandles: true,

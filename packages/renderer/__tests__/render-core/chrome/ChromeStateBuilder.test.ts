@@ -187,7 +187,7 @@ describe('buildChromeState', () => {
 
   it('forwards precomputed selection records and appends the size badge as a label', () => {
     const selRecord = {
-      bbox: { x: 10, y: 20, w: 100, h: 50, rotation: 0 },
+      bbox: { x: 10, y: 20, w: 100, h: 50, rotation: 0, skew: 0 },
       isComponent: false,
       isPrimary: true,
       showHandles: true,
@@ -221,7 +221,7 @@ describe('buildChromeState', () => {
 
   it('forwards selection records without a size badge (badge null)', () => {
     const selRecord = {
-      bbox: { x: 0, y: 0, w: 400, h: 400, rotation: 0 },
+      bbox: { x: 0, y: 0, w: 400, h: 400, rotation: 0, skew: 0 },
       isComponent: false,
       isPrimary: false,
       showHandles: false,
@@ -242,7 +242,7 @@ describe('buildChromeState', () => {
   });
 
   it('forwards a precomputed hover box onto the state', () => {
-    const hover = { x: 5, y: 7, w: 80, h: 40, rotation: 0 };
+    const hover = { x: 5, y: 7, w: 80, h: 40, rotation: 0, skew: 0 };
     const state = buildChromeState({
       selection: null,
       hover,
@@ -256,7 +256,7 @@ describe('buildChromeState', () => {
   });
 
   it('forwards a rotated hover box (rotation preserved)', () => {
-    const hover = { x: 100, y: 100, w: 60, h: 30, rotation: 0.52 };
+    const hover = { x: 100, y: 100, w: 60, h: 30, rotation: 0.52, skew: 0 };
     const state = buildChromeState({
       selection: { selection: [], sizeBadge: null },
       hover,

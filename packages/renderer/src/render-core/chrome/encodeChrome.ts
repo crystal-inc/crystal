@@ -72,13 +72,24 @@ import { assertU16Count } from '../delta/encodeSections';
  */
 export const degToRad = (deg: number): number => (deg * Math.PI) / 180;
 
-/** A rotated world-space box (x/y top-left, w/h size, rotation in radians). */
+/**
+ * A world-space parallelogram: x/y top-left, w/h SIDE LENGTHS, rotation and
+ * shear in radians.
+ *
+ * The shear is not decoration. A multi-selection resize stretches its members
+ * along the selection box's axes, so a member sitting at an angle to that box
+ * becomes a parallelogram — and an outline that carried rotation alone would
+ * draw a rotated RECTANGLE around it, with its handles off the shape's corners.
+ * `skew` is the same angle the engine's `TransformComponent.skew` holds and the
+ * same one the body's D10 matrix paints with, in radians like `rotation`.
+ */
 export interface FlatChromeBox {
   x: number;
   y: number;
   w: number;
   h: number;
   rotation: number;
+  skew: number;
 }
 
 /** One selected node's chrome: bounding box + the decorations to draw for it. */
@@ -391,6 +402,7 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
     view.setFloat32(off + CHROME_SELECTION_OFFSETS.w, sel.bbox.w, true);
     view.setFloat32(off + CHROME_SELECTION_OFFSETS.h, sel.bbox.h, true);
     view.setFloat32(off + CHROME_SELECTION_OFFSETS.rotation, sel.bbox.rotation, true);
+    view.setFloat32(off + CHROME_SELECTION_OFFSETS.skew, sel.bbox.skew, true);
     let recFlags = 0;
     if (sel.isComponent) recFlags |= CHROME_SELECTION_FLAGS.IS_COMPONENT;
     if (sel.isPrimary) recFlags |= CHROME_SELECTION_FLAGS.IS_PRIMARY;
@@ -426,6 +438,7 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
     view.setFloat32(off + CHROME_HOVER_OFFSETS.w, state.hover.w, true);
     view.setFloat32(off + CHROME_HOVER_OFFSETS.h, state.hover.h, true);
     view.setFloat32(off + CHROME_HOVER_OFFSETS.rotation, state.hover.rotation, true);
+    view.setFloat32(off + CHROME_HOVER_OFFSETS.skew, state.hover.skew, true);
     off += CHROME_HOVER_RECT_SIZE;
   }
 

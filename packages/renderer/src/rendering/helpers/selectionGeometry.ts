@@ -14,7 +14,7 @@
  * (`render/chrome.rs`): 0=nw 1=ne 2=se 3=sw 4=n 5=e 6=s 7=w — corners first
  * (bits 0–3), then edge midpoints (bits 4–7).
  */
-import type { Point, HandlePosition } from '@repo/engine/geometry';
+import { getRotatedCornersWorld, type Point, type HandlePosition } from '@repo/engine/geometry';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 
 /** Bit position per handle, mirroring the Rust chrome pass's handle order. */
@@ -32,13 +32,20 @@ export const HANDLE_BIT: Record<HandlePosition, number> = {
 /** All eight handles active. */
 export const ALL_HANDLES_MASK = 0xff;
 
-/** A screen-space (or world-space) box: top-left + size + rotation in degrees. */
+/**
+ * A screen-space (or world-space) parallelogram: top-left, SIDE LENGTHS, and
+ * both angles in degrees. `skew` tilts the Y axis off perpendicular exactly as
+ * the engine's `TransformComponent.skew` does — a multi-selection resize shears
+ * its members, and a box that carried only `rotation` would put the handles off
+ * the shape's own corners.
+ */
 export interface ChromeScreenBox {
   x: number;
   y: number;
   w: number;
   h: number;
   rotation: number;
+  skew: number;
 }
 
 /** A node's effective world transform box (what the wire records carry). */
@@ -48,6 +55,7 @@ export interface ChromeWorldBox {
   width: number;
   height: number;
   rotation: number;
+  skew: number;
 }
 
 /**
@@ -83,27 +91,33 @@ export function screenBoxFromWorld(
     w: world.width * viewport.scale,
     h: world.height * viewport.scale,
     rotation: world.rotation,
+    // Angles are invariant under the viewport's uniform scale + pan.
+    skew: world.skew,
   };
 }
 
 /**
- * The four rotated screen corners of a box, in nw, ne, se, sw order. Rotation
- * is about the box center.
+ * The four corners of a box, in nw, ne, se, sw order, both angles applied about
+ * the box centre.
+ *
+ * Delegates to the engine's `getRotatedCornersWorld`, which builds the ONE
+ * canonical transform matrix — the box here is already projected, and the
+ * viewport is a uniform scale plus a translation, so projecting-then-mapping
+ * and mapping-then-projecting give the same points. Re-deriving the corners
+ * here instead would be a second copy of a formula whose shear convention has
+ * to match the body's exactly, and the two would only disagree on the sheared
+ * and mirrored cases nobody checks by hand.
  */
 export function rotatedScreenCorners(box: ChromeScreenBox): [Point, Point, Point, Point] {
-  const cx = box.x + box.w / 2;
-  const cy = box.y + box.h / 2;
-  const rad = (box.rotation * Math.PI) / 180;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
-  const hw = box.w / 2;
-  const hh = box.h / 2;
-  return [
-    { x: cx + -hw * cos - -hh * sin, y: cy + -hw * sin + -hh * cos },
-    { x: cx + hw * cos - -hh * sin, y: cy + hw * sin + -hh * cos },
-    { x: cx + hw * cos - hh * sin, y: cy + hw * sin + hh * cos },
-    { x: cx + -hw * cos - hh * sin, y: cy + -hw * sin + hh * cos },
-  ];
+  const [nw, ne, se, sw] = getRotatedCornersWorld(
+    box.x,
+    box.y,
+    box.w,
+    box.h,
+    box.rotation,
+    box.skew,
+  );
+  return [nw!, ne!, se!, sw!];
 }
 
 /** The 8 handle screen points derived from the 4 rotated corners. */

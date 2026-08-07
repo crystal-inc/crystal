@@ -230,6 +230,10 @@ fn chrome_roundtrip() {
     // Selection.
     assert_eq!(chrome.selection.len(), 1);
     let sel = &chrome.selection[0];
+    // The selection box is SHEARED on the wire: a multi-selection resize turns a
+    // member sitting at an angle into a parallelogram, so the outline carries
+    // both angles. `skew` differs from `rotation` in magnitude AND sign, so a
+    // swapped pair of offsets cannot pass this.
     assert_eq!(
         sel.bbox,
         ChromeStateBox {
@@ -238,6 +242,7 @@ fn chrome_roundtrip() {
             w: 100.0,
             h: 50.0,
             rotation: 0.5,
+            skew: -0.25,
         }
     );
     assert!(sel.is_component);
@@ -266,6 +271,9 @@ fn chrome_roundtrip() {
             w: 7.0,
             h: 8.0,
             rotation: 0.0,
+            // A marquee is axis-aligned by construction — its record carries
+            // neither angle, so both decode to the exact identity.
+            skew: 0.0,
         })
     );
     let hover = chrome.hover.expect("hover box present");
@@ -275,6 +283,7 @@ fn chrome_roundtrip() {
     assert!((hover.w - 33.0).abs() <= hover_eps);
     assert!((hover.h - 44.0).abs() <= hover_eps);
     assert!((hover.rotation - std::f32::consts::FRAC_PI_6).abs() <= hover_eps);
+    assert!((hover.skew - 0.125).abs() <= hover_eps);
 
     // Label text + flags from the trailing blob.
     assert_eq!(chrome.labels.len(), 1);
@@ -305,6 +314,9 @@ fn chrome_roundtrip() {
                 w: 100.0,
                 h: 50.0,
                 rotation: 0.5,
+                // The corner-handle record has no shear field — a rounded
+                // corner's inset is measured on the unsheared box.
+                skew: 0.0,
             },
             radii: [4.0, 8.0, 12.0, 16.0],
         }
@@ -371,6 +383,9 @@ fn chrome_roundtrip() {
                 w: 60.0,
                 h: 40.0,
                 rotation: 0.3,
+                // No shear field on the remote-selection record (see
+                // `ChromeBox`) — it decodes to the identity.
+                skew: 0.0,
             },
             color: 0x33CC88FF,
         }
