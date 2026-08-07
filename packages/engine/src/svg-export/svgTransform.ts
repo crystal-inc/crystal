@@ -5,8 +5,9 @@ import { fmt } from './format';
  * A node's LOCAL transform (relative to its parent) as an SVG `transform`
  * attribute value, or `null` when it's the identity. Groups nest, so composing
  * local transforms down the hierarchy yields each node's world-relative
- * placement — matching the engine's additive world-transform model for the
- * common (unrotated-ancestor) case.
+ * placement — the same composition `getWorldTransform` performs, so an exported
+ * SVG and the engine agree on where a node sits however its ancestors are
+ * rotated.
  *
  * Order: `translate` (position) → `rotate` about the node's own center →
  * horizontal flip about the center. Rotation uses the node's center as pivot so

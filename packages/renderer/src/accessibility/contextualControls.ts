@@ -365,11 +365,13 @@ function endpointName(ownerName: string, index: number, count: number): string {
  * or arrow, i.e. any node carrying a `points` component — as screen-space
  * controls. Points are node-local, so they map to world space through the node's
  * full COMPOSED world affine (`nodeWorldAffine`) — the same composed transform
- * render-core draws the line / arrow BODY geometry with (exactly as it draws the
- * node box), NOT the additive `getWorldTransform` that positions the editor
- * CHROME (selection / corner handles). There is no dedicated endpoint-drag
- * gesture yet, so these controls are LOCATORS for the drawn endpoints. A node
- * without a `points` component, or an absent node, yields no controls.
+ * render-core draws the line / arrow BODY geometry with, exactly as it draws the
+ * node box. `getWorldTransform` composes that same chain, so the chrome this
+ * positions and the body render-core paints now agree under a rotated ancestor;
+ * the affine is used directly here only because a point set has no box to
+ * decompose onto. There is no dedicated endpoint-drag gesture yet, so these
+ * controls are LOCATORS for the drawn endpoints. A node without a `points`
+ * component, or an absent node, yields no controls.
  */
 export function projectConnectorEndpointControls(
   graph: SceneGraphLike,

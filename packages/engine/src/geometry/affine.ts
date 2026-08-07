@@ -132,6 +132,79 @@ export function transformAffine(t: TransformComponent): Affine2D {
   );
 }
 
+/** What {@link decomposeAffine} reads back out of a matrix. Angles in degrees. */
+export interface AffineDecomposition {
+  /** Angle of the X axis, wrapped into `[-180, 180)`. */
+  readonly rotation: number;
+  /** `90° -` the angle between the axes, wrapped into `[-180, 180)`. */
+  readonly skew: number;
+  /** Length of the X column, NEGATIVE when the matrix is mirrored. */
+  readonly scaleX: number;
+  /** Length of the Y column. Never negative. */
+  readonly scaleY: number;
+}
+
+const RAD_TO_DEG = 180 / Math.PI;
+
+/** Wrap an angle in degrees into `[-180, 180)`. */
+function wrapSignedDegrees(degrees: number): number {
+  return ((((degrees + 180) % 360) + 360) % 360) - 180;
+}
+
+/**
+ * Read the rotation, skew and axis scales back out of a matrix — the inverse of
+ * the LINEAR half of {@link transformAffine}, and the only place that inversion
+ * is written.
+ *
+ * It solves exactly the system `transformAffine` builds:
+ *
+ *     (a, b) = scaleX · (cos θ,            sin θ)
+ *     (c, d) = scaleY · (cos(θ + 90 - k),  sin(θ + 90 - k))
+ *
+ * so `decomposeAffine(transformAffine(t))` recovers `t`'s rotation and skew for
+ * every transform the model can hold. Translation is deliberately not returned:
+ * a matrix alone cannot say which box it was built for, and the caller that
+ * knows the box recovers the origin from its centre (see `getWorldTransform`).
+ *
+ * MIRRORING LIVES IN `scaleX`. `transformAffine` applies `flipHorizontal` as
+ * `diag(±1, 1)` to the RIGHT of the rotate-skew matrix, which negates the X
+ * column alone and flips the sign of the determinant. Reading the angle straight
+ * off a mirrored X column reports a rotation 180° from the truth — a node that
+ * is merely flipped would claim to be upside down — so a negative determinant
+ * takes the branch that puts the sign in `scaleX` instead. That is also the only
+ * decomposition whose skew stays inside {@link MAX_ABS_SKEW_DEG}.
+ *
+ * THE SCALES ARE NOT ALWAYS 1. No single node carries a scale factor, yet a
+ * CHAIN of them can still produce one: composing two skewed matrices stretches
+ * the Y column (two nested 45° skews give `|Y| ≈ 1.307`). Reporting the lengths
+ * rather than assuming them is what keeps the result faithful for such a chain.
+ *
+ * Both angles are wrapped into `[-180, 180)` rather than passed through raw.
+ * `atan2` distinguishes `-0` from `0`, so a half-turn would otherwise come back
+ * as `-180` or `+180` depending on the sign of a zero — the same orientation
+ * under two values. Wrapping picks one.
+ *
+ * Total by construction — a singular matrix yields a degenerate but finite
+ * answer rather than throwing, because callers reach this through bounds and
+ * hit-test queries that must not fail. {@link invertAffine} is where singularity
+ * is an error.
+ */
+export function decomposeAffine(matrix: Affine2D): AffineDecomposition {
+  const { a, b, c, d } = matrix;
+  const mirrored = a * d - b * c < 0;
+  const rotationDeg =
+    (mirrored ? Math.atan2(-b, -a) : Math.atan2(b, a)) * RAD_TO_DEG;
+  const yAxisDeg = Math.atan2(d, c) * RAD_TO_DEG;
+  const magnitudeX = Math.hypot(a, b);
+
+  return {
+    rotation: wrapSignedDegrees(rotationDeg),
+    skew: wrapSignedDegrees(rotationDeg + 90 - yAxisDeg),
+    scaleX: mirrored ? -magnitudeX : magnitudeX,
+    scaleY: Math.hypot(c, d),
+  };
+}
+
 export function nodeLocalAffine(node: BaseNode): Affine2D {
   return transformAffine(node.components.transform);
 }

@@ -25,8 +25,16 @@ export interface FitBoundsOptions {
   minScale?: number;
 }
 
+/**
+ * A node's box placed in world space — see {@link getWorldTransform} for what
+ * each field means and why `x`/`y` are the box origin rather than a mapped
+ * point. `rotation` and `skew` are in degrees and describe the WORLD
+ * orientation, so a consumer must not pair either with the node's LOCAL value
+ * for the other.
+ */
 export interface WorldTransform extends Point {
   rotation: number;
+  skew: number;
   scaleX: number;
   scaleY: number;
 }

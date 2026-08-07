@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  computeCombinedBounds,
   computeResize,
   computeResizeSingle,
   computeRotate,
@@ -8,6 +9,9 @@ import {
   getNodeBoundsRelativeToAncestor,
   getRotatedCornersWorld,
 } from '../../src/geometry/transform';
+import { boundsFromPoints } from '../../src/geometry/transform';
+import { mapAffinePoint, nodeWorldAffine } from '../../src/geometry/affine';
+import { createNode } from '../../src/nodes/factory';
 import { createStandaloneSceneGraph, createTestNode } from '../../src/testing';
 import type { TransformComponent } from '../../src/nodes/types';
 
@@ -403,6 +407,104 @@ describe('computeScaleSingle', () => {
     // sx = (100+100)/100 = 2, sy = (100+10)/100 = 1.1 → picks sx since |dx| > |dy|
     expect(a.width).toBeCloseTo(200);
     expect(a.height).toBeCloseTo(200);
+  });
+});
+
+describe('computeCombinedBounds — orientation comes from the WORLD transform', () => {
+  /** The exact AABB of a node's box, mapped through the composed chain. */
+  const trueAabb = (
+    graph: ReturnType<typeof createStandaloneSceneGraph>,
+    id: string,
+  ) => {
+    const t = graph.getNode(id)!.components.transform;
+    const matrix = nodeWorldAffine(graph, id);
+    return boundsFromPoints(
+      [
+        { x: 0, y: 0 },
+        { x: t.width, y: 0 },
+        { x: t.width, y: t.height },
+        { x: 0, y: t.height },
+      ].map((corner) => mapAffinePoint(matrix, corner)),
+    );
+  };
+
+  const expectClose = (
+    got: ReturnType<typeof trueAabb>,
+    want: ReturnType<typeof trueAabb>,
+  ) => {
+    (['x', 'y', 'width', 'height'] as const).forEach((key) => {
+      expect(got[key]).toBeCloseTo(want[key], 6);
+    });
+  };
+
+  /** Chain of one frame over one rect; returns the rect's id. */
+  const nested = (
+    parent: Partial<TransformComponent>,
+    child: Partial<TransformComponent>,
+  ) => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0, ...parent },
+    });
+    graph.addNode(frame);
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 60, rotation: 0, ...child },
+    });
+    graph.addNode(rect, frame.id);
+    return { graph, id: rect.id };
+  };
+
+  // The incoherence a reviewer flagged: the node's LOCAL skew was paired with
+  // its WORLD rotation. Under a SKEWED ANCESTOR the local skew is 0 while the
+  // world skew is not, so the old pairing described an unsheared box — the two
+  // angles were measured against different axes.
+  it('encloses a node whose skew comes entirely from an ancestor', () => {
+    const { graph, id } = nested({ skew: 40 }, { x: 20, y: 30, skew: 0 });
+    expectClose(computeCombinedBounds(graph, new Set([id])), trueAabb(graph, id));
+  });
+
+  it('encloses a node under a rotated ancestor', () => {
+    const { graph, id } = nested({ rotation: 35 }, { x: 20, y: 30 });
+    expectClose(computeCombinedBounds(graph, new Set([id])), trueAabb(graph, id));
+  });
+
+  it('encloses a node whose own skew sits under a rotated ancestor', () => {
+    const { graph, id } = nested({ rotation: 25 }, { x: 20, y: 30, skew: 30 });
+    expectClose(computeCombinedBounds(graph, new Set([id])), trueAabb(graph, id));
+  });
+
+  it('unions several nodes under one rotated ancestor', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
+      transform: { x: 10, y: 10, width: 300, height: 300, rotation: 20 },
+    });
+    graph.addNode(frame);
+    const first = createNode('rect', {
+      transform: { x: 0, y: 0, width: 80, height: 40, rotation: 0 },
+    });
+    const second = createNode('rect', {
+      transform: { x: 150, y: 120, width: 60, height: 90, rotation: 15 },
+    });
+    graph.addNode(first, frame.id);
+    graph.addNode(second, frame.id);
+
+    const want = boundsFromPoints([
+      { x: trueAabb(graph, first.id).x, y: trueAabb(graph, first.id).y },
+      {
+        x: trueAabb(graph, first.id).x + trueAabb(graph, first.id).width,
+        y: trueAabb(graph, first.id).y + trueAabb(graph, first.id).height,
+      },
+      { x: trueAabb(graph, second.id).x, y: trueAabb(graph, second.id).y },
+      {
+        x: trueAabb(graph, second.id).x + trueAabb(graph, second.id).width,
+        y: trueAabb(graph, second.id).y + trueAabb(graph, second.id).height,
+      },
+    ]);
+
+    expectClose(
+      computeCombinedBounds(graph, new Set([first.id, second.id])),
+      want,
+    );
   });
 });
 

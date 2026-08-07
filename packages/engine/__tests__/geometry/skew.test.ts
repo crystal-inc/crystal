@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import fc from 'fast-check';
 import {
+  decomposeAffine,
   invertAffine,
   isPersistableSkew,
   MAX_ABS_SKEW_DEG,
@@ -182,6 +184,95 @@ describe('transformAffine — the singular boundary', () => {
     const m = transformAffine(box({ skew: MAX_ABS_SKEW_DEG }));
     expect(determinant(m)).toBeCloseTo(0, 10);
     expect(() => invertAffine(m)).toThrow(/singular/);
+  });
+});
+
+describe('decomposeAffine', () => {
+  // The same frozen measurement `transformAffine` is checked against above, read
+  // the other way round. Using one golden for both directions is what makes the
+  // pair provably inverse rather than merely self-consistent.
+  it('reads back the reference matrix measured in the audit', () => {
+    const d = decomposeAffine({
+      a: REFERENCE_SHEAR_45.axisX.x,
+      b: REFERENCE_SHEAR_45.axisX.y,
+      c: REFERENCE_SHEAR_45.axisY.x,
+      d: REFERENCE_SHEAR_45.axisY.y,
+      tx: 0,
+      ty: 0,
+    });
+
+    expect(d.rotation).toBeCloseTo(REFERENCE_SHEAR_45.rotationDeg, 2);
+    // One decimal, because that is all the golden itself pins down: its
+    // `skewDeg` is `90 - angleBetweenAxesDeg`, and that angle was recorded as a
+    // 2-decimal `arccos`, which already costs ~0.017° against the arccos of the
+    // matrix entries next to it. Asking for more would be testing the rounding
+    // in the golden, not the decomposition.
+    expect(d.skew).toBeCloseTo(REFERENCE_SHEAR_45.skewDeg, 1);
+    expect(d.scaleX).toBeCloseTo(1, 4);
+    expect(d.scaleY).toBeCloseTo(1, 4);
+  });
+
+  it('puts a mirror in scaleX instead of spinning the rotation by 180°', () => {
+    const d = decomposeAffine(transformAffine(box({ flipHorizontal: true })));
+
+    expect(d.rotation).toBeCloseTo(0, 12);
+    expect(d.scaleX).toBeCloseTo(-1, 12);
+    expect(d.scaleY).toBeCloseTo(1, 12);
+    expect(d.skew).toBeCloseTo(0, 12);
+  });
+
+  it('reports the stretch that nesting two skews produces', () => {
+    const skewed = transformAffine(box({ skew: 45 }));
+    const nested = {
+      a: skewed.a * skewed.a + skewed.c * skewed.b,
+      b: skewed.b * skewed.a + skewed.d * skewed.b,
+      c: skewed.a * skewed.c + skewed.c * skewed.d,
+      d: skewed.b * skewed.c + skewed.d * skewed.d,
+      tx: 0,
+      ty: 0,
+    };
+
+    expect(decomposeAffine(nested).scaleY).toBeGreaterThan(1.3);
+  });
+
+  // A half-turn is the one angle with two names. `atan2` picks between them on
+  // the sign of a zero, so without wrapping this would return -180 or +180
+  // depending on the flip — pinned here because the property below deliberately
+  // stops short of the boundary.
+  it('gives a half-turn one name whichever way it is built', () => {
+    expect(decomposeAffine(transformAffine(box({ rotation: 180 }))).rotation).toBe(
+      -180,
+    );
+    expect(
+      decomposeAffine(transformAffine(box({ rotation: 180, flipHorizontal: true })))
+        .rotation,
+    ).toBe(-180);
+    expect(decomposeAffine(transformAffine(box({ rotation: -180 }))).rotation).toBe(
+      -180,
+    );
+  });
+
+  // The inverse property over the whole model: every transform the component can
+  // hold must come back out of its own matrix.
+  it('recovers the rotation and skew of any transform the model can hold', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: -179, max: 179 }),
+        fc.integer({ min: -80, max: 80 }),
+        fc.boolean(),
+        (rotation, skew, flipHorizontal) => {
+          const d = decomposeAffine(
+            transformAffine(box({ rotation, skew, flipHorizontal })),
+          );
+
+          expect(d.rotation).toBeCloseTo(rotation, 6);
+          expect(d.skew).toBeCloseTo(skew, 6);
+          expect(d.scaleX).toBeCloseTo(flipHorizontal ? -1 : 1, 6);
+          expect(d.scaleY).toBeCloseTo(1, 6);
+        },
+      ),
+      { numRuns: 300 },
+    );
   });
 });
 

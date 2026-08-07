@@ -154,22 +154,15 @@ export function getEffectPadding(node: BaseNode): number {
  * rotation before taking the axis-aligned min/max — so a rotated node reports
  * the box that actually encloses its painted extent.
  *
- * NOTE: world rotation here follows the existing `getWorldTransform` model,
- * which sums ancestor rotations additively and does NOT rotate child positions
- * by ancestor rotation (scaleX/scaleY are fixed at 1). A node under a rotated
- * parent therefore has an AABB that diverges from true screen geometry — a
- * pre-existing engine limitation. Matching it keeps this index in step with
- * hit-testing and selection bounds.
- *
- * TODO(composed-affine-bounds): a correct, render-core-matching composed affine
- * already exists (`nodeWorldAffine` in `affine.ts`). Moving
- * this onto it is deferred because it must migrate the WHOLE set at once —
- * `getNodeVisualBounds` + `getNodeWorldBounds` (the hit-test path), the renderer's
- * selection chrome, and the Rust `render/effects/reach.rs` twin — behind the SSIM
- * parity gate. Migrating this function ALONE desyncs the spatial index from the
- * additive hit-test path (a nested-rotated node becomes unclickable); that exact
- * regression was introduced and reverted once already. Keep every consumer on ONE
- * model until the whole set moves together.
+ * Orientation is the node's WORLD rotation and skew, so a node under a rotated
+ * ancestor reports the box that actually encloses it on screen. That set moved
+ * together, as it had to: `getWorldTransform` is the single primitive under this
+ * function, `getNodeVisualBounds` and `getNodeWorldBounds` (the hit-test path)
+ * and the renderer's selection chrome, so composing the chain there moved every
+ * consumer at once and left none of them on the old additive model. Migrating
+ * one alone desyncs the spatial index from hit-testing and makes a nested
+ * rotated node unclickable — that regression was introduced and reverted once
+ * already.
  */
 export function getNodeRotatedVisualBounds(
   graph: SceneGraphLike,
@@ -178,9 +171,11 @@ export function getNodeRotatedVisualBounds(
   const node = graph.getNode(id);
   if (!node) return { x: 0, y: 0, width: 0, height: 0 };
   const t = node.components.transform;
-  const { x, y, rotation } = getWorldTransform(graph, id);
+  const { x, y, rotation, skew } = getWorldTransform(graph, id);
 
-  const aabb = boundsFromPoints(getRotatedCornersWorld(x, y, t.width, t.height, rotation));
+  const aabb = boundsFromPoints(
+    getRotatedCornersWorld(x, y, t.width, t.height, rotation, skew),
+  );
 
   const pad = getNodeStrokeOutset(node) + getEffectPadding(node);
   return {
