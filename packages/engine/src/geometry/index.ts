@@ -13,6 +13,7 @@ export {
   mapAffinePoint,
   mapAffineVector,
   invertAffine,
+  wrapSignedDegrees,
   type Affine2D,
   type AffineDecomposition,
 } from './affine';

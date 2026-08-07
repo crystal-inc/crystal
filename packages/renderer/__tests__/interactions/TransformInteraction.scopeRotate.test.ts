@@ -22,7 +22,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
-import { WorldTransformCache, type Point } from '@repo/engine/geometry';
+import { getWorldTransform, WorldTransformCache, type Point } from '@repo/engine/geometry';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
@@ -157,10 +157,17 @@ function addFrame(
   frameId: string,
   origin: Point,
   members: readonly MemberSpec[],
+  frameRotation = 0,
 ): void {
   graph.addNode({
     ...createNode('frame', {
-      transform: { x: origin.x, y: origin.y, width: 2000, height: 2000, rotation: 0 },
+      transform: {
+        x: origin.x,
+        y: origin.y,
+        width: 2000,
+        height: 2000,
+        rotation: frameRotation,
+      },
     }),
     id: frameId,
   });
@@ -345,6 +352,71 @@ describe('TransformInteraction rotate — one shared parent is one rigid body', 
     const b = committedCentre(graph, 'b');
     expect(Math.abs(Math.hypot(b.x - a.x, b.y - a.y) - 300)).toBeLessThanOrEqual(
       DISTANCE_SNAP_TOLERANCE,
+    );
+  });
+});
+
+describe('TransformInteraction rotate — a member of a ROTATED frame', () => {
+  /**
+   * `rotation` on a node is LOCAL to its parent, and a rotation patch is written
+   * to the graph without conversion — so a child of a frame turned by 40 degrees
+   * must receive the drag angle and nothing else.
+   *
+   * The path this replaced measured every member in WORLD space and then wrote
+   * the result back as if it were local: the frame's own 40 degrees went into the
+   * child's field, and its position was un-lifted with a bare translation, which
+   * cannot undo an orbit. The element jumped the moment the pointer came up.
+   *
+   * Every OTHER test in this file sits at an unrotated ancestor, where world and
+   * parent space differ by a translation and both spellings agree exactly. This
+   * is the only case that can tell them apart, so it is the only thing pinning
+   * the improvement.
+   *
+   * The LIVE PREVIEW is deliberately not asserted: presence lifts a local patch
+   * to world with the parent's offset, which is exact only while the ancestors
+   * are unrotated. That approximation is shared by every local partial in
+   * `TransformInteraction` and is not this test's subject.
+   */
+  const FRAME_ROTATION = 40;
+  const DELTA = -23;
+
+  it('writes the drag angle as the LOCAL rotation, not the world one', async () => {
+    expect(FRAME_ROTATION % 45).not.toBe(0);
+    const graph = createStandaloneSceneGraph();
+    addFrame(
+      graph,
+      'turned',
+      { x: 500, y: 300 },
+      [{ id: 'child', x: 100, y: 100, width: 100, height: 100 }],
+      FRAME_ROTATION,
+    );
+
+    // The frame turns about its own centre, so the child sits a long way from
+    // where its local coordinates would put it in world space — a patch that
+    // took the world route and came back by subtracting the frame's origin
+    // lands hundreds of units out.
+    const worldBefore = getWorldTransform(graph, 'child');
+    expect(worldBefore.rotation).toBeCloseTo(FRAME_ROTATION, 9);
+    expect(Math.hypot(worldBefore.x - (500 + 100), worldBefore.y - (300 + 100))).toBeGreaterThan(
+      500,
+    );
+
+    const selectedIds = new Set(['child']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+    await rotate(graph, ctx, selectedIds, DELTA);
+
+    expect(commits).toEqual(['Rotate']);
+    const committed = graph.getNode('child')!.components.transform;
+    // The LOCAL angle is the drag, with none of the frame's 40 degrees in it.
+    expect(committed.rotation).toBeCloseTo(DELTA, 9);
+    // A lone member turns about its own centre, so its local box does not move.
+    expect(committed.x).toBe(100);
+    expect(committed.y).toBe(100);
+    // And the visible result is the one the user asked for: the child's world
+    // angle moved by exactly the drag.
+    expect(getWorldTransform(graph, 'child').rotation).toBeCloseTo(
+      ((FRAME_ROTATION + DELTA) % 360 + 360) % 360,
+      6,
     );
   });
 });
