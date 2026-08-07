@@ -11,6 +11,15 @@ import {
   resolveInstanceCollectionItems,
 } from '@repo/engine/scene';
 
+/**
+ * What the user is told when a detach does not happen.
+ *
+ * Beside the operation rather than at each entry point: the shortcut and the
+ * instance menu both fire the same op and both have to report the same failure,
+ * and two authored copies of one sentence is two things to keep in step.
+ */
+export const DETACH_FAILED_MESSAGE = 'Detach failed';
+
 /** Shape-level appearance that lives only on the variant root. */
 const VARIANT_ROOT_APPEARANCE = ['cornerRadius', 'cornerSmoothing'] as const;
 
