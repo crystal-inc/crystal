@@ -5,6 +5,8 @@ import {
   type InstanceOverrideRow,
 } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
+import type { OperationResult } from '@repo/workspace/operations';
+import { notify } from '@repo/ui-kit/feedback/notify';
 import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
 import {
   resetInstance,
@@ -38,6 +40,19 @@ function relatedNodeIds(nodes: readonly BaseNode[]): readonly string[] {
   return nodes.flatMap((node) => {
     const instance = node.components.instance;
     return instance ? [instance.activeVariantId, instance.mainComponentId] : [];
+  });
+}
+
+/**
+ * Fire a menu action and say so when it fails.
+ *
+ * Selecting a row closes the menu and nothing else moves on screen, so an
+ * operation that reported a failure into a dropped promise is indistinguishable
+ * from a row that never fired — the same reason the ⌥⌘B shortcut toasts.
+ */
+function run(operation: Promise<OperationResult>, failureMessage: string): void {
+  void operation.then((result) => {
+    if (!result.ok) notify(failureMessage, { error: true });
   });
 }
 
@@ -83,9 +98,10 @@ export function InstanceMenuProvider({
     actions: {
       // Scoped to the ids this menu was handed, NOT to the live selection — the
       // menu names one instance in its header and must act on that one.
-      detach: () => void detachInstances({ instanceIds }),
-      resetAll: () => void resetInstance({ instanceIds }),
-      resetRow: (row) => void resetInstanceOverride({ instanceIds, overrides: row.overrides }),
+      detach: () => run(detachInstances({ instanceIds }), 'Detach failed'),
+      resetAll: () => run(resetInstance({ instanceIds }), 'Reset failed'),
+      resetRow: (row) =>
+        run(resetInstanceOverride({ instanceIds, overrides: row.overrides }), 'Reset failed'),
     },
     meta: { instanceIds, hasOverrides: rows.length > 0 },
   };

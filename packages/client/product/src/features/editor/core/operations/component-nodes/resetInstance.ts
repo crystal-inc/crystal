@@ -88,6 +88,17 @@ function sameOverride(a: InstanceOverride, b: InstanceOverride): boolean {
   }
 }
 
+/**
+ * Run one reset as a single undoable action, and REPORT what happened.
+ *
+ * Everything that can throw is inside the try, because the declared
+ * `OperationResult` is the whole contract the callers are written to: the menu
+ * fires these without awaiting them, so a rejection would surface as an
+ * unhandled promise and the user would be told nothing. The two throwing paths
+ * are a graph read that runs before any guard (a page torn down mid-gesture)
+ * and the rollback `runWorkspaceAction` raises when a write inside the
+ * transaction fails. Mirrors `detachInstance`'s `runDetach`.
+ */
 async function runReset(
   instanceIds: readonly string[],
   label: string,
@@ -97,19 +108,31 @@ async function runReset(
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  // Ask BEFORE opening a transaction: an atomic that writes nothing still
-  // leaves an entry the user has to undo past.
-  const graph = requireGraph();
-  const willChange = instanceIds.some((id) => {
-    const node = graph.getNode(id);
-    return node !== undefined && hasComponent(node, 'instance')
-      ? pick(instanceOverrides(graph, node)).length > 0
-      : false;
-  });
-  if (!willChange) return { ok: true };
 
-  return runWorkspaceAction(doc, label, async () => {
-    _reset(instanceIds, pick);
-    return { ok: true } as OperationResult;
-  });
+  try {
+    // Ask BEFORE opening a transaction: an atomic that writes nothing still
+    // leaves an entry the user has to undo past.
+    const graph = requireGraph();
+    const willChange = instanceIds.some((id) => {
+      const node = graph.getNode(id);
+      return node !== undefined && hasComponent(node, 'instance')
+        ? pick(instanceOverrides(graph, node)).length > 0
+        : false;
+    });
+    if (!willChange) return { ok: true };
+
+    await runWorkspaceAction(doc, label, () => {
+      _reset(instanceIds, pick);
+    });
+    return { ok: true };
+  } catch (error) {
+    return {
+      ok: false,
+      error: {
+        code: 'reset-instance-failed',
+        message: error instanceof Error ? error.message : String(error),
+        cause: error,
+      },
+    };
+  }
 }

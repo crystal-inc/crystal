@@ -10,10 +10,11 @@
  * `toBeDisabled` / `toBeInTheDocument` / `toHaveTextContent` — the assertions
  * read DOM properties directly.
  */
-import { describe, expect, it, afterEach } from 'vitest';
+import { describe, expect, it, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { instanceOverrides } from '@repo/engine/scene';
+import { clearAllToasts, getToastsSnapshot } from '@repo/ui-kit/feedback/notify';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { InstanceMenu } from '@/features/editor/ui/properties/instance-menu';
 import { sceneWithTwoInstances } from '../../core/operations/component-nodes/_instanceScene';
@@ -24,6 +25,7 @@ afterEach(() => {
   cleanup();
   disposeScene?.();
   disposeScene = null;
+  clearAllToasts();
 });
 
 /**
@@ -154,6 +156,24 @@ describe('InstanceMenu', () => {
 
     const detach = await screen.findByRole('menuitem', { name: 'Detach instance' });
     expect(detach.textContent).toContain('B');
+  });
+
+  it('tells the user when a reset fails', async () => {
+    // Selecting a row closes the menu and nothing else moves, so a failure that
+    // went nowhere is indistinguishable from a row that never fired. The
+    // operation reports rather than rejects, and the menu has to read that.
+    const { user, graph, instanceId } = await renderInstanceMenu({ diverged: true });
+    const write = vi.spyOn(graph, 'removeComponent').mockImplementation(() => {
+      throw new Error('boom');
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Instance options' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Reset instance' }));
+
+    await waitFor(() => expect(getToastsSnapshot().map((t) => t.error)).toEqual([true]));
+    write.mockRestore();
+    // And the failed action was rolled back, so nothing half-reset is left.
+    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).not.toEqual([]);
   });
 
   it('detaches the instance the menu was given', async () => {
