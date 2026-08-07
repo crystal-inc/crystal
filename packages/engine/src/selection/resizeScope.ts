@@ -1,14 +1,17 @@
 import {
+  boundsFromPoints,
   concatAffine,
+  mapAffinePoint,
   mapAffineVector,
   rotationAffine,
   scaleAffine,
   translateAffine,
   type Affine2D,
+  type Bounds,
   type HandlePosition,
   type Point,
 } from '../geometry';
-import { scopeFrameBounds } from './scopeFrameBounds';
+import { memberCorners } from './memberCorners';
 import type { Scope } from './types';
 
 /** Which way each handle pushes its box. `0` = that axis is not dragged. */
@@ -42,45 +45,43 @@ export const MIN_RESIZE_SCALE = 1e-4;
  * The matrix a resize gesture applies to a scope — a scale about a fixed point,
  * expressed in the scope's parent space.
  *
- * IT KNOWS NOTHING ABOUT THE KEYBOARD. It knows two things: where the box grows
- * from (`anchor`) and whether the axes are coupled (`coupling`). Which key means
- * which belongs to the gesture layer, so re-mapping a modifier never reaches the
+ * IT KNOWS NOTHING ABOUT THE KEYBOARD. It knows three things: where the box
+ * grows from (`anchor`), whether the axes are coupled (`coupling`), and which
+ * way the box the handles ride is turned (`boxDeg`). Which key means which
+ * belongs to the gesture layer, so re-mapping a modifier never reaches the
  * geometry.
  *
- * MEASURED IN THE SCOPE'S OWN FRAME. The handles ride the box the user sees, and
- * for a turned selection that box is turned too, so `handle: 'e'` means the
- * box's own east edge and not the parent's. Both the anchor and the growth
- * direction therefore come from {@link scopeFrameBounds}, and the whole scale is
- * rotated back into parent space at the end. `delta` arrives in PARENT space —
- * the same space as the returned matrix and as everything else the module
- * exchanges — and is projected into the frame here, so a caller cannot forget a
- * conversion that would look correct on every unturned selection.
+ * MEASURED IN THE BOX THE HANDLES RIDE. `handle: 'e'` means the east edge of the
+ * box the user grabbed, and `boxDeg` — from {@link selectionBoxDeg}, which owns
+ * the rule and its evidence — says which way that box is turned. It is 0 for
+ * every multi-element selection, whatever the members share, and the element's
+ * own angle when the selection is a single element. `delta` arrives in the
+ * scope's PARENT space, the same space as the returned matrix and as everything
+ * else the module exchanges, and is projected into the box's frame here so a
+ * caller cannot forget a conversion that is invisible on an unturned selection.
  *
- * `scope.bounds` is never read here — a resize measures the frame box, not the
- * axis-aligned hull. Note that {@link scopePivot} reads `bounds` and nothing
- * else, on measured evidence, so a rotation and a resize on the same selection
- * now hold different centres; `scopeFrameBounds` carries the whole account of
- * why, and of which task owns closing the gap.
+ * WHERE THE BOX ITSELF COMES FROM. At `boxDeg === 0` it is `scope.bounds`, the
+ * union `resolveScopes` already published — re-deriving it would be a second
+ * measurement of one quantity, and the two would only disagree on the skewed and
+ * mirrored cases nobody checks by hand. A turned box has no published counterpart
+ * (`bounds` is the AABB, a different box), so that case measures the members in
+ * the frame; it is only ever reached for a lone element, where the union is that
+ * one member.
  *
- * MEMBERS TURNED RELATIVE TO THE SCOPE COME OUT SHEARED, and that is the
- * intended result, not an edge case to defend against: stretching a selection
- * along one axis turns a member sitting at an angle inside it into a
- * parallelogram, which is why the model carries `skew` and why
- * `applyScopeTransform` decomposes instead of assigning a width. Members that
- * share the scope's orientation stay rectangles, because the scale runs along
- * the axes they are already aligned with.
+ * MEMBERS TURNED RELATIVE TO THE BOX COME OUT SHEARED, and that is the measured
+ * result, not an edge case to defend against: stretching a multi-element
+ * selection along the drawn box's axes turns a member sitting at an angle inside
+ * it into a parallelogram, which is why the model carries `skew` and why
+ * `applyScopeTransform` decomposes instead of assigning a width. A lone element
+ * is never sheared, because its box is its own.
  *
  * AT AND BEYOND ZERO EXTENT. Dragging a handle past its anchor inverts the
  * factor and MIRRORS the selection; `applyScopeTransform` reads that back as
  * `flipHorizontal`, so nothing is lost and nothing needs clamping. Exactly zero
  * is the one value refused: a factor whose magnitude falls under
  * {@link MIN_RESIZE_SCALE} is pushed out to it, keeping its sign (and taking the
- * positive one at exactly zero, where there is no sign to keep). The single-
- * element path resolves the same collision differently — `computeResize` returns
- * a snapshot with no `skew` and no `flipHorizontal` field, so it cannot express a
- * mirror at all and reflects its box into positive extent instead. Its other
- * convention IS matched here: an axis whose start extent is zero has no ratio to
- * grow from and is left at 1.
+ * positive one at exactly zero, where there is no sign to keep). An axis whose
+ * start extent is zero has no ratio to grow from and is left at 1.
  *
  * The guarantee has one honest limit. It keeps the SCOPE's factor away from
  * zero; a member already stored within floating-point distance of degenerate —
@@ -95,12 +96,14 @@ export function resizeScope(
     readonly delta: Point;
     readonly anchor: 'opposite' | 'center';
     readonly coupling: 'free' | 'uniform';
+    /** Angle of the box the handles ride, in the scope's parent space. */
+    readonly boxDeg: number;
   },
 ): Affine2D {
-  const toScopeFrame = rotationAffine(-scope.orientation);
-  const box = scopeFrameBounds(scope);
+  const toBoxFrame = rotationAffine(-input.boxDeg);
+  const box = handleBox(scope, input.boxDeg, toBoxFrame);
   const direction = HANDLE_DIRECTION[input.handle];
-  const drag = mapAffineVector(toScopeFrame, input.delta);
+  const drag = mapAffineVector(toBoxFrame, input.delta);
   // Anchoring the centre spends the drag on BOTH sides, so the box grows twice
   // as fast for the same travel.
   const reach = input.anchor === 'center' ? 2 : 1;
@@ -125,18 +128,32 @@ export function resizeScope(
     y: anchorOnAxis(box.y, box.height, input.anchor === 'center' ? 0 : direction.y),
   };
 
-  // Read right to left: into the scope frame, onto the fixed point, scale, back
+  // Read right to left: into the box's frame, onto the fixed point, scale, back
   // off the fixed point, back out to parent space. Drop the trip back and the
-  // selection is left measured in a frame the document does not use.
+  // selection is left measured in a frame the document does not use. At
+  // `boxDeg === 0` both rotations are the identity and the whole matrix is a
+  // plain scale about a point, exactly as written.
   return concatAffine(
-    rotationAffine(scope.orientation),
+    rotationAffine(input.boxDeg),
     concatAffine(
       translateAffine(fixed.x, fixed.y),
       concatAffine(
         scaleAffine(awayFromZero(factorX), awayFromZero(factorY)),
-        concatAffine(translateAffine(-fixed.x, -fixed.y), toScopeFrame),
+        concatAffine(translateAffine(-fixed.x, -fixed.y), toBoxFrame),
       ),
     ),
+  );
+}
+
+/** The box the handles ride, expressed in its own frame. See the note on
+ *  `resizeScope` for why the axis-aligned case reads the published union
+ *  instead of measuring one of its own. */
+function handleBox(scope: Scope, boxDeg: number, toBoxFrame: Affine2D): Bounds {
+  if (boxDeg === 0) return scope.bounds;
+  return boundsFromPoints(
+    scope.members
+      .flatMap(memberCorners)
+      .map((corner) => mapAffinePoint(toBoxFrame, corner)),
   );
 }
 
@@ -145,8 +162,7 @@ export function resizeScope(
  *
  * `growth` already carries the handle's direction, so an axis the handle does
  * not drag contributes zero and falls out at 1 without a branch of its own. An
- * extent of zero has no ratio to grow from — the same answer `computeResize`
- * gives a degenerate start box.
+ * extent of zero has no ratio to grow from.
  */
 function axisFactor(extent: number, growth: number): number {
   return extent === 0 ? 1 : (extent + growth) / extent;

@@ -44,13 +44,13 @@ export const ORIENTED_PAIR: readonly MemberSpec[] = [
 ];
 
 /**
- * The centre of the box measured in the members' SHARED FRAME — where a resize
- * anchors, and NOT where a rotation pivots.
+ * THE REJECTED ANSWER, kept so a test can name it: the centre of the union
+ * measured in the members' SHARED 30° frame.
  *
- * Hand-derived so the expectation does not restate the implementation's own
- * route. In the scope frame — parent space turned by −30° — both members are
- * axis aligned, so their union is read straight off their mapped centres and
- * their own half-sizes:
+ * Hand-derived so the expectation does not restate any implementation's route.
+ * In that frame — parent space turned by −30° — both members are axis aligned,
+ * so their union is read straight off their mapped centres and their own
+ * half-sizes:
  *
  *     A centre (50, 50)   → R(−30)·(50, 50)   = (68.301270, 18.301270),  half (50, 50)
  *     B centre (110, 150) → R(−30)·(110, 150) = (170.262794, 74.903811), half (10, 150)
@@ -60,30 +60,14 @@ export const ORIENTED_PAIR: readonly MemberSpec[] = [
  *
  * Mapping that centre back with R(+30) gives the point below.
  *
- * THIS WAS THE ROTATION PIVOT AND IS NOT ANY MORE. A later measurement of the
- * reference tool (see `__goldens__/scopeTransforms.ts`) showed the selection box
- * stays axis-aligned even when every member shares a rotation, so the rotation
- * pivot is {@link ORIENTED_PAIR_AABB_CENTRE}. `resizeScope` still anchors here,
- * which is why the constant survives — the two gestures now measure different
- * boxes, and this fixture is what makes that visible.
+ * NOTHING ANCHORS HERE. A measurement of the reference tool (see
+ * `__goldens__/scopeTransforms.ts`) showed the selection box of a MULTI-element
+ * selection stays axis-aligned even when every member shares a rotation, so both
+ * the rotation pivot and the resize anchor are {@link ORIENTED_PAIR_AABB_CENTRE}.
+ * This constant survives only as the wrong answer both gestures must miss — a
+ * fixture that cannot name the rejected candidate cannot prove it was rejected.
  */
 export const ORIENTED_PAIR_FRAME_CENTRE = { x: 48.528857, y: 114.509619 } as const;
-
-/**
- * The whole union box in the SCOPE frame, read off the same derivation as
- * {@link ORIENTED_PAIR_FRAME_CENTRE} above — the box whose edges carry the
- * handles a RESIZE drags. Not the box the selection chrome draws, and not the
- * one a rotation pivots on; both of those are the axis-aligned union below.
- *
- *     x ∈ [18.301270, 180.262794] → width  161.961524
- *     y ∈ [−75.096189, 224.903811] → height 300
- */
-export const ORIENTED_PAIR_FRAME_BOX = {
-  x: 18.301270,
-  y: -75.096189,
-  width: 161.961524,
-  height: 300,
-} as const;
 
 /**
  * The pair's PARENT-SPACE AABB — the box the selection chrome draws, whatever
@@ -108,9 +92,9 @@ export const ORIENTED_PAIR_AABB = {
 } as const;
 
 /**
- * THE ROTATION PIVOT: the centre of that AABB — the half-sums of the two spans
- * above, carried to their full precision so an assertion can be made to six
- * places without the constant's own rounding eating the tolerance.
+ * THE CENTRE BOTH GESTURES USE: the centre of that AABB — the half-sums of the
+ * two spans above, carried to their full precision so an assertion can be made
+ * to six places without the constant's own rounding eating the tolerance.
  *
  *     x = (−18.301270 + 193.660254) / 2 = 87.679492
  *     y = (−18.301270 + 284.903811) / 2 = 133.3012705
@@ -122,8 +106,9 @@ export const ORIENTED_PAIR_AABB = {
 export const ORIENTED_PAIR_AABB_CENTRE = { x: 87.679492, y: 133.3012705 } as const;
 
 /**
- * The midpoint of the parent-space AABB's WEST edge — the point an
- * orientation-blind resize would hold still when the east handle is dragged.
- * The oriented answer moves it, which is what tells the two apart.
+ * The midpoint of the parent-space AABB's WEST edge — the point a resize holds
+ * still when the east handle of a MULTI-element selection is dragged. A resize
+ * measured in the members' shared frame would move it, which is what tells the
+ * two apart.
  */
 export const ORIENTED_PAIR_AABB_WEST_MID = { x: -18.301270, y: 133.3012705 } as const;

@@ -118,9 +118,11 @@ describe('scopePivot on a scope whose members share a rotation', () => {
   });
 
   it('is NOT the centre of the box measured in the members own frame', () => {
-    // The candidate the first implementation used. It is ~43 units away here,
-    // and `resizeScope` still anchors on it — so the two gestures genuinely
-    // measure different boxes and this gap is the thing that shows it.
+    // The candidate the first implementation used, ~43 units away on this
+    // fixture. Nothing anchors there any more — `resizeScope` holds this same
+    // AABB centre still when its anchor is the centre, which `resizeScope.test`
+    // asserts from the other side — so this case exists purely to keep the
+    // rejected answer named and provably missed.
     const pivot = scopePivot(oriented);
     const gap = Math.hypot(
       pivot.x - ORIENTED_PAIR_FRAME_CENTRE.x,
