@@ -92,7 +92,12 @@ function overriddenPropertyLabels(
   if (values === undefined) return [];
   const definitions =
     graph.getNode(mainComponentId)?.components.componentPropertyDefs?.definitions ?? [];
-  const nameOf = new Map(definitions.map((def) => [def.id, def.name]));
+  // A VARIANT axis is not a change to undo — it is which variant this instance
+  // shows. It has its own control in the panel, and resetting it would swap the
+  // visible design for a different one while `activeVariantId` disagreed.
+  const nameOf = new Map(
+    definitions.filter((def) => def.type !== 'variant').map((def) => [def.id, def.name]),
+  );
   return Object.keys(values)
     .filter((defId) => nameOf.has(defId))
     .map((defId) => [defId, nameOf.get(defId) as string] as const);
