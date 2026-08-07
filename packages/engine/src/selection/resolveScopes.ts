@@ -71,8 +71,13 @@ export function resolveScopes(
  * parent's. `flipHorizontal` is deliberately not passed — the reflection is
  * about the box's own centre, so it permutes the corner SET without moving it,
  * and the enclosing box is identical either way.
+ *
+ * Exported because `scopePivot` measures the SAME union in a different frame. A
+ * second derivation of a member's outline is a second place for a skewed or
+ * mirrored member to be measured differently, and the two answers would only
+ * disagree on the shapes nobody tests by hand.
  */
-function memberCorners(member: ScopeMember): Point[] {
+export function memberCorners(member: ScopeMember): Point[] {
   const { x, y, width, height, rotation, skew } = member.transform;
   return getRotatedCornersWorld(x, y, width, height, rotation, skew ?? 0);
 }

@@ -3,6 +3,8 @@ export { DEFAULT_VIEWPORT } from './defaults';
 export {
   IDENTITY_AFFINE,
   transformAffine,
+  translateAffine,
+  rotationAffine,
   nodeLocalAffine,
   nodeWorldAffine,
   concatAffine,

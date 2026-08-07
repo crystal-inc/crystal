@@ -23,8 +23,36 @@ export const IDENTITY_AFFINE: Affine2D = Object.freeze({
 const normalize = (value: number): number =>
   Math.abs(value) < 1e-12 ? 0 : value;
 
-function translateAffine(tx: number, ty: number): Affine2D {
+/** A pure translation — the linear part is the identity. */
+export function translateAffine(tx: number, ty: number): Affine2D {
   return { ...IDENTITY_AFFINE, tx, ty };
+}
+
+/**
+ * A rotation about the ORIGIN, in degrees, with no translation.
+ *
+ * Same convention as {@link transformAffine}: the X axis lands on
+ * `(cos θ, sin θ)`, so a positive angle turns CLOCKWISE on a y-down canvas.
+ * Written once here so that a caller needing a bare rotation never has to spell
+ * the four cells out — two hand-written copies of `{ cos, sin, -sin, cos }` are
+ * two places for a sign to go wrong, and only one of them would show up in a
+ * test.
+ *
+ * Composed with translations, this is how a rotation about any other point is
+ * built: `translate(p) · rotation(θ) · translate(-p)`.
+ */
+export function rotationAffine(degrees: number): Affine2D {
+  const radians = (degrees * Math.PI) / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  return {
+    a: normalize(cos),
+    b: normalize(sin),
+    c: normalize(-sin),
+    d: normalize(cos),
+    tx: 0,
+    ty: 0,
+  };
 }
 
 /**
