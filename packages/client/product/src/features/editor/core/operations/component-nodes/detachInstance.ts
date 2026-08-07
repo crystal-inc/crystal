@@ -189,11 +189,27 @@ export async function detachInstances(
   const doc = getCurrentDoc();
   if (!doc) return noActiveDoc();
 
-  const graph = requireGraph();
-  const targets = input.instanceIds.filter((id) => {
-    const node = graph.getNode(id);
-    return node !== undefined && hasComponent(node, 'instance');
-  });
+  // Inside the guard for the same reason `runDetach` catches: the declared
+  // return type is what the callers are written to, and neither of them awaits
+  // this in a position where a rejection could be reported. A page torn down
+  // mid-gesture leaves no graph to read.
+  let targets: readonly NodeId[];
+  try {
+    const graph = requireGraph();
+    targets = input.instanceIds.filter((id) => {
+      const node = graph.getNode(id);
+      return node !== undefined && hasComponent(node, 'instance');
+    });
+  } catch (error) {
+    return {
+      ok: false,
+      error: {
+        code: 'detach-instance-failed',
+        message: error instanceof Error ? error.message : String(error),
+        cause: error,
+      },
+    };
+  }
 
   return runDetach(doc, targets, targets.length > 1 ? 'Detach instances' : 'Detach instance');
 }
