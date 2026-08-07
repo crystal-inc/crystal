@@ -63,11 +63,29 @@ export async function resetInstanceOverride(
   );
 }
 
+/**
+ * Whether two descriptors address the SAME thing.
+ *
+ * Exhaustive on purpose, mirroring `clearInstanceOverride` — the enumeration is
+ * documented as growing a per-child `kind`, and a permissive fallthrough would
+ * make every descriptor of that new kind match every other one, so resetting a
+ * single child's override would silently reset all of them. Adding a `kind`
+ * has to fail to compile here, not pass a test it was never in.
+ */
 function sameOverride(a: InstanceOverride, b: InstanceOverride): boolean {
   if (a.kind !== b.kind) return false;
-  if (a.kind === 'collection' && b.kind === 'collection') return a.key === b.key;
-  if (a.kind === 'property' && b.kind === 'property') return a.defId === b.defId;
-  return true;
+  switch (a.kind) {
+    // The `b.kind` re-check is what narrows `b`; `a.kind !== b.kind` above
+    // already made it true, but the compiler cannot carry that across.
+    case 'collection':
+      return b.kind === 'collection' && a.key === b.key;
+    case 'property':
+      return b.kind === 'property' && a.defId === b.defId;
+    // An instance has exactly one name and one size, so kind IS identity.
+    case 'name':
+    case 'size':
+      return true;
+  }
 }
 
 async function runReset(
