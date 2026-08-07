@@ -30,7 +30,9 @@ interface InstanceMenuValue {
     resetAll: () => void;
     resetRow: (row: InstanceOverrideRow) => void;
   };
-  meta: { instanceIds: readonly string[]; hasOverrides: boolean };
+  // The ids stay OUT of here. Every action is already scoped to them, so
+  // publishing them would only invite an item to re-derive what it was handed.
+  meta: { hasOverrides: boolean };
 }
 
 const InstanceMenuCtx = createContext<InstanceMenuValue | null>(null);
@@ -113,7 +115,7 @@ export function InstanceMenuProvider({
       resetRow: (row) =>
         run(resetInstanceOverride({ instanceIds, overrides: row.overrides }), 'Reset failed'),
     },
-    meta: { instanceIds, hasOverrides: rows.length > 0 },
+    meta: { hasOverrides: rows.length > 0 },
   };
 
   return <InstanceMenuCtx value={value}>{children}</InstanceMenuCtx>;
