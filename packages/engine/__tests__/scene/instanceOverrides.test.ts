@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest';
+import { createInstanceNode } from '@repo/engine/nodes';
+import { createStandaloneSceneGraph, createTestNode } from '@repo/engine/testing';
+import { instanceOverrides } from '@repo/engine/scene';
+import { solidFill } from '@repo/paint';
+
+const VARIANT_BOX = { x: 0, y: 0, width: 240, height: 140, rotation: 0 } as const;
+
+function sceneWithInstance(): {
+  graph: ReturnType<typeof createStandaloneSceneGraph>;
+  variantId: string;
+  instanceId: string;
+} {
+  const graph = createStandaloneSceneGraph();
+  const set = createTestNode('frame', { componentSet: { defaultVariantId: 'v' } });
+  graph.addNode(set);
+  const variant = { ...createTestNode('frame', { transform: { ...VARIANT_BOX } }), name: 'Card' };
+  graph.addNode(variant, set.id);
+  const instance = {
+    ...createInstanceNode({
+      transform: { ...VARIANT_BOX, x: 400 },
+      mainComponentId: set.id,
+      activeVariantId: variant.id,
+    }),
+    name: 'Card',
+  };
+  graph.addNode(instance);
+  return { graph, variantId: variant.id, instanceId: instance.id };
+}
+
+describe('instanceOverrides', () => {
+  it('reports nothing for an instance that has diverged in nothing', () => {
+    // The answer a menu needs in order to say "there is nothing to reset"
+    // instead of offering an action that does nothing.
+    const { graph, instanceId } = sceneWithInstance();
+
+    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
+  });
+
+  it('reports a collection the instance owns, empty or not', () => {
+    // Presence is the override: an instance told to paint nothing is overriding
+    // a component that paints something.
+    const { graph, instanceId } = sceneWithInstance();
+    graph.replaceCollectionItems(instanceId, 'fills', []);
+
+    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
+      { kind: 'collection', key: 'fills', label: 'Fill' },
+    ]);
+  });
+
+  it('reports a size the instance was resized to, and never its position', () => {
+    // Where an instance sits is chosen every time one is placed; how big it is
+    // was the component's answer until someone changed this one.
+    const { graph, instanceId } = sceneWithInstance();
+    graph.updateComponent(instanceId, 'transform', { x: 900, y: 900 });
+
+    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
+
+    graph.updateComponent(instanceId, 'transform', { width: 300 });
+
+    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
+      { kind: 'size', label: 'Size' },
+    ]);
+  });
+
+  it('reports a renamed instance', () => {
+    const { graph, instanceId } = sceneWithInstance();
+    graph.updateNode(instanceId, { name: 'Hero card' });
+
+    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
+      { kind: 'name', label: 'Name' },
+    ]);
+  });
+
+  it('names a property override the way the component names the property', () => {
+    // The menu says the author's word for it, not a generated id.
+    const { graph, instanceId } = sceneWithInstance();
+    const setId = graph.getNode(instanceId)!.components.instance!.mainComponentId;
+    graph.updateComponent(setId, 'componentPropertyDefs', {
+      definitions: [
+        { id: 'def-1', name: 'Show icon', type: 'boolean', defaultValue: true },
+      ],
+    });
+    graph.updateComponent(instanceId, 'componentProperties', {
+      values: { 'def-1': false },
+    });
+
+    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
+      { kind: 'property', defId: 'def-1', label: 'Show icon' },
+    ]);
+  });
+
+  it('ignores a value whose definition the component no longer has', () => {
+    // A def deleted from the component leaves a value nobody can name, and an
+    // unnameable row in a menu is worse than a missing one.
+    const { graph, instanceId } = sceneWithInstance();
+    graph.updateComponent(instanceId, 'componentProperties', {
+      values: { 'def-gone': 'x' },
+    });
+
+    expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
+  });
+
+  it('reports nothing for a node that is not an instance', () => {
+    const graph = createStandaloneSceneGraph();
+    const plain = createTestNode('frame', { fills: { fills: [solidFill({ r: 1, g: 0, b: 0, a: 1 })] } });
+    graph.addNode(plain);
+
+    expect(instanceOverrides(graph, plain)).toEqual([]);
+  });
+});
