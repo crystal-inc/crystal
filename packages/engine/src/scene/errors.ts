@@ -15,6 +15,11 @@ export type SceneSchemaIssue =
       readonly fields: readonly ('pointCount' | 'innerRatio')[];
     }
   | {
+      readonly kind: 'InvalidComponentFields';
+      readonly component: 'transform';
+      readonly fields: readonly 'skew'[];
+    }
+  | {
       readonly kind: 'InvalidStrokeWeight';
       readonly component: 'strokes';
       readonly value: unknown;
