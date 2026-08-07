@@ -1,9 +1,9 @@
 import type { OperationResult } from '@repo/workspace/operations';
-import type { NodeId } from '@repo/engine/nodes';
+import { hasComponent, type NodeId } from '@repo/engine/nodes';
+import { AtomicError, type WorkspaceDoc } from '@repo/workspace';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
-import { hasComponent } from '@repo/engine/nodes';
 import {
   deepCloneSubtree,
   materializeInstanceCollectionOverride,
@@ -15,25 +15,49 @@ const INHERITED_APPEARANCE = ['fills', 'strokes', 'effects'] as const;
 /** Shape-level appearance that lives only on the variant root. */
 const VARIANT_ROOT_APPEARANCE = ['cornerRadius', 'cornerSmoothing'] as const;
 
+/** The failure envelope an operation reports. */
+type OperationFailure = NonNullable<OperationResult['error']>;
+
 /**
- * Internal logic for detachInstance — pure work, no atomic boundary.
- * Use `detachInstance` (without underscore) from external callers.
+ * Carries a failed step's error OUT of the transaction that has to roll back.
+ *
+ * A step reporting `ok: false` mid-batch would let the transaction commit the
+ * instances detached before it — half a gesture, and no way back in one undo.
+ * So the failure is THROWN, which reverts the whole action, and this class is
+ * what survives the rollback so the caller still gets the original code.
  */
-async function _detachInstance(
-  input: { instanceId: NodeId },
-): Promise<OperationResult> {
+class DetachFailure extends Error {
+  readonly failure: OperationFailure;
+
+  constructor(failure: OperationFailure) {
+    super(failure.message);
+    this.name = 'DetachFailure';
+    this.failure = failure;
+  }
+}
+
+function noActiveDoc(): OperationResult {
+  return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+}
+
+/**
+ * Detach ONE instance in place — the actual work, with no transaction of its
+ * own so a batch can put many of them inside a single one.
+ * Returns the failure, or `null` when the node was detached.
+ */
+function _detachInstance(instanceId: NodeId): OperationFailure | null {
   try {
     const scene = useSceneStore.getState();
     const graph = requireGraph();
-    const instance = graph.getNode(input.instanceId);
+    const instance = graph.getNode(instanceId);
     if (!instance || !hasComponent(instance, 'instance')) {
-      return { ok: false, error: { code: 'not-instance', message: 'node is not an instance' } };
+      return { code: 'not-instance', message: 'node is not an instance' };
     }
 
     const variantId = instance.components.instance.activeVariantId;
     const variant = graph.getNode(variantId);
     if (!variant || !hasComponent(variant, 'children')) {
-      return { ok: false, error: { code: 'no-variant', message: 'active variant not found' } };
+      return { code: 'no-variant', message: 'active variant not found' };
     }
 
     const variantChildrenIds = [...graph.getChildIds(variantId)];
@@ -46,7 +70,7 @@ async function _detachInstance(
     for (const key of INHERITED_APPEARANCE) {
       const items = resolveInstanceCollectionItems(graph, instance, key);
       if (items !== undefined) {
-        materializeInstanceCollectionOverride(graph, input.instanceId, key, items);
+        materializeInstanceCollectionOverride(graph, instanceId, key, items);
       }
     }
     // The same for the shape-level appearance, which has no override mechanism
@@ -58,9 +82,9 @@ async function _detachInstance(
     for (const key of VARIANT_ROOT_APPEARANCE) {
       const inherited = variant.components[key];
       if (inherited !== undefined) {
-        scene.updateComponent(input.instanceId, key, { ...inherited });
+        scene.updateComponent(instanceId, key, { ...inherited });
       } else if (hasComponent(instance, key)) {
-        scene.removeComponent(input.instanceId, key);
+        scene.removeComponent(instanceId, key);
       }
     }
 
@@ -69,13 +93,13 @@ async function _detachInstance(
     // root, so the variant's value is what the user was seeing — an instance's
     // own bag carries a default nobody chose. A component that let its content
     // overflow must keep letting it.
-    scene.updateComponent(input.instanceId, 'children', {
+    scene.updateComponent(instanceId, 'children', {
       clipContent: variant.components.children.clipContent,
     });
 
     // Drop the `instance` flag — the node is now a plain frame and can
     // accept children through the normal hierarchy rules.
-    scene.removeComponent(input.instanceId, 'instance');
+    scene.removeComponent(instanceId, 'instance');
 
     // Clone the variant's children into the frame.
     for (const childId of variantChildrenIds) {
@@ -83,27 +107,93 @@ async function _detachInstance(
       if (clones.length === 0) continue;
 
       clones[0]!.parentId = null;
-      scene.addNode(clones[0]!, input.instanceId);
+      scene.addNode(clones[0]!, instanceId);
       for (let i = 1; i < clones.length; i++) {
         scene.addNode(clones[i]!, clones[i]!.parentId);
       }
     }
 
-    return { ok: true };
+    return null;
   } catch (e) {
     return {
-      ok: false,
-      error: { code: 'detach-instance-failed', message: e instanceof Error ? e.message : String(e) },
+      code: 'detach-instance-failed',
+      message: e instanceof Error ? e.message : String(e),
+      cause: e,
     };
   }
 }
 
+/**
+ * Run the given detaches as ONE undoable action.
+ *
+ * Every entry point lands here, so a gesture is a single entry on the undo
+ * stack whether it detached one instance or ten — and a step that fails takes
+ * the whole gesture back with it instead of leaving half a selection detached.
+ * The rejection `runWorkspaceAction` raises on rollback is turned back into an
+ * `OperationResult`: callers report a failure, they don't handle a throw.
+ */
+async function runDetach(
+  doc: WorkspaceDoc,
+  instanceIds: readonly NodeId[],
+  label: string,
+): Promise<OperationResult> {
+  // Opening a transaction that writes nothing still leaves an entry the user
+  // has to undo past.
+  if (instanceIds.length === 0) return { ok: true };
+
+  try {
+    await runWorkspaceAction(doc, label, () => {
+      for (const id of instanceIds) {
+        const failure = _detachInstance(id);
+        if (failure) throw new DetachFailure(failure);
+      }
+    });
+    return { ok: true };
+  } catch (error) {
+    const cause = error instanceof AtomicError ? error.cause : error;
+    if (cause instanceof DetachFailure) return { ok: false, error: cause.failure };
+    return {
+      ok: false,
+      error: {
+        code: 'detach-instance-failed',
+        message: error instanceof Error ? error.message : String(error),
+        cause: error,
+      },
+    };
+  }
+}
+
+/**
+ * Detach ONE instance. The properties-panel button's entry point: that button
+ * is only ever offered on an instance, so a node that is not one is a caller
+ * error and is reported as `not-instance` rather than quietly skipped.
+ */
 export async function detachInstance(
   input: { instanceId: NodeId },
 ): Promise<OperationResult> {
   const doc = getCurrentDoc();
-  if (!doc) {
-    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
-  }
-  return runWorkspaceAction(doc, 'Detach instance', () => _detachInstance(input));
+  if (!doc) return noActiveDoc();
+  return runDetach(doc, [input.instanceId], 'Detach instance');
+}
+
+/**
+ * Detach every instance a SELECTION holds, as one undoable action.
+ *
+ * A selection is whatever the user had selected, so nodes that are not
+ * instances are not an error here — they are simply not the subject, the same
+ * reading `resetInstance` takes. Selecting no instance at all writes nothing.
+ */
+export async function detachInstances(
+  input: { instanceIds: readonly NodeId[] },
+): Promise<OperationResult> {
+  const doc = getCurrentDoc();
+  if (!doc) return noActiveDoc();
+
+  const graph = requireGraph();
+  const targets = input.instanceIds.filter((id) => {
+    const node = graph.getNode(id);
+    return node !== undefined && hasComponent(node, 'instance');
+  });
+
+  return runDetach(doc, targets, targets.length > 1 ? 'Detach instances' : 'Detach instance');
 }
