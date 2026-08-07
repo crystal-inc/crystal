@@ -5,6 +5,7 @@ export {
   transformAffine,
   translateAffine,
   rotationAffine,
+  scaleAffine,
   nodeLocalAffine,
   nodeWorldAffine,
   concatAffine,

@@ -56,6 +56,24 @@ export function rotationAffine(degrees: number): Affine2D {
 }
 
 /**
+ * A scale about the ORIGIN, with no rotation and no translation.
+ *
+ * The third member of the `translateAffine` / `rotationAffine` family, and there
+ * for the same reason: a caller that needs a bare scale should not have to spell
+ * the six cells out. A hand-written `{ a, b: 0, c: 0, d, tx: 0, ty: 0 }` puts the
+ * factors in two of six slots and a transposition of `b` and `c` reads as a
+ * shear, which is the kind of mistake only one of the tests would notice.
+ *
+ * A factor of zero is representable and produces a SINGULAR matrix, which
+ * `invertAffine` refuses and `decodeCanonicalSkew` rejects downstream. Callers
+ * that build a scale from a user gesture keep their factors away from zero
+ * themselves — see `resizeScope`.
+ */
+export function scaleAffine(scaleX: number, scaleY: number): Affine2D {
+  return { ...IDENTITY_AFFINE, a: scaleX, d: scaleY };
+}
+
+/**
  * `left · right` — apply `right` first, then `left`. This is how a parent's
  * matrix carries a child: `concatAffine(parentWorld, childLocal)` places the
  * child's local space inside the parent's, which is the composition rule the

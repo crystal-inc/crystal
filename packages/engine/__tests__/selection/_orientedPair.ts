@@ -62,6 +62,20 @@ export const ORIENTED_PAIR: readonly MemberSpec[] = [
 export const ORIENTED_PAIR_PIVOT = { x: 48.528857, y: 114.509619 } as const;
 
 /**
+ * The whole union box in the SCOPE frame, read off the same derivation as the
+ * pivot above — the box whose edges carry the resize handles the user grabs.
+ *
+ *     x ∈ [18.301270, 180.262794] → width  161.961524
+ *     y ∈ [−75.096189, 224.903811] → height 300
+ */
+export const ORIENTED_PAIR_FRAME_BOX = {
+  x: 18.301270,
+  y: -75.096189,
+  width: 161.961524,
+  height: 300,
+} as const;
+
+/**
  * The centre of the same pair's PARENT-SPACE AABB — the answer a pivot that
  * ignored `orientation` would give. It is ~43 units away from the real pivot,
  * so nothing here passes by accident.
@@ -69,3 +83,10 @@ export const ORIENTED_PAIR_PIVOT = { x: 48.528857, y: 114.509619 } as const;
  * Parent AABB: x ∈ [−18.301270, 193.660254], y ∈ [−18.301270, 284.903811].
  */
 export const ORIENTED_PAIR_AABB_CENTRE = { x: 87.679492, y: 133.301270 } as const;
+
+/**
+ * The midpoint of the parent-space AABB's WEST edge — the point an
+ * orientation-blind resize would hold still when the east handle is dragged.
+ * The oriented answer moves it, which is what tells the two apart.
+ */
+export const ORIENTED_PAIR_AABB_WEST_MID = { x: -18.301270, y: 133.301270 } as const;

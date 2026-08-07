@@ -1,5 +1,5 @@
-import { boundsFromPoints, mapAffinePoint, rotationAffine, type Point } from '../geometry';
-import { memberCorners } from './memberCorners';
+import { mapAffinePoint, rotationAffine, type Point } from '../geometry';
+import { scopeFrameBounds } from './scopeFrameBounds';
 import type { Scope } from './types';
 
 /**
@@ -11,10 +11,9 @@ import type { Scope } from './types';
  * what `orientation` records), and an oriented box and its axis-aligned hull
  * only share a centre when the layout happens to be symmetric. Turning a
  * selection about a point outside the frame the user grabbed is a defect they
- * can see, so the union is measured in the SCOPE'S OWN FRAME instead: parent
- * space rotated by `orientation` about the parent origin, where the members are
- * axis-aligned again. The centre of that box is then carried back into parent
- * space, which is the only space the rest of the pipeline speaks.
+ * can see, so the union is measured in the scope's own frame — see
+ * {@link scopeFrameBounds} — and the centre of THAT box is carried back into
+ * parent space, which is the only space the rest of the pipeline speaks.
  *
  * At `orientation === 0` the scope frame IS the parent frame, both rotations
  * collapse to the identity, and the result is bit-for-bit the centre of
@@ -29,12 +28,7 @@ import type { Scope } from './types';
  * untouched — reaching for it is precisely the mistake above.
  */
 export function scopePivot(scope: Scope): Point {
-  const toScopeFrame = rotationAffine(-scope.orientation);
-  const inScopeFrame = boundsFromPoints(
-    scope.members
-      .flatMap(memberCorners)
-      .map((corner) => mapAffinePoint(toScopeFrame, corner)),
-  );
+  const inScopeFrame = scopeFrameBounds(scope);
 
   return mapAffinePoint(rotationAffine(scope.orientation), {
     x: inScopeFrame.x + inScopeFrame.width / 2,
