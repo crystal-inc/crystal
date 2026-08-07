@@ -57,11 +57,6 @@ export type HandlePosition =
   | 'sw'
   | 'w';
 
-export interface ResizeModifiers {
-  shift: boolean;
-  alt: boolean;
-}
-
 export interface ScaleModifiers {
   shift: boolean;
   alt: boolean;

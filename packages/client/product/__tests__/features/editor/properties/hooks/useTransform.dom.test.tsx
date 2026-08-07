@@ -515,7 +515,7 @@ describe('useTransform', () => {
     expect(page.sceneGraph.getNode('a')?.components.transform.x).toBe(0);
   });
 
-  it('a multi-id W scrub keeps the bbox-delta math and lands ONE undo entry', async () => {
+  it('a multi-id W scrub lands the FINAL width on every element in ONE undo entry', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
@@ -534,8 +534,13 @@ describe('useTransform', () => {
       { wrapper },
     );
 
-    // bbox starts { width: 30 }. Scrub through intermediate widths to a final 60
-    // → each node's width doubles (10 → 20), b.x scales 20 → 40 at commit.
+    // A scrub sweeps through intermediate widths; only the last one survives.
+    // The field writes PER ELEMENT, so both nodes take the final 60 and neither
+    // origin moves — what this case is here for is the SESSION, not the
+    // arithmetic: nothing lands mid-scrub and the whole sweep collapses into one
+    // undo entry. (The per-element rule itself is pinned against the audit in
+    // `properties/sections/TransformInputs.perElementFields.dom.test.tsx`,
+    // driving the real field.)
     act(() => {
       result.current.g.begin();
       for (const v of [40, 50, 60]) result.current.t.setWidth(v);
@@ -549,38 +554,10 @@ describe('useTransform', () => {
     });
 
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
-    expect(page.sceneGraph.getNode('a')?.components.transform.width).toBe(20);
-    expect(page.sceneGraph.getNode('b')?.components.transform.width).toBe(20);
+    expect(page.sceneGraph.getNode('a')?.components.transform.width).toBe(60);
+    expect(page.sceneGraph.getNode('b')?.components.transform.width).toBe(60);
     expect(page.sceneGraph.getNode('a')?.components.transform.x).toBe(0);
-    expect(page.sceneGraph.getNode('b')?.components.transform.x).toBe(40);
-  });
-
-  it('multi-id setWidth scales the bbox via computeResize', async () => {
-    const { doc, wrapper } = await setup();
-    const page = doc.getPages()[0];
-    page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 , rotation: 0 } }),
-      id: 'a',
-    });
-    page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 20, y: 0, width: 10, height: 10 , rotation: 0 } }),
-      id: 'b',
-    });
-    // bbox starts as { x: 0, y: 0, width: 30, height: 10 }
-    // Doubling width to 60 → each node's width doubles (10 → 20), b.x scales
-    // from 20 → 40 (its relative position is preserved against the bbox left).
-
-    const { result } = renderHook(() => useTransform(['a', 'b']), { wrapper });
-    await act(async () => {
-      result.current.setWidth(60);
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-
-    expect(page.sceneGraph.getNode('a')?.components.transform.width).toBe(20);
-    expect(page.sceneGraph.getNode('b')?.components.transform.width).toBe(20);
-    expect(page.sceneGraph.getNode('a')?.components.transform.x).toBe(0);
-    expect(page.sceneGraph.getNode('b')?.components.transform.x).toBe(40);
+    expect(page.sceneGraph.getNode('b')?.components.transform.x).toBe(20);
   });
 
   it('toggleFlipHorizontal applies per-node uniformly', async () => {

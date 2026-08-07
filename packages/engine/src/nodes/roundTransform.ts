@@ -2,7 +2,8 @@ import type { TransformComponent } from './types';
 
 /**
  * Rounds x, y, width, height to whole integers (pixel snapping).
- * Rotation is left untouched — it's in radians, rounding would break it.
+ * Rotation and skew are left untouched — they are angles, not pixels, and a
+ * whole degree is not a meaningful quantum for either.
  *
  * Accepts a full or partial transform (from updateComponent partials).
  *
