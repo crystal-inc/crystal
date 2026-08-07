@@ -516,7 +516,7 @@ describe('computeRotate', () => {
     const center = { x: 50, y: 50 };
     const startAngle = 0;
     const cursor = { x: 50, y: 0 };
-    const result = computeRotate(startNodes, center, startAngle, cursor, false);
+    const result = computeRotate(startNodes, center, startAngle, cursor);
     expect(result.get('a')!.rotation).toBeDefined();
   });
 });

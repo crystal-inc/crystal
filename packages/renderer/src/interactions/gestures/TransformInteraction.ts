@@ -5,11 +5,11 @@ import {
   computeResizeSingle,
   computeScale,
   computeScaleSingle,
-  computeRotate,
   collectDescendantSnapshots,
   screenDistanceToWorld,
 } from '@repo/engine/geometry';
 import type { Point, HandlePosition, TransformSnapshot } from '@repo/engine/geometry';
+import { resolveScopes, type Scope } from '@repo/engine/selection';
 import { computeResizeSnap, getFreeEdges, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
 import {
   getGeometryConfig,
@@ -37,6 +37,7 @@ import type { SnapGuideStore } from '../../render-core/chrome/SnapGuideStore';
 import { hasMod } from '@repo/shared';
 import { isModifierKeyEvent } from '../../shortcuts/matching';
 import { markConstraintSizesCommitted } from '../constraintCommitCoordinator';
+import { rotateSelectionScopes } from './rotateSelectionScopes';
 
 type TransformMode = 'resize' | 'scale' | 'rotate';
 
@@ -55,10 +56,30 @@ interface TransformState {
   handle: HandlePosition | null;
   startWorldCursor: Point;
   startNodes: Map<string, TransformSnapshot>;
+  /**
+   * The selection split into per-parent scopes, measured ONCE at gesture start.
+   * Every frame re-applies the gesture's matrix to this snapshot rather than to
+   * the members it is in the middle of moving — see `Scope` for why re-reading
+   * mid-drag would make the gesture chase its own output.
+   */
+  scopes: readonly Scope[];
   startDescendants: Map<string, TransformSnapshot>;
   startBounds: { x: number; y: number; width: number; height: number };
   startCenter: Point;
   startAngle: number;
+  /**
+   * Ids whose `lastUpdates` entry carries WORLD coordinates. Everything else in
+   * that map is expressed in its own parent's LOCAL space.
+   *
+   * The two spaces have always coexisted here — a scaled descendant's patch is
+   * local while the dragged node's is world — but the split used to be implied
+   * by membership of `startNodes`, which stopped being the right question once
+   * the rotation path started composing its matrices in each scope's parent
+   * space and getting local patches back. Naming it keeps the presence lift and
+   * the commit's world-to-local conversion reading the SAME answer; inferring it
+   * twice is how the two would come to disagree.
+   */
+  worldSpaceIds: Set<string>;
   /** Final updates map from the last pointermove — committed on pointerup. */
   lastUpdates: Map<string, Partial<TransformSnapshot>>;
   /** Point geometry synchronized with the final transform size. */
@@ -249,6 +270,11 @@ export class TransformInteraction implements CanvasInteraction {
       });
     }
 
+    // The gesture's OTHER start snapshot, in each parent's own space. Taken here
+    // beside `startNodes` so both describe the same instant — the moment the
+    // handle was grabbed.
+    const scopes = resolveScopes([...selectedIds], graph);
+
     const startDescendants = collectDescendantSnapshots(graph, selectedIds);
     const startBounds = computeCombinedBounds(graph, selectedIds);
     const startCenter: Point = {
@@ -330,10 +356,16 @@ export class TransformInteraction implements CanvasInteraction {
       handle,
       startWorldCursor: worldPoint,
       startNodes,
+      scopes,
       startDescendants,
       startBounds,
       startCenter,
       startAngle,
+      // Resize and scale measure their result in world space, because their
+      // start snapshots are world boxes. The rotation path composes one matrix
+      // per scope in that scope's parent space, so its patches come back local
+      // and nothing in the map is world.
+      worldSpaceIds: mode === 'rotate' ? new Set() : new Set(startNodes.keys()),
       lastUpdates: new Map(),
       lastPointUpdates: new Map(),
       constraintFrames,
@@ -356,8 +388,18 @@ export class TransformInteraction implements CanvasInteraction {
   private applyTransform(e: { shiftKey: boolean; altKey: boolean; metaKey: boolean; ctrlKey: boolean }): void {
     if (!this.state) return;
 
-    const { mode, handle, startWorldCursor, startNodes, startDescendants, startBounds, startCenter, startAngle } =
-      this.state;
+    const {
+      mode,
+      handle,
+      startWorldCursor,
+      startNodes,
+      scopes,
+      startDescendants,
+      startBounds,
+      startCenter,
+      startAngle,
+      worldSpaceIds,
+    } = this.state;
     const worldPoint = this.lastWorldPoint;
     const shift = e.shiftKey;
     const alt = e.altKey;
@@ -390,7 +432,7 @@ export class TransformInteraction implements CanvasInteraction {
           : computeScale(startNodes, startCenter, handle, delta, startBounds, startDescendants, { shift, alt });
       }
     } else if (mode === 'rotate') {
-      updates = computeRotate(startNodes, startCenter, startAngle, worldPoint, shift);
+      updates = rotateSelectionScopes(scopes, startCenter, startAngle, worldPoint, shift);
     } else {
       return;
     }
@@ -620,9 +662,18 @@ export class TransformInteraction implements CanvasInteraction {
     // patch carries only `width`: its x/y must still land at the committed WORLD
     // position (the old sparse override achieved this via the reader's
     // `override.x ?? world.x` fallback, which a full transform can't rely on).
-    // For the primary `startNodes` the partials are already in world space;
-    // DESCENDANT and constraint-child partials are local to their parent so only
-    // those lift to world (+ parent offset, an integer in this world model).
+    // `worldSpaceIds` says which partials are already in world space; every other
+    // one — a scaled DESCENDANT, a constraint child, and every member of a
+    // rotation gesture — is local to its parent and lifts by that parent's world
+    // offset.
+    //
+    // That lift is a TRANSLATION, so it is exact only while the ancestors are
+    // unrotated; under a rotated ancestor a child orbits and no offset can say
+    // where. Every local partial in this file has always been previewed that way
+    // (see `getParentWorldOffset`, which names the limitation and the fix), and
+    // the rotation path now joins them. Only the PREVIEW is affected: the commit
+    // writes the parent-local patch the engine produced without converting it at
+    // all, so what lands in the document is unaffected by this approximation.
     const gesture = this.state.gesture;
     for (const [id, rawPartial] of presenceSource) {
       const node = graph.getNode(id);
@@ -638,7 +689,7 @@ export class TransformInteraction implements CanvasInteraction {
         ? normalizeTransformForWrite(node.type, rawPartial)
         : rawPartial;
 
-      const liftToWorld = !startNodes.has(id);
+      const liftToWorld = !worldSpaceIds.has(id);
       const offset = liftToWorld ? getParentWorldOffset(graph, node.parentId) : { x: 0, y: 0 };
 
       // Base: committed WORLD x/y (transform cache) + committed LOCAL
@@ -689,7 +740,7 @@ export class TransformInteraction implements CanvasInteraction {
     const {
       gesture,
       mode,
-      startNodes,
+      worldSpaceIds,
       lastUpdates,
       lastPointUpdates,
       lastConstraintPatches,
@@ -715,7 +766,11 @@ export class TransformInteraction implements CanvasInteraction {
           const node = graph.getNode(id);
           if (!node) continue;
 
-          const offset = startNodes.has(id) ? getParentWorldOffset(graph, node.parentId) : { x: 0, y: 0 };
+          // Only a WORLD partial has to come back to its parent's space; a patch
+          // that was measured there already is written as it stands.
+          const offset = worldSpaceIds.has(id)
+            ? getParentWorldOffset(graph, node.parentId)
+            : { x: 0, y: 0 };
 
           // Normalize after offset subtraction too: rounded node types persist
           // integer local values, while exact node types retain raw geometry.

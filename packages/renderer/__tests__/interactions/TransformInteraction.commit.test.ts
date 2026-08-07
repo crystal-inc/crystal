@@ -443,7 +443,6 @@ describe('TransformInteraction commit — transform write precision policy', () 
         center,
         startAngle,
         target,
-        false,
       ).get('linear')!;
 
       expect(

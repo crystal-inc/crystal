@@ -1,0 +1,581 @@
+/**
+ * TransformInteraction — the ROTATION gesture, driven end-to-end through the
+ * selection-scope pipeline.
+ *
+ * A selection splits into SCOPES — one per shared parent — and each scope turns
+ * about its OWN pivot. A selection inside a single parent is one scope and keeps
+ * turning as one rigid body, which is what every frozen audit value measures; a
+ * selection spanning several parents no longer drags the far scope around a
+ * shared centre.
+ *
+ * Everything here asserts the COMMITTED graph after `onPointerUp`, in each
+ * member's own PARENT-LOCAL space, and every parent frame sits at a non-zero
+ * origin so a patch that stayed in world space cannot pass.
+ *
+ * PRECISION. A rect's transform write policy snaps `x`/`y` to whole pixels
+ * (`transformWritePrecision: 'rounded'`), so a committed centre can only meet an
+ * audit value to within half a pixel — the exact arithmetic is pinned at engine
+ * level, and what these tests measure is that the GESTURE lands on it. `rotation`
+ * is never rounded and is asserted tightly.
+ */
+import { describe, it, expect, vi } from 'vitest';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { LocalScene } from '@repo/engine/scene';
+import { createNode } from '@repo/engine/nodes';
+import { WorldTransformCache, type Point } from '@repo/engine/geometry';
+import type { CanvasStateProvider } from '../../src/types';
+import type { SharedEngineContext } from '../../src/core/EnginePlugin';
+import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
+import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
+import { rotationControlScreenPoint } from '../../src/interactions/helpers/chromeHitTest';
+
+// ── Frozen audit values ─────────────────────────────────────────────────────
+//
+// Copied from `packages/engine/__tests__/selection/__goldens__/scopeTransforms.ts`
+// (probes R1 and R5) rather than imported: that file is an ENGINE test fixture,
+// and a renderer test reaching across into another package's `__tests__` tree is
+// the kind of coupling that makes either suite unmovable. Re-measuring the
+// reference tool updates both; the header there already says so.
+//
+// Signs are already converted to our convention (positive = clockwise on a
+// y-down canvas), so the reference tool's +30 reads as -30 here.
+
+/** Probe R1: two squares under ONE parent — one scope, one rigid body. */
+const R1 = {
+  members: [
+    { id: 'a', x: 100, y: 100, width: 100, height: 100 },
+    { id: 'b', x: 400, y: 100, width: 100, height: 100 },
+  ],
+  deltaDeg: -30,
+  expectedCenters: [
+    { id: 'a', x: 170.1, y: 225 },
+    { id: 'b', x: 429.9, y: 75 },
+  ],
+  expectedRotation: -30,
+} as const;
+
+/** Probe R5: two members in one parent plus a lone member in another. */
+const R5 = {
+  scopeA: [
+    { id: 'c2', x: 22, y: 150, width: 100, height: 100 },
+    { id: 'c', x: 150, y: 150, width: 100, height: 100 },
+  ],
+  scopeB: [{ id: 'd', x: 150, y: 150, width: 100, height: 100 }],
+  deltaDeg: -30,
+  expectedCenters: [
+    { id: 'c2', x: 80.574, y: 232 },
+    { id: 'c', x: 191.426, y: 168 },
+    // A lone member is its own scope and turns about its own centre, so the
+    // centre does not move at all.
+    { id: 'd', x: 200, y: 200 },
+  ],
+  expectedRotation: -30,
+} as const;
+
+// ── Scaffolding ─────────────────────────────────────────────────────────────
+
+const RECT = { left: 0, top: 0 } as DOMRect;
+/** Viewport identity — screen coordinates ARE world coordinates in these tests. */
+const VIEWPORT = { x: 0, y: 0, scale: 1 };
+
+/**
+ * How far a DISTANCE between two committed centres may sit from the exact
+ * answer. Four independently snapped coordinates, half a pixel each, is `√2` in
+ * the worst case — a budget worth naming, because a rigid-body violation is
+ * measured in tens of units and must not be allowed to hide inside it.
+ */
+const DISTANCE_SNAP_TOLERANCE = Math.SQRT2;
+
+function ptr(
+  type: string,
+  x: number,
+  y: number,
+  mods: { shiftKey?: boolean } = {},
+): PointerEvent {
+  return {
+    clientX: x,
+    clientY: y,
+    shiftKey: mods.shiftKey ?? false,
+    altKey: false,
+    metaKey: false,
+    ctrlKey: false,
+    type,
+  } as unknown as PointerEvent;
+}
+
+function makeCtx(
+  graph: ReturnType<typeof createStandaloneSceneGraph>,
+  selectedIds: Set<string>,
+) {
+  let lastPresence: unknown = null;
+  const commits: string[] = [];
+
+  const state = {
+    getGraph: () => graph,
+    getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
+    getViewport: () => VIEWPORT,
+    getEditingState: () => ({ nodeId: null }),
+    commit: async (label: string, fn: (scene: typeof graph) => void): Promise<void> => {
+      commits.push(label);
+      fn(graph);
+    },
+    commitEphemeral: (write: () => void) => write(),
+  } as unknown as CanvasStateProvider;
+
+  const presence = {
+    getLocalPresence: () => lastPresence,
+    setLocalPresence: (p: unknown) => {
+      lastPresence = p;
+    },
+  };
+
+  const ctx = {
+    state,
+    localScene: new LocalScene(graph),
+    keyboard: { onKeydown: () => () => {}, onKeyup: () => () => {} },
+    worldTransformCache: new WorldTransformCache(),
+    presence,
+    getPlugin: (name: string) =>
+      name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined,
+  } as unknown as SharedEngineContext;
+
+  return { ctx, presence, commits };
+}
+
+interface MemberSpec {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly rotation?: number;
+}
+
+/** Add a frame at `origin` holding `members` as parent-local rects. */
+function addFrame(
+  graph: ReturnType<typeof createStandaloneSceneGraph>,
+  frameId: string,
+  origin: Point,
+  members: readonly MemberSpec[],
+): void {
+  graph.addNode({
+    ...createNode('frame', {
+      transform: { x: origin.x, y: origin.y, width: 2000, height: 2000, rotation: 0 },
+    }),
+    id: frameId,
+  });
+  for (const m of members) {
+    graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: {
+            x: m.x,
+            y: m.y,
+            width: m.width,
+            height: m.height,
+            rotation: m.rotation ?? 0,
+          },
+        }),
+        id: m.id,
+      },
+      frameId,
+    );
+  }
+}
+
+/**
+ * The screen point of the selection's top-left rotation control, plus the world
+ * centre the gesture measures its drag angle around.
+ *
+ * Both come from the SAME geometry the interaction hit-tests, so the gesture is
+ * entered exactly the way a user enters it — grabbing the visible control rather
+ * than a coordinate the test guessed.
+ */
+function rotationGrab(
+  graph: ReturnType<typeof createStandaloneSceneGraph>,
+  ctx: SharedEngineContext,
+  selectedIds: Set<string>,
+): { point: Point; centre: Point } {
+  const geometry = buildSelectionHitGeometry({
+    selectedIds,
+    graph,
+    presence: ctx.presence,
+    worldTransformCache: ctx.worldTransformCache,
+    viewport: VIEWPORT,
+    editingNodeId: null,
+    hoveredId: null,
+  });
+  const corner = geometry.corners[0];
+  if (!corner) throw new Error('selection advertises no rotation control');
+  // `outX`/`outY` point away from the box centre, and `pos` is the corner, so
+  // the centre is recoverable from the corner set the hit test itself uses.
+  const opposite = geometry.corners[2];
+  if (!opposite) throw new Error('selection advertises no opposite corner');
+  return {
+    point: rotationControlScreenPoint(corner),
+    centre: {
+      x: (corner.pos.x + opposite.pos.x) / 2,
+      y: (corner.pos.y + opposite.pos.y) / 2,
+    },
+  };
+}
+
+/** The cursor position that turns `grab` by exactly `deltaDeg` about `centre`. */
+function cursorAfter(grab: Point, centre: Point, deltaDeg: number): Point {
+  const radius = Math.hypot(grab.x - centre.x, grab.y - centre.y);
+  const angle =
+    Math.atan2(grab.y - centre.y, grab.x - centre.x) + (deltaDeg * Math.PI) / 180;
+  return {
+    x: centre.x + Math.cos(angle) * radius,
+    y: centre.y + Math.sin(angle) * radius,
+  };
+}
+
+/** Run one complete rotation gesture and commit it. */
+async function rotate(
+  graph: ReturnType<typeof createStandaloneSceneGraph>,
+  ctx: SharedEngineContext,
+  selectedIds: Set<string>,
+  deltaDeg: number,
+  mods: { shiftKey?: boolean } = {},
+): Promise<void> {
+  const grab = rotationGrab(graph, ctx, selectedIds);
+  const interaction = new TransformInteraction(ctx);
+  const entered = interaction.onPointerDown(
+    ptr('pointerdown', grab.point.x, grab.point.y),
+    grab.point,
+    RECT,
+  );
+  expect(entered).toBe(true);
+  const target = cursorAfter(grab.point, grab.centre, deltaDeg);
+  interaction.onPointerMove(
+    ptr('pointermove', target.x, target.y, mods),
+    target,
+    RECT,
+  );
+  await interaction.onPointerUp(ptr('pointerup', target.x, target.y, mods));
+}
+
+/** A committed member's centre, in its PARENT's local space. */
+function committedCentre(
+  graph: ReturnType<typeof createStandaloneSceneGraph>,
+  id: string,
+): Point {
+  const t = graph.getNode(id)!.components.transform;
+  return { x: t.x + t.width / 2, y: t.y + t.height / 2 };
+}
+
+// ── Independent geometry, for the oriented-scope case ───────────────────────
+//
+// Written out here rather than imported so the expectation is derived by
+// SEPARATE arithmetic from the code under test. A shared helper would let one
+// mistake satisfy both sides.
+
+const DEG = Math.PI / 180;
+
+function turn(p: Point, deg: number): Point {
+  const cos = Math.cos(deg * DEG);
+  const sin = Math.sin(deg * DEG);
+  return { x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos };
+}
+
+/** A member's four corners in parent space — rotation acts about its centre. */
+function cornersOf(m: MemberSpec): Point[] {
+  const cx = m.x + m.width / 2;
+  const cy = m.y + m.height / 2;
+  const hw = m.width / 2;
+  const hh = m.height / 2;
+  return [
+    { x: -hw, y: -hh },
+    { x: hw, y: -hh },
+    { x: hw, y: hh },
+    { x: -hw, y: hh },
+  ].map((corner) => {
+    const spun = turn(corner, m.rotation ?? 0);
+    return { x: cx + spun.x, y: cy + spun.y };
+  });
+}
+
+function boxCentre(points: readonly Point[]): Point {
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  return {
+    x: (Math.min(...xs) + Math.max(...xs)) / 2,
+    y: (Math.min(...ys) + Math.max(...ys)) / 2,
+  };
+}
+
+/** Centre of the box the USER SEES — the union measured in the scope's own frame. */
+function orientedPivot(members: readonly MemberSpec[], orientation: number): Point {
+  const inFrame = members.flatMap(cornersOf).map((p) => turn(p, -orientation));
+  return turn(boxCentre(inFrame), orientation);
+}
+
+/** Centre of the axis-aligned hull in PARENT space — the pivot to NOT use. */
+function axisAlignedPivot(members: readonly MemberSpec[]): Point {
+  return boxCentre(members.flatMap(cornersOf));
+}
+
+// ── Tests ───────────────────────────────────────────────────────────────────
+
+describe('TransformInteraction rotate — one shared parent is one rigid body', () => {
+  it('reproduces the audit values for two members under a common parent', async () => {
+    const graph = createStandaloneSceneGraph();
+    // The frame sits away from the origin, so a patch that never left world
+    // space would land 500/300 off in every assertion below.
+    addFrame(graph, 'f1', { x: 500, y: 300 }, R1.members);
+
+    const selectedIds = new Set(R1.members.map((m) => m.id));
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+    await rotate(graph, ctx, selectedIds, R1.deltaDeg);
+
+    expect(commits).toEqual(['Rotate']);
+    for (const expected of R1.expectedCenters) {
+      const centre = committedCentre(graph, expected.id);
+      expect(centre.x).toBeCloseTo(expected.x, 0);
+      expect(centre.y).toBeCloseTo(expected.y, 0);
+      expect(graph.getNode(expected.id)!.components.transform.rotation).toBeCloseTo(
+        R1.expectedRotation,
+        9,
+      );
+    }
+
+    // The rigid-body invariant: one scope keeps its members' spacing.
+    const a = committedCentre(graph, 'a');
+    const b = committedCentre(graph, 'b');
+    expect(Math.abs(Math.hypot(b.x - a.x, b.y - a.y) - 300)).toBeLessThanOrEqual(
+      DISTANCE_SNAP_TOLERANCE,
+    );
+  });
+});
+
+describe('TransformInteraction rotate — the selection is measured once, at the grab', () => {
+  /**
+   * The scopes are a SNAPSHOT taken when the handle is grabbed, and the gesture
+   * measures every frame against it. Nothing the user does moves the committed
+   * graph mid-drag (previews live on presence), so the only way it can change
+   * underneath is a write the gesture does not own — a collaborator's update, a
+   * projection stage. Re-reading then would move the pivot the drag turns about
+   * while the drag is in flight, and one pointer position would give a different
+   * answer on every frame.
+   */
+  it('ignores a committed change that lands under it mid-drag', async () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'f1', { x: 500, y: 300 }, R1.members);
+
+    const selectedIds = new Set(R1.members.map((m) => m.id));
+    const { ctx } = makeCtx(graph, selectedIds);
+    const grab = rotationGrab(graph, ctx, selectedIds);
+    const interaction = new TransformInteraction(ctx);
+    interaction.onPointerDown(
+      ptr('pointerdown', grab.point.x, grab.point.y),
+      grab.point,
+      RECT,
+    );
+
+    // Someone else moves `a` a long way after the grab. The scope was already
+    // measured, so both the pivot and `a`'s own start box must stay as they were.
+    graph.updateComponent('a', 'transform', { x: -900, y: -900 });
+
+    const target = cursorAfter(grab.point, grab.centre, R1.deltaDeg);
+    interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
+    await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
+
+    for (const expected of R1.expectedCenters) {
+      const centre = committedCentre(graph, expected.id);
+      expect(centre.x).toBeCloseTo(expected.x, 0);
+      expect(centre.y).toBeCloseTo(expected.y, 0);
+    }
+  });
+});
+
+describe('TransformInteraction rotate — the live preview is in world space', () => {
+  /**
+   * The commit writes each member's PARENT-LOCAL transform, but a presence
+   * override is read as the node's effective WORLD placement — that is what
+   * makes chrome and remote peers independent of which parent a node currently
+   * sits under. A rotation's patches arrive in parent space, so they have to be
+   * lifted before they are previewed, or the element would jump to the parent's
+   * origin for the duration of the drag and back on release.
+   */
+  it('previews a member of an offset frame at its world position', async () => {
+    const graph = createStandaloneSceneGraph();
+    const origin = { x: 500, y: 300 };
+    addFrame(graph, 'f1', origin, R1.members);
+
+    const selectedIds = new Set(R1.members.map((m) => m.id));
+    const { ctx, presence } = makeCtx(graph, selectedIds);
+    const grab = rotationGrab(graph, ctx, selectedIds);
+    const interaction = new TransformInteraction(ctx);
+    interaction.onPointerDown(
+      ptr('pointerdown', grab.point.x, grab.point.y),
+      grab.point,
+      RECT,
+    );
+    const target = cursorAfter(grab.point, grab.centre, R1.deltaDeg);
+    interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
+
+    const preview = (
+      presence.getLocalPresence() as {
+        overrides: Map<string, { transform?: { x: number; y: number; rotation: number } }>;
+      }
+    ).overrides.get('a')!.transform!;
+
+    const expected = R1.expectedCenters[0]!;
+    expect(preview.x + 50).toBeCloseTo(expected.x + origin.x, 0);
+    expect(preview.y + 50).toBeCloseTo(expected.y + origin.y, 0);
+    expect(preview.rotation).toBeCloseTo(R1.expectedRotation, 9);
+
+    // …and the commit lands on the same place, so nothing shifts on release.
+    await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
+    const centre = committedCentre(graph, 'a');
+    expect(centre.x + origin.x).toBeCloseTo(preview.x + 50, 9);
+    expect(centre.y + origin.y).toBeCloseTo(preview.y + 50, 9);
+  });
+});
+
+describe('TransformInteraction rotate — each scope turns about its own pivot', () => {
+  it('reproduces the audit values for a selection spanning two parents', async () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'f1', { x: 500, y: 300 }, R5.scopeA);
+    // A different origin, so the two scopes are far apart in world space and a
+    // single shared pivot would drag the lone member a long way.
+    addFrame(graph, 'f2', { x: 1000, y: 700 }, R5.scopeB);
+
+    const selectedIds = new Set([...R5.scopeA, ...R5.scopeB].map((m) => m.id));
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+    await rotate(graph, ctx, selectedIds, R5.deltaDeg);
+
+    expect(commits).toEqual(['Rotate']);
+    for (const expected of R5.expectedCenters) {
+      const centre = committedCentre(graph, expected.id);
+      expect(centre.x).toBeCloseTo(expected.x, 0);
+      expect(centre.y).toBeCloseTo(expected.y, 0);
+      expect(graph.getNode(expected.id)!.components.transform.rotation).toBeCloseTo(
+        R5.expectedRotation,
+        9,
+      );
+    }
+
+    // Each scope is rigid ON ITS OWN: the pair under `f1` keeps its spacing…
+    const c2 = committedCentre(graph, 'c2');
+    const c = committedCentre(graph, 'c');
+    expect(Math.abs(Math.hypot(c.x - c2.x, c.y - c2.y) - 128)).toBeLessThanOrEqual(
+      DISTANCE_SNAP_TOLERANCE,
+    );
+    // …while the lone member under `f2` did not move at all. Under one shared
+    // pivot it would have been carried hundreds of units.
+    expect(committedCentre(graph, 'd')).toEqual({ x: 200, y: 200 });
+  });
+});
+
+describe('TransformInteraction rotate — the pivot is the box the user sees', () => {
+  // 37, not 45: at 45 a frame turned the wrong way lands on the SAME point, so
+  // a sign mistake in the scope frame would pass. And not 0, where the scope
+  // frame IS the parent frame and the two pivots below coincide by definition.
+  const ORIENTATION = 37;
+  const DELTA = -23;
+  const MEMBERS: readonly MemberSpec[] = [
+    { id: 'm1', x: 0, y: 0, width: 200, height: 60, rotation: ORIENTATION },
+    { id: 'm2', x: 300, y: 180, width: 60, height: 200, rotation: ORIENTATION },
+  ];
+
+  it('turns an oriented selection about its oriented centre, not its hull centre', async () => {
+    expect(ORIENTATION % 45).not.toBe(0);
+    const scopeCentre = orientedPivot(MEMBERS, ORIENTATION);
+    const hullCentre = axisAlignedPivot(MEMBERS);
+    // The fixture must keep the two candidate pivots apart by much more than
+    // the half-pixel the write policy costs, or this test proves nothing.
+    expect(
+      Math.hypot(scopeCentre.x - hullCentre.x, scopeCentre.y - hullCentre.y),
+    ).toBeGreaterThan(5);
+
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'f3', { x: 700, y: 400 }, MEMBERS);
+
+    const selectedIds = new Set(MEMBERS.map((m) => m.id));
+    const { ctx } = makeCtx(graph, selectedIds);
+    await rotate(graph, ctx, selectedIds, DELTA);
+
+    for (const member of MEMBERS) {
+      const start = { x: member.x + member.width / 2, y: member.y + member.height / 2 };
+      const spun = turn(
+        { x: start.x - scopeCentre.x, y: start.y - scopeCentre.y },
+        DELTA,
+      );
+      const centre = committedCentre(graph, member.id);
+      expect(centre.x).toBeCloseTo(scopeCentre.x + spun.x, 0);
+      expect(centre.y).toBeCloseTo(scopeCentre.y + spun.y, 0);
+      expect(graph.getNode(member.id)!.components.transform.rotation).toBeCloseTo(
+        ORIENTATION + DELTA,
+        9,
+      );
+    }
+  });
+});
+
+describe('TransformInteraction rotate — Shift snaps the ORIENTATION, not the delta', () => {
+  /**
+   * Probe R3, on the SINGLE-element path. An element already sitting at 7° and
+   * nudged by 6° must land on 15°: the snap pulls the resulting orientation onto
+   * the grid. Snapping the bare delta instead rounds 6° to 0° and the element
+   * does not move at all — a dead zone the user feels as a frozen handle.
+   */
+  it('a lone element at 7 degrees nudged by 6 with Shift lands on 15', async () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({
+      ...createNode('rect', {
+        transform: { x: 100, y: 50, width: 100, height: 80, rotation: 7 },
+      }),
+      id: 'solo',
+    });
+
+    const selectedIds = new Set(['solo']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+    await rotate(graph, ctx, selectedIds, 6, { shiftKey: true });
+
+    expect(commits).toEqual(['Rotate']);
+    expect(graph.getNode('solo')!.components.transform.rotation).toBeCloseTo(15, 9);
+  });
+
+  /** The same rule with the anchor at 0, where snapping the delta agrees. */
+  it('a lone unrotated element nudged by 13 with Shift lands on 15', async () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({
+      ...createNode('rect', {
+        transform: { x: 100, y: 50, width: 100, height: 80, rotation: 0 },
+      }),
+      id: 'solo',
+    });
+
+    const selectedIds = new Set(['solo']);
+    const { ctx } = makeCtx(graph, selectedIds);
+    await rotate(graph, ctx, selectedIds, 13, { shiftKey: true });
+
+    expect(graph.getNode('solo')!.components.transform.rotation).toBeCloseTo(15, 9);
+  });
+
+  /**
+   * The snapped delta comes from the ANCHOR and is shared: a second scope keeps
+   * whatever offset it had rather than being pulled onto the grid itself.
+   */
+  it('shares the anchor-derived delta with every other scope', async () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'f1', { x: 500, y: 300 }, [
+      { id: 'anchor', x: 100, y: 100, width: 100, height: 100, rotation: 7 },
+    ]);
+    addFrame(graph, 'f2', { x: 1200, y: 300 }, [
+      { id: 'other', x: 100, y: 100, width: 100, height: 100, rotation: 20 },
+    ]);
+
+    // Insertion order decides the anchor: `anchor` is selected first, so its
+    // scope leads.
+    const selectedIds = new Set(['anchor', 'other']);
+    const { ctx } = makeCtx(graph, selectedIds);
+    await rotate(graph, ctx, selectedIds, 6, { shiftKey: true });
+
+    // 7 + 6 snaps to 15, a delta of 8 — which `other` receives verbatim.
+    expect(graph.getNode('anchor')!.components.transform.rotation).toBeCloseTo(15, 9);
+    expect(graph.getNode('other')!.components.transform.rotation).toBeCloseTo(28, 9);
+  });
+});
