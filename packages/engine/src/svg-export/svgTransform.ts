@@ -15,13 +15,21 @@ import { fmt } from './format';
  *
  * KNOWN GAP — `skew` is NOT emitted. This is a second encoding of the matrix
  * `geometry/affine.ts::transformAffine` builds, in SVG's named-operation
- * notation, and it predates `skew`; a sheared node exports upright. Closing it
- * means emitting `matrix(a b c d e f)` straight from `transformAffine` (the only
- * form that cannot drift from it, and the only one needing no trigonometry
- * here), which changes the attribute text of EVERY exported node — a
- * user-visible output-format change deliberately left to its own change rather
- * than folded into the converter sweep. Until then this file is the one place
- * the engine still describes a transform in its own words.
+ * notation, and it predates `skew`; a sheared node exports upright.
+ *
+ * DO NOT close it with `skewX()`. SVG's `skewX(k)` builds the Y axis as
+ * `(tan k, 1)` — not a unit vector — while this model's `K` builds `(sin k, cos k)`,
+ * which is. The two agree in DIRECTION and disagree in LENGTH, so the shape
+ * shears by the right angle and the wrong amount, drawn with no error. The
+ * faithful named form is `skewX(k) scale(1, cos k)`, and needing that `cos` is
+ * the tell that named operations are the wrong tool here.
+ *
+ * Close it by emitting `matrix(a b c d e f)` straight from `transformAffine`:
+ * the only form that cannot drift from the canonical converter, and the only one
+ * that needs no angle arithmetic in this file. That changes the attribute text
+ * of EVERY exported node, so it is left to its own change rather than folded
+ * into a converter sweep. Until then this file is the one place the engine still
+ * describes a transform in its own words.
  */
 export function nodeTransformAttr(t: TransformComponent, precision = 3): string | null {
   const parts: string[] = [];
