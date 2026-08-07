@@ -1,16 +1,12 @@
 import {
   flipTransform,
-  computeCombinedBounds,
   computeCombinedPositionBounds,
-  computeResize,
-  computeRotate,
   getParentWorldOffset,
   invertAffine,
   mapAffineVector,
   nodeWorldAffine,
   type FlipAxis,
   type Point,
-  type TransformSnapshot,
 } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { BaseNode, TransformComponent } from '@repo/engine/nodes';
@@ -52,16 +48,32 @@ function worldDeltaToParentLocal(
  * are the minimum endpoint coordinates; changing either translates the stored
  * canonical transform without changing its length or rotation.
  *
- * - Single-id X/Y/W/H/rotation → the typed value straight onto that node,
- *   except linear X/Y which translate from endpoint bounds.
- * - Multi-id uses bbox-delta math from `@repo/engine/geometry` so the UI matches
- *   the canvas's drag/resize gestures: X/Y translate by `Δ = target - bbox.{x,y}`,
- *   W/H `computeResize` from the east / south handle, rotation `computeRotate`
- *   around the bbox center. Each result is re-expressed as a per-id full-transform
- *   world patch — identical committed values to a direct `updateComponent`.
+ * W / H / ROTATION WRITE PER ELEMENT, AND SO DOES A MULTI-SELECTION. Typing a
+ * number sets it on each selected element independently: three elements at 10°,
+ * 45° and 80° all become 30° when 30 is typed, each spinning about its own
+ * centre and none of them moving. MEASURED — probes N1 (width, with numbers) and
+ * R4 (rotation, in prose); `__tests__/.../__goldens__/panelTransformFields.ts`
+ * carries the readings.
  *
- * Flip (`toggleFlipHorizontal` / `toggleFlipVertical`) applies per-node
- * uniformly — there's no "flip the selection as a group" mode yet.
+ * SO THE PANEL IS NOT A SECOND SPELLING OF THE CANVAS GESTURE, and it does not
+ * route through the selection-scope pipeline that `@repo/renderer` drives. A
+ * rotate DRAG snaps the orientation of the scope whose handle is held and gives
+ * every other scope the same delta; a rotate FIELD writes one absolute value to
+ * everything. Two verbs, deliberately — R3c measured the drag landing on 30 and
+ * 29 where an absolute rule would have given 30 and 30. A field that reached for
+ * a pivot would be answering the drag's question.
+ *
+ * It is also the only reading under which what the field SHOWS and what it
+ * WRITES share a unit. These fields have always READ per element (`MIXED` when
+ * the selection disagrees), while W and H used to write the selection BOX's
+ * size — so a user looking at `100` and typing `200` halved both elements.
+ *
+ * - X/Y still translate the selection by `Δ = target - bbox.{x,y}` (linear nodes
+ *   from endpoint bounds). N1 measured these per element too; migrating them is
+ *   a separate change with its own visible consequence — typing one X stacks the
+ *   selection on that coordinate — and is NOT done here.
+ * - Flip (`toggleFlipHorizontal` / `toggleFlipVertical`) applies per node
+ *   uniformly — there's no "flip the selection as a group" mode yet.
  */
 export function useTransform(ids: readonly string[]) {
   const { write } = useLiveEditSession();
@@ -77,9 +89,9 @@ export function useTransform(ids: readonly string[]) {
    * `null` when the node is gone.
    *
    * The partial is typed against the transform COMPONENT, not `TransformSnapshot`
-   * — the bbox-delta helpers only ever produce the snapshot's five fields, but
-   * `flipTransform` also produces `flipHorizontal` and `skew`, and those have to
-   * be part of the checked contract rather than surviving on the spread alone.
+   * — that type carries only x/y/width/height/rotation, while `flipTransform`
+   * also produces `flipHorizontal` and `skew`, and those have to be part of the
+   * checked contract rather than surviving on the spread alone.
    */
   const transformTarget = (
     graph: SceneGraphLike,
@@ -108,16 +120,6 @@ export function useTransform(ids: readonly string[]) {
     const targets = build(graph).filter((t): t is NodeLiveEditIntent => t !== null);
     if (targets.length === 0) return;
     write(label, targets);
-  };
-
-  const snapshotIds = (graph: SceneGraphLike): Map<string, TransformSnapshot> => {
-    const out = new Map<string, TransformSnapshot>();
-    for (const id of ids) {
-      const t = graph.getNode(id)?.components.transform;
-      if (!t) continue;
-      out.set(id, { x: t.x, y: t.y, width: t.width, height: t.height, rotation: t.rotation });
-    }
-    return out;
   };
 
   const setX = (v: number) => {
@@ -188,52 +190,13 @@ export function useTransform(ids: readonly string[]) {
     });
   };
 
-  const setWidth = (v: number) => {
-    if (ids.length === 1) {
-      emit(EDIT_LABEL.width, (g) => [transformTarget(g, ids[0], { width: v })]);
-      return;
-    }
-    emit(EDIT_LABEL.width, (g) => {
-      const snaps = snapshotIds(g);
-      const bounds = computeCombinedBounds(g, new Set(ids));
-      // East handle: cursor moves by (v - bounds.width) horizontally.
-      const deltas = computeResize(snaps, bounds, 'e', { x: v - bounds.width, y: 0 }, { shift: false, alt: false });
-      return [...deltas].map(([id, partial]) => transformTarget(g, id, partial));
-    });
-  };
+  /** Write one field's typed value onto every selected element, unchanged. */
+  const setOnEach = (label: string, field: keyof TransformComponent, v: number) =>
+    emit(label, (g) => ids.map((id) => transformTarget(g, id, { [field]: v })));
 
-  const setHeight = (v: number) => {
-    if (ids.length === 1) {
-      emit(EDIT_LABEL.height, (g) => [transformTarget(g, ids[0], { height: v })]);
-      return;
-    }
-    emit(EDIT_LABEL.height, (g) => {
-      const snaps = snapshotIds(g);
-      const bounds = computeCombinedBounds(g, new Set(ids));
-      const deltas = computeResize(snaps, bounds, 's', { x: 0, y: v - bounds.height }, { shift: false, alt: false });
-      return [...deltas].map(([id, partial]) => transformTarget(g, id, partial));
-    });
-  };
-
-  const setRotation = (v: number) => {
-    if (ids.length === 1) {
-      emit(EDIT_LABEL.rotation, (g) => [transformTarget(g, ids[0], { rotation: v })]);
-      return;
-    }
-    emit(EDIT_LABEL.rotation, (g) => {
-      const snaps = snapshotIds(g);
-      const bounds = computeCombinedBounds(g, new Set(ids));
-      // Pick a representative current rotation — when MIXED we still need a
-      // starting angle so the delta math is well-defined. Use the first node.
-      const firstRotation = snaps.values().next().value?.rotation ?? 0;
-      const deltaDeg = v - firstRotation;
-      const deltaRad = (deltaDeg * Math.PI) / 180;
-      const center = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
-      const cursor = { x: center.x + Math.cos(deltaRad), y: center.y + Math.sin(deltaRad) };
-      const deltas = computeRotate(snaps, center, 0, cursor);
-      return [...deltas].map(([id, partial]) => transformTarget(g, id, partial));
-    });
-  };
+  const setWidth = (v: number) => setOnEach(EDIT_LABEL.width, 'width', v);
+  const setHeight = (v: number) => setOnEach(EDIT_LABEL.height, 'height', v);
+  const setRotation = (v: number) => setOnEach(EDIT_LABEL.rotation, 'rotation', v);
 
   // Flip applies per-node uniformly — toggleFlipHorizontal on a multi-selection
   // flips each node in place using its own transform rather than mirroring

@@ -2,7 +2,6 @@ import type {
   Bounds,
   Point,
   HandlePosition,
-  ResizeModifiers,
   ScaleModifiers,
   TransformSnapshot,
 } from './types';
@@ -280,100 +279,6 @@ export function computeScaleSingle(
   return result;
 }
 
-/** AABB-based resize for multi-selection. */
-export function computeResize(
-  startNodes: Map<string, TransformSnapshot>,
-  startBounds: Bounds,
-  handle: HandlePosition,
-  cursorDelta: Point,
-  modifiers: ResizeModifiers,
-): Map<string, Partial<TransformSnapshot>> {
-  let { x, y, width, height } = startBounds;
-
-  const moveLeft = handle === 'nw' || handle === 'w' || handle === 'sw';
-  const moveRight = handle === 'ne' || handle === 'e' || handle === 'se';
-  const moveTop = handle === 'nw' || handle === 'n' || handle === 'ne';
-  const moveBottom = handle === 'sw' || handle === 's' || handle === 'se';
-
-  if (moveRight) width += cursorDelta.x;
-  if (moveLeft) {
-    x += cursorDelta.x;
-    width -= cursorDelta.x;
-  }
-  if (moveBottom) height += cursorDelta.y;
-  if (moveTop) {
-    y += cursorDelta.y;
-    height -= cursorDelta.y;
-  }
-
-  if (modifiers.alt) {
-    if (moveRight) {
-      x -= cursorDelta.x;
-      width += cursorDelta.x;
-    }
-    if (moveLeft) {
-      width -= cursorDelta.x;
-    }
-    if (moveBottom) {
-      y -= cursorDelta.y;
-      height += cursorDelta.y;
-    }
-    if (moveTop) {
-      height -= cursorDelta.y;
-    }
-  }
-
-  if (
-    modifiers.shift &&
-    startBounds.width > 0 &&
-    startBounds.height > 0
-  ) {
-    const aspectRatio = startBounds.width / startBounds.height;
-    const isHorizontalHandle = handle === 'e' || handle === 'w';
-    const isVerticalHandle = handle === 'n' || handle === 's';
-
-    if (isHorizontalHandle) {
-      const newHeight = width / aspectRatio;
-      const dy = newHeight - height;
-      y -= dy / 2;
-      height = newHeight;
-    } else if (isVerticalHandle) {
-      const newWidth = height * aspectRatio;
-      const dx = newWidth - width;
-      x -= dx / 2;
-      width = newWidth;
-    } else {
-      const oldHeight = height;
-      height = width / aspectRatio;
-      if (moveTop) y += oldHeight - height;
-    }
-  }
-
-  if (width < 0) {
-    x += width;
-    width = -width;
-  }
-  if (height < 0) {
-    y += height;
-    height = -height;
-  }
-
-  const result = new Map<string, Partial<TransformSnapshot>>();
-  const sx = startBounds.width > 0 ? width / startBounds.width : 1;
-  const sy = startBounds.height > 0 ? height / startBounds.height : 1;
-
-  for (const [id, snap] of startNodes) {
-    result.set(id, {
-      x: x + (snap.x - startBounds.x) * sx,
-      y: y + (snap.y - startBounds.y) * sy,
-      width: Math.max(1, snap.width * Math.abs(sx)),
-      height: Math.max(1, snap.height * Math.abs(sy)),
-    });
-  }
-
-  return result;
-}
-
 /** AABB-based scale for multi-selection. Anchors opposite corner (Alt: center). */
 export function computeScale(
   startNodes: Map<string, TransformSnapshot>,
@@ -477,55 +382,6 @@ export function collectDescendantSnapshots(
     if (!parenting.acceptsChildren) continue;
     if (!parenting.scalesDescendants) continue;
     walk(id);
-  }
-
-  return result;
-}
-
-/**
- * Turn every snapshot by the angle the cursor has swept about `center`, as one
- * rigid body.
- *
- * PURE GEOMETRY, NO SNAPPING. Which angles a gesture is allowed to land on is
- * selection POLICY — it depends on the orientation the selection already has,
- * which is a fact about the selection and not about any one box — and it is
- * stated once, in `snapAnchorDelta`. This used to carry a second copy that
- * rounded the bare DELTA against a hardcoded step, which is a different rule
- * with a dead zone in it: an element at 7 degrees nudged by 6 rounded its delta
- * to zero and did not move at all, where snapping the resulting ORIENTATION
- * takes it to 15. A caller that wants snapping snaps its angle first and hands
- * the result to `rotateScope`.
- */
-export function computeRotate(
-  startNodes: Map<string, TransformSnapshot>,
-  center: Point,
-  startAngle: number,
-  currentCursor: Point,
-): Map<string, Partial<TransformSnapshot>> {
-  const currentAngle = Math.atan2(
-    currentCursor.y - center.y,
-    currentCursor.x - center.x,
-  );
-  const deltaAngle = currentAngle - startAngle;
-
-  const result = new Map<string, Partial<TransformSnapshot>>();
-  const cos = Math.cos(deltaAngle);
-  const sin = Math.sin(deltaAngle);
-
-  for (const [id, snap] of startNodes) {
-    const nodeCenterX = snap.x + snap.width / 2;
-    const nodeCenterY = snap.y + snap.height / 2;
-    const dx = nodeCenterX - center.x;
-    const dy = nodeCenterY - center.y;
-    const newCenterX = center.x + dx * cos - dy * sin;
-    const newCenterY = center.y + dx * sin + dy * cos;
-    const deltaAngleDeg = (deltaAngle * 180) / Math.PI;
-
-    result.set(id, {
-      x: newCenterX - snap.width / 2,
-      y: newCenterY - snap.height / 2,
-      rotation: snap.rotation + deltaAngleDeg,
-    });
   }
 
   return result;

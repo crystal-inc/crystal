@@ -44,10 +44,8 @@ export {
   boundsForTransformedBox,
   getNodeBoundsRelativeToAncestor,
   getRotatedCornersWorld,
-  computeResize,
   computeScale,
   computeScaleSingle,
-  computeRotate,
   collectDescendantSnapshots,
 } from './transform';
 export {

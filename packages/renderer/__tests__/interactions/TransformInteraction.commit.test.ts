@@ -25,7 +25,6 @@ import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import {
   canonicalLinearSegment,
-  computeRotate,
   mapAffinePoint,
   nodeLocalAffine,
   WorldTransformCache,
@@ -447,7 +446,8 @@ describe('TransformInteraction commit — transform write precision policy', () 
         startCursor.y - center.y,
         startCursor.x - center.x,
       );
-      const targetAngle = startAngle + (17.35 * Math.PI) / 180;
+      const sweptDeg = 17.35;
+      const targetAngle = startAngle + (sweptDeg * Math.PI) / 180;
       const radius = Math.hypot(
         startCursor.x - center.x,
         startCursor.y - center.y,
@@ -456,12 +456,23 @@ describe('TransformInteraction commit — transform write precision policy', () 
         x: center.x + Math.cos(targetAngle) * radius,
         y: center.y + Math.sin(targetAngle) * radius,
       };
-      const expected = computeRotate(
-        new Map([['linear', geometry.transform]]),
-        center,
-        startAngle,
-        target,
-      ).get('linear')!;
+      /**
+       * Hand-derived, NOT taken from the routine this path replaced — an oracle
+       * that calls the old implementation pins the new one to it and can only
+       * ever agree.
+       *
+       * A lone element is a one-member scope, so the pivot the gesture derives
+       * is the centre of that member's own box. Turning a box about its own
+       * centre moves the centre nowhere, and `x`/`y` are the origin the size
+       * extends from BEFORE rotation is applied about that centre — so the
+       * stored origin is untouched and only the angle moves, by exactly the
+       * swept amount (no Shift, so nothing snaps).
+       */
+      const expected = {
+        x: geometry.transform.x,
+        y: geometry.transform.y,
+        rotation: geometry.transform.rotation + sweptDeg,
+      };
 
       expect(
         interaction.onPointerDown(
@@ -484,11 +495,11 @@ describe('TransformInteraction commit — transform write precision policy', () 
           >;
         }
       ).overrides.get('linear')!.transform!;
-      expect(preview.x).toBeCloseTo(expected.x!, 12);
-      expect(preview.y).toBeCloseTo(expected.y!, 12);
+      expect(preview.x).toBeCloseTo(expected.x, 12);
+      expect(preview.y).toBeCloseTo(expected.y, 12);
       expect(preview.width).toBeCloseTo(geometry.transform.width, 12);
       expect(preview.height).toBeCloseTo(geometry.transform.height, 12);
-      expect(preview.rotation).toBeCloseTo(expected.rotation!, 12);
+      expect(preview.rotation).toBeCloseTo(expected.rotation, 12);
 
       await interaction.onPointerUp(
         ptr('pointerup', target.x, target.y),
@@ -496,8 +507,8 @@ describe('TransformInteraction commit — transform write precision policy', () 
 
       expect(commits).toEqual(['Rotate']);
       const updated = graph.getNode('linear')!;
-      expect(updated.components.transform.x).toBeCloseTo(expected.x!, 12);
-      expect(updated.components.transform.y).toBeCloseTo(expected.y!, 12);
+      expect(updated.components.transform.x).toBeCloseTo(expected.x, 12);
+      expect(updated.components.transform.y).toBeCloseTo(expected.y, 12);
       expect(updated.components.transform.width).toBeCloseTo(
         geometry.transform.width,
         12,
@@ -507,7 +518,7 @@ describe('TransformInteraction commit — transform write precision policy', () 
         12,
       );
       expect(updated.components.transform.rotation).toBeCloseTo(
-        expected.rotation!,
+        expected.rotation,
         12,
       );
       expect(updated.components.points).toEqual({ points: geometry.points });

@@ -2,8 +2,6 @@ import { describe, it, expect } from 'vitest';
 import {
   boundsFromPoints,
   computeCombinedBounds,
-  computeResize,
-  computeRotate,
   computeScale,
   computeScaleSingle,
   getNodeBoundsRelativeToAncestor,
@@ -161,32 +159,6 @@ describe('getNodeBoundsRelativeToAncestor', () => {
     expect(bounds.y).toBeCloseTo(MID_Y + MID_CY + squash * (LEAF_Y - MID_CY), 6);
     expect(bounds.width).toBeCloseTo(LEAF_W + LEAF_H * shear, 6);
     expect(bounds.height).toBeCloseTo(LEAF_H * squash, 6);
-  });
-});
-
-describe('computeResize', () => {
-  it('resizes east handle', () => {
-    const startNodes = new Map([
-      ['a', { x: 0, y: 0, width: 100, height: 100, rotation: 0 }],
-    ]);
-    const startBounds = { x: 0, y: 0, width: 100, height: 100 };
-    const result = computeResize(startNodes, startBounds, 'e', { x: 50, y: 0 }, {
-      shift: false,
-      alt: false,
-    });
-    expect(result.get('a')!.width).toBe(150);
-  });
-
-  it('flips when dragged past opposite edge', () => {
-    const startNodes = new Map([
-      ['a', { x: 0, y: 0, width: 100, height: 100, rotation: 0 }],
-    ]);
-    const startBounds = { x: 0, y: 0, width: 100, height: 100 };
-    const result = computeResize(startNodes, startBounds, 'e', { x: -200, y: 0 }, {
-      shift: false,
-      alt: false,
-    });
-    expect(result.get('a')!.width).toBeGreaterThan(0);
   });
 });
 
@@ -439,18 +411,5 @@ describe('computeCombinedBounds — orientation comes from the WORLD transform',
       computeCombinedBounds(graph, new Set([first.id, second.id])),
       want,
     );
-  });
-});
-
-describe('computeRotate', () => {
-  it('rotates nodes around center', () => {
-    const startNodes = new Map([
-      ['a', { x: 0, y: 0, width: 100, height: 100, rotation: 0 }],
-    ]);
-    const center = { x: 50, y: 50 };
-    const startAngle = 0;
-    const cursor = { x: 50, y: 0 };
-    const result = computeRotate(startNodes, center, startAngle, cursor);
-    expect(result.get('a')!.rotation).toBeDefined();
   });
 });

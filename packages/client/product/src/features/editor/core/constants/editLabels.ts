@@ -19,7 +19,8 @@ const PREFIX = 'Edit selection';
 const field = (name: string) => `${PREFIX}: ${name}` as const;
 
 export const EDIT_LABEL = {
-  // Transform (per-node uniform writes; bbox-delta math uses dedicated labels)
+  // Transform. W/H/rotation and both flips write per element; X/Y translate the
+  // whole selection. One label either way — the user typed in one field.
   x: field('X'),
   y: field('Y'),
   width: field('Width'),

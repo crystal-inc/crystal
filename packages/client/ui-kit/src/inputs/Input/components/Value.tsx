@@ -21,6 +21,17 @@ export function Value(props: ValueProps) {
   const [editingDraft, setEditingDraft] = useState('');
   const [mixedDraft, setMixedDraft] = useState('');
   const [focused, setFocused] = useState(false);
+  // Mirror the MIXED draft synchronously (in render), because Enter and Escape
+  // both leave the field by calling `blur()` in the same tick they clear the
+  // draft — and the blur handler's closure was captured before that. Reading
+  // the ref is what makes the clearing visible to it: without this, Enter
+  // committed twice (the second write is refused downstream as a nested
+  // workspace action, surfacing as an unhandled rejection) and Escape, which
+  // must abandon the draft, committed it. Same state→ref mirror, read for the
+  // same reason, as `editingDraftRef` below.
+  const mixedDraftRef = useRef(mixedDraft);
+  // eslint-disable-next-line react-hooks/refs
+  mixedDraftRef.current = mixedDraft;
   // We track the editing DOM node as state (not a ref) so the focus-transparent
   // Popover can anchor to it without reading a ref during render.
   const [inputEl, setInputEl] = useState<HTMLInputElement | null>(null);
@@ -72,18 +83,21 @@ export function Value(props: ValueProps) {
           onFocus={() => setFocused(true)}
           onBlur={() => {
             setFocused(false);
-            if (mixedDraft !== '') {
-              actions.commitEdit(mixedDraft);
+            if (mixedDraftRef.current !== '') {
+              actions.commitEdit(mixedDraftRef.current);
+              mixedDraftRef.current = '';
               setMixedDraft('');
             }
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
-              actions.commitEdit(mixedDraft);
+              actions.commitEdit(mixedDraftRef.current);
+              mixedDraftRef.current = '';
               setMixedDraft('');
               (e.currentTarget as HTMLInputElement).blur();
             }
             if (e.key === 'Escape') {
+              mixedDraftRef.current = '';
               setMixedDraft('');
               (e.currentTarget as HTMLInputElement).blur();
             }

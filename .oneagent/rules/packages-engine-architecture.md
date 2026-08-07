@@ -515,7 +515,9 @@ Rule of thumb: if you can ask "could another type want this?" and answer "plausi
 
 ## Geometry (`@repo/engine/geometry`)
 
-Screen ↔ world coordinates, world transforms through nested frames, world-space AABB for rotated nodes, combined bounds for multi-selection, resize/rotate/scale with multi-node and modifier-key behavior (shift = proportional, alt = symmetric).
+Screen ↔ world coordinates, world transforms through nested frames, world-space AABB for rotated nodes, combined bounds for multi-selection, and scale with multi-node and modifier-key behavior (shift = proportional, alt = symmetric).
+
+**Resizing and rotating a SELECTION is not here.** Those compose one matrix per selection scope in `src/selection/` and apply it through `applyScopeTransform`, so the general affine case — shear on a member turned relative to the box, mirroring past an anchor — falls out of the model instead of being special-cased per gesture. The AABB-based `computeResize` / `computeRotate` that used to live here had no callers left and were deleted.
 
 ```ts
 screenToWorld(clientX, clientY, viewport);
@@ -530,8 +532,6 @@ getNodeVisualBounds(graph, id); // world bounds expanded by stroke outset; use f
 getNodeRotatedVisualBounds(graph, id); // rotation-aware world AABB + stroke outset + effect padding
 computeCombinedBounds(graph, ids); // AABB of a selection
 
-computeResize(startNodes, startBounds, handle, delta, modifiers);
-computeRotate(startNodes, center, startAngle, cursor, shift);
 computeScale(startNodes, center, handle, delta, bounds, descendants);
 
 overlapsFrame(item, frame, threshold); // drop-target helper
