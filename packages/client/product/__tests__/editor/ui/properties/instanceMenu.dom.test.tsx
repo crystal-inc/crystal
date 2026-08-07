@@ -78,7 +78,7 @@ describe('InstanceMenu', () => {
     expect(screen.queryByRole('menuitem', { name: 'Effects' })).toBeNull();
   });
 
-  it('resets the instance from the menu', async () => {
+  it('resets the instance from the menu, and stops offering it afterwards', async () => {
     const { user, graph, instanceId } = await renderInstanceMenu({ diverged: true });
     await user.click(screen.getByRole('button', { name: 'Instance options' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Reset instance' }));
@@ -86,9 +86,17 @@ describe('InstanceMenu', () => {
     await waitFor(() =>
       expect(instanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]),
     );
+
+    // Reopening is what pins the re-derivation: a menu computed once would go
+    // on offering a reset that has already happened.
+    await user.click(screen.getByRole('button', { name: 'Instance options' }));
+    const resetAll = await screen.findByRole('menuitem', { name: 'Reset instance' });
+    const resetSpecific = screen.getByRole('menuitem', { name: 'Reset specific changes' });
+    expect((resetAll as HTMLButtonElement).disabled).toBe(true);
+    expect((resetSpecific as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('resets one listed change and leaves the rest alone', async () => {
+  it('resets one listed change, leaves the rest alone, and drops the row', async () => {
     const { user, graph, instanceId } = await renderInstanceMenu({ diverged: true });
     await user.click(screen.getByRole('button', { name: 'Instance options' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Reset specific changes' }));
@@ -99,6 +107,30 @@ describe('InstanceMenu', () => {
         { kind: 'property', defId: expect.any(String), label: 'Label' },
       ]),
     );
+
+    await user.click(screen.getByRole('button', { name: 'Instance options' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Reset specific changes' }));
+    expect(await screen.findByRole('menuitem', { name: 'Label' })).toBeDefined();
+    expect(screen.queryByRole('menuitem', { name: 'Fill' })).toBeNull();
+  });
+
+  it('re-reads when the VARIANT moves, not only the instance', async () => {
+    // An override is a disagreement, and the variant holds the other side of it.
+    // Renaming the variant makes the instance start overriding its name without
+    // the instance being written to at all — the menu has to notice while it is
+    // open, so this fails outright if only the instances are subscribed to.
+    const { user, graph, doc, instanceId } = await renderInstanceMenu({ diverged: true });
+    const variantId = graph.getNode(instanceId)!.components.instance!.activeVariantId;
+
+    await user.click(screen.getByRole('button', { name: 'Instance options' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Reset specific changes' }));
+    expect(screen.queryByRole('menuitem', { name: 'Name' })).toBeNull();
+
+    await doc.atomic('rename variant', () => {
+      graph.updateNode(variantId, { name: 'Card v2' });
+    });
+
+    expect(await screen.findByRole('menuitem', { name: 'Name' })).toBeDefined();
   });
 
   it('shows the detach shortcut', async () => {
@@ -116,8 +148,12 @@ describe('InstanceMenu', () => {
     await user.click(screen.getByRole('button', { name: 'Instance options' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Detach instance' }));
 
-    await waitFor(() =>
-      expect(graph.getNode(instanceId)?.components.instance).toBeUndefined(),
-    );
+    // No optional chain: a detach that DELETED the node would satisfy
+    // `?.components.instance === undefined` while having lost the user's work.
+    await waitFor(() => {
+      const node = graph.getNode(instanceId);
+      expect(node).toBeDefined();
+      expect(node!.components.instance).toBeUndefined();
+    });
   });
 });
