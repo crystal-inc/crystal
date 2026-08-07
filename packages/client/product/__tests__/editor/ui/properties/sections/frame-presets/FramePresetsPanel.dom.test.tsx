@@ -8,6 +8,7 @@ import {
 } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useToolStore } from '@/features/editor/core/stores/tools';
+import { useCustomFramePresetsStore } from '@/features/editor/core/stores/customFramePresets';
 import { FramePresetsPanel } from '@/features/editor/ui/properties/sections/frame-presets/FramePresetsPanel';
 
 afterEach(() => {
@@ -15,6 +16,11 @@ afterEach(() => {
   useSelectionStore.setState({ selectedIds: new Set(), editingPathId: null });
   useToolStore.setState({ activeTool: 'move' });
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
+  // The panel renders the Custom group, whose store is a module-level singleton.
+  // No case here seeds a size today, so nothing observes this yet — but one that
+  // did would leak the size into every later case, and any case that expands
+  // Custom would then count a row the catalog does not contain.
+  useCustomFramePresetsStore.setState({ presets: [] });
 });
 
 function renderPanel() {

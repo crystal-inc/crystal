@@ -85,6 +85,19 @@ describe('Custom frame presets', () => {
     expect(screen.getByLabelText('Name')).toBeTruthy();
   });
 
+  it('focuses the name field so the draft can be typed straight away', async () => {
+    const { user } = await renderPanel();
+
+    await openDraft(user);
+    // No click on a field first: the `+` has to hand focus to the form, or the
+    // keystrokes go to the button the user just pressed.
+    await user.keyboard('Hero');
+
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe(
+      'Hero',
+    );
+  });
+
   it('adds a named size and makes it usable', async () => {
     const { user, doc } = await renderPanel();
 
@@ -140,6 +153,39 @@ describe('Custom frame presets', () => {
     expect(useCustomFramePresetsStore.getState().presets).toHaveLength(0);
   });
 
+  it('clears the invalid marker when the flagged field is fixed', async () => {
+    const { user } = await renderPanel();
+
+    await openDraft(user);
+    await user.type(screen.getByLabelText('Width'), 'wide');
+    await user.type(screen.getByLabelText('Height'), '400');
+    await user.keyboard('{Enter}');
+    expect(screen.getByLabelText('Width').getAttribute('aria-invalid')).toBe(
+      'true',
+    );
+
+    // Editing the OTHER dimension must leave the marker alone — the width is
+    // still unusable, so unflagging it here would drop the only feedback the
+    // user has while their next Enter goes on being rejected.
+    await user.type(screen.getByLabelText('Height'), '0');
+    expect(screen.getByLabelText('Width').getAttribute('aria-invalid')).toBe(
+      'true',
+    );
+
+    await user.clear(screen.getByLabelText('Width'));
+    await user.type(screen.getByLabelText('Width'), '1200');
+
+    expect(
+      screen.getByLabelText('Width').getAttribute('aria-invalid'),
+    ).toBeNull();
+
+    // And the fixed draft commits, without the height having been retyped.
+    await user.keyboard('{Enter}');
+    expect(
+      await screen.findByRole('button', { name: /^1200 × 4000 1200 × 4000$/ }),
+    ).toBeTruthy();
+  });
+
   it('discards the draft on Escape', async () => {
     const { user } = await renderPanel();
 
@@ -149,6 +195,40 @@ describe('Custom frame presets', () => {
 
     expect(screen.queryByLabelText('Width')).toBeNull();
     expect(useCustomFramePresetsStore.getState().presets).toHaveLength(0);
+  });
+
+  it('does not reopen a draft the collapsed group threw away', async () => {
+    const { user } = await renderPanel();
+
+    await openDraft(user);
+    await user.type(screen.getByLabelText('Name'), 'Hero');
+
+    // Collapsing the group unmounts the form, so the typed name is already gone.
+    // Coming back must not present an empty form nobody asked for — and that
+    // invisible form must not be what suppresses the empty-state line either.
+    await user.click(screen.getByRole('button', { name: 'Phone' }));
+    await user.click(screen.getByRole('button', { name: 'Custom' }));
+
+    expect(screen.queryByLabelText('Name')).toBeNull();
+    expect(screen.getByText('No custom sizes')).toBeTruthy();
+  });
+
+  it('does not reopen a draft a query filtered the group away from', async () => {
+    const { user } = await renderPanel();
+
+    await openDraft(user);
+    await user.type(screen.getByLabelText('Name'), 'Hero');
+
+    // Same unmount, reached the other way: with no saved size to match, the
+    // whole group disappears while the query stands.
+    const search = screen.getByLabelText('Search sizes');
+    await user.type(search, 'zzzz');
+    expect(screen.queryByRole('button', { name: 'Custom' })).toBeNull();
+
+    await user.clear(search);
+
+    expect(screen.queryByLabelText('Name')).toBeNull();
+    expect(screen.getByText('No custom sizes')).toBeTruthy();
   });
 
   it('removes a size without creating a frame', async () => {
