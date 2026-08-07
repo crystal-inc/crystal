@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   canonicalLinearSegment,
-  computeCombinedPositionBounds,
   getNodePositionBoundsInParent,
   getNodePositionBoundsInWorld,
   mapAffinePoint,
@@ -40,7 +39,7 @@ describe('position bounds', () => {
     expect(bounds.height).toBeCloseTo(Math.abs(end.y - start.y), 12);
   });
 
-  it('unions endpoint and box geometry in world space across transformed parents', () => {
+  it('reads endpoint geometry, not the nominal box, through a rotated parent', () => {
     const graph = createStandaloneSceneGraph();
     const lineParent = createNode('frame', {
       transform: {
@@ -79,11 +78,10 @@ describe('position bounds', () => {
 
     const lineWorld = getNodePositionBoundsInWorld(graph, line.id);
     const rectWorld = getNodePositionBoundsInWorld(graph, rect.id);
-    const combined = computeCombinedPositionBounds(
-      graph,
-      new Set([line.id, rect.id]),
-    );
 
+    // The line reports the box its ENDPOINTS span once carried through the
+    // rotated parent — not its stored 1-unit-tall transform box, which is what
+    // makes a polyline's reported position differ from its transform origin.
     const lineAffine = nodeWorldAffine(graph, line.id);
     const endpointWorld = geometry.points.map(([x, y]) =>
       mapAffinePoint(lineAffine, { x, y }),
@@ -96,20 +94,27 @@ describe('position bounds', () => {
       Math.min(endpointWorld[0]!.y, endpointWorld[1]!.y),
       12,
     );
-    expect(combined.x).toBeCloseTo(Math.min(lineWorld.x, rectWorld.x), 12);
-    expect(combined.y).toBeCloseTo(Math.min(lineWorld.y, rectWorld.y), 12);
-    expect(combined.x + combined.width).toBeCloseTo(
-      Math.max(
-        lineWorld.x + lineWorld.width,
-        rectWorld.x + rectWorld.width,
-      ),
+    expect(lineWorld.width).toBeCloseTo(
+      Math.abs(endpointWorld[1]!.x - endpointWorld[0]!.x),
       12,
     );
-    expect(combined.y + combined.height).toBeCloseTo(
-      Math.max(
-        lineWorld.y + lineWorld.height,
-        rectWorld.y + rectWorld.height,
-      ),
+
+    // The rect, under a parent turned the other way, reports its four corners'
+    // world span — the branch `localPositionPoints` takes for everything that
+    // is not a polyline, and a different answer from the line's on every axis.
+    const rectAffine = nodeWorldAffine(graph, rect.id);
+    const rectCorners = [
+      { x: 0, y: 0 },
+      { x: 50, y: 0 },
+      { x: 50, y: 25 },
+      { x: 0, y: 25 },
+    ].map((corner) => mapAffinePoint(rectAffine, corner));
+    expect(rectWorld.x).toBeCloseTo(
+      Math.min(...rectCorners.map((c) => c.x)),
+      12,
+    );
+    expect(rectWorld.y).toBeCloseTo(
+      Math.min(...rectCorners.map((c) => c.y)),
       12,
     );
   });
