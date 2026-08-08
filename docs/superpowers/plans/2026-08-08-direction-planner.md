@@ -124,9 +124,12 @@ import { BoundedIdSchema, parseBoundedArtifact } from '../shared/boundedParse'
  * be wide over. Four above is a ceiling with no evidence behind going further, and every extra
  * direction is a realization we pay for.
  *
- * The contract is paired with the direction rather than held once for the set, because §10.4 gives
- * each direction its own: two directions that shared one language would differ only in structure and
- * §10.3 would then be unable to distinguish them from realizations of one direction.
+ * The contract is paired with the direction rather than held once for the set, because §10.4 gives each
+ * direction its own and because a direction's aesthetic commitments are PART of the direction. A
+ * set-wide contract would erase the axis §10.3 uses to tell a direction from a realization: with the
+ * aesthetics fixed for everyone, two members could differ only in structure, and the rule that
+ * "different colors or spacing over one shared structure are realizations" would have nothing left to
+ * discriminate on.
  */
 export const MIN_DIRECTIONS = 2
 export const MAX_DIRECTIONS = 4
