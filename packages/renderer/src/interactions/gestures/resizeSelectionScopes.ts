@@ -23,11 +23,13 @@ import type { TransformComponent } from '@repo/engine/nodes';
  * to neither. It is the split the rotation gesture was measured to make, applied
  * to the other transform that has a fixed point.
  *
- * ONE BOX ANGLE FOR THE WHOLE SELECTION. The handles ride the box the chrome
- * draws, and whether that box is turned is a fact about the SELECTION, not about
- * any one scope — {@link selectionBoxDeg} owns the rule and the measurement
- * behind it. Deriving it per scope would give a turned box to each member of a
- * two-frame selection, which is not what the user is dragging.
+ * ONE BOX ANGLE FOR THE WHOLE SELECTION. Every scope is drawn its own box, but
+ * whether those boxes are TURNED is a fact about the selection rather than about
+ * any one of them — {@link selectionBoxDeg} owns the rule and the measurement
+ * behind it, and the answer is 0 for every selection holding more than one
+ * element. Deriving it per scope would turn each box in a two-frame selection
+ * and grow each member along its own axis, when what the user is dragging is a
+ * pair of upright boxes.
  *
  * THE DRAG ARRIVES IN WORLD SPACE and every scope works in its parent's, so it
  * is mapped through the inverse of the parent's world affine — a rotation for a

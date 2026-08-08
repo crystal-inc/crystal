@@ -207,7 +207,7 @@ describe('buildChromeState', () => {
       text: '100 × 50',
     };
     const state = buildChromeState({
-      selection: { selection: [selRecord], sizeBadge },
+      selection: { selection: [selRecord], sizeBadges: [sizeBadge] },
       hover: null,
       marquee: null,
       snapLines: [],
@@ -219,7 +219,7 @@ describe('buildChromeState', () => {
     expect(state.labels).toEqual([sizeBadge]);
   });
 
-  it('forwards selection records without a size badge (badge null)', () => {
+  it('forwards selection records with no size badges', () => {
     const selRecord = {
       bbox: { x: 0, y: 0, w: 400, h: 400, rotation: 0, skew: 0 },
       isComponent: false,
@@ -229,7 +229,7 @@ describe('buildChromeState', () => {
       handleMask: 0,
     };
     const state = buildChromeState({
-      selection: { selection: [selRecord], sizeBadge: null },
+      selection: { selection: [selRecord], sizeBadges: [] },
       hover: null,
       marquee: null,
       snapLines: [],
@@ -258,7 +258,7 @@ describe('buildChromeState', () => {
   it('forwards a rotated hover box (rotation preserved)', () => {
     const hover = { x: 100, y: 100, w: 60, h: 30, rotation: 0.52, skew: 0 };
     const state = buildChromeState({
-      selection: { selection: [], sizeBadge: null },
+      selection: { selection: [], sizeBadges: [] },
       hover,
       marquee: null,
       snapLines: [],

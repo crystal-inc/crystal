@@ -49,7 +49,7 @@ describe('collectSelectionChrome', () => {
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
     });
-    expect(result).toEqual({ selection: [], sizeBadge: null });
+    expect(result).toEqual({ selection: [], sizeBadges: [] });
   });
 
   it('emits one selection record with handles + a size badge for a single node', () => {
@@ -67,9 +67,9 @@ describe('collectSelectionChrome', () => {
     expect(sel.showHandles).toBe(true);
     expect(sel.isPrimary).toBe(true);
     expect(sel.handleMask).toBe(ALL_HANDLES_MASK);
-    // Size badge anchored below the box, text "100 × 50".
-    expect(result.sizeBadge).not.toBeNull();
-    expect(result.sizeBadge!.text).toBe('100 × 50');
+    // One box, one size badge, text "100 × 50".
+    expect(result.sizeBadges).toHaveLength(1);
+    expect(result.sizeBadges[0]!.text).toBe('100 × 50');
   });
 
   it('converts the selected node rotation from engine degrees to wire radians', () => {
@@ -95,10 +95,10 @@ describe('collectSelectionChrome', () => {
       worldTransformCache: new WorldTransformCache(),
     });
     expect(result.selection).toEqual([]);
-    expect(result.sizeBadge).toBeNull();
+    expect(result.sizeBadges).toEqual([]);
   });
 
-  it('emits per-node records + a handles-bearing combined bbox for multi-select', () => {
+  it('emits per-node records + one handles-bearing box for a single-parent multi-select', () => {
     const graph = makeGraph({
       a: makeNode('a', { x: 0, y: 0, width: 100, height: 50 }),
       b: makeNode('b', { x: 200, y: 100, width: 100, height: 50 }),
@@ -110,16 +110,52 @@ describe('collectSelectionChrome', () => {
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
     });
-    // Two per-node records (no handles) + one combined bbox (with handles).
+    // Two per-node records (no handles) + ONE scope box (with handles): both
+    // nodes share a parent, so they are one scope.
     expect(result.selection).toHaveLength(3);
     const perNode = result.selection.filter((s) => !s.showHandles);
-    const combined = result.selection.filter((s) => s.showHandles);
+    const scopeBoxes = result.selection.filter((s) => s.showHandles);
     expect(perNode).toHaveLength(2);
-    expect(combined).toHaveLength(1);
-    // Combined bbox spans both nodes: x 0..300, y 0..150.
-    expect(combined[0]!.bbox).toEqual({ x: 0, y: 0, w: 300, h: 150, rotation: 0, skew: 0 });
-    expect(combined[0]!.handleMask).toBe(ALL_HANDLES_MASK);
-    expect(result.sizeBadge!.text).toBe('300 × 150');
+    expect(scopeBoxes).toHaveLength(1);
+    // The scope's box spans both nodes: x 0..300, y 0..150.
+    expect(scopeBoxes[0]!.bbox).toEqual({ x: 0, y: 0, w: 300, h: 150, rotation: 0, skew: 0 });
+    expect(scopeBoxes[0]!.handleMask).toBe(ALL_HANDLES_MASK);
+    expect(result.sizeBadges.map((b) => b.text)).toEqual(['300 × 150']);
+  });
+
+  /**
+   * MEASURED (probe R5): the number of boxes equals the number of scopes. A
+   * selection reaching into two frames draws TWO handle-bearing boxes and two
+   * size badges — never one hull over both, whose rotate control would sit on a
+   * centre neither group turns about.
+   *
+   * The two frames are at different offsets and the members are different
+   * sizes, so a hull would be a single box wider than either of these.
+   */
+  it('draws one handle-bearing box and one badge per scope', () => {
+    const graph = makeGraph({
+      f1: makeNode('f1', { x: 500, y: 300, width: 2000, height: 2000 }, 'frame'),
+      f2: makeNode('f2', { x: 1000, y: 700, width: 2000, height: 2000 }, 'frame'),
+      a: { ...makeNode('a', { x: 100, y: 100, width: 100, height: 100 }), parentId: 'f1' },
+      d: { ...makeNode('d', { x: 150, y: 150, width: 200, height: 100 }), parentId: 'f2' },
+    });
+    const result = collectSelectionChrome({
+      selectedIds: new Set(['a', 'd']),
+      dropTargetFrameId: null,
+      graph,
+      presence: noPresence,
+      worldTransformCache: new WorldTransformCache(),
+    });
+
+    const primary = result.selection.filter((s) => s.showHandles);
+    expect(primary).toHaveLength(2);
+    expect(primary.map((s) => ({ ...s.bbox }))).toEqual([
+      { x: 600, y: 400, w: 100, h: 100, rotation: 0, skew: 0 },
+      { x: 1150, y: 850, w: 200, h: 100, rotation: 0, skew: 0 },
+    ]);
+    for (const box of primary) expect(box.handleMask).toBe(ALL_HANDLES_MASK);
+    // One badge per box, each reporting its OWN size.
+    expect(result.sizeBadges.map((b) => b.text)).toEqual(['100 × 100', '200 × 100']);
   });
 
   it('marks a component node selection with isComponent', () => {

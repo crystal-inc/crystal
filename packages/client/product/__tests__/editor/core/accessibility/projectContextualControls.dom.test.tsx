@@ -106,7 +106,7 @@ describe('projectContextualControls', () => {
     ]);
   });
 
-  it('projects combined-bounds handles for a multi-selection, keeping per-node controls', () => {
+  it('projects one scope box of handles for a multi-selection, keeping per-node controls', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 , rotation: 0 } });
     rect.name = 'Rect';
@@ -122,14 +122,16 @@ describe('projectContextualControls', () => {
       makeProvider(graph, [rect.id, line.id, 'ghost']),
     );
 
-    // Multi-selection → ONE combined resize/rotation set on the synthetic owner,
-    // NOT per-node handles.
+    // Multi-selection → one resize/rotation set per TRANSFORM SCOPE on an
+    // indexed synthetic owner, NOT per-node handles. Both nodes are at the
+    // document root, so they are one scope and there is one box. (`ghost` is
+    // absent from the graph and contributes nothing.)
     const resize = controls.filter((c) => c.kind === 'resize-handle');
     const rotation = controls.filter((c) => c.kind === 'rotation-handle');
     expect(resize).toHaveLength(8);
     expect(rotation).toHaveLength(4);
     for (const control of [...resize, ...rotation]) {
-      expect(control.ownerId).toBe('selection');
+      expect(control.ownerId).toBe('selection:0');
       expect(control.name.startsWith('Selection — ')).toBe(true);
     }
 
@@ -145,8 +147,8 @@ describe('projectContextualControls', () => {
 
     const owners = new Set(controls.map((c) => c.ownerId));
     // The rect contributes nothing in a multi-selection (no per-node box, no corner-radius).
-    expect(owners).toEqual(new Set(['selection', line.id]));
-    // 12 combined handles + 0 corner-radius (multi-select) + 2 line endpoints = 14.
+    expect(owners).toEqual(new Set(['selection:0', line.id]));
+    // 12 scope-box handles + 0 corner-radius (multi-select) + 2 line endpoints = 14.
     expect(controls).toHaveLength(14);
   });
 

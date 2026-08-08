@@ -1282,10 +1282,10 @@ pub fn draw_chrome_snap_guides(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 }
 
 /// 7b.1: the full SELECTION chrome — a MULTI-selection (two per-node light
-/// outlines + a primary combined bbox WITH handles + a size badge below it), a
+/// outlines + a primary scope box WITH handles + a size badge below it), a
 /// ROTATED component node (purple box + purple handles), and a DROP-TARGET frame
 /// (thick dashed outline). Paints via the production `paint_chrome` at dpr 2.
-/// EXPECT: lighter per-node outlines, a full-alpha blue combined bbox with white
+/// EXPECT: lighter per-node outlines, a full-alpha blue scope box with white
 /// constant-px handles, a "200 × 130" badge below it, a 30°-rotated purple box
 /// with purple handles, and a dashed drop-target rectangle.
 pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
@@ -1336,7 +1336,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
             // Two per-node light outlines.
             secondary(box_a, false),
             secondary(box_b, false),
-            // The primary combined bbox WITH all 8 handles.
+            // The primary scope box WITH all 8 handles.
             ChromeSelection {
                 bbox: combined.clone(),
                 is_component: false,
@@ -1358,7 +1358,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
         snap_lines: vec![],
         marquee: None,
         hover: None,
-        // The size badge below the combined bbox: "200 × 130" reads in CSS px in
+        // The size badge below the scope box: "200 × 130" reads in CSS px in
         // production; here we pass the combined world size so the badge text is
         // "130 × 100" — anchored just below the bbox.
         labels: vec![ChromeLabel {

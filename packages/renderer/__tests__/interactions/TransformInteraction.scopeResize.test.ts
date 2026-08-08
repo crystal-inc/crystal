@@ -163,6 +163,28 @@ function handlePoint(
   return { x: handle.screenX, y: handle.screenY };
 }
 
+/** Every world point at which the selection advertises `position` — one per
+ *  scope box, in scope order. */
+function eachHandlePoint(
+  graph: Graph,
+  ctx: SharedEngineContext,
+  selectedIds: Set<string>,
+  position: HandlePosition,
+): Point[] {
+  const geometry = buildSelectionHitGeometry({
+    selectedIds,
+    graph,
+    presence: ctx.presence,
+    worldTransformCache: ctx.worldTransformCache,
+    viewport: VIEWPORT,
+    editingNodeId: null,
+    hoveredId: null,
+  });
+  return geometry.handles
+    .filter((h) => h.position === position)
+    .map((h) => ({ x: h.screenX, y: h.screenY }));
+}
+
 /** Grab `position` and drag it by `delta`, then release. */
 async function resize(
   graph: Graph,
@@ -530,11 +552,13 @@ describe('TransformInteraction resize — each scope grows from its own anchor',
     const selectedIds = new Set(['a', 'd']);
     const { ctx, commits } = makeCtx(graph, selectedIds);
 
-    // The hull spans world x ∈ [600, 1350]; its east handle is what the user
-    // grabs, and a drag of +100 is shared by both scopes.
-    const grab = handlePoint(graph, ctx, selectedIds, 'e');
-    expect(grab.x).toBeCloseTo(1350, 6);
+    // TWO boxes, one per scope — the selection advertises an east handle on
+    // each, at that scope's own east edge (600..700 in `f1`, 1150..1350 in
+    // `f2`). There is no hull box: nothing is drawn at x = 1350 spanning both.
+    const eastHandles = eachHandlePoint(graph, ctx, selectedIds, 'e');
+    expect(eastHandles.map((p) => p.x)).toEqual([700, 1350]);
 
+    // The user grabs the FIRST scope's handle; the drag is shared by both.
     await resize(graph, ctx, selectedIds, 'e', { x: 100, y: 0 });
     expect(commits).toEqual(['Resize']);
 

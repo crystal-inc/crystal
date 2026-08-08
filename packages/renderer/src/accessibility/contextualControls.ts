@@ -1,11 +1,11 @@
 import {
-  computeCombinedBounds,
   getRotatedCornersWorld,
   getWorldTransform,
   mapAffinePoint,
   nodeWorldAffine,
   pathEditVerticesWorld,
   worldToScreen,
+  WorldTransformCache,
   type Point,
   type ViewportState,
 } from '@repo/engine/geometry';
@@ -16,17 +16,32 @@ import { CORNER_RADIUS_MIN_SIZE } from '../config';
 import { cornerHandleScreenPositions, rotationControlScreenPoint } from '../interactions/helpers/chromeHitTest';
 import { toVisualCornerOrder } from '../interactions/helpers/selectionHitGeometry';
 import { ALL_HANDLES_MASK, HANDLE_BIT, handleMaskForNode } from '../rendering/helpers/selectionGeometry';
+import { selectionScopeBoxes } from '../rendering/helpers/selectionScopeBoxes';
+import type { PresenceProvider } from '../core/PresenceProvider';
 import type { AccessibleContextualControl, ContextualControlKind } from './types';
 
 /**
- * Synthetic owner id for the combined-bounds handles of a MULTI-node selection.
- * A multi-selection has no single scene node to own the resize/rotation box, so
- * its handles are attributed to this stable, reserved id (keys become
- * `selection:resize:…`, names `Selection — …`). Distinct from any node id.
+ * Synthetic owner-id PREFIX for the per-scope handle boxes of a MULTI-node
+ * selection. A box drawn over several nodes has no single scene node to own it,
+ * so its handles are attributed to this stable, reserved id plus the box's index
+ * (keys become `selection:0:resize:…`, names `Selection — …`). Distinct from any
+ * node id.
  */
 export const COMBINED_SELECTION_OWNER_ID = 'selection';
 /** Human-facing owner label paired with {@link COMBINED_SELECTION_OWNER_ID}. */
 const COMBINED_SELECTION_OWNER_NAME = 'Selection';
+
+/**
+ * An inert presence: no gesture in flight. The accessibility mirror describes
+ * the selection AT REST — a drag is driven by the pointer, and naming a handle
+ * mid-drag would report a box the user is already moving.
+ */
+const NO_GESTURE: PresenceProvider = {
+  getLocalPresence: () => null,
+  getRemotePresences: () => new Map(),
+  setLocalPresence: () => {},
+  subscribe: () => () => {},
+} as unknown as PresenceProvider;
 
 interface CornerSpec {
   readonly slug: string;
@@ -244,48 +259,57 @@ export function projectSelectionHandleControls(
 }
 
 /**
- * The 8 resize + 4 rotation handles of a MULTI-node selection's combined
- * bounding box. The renderer draws handles on the union AABB (not per-node) once
- * more than one node is selected; this mirrors that with a single handle set
- * owned by the synthetic {@link COMBINED_SELECTION_OWNER_ID}.
+ * The 8 resize + 4 rotation handles of a MULTI-node selection — ONE SET PER
+ * TRANSFORM SCOPE, on the very boxes the canvas draws.
  *
- * `computeCombinedBounds` returns an AXIS-ALIGNED world box, so its corners are
- * the four box corners (no rotation) — the same union the renderer's
- * `buildSelectionHitGeometry` multi-selection branch uses. Only an empty /
- * non-finite union (no finite origin) yields no controls; a FINITE zero-area
- * union (e.g. two vertical lines at the same x → `{x, y, 0, h}`) still emits the
- * full handle set, matching `collectSelectionChrome`, which guards finite-origin
- * ONLY (`Number.isFinite(bounds.x) && Number.isFinite(bounds.y)`).
+ * A selection splits into scopes (groups of selected nodes sharing a parent) and
+ * each transforms as its own rigid body, so each is drawn its own box with its
+ * own handles (MEASURED, probe R5). `selectionScopeBoxes` is the derivation the
+ * chrome producer and the interaction's hit test both use, and this mirror rides
+ * it too — which is what lets the E2E suite read this tree as an oracle for what
+ * the canvas painted. Each box owns its handles under an indexed synthetic
+ * owner, so a test can name the box it means.
+ *
+ * It reads the COMMITTED transforms: the mirror describes the selection at rest,
+ * as it always has — a gesture in flight is driven by the pointer, not by naming
+ * an affordance. That is what the inert presence below expresses.
+ *
+ * Every box shows all 8 handles, matching `collectSelectionChrome`, which
+ * restricts the handle set only when the selection IS a single node.
  */
-export function projectCombinedSelectionHandleControls(
+export function projectScopeSelectionHandleControls(
   graph: SceneGraphLike,
   selectedIds: Set<string>,
   viewport: ViewportState,
   handleSize: number,
 ): AccessibleContextualControl[] {
-  const bounds = computeCombinedBounds(graph, selectedIds);
-  if (!Number.isFinite(bounds.x) || !Number.isFinite(bounds.y)) {
-    return [];
-  }
+  const scopeBoxes = selectionScopeBoxes({
+    selectedIds,
+    graph,
+    presence: NO_GESTURE,
+    worldTransformCache: new WorldTransformCache(),
+  });
 
-  // Axis-aligned box corners in [top-left, top-right, bottom-right, bottom-left]
-  // order, matching `getRotatedCornersWorld` with rotation 0.
-  const corners: Point[] = [
-    { x: bounds.x, y: bounds.y },
-    { x: bounds.x + bounds.width, y: bounds.y },
-    { x: bounds.x + bounds.width, y: bounds.y + bounds.height },
-    { x: bounds.x, y: bounds.y + bounds.height },
-  ];
-  // The combined multi-selection box shows all 8 handles (matches
-  // `collectSelectionChrome`'s `ALL_HANDLES_MASK`).
-  return emitBoxHandleControls(
-    COMBINED_SELECTION_OWNER_ID,
-    COMBINED_SELECTION_OWNER_NAME,
-    corners,
-    viewport,
-    handleSize,
-    ALL_HANDLES_MASK,
-  );
+  return scopeBoxes.flatMap(({ box }, index) => {
+    const corners = getRotatedCornersWorld(
+      box.x,
+      box.y,
+      box.width,
+      box.height,
+      box.rotation,
+      box.skew,
+    );
+    return emitBoxHandleControls(
+      `${COMBINED_SELECTION_OWNER_ID}:${index}`,
+      scopeBoxes.length === 1
+        ? COMBINED_SELECTION_OWNER_NAME
+        : `${COMBINED_SELECTION_OWNER_NAME} ${index + 1}`,
+      corners,
+      viewport,
+      handleSize,
+      ALL_HANDLES_MASK,
+    );
+  });
 }
 
 /**

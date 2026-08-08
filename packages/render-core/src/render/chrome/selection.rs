@@ -58,8 +58,9 @@ pub(super) fn draw_handles(
 
 /// BLOK 3.4: cap on the SECONDARY (non-primary, handle-less) per-node outline
 /// boxes drawn per frame. With hundreds of nodes selected the per-node outlines
-/// are visual noise anyway — the primary combined bbox (always drawn) carries
-/// the selection; a stable first-N subset avoids any frame-to-frame blinking.
+/// are visual noise anyway — the primary, handle-bearing boxes (always drawn)
+/// carry the selection; a stable first-N subset avoids any frame-to-frame
+/// blinking.
 pub const MAX_SECONDARY_SELECTION_BOXES: usize = 128;
 
 /// The bounded draw plan for the selection pass: indices into `selection` that
@@ -67,7 +68,7 @@ pub const MAX_SECONDARY_SELECTION_BOXES: usize = 128;
 ///   * OFF-SCREEN boxes are culled (their device AABB misses the surface — a
 ///     rotated box is culled by the AABB of its rotated corners, conservative);
 ///   * PRIMARY / handle-bearing / drop-target boxes always draw (bounded by
-///     nature — one primary, a handful of drop targets);
+///     nature — one primary per transform scope, a handful of drop targets);
 ///   * secondary outlines draw up to `cap` (stable first-N — no blinking).
 ///
 /// Pure — unit-tested without a GPU.
@@ -168,7 +169,7 @@ mod selection_plan_tests {
         let plan = selection_draw_plan(&selection, &vp(), 128);
         // 128 secondary + the primary.
         assert_eq!(plan.len(), 129);
-        assert!(plan.contains(&300), "the primary combined bbox always draws");
+        assert!(plan.contains(&300), "a primary, handle-bearing box always draws");
         // Stable first-N subset: the first 128 secondaries, in order.
         assert_eq!(&plan[..128], &(0..128).collect::<Vec<_>>()[..]);
     }
