@@ -627,6 +627,37 @@ sub_git .private/glaze-server commit -m "feat(frontier): refuse a verdict that n
 - Produces: `createLlmJudgeComparison(deps): JudgeComparisonPort`,
   `JUDGE_VERDICT_JSON_SCHEMA`, `JUDGE_PROMPT_VERSION`.
 
+**Carried in from Task 1's review — this task owns them:**
+
+- **The total error→reason map.** Task 1 deliberately did NOT build it. `ai.errors.ts` exports its four
+  `StructuredOutputError` subclasses individually with nothing enumerating them, so a `Record` written
+  in the judge contract would be keyed by a union that file hardcodes — a decorative guard, which is the
+  Critical finding Task 1 collected, rebuilt one file over. Fix it at the root: add to
+  `apps/server/src/features/ai/domain/ai.errors.ts` an exported tuple of the family's subclasses, e.g.
+  ```ts
+  export const STRUCTURED_OUTPUT_ERROR_CLASSES = [
+    OutputTruncatedError,
+    EmptyOutputError,
+    InvalidStructuredOutputError,
+    UsageUnavailableError,
+  ] as const
+  ```
+  then build the adapter's map over THAT, so adding a fifth subclass without giving it a reason fails to
+  compile. Probe it: add a fifth subclass, confirm `check-types` fails, revert, and report the result.
+  This also hardens `llmSourcePatchModel`, whose equivalent list carries a residual `provider-error`
+  with a comment saying a new subclass "lands there" — do not change that file, just note it.
+- **Four deferred comment defects** in files this task reads. Fix them while you are there:
+  - `judge-comparison.port.ts:13-22` — a header JSDoc left orphaned when the vocabulary moved into the
+    contract; it now documents no declaration and its first line describes a type 115 lines below.
+  - the same block's opening sentence still credits three `kind`s with separating "the output cap" from
+    "answered badly"; both are now `kind: 'failed'` and the distinction moved to `reason`.
+  - `contracts/frontier-judge/comparison.ts:216` claims the adapter "is where a divergence would first
+    become visible" between `JUDGE_FAILURE_REASONS` and `SOURCE_PATCH_FAILURE_REASONS`. Nothing makes
+    that visible — this adapter never reads the sibling's list. Either make the claim true or delete it;
+    an overclaiming comment is a defect here because the next reader trusts it.
+  - the `JUDGE_FAILURE_REASONS` test comment frames a semantic guarantee (denominator laundering) that
+    the test does not verify. Say what the test actually catches: a silent edit to the list.
+
 **Acceptance criteria (falsifiable):**
 1. A `OutputTruncatedError` from the provider becomes `kind: 'failed'` with `reason: 'output-truncated'`,
    never `reason: 'provider-error'` or `'invalid-output'`. This is the defect the last A0 fix closed one layer down, and a test asserts the
