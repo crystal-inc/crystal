@@ -205,7 +205,8 @@ line covers `*.types.test.ts` only.
 | §11.4 curated precedents + usage ledger | done — committed `8b9c5ee` |
 | F2 context assembly — extraction from a snapshot, contextual renders | not started |
 | Remaining §18.4 measures | done — committed `141b83d` |
-| F4 guarded refinement substrate | not started |
+| F4 acceptance gate + gate-derived round limits | done — committed `f5b0cfc` |
+| F4 structured visual issues + immutable lineage | not started |
 | Carry the repair-patch failure class and regime into A0's record | done — committed `85c03b2` |
 | F2 multi-direction master-pool protocol | done — committed `aaa4437` |
 
