@@ -712,28 +712,38 @@ sub_git .private/glaze-server commit -m "feat(frontier): one bounded planning ca
 ### Task 5: The realizer consumes a direction
 
 **Files:**
+- Modify: `apps/server/src/features/frontier-authoring/adapters/outbound/a0-realization-prompt-shared.ts` (the context half is shared by all three representation arms; the direction and language contract belong here, not in one arm)
 - Modify: `apps/server/src/features/frontier-authoring/adapters/outbound/a0-realization-prompt.ts`
-- Modify: `apps/server/src/features/frontier-authoring/adapters/outbound/a0-attempt-core.ts` (its `directionId` input becomes a direction plus contract)
+- Modify: `apps/server/src/features/frontier-authoring/adapters/outbound/a0-html-realization-prompt.ts`
+- Modify: `apps/server/src/features/frontier-authoring/adapters/outbound/a0-native-dsl-prompt.ts` (all three derive the required `directionId` literal from the resolved direction; there is no second free id in prompt input)
+- Modify: `apps/server/src/features/frontier-authoring/adapters/outbound/a0-attempt-core.ts` (the context selects an id from a `DirectionSetV1`; the arm receives the resolved direction plus paired contract)
 - Test: `apps/server/__tests__/features/frontier-authoring/realization-direction.test.ts`
+- Modify mechanically affected prompt/context fixtures in the existing `a0-*-prompt`, `a0-*-attempt-adapter`, `a0-arm-parity`, `a0-post-repair-validity`, and `a0-block-composition.conformance` tests; every non-mechanical assertion change must be justified in the report.
 
 **Why this task is in this plan and not the next one.** Without it the planner's output has no consumer — and `DirectionHypothesisV1` having zero consumers is precisely the defect this plan exists to fix. A plan that produced another unconsumed contract would have reproduced it.
 
 **Interfaces:**
 - Consumes: `DirectionSetV1`, `directionById`, `contractForDirection` from Task 1.
-- Produces: a realization prompt whose direction section is built from a `DirectionHypothesisV1` and whose language section is built from the paired `DesignLanguageContractV1`.
+- Produces: an `A0RealizationContextV1` carrying `directionSet` plus the selected `directionId`; a `RealizationPromptInputV1` carrying the resolved `DirectionHypothesisV1` plus its paired `DesignLanguageContractV1`; and one shared user-context renderer consumed by all three representation prompts.
+
+**Live-architecture correction.** The first draft named only `a0-realization-prompt.ts`, but the current code deliberately moved the context half of every A0 prompt into `a0-realization-prompt-shared.ts`. Putting the direction in only the design-program arm would give the three representation cells different task context and let a representation effect absorb a context difference. Resolve the selection once in `a0-attempt-core.ts`, then render the same direction/language sections through the shared builder. The three arm-specific prompt files change only where their required `directionId` literal comes from.
 
 **Acceptance criteria (falsifiable):**
-1. The prompt contains the direction's `thesis`, and each of its four structural field lists, as text. Today it contains only `directionId: "…"` — a test that asserts the id is present would pass against the current code and prove nothing, so the assertions must be on the structural content.
-2. Two different directions produce **different** prompts. This is the test that catches the whole class: if the direction is not really reaching the model, both prompts are identical.
-3. The prompt's `language` section is built from the **paired** contract. Passing direction A's id with a set whose A pairs contract A must not produce contract B's tokens; assert by using two contracts with disjoint token names.
-4. A `directionId` absent from the set is a **refusal**, not a prompt built with a fallback — `directionById` returns `undefined` and the caller must throw a named error rather than continue.
-5. Existing realization tests still pass unchanged, or the change to each is justified in the report.
+1. The shared user context contains the direction's `thesis`, and a unique value from each of its four structural field lists (`informationArchitecture`, `interactionModel`, `hierarchyPrinciples`, `compositionPrinciples`) as text. Today it contains only `directionId: "…"` — a test that asserts the id is present would pass against the current code and prove nothing.
+2. Two different directions produce **different** prompts while the paired contract is held identical. Holding the contract fixed is load-bearing: if both direction and contract changed, the test could stay green after replacing the entire direction section with a constant because the contract text would still differ.
+3. The language section is built from the **paired** contract. Selecting direction A from a set whose A pairs contract A must include A's unique token names and exclude B's; selecting B proves the converse. Do not accept a separately supplied contract or `members[0]` fallback.
+4. A `directionId` absent from the set is a **refusal**, not a prompt built with a fallback — `directionById` / `contractForDirection` return `undefined` and the core throws `A0ContractInvalidError` before calling the arm or provider.
+5. A direction set for another `taskId` is refused before the arm/provider. A paired contract whose `expectedDisciplinePolicyHash` differs from `authorizedContext.designDisciplinePolicy.policyHash` is refused at the same boundary; otherwise the prompt would contain two contradictory required policies and make the first pass impossible by construction.
+6. The direction and language sections come from `buildAuthorizedContextSections` and therefore reach `design-program-v1`, `html-css-v1`, and `native-dsl-v1-control` with the same serialized content. A parity test asserts unique direction and contract sentinels in all three user messages.
+7. Direction and contract values are data, not instructions: a hostile thesis/token sentinel appears only in user content and never in any system message.
+8. `RealizationPromptInputV1` has no independent `directionId`; each arm derives the required literal from `input.direction.id`. This makes a mismatched id/direction pair unrepresentable after the core lookup.
+9. Existing realization tests still pass; fixture-only migrations are enumerated in the report, and every changed behavioral assertion is justified separately.
 
 - [ ] **Step 1: Write the failing tests from these contracts**
 - [ ] **Step 2: Run them and confirm they fail**
-- [ ] **Step 3: Change the prompt builder's signature and body**
+- [ ] **Step 3: Change the shared prompt input/context renderer, resolve the selected pair in the core, and migrate the three arm literals**
 - [ ] **Step 4: Run the full `frontier-authoring` suite; every pre-existing test must pass or its change must be justified**
-- [ ] **Step 5: Mutate — make the prompt ignore the direction and return a constant section — and confirm the "two directions produce different prompts" test fails. Revert.**
+- [ ] **Step 5: Mutate and restore each protection:** make the direction section constant; select `members[0].contract`; fall back to the first member on a missing id; remove the set/task binding; remove the discipline-policy binding; and omit the shared direction/language lines from one arm. Each designated test must fail for the intended reason.
 - [ ] **Step 6: Verify and commit**
 
 ```bash
