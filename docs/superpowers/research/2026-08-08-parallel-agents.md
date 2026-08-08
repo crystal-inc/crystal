@@ -680,7 +680,9 @@ Caveats: LLM-as-judge scoring across five criteria (so it inherits §3's judge r
 
 ## 5. Frameworks and tooling
 
-**Coverage warning, stated up front.** This section is thinner than the others. A dedicated research thread on frameworks did not return, and the session's search budget was exhausted, so what follows is limited to sources I verified directly by fetching primary documentation or querying repositories. **Named below as explicit gaps: Google ADK (`ParallelAgent`), CrewAI, AG2, Ray/Ray Serve for agents, Dapr Agents, Mastra, PydanticAI, Letta, the A2A protocol's 2026 status, and AGNTCY/agent-interop.** I could not verify any claim about these and have therefore made none. Treat their absence as "not researched," not "not relevant."
+**Coverage warning, stated up front.** This section is thinner than the others. A dedicated research thread on frameworks did not return to this document, and the session's search budget was exhausted, so what follows is limited to sources verified directly by fetching primary documentation or querying repositories.
+
+> **That thread DID return — its delivery to this document failed, and the material was relayed out-of-band. It is transcribed in full in `2026-08-08-parallel-agents-frameworks.md`, which covers LangGraph, CrewAI, MAF/AutoGen/AG2 and the OpenAI Agents SDK with version ledgers, open issue numbers and dates. Read that file for §5; what follows here is the independently-verified subset.** **Named below as explicit gaps: Google ADK (`ParallelAgent`), CrewAI, AG2, Ray/Ray Serve for agents, Dapr Agents, Mastra, PydanticAI, Letta, the A2A protocol's 2026 status, and AGNTCY/agent-interop.** I could not verify any claim about these and have therefore made none. Treat their absence as "not researched," not "not relevant."
 
 ### 5.1 What each verified framework genuinely solves for parallelism
 
