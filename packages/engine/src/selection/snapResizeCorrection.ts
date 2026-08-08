@@ -9,14 +9,7 @@ import {
 } from '../geometry';
 import { computeResizeSnap } from '../snapping/computeResizeSnap';
 import type { FreeEdges, SnapLine, SnapTarget } from '../snapping/types';
-import type { Scope } from './types';
-
-/** Where one scope's matrix lands it — the pair the correction is measured from. */
-export interface ScopePlacement {
-  readonly scope: Scope;
-  /** The gesture's matrix for this scope, in the scope's parent space. */
-  readonly matrix: Affine2D;
-}
+import type { ScopePlacement } from './types';
 
 /** Nothing to correct: the identity, and no guide to draw. */
 const NO_CORRECTION = { correction: IDENTITY_AFFINE, guides: [] as SnapLine[] };

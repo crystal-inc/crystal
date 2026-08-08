@@ -8,12 +8,11 @@ import {
   type Point,
 } from '@repo/engine/geometry';
 import {
-  applyScopeTransform,
+  applySelectionTransform,
   resizeScope,
   selectionBoxDeg,
   snapResizeCorrection,
   type Scope,
-  type ScopePlacement,
 } from '@repo/engine/selection';
 import { getFreeEdges, type SnapLine, type SnapTarget } from '@repo/engine/snapping';
 import type { TransformComponent } from '@repo/engine/nodes';
@@ -111,21 +110,25 @@ export function resizeSelectionScopes(
   const coupling = modifiers.shift || modifiers.scale ? 'uniform' : 'free';
   const boxDeg = selectionBoxDeg(scopes);
 
-  // Each scope's own bridge out to world space, taken ONCE: the drag arrives in
-  // world space and has to come in, and the snap correction is measured out
-  // there and has to come back.
-  const toParent = scopes.map((scope) => invertAffine(scope.parentWorld));
-
-  const placements: ScopePlacement[] = scopes.map((scope, index) => ({
-    scope,
-    matrix: resizeScope(scope, {
-      handle,
-      delta: mapAffineVector(toParent[index]!, delta),
-      anchor,
-      coupling,
-      boxDeg,
-    }),
-  }));
+  // Each placement keeps its scope's own bridge out to world space, taken ONCE
+  // where it is derived: the drag arrives in world space and has to come in, and
+  // the snap correction is measured out there and has to come back. Carrying it
+  // on the placement rather than in a second array beside it is what keeps those
+  // two uses provably about the same scope.
+  const placements = scopes.map((scope) => {
+    const toParent = invertAffine(scope.parentWorld);
+    return {
+      scope,
+      toParent,
+      matrix: resizeScope(scope, {
+        handle,
+        delta: mapAffineVector(toParent, delta),
+        anchor,
+        coupling,
+        boxDeg,
+      }),
+    };
+  });
 
   const { correction, guides } = snap
     ? snapResizeCorrection(
@@ -136,18 +139,17 @@ export function resizeSelectionScopes(
       )
     : { correction: IDENTITY_AFFINE, guides: [] as SnapLine[] };
 
-  const updates = new Map<string, Partial<TransformComponent>>();
-  for (const [index, { scope, matrix }] of placements.entries()) {
+  const updates = applySelectionTransform(
     // The correction rides on the LEFT — it acts on where the gesture already
     // put the selection — and is carried into the scope's own space on the way,
     // because that is the space every matrix in this module speaks. With no
     // snap in range the correction is the identity and this reproduces `matrix`
     // cell for cell.
-    const corrected = concatAffine(inScopeSpace(correction, scope, toParent[index]!), matrix);
-    for (const [id, patch] of applyScopeTransform(scope, corrected)) {
-      updates.set(id, patch);
-    }
-  }
+    placements.map(({ scope, toParent, matrix }) => ({
+      scope,
+      matrix: concatAffine(inScopeSpace(correction, scope, toParent), matrix),
+    })),
+  );
   return { updates, guides };
 }
 

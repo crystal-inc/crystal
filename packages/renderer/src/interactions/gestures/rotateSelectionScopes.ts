@@ -1,7 +1,7 @@
 import { wrapSignedDegrees, type Point } from '@repo/engine/geometry';
 import type { TransformComponent } from '@repo/engine/nodes';
 import {
-  applyScopeTransform,
+  applySelectionTransform,
   rotateScope,
   snapAnchorDelta,
   type Scope,
@@ -86,12 +86,15 @@ export function rotateSelectionScopes(
   );
   const deltaDeg = shift ? snapAnchorDelta(anchor, rawDeltaDeg) : rawDeltaDeg;
 
-  const updates = new Map<string, Partial<TransformComponent>>();
-  for (const scope of scopes) {
-    const patches = applyScopeTransform(scope, rotateScope(scope, { deltaDeg }));
-    for (const [id, patch] of patches) {
-      updates.set(id, { x: patch.x, y: patch.y, rotation: patch.rotation });
-    }
+  const updates = applySelectionTransform(
+    scopes.map((scope) => ({ scope, matrix: rotateScope(scope, { deltaDeg }) })),
+  );
+
+  // Trim to the fields a rigid turn owns, by ALLOW-LIST rather than by deleting
+  // the rest: a field added to the transform component later must arrive here to
+  // be written, not leak in because nobody remembered to exclude it.
+  for (const [id, patch] of updates) {
+    updates.set(id, { x: patch.x, y: patch.y, rotation: patch.rotation });
   }
   return updates;
 }
