@@ -272,7 +272,7 @@ One more finding from S-Bus that bears on any self-reported success above: **age
 
 **Redis / Postgres as coordination state.** The clearest statement found is Databricks' **[V]** advice that *"for multi-agent systems, optimistic concurrency control with versioned rows often provides the best balance of safety and performance"* — which matches STORM's empirical result for files, weakly corroborating. **No measured study of Redis or Postgres as an agent coordination substrate was found. Gap.**
 
-**Temporal / Restate / DBOS / Inngest for agent state.** A search on durable execution + agent state returned ten results, **zero** of which were primary vendor documentation — all SEO domains. **"Use a durable execution engine for agent state" is currently consensus-shaped advice with no measurement I could locate.** The mechanism is well established in distributed systems and plausibly transfers; note the convergent evidence that Glite ARF's corrections overlay and CoAgent's saga inverses are both event-sourcing/compensation patterns arrived at independently. See §7.
+**Temporal / Restate / DBOS / Inngest for agent state.** These are covered in detail in §5.3, and the headline correction is worth stating here because it bears directly on isolation: **all four require deterministic orchestration code, and none of them frees you from the concurrency discipline in this section.** Restate raises `RT0016` on journal mismatch and bans native `Promise.all` outright; Temporal has an open, unfixed nested-`Promise.all` non-determinism bug in its TypeScript SDK (#1744, open >12 months); DBOS's docs prohibit random numbers, clock reads and I/O in workflow code; Inngest keys step identity on `hash(step name) + index` and caps a function at 4MB of step data and 1,000 steps. **What durable execution buys is crash recovery and a replayable journal — not conflict-free concurrent writes.** Note the convergent evidence that Glite ARF's corrections overlay and CoAgent's saga inverses are both compensation patterns arrived at independently of these tools. **No independent benchmark of any of them running parallel *agents* exists** (see §5.3, §7).
 
 ### 2.12 Tooling attrition — a planning input, not a footnote
 
@@ -680,9 +680,30 @@ Caveats: LLM-as-judge scoring across five criteria (so it inherits §3's judge r
 
 ## 5. Frameworks and tooling
 
-**Coverage warning, stated up front.** This section is thinner than the others. A dedicated research thread on frameworks did not return to this document, and the session's search budget was exhausted, so what follows is limited to sources verified directly by fetching primary documentation or querying repositories.
+**Method note.** Everything here comes from primary sources: official docs, the authenticated GitHub REST API (so issue numbers, titles, dates and states are verbatim as of 2026-08-08), arXiv, and vendor engineering blogs. The AI-generated SEO domains that dominate search results for these queries are deliberately excluded. Companion files in this directory carry the long-form version of some of this material (`2026-08-08-parallel-agents-frameworks.md`, `2026-08-08-protocol-concurrency-mcp-a2a.md`); this section is self-contained.
 
-> **That thread DID return — its delivery to this document failed, and the material was relayed out-of-band. It is transcribed in full in `2026-08-08-parallel-agents-frameworks.md`, which covers LangGraph, CrewAI, MAF/AutoGen/AG2 and the OpenAI Agents SDK with version ledgers, open issue numbers and dates. Read that file for §5; what follows here is the independently-verified subset.** **Named below as explicit gaps: Google ADK (`ParallelAgent`), CrewAI, AG2, Ray/Ray Serve for agents, Dapr Agents, Mastra, PydanticAI, Letta, the A2A protocol's 2026 status, and AGNTCY/agent-interop.** I could not verify any claim about these and have therefore made none. Treat their absence as "not researched," not "not relevant."
+### 5.0 The finding that should frame this section
+
+**The industry solved durability for agents in 2025–2026 and has not solved concurrency.** Journaling an LLM call so a crashed run resumes is a settled, boring pattern implemented the same way by every vendor. What is *not* solved — and what generates open, unfixed bugs across essentially every framework and substrate examined — is **concurrent fan-out ordering diverging between first execution and replay**, and **concurrent writes to shared state**. All rows below verified directly against GitHub, states as of 2026-08-08:
+
+| Project | Issue | Title (abbreviated) | Opened | State |
+|---|---|---|---|---|
+| LangGraph | #8382 | DeltaChannel replay order diverges from live execution order for parallel-superstep writes | 2026-07-19 | **open** |
+| LangGraph | #8115 | Race condition in `PregelLoop.put_writes()` causes silent checkpoint data loss | 2026-06-17 | **open** |
+| LangGraph | #6446 | InvalidUpdateError when using parallel subgraphs with shared state keys | 2025-11-14 | **open** |
+| Temporal Python | #1578 | non determinism when using `asyncio.gather` with local activities | 2026-06-04 | **open** |
+| Temporal TS | #1744 | NDE replaying nested promises | 2025-07-15 | **open >12 months** |
+| Google ADK | #5455 | `/run_sse` stream stays open when a `ParallelAgent` branch has no terminal event | 2026-04-23 | **open** |
+| Google ADK | #5721 | BaseToolset caches prefixed tools by a single invocation ID, breaking multi-agent concurrency | 2026-05-16 | **open** |
+| MS Agent Framework | #7555 | Opt-in asynchronous (dataflow) execution — per-edge firing without the superstep barrier | 2026-08-07 | **open** |
+| CrewAI | #6417 | Async tasks receive empty context due to `last_sync_output` truncation | 2026-07-01 | **open** |
+| Inngest AgentKit | #325 | Duplicate step ID detected across parallel chains | 2026-07-24 | **open** |
+| MCP Python SDK | #3060 | Concurrent requests with duplicate JSON-RPC ids cross-wire responses | 2026-07-03 | **open** |
+| MCP Java SDK | #875 | `StdioClientTransport.sendMessage()` fails with concurrent calls (unicast sink race) | 2026-03-20 | **open** |
+| Mastra | #12029 | Context Pollution Between Concurrent Workflow Runs Using `.foreach()` | 2026-01-16 | closed 2026-02-18 |
+| OpenAI Agents SDK | #3820 | `OpenAIConversationsSession` can split history during concurrent lazy initialization | 2026-07-12 | closed |
+
+A second cross-cutting observation: **every framework independently converged on the same parallelism primitive — context isolation with a summary-only return channel.** Claude Agent SDK subagents, Letta subagents, ADK `ParallelAgent` branches and MAF concurrent participants all use a fresh context per worker, no shared conversation history, and only the final message returning to the parent. **[P]** — well-evidenced by convergence, but nobody has published a controlled comparison against shared-context alternatives.
 
 ### 5.1 What each verified framework genuinely solves for parallelism
 
@@ -707,17 +728,156 @@ The framing is worth noting because it is the opposite of most vendor positionin
 
 Walls, all reproduced bug reports rather than opinion: `index.lock` contention destroying work at 10+ parallel agents (**8/13 failed**, issue [#55724](https://github.com/anthropics/claude-code/issues/55724)); `config.lock` collisions at worktree *creation* (**2/3 failed**, [#47266](https://github.com/anthropics/claude-code/issues/47266)); submodule worktrees landing in `.git/modules/` outside permission scope ([#42732](https://github.com/anthropics/claude-code/issues/42732)). All three closed as duplicate or not-planned. Also documented self-limitations: the local sandbox's default read scope *"still allows reading credential files such as `~/.aws/credentials` and `~/.ssh/`"*, and no latency or overhead figures are published for it at all.
 
-### 5.2 Durable execution for agent state: the biggest evidence gap in this report
+Additional verified detail on the four above:
 
-I could not verify a single primary claim here, and that is itself the finding.
+- **LangGraph #8382** (2026-07-19, open) is the deepest artifact anywhere on parallel replay determinism, and its root cause is a genuine two-sorts mismatch. Live execution sorts tasks by path (*"sort tasks on path, to ensure deterministic order for update application"*, `_algo.py:256`) because *"completion order is not deterministic for genuinely parallel tasks."* Replay sorts each checkpoint's writes by `(task_id, idx)` — *"and this is the documented cross-backend contract, not a one-off slip."* The consequence: *"silently reordered channel state… where the wrongly-reordered replay becomes the new base that subsequent writes build on."* The reporter's own framing is the sharpest sentence in this whole report: reducers are documented as needing to be *"batching-invariant"* but *"nothing requires them to be **order**-invariant, and the built-in example in the docstring / tests (list accumulation via `extend`/`append`) is manifestly order-sensitive. So this isn't a reducer-authoring mistake, it's the stored replay order not matching the live order."* **[M]** Note this is the same conceptual failure as batch-invariance in LLM inference (§7.1), one layer up the stack: an operation correct under any single ordering is not correct when two orderings disagree.
+- **LangGraph #8115** (2026-06-17, open) supplies a deterministic reproduction harness — 4 concurrent threads, 30 trials, `threading.Barrier` to force simultaneous reads — showing pending writes lost through read-filter-reassign on a shared list. **[M]**
+- **MAF's wall is its own barrier model.** `AddFanOutEdge(start, […])` pairs with **`AddFanInBarrierEdge([…], aggregate)`** — note the word *barrier*. Issue **#7555** (2026-08-07, filed the day before this research, open) is users asking for *"per-edge firing without the superstep barrier"*, because a fan-out's latency is the slowest branch and downstream work cannot start on early results. Microsoft markets the determinism (*"deterministic, repeatable processes"*); #7555 is users asking to buy it back. Also note `intermediate_output_from=[…]` is required to surface individual participants' outputs at all — by default only the aggregator's terminal output is emitted. **[V]/[M]**
+- **AutoGen is effectively in maintenance.** `microsoft/autogen` is not archived but **last pushed 2026-04-15** (~4 months stale, 60,312 stars); `ag2ai/ag2`, the community fork, was pushed 2026-08-08 (4,842 stars, 29 open issues). MAF 1.0 shipped **2026-04-03** for Python and .NET. **I could not find a 2026 primary Microsoft source on the fate of AutoGen 0.4's distributed/gRPC actor runtime — flagging as a gap.**
+- **OpenAI Agents SDK health is genuinely notable: 28,490 stars and 21 open issues**, versus LangGraph's 673 and CrewAI's 770. The cleanest available signal of a tightly-scoped, actively-triaged project. Its parallel-safety gap is at the *session* layer (#3820), not the run layer.
 
-A search on durable execution plus agent state returned ten results, **none** of which were primary Temporal, Restate, DBOS or Inngest documentation — all were SEO-farm domains. My own attempts to fetch `docs.temporal.io/evaluate/use-cases-design-patterns/agentic-ai` and two LangGraph durable-execution URLs returned **404**. I therefore have no verified vendor documentation, no benchmark, no conflict-rate study, and no failure taxonomy for the agent case.
+### 5.2 The rest of the field: ADK, Mastra, PydanticAI, Letta, Symphony, Ray, Dapr
 
-> **Flag: "use a durable execution engine for agent state" is consensus-shaped advice with no measurement I could locate, and I could not even reach the vendor documentation to characterise the claim.** The underlying mechanism — deterministic replay over an event-sourced history, idempotency keys, compensation — is well established in distributed systems and plausibly transfers. There is weak *convergent* evidence that the idea is sound: Glite ARF's corrections overlay and CoAgent's saga-style inverses are both event-sourcing/compensation patterns arrived at independently by teams that were not citing Temporal. But that is inference, not evidence about the tools.
+**Google ADK: `ParallelAgent` is deprecated.** This is a significant, under-reported 2026 development. Verbatim from `src/google/adk/agents/parallel_agent.py`:
 
-Note also the hard constraint from §7: **durable-execution replay assumes deterministic re-execution, and LLM inference is not deterministic even at temperature 0 for reasons the caller cannot control.** Any durable agent framework must therefore record and replay model *outputs* rather than re-derive them. Whether the named tools do this correctly for agents is exactly what I could not verify.
+```python
+@deprecated(
+    'ParallelAgent is deprecated in favor of Workflow and will be removed in'
+    ' a future version. Workflow cannot yet be used as an LlmAgent sub-agent.'
+)
+```
 
-### 5.3 Orchestrator tooling: verified, including the attrition
+`_run_live_impl()` raises `NotImplementedError` — live mode unsupported. **Any 2025-era advice recommending ADK for its built-in `ParallelAgent` is now stale, and the replacement is not yet composable as an `LlmAgent` sub-agent.** The docs are explicit about what it never did: *"There is **no** automatic sharing of conversation history or state between these branches during execution"*, and *"you'd need to manage concurrent access to this shared context carefully (e.g., using locks) to avoid race conditions."* **[V]**
+
+ADK's wall is the best production postmortem in this section. **#5455** (2026-04-23, open) reports that with `google-adk==1.31.1` + LiteLLM in SSE streaming mode, one leaf of a `ParallelAgent` stops emitting events *"without emitting a final event … and without any exception appearing in the pod stdout"*, so *"the parent `ParallelAgent` never completes, the enclosing `SequentialAgent` never advances, and the `/run_sse` HTTP stream remains open."* Frequency: **4 occurrences in ~3h20m of production traffic**, with sibling branches completing normally. **[M]** The companion issue **#5465** diagnoses the mechanism exactly: if the model backend *"stops emitting chunks without closing the TCP connection"*, `__anext__()` awaits forever — *"no exception, no `StopAsyncIteration`"* — and the shared `queue.get()` in the merge loop blocks indefinitely. Proposed fix: a per-branch `branch_idle_timeout_secs`.
+
+**This is the canonical parallel-agent fan-in wall, and it generalises far beyond ADK: one silently stalled branch hangs the entire join, with no error anywhere. Any barrier-based fan-in over streaming model calls has this shape unless it has per-branch idle timeouts.**
+
+**Mastra** — `.parallel()` executes steps simultaneously with **no configurable concurrency limit**; `.foreach()` takes `concurrency` (default **1**, i.e. sequential). Both are synchronisation points, and *"if any parallel step throws an error, the entire parallel block fails."* **[V]** Its wall was a data-integrity race: **#12029** (2026-01-16, closed 2026-02-18) — *"input data from one workflow run incorrectly appears in agent/step executions belonging to **different** workflow runs. This is a **data integrity bug** that causes workflows to silently process wrong data."* Diagnostic detail worth noting: *"Multiple spans from different workflow runs share the same `parentSpanId`"* — **the trace corruption and the data corruption were the same bug**, which is a direct bridge to §7.5.
+
+Mastra issue **#9395** is the most useful practitioner critique found, because it indicts the whole category rather than one vendor **[P]**: *"I am working on a basic RAG workflow… It's not good, but good news is that it's worse without Mastra."* On nested `foreach`, *"It's just super hard to answer by reading the code."* And the generalisation: *"This is not actually specific to Mastra: LangGraph will use a reducer system, so parallel computations are kinda implicit and you need to figure a proper reducer… Rivet has no idea that yeah, nodes can either output arrays OR trigger parallel computations and is dead ambiguous about it. And the list goes on."* **His diagnosis is correct and generalises: most workflow DSLs conflate "a step that returns an array" with "a step that fans out", and give no visible cardinality.**
+
+**PydanticAI** builds no durable engine of its own — it integrates four (**Temporal, DBOS, Prefect, Restate**), co-maintained with the vendor teams, plus external Kitaru and Apache Airflow integrations. **[V]** It is also the only framework found with a first-class *deterministic test model* story rather than a cassette story: `TestModel` (calls all tools, returns plain or structured output), `FunctionModel`, `capture_run_messages`, and `ALLOW_MODEL_REQUESTS=False` to block accidental real calls globally. Its docs contain **no** record/replay of real responses.
+
+**Letta has the weakest parallelism story of any framework examined.** Subagents launch in a subprocess, and *"**By default, launching a subagent blocks**: the subagent tool does not return until the subagent finishes."* Background mode is opt-in with a completion notification injected into the conversation. No fan-out primitive, no join. No dates or versions in the docs. **[V]**
+
+**OpenAI Symphony is the clearest genuinely new 2026 entrant.** Created **2026-02-26**, Apache-2.0, **26,482 stars**, last push 2026-07-24. It is **spec-first** — the primary recommended adoption path is handing `SPEC.md` to a coding agent — with an Elixir reference implementation. README carries a warning: *"Symphony is a low-key engineering preview for testing in trusted environments."* The parallelism model, verbatim from `SPEC.md`: *"It isolates agent execution in per-issue workspaces so agent commands run only inside per-issue workspace directories"*; goals include *"dispatch work with **bounded concurrency**"* and *"Create **deterministic per-issue workspaces** and preserve them across runs"*; runtime state carries `max_concurrent_agents`, a `running` map and a `claimed` set. **[V]**
+
+The architectural choice worth flagging: *"Support tracker/filesystem-driven restart recovery without requiring a persistent database; **exact in-memory scheduler state is not restored**."* **Symphony is bounded-concurrency dispatch with filesystem isolation and a claim set — deliberately NOT event-sourced replay.** Parallel safety comes from the same mechanism as git worktrees, not from a journal. Contrast directly with §5.3.
+
+**Ray / Ray Serve — the honest framing: Ray solves parallelism and solves nothing for reproducibility.** No journal, no replay-from-history, no workflow versioning, no determinism enforcement. Verbatim: *"**Tasks are assumed to be deterministic and idempotent. Thus, by default, objects created by actor tasks are not reconstructable**"*, and *"By default, Ray will not retry tasks upon exceptions thrown by application code."* **[V]** An LLM-calling task re-executed by Ray silently re-samples the model.
+
+What it does solve is scale, and it has the only published linear-scaling numbers for many parallel agents. Moritz, Hegde, Griggs, Tang (Anyscale), ["Massively Parallel Agentic Simulations with Ray"](https://www.anyscale.com/blog/massively-parallel-agentic-simulations-with-ray), **2025-09-10** **[M]** — vLLM or SGLang as Ray actors (one per node), agent executions as Ray tasks, **64–128 agents per inference engine at temperature 0.7**:
+
+| Nodes | CPUs | Wall time |
+|---|---|---|
+| 8 | 1,024 | **2h 31m** |
+| 4 | 512 | 5h 09m |
+| 2 | 256 | 10h 21m |
+
+*"scales linearly with the number of CPUs."* Task quality on a 5,500-case CPython dataset: Qwen3-235B **46.0% pass, 50.8% with 3 rollouts**; Qwen3-Coder-30B **36.1% → 49.9%**. **Currency flag: this is the newest measured many-parallel-agents scaling write-up I could find — September 2025, not 2026.**
+
+Two observations the post does not make. First, **the linear scaling is the empirical rebuttal to "parallel agents are hard to scale" — scheduling is not the hard part.** Second, the single→3-rollout gain is best-of-N buying accuracy, and it runs at temperature 0.7, so **it is fundamentally incompatible with reproducible replay. Parallel sampling buys accuracy by spending determinism.** Nobody states this trade-off explicitly and it is the real tension between Ray and §5.3.
+
+Note also a live, dated vendor disagreement: Anyscale (2026-05-07) recommends LangGraph checkpointers for production durability; Restate (2026-06-15) argues checkpointing *"is not production-grade durable execution"* and names LangGraph specifically. Five weeks apart.
+
+**Dapr Agents reached GA 2026-03-23** (CNCF announcement, product of a *"yearlong collaboration between NVIDIA, the Dapr open source community, and end users"*). Schedule slipped materially — the repo README still advertises "Expected Stable Status: Q4 2025." **[V]** It carries the **strictest documented determinism list of any product examined**: forbidden in workflow code are random numbers, UUIDs via standard methods, current time via system calls, **environment variable access**, network calls, file-system operations, and **global variable access**; workflows *"must never schedule background threads."* Because Dapr Workflow is built on virtual actors (turn-based, one message at a time per instance), you get free horizontal scale-out *across* agents and essentially no intra-agent concurrency without going through the workflow engine. **[P] inference from documented constraints.**
+
+Adoption is the caveat: **735 stars, 22 open issues** — the smallest of any framework here, below even Inngest AgentKit. **I found no Dapr Agents issues about non-determinism errors; given the adoption numbers, low usage volume is a more parsimonious explanation than robustness, and the absence should not be presented as evidence of quality.** Its two open concurrency-adjacent issues are #520 (*"Workflow monitor throws 'actor is closed' error during active DurableAgent execution"*) and #707 (*"Second `register_routes`/`subscribe` call **silently** skips pub/sub registration"*).
+
+### 5.3 Durable execution: "journaling frees you from determinism" is false for every product examined
+
+This is the section I previously could not verify. The corrected headline finding:
+
+| Substrate | Orchestration code must be deterministic? | Enforcement | Named error | Parallel primitive |
+|---|---|---|---|---|
+| **Temporal** | **Yes** | Sandbox: TS patches `Date.now()`/`Math.random()`; Python module-reload | non-determinism error → workflow task failure | `Promise.all` / `asyncio.gather` — **open ordering bugs** |
+| **Restate** | **Yes** (contra its positioning) | **No sandbox** — developer discipline + checklist | **RT0016 journal mismatch** | `RestatePromise.all/any/race` — **native `Promise.all` banned** |
+| **DBOS** | **Yes** | Convention + docs only | not documented | `start_workflow` handles; `asyncio.gather` over steps started "in deterministic order" |
+| **Inngest** | **Partly** — identity is `hash(step name)+index` | None | "Duplicate step ID … detected across parallel chains" | unawaited `step.run()` + `Promise.all`; **4MB / 1000-step ceiling** |
+| **Dapr** | **Yes** — strictest documented list | None; versioning framework | not surfaced | fan-out/fan-in tasks; actors serialize per-instance |
+| **Ray** | **Assumed, not required, not checked** | None | None — retries silently re-sample | Ray tasks + actors |
+
+**Temporal.** *"you must take care to ensure that any time your Workflow code is executed it makes the same Workflow API calls in the same sequence, given the same input."* Non-deterministic work goes in Activities. On replay, *"the Commands that are emitted are compared with the existing Event History… The Workflow Execution would fail and return a nondeterminism error."* **[V]** Its own Python sandbox doc is honest: **"The Temporal Workflow Sandbox for Python is not completely isolated, and some libraries can internally mutate state, which can result in breaking determinism."**
+
+Scale is real: **$300M Series D at $5B (2026-02-17), 9.1 trillion lifetime action executions on Temporal Cloud, 1.86 trillion for AI-native companies, 150,000+ actions/second**, named customers including OpenAI. **[V]** Replay 2026 (2026-05-06) shipped Workflow Streams (durable LLM-token streaming), Standalone Activities, External Payload Storage, a Google ADK integration, **OpenAI Agents SDK integration GA (2026-03-23)**, **Worker Versioning GA**, and **Task Queue Priority & Fairness GA**.
+
+The walls are the flagship finding: **`sdk-python` #1578** — *"During first execution, local activity `resolve_activity` jobs arrive in **completion order** (wall-clock timing). During replay, they arrive in **sequence number order**."* Still open after a partial fix. **`sdk-typescript` #1744**, open **over 12 months**: NDE replaying nested promises. **The canonical "run N sub-agents with nested `Promise.all`" shape has an open, unfixed non-determinism bug in the TypeScript SDK.** **[M]**
+
+Two more Temporal findings that are easy to miss and directly relevant. First, **the determinism boundary leaks along read-only paths** — #2023 (2026-04-23, open) *"interceptors-opentelemetry breaks workflow determinism when handleQuery/validateUpdate are called"*, plus #1935 and #1803. **Instrumenting for observability can break the determinism you instrumented to debug.** Second, **the guardrail itself broke**: #1790 reports `Worker.runReplayHistory` — the correct CI practice for catching non-determinism — failing with *"Child workflow id of scheduled event does not match child workflow id of command."* And #2269 (2026-07-29, open) shows language evolution opening new holes: native `Temporal` API in Node 26 / ES2026 is not patched by `overrideGlobals()`.
+
+The agent-developer collision, verbatim from Temporal's forum (2025-08): a user wrote a pandas CSV tool with `@function_tool` and got *"Cannot access `os.path.expanduser` from inside a workflow."* Fix: convert to `@activity.defn` + `activity_as_tool()`. **Every third-party tool function is presumed nondeterministic and must be manually re-homed.** Documented unsupported surface for agents: realtime agents; `LocalShellTool` and `ComputerTool` (*"unsuitable for distributed environments"*); `SQLiteSession` (*"cannot be used (not distributed-safe)"*); activity-based tools get **read-only** context copies. **[V]**
+
+Contested overhead numbers, and I found no counter-benchmark: Pratik Gajjar, ["Temporal — Under the Hood"](https://backend.how/posts/temporal-under-the-hood), 2026-04-05 — 37 Postgres tables, ~145 SQL statements for a 3-activity workflow, **65.6 workflows/s vs an alternative's 1,435.8/s (~20×)**, p50 47 ms, and **~8.5 ms per-activity latency slope**. **[M], but non-neutral (the author favours the alternative), single-author, disclosed AI-assisted, unreplicated.** The ~8.5 ms figure is the decision-relevant one: a 100-step agent loop pays ~0.85 s of pure orchestration overhead — negligible against LLM latency, significant for tight tool loops.
+
+**And a genuine three-way practitioner disagreement in one HN thread** (2026-05-30, 720 points) **[all P]**. In favour, from someone who built at scale: *"In the last two years, we built (with a team of 15, now 100) a billion dollar business on top of Temporal… **Determinism sucks**, you do have to work hard and make everything idempotent… With all the caveats - Temporal is amazing… 100% would adopt again."* Against: *"**We use it heavily and everyone who started on it doing simple scripting/automation all love it, everyone who built real production systems on top of it all hate it.**"* And a third position: *"I see this as Temporal surfacing inherent complexity of the domain in a way that forces the developer to consider it."* Also an escape hatch absent from vendor framing: *"Temporal does have a way to avoid determinism called rainbow deployments… you can just avoid the determinism issue altogether."*
+
+**Restate.** Its positioning implies no determinism constraint; its own error catalogue refutes that. **RT0016**: *"Journal mismatch detected when replaying the invocation: the handler generated a sequence of journal entries… that doesn't exactly match the recorded journal"*, with causes including *"**non-deterministic code patterns such as branching on elapsed time, using random values in context operations, or iterating over unordered data structures**."* Its own agent-authoring skill file carries a mandatory checklist: *"No native randomness, time, or UUID calls"*; *"**Only Restate concurrency combinators**"*; *"Replay tests for any logic changes."* **[V]**
+
+**The parallelism constraint is the sharpest design disagreement in this whole section: native `Promise.all` is banned.** You must use `RestatePromise.all()/.any()/.race()`, because *"Restate logs the order of completion"* whereas native promises *"don't preserve completion order across execution replays, which breaks Restate's fault tolerance guarantees."* **Temporal tries to make `Promise.all` deterministic and has open bugs (#1744); Restate bans the standard-library primitive outright.**
+
+Restate also shipped determinism *bug fixes* in 2026: #4736 (2026-05-14, labelled **release-blocker**) — the seed backing `ctx` random helpers was not persisted, so replays could diverge; fixed by #4750, and **the fix is opt-in in 1.7.0** (#4809). A deterministic simulation testing framework scaffold arrived only in 2026 (#4309). Restate 1.7 (2026-07-07) added **virtual queues** — hierarchical declarative concurrency limits (org 1000 / team 100 / per-user 10), dynamically updatable without restart — with a known limitation one month old: **#5013**, *"a service with 100K queued keys starves few-keyed services."*
+
+The best independent practitioner account is Tiarê Balbi Bonamini, ["Durable Execution: The Replay Determinism Trap"](https://www.tiarebalbi.com/en/blog/durable-execution-replayable-backend-workflows-restate), 2026-05-19 **[P]** — a reproduction where `new Date().toISOString()` outside `ctx.run` diverged after a forced crash, and a clean framing of the vendor split: Temporal *"enforces determinism invisibly"*; Restate *"does not sandbox… leaving determinism enforcement to engineers. This creates a steeper learning curve but clearer visibility into what requires journaling."* His summary rule: *"treat code outside `ctx.run` as deterministic script and code inside as durable journal."*
+
+**DBOS.** The most commonly mis-stated fact in this space: **DBOS also requires deterministic workflow code.** A workflow *"should invoke the same steps with the same inputs in the same order"*; prohibited directly in workflow code are database access, third-party API calls, random number generation, and getting local time. **Anyone choosing DBOS to escape determinism has misread the docs.** **[V]** Genuinely distinctive, and the most interesting recovery primitive in this report: *"you can restart a workflow from a specific step"* (fork), with bulk workflow fork from the Conductor UI added June 2026 — re-run from step 7 with new code.
+
+Its vendor comparison claims **[V]**: *"**>10x Better Latency**"*, checkpoint overhead *"typically takes 1-2ms"* — note DBOS cites Temporal's own blog rather than benchmarking it — and *"**Temporal does not have comparable queueing or flow control abstractions.**"* **That last claim is now STALE: Temporal shipped Task Queue Priority & Fairness GA on 2026-05-06. Do not repeat it.** Its LOC benchmark (2025-03-20) measures code-diff size — DBOS +7 lines vs Temporal >100 lines added/changed on a 110-line reference app — which is a legitimate ergonomics measurement and an illegitimate proxy for anything else. **Also: I found no 2026 documentation for DBOS Cloud time-travel debugging; treat "DBOS has time-travel debugging" as unverified for 2026 and possibly superseded by fork-from-step.** Agent surface is the least developed of the four: `dbos-inc/dbos-openai-agents` has **7 stars, 6 commits**.
+
+**Inngest.** Execution is memoization, not sandboxed replay: *"the SDK uses the **hash of the step name** to look up the result"*, plus the step's index. No sandbox, no global patching — tolerant of code motion between steps, intolerant of step-name changes and collisions. It has **the most explicitly documented parallelism caveats of any vendor** **[V]**:
+
+> "**With optimized parallelism enabled (the default), `Promise.race` waits for all parallel steps to complete before resolving.**"
+> "**Steps that run sequentially within different parallel branches may not execute in the order you expect.**"
+> "**The losing steps are *not* cancelled and continue to run.**"
+> "The total data returned from all steps must be **under 4MB**"; "Functions are also limited to a maximum of **1,000 steps**."
+
+**Those last two are the most concrete parallelism ceiling documented by anyone here** — a long agent loop with large tool outputs hits 4MB/1000 steps well before it hits anything conceptual. The `Promise.race` override is also notable: a standard-library primitive silently redefined, with losing branches leaking (with `waitForEvent()`, losing waits remain active server-side pauses — a real cost hazard for race-to-first-answer across N models).
+
+Core Inngest ships fast (Propagated Sessions 2026-08-07, cascading sessions to child runs for multi-agent trees; Scoring 2026-06-30; Experiments 2026-06-23 comparing step implementations on live traffic — eval machinery inside the orchestrator, unique in this set). **But AgentKit is materially under-maintained, and this is verifiable: `inngest/agent-kit` has 47 open issues, last push 2026-04-29, and its latest npm release is `0.13.2` from 2025-11-13 — no release in ~9 months.** Do not treat core and AgentKit as equally supported.
+
+Its two walls are instructive. **#291** (2026-02-17, open): a 12-iteration `step.run` loop never completes locally, and **the reported workaround is to append `Date.now()` to the step ID** — the folk fix for a step-identity bug is to make step identity nondeterministic, precisely what breaks memoized replay on a genuine retry. **#325** (2026-07-24, open): *"Duplicate step ID … detected across parallel chains"*, plus a Gemini session failing on rehydration because a valid `thought_signature` *"appears to be lost during history rehydration."* **This is the cleanest artifact showing that durable replay and modern LLM protocol state are not yet reconciled** — provider-opaque reasoning state must survive a rehydration the framework was not designed for.
+
+### 5.4 Protocol layer: MCP's 2026 revision rewrote the concurrency model
+
+The current MCP spec revision as of 2026-08-08 is **`2026-07-28`** (verified from the repository's `docs/specification/` listing: 2024-11-05, 2025-03-26, 2025-06-18, 2025-11-25, 2026-07-28, draft). Much of that revision is *about* concurrency and state. Verbatim from its changelog **[V]**:
+
+1. **"Remove protocol-level sessions and the `Mcp-Session-Id` header from the Streamable HTTP transport.** List endpoints no longer vary per-connection. Servers that need cross-call state use explicit, server-minted handles passed as ordinary tool arguments" (SEP-2567)
+2. **"Make MCP stateless: remove the `initialize`/`notifications/initialized` handshake."** Every request carries its protocol version and client capabilities in `_meta` (SEP-2575)
+3. **"Multi Round-Trip Requests (MRTR) pattern introduced which replaces the previous approach of sending server-initiated requests, such as `roots/list`, `sampling/createMessage`, or `elicitation/create`"** — servers return an `InputRequiredResult` and clients respond on a retry (SEP-2322)
+4. **"Remove SSE stream resumability and message redelivery… A broken response stream loses the in-flight request; clients MUST re-issue it as a new request with a new request ID."**
+5. Servers **SHOULD** return tools in **deterministic order** to enable client-side caching and improve prompt-cache hit rates.
+
+**Analysis: MRTR eliminates server-initiated requests entirely, which removes the whole class of bidirectional-concurrency problems that sampling and elicitation created — there is no longer an inbound request to correlate against outbound in-flight requests. Statelessness removes the per-session server state that caused the race below. The cost is paid in item 4: no resumability, so durability becomes the client's problem** — moving in the opposite direction from Temporal's External Payload Storage and Anthropic's session event log.
+
+**The race that motivated much of this is the single best evidence anywhere that protocol-level concurrency bugs cause cross-tenant data leakage.** MCP Python SDK **#3060** (2026-07-03, open), verbatim **[M]**:
+
+> "two concurrent POSTs on the same session that carry the **same JSON-RPC request id** cross-wire: the later request receives the earlier request's response (entire envelope, wrong arity and all), the later request's own response is silently dropped, and the earlier request's SSE stream hangs forever."
+> "a real production client — **claude.ai's custom-connector MCP client sends every request with `id: 1`** — triggers this constantly, and the server neither rejects nor tolerates the violation: it silently mis-routes user data. **We observed one user's tool response delivered to a different conversation's request in production** before isolating this mechanism."
+
+Mechanism: `request_id = str(message.root.id)` keys the routing table on a **client-supplied value**. The MCP Java SDK has the analogous transport-level defect (#875, unicast sink race on concurrent `sendMessage`), corroborating the widely-repeated claim that stdio effectively serializes and SDK transports were not written for concurrent use.
+
+Also worth recording, from OTel's MCP conventions: *"**MCP and underlying transport (such as HTTP) contexts are independent. One MCP request can be served by multiple HTTP requests… and one streamable HTTP request can serve more than one MCP request/notification.**"*
+
+**A2A 1.0 shipped 2026-03-12** (verified via the releases API: v0.3.0 2025-07-30, **v1.0.0 2026-03-12**, v1.0.1 2026-05-28), with a large spec refactor separating the application protocol from transport mappings, plus `tasks/list` with filtering and pagination. Its parallelism story is the asynchronous task model — task lifecycle states, SSE streaming, and **push notification configs** so a long-running delegated task reports back without the caller holding a connection. **Adoption evidence is genuinely mixed and should be presented that way:** in favour, Anyscale's 2026-05 multi-agent example uses A2A as the inter-agent transport and the OTel GenAI SIG has open work items for A2A telemetry (#254, #335) — you do not write telemetry conventions for a protocol nobody emits; against, **Microsoft Agent Framework 1.0 listed A2A support as "coming soon" a month after A2A 1.0 shipped, and I could not verify whether it has since landed.**
+
+**AGNTCY / ACP consolidated away, and the evidence is abandonment rather than a merger.** `agntcy/acp-spec` is **archived, last push 2025-05-23** (167 stars); `i-am-bee/acp` (IBM/BeeAI) is **archived, last push 2025-08-25** (1,017 stars). **Two independent agent-communication protocols from 2025 are both archived with no 2026 activity.** The field converged on MCP for tool/context access and A2A for agent-to-agent delegation. Report the archival dates, not a merger narrative.
+
+### 5.5 Academic evidence on orchestration frameworks — thin, but two papers matter
+
+**CoAgent** (§2.5) remains the only rigorous measurement of parallel agents against genuinely shared state, and its **1.4× speedup** is the number to hold against marketing. Its problem framing is worth quoting because it names our exact situation: *"Multi-agent LLM systems -- coding agents, devops agents, document agents -- now routinely run several agents in parallel against the same git tree, Kubernetes cluster, or document."*
+
+**ClawArena-Team** — Xiong, Ji, Qiu, Zheng, Xie, Ye, Yao, ["Benchmarking Subagent Orchestration and Dynamic Workflows in Language-Model Agents"](https://arxiv.org/abs/2606.31174), arXiv:2606.31174, 2026-06-30. **[M]** The first benchmark evaluating LLMs *as orchestrators*: 41 scenarios, 258 evaluation rounds, twelve models, measuring privilege-granting precision, modality routing, task correctness and orchestration behaviours.
+
+- **"No model exceeded 50% workspace-permission accuracy."**
+- API expenses spanned **over a 100-fold range**; overall scores varied under 4-fold; leaderboard results clustered within a **9.9-point band**; orchestration methods varied by **more than an order of magnitude**.
+
+**The permission finding is important and under-reported: no model exceeded 50% accuracy at deciding what privileges to grant a subagent.** Combined with Claude Code's decision to treat inter-agent messages as untrusted input and to scan fan-in messages for instruction-shaped patterns, this suggests delegation authority is currently a real safety gap, not solved plumbing.
+
+Two weaker papers, included with caveats: *Agentproof* (arXiv:2603.20356, 2026-03-20) statically verifies workflow graphs extracted from LangGraph, CrewAI, AutoGen and ADK — **18 workflows, 27% contained structural defects, 55% violated a human-gate policy**, sub-second verification up to 5,000 nodes — but **explicitly performs no concurrency or race analysis; it checks topology, not interleavings.** And *From Agent Loops to Structured Graphs* (arXiv:2604.11378) is **a position paper with no empirical results — do not cite it as evidence of anything.**
+
+> **Flag — unevidenced consensus:** "CrewAI is for prototypes, LangGraph for production" is repeated constantly and I found **no** measurement supporting it. The raw popularity data cuts against the simple version: **CrewAI has 56,786 stars to LangGraph's 39,206**, with comparable release velocity (CrewAI 1.15.13 published 2026-08-07). What *is* evidenced is that CrewAI provides **"no native extension point"** for carrying trace context alongside tool execution — it is classified with AutoGen and LlamaIndex as *"No sidecar / out-of-band correlation"* in the OTel GenAI SIG's empirical cross-framework testing, versus Haystack, ADK, PydanticAI and LangGraph which have a native sidecar (§7.5). **[M]**
+
+### 5.6 Orchestrator tooling: verified, including the attrition
 
 From §2.12, all verified against repositories or primary announcements:
 
@@ -734,13 +894,15 @@ From §2.12, all verified against repositories or primary announcements:
 
 Hosted per-task isolation is largely undocumented and should not be relied on architecturally: [Devin](https://cognition.com/blog/devin-can-now-manage-devins) (2026-03-19) says each managed Devin runs *"in its own isolated virtual machine"* and that the coordinator *"resolves any conflicts"* — **that phrase is the entire treatment, with no conflict rate published**; [Devin CLI subagent docs](https://docs.devin.ai/cli/subagents) describe *context* isolation only and never state the filesystem mechanism; [OpenAI Codex cloud](https://learn.chatgpt.com/docs/cloud) markets *"Run work in parallel"* while publishing no isolation architecture, parallel-task limit, or latency figure. These are documentation gaps, not findings about the products.
 
-### 5.4 Reading the framework landscape skeptically
+### 5.7 Reading the framework landscape skeptically
 
-Three observations that survive the thin coverage:
+Five observations:
 
-1. **The frameworks that help most with parallelism help by taking capability away.** LangGraph's `InvalidUpdateError` and Claude Code's three blocked-action checks are both *refusals*. The frameworks that offer the most parallel freedom (OpenAI Agents SDK's `asyncio.gather`) offer correspondingly less protection.
+1. **The frameworks that help most with parallelism help by taking capability away.** LangGraph's `InvalidUpdateError`, Restate's ban on native `Promise.all`, Dapr's forbidden-operations list, and Claude Code's three blocked-action checks are all *refusals*. The frameworks that offer the most parallel freedom (OpenAI Agents SDK's `asyncio.gather`, Ray's tasks) offer correspondingly less protection — Ray does not even check the determinism it assumes.
 2. **Every framework's parallelism story is about scheduling; none is about semantic conflict.** LangGraph merges state keys, not intent. Worktrees separate files, not decisions. STORM and CoAgent (§2.5) exist precisely because the frameworks stop at the syntactic layer, and both measure the gap as large.
-3. **Pattern vocabularies have converged while evaluation has not.** Microsoft and the wider literature now agree on the same five patterns, and Agent Framework calls them stable — yet I found no measured evaluation of any of them, and §7's noise-floor result suggests most published coordination gains would not survive a matched replication anyway. **Stable API surface is not evidence that the pattern works.**
+3. **Pattern vocabularies have converged while evaluation has not.** Microsoft and the wider literature agree on the same five patterns and Agent Framework calls them stable — yet no measured evaluation of any of them was found, and §7.6's noise-floor result suggests most published coordination gains would not survive a matched replication. **Stable API surface is not evidence that the pattern works.**
+4. **Barrier fan-in is the dominant design and its failure mode is silence.** MAF's `AddFanInBarrierEdge`, LangGraph's supersteps, ADK's merge queue, Mastra's `.parallel()`, Inngest's step ceilings — all wait for the slowest branch. ADK #5455 shows what happens when one branch stops emitting without erroring: the join hangs, no exception, four occurrences in 3h20m of production traffic. **If you build a fan-in, build a per-branch idle timeout with it.**
+5. **The two most impressive parallel-agent results on record used no orchestration framework at all.** Anthropic's 16-agent C compiler (§4.3) coordinated through a `current_tasks/` lock directory and git merge — *"I haven't yet implemented any other method for communication between agents… I don't use an orchestration agent"* — and Anyscale's linear scaling to 1,024 CPUs used Ray tasks with container isolation. Both bet on **workspace isolation plus work partitioning**. That is the strongest available counter-evidence to the framework-centric framing of this space.
 
 ---
 
@@ -885,8 +1047,6 @@ One to report but not lean on: Drammeh, arXiv:2511.15755 (v1 2025-11-19, v2 2026
 
 ## 7. Determinism and reproducibility
 
-**Coverage warning.** As in §5, a dedicated thread did not return and search budget was exhausted. What follows is verified primary material only. **Explicit gaps: LangSmith / Langfuse / Braintrust / W&B Weave tracing behaviour under concurrency, VCR-style tool-call cassette practice for agents, and deterministic-scheduling implementations. I found no verified primary source for any of these and make no claim about them.**
-
 ### 7.1 The finding that reframes the whole question: concurrency *causes* the nondeterminism
 
 Horace He, ["Defeating Nondeterminism in LLM Inference"](https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/), Thinking Machines Lab, **2025-09-10**. **[M]**
@@ -905,6 +1065,33 @@ Measured, Qwen3-235B, prompt "Tell me about Richard Feynman", **temperature 0**:
 First, **a seed cannot fix this.** The nondeterminism is introduced by server-side batch composition, which is outside the request. The article does not discuss seeds; the mechanism makes clear why they are not the lever. Anyone promising reproducible agent runs via seeding a hosted API is mistaken about the mechanism.
 
 Second, and more pointed: **running N agents concurrently is itself a nondeterminism amplifier.** Our own parallel fan-out changes the batch composition our requests land in. Combined with §6.6's finding that per-request TPOT degrades ~6× from 1K→10K concurrency, parallelism makes runs simultaneously slower per branch *and* less reproducible. This is a cost of parallelism that no orchestration-layer discipline can remove.
+
+### 7.1a What happened in 2026: the fix exists, is not free, and is not on by default anywhere
+
+**A negative finding first: Thinking Machines published no follow-up.** Their blog index shows post-nondeterminism entries on other topics (Modular Manifolds 2025-09-26, LoRA Without Regret 2025-09-29, On-Policy Distillation 2025-10-27, Interaction Models 2026-05-11, and two 2026-07 posts), and the reference implementation `thinking-machines-lab/batch_invariant_ops` (1,055 stars) **has not been pushed since 2025-11-04**. **The canonical statement of batch invariance remains September 2025 and its reference repo is stale; the 2026 work came from others.**
+
+**SGLang shipped it first, 12 days after the blog.** ["Towards Deterministic Inference in SGLang and Reproducible RL Training"](https://www.lmsys.org/blog/2025-09-22-sglang-deterministic/), LMSYS Org / SGLang Team, **2025-09-22**. **[M]** Integrates the batch-invariant mean, log-softmax and matmul kernels across FlashInfer, FA3 and Triton backends. Determinism tests over **50 trials** yielded **1 unique output**. Cost, end-to-end latency: **FlashInfer 24.4–46.0% slowdown; FA3 27.2–35.7%; Triton 44.64–55.1%.** Their own guidance is a caveat: *"We recommend using it primarily for debugging and reproducibility."* Radix cache is incomplete for FlashInfer and Triton, no MoE support, and **TP limited to TP1 and TP2.** Enable with `--enable-deterministic-inference`.
+
+**vLLM shipped it as a real feature and it is still beta in mid-2026.** vLLM docs, "Batch Invariance", page dated **2026-07-16** **[V]**: enable with `VLLM_BATCH_INVARIANT=1`; **"in beta"**, features *"still under active development"*, tracking issue #27433; **requires compute capability 8.0+**; validated on DeepSeek, Qwen3, Qwen2.5, Llama 3, GPT-OSS, Mistral, Phi. *"Enabling batch invariance may impact performance… This trade-off is intentional to guarantee reproducibility."* This is ongoing engineering, not a one-off: a title search of `vllm-project/vllm` for "batch invariance" returns **57 issues/PRs**, active through August 2026 (#50993 Ampere support clarification 2026-08-04; #48694 avoid FA3 with batch invariance on Hopper 2026-07-15; #46639 WNA16 Marlin MoE 2026-06-24; #40628 RFC on batch-invariance dispatching 2026-04-22).
+
+**The strongest 2026 research result: determinism without paying the batch-invariant kernel tax.** Gond, Kamath, Ramjee, Panwar (**Microsoft Research** and **University of Washington**), ["LLM-42: Enabling Determinism in LLM Inference with Verified Speculation"](https://arxiv.org/html/2601.17768v2), arXiv:2601.17768, **January 2026**. **[M]** Mechanism is decode-verify-rollback: decode on the fast path under dynamic batching, verify by replaying tokens in a 32–64-token window under consistent reduction schedules, roll back divergence. Key insight: *"If a sequence is in a consistent state, the next emitted token is mostly identical across runs"* even with dynamic batching.
+
+- Overhead vs nondeterministic baseline: **ShareGPT at 100% deterministic traffic, 6% slower**; at 2% deterministic traffic, **within 1%**. At 10% deterministic traffic, **33% faster than SGLang-Deterministic on ShareGPT and up to 48% faster** elsewhere. Online at 12 QPS with 2% deterministic: **3% median latency increase.**
+- Its independent measurements of the batch-invariant-kernel approach are the most useful numbers on that approach's cost: SGLang deterministic incurs **24–36%** throughput penalty; batch-invariant Triton GEMM reaches **194 TFLOPS vs cuBLAS's 527 (63% slowdown)**; RMSNorm **up to 50% slower**.
+- **The single most decision-relevant number for a shared serving tier: when just one of eleven requests requires determinism, SGLang throughput "collapses by 56% to about 415 tokens/s"** (vs 931 nondeterministic).
+- Rollback cost at 100% deterministic: ShareGPT **96 rollbacks / 4096 requests (0.32% recomputed tokens)**; ArXiv **3,351 rollbacks (10.97%)**.
+
+**Determinism does not survive a change in parallelism configuration either.** Zhang, Ding, Yuan, Liu, Mao, Xing, Liu, ["Deterministic Inference across Tensor Parallel Sizes"](https://arxiv.org/abs/2511.17826), arXiv:2511.17826, v1 2025-11-21, **v2 2026-05-29**. **[M]** *"identical inputs can yield different outputs when system configurations (e.g. tensor parallel (TP) size, batch size) vary, even under greedy decoding."* Their Tree-Based Invariant Kernels report *"zero probability divergence and bit-wise reproducibility… across different TP sizes"* and bit-wise identity between vLLM and FSDP. The abstract names **multi-agent systems** as a motivating use case. **This closes a gap the 2025 work left open: batch invariance alone does not survive re-sharding, which matters because parallel agent fleets are exactly the workloads that get re-sharded.**
+
+**Triangulated conclusion, and this is one of the better-supported numbers in the report: batch-invariant kernels cost roughly 24–56%**, from three independent sources — SGLang's own 24.4–55.1% by backend, MSR's independent 24–36% throughput (56% collapse in mixed traffic), and Thinking Machines' 1.6–2.1× wall-clock. **The 2026 direction is selective/speculative determinism rather than making all kernels invariant.** If one technical bet in this report is worth flagging as the likely 2027 default, it is that.
+
+### 7.1b Seeds are not the mechanism
+
+OpenAI's own guarantee is unchanged and explicitly hedged **[V]**: *"To receive **(mostly)** deterministic outputs across API calls"*, and *"**Sometimes, determinism may be impacted due to necessary changes OpenAI makes to model configurations on our end.**"* A differing `system_fingerprint` means *"you may see different outputs due to changes we've made on our systems."*
+
+**Currency flag: the canonical bug report on seed non-reproducibility is `openai/openai-python` #708, opened 2023-11-07, closed with no visible resolution — nearly three years old, with the vendor language unchanged.** A seed provides no protection against the batch-size variation of §7.1, which is a server-side load property the client cannot control.
+
+> **Flag — widely repeated, refuted by mechanism: "set temperature=0 and a seed for reproducible agent runs."** Temperature 0 gave 80 unique completions out of 1,000 on Qwen3-235B. Treat as folk advice.
 
 ### 7.2 Replay is achievable; re-execution is not
 
@@ -959,6 +1146,75 @@ The OpenTelemetry GenAI semantic conventions live in [`open-telemetry/semantic-c
 
 **Reading: the vocabulary for tracing a single agent invocation is arriving and worth adopting early; there is no standard for expressing "these twelve spans were siblings in one fan-out and this one is the fan-in," so any parallel-run correlation is your own convention.**
 
+Additional verified context: the repo was **created 2026-05-05** and has **172 open issues** — and the SIG is working on exactly the concurrency gaps this report is about. Open issues, verified: **#309 "Causal Span Linking for LLM-Triggered Tool Execution"** (2026-04-25), **#94 "Generic Grouping Attributes for Agentic Workflow Spans"** (2026-04-25), **#159 "Add async/long-running agent lifecycle events: `gen_ai.agent.paused` / `.resumed` / `.checkpointed`"** (2026-05-14), #252 (SERVER-kind invoke_agent span), #300 (`gen_ai.workflow.name`), #254 and #335 (A2A telemetry).
+
+**#309 is the single most valuable artifact on how tracing handles concurrent spans, and it contains real cross-framework measurement.** Verbatim:
+
+> "When an LLM returns tool calls, the subsequent `execute_tool` span appears as a **sibling** of the `chat` span, not as a child. There is no signal in the trace tree that says 'this tool execution was triggered by that LLM call.'"
+> "**In-process OTel context propagation cannot link them because the parent span's context is no longer active when the child span is created.** This is not specific to any particular framework combination."
+
+The measured part **[M]** — integration testing across **7 frameworks**: **native sidecar** (Haystack, Google ADK, PydanticAI, LangGraph) *"provide an extension point that can carry context alongside tool execution"*; **no sidecar** (AutoGen, LlamaIndex, CrewAI) have *"no native extension point."* And the mechanism finding: *"**Carrier placement determines survival.** The carrier format is durable across serialization paths. What breaks is the channel through which it travels. Tool call arguments are validated, filtered, or rejected by most frameworks before reaching the tool function."* A `dict[str, str]` carrier survives JSON round-trip, Pydantic `extra="allow"`, `deepcopy` and MessagePack; it **fails** on Pydantic `extra="forbid"` (hard reject) and schema sanitization (silent strip).
+
+**#94** names the complementary problem: *"there is no reliable signal for which spans belong to the same logical unit… Debugging 'why did my agent fail on attempt 3?' requires manually correlating spans by timestamp."* It also names the design trap — *"Every time a new agentic pattern emerges… the only recourse today is to propose a new span type, leading to an **N+1 span type problem**"* — and proposes `gen_ai.group.id` transported via W3C Baggage.
+
+**Summary: the standards body has empirically confirmed across 7 frameworks that concurrent and long-running agent traces are currently unreconstructable, and has shipped nothing — no release, no stable attribute, no milestone.**
+
+### 7.5a Concurrent spans in practice: the same bug in all four tracing vendors
+
+This is a genuine cross-tool consensus rather than a vendor-specific complaint, and the structural cause is identical everywhere: **`contextvars` do not cross thread boundaries, and monkey-patched instrumentation closes over the first caller's span.**
+
+- **LangSmith** docs **[V]**: *"Python's stdlib `ThreadPoolExecutor` by default breaks tracing"* because *"**contextvars start empty within new threads**"*; and *"Python's `asyncio` only added full support for passing context in version 3.11"* — earlier, *"asyncio tasks lack proper `contextvar` support, which can lead to disconnected traces."* Fixes: their `ContextThreadPoolExecutor`, or manually passing `langsmith_extra={"parent": rt}`. **Currency flag: the canonical bug (#771) is from 2024-06-07, closed 2024-09-06 — but the docs still document the problem and its workarounds, so the structural issue persists.**
+- **Langfuse**: a 2024-11-26 discussion reports that with `ThreadPoolExecutor`, child methods *"are recorded as **separated traces**"*, requiring a manually-passed `langfuse_parent_trace_id`; `asyncio.gather` works, threading breaks the hierarchy. **2026 concurrency bugs are still landing**, verified: #1799 and #1800 (2026-08-05, open) *"`Langfuse.shutdown()` hangs forever on `_score_ingestion_queue.join()`"*; #1670 (2026-05-24) shutdown sentinel deadlock; #1690 (2026-06-07) `asyncio.timeout` awareness in the async generator wrapper.
+- **Braintrust** publishes a KB article documenting the bug in its own instrumentation **[V]**: with concurrent `generateText` calls sharing one `wrapAISDK`-instrumented model, *"`doGenerate` child spans show inputs and outputs from the **wrong parent**."* Root cause: *"`wrapAISDK` patches the model object's `doGenerate` method **in place, closing over the first call's parent span**; the `AUTO_PATCHED_MODEL` guard prevents re-patching on subsequent concurrent calls, so all parallel `doGenerate` invocations log into the first call's span."* Noted as *"a known bug without a permanent fix released yet."*
+- **W&B Weave** docs contain **no** guidance on concurrency or context propagation at all; the repo history shows the same bug class being fixed rather than documented — #3498 (2025-01-27) *"Fix issue where concurrent streams could share the same state"*, #6542 (2026-04-02) *"dedupe concurrent op saves"*, plus 2026-05 contextvar refactors and #7538 (2026-07-08) concurrent flushing.
+
+**Practical consequence: a parallel agent run's trace tree should be treated as untrustworthy by default until you have verified parenting under concurrency.** And recall Mastra #12029 (§5.2), where the corrupted `parentSpanId` and the corrupted data were the *same* bug — the trace being wrong was the symptom that revealed real data loss.
+
+### 7.5b Deterministic scheduling: three real 2026 implementations, never compared
+
+This is the most under-reported finding in this section. Three production systems shipped explicit mechanisms to make *concurrent* agent execution replay in a fixed order, and they chose three different answers.
+
+**1. Force the recorded order — Google ADK's `ReplaySequenceBarrier`.** From `src/google/adk/workflow/utils/_replay_sequence_barrier.py` (Copyright 2026, Apache-2.0), verbatim:
+
+```python
+"""Chronological sequence barrier for deterministic replay ordering."""
+
+class ReplaySequenceBarrier:
+  """Unified chronological sequence barrier to ensure deterministic replay ordering."""
+  async def wait(self, key: str) -> None:
+    ...
+      except asyncio.TimeoutError:
+        raise RuntimeError(
+            "Replay divergence detected: Timed out waiting for sequence key"
+            f" '{key}' to be unblocked.")
+```
+
+Paired with `_replay_interceptor.py`, whose `check_interception()` returns cached `output` / `route` / `interrupts` — *"If a node already successfully executed or is currently blocked in the current turn, bypass execution and return its current turn results."* **On replay, concurrently-runnable nodes are forced through the recorded chronological order via per-key `asyncio.Event`s, cached outputs are fast-forwarded, and divergence raises a loud `RuntimeError`.** Contrast directly with LangGraph #8382, where the two orderings simply disagree and the corruption is silent: **ADK chose to make divergence detectable; LangGraph has not.** Note the new `workflow/` module also contains `_dynamic_node_scheduler.py`, `_parallel_worker.py` and `_join_node.py` — this is the replacement for the deprecated `ParallelAgent` (§5.2).
+
+**2. Discard after the first gap — Claude Code's prefix-ordered workflow replay.** Verbatim **[V]**: *"Replay follows the order agents started. Cached results stop at the first agent that didn't finish, and every agent that started after that one runs again, even if it completed."* Worked example: four agents A–D, stopped while B was running — *"A returns from cache. B runs again because it never finished. C and D run again too, because they started after B, even though both completed."* The documented cost is wasted work; the documented mitigation is *"A workflow that fans work out across many small agents therefore preserves more progress than one long agent."* **This is a deliberately conservative policy — rather than memoize each parallel branch independently (and inherit the ADK/Temporal/LangGraph ordering problem), it discards everything after the gap.** Also: *"Resume works within the same Claude Code session."*
+
+**3. Forbid the primitive — Restate's `RestatePromise.*`** (§5.3): native `Promise.all` is banned because it does not preserve completion order across replays.
+
+**Nobody has compared these three.** That is a genuine gap, and the choice matters: force-order costs a barrier and a timeout, prefix-discard costs redundant work, forbid-primitive costs API ergonomics.
+
+### 7.5c Record/replay cassettes: no standard exists, and that is the finding
+
+Searching for "VCR for LLM" surfaces almost entirely zero-traction projects. Verified via the GitHub API on 2026-08-08:
+
+| Repo | Created | Stars |
+|---|---|---|
+| `aenealabs/agentcassette` — "Deterministic agent test recorder and replayer" | 2026-07-01 | **0** |
+| `SiluPanda/llm-vcr` — "Record and replay LLM API calls for deterministic testing" | 2026-03-18 | **0** |
+| `kevin1024/vcrpy` — generic HTTP cassettes | 2012-05-29 | **2,981** (pushed 2026-08-04) |
+
+**The practical state of the art is: generic HTTP cassettes, or framework-native test doubles (PydanticAI's `TestModel`/`FunctionModel`, §5.2). There is no LLM-specific cassette standard, and any report claiming otherwise should be treated with suspicion.**
+
+The one formalized attempt is Rasheed Mudasiru, ["Deterministic Replay for AI Agent Systems"](https://arxiv.org/abs/2607.16200), arXiv:2607.16200 — **[M], but low provenance: single author, no affiliation, 9 pages, and a date inconsistency (the page states "Submitted on 30 Apr 2026" while the 2607 identifier indicates July 2026).** `agrepl` intercepts all external interactions at a MITM proxy, serialises them as structured traces, and replays them with zero outbound network. Reports **replay fidelity F = 1.0** and **median per-step latency reduction 98.3%** over 5 workloads (n = 250).
+
+**Read that critically: F = 1.0 is close to tautological for transport-layer record/replay with no network — you are replaying recorded bytes.** The abstract is honest that it *sidesteps* rather than solves LLM sampling variance. The genuinely hard problem is request-key matching when the agent's requests diverge from the recording, and **no divergence rate is reported.** Its most useful contribution is the taxonomy of irreducible nondeterminism sources: *"LLM sampling variance, external API state, **CDN infrastructure headers**, and execution-environment noise."*
+
+**The counter-position is that replay is too expensive to be the primary debugging tool.** Kang, Cha, Weon, ["Knowledge-Based Zero-Replay Debugging of Multi-Agent LLM Traces"](https://arxiv.org/abs/2606.14805), arXiv:2606.14805, **2026-06-11**, 21 pages, 37 trace families. **[M]** *"The standard tool is counterfactual replay… but **its cost grows linearly with the number of candidate events, making exhaustive replay infeasible at scale.**"* They instead predict which events an oracle would mark high-effect *before* any replay: **Branch Recall@5 improved from 0.73 to 0.93.** Present these two as the genuine tension they are — one formalizes replay, the other argues you cannot afford to use it exhaustively.
+
 ### 7.6 Your measurement harness is itself a nondeterminism source
 
 Two results that should change how any parallel-agent experiment is read.
@@ -976,6 +1232,10 @@ Scope honestly: one model, one benchmark, two seeds. But **the direction is deva
 
 **A related trap.** §3.5's Norman et al. ([arXiv:2606.19544](https://arxiv.org/abs/2606.19544)) found production judges with **test–retest reliability >0.95 coexisting with position bias >0.10.** **Reproducible is not the same as correct**, and a stability metric will hide an ordering bug. If we use a judge as a quality gate, measure its order-sensitivity separately from its consistency.
 
+**The right metric is a distribution, not a run — and its arithmetic is brutal for fan-out.** Grace, Hadfield, Olivares, De Jonghe, "Demystifying evals for AI agents", Anthropic Engineering, **2026-01-09** **[M-V]/[P]**: *"Agent behavior varies between runs… a task that passed on one eval run might fail on the next."* Two metrics: **pass@k** (at least one of k succeeds) and **pass^k** (all k succeed) — *"If your agent has a 75% per-trial success rate and you run 3 trials, the probability of passing all three is **(0.75)³ ≈ 42%**."* Also, and directly relevant to §2: *"**Unnecessary shared state between runs (leftover files, cached data, resource exhaustion) can cause correlated failures due to infrastructure flakiness rather than agent performance.**"*
+
+**The consequence for barrier-based fan-in, which no framework documentation states: a 5-way fan-out where each branch succeeds 90% of the time has a 0.9⁵ ≈ 59% chance of every branch succeeding.** Because MAF, ADK, LangGraph supersteps and Mastra `.parallel()` all fail the whole step when any branch fails (§5.7), **parallelism multiplies failure probability unless branches are independently retryable.** That is my inference from two evidenced facts (the pass^k arithmetic and the documented barrier semantics), not a sourced claim — but it is the most important practical consequence of pass^k for parallel orchestration, and it argues for per-branch retry as a hard design requirement.
+
 ### 7.7 What this section recommends
 
 1. **Stop trying to make model calls reproducible.** Record their outputs and replay from the record. 80 unique completions from 1,000 identical temperature-0 requests is the number to remember.
@@ -983,8 +1243,15 @@ Scope honestly: one model, one benchmark, two seeds. But **the direction is deva
 3. **Keep the append-only log, and change what it records.** Observed outcomes — verifier results, exit codes, diffs, byte hashes — not agent self-reports, which over-claim success by 32–49%.
 4. **Add read-set capture if stale reads ever matter.** A write-only log cannot see write skew.
 5. **Make the decider deterministic, not the generator.** Deterministic verifiers cost ~1% wall-clock in the one campaign that measured it, and were what made 12-way parallelism safe.
-6. **Adopt OTel GenAI span names now, expect to invent your own fan-out correlation.** `invoke_agent` / `invoke_workflow` exist and are Development-status; parallel-sibling semantics do not exist.
-7. **Never trust a single-seed A/B on orchestration changes.** Use paired trials across seeds, and treat anything under ~3 points (evals) or ~15pp (coordination gains, per the pooled upper CI) as unproven.
+6. **Adopt OTel GenAI span names now, expect to invent your own fan-out correlation.** `invoke_agent` / `invoke_workflow` exist and are Development-status; parallel-sibling semantics do not exist. Carry a context sidecar as a `dict[str, str]` — it survives JSON, MessagePack and deepcopy, and dies on `extra="forbid"` or schema sanitization.
+7. **Never trust a single-seed A/B on orchestration changes.** Use paired trials across seeds, and treat anything under ~3 points (evals) or ~15pp (coordination gains, per the pooled upper CI) as unproven. Report pass^k, not a single run.
+8. **Verify trace parenting under concurrency before trusting any trace.** All four major tracing vendors have the same contextvar/monkey-patch defect at the concurrency boundary, two with open 2026 bugs.
+9. **Make every fan-out branch independently retryable.** Barrier fan-in plus pass^k means a 5-way fan-out at 90% per-branch reliability succeeds whole only ~59% of the time; and give every branch an idle timeout, because ADK #5455 shows a silently stalled branch hangs the join with no error.
+10. **Do not expect to reproduce a specific interleaving.** Three partial answers exist (force the recorded order, discard after the first gap, forbid the primitive) and none has been compared. Pick one deliberately and write down which.
+11. **Treat CPU/RAM/timeout configuration as a first-class experimental variable.** Per Anthropic, it moves agentic benchmarks by up to 6 points — a larger reproducibility lever than sampling temperature, and almost nobody reports it.
+12. **Pin the code version rather than versioning the branches.** Three independent vendors converged here (Temporal Worker Versioning GA, Restate immutable deployments, DBOS app versioning), plus the practitioner "rainbow deployments" pattern. Note there is still no measurement that it produces fewer incidents.
+
+**And the unquantified risk worth naming explicitly, because nobody has measured it: replay returns the *old* LLM output into *new* code** — new prompt, new tool description, new schema — so orchestration replays "correctly" while agent semantics silently drift. The only source arguing this exists is a vendor blog with no data (Restate, 2026-03-11: *"your code is the manual the LLM uses to interpret its own execution history"*, with a tool's output scale changing from 0-10 to 0-100 mid-execution producing *"silent corruption"*). The industry's answer is not a measurement but the workaround in item 12.
 
 ---
 
