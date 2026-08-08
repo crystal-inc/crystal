@@ -121,7 +121,9 @@ export function computeCombinedBounds(
  * parallelogram AABB with rectangular selection chrome and no error anywhere.
  * A default parameter is exactly what hides that from the compiler; without one
  * the arity check makes every future call site state its choice. The absence of
- * the default is pinned by `__tests__/architecture/canonicalTransform.test.ts`.
+ * the default is pinned by `__tests__/geometry/transform.types.test.ts`, which
+ * asserts the arity the compiler would enforce — the one half of the canonical-
+ * transform rule the lint guard cannot express.
  */
 export function getRotatedCornersWorld(
   wx: number,

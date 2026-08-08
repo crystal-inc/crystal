@@ -130,6 +130,51 @@ describe('cornerHandleScreenPositions', () => {
     expect(handles[0]).toMatchObject({ screenX: 20, screenY: 20 });
   });
 
+  /**
+   * Every other case in this file sits at rotation 0, where the box→world step
+   * is the identity and any error in it is invisible. This one turns the box, so
+   * the projection is actually exercised: a flipped `sin`, a pivot taken at the
+   * box origin instead of its centre, or an inset applied after the turn instead
+   * of before all move at least one handle by tens of px.
+   *
+   * Hand-derived, not recorded. 200×80 box at world (100, 200), turned a quarter
+   * clockwise about its centre (200, 240). Distinct radii per corner so no
+   * implementation that merely PERMUTES the unturned answer can pass — the four
+   * insets are 10 / 20 / 30 / 40, all under the min(w,h)/2 = 40 clamp and over
+   * the 16px/scale = 8 floor.
+   *
+   *   corner 0 (TL): local (10, 10)   → centre-relative (-90, -30)
+   *   R(90°) sends (u, v) to (-v, u), so → (30, -90) → world (230, 150)
+   *   screen = world × 2 + (5, -7)                    → (465, 293)
+   *
+   *   corner 1 (TR): local (180, 20)  → (80, -20) → (20, 80)  → (220, 320) → (445, 633)
+   *   corner 2 (BR): local (170, 50)  → (70,  10) → (-10, 70) → (190, 310) → (385, 613)
+   *   corner 3 (BL): local (40,  40)  → (-60,  0) → (0, -60)  → (200, 180) → (405, 353)
+   */
+  it('turns the inset points about the box centre before projecting', () => {
+    const handles = cornerHandleScreenPositions({
+      x: 100,
+      y: 200,
+      width: 200,
+      height: 80,
+      rotation: 90,
+      radii: [10, 20, 30, 40],
+      viewport: { x: 5, y: -7, scale: 2 },
+    });
+
+    const expected = [
+      [465, 293],
+      [445, 633],
+      [385, 613],
+      [405, 353],
+    ] as const;
+    for (const [index, [screenX, screenY]] of expected.entries()) {
+      expect(handles[index]!.cornerIndex).toBe(index);
+      expect(handles[index]!.screenX).toBeCloseTo(screenX, 9);
+      expect(handles[index]!.screenY).toBeCloseTo(screenY, 9);
+    }
+  });
+
   it('honors the viewport pan + scale in the screen projection', () => {
     const handles = cornerHandleScreenPositions({
       x: 0,

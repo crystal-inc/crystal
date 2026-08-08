@@ -50,8 +50,8 @@ export interface TransformComponent {
    *  for why the angle bound alone would not be enough, and why nothing is lost.
    *
    *  Build the matrix ONLY through `transformAffine` (or `nodeLocalAffine`,
-   *  which is its node-shaped wrapper) — see the test
-   *  `__tests__/architecture/canonicalTransform.test.ts`. */
+   *  which is its node-shaped wrapper) — enforced repo-wide by the lint rule in
+   *  `@repo/eslint-config/transform-guard`. */
   skew?: number;
   /** Reflection across the vertical axis. The vertical-flip operation is
    *  derivable (flipV = flipH ∘ rotation(180°)) and therefore not stored —

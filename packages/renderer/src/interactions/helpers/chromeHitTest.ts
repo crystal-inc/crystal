@@ -8,7 +8,7 @@
  * handed in — this module is pure, no engine/renderer state.
  */
 import type { Point, HandlePosition, ViewportState } from '@repo/engine/geometry';
-import { screenDistanceToWorld } from '@repo/engine/geometry';
+import { mapAffinePoint, screenDistanceToWorld, transformAffine } from '@repo/engine/geometry';
 import { GRAB_HIT_PADDING, CORNER_RADIUS_HANDLE_HIT, SELECTION_HANDLE_SIZE, SELECTION_ROTATE_ZONE } from '../../config';
 import type { SelectionScopeBox } from '../../rendering/helpers/selectionScopeBoxes';
 
@@ -140,7 +140,17 @@ export interface CornerHandleScreenInfo {
   screenY: number;
 }
 
-/** The world box + effective radii needed to place the four corner handles. */
+/**
+ * The world box + effective radii needed to place the four corner handles.
+ *
+ * The box carries a rotation and NO shear, deliberately. `FlatCornerHandles` —
+ * the chrome wire record this geometry has to land on top of — carries
+ * `rotation` alone, so the drawn handle sits on the node's rotation-only box
+ * however sheared the node is. Grabbing is measured against the SAME box, and
+ * the two stay in lockstep. Adding shear here alone would move the target off
+ * the circle the user can see, which is a worse failure than the one it fixes;
+ * the wire field, the Rust pass and this input have to gain it together.
+ */
 export interface CornerHandleGeometryInput {
   /** World top-left + size. */
   x: number;
@@ -183,17 +193,20 @@ const MIN_HANDLE_OFFSET = 16;
 /**
  * Compute the four corner-radius handles' SCREEN positions. The per-corner inset
  * is `offset = max(min(radius_i, min(w,h)/2), 16px-in-world)`; the inset point is
- * rotated about the box center in world space, then projected to screen. This is
- * the single owner of the offset formula — the renderer's draw + the hit-test
- * below both call it, so they can never drift.
+ * placed in the box's LOCAL space, carried into world by the canonical transform
+ * matrix, then projected to screen. This is the single owner of the offset
+ * formula — the renderer's draw + the hit-test below both call it, so they can
+ * never drift.
+ *
+ * The box-to-world step is `transformAffine`, not a rotation written out here. A
+ * hand-rolled `{cos, sin, -sin, cos}` agrees with the canonical converter on
+ * every unsheared box and would silently disagree the day this input gains a
+ * shear — the divergence nobody sees until a sheared node's handles are already
+ * in the wrong place. There is one converter, so there is nothing to diverge.
  */
 export function cornerHandleScreenPositions(input: CornerHandleGeometryInput): CornerHandleScreenInfo[] {
   const { x, y, width, height, rotation, radii, viewport } = input;
-  const cx = (x + width / 2) * viewport.scale + viewport.x;
-  const cy = (y + height / 2) * viewport.scale + viewport.y;
-  const rad = (rotation * Math.PI) / 180;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
+  const boxToWorld = transformAffine({ x, y, width, height, rotation });
   const maxRadius = Math.min(width, height) / 2;
   const worldFloor = screenDistanceToWorld(MIN_HANDLE_OFFSET, viewport);
 
@@ -203,11 +216,15 @@ export function cornerHandleScreenPositions(input: CornerHandleGeometryInput): C
     const offset = Math.max(r, worldFloor);
     const cornerFrac = CORNER_FRACS[i]!;
     const inwardDir = INWARD_DIRS[i]!;
-    const localX = (cornerFrac.x - 0.5) * width + inwardDir.x * offset;
-    const localY = (cornerFrac.y - 0.5) * height + inwardDir.y * offset;
-    const screenX = cx + (localX * cos - localY * sin) * viewport.scale;
-    const screenY = cy + (localX * sin + localY * cos) * viewport.scale;
-    handles.push({ cornerIndex: i as CornerIndex, screenX, screenY });
+    const world = mapAffinePoint(boxToWorld, {
+      x: cornerFrac.x * width + inwardDir.x * offset,
+      y: cornerFrac.y * height + inwardDir.y * offset,
+    });
+    handles.push({
+      cornerIndex: i as CornerIndex,
+      screenX: world.x * viewport.scale + viewport.x,
+      screenY: world.y * viewport.scale + viewport.y,
+    });
   }
   return handles;
 }
