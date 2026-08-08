@@ -3,7 +3,7 @@ import { createTestNode } from '@repo/engine/testing';
 import { listInstanceOverrides } from '@repo/engine/scene';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
-import { openEditorDoc } from './_editorDoc';
+import { openEditorDoc } from '../../../../_editorDoc';
 
 /**
  * An instance built the way the PRODUCT builds one — `createComponent` then

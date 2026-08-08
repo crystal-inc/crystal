@@ -11,6 +11,10 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
  * of them was writing the same four lines out again. The `prefix` only names
  * the IndexedDB scope; a random suffix keeps concurrent tests isolated.
  *
+ * At the test root, beside `_instanceScene` — which builds on it — rather than
+ * inside the component-node operations folder it started in. Shared support
+ * reaching down into one feature's folder points the wrong way.
+ *
  * `cleanup` MUST run in `afterEach`: a leaked current-doc registration poisons
  * the next test in the file.
  */

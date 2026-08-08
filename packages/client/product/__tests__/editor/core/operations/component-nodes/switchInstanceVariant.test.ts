@@ -5,7 +5,7 @@ import { addVariant } from '@/features/editor/core/operations/component-nodes/ad
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { switchInstanceVariant } from '@/features/editor/core/operations/component-nodes/switchInstanceVariant';
-import { openEditorDoc } from './_editorDoc';
+import { openEditorDoc } from '../../../../_editorDoc';
 
 /**
  * Switching an instance between variants of DIFFERENT natural sizes.
