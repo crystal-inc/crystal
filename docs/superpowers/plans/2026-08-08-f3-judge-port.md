@@ -72,12 +72,22 @@ Already built and consumed unchanged: `contracts/frontier-judge/comparison.ts`
   `FrozenJudgePolicyV1`, `judgeUsageOf(latencyMs, usage, costUsd)`.
 
 **Acceptance criteria (falsifiable):**
-1. `JudgeComparisonOutcomeV1` has a distinct member for each of: a verdict, budget exhaustion before
-   any call, a truncated call, and an unusable answer. A test asserts a producer exists for every
-   member.
-2. The truncated member cannot be constructed with a verdict, and the verdict member cannot be
-   constructed without one — checked by a `*.types.test.ts` using `expectTypeOf`.
-3. Every non-budget member carries `usage`. A test asserts `usage` is present on a truncation.
+1. `JudgeComparisonOutcomeV1` has a distinct member for a verdict, for budget exhaustion before any
+   call, and for a failure carrying one of the six `JUDGE_FAILURE_REASONS`. The `kind` array and the
+   union are LINKED by
+   `expectTypeOf<JudgeComparisonOutcomeV1['kind']>().toEqualTypeOf<JudgeOutcomeKindV1>()`, and the
+   link is PROBED: add a fourth member to the union alone and `check-types` must fail. An array
+   compared only against a hardcoded copy of itself guards nothing.
+2. The failed member cannot be constructed with a verdict, and the verdict member cannot be
+   constructed without one — checked by a `*.types.test.ts` narrowing with `Extract<union, { kind }>`
+   and `not.toHaveProperty`. NOT with `toMatchTypeOf`: that is an assignability check, excess-property
+   checking fires only on fresh object literals, and `never` is assignable to everything, so the
+   obvious form asserts nothing.
+3. Every non-budget member carries `usage`. The compile-time half is here; the runtime half is Task
+   3's truncation test asserting `outcome.usage.outputTokens === 2_048`.
+4. `judgeUsageOf`'s judgement branch — usage present, cost `null` → `costState: 'unknown'` with the
+   token counts still carried — has its own test. It is the branch that decides whether a real spend
+   can look free, and both other cases are early returns.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -164,8 +174,7 @@ import type {
 export const JUDGE_OUTCOME_KINDS = [
   'verdict',
   'budget-exhausted',
-  'output-truncated',
-  'unusable-output',
+  'failed',
 ] as const
 
 export type JudgeOutcomeKindV1 = (typeof JUDGE_OUTCOME_KINDS)[number]
@@ -220,6 +229,21 @@ export interface FrozenJudgePolicyV1 {
   readonly measuredModel: ModelId
   readonly promptVersion: string
   readonly abstentionThreshold: number
+  /**
+   * Sampling temperature, or ABSENT to send none and take the surface's own default.
+   *
+   * On the frozen policy rather than hardcoded in the adapter, and absent-by-default, because both are
+   * measured requirements. Measured 2026-08-08 against `api.kimi.com/coding`: the endpoint answers any
+   * temperature but its own with `400 invalid temperature: only 1 is allowed for this model`. A
+   * hardcoded `temperature: 0` makes the whole cell unrunnable there, and unrunnable in a way no
+   * offline test can see, because offline tests inject a `generateObject` stub that never reaches the
+   * wire.
+   *
+   * The consequence is not an implementation detail: a judge running on that surface is STOCHASTIC.
+   * §25's `modelBuildAndSamplingHash` must freeze that fact rather than a temperature the run never
+   * got, so the value belongs in the frozen policy where a study binds it.
+   */
+  readonly temperature?: number
 }
 
 export interface JudgeComparisonRequestV1 {
@@ -231,22 +255,38 @@ export interface JudgeComparisonRequestV1 {
   readonly deadlineMs: number
 }
 
+/**
+ * The six ways one bounded attempt can fail, mirroring `SOURCE_PATCH_FAILURE_REASONS`.
+ *
+ * A `kind`-only union cannot express `deadline-exceeded` or `provider-error`, so an adapter would have
+ * to route a transport failure into "the model answered badly" — the laundering this file's header
+ * forbids. Not imported from the sibling: that contract is hash-bound into A0's record. Kept in step
+ * instead by a TOTAL Record against the ai feature's error family, so a new `StructuredOutputError`
+ * subclass fails to compile here rather than arriving as a residual.
+ */
+export const JUDGE_FAILURE_REASONS = [
+  'output-truncated',
+  'empty-output',
+  'invalid-output',
+  'usage-unavailable',
+  'deadline-exceeded',
+  'provider-error',
+] as const
+
+export type JudgeFailureReasonV1 = (typeof JUDGE_FAILURE_REASONS)[number]
+
 export type JudgeComparisonOutcomeV1 =
   | {
       readonly kind: 'verdict'
       readonly verdict: JudgeVerdictV1
       readonly usage: JudgeUsageV1
       /** Which capability regime answered — a difference between arms, so it is recorded. */
-      readonly structuredOutputMode: 'native-response-format' | 'prompted-json' | null
+      readonly structuredOutputMode: StructuredOutputMode | null
     }
   | { readonly kind: 'budget-exhausted'; readonly usage: JudgeUsageV1 }
   | {
-      readonly kind: 'output-truncated'
-      readonly usage: JudgeUsageV1
-      readonly detail: string
-    }
-  | {
-      readonly kind: 'unusable-output'
+      readonly kind: 'failed'
+      readonly reason: JudgeFailureReasonV1
       readonly usage: JudgeUsageV1
       readonly detail: string
     }
@@ -572,12 +612,12 @@ sub_git .private/glaze-server commit -m "feat(frontier): refuse a verdict that n
   `JUDGE_VERDICT_JSON_SCHEMA`, `JUDGE_PROMPT_VERSION`.
 
 **Acceptance criteria (falsifiable):**
-1. A `OutputTruncatedError` from the provider becomes `kind: 'output-truncated'`, never
-   `unusable-output`. This is the defect the last A0 fix closed one layer down, and a test asserts the
+1. A `OutputTruncatedError` from the provider becomes `kind: 'failed'` with `reason: 'output-truncated'`,
+   never `reason: 'provider-error'` or `'invalid-output'`. This is the defect the last A0 fix closed one layer down, and a test asserts the
    two kinds are distinguishable with the provider's `usage` preserved on both.
 2. Zero or non-positive `deadlineMs` / `maxOutputTokens` returns `budget-exhausted` **without calling
    the provider**. Asserted with a fetch double that throws if called.
-3. A verdict that fails `validateVerdictForComparison` becomes `unusable-output` with the rejection in
+3. A verdict that fails `validateVerdictForComparison` becomes `kind: 'failed'` / `reason: 'invalid-output'` with the rejection in
    `detail` — not an exception, because the probe needs the record.
 4. Exactly **one** provider call per `judge(...)`. Asserted with a call counter; a retry would move the
    call between capability regimes and make two comparisons incomparable.
@@ -691,7 +731,7 @@ describe('createLlmJudgeComparison', () => {
       maxCostUsd: 0.5,
       deadlineMs: 30_000,
     })
-    expect(outcome.kind).toBe('output-truncated')
+    expect(outcome).toMatchObject({ kind: 'failed', reason: 'output-truncated' })
     expect(outcome.usage.outputTokens).toBe(2_048)
   })
 
@@ -748,8 +788,8 @@ describe('createLlmJudgeComparison', () => {
       maxCostUsd: 0.5,
       deadlineMs: 30_000,
     })
-    expect(outcome.kind).toBe('unusable-output')
-    if (outcome.kind === 'unusable-output') {
+    expect(outcome).toMatchObject({ kind: 'failed', reason: 'invalid-output' })
+    if (outcome.kind === 'failed') {
       expect(outcome.detail).toContain('slot-not-in-comparison')
     }
   })
@@ -931,7 +971,14 @@ export function createLlmJudgeComparison(
               { role: 'system', content: SYSTEM_PROMPT },
               { role: 'user', content: userPrompt(request.comparison) },
             ],
-            params: { maxTokens: request.maxOutputTokens, temperature: 0 },
+            params: {
+              maxTokens: request.maxOutputTokens,
+              // Spread conditionally: on the Moonshot coding surface, sending the KEY at all is what
+              // draws a 400, so omitting it is not the same as sending a default.
+              ...(request.policy.temperature === undefined
+                ? {}
+                : { temperature: request.policy.temperature }),
+            },
             schema: JUDGE_VERDICT_JSON_SCHEMA,
           }),
           deadline,
@@ -939,7 +986,8 @@ export function createLlmJudgeComparison(
 
         if (settled === 'timeout') {
           return {
-            kind: 'unusable-output',
+            kind: 'failed',
+            reason: 'deadline-exceeded',
             usage: judgeUsageOf(request.deadlineMs, null, null),
             detail: 'the judge did not answer within its deadline share',
           }
@@ -953,7 +1001,8 @@ export function createLlmJudgeComparison(
         )
         if (!validation.ok) {
           return {
-            kind: 'unusable-output',
+            kind: 'failed',
+            reason: 'invalid-output',
             usage,
             detail: `the judge returned no usable verdict: ${validation.rejection}`,
           }
@@ -976,18 +1025,27 @@ export function createLlmJudgeComparison(
               )
             : judgeUsageOf(elapsed(), null, null)
 
-        if (cause instanceof OutputTruncatedError) {
-          return { kind: 'output-truncated', usage, detail: cause.message }
-        }
-        if (
-          cause instanceof EmptyOutputError ||
-          cause instanceof InvalidStructuredOutputError ||
-          cause instanceof UsageUnavailableError
-        ) {
-          return { kind: 'unusable-output', usage, detail: cause.message }
+        // A TOTAL table rather than an instanceof ladder, so a new `StructuredOutputError` subclass
+        // fails to compile here instead of falling into the residual and being reported as a provider
+        // fault. The residual below is only for errors outside that family.
+        const FAILURE_BY_ERROR = [
+          [OutputTruncatedError, 'output-truncated'],
+          [EmptyOutputError, 'empty-output'],
+          [InvalidStructuredOutputError, 'invalid-output'],
+          [UsageUnavailableError, 'usage-unavailable'],
+        ] as const satisfies readonly (readonly [
+          abstract new (...args: never[]) => StructuredOutputError,
+          JudgeFailureReasonV1,
+        ])[]
+
+        for (const [ErrorClass, reason] of FAILURE_BY_ERROR) {
+          if (cause instanceof ErrorClass) {
+            return { kind: 'failed', reason, usage, detail: cause.message }
+          }
         }
         return {
-          kind: 'unusable-output',
+          kind: 'failed',
+          reason: 'provider-error',
           usage,
           detail: cause instanceof Error ? cause.message : String(cause),
         }
