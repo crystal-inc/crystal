@@ -50,7 +50,6 @@ The product spec covers five independent subsystems. This plan is one. The other
 | `src/features/frontier-planning/domain/structuralDiversity.ts` | pure: does this set differ in STRUCTURE, or only in aesthetics |
 | `src/features/frontier-planning/domain/ports/direction-planner.port.ts` | the port and its outcome union |
 | `src/features/frontier-planning/adapters/outbound/llmDirectionPlanner.ts` | one bounded LLM attempt producing a direction set |
-| `src/features/frontier-planning/frontier-planning.module.ts` | composition |
 | `src/features/frontier-authoring/adapters/outbound/a0-realization-prompt.ts` (modify) | take a direction and a contract, not a bare `directionId` |
 
 Consumed unchanged: `contracts/frontier-authoring/direction.ts` (`DirectionHypothesisSchema`, 13 bounded fields), `contracts/frontier-authoring/design-language.ts` (`DesignLanguageContractSchema`, a union whose token references must close against `projectTokenRefs` ∪ `generatedTokens`).
@@ -252,11 +251,12 @@ sub_git .private/glaze-server commit -m "feat(frontier): the direction set, pair
 
 **Files:**
 - Create: `apps/server/src/features/frontier-planning/domain/structuralDiversity.ts`
+- Create: `apps/server/src/features/frontier-planning/domain/frontier-planning.errors.ts`
 - Test: `apps/server/__tests__/features/frontier-planning/structuralDiversity.test.ts`
 
 **Interfaces:**
 - Consumes: `DirectionSetV1`, `MIN_DIRECTIONS` from Task 1; `DirectionHypothesisV1`.
-- Produces: `STRUCTURAL_FIELDS`, `UNSCREENED_FIELDS`, `type StructuralOverlapV1`, `type DiversityScreenV1`, `screenStructuralDiversity(set, maxStructuralOverlap): DiversityScreenV1`.
+- Produces: `STRUCTURAL_FIELDS`, `UNSCREENED_FIELDS`, `type StructuralOverlapV1`, `type DiversityScreenV1`, `screenStructuralDiversity(set, refuseAtOverlap): DiversityScreenV1`.
 
 **Why this task exists.** §10.3: *"Different colors or spacing over one shared structure are realizations, not separate directions."* Without a screen, a planner satisfies "give me three directions" with one layout in three palettes, we pay to realize all three, and the user is offered a false choice. The research puts a number on why that is worse than useless: below a selector-quality threshold of ≈0.567, diverse candidates are **actively harmful** — and we are below it, so the diversity has to be real or not attempted.
 
@@ -270,6 +270,7 @@ sub_git .private/glaze-server commit -m "feat(frontier): the direction set, pair
 5. The screen reports per-pair, per-field overlap, so a refusal is attributable to a field rather than to a verdict.
 6. The threshold is a parameter, not a literal in the function body, and the caller passes it from the frozen policy.
 7. **The documented limitation is in the code:** this is lexical overlap over normalized tokens, so a paraphrase of the same structure defeats it. The comment must say that plainly and must not claim semantic distinctness.
+8. `refuseAtOverlap` is finite and in `[0,1]`; invalid input throws `DirectionDiversityThresholdInvalidError`. A pair whose overlap reaches the threshold is refused (`>=`), so `1` still refuses normalized structural equivalence rather than becoming a no-op.
 
 - [ ] **Step 1: Write the failing tests from these contracts**
 
@@ -289,6 +290,8 @@ Fixtures, exact:
 | `oneStructuralFieldDiffers` has overlap exactly `0.75` (one field at 0, three at 1), so a threshold of `0.8` makes it distinct and a threshold of `0.5` makes it offend — proving the parameter is live | hardcoding the threshold |
 | `oneStructuralFieldDiffers` is distinct at the policy threshold | replacing the mean with `Math.max` — it shares `interactionModel: ['scroll']`, so a max scores it 1 and refuses it |
 | a set of 2 identical members reports exactly 1 offending pair, and a set of 3 identical members reports 3 | comparing only adjacent members instead of all pairs |
+| the `0.75` pair is refused at `0.75` and accepted at `0.76`; normalized structural equivalence is refused at `1` | changing `>=` to `>` |
+| `NaN`, both infinities, `-0.5`, and `1.5` throw the named error | deleting threshold validation |
 
 The last row is the one a plausible implementation gets wrong: comparing `members[i]` with `members[i+1]` looks like a pairwise scan and misses the pair `(0, 2)`.
 
@@ -299,9 +302,20 @@ Property test (`invariants/` folder, `_arbitraries.ts` alongside, per the repo's
 - [ ] **Step 3: Write the implementation**
 
 ```ts
+// src/features/frontier-planning/domain/frontier-planning.errors.ts
+import { AppError } from '../../../shared/errors/base-error'
+
+export class DirectionDiversityThresholdInvalidError extends AppError {
+  readonly code = 'DIRECTION_DIVERSITY_THRESHOLD_INVALID'
+  readonly httpStatus = 500
+}
+```
+
+```ts
 // src/features/frontier-planning/domain/structuralDiversity.ts
 import type { DirectionHypothesisV1 } from '../../../contracts/frontier-authoring/direction'
 import type { DirectionSetV1 } from '../../../contracts/frontier-planning'
+import { DirectionDiversityThresholdInvalidError } from './frontier-planning.errors'
 
 /**
  * §10.3's rule, made checkable before we pay to realize anything:
@@ -316,8 +330,9 @@ import type { DirectionSetV1 } from '../../../contracts/frontier-planning'
  *
  * **Stated limitation, because an overclaiming comment is a defect here.** This is LEXICAL overlap over
  * normalized tokens. A planner that paraphrases the same architecture in different words defeats it
- * completely. It catches the degenerate case — literally the same lists — cheaply and with no false
- * accusations; it does not measure semantic distinctness and must never be described as doing so.
+ * completely. It catches the degenerate case — literally the same lists — cheaply and deterministically;
+ * whether a pair scoring below 1 is degenerate is a judgement the caller makes by choosing the
+ * threshold. It does not measure semantic distinctness and must never be described as doing so.
  */
 export const STRUCTURAL_FIELDS = [
   'informationArchitecture',
@@ -327,7 +342,8 @@ export const STRUCTURAL_FIELDS = [
 ] as const satisfies readonly (keyof DirectionHypothesisV1)[]
 
 /**
- * Every remaining field, read by nothing here.
+ * Every remaining field. None of them reaches the overlap SCORE — `id` is read, but only to label a
+ * reported pair, never to compare two directions.
  *
  * This list exists to make the partition TOTAL rather than to document a preference. A field that
  * appears in neither list is a field nobody decided about, and the decision that matters — does this
@@ -389,8 +405,10 @@ function jaccard(left: ReadonlySet<string>, right: ReadonlySet<string>): number 
   if (left.size === 0 && right.size === 0) return 1
   let shared = 0
   for (const value of left) if (right.has(value)) shared += 1
+  // `shared <= min(left.size, right.size)`, so `union >= max(left.size, right.size) >= 1` — the early
+  // return above already took the only case where the divisor could be 0.
   const union = left.size + right.size - shared
-  return union === 0 ? 1 : shared / union
+  return shared / union
 }
 
 export interface StructuralOverlapV1 {
@@ -403,7 +421,7 @@ export interface StructuralOverlapV1 {
 
 export interface DiversityScreenV1 {
   readonly distinct: boolean
-  readonly threshold: number
+  readonly refuseAtOverlap: number
   /** Every pair, so a reviewer sees the margins and not only the failures. */
   readonly pairs: readonly StructuralOverlapV1[]
   readonly offendingPairs: readonly StructuralOverlapV1[]
@@ -422,8 +440,9 @@ export function structuralOverlap(
     rightDirectionId: right.id,
     byField: Object.freeze(byField),
     // MEAN, not max. The max reads well — "agree on any one axis and you are one direction" — and is
-    // wrong in practice: `interactionModel: ['scroll']` is near-universal for a web screen, so a max
-    // would score almost every honest pair at 1 and the screen would refuse every set it ever saw.
+    // wrong in practice: `interactionModel: ['scroll']` is near-universal for a web screen, so a pair
+    // that differs in architecture while scrolling like everything else scores 1 under a max and is
+    // refused. The suite pins that pair (`oneStructuralFieldDiffers`: mean 0.75, max 1).
     // The mean lets one shared axis be outvoted by three that differ, which is the case §10.3 is
     // about: the degenerate set agrees on ALL FOUR and still scores 1.
     overlap:
@@ -434,11 +453,17 @@ export function structuralOverlap(
 
 export function screenStructuralDiversity(
   set: DirectionSetV1,
-  maxStructuralOverlap: number,
+  refuseAtOverlap: number,
 ): DiversityScreenV1 {
+  if (!Number.isFinite(refuseAtOverlap) || refuseAtOverlap < 0 || refuseAtOverlap > 1) {
+    throw new DirectionDiversityThresholdInvalidError(
+      'the structural overlap refusal threshold is outside the unit interval',
+    )
+  }
   const pairs: StructuralOverlapV1[] = []
-  // ALL pairs, not adjacent ones: an adjacent scan misses (0, 2) and a three-way duplicate set would
-  // pass with one comparison.
+  // ALL pairs, not adjacent ones. An adjacent scan never compares (0, 2), so a three-member set whose
+  // first and last directions are one structure — and whose middle one differs from both — would be
+  // reported distinct. It also under-reports which pairs collide.
   for (let i = 0; i < set.members.length; i += 1) {
     for (let j = i + 1; j < set.members.length; j += 1) {
       pairs.push(
@@ -447,11 +472,11 @@ export function screenStructuralDiversity(
     }
   }
   const offendingPairs = pairs.filter(
-    (pair) => pair.overlap > maxStructuralOverlap,
+    (pair) => pair.overlap >= refuseAtOverlap,
   )
   return {
     distinct: offendingPairs.length === 0,
-    threshold: maxStructuralOverlap,
+    refuseAtOverlap,
     pairs,
     offendingPairs,
   }
@@ -484,12 +509,12 @@ sub_git .private/glaze-server commit -m "feat(frontier): refuse a direction set 
 - Test: `apps/server/__tests__/contracts/frontier-planning/plannerPolicy.test.ts`
 
 **Interfaces:**
-- Consumes: `MIN_DIRECTIONS`, `MAX_DIRECTIONS` from Task 1; `ModelId` from `features/ai/domain/ai.types` (`ProviderId` is NOT needed — see the note in the code); `ArtifactDigestSchema`; `BoundedIdSchema`, `StableCodeSchema`, `VersionSchema`, `UnitIntervalSchema`, `parseBoundedArtifact`.
+- Consumes: `MIN_DIRECTIONS`, `MAX_DIRECTIONS` from Task 1; `ModelId` from `features/ai/domain/ai.types`; `ArtifactDigestSchema`; `BoundedIdSchema`, `StableCodeSchema`, `VersionSchema`, `UnitIntervalSchema`, `parseBoundedArtifact`.
 - Produces: `PlannerPolicySchema`, `type PlannerPolicyBodyV1`, `type PlannerPolicyV1`, `hashPlannerPolicy(body)`, `parsePlannerPolicy(input)`.
 
 **Acceptance criteria (falsifiable):**
 1. `directionCount` is within `MIN_DIRECTIONS..MAX_DIRECTIONS`, bounds imported from Task 1 rather than restated. A second copy of those numbers is a second opinion about what a set is.
-2. `refuseAtOverlap` is a unit interval and is **required** — there is no default, so no call site can inherit a threshold nobody chose.
+2. `refuseAtOverlap` is in **`(0, 1]`** and is required — there is no default, so no call site can inherit a threshold nobody chose. The pure screen remains total at `0`, but a published policy may not select it: every overlap is at least zero, so `0` refuses even pairwise-disjoint directions and can never publish a usable set.
 3. `temperature` is **optional**, and its comment records the measured reason: the Moonshot coding surface rejects any temperature but its own, so absent means "send none", which is not the same as sending a default. A policy that pins a temperature is a policy declaring the run stochastic-or-not explicitly.
 4. The policy hash is derived and re-checked at parse time.
 5. The policy carries `measuredModel` as a **required** field — a policy without it does not parse. The contract can enforce presence and nothing more: no schema can distinguish a measured model name from an invented one. Enforcing that it was *measured* is Task 4's obligation, pinned there by a test comparing the value against a `listModels()` response. Do **not** write a test that asserts what a doc comment says; a test over prose is a change detector wearing a guarantee's clothes.
@@ -501,6 +526,7 @@ sub_git .private/glaze-server commit -m "feat(frontier): refuse a direction set 
 | a well-formed policy parses and round-trips | — |
 | `directionCount: 1` and `directionCount: 5` are both refused | widening the bound |
 | a policy with `refuseAtOverlap` absent is refused | giving it a default |
+| `refuseAtOverlap: 0` is refused, while `0.000001` and `1` both parse | replacing the positive bound with a non-negative one |
 | a policy with `temperature` absent parses, and the parsed value has no `temperature` key at all | making it required-nullable |
 | a policy edited after hashing is refused with `/does not match its canonical body/` | removing the hash re-check |
 | `directionCount`'s bounds equal `MIN_DIRECTIONS`/`MAX_DIRECTIONS` by import, asserted by comparing against those constants rather than against literals | restating the numbers |
@@ -513,7 +539,7 @@ sub_git .private/glaze-server commit -m "feat(frontier): refuse a direction set 
 // src/contracts/frontier-planning/plannerPolicy.ts
 import { hashCanonicalJsonValue, type CanonicalJsonValue } from '@repo/shared'
 import { z } from 'zod'
-import type { ModelId, ProviderId } from '../../features/ai/domain/ai.types'
+import type { ModelId } from '../../features/ai/domain/ai.types'
 import { ArtifactDigestSchema } from '../frontier-run/artifact-ref'
 import {
   BoundedIdSchema,
@@ -536,8 +562,6 @@ const PlannerPolicyBodyShape = z
     schemaVersion: z.literal(1),
     policyId: BoundedIdSchema,
     policyVersion: VersionSchema,
-    // No cast: `ProviderId`'s brand is OPTIONAL, so a plain string is already assignable to it
-    // (checked against `ai.types` — `ModelId`'s brand is required, `ProviderId`'s is not).
     provider: StableCodeSchema,
     /**
      * Holds the MEASURED identity from the provider's own `listModels()` catalogue rather than the
@@ -547,7 +571,7 @@ const PlannerPolicyBodyShape = z
      * **This schema cannot check that.** A hash over a string cannot tell a measured name from an
      * invented one; all that is enforced here is a bounded non-empty id, and the `as ModelId` below is
      * a typing bridge across `ModelId`'s required brand, not a verification. The obligation lives in
-     * the adapter that builds a policy (Task 4), whose own test compares the value against a
+     * the adapter that consumes a policy (Task 4), whose own test compares the value against a
      * `listModels()` response. If that test is ever deleted, nothing here notices.
      */
     measuredModel: BoundedIdSchema.transform((value) => value as ModelId),
@@ -558,10 +582,11 @@ const PlannerPolicyBodyShape = z
       .min(MIN_DIRECTIONS)
       .max(MAX_DIRECTIONS),
     /**
-     * Required, with no default. A default would let a call site run under a diversity threshold
-     * nobody chose, and the threshold is what decides whether we pay to realize a false choice.
+     * Required, positive, and with no default. Zero has total semantics in the pure screen but is not
+     * a usable product policy: every overlap reaches zero, so it refuses even pairwise-disjoint
+     * directions. A default would likewise let a call site run under a threshold nobody chose.
      */
-    refuseAtOverlap: UnitIntervalSchema,
+    refuseAtOverlap: UnitIntervalSchema.positive(),
     maxOutputTokens: z.number().int().positive().safe(),
     deadlineMs: z.number().int().positive().safe(),
     /**
@@ -614,25 +639,34 @@ sub_git .private/glaze-server commit -m "feat(frontier): the frozen planner poli
 ### Task 4: The planner port and its bounded LLM adapter
 
 **Files:**
+- Modify: `apps/server/src/contracts/frontier-planning/directionSet.ts` (export `DirectionSetMemberSchema` for the provider-response boundary; do not duplicate its shape)
+- Modify: `apps/server/src/features/ai/domain/ai.errors.ts` (enumerate the structured-output error family)
 - Create: `apps/server/src/features/frontier-planning/domain/ports/direction-planner.port.ts`
 - Create: `apps/server/src/features/frontier-planning/adapters/outbound/llmDirectionPlanner.ts`
 - Test: `apps/server/__tests__/features/frontier-planning/adapters/llmDirectionPlanner.test.ts`
 
 **Interfaces:**
-- Consumes: `LlmProviderPort` and its `generateObject`; the `StructuredOutputError` family from `features/ai/domain/ai.errors`; `PlannerPolicyV1`; `parseDirectionSet`; `screenStructuralDiversity`; `UntrustedEvidenceV1` and `assembleGenerationRequest` from the context feature.
-- Produces: `PLANNER_OUTCOME_KINDS`, `PLANNER_FAILURE_REASONS`, `type DirectionPlannerOutcomeV1`, `interface DirectionPlannerPort { plan(request): Promise<DirectionPlannerOutcomeV1> }`, `createLlmDirectionPlanner(deps): DirectionPlannerPort`.
+- Consumes: `LlmProviderPort` and its `listModels`/`generateObject`; the `StructuredOutputError` family from `features/ai/domain/ai.errors`; `PlannerPolicyV1`; `DirectionSetMemberSchema`, `hashDirectionSet`, `parseDirectionSet`; `screenStructuralDiversity`; `GenerationRequestPolicyV1`, `FrozenInstructionRegistryV1`, `UntrustedEvidenceV1` and `assembleGenerationRequest` from the context feature.
+- Produces: `PLANNER_OUTCOME_KINDS`, `PLANNER_FAILURE_REASONS`, `type DirectionPlannerOutcomeV1`, `type DirectionPlannerRequestV1`, `interface DirectionPlannerPort { plan(request: DirectionPlannerRequestV1): Promise<DirectionPlannerOutcomeV1> }`, `createLlmDirectionPlanner(deps): DirectionPlannerPort`.
 
-**Read first:** `features/frontier-judge/adapters/outbound/llmJudgeComparison.ts` and `features/frontier-source-repair/adapters/outbound/llmSourcePatchModel.ts`. Both already solve the deadline race, the budget pre-check and the typed-error mapping. Diverging from them would give the product two different answers to the same questions.
+`DirectionPlannerRequestV1` carries `taskId`, `setId`, `policy: PlannerPolicyV1`, `generationPolicy: GenerationRequestPolicyV1`, `instructionRegistry: FrozenInstructionRegistryV1`, `instructionIds: readonly string[]`, `evidence: readonly UntrustedEvidenceV1[]`, `remainingMaxOutputTokens`, and `remainingDeadlineMs`. The remaining fields are the run's current share; the two frozen policies carry the original ceilings and identities.
+
+**Read first:** `features/frontier-source-repair/adapters/outbound/llmSourcePatchModel.ts` for the deadline race, budget pre-check and typed-error mapping; then `features/frontier-authoring/frontier-authoring.module.ts`, specifically `requireRepairPatchModel` / `assertRepairModelServesStructuredOutput`, for the existing fail-closed `listModels()` catalogue check. Diverging from those live patterns would give the product two different answers to the same questions. Do not use the suspended F3 judge-port plan as a dependency: its proposed `llmJudgeComparison.ts` does not exist on this branch.
 
 **Acceptance criteria (falsifiable):**
-1. Outcomes: `direction-set`, `budget-exhausted`, and `failed` carrying a reason from a closed list including `output-truncated`, `empty-output`, `invalid-output`, `usage-unavailable`, `deadline-exceeded`, `provider-error`, **and `not-structurally-distinct`**. The last is what makes the screen part of the contract rather than an optional caller courtesy.
+1. Outcomes: `direction-set`, `budget-exhausted`, and `failed` carrying a reason from a closed list including `output-truncated`, `empty-output`, `invalid-output`, `usage-unavailable`, `deadline-exceeded`, `provider-error`, `policy-mismatch`, `model-not-published`, **and `not-structurally-distinct`**. The last is what makes the screen part of the contract rather than an optional caller courtesy.
 2. `JudgeOutcomeKindV1`-style decoration is not repeated: the kind array and the union are **linked** by a `toEqualTypeOf` assertion, and the link is **probed** — adding a member to the union alone must fail `check-types`, and adding one to the array alone must fail too. Report both probes.
 3. A truncated call is `reason: 'output-truncated'`, never `'provider-error'` or `'invalid-output'`, and it carries the provider's `usage`.
-4. Zero or negative `deadlineMs`/`maxOutputTokens` returns `budget-exhausted` **without calling the provider**, asserted with a double that throws if called.
-5. Exactly **one** provider call per `plan(...)`, asserted with a counter. A retry would move the call between capability regimes and make two sets incomparable.
+4. Zero or negative `remainingDeadlineMs`/`remainingMaxOutputTokens` returns `budget-exhausted` **without calling `listModels` or `generateObject`**, asserted with a double that throws if either is called. The frozen policy's positive maxima are ceilings; the request fields are the budget share that can actually be exhausted.
+5. Exactly **one `generateObject` call** per `plan(...)`, asserted with a counter. The catalogue read in criterion 9 is not a generative attempt. A retry would move the call between capability regimes and make two sets incomparable.
 6. A set that parses but fails the diversity screen returns `reason: 'not-structurally-distinct'` with the offending pairs in `detail`, **not** `invalid-output`. Those are different facts: the planner obeyed the schema and produced a false choice.
-7. The prompt is built from the context feature's `assembleGenerationRequest`, so the user's prompt travels as **untrusted evidence** and the instruction slot takes ids into the hash-pinned registry. A test asserts the serialized request body carries the user's prompt text in the evidence slot and that no instruction's text contains it.
+7. The prompt is built from the request's `generationPolicy`, `instructionRegistry`, `instructionIds` and `evidence` through the context feature's `assembleGenerationRequest`, so the user's prompt travels as **untrusted evidence** and the instruction slot takes ids into the hash-pinned registry. A test asserts the serialized request body carries the user's prompt text in the evidence slot and that no instruction's text contains it.
 8. `temperature` reaches the wire only when the policy pins it; a test asserts the key is absent from `params` by default.
+9. The adapter calls `listModels()` exactly once after the zero-budget pre-check and before generation. The policy's `measuredModel` must match an id in that returned catalogue whose `provider` matches both the policy and the injected adapter. If it does not, return `reason: 'model-not-published'` without calling `generateObject`. If the catalogue cannot be read, return `provider-error`; do not optimistically generate. This is the executable enforcement Task 3 intentionally cannot provide.
+10. The one deadline covers both catalogue measurement and generation. A catalogue read that consumes the deadline returns `deadline-exceeded` without calling `generateObject`; the adapter must not create two independent deadline shares.
+11. The provider response schema contains **only `members`**, built from the exported `DirectionSetMemberSchema` with the Task 1 bounds. The server owns `taskId`, `setId`, `plannerPolicyHash`, `plannedAt` and `setHash`: it constructs the body from the request plus its clock, derives the hash with `hashDirectionSet`, then calls `parseDirectionSet`. A provider-supplied envelope/hash is refused as `invalid-output`; the model is never trusted to calculate or choose provenance.
+12. Before any provider I/O, `generationPolicy.provider/model/maxOutputTokens/deadlineMs` must equal `policy.provider/measuredModel/maxOutputTokens/deadlineMs`, and each remaining budget must be no greater than its frozen ceiling. A mismatch returns `policy-mismatch` without calling either provider method. This prevents the injection-boundary policy from recording a different route or budget than the planner policy actually uses.
+13. The returned `members.length` equals `policy.directionCount` exactly. A response with any other Task 1-valid count is `invalid-output`, not a smaller or larger choice silently accepted under a policy hash that requested something else.
 
 - [ ] **Step 1: Write the failing tests from these contracts**
 
@@ -641,14 +675,19 @@ sub_git .private/glaze-server commit -m "feat(frontier): the frozen planner poli
 | happy path returns `kind: 'direction-set'` with the parsed set and the realized structured-output mode | — |
 | provider throws `OutputTruncatedError` → `{ kind: 'failed', reason: 'output-truncated' }` with `usage.outputTokens` preserved | mapping it into the residual |
 | provider returns a schema-valid set of two structurally identical directions → `reason: 'not-structurally-distinct'`, `detail` naming both direction ids | folding the screen result into `invalid-output` |
-| `maxOutputTokens: 0` → `budget-exhausted`, and the provider double's call counter is 0 | moving the pre-check after the call |
-| one call per `plan`, counted | any retry |
+| `remainingMaxOutputTokens: 0` → `budget-exhausted`, and both provider counters are 0 | moving the pre-check after either call |
+| one `listModels` and one `generateObject` call per successful `plan`, counted separately | any retry, or skipping measured-model enforcement |
+| `measuredModel` absent from the `listModels()` double's response → `model-not-published`, with the generation counter still 0 | trusting an invented branded string |
+| `listModels()` does not settle before the shared deadline → `deadline-exceeded`, with the generation counter still 0 | starting the deadline only after catalogue measurement |
+| a `generationPolicy` whose model or budget differs from the planner policy → `policy-mismatch`, with both provider counters 0 | letting the two frozen policies disagree |
+| the provider returns valid `members` → the result's ids/policy hash/time come from request/server and `setHash === hashDirectionSet(body)`; adding a provider-owned `setHash` makes the result `invalid-output` | trusting the model with the artifact envelope |
+| a policy requests 3 directions and the provider returns 2 otherwise-valid members → `invalid-output` | accepting any count inside the broad DirectionSet bounds |
 | by default the serialized `params` object has no `temperature` key | sending a default |
 | the user's prompt appears in the request's evidence entries and in no instruction's text | passing the prompt as an instruction |
 
 - [ ] **Step 2: Run them and confirm they fail**
 
-- [ ] **Step 3: Write the implementation, modelled on `llmJudgeComparison.ts`**
+- [ ] **Step 3: Write the implementation, modelled on the live `llmSourcePatchModel.ts` and catalogue-check patterns named above**
 
 The failure mapping uses a **total** table over the `StructuredOutputError` family. `features/ai/domain/ai.errors.ts` exports its four subclasses individually with nothing enumerating them, so add the enumeration at the root — `export const STRUCTURED_OUTPUT_ERROR_CLASSES = [...] as const` — and build the table over it, so a fifth subclass fails to compile here instead of silently becoming `provider-error`. Probe that: add a fifth subclass, confirm `check-types` fails, revert, report. This also hardens `llmSourcePatchModel`, whose equivalent list carries a residual with a comment saying a new subclass "lands there" — do not change that file, note it.
 
@@ -708,8 +747,8 @@ sub_git .private/glaze-server commit -m "feat(frontier): let a direction actuall
 
 ## Self-review
 
-**Spec coverage.** D2 (planner exists; thesis is an affordance) → Tasks 1, 3, 5. The §10.3 diversity rule and the ≈0.567 threshold finding → Task 2. D13 (registry over prose) → the contract's token closure, enforced by the existing `DesignLanguageContractSchema`. D16 (injection boundary unchanged) → Task 4 criterion 7. D14 (own the transport) → not this plan; the planner speaks through our own `LlmProviderPort`, and no MCP client is on this path. **Gap accepted and named:** D11 (program serialization is high-leverage) is not addressed — it belongs to the realization plan, since it concerns how a `DesignProgramV1` is encoded, not how a direction is.
+**Spec coverage.** D2 (planner exists; thesis is an affordance) → Tasks 1, 3, 4 and 5. The §10.3 diversity rule and the ≈0.567 threshold finding → Task 2. D13 (registry over prose) → the contract's token closure, enforced by the existing `DesignLanguageContractSchema`. D16 (injection boundary unchanged) → Task 4 criterion 7. D14 (own the transport) → not this plan; the planner speaks through our own `LlmProviderPort`, and no MCP client is on this path. **Gap accepted and named:** D11 (program serialization is high-leverage) is not addressed — it belongs to the realization plan, since it concerns how a `DesignProgramV1` is encoded, not how a direction is.
 
 **Placeholder scan.** No "TBD", no "add error handling", no "similar to Task N". Test *code* is deliberately absent and the reason is argued at the top; every test contract names its inputs, its assertion, and the mutation that must break it.
 
-**Type consistency.** `MIN_DIRECTIONS`/`MAX_DIRECTIONS` are defined in Task 1 and imported in Task 3, never restated. `DirectionSetV1` is the name used in Tasks 1, 2, 4 and 5. `directionById`/`contractForDirection` are defined in Task 1 and used in Task 5. `maxStructuralOverlap` is the same field name in Task 2's parameter and Task 3's policy field.
+**Type consistency.** `MIN_DIRECTIONS`/`MAX_DIRECTIONS` are defined in Task 1 and imported in Task 3, never restated. `DirectionSetV1` is the name used in Tasks 1, 2, 4 and 5. `directionById`/`contractForDirection` are defined in Task 1 and used in Task 5. `refuseAtOverlap` is the same field name in Task 2's parameter and Task 3's policy field.
