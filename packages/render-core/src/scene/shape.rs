@@ -42,13 +42,15 @@ pub enum Kind {
     Group,
     /// A parametric regular polygon (task 4.3). Its contour is DERIVED by the
     /// engine (`buildRadialContour`) and transported through the path section —
-    /// render-core never re-derives the vertices/radii/smoothing. It renders
-    /// exactly like `Path` (its `Shape::path` carries the closed contour); the
-    /// distinct kind is kept only so the wire round-trips its identity.
+    /// render-core never re-derives the vertices/radii/smoothing. It shares
+    /// `Path`'s tessellation (its `Shape::path` carries the closed contour) but
+    /// is NOT interchangeable with it: the contour is a function of the box, so
+    /// a gesture's box override refits it (`geometry::box_scale`) where an
+    /// authored path's vertices stay put. That difference is the kind's job.
     Polygon,
     /// A parametric star (task 4.3). Same as `Polygon` — a derived contour in
-    /// the path section — but with interleaved inner vertices. Renders through
-    /// the path silhouette; the kind is preserved for round-trip fidelity.
+    /// the path section, refitted to the gesture box — but with interleaved
+    /// inner vertices.
     Star,
 }
 
