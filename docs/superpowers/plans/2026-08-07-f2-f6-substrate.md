@@ -168,6 +168,37 @@ The audit is behaving correctly: it errs toward invalidation because the artifac
 prove the exemption. The coarseness is in the spec's field grouping, not in the check. Splitting the
 composite would be a §25 change and is not one to make unilaterally, so it is recorded here instead.
 
+## Measured live, 2026-08-08 — the key arrived
+
+Three facts, from four calls against `api.kimi.com/coding`. All three were previously guesses or
+open questions, and one was a live defect.
+
+1. **The endpoint DOES honour native `response_format`.** `structuredOutputMode` came back
+   `native-response-format`. The prompted-JSON fallback is therefore dead code on this provider, and
+   the `structuredOutput: true` capability declaration is now measured rather than argued from
+   executability. A0's arms are not split by regime here.
+2. **The catalogue does not publish the pinned model, and the endpoint serves under that name anyway.**
+   Confirmed live, not carried from a note. This is the substitution the pricing anchor exists to
+   detect, and it is real on the surface we actually have a key for.
+3. **Determinism is unavailable.** The endpoint answers any temperature but its own with
+   `400 invalid temperature: only 1 is allowed for this model`.
+
+Fact 3 was a live defect, and the interesting part is how it survived. The constraint was ALREADY
+measured and documented one file away, in `a0-provider-accounting.adapter.ts` — the pricing preflight
+had dropped its temperature for exactly this reason. But `llmSourcePatchModel` still hardcoded
+`temperature: 0`, so **A0's model-patch cell was unrunnable on the only provider the programme has a
+key for** — and no offline test could see it, because every offline test injects a `generateObject`
+stub that never reaches the wire. A stub answers happily whatever params it is handed.
+
+Fixed by making the temperature an optional dependency (mirroring `a0-attempt-core.ts`, which had
+already chosen that shape for this reason) and by adding two tests that assert **the wire parameters**
+rather than the outcome. Asserting the outcome is what let the defect live.
+
+**The consequence for the studies, which is not an implementation detail:** a judge or repair model
+running on this surface is stochastic. §25's `modelBuildAndSamplingHash` must freeze that fact rather
+than a temperature the run never got, and any study claiming reproducible judging on this provider is
+claiming something the provider does not offer.
+
 **Five cross-contract gaps the precedents work surfaced**, none fixed unilaterally:
 
 1. `frontier-run/candidate-commit-artifacts.ts:141` — `FrontierContextCommitViewSchema.precedents` is
