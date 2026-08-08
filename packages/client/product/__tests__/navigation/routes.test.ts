@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import type { ProjectId } from '@repo/workspace';
 import { parseRoute, routeToPath, type Route } from '@/navigation/routes';
+
+// `ProjectId` is a compile-time brand with no runtime constructor, so the cast
+// is how the identifier is minted everywhere — including `navigation/routes.ts`.
+const projectId = (value: string) => value as ProjectId;
 
 describe('product routes', () => {
   it.each([
@@ -7,7 +12,7 @@ describe('product routes', () => {
     ['/recent', { screen: 'recent' }],
     ['/drafts', { screen: 'drafts' }],
     ['/projects', { screen: 'projects' }],
-    ['/projects/project-1', { screen: 'project', projectId: 'project-1' }],
+    ['/projects/project-1', { screen: 'project', projectId: projectId('project-1') }],
     ['/editor/workspace-1', { screen: 'editor', workspaceId: 'workspace-1' }],
     ['/bench/scene-1', { screen: 'bench', sceneId: 'scene-1' }],
     ['/spike-tiling/scene-2', { screen: 'spike-tiling', sceneId: 'scene-2' }],

@@ -11,7 +11,6 @@
  * See `__goldens__/panelTransformFields.ts` for the measurements and for the
  * rejected answers each fixture is built to rule out.
  */
-import React from 'react';
 import { describe, expect, it, afterEach } from 'vitest';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { createNode } from '@repo/engine/nodes';

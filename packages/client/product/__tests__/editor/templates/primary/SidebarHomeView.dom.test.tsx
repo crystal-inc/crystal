@@ -21,7 +21,7 @@ afterEach(() => {
   useSelectionStore.getState().clearSelection();
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
   vi.restoreAllMocks();
-  delete HTMLElement.prototype.scrollIntoView;
+  Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
 });
 
 /** Renders the view over a page holding a few layers, so the tree has content. */

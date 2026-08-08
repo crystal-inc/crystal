@@ -20,8 +20,9 @@
     "noUncheckedSideEffectImports": true,
     "baseUrl": ".",
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@engine-test/*": ["../../engine/__tests__/*"]
     }
   },
-  "include": ["src", "scripts"]
+  "include": ["src", "scripts", "__tests__"]
 }

@@ -1,4 +1,3 @@
-import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderWithDoc } from '../../../_test-utils';
 import { setEscapeLock, setEnterLock, clearLocks } from '@/features/editor/core/operations/locks';

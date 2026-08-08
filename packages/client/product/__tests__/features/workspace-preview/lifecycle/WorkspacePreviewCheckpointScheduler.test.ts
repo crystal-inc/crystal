@@ -23,6 +23,7 @@ function fixture() {
   const generator: WorkspacePreviewGenerator = {
     generateSnapshot: vi.fn(async () => ({ status: 'committed' as const })),
     repair: vi.fn(async () => undefined),
+    close: vi.fn(async () => undefined),
   };
   const captureCheckpoint = vi.fn(() => checkpointFor(documentRevision));
   const scheduler = new WorkspacePreviewCheckpointScheduler({

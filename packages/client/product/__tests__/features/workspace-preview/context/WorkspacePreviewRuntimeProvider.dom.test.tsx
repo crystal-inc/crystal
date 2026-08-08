@@ -2,7 +2,11 @@ import { StrictMode, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { useMountEffect } from '@repo/shared/react';
-import type { WorkspaceCatalog, WorkspacePreviewRepository } from '@repo/workspace';
+import type {
+  WorkspaceCatalog,
+  WorkspacePreviewAsset,
+  WorkspacePreviewRepository,
+} from '@repo/workspace';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorkspacePreviewService } from '@/composition';
 import {
@@ -255,7 +259,7 @@ describe('WorkspacePreviewRuntimeProvider', () => {
     let rejectActive!: (error: Error) => void;
     let renderCount = 0;
     const renderer: WorkspacePreviewRenderer = {
-      render: vi.fn(() => {
+      render: vi.fn((): Promise<WorkspacePreviewAsset> => {
         renderCount += 1;
         if (renderCount > 1) {
           return Promise.resolve({

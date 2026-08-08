@@ -31,7 +31,7 @@ const stroke = (
 
 async function setup(): Promise<{
   doc: WorkspaceDoc;
-  wrapper: ({ children }: { children: ReactNode }) => JSX.Element;
+  wrapper: ({ children }: { children: ReactNode }) => React.JSX.Element;
 }> {
   const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
   const page = doc.getPages()[0];
@@ -249,7 +249,7 @@ describe('useStroke — mixed (whole-section)', () => {
 async function setupGesture(): Promise<{
   doc: WorkspaceDoc;
   localScene: LocalScene;
-  wrapper: ({ children }: { children: ReactNode }) => JSX.Element;
+  wrapper: ({ children }: { children: ReactNode }) => React.JSX.Element;
 }> {
   const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
   const page = doc.getPages()[0];

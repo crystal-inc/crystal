@@ -5,7 +5,7 @@
  * editable input (mirrors `SetRow.tsx`'s in-place rename UX).
  */
 import { describe, expect, it, afterEach } from 'vitest';
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { screen, cleanup } from '@testing-library/react';
 import { VariableManager } from '@/features/variables/manager/components/VariableManager';
 import { VariableManagerVisibilityProvider } from '@/features/variables/manager/hooks/useVariableManagerVisibility';

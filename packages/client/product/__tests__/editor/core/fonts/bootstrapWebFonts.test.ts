@@ -24,7 +24,9 @@ const {
   // Each observer-attach mock returns a fresh unsub spy so we can assert
   // both the attach and the matching detach fired (and against which scene
   // they were originally registered).
-  attachFontLoadObserverMock: vi.fn(() => vi.fn()),
+  // The `opts` parameter is typed (rather than left implicit) so the specs can
+  // read `mock.calls[i][0].scene` back off the recorded arguments.
+  attachFontLoadObserverMock: vi.fn((_opts: { scene: unknown }) => vi.fn()),
   // `bootstrapBundledFonts` fetches the two Inter variable TTFs with axios;
   // `@repo/renderer/fontLoader` also uses axios for the doc-scan cache-miss
   // path. Both flow through this stub.

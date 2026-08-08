@@ -16,7 +16,6 @@
  * `page.sceneGraph`.
  */
 import { describe, expect, it, afterEach } from 'vitest';
-import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createNode } from '@repo/engine/nodes';

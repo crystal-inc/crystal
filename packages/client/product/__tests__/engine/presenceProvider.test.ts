@@ -81,7 +81,12 @@ describe('presenceProvider — keyed subscription for local-only AI preview', ()
     const keyedListener = vi.fn();
     p.subscribe(gestureListener);
     p.subscribeKeyed('*', keyedListener);
-    p.setLocalPresence({ cursor: { x: 1, y: 2 } });
+    p.setLocalPresence({
+      gestureId: 'gesture-1',
+      kind: 'drag',
+      nodeIds: ['node-1'],
+      overrides: new Map(),
+    });
     p.setLocalKey('ai/preview/run-1', { ops: [] });
 
     clearLocalPresence();

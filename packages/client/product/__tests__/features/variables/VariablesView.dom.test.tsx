@@ -9,7 +9,6 @@
  * dialog's own chips/name/save flow mirrors `EditVariableModal.create.dom.test.tsx`.
  */
 import { describe, expect, it, afterEach, vi } from 'vitest';
-import React from 'react';
 import { screen, cleanup, act } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
 import type { Variable } from '@repo/engine/variables';

@@ -17,7 +17,6 @@
  *    remove keeps the binding entry { source:'{brand}' }.
  */
 import { describe, expect, it, afterEach } from 'vitest';
-import React from 'react';
 import { screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';

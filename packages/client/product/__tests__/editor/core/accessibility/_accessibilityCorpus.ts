@@ -91,7 +91,7 @@ function addHiddenNode(
   return node.id;
 }
 
-export const SPATIAL_ACCESSIBILITY_CASES = [
+export const SPATIAL_ACCESSIBILITY_CASES: readonly SpatialAccessibilityCase[] = [
   {
     name: 'root rectangle',
     build: (graph) => {
@@ -399,7 +399,7 @@ export const SPATIAL_ACCESSIBILITY_CASES = [
       };
     },
   },
-] as const satisfies readonly SpatialAccessibilityCase[];
+];
 
 /**
  * Fixture for the standalone hidden-node absence assertion (kept off the

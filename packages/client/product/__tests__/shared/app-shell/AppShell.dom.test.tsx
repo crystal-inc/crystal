@@ -269,8 +269,7 @@ describe('AppShell work surface', () => {
       </AppShell.WorkSurface>,
     );
 
-    const surface = screen.getByLabelText('Work surface');
-
+    expect(screen.getByLabelText('Work surface')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Surface content' })).toBeTruthy();
   });
 });

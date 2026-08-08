@@ -31,7 +31,6 @@ function makeProvider(
       selectionStart: null,
       selectionEnd: null,
     }),
-    getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getEditingPathId: () => editingPathId,
     subscribe: () => () => {},
   };

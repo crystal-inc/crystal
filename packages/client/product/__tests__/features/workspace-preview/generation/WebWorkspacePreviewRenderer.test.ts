@@ -11,6 +11,7 @@ import {
   type WebWorkspacePreviewRendererDependencies,
 } from '@/features/workspace-preview/generation/WebWorkspacePreviewRenderer';
 import { renderWorkspacePreviewJob } from '@/features/workspace-preview/generation/renderWorkspacePreviewJob';
+import type { PreviewResources } from '@/features/workspace-preview/generation/types';
 import {
   WORKSPACE_PREVIEW_HEIGHT,
   WORKSPACE_PREVIEW_HOST_IDLE_MS,
@@ -79,6 +80,10 @@ function createFixture(
       _export_take_len: vi.fn(() => takeLen.value),
       _export_node_pdf: vi.fn(() => 16),
       _export_node_pdf_len: vi.fn(() => 4),
+      // No degradation report published: a zero pointer + zero length is what
+      // render-core reports when an export degraded nothing.
+      _export_node_pdf_report: vi.fn(() => 0),
+      _export_node_pdf_report_len: vi.fn(() => 0),
       HEAPU8: heap,
     },
     isContextLost: vi.fn(() => false),
@@ -106,7 +111,10 @@ function createFixture(
   };
   const dependencies: WebWorkspacePreviewRendererDependencies = {
     createCanvas: () => ({ width: 0, height: 0 }) as HTMLCanvasElement,
-    loadRenderCore: vi.fn(() => Promise.resolve(host)),
+    // The mock covers the export ABI the preview job actually calls; PreviewHost
+    // types rasterExport as the whole wasm module, hence the same widening the
+    // sibling dependencies below use.
+    loadRenderCore: vi.fn(() => Promise.resolve(host as never)),
     createEphemeralFromSnapshot: vi.fn(() => Promise.resolve(clone as never)),
     createLocalScene: vi.fn(() => ({}) as never),
     createSerializer: vi.fn(() => serializer as never),
@@ -382,21 +390,31 @@ describe('WebWorkspacePreviewRenderer', () => {
   it('cancels an aborted preview ticket exactly once without spending another step', async () => {
     const fixture = createFixture();
     fixture.host.rasterExport._export_step.mockReturnValue(1);
-    let scheduled: (() => void) | null = null;
+    // The only writer is the `schedule` callback below, and the compiler cannot
+    // see that it ever runs — so a bare variable stays narrowed to `null` at
+    // every read here and `step?.()` becomes a call on `null`. Reading through a
+    // function returns the declared union instead of a narrowing, and the
+    // take-then-clear it wraps is what this test does twice anyway.
+    const scheduled: { current: (() => void) | null } = { current: null };
+    const takeScheduled = (): (() => void) | null => {
+      const step = scheduled.current;
+      scheduled.current = null;
+      return step;
+    };
     const channel = createRenderCoreExportChannel(
       fixture.host.rasterExport,
       () => undefined,
       {
         schedule(step) {
-          scheduled ??= step;
+          scheduled.current ??= step;
         },
         dispose() {
-          scheduled = null;
+          scheduled.current = null;
         },
       },
     );
     const hostLease = {
-      acquire: vi.fn(async () => ({ host: fixture.host, channel })),
+      acquire: vi.fn(async () => ({ host: fixture.host as never, channel })),
       releaseWhenIdle: vi.fn(),
       destroy: vi.fn(),
     };
@@ -411,9 +429,7 @@ describe('WebWorkspacePreviewRenderer', () => {
     await vi.waitFor(() =>
       expect(fixture.host.rasterExport._export_region).toHaveBeenCalledOnce(),
     );
-    const firstStep = scheduled;
-    scheduled = null;
-    firstStep?.();
+    takeScheduled()?.();
     expect(fixture.host.rasterExport._export_step).toHaveBeenCalledOnce();
 
     controller.abort(new Error('preview superseded'));
@@ -421,9 +437,7 @@ describe('WebWorkspacePreviewRenderer', () => {
 
     expect(fixture.host.rasterExport._export_cancel).toHaveBeenCalledOnce();
     expect(fixture.host.rasterExport._export_take).toHaveBeenCalledOnce();
-    const lateStep = scheduled;
-    scheduled = null;
-    lateStep?.();
+    takeScheduled()?.();
     expect(fixture.host.rasterExport._export_step).toHaveBeenCalledOnce();
     channel.dispose();
   });
@@ -431,7 +445,10 @@ describe('WebWorkspacePreviewRenderer', () => {
   it('preserves the canonical export-channel detail when the region ABI is unavailable', async () => {
     const fixture = createFixture();
     delete (
-      fixture.host.rasterExport as typeof fixture.host.rasterExport & {
+      fixture.host.rasterExport as Omit<
+        typeof fixture.host.rasterExport,
+        '_export_region'
+      > & {
         _export_region?: unknown;
       }
     )._export_region;
@@ -557,7 +574,7 @@ describe('WebWorkspacePreviewRenderer', () => {
   it('settles destroy while resource collection is permanently pending', async () => {
     const fixture = createFixture();
     fixture.dependencies.collectResources = vi.fn(
-      () => new Promise(() => undefined),
+      (): Promise<PreviewResources> => new Promise(() => undefined),
     );
     const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
 

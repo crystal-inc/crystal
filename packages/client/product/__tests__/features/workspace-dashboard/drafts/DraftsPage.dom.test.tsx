@@ -119,7 +119,7 @@ describe('DraftsPage', () => {
     const settledRecentPage = screen.getByRole('region', {
       name: 'Recent workspace collection',
     });
-    const recentToolbar = within(settledRecentPage).getByRole('toolbar', {
+    within(settledRecentPage).getByRole('toolbar', {
       name: 'Recent actions',
     });
     expect(within(settledRecentPage).getByRole('list')).toBe(recentGrid);
