@@ -23,7 +23,9 @@ let nextObjectUrl = 1;
 class FakeIntersectionObserver {
   readonly observe = vi.fn();
   readonly disconnect = vi.fn();
-  constructor(readonly callback: IntersectionObserverCallback) {
+  readonly callback: IntersectionObserverCallback;
+  constructor(callback: IntersectionObserverCallback) {
+    this.callback = callback;
     observers.push(this);
   }
 }
@@ -88,6 +90,7 @@ function renderPreview(
     // Keep repair in flight so preview rendering assertions are isolated from
     // the mutation's eventual onSettled invalidation/refetch.
     repair: vi.fn(() => new Promise<void>(() => undefined)),
+    close: vi.fn(async () => undefined),
   };
   const value: WorkspacePreviewRuntime = {
     repository,

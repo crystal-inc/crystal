@@ -32,7 +32,7 @@ const forkEngine = {
   setDebugTiles: vi.fn(),
   setPhantomCheck: vi.fn(),
 };
-const createRenderCoreEngine = vi.fn(() => forkEngine);
+const createRenderCoreEngine = vi.fn((_core: unknown, _canvas: unknown) => forkEngine);
 
 vi.mock('@/features/editor/core/engine/setupEngine', () => ({
   createRenderCoreEngine: (core: unknown, canvas: unknown) =>
@@ -40,10 +40,15 @@ vi.mock('@/features/editor/core/engine/setupEngine', () => ({
 }));
 
 const loadedCore = { teardown: vi.fn(), samplePixel: vi.fn(() => null) };
-const loadRenderCore = vi.fn(() => Promise.resolve(loadedCore));
+// `(canvas, callbacks)` mirrors the real `loadRenderCore` signature so the
+// context-restore spec can read the callbacks back off `mock.calls`.
+const loadRenderCore = vi.fn((_canvas: unknown, _callbacks?: unknown) =>
+  Promise.resolve(loadedCore),
+);
 
 vi.mock('@/features/editor/core/render-core/loadRenderCore', () => ({
-  loadRenderCore: (...args: unknown[]) => loadRenderCore(...args),
+  loadRenderCore: (canvas: unknown, callbacks?: unknown) =>
+    loadRenderCore(canvas, callbacks),
 }));
 
 // The state provider is the REAL one — that's the point of the assertion. But
@@ -61,7 +66,9 @@ vi.mock('@/features/editor/core/preview/installPreviewConsumer', () => ({
 }));
 
 const detachAccessibility = vi.fn();
-const attachCanvasAccessibility = vi.fn(() => detachAccessibility);
+const attachCanvasAccessibility = vi.fn(
+  (_container: HTMLElement, _provider: unknown) => detachAccessibility,
+);
 vi.mock('@/features/editor/core/accessibility', () => ({
   attachCanvasAccessibility: (container: HTMLElement, provider: unknown) =>
     attachCanvasAccessibility(container, provider),

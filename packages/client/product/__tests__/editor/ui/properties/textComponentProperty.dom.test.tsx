@@ -13,7 +13,6 @@
  * Assertions read `doc.scene` directly, never callback spies (Trophy, not Pyramid).
  */
 import { describe, expect, it, afterEach } from 'vitest';
-import React from 'react';
 import { screen, cleanup, waitFor } from '@testing-library/react';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';

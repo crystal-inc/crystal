@@ -6,7 +6,6 @@
  * binding entry would leave the original width in place.
  */
 import { describe, expect, it, afterEach } from 'vitest';
-import React from 'react';
 import { cleanup } from '@testing-library/react';
 import { createNode } from '@repo/engine/nodes';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';

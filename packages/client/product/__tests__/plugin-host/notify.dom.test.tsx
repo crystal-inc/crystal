@@ -1,4 +1,3 @@
-import React from 'react';
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, waitFor, act, cleanup } from '@testing-library/react';
 import { Toaster } from '@repo/ui-kit/feedback/Toaster';

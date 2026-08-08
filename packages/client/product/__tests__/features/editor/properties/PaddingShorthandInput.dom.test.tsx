@@ -8,21 +8,21 @@
  *   - Escape discards draft + clears error without committing.
  */
 import { describe, expect, it, afterEach, vi } from 'vitest';
-import React from 'react';
 import { screen, cleanup } from '@testing-library/react';
 import type { LayoutConfig } from '@repo/engine/layout';
 import { renderWithDoc } from '../../../_test-utils';
 import { PaddingShorthandInput } from '@/features/editor/ui/properties/inputs/PaddingShorthandInput';
 
 const BASE: LayoutConfig = {
-  direction: 'row',
+  mode: 'horizontal',
   gap: 0,
   paddingTop: 16,
   paddingRight: 16,
   paddingBottom: 16,
   paddingLeft: 16,
-  alignX: 'start',
-  alignY: 'start',
+  primaryAxisAlign: 'min',
+  crossAxisAlign: 'min',
+  itemReverseZIndex: false,
   widthSizing: 'fixed',
   heightSizing: 'fixed',
 };

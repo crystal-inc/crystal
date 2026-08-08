@@ -1,5 +1,4 @@
 import { describe, expect, it, afterEach } from 'vitest';
-import React from 'react';
 import { screen, waitFor, cleanup } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
 import { renderWithDoc } from '../../../../_test-utils';

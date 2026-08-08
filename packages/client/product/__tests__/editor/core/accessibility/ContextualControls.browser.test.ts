@@ -47,7 +47,6 @@ function makeProvider(graph: SceneGraph): MutableProvider {
       selectionStart: null,
       selectionEnd: null,
     }),
-    getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getEditingPathId: () => editingPathId,
     subscribe: (next: () => void) => {
       listener = next;

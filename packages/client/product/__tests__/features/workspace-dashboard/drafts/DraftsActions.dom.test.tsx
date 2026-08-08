@@ -72,7 +72,6 @@ function workspace(id: string, location: WorkspaceLocation): Workspace {
     name: 'Untitled',
     location,
     sortKey: id,
-    thumbnail: null,
     createdBy: fakeUserId,
     updatedBy: fakeUserId,
     createdAt: 10,

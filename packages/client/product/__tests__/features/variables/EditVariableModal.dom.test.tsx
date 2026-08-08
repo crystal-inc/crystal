@@ -5,7 +5,6 @@
  * the category plus-button); the modal does not expose a type picker.
  */
 import { describe, expect, it, afterEach, vi } from 'vitest';
-import React from 'react';
 import * as Y from 'yjs';
 import { screen, cleanup, act } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';

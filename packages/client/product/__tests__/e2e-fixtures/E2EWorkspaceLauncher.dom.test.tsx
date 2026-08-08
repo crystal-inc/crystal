@@ -36,7 +36,14 @@ async function clearWorkspace(): Promise<void> {
 
 function renderLauncher() {
   const view = createFakeWorkspaceCatalog();
-  view.catalog.listWorkspaces = async () => view.workspaces;
+  // The fake stores plain `Workspace` records; `listWorkspaces` returns the
+  // catalog projection, which adds the two fields the fake never tracks.
+  view.catalog.listWorkspaces = async () =>
+    view.workspaces.map((workspace) => ({
+      ...workspace,
+      lastOpenedAt: null,
+      thumbnail: null,
+    }));
   const queryOptions: WorkspaceCatalogContextValue['queryOptions'] = {
     networkMode: 'always',
     staleTime: 0,

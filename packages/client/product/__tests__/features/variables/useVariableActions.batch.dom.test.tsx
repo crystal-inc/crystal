@@ -1,4 +1,4 @@
-import React, { type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
@@ -66,9 +66,12 @@ describe('useVariableActions simultaneous batches', () => {
     });
     expect(Object.isFrozen(renamed)).toBe(true);
     if (renamed?.ok) {
-      expect(Object.isFrozen(renamed.variablesUpdated)).toBe(true);
-      expect(Object.isFrozen(renamed.nodesUpdated)).toBe(true);
-      expect(() => renamed.nodesUpdated.push('changed')).toThrow();
+      // Bind the narrowed report to a const: the `let` above loses its
+      // narrowing inside the arrow function below.
+      const report = renamed;
+      expect(Object.isFrozen(report.variablesUpdated)).toBe(true);
+      expect(Object.isFrozen(report.nodesUpdated)).toBe(true);
+      expect(() => report.nodesUpdated.push('changed')).toThrow();
     }
     expect(Object.isFrozen(pairs)).toBe(false);
     expect(Object.isFrozen(pairs[0])).toBe(false);

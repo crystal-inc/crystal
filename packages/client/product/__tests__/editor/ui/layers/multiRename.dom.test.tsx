@@ -8,7 +8,6 @@
  * state (domain) — tests drive it via click interactions on the rendered
  * rows, then setState the selection to the multi-set the test needs.
  */
-import React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

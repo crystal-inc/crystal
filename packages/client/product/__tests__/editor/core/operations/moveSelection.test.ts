@@ -128,7 +128,7 @@ describe('moveSelection', () => {
 
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.error.code).toBe('move-failed');
+      expect(result.error!.code).toBe('move-failed');
     }
   });
 

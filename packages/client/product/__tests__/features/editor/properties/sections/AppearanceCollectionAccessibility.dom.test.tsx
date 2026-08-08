@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import React from 'react';
 import { cleanup, screen } from '@testing-library/react';
 import { createNode } from '@repo/engine/nodes';
 import { createDefaultStroke, solidFill } from '@repo/paint';

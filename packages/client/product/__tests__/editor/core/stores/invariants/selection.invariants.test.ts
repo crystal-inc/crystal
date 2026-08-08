@@ -19,7 +19,6 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import fc from 'fast-check'
 
 import type { SceneGraph } from '@repo/engine/scene'
-import { useSceneStore } from '@/features/editor/core/stores/scene'
 import { useSelectionStore } from '@/features/editor/core/stores/selection'
 
 import {
@@ -175,10 +174,6 @@ describe('Selection invariants (I-Sel*)', () => {
     expect(selectedIds.size).toBe(0)
   })
 })
-
-function living(graph: SceneGraph): boolean {
-  return graph.getAllNodes().size > 0
-}
 
 // ---------------------------------------------------------------------------
 // Property-based suites
