@@ -5,7 +5,7 @@ import { clearAllToasts, getToastsSnapshot } from '@repo/ui-kit/feedback/notify'
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { detachInstanceFromSelection } from '@/features/editor/core/operations/interactive/detachInstanceFromSelection';
-import { sceneWithTwoInstances } from '../component-nodes/_instanceScene';
+import { sceneWithTwoInstances } from '../../../../_instanceScene';
 
 /**
  * The keyboard entry point for detaching. It reads the selection itself, so the

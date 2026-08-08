@@ -1,12 +1,16 @@
 import { createInstanceNode } from '@repo/engine/nodes';
 import { createTestNode } from '@repo/engine/testing';
-import { openEditorDoc } from './_editorDoc';
+import { openEditorDoc } from './editor/core/operations/component-nodes/_editorDoc';
 
 const BOX = { x: 0, y: 0, width: 240, height: 140, rotation: 0 } as const;
 
 /**
  * Two instances of two DIFFERENT components, diverged in different ways, plus
  * a clean instance and a plain frame.
+ *
+ * At the test root rather than beside the operations, because the instance menu
+ * asserts against the same divergences the operations do — a fixture read from
+ * two feature folders belongs to neither.
  *
  * Different components on purpose: a selection can mix them, and a property
  * descriptor from one names a definition the other has never heard of. A
