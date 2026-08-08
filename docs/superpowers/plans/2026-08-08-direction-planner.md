@@ -510,7 +510,7 @@ sub_git .private/glaze-server commit -m "feat(frontier): refuse a direction set 
 
 **Interfaces:**
 - Consumes: `MIN_DIRECTIONS`, `MAX_DIRECTIONS` from Task 1; `ModelId` from `features/ai/domain/ai.types`; `ArtifactDigestSchema`; `BoundedIdSchema`, `StableCodeSchema`, `VersionSchema`, `UnitIntervalSchema`, `parseBoundedArtifact`.
-- Produces: `PlannerPolicySchema`, `type PlannerPolicyBodyV1`, `type PlannerPolicyV1`, `hashPlannerPolicy(body)`, `parsePlannerPolicy(input)`.
+- Produces: `MAX_PLANNER_DEADLINE_MS = 2_147_483_647`, `PlannerPolicySchema`, `type PlannerPolicyBodyV1`, `type PlannerPolicyV1`, `hashPlannerPolicy(body)`, `parsePlannerPolicy(input)`.
 
 **Acceptance criteria (falsifiable):**
 1. `directionCount` is within `MIN_DIRECTIONS..MAX_DIRECTIONS`, bounds imported from Task 1 rather than restated. A second copy of those numbers is a second opinion about what a set is.
@@ -518,6 +518,7 @@ sub_git .private/glaze-server commit -m "feat(frontier): refuse a direction set 
 3. `temperature` is **optional**, and its comment records the measured reason: the Moonshot coding surface rejects any temperature but its own, so absent means "send none", which is not the same as sending a default. Presence records the chosen sampling parameter; absence records reliance on the surface default. Neither is a reproducibility claim — temperature-zero requests are measured to remain nondeterministic.
 4. The policy hash is derived and re-checked at parse time.
 5. The policy carries `measuredModel` as a **required** field — a policy without it does not parse. The contract can enforce presence and nothing more: no schema can distinguish a measured model name from an invented one. Enforcing that it was *measured* is Task 4's obligation, pinned there by a test comparing the value against a `listModels()` response. Do **not** write a test that asserts what a doc comment says; a test over prose is a change detector wearing a guarantee's clothes.
+6. `deadlineMs` is at most `MAX_PLANNER_DEADLINE_MS = 2_147_483_647`, the greatest delay Node's timer can represent without clamping it to 1 ms. A frozen policy must describe an executable deadline; accepting a larger safe integer would make the adapter expire days early and then record the rejected duration as latency.
 
 - [ ] **Step 1: Write the failing tests from these contracts**
 
@@ -531,6 +532,7 @@ sub_git .private/glaze-server commit -m "feat(frontier): refuse a direction set 
 | a policy with `temperature` absent parses, and the parsed value has no `temperature` key at all | making it required-nullable |
 | a policy edited after hashing is refused with `/does not match its canonical body/` | removing the hash re-check |
 | `directionCount`'s bounds equal `MIN_DIRECTIONS`/`MAX_DIRECTIONS` by import, asserted by comparing against those constants rather than against literals | restating the numbers |
+| `deadlineMs: MAX_PLANNER_DEADLINE_MS` parses and `MAX_PLANNER_DEADLINE_MS + 1` is refused | widening the field to every JavaScript safe integer |
 | the parsed policy is frozen, and an oversized untrusted envelope is refused by the bounded-parser error before zod traverses it | replacing `parseBoundedArtifact` with `PlannerPolicySchema.parse` |
 
 - [ ] **Step 2: Run them and confirm they fail**
@@ -551,6 +553,8 @@ import {
   parseBoundedArtifact,
 } from '../shared/boundedParse'
 import { MAX_DIRECTIONS, MIN_DIRECTIONS } from './directionSet'
+
+export const MAX_PLANNER_DEADLINE_MS = 2_147_483_647
 
 /**
  * Everything about a planning call that affects its output, frozen in one record.
@@ -590,7 +594,11 @@ const PlannerPolicyBodyShape = z
      */
     refuseAtOverlap: UnitIntervalSchema.positive(),
     maxOutputTokens: z.number().int().positive().safe(),
-    deadlineMs: z.number().int().positive().safe(),
+    deadlineMs: z
+      .number()
+      .int()
+      .positive()
+      .max(MAX_PLANNER_DEADLINE_MS),
     /**
      * ABSENT means send none and take the surface's own default — which is a measured requirement, not
      * a preference. The Moonshot coding surface answers any temperature but its own with
@@ -643,13 +651,13 @@ sub_git .private/glaze-server commit -m "feat(frontier): the frozen planner poli
 
 **Files:**
 - Modify: `apps/server/src/contracts/frontier-planning/directionSet.ts` (export `DirectionSetMemberSchema` for the provider-response boundary; do not duplicate its shape)
-- Modify: `apps/server/src/features/ai/domain/ai.errors.ts` (enumerate the structured-output error family)
+- Modify: `apps/server/src/features/ai/domain/ai.errors.ts` (give the structured-output family one closed semantic discriminant; do not maintain a second class list)
 - Create: `apps/server/src/features/frontier-planning/domain/ports/direction-planner.port.ts`
 - Create: `apps/server/src/features/frontier-planning/adapters/outbound/llmDirectionPlanner.ts`
 - Test: `apps/server/__tests__/features/frontier-planning/adapters/llmDirectionPlanner.test.ts`
 
 **Interfaces:**
-- Consumes: `LlmProviderPort` and its `listModels`/`generateObject`; the `StructuredOutputError` family from `features/ai/domain/ai.errors`; `PlannerPolicyV1`; `DirectionSetMemberSchema`, `hashDirectionSet`, `parseDirectionSet`; `screenStructuralDiversity`; `GenerationRequestPolicyV1`, `FrozenInstructionRegistryV1`, `UntrustedEvidenceV1` and `assembleGenerationRequest` from the context feature.
+- Consumes: `LlmProviderPort` and its `listModels`/`generateObject`; the closed discriminant carried by the `StructuredOutputError` family from `features/ai/domain/ai.errors`; `PlannerPolicyV1` and `MAX_PLANNER_DEADLINE_MS`; `DirectionSetMemberSchema`, `hashDirectionSet`, `parseDirectionSet`; `parseBoundedArtifact`; `screenStructuralDiversity`; `GenerationRequestPolicyV1`, `FrozenInstructionRegistryV1`, `UntrustedEvidenceV1` and `assembleGenerationRequest` from the context feature.
 - Produces: `PLANNER_OUTCOME_KINDS`, `PLANNER_FAILURE_REASONS`, `type PlannerUsageV1`, `type DirectionPlannerOutcomeV1`, `type DirectionPlannerRequestV1`, `interface DirectionPlannerPort { plan(request: DirectionPlannerRequestV1): Promise<DirectionPlannerOutcomeV1> }`, `createLlmDirectionPlanner(deps): DirectionPlannerPort`.
 
 `DirectionPlannerRequestV1` carries `taskId`, `setId`, `policy: PlannerPolicyV1`, `generationPolicy: GenerationRequestPolicyV1`, `instructionRegistry: FrozenInstructionRegistryV1`, `instructionIds: readonly string[]`, `evidence: readonly UntrustedEvidenceV1[]`, `remainingMaxOutputTokens`, and `remainingDeadlineMs`. The remaining fields are the run's current share; the two frozen policies carry the original ceilings and identities.
@@ -669,8 +677,8 @@ sub_git .private/glaze-server commit -m "feat(frontier): the frozen planner poli
 8. `temperature` reaches the wire only when the policy pins it; a test asserts the key is absent from `params` by default.
 9. The adapter calls `listModels()` exactly once after local policy/request checks and before generation. The policy's `measuredModel` must match an id in that returned catalogue whose `provider` matches both the policy and the injected adapter. If it does not, return `reason: 'model-not-published'` without calling `generateObject`; if the matching descriptor does not declare `structuredOutput`, return `model-not-capable`. If the catalogue cannot be read, return `provider-error`; do not optimistically generate. This is the executable enforcement Task 3 intentionally cannot provide.
 10. The one deadline covers both catalogue measurement and generation. A catalogue read that consumes the deadline returns `deadline-exceeded` without calling `generateObject`; the adapter must not create two independent deadline shares.
-11. The provider response contains **only `members`**. Because this repo has no Zod-to-JSON-Schema converter, do not hand-copy the nested direction/language contract: the provider JSON Schema constrains only a strict top-level `{ members }` envelope and the Task 1 array cardinality, while a local strict Zod `PlannerResponseSchema` reuses exported `DirectionSetMemberSchema` as the single source of truth for every member. The server owns `taskId`, `setId`, `plannerPolicyHash`, `plannedAt` and `setHash`: it constructs the body from the request plus its clock, derives the hash with `hashDirectionSet`, then calls `parseDirectionSet`. A provider-supplied envelope/hash is refused as `invalid-output`; the model is never trusted to calculate or choose provenance.
-12. Before any provider I/O, `generationPolicy.provider/model/maxOutputTokens/deadlineMs` must equal `policy.provider/measuredModel/maxOutputTokens/deadlineMs`, and each remaining budget must be no greater than its frozen ceiling. A mismatch returns `policy-mismatch` without calling either provider method. This prevents the injection-boundary policy from recording a different route or budget than the planner policy actually uses. The wire uses the remaining output-token share, never the larger frozen maximum.
+11. The provider response contains **only `members`**. Because this repo has no Zod-to-JSON-Schema converter, do not hand-copy the nested direction/language contract: the provider JSON Schema constrains only a strict top-level `{ members }` envelope and the Task 1 array cardinality, while a local strict Zod `PlannerResponseSchema` reuses exported `DirectionSetMemberSchema` as the single source of truth for every member. The first local traversal of `response.object` is `parseBoundedArtifact(PlannerResponseSchema, response.object, 'planner response')`; a direct Zod parse before that would defeat the repository-wide byte/array/object caps on untrusted input. The server owns `taskId`, `setId`, `plannerPolicyHash`, `plannedAt` and `setHash`: it constructs the body from the bounded response plus its clock, derives the hash with `hashDirectionSet`, then calls `parseDirectionSet`. A provider-supplied envelope/hash or oversized nested value is refused as `invalid-output`; the model is never trusted to calculate or choose provenance.
+12. Before any provider I/O, `generationPolicy.provider/model/maxOutputTokens/deadlineMs` must equal `policy.provider/measuredModel/maxOutputTokens/deadlineMs`, each remaining budget must be no greater than its frozen ceiling, and both the frozen and remaining deadline must be no greater than `MAX_PLANNER_DEADLINE_MS`. A mismatch — including a cast/unparsed policy that bypassed Task 3's schema — returns `policy-mismatch` with zero latency and without constructing a timer or calling either provider method. This prevents both policy drift and Node's over-range timer clamp. The wire uses the remaining output-token share, never the larger frozen maximum.
 13. The returned `members.length` equals `policy.directionCount` exactly. A response with any other Task 1-valid count is `invalid-output`, not a smaller or larger choice silently accepted under a policy hash that requested something else.
 
 - [ ] **Step 1: Write the failing tests from these contracts**
@@ -689,6 +697,8 @@ sub_git .private/glaze-server commit -m "feat(frontier): the frozen planner poli
 | a `generationPolicy` whose model or budget differs from the planner policy → `policy-mismatch`, with both provider counters 0 | letting the two frozen policies disagree |
 | an instruction registry hash/id mismatch → `policy-mismatch`, with both provider counters 0 | assembling after provider I/O or flattening the boundary error into `provider-error` |
 | the provider returns valid `members` → the result's ids/policy hash/time come from request/server and `setHash === hashDirectionSet(body)`; adding a provider-owned `setHash` makes the result `invalid-output` | trusting the model with the artifact envelope |
+| an oversized nested provider member returns `invalid-output` with the bounded-parser refusal before artifact construction | replacing `parseBoundedArtifact(PlannerResponseSchema, ...)` with direct `safeParse`/`parse` |
+| a cast/unparsed policy and matching generation policy at `MAX_PLANNER_DEADLINE_MS + 1` return `policy-mismatch`, zero latency and zero provider calls without a timer-overflow warning | relying only on Task 3 parsing or constructing the timer before runtime policy validation |
 | a policy requests 3 directions and the provider returns 2 otherwise-valid members → `invalid-output` | accepting any count inside the broad DirectionSet bounds |
 | the observed outcome kinds and failure reasons equal `PLANNER_OUTCOME_KINDS` / `PLANNER_FAILURE_REASONS` as sets after each branch above is produced | adding an enum member with no producing behavior test |
 | `params.maxTokens` equals `remainingMaxOutputTokens`, not the frozen policy maximum | spending beyond the current budget share |
@@ -699,7 +709,7 @@ sub_git .private/glaze-server commit -m "feat(frontier): the frozen planner poli
 
 - [ ] **Step 3: Write the implementation, modelled on the live `llmSourcePatchModel.ts` and catalogue-check patterns named above**
 
-The failure mapping uses a **total** table over the `StructuredOutputError` family. `features/ai/domain/ai.errors.ts` exports its four subclasses individually with nothing enumerating them, so add the enumeration at the root — `export const STRUCTURED_OUTPUT_ERROR_CLASSES = [...] as const` — and build the table over it, so a fifth subclass fails to compile here instead of silently becoming `provider-error`. Probe that: add a fifth subclass, confirm `check-types` fails, revert, report. This also hardens `llmSourcePatchModel`, whose equivalent list carries a residual with a comment saying a new subclass "lands there" — do not change that file, note it.
+The failure mapping is total over a **closed semantic discriminant**, not over a manually curated second list of constructors. Add `STRUCTURED_OUTPUT_FAILURE_KINDS`, its union type, and a required literal discriminant on every `StructuredOutputError` subclass at the AI error root. The planner projects that discriminant directly into its matching failure reasons, so adding a new root kind fails compilation here until the planner's closed vocabulary handles it; a subclass that invents an unlisted discriminant fails at the base boundary. Probe both one-edit extensions independently and report both failures. `llmSourcePatchModel.ts` deliberately retains its own residual constructor table in this plan; do not broaden this fix into that separate behavior.
 
 - [ ] **Step 4: Run, probe both type links and the error-table totality, revert, verify, commit**
 
