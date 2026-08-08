@@ -627,6 +627,24 @@ sub_git .private/glaze-server commit -m "feat(frontier): refuse a verdict that n
 - Produces: `createLlmJudgeComparison(deps): JudgeComparisonPort`,
   `JUDGE_VERDICT_JSON_SCHEMA`, `JUDGE_PROMPT_VERSION`.
 
+**Carried in from Task 2's review — a program-level requirement this task must satisfy:**
+
+`unblindVerdict` in `domain/blindComparison.ts` already rejects an unknown `chosenSlotId`, but by
+THROWING, and it checks only that one field. So the same §25.3 violation has two fates: through
+`validateVerdictForComparison` it is accounted `reason: 'invalid-output'`; through the throw it either
+aborts the run or lands in your residual as `reason: 'provider-error'` — which is exactly the
+laundering `JUDGE_FAILURE_REASONS` exists to prevent, and it would corrupt the probe's denominator
+rather than merely mislabel one row.
+
+Therefore, in this adapter:
+1. `validateVerdictForComparison` is the MANDATORY gate. Nothing may reach `unblindVerdict` without
+   passing it first, and the ordering must be structural rather than a convention a later caller can
+   skip — say in a comment why, and make the code shape carry it.
+2. A thrown blinding error must NOT be classifiable as `provider-error`. Your error→reason map is total
+   over the `StructuredOutputError` family; a blinding violation is not in that family, so decide
+   deliberately where it goes and justify it. It is OUR bug, not the provider's, and recording it as a
+   provider fault would attribute our defect to the model under test.
+
 **Carried in from Task 1's review — this task owns them:**
 
 - **The total error→reason map.** Task 1 deliberately did NOT build it. `ai.errors.ts` exports its four
