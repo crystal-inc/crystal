@@ -26,6 +26,7 @@ import {
   hashNativeSceneResourceEntry,
   parseNativeSceneSnapshot,
 } from "@repo/engine/serialization";
+import { COLLECTION_KEYS, type CollectionKey } from "@repo/engine/scene";
 import { CORNER_KEYS, SIDE_KEYS } from "@repo/shared";
 import type { LayoutChildConfig } from "@repo/engine/layout";
 import type {
@@ -842,7 +843,7 @@ function parseCollectionItem(
   const id = declaredId(value.id, `${label}.id`);
   const collection = enumeration(
     value.collection,
-    ["fills", "strokes", "effects"],
+    COLLECTION_KEYS,
     `${label}.collection`,
   );
   const parsedValue = validateCollectionValue(collection, value.value, label);
@@ -860,7 +861,7 @@ function parseCollectionPatch(
   exact(value, ["collection", "value"], label);
   const collection = enumeration(
     value.collection,
-    ["fills", "strokes", "effects"],
+    COLLECTION_KEYS,
     `${label}.collection`,
   );
   return {
@@ -870,7 +871,7 @@ function parseCollectionPatch(
 }
 
 function validateCollectionValue(
-  collection: "fills" | "strokes" | "effects",
+  collection: CollectionKey,
   input: unknown,
   label: string,
 ): Fill | Stroke | Effect {
@@ -1493,7 +1494,7 @@ function validateCandidateComponentBounds(
 }
 
 function validateCollectionBounds(
-  collection: "fills" | "strokes" | "effects",
+  collection: CollectionKey,
   value: Fill | Stroke | Effect,
   label: string,
 ): void {
