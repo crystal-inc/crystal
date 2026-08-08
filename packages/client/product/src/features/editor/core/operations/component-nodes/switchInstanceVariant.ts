@@ -1,9 +1,10 @@
-import type { OperationResult } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
+import type { OperationResult } from '@repo/workspace/operations';
 import { hasComponent } from '@repo/engine/nodes';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { applyVariantSwitch } from './applyVariantSwitch';
 
 /**
  * Switch an instance's active variant — the manual variant picker in the
@@ -11,6 +12,10 @@ import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceAc
  * snapshot. A labeled surface op (mirrors `renameComponentNode` /
  * `setInstanceProperty`) so the switch is ONE undo step rather than an unlabeled
  * raw `updateComponent`.
+ *
+ * An untouched instance also adopts the incoming variant's SIZE, in this same
+ * transaction — see `variantSizeToAdopt` for why, and for the resized instance
+ * it deliberately leaves alone.
  */
 async function _switchInstanceVariant(
   input: { instanceId: NodeId; variantId: string },
@@ -23,7 +28,7 @@ async function _switchInstanceVariant(
       return { ok: false, error: { code: 'not-instance', message: 'node is not an instance' } };
     }
 
-    scene.updateComponent(input.instanceId, 'instance', { activeVariantId: input.variantId });
+    applyVariantSwitch(scene, graph, instance, input.variantId);
     return { ok: true };
   } catch (e) {
     return {
