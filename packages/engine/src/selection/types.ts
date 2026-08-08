@@ -73,6 +73,24 @@ export interface Scope {
   readonly orientation: number;
 }
 
+/**
+ * A scope and the matrix that moves it — what a gesture has to say, and the only
+ * thing it has to say.
+ *
+ * It is the module's unit of work between "a gesture has decided" and "the nodes
+ * have been written": {@link snapResizeCorrection} measures a correction from a
+ * whole selection's placements, and {@link applySelectionTransform} turns them
+ * into patches. Keeping the pair a VALUE is what lets a stage sit between those
+ * two — a correction has to see every scope's matrix before any of them has been
+ * composed onto a member, which a gesture that built its matrices inside the
+ * applier could never offer.
+ */
+export interface ScopePlacement {
+  readonly scope: Scope;
+  /** The gesture's matrix for this scope, in the scope's parent space. */
+  readonly matrix: Affine2D;
+}
+
 export interface SelectionBehavior {
   /** How a selection splits into independently transformed scopes.
    *  SOURCE: audit of a reference design tool, 2026-08-07, probe R5. MEASURED. */
