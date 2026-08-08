@@ -268,16 +268,24 @@ Expected: PASS (3 tests).
 import { describe, expectTypeOf, it } from 'vitest'
 import type { JudgeComparisonOutcomeV1 } from '@/features/frontier-judge/domain/ports/judge-comparison.port'
 
+/**
+ * Narrowed with `Extract` rather than asserted with `toMatchTypeOf`, because `toMatchTypeOf` is an
+ * ASSIGNABILITY check: TypeScript's excess-property check fires only on fresh object literals, so a
+ * shape carrying a stray `verdict` key is still assignable to the truncated member, and `never` is
+ * assignable to everything. The guarantee exists only after narrowing on `kind` — which is also the
+ * form real consumer code takes. The next person to write one of these will reach for
+ * `toMatchTypeOf` too; this comment is why they should not.
+ */
+type Truncated = Extract<JudgeComparisonOutcomeV1, { kind: 'output-truncated' }>
+type Verdict = Extract<JudgeComparisonOutcomeV1, { kind: 'verdict' }>
+
 describe('JudgeComparisonOutcomeV1', () => {
   it('cannot carry a verdict on a truncated call', () => {
     // A truncated call produced no verdict. A shape that allowed one would let a partial answer be
     // recorded as a judgement.
-    expectTypeOf<{
-      kind: 'output-truncated'
-      usage: never
-      detail: string
-      verdict: never
-    }>().not.toMatchTypeOf<JudgeComparisonOutcomeV1>()
+    expectTypeOf<Truncated>().not.toHaveProperty('verdict')
+    expectTypeOf<Truncated>().toHaveProperty('usage')
+    expectTypeOf<Verdict>().toHaveProperty('verdict')
   })
 
   it('cannot report a verdict outcome without a verdict', () => {
