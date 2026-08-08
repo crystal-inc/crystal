@@ -7,7 +7,7 @@ import {
   screenDistanceToWorld,
 } from '@repo/engine/geometry';
 import type { Point, HandlePosition, TransformSnapshot } from '@repo/engine/geometry';
-import { resolveScopes, type Scope } from '@repo/engine/selection';
+import type { Scope } from '@repo/engine/selection';
 import { computeResizeSnap, getFreeEdges, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
 import {
   getGeometryConfig,
@@ -29,7 +29,11 @@ import type { SceneGraphLike } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import { NodeLiveEditSession } from '../NodeLiveEditSession';
-import { hitTestHandles, type SelectionHit } from '../helpers/chromeHitTest';
+import {
+  hitTestHandles,
+  type SelectionHit,
+  type SelectionHitGeometry,
+} from '../helpers/chromeHitTest';
 import { buildSelectionHitGeometry } from '../helpers/selectionHitGeometry';
 import type { SnapGuideStore } from '../../render-core/chrome/SnapGuideStore';
 import { hasMod } from '@repo/shared';
@@ -39,6 +43,9 @@ import { resizeSelectionScopes } from './resizeSelectionScopes';
 import { rotateSelectionScopes } from './rotateSelectionScopes';
 
 type TransformMode = 'resize' | 'scale' | 'rotate';
+
+/** Nothing selected: no boxes, no handles, no scopes to index into. */
+const EMPTY_HIT_GEOMETRY: SelectionHitGeometry = { handles: [], corners: [], scopes: [] };
 
 /** One constraining frame's start-state, keyed by frame id in the reflow map. */
 interface ConstraintFrameSnapshot {
@@ -62,9 +69,30 @@ interface TransformState {
    * mid-drag would make the gesture chase its own output.
    */
   scopes: readonly Scope[];
+  /**
+   * The scope whose handle the user grabbed.
+   *
+   * A selection draws one box per scope, so a gesture entered through a control
+   * belongs to a PARTICULAR box: a rotation is measured about that box's centre
+   * and Shift snaps THAT scope's orientation (probe R3c), the rest following by
+   * the same delta. Every scope still receives the gesture — this says which one
+   * it is measured against.
+   */
+  anchorScope: Scope;
   startDescendants: Map<string, TransformSnapshot>;
+  /**
+   * The whole selection's world union and its centre.
+   *
+   * ONLY THE SCALE PATH READS THESE. `computeScale` has never been through the
+   * scope split — it moves the whole selection as one body about one point — so
+   * it keeps measuring the union while resize and rotate measure per scope.
+   * Splitting it is a real behaviour change with nothing measured behind it, so
+   * it is deliberately not done here.
+   */
   startBounds: { x: number; y: number; width: number; height: number };
   startCenter: Point;
+  /** The centre of the grabbed scope's box — what a rotation turns about. */
+  rotatePivot: Point;
   startAngle: number;
   /**
    * Ids whose `lastUpdates` entry carries WORLD coordinates. Everything else in
@@ -249,9 +277,12 @@ export class TransformInteraction implements CanvasInteraction {
    * Geometry is sourced directly from scene and viewport state, keeping handle
    * hit-testing independent from renderer-owned draw state.
    */
-  private hitTestSelectionHandles(screenX: number, screenY: number): SelectionHit {
+  private hitTestSelectionHandles(
+    screenX: number,
+    screenY: number,
+  ): { hit: SelectionHit; geometry: SelectionHitGeometry } {
     const { selectedIds, hoveredId } = this.context.state.getSelection();
-    if (selectedIds.size === 0) return null;
+    if (selectedIds.size === 0) return { hit: null, geometry: EMPTY_HIT_GEOMETRY };
     const geometry = buildSelectionHitGeometry({
       selectedIds,
       graph: this.context.state.getGraph(),
@@ -261,7 +292,9 @@ export class TransformInteraction implements CanvasInteraction {
       editingNodeId: this.context.state.getEditingState().nodeId,
       hoveredId,
     });
-    return hitTestHandles(screenX, screenY, geometry);
+    // The geometry travels WITH the hit: it carries the scopes the boxes were
+    // measured from, and `hit.scopeIndex` points into exactly that array.
+    return { hit: hitTestHandles(screenX, screenY, geometry), geometry };
   }
 
   private getCursorManager() {
@@ -277,7 +310,7 @@ export class TransformInteraction implements CanvasInteraction {
 
     const screenX = e.clientX - canvasRect.left;
     const screenY = e.clientY - canvasRect.top;
-    const hit = this.hitTestSelectionHandles(screenX, screenY);
+    const { hit, geometry } = this.hitTestSelectionHandles(screenX, screenY);
     if (!hit) return false;
 
     const graph = this.context.state.getGraph();
@@ -296,10 +329,21 @@ export class TransformInteraction implements CanvasInteraction {
       });
     }
 
-    // The gesture's OTHER start snapshot, in each parent's own space. Taken here
-    // beside `startNodes` so both describe the same instant — the moment the
-    // handle was grabbed.
-    const scopes = resolveScopes([...selectedIds], graph);
+    // The gesture's OTHER start snapshot, in each parent's own space. It comes
+    // from the geometry the hit was taken against, so `hit.scopeIndex` indexes
+    // the very array the boxes were measured from — resolving the scopes a
+    // second time here would read the graph at a different instant and leave
+    // that index only probably right.
+    const scopes = geometry.scopes.map((entry) => entry.scope);
+    const grabbed = geometry.scopes[hit.scopeIndex]!;
+    const anchorScope = grabbed.scope;
+    // A rotation turns each scope about its own centre and is MEASURED about the
+    // box whose control was grabbed — the drawn box the user is dragging, not a
+    // union of boxes that is drawn nowhere.
+    const rotatePivot: Point = {
+      x: grabbed.box.x + grabbed.box.width / 2,
+      y: grabbed.box.y + grabbed.box.height / 2,
+    };
 
     const startDescendants = collectDescendantSnapshots(graph, selectedIds);
     const startBounds = computeCombinedBounds(graph, selectedIds);
@@ -314,7 +358,7 @@ export class TransformInteraction implements CanvasInteraction {
 
     if (hit.type === 'rotate') {
       mode = 'rotate';
-      startAngle = Math.atan2(worldPoint.y - startCenter.y, worldPoint.x - startCenter.x);
+      startAngle = Math.atan2(worldPoint.y - rotatePivot.y, worldPoint.x - rotatePivot.x);
     } else {
       mode = hasMod(e) ? 'scale' : 'resize';
       // A single constraint-less container (group) SCALES its contents on a
@@ -389,9 +433,11 @@ export class TransformInteraction implements CanvasInteraction {
       startWorldCursor: worldPoint,
       startNodes,
       scopes,
+      anchorScope,
       startDescendants,
       startBounds,
       startCenter,
+      rotatePivot,
       startAngle,
       // Only the SCALE path still measures its result in world space, because
       // its start snapshots are world boxes. Resize and rotate both compose one
@@ -426,9 +472,11 @@ export class TransformInteraction implements CanvasInteraction {
       startWorldCursor,
       startNodes,
       scopes,
+      anchorScope,
       startDescendants,
       startBounds,
       startCenter,
+      rotatePivot,
       startAngle,
       worldSpaceIds,
     } = this.state;
@@ -462,7 +510,14 @@ export class TransformInteraction implements CanvasInteraction {
           : computeScale(startNodes, startCenter, handle, delta, startBounds, startDescendants, { shift, alt });
       }
     } else if (mode === 'rotate') {
-      updates = rotateSelectionScopes(scopes, startCenter, startAngle, worldPoint, shift);
+      updates = rotateSelectionScopes(
+        scopes,
+        anchorScope,
+        rotatePivot,
+        startAngle,
+        worldPoint,
+        shift,
+      );
     } else {
       return;
     }
@@ -959,7 +1014,7 @@ export class TransformInteraction implements CanvasInteraction {
 
     const screenX = e.clientX - canvasRect.left;
     const screenY = e.clientY - canvasRect.top;
-    const hit = this.hitTestSelectionHandles(screenX, screenY);
+    const { hit } = this.hitTestSelectionHandles(screenX, screenY);
 
     if (hit?.type === 'handle') {
       cursorManager?.setTemporary(HANDLE_CURSORS[hit.position]);

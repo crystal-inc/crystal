@@ -1,5 +1,5 @@
 import {
-  projectCombinedSelectionHandleControls,
+  projectScopeSelectionHandleControls,
   projectConnectorEndpointControls,
   projectCornerRadiusControls,
   projectPathVertexControls,
@@ -17,9 +17,10 @@ import type { AccessibilityStateProvider } from './CanvasAccessibilityController
  * bezier-handle controls of the node currently in path-edit mode.
  *
  * Resize + rotation handles follow the renderer's selection-box model: a SINGLE
- * selection projects per-node handles; a MULTI selection projects ONE set on the
- * combined (axis-aligned) bounding box, owned by the synthetic `Selection` owner.
- * Connector endpoints, corner-radius handles, and path controls stay PER-node.
+ * selection projects per-node handles; a MULTI selection projects ONE set per
+ * TRANSFORM SCOPE — the same boxes the canvas draws — each owned by an indexed
+ * synthetic `Selection` owner. Connector endpoints, corner-radius handles, and
+ * path controls stay PER-node.
  *
  * Handle size is read from the renderer's `SELECTION_HANDLE_SIZE` so the
  * accessibility boxes match the rendered handles exactly (no drift). Per-type
@@ -41,11 +42,11 @@ export function projectContextualControls(
 
   const controls: AccessibleContextualControl[] = [];
 
-  // Resize + rotation box: per-node for a single selection, one combined-bounds
-  // set for a multi-selection (mirrors the renderer's selection-box drawing).
+  // Resize + rotation boxes: per-node for a single selection, one set per
+  // transform scope for a multi-selection (mirrors the renderer's drawing).
   if (selectedIds.size > 1) {
     controls.push(
-      ...projectCombinedSelectionHandleControls(graph, selectedIds, viewport, SELECTION_HANDLE_SIZE),
+      ...projectScopeSelectionHandleControls(graph, selectedIds, viewport, SELECTION_HANDLE_SIZE),
     );
   }
 

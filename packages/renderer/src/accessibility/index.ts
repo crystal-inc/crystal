@@ -1,7 +1,7 @@
 export type { AccessibleContextualControl, ContextualControlKind } from './types';
 export {
   projectSelectionHandleControls,
-  projectCombinedSelectionHandleControls,
+  projectScopeSelectionHandleControls,
   projectConnectorEndpointControls,
   projectPathVertexControls,
   projectCornerRadiusControls,

@@ -38,24 +38,22 @@ function shortestTurnDeg(fromAngleRad: number, toAngleRad: number): number {
  * still move as one rigid body, while a selection reaching into two frames no
  * longer swings the far frame's contents around a centre that lies outside both.
  *
- * THE ANGLE IS MEASURED ONCE, AGAINST THE SELECTION THE USER GRABBED.
- * `handleCentre` is the centre of the visible selection box in WORLD space —
- * where the rotation control the user is dragging orbits — so the drag reads the
- * same whatever the scopes underneath it look like. A rotation angle survives
- * being carried into a scope's parent space unchanged (conjugating a rotation by
- * an orientation-preserving matrix preserves its angle), so the one world-space
- * delta is applied verbatim in every scope's own space.
+ * THE ANGLE IS MEASURED ONCE, ABOUT THE BOX THE USER GRABBED. `handleCentre` is
+ * the centre of THAT box in WORLD space — the selection draws one box per scope,
+ * and the rotation control the user is dragging orbits the centre of its own.
+ * A rotation angle survives being carried into a scope's parent space unchanged
+ * (conjugating a rotation by an orientation-preserving matrix preserves its
+ * angle), so the one world-space delta is applied verbatim in every scope's own
+ * space.
  *
  * SHIFT SNAPS THE ANCHOR'S RESULTING ORIENTATION, and the resulting DELTA is
  * shared. That is `snapAnchorDelta`'s rule and the single snap primitive in the
  * product: a lone element is a one-member scope and goes through exactly this
- * path, so it cannot drift from the multi-selection case. The anchor is the
- * FIRST scope — the selection has one rotation control, drawn on the combined
- * box and belonging to no single scope, so there is nothing to read "the scope
- * whose handle you grabbed" off. Scope order follows the selection order, so the
- * anchor is the parent of the first-selected member; and when the scopes share an
- * orientation, which is the case every audit value covers, every choice gives the
- * same delta.
+ * path, so it cannot drift from the multi-selection case. MEASURED (probe R3c):
+ * two scopes at 22° and 23°, Shift-dragging the 23° scope's own handle, land on
+ * 29° and 30° — the DRAGGED scope snaps to a multiple of 15 and every other one
+ * takes the same delta. So `anchor` is the scope whose control was grabbed, and
+ * the caller is the only place that knows which that was.
  *
  * PATCHES COME BACK IN EACH SCOPE'S PARENT SPACE — that is the only space in
  * which a scope's transform is defined, and it is what the commit writes.
@@ -69,6 +67,7 @@ function shortestTurnDeg(fromAngleRad: number, toAngleRad: number): number {
  */
 export function rotateSelectionScopes(
   scopes: readonly Scope[],
+  anchor: Scope,
   handleCentre: Point,
   startAngleRad: number,
   cursor: Point,
@@ -78,8 +77,7 @@ export function rotateSelectionScopes(
     startAngleRad,
     Math.atan2(cursor.y - handleCentre.y, cursor.x - handleCentre.x),
   );
-  const anchor = scopes[0];
-  const deltaDeg = shift && anchor ? snapAnchorDelta(anchor, rawDeltaDeg) : rawDeltaDeg;
+  const deltaDeg = shift ? snapAnchorDelta(anchor, rawDeltaDeg) : rawDeltaDeg;
 
   const updates = new Map<string, Partial<TransformSnapshot>>();
   for (const scope of scopes) {

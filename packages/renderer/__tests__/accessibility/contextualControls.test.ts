@@ -15,7 +15,7 @@ import {
 } from '@repo/engine/testing';
 import {
   COMBINED_SELECTION_OWNER_ID,
-  projectCombinedSelectionHandleControls,
+  projectScopeSelectionHandleControls,
   projectConnectorEndpointControls,
   projectCornerRadiusControls,
   projectPathVertexControls,
@@ -172,6 +172,7 @@ describe('projectSelectionHandleControls', () => {
 
       expect(hitTestHandles(centerX, centerY, geometry)).toEqual({
         type: 'rotate',
+        scopeIndex: 0,
       });
       expect(rotation.screenBounds).not.toEqual(resize.screenBounds);
     }
@@ -869,7 +870,52 @@ describe('projectCornerRadiusControls', () => {
   });
 });
 
-describe('projectCombinedSelectionHandleControls', () => {
+describe('projectScopeSelectionHandleControls', () => {
+  /**
+   * MEASURED (probe R5): one box per scope. The mirror is the oracle the E2E
+   * suite reads, so it has to report the SAME number of boxes the canvas draws
+   * — a single combined set would let a test certify a box that is painted
+   * nowhere. Each box owns its handles under its own indexed owner, so a test
+   * can name the one it means.
+   */
+  it('emits one owner per scope for a selection spanning two parents', () => {
+    const graph = createStandaloneSceneGraph();
+    const f1 = createNode('frame', {
+      transform: { x: 500, y: 300, width: 2000, height: 2000, rotation: 0 },
+    });
+    const f2 = createNode('frame', {
+      transform: { x: 1000, y: 700, width: 2000, height: 2000, rotation: 0 },
+    });
+    graph.addNode(f1);
+    graph.addNode(f2);
+    const a = createNode('rect', {
+      transform: { x: 100, y: 100, width: 100, height: 100, rotation: 0 },
+    });
+    const d = createNode('rect', {
+      transform: { x: 150, y: 150, width: 200, height: 100, rotation: 0 },
+    });
+    graph.addNode(a, f1.id);
+    graph.addNode(d, f2.id);
+
+    const controls = projectScopeSelectionHandleControls(
+      graph,
+      new Set([a.id, d.id]),
+      viewport,
+      HANDLE,
+    );
+    // Two boxes × (8 resize + 4 rotation).
+    expect(controls).toHaveLength(24);
+    expect(new Set(controls.map((c) => c.ownerId))).toEqual(
+      new Set([`${COMBINED_SELECTION_OWNER_ID}:0`, `${COMBINED_SELECTION_OWNER_ID}:1`]),
+    );
+    expect(new Set(controls.map((c) => c.key)).size).toBe(24);
+
+    // Each box's handles anchor on ITS OWN corners, in world space.
+    const byKey = new Map(controls.map((c) => [c.key, c] as const));
+    expectCenteredOn(byKey.get('selection:0:resize:top-left')!, { x: 600, y: 400 }, viewport);
+    expectCenteredOn(byKey.get('selection:1:resize:top-left')!, { x: 1150, y: 850 }, viewport);
+  });
+
   const viewport: ViewportState = { x: 40, y: -20, scale: 2 };
 
   it('projects 8 resize + 4 rotation handles on the union AABB, owned by "Selection"', () => {
@@ -885,7 +931,7 @@ describe('projectCombinedSelectionHandleControls', () => {
     graph.addNode(a);
     graph.addNode(b);
 
-    const controls = projectCombinedSelectionHandleControls(graph, new Set([a.id, b.id]), viewport, HANDLE);
+    const controls = projectScopeSelectionHandleControls(graph, new Set([a.id, b.id]), viewport, HANDLE);
 
     expect(controls.filter((c) => c.kind === 'resize-handle')).toHaveLength(8);
     expect(controls.filter((c) => c.kind === 'rotation-handle')).toHaveLength(4);
@@ -893,16 +939,16 @@ describe('projectCombinedSelectionHandleControls', () => {
 
     for (const control of controls) {
       expect(control.role).toBe('button');
-      expect(control.ownerId).toBe(COMBINED_SELECTION_OWNER_ID);
+      expect(control.ownerId).toBe(`${COMBINED_SELECTION_OWNER_ID}:0`);
     }
     // Unique keys + names, all under the synthetic "Selection" owner.
     expect(new Set(controls.map((c) => c.key)).size).toBe(12);
     expect(new Set(controls.map((c) => c.name)).size).toBe(12);
 
     const byKey = new Map(controls.map((c) => [c.key, c] as const));
-    expect(byKey.get('selection:resize:bottom-right')?.name).toBe('Selection — bottom right resize handle');
-    expect(byKey.get('selection:resize:top')?.name).toBe('Selection — top resize handle');
-    expect(byKey.get('selection:rotation:top-left')?.name).toBe('Selection — top left rotation');
+    expect(byKey.get('selection:0:resize:bottom-right')?.name).toBe('Selection — bottom right resize handle');
+    expect(byKey.get('selection:0:resize:top')?.name).toBe('Selection — top resize handle');
+    expect(byKey.get('selection:0:rotation:top-left')?.name).toBe('Selection — top left rotation');
 
     // The union AABB of A (100,100,100,100) and B (300,250,100,50) is
     // (100,100) → (400,300): width 300, height 200.
@@ -910,14 +956,14 @@ describe('projectCombinedSelectionHandleControls', () => {
     const ne: Point = { x: 400, y: 100 };
     const se: Point = { x: 400, y: 300 };
     const sw: Point = { x: 100, y: 300 };
-    expectCenteredOn(byKey.get('selection:resize:top-left')!, nw, viewport);
-    expectCenteredOn(byKey.get('selection:resize:top-right')!, ne, viewport);
-    expectCenteredOn(byKey.get('selection:resize:bottom-right')!, se, viewport);
-    expectCenteredOn(byKey.get('selection:resize:bottom-left')!, sw, viewport);
-    expectCenteredOn(byKey.get('selection:resize:top')!, midpoint(nw, ne), viewport);
-    expectCenteredOn(byKey.get('selection:resize:right')!, midpoint(ne, se), viewport);
-    expectCenteredOn(byKey.get('selection:resize:bottom')!, midpoint(se, sw), viewport);
-    expectCenteredOn(byKey.get('selection:resize:left')!, midpoint(sw, nw), viewport);
+    expectCenteredOn(byKey.get('selection:0:resize:top-left')!, nw, viewport);
+    expectCenteredOn(byKey.get('selection:0:resize:top-right')!, ne, viewport);
+    expectCenteredOn(byKey.get('selection:0:resize:bottom-right')!, se, viewport);
+    expectCenteredOn(byKey.get('selection:0:resize:bottom-left')!, sw, viewport);
+    expectCenteredOn(byKey.get('selection:0:resize:top')!, midpoint(nw, ne), viewport);
+    expectCenteredOn(byKey.get('selection:0:resize:right')!, midpoint(ne, se), viewport);
+    expectCenteredOn(byKey.get('selection:0:resize:bottom')!, midpoint(se, sw), viewport);
+    expectCenteredOn(byKey.get('selection:0:resize:left')!, midpoint(sw, nw), viewport);
     // Rotation controls target the combined selection's real off-corner bands.
     const geometry = buildSelectionHitGeometry({
       selectedIds: new Set([a.id, b.id]),
@@ -929,12 +975,13 @@ describe('projectCombinedSelectionHandleControls', () => {
       hoveredId: null,
     });
     for (const slug of ['top-left', 'bottom-right']) {
-      const rotation = byKey.get(`selection:rotation:${slug}`)!;
-      const resize = byKey.get(`selection:resize:${slug}`)!;
+      const rotation = byKey.get(`selection:0:rotation:${slug}`)!;
+      const resize = byKey.get(`selection:0:resize:${slug}`)!;
       const centerX = rotation.screenBounds.x + rotation.screenBounds.width / 2;
       const centerY = rotation.screenBounds.y + rotation.screenBounds.height / 2;
       expect(hitTestHandles(centerX, centerY, geometry)).toEqual({
         type: 'rotate',
+        scopeIndex: 0,
       });
       expect(rotation.screenBounds).not.toEqual(resize.screenBounds);
     }
@@ -955,7 +1002,7 @@ describe('projectCombinedSelectionHandleControls', () => {
     graph.addNode(b);
 
     const ids = new Set([a.id, b.id]);
-    const controls = projectCombinedSelectionHandleControls(graph, ids, viewport, HANDLE);
+    const controls = projectScopeSelectionHandleControls(graph, ids, viewport, HANDLE);
     expect(controls).toHaveLength(12);
 
     // The rotated square's AABB (~141px wide) dominates the union; project its
@@ -967,29 +1014,23 @@ describe('projectCombinedSelectionHandleControls', () => {
       y: bounds.y + bounds.height,
     };
     const byKey = new Map(controls.map((c) => [c.key, c] as const));
-    expectCenteredOn(byKey.get('selection:resize:top-left')!, nw, viewport);
-    expectCenteredOn(byKey.get('selection:resize:bottom-right')!, se, viewport);
+    expectCenteredOn(byKey.get('selection:0:resize:top-left')!, nw, viewport);
+    expectCenteredOn(byKey.get('selection:0:resize:bottom-right')!, se, viewport);
     expect(bounds.width).toBeGreaterThan(100);
   });
 
-  it('drops nothing but the finite-origin guard: an all-absent union clamps to a finite {0,0,0,0} and emits (collector parity)', () => {
+  it('emits nothing for a selection whose ids are all absent (collector parity)', () => {
     const graph = createStandaloneSceneGraph();
-    // `computeCombinedBounds` clamps an empty/absent union to a finite {0,0,0,0}
-    // (never a non-finite origin), so the finite-origin guard PASSES — exactly as
-    // `collectSelectionChrome` does. The mirror therefore emits the degenerate box
-    // rather than diverging from render-core. (The non-finite branch is defensive:
-    // no `computeCombinedBounds` input can reach it.)
-    const bounds = computeCombinedBounds(graph, new Set(['x', 'y']));
-    expect(Number.isFinite(bounds.x)).toBe(true);
-    expect(Number.isFinite(bounds.y)).toBe(true);
-
-    const controls = projectCombinedSelectionHandleControls(graph, new Set(['x', 'y']), viewport, HANDLE);
-    expect(controls.filter((c) => c.kind === 'resize-handle')).toHaveLength(8);
-    expect(controls.filter((c) => c.kind === 'rotation-handle')).toHaveLength(4);
-    expect(controls).toHaveLength(12);
-    for (const control of controls) {
-      expect(control.ownerId).toBe(COMBINED_SELECTION_OWNER_ID);
-    }
+    // A scope is a group of REAL nodes sharing a parent, so a selection of ids
+    // the graph does not hold resolves to no scopes and therefore no boxes —
+    // and `collectSelectionChrome` walks the same derivation, so the canvas
+    // draws nothing either.
+    //
+    // `computeCombinedBounds` would instead clamp the empty union to a finite
+    // {0,0,0,0}, which used to make both sides emit a full handle set at the
+    // world origin: a grabbable box over nodes that do not exist.
+    const controls = projectScopeSelectionHandleControls(graph, new Set(['x', 'y']), viewport, HANDLE);
+    expect(controls).toEqual([]);
   });
 
   it('emits the full handle set for a FINITE zero-area union (matches the collector)', () => {
@@ -1013,19 +1054,19 @@ describe('projectCombinedSelectionHandleControls', () => {
     expect(Number.isFinite(bounds.y)).toBe(true);
     expect(bounds.width).toBe(0);
 
-    const controls = projectCombinedSelectionHandleControls(graph, ids, viewport, HANDLE);
+    const controls = projectScopeSelectionHandleControls(graph, ids, viewport, HANDLE);
     expect(controls.filter((c) => c.kind === 'resize-handle')).toHaveLength(8);
     expect(controls.filter((c) => c.kind === 'rotation-handle')).toHaveLength(4);
     expect(controls).toHaveLength(12);
     for (const control of controls) {
-      expect(control.ownerId).toBe(COMBINED_SELECTION_OWNER_ID);
+      expect(control.ownerId).toBe(`${COMBINED_SELECTION_OWNER_ID}:0`);
     }
 
     // Handles anchor on the collapsed AABB corners (top-left / bottom-right).
     const byKey = new Map(controls.map((c) => [c.key, c] as const));
-    expectCenteredOn(byKey.get('selection:resize:top-left')!, { x: bounds.x, y: bounds.y }, viewport);
+    expectCenteredOn(byKey.get('selection:0:resize:top-left')!, { x: bounds.x, y: bounds.y }, viewport);
     expectCenteredOn(
-      byKey.get('selection:resize:bottom-right')!,
+      byKey.get('selection:0:resize:bottom-right')!,
       { x: bounds.x + bounds.width, y: bounds.y + bounds.height },
       viewport,
     );

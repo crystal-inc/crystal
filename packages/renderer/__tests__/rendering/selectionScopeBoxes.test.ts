@@ -1,0 +1,237 @@
+/**
+ * `selectionScopeBoxes` — the ONE derivation of the boxes the selection chrome
+ * draws and the transform handles ride.
+ *
+ * The rules under test, all of them measured:
+ *
+ *  - the number of boxes equals the number of SCOPES (probe R5), so a selection
+ *    reaching into two frames gets two;
+ *  - a box turns with its content only when the selection is exactly ONE
+ *    element — from two upward every box is axis-aligned, even when its members
+ *    share a rotation, and even when a scope happens to hold one member;
+ *  - the single-element box is that element's OWN box, shear included, because
+ *    a node the model sheared is a parallelogram.
+ *
+ * FIXTURES defeat the traps that make a passing test meaningless: nothing sits
+ * at 0° (where an oriented box cannot be told from an axis-aligned one) or at
+ * 45° (where a sign error lands on the right answer), the two-scope layouts are
+ * lopsided rather than symmetric, and the frames sit at different offsets so a
+ * box measured in the wrong parent's space lands hundreds of units away.
+ */
+import { describe, it, expect } from 'vitest';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { createNode } from '@repo/engine/nodes';
+import { WorldTransformCache, getRotatedCornersWorld } from '@repo/engine/geometry';
+import type { PresenceProvider } from '../../src/core/PresenceProvider';
+import { selectionScopeBoxes } from '../../src/rendering/helpers/selectionScopeBoxes';
+
+type Graph = ReturnType<typeof createStandaloneSceneGraph>;
+
+const noPresence: PresenceProvider = {
+  getLocalPresence: () => null,
+  getRemotePresences: () => new Map(),
+  setLocalPresence: () => {},
+  subscribe: () => () => {},
+} as unknown as PresenceProvider;
+
+interface Box {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly rotation?: number;
+  readonly skew?: number;
+}
+
+function addRect(graph: Graph, id: string, box: Box, parentId?: string): void {
+  graph.addNode(
+    {
+      ...createNode('rect', {
+        transform: {
+          x: box.x,
+          y: box.y,
+          width: box.width,
+          height: box.height,
+          rotation: box.rotation ?? 0,
+          ...(box.skew !== undefined && { skew: box.skew }),
+        },
+      }),
+      id,
+    },
+    parentId,
+  );
+}
+
+function addFrame(graph: Graph, id: string, box: Box): void {
+  graph.addNode({
+    ...createNode('frame', {
+      transform: { x: box.x, y: box.y, width: box.width, height: box.height, rotation: 0 },
+    }),
+    id,
+  });
+}
+
+function boxes(graph: Graph, ids: string[]) {
+  return selectionScopeBoxes({
+    selectedIds: new Set(ids),
+    graph,
+    presence: noPresence,
+    worldTransformCache: new WorldTransformCache(),
+  });
+}
+
+describe('selectionScopeBoxes', () => {
+  it('gives an empty selection no boxes', () => {
+    expect(boxes(createStandaloneSceneGraph(), [])).toEqual([]);
+  });
+
+  /**
+   * The single-element box IS the element: same origin, same size, same angles.
+   * The element is turned AND sheared, so a derivation that bounded the
+   * parallelogram instead of following it would report a bigger, unsheared box.
+   */
+  it('gives one element its own turned and sheared box', () => {
+    const graph = createStandaloneSceneGraph();
+    addRect(graph, 'a', { x: 10, y: 20, width: 100, height: 50, rotation: 30, skew: -18 });
+
+    const [only, ...rest] = boxes(graph, ['a']);
+    expect(rest).toEqual([]);
+    expect(only!.box.x).toBeCloseTo(10, 9);
+    expect(only!.box.y).toBeCloseTo(20, 9);
+    expect(only!.box.width).toBeCloseTo(100, 9);
+    expect(only!.box.height).toBeCloseTo(50, 9);
+    expect(only!.box.rotation).toBeCloseTo(30, 9);
+    expect(only!.box.skew).toBeCloseTo(-18, 9);
+  });
+
+  /**
+   * Two members under ONE parent are one scope — one box — and it is the
+   * axis-aligned union of their turned corners even though they share a
+   * rotation. Hand-derived from the audit's lopsided pair (a square and a bar,
+   * both at 30°).
+   */
+  it('gives two members of one parent a single axis-aligned box', () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'f', { x: 500, y: 300, width: 2000, height: 2000 });
+    addRect(graph, 'square', { x: 0, y: 0, width: 100, height: 100, rotation: 30 }, 'f');
+    addRect(graph, 'bar', { x: 100, y: 0, width: 20, height: 300, rotation: 30 }, 'f');
+
+    const result = boxes(graph, ['square', 'bar']);
+    expect(result).toHaveLength(1);
+    const { box } = result[0]!;
+    // Axis-aligned even though both members are at 30°.
+    expect(box.rotation).toBe(0);
+    expect(box.skew).toBe(0);
+    // The union in the frame's space, lifted by the frame's world offset.
+    expect(box.x).toBeCloseTo(500 - 18.301270, 4);
+    expect(box.y).toBeCloseTo(300 - 18.301270, 4);
+    expect(box.width).toBeCloseTo(211.961524, 4);
+    expect(box.height).toBeCloseTo(303.205081, 4);
+  });
+
+  /**
+   * THE MEASURED RULE (probe R5): a selection across two frames draws TWO boxes,
+   * one per scope — not one hull over both. The frames are at different offsets
+   * and the members are different sizes, so a hull would be a single box wider
+   * than either of these and centred between them.
+   */
+  it('gives a two-parent selection one box per scope, never a hull over both', () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'f1', { x: 500, y: 300, width: 2000, height: 2000 });
+    addFrame(graph, 'f2', { x: 1000, y: 700, width: 2000, height: 2000 });
+    addRect(graph, 'a', { x: 100, y: 100, width: 100, height: 100 }, 'f1');
+    addRect(graph, 'd', { x: 150, y: 150, width: 200, height: 100 }, 'f2');
+
+    const result = boxes(graph, ['a', 'd']);
+    expect(result).toHaveLength(2);
+    expect(result.map((s) => s.scope.parentId)).toEqual(['f1', 'f2']);
+    expect(result.map((s) => ({ ...s.box }))).toEqual([
+      { x: 600, y: 400, width: 100, height: 100, rotation: 0, skew: 0 },
+      { x: 1150, y: 850, width: 200, height: 100, rotation: 0, skew: 0 },
+    ]);
+  });
+
+  /**
+   * A scope of one member inside a MULTI-element selection is still drawn
+   * axis-aligned: the rule is about the selection's cardinality, not the
+   * scope's. Both members are turned by the same angle, so an oriented reading
+   * would give each of them its own tight 100×100 / 200×100 box instead of the
+   * wider AABB.
+   */
+  it('does not turn a one-member scope inside a two-element selection', () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'f1', { x: 500, y: 300, width: 2000, height: 2000 });
+    addFrame(graph, 'f2', { x: 1000, y: 700, width: 2000, height: 2000 });
+    addRect(graph, 'a', { x: 100, y: 100, width: 100, height: 100, rotation: 30 }, 'f1');
+    addRect(graph, 'd', { x: 150, y: 150, width: 200, height: 100, rotation: 30 }, 'f2');
+
+    const result = boxes(graph, ['a', 'd']);
+    expect(result).toHaveLength(2);
+    for (const { box } of result) {
+      expect(box.rotation).toBe(0);
+      expect(box.skew).toBe(0);
+    }
+    // 100×100 at 30° bounds to ±(50cos30 + 50sin30) = 136.602540 on both axes.
+    expect(result[0]!.box.width).toBeCloseTo(136.602540, 4);
+    // 200×100 at 30° bounds to ±(100cos30 + 50sin30) on x.
+    expect(result[1]!.box.width).toBeCloseTo(223.205081, 4);
+  });
+
+  /**
+   * The box is a real parallelogram, not four numbers that happen to round
+   * right: its corners must be the corners the engine's own projection reports
+   * for it. Pinned against a SHEARED single element, the only case where a box
+   * carries two angles.
+   */
+  it('reports a box whose corners are the element own corners', () => {
+    const graph = createStandaloneSceneGraph();
+    addRect(graph, 'a', { x: -40, y: 15, width: 120, height: 70, rotation: 33, skew: -21 });
+
+    const { box } = boxes(graph, ['a'])[0]!;
+    const got = getRotatedCornersWorld(
+      box.x,
+      box.y,
+      box.width,
+      box.height,
+      box.rotation,
+      box.skew,
+    );
+    const want = getRotatedCornersWorld(-40, 15, 120, 70, 33, -21);
+    for (let i = 0; i < 4; i++) {
+      expect(got[i]!.x).toBeCloseTo(want[i]!.x, 6);
+      expect(got[i]!.y).toBeCloseTo(want[i]!.y, 6);
+    }
+  });
+
+  /**
+   * The box follows the LIVE transform, not the committed one: a rotation
+   * gesture writes its preview to presence, and a box measured against the
+   * committed angle would sit still for the whole drag.
+   */
+  it('measures the box from the presence override while a gesture runs', () => {
+    const graph = createStandaloneSceneGraph();
+    addRect(graph, 'a', { x: 10, y: 20, width: 100, height: 50, rotation: 0 });
+
+    const presence = {
+      getLocalPresence: () => ({
+        gestureId: 'g1',
+        kind: 'rotate' as const,
+        nodeIds: ['a'],
+        overrides: new Map([
+          ['a', { transform: { x: 10, y: 20, width: 100, height: 50, rotation: 40 } }],
+        ]),
+      }),
+      getRemotePresences: () => new Map(),
+      setLocalPresence: () => {},
+      subscribe: () => () => {},
+    } as unknown as PresenceProvider;
+
+    const [only] = selectionScopeBoxes({
+      selectedIds: new Set(['a']),
+      graph,
+      presence,
+      worldTransformCache: new WorldTransformCache(),
+    });
+    expect(only!.box.rotation).toBeCloseTo(40, 9);
+  });
+});

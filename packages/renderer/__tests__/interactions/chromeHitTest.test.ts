@@ -28,14 +28,14 @@ function geometry(): SelectionHitGeometry {
     const dx = px - cx;
     const dy = py - cy;
     const len = Math.sqrt(dx * dx + dy * dy) || 1;
-    return { pos: { x: px, y: py }, outX: dx / len, outY: dy / len };
+    return { pos: { x: px, y: py }, outX: dx / len, outY: dy / len, scopeIndex: 0 };
   };
   return {
     handles: [
-      { position: 'nw', screenX: x, screenY: y },
-      { position: 'ne', screenX: x + w, screenY: y },
-      { position: 'se', screenX: x + w, screenY: y + h },
-      { position: 'sw', screenX: x, screenY: y + h },
+      { position: 'nw', screenX: x, screenY: y, scopeIndex: 0 },
+      { position: 'ne', screenX: x + w, screenY: y, scopeIndex: 0 },
+      { position: 'se', screenX: x + w, screenY: y + h, scopeIndex: 0 },
+      { position: 'sw', screenX: x, screenY: y + h, scopeIndex: 0 },
     ],
     corners: [
       corner(x, y),
@@ -43,13 +43,14 @@ function geometry(): SelectionHitGeometry {
       corner(x + w, y + h),
       corner(x, y + h),
     ],
+    scopes: [],
   };
 }
 
 describe('hitTestHandles', () => {
   it('hits a handle when the point is within the handle radius', () => {
     const hit = hitTestHandles(10, 10, geometry());
-    expect(hit).toEqual({ type: 'handle', position: 'nw' });
+    expect(hit).toEqual({ type: 'handle', position: 'nw', scopeIndex: 0 });
   });
 
   it('returns null when far from any handle or corner', () => {
@@ -63,17 +64,17 @@ describe('hitTestHandles', () => {
     const offset = SELECTION_HANDLE_SIZE / 2 + SELECTION_ROTATE_ZONE / 2;
     const d = offset / Math.SQRT2;
     const hit = hitTestHandles(10 - d, 10 - d, geometry());
-    expect(hit).toEqual({ type: 'rotate' });
+    expect(hit).toEqual({ type: 'rotate', scopeIndex: 0 });
   });
 
   it('prefers a handle hit over the rotate arc', () => {
     // Exactly on the corner → handle wins.
     const hit = hitTestHandles(110, 10, geometry());
-    expect(hit).toEqual({ type: 'handle', position: 'ne' });
+    expect(hit).toEqual({ type: 'handle', position: 'ne', scopeIndex: 0 });
   });
 
   it('returns null with no handles and no corners', () => {
-    expect(hitTestHandles(0, 0, { handles: [], corners: [] })).toBeNull();
+    expect(hitTestHandles(0, 0, { handles: [], corners: [], scopes: [] })).toBeNull();
   });
 });
 

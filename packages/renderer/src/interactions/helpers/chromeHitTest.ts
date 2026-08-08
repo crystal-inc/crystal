@@ -10,36 +10,60 @@
 import type { Point, HandlePosition, ViewportState } from '@repo/engine/geometry';
 import { screenDistanceToWorld } from '@repo/engine/geometry';
 import { GRAB_HIT_PADDING, CORNER_RADIUS_HANDLE_HIT, SELECTION_HANDLE_SIZE, SELECTION_ROTATE_ZONE } from '../../config';
+import type { SelectionScopeBox } from '../../rendering/helpers/selectionScopeBoxes';
 
-export interface HandleHit {
+/**
+ * Which SCOPE's box a hit belongs to — an index into the geometry's `scopes`.
+ *
+ * A selection draws one box per scope, so "which handle" is only half the
+ * question: a rotation turns each scope about ITS OWN centre, and the drag angle
+ * has to be measured about the box whose control the user actually grabbed.
+ */
+export interface ScopeIndexed {
+  scopeIndex: number;
+}
+
+export interface HandleHit extends ScopeIndexed {
   type: 'handle';
   position: HandlePosition;
 }
 
-export interface RotateHit {
+export interface RotateHit extends ScopeIndexed {
   type: 'rotate';
 }
 
 export type SelectionHit = HandleHit | RotateHit | null;
 
-/** A handle's screen position + which resize handle it is. */
-export interface HandleHitInfo {
+/** A handle's screen position + which resize handle it is, on which box. */
+export interface HandleHitInfo extends ScopeIndexed {
   position: HandlePosition;
   screenX: number;
   screenY: number;
 }
 
 /** A corner's screen position + its outward unit vector (away from box center). */
-export interface CornerHitInfo {
+export interface OutwardCorner {
   pos: Point;
   outX: number;
   outY: number;
 }
 
-/** The screen geometry needed to hit-test the chrome of one selection. */
+/** An {@link OutwardCorner} on a known scope's box. */
+export interface CornerHitInfo extends OutwardCorner, ScopeIndexed {}
+
+/**
+ * The screen geometry needed to hit-test one selection's chrome, plus the
+ * scopes it was measured from.
+ *
+ * The scopes ride along because the gesture needs the very ones the geometry
+ * was built from: re-resolving them would be a second read of the graph at a
+ * different instant, and `scopeIndex` would then point into an array that is
+ * only probably the same one.
+ */
 export interface SelectionHitGeometry {
   handles: HandleHitInfo[];
   corners: CornerHitInfo[];
+  scopes: readonly SelectionScopeBox[];
 }
 
 function resizeHitRadius(handleSize: number): number {
@@ -51,7 +75,7 @@ function rotateHitRadius(handleSize: number): number {
 }
 
 /** A guaranteed physical target at the radial midpoint of a corner's rotate band. */
-export function rotationControlScreenPoint(corner: CornerHitInfo, handleSize: number = SELECTION_HANDLE_SIZE): Point {
+export function rotationControlScreenPoint(corner: OutwardCorner, handleSize: number = SELECTION_HANDLE_SIZE): Point {
   const radius = (resizeHitRadius(handleSize) + rotateHitRadius(handleSize)) / 2;
   return {
     x: corner.pos.x + corner.outX * radius,
@@ -72,7 +96,7 @@ export function hitTestHandles(screenX: number, screenY: number, geometry: Selec
     const dx = screenX - handle.screenX;
     const dy = screenY - handle.screenY;
     if (dx * dx + dy * dy <= hitRadius * hitRadius) {
-      return { type: 'handle', position: handle.position };
+      return { type: 'handle', position: handle.position, scopeIndex: handle.scopeIndex };
     }
   }
 
@@ -85,7 +109,7 @@ export function hitTestHandles(screenX: number, screenY: number, geometry: Selec
       const len = Math.sqrt(dist);
       const dotProduct = (dx / len) * corner.outX + (dy / len) * corner.outY;
       if (dotProduct > 0.3) {
-        return { type: 'rotate' };
+        return { type: 'rotate', scopeIndex: corner.scopeIndex };
       }
     }
   }

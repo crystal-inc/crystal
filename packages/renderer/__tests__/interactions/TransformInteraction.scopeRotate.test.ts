@@ -207,6 +207,7 @@ function rotationGrab(
   graph: ReturnType<typeof createStandaloneSceneGraph>,
   ctx: SharedEngineContext,
   selectedIds: Set<string>,
+  scopeIndex = 0,
 ): { point: Point; centre: Point } {
   const geometry = buildSelectionHitGeometry({
     selectedIds,
@@ -217,11 +218,13 @@ function rotationGrab(
     editingNodeId: null,
     hoveredId: null,
   });
-  const corner = geometry.corners[0];
-  if (!corner) throw new Error('selection advertises no rotation control');
+  // One box per scope, four corners each — pick the requested box's.
+  const own = geometry.corners.filter((c) => c.scopeIndex === scopeIndex);
+  const corner = own[0];
+  if (!corner) throw new Error(`selection advertises no rotation control on scope ${scopeIndex}`);
   // `outX`/`outY` point away from the box centre, and `pos` is the corner, so
   // the centre is recoverable from the corner set the hit test itself uses.
-  const opposite = geometry.corners[2];
+  const opposite = own[2];
   if (!opposite) throw new Error('selection advertises no opposite corner');
   return {
     point: rotationControlScreenPoint(corner),
@@ -250,8 +253,9 @@ async function rotate(
   selectedIds: Set<string>,
   deltaDeg: number,
   mods: { shiftKey?: boolean } = {},
+  scopeIndex = 0,
 ): Promise<void> {
-  const grab = rotationGrab(graph, ctx, selectedIds);
+  const grab = rotationGrab(graph, ctx, selectedIds, scopeIndex);
   const interaction = new TransformInteraction(ctx);
   const entered = interaction.onPointerDown(
     ptr('pointerdown', grab.point.x, grab.point.y),
@@ -557,6 +561,39 @@ describe('TransformInteraction rotate — each scope turns about its own pivot',
   });
 });
 
+describe('TransformInteraction rotate — the drag is measured about the grabbed box', () => {
+  /**
+   * A selection draws one box per scope, so the rotation control the user is
+   * dragging orbits the centre of ITS OWN box. Measuring the drag about a hull
+   * over both — a box that is drawn nowhere — reads a different angle for the
+   * same cursor travel, because the cursor is circling a different point.
+   *
+   * The two frames are far apart and the members are different sizes, so the
+   * grabbed box's centre and any hull centre are hundreds of units apart. The
+   * turn is 25°, which is not a multiple of 45 and not the angle either member
+   * already carries.
+   */
+  it('turns by exactly the angle swept about the grabbed scope centre', async () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'f1', { x: 500, y: 300 }, [
+      { id: 'a', x: 100, y: 100, width: 100, height: 100, rotation: 10 },
+    ]);
+    addFrame(graph, 'f2', { x: 1600, y: 900 }, [
+      { id: 'b', x: 150, y: 150, width: 300, height: 120, rotation: 10 },
+    ]);
+
+    const selectedIds = new Set(['a', 'b']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+    // Grab scope 1 (`b`'s box) and sweep 25° about ITS centre.
+    await rotate(graph, ctx, selectedIds, 25, {}, 1);
+
+    expect(commits).toEqual(['Rotate']);
+    expect(graph.getNode('b')!.components.transform.rotation).toBeCloseTo(35, 6);
+    // …and the other scope takes the same delta, about its own pivot.
+    expect(graph.getNode('a')!.components.transform.rotation).toBeCloseTo(35, 6);
+  });
+});
+
 describe('TransformInteraction rotate — the pivot is the box the chrome draws', () => {
   // 37, not 45: at 45 a frame turned the wrong way lands on the SAME point, so a
   // sign mistake in the rejected candidate below would pass. And not 0, where
@@ -676,6 +713,37 @@ describe('TransformInteraction rotate — Shift snaps the ORIENTATION, not the d
     await rotate(graph, ctx, selectedIds, 13, { shiftKey: true });
 
     expect(graph.getNode('solo')!.components.transform.rotation).toBeCloseTo(15, 9);
+  });
+
+  /**
+   * MEASURED — probe R3c, the case that decides WHICH scope anchors the snap.
+   * `c` sits at 22° in one frame and `d` at 23° in another, two scopes. Shift-
+   * dragging the handle of `d`'s OWN box lands `d` on 30 (its orientation
+   * snapped to a multiple of 15, delta +7) and carries `c` to 29 by the same
+   * delta.
+   *
+   * The two are one degree apart on purpose: an anchor rule that read the FIRST
+   * scope instead of the grabbed one would snap 22 → 30 and carry `d` to 31, so
+   * a single degree of difference separates the two rules. The grabbed scope is
+   * also deliberately the SECOND, which a first-scope rule can never produce.
+   */
+  it('snaps the orientation of the scope whose handle was grabbed, not the first', async () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'f2', { x: 500, y: 300 }, [
+      { id: 'c', x: 100, y: 100, width: 100, height: 100, rotation: 22 },
+    ]);
+    addFrame(graph, 'f3', { x: 1200, y: 300 }, [
+      { id: 'd', x: 100, y: 100, width: 100, height: 100, rotation: 23 },
+    ]);
+
+    const selectedIds = new Set(['c', 'd']);
+    const { ctx } = makeCtx(graph, selectedIds);
+    // Grab scope 1 — `d`'s own box — and nudge it by 4°, well short of the 7°
+    // the snap supplies, so the landing angle is the snap's and not the drag's.
+    await rotate(graph, ctx, selectedIds, 4, { shiftKey: true }, 1);
+
+    expect(graph.getNode('d')!.components.transform.rotation).toBeCloseTo(30, 9);
+    expect(graph.getNode('c')!.components.transform.rotation).toBeCloseTo(29, 9);
   });
 
   /**
