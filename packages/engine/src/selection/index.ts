@@ -29,3 +29,4 @@ export { rotateScope } from './rotateScope';
 export { resizeScope } from './resizeScope';
 export { selectionBoxDeg, isSingleElementSelection } from './selectionBoxDeg';
 export { snapAnchorDelta } from './snapAnchorDelta';
+export { snapResizeCorrection, type ScopePlacement } from './snapResizeCorrection';

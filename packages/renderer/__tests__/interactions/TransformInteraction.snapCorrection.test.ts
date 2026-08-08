@@ -1,0 +1,248 @@
+/**
+ * TransformInteraction — where a snapped resize actually lands.
+ *
+ * Snap targets are WORLD boxes and a resize patch is PARENT-LOCAL, so the
+ * correction that puts a box on a guide is measured in world space and has to be
+ * carried into each scope's own space before it is composed. That conversion is
+ * invisible for anything sitting at the page root — the two spaces are the same
+ * one — which is exactly why every case here puts the dragged element inside an
+ * OFFSET frame. A correction applied in the wrong space would leave the element
+ * the right SIZE and move it somewhere nobody dragged it.
+ *
+ * Assertions read the COMMITTED graph after `onPointerUp`, in the element's own
+ * parent-local space.
+ */
+import { describe, it, expect, vi } from 'vitest';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { LocalScene } from '@repo/engine/scene';
+import { createNode } from '@repo/engine/nodes';
+import { WorldTransformCache, type HandlePosition, type Point } from '@repo/engine/geometry';
+import type { CanvasStateProvider } from '../../src/types';
+import type { SharedEngineContext } from '../../src/core/EnginePlugin';
+import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
+import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
+
+const RECT = { left: 0, top: 0 } as DOMRect;
+const VIEWPORT = { x: 0, y: 0, scale: 1 };
+
+type Graph = ReturnType<typeof createStandaloneSceneGraph>;
+
+function ptr(type: string, x: number, y: number, alt = false): PointerEvent {
+  return {
+    clientX: x,
+    clientY: y,
+    shiftKey: false,
+    altKey: alt,
+    metaKey: false,
+    ctrlKey: false,
+    type,
+  } as unknown as PointerEvent;
+}
+
+function makeCtx(graph: Graph, selectedIds: Set<string>) {
+  let lastPresence: unknown = null;
+  const commits: string[] = [];
+  const setGuides = vi.fn();
+  const clearGuides = vi.fn();
+
+  const state = {
+    getGraph: () => graph,
+    getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
+    getViewport: () => VIEWPORT,
+    getEditingState: () => ({ nodeId: null }),
+    commit: async (label: string, fn: (scene: Graph) => void): Promise<void> => {
+      commits.push(label);
+      fn(graph);
+    },
+    commitEphemeral: (write: () => void) => write(),
+  } as unknown as CanvasStateProvider;
+
+  const ctx = {
+    state,
+    localScene: new LocalScene(graph),
+    keyboard: { onKeydown: () => () => {}, onKeyup: () => () => {} },
+    worldTransformCache: new WorldTransformCache(),
+    presence: {
+      getLocalPresence: () => lastPresence,
+      setLocalPresence: (p: unknown) => {
+        lastPresence = p;
+      },
+    },
+    getPlugin: (name: string) => (name === 'snap' ? { setGuides, clearGuides } : undefined),
+  } as unknown as SharedEngineContext;
+
+  return { ctx, commits, setGuides };
+}
+
+function handlePoint(
+  graph: Graph,
+  ctx: SharedEngineContext,
+  selectedIds: Set<string>,
+  position: HandlePosition,
+): Point {
+  const geometry = buildSelectionHitGeometry({
+    selectedIds,
+    graph,
+    presence: ctx.presence,
+    worldTransformCache: ctx.worldTransformCache,
+    viewport: VIEWPORT,
+    editingNodeId: null,
+    hoveredId: null,
+  });
+  const handle = geometry.handles.find((h) => h.position === position);
+  if (!handle) throw new Error(`selection advertises no ${position} handle`);
+  return { x: handle.screenX, y: handle.screenY };
+}
+
+/**
+ * A frame OFFSET from the origin, holding one element and — optionally — a
+ * sibling to snap against.
+ *
+ * Local and world differ by (300, 200) throughout, so any confusion between them
+ * shows up as a position error of that size rather than as a rounding
+ * difference. The element's right edge starts at world 410; the sibling's left
+ * edge is at world 433, and the drag below takes the edge to 430 — three units
+ * short, inside the six-unit threshold.
+ */
+function offsetFrameScene(options: { rotation?: number; target?: boolean } = {}): Graph {
+  const graph = createStandaloneSceneGraph();
+  graph.addNode({
+    ...createNode('frame', {
+      transform: { x: 300, y: 200, width: 400, height: 400, rotation: 0 },
+    }),
+    id: 'f',
+  });
+  graph.addNode(
+    {
+      ...createNode('rect', {
+        transform: { x: 10, y: 10, width: 100, height: 80, rotation: options.rotation ?? 0 },
+      }),
+      id: 'a',
+    },
+    'f',
+  );
+  if (options.target !== false) {
+    graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: { x: 133, y: 300, width: 20, height: 20, rotation: 0 },
+        }),
+        id: 'target',
+      },
+      'f',
+    );
+  }
+  return graph;
+}
+
+const transformOf = (graph: Graph, id: string) => graph.getNode(id)!.components.transform;
+
+async function dragEastEdge(
+  graph: Graph,
+  ctx: SharedEngineContext,
+  selectedIds: Set<string>,
+  options: { by?: number; alt?: boolean } = {},
+) {
+  const alt = options.alt ?? false;
+  const grab = handlePoint(graph, ctx, selectedIds, 'e');
+  const interaction = new TransformInteraction(ctx);
+  expect(interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y, alt), grab, RECT)).toBe(true);
+  const target = { x: grab.x + (options.by ?? 20), y: grab.y };
+  interaction.onPointerMove(ptr('pointermove', target.x, target.y, alt), target, RECT);
+  await interaction.onPointerUp(ptr('pointerup', target.x, target.y, alt));
+}
+
+describe('TransformInteraction resize snapping — the correction lands in the right space', () => {
+  it('snaps an element inside an offset frame without moving its anchored edge', async () => {
+    const graph = offsetFrameScene();
+    const selectedIds = new Set(['a']);
+    const { ctx, commits, setGuides } = makeCtx(graph, selectedIds);
+
+    await dragEastEdge(graph, ctx, selectedIds);
+
+    expect(commits).toEqual(['Resize']);
+    const box = transformOf(graph, 'a');
+    // The right edge landed on the sibling: world 433 is local 133, so the width
+    // is 123 with the origin untouched. A correction composed in the wrong space
+    // would carry the frame's own offset into the element and move `x` with it.
+    expect(box).toMatchObject({ x: 10, y: 10, width: 123, height: 80 });
+    expect(setGuides.mock.calls.at(-1)![0]).toContainEqual({
+      axis: 'x',
+      value: 433,
+      sourceId: 'target',
+    });
+  });
+
+  /**
+   * The one case where the correction and the gesture hold DIFFERENT points
+   * still, which is what makes the composition order observable.
+   *
+   * Alt anchors the element's centre, so the drag is a scale about it; the snap
+   * catches that same centre against a sibling's edge, and moving a point a
+   * scale is holding still is a pure TRANSLATION. A translation and a scale do
+   * not commute — applying the correction to where the drag left the element
+   * (`C · M`, correct) and applying the drag to a pre-corrected element
+   * (`M · C`) differ by the drag's own factor times the shift. Every other case
+   * has the two sharing a fixed point, where the order cannot be seen at all.
+   */
+  it('applies the correction to where the drag left the element, not before it', async () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 300, y: 200, width: 400, height: 400, rotation: 0 },
+      }),
+      id: 'f',
+    });
+    graph.addNode(
+      {
+        ...createNode('rect', { transform: { x: 10, y: 10, width: 100, height: 80, rotation: 0 } }),
+        id: 'a',
+      },
+      'f',
+    );
+    // A thin sibling whose left edge sits at world 364 — four units from the
+    // element's centre at 360, and far from every edge either box has.
+    graph.addNode(
+      {
+        ...createNode('rect', { transform: { x: 64, y: 300, width: 2, height: 20, rotation: 0 } }),
+        id: 'target',
+      },
+      'f',
+    );
+
+    const selectedIds = new Set(['a']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+
+    // Alt + 50 doubles the box about its centre: local 10..110 becomes -40..160.
+    // The centre then shifts +4 onto the sibling's edge, giving -36..164.
+    await dragEastEdge(graph, ctx, selectedIds, { by: 50, alt: true });
+
+    expect(commits).toEqual(['Resize']);
+    expect(transformOf(graph, 'a')).toMatchObject({ x: -36, width: 200 });
+  });
+
+  it('resizes a TURNED element identically whether or not a target is in range', async () => {
+    // An axis-aligned correction composed onto a turned box would shear it, so
+    // the gesture runs uncorrected — the drag is honoured verbatim. Asserting
+    // the EQUALITY of the two runs rather than a number keeps the case about
+    // whether the target had any effect, which is the whole question.
+    const run = async (target: boolean) => {
+      const graph = offsetFrameScene({ rotation: 27, target });
+      const selectedIds = new Set(['a']);
+      const { ctx, commits, setGuides } = makeCtx(graph, selectedIds);
+      await dragEastEdge(graph, ctx, selectedIds);
+      expect(commits).toEqual(['Resize']);
+      return { box: { ...transformOf(graph, 'a') }, setGuides };
+    };
+
+    const withTarget = await run(true);
+    const without = await run(false);
+
+    expect(withTarget.box).toEqual(without.box);
+    expect(withTarget.box.rotation).toBeCloseTo(27, 9);
+    expect(withTarget.box.skew ?? 0).toBeCloseTo(0, 9);
+    // Not vacuous: the drag really did resize it.
+    expect(withTarget.box.width).not.toBe(100);
+    expect(withTarget.setGuides).not.toHaveBeenCalled();
+  });
+});

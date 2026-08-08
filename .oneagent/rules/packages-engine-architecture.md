@@ -687,6 +687,23 @@ const patches = applyScopeTransform(scope, matrix); // Map<id, Partial<Transform
   what a plain corner drag produces, so a fixture written by hand tends not to
   notice; Alt anchors the centre and does not.
 
+- **`snapResizeCorrection(placements, freeEdges, targets, threshold)`** — given
+  where the gesture's matrices land the selection, the correction that puts that
+  box on nearby targets, in WORLD space, plus the guides to draw. The caller
+  composes it on the LEFT of each scope's matrix, so **snapping corrects the
+  matrix rather than rewriting the finished patches**: a snapped element is
+  placed by the same composition an unsnapped one is. One correction is measured
+  over the whole selection, because one handle is being dragged and the box the
+  user watches for a guide is the union. The correction is a scale about a point,
+  so it returns the identity unless every box it would land on is
+  world-axis-aligned — a turned or sheared member would be SHEARED by it. That
+  precondition replaces two `rotation !== 0` bail-outs which stated the same rule
+  as guards keeping wrong arithmetic out of sight.
+
+  This is the one place the module reads `@repo/engine/snapping`, and the
+  direction is one-way: snapping owns target computation and knows nothing about
+  scopes.
+
 `scopePivot` and `memberCorners` stay private. A caller measuring a scope itself
 would be measuring it a second way, and two derivations only disagree on the
 turned, sheared and mirrored cases nobody checks by hand.
