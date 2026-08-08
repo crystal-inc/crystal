@@ -106,6 +106,45 @@ around.
 The complement is `subsetContains`. A judge is a model and can NAME a candidate it was never shown,
 and §25.3's rule covers use — naming an unrevealed candidate is use.
 
+### D9 — §11.5 is a structure, never a filter
+
+A pattern filter is the implementation §11.5 invites and the one that hides the question: a test
+showing `ignore previous instructions` is stripped proves nothing about the next phrasing, and every
+such filter ships with a passing suite. §11.5 does not ask for sanitization — it asks that untrusted
+content be carried AS DATA, bounded, in a slot that is not the instruction slot, with no channel to
+policy. So:
+
+- `UntrustedEvidenceV1` is branded and bounded per kind; truncation is recorded, and the excerpt and
+  the source are hashed separately so a shortened payload cannot claim the provenance of bytes nobody
+  sent;
+- the instruction slot takes **ids into a hash-pinned registry**, not text, so there is no parameter
+  through which evidence could arrive as an instruction;
+- every field §11.5 protects is copied verbatim from a policy settled before evidence was read, and
+  the invariant is asserted over the field LIST, so a field the policy gains cannot slip out of
+  coverage while the test keeps passing.
+
+### D10 — the diversity metric is judged by the palette-swap case
+
+§19.1's requirement — "palette swaps and small spacing changes receive a low diversity distance" —
+rules out the obvious implementation. Hashing a candidate's node tree with its colors gives a restyle
+the maximum distance, and the portfolio shows one design twice as two "diverse" options.
+
+So seven of the nine components are structural hashes a restyle cannot move, the density statistics
+are compared RELATIVELY (scale-free, so a producer cannot look diverse by changing units), and the
+render embedding — the one a restyle dominates — carries the smallest weight of all. The palette-swap
+and small-spacing cases are asserted as behaviour, alongside the complement: a genuine structural
+change must still score high, or the requirement would be satisfied by a metric that returns a small
+number for everything.
+
+### D11 — the research-display carve-out is a separate function with literal-typed fields
+
+§19.2 lets the internal evaluator show a blinded `not-evaluated` candidate to collect the outcome that
+defines the research label, then forbids product exposure, acceptance and commit. Folding that into
+`qualified: true` with a flag would put the product one boolean away from showing an unevaluated
+candidate. `ResearchDisplayV1` types every one of those fields as a literal, so the forbidden values
+are not inhabitants — and the gate refuses `not-evaluated` on **every** surface, tested over all
+three.
+
 ### D7 — the F5 audit is total over all five confirmatory studies
 
 A study whose binding was not supplied is reported as `assignment:binding-missing`, not skipped. §27
@@ -144,7 +183,15 @@ line covers `*.types.test.ts` only.
 | F5 frozen-path audit + invalidation report | done — committed `bc15d79` |
 | Moonshot `generateObject` | done — committed `0edb8bb` |
 | F2 context assembly (§11) — admission, budgets, omission manifest | done — committed `a3cc3e9` |
-| F2 context assembly — retrieval, extraction, contextual renders | not started |
+| §11.5 prompt-injection boundary | done — committed `ebdb704` |
+| §11.3 versioned multi-signal ranker | done — committed `208be15` |
+| F3 judge blinding + positional/verbosity bias | done — committed `061b8b0` |
+| F3 judge-selection regret + taste-segment coverage | done — committed `1abfc39` |
+| §19.1 diversity distance + §19.2 display gate | done — committed `592dbab` |
+| §11.4 curated precedents + usage ledger | in progress |
+| F2 context assembly — extraction from a snapshot, contextual renders | not started |
+| Remaining §18.4 measures — by-dimension agreement, self-preference, confidence calibration | not started |
+| F4 guarded refinement substrate | not started |
 | Carry the repair-patch failure class and regime into A0's record | done — committed `85c03b2` |
 | F2 multi-direction master-pool protocol | done — committed `aaa4437` |
 
