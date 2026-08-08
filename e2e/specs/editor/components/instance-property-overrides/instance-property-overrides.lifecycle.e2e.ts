@@ -14,6 +14,9 @@ import {
 } from './_instancePropertyOverridesTestKit.ts';
 
 describe('editor component instance property overrides — lifecycle', () => {
+  // TODO: no end-to-end case for resetting overrides. The behaviour is covered
+  // by DOM tests over the real document; add one here only if the menu grows a
+  // path those cannot reach (a native menu, a cross-window gesture).
   it('CMP-OVR-011 — a new instance inherits the current main collection', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       await selectInstance(harness, 'Instance A');

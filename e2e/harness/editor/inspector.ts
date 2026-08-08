@@ -10,28 +10,44 @@ import type { E2ETarget } from '../core/runtime/target.ts';
  * into view before it is clicked.
  *
  * Only a named container is ever scrolled — a wheel dispatched at "the window"
- * lands whereever the control happens to be, which for anything outside a panel
+ * lands wherever the control happens to be, which for anything outside a panel
  * is the document. So every caller reaching for a control that lives in the
  * Inspector says so here, and nothing else guesses.
  *
  * Empty off the Mac2 profile: the others resolve a control's geometry from the
  * document, where nothing has scrolled away from the driver.
  */
-export async function inspectorScrollContainer(
+export function inspectorScrollContainer(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
 ): Promise<Pick<ControlActivationOptions, 'scrollContainer'>> {
+  return panelScrollContainer(target, automationProfile, 'Inspector');
+}
+
+/** The layers panel's scroll viewport — the sibling of the Inspector's. */
+export function sidebarScrollContainer(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): Promise<Pick<ControlActivationOptions, 'scrollContainer'>> {
+  return panelScrollContainer(target, automationProfile, 'Sidebar');
+}
+
+async function panelScrollContainer(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  name: string,
+): Promise<Pick<ControlActivationOptions, 'scrollContainer'>> {
   if (automationProfile.id !== 'macos-mac2') return {};
-  const inspectors = await findAllByAccessibleName(
+  const panels = await findAllByAccessibleName(
     target,
     automationProfile,
-    'Inspector',
+    name,
     browser,
   );
-  if (inspectors.length !== 1 || inspectors[0] === undefined) {
+  if (panels.length !== 1 || panels[0] === undefined) {
     throw new Error(
-      `Expected one Inspector scroll viewport, found ${inspectors.length}`,
+      `Expected one ${name} scroll viewport, found ${panels.length}`,
     );
   }
-  return { scrollContainer: inspectors[0] };
+  return { scrollContainer: panels[0] };
 }

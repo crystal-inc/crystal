@@ -318,6 +318,49 @@ describe('workspace collection actions', () => {
     expect(editorScreen).not.toHaveBeenCalled();
   });
 
+  it('answers a right click on the overflow button with the app menu rather than the browser one', async () => {
+    const user = userEvent.setup();
+    const state = createStatefulCatalog({
+      workspaces: [
+        workspace('launch-brief', 'Launch brief', {
+          kind: 'project',
+          teamId: fakeTeamId,
+          projectId: launchId,
+        }),
+      ],
+    });
+    renderRoute('/recent', state.catalog);
+
+    const overflow = await screen.findByRole(
+      'button',
+      { name: 'Actions for Launch brief' },
+      { timeout: 5_000 },
+    );
+
+    // The whole gesture, not a lone `fireEvent.contextMenu`. A right click also
+    // dispatches pointerdown / mousedown / auxclick at the button, and it is
+    // those — not `contextmenu` — that could reach the button's own open/close
+    // handler and shut the menu again on the way in.
+    await user.pointer({ keys: '[MouseRight]', target: overflow });
+
+    const menu = await screen.findByRole('menu');
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Rename', 'Move…', 'Show in project', 'Move to trash']);
+    // The button sits OUTSIDE the card's own context-menu trigger in the DOM,
+    // so this gesture belongs to one menu and reaches no other.
+    expect(screen.getAllByRole('menu')).toHaveLength(1);
+    expect(window.location.pathname).toBe('/recent');
+
+    // And a second right click cannot shut what the first opened. This is the
+    // half the opening gesture alone cannot prove: with the menu already open,
+    // one stray `click` reaching the button would toggle it closed.
+    await user.pointer({ keys: '[MouseRight]', target: overflow });
+    expect(screen.getAllByRole('menu')).toHaveLength(1);
+  });
+
   it('preselects and trims a rename, rejects blank names, permits duplicate names, and stays on the current route', async () => {
     const user = userEvent.setup();
     const state = createStatefulCatalog({
