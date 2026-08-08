@@ -35,6 +35,17 @@ interface InstanceMenuValue {
   meta: { hasOverrides: boolean };
 }
 
+/**
+ * What the user is told when a reset does not happen.
+ *
+ * Resetting everything and resetting one row are the same promise to the user —
+ * the thing they picked did not change back — so they say it with one sentence.
+ * Local to this file, unlike `DETACH_FAILED_MESSAGE`, because the menu is the
+ * only surface that resets; an entry point outside it would move this beside the
+ * operation for the same reason detach's already is.
+ */
+const RESET_FAILED_MESSAGE = 'Reset failed';
+
 const InstanceMenuCtx = createContext<InstanceMenuValue | null>(null);
 
 /**
@@ -111,11 +122,11 @@ export function InstanceMenuProvider({
       // Scoped to the ids this menu was handed, NOT to the live selection — the
       // menu names one instance in its header and must act on that one.
       detach: () => fireAndReportFailure(detachInstances({ instanceIds }), DETACH_FAILED_MESSAGE),
-      resetAll: () => fireAndReportFailure(resetInstance({ instanceIds }), 'Reset failed'),
+      resetAll: () => fireAndReportFailure(resetInstance({ instanceIds }), RESET_FAILED_MESSAGE),
       resetRow: (row) =>
         fireAndReportFailure(
           resetInstanceOverrides({ instanceIds, overrides: row.overrides }),
-          'Reset failed',
+          RESET_FAILED_MESSAGE,
         ),
     },
     meta: { hasOverrides: rows.length > 0 },
