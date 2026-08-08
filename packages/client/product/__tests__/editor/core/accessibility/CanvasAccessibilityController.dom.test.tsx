@@ -223,6 +223,7 @@ describe('CanvasAccessibilityController', () => {
   }
 
   it('materializes the initial graph parent-first in child order and suppresses hidden branches', () => {
+    installSteppingClock();
     const graph = createStandaloneSceneGraph();
     graph.addNode(sceneNode('frame', 'frame'));
     graph.addNode(sceneNode('first'), 'frame');
@@ -233,6 +234,7 @@ describe('CanvasAccessibilityController', () => {
     const { provider } = makeProvider(graph);
 
     new CanvasAccessibilityController(host, provider).start();
+    flushAllFrames();
 
     const frame = host.querySelector<HTMLElement>('[data-node-id="frame"]');
     expect(frame).not.toBeNull();
