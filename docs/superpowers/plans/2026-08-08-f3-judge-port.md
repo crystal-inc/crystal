@@ -142,7 +142,11 @@ Expected: FAIL — cannot resolve `@/features/frontier-judge/domain/ports/judge-
 
 ```ts
 // src/features/frontier-judge/domain/ports/judge-comparison.port.ts
-import type { TokenUsage } from '../../../ai/domain/ai.types'
+import type {
+  ModelId,
+  ProviderId,
+  TokenUsage,
+} from '../../../ai/domain/ai.types'
 import type {
   BlindedComparisonV1,
   JudgeVerdictV1,
@@ -207,8 +211,13 @@ export function judgeUsageOf(
  */
 export interface FrozenJudgePolicyV1 {
   readonly policyVersion: string
-  readonly provider: string
-  readonly measuredModel: string
+  readonly provider: ProviderId
+  /**
+   * Typed as `ModelId` rather than `string` so the adapter can pass it straight into
+   * `generateObject` without a cast. A cast at the call site would be the only place the measured
+   * identity is unchecked, in the one field the whole freeze is about.
+   */
+  readonly measuredModel: ModelId
   readonly promptVersion: string
   readonly abstentionThreshold: number
 }
@@ -800,7 +809,7 @@ import {
   StructuredOutputError,
   UsageUnavailableError,
 } from '../../../ai/domain/ai.errors'
-import type { TokenUsage } from '../../../ai/domain/ai.types'
+import type { RequestId, TokenUsage } from '../../../ai/domain/ai.types'
 import type { LlmProviderPort } from '../../../ai/domain/ports/llm-provider.port'
 import type { BlindedComparisonV1 } from '../../../../contracts/frontier-judge/comparison'
 import { JUDGE_RUBRIC_DIMENSIONS } from '../../../../contracts/frontier-judge/comparison'
@@ -875,7 +884,7 @@ function userPrompt(comparison: BlindedComparisonV1): string {
 
 export interface LlmJudgeComparisonDepsV1 {
   readonly llm: LlmProviderPort
-  readonly newRequestId: () => string
+  readonly newRequestId: () => RequestId
   readonly now?: () => number
   readonly priceUsd?: (usage: TokenUsage) => number | null
 }
@@ -908,8 +917,8 @@ export function createLlmJudgeComparison(
         const settled = await Promise.race([
           deps.llm.generateObject({
             provider: deps.llm.provider,
-            model: request.policy.measuredModel as never,
-            requestId: deps.newRequestId() as never,
+            model: request.policy.measuredModel,
+            requestId: deps.newRequestId(),
             messages: [
               { role: 'system', content: SYSTEM_PROMPT },
               { role: 'user', content: userPrompt(request.comparison) },
