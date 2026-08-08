@@ -636,10 +636,19 @@ aborts the run or lands in your residual as `reason: 'provider-error'` — which
 laundering `JUDGE_FAILURE_REASONS` exists to prevent, and it would corrupt the probe's denominator
 rather than merely mislabel one row.
 
+**The bypass is not hypothetical.** `biasMeasures.ts:54-55` (`classifyPair`) already calls
+`unblindVerdict` ungated, on committed code, and `validateVerdictForComparison` has zero production
+callers. So the gate is not a precaution against a future mistake; it is a repair of a live one.
+
 Therefore, in this adapter:
 1. `validateVerdictForComparison` is the MANDATORY gate. Nothing may reach `unblindVerdict` without
    passing it first, and the ordering must be structural rather than a convention a later caller can
    skip — say in a comment why, and make the code shape carry it.
+1a. Close the existing bypass in `classifyPair`. It consumes verdicts that arrive from outside, so it
+   needs the same gate; decide whether it takes already-validated verdicts by TYPE (preferred — then
+   the bypass becomes unrepresentable rather than merely fixed) or validates them itself, and justify
+   the choice. Its four paired outcomes must stay distinguishable: a verdict that fails validation is
+   not an abstention, and folding it into `abstained` would inflate the judge's apparent reliability.
 2. A thrown blinding error must NOT be classifiable as `provider-error`. Your error→reason map is total
    over the `StructuredOutputError` family; a blinding violation is not in that family, so decide
    deliberately where it goes and justify it. It is OUR bug, not the provider's, and recording it as a
