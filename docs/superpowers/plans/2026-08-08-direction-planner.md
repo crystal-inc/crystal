@@ -717,6 +717,7 @@ sub_git .private/glaze-server commit -m "feat(frontier): one bounded planning ca
 - Modify: `apps/server/src/features/frontier-authoring/adapters/outbound/a0-html-realization-prompt.ts`
 - Modify: `apps/server/src/features/frontier-authoring/adapters/outbound/a0-native-dsl-prompt.ts` (all three derive the required `directionId` literal from the resolved direction; there is no second free id in prompt input)
 - Modify: `apps/server/src/features/frontier-authoring/adapters/outbound/a0-attempt-core.ts` (the context selects an id from a `DirectionSetV1`; the arm receives the resolved direction plus paired contract)
+- Modify: `apps/server/scripts/run-a0-pilot.ts` (the live harness must ingest serialized direction-set artifacts; it must not manufacture a fixture merely to satisfy the new context type)
 - Test: `apps/server/__tests__/features/frontier-authoring/realization-direction.test.ts`
 - Modify mechanically affected prompt/context fixtures in the existing `a0-*-prompt`, `a0-*-attempt-adapter`, `a0-arm-parity`, `a0-post-repair-validity`, and `a0-block-composition.conformance` tests; every non-mechanical assertion change must be justified in the report.
 
@@ -738,12 +739,13 @@ sub_git .private/glaze-server commit -m "feat(frontier): one bounded planning ca
 7. Direction and contract values are data, not instructions: a hostile thesis/token sentinel appears only in user content and never in any system message.
 8. `RealizationPromptInputV1` has no independent `directionId`; each arm derives the required literal from `input.direction.id`. This makes a mismatched id/direction pair unrepresentable after the core lookup.
 9. Existing realization tests still pass; fixture-only migrations are enumerated in the report, and every changed behavioral assertion is justified separately.
+10. The live A0 pilot replaces its free `--direction-id`-only context with required `--direction-set-files` (a comma-separated list of JSON files, each parsed with `parseDirectionSet`) plus the selected `--direction-id`. Before reading the provider catalogue or making a paid call it refuses malformed artifacts, duplicate set `taskId`s, a requested task with no set, or a selected id absent from any requested task's set. It records `{ taskId, setId, setHash, directionId }` for every resolved selection in the output report. This is artifact ingestion, not a live planner run; no synthetic direction or contract is allowed on the harness path.
 
 - [ ] **Step 1: Write the failing tests from these contracts**
 - [ ] **Step 2: Run them and confirm they fail**
 - [ ] **Step 3: Change the shared prompt input/context renderer, resolve the selected pair in the core, and migrate the three arm literals**
 - [ ] **Step 4: Run the full `frontier-authoring` suite; every pre-existing test must pass or its change must be justified**
-- [ ] **Step 5: Mutate and restore each protection:** make the direction section constant; select `members[0].contract`; fall back to the first member on a missing id; remove the set/task binding; remove the discipline-policy binding; and omit the shared direction/language lines from one arm. Each designated test must fail for the intended reason.
+- [ ] **Step 5: Mutate and restore each protection:** make the direction section constant; select `members[0].contract`; fall back to the first member on a missing id; remove the set/task binding; remove the discipline-policy binding; omit the shared direction/language lines from one arm; and bypass the pilot's artifact parser/preflight. Each designated test or offline CLI preflight must fail for the intended reason.
 - [ ] **Step 6: Verify and commit**
 
 ```bash
