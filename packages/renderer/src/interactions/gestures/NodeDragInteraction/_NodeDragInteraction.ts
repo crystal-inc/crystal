@@ -215,6 +215,21 @@ export class NodeDragInteraction implements CanvasInteraction {
     }
   }
 
+  /**
+   * Whether this gesture has become a DRAG — the pointer travelled past
+   * `MIN_DRAG_THRESHOLD` at some point since the press. Sticky for the lifetime
+   * of the gesture, and false again once it ends.
+   *
+   * Published because a caller that armed the drag has to distinguish a drag
+   * from a click at pointerup, and the tracker below is already the one thing
+   * that knows: a caller re-measuring the pointer itself would be a second
+   * answer to the same question, agreeing with this one only for as long as
+   * nobody retunes the threshold.
+   */
+  get hasMovedPastThreshold(): boolean {
+    return this.cursor.hasCrossedThreshold;
+  }
+
   onPointerMove(e: PointerEvent, worldPoint: Point, _canvasRect: DOMRect): void {
     if (!this.moveState) return;
 
