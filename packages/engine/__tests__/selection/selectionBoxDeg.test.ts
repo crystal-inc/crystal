@@ -13,6 +13,7 @@ function scopeOf(members: readonly MemberSpec[], parentId = 'f1'): Scope {
   return {
     parentId,
     members: members.map((m) => ({ id: m.id, transform: { ...m } })),
+    carried: [],
     parentWorld: IDENTITY_AFFINE,
     bounds: ORIENTED_PAIR_AABB,
     // Deliberately the SHARED rotation, so a reader that mistook this field for

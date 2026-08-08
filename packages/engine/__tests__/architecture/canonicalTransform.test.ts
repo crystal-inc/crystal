@@ -17,11 +17,12 @@ import { describe, expect, it } from 'vitest';
  * So this file reads the source. It asserts three things, each one guarding
  * something the compiler and the behavioural suites cannot see:
  *
- *  1. named transform-building functions do no trigonometry of their own;
- *  2. whole files that have no business doing angle math contain none, so a NEW
+ *  1. whole files that have no business doing angle math contain none, so a NEW
  *     private converter is caught wherever in them it is put;
+ *  2. the SVG export encodes no shear in SVG's named operations, which is the
+ *     one wrong answer trigonometry-hunting cannot see;
  *  3. the geometry entry points declare `skew` with NO default value — which is
- *     what lets the compiler do the per-call-site work of rule 3 itself.
+ *     what lets the compiler do the per-call-site work itself.
  */
 
 const SRC = join(__dirname, '../../src');
@@ -59,45 +60,32 @@ const OFFENCE =
   'just wrong geometry.';
 
 /**
- * Functions that build a NODE TRANSFORM and are already routed through the
- * canonical converter. The list is per-function, not per-file, because
- * `geometry/transform.ts` also hosts GESTURE mathematics (`computeScaleSingle`,
- * `computeScale`) which projects a cursor delta onto a node's local axes and
- * legitimately owns its own trigonometry until it migrates in its own phase. A
- * file-scoped rule here would therefore be red for a reason that is not a
- * defect, and exempting the whole file would protect nothing.
- *
- * The resize AND rotate halves of that list are gone rather than migrated:
- * `@repo/engine/selection` composes one matrix per scope and
- * `applyScopeTransform` decomposes it, so nothing on either path builds a
- * transform from an angle of its own, and the routines that did
- * (`computeResize`, `computeResizeSingle`, `computeRotate`) have no callers left
- * and were deleted outright.
- *
- * ADD to this list as those functions migrate. It may grow; it must never
- * shrink — an entry that no longer holds means the migration regressed, and
- * `functionSource` throws rather than skipping a name it cannot find, so a
- * renamed or deleted function fails loudly instead of quietly protecting
- * nothing.
- */
-const MUST_BE_TRIG_FREE: ReadonlyArray<readonly [file: string, fn: string]> = [
-  ['geometry/transform.ts', 'getRotatedCornersWorld'],
-  ['geometry/transform.ts', 'boundsForTransformedBox'],
-  ['geometry/transform.ts', 'computeCombinedBounds'],
-  ['geometry/transform.ts', 'getNodeBoundsRelativeToAncestor'],
-];
-
-/**
  * Files where NO function may do angle math — the rule that catches a private
  * converter someone adds under a name nobody thought to list.
  *
  * Each one handles node transforms and has no other reason to touch an angle:
- * the world-transform composition, the two bounds surfaces, the flip algebra,
- * and both halves of the SVG export (`serialize.ts` is where the deleted
- * duplicate lived; `svgTransform.ts` is the remaining place the engine still
- * describes a transform in its own notation).
+ * the world-transform composition, the three bounds-and-corners surfaces, the
+ * flip algebra, and both halves of the SVG export (`serialize.ts` is where the
+ * deleted duplicate lived; `svgTransform.ts` is the remaining place the engine
+ * still describes a transform in its own notation).
+ *
+ * `geometry/transform.ts` USED TO BE EXEMPT, and the exemption was a per-
+ * function allow-list rather than a file rule for one reason only: the file also
+ * hosted the gesture mathematics (`computeScaleSingle`, `computeScale`) that
+ * projected a cursor delta onto a node's local axes with trigonometry of its
+ * own. Those are gone — a scale is now a resize with its axes coupled and its
+ * subtree carried, composed as one matrix per scope by
+ * `@repo/engine/selection` — so the whole file is trig-free and gets the
+ * stronger rule. The routines that used to need the carve-out
+ * (`computeResize`, `computeResizeSingle`, `computeRotate`, `computeScale`,
+ * `computeScaleSingle`) have no callers left and were deleted outright rather
+ * than migrated.
+ *
+ * ADD to this list as a file becomes trig-free. It may grow; it must never
+ * shrink — a file leaving it means the migration regressed.
  */
 const FILES_WITHOUT_TRIGONOMETRY: readonly string[] = [
+  'geometry/transform.ts',
   'geometry/worldTransform.ts',
   'geometry/bounds.ts',
   'geometry/flip.ts',
@@ -143,19 +131,6 @@ function declarationIndex(source: string, name: string): number {
   return at;
 }
 
-/**
- * A function's body: from its declaration to the next top-level declaration.
- * Comments are already gone, so a trailing doc block cannot leak in.
- */
-function functionSource(file: string, name: string): string {
-  const source = codeOf(file);
-  const rest = source.slice(declarationIndex(source, name) + 1);
-  const end = rest.search(
-    /^(?:export\s+)?(?:async\s+)?(?:function|const|let|class|interface|type|enum)\s/m,
-  );
-  return end === -1 ? rest : rest.slice(0, end);
-}
-
 /** A function's parameter list, parentheses excluded. */
 function parameterList(file: string, name: string): string {
   const source = codeOf(file);
@@ -172,10 +147,6 @@ function parameterList(file: string, name: string): string {
 }
 
 describe('the canonical converter is the only matrix builder', () => {
-  it.each(MUST_BE_TRIG_FREE)('%s :: %s() does no trigonometry', (file, fn) => {
-    expect(TRIGONOMETRY.test(functionSource(file, fn)), `${fn}: ${OFFENCE}`).toBe(false);
-  });
-
   it.each(FILES_WITHOUT_TRIGONOMETRY)('%s does no trigonometry anywhere', (file) => {
     expect(TRIGONOMETRY.test(codeOf(file)), `${file}: ${OFFENCE}`).toBe(false);
   });

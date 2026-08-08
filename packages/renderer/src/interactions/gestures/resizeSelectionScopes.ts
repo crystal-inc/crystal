@@ -46,18 +46,45 @@ import type { TransformComponent } from '@repo/engine/nodes';
  * with turns it into a parallelogram, and dragging a handle past its anchor
  * mirrors it. `applyScopeTransform` reads all of that off the composed matrix,
  * so nothing here has to know which of them happened.
+ *
+ * A SCALE IS THIS GESTURE WITH TWO INPUTS SET. It couples the axes whatever the
+ * modifiers say, and its scopes arrive already carrying each member's subtree
+ * (`carrySubtrees`, decided at gesture start). Neither is a different geometry,
+ * which is why there is no second function here and no second place for shear
+ * or mirroring to be handled differently.
+ *
+ * TWO THINGS ABOUT THE SCALE ARE OPEN QUESTIONS, NOT DECISIONS. Folding it into
+ * this path changed both, and the audit
+ * (`docs/multiselect-figma-audit-results.md`) covers neither, so what is here is
+ * the shared rule rather than a preserved special case — which is the choice
+ * that keeps one implementation, but it is not the same as knowing it is right:
+ *
+ *  1. WHICH AXIS A DIAGONAL CMD-DRAG TAKES ITS FACTOR FROM. The scale gesture
+ *     used to blend both — `(w + h + dx + dy) / (w + h)` — while `resizeScope`'s
+ *     uniform coupling takes the axis pushed hardest in ratio terms, which is
+ *     what Shift on a plain resize has always done. Different feel on a
+ *     diagonal; identical on an edge handle, where only one axis moves.
+ *  2. SCALING A ROTATED GROUP. The old multi-selection path scaled the world
+ *     AABB's corner while the single path scaled the element's CENTRE — the two
+ *     already disagreed with each other — and everything now measures in the box
+ *     frame `selectionBoxDeg` publishes, which is the element's own for a lone
+ *     element and axis-aligned above one. Only the turned case moves.
+ *
+ * Both want a probe. Preserving either by adding a knob would be a permanent
+ * config field bought with an unmeasured behaviour, which is the trade this
+ * project does not make.
  */
 export function resizeSelectionScopes(
   scopes: readonly Scope[],
   handle: HandlePosition,
   delta: Point,
-  modifiers: { shift: boolean; alt: boolean },
+  modifiers: { shift: boolean; alt: boolean; scale: boolean },
 ): Map<string, Partial<TransformComponent>> {
   // TODO(S4): this mapping reproduces today's behaviour. The audit probe for
   // Shift / Alt on a multi-element selection has not confirmed it yet — when it
   // lands, THESE TWO LINES change, not the geometry.
   const anchor = modifiers.alt ? 'center' : 'opposite';
-  const coupling = modifiers.shift ? 'uniform' : 'free';
+  const coupling = modifiers.shift || modifiers.scale ? 'uniform' : 'free';
   const boxDeg = selectionBoxDeg(scopes);
 
   const updates = new Map<string, Partial<TransformComponent>>();

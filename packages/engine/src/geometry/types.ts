@@ -56,8 +56,3 @@ export type HandlePosition =
   | 's'
   | 'sw'
   | 'w';
-
-export interface ScaleModifiers {
-  shift: boolean;
-  alt: boolean;
-}
