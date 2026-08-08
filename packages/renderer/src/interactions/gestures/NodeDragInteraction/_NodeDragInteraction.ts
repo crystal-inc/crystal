@@ -413,9 +413,10 @@ export class NodeDragInteraction implements CanvasInteraction {
     const stagedRootIds = [...this.altDuplicate.stagedRootIds];
 
     // ZERO-DISTANCE GUARD: a pure click (or a drag returned to its start) must NOT
-    // commit. `beginDrag` arms `moveState` on pointerdown for ANY hit node, so a
-    // plain select reaches here with overrides equal to the node's committed
-    // transform. Writing that unchanged transform is a CRDT no-op that still
+    // commit. `beginDrag` arms `moveState` on pointerdown for ANY hit node — and,
+    // from the selection box, for a press over no element at all — so a plain
+    // click reaches here with overrides equal to the nodes' committed
+    // transforms. Writing that unchanged transform is a CRDT no-op that still
     // re-serializes the node — so render-core re-bakes its tiles on EVERY click
     // (expensive on text/gradient tiles) — AND pushes a spurious 'Move' entry onto
     // the undo stack, dirtying the document. Commit ONLY when the gesture actually
@@ -452,9 +453,12 @@ export class NodeDragInteraction implements CanvasInteraction {
       return (ovT?.x !== undefined && ovT.x !== t.x + off.x) || (ovT?.y !== undefined && ovT.y !== t.y + off.y);
     });
     if (!reparented && !reorderIntent && !transformChanged) {
-      // Pure select / no-op gesture: release the lock + clear overlays (presence,
-      // guides, cursor) WITHOUT a commit. Selection was set on pointerdown, so the
-      // node stays selected; the scene + undo stack are left untouched.
+      // Pure click / no-op gesture: release the lock + clear overlays (presence,
+      // guides, cursor) WITHOUT a commit. The scene + undo stack are left
+      // untouched. What the click SELECTS is not decided here and never was —
+      // a grab that came through the canvas hit-test already selected its node
+      // at the press, and one that came through the selection box leaves the
+      // answer to `SelectionHandler`, which settles it on this same release.
       state.tryReleaseLock(nodeId);
       this.cleanup();
       return;
@@ -939,10 +943,12 @@ export class NodeDragInteraction implements CanvasInteraction {
   ): string | null {
     const { selectedIds } = state.getSelection();
 
-    // An already-selected node is grabbable from anywhere inside its bounds —
-    // gives the user an obvious "drag the thing I just selected" affordance.
-    // This also covers the case where a top-level frame is selected via its
-    // label: the next pointerdown on its body grabs the frame for drag.
+    // An already-selected node is grabbed as ITSELF rather than drilled into —
+    // no press on a selected element resolves to something else. The interior of
+    // a selected element is normally claimed before this by `SelectionHandler`'s
+    // selection-box grab; what still arrives here is the reach OUTSIDE the drawn
+    // box that `hitTestGrab` covers — the grab padding, and the stroke or effect
+    // spill a node's visual bounds carry past its transform box.
     const nodeId: string | null = selectedIds.has(rawHitId) ? rawHitId : findClickTarget(graph, rawHitId, selectedIds);
 
     if (!nodeId) return null;
