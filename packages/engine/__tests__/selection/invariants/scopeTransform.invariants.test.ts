@@ -2,7 +2,7 @@ import { describe, expect } from 'vitest';
 import { fc, it } from '@fast-check/vitest';
 import {
   concatAffine,
-  invertAffine,
+  decomposeAffine,
   mapAffinePoint,
   transformAffine,
   IDENTITY_AFFINE,
@@ -14,22 +14,83 @@ import { applyScopeTransform } from '../../../src/selection/applyScopeTransform'
 import type { Scope } from '../../../src/selection/types';
 import { canonicalAffine, scaleAboutPoint, storableTransform } from './_arbitraries';
 
-const CELLS = ['a', 'b', 'c', 'd', 'tx', 'ty'] as const;
+const PATCH_FIELDS = [
+  'x',
+  'y',
+  'width',
+  'height',
+  'rotation',
+  'skew',
+  'flipHorizontal',
+] as const;
 
 /** Ceiling for the deliberately large runs in this file. */
 const LARGE_RUN_TIMEOUT_MS = 120_000;
+
+/** A scope of directly-selected members — nothing carried, so every frame is
+ *  the scope's own parent. */
+function membersOnlyScope(members: readonly TransformComponent[]): Scope {
+  return {
+    parentId: null,
+    members: members.map((transform, index) => ({ id: `m${index}`, transform })),
+    carried: [],
+    parentWorld: IDENTITY_AFFINE,
+    bounds: { x: 0, y: 0, width: 0, height: 0 },
+    orientation: 0,
+  };
+}
+
+/**
+ * `applyScopeTransform` EXACTLY as it stood before frames existed: pre-multiply,
+ * decompose, recover the box from its centre.
+ *
+ * A duplicate of the production body, deliberately — it is the oracle the
+ * migration is measured against, and an oracle that reached for the function
+ * under test would be measuring nothing. It is also the reason this file
+ * compares whole PATCHES rather than a matrix identity: what has to be
+ * unchanged is the numbers the gestures write, and a matrix identity asserted
+ * against a hand-written `I` stays true even if the production function stops
+ * handing selected members an identity frame, which is the one thing it exists
+ * to catch.
+ */
+function premultiplied(
+  scope: Scope,
+  matrix: Affine2D,
+): Map<string, Partial<TransformComponent>> {
+  const patches = new Map<string, Partial<TransformComponent>>();
+  for (const { id, transform } of scope.members) {
+    const composed = concatAffine(matrix, transformAffine(transform));
+    const { rotation, skew, scaleX, scaleY } = decomposeAffine(composed);
+    const width = transform.width * Math.abs(scaleX);
+    const height = transform.height * scaleY;
+    const centre = mapAffinePoint(composed, {
+      x: transform.width / 2,
+      y: transform.height / 2,
+    });
+    patches.set(id, {
+      x: centre.x - width / 2,
+      y: centre.y - height / 2,
+      width,
+      height,
+      rotation,
+      skew,
+      flipHorizontal: scaleX < 0,
+    });
+  }
+  return patches;
+}
 
 /**
  * The migration's safety argument, as a property rather than as a claim.
  *
  * `applyScopeTransform` stopped pre-multiplying (`M · L`) and started
  * CONJUGATING through each member's frame (`A⁻¹ · M · A · L`). Every member that
- * existed before the change has `A = I`, so every number the resize and rotate
- * gestures produce — and every frozen golden measured from them — must be
- * untouched. "Must be untouched" here means bit-for-bit, not within a tolerance:
- * a migration that shifted the last few bits would make the goldens pass on
- * rounding rather than on agreement, and the next one would have nothing left to
- * check against.
+ * existed before the change is directly selected and therefore has `A = I`, so
+ * every number the resize and rotate gestures produce — and every frozen golden
+ * measured from them — must be untouched. "Must be untouched" here means
+ * bit-for-bit, not within a tolerance: a migration that shifted the last few
+ * bits would make the goldens pass on rounding rather than on agreement, and the
+ * next one would have nothing left to check against.
  *
  * The exactness is not a coincidence of this repo's arithmetic, it is a
  * consequence of two facts about `affine.ts`: `invertAffine(I)` divides by a
@@ -41,26 +102,29 @@ const LARGE_RUN_TIMEOUT_MS = 120_000;
  * shape: what could break it is a single input where the two expressions round
  * apart, and the only way to look for one of those is to look at a great many.
  */
-describe('an identity frame conjugates to exactly the pre-multiplication', () => {
-  it.prop([canonicalAffine(), canonicalAffine()], { numRuns: 200_000 })(
-    'agrees bit-for-bit in all six cells',
-    (matrix, local) => {
-      const conjugated = concatAffine(
-        concatAffine(
-          invertAffine(IDENTITY_AFFINE),
-          concatAffine(matrix, IDENTITY_AFFINE),
-        ),
-        local,
-      );
-      const premultiplied = concatAffine(matrix, local);
-      const identical = CELLS.every((cell) =>
-        Object.is(conjugated[cell], premultiplied[cell]),
-      );
+describe('a selected member is transformed exactly as the pre-multiplication did', () => {
+  it.prop(
+    [canonicalAffine(), fc.array(storableTransform(), { minLength: 1, maxLength: 3 })],
+    { numRuns: 200_000 },
+  )(
+    'agrees bit-for-bit on every field of every patch',
+    (matrix, members) => {
+      const scope = membersOnlyScope(members);
+      const actual = applyScopeTransform(scope, matrix);
+      const expected = premultiplied(scope, matrix);
+
+      const identical =
+        actual.size === expected.size &&
+        [...expected].every(([id, want]) => {
+          const got = actual.get(id);
+          return got !== undefined && PATCH_FIELDS.every((field) => Object.is(got[field], want[field]));
+        });
       expect(identical).toBe(true);
     },
-    // Two hundred thousand runs take a few seconds on their own and rather more
-    // when the rest of the suite is running beside them. The default 5 s ceiling
-    // is for a test that hangs, not for one that is deliberately this large.
+    // Two hundred thousand runs take several seconds on their own and rather
+    // more when the rest of the suite is running beside them. The default 5 s
+    // ceiling is for a test that hangs, not for one that is deliberately this
+    // large.
     LARGE_RUN_TIMEOUT_MS,
   );
 });
