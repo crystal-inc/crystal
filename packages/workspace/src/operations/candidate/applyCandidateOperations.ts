@@ -3,6 +3,7 @@ import {
   type BaseNode,
   type NodeComponents,
 } from "@repo/engine/nodes";
+import { COLLECTION_KEYS, type CollectionKey } from "@repo/engine/scene";
 import {
   canBindVariable,
   findReferences,
@@ -190,10 +191,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
   }
   const createdCollections = new Set<string>();
   const createdModes = new Set<string>();
-  const collectionItems = new Map<
-    string,
-    Map<string, "fills" | "strokes" | "effects">
-  >();
+  const collectionItems = new Map<string, Map<string, CollectionKey>>();
   const textDocuments = new Map<string, CandidateTextDocument>();
   const rootIds: string[] = [];
   const operationNativeIds: string[][] = [];
@@ -297,7 +295,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         );
         candidateToNativeId[id] = id;
         if (parentId === null) rootIds.push(id);
-        for (const collection of ["fills", "strokes", "effects"] as const) {
+        for (const collection of COLLECTION_KEYS) {
           const component = operation.node.components[collection] as
             | {
                 readonly [key: string]: readonly {
