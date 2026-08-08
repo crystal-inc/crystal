@@ -1,6 +1,9 @@
 import {
+  concatAffine,
   invertAffine,
   mapAffineVector,
+  IDENTITY_AFFINE,
+  type Affine2D,
   type HandlePosition,
   type Point,
 } from '@repo/engine/geometry';
@@ -8,9 +11,20 @@ import {
   applyScopeTransform,
   resizeScope,
   selectionBoxDeg,
+  snapResizeCorrection,
   type Scope,
+  type ScopePlacement,
 } from '@repo/engine/selection';
+import { getFreeEdges, type SnapLine, type SnapTarget } from '@repo/engine/snapping';
 import type { TransformComponent } from '@repo/engine/nodes';
+
+/** What snapping needs from the scene, or `null` while the gesture is not
+ *  snapping at all — Shift held, the mod-key bypass, or a scale. */
+export interface ResizeSnapInput {
+  readonly targets: SnapTarget[];
+  /** Snap radius, already converted from screen pixels to world units. */
+  readonly threshold: number;
+}
 
 /**
  * Turn a resize drag into one transform patch per selected member.
@@ -54,10 +68,10 @@ import type { TransformComponent } from '@repo/engine/nodes';
  * or mirroring to be handled differently.
  *
  * TWO THINGS ABOUT THE SCALE ARE OPEN QUESTIONS, NOT DECISIONS. Folding it into
- * this path changed both, and the audit
- * (`docs/multiselect-figma-audit-results.md`) covers neither, so what is here is
- * the shared rule rather than a preserved special case — which is the choice
- * that keeps one implementation, but it is not the same as knowing it is right:
+ * this path changed both, and the audit of a reference design tool that froze
+ * every other rule here covers neither, so what is below is the shared rule
+ * rather than a preserved special case — which is the choice that keeps one
+ * implementation, but it is not the same as knowing it is right:
  *
  *  1. WHICH AXIS A DIAGONAL CMD-DRAG TAKES ITS FACTOR FROM. The scale gesture
  *     used to blend both — `(w + h + dx + dy) / (w + h)` — while `resizeScope`'s
@@ -73,13 +87,23 @@ import type { TransformComponent } from '@repo/engine/nodes';
  * Both want a probe. Preserving either by adding a knob would be a permanent
  * config field bought with an unmeasured behaviour, which is the trade this
  * project does not make.
+ *
+ * SNAPPING IS AN INPUT, NOT A REWRITE OF THE RESULT. `snapResizeCorrection`
+ * answers where the gesture has landed the selection and what correction puts
+ * that box on a nearby target; the correction rides on the LEFT of each scope's
+ * matrix, so a snapped element is placed by the same composition an unsnapped one
+ * is. Pass `null` and nothing is corrected and no guide is reported.
  */
 export function resizeSelectionScopes(
   scopes: readonly Scope[],
   handle: HandlePosition,
   delta: Point,
   modifiers: { shift: boolean; alt: boolean; scale: boolean },
-): Map<string, Partial<TransformComponent>> {
+  snap: ResizeSnapInput | null,
+): {
+  readonly updates: Map<string, Partial<TransformComponent>>;
+  readonly guides: SnapLine[];
+} {
   // TODO(S4): this mapping reproduces today's behaviour. The audit probe for
   // Shift / Alt on a multi-element selection has not confirmed it yet — when it
   // lands, THESE TWO LINES change, not the geometry.
@@ -87,18 +111,47 @@ export function resizeSelectionScopes(
   const coupling = modifiers.shift || modifiers.scale ? 'uniform' : 'free';
   const boxDeg = selectionBoxDeg(scopes);
 
-  const updates = new Map<string, Partial<TransformComponent>>();
-  for (const scope of scopes) {
-    const matrix = resizeScope(scope, {
+  // Each scope's own bridge out to world space, taken ONCE: the drag arrives in
+  // world space and has to come in, and the snap correction is measured out
+  // there and has to come back.
+  const toParent = scopes.map((scope) => invertAffine(scope.parentWorld));
+
+  const placements: ScopePlacement[] = scopes.map((scope, index) => ({
+    scope,
+    matrix: resizeScope(scope, {
       handle,
-      delta: mapAffineVector(invertAffine(scope.parentWorld), delta),
+      delta: mapAffineVector(toParent[index]!, delta),
       anchor,
       coupling,
       boxDeg,
-    });
-    for (const [id, patch] of applyScopeTransform(scope, matrix)) {
+    }),
+  }));
+
+  const { correction, guides } = snap
+    ? snapResizeCorrection(
+        placements,
+        getFreeEdges(handle, modifiers.alt),
+        snap.targets,
+        snap.threshold,
+      )
+    : { correction: IDENTITY_AFFINE, guides: [] as SnapLine[] };
+
+  const updates = new Map<string, Partial<TransformComponent>>();
+  for (const [index, { scope, matrix }] of placements.entries()) {
+    // The correction rides on the LEFT — it acts on where the gesture already
+    // put the selection — and is carried into the scope's own space on the way,
+    // because that is the space every matrix in this module speaks. With no
+    // snap in range the correction is the identity and this reproduces `matrix`
+    // cell for cell.
+    const corrected = concatAffine(inScopeSpace(correction, scope, toParent[index]!), matrix);
+    for (const [id, patch] of applyScopeTransform(scope, corrected)) {
       updates.set(id, patch);
     }
   }
-  return updates;
+  return { updates, guides };
+}
+
+/** A world-space matrix, re-expressed in one scope's parent space. */
+function inScopeSpace(matrix: Affine2D, scope: Scope, toParent: Affine2D): Affine2D {
+  return concatAffine(toParent, concatAffine(matrix, scope.parentWorld));
 }
