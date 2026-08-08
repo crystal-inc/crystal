@@ -256,7 +256,7 @@ sub_git .private/glaze-server commit -m "feat(frontier): the direction set, pair
 
 **Interfaces:**
 - Consumes: `DirectionSetV1`, `MIN_DIRECTIONS` from Task 1; `DirectionHypothesisV1`.
-- Produces: `STRUCTURAL_FIELDS`, `AESTHETIC_FIELDS`, `type StructuralOverlapV1`, `type DiversityScreenV1`, `screenStructuralDiversity(set, maxStructuralOverlap): DiversityScreenV1`.
+- Produces: `STRUCTURAL_FIELDS`, `UNSCREENED_FIELDS`, `type StructuralOverlapV1`, `type DiversityScreenV1`, `screenStructuralDiversity(set, maxStructuralOverlap): DiversityScreenV1`.
 
 **Why this task exists.** §10.3: *"Different colors or spacing over one shared structure are realizations, not separate directions."* Without a screen, a planner satisfies "give me three directions" with one layout in three palettes, we pay to realize all three, and the user is offered a false choice. The research puts a number on why that is worse than useless: below a selector-quality threshold of ≈0.567, diverse candidates are **actively harmful** — and we are below it, so the diversity has to be real or not attempted.
 
@@ -286,7 +286,8 @@ Fixtures, exact:
 | for `structurallyIdentical`, changing only `aestheticPrinciples` on one member leaves every reported overlap number byte-identical | reading an aesthetic field in the overlap computation |
 | `overlap(a, b) === overlap(b, a)` for every pair in `allDiffer` | any asymmetric normalization |
 | `overlap(a, a) === 1` exactly, not `≈1` | a similarity that cannot reach 1 |
-| a threshold of `1` makes `structurallyIdentical` pass and a threshold of `0` makes `allDiffer` fail — proving the parameter is live | hardcoding the threshold |
+| `oneStructuralFieldDiffers` has overlap exactly `0.75` (one field at 0, three at 1), so a threshold of `0.8` makes it distinct and a threshold of `0.5` makes it offend — proving the parameter is live | hardcoding the threshold |
+| `oneStructuralFieldDiffers` is distinct at the policy threshold | replacing the mean with `Math.max` — it shares `interactionModel: ['scroll']`, so a max scores it 1 and refuses it |
 | a set of 2 identical members reports exactly 1 offending pair, and a set of 3 identical members reports 3 | comparing only adjacent members instead of all pairs |
 
 The last row is the one a plausible implementation gets wrong: comparing `members[i]` with `members[i+1]` looks like a pairwise scan and misses the pair `(0, 2)`.
@@ -325,13 +326,45 @@ export const STRUCTURAL_FIELDS = [
   'compositionPrinciples',
 ] as const satisfies readonly (keyof DirectionHypothesisV1)[]
 
-/** Read by nothing here. Listed so the split is explicit rather than implied by omission. */
-export const AESTHETIC_FIELDS = [
-  'aestheticPrinciples',
+/**
+ * Every remaining field, read by nothing here.
+ *
+ * This list exists to make the partition TOTAL rather than to document a preference. A field that
+ * appears in neither list is a field nobody decided about, and the decision that matters — does this
+ * axis distinguish two directions, or is it a realization detail? — is exactly the one §10.3 turns on.
+ * The assertion below makes the typechecker ask it: add a field to `DirectionHypothesisSchema` and
+ * this module stops compiling until someone classifies it.
+ */
+export const UNSCREENED_FIELDS = [
+  'id',
+  'thesis',
+  'problemStrategy',
   'contentStrategy',
+  'aestheticPrinciples',
+  'requiredStates',
+  'precedentRefs',
+  'projectRulesToPreserve',
+  'deliberateBreaks',
 ] as const satisfies readonly (keyof DirectionHypothesisV1)[]
 
 export type StructuralFieldV1 = (typeof STRUCTURAL_FIELDS)[number]
+
+/**
+ * The partition is total and disjoint, checked at compile time. `Exclude` both ways: a field in
+ * neither list leaves the first `never` unsatisfied, and a field in both leaves the second.
+ */
+type UnclassifiedField = Exclude<
+  keyof DirectionHypothesisV1,
+  StructuralFieldV1 | (typeof UNSCREENED_FIELDS)[number]
+>
+type DoublyClassifiedField = Extract<
+  StructuralFieldV1,
+  (typeof UNSCREENED_FIELDS)[number]
+>
+const _everyFieldIsClassified: UnclassifiedField extends never ? true : never = true
+const _noFieldIsClassifiedTwice: DoublyClassifiedField extends never ? true : never = true
+void _everyFieldIsClassified
+void _noFieldIsClassifiedTwice
 
 /** Lowercased, punctuation-stripped, whitespace-collapsed — so casing alone never reads as diversity. */
 function normalize(principle: string): string {
@@ -364,7 +397,7 @@ export interface StructuralOverlapV1 {
   readonly leftDirectionId: string
   readonly rightDirectionId: string
   readonly byField: Readonly<Record<StructuralFieldV1, number>>
-  /** The MAXIMUM per-field overlap: two directions are similar if they agree on any one axis. */
+  /** The MEAN per-field overlap. See `structuralOverlap` for why not the max. */
   readonly overlap: number
 }
 
@@ -388,9 +421,14 @@ export function structuralOverlap(
     leftDirectionId: left.id,
     rightDirectionId: right.id,
     byField: Object.freeze(byField),
-    // Max, not mean: agreeing completely on information architecture while differing on composition
-    // is still one architecture, and a mean would dilute that below any useful threshold.
-    overlap: Math.max(...STRUCTURAL_FIELDS.map((field) => byField[field])),
+    // MEAN, not max. The max reads well — "agree on any one axis and you are one direction" — and is
+    // wrong in practice: `interactionModel: ['scroll']` is near-universal for a web screen, so a max
+    // would score almost every honest pair at 1 and the screen would refuse every set it ever saw.
+    // The mean lets one shared axis be outvoted by three that differ, which is the case §10.3 is
+    // about: the degenerate set agrees on ALL FOUR and still scores 1.
+    overlap:
+      STRUCTURAL_FIELDS.reduce((total, field) => total + byField[field], 0) /
+      STRUCTURAL_FIELDS.length,
   }
 }
 
@@ -446,15 +484,15 @@ sub_git .private/glaze-server commit -m "feat(frontier): refuse a direction set 
 - Test: `apps/server/__tests__/contracts/frontier-planning/plannerPolicy.test.ts`
 
 **Interfaces:**
-- Consumes: `MIN_DIRECTIONS`, `MAX_DIRECTIONS` from Task 1; `ModelId` and `ProviderId` from `features/ai/domain/ai.types`; `ArtifactDigestSchema`; `BoundedIdSchema`, `VersionSchema`, `UnitIntervalSchema`, `parseBoundedArtifact`.
+- Consumes: `MIN_DIRECTIONS`, `MAX_DIRECTIONS` from Task 1; `ModelId` from `features/ai/domain/ai.types` (`ProviderId` is NOT needed — see the note in the code); `ArtifactDigestSchema`; `BoundedIdSchema`, `StableCodeSchema`, `VersionSchema`, `UnitIntervalSchema`, `parseBoundedArtifact`.
 - Produces: `PlannerPolicySchema`, `type PlannerPolicyBodyV1`, `type PlannerPolicyV1`, `hashPlannerPolicy(body)`, `parsePlannerPolicy(input)`.
 
 **Acceptance criteria (falsifiable):**
 1. `directionCount` is within `MIN_DIRECTIONS..MAX_DIRECTIONS`, bounds imported from Task 1 rather than restated. A second copy of those numbers is a second opinion about what a set is.
-2. `maxStructuralOverlap` is a unit interval and is **required** — there is no default, so no call site can inherit a threshold nobody chose.
+2. `refuseAtOverlap` is a unit interval and is **required** — there is no default, so no call site can inherit a threshold nobody chose.
 3. `temperature` is **optional**, and its comment records the measured reason: the Moonshot coding surface rejects any temperature but its own, so absent means "send none", which is not the same as sending a default. A policy that pins a temperature is a policy declaring the run stochastic-or-not explicitly.
 4. The policy hash is derived and re-checked at parse time.
-5. The policy carries `measuredModel`, and a test asserts the field's doc says it comes from `listModels()` — the provider answers to names it does not publish, so a requested identity is not a measured one.
+5. The policy carries `measuredModel` as a **required** field — a policy without it does not parse. The contract can enforce presence and nothing more: no schema can distinguish a measured model name from an invented one. Enforcing that it was *measured* is Task 4's obligation, pinned there by a test comparing the value against a `listModels()` response. Do **not** write a test that asserts what a doc comment says; a test over prose is a change detector wearing a guarantee's clothes.
 
 - [ ] **Step 1: Write the failing tests from these contracts**
 
@@ -462,7 +500,7 @@ sub_git .private/glaze-server commit -m "feat(frontier): refuse a direction set 
 |---|---|
 | a well-formed policy parses and round-trips | — |
 | `directionCount: 1` and `directionCount: 5` are both refused | widening the bound |
-| a policy with `maxStructuralOverlap` absent is refused | giving it a default |
+| a policy with `refuseAtOverlap` absent is refused | giving it a default |
 | a policy with `temperature` absent parses, and the parsed value has no `temperature` key at all | making it required-nullable |
 | a policy edited after hashing is refused with `/does not match its canonical body/` | removing the hash re-check |
 | `directionCount`'s bounds equal `MIN_DIRECTIONS`/`MAX_DIRECTIONS` by import, asserted by comparing against those constants rather than against literals | restating the numbers |
@@ -498,11 +536,19 @@ const PlannerPolicyBodyShape = z
     schemaVersion: z.literal(1),
     policyId: BoundedIdSchema,
     policyVersion: VersionSchema,
-    provider: StableCodeSchema.transform((value) => value as ProviderId),
+    // No cast: `ProviderId`'s brand is OPTIONAL, so a plain string is already assignable to it
+    // (checked against `ai.types` — `ModelId`'s brand is required, `ProviderId`'s is not).
+    provider: StableCodeSchema,
     /**
-     * The MEASURED identity from the provider's own `listModels()` catalogue, never the requested one.
-     * Measured 2026-08-08: this provider accepts and echoes back a model name its catalogue does not
-     * publish, so a requested identity is not evidence of what answered.
+     * Holds the MEASURED identity from the provider's own `listModels()` catalogue rather than the
+     * requested one, because — measured 2026-08-08 — this provider accepts and echoes back a model
+     * name its catalogue does not publish, so a requested identity is not evidence of what answered.
+     *
+     * **This schema cannot check that.** A hash over a string cannot tell a measured name from an
+     * invented one; all that is enforced here is a bounded non-empty id, and the `as ModelId` below is
+     * a typing bridge across `ModelId`'s required brand, not a verification. The obligation lives in
+     * the adapter that builds a policy (Task 4), whose own test compares the value against a
+     * `listModels()` response. If that test is ever deleted, nothing here notices.
      */
     measuredModel: BoundedIdSchema.transform((value) => value as ModelId),
     promptVersion: VersionSchema,
@@ -515,7 +561,7 @@ const PlannerPolicyBodyShape = z
      * Required, with no default. A default would let a call site run under a diversity threshold
      * nobody chose, and the threshold is what decides whether we pay to realize a false choice.
      */
-    maxStructuralOverlap: UnitIntervalSchema,
+    refuseAtOverlap: UnitIntervalSchema,
     maxOutputTokens: z.number().int().positive().safe(),
     deadlineMs: z.number().int().positive().safe(),
     /**
