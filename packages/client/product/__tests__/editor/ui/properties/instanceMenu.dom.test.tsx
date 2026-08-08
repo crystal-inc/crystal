@@ -17,7 +17,7 @@ import { listInstanceOverrides } from '@repo/engine/scene';
 import { clearAllToasts, getToastsSnapshot } from '@repo/ui-kit/feedback/notify';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { InstanceMenu } from '@/features/editor/ui/properties/instance-menu';
-import { sceneWithTwoInstances } from '../../core/operations/component-nodes/_instanceScene';
+import { sceneWithTwoInstances } from '../../../_instanceScene';
 
 let disposeScene: (() => void) | null = null;
 

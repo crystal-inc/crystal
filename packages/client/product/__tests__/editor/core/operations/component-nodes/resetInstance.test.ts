@@ -5,7 +5,7 @@ import {
   resetInstance,
   resetInstanceOverrides,
 } from '@/features/editor/core/operations/component-nodes/resetInstance';
-import { sceneWithTwoInstances } from './_instanceScene';
+import { sceneWithTwoInstances } from '../../../../_instanceScene';
 
 /**
  * Integration tests for the two reset operations. Each boots a fresh in-memory
