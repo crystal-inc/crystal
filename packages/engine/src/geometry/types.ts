@@ -39,14 +39,6 @@ export interface WorldTransform extends Point {
   scaleY: number;
 }
 
-export interface TransformSnapshot {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  rotation: number;
-}
-
 export type HandlePosition =
   | 'nw'
   | 'n'

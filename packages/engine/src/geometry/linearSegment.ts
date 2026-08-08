@@ -1,10 +1,20 @@
 import type { BaseNode } from '../nodes';
+import type { TransformComponent } from '../nodes/types';
 import { mapAffinePoint, nodeLocalAffine } from './affine';
 import { boundsFromPoints } from './transform';
-import type { Bounds, Point, TransformSnapshot } from './types';
+import type { Bounds, Point } from './types';
 
 export interface CanonicalLinearSegment {
-  transform: TransformSnapshot;
+  /**
+   * The box fields a segment determines, named as what they are: FIVE FIELDS OF
+   * THE TRANSFORM COMPONENT, not a parallel type. A segment fixes its box and
+   * its angle and says nothing about shear or reflection, so the remaining
+   * fields keep whatever the node already carries.
+   */
+  transform: Pick<
+    TransformComponent,
+    'x' | 'y' | 'width' | 'height' | 'rotation'
+  >;
   points: [[number, number], [number, number]];
 }
 

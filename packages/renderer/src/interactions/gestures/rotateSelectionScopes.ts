@@ -1,4 +1,5 @@
-import { wrapSignedDegrees, type Point, type TransformSnapshot } from '@repo/engine/geometry';
+import { wrapSignedDegrees, type Point } from '@repo/engine/geometry';
+import type { TransformComponent } from '@repo/engine/nodes';
 import {
   applyScopeTransform,
   rotateScope,
@@ -64,6 +65,12 @@ function shortestTurnDeg(fromAngleRad: number, toAngleRad: number): number {
  * rotation. Re-emitting them would write floating-point noise back into fields
  * nobody moved — and a size that changed by 1e-14 would rescale a polyline's
  * points, which IS visible.
+ *
+ * That restriction lives in the VALUE, not in the type. Both selection gestures
+ * return the one patch vocabulary, `Partial<TransformComponent>`, because the
+ * caller merges them into a single map and any narrowing evaporates at that join
+ * anyway. Which keys a rotation puts in its patch is this function's rule, and
+ * it is asserted rather than declared (`rotateSelectionScopes.test.ts`).
  */
 export function rotateSelectionScopes(
   scopes: readonly Scope[],
@@ -72,14 +79,14 @@ export function rotateSelectionScopes(
   startAngleRad: number,
   cursor: Point,
   shift: boolean,
-): Map<string, Partial<TransformSnapshot>> {
+): Map<string, Partial<TransformComponent>> {
   const rawDeltaDeg = shortestTurnDeg(
     startAngleRad,
     Math.atan2(cursor.y - handleCentre.y, cursor.x - handleCentre.x),
   );
   const deltaDeg = shift ? snapAnchorDelta(anchor, rawDeltaDeg) : rawDeltaDeg;
 
-  const updates = new Map<string, Partial<TransformSnapshot>>();
+  const updates = new Map<string, Partial<TransformComponent>>();
   for (const scope of scopes) {
     const patches = applyScopeTransform(scope, rotateScope(scope, { deltaDeg }));
     for (const [id, patch] of patches) {

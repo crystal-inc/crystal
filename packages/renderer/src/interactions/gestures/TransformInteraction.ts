@@ -1,5 +1,5 @@
 import { getParentWorldOffset, screenDistanceToWorld } from '@repo/engine/geometry';
-import type { Point, HandlePosition, TransformSnapshot } from '@repo/engine/geometry';
+import type { Point, HandlePosition } from '@repo/engine/geometry';
 import { carrySubtrees, isSingleElementSelection, type Scope } from '@repo/engine/selection';
 import { getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
 import {
@@ -173,7 +173,7 @@ const HANDLE_CURSORS: Record<HandlePosition, string> = {
 
 function pointUpdateForTransform(
   node: NonNullable<ReturnType<SceneGraphLike['getNode']>>,
-  partial: Partial<TransformSnapshot>,
+  partial: Partial<TransformComponent>,
 ): PointsComponent | undefined {
   if (
     getGeometryConfig(node).primitive !== 'polyline' ||
