@@ -171,7 +171,7 @@ describe('WorkspacePreviewRuntimeProvider', () => {
     // StrictMode runs setup twice; exactly one runtime may stay subscribed, and
     // the published one must still be usable rather than a torn-down leftover.
     expect(f.subscriptions()).toBe(1);
-    expect(publishedGenerator).not.toBeNull();
+    await waitFor(() => expect(publishedGenerator).not.toBeNull());
     expect(renderers.at(-1)?.destroy).not.toHaveBeenCalled();
 
     view.unmount();
