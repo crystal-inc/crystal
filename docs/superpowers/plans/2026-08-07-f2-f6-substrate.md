@@ -168,6 +168,20 @@ The audit is behaving correctly: it errs toward invalidation because the artifac
 prove the exemption. The coarseness is in the spec's field grouping, not in the check. Splitting the
 composite would be a §25 change and is not one to make unilaterally, so it is recorded here instead.
 
+**Five cross-contract gaps the precedents work surfaced**, none fixed unilaterally:
+
+1. `frontier-run/candidate-commit-artifacts.ts:141` — `FrontierContextCommitViewSchema.precedents` is
+   `z.array(z.unknown())`, so nothing on the commit path validates that a committed candidate's context
+   carried licensed precedents. Now tightenable against `PrecedentEvidenceSchema`.
+2. The medium enum `['web','mobile','tablet','poster','banner','presentation']` is spelled inline in
+   three contracts and exported from none.
+3. §8.1's `GenerationScope` has no runtime enum: `candidate-commit-artifacts.ts` types `scope` as an
+   id, so any string parses.
+4. `FRONTIER_ARTIFACT_KINDS` has no precedent kind — fine while a precedent is a catalog record,
+   blocking the day one becomes run-scoped.
+5. `frontier-authoring/direction.ts:61` types `precedentRefs` with a stricter id grammar than
+   `precedentId` uses, so a curated precedent could parse and still be uncitable by a direction.
+
 **The `pnpm --filter server test` type-check gap bit twice more this session** — once in each
 agent's work, both caught only by running `check-types` explicitly. The `Type Errors  no errors`
 line covers `*.types.test.ts` only.
@@ -188,9 +202,9 @@ line covers `*.types.test.ts` only.
 | F3 judge blinding + positional/verbosity bias | done — committed `061b8b0` |
 | F3 judge-selection regret + taste-segment coverage | done — committed `1abfc39` |
 | §19.1 diversity distance + §19.2 display gate | done — committed `592dbab` |
-| §11.4 curated precedents + usage ledger | in progress |
+| §11.4 curated precedents + usage ledger | done — committed `8b9c5ee` |
 | F2 context assembly — extraction from a snapshot, contextual renders | not started |
-| Remaining §18.4 measures — by-dimension agreement, self-preference, confidence calibration | not started |
+| Remaining §18.4 measures | done — committed `141b83d` |
 | F4 guarded refinement substrate | not started |
 | Carry the repair-patch failure class and regime into A0's record | done — committed `85c03b2` |
 | F2 multi-direction master-pool protocol | done — committed `aaa4437` |
