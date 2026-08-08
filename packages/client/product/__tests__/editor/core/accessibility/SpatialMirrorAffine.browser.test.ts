@@ -2,7 +2,7 @@ import type { AccessibleSceneNode } from '@repo/engine/accessibility';
 import { transformAffine } from '@repo/engine/geometry';
 import { afterEach, expect, it } from 'vitest';
 import { SpatialMirrorDom } from '@/features/editor/core/accessibility/SpatialMirrorDom';
-import { aboutOrigin, centerOrigin, expectAffineEqual, MIRROR_AFFINE_CASES } from './_mirrorAffine';
+import { expectAffineEqual, MIRROR_AFFINE_CASES } from './_mirrorAffine';
 
 /**
  * Real-browser proof that the mirror's CSS transform list MEANS what the jsdom
@@ -22,15 +22,19 @@ import { aboutOrigin, centerOrigin, expectAffineEqual, MIRROR_AFFINE_CASES } fro
  */
 
 /**
- * Absolute tolerance on a matrix component, in the units of that component.
+ * Absolute tolerances on a matrix component, in the units of that component.
  *
  * Chromium serializes a computed `transform` as decimal text, so the numbers
- * arrive already rounded; folding the origin then multiplies the linear part by
- * up to half the box size. Far tighter than any real disagreement, all of which
- * move a component by O(1) — a dropped `scaleY(cos skew)` alone stretches the Y
- * column by 15% at 30° of shear.
+ * arrive already rounded — and rounded to DIGITS, which bounds a dimensionless
+ * basis cell far more tightly than a translation in the hundreds. The
+ * translation bound is a thousandth of a CSS pixel; the basis bound is a
+ * ten-thousandth of a unit axis.
+ *
+ * Both stay far tighter than any real disagreement, all of which move a
+ * component by O(1) — a Y axis built as `(tan k, 1)` rather than the unit
+ * `(sin k, cos k)` is 15% too long at 30° of shear.
  */
-const MATRIX_TOLERANCE = 1e-4;
+const MATRIX_TOLERANCE = { basis: 1e-4, translation: 1e-3 };
 
 const template = {
   id: 'affine-rect',
@@ -70,20 +74,16 @@ it.each(MIRROR_AFFINE_CASES)(
     const element = mirror.getElement(template.id);
     expect(element).toBeDefined();
     const computed = getComputedStyle(element!);
-    const origin = centerOrigin(element!);
 
-    // The origin the browser actually resolved `center center` to — pinned here
-    // because the whole comparison below is conjugated by it.
-    expect(computed.transformOrigin).toBe(`${origin.x}px ${origin.y}px`);
+    // Pinned because the comparison below assumes it: at `0 0` the resolved
+    // matrix IS the local matrix, with no origin translate pair to undo.
+    expect(computed.transformOrigin).toBe('0px 0px');
 
     const resolved = new DOMMatrixReadOnly(computed.transform);
     expect(resolved.is2D, 'the mirror stays a 2D transform').toBe(true);
 
     expectAffineEqual(
-      aboutOrigin(
-        { a: resolved.a, b: resolved.b, c: resolved.c, d: resolved.d, tx: resolved.e, ty: resolved.f },
-        origin,
-      ),
+      { a: resolved.a, b: resolved.b, c: resolved.c, d: resolved.d, tx: resolved.e, ty: resolved.f },
       transformAffine(transform),
       MATRIX_TOLERANCE,
       'Chromium-resolved transform',

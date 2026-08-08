@@ -8,8 +8,15 @@ import { expect } from 'vitest';
  * reads the CSS transform list the mirror wrote) and
  * `SpatialMirrorAffine.browser.test.ts` (real Chromium, reads the matrix the CSS
  * engine resolved that list to). Both compare against `transformAffine` for the
- * same transform, so agreement is only possible if the CSS list means what it
- * looks like — a substring check on `skew(` could not tell the difference.
+ * same transform, so agreement is only possible if the CSS means what it looks
+ * like — a substring check could not tell the difference.
+ *
+ * The mirror emits one `matrix()` under `transform-origin: 0 0`, so the expected
+ * value is `transformAffine` UNCONJUGATED — there is no origin translate pair
+ * left to wrap it in. The evaluator below nonetheless stays general over the
+ * whole transform-list grammar rather than narrowing to `matrix`: a regression
+ * to named operations then lands here as a different MATRIX, which says what
+ * went wrong, instead of as an unsupported-function throw, which does not.
  *
  * The `_` prefix marks it a non-runnable support module per testing-conventions;
  * it matches no project's include glob. Mirrors `_accessibilityCorpus.ts`.
@@ -28,15 +35,16 @@ export interface MirrorAffineCase {
  * matrix component by O(1) rather than by a rounding error:
  *   - skew absent, and skew explicitly `0` — the rows that pin "adding the field
  *     changed nothing" for every node that has no shear;
- *   - skew with no rotation, in both signs — isolates the SIGN of `skewX`, which
- *     a rotated case can disguise;
+ *   - skew with no rotation, in both signs — isolates the SIGN of the shear,
+ *     which a rotated case can disguise;
  *   - rotation together with skew — the two are independent and must not collapse
  *     into one another;
  *   - skew together with a flip — pins the reflection to the RIGHT of the
  *     rotate-skew matrix, where `transformAffine` puts it;
  *   - a rotation past a half turn — no accidental absolute values or wrapping;
  *   - a shear near the persistable bound, where the Y axis is nearly parallel to
- *     the X axis and the compensating vertical scale is at its smallest.
+ *     the X axis, so the Y column's LENGTH is what a wrong shear notation gets
+ *     wrong by the largest factor (`sec 89°` is 57).
  */
 export const MIRROR_AFFINE_CASES: readonly MirrorAffineCase[] = [
   {
@@ -81,54 +89,49 @@ export const MIRROR_AFFINE_CASES: readonly MirrorAffineCase[] = [
   },
 ];
 
-const AFFINE_KEYS = ['a', 'b', 'c', 'd', 'tx', 'ty'] as const;
+const BASIS_KEYS = ['a', 'b', 'c', 'd'] as const;
+const TRANSLATION_KEYS = ['tx', 'ty'] as const;
 
 /**
- * Assert two matrices agree component by component, within `tolerance`.
+ * Tolerances for {@link expectAffineEqual}, one per KIND of component.
+ *
+ * A basis cell is dimensionless and of order 1; a translation is a length and
+ * can be in the hundreds. Whatever rounds them — our own formatting, or a
+ * browser re-serializing a computed style — rounds them to a shared number of
+ * DIGITS, so the absolute residue it leaves is proportional to the magnitude,
+ * and one bound cannot describe both without being far too loose for the half it
+ * does not fit.
+ */
+export interface AffineTolerance {
+  readonly basis: number;
+  readonly translation: number;
+}
+
+/**
+ * Assert two matrices agree component by component.
  *
  * Compared as six scalars rather than with `toEqual` so a failure names the
- * component that drifted — a wrong `skewX` sign shows up in `c`/`d` alone, and
- * a missing vertical scale shows up as a Y column that is `sec(skew)` too long.
+ * component that drifted — a wrong shear sign shows up in `c`/`d` alone, and a
+ * Y column built as `(tan k, 1)` instead of `(sin k, cos k)` shows up as one
+ * that is `sec k` too long.
  */
 export function expectAffineEqual(
   actual: Affine2D,
   expected: Affine2D,
-  tolerance: number,
+  tolerance: AffineTolerance,
   label: string,
 ): void {
-  for (const key of AFFINE_KEYS) {
-    expect(
-      Math.abs(actual[key] - expected[key]),
-      `${label}: ${key} expected ${expected[key]}, got ${actual[key]}`,
-    ).toBeLessThanOrEqual(tolerance);
+  for (const [keys, bound] of [
+    [BASIS_KEYS, tolerance.basis],
+    [TRANSLATION_KEYS, tolerance.translation],
+  ] as const) {
+    for (const key of keys) {
+      expect(
+        Math.abs(actual[key] - expected[key]),
+        `${label}: ${key} expected ${expected[key]}, got ${actual[key]}`,
+      ).toBeLessThanOrEqual(bound);
+    }
   }
-}
-
-/**
- * The point the mirror's `transform-origin: center center` resolves to, taken
- * from the inline box the mirror itself wrote. Read back from the element rather
- * than from the case input so a mirror that dropped `width`/`height` cannot
- * quietly agree with an origin computed from data it never used.
- */
-export function centerOrigin(element: HTMLElement): { x: number; y: number } {
-  const width = Number.parseFloat(element.style.width);
-  const height = Number.parseFloat(element.style.height);
-  expect(Number.isFinite(width), 'mirror wrote a numeric width').toBe(true);
-  expect(Number.isFinite(height), 'mirror wrote a numeric height').toBe(true);
-  return { x: width / 2, y: height / 2 };
-}
-
-/**
- * Wrap a matrix in the translation pair `transform-origin` implies:
- * `translate(origin) · matrix · translate(-origin)`. CSS applies the origin
- * around the whole transform list, so this is what an element's transform
- * actually maps its own local coordinates through.
- */
-export function aboutOrigin(matrix: Affine2D, origin: { x: number; y: number }): Affine2D {
-  return concat(
-    concat(translation(origin.x, origin.y), matrix),
-    translation(-origin.x, -origin.y),
-  );
 }
 
 function translation(tx: number, ty: number): Affine2D {

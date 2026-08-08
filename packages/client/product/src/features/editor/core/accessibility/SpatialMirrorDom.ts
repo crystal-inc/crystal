@@ -1,8 +1,6 @@
 import type { AccessibleSceneNode } from '@repo/engine/accessibility';
 import type { AccessibleContextualControl } from '@repo/renderer/accessibility';
-import type { ViewportState } from '@repo/engine/geometry';
-
-const DEG_TO_RAD = Math.PI / 180;
+import { transformAffine, type ViewportState } from '@repo/engine/geometry';
 
 /**
  * Mirror one node's box as CSS. The matrix this resolves to must EQUAL
@@ -10,43 +8,34 @@ const DEG_TO_RAD = Math.PI / 180;
  * measures, so one that merely looks right reports a falsehood the suite then
  * certifies as true.
  *
- * Why this particular function list:
+ * So it IS that matrix, written out. `transform-origin: 0 0` removes the only
+ * remaining conversion: `transformAffine` has already folded the centre-pivot
+ * translate pair into `tx`/`ty`, so with no origin of its own the CSS matrix is
+ * the local matrix, cell for cell.
  *
- * `transformAffine` builds the Y axis as `R(rotation) · (sin skew, cos skew)` —
- * a UNIT vector at `90° − skew` from the X axis. CSS `skewX(a)` instead sends the
- * Y axis to `R(rotation) · (tan a, 1)`, and two things follow, of which only the
- * first is obvious:
+ * This used to be a list of named operations, and the list could not be written
+ * naively. CSS `skewX(a)` sends the Y axis to `(tan a, 1)`, while this model's
+ * is the UNIT `(sin k, cos k)` — the same direction, `sec k` too long — so the
+ * faithful form needed a compensating `scaleY(cos k)` and its own `Math.cos`,
+ * plus an argument about why `scaleX` had to come last (the reflection sits to
+ * the RIGHT of the rotate-skew matrix, negating the X column alone). Every one
+ * of those was a second statement of something `transformAffine` already says,
+ * and a second statement is a thing that can drift.
  *
- *   1. `tan a = sin skew / cos skew` gives `a = skew`. The sign passes straight
- *      through — `skewX` shears in the same direction our positive skew does, so
- *      there is nothing to negate.
- *   2. `(tan a, 1)` is `sec skew` LONG where ours is unit. Without the
- *      `scaleY(cos skew)` that cancels it, a sheared node would be mirrored
- *      TALLER than it is on canvas — 41% taller at 45° — while still passing any
- *      check that only looks for the word `skew` in this string.
- *
- * `scaleX` stays last because `transformAffine` applies the reflection to the
- * RIGHT of its rotate-skew matrix, negating the X column alone; moving it any
- * earlier would negate the sheared Y column too.
- *
- * `transform-origin: center center` supplies the `translate(±w/2, ±h/2)` pair
- * `transformAffine` wraps its linear part in. Both that pair and the leading
- * `translate(x, y)` are translations, so they commute and the two matrices come
- * out equal rather than merely similar.
+ * CSS Transforms Level 1 settles it rather than merely permitting it: a computed
+ * transform list serializes to exactly one `matrix()`. Named operations are an
+ * authoring notation; what is written here is a resolved transform.
  */
 function applyNodeStyle(element: HTMLElement, node: AccessibleSceneNode): void {
-  const { x, y, width, height, rotation, skew, flipHorizontal } = node.localTransform;
-  const skewDeg = skew ?? 0;
+  const { width, height } = node.localTransform;
+  const m = transformAffine(node.localTransform);
   element.style.position = 'absolute';
   element.style.left = '0';
   element.style.top = '0';
   element.style.width = `${width}px`;
   element.style.height = `${height}px`;
-  element.style.transformOrigin = 'center center';
-  element.style.transform =
-    `translate(${x}px, ${y}px) rotate(${rotation}deg) ` +
-    `skewX(${skewDeg}deg) scaleY(${Math.cos(skewDeg * DEG_TO_RAD)}) ` +
-    `scaleX(${flipHorizontal ? -1 : 1})`;
+  element.style.transformOrigin = '0 0';
+  element.style.transform = `matrix(${m.a}, ${m.b}, ${m.c}, ${m.d}, ${m.tx}, ${m.ty})`;
   element.style.pointerEvents = 'none';
   element.style.overflow = node.clipsChildren ? 'hidden' : 'visible';
 }
