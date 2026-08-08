@@ -1,6 +1,6 @@
 import { createInstanceNode } from '@repo/engine/nodes';
 import { createTestNode } from '@repo/engine/testing';
-import { openEditorDoc } from './editor/core/operations/component-nodes/_editorDoc';
+import { openEditorDoc } from './_editorDoc';
 
 const BOX = { x: 0, y: 0, width: 240, height: 140, rotation: 0 } as const;
 
