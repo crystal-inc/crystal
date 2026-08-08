@@ -515,7 +515,7 @@ sub_git .private/glaze-server commit -m "feat(frontier): refuse a direction set 
 **Acceptance criteria (falsifiable):**
 1. `directionCount` is within `MIN_DIRECTIONS..MAX_DIRECTIONS`, bounds imported from Task 1 rather than restated. A second copy of those numbers is a second opinion about what a set is.
 2. `refuseAtOverlap` is in **`(0, 1]`** and is required — there is no default, so no call site can inherit a threshold nobody chose. The pure screen remains total at `0`, but a published policy may not select it: every overlap is at least zero, so `0` refuses even pairwise-disjoint directions and can never publish a usable set.
-3. `temperature` is **optional**, and its comment records the measured reason: the Moonshot coding surface rejects any temperature but its own, so absent means "send none", which is not the same as sending a default. A policy that pins a temperature is a policy declaring the run stochastic-or-not explicitly.
+3. `temperature` is **optional**, and its comment records the measured reason: the Moonshot coding surface rejects any temperature but its own, so absent means "send none", which is not the same as sending a default. Presence records the chosen sampling parameter; absence records reliance on the surface default. Neither is a reproducibility claim — temperature-zero requests are measured to remain nondeterministic.
 4. The policy hash is derived and re-checked at parse time.
 5. The policy carries `measuredModel` as a **required** field — a policy without it does not parse. The contract can enforce presence and nothing more: no schema can distinguish a measured model name from an invented one. Enforcing that it was *measured* is Task 4's obligation, pinned there by a test comparing the value against a `listModels()` response. Do **not** write a test that asserts what a doc comment says; a test over prose is a change detector wearing a guarantee's clothes.
 
@@ -527,9 +527,11 @@ sub_git .private/glaze-server commit -m "feat(frontier): refuse a direction set 
 | `directionCount: 1` and `directionCount: 5` are both refused | widening the bound |
 | a policy with `refuseAtOverlap` absent is refused | giving it a default |
 | `refuseAtOverlap: 0` is refused, while `0.000001` and `1` both parse | replacing the positive bound with a non-negative one |
+| a policy with `measuredModel` absent is refused | making the field optional or defaulted |
 | a policy with `temperature` absent parses, and the parsed value has no `temperature` key at all | making it required-nullable |
 | a policy edited after hashing is refused with `/does not match its canonical body/` | removing the hash re-check |
 | `directionCount`'s bounds equal `MIN_DIRECTIONS`/`MAX_DIRECTIONS` by import, asserted by comparing against those constants rather than against literals | restating the numbers |
+| the parsed policy is frozen, and an oversized untrusted envelope is refused by the bounded-parser error before zod traverses it | replacing `parseBoundedArtifact` with `PlannerPolicySchema.parse` |
 
 - [ ] **Step 2: Run them and confirm they fail**
 
@@ -593,8 +595,9 @@ const PlannerPolicyBodyShape = z
      * ABSENT means send none and take the surface's own default — which is a measured requirement, not
      * a preference. The Moonshot coding surface answers any temperature but its own with
      * `400 invalid temperature: only 1 is allowed for this model`, so a pinned value makes the call
-     * fail there. Pinning it is therefore an explicit statement that the run is reproducible on a
-     * surface that allows it; omitting it is an explicit statement that the run is stochastic.
+     * fail there. Pinning records the chosen sampling parameter on a surface that accepts it;
+     * omitting records reliance on the surface default. Neither claims reproducibility: even
+     * temperature-zero requests are measured to vary with batch composition.
      */
     temperature: z.number().finite().optional(),
   })
