@@ -19,11 +19,20 @@
  * box measured in the wrong parent's space lands hundreds of units away.
  */
 import { describe, it, expect } from 'vitest';
+import fc from 'fast-check';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
-import { WorldTransformCache, getRotatedCornersWorld } from '@repo/engine/geometry';
+import {
+  WorldTransformCache,
+  getRotatedCornersWorld,
+  mapAffinePoint,
+  transformAffine,
+} from '@repo/engine/geometry';
 import type { PresenceProvider } from '../../src/core/PresenceProvider';
-import { selectionScopeBoxes } from '../../src/rendering/helpers/selectionScopeBoxes';
+import {
+  hitTestSelectionScopeBoxes,
+  selectionScopeBoxes,
+} from '../../src/rendering/helpers/selectionScopeBoxes';
 
 type Graph = ReturnType<typeof createStandaloneSceneGraph>;
 
@@ -233,5 +242,39 @@ describe('selectionScopeBoxes', () => {
       worldTransformCache: new WorldTransformCache(),
     });
     expect(only!.box.rotation).toBeCloseTo(40, 9);
+  });
+
+  it('maps world points through the turned and sheared box frame before hit-testing', () => {
+    const graph = createStandaloneSceneGraph();
+    addRect(graph, 'a', {
+      x: 240,
+      y: -130,
+      width: 120,
+      height: 70,
+      rotation: 33,
+      skew: -21,
+    });
+    const scopes = boxes(graph, ['a']);
+    const box = scopes[0]!.box;
+
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 120 }),
+        fc.integer({ min: 0, max: 70 }),
+        (x, y) => {
+          const worldPoint = mapAffinePoint(transformAffine(box), { x, y });
+          expect(hitTestSelectionScopeBoxes(worldPoint, scopes)).toBe(0);
+        },
+      ),
+    );
+  });
+
+  it('returns the first box when drawn scope boxes overlap', () => {
+    const graph = createStandaloneSceneGraph();
+    addRect(graph, 'a', { x: 40, y: 60, width: 120, height: 70, rotation: 17, skew: 9 });
+    const scopes = boxes(graph, ['a']);
+    const worldCentre = mapAffinePoint(transformAffine(scopes[0]!.box), { x: 60, y: 35 });
+
+    expect(hitTestSelectionScopeBoxes(worldCentre, [scopes[0]!, scopes[0]!])).toBe(0);
   });
 });
