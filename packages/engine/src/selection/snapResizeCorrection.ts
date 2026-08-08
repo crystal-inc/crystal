@@ -96,6 +96,15 @@ export function snapResizeCorrection(
  * be unturned and unsheared. A MIRRORED box is fine: reflecting about its own
  * centre permutes its corners without turning it, and an axis-aligned scale
  * commutes with that.
+ *
+ * IT READS THE START TRANSFORMS, NOT THE RESULT, and that is sound rather than
+ * lucky. The gesture's own matrix reaches this function too, through
+ * `landedBounds`, which measures each scope's box as an axis-aligned rectangle —
+ * and it is one, for the same reason the members are: `resizeScope` builds a
+ * plain scale about a point whenever `boxDeg === 0`, and `boxDeg` is non-zero
+ * only for a LONE element, whose own rotation the member check below already
+ * rejects. So an unturned member composed with this gesture's matrix is still
+ * unturned, and a turned one never gets this far.
  */
 function isWorldAxisAligned({ scope }: ScopePlacement): boolean {
   const { a, b, c, d } = scope.parentWorld;

@@ -175,15 +175,25 @@ describe('snapResizeCorrection', () => {
     );
 
     expect(guides).toHaveLength(1);
-    expect(correction).not.toEqual(IDENTITY_AFFINE);
     // The far scope lands on the guide…
     const farBox = landed(placements[1]!, correction, 'b');
     expect(farBox.x + farBox.width).toBeCloseTo(targets[0]!.bounds.x, 9);
-    // …and the near one moved too, by the same correction rather than by one of
-    // its own.
-    const nearBox = landed(placements[0]!, correction, 'a');
+
+    // …and the near one takes the SAME correction, by exactly the amount the
+    // union stretched. Derived from the union rather than restated: the union's
+    // left edge is the near scope's anchored one and its right edge is the far
+    // scope's, so the whole selection grows by the ratio between where that
+    // right edge landed and where the drag had put it.
     const uncorrectedNear = landed(placements[0]!, IDENTITY_AFFINE, 'a');
-    expect(nearBox.width).not.toBeCloseTo(uncorrectedNear.width, 6);
+    const uncorrectedRight = uncorrectedFar.x + uncorrectedFar.width;
+    const unionFactor =
+      (targets[0]!.bounds.x - uncorrectedNear.x) / (uncorrectedRight - uncorrectedNear.x);
+    // Not vacuous: the correction really is a stretch, not a no-op.
+    expect(unionFactor).toBeGreaterThan(1);
+
+    const nearBox = landed(placements[0]!, correction, 'a');
+    expect(nearBox.width).toBeCloseTo(uncorrectedNear.width * unionFactor, 9);
+    expect(nearBox.x).toBeCloseTo(uncorrectedNear.x, 9);
   });
 
   it('snaps the CENTRE when Alt frees both edges — a correction a delta could not express', () => {
