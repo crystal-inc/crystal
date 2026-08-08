@@ -35,7 +35,7 @@
 // (the continuous-curvature corner), `paths` (polyline + bezier), and `cache`
 // (the keyed silhouette memo + its thread-local).
 
-use skia_safe::Path;
+use skia_safe::{Matrix, Path};
 
 use crate::scene::modifiers::EffectiveLocal;
 use crate::scene::shape::{Kind, Shape};
@@ -65,8 +65,14 @@ use cache::cached_rounded_rect;
 /// * Slice → its plain outline rect. A slice has NO fill — consumers only
 ///   ever stroke this path (the dashed marker outline IS the slice).
 /// * Ellipse → ellipse.
-/// * Line / Arrow → open polyline from `points`.
-/// * Path → bezier path from `path`.
+/// * Line / Arrow → open polyline from `points`, scaled to the effective box.
+/// * Polygon / Star → bezier path from `path`, scaled to the effective box.
+/// * Path → bezier path from `path`, as authored.
+///
+/// BAKED CONTOURS AND THE GESTURE BOX: the analytic kinds above read `eff.w/h`
+/// directly, so a resize preview is free for them. The kinds that arrive as
+/// baked vertices do not — see [`box_scale`] for which of them the box owns and
+/// why.
 ///
 /// GEOMETRY LOD (8c.3): `path_area_threshold` is the zoom-band doubled-area
 /// cutoff for Visvalingam-Whyatt path simplification, consumed ONLY by the
@@ -93,11 +99,23 @@ pub fn silhouette_lod(shape: &Shape, eff: &EffectiveLocal, path_area_threshold: 
             ))
         }
         Kind::Ellipse => Some(ellipse_path(eff.w, eff.h)),
-        Kind::Line | Kind::Arrow => shape.points.as_ref().map(polyline_path),
+        // The engine rescales a polyline's points to the new box when the box
+        // changes, so the baked points follow it here too (see `box_scale`).
+        Kind::Line | Kind::Arrow => shape
+            .points
+            .as_ref()
+            .map(|p| fit_to_box(polyline_path(p), shape, eff)),
         // Polygon / star (task 4.3) carry their DERIVED radial contour in the
         // SAME path section a `path` node uses — one path tessellation, no
-        // re-derivation of vertices/radii/smoothing in render-core.
-        Kind::Path | Kind::Polygon | Kind::Star => shape
+        // re-derivation of vertices/radii/smoothing in render-core. The contour
+        // is a function of the box, so it is refitted to the effective one.
+        Kind::Polygon | Kind::Star => shape
+            .path
+            .as_ref()
+            .map(|p| fit_to_box(bezier_path(p, path_area_threshold), shape, eff)),
+        // An AUTHORED path is not derived from its box — the engine leaves its
+        // vertices where the pen put them when the box changes, so this must too.
+        Kind::Path => shape
             .path
             .as_ref()
             .map(|p| bezier_path(p, path_area_threshold)),
@@ -107,6 +125,74 @@ pub fn silhouette_lod(shape: &Shape, eff: &EffectiveLocal, path_area_threshold: 
         // wire), so it likewise has no box silhouette — its children paint their
         // own; any consumer (fills/strokes/clip/shadow) skips a group anyway.
         Kind::Text | Kind::Group => None,
+    }
+}
+
+/// The factor a BAKED local contour has to be scaled by to sit in the
+/// gesture-effective box, or `None` when it already does.
+///
+/// WHY A BAKED CONTOUR NEEDS THIS AT ALL. A polygon's or star's outline is
+/// DERIVED from its box: the engine walks `pointCount` vertices round a unit
+/// box and scales that into `[0,w]×[0,h]`, and the same is true of a line's
+/// points, which the engine rescales by the size ratio whenever the box moves.
+/// Neither derivation is repeated here — render-core is read-only over the
+/// document and receives the finished vertices — so the vertices in the mirror
+/// are the ones the CURRENT COMMITTED box produced. That is fine at rest,
+/// where `eff` equals the shape. It is not fine during a resize / scale
+/// gesture: those preview through a BOX OVERRIDE and never touch the document,
+/// so `eff.w/h` move under the cursor while `shape.w/h` and the baked vertices
+/// stay at the committed size. Refitting the contour to `eff` is what makes the
+/// preview move; without it the shape holds its committed size for the whole
+/// drag and only jumps to the new one on release.
+///
+/// WHICH KINDS ASK FOR IT is the caller's decision and it follows one rule: the
+/// box owns the geometry iff the engine itself re-derives that geometry when
+/// the box changes. Polygon, star, line and arrow do; an authored `path` does
+/// not, and scaling one would show a drag the release then undoes.
+///
+/// EXACTNESS. For sharp corners this is exactly what the engine commits — the
+/// derivation is a linear map of a unit contour, so scaling the result and
+/// re-deriving at the new size are the same contour. A ROUNDED polygon is the
+/// one approximation: its fillets were cut at the committed size and a
+/// non-uniform scale turns them elliptical, where the commit re-cuts them
+/// circular at the new size. The corner therefore settles on release. Making
+/// that exact means re-deriving, which means carrying the radial parameters on
+/// the wire — a protocol change, deliberately not taken here.
+///
+/// A zero committed extent carries no ratio (mirroring the engine's own
+/// commit-time guard), and a non-finite ratio is refused rather than allowed to
+/// poison the path: either leaves that axis alone.
+fn box_scale(shape: &Shape, eff: &EffectiveLocal) -> Option<(f32, f32)> {
+    let axis = |base: f32, effective: f32| {
+        if base == 0.0 {
+            return 1.0;
+        }
+        let ratio = effective / base;
+        if ratio.is_finite() {
+            ratio
+        } else {
+            1.0
+        }
+    };
+    let sx = axis(shape.w, eff.w);
+    let sy = axis(shape.h, eff.h);
+    // Exact `1.0` on both axes is the resting state (no gesture, or one that
+    // moved/turned the node without resizing it). Returning `None` keeps that
+    // path byte-identical to the pre-refit output rather than routing it
+    // through an identity matrix.
+    if sx == 1.0 && sy == 1.0 {
+        None
+    } else {
+        Some((sx, sy))
+    }
+}
+
+/// Scale a baked local contour into the gesture-effective box. Identity — and
+/// the same `Path` — when the box has not moved. See [`box_scale`].
+fn fit_to_box(path: Path, shape: &Shape, eff: &EffectiveLocal) -> Path {
+    match box_scale(shape, eff) {
+        Some((sx, sy)) => path.with_transform(&Matrix::scale((sx, sy))),
+        None => path,
     }
 }
 

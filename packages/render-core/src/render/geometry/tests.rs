@@ -4,7 +4,7 @@
 //! `SILHOUETTE_CACHE` / `SilhouetteCache.map`, so they live in `cache.rs`.)
 
 use super::*;
-use crate::scene::modifiers::EffectiveLocal;
+use crate::scene::modifiers::{EffectiveLocal, Modifiers};
 use crate::scene::paint_data::{
     ArrowheadKind, FillRule, PathData, PathVertex, PointsData, SubPath, VertexType,
 };
@@ -396,9 +396,11 @@ fn closed_sub_path_closes_through_the_last_segment() {
 #[test]
 fn polygon_and_star_reuse_the_path_silhouette() {
     // A closed triangle contour — the transported radial contour. Polygon
-    // and star carry it in the SAME path section a `path` node uses, so
-    // their silhouette must be byte-identical to a `path` node's over the
-    // same data: render-core never re-derives radial geometry.
+    // and star carry it in the SAME path section a `path` node uses, so AT
+    // REST their silhouette must be byte-identical to a `path` node's over the
+    // same data: render-core never re-derives radial geometry. (Under a
+    // gesture box override the three part ways — the derived contours refit to
+    // the new box, an authored path does not. See the refit tests below.)
     let contour = PathData {
         fill_rule: FillRule::NonZero,
         sub_paths: vec![SubPath::new(
@@ -435,6 +437,130 @@ fn polygon_and_star_reuse_the_path_silhouette() {
     // And it is a real filled region (inside the triangle vs. a bare corner).
     assert!(sil_poly.contains((50.0, 66.0)));
     assert!(!sil_poly.contains((2.0, 2.0)));
+}
+
+// ── box-derived contours follow the gesture-effective box ────────────
+
+/// Bounds of a silhouette, as `(left, top, right, bottom)`.
+fn silhouette_bounds(path: &Path) -> (f32, f32, f32, f32) {
+    let b = path.compute_tight_bounds();
+    (b.left, b.top, b.right, b.bottom)
+}
+
+/// A triangle contour baked at 100×100 — what the engine transports for a
+/// `polygon` node whose committed box is 100×100.
+fn triangle_contour() -> PathData {
+    PathData {
+        fill_rule: FillRule::NonZero,
+        sub_paths: vec![SubPath::new(
+            true,
+            vec![
+                straight(50.0, 0.0),
+                straight(100.0, 100.0),
+                straight(0.0, 100.0),
+            ],
+        )],
+    }
+}
+
+/// A resize / scale gesture previews through a BOX OVERRIDE — the committed
+/// document is untouched until pointerup, so `shape.path` still holds the
+/// contour the engine derived at the COMMITTED size while `eff.w/h` already
+/// carry the size under the cursor. A polygon's contour is derived FROM that
+/// box, so it has to follow it: without this the triangle keeps its committed
+/// size for the whole drag and only jumps to the new one on release.
+#[test]
+fn a_polygons_contour_follows_a_resize_box_override() {
+    for kind in [Kind::Polygon, Kind::Star] {
+        let shape = Shape {
+            id: 1,
+            kind: kind.clone(),
+            w: 100.0,
+            h: 100.0,
+            path: Some(triangle_contour()),
+            ..Shape::default()
+        };
+        let mut mods = Modifiers::new();
+        // The box a resize drag is currently showing: twice as wide, half as tall.
+        mods.set_box(1, 0.0, 0.0, 200.0, 50.0, 0.0, 0.0, false);
+        let eff = mods.effective_local(&shape);
+        let sil = silhouette(&shape, &eff).expect("silhouette");
+        assert_eq!(
+            silhouette_bounds(&sil),
+            (0.0, 0.0, 200.0, 50.0),
+            "{kind:?} contour must fill the gesture-effective box, not the committed one",
+        );
+        // The apex stays at the top-centre of the NEW box.
+        assert_has_point(&sil, 100.0, 0.0, 1e-3);
+    }
+}
+
+/// Line / arrow points are the same story: the engine rescales them to the new
+/// box on commit (`pointUpdateForTransform`), so the preview has to do the same
+/// or the segment only grows on release.
+#[test]
+fn a_lines_polyline_follows_a_resize_box_override() {
+    let mut line = Shape {
+        id: 1,
+        kind: Kind::Line,
+        w: 100.0,
+        h: 100.0,
+        ..Shape::default()
+    };
+    line.points = Some(PointsData {
+        start_arrowhead: ArrowheadKind::None,
+        end_arrowhead: ArrowheadKind::None,
+        points: vec![(0.0, 0.0), (100.0, 100.0)],
+    });
+    let mut mods = Modifiers::new();
+    mods.set_box(1, 0.0, 0.0, 300.0, 100.0, 0.0, 0.0, false);
+    let eff = mods.effective_local(&line);
+    let sil = silhouette(&line, &eff).expect("line silhouette");
+    assert_has_point(&sil, 300.0, 100.0, 1e-3);
+}
+
+/// An AUTHORED path is not derived from its box — the engine leaves its
+/// vertices alone when the box changes, so the preview must leave them alone
+/// too. Scaling one here would make the drag show something the release then
+/// undoes.
+#[test]
+fn an_authored_paths_contour_ignores_a_resize_box_override() {
+    let shape = Shape {
+        id: 1,
+        kind: Kind::Path,
+        w: 100.0,
+        h: 100.0,
+        path: Some(triangle_contour()),
+        ..Shape::default()
+    };
+    let mut mods = Modifiers::new();
+    mods.set_box(1, 0.0, 0.0, 200.0, 50.0, 0.0, 0.0, false);
+    let eff = mods.effective_local(&shape);
+    let sil = silhouette(&shape, &eff).expect("silhouette");
+    assert_eq!(silhouette_bounds(&sil), (0.0, 0.0, 100.0, 100.0));
+}
+
+/// A zero committed extent carries no ratio to scale by (the same guard the
+/// engine's own commit-time rescale uses), and it must not produce a NaN path.
+#[test]
+fn a_zero_committed_extent_leaves_the_contour_alone_on_that_axis() {
+    let mut line = Shape {
+        id: 1,
+        kind: Kind::Line,
+        w: 100.0,
+        h: 0.0,
+        ..Shape::default()
+    };
+    line.points = Some(PointsData {
+        start_arrowhead: ArrowheadKind::None,
+        end_arrowhead: ArrowheadKind::None,
+        points: vec![(0.0, 0.0), (100.0, 0.0)],
+    });
+    let mut mods = Modifiers::new();
+    mods.set_box(1, 0.0, 0.0, 200.0, 40.0, 0.0, 0.0, false);
+    let eff = mods.effective_local(&line);
+    let sil = silhouette(&line, &eff).expect("line silhouette");
+    assert_has_point(&sil, 200.0, 0.0, 1e-3);
 }
 
 #[test]
