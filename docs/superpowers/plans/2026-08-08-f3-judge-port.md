@@ -95,20 +95,36 @@ Already built and consumed unchanged: `contracts/frontier-judge/comparison.ts`
 // __tests__/features/frontier-judge/ports/judge-comparison.port.test.ts
 import { describe, expect, it } from 'vitest'
 import {
+  JUDGE_FAILURE_REASONS,
   JUDGE_OUTCOME_KINDS,
-  judgeUsageOf,
-} from '@/features/frontier-judge/domain/ports/judge-comparison.port'
+} from '@/contracts/frontier-judge'
+import { judgeUsageOf } from '@/features/frontier-judge/domain/ports/judge-comparison.port'
 
 describe('JUDGE_OUTCOME_KINDS', () => {
   it('separates a spent call from one that never happened', () => {
     // §25.2 counts "we did not spend anything" and "we spent and got nothing usable" differently. A
     // nullable verdict would collapse them and a cell that never reached a provider would read as a
     // cell whose provider failed.
+    //
+    // This assertion alone is NOT the exhaustiveness guard — it compares the array against a copy of
+    // itself. The guard is the `toEqualTypeOf` link in the types test, and its probe.
     expect([...JUDGE_OUTCOME_KINDS]).toEqual([
       'verdict',
       'budget-exhausted',
+      'failed',
+    ])
+  })
+
+  it('distinguishes every way one bounded attempt can fail', () => {
+    // Six reasons, mirroring `SOURCE_PATCH_FAILURE_REASONS`. Four would force a transport failure to
+    // be reported as a bad answer, which is the laundering the port exists to prevent.
+    expect([...JUDGE_FAILURE_REASONS]).toEqual([
       'output-truncated',
-      'unusable-output',
+      'empty-output',
+      'invalid-output',
+      'usage-unavailable',
+      'deadline-exceeded',
+      'provider-error',
     ])
   })
 })
