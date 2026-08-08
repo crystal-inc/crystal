@@ -3,8 +3,6 @@ import { transformAffine } from '@repo/engine/geometry';
 import { describe, expect, it } from 'vitest';
 import { SpatialMirrorDom } from '@/features/editor/core/accessibility/SpatialMirrorDom';
 import {
-  aboutOrigin,
-  centerOrigin,
   evaluateCssTransform,
   expectAffineEqual,
   MIRROR_AFFINE_CASES,
@@ -25,12 +23,13 @@ const rectangle = {
 } as const satisfies AccessibleSceneNode;
 
 /**
- * Absolute tolerance on a matrix component. Both sides are computed here in
- * double precision, so the only gap is accumulated rounding over a handful of
- * multiplies on components up to ~250 — several orders of magnitude under this,
- * and several orders under the O(1) gap any real disagreement opens.
+ * Absolute tolerances on a matrix component. Both sides are computed here in
+ * double precision and no text rounding happens in between — the mirror writes
+ * every digit and this spec parses them back — so basis and translation get the
+ * same bound, several orders of magnitude under accumulated rounding and several
+ * more under the O(1) gap any real disagreement opens.
  */
-const MATRIX_TOLERANCE = 1e-9;
+const MATRIX_TOLERANCE = { basis: 1e-9, translation: 1e-9 };
 
 function element(host: ParentNode, selector: string): HTMLElement {
   const match = host.querySelector<HTMLElement>(selector);
@@ -130,10 +129,12 @@ describe('SpatialMirrorDom', () => {
     expect(node.style.top).toBe('0px');
     expect(node.style.width).toBe('100px');
     expect(node.style.height).toBe('80px');
-    expect(node.style.transformOrigin).toBe('center center');
-    expect(node.style.transform).toBe(
-      'translate(200px, 200px) rotate(15deg) skewX(0deg) scaleY(1) scaleX(1)',
-    );
+    expect(node.style.transformOrigin).toBe('0 0');
+    // The FORM only. One `matrix()` and nothing else is the claim this snapshot
+    // makes; what its six numbers must be is a geometry question, answered
+    // against `transformAffine` by the corpus block below and pinned as literal
+    // text by the exactly-representable case after it.
+    expect(node.style.transform).toMatch(/^matrix\(/);
     expect(node.style.pointerEvents).toBe('none');
     expect(node.style.overflow).toBe('visible');
     expect(node.style.transition).toBe('');
@@ -157,16 +158,45 @@ describe('SpatialMirrorDom', () => {
       mirror.upsert({ ...rectangle, localTransform: transform });
 
       const node = element(host, '[data-node-id="rect-1"]');
-      expect(node.style.transformOrigin).toBe('center center');
+      expect(node.style.transformOrigin).toBe('0 0');
       expect(node.style.width).toBe(`${transform.width}px`);
       expect(node.style.height).toBe(`${transform.height}px`);
       expectAffineEqual(
-        aboutOrigin(evaluateCssTransform(node.style.transform), centerOrigin(node)),
+        evaluateCssTransform(node.style.transform),
         transformAffine(transform),
         MATRIX_TOLERANCE,
         'mirrored transform',
       );
     });
+  });
+
+  /**
+   * The literal text, on the one transform whose matrix is exactly
+   * representable — so the assertion is six readable numbers rather than
+   * seventeen digits of float.
+   *
+   * A 100x40 box at the origin, turned a quarter clockwise and mirrored. The
+   * quarter turn sends the X axis to (0, 1); `transformAffine` applies the
+   * reflection to the RIGHT of that, which negates the X COLUMN alone, giving
+   * (0, -1) and leaving the Y column (-1, 0). Folding the centre pivot (50, 20)
+   * back in puts the local origin at (50 + 20, 20 + 50).
+   *
+   * Every plausible error moves a printed number: reflecting on the left would
+   * negate the Y column instead, turning the other way would swap both signs,
+   * and pivoting on the origin would drop the translation to (0, 0).
+   */
+  it('writes the canonical matrix as its only transform function', () => {
+    const host = document.createElement('div');
+    const mirror = new SpatialMirrorDom(host);
+
+    mirror.upsert({
+      ...rectangle,
+      localTransform: { x: 0, y: 0, width: 100, height: 40, rotation: 90, flipHorizontal: true },
+    });
+
+    const node = element(host, '[data-node-id="rect-1"]');
+    expect(node.style.transform).toBe('matrix(0, -1, -1, 0, 70, 70)');
+    expect(node.style.transformOrigin).toBe('0 0');
   });
 
   it('updates pan and zoom with one scene-layer transform', () => {
@@ -203,8 +233,15 @@ describe('SpatialMirrorDom', () => {
     expect(updated?.getAttribute('aria-label')).toBe('Renamed rectangle');
     expect(updated?.getAttribute('aria-disabled')).toBe('true');
     expect(updated?.style.overflow).toBe('hidden');
-    expect(updated?.style.transform).toBe(
-      'translate(320px, 200px) rotate(15deg) skewX(0deg) scaleY(1) scaleX(-1)',
+    // The element kept its identity AND took the new geometry. Compared as a
+    // matrix rather than as text: 15 degrees has no exact float, so a string
+    // here would be seventeen digits nobody can check by eye, and the thing
+    // worth asserting is where the box ends up.
+    expectAffineEqual(
+      evaluateCssTransform(updated!.style.transform),
+      transformAffine({ ...rectangle.localTransform, x: 320, flipHorizontal: true }),
+      MATRIX_TOLERANCE,
+      'updated transform',
     );
     expect(host.querySelectorAll('[data-node-id]')).toHaveLength(1);
 
