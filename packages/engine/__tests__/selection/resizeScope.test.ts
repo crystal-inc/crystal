@@ -28,6 +28,7 @@ const scope = (): Scope => ({
     { id: 'a', transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } },
     { id: 'b', transform: { x: 300, y: 0, width: 100, height: 100, rotation: 0 } },
   ],
+  carried: [],
   parentWorld: IDENTITY_AFFINE,
   bounds: { x: 0, y: 0, width: 400, height: 100 },
   orientation: 0,
@@ -158,6 +159,7 @@ function orientedScope(members: readonly MemberSpec[] = ORIENTED_PAIR): Scope {
   return {
     parentId: 'f1',
     members: members.map((m) => ({ id: m.id, transform: { ...m } })),
+    carried: [],
     parentWorld: IDENTITY_AFFINE,
     bounds: ORIENTED_PAIR_AABB,
     orientation: ORIENTED_PAIR_ORIENTATION,
@@ -321,6 +323,7 @@ function loneScope(): Scope {
   return {
     parentId: 'f1',
     members: [{ id: LONE.id, transform: { ...LONE } }],
+    carried: [],
     parentWorld: IDENTITY_AFFINE,
     // The AABB production would publish for a lone turned square: ±(50cos30 +
     // 50sin30) = ±68.301270 about its centre.
@@ -402,6 +405,7 @@ const MIXED: readonly MemberSpec[] = [
 const mixedScope = (): Scope => ({
   parentId: 'f1',
   members: MIXED.map((m) => ({ id: m.id, transform: { ...m } })),
+  carried: [],
   parentWorld: IDENTITY_AFFINE,
   // Hand-derived: `flat` spans 0..400 horizontally and 0..100 vertically;
   // `turned` is centred at (200, 50) and spans ±68.30127 on both axes, so the
@@ -521,6 +525,7 @@ describe('resizeScope refuses to hand a singular matrix to the write path', () =
         { id: 'a', transform: { x: 0, y: 0, width: 100, height: 0, rotation: 0 } },
         { id: 'b', transform: { x: 300, y: 0, width: 100, height: 0, rotation: 0 } },
       ],
+      carried: [],
       parentWorld: IDENTITY_AFFINE,
       bounds: { x: 0, y: 0, width: 400, height: 0 },
       orientation: 0,

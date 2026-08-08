@@ -528,9 +528,9 @@ Rule of thumb: if you can ask "could another type want this?" and answer "plausi
 
 ## Geometry (`@repo/engine/geometry`)
 
-Screen ↔ world coordinates, world transforms through nested frames, world-space AABB for rotated nodes, combined bounds for multi-selection, and scale with multi-node and modifier-key behavior (shift = proportional, alt = symmetric).
+Screen ↔ world coordinates, world transforms through nested frames, world-space AABB for rotated nodes, and combined bounds for multi-selection.
 
-**Resizing and rotating a SELECTION is not here** — see [Selection](#selection-repoengineselection). Those compose one matrix per selection scope in `src/selection/` and apply it through `applyScopeTransform`, so the general affine case — shear on a member turned relative to the box, mirroring past an anchor — falls out of the model instead of being special-cased per gesture. The AABB-based `computeResize` / `computeRotate` that used to live here had no callers left and were deleted.
+**Transforming a SELECTION is not here at all** — see [Selection](#selection-repoengineselection). Resize, scale and rotate each compose one matrix per selection scope in `src/selection/` and apply it through `applyScopeTransform`, so the general affine case — shear on a member turned relative to the box, mirroring past an anchor — falls out of the model instead of being special-cased per gesture. The AABB-based `computeResize` / `computeRotate` / `computeScale` (and their `*Single` variants) that used to live here had no callers left and were deleted; nothing in this folder builds a matrix from an angle any more, which `__tests__/architecture/canonicalTransform.test.ts` now enforces file-wide.
 
 ```ts
 screenToWorld(clientX, clientY, viewport);
@@ -544,8 +544,6 @@ getEffectPadding(node); // max world-units visible effects extend outside box
 getNodeVisualBounds(graph, id); // world bounds expanded by stroke outset; use for hit-test / selection
 getNodeRotatedVisualBounds(graph, id); // rotation-aware world AABB + stroke outset + effect padding
 computeCombinedBounds(graph, ids); // AABB of a selection
-
-computeScale(startNodes, center, handle, delta, bounds, descendants);
 
 overlapsFrame(item, frame, threshold); // drop-target helper
 ```
@@ -574,11 +572,16 @@ index.size                            // getter
 
 ## Selection (`@repo/engine/selection`)
 
-Transforming a SELECTION — rotate, resize — rather than a single node. A gesture
-splits its selection into **scopes**, builds **one affine matrix per scope per
-frame**, and composes that matrix onto every member. Because every gesture
-reduces to a matrix, rotation, shear and mirroring are handled once instead of
-once per gesture, and a new gesture only has to say what its matrix is.
+Transforming a SELECTION — rotate, resize, scale — rather than a single node. A
+gesture splits its selection into **scopes**, builds **one affine matrix per
+scope per frame**, and composes that matrix onto every member. Because every
+gesture reduces to a matrix, rotation, shear and mirroring are handled once
+instead of once per gesture, and a new gesture only has to say what its matrix
+is.
+
+A **scale is a resize with two inputs set** — its axes coupled, and its scopes
+carrying each member's subtree — not a second geometry. That is the whole of the
+difference, and it is why there is one pipeline here rather than two.
 
 `@repo/renderer` owns the gestures; this module owns the geometry.
 
@@ -593,11 +596,17 @@ space** — the only space in which the group's transform is well defined — an
 interface Scope {
   readonly parentId: string | null;   // null = page root; parentWorld is identity
   readonly members: readonly ScopeMember[];  // { id, transform } snapshots
+  readonly carried: readonly CarriedMember[]; // + { containerId }, parents first
   readonly parentWorld: Affine2D;
-  readonly bounds: Bounds;            // union of the members' boxes, parent space
+  readonly bounds: Bounds;            // union of the MEMBERS' boxes, parent space
   readonly orientation: number;       // members' shared rotation, or 0 if they differ
 }
 ```
+
+`carried` is the subtree a scale drags along. It is a **second member list, not a
+second kind of selection**: `bounds`, `orientation` and the box the handles ride
+are measured from `members` alone, so a descendant hanging outside its container
+cannot move a handle. Only `applyScopeTransform` reads it.
 
 It is built **once, when the gesture starts**, and is immutable until the gesture
 ends. That is a correctness requirement, not an optimisation: every stage
@@ -608,15 +617,25 @@ position would give a different answer on every frame. The freeze also keeps a
 gesture off mid-transaction reads, where `SceneGraph`'s shadow still reports
 pre-gesture state.
 
-`resolveScopes(ids, graph)` is the **only** function in the module that touches
-the graph. Scope order follows each parent's first appearance in `ids`; ids
-absent from the graph are skipped.
+`resolveScopes(ids, graph)` and `carrySubtrees(scopes, graph)` are the **only**
+functions in the module that touch the graph. Scope order follows each parent's
+first appearance in `ids`; ids absent from the graph are skipped.
+
+`carrySubtrees` is separate from `resolveScopes` on purpose. The split into
+scopes is resolved once and shared with the chrome, so the box the user grabs and
+the box the gesture measures are one derivation. Whether the drag CARRIES the
+subtree is decided a moment later — from the modifier held and the container's
+own kind — and answering it by resolving the selection a second time would make
+the two answers merely likely to agree. A member contributes its descendants when
+its type declares `parenting.scalesDescendants`; a selected descendant, and
+everything under it, is left to its own scope.
 
 ### The pipeline
 
 ```ts
 import {
   resolveScopes,
+  carrySubtrees,
   rotateScope,
   resizeScope,
   applyScopeTransform,
@@ -626,7 +645,8 @@ import {
 } from '@repo/engine/selection';
 
 // ONCE, on gesture start:
-const scopes = resolveScopes(selectedIds, graph);
+const resolved = resolveScopes(selectedIds, graph);
+const scopes = isScale ? carrySubtrees(resolved, graph) : resolved;
 const boxDeg = selectionBoxDeg(scopes);   // one box angle for the WHOLE selection
 
 // EVERY FRAME, per scope:
@@ -649,12 +669,23 @@ const patches = applyScopeTransform(scope, matrix); // Map<id, Partial<Transform
   `resizeScope.ts`) with its sign kept, because a singular matrix decomposes to a
   ±90° skew the write path rejects.
 - **`applyScopeTransform(scope, matrix)`** — the one place a gesture meets a
-  member. Pure, over the snapshot. It composes the matrix onto each member,
-  decomposes the result, and emits box fields: the size absorbs the scale, the
-  position is derived from the CENTRE (the one point that survives the trip at
-  any orientation), and `skew` and `flipHorizontal` are ALWAYS emitted — a patch
-  is merged, so omitting a field would strand a shear or a reflection the new
-  matrix has undone.
+  member. Pure, over the snapshot. Each member is **conjugated through its own
+  frame** — `A⁻¹ · M · A · L`, where `A` carries the member's parent space into
+  the scope's. A selected member's `A` is the identity, so that is the plain
+  `M · L` it has always been, bit for bit; a carried member's is the chain of
+  boxes it is nested in. The result is decomposed and emitted as box fields: the
+  size absorbs the scale, the position is derived from the CENTRE (the one point
+  that survives the trip at any orientation), and `skew` and `flipHorizontal` are
+  ALWAYS emitted — a patch is merged, so omitting a field would strand a shear or
+  a reflection the new matrix has undone.
+
+  The two sides of the conjugation are **not the same frame**: `A` is where the
+  container sat at gesture start and `A⁻¹` where it has MOVED to. A carried
+  member's container is being transformed in the same gesture, and freezing one
+  frame for both sides counts the container's own displacement twice. It cancels
+  exactly when the matrix's fixed point is the container's own origin — which is
+  what a plain corner drag produces, so a fixture written by hand tends not to
+  notice; Alt anchors the centre and does not.
 
 `scopePivot` and `memberCorners` stay private. A caller measuring a scope itself
 would be measuring it a second way, and two derivations only disagree on the
@@ -708,6 +739,25 @@ changing an expectation needs a fresh measurement, not a patched digit.
   two landed on 30 and 29 where an absolute rule would have given 30 and 30. The
   panel lives in `@repo/product` and reaching for a pivot there would be
   answering the drag's question.
+
+### What is NOT measured about the scale gesture
+
+Folding scale into this pipeline changed two behaviours, and no probe in the
+audit covers either. They are recorded here rather than presented as decisions:
+
+- **Which axis a diagonal Cmd-drag takes its factor from.** The scale gesture
+  used to blend both — `(w + h + dx + dy) / (w + h)` — and now takes the axis
+  pushed hardest in ratio terms, which is what `coupling: 'uniform'` has always
+  meant for Shift on a resize. Identical on an edge handle; a different feel on a
+  corner.
+- **Scaling a rotated group.** The old paths disagreed with each other — the
+  multi-selection one scaled the world AABB's corner, the single-element one the
+  element's centre — and everything now measures in the box frame
+  `selectionBoxDeg` publishes. Only the turned case moves.
+
+Both are the shared rule rather than a preserved special case, because preserving
+either would mean a permanent configuration field bought with an unmeasured
+behaviour. Both want a probe before anyone treats them as settled.
 
 Behaviour constants live in `behavior.ts` behind `getSelectionBehavior()` — keep
 callers on the accessor so retuning one stays a single-file change. `scopeBy`

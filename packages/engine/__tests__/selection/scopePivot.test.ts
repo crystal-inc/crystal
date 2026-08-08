@@ -33,6 +33,7 @@ function scopeWith(
   return {
     parentId: 'f1',
     members: members.map((m) => ({ id: m.id, transform: { ...m } })),
+    carried: [],
     parentWorld: IDENTITY_AFFINE,
     bounds,
     orientation,

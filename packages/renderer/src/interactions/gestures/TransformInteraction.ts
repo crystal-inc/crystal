@@ -1,13 +1,6 @@
-import {
-  getParentWorldOffset,
-  computeCombinedBounds,
-  computeScale,
-  computeScaleSingle,
-  collectDescendantSnapshots,
-  screenDistanceToWorld,
-} from '@repo/engine/geometry';
+import { getParentWorldOffset, screenDistanceToWorld } from '@repo/engine/geometry';
 import type { Point, HandlePosition, TransformSnapshot } from '@repo/engine/geometry';
-import type { Scope } from '@repo/engine/selection';
+import { carrySubtrees, isSingleElementSelection, type Scope } from '@repo/engine/selection';
 import { computeResizeSnap, getFreeEdges, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
 import {
   getGeometryConfig,
@@ -67,6 +60,10 @@ interface TransformState {
    * Every frame re-applies the gesture's matrix to this snapshot rather than to
    * the members it is in the middle of moving — see `Scope` for why re-reading
    * mid-drag would make the gesture chase its own output.
+   *
+   * A SCALE gesture's scopes also carry each member's subtree, which is the
+   * whole of what makes a scale different from a resize besides coupling the
+   * axes. Both go through the same matrix and the same composition.
    */
   scopes: readonly Scope[];
   /**
@@ -79,34 +76,9 @@ interface TransformState {
    * it is measured against.
    */
   anchorScope: Scope;
-  startDescendants: Map<string, TransformSnapshot>;
-  /**
-   * The whole selection's world union and its centre.
-   *
-   * ONLY THE SCALE PATH READS THESE. `computeScale` has never been through the
-   * scope split — it moves the whole selection as one body about one point — so
-   * it keeps measuring the union while resize and rotate measure per scope.
-   * Splitting it is a real behaviour change with nothing measured behind it, so
-   * it is deliberately not done here.
-   */
-  startBounds: { x: number; y: number; width: number; height: number };
-  startCenter: Point;
   /** The centre of the grabbed scope's box — what a rotation turns about. */
   rotatePivot: Point;
   startAngle: number;
-  /**
-   * Ids whose `lastUpdates` entry carries WORLD coordinates. Everything else in
-   * that map is expressed in its own parent's LOCAL space.
-   *
-   * The two spaces have always coexisted here — a scaled descendant's patch is
-   * local while the dragged node's is world — but the split used to be implied
-   * by membership of `startNodes`, which stopped being the right question once
-   * the rotation path started composing its matrices in each scope's parent
-   * space and getting local patches back. Naming it keeps the presence lift and
-   * the commit's world-to-local conversion reading the SAME answer; inferring it
-   * twice is how the two would come to disagree.
-   */
-  worldSpaceIds: Set<string>;
   /**
    * Final updates map from the last pointermove — committed on pointerup.
    *
@@ -334,7 +306,7 @@ export class TransformInteraction implements CanvasInteraction {
     // the very array the boxes were measured from — resolving the scopes a
     // second time here would read the graph at a different instant and leave
     // that index only probably right.
-    const scopes = geometry.scopes.map((entry) => entry.scope);
+    const resolved = geometry.scopes.map((entry) => entry.scope);
     const grabbed = geometry.scopes[hit.scopeIndex]!;
     const anchorScope = grabbed.scope;
     // A rotation turns each scope about its own centre and is MEASURED about the
@@ -343,13 +315,6 @@ export class TransformInteraction implements CanvasInteraction {
     const rotatePivot: Point = {
       x: grabbed.box.x + grabbed.box.width / 2,
       y: grabbed.box.y + grabbed.box.height / 2,
-    };
-
-    const startDescendants = collectDescendantSnapshots(graph, selectedIds);
-    const startBounds = computeCombinedBounds(graph, selectedIds);
-    const startCenter: Point = {
-      x: startBounds.x + startBounds.width / 2,
-      y: startBounds.y + startBounds.height / 2,
     };
 
     let mode: TransformMode;
@@ -363,17 +328,22 @@ export class TransformInteraction implements CanvasInteraction {
       mode = hasMod(e) ? 'scale' : 'resize';
       // A single constraint-less container (group) SCALES its contents on a
       // plain box-drag: it has no per-child constraints, so a "resize" of its
-      // box means "scale the whole subtree". Force scale so `computeScaleSingle`
-      // (which scales `startDescendants`, collected via `scalesDescendants` —
-      // true for a group) drives the descendants live in presence. Data-driven:
-      // reads the flag, never `node.type ===`.
-      if (mode === 'resize' && startNodes.size === 1) {
-        const [onlyId] = firstEntry(startNodes);
-        const only = graph.getNode(onlyId);
+      // box means "scale the whole subtree". Data-driven: reads the flag, never
+      // `node.type ===`.
+      if (mode === 'resize' && isSingleElementSelection(resolved)) {
+        const only = graph.getNode(resolved[0]!.members[0]!.id);
         if (only && !getParentingConfig(only).constrainsChildren) mode = 'scale';
       }
       handle = hit.position;
     }
+
+    // A SCALE CARRIES THE SUBTREE; a resize does not. That is one of the two
+    // things separating the gestures — the other is coupling the axes — and
+    // both are parameters of the same pipeline, which is why there is no second
+    // geometry here to keep in step. Which members ride along is decided by the
+    // engine's own `scalesDescendants` flag, so a section keeps its contents put
+    // while a frame takes them with it.
+    const scopes = mode === 'scale' ? carrySubtrees(resolved, graph) : resolved;
 
     // EVERY constraining (frame/section), non-auto-layout container in the
     // selection resizes its OWN box and reflows its children by their per-child
@@ -399,10 +369,14 @@ export class TransformInteraction implements CanvasInteraction {
     const constraintFrames =
       constraintFrameEntries.size > 0 ? constraintFrameEntries : undefined;
 
-    // Presence covers the selection, any scaled descendants, AND every captured
-    // constraint child (a Set dedupes the frame case where descendants already
-    // list them; a section — `scalesDescendants: false` — relies on this union).
-    const nodeIdSet = new Set<string>([...startNodes.keys(), ...startDescendants.keys()]);
+    // Presence covers the selection, any carried descendants, AND every captured
+    // constraint child (a Set dedupes the frame case where the carried subtree
+    // already lists them; a section — `scalesDescendants: false` — relies on
+    // this union).
+    const nodeIdSet = new Set<string>(startNodes.keys());
+    for (const scope of scopes) {
+      for (const member of scope.carried) nodeIdSet.add(member.id);
+    }
     if (constraintFrames) {
       for (const snap of constraintFrames.values()) {
         for (const child of snap.children) nodeIdSet.add(child.id);
@@ -434,16 +408,8 @@ export class TransformInteraction implements CanvasInteraction {
       startNodes,
       scopes,
       anchorScope,
-      startDescendants,
-      startBounds,
-      startCenter,
       rotatePivot,
       startAngle,
-      // Only the SCALE path still measures its result in world space, because
-      // its start snapshots are world boxes. Resize and rotate both compose one
-      // matrix per scope in that scope's parent space, so their patches come
-      // back local and nothing in the map is world.
-      worldSpaceIds: mode === 'scale' ? new Set(startNodes.keys()) : new Set(),
       lastUpdates: new Map(),
       lastPointUpdates: new Map(),
       constraintFrames,
@@ -473,12 +439,8 @@ export class TransformInteraction implements CanvasInteraction {
       startNodes,
       scopes,
       anchorScope,
-      startDescendants,
-      startBounds,
-      startCenter,
       rotatePivot,
       startAngle,
-      worldSpaceIds,
     } = this.state;
     const worldPoint = this.lastWorldPoint;
     const shift = e.shiftKey;
@@ -497,18 +459,17 @@ export class TransformInteraction implements CanvasInteraction {
     let updates: Map<string, Partial<TransformComponent>>;
 
     if ((mode === 'resize' || mode === 'scale') && handle) {
-      if (mode === 'resize') {
-        // One matrix per scope, in that scope's parent space. A lone element is
-        // a one-member scope and goes through exactly this path, so the two can
-        // never drift apart on shear or on mirroring.
-        updates = resizeSelectionScopes(scopes, handle, delta, { shift, alt });
-      } else {
-        const isSingle = startNodes.size === 1;
-        const [firstId, firstSnap] = isSingle ? firstEntry(startNodes) : [null, null];
-        updates = isSingle
-          ? computeScaleSingle(firstId!, firstSnap!, handle, delta, { shift, alt }, startDescendants)
-          : computeScale(startNodes, startCenter, handle, delta, startBounds, startDescendants, { shift, alt });
-      }
+      // One matrix per scope, in that scope's parent space — the SAME call for
+      // both modes. A scale differs by coupling its axes and by the subtree its
+      // scopes carry, and both of those are inputs rather than a second
+      // geometry. A lone element is a one-member scope and goes through exactly
+      // this path too, so none of the three can drift apart on shear or on
+      // mirroring.
+      updates = resizeSelectionScopes(scopes, handle, delta, {
+        shift,
+        alt,
+        scale: mode === 'scale',
+      });
     } else if (mode === 'rotate') {
       updates = rotateSelectionScopes(
         scopes,
@@ -774,10 +735,12 @@ export class TransformInteraction implements CanvasInteraction {
     // patch carries only `width`: its x/y must still land at the committed WORLD
     // position (the old sparse override achieved this via the reader's
     // `override.x ?? world.x` fallback, which a full transform can't rely on).
-    // `worldSpaceIds` says which partials are already in world space; every other
-    // one — a scaled DESCENDANT, a constraint child, and every member of a
-    // rotation gesture — is local to its parent and lifts by that parent's world
-    // offset.
+    // EVERY partial is parent-LOCAL — a selected member, a carried descendant
+    // and a constraint child alike — so each one lifts by its own parent's world
+    // offset. That was not always so: the scale path used to measure its result
+    // in world space and needed a per-id exception here and a conversion back on
+    // commit, both of which are gone now that a scale composes its matrix in the
+    // scope's parent space like everything else.
     //
     // That lift is a TRANSLATION, so it is exact only while the ancestors are
     // unrotated; under a rotated ancestor a child orbits and no offset can say
@@ -801,8 +764,7 @@ export class TransformInteraction implements CanvasInteraction {
         ? normalizeTransformForWrite(node.type, rawPartial)
         : rawPartial;
 
-      const liftToWorld = !worldSpaceIds.has(id);
-      const offset = liftToWorld ? getParentWorldOffset(graph, node.parentId) : { x: 0, y: 0 };
+      const offset = getParentWorldOffset(graph, node.parentId);
 
       // Base: committed WORLD x/y (transform cache) + committed LOCAL
       // width/height/rotation/flipHorizontal (spread from the node). The gesture's
@@ -828,9 +790,7 @@ export class TransformInteraction implements CanvasInteraction {
         // angles are the same number and this changes nothing, which is why a
         // patch written straight into the slot went unnoticed until a resize
         // could reach a turned frame.
-        transform.rotation = liftToWorld
-          ? world.rotation - committed.rotation + partial.rotation
-          : partial.rotation;
+        transform.rotation = world.rotation - committed.rotation + partial.rotation;
       }
       // A stretched selection turns a member sitting at an angle into a
       // parallelogram and a drag past the anchor mirrors it. Both are fields of
@@ -874,7 +834,6 @@ export class TransformInteraction implements CanvasInteraction {
     const {
       gesture,
       mode,
-      worldSpaceIds,
       lastUpdates,
       lastPointUpdates,
       lastConstraintPatches,
@@ -901,23 +860,15 @@ export class TransformInteraction implements CanvasInteraction {
           const node = graph.getNode(id);
           if (!node) continue;
 
-          // Only a WORLD partial has to come back to its parent's space; a patch
-          // that was measured there already is written as it stands.
-          const offset = worldSpaceIds.has(id)
-            ? getParentWorldOffset(graph, node.parentId)
-            : { x: 0, y: 0 };
-
-          // Normalize after offset subtraction too: rounded node types persist
-          // integer local values, while exact node types retain raw geometry.
-          // Applying the same policy before preview and after world→local
-          // conversion prevents a release-time precision jump.
+          // EVERY patch is already parent-local: the scope pipeline composes its
+          // matrix in the scope's parent space and decomposes the result there,
+          // so there is nothing to convert and no id for which the answer
+          // differs. Normalizing again is not a no-op — `lastUpdates` was
+          // normalized once for the preview, and running the same per-type write
+          // policy here keeps a rounded type from jumping on release.
           const localPartial = normalizeTransformForWrite(node.type, {
-            ...(partial.x !== undefined && {
-              x: partial.x - offset.x,
-            }),
-            ...(partial.y !== undefined && {
-              y: partial.y - offset.y,
-            }),
+            ...(partial.x !== undefined && { x: partial.x }),
+            ...(partial.y !== undefined && { y: partial.y }),
             ...(partial.width !== undefined && { width: partial.width }),
             ...(partial.height !== undefined && { height: partial.height }),
             ...(partial.rotation !== undefined && {

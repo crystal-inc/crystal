@@ -9,6 +9,29 @@ export interface ScopeMember {
 }
 
 /**
+ * A member the gesture moves because a SELECTED member contains it — a
+ * descendant riding along with a container the gesture scales.
+ *
+ * IT IS NOT A SECOND KIND OF SELECTION. The box the handles ride, the pivot a
+ * rotation turns about and the orientation the snap rule reads are all measured
+ * from `Scope.members` alone, so a descendant hanging outside its container
+ * cannot move a handle. What a carried member changes is only WHERE its own
+ * patch lands, and that is decided entirely by `containerId`.
+ *
+ * The engine has no scale on a container: a frame's local matrix carries its
+ * position and orientation, never its size, so growing a container does NOT
+ * grow what is inside it. A subtree scale therefore has to reach every
+ * descendant explicitly, which is what this list is.
+ */
+export interface CarriedMember extends ScopeMember {
+  /**
+   * The member whose interior this one sits in — another entry of the same
+   * scope, either a `ScopeMember` or an earlier `CarriedMember`.
+   */
+  readonly containerId: string;
+}
+
+/**
  * A group of selected nodes that SHARE a parent — the unit that selection
  * transforms operate on.
  *
@@ -28,6 +51,18 @@ export interface Scope {
    *  identity. */
   readonly parentId: string | null;
   readonly members: readonly ScopeMember[];
+  /**
+   * Descendants of the members that ride along with them, ORDERED PARENTS
+   * FIRST so each one's frame is known by the time it is placed. Empty unless a
+   * caller asked for them — `carrySubtrees` is the only thing that fills this
+   * in, and the only place the "does this type carry its subtree?" rule is
+   * read.
+   *
+   * Kept apart from `members` because the two answer different questions: these
+   * are moved BY the gesture, while `members` is also what the gesture is
+   * MEASURED against.
+   */
+  readonly carried: readonly CarriedMember[];
   /** The parent's affine in world space — the bridge between scope space and
    *  world space. */
   readonly parentWorld: Affine2D;

@@ -15,6 +15,7 @@ import type { Scope } from '../../src/selection/types';
 const anchorWith = (orientation: number): Scope => ({
   parentId: null,
   members: [],
+  carried: [],
   parentWorld: IDENTITY_AFFINE,
   bounds: { x: 0, y: 0, width: 0, height: 0 },
   orientation,

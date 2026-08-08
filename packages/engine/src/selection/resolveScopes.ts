@@ -50,6 +50,9 @@ export function resolveScopes(
   return [...buckets.values()].map((bucket) => ({
     parentId: bucket.parentId,
     members: bucket.members,
+    // Nothing rides along unless a gesture asks for it — `carrySubtrees` is
+    // where that question is answered, and it is answered after the split.
+    carried: [],
     parentWorld:
       bucket.parentId === null
         ? IDENTITY_AFFINE
