@@ -12,8 +12,9 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Vari
                             mark ops (applyMarkToYFragment, applyParagraphAttrToYFragment, findActiveMark)
 @repo/engine/scene       — SceneGraph + queries (hierarchy, traversal, componentHelpers)
 @repo/engine/geometry    — Point, Bounds, transforms, coordinates, resize/rotate/scale
-@repo/engine/selection   — selection scopes: resolveScopes, rotateScope, resizeScope,
-                            applyScopeTransform, selectionBoxDeg, snapAnchorDelta
+@repo/engine/selection   — selection scopes: resolveScopes, carrySubtrees, rotateScope,
+                            resizeScope, applyScopeTransform, applySelectionTransform,
+                            selectionBoxDeg, snapAnchorDelta, snapResizeCorrection
 @repo/engine/operations  — higher-level atomic scene mutations (wrap, unwrap, absorb, move-preserving-world-pos)
 @repo/engine/paths       — bezier paths (boolean ops, smoothing, conversion)
 @repo/engine/snapping    — snap targets + snap computation
@@ -78,12 +79,15 @@ src/
 │   ├── apply.ts               — defaultTargetsForVariable / compatibleTargetsForVariable (single source of truth for left-click apply fan-out)
 │   ├── usage.ts, validation.ts, narrowing.ts
 ├── selection/             — one affine per selection scope, per gesture frame
-│   ├── types.ts               — Scope, ScopeMember, SelectionBehavior
+│   ├── types.ts               — Scope, ScopeMember, CarriedMember, ScopePlacement, SelectionBehavior
 │   ├── behavior.ts            — getSelectionBehavior() (scopeBy, snap step, epsilons)
 │   ├── resolveScopes.ts       — the ONLY graph read: selection → frozen Scope[]
+│   ├── carrySubtrees.ts       — the other graph read: add each member's subtree as carried
 │   ├── rotateScope.ts         — rigid turn about the scope's pivot
 │   ├── resizeScope.ts         — scale about a named anchor, in the handle box's frame
-│   ├── applyScopeTransform.ts — matrix → per-member transform patches
+│   ├── applyScopeTransform.ts — ONE scope's matrix → per-member transform patches
+│   ├── applySelectionTransform.ts — a selection's placements → one patch map
+│   ├── snapResizeCorrection.ts — where the matrices land vs. nearby targets → a correction
 │   ├── selectionBoxDeg.ts     — angle of the box the handles ride (whole selection)
 │   ├── snapAnchorDelta.ts     — Shift: snap the ANCHOR's resulting orientation
 │   ├── scopePivot.ts          — internal: centre of the axis-aligned union
@@ -599,7 +603,9 @@ interface Scope {
 `carried` is the subtree a scale drags along. It is a **second member list, not a
 second kind of selection**: `bounds`, `orientation` and the box the handles ride
 are measured from `members` alone, so a descendant hanging outside its container
-cannot move a handle. Only `applyScopeTransform` reads it.
+cannot move a handle. `applyScopeTransform` is the only thing that PLACES it;
+`snapResizeCorrection` reads it too, to refuse a correction that would shear a
+carried descendant the drag has turned.
 
 It is built **once, when the gesture starts**, and is immutable until the gesture
 ends. That is a correctness requirement, not an optimisation: every stage
@@ -631,7 +637,7 @@ import {
   carrySubtrees,
   rotateScope,
   resizeScope,
-  applyScopeTransform,
+  applySelectionTransform,
   selectionBoxDeg,
   snapAnchorDelta,
   type Scope,
@@ -642,10 +648,13 @@ const resolved = resolveScopes(selectedIds, graph);
 const scopes = isScale ? carrySubtrees(resolved, graph) : resolved;
 const boxDeg = selectionBoxDeg(scopes);   // one box angle for the WHOLE selection
 
-// EVERY FRAME, per scope:
-const matrix = rotateScope(scope, { deltaDeg });                  // …or
-const matrix = resizeScope(scope, { handle, delta, anchor, coupling, boxDeg });
-const patches = applyScopeTransform(scope, matrix); // Map<id, Partial<TransformComponent>>
+// EVERY FRAME: say what each scope's matrix is, then write the selection out.
+const placements = scopes.map((scope) => ({
+  scope,
+  matrix: rotateScope(scope, { deltaDeg }),                       // …or
+  // matrix: resizeScope(scope, { handle, delta, anchor, coupling, boxDeg }),
+}));
+const patches = applySelectionTransform(placements); // Map<id, Partial<TransformComponent>>
 ```
 
 - **`rotateScope(scope, { deltaDeg, pivot? })`** — `translate(pivot) · rotate(δ) ·
@@ -679,6 +688,27 @@ const patches = applyScopeTransform(scope, matrix); // Map<id, Partial<Transform
   exactly when the matrix's fixed point is the container's own origin — which is
   what a plain corner drag produces, so a fixture written by hand tends not to
   notice; Alt anchors the centre and does not.
+
+- **`applySelectionTransform(placements)`** — the same act across a whole
+  selection: one `ScopePlacement` (`{ scope, matrix }`) per scope in, one patch
+  map out. A gesture supplies its matrices and nothing else, so group flip, a
+  pinch and a handle drag cannot assemble their patches three subtly different
+  ways. Ids never collide, because `resolveScopes` groups by shared parent and
+  `carrySubtrees` skips anything already selected — a node belongs to exactly one
+  scope, so merging is a union rather than a precedence rule.
+
+  It takes **placements rather than a `(scope) => matrix` callback** on purpose.
+  A stage already sits between deciding the matrices and applying them:
+  `snapResizeCorrection` has to measure the box EVERY scope's matrix lands in
+  before any of them is composed onto a member. A callback would build the
+  matrices inside the applier where no stage can reach them. As values,
+  `ScopePlacement[]` is both that stage's input and its output, so
+  gesture → correction → apply speaks one vocabulary the whole way down.
+
+  Which FIELDS a patch carries stays with the gesture: `applyScopeTransform`
+  emits the full box because a resize can move every field of it, and a rigid
+  turn trims to position and angle afterwards, because re-emitting a size that
+  changed by 1e-14 rescales a polyline's points.
 
 - **`snapResizeCorrection(placements, freeEdges, targets, threshold)`** — given
   where the gesture's matrices land the selection, the correction that puts that
