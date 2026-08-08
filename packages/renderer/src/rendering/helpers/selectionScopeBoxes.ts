@@ -10,10 +10,13 @@
  * centre neither group turns about, so grabbing it moved both groups around
  * points that were not under the handle.
  *
- * WHY IT LIVES HERE and not beside either consumer: the chrome producer draws
- * these boxes and the interaction hit-tests handles on them, and if the two
- * measured a box each they would agree only on the cases anybody checks by hand.
- * `collectSelectionChrome` and `buildSelectionHitGeometry` both call this.
+ * WHY IT LIVES HERE and not beside any one consumer: the chrome producer draws
+ * these boxes, the interaction hit-tests handles on them, and the selection
+ * handler grabs their interiors to drag the selection — and if each measured a
+ * box of its own they would agree only on the cases anybody checks by hand.
+ * `collectSelectionChrome`, `buildSelectionHitGeometry` and
+ * `hitTestSelectionScopeBoxes` (below) all read this one derivation, so what the
+ * user sees, what the user can resize, and what the user can drag are one answer.
  *
  * THE BOX FRAME IS ONE QUESTION, ASKED ONCE. `isSingleElementSelection` (engine)
  * owns the measured rule: the box turns with its content only when the selection
@@ -151,4 +154,44 @@ export function selectionScopeBoxes(
     });
   }
   return out;
+}
+
+/**
+ * Which scope's box a WORLD point falls inside, as an index into `scopes`, or
+ * `null` when it falls inside none.
+ *
+ * This is what makes the selection box a GRAB SURFACE: the interior of a drawn
+ * box is draggable whether or not any element is painted under the pointer, and
+ * a selection that reaches into two parents advertises two such interiors. It
+ * lives here rather than beside the gesture because the answer is a property of
+ * the box — a box carries a rotation and a shear, so "inside" is a question only
+ * its own frame can answer, and asking it anywhere else would be measuring the
+ * box a second way.
+ *
+ * The point is carried into the box's LOCAL frame by the canonical converter and
+ * tested against `(0,0)..(width,height)`, which is the same rectangle
+ * `getRotatedCornersWorld` maps to the corners the chrome draws. Edges count as
+ * inside; the resize handles sit on them and are hit-tested FIRST, so the
+ * boundary is only ever reached where no control claimed it.
+ *
+ * Boxes are tested in order, so the FIRST scope containing the point wins — the
+ * same front-to-back convention `hitTestHandles` walks its handles with.
+ */
+export function hitTestSelectionScopeBoxes(
+  worldPoint: Point,
+  scopes: readonly SelectionScopeBox[],
+): number | null {
+  for (const [index, { box }] of scopes.entries()) {
+    const toBox = invertAffine(transformAffine(box));
+    const local = mapAffinePoint(toBox, worldPoint);
+    if (
+      local.x >= 0 &&
+      local.x <= box.width &&
+      local.y >= 0 &&
+      local.y <= box.height
+    ) {
+      return index;
+    }
+  }
+  return null;
 }
