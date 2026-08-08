@@ -100,10 +100,11 @@ export function useTransform(ids: readonly string[]) {
    * position, the flip reads its rotation and skew — and taking a plain object
    * would make each of them repeat the lookup and the missing-node guard.
    *
-   * The partial is typed against the transform COMPONENT, not `TransformSnapshot`
-   * — that type carries only x/y/width/height/rotation, while `flipTransform`
-   * also produces `flipHorizontal` and `skew`, and those have to be part of the
-   * checked contract rather than surviving on the spread alone.
+   * The partial is typed against the transform COMPONENT — the one vocabulary
+   * for "some fields of a node's placement", shared with the canvas gestures.
+   * `flipTransform` produces `flipHorizontal` and `skew` as well as the box
+   * fields, and those have to be part of the checked contract rather than
+   * surviving on the spread alone.
    */
   const transformTarget = (
     graph: SceneGraphLike,
