@@ -100,10 +100,10 @@ export function InstanceMenuProvider({
   // writes to the instance, and the menu has to re-read right after.
   const nodes = useSceneNodes(instanceIds);
   // An override is a DISAGREEMENT, so both sides of it move the rows: the
-  // variant supplies the name and size being compared against, and the main
-  // component supplies the property definitions a value is named by. Renaming a
-  // variant can make an instance stop overriding its name without the instance
-  // being touched at all, so those nodes are subscribed to as well. The result
+  // variant supplies the size being compared against, and the main component
+  // supplies the name and property definitions. Resizing a variant or renaming
+  // the component can change rows without the instance being touched at all,
+  // so those nodes are subscribed to as well. The result
   // is unused — the graph read below is the one that produces the rows; this
   // call is here to make those writes wake the menu.
   useSceneNodes(relatedNodeIds(nodes));

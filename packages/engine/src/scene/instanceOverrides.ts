@@ -7,9 +7,10 @@ import { COLLECTION_KEYS, type CollectionKey, type SceneGraphLike } from './Scen
  *
  * `kind` is the mechanism, because that is what undoing it depends on:
  * a collection is dropped, a property value is deleted, a name and a size are
- * copied back. `label` is the user's word for it, and the caller shows exactly
- * these — a menu built from anything else can offer to reset something that is
- * not overridden, which reads as a broken button.
+ * copied back from their respective sources. `label` is the user's word for
+ * it, and the caller shows exactly these — a menu built from anything else can
+ * offer to reset something that is not overridden, which reads as a broken
+ * button.
  */
 export type InstanceOverride =
   | { kind: 'collection'; key: CollectionKey; label: string }
@@ -66,7 +67,6 @@ export function listInstanceOverrides(
   const instance = node.components.instance;
   if (instance === undefined) return [];
   const variant = graph.getNode(instance.activeVariantId);
-  if (variant === undefined) return [];
 
   const overrides: InstanceOverride[] = [];
 
@@ -87,7 +87,9 @@ export function listInstanceOverrides(
       overrides.push({ kind: 'collection', key, label: COLLECTION_LABELS[key] });
     }
   }
-  if (!isInstanceSizedLike(node, variant)) {
+  // A missing variant makes its intended size unknowable, but does not hide
+  // independent overrides stored on the instance or its main component.
+  if (variant !== undefined && !isInstanceSizedLike(node, variant)) {
     overrides.push({ kind: 'size', label: 'Size' });
   }
   for (const [defId, label] of overriddenPropertyLabels(graph, node, instance.mainComponentId)) {
@@ -234,8 +236,6 @@ export function clearInstanceOverride(
   const node = graph.getNode(instanceId);
   const instance = node?.components.instance;
   if (node === undefined || instance === undefined) return false;
-  const variant = graph.getNode(instance.activeVariantId);
-  if (variant === undefined) return false;
 
   switch (override.kind) {
     case 'collection': {
@@ -259,6 +259,8 @@ export function clearInstanceOverride(
       return true;
     }
     case 'size': {
+      const variant = graph.getNode(instance.activeVariantId);
+      if (variant === undefined) return false;
       if (isInstanceSizedLike(node, variant)) return false;
       const { width, height } = variant.components.transform;
       graph.updateComponent(instanceId, 'transform', { width, height });

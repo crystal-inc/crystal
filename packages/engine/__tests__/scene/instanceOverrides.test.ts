@@ -192,6 +192,28 @@ describe('listInstanceOverrides', () => {
     expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
   });
 
+  it('still reports overrides that do not depend on a missing active variant', () => {
+    // A concurrently deleted or otherwise unavailable variant prevents a size
+    // comparison, but it does not erase changes stored directly on the
+    // instance or the component definition needed to name a property.
+    const { graph, setId, variantId, instanceId } = sceneWithInstance();
+    graph.updateNode(instanceId, { name: 'Hero card' });
+    graph.replaceCollectionItems(instanceId, 'fills', []);
+    graph.updateComponent(setId, 'componentPropertyDefs', {
+      definitions: [{ id: 'p-label', name: 'Label', type: 'text', defaultValue: '' }],
+    });
+    graph.updateComponent(instanceId, 'componentProperties', {
+      values: { 'p-label': 'Buy now' },
+    });
+    graph.removeNode(variantId);
+
+    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
+      { kind: 'name', label: 'Name' },
+      { kind: 'collection', key: 'fills', label: 'Fill' },
+      { kind: 'property', defId: 'p-label', label: 'Label' },
+    ]);
+  });
+
   it('reports nothing for a node that is not an instance', () => {
     const graph = createStandaloneSceneGraph();
     const plain = createTestNode('frame', { fills: { fills: [solidFill({ r: 1, g: 0, b: 0, a: 1 })] } });
@@ -262,6 +284,21 @@ describe('clearInstanceOverride', () => {
     expect(
       clearInstanceOverride(graph, instanceId, { kind: 'collection', key: 'fills', label: 'Fill' }),
     ).toBe(false);
+  });
+
+  it('clears an independent override when the active variant is missing', () => {
+    const { graph, variantId, instanceId } = sceneWithInstance();
+    graph.replaceCollectionItems(instanceId, 'fills', []);
+    graph.removeNode(variantId);
+
+    expect(
+      clearInstanceOverride(graph, instanceId, {
+        kind: 'collection',
+        key: 'fills',
+        label: 'Fill',
+      }),
+    ).toBe(true);
+    expect(graph.getNode(instanceId)!.components.fills).toBeUndefined();
   });
 });
 
