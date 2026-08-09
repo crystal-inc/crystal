@@ -252,20 +252,28 @@ export class WorkspacePageGroups {
     });
   }
 
-  removePage(pageId: string, pagesSnapshot: readonly PageStripPage[]): void {
-    const page = pagesSnapshot.find((candidate) => candidate.id === pageId);
-    // WorkspacePage reads lazily from its Y.Map, so capture the parent before
-    // deleting the record detaches that map from the document.
-    const sourceGroupId = page?.groupId ?? null;
-    const removesLastMember =
-      sourceGroupId !== null &&
-      !pagesSnapshot.some(
-        (candidate) => candidate.id !== pageId && candidate.groupId === sourceGroupId,
-      );
+  removePages(pageIds: readonly string[], pagesSnapshot: readonly PageStripPage[]): void {
+    const removing = new Set(pageIds);
+    // WorkspacePage reads lazily from its Y.Map, so capture every parent before
+    // deleting records detaches those maps from the document.
+    const sourceGroupIds = new Set(
+      pagesSnapshot.flatMap((page) =>
+        removing.has(page.id) && page.groupId !== null ? [page.groupId] : [],
+      ),
+    );
     transact(this.ydoc, this.host, () => {
-      this.yPages.delete(pageId);
-      if (removesLastMember) this.yGroups.delete(sourceGroupId);
+      removing.forEach((pageId) => this.yPages.delete(pageId));
+      sourceGroupIds.forEach((groupId) => {
+        const hasSurvivingMember = pagesSnapshot.some(
+          (page) => page.groupId === groupId && !removing.has(page.id),
+        );
+        if (!hasSurvivingMember) this.yGroups.delete(groupId);
+      });
     });
+  }
+
+  removePage(pageId: string, pagesSnapshot: readonly PageStripPage[]): void {
+    this.removePages([pageId], pagesSnapshot);
   }
 
   subscribeGroupList(callback: () => void): () => void {

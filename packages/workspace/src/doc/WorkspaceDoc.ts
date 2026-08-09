@@ -618,6 +618,10 @@ export class WorkspaceDoc {
     this._pageGroups.removePage(id, this.registryPages());
   }
 
+  removePages(ids: readonly string[]): void {
+    this._pageGroups.removePages(ids, this.registryPages());
+  }
+
   renamePage(id: string, name: string): void {
     this._pages.renamePage(id, name);
   }

@@ -170,6 +170,22 @@ describe('page group membership', () => {
     }
   });
 
+  it('removes several pages and their emptied group atomically', async () => {
+    const { doc } = await openDoc();
+    try {
+      const a = doc.addPage('A');
+      const b = doc.addPage('B');
+      doc.addPageGroup('Design', 'blue', [a, b]);
+
+      doc.removePages([a, b]);
+
+      expect(doc.getPages().map((page) => page.name)).toEqual(['Page 1']);
+      expect(doc.getPageGroups()).toEqual([]);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
   it('ungroups members in place and removes the record', async () => {
     const { doc } = await openDoc();
     try {
