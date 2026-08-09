@@ -24,6 +24,7 @@ import {
   textFragmentToPmJson,
 } from '@repo/engine/nodes';
 import {
+  affineBoxCenter,
   getWorldTransform,
   WorldTransformCache,
   SpatialIndex,
@@ -32,6 +33,10 @@ import { LocalScene, SceneGraph } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
+import { SelectionRotationSession } from '../../src/interactions/SelectionRotationSession';
+import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
+import { rotationControlScreenPoint } from '../../src/interactions/helpers/chromeHitTest';
+import { selectionScopeBoxes } from '../../src/rendering/helpers/selectionScopeBoxes';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import {
   InteractionLayer,
@@ -49,6 +54,11 @@ function makeProvider(
   const notify = () => {
     for (const listener of [...listeners]) listener();
   };
+  // Production reaches CanvasStateProvider subscribers through
+  // attachSceneGraph's synchronous graph.subscribeAll -> scene-store update.
+  // Mirror that ordering so interaction commits, remote edits, topology, and
+  // undo/redo all exercise SelectionHandler's real continuous observer.
+  graph.subscribeAll(notify);
   const provider: CanvasStateProvider = {
     getScene: () => ({
       nodes: graph.getAllNodes(),
@@ -96,7 +106,6 @@ function makeProvider(
     toggleAutoLayoutOnSelection: vi.fn(),
     commit: vi.fn((_label, fn) => {
       graph.batchUpdate(() => fn(graph));
-      notify();
       return Promise.resolve();
     }),
     commitEphemeral: (fn) => fn(),
@@ -366,6 +375,75 @@ function escapeContext(
   };
 }
 
+function rotationSessionOf(handler: SelectionHandler): SelectionRotationSession {
+  return (
+    handler as unknown as { rotationSession: SelectionRotationSession }
+  ).rotationSession;
+}
+
+function cursorAfterRotation(
+  grab: { readonly x: number; readonly y: number },
+  pivot: { readonly x: number; readonly y: number },
+  deltaDeg: number,
+): { readonly x: number; readonly y: number } {
+  const radius = Math.hypot(grab.x - pivot.x, grab.y - pivot.y);
+  const startAngle = Math.atan2(grab.y - pivot.y, grab.x - pivot.x);
+  const targetAngle = startAngle + (deltaDeg * Math.PI) / 180;
+  return {
+    x: pivot.x + Math.cos(targetAngle) * radius,
+    y: pivot.y + Math.sin(targetAngle) * radius,
+  };
+}
+
+async function rotateThroughHandler(
+  harness: Setup,
+  deltaDeg: number,
+): Promise<{ readonly x: number; readonly y: number }> {
+  const { handler, graph, selectedIds, ctx, canvas } = harness;
+  const geometry = buildSelectionHitGeometry({
+    selectedIds,
+    graph,
+    presence: ctx.presence,
+    worldTransformCache: ctx.worldTransformCache,
+    viewport: ctx.state.getViewport(),
+    editingNodeId: null,
+    hoveredId: null,
+  });
+  const own = geometry.corners.filter(({ scopeIndex }) => scopeIndex === 0);
+  const corner = own[0];
+  if (!corner) throw new Error('selection advertises no rotation control');
+  const grab = rotationControlScreenPoint(corner);
+  const start = rotationSessionOf(handler).beginRotation(geometry.scopes, 0);
+  if (!start) throw new Error('rotation session rejected current geometry');
+  const target = cursorAfterRotation(grab, start.anchorWorldPivot, deltaDeg);
+
+  handler.onPointerDown(
+    pointerEvent('pointerdown', { clientX: grab.x, clientY: grab.y }),
+    canvas,
+  );
+  handler.onPointerMove(
+    pointerEvent('pointermove', { clientX: target.x, clientY: target.y }),
+    canvas,
+  );
+  await handler.onPointerUp(
+    pointerEvent('pointerup', { clientX: target.x, clientY: target.y }),
+    canvas,
+  );
+  return start.anchorWorldPivot;
+}
+
+function currentRotationStart(harness: Setup) {
+  const boxes = selectionScopeBoxes({
+    selectedIds: harness.selectedIds,
+    graph: harness.graph,
+    presence: harness.ctx.presence,
+    worldTransformCache: harness.ctx.worldTransformCache,
+  });
+  const start = rotationSessionOf(harness.handler).beginRotation(boxes, 0);
+  if (!start || !boxes[0]) throw new Error('selection has no current rotation');
+  return { start, publishedCenter: affineBoxCenter(boxes[0].box) };
+}
+
 function snapshotGraph(graph: SceneGraph) {
   return new Map(
     [...graph.getAllNodes()].map(([id, node]) => [id, structuredClone(node)]),
@@ -402,6 +480,134 @@ describe('SelectionHandler — rotation session ownership', () => {
     expect(stateSubscriberCount()).toBe(1);
     handler.destroy();
     expect(stateSubscriberCount()).toBe(0);
+  });
+
+  it('does not resurrect a pivot after geometry moves out and back', async () => {
+    const harness = setup(['a', 'b']);
+    const storedPivot = await rotateThroughHandler(harness, 37);
+    const originalX = harness.graph.getNode('a')!.components.transform.x;
+
+    await harness.state.commit('External move out', (graph) => {
+      graph.updateComponent('a', 'transform', { x: originalX + 20 });
+    });
+    await harness.state.commit('External move back', (graph) => {
+      graph.updateComponent('a', 'transform', { x: originalX });
+    });
+
+    const { start, publishedCenter } = currentRotationStart(harness);
+    expect(
+      Math.hypot(
+        storedPivot.x - publishedCenter.x,
+        storedPivot.y - publishedCenter.y,
+      ),
+    ).toBeGreaterThan(5);
+    expect(start.anchorWorldPivot.x).toBeCloseTo(publishedCenter.x, 9);
+    expect(start.anchorWorldPivot.y).toBeCloseTo(publishedCenter.y, 9);
+  });
+
+  it('does not resurrect through move undo redo history', async () => {
+    const harness = setup(['a', 'b'], { undoable: true });
+    await rotateThroughHandler(harness, 37);
+    harness.undo!.clear();
+    const originalX = harness.graph.getNode('a')!.components.transform.x;
+
+    harness.graph.updateComponent('a', 'transform', { x: originalX + 20 });
+    harness.undo!.undo();
+    const afterUndo = currentRotationStart(harness);
+    expect(afterUndo.start.anchorWorldPivot.x).toBeCloseTo(
+      afterUndo.publishedCenter.x,
+      9,
+    );
+    expect(afterUndo.start.anchorWorldPivot.y).toBeCloseTo(
+      afterUndo.publishedCenter.y,
+      9,
+    );
+
+    harness.undo!.redo();
+    harness.undo!.undo();
+    const afterRedoUndo = currentRotationStart(harness);
+    expect(afterRedoUndo.start.anchorWorldPivot.x).toBeCloseTo(
+      afterRedoUndo.publishedCenter.x,
+      9,
+    );
+    expect(afterRedoUndo.start.anchorWorldPivot.y).toBeCloseTo(
+      afterRedoUndo.publishedCenter.y,
+      9,
+    );
+
+    harness.undo?.destroy();
+    harness.ydoc?.destroy();
+  });
+
+  it('does not resurrect through topology out and back', async () => {
+    const harness = setup(['a', 'b']);
+    await rotateThroughHandler(harness, 37);
+
+    harness.graph.moveNode('b', 'f');
+    harness.graph.moveNode('b', null);
+
+    const { start, publishedCenter } = currentRotationStart(harness);
+    expect(start.anchorWorldPivot.x).toBeCloseTo(publishedCenter.x, 9);
+    expect(start.anchorWorldPivot.y).toBeCloseTo(publishedCenter.y, 9);
+  });
+
+  it('does not resurrect after selected geometry is missing or non-finite', async () => {
+    for (const invalid of ['missing', 'non-finite'] as const) {
+      const harness = setup(['a', 'b']);
+      await rotateThroughHandler(harness, 37);
+      const original = structuredClone(harness.graph.getNode('b')!);
+
+      if (invalid === 'missing') {
+        harness.graph.removeNode('b');
+        harness.graph.addNode(original);
+      } else {
+        harness.graph.updateComponent('b', 'transform', { x: Number.NaN });
+        harness.graph.updateComponent('b', 'transform', {
+          x: original.components.transform.x,
+        });
+      }
+
+      const { start, publishedCenter } = currentRotationStart(harness);
+      expect(start.anchorWorldPivot.x, invalid).toBeCloseTo(
+        publishedCenter.x,
+        9,
+      );
+      expect(start.anchorWorldPivot.y, invalid).toBeCloseTo(
+        publishedCenter.y,
+        9,
+      );
+    }
+  });
+
+  it('does not resurrect after a remote ancestor transform returns', async () => {
+    const harness = setup(['a', 'b'], { initializeHandler: false });
+    harness.graph.moveNode('a', 'f');
+    harness.graph.moveNode('b', 'f');
+    harness.handler.init(harness.ctx);
+    await rotateThroughHandler(harness, 37);
+    const parentX = harness.graph.getNode('f')!.components.transform.x;
+
+    harness.graph.updateComponent('f', 'transform', { x: parentX + 31 });
+    harness.graph.updateComponent('f', 'transform', { x: parentX });
+
+    const { start, publishedCenter } = currentRotationStart(harness);
+    expect(start.anchorWorldPivot.x).toBeCloseTo(publishedCenter.x, 9);
+    expect(start.anchorWorldPivot.y).toBeCloseTo(publishedCenter.y, 9);
+  });
+
+  it('accepts the synchronous graph notification from its own rotation', async () => {
+    const harness = setup(['a', 'b']);
+    const storedPivot = await rotateThroughHandler(harness, 37);
+    const { start, publishedCenter } = currentRotationStart(harness);
+
+    expect(
+      Math.hypot(
+        storedPivot.x - publishedCenter.x,
+        storedPivot.y - publishedCenter.y,
+      ),
+    ).toBeGreaterThan(5);
+    expect(start.anchorWorldPivot.x).toBeCloseTo(storedPivot.x, 9);
+    expect(start.anchorWorldPivot.y).toBeCloseTo(storedPivot.y, 9);
   });
 });
 

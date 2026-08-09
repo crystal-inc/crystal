@@ -269,11 +269,22 @@ function scopesMatchMembership(
     equalIds(sortedIds(memberIds), membershipIds);
 }
 
+function graphGeometryStamp(
+  graph: SceneGraphLike,
+  membershipIds: readonly string[],
+): SelectionGeometryStamp | null {
+  const scopes = resolveScopes(membershipIds, graph);
+  if (!scopesMatchMembership(scopes, membershipIds)) return null;
+  return geometryStamp(scopes);
+}
+
 export class SelectionRotationSession {
   private graph: SceneGraphLike | null = null;
   private membershipIds: readonly string[] = [];
   private epoch = 0;
   private continuation: Continuation | null = null;
+  /** The one own-write result an in-flight commit notification may expose. */
+  private pendingCommit: RotationCommitReceipt | null = null;
 
   observeSelection(
     graph: SceneGraphLike,
@@ -287,6 +298,19 @@ export class SelectionRotationSession {
       this.graph = graph;
       this.membershipIds = nextMembershipIds;
       this.invalidateSelection();
+      return;
+    }
+
+    if (this.continuation) {
+      const observedGeometry = graphGeometryStamp(graph, nextMembershipIds);
+      const expectedGeometry = this.pendingCommit?.[EXPECTED_GEOMETRY] ??
+        this.continuation.expectedGeometry;
+      if (
+        !observedGeometry ||
+        !equalGeometry(expectedGeometry, observedGeometry)
+      ) {
+        this.invalidateSelection();
+      }
     }
   }
 
@@ -294,6 +318,7 @@ export class SelectionRotationSession {
     boxes: readonly SelectionScopeBox[],
     anchorIndex: number,
   ): RotationStart | null {
+    if (this.pendingCommit) return this.rejectRotation();
     if (
       this.graph === null ||
       boxes.length === 0 ||
@@ -302,20 +327,22 @@ export class SelectionRotationSession {
       anchorIndex >= boxes.length ||
       boxes.some(({ box }) => !finiteBox(box))
     ) {
-      return null;
+      return this.rejectRotation();
     }
 
     const scopes = boxes.map(({ scope }) => scope);
-    if (!scopesMatchMembership(scopes, this.membershipIds)) return null;
+    if (!scopesMatchMembership(scopes, this.membershipIds)) {
+      return this.rejectRotation();
+    }
     const currentGeometry = geometryStamp(scopes);
-    if (!currentGeometry) return null;
+    if (!currentGeometry) return this.rejectRotation();
 
     let continuation = this.continuation;
     if (
       continuation &&
       !equalGeometry(continuation.expectedGeometry, currentGeometry)
     ) {
-      this.continuation = null;
+      this.invalidateSelection();
       continuation = null;
     }
 
@@ -329,11 +356,13 @@ export class SelectionRotationSession {
             invertAffine(entry.scope.parentWorld),
             affineBoxCenter(entry.box),
           );
-          if (!Number.isFinite(pivot.x) || !Number.isFinite(pivot.y)) return null;
+          if (!Number.isFinite(pivot.x) || !Number.isFinite(pivot.y)) {
+            return this.rejectRotation();
+          }
           pivots.set(key, pivot);
         }
       } catch {
-        return null;
+        return this.rejectRotation();
       }
       continuation = {
         epoch: this.epoch,
@@ -346,7 +375,7 @@ export class SelectionRotationSession {
     const placements: RotationScopePlacement[] = [];
     for (const entry of boxes) {
       const pivot = continuation.pivots.get(scopeKey(entry.scope));
-      if (!pivot) return null;
+      if (!pivot) return this.rejectRotation();
       placements.push({ scope: entry.scope, pivot });
     }
 
@@ -359,7 +388,7 @@ export class SelectionRotationSession {
       !Number.isFinite(anchorWorldPivot.x) ||
       !Number.isFinite(anchorWorldPivot.y)
     ) {
-      return null;
+      return this.rejectRotation();
     }
     if (createdContinuation) this.continuation = continuation;
     return {
@@ -378,26 +407,37 @@ export class SelectionRotationSession {
     scopes: readonly Scope[],
     patches: ReadonlyMap<string, Partial<TransformComponent>>,
   ): RotationCommitReceipt | null {
+    if (this.pendingCommit) return this.rejectRotation();
     const continuation = this.continuation;
     if (!continuation || token.epoch !== continuation.epoch) return null;
-    if (!scopesMatchMembership(scopes, this.membershipIds)) return null;
+    if (!scopesMatchMembership(scopes, this.membershipIds)) {
+      return this.rejectRotation();
+    }
     const currentGeometry = geometryStamp(scopes);
     if (
       !currentGeometry ||
       !equalGeometry(token[START_GEOMETRY], currentGeometry) ||
       !equalGeometry(continuation.expectedGeometry, currentGeometry)
     ) {
-      this.continuation = null;
-      return null;
+      return this.rejectRotation();
     }
-    if (!this.graph) return null;
+    if (!this.graph) return this.rejectRotation();
     const expectedGeometry = geometryAfterPatches(
       this.graph,
       this.membershipIds,
       patches,
     );
-    if (!expectedGeometry) return null;
-    return { epoch: token.epoch, [EXPECTED_GEOMETRY]: expectedGeometry };
+    if (!expectedGeometry) return this.rejectRotation();
+    const receipt = {
+      epoch: token.epoch,
+      [EXPECTED_GEOMETRY]: expectedGeometry,
+    };
+    // Arm before TransformInteraction performs its first graph write. The
+    // SceneGraph -> CanvasStateProvider notification is synchronous at the end
+    // of that transaction, so observeSelection must already know the one exact
+    // projected result that belongs to this rotation.
+    this.pendingCommit = receipt;
+    return receipt;
   }
 
   commitRotation(
@@ -405,23 +445,34 @@ export class SelectionRotationSession {
     scopes: readonly Scope[],
   ): void {
     if (!this.continuation || receipt.epoch !== this.continuation.epoch) return;
-    if (!scopesMatchMembership(scopes, this.membershipIds)) return;
+    if (this.pendingCommit !== receipt) {
+      this.invalidateSelection();
+      return;
+    }
+    if (!scopesMatchMembership(scopes, this.membershipIds)) {
+      this.invalidateSelection();
+      return;
+    }
     if (
       !equalIds(
         scopeKeys(scopes),
         [...this.continuation.pivots.keys()].sort(compareIds),
       )
     ) {
-      this.continuation = null;
+      this.invalidateSelection();
       return;
     }
     const committedGeometry = geometryStamp(scopes);
-    if (!committedGeometry) return;
+    if (!committedGeometry) {
+      this.invalidateSelection();
+      return;
+    }
     if (!equalGeometry(receipt[EXPECTED_GEOMETRY], committedGeometry)) {
-      this.continuation = null;
+      this.invalidateSelection();
       return;
     }
     this.continuation.expectedGeometry = committedGeometry;
+    this.pendingCommit = null;
   }
 
   destroy(): void {
@@ -433,5 +484,11 @@ export class SelectionRotationSession {
   private invalidateSelection(): void {
     this.epoch += 1;
     this.continuation = null;
+    this.pendingCommit = null;
+  }
+
+  private rejectRotation(): null {
+    this.invalidateSelection();
+    return null;
   }
 }
