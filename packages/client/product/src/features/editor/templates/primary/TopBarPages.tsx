@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { PageGroupColor, PageStripPage } from '@repo/workspace';
 import { useMountEffect } from '@repo/shared/react';
 import { Plus } from '@repo/ui-kit/icons';
+import { DragProvider } from '@repo/ui-kit/list/drag';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import {
   usePageActions,
@@ -15,6 +16,7 @@ import { PageGroupCapsule } from './page-tabs/PageGroupCapsule';
 import { PageGroupChip } from './page-tabs/PageGroupChip';
 import { PageGroupMenu } from './page-tabs/PageGroupMenu';
 import { PageTab } from './page-tabs/PageTab';
+import { usePageTabDrag } from './page-tabs/usePageTabDrag';
 import { usePageTabSelection } from './page-tabs/usePageTabSelection';
 
 export function TopBarPages() {
@@ -23,8 +25,14 @@ export function TopBarPages() {
   const { entries } = usePageStrip();
   const { addPage, removePages, renamePage, duplicatePage, setActivePage } =
     usePageActions();
-  const { createGroup, renameGroup, setGroupColor, ungroup } =
-    usePageGroupActions();
+  const {
+    createGroup,
+    renameGroup,
+    setGroupColor,
+    ungroup,
+    movePages,
+    moveGroup,
+  } = usePageGroupActions();
   const [editingPageId, setEditingPageId] = useState<string | null>(null);
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
 
@@ -37,6 +45,13 @@ export function TopBarPages() {
 
   const { selectedIds, isSelected, handleTabClick, narrowTo, clear } =
     usePageTabSelection(entries, collapsed);
+  const {
+    target,
+    getDragGroup,
+    handleDragStart,
+    handleDragEnd,
+    consumedByDrag,
+  } = usePageTabDrag({ entries, selectedIds, movePages, moveGroup });
 
   const menuTargets = (pageId: string): readonly string[] =>
     isSelected(pageId) && selectedIds.length > 0 ? selectedIds : [pageId];
@@ -67,7 +82,14 @@ export function TopBarPages() {
             active={page.id === activePageId}
             selected={isSelected(page.id)}
             editing={editingPageId === page.id}
+            insertBefore={
+              target?.kind === 'before' && target.entityId === page.id
+            }
+            insertAfter={
+              target?.kind === 'after' && target.entityId === page.id
+            }
             onActivate={(event) => {
+              if (consumedByDrag()) return;
               const consumed = handleTabClick(page.id, event);
               if (!consumed) setActivePage(page.id);
             }}
@@ -117,58 +139,72 @@ export function TopBarPages() {
       }}
       className='pointer-events-auto flex h-full min-w-0 items-center gap-2 overflow-x-auto overflow-y-hidden'
     >
-      {entries.map((entry) => {
-        if (entry.kind === 'page') return renderTab(entry.page);
+      <DragProvider
+        getDragGroup={getDragGroup}
+        onDragStart={handleDragStart}
+        onDragEnd={handleDragEnd}
+      >
+        {entries.map((entry) => {
+          if (entry.kind === 'page') return renderTab(entry.page);
 
-        const { group } = entry;
-        const isCollapsed = Boolean(collapsed[group.id]);
-        const activeMember = entry.pages.find(
-          (page) => page.id === activePageId,
-        );
-        const groupMenuProps = {
-          collapsed: isCollapsed,
-          onRename: () => startGroupRename(group.id),
-          onSetColor: (color: PageGroupColor) => setGroupColor(group.id, color),
-          onToggleCollapse: () => setCollapsed(group.id, !isCollapsed),
-          onUngroup: () => ungroup(group.id),
-          onDeletePages: () => removePages(entry.pages.map((page) => page.id)),
-          disableDelete: pages.length <= entry.pages.length,
-        };
+          const { group } = entry;
+          const isCollapsed = Boolean(collapsed[group.id]);
+          const activeMember = entry.pages.find(
+            (page) => page.id === activePageId,
+          );
+          const dropActive =
+            target?.kind === 'into-group' && target.groupId === group.id;
+          const groupMenuProps = {
+            collapsed: isCollapsed,
+            onRename: () => startGroupRename(group.id),
+            onSetColor: (color: PageGroupColor) =>
+              setGroupColor(group.id, color),
+            onToggleCollapse: () => setCollapsed(group.id, !isCollapsed),
+            onUngroup: () => ungroup(group.id),
+            onDeletePages: () =>
+              removePages(entry.pages.map((page) => page.id)),
+            disableDelete: pages.length <= entry.pages.length,
+          };
 
-        if (isCollapsed) {
+          if (isCollapsed) {
+            return (
+              <PageGroupMenu key={group.id} {...groupMenuProps}>
+                <PageGroupChip
+                  groupId={group.id}
+                  name={group.name}
+                  color={group.color}
+                  activePageName={activeMember?.name ?? null}
+                  dropActive={dropActive}
+                  ignoreClick={consumedByDrag}
+                  onExpand={() => setCollapsed(group.id, false)}
+                  onStartRename={() => startGroupRename(group.id)}
+                />
+              </PageGroupMenu>
+            );
+          }
+
           return (
             <PageGroupMenu key={group.id} {...groupMenuProps}>
-              <PageGroupChip
+              <PageGroupCapsule
                 groupId={group.id}
                 name={group.name}
                 color={group.color}
-                activePageName={activeMember?.name ?? null}
-                onExpand={() => setCollapsed(group.id, false)}
+                editing={editingGroupId === group.id}
+                dropActive={dropActive}
+                ignoreClick={consumedByDrag}
+                onCollapse={() => setCollapsed(group.id, true)}
                 onStartRename={() => startGroupRename(group.id)}
-              />
+                onRename={(next) => {
+                  if (next && next !== group.name) renameGroup(group.id, next);
+                }}
+                onEditComplete={() => setEditingGroupId(null)}
+              >
+                {entry.pages.map(renderTab)}
+              </PageGroupCapsule>
             </PageGroupMenu>
           );
-        }
-
-        return (
-          <PageGroupMenu key={group.id} {...groupMenuProps}>
-            <PageGroupCapsule
-              groupId={group.id}
-              name={group.name}
-              color={group.color}
-              editing={editingGroupId === group.id}
-              onCollapse={() => setCollapsed(group.id, true)}
-              onStartRename={() => startGroupRename(group.id)}
-              onRename={(next) => {
-                if (next && next !== group.name) renameGroup(group.id, next);
-              }}
-              onEditComplete={() => setEditingGroupId(null)}
-            >
-              {entry.pages.map(renderTab)}
-            </PageGroupCapsule>
-          </PageGroupMenu>
-        );
-      })}
+        })}
+      </DragProvider>
 
       <button
         type='button'

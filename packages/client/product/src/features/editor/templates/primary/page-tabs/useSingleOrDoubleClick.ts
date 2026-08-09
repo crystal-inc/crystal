@@ -7,6 +7,7 @@ const DOUBLE_CLICK_WINDOW_MS = 180;
 export function useSingleOrDoubleClick(
   onSingle: () => void,
   onDouble: () => void,
+  ignoreSingle?: () => boolean,
 ) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearTimer = useCallback(() => {
@@ -19,11 +20,12 @@ export function useSingleOrDoubleClick(
 
   const onClick = useCallback(() => {
     clearTimer();
+    if (ignoreSingle?.()) return;
     timer.current = setTimeout(() => {
       timer.current = null;
       onSingle();
     }, DOUBLE_CLICK_WINDOW_MS);
-  }, [clearTimer, onSingle]);
+  }, [clearTimer, ignoreSingle, onSingle]);
 
   const onDoubleClick = useCallback(() => {
     clearTimer();

@@ -1,5 +1,6 @@
 import type { MouseEvent } from 'react';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
+import { useDraggable } from '@repo/ui-kit/list/drag';
 import { cn } from '@repo/ui-kit/utils/cn';
 
 interface PageTabProps {
@@ -8,6 +9,8 @@ interface PageTabProps {
   active: boolean;
   selected: boolean;
   editing: boolean;
+  insertBefore: boolean;
+  insertAfter: boolean;
   onActivate: (event: MouseEvent<HTMLButtonElement>) => void;
   onContextMenu: () => void;
   onStartRename: () => void;
@@ -21,12 +24,16 @@ export function PageTab({
   active,
   selected,
   editing,
+  insertBefore,
+  insertAfter,
   onActivate,
   onContextMenu,
   onStartRename,
   onRename,
   onEditComplete,
 }: PageTabProps) {
+  const { ref, isDragging } = useDraggable(id);
+
   if (editing) {
     return (
       <PageTabNameInput
@@ -38,26 +45,42 @@ export function PageTab({
   }
 
   return (
-    <button
-      type='button'
-      role='tab'
-      data-page-tab-id={id}
-      data-selected={selected}
-      aria-selected={active}
-      title={name}
-      onClick={onActivate}
-      onContextMenu={onContextMenu}
-      onDoubleClick={onStartRename}
-      className={cn(
-        'flex h-[28px] max-w-[168px] shrink-0 items-center justify-center rounded-xl px-3 text-label font-medium leading-[1.25] transition-[color,background-color,transform] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30',
-        active
-          ? 'min-w-[72px] bg-[var(--app-toolbar-active-bg)] text-foreground'
-          : 'min-w-[52px] text-foreground-secondary hover:bg-app-control-hover hover:text-foreground',
-        selected && !active && 'bg-app-control-hover text-foreground',
-      )}
-    >
-      <span className='truncate'>{name}</span>
-    </button>
+    <span className='relative flex shrink-0 items-center'>
+      {insertBefore ? (
+        <span
+          aria-hidden='true'
+          className='absolute -left-1 top-1 h-[20px] w-0.5 rounded-full bg-primary'
+        />
+      ) : null}
+      <button
+        ref={ref}
+        type='button'
+        role='tab'
+        data-page-tab-id={id}
+        data-selected={selected}
+        aria-selected={active}
+        title={name}
+        onClick={onActivate}
+        onContextMenu={onContextMenu}
+        onDoubleClick={onStartRename}
+        className={cn(
+          'flex h-[28px] max-w-[168px] shrink-0 items-center justify-center rounded-xl px-3 text-label font-medium leading-[1.25] transition-[color,background-color,transform] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30',
+          active
+            ? 'min-w-[72px] bg-[var(--app-toolbar-active-bg)] text-foreground'
+            : 'min-w-[52px] text-foreground-secondary hover:bg-app-control-hover hover:text-foreground',
+          selected && !active && 'bg-app-control-hover text-foreground',
+          isDragging && 'opacity-40',
+        )}
+      >
+        <span className='truncate'>{name}</span>
+      </button>
+      {insertAfter ? (
+        <span
+          aria-hidden='true'
+          className='absolute -right-1 top-1 h-[20px] w-0.5 rounded-full bg-primary'
+        />
+      ) : null}
+    </span>
   );
 }
 

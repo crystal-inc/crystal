@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 import type { PageGroupColor } from '@repo/workspace';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
+import { useDraggable } from '@repo/ui-kit/list/drag';
+import { cn } from '@repo/ui-kit/utils/cn';
 import { useSingleOrDoubleClick } from './useSingleOrDoubleClick';
 
 export function pageGroupColorVar(color: PageGroupColor): string {
@@ -12,6 +14,8 @@ interface PageGroupCapsuleProps {
   name: string;
   color: PageGroupColor;
   editing: boolean;
+  dropActive?: boolean;
+  ignoreClick?: () => boolean;
   onCollapse: () => void;
   onStartRename: () => void;
   onRename: (next: string) => void;
@@ -24,6 +28,8 @@ export function PageGroupCapsule({
   name,
   color,
   editing,
+  dropActive = false,
+  ignoreClick,
   onCollapse,
   onStartRename,
   onRename,
@@ -31,7 +37,8 @@ export function PageGroupCapsule({
   children,
 }: PageGroupCapsuleProps) {
   const hue = pageGroupColorVar(color);
-  const click = useSingleOrDoubleClick(onCollapse, onStartRename);
+  const { ref, isDragging } = useDraggable(groupId);
+  const click = useSingleOrDoubleClick(onCollapse, onStartRename, ignoreClick);
 
   return (
     <div
@@ -39,7 +46,11 @@ export function PageGroupCapsule({
       aria-label={name}
       id={`page-group-${groupId}`}
       data-page-group-id={groupId}
-      className='flex h-[28px] shrink-0 items-center gap-0.5 rounded-xl px-1'
+      className={cn(
+        'flex h-[28px] shrink-0 items-center gap-0.5 rounded-xl px-1',
+        dropActive && 'ring-2 ring-primary/40',
+        isDragging && 'opacity-40',
+      )}
       style={{
         backgroundColor: `color-mix(in srgb, ${hue} 12%, transparent)`,
         boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${hue} 24%, transparent)`,
@@ -53,6 +64,7 @@ export function PageGroupCapsule({
         />
       ) : (
         <button
+          ref={ref}
           type='button'
           aria-label={`Collapse ${name}`}
           {...click}
