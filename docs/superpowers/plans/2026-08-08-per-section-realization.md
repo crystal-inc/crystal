@@ -682,7 +682,9 @@ Before touching `response.object`, require the response provider, model, and req
 exact frozen object request. Any mismatch is `provider-error` with the response's usage and
 structured-output mode retained. Wrap the injected/default clock in a per-batch nondecreasing reader:
 a wall-clock regression may consume no additional time, but it can never restore or enlarge the
-absolute deadline or any timer duration.
+absolute deadline or any timer duration. Any clock read that throws or is nonfinite permanently
+expires the batch as `deadline-exceeded`; it must never create a nonfinite timer or `latencyMs`, and
+if observed before catalogue/generation I/O it must refuse that I/O.
 
 - [ ] **Step 1: Write failing prompt and adapter tests**
 
@@ -702,6 +704,7 @@ absolute deadline or any timer duration.
 | a response with an array of 4,097 states is refused as bounded input | replace bounded parser with direct zod parse |
 | deadline exactly at timer ceiling is accepted; one above refuses before `setTimeout` | remove runtime cap |
 | assembly advances a mutable fake clock and a later backward clock reading never restores catalogue/call budget | start after assembly or subtract raw wall-clock readings |
+| initial and later throwing/`NaN`/infinite clock reads expire closed with finite usage and no subsequent provider I/O | pass a nonfinite delay into `setTimeout` |
 | throwing a string never crashes error classification and does not retry | assume `Error` or add retry |
 
 - [ ] **Step 2: Run scoped tests; confirm missing-module failure**
