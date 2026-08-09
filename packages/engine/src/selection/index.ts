@@ -24,13 +24,7 @@
  * `@repo/engine/geometry`. This barrel forwards only what this module owns.
  */
 
-export type {
-  CarriedMember,
-  Scope,
-  ScopeMember,
-  ScopePlacement,
-  ScopeSelectionBox,
-} from './types';
+export type { CarriedMember, Scope, ScopeMember, ScopePlacement, ScopeSelectionBox } from './types';
 export { resolveScopes } from './resolveScopes';
 export { carrySubtrees } from './carrySubtrees';
 export { applyScopeTransform } from './applyScopeTransform';
