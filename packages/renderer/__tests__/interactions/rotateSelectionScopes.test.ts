@@ -44,7 +44,7 @@ const PIVOT = { x: 300, y: 150 };
  *  to due south. */
 function quarterTurn(): Map<string, Partial<TransformComponent>> {
   return rotateSelectionScopes(
-    [SCOPE],
+    [{ scope: SCOPE, pivot: PIVOT }],
     SCOPE,
     PIVOT,
     0,

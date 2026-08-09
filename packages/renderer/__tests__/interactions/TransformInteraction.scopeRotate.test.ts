@@ -31,6 +31,7 @@ import {
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
+import { SelectionRotationSession } from '../../src/interactions/SelectionRotationSession';
 import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
 import { rotationControlScreenPoint } from '../../src/interactions/helpers/chromeHitTest';
 
@@ -144,7 +145,7 @@ function makeCtx(
       name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined,
   } as unknown as SharedEngineContext;
 
-  return { ctx, presence, commits };
+  return { ctx, presence, commits, state };
 }
 
 interface MemberSpec {
@@ -270,6 +271,108 @@ async function rotate(
     RECT,
   );
   await interaction.onPointerUp(ptr('pointerup', target.x, target.y, mods));
+}
+
+/**
+ * Run a rotation through one long-lived interaction/session pair. The control
+ * point is always rebuilt from fresh hit geometry, while the cursor sweep is
+ * measured about the pivot the session actually published for this gesture.
+ */
+async function rotateWith(
+  interaction: TransformInteraction,
+  session: SelectionRotationSession,
+  graph: ReturnType<typeof createStandaloneSceneGraph>,
+  ctx: SharedEngineContext,
+  selectedIds: Set<string>,
+  deltaDeg: number,
+  scopeIndex = 0,
+): Promise<void> {
+  const geometry = buildSelectionHitGeometry({
+    selectedIds,
+    graph,
+    presence: ctx.presence,
+    worldTransformCache: ctx.worldTransformCache,
+    viewport: VIEWPORT,
+    editingNodeId: null,
+    hoveredId: null,
+  });
+  const own = geometry.corners.filter((corner) => corner.scopeIndex === scopeIndex);
+  const corner = own[0];
+  if (!corner) throw new Error(`selection advertises no rotation control on scope ${scopeIndex}`);
+  const grab = rotationControlScreenPoint(corner);
+  const rotationStart = session.beginRotation(geometry.scopes, scopeIndex);
+  if (!rotationStart) throw new Error('rotation session rejected fresh selection geometry');
+
+  expect(
+    interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT),
+  ).toBe(true);
+  const target = cursorAfter(grab, rotationStart.anchorWorldPivot, deltaDeg);
+  interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
+  await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
+}
+
+async function resizeEastWith(
+  interaction: TransformInteraction,
+  graph: ReturnType<typeof createStandaloneSceneGraph>,
+  ctx: SharedEngineContext,
+  selectedIds: Set<string>,
+  dx: number,
+  terminalType: 'pointerup' | 'pointercancel' = 'pointerup',
+): Promise<void> {
+  const geometry = buildSelectionHitGeometry({
+    selectedIds,
+    graph,
+    presence: ctx.presence,
+    worldTransformCache: ctx.worldTransformCache,
+    viewport: VIEWPORT,
+    editingNodeId: null,
+    hoveredId: null,
+  });
+  const handle = geometry.handles.find(
+    (candidate) => candidate.scopeIndex === 0 && candidate.position === 'e',
+  );
+  if (!handle) throw new Error('selection advertises no east resize handle');
+  const start = { x: handle.screenX, y: handle.screenY };
+  const target = { x: start.x + dx, y: start.y };
+  expect(
+    interaction.onPointerDown(ptr('pointerdown', start.x, start.y), start, RECT),
+  ).toBe(true);
+  interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
+  await interaction.onPointerUp(ptr(terminalType, target.x, target.y));
+}
+
+function observedSession(
+  graph: ReturnType<typeof createStandaloneSceneGraph>,
+  selectedIds: Set<string>,
+): SelectionRotationSession {
+  const session = new SelectionRotationSession();
+  session.observeSelection(graph, selectedIds);
+  return session;
+}
+
+function memberTransforms(
+  graph: ReturnType<typeof createStandaloneSceneGraph>,
+  ids: readonly string[],
+) {
+  return ids.map((id) => ({
+    id,
+    transform: structuredClone(graph.getNode(id)!.components.transform),
+  }));
+}
+
+function expectTransformClose(
+  graph: ReturnType<typeof createStandaloneSceneGraph>,
+  expected: ReturnType<typeof memberTransforms>,
+  positionTolerance: number,
+): void {
+  for (const member of expected) {
+    const actual = graph.getNode(member.id)!.components.transform;
+    expect(Math.abs(actual.x - member.transform.x)).toBeLessThanOrEqual(positionTolerance);
+    expect(Math.abs(actual.y - member.transform.y)).toBeLessThanOrEqual(positionTolerance);
+    expect(actual.width).toBeCloseTo(member.transform.width, 9);
+    expect(actual.height).toBeCloseTo(member.transform.height, 9);
+    expect(actual.rotation).toBeCloseTo(member.transform.rotation, 9);
+  }
 }
 
 /** A committed member's centre, in its PARENT's local space. */
@@ -768,5 +871,288 @@ describe('TransformInteraction rotate — Shift snaps the ORIENTATION, not the d
     // 7 + 6 snaps to 15, a delta of 8 — which `other` receives verbatim.
     expect(graph.getNode('anchor')!.components.transform.rotation).toBeCloseTo(15, 9);
     expect(graph.getNode('other')!.components.transform.rotation).toBeCloseTo(28, 9);
+  });
+});
+
+describe('TransformInteraction rotate — selection-scoped pivot continuation', () => {
+  const MEMBERS = [
+    { id: 'left', x: 17, y: 29, width: 181, height: 53, rotation: 11 },
+    { id: 'lower-right', x: 307, y: 173, width: 67, height: 211, rotation: -19 },
+  ] as const;
+  const IDS = MEMBERS.map(({ id }) => id);
+
+  function fixture() {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'lopsided-parent', { x: 613, y: 347 }, MEMBERS, 23);
+    const selectedIds = new Set(IDS);
+    const { ctx, state } = makeCtx(graph, selectedIds);
+    return { graph, selectedIds, ctx, state };
+  }
+
+  function runner(
+    harness = fixture(),
+    session = observedSession(harness.graph, harness.selectedIds),
+  ) {
+    return {
+      harness,
+      session,
+      interaction: new TransformInteraction(harness.ctx, session),
+    };
+  }
+
+  async function turn(
+    run: ReturnType<typeof runner>,
+    deltaDeg: number,
+    scopeIndex = 0,
+  ): Promise<void> {
+    const { harness, interaction, session } = run;
+    await rotateWith(
+      interaction,
+      session,
+      harness.graph,
+      harness.ctx,
+      harness.selectedIds,
+      deltaDeg,
+      scopeIndex,
+    );
+  }
+
+  async function resize(
+    run: ReturnType<typeof runner>,
+    dx: number,
+    terminalType: 'pointerup' | 'pointercancel' = 'pointerup',
+  ): Promise<void> {
+    const { harness, interaction } = run;
+    await resizeEastWith(
+      interaction,
+      harness.graph,
+      harness.ctx,
+      harness.selectedIds,
+      dx,
+      terminalType,
+    );
+  }
+
+  it('proves the lopsided fixture drifts when each gesture starts a fresh session', async () => {
+    const harness = fixture();
+    const { graph } = harness;
+    const initial = memberTransforms(graph, IDS);
+
+    await turn(runner(harness), 37);
+    await turn(runner(harness), -37);
+
+    const drift = IDS.map((id, index) => {
+      const actual = graph.getNode(id)!.components.transform;
+      const before = initial[index]!.transform;
+      return Math.hypot(actual.x - before.x, actual.y - before.y);
+    });
+    expect(Math.max(...drift)).toBeGreaterThan(5);
+  });
+
+  it('reuses the original pivot for an asymmetric +37 then -37 roundtrip', async () => {
+    const harness = fixture();
+    const { graph } = harness;
+    const initial = memberTransforms(graph, IDS);
+    const run = runner(harness);
+
+    await turn(run, 37);
+    await turn(run, -37);
+
+    expectTransformClose(graph, initial, 1);
+  });
+
+  it('deselect and reselect derives a new pivot from the current box', async () => {
+    const harness = fixture();
+    const { graph, selectedIds } = harness;
+    const initial = memberTransforms(graph, IDS);
+    const run = runner(harness);
+
+    await turn(run, 37);
+    selectedIds.clear();
+    run.session.observeSelection(graph, selectedIds);
+    for (const id of IDS) selectedIds.add(id);
+    run.session.observeSelection(graph, selectedIds);
+    await turn(run, -37);
+
+    const drift = IDS.map((id, index) => {
+      const actual = graph.getNode(id)!.components.transform;
+      const before = initial[index]!.transform;
+      return Math.hypot(actual.x - before.x, actual.y - before.y);
+    });
+    expect(Math.max(...drift)).toBeGreaterThan(5);
+  });
+
+  it('a panel-style committed transform invalidates without a manual reset', async () => {
+    const persisted = fixture();
+    const fresh = fixture();
+    const persistedRun = runner(persisted);
+
+    await turn(persistedRun, 37);
+    await turn(runner(fresh), 37);
+    for (const graph of [persisted.graph, fresh.graph]) {
+      const transform = graph.getNode('left')!.components.transform;
+      graph.updateComponent('left', 'transform', { x: transform.x + 43, width: transform.width + 17 });
+    }
+
+    await turn(persistedRun, -19);
+    await turn(runner(fresh), -19);
+
+    expectTransformClose(persisted.graph, memberTransforms(fresh.graph, IDS), 0);
+  });
+
+  it('move or resize between rotations derives a new pivot', async () => {
+    const persisted = fixture();
+    const fresh = fixture();
+    const persistedRun = runner(persisted);
+    const freshFirstRun = runner(fresh);
+
+    await turn(persistedRun, 37);
+    await turn(freshFirstRun, 37);
+    await resize(persistedRun, 47);
+    await resize(freshFirstRun, 47);
+
+    await turn(persistedRun, -21);
+    await turn(runner(fresh), -21);
+
+    expectTransformClose(persisted.graph, memberTransforms(fresh.graph, IDS), 0);
+  });
+
+  it('cancelled move or resize preserves the rotation pivot', async () => {
+    const cancelled = fixture();
+    const control = fixture();
+    const cancelledRun = runner(cancelled);
+    const controlRun = runner(control);
+
+    await turn(cancelledRun, 37);
+    await turn(controlRun, 37);
+    await resize(cancelledRun, 83, 'pointercancel');
+
+    await turn(cancelledRun, -37);
+    await turn(controlRun, -37);
+
+    expectTransformClose(cancelled.graph, memberTransforms(control.graph, IDS), 0);
+  });
+
+  it('a fill-only committed edit preserves the pivot', async () => {
+    const edited = fixture();
+    const control = fixture();
+    const editedRun = runner(edited);
+    const controlRun = runner(control);
+
+    await turn(editedRun, 37);
+    await turn(controlRun, 37);
+    expect(edited.graph.getNode('left')!.components.fills!.fills.length).toBeGreaterThan(0);
+    edited.graph.updateCollectionItem('left', 'fills', 0, { opacity: 0.37 });
+
+    await turn(editedRun, -37);
+    await turn(controlRun, -37);
+
+    expectTransformClose(edited.graph, memberTransforms(control.graph, IDS), 0);
+  });
+
+  it('each scope keeps its own pivot when a different scope handle anchors the next rotate', async () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'first-parent', { x: 300, y: 200 }, [MEMBERS[0]], 17);
+    addFrame(graph, 'second-parent', { x: 1100, y: 730 }, [MEMBERS[1]], -13);
+    const selectedIds = new Set(IDS);
+    const { ctx } = makeCtx(graph, selectedIds);
+    const initial = memberTransforms(graph, IDS);
+    const session = observedSession(graph, selectedIds);
+    const interaction = new TransformInteraction(ctx, session);
+
+    await rotateWith(interaction, session, graph, ctx, selectedIds, 37, 0);
+    await rotateWith(interaction, session, graph, ctx, selectedIds, -37, 1);
+
+    expectTransformClose(graph, initial, 1);
+  });
+
+  it('selection or page change during commit cannot publish old pivots', async () => {
+    const pending = fixture();
+    const { graph, selectedIds, ctx, state } = pending;
+    const session = observedSession(graph, selectedIds);
+    const interaction = new TransformInteraction(ctx, session);
+    const geometry = buildSelectionHitGeometry({
+      selectedIds,
+      graph,
+      presence: ctx.presence,
+      worldTransformCache: ctx.worldTransformCache,
+      viewport: VIEWPORT,
+      editingNodeId: null,
+      hoveredId: null,
+    });
+    const corner = geometry.corners.find(({ scopeIndex }) => scopeIndex === 0)!;
+    const grab = rotationControlScreenPoint(corner);
+    const oldStart = session.beginRotation(geometry.scopes, 0)!;
+    const target = cursorAfter(grab, oldStart.anchorWorldPivot, 37);
+
+    let releaseCommit!: () => void;
+    const commitGate = new Promise<void>((resolve) => {
+      releaseCommit = resolve;
+    });
+    state.commit = async (_label, finalize) => {
+      await commitGate;
+      finalize(graph);
+    };
+    expect(
+      interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT),
+    ).toBe(true);
+    interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
+    const pendingCommit = interaction.onPointerUp(
+      ptr('pointerup', target.x, target.y),
+    );
+    await Promise.resolve();
+
+    selectedIds.clear();
+    session.observeSelection(graph, selectedIds);
+    for (const id of IDS) selectedIds.add(id);
+    session.observeSelection(graph, selectedIds);
+    for (const id of IDS) {
+      const transform = graph.getNode(id)!.components.transform;
+      graph.updateComponent(id, 'transform', {
+        x: transform.x + 137,
+        y: transform.y - 61,
+      });
+    }
+    const changedGeometry = buildSelectionHitGeometry({
+      selectedIds,
+      graph,
+      presence: ctx.presence,
+      worldTransformCache: ctx.worldTransformCache,
+      viewport: VIEWPORT,
+      editingNodeId: null,
+      hoveredId: null,
+    });
+    expect(session.beginRotation(changedGeometry.scopes, 0)).not.toBeNull();
+
+    releaseCommit();
+    await pendingCommit;
+
+    const fresh = fixture();
+    for (const id of IDS) {
+      fresh.graph.updateComponent(
+        id,
+        'transform',
+        structuredClone(graph.getNode(id)!.components.transform),
+      );
+    }
+    const freshSession = observedSession(fresh.graph, fresh.selectedIds);
+    await rotateWith(
+      interaction,
+      session,
+      graph,
+      ctx,
+      selectedIds,
+      -19,
+    );
+    await rotateWith(
+      new TransformInteraction(fresh.ctx, freshSession),
+      freshSession,
+      fresh.graph,
+      fresh.ctx,
+      fresh.selectedIds,
+      -19,
+    );
+
+    expectTransformClose(graph, memberTransforms(fresh.graph, IDS), 0);
   });
 });

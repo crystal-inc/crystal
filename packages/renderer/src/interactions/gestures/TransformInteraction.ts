@@ -1,6 +1,6 @@
 import { getParentWorldOffset, screenDistanceToWorld } from '@repo/engine/geometry';
 import type { Point, HandlePosition } from '@repo/engine/geometry';
-import { carrySubtrees, isSingleElementSelection, type Scope } from '@repo/engine/selection';
+import { carrySubtrees, isSingleElementSelection, resolveScopes } from '@repo/engine/selection';
 import { getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
 import {
   getGeometryConfig,
@@ -35,6 +35,10 @@ import { isModifierKeyEvent } from '../../shortcuts/matching';
 import { markConstraintSizesCommitted } from '../constraintCommitCoordinator';
 import { resizeSelectionScopes } from './resizeSelectionScopes';
 import { rotateSelectionScopes } from './rotateSelectionScopes';
+import {
+  SelectionRotationSession,
+  type RotationScopePlacement,
+} from '../SelectionRotationSession';
 
 type TransformMode = 'resize' | 'scale' | 'rotate';
 
@@ -76,17 +80,22 @@ interface TransformState {
    */
   scopeBoxes: readonly SelectionScopeBox[];
   /**
-   * The scope whose handle the user grabbed.
-   *
-   * A selection draws one box per scope, so a gesture entered through a control
-   * belongs to a PARTICULAR box: a rotation is measured about that box's centre
-   * and Shift snaps THAT scope's orientation (probe R3c), the rest following by
-   * the same delta. Every scope still receives the gesture — this says which one
-   * it is measured against.
+   * Stable per-scope placements captured by the selection-owned session. A
+   * rotation is measured about the grabbed placement and Shift snaps that
+   * scope's orientation (probe R3c), while every placement receives the same
+   * delta about its own pivot.
    */
-  anchorScope: Scope;
-  /** The centre of the grabbed scope's box — what a rotation turns about. */
-  rotatePivot: Point;
+  rotationPlacements: readonly RotationScopePlacement[];
+  /** Which placement supplied the handle that anchors cursor angle and snap. */
+  rotationAnchorIndex: number;
+  /** The stable world pivot of the grabbed scope, absent for non-rotation modes. */
+  rotatePivot: Point | null;
+  /** Selection epoch captured at rotate pointerdown, absent for other modes. */
+  rotationEpoch: number | null;
+  /** Gesture-local reference; durable ownership remains in SelectionHandler. */
+  rotationSession: SelectionRotationSession;
+  /** Directly-instantiated tests get a one-gesture fallback, never a durable cache. */
+  ownsRotationSession: boolean;
   startAngle: number;
   /**
    * Final updates map from the last pointermove — committed on pointerup.
@@ -219,7 +228,10 @@ export class TransformInteraction implements CanvasInteraction {
   };
 
   private readonly context: SharedEngineContext;
-  constructor(context: SharedEngineContext) {
+  constructor(
+    context: SharedEngineContext,
+    private readonly sharedRotationSession?: SelectionRotationSession,
+  ) {
     this.context = context;
   }
 
@@ -283,15 +295,15 @@ export class TransformInteraction implements CanvasInteraction {
     const startSelectedIds = new Set(
       resolved.flatMap((scope) => scope.members.map((member) => member.id)),
     );
-    const grabbed = geometry.scopes[hit.scopeIndex]!;
-    const anchorScope = grabbed.scope;
-    // A rotation turns each scope about its own centre and is MEASURED about the
-    // box whose control was grabbed — the drawn box the user is dragging, not a
-    // union of boxes that is drawn nowhere.
-    const rotatePivot: Point = {
-      x: grabbed.box.x + grabbed.box.width / 2,
-      y: grabbed.box.y + grabbed.box.height / 2,
-    };
+    const rotationSession = this.sharedRotationSession ?? new SelectionRotationSession();
+    const ownsRotationSession = this.sharedRotationSession === undefined;
+    if (ownsRotationSession) {
+      rotationSession.observeSelection(graph, selectedIds);
+    }
+    let rotationPlacements: readonly RotationScopePlacement[] = [];
+    let rotationAnchorIndex = -1;
+    let rotatePivot: Point | null = null;
+    let rotationEpoch: number | null = null;
 
     let mode: TransformMode;
     let handle: HandlePosition | null = null;
@@ -299,6 +311,18 @@ export class TransformInteraction implements CanvasInteraction {
 
     if (hit.type === 'rotate') {
       mode = 'rotate';
+      const rotationStart = rotationSession.beginRotation(
+        geometry.scopes,
+        hit.scopeIndex,
+      );
+      if (!rotationStart) {
+        if (ownsRotationSession) rotationSession.destroy();
+        return false;
+      }
+      rotationPlacements = rotationStart.placements;
+      rotationAnchorIndex = hit.scopeIndex;
+      rotatePivot = rotationStart.anchorWorldPivot;
+      rotationEpoch = rotationStart.epoch;
       startAngle = Math.atan2(worldPoint.y - rotatePivot.y, worldPoint.x - rotatePivot.x);
     } else {
       mode = hasMod(e) ? 'scale' : 'resize';
@@ -389,8 +413,12 @@ export class TransformInteraction implements CanvasInteraction {
       startWorldCursor: worldPoint,
       selectedIds: startSelectedIds,
       scopeBoxes,
-      anchorScope,
+      rotationPlacements,
+      rotationAnchorIndex,
       rotatePivot,
+      rotationEpoch,
+      rotationSession,
+      ownsRotationSession,
       startAngle,
       lastUpdates: new Map(),
       lastPointUpdates: new Map(),
@@ -420,7 +448,8 @@ export class TransformInteraction implements CanvasInteraction {
       startWorldCursor,
       selectedIds,
       scopeBoxes,
-      anchorScope,
+      rotationPlacements,
+      rotationAnchorIndex,
       rotatePivot,
       startAngle,
     } = this.state;
@@ -438,7 +467,6 @@ export class TransformInteraction implements CanvasInteraction {
     };
 
     const graph = this.context.state.getGraph();
-    const scopes = scopeBoxes.map((entry) => entry.scope);
     let updates: Map<string, Partial<TransformComponent>>;
 
     if ((mode === 'resize' || mode === 'scale') && handle) {
@@ -468,10 +496,16 @@ export class TransformInteraction implements CanvasInteraction {
       updates = result.updates;
       if (result.guides.length > 0) snapGuideStore?.setGuides(result.guides);
       else snapGuideStore?.clearGuides();
-    } else if (mode === 'rotate') {
+    } else if (
+      mode === 'rotate' &&
+      rotatePivot !== null &&
+      rotationAnchorIndex >= 0
+    ) {
+      const anchorPlacement = rotationPlacements[rotationAnchorIndex];
+      if (!anchorPlacement) return;
       updates = rotateSelectionScopes(
-        scopes,
-        anchorScope,
+        rotationPlacements,
+        anchorPlacement.scope,
         rotatePivot,
         startAngle,
         worldPoint,
@@ -706,6 +740,9 @@ export class TransformInteraction implements CanvasInteraction {
       lastPointUpdates,
       lastConstraintPatches,
       lastConstraintSizes,
+      selectedIds,
+      rotationEpoch,
+      rotationSession,
     } = this.state;
     const label = mode === 'resize' ? 'Resize' : mode === 'rotate' ? 'Rotate' : 'Scale';
 
@@ -801,6 +838,13 @@ export class TransformInteraction implements CanvasInteraction {
       // finalize would leave a stale marker if WorkspaceDoc rolled the action
       // back, causing a later resize to the same dimensions to skip reflow.
       markConstraintSizesCommitted(this.context.state.getGraph(), lastConstraintSizes);
+      if (mode === 'rotate' && lastUpdates.size > 0 && rotationEpoch !== null) {
+        const committedScopes = resolveScopes(
+          [...selectedIds],
+          this.context.state.getGraph(),
+        );
+        rotationSession.commitRotation(rotationEpoch, committedScopes);
+      }
     } finally {
       gesture.cancel();
       this.cleanupState();
@@ -815,6 +859,7 @@ export class TransformInteraction implements CanvasInteraction {
   }
 
   private cleanupState(): void {
+    if (this.state?.ownsRotationSession) this.state.rotationSession.destroy();
     this.cleanupListeners();
     this.state = null;
     this.isActive = false;

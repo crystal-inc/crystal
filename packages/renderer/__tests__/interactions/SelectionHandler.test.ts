@@ -45,7 +45,10 @@ function makeProvider(
   selectedIds: Set<string>,
   getEditingPathId: () => string | null = () => null,
 ) {
-  const noop = () => {};
+  const listeners = new Set<() => void>();
+  const notify = () => {
+    for (const listener of [...listeners]) listener();
+  };
   const provider: CanvasStateProvider = {
     getScene: () => ({
       nodes: graph.getAllNodes(),
@@ -93,22 +96,27 @@ function makeProvider(
     toggleAutoLayoutOnSelection: vi.fn(),
     commit: vi.fn((_label, fn) => {
       graph.batchUpdate(() => fn(graph));
+      notify();
       return Promise.resolve();
     }),
     commitEphemeral: (fn) => fn(),
     select: vi.fn((ids: string[]) => {
       selectedIds.clear();
       for (const id of ids) selectedIds.add(id);
+      notify();
     }),
     deselect: vi.fn((id: string) => {
       selectedIds.delete(id);
+      notify();
     }),
     toggleSelect: vi.fn((id: string) => {
       if (selectedIds.has(id)) selectedIds.delete(id);
       else selectedIds.add(id);
+      notify();
     }),
     clearSelection: vi.fn(() => {
       selectedIds.clear();
+      notify();
     }),
     setHovered: vi.fn(),
     setDropTargetFrame: vi.fn(),
@@ -134,9 +142,15 @@ function makeProvider(
     enterEditing: vi.fn(),
     exitEditing: vi.fn(),
     updateEditingCursor: vi.fn(),
-    subscribe: () => noop,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
   };
-  return provider;
+  return {
+    provider,
+    subscriberCount: () => listeners.size,
+  };
 }
 
 interface Setup {
@@ -149,6 +163,7 @@ interface Setup {
   ctx: SharedEngineContext;
   ydoc: Y.Doc | null;
   undo: Y.UndoManager | null;
+  stateSubscriberCount(): number;
   pressKeydown(event: KeyboardEvent): void;
 }
 
@@ -221,11 +236,12 @@ function setup(
   undo?.clear();
 
   const selectedIds = new Set<string>(initialSelection);
-  const state = makeProvider(
+  const providerHarness = makeProvider(
     graph,
     selectedIds,
     () => opts.editingPath ? 'path-1' : null,
   );
+  const state = providerHarness.provider;
 
   // Real spatial index populated from the graph, exactly as production does —
   // the handler's hit-test candidate filter searches it on every pointer event.
@@ -303,6 +319,7 @@ function setup(
     ctx,
     ydoc,
     undo,
+    stateSubscriberCount: providerHarness.subscriberCount,
     pressKeydown: (event) => {
       for (const listener of keydownListeners) listener(event);
     },
@@ -370,6 +387,16 @@ async function drainInteractionTasks(ctx: SharedEngineContext): Promise<void> {
   await ctx.interactionTasks.beginReset();
   ctx.interactionTasks.endReset();
 }
+
+describe('SelectionHandler — rotation session ownership', () => {
+  it('subscribes once for its lifetime and releases the observer on destroy', () => {
+    const { handler, stateSubscriberCount } = setup(['a', 'b']);
+
+    expect(stateSubscriberCount()).toBe(1);
+    handler.destroy();
+    expect(stateSubscriberCount()).toBe(0);
+  });
+});
 
 describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
   it('shift-click + pointerup (no movement) → toggleSelect', () => {
