@@ -104,13 +104,15 @@ export function VariablesSpace() {
   }, [activeSetId, activeSet, unusedCount, usageIndex, removeVariable, confirm]);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div
+      className="flex min-h-0 flex-1 flex-col"
+      style={{ background: 'var(--app-surface-bg)' }}
+    >
       {/* Header — title + domain tools (mode, base) + view toggle + chrome.
-       *  Opaque white "navbar" sitting over the glass body — iOS pattern of a
-       *  solid title bar above a frosted sheet. */}
+       *  The same opaque app surface continues through the body below. */}
       <div
         className="flex items-center gap-2 px-4 py-2.5 border-b border-[var(--panel-separator)] shrink-0"
-        style={{ background: 'var(--white)' }}
+        style={{ background: 'var(--app-surface-bg)' }}
       >
         <span className="text-title font-medium text-[var(--foreground)] flex-1">Variables</span>
 
@@ -165,9 +167,8 @@ export function VariablesSpace() {
         </HeaderButton>
       </div>
 
-      {/* Body — glass shows through the gap; lists sit on opaque white cards
-       *  so content reads cleanly regardless of canvas colour. iOS Settings
-       *  pattern (sidebar list + detail pane as separate inset cards). */}
+      {/* Body — one white app surface continues through the gap. Hairlines keep
+       *  the sidebar and detail distinct without a gray backing field. */}
       <div className="flex flex-1 min-h-0 gap-2 p-2">
         <SetsSidebar
           activeSetId={activeSetId}
@@ -177,7 +178,7 @@ export function VariablesSpace() {
 
         <div
           className="flex-1 flex flex-col min-h-0 rounded-lg overflow-hidden border border-[var(--panel-separator)]"
-          style={{ background: 'var(--white)' }}
+          style={{ background: 'var(--app-surface-bg)' }}
         >
           {activeTab === 'list' && (
             <>

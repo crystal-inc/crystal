@@ -51,4 +51,21 @@ describe('<AppShell.WorkSpace>', () => {
 
     expect(space.classList.contains('pointer-events-auto')).toBe(true);
   });
+
+  it('uses the same inset edge shadow as the canvas', () => {
+    render(<Harness open>Body</Harness>);
+
+    const space = screen.getByRole('region', { name: 'Variables' });
+    const surface = screen.getByText('Body');
+    const shadow = space.querySelector<HTMLElement>(
+      '[data-app-shell-work-space-shadow]',
+    );
+
+    expect(surface.classList.contains('bg-app-surface')).toBe(true);
+    expect(surface.style.boxShadow).toBe('');
+    expect(shadow?.style.boxShadow).toBe(
+      'var(--app-work-surface-inset-shadow)',
+    );
+    expect(shadow?.classList.contains('pointer-events-none')).toBe(true);
+  });
 });
