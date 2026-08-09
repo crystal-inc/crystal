@@ -244,6 +244,17 @@
   --app-surface-shadow:
     0 0 2px rgba(0, 0, 0, 0.05), 0 0 16px rgba(0, 0, 0, 0.045);
   --app-toolbar-active-bg: #f1f1f1;
+  --page-tab-hover-bg: color-mix(in srgb, var(--foreground) 4%, transparent);
+  --page-tab-active-bg: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --page-tab-active-edge: color-mix(in srgb, var(--foreground) 8%, transparent);
+  --page-tab-active-shadow: color-mix(
+    in srgb,
+    var(--foreground) 6%,
+    transparent
+  );
+  --page-tab-selected-bg: color-mix(in srgb, var(--primary) 8%, transparent);
+  --page-tab-selected-edge: color-mix(in srgb, var(--primary) 18%, transparent);
+  --page-group-edge: color-mix(in srgb, var(--foreground) 8%, transparent);
 
   /* Page-group palette. Capsule tints, borders and dots derive from one hue. */
   --page-group-gray: #8a8a8e;
@@ -444,6 +455,17 @@
   --app-surface-shadow:
     0 0 2px rgba(0, 0, 0, 0.3), 0 0 16px rgba(0, 0, 0, 0.22);
   --app-toolbar-active-bg: rgba(255, 255, 255, 0.08);
+  --page-tab-hover-bg: color-mix(in srgb, var(--foreground) 4%, transparent);
+  --page-tab-active-bg: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --page-tab-active-edge: color-mix(in srgb, var(--foreground) 8%, transparent);
+  --page-tab-active-shadow: color-mix(
+    in srgb,
+    var(--foreground) 6%,
+    transparent
+  );
+  --page-tab-selected-bg: color-mix(in srgb, var(--primary) 8%, transparent);
+  --page-tab-selected-edge: color-mix(in srgb, var(--primary) 18%, transparent);
+  --page-group-edge: color-mix(in srgb, var(--foreground) 8%, transparent);
 
   --page-group-gray: #a1a1a6;
   --page-group-blue: #6ba5ff;

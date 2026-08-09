@@ -20,7 +20,7 @@ afterEach(() => {
 });
 
 describe('primary editor top-bar chrome', () => {
-  it('renders the active and editing page as a borderless grey toolbar control without a shadow', async () => {
+  it('renders active and editing pages as the same quiet layered segment', async () => {
     const { user } = await renderWithDoc(<TopBarPages />);
 
     await user.click(screen.getByRole('tab', { name: 'Page 1' }));
@@ -28,28 +28,31 @@ describe('primary editor top-bar chrome', () => {
     const activePage = screen.getByRole('tab', { selected: true });
 
     expect(activePage.classList.contains('h-[28px]')).toBe(true);
+    expect(activePage.classList.contains('rounded-[10px]')).toBe(true);
     expect(
-      activePage.classList.contains('bg-[var(--app-toolbar-active-bg)]'),
+      activePage.classList.contains('bg-[var(--page-tab-active-bg)]'),
     ).toBe(true);
-    expect(activePage.classList.contains('border')).toBe(false);
-    expect(activePage.classList.contains('border-border')).toBe(false);
-    expect(activePage.classList.contains('rounded-xl')).toBe(true);
-    expect(activePage.classList.contains('rounded-md')).toBe(false);
-    expect(activePage.style.boxShadow).toBe('');
+    expect(
+      activePage.classList.contains(
+        'shadow-[inset_0_0_0_1px_var(--page-tab-active-edge),0_1px_2px_var(--page-tab-active-shadow)]',
+      ),
+    ).toBe(true);
+    expect(activePage.classList.contains('active:scale-95')).toBe(false);
 
     await user.dblClick(activePage);
 
     const pageName = screen.getByRole('textbox', { name: 'Page name' });
 
     expect(pageName.parentElement?.classList.contains('h-[28px]')).toBe(true);
+    expect(pageName.classList.contains('rounded-[10px]')).toBe(true);
+    expect(pageName.classList.contains('bg-[var(--page-tab-active-bg)]')).toBe(
+      true,
+    );
     expect(
-      pageName.classList.contains('bg-[var(--app-toolbar-active-bg)]'),
+      pageName.classList.contains(
+        'shadow-[inset_0_0_0_1px_var(--page-tab-active-edge),0_1px_2px_var(--page-tab-active-shadow)]',
+      ),
     ).toBe(true);
-    expect(pageName.classList.contains('border-0')).toBe(true);
-    expect(pageName.classList.contains('border-border')).toBe(false);
-    expect(pageName.classList.contains('rounded-xl')).toBe(true);
-    expect(pageName.classList.contains('rounded-md')).toBe(false);
-    expect(pageName.style.boxShadow).toBe('');
   });
 
   it('renders nothing while no view is surfaced at window level', () => {
