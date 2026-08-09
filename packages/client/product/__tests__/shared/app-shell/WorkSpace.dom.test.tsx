@@ -61,6 +61,7 @@ describe('<AppShell.WorkSpace>', () => {
       '[data-app-shell-work-space-shadow]',
     );
 
+    expect(space.style.backgroundColor).toBe('var(--app-surface-bg)');
     expect(surface.classList.contains('bg-app-surface')).toBe(true);
     expect(surface.style.boxShadow).toBe('');
     expect(shadow?.style.boxShadow).toBe(
