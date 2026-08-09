@@ -81,6 +81,13 @@ export class SelectionHandler extends BaseInputHandler {
    */
   private canvasInteractions: CanvasInteraction[] = [];
   private activeInteraction: CanvasInteraction | null = null;
+  /**
+   * One selection gesture may be persisting after its pointer stream ended.
+   * Keep that serialization local to this handler: navigation and other input
+   * handlers remain responsive, while no second selection gesture can replace
+   * the long-lived TransformInteraction's captured terminal state.
+   */
+  private terminalTask: Promise<void> | null = null;
   private transformInteraction!: TransformInteraction;
   private rotationSession!: SelectionRotationSession;
   private unsubscribeRotationSession: (() => void) | null = null;
@@ -130,6 +137,7 @@ export class SelectionHandler extends BaseInputHandler {
   }
 
   onPointerDown(event: PointerEvent, canvas: HTMLCanvasElement): void {
+    if (this.terminalTask !== null) return;
     const canvasRect = canvas.getBoundingClientRect();
     const viewport = this.context.state.getViewport();
     const canvasX = event.clientX - canvasRect.left;
@@ -413,6 +421,9 @@ export class SelectionHandler extends BaseInputHandler {
   }
 
   onPointerUp(event: PointerEvent, _canvas: HTMLCanvasElement): void | Promise<void> {
+    // A pointer stream ignored by the terminal barrier owes no second wait or
+    // cleanup. The original task remains tracked by InteractionTaskScope.
+    if (this.terminalTask !== null) return;
     // Resolve any deferred shift-click. pointercancel always clears without
     // toggling; pointerup commits the toggle. Text-drag end is handled by
     // PM natively in the editor overlay; no isDraggingText branch here.
@@ -441,7 +452,12 @@ export class SelectionHandler extends BaseInputHandler {
     if (deferred !== null && !becameDrag && event.type !== 'pointercancel') {
       this.applyDeferredBoxClick(deferred);
     }
-    return task;
+    if (!task) return;
+    const terminalTask = Promise.resolve(task).finally(() => {
+      if (this.terminalTask === terminalTask) this.terminalTask = null;
+    });
+    this.terminalTask = terminalTask;
+    return terminalTask;
   }
 
   /**
@@ -458,6 +474,13 @@ export class SelectionHandler extends BaseInputHandler {
   }
 
   onEscape({ pointerEvent }: EscapeContext): EscapeResolution {
+    if (this.terminalTask !== null) {
+      return {
+        handled: true,
+        releasePointer: false,
+        task: this.terminalTask,
+      };
+    }
     if (this.pendingShiftToggleId !== null) {
       this.clearPendingShiftState();
       return { handled: true, releasePointer: true };

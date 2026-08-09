@@ -1066,6 +1066,149 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
     expectTransformClose(graph, initial, 1);
   });
 
+  it('does not continue from a pivot when member geometry changed before the queued rotate commit', async () => {
+    const persisted = fixture();
+    const persistedRun = runner(persisted);
+    const geometry = buildSelectionHitGeometry({
+      selectedIds: persisted.selectedIds,
+      graph: persisted.graph,
+      presence: persisted.ctx.presence,
+      worldTransformCache: persisted.ctx.worldTransformCache,
+      viewport: VIEWPORT,
+      editingNodeId: null,
+      hoveredId: null,
+    });
+    const corner = geometry.corners.find(({ scopeIndex }) => scopeIndex === 0)!;
+    const grab = rotationControlScreenPoint(corner);
+    const start = persistedRun.session.beginRotation(geometry.scopes, 0)!;
+    const target = cursorAfter(grab, start.anchorWorldPivot, 37);
+    let commitEntered!: () => void;
+    let releaseCommit!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      commitEntered = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      releaseCommit = resolve;
+    });
+    persisted.state.commit = async (_label, finalize) => {
+      commitEntered();
+      await gate;
+      finalize(persisted.graph);
+    };
+
+    expect(
+      persistedRun.interaction.onPointerDown(
+        ptr('pointerdown', grab.x, grab.y),
+        grab,
+        RECT,
+      ),
+    ).toBe(true);
+    persistedRun.interaction.onPointerMove(
+      ptr('pointermove', target.x, target.y),
+      target,
+      RECT,
+    );
+    const pendingCommit = persistedRun.interaction.onPointerUp(
+      ptr('pointerup', target.x, target.y),
+    );
+    await entered;
+    const concurrent = persisted.graph.getNode('left')!.components.transform;
+    persisted.graph.updateComponent('left', 'transform', {
+      width: concurrent.width + 41,
+    });
+    releaseCommit();
+    await pendingCommit;
+
+    const fresh = fixture();
+    for (const id of IDS) {
+      fresh.graph.updateComponent(
+        id,
+        'transform',
+        structuredClone(persisted.graph.getNode(id)!.components.transform),
+      );
+    }
+    await turn(persistedRun, -19);
+    await turn(runner(fresh), -19);
+
+    expectTransformClose(persisted.graph, memberTransforms(fresh.graph, IDS), 0);
+  });
+
+  it('does not publish a continuation when parent geometry changes after the rotate write', async () => {
+    const persisted = fixture();
+    const persistedRun = runner(persisted);
+    const geometry = buildSelectionHitGeometry({
+      selectedIds: persisted.selectedIds,
+      graph: persisted.graph,
+      presence: persisted.ctx.presence,
+      worldTransformCache: persisted.ctx.worldTransformCache,
+      viewport: VIEWPORT,
+      editingNodeId: null,
+      hoveredId: null,
+    });
+    const corner = geometry.corners.find(({ scopeIndex }) => scopeIndex === 0)!;
+    const grab = rotationControlScreenPoint(corner);
+    const start = persistedRun.session.beginRotation(geometry.scopes, 0)!;
+    const target = cursorAfter(grab, start.anchorWorldPivot, 37);
+    let commitApplied!: () => void;
+    let releaseCommit!: () => void;
+    const applied = new Promise<void>((resolve) => {
+      commitApplied = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      releaseCommit = resolve;
+    });
+    persisted.state.commit = async (_label, finalize) => {
+      finalize(persisted.graph);
+      commitApplied();
+      await gate;
+    };
+
+    expect(
+      persistedRun.interaction.onPointerDown(
+        ptr('pointerdown', grab.x, grab.y),
+        grab,
+        RECT,
+      ),
+    ).toBe(true);
+    persistedRun.interaction.onPointerMove(
+      ptr('pointermove', target.x, target.y),
+      target,
+      RECT,
+    );
+    const pendingCommit = persistedRun.interaction.onPointerUp(
+      ptr('pointerup', target.x, target.y),
+    );
+    await applied;
+    const parent = persisted.graph.getNode('lopsided-parent')!.components.transform;
+    persisted.graph.updateComponent('lopsided-parent', 'transform', {
+      x: parent.x + 109,
+      rotation: parent.rotation - 31,
+      skew: 14,
+    });
+    releaseCommit();
+    await pendingCommit;
+
+    const fresh = fixture();
+    fresh.graph.updateComponent(
+      'lopsided-parent',
+      'transform',
+      structuredClone(
+        persisted.graph.getNode('lopsided-parent')!.components.transform,
+      ),
+    );
+    for (const id of IDS) {
+      fresh.graph.updateComponent(
+        id,
+        'transform',
+        structuredClone(persisted.graph.getNode(id)!.components.transform),
+      );
+    }
+    await turn(persistedRun, -19);
+    await turn(runner(fresh), -19);
+
+    expectTransformClose(persisted.graph, memberTransforms(fresh.graph, IDS), 0);
+  });
+
   it('selection or page change during commit cannot publish old pivots', async () => {
     const pending = fixture();
     const { graph, selectedIds, ctx, state } = pending;

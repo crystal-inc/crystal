@@ -37,6 +37,8 @@ import { resizeSelectionScopes } from './resizeSelectionScopes';
 import { rotateSelectionScopes } from './rotateSelectionScopes';
 import {
   SelectionRotationSession,
+  type RotationCommitReceipt,
+  type RotationCommitToken,
   type RotationScopePlacement,
 } from '../SelectionRotationSession';
 
@@ -92,6 +94,8 @@ interface TransformState {
   rotatePivot: Point | null;
   /** Selection epoch captured at rotate pointerdown, absent for other modes. */
   rotationEpoch: number | null;
+  /** Start geometry used to validate the eventual queued rotation commit. */
+  rotationCommitToken: RotationCommitToken | null;
   /** Gesture-local reference; durable ownership remains in SelectionHandler. */
   rotationSession: SelectionRotationSession;
   /** Directly-instantiated tests get a one-gesture fallback, never a durable cache. */
@@ -271,6 +275,7 @@ export class TransformInteraction implements CanvasInteraction {
   }
 
   onPointerDown(e: PointerEvent, worldPoint: Point, canvasRect: DOMRect): boolean {
+    if (this.state !== null) return false;
     const { selectedIds } = this.context.state.getSelection();
     if (selectedIds.size === 0) return false;
 
@@ -304,6 +309,7 @@ export class TransformInteraction implements CanvasInteraction {
     let rotationAnchorIndex = -1;
     let rotatePivot: Point | null = null;
     let rotationEpoch: number | null = null;
+    let rotationCommitToken: RotationCommitToken | null = null;
 
     let mode: TransformMode;
     let handle: HandlePosition | null = null;
@@ -323,6 +329,7 @@ export class TransformInteraction implements CanvasInteraction {
       rotationAnchorIndex = hit.scopeIndex;
       rotatePivot = rotationStart.anchorWorldPivot;
       rotationEpoch = rotationStart.epoch;
+      rotationCommitToken = rotationStart.commitToken;
       startAngle = Math.atan2(worldPoint.y - rotatePivot.y, worldPoint.x - rotatePivot.x);
     } else {
       mode = hasMod(e) ? 'scale' : 'resize';
@@ -417,6 +424,7 @@ export class TransformInteraction implements CanvasInteraction {
       rotationAnchorIndex,
       rotatePivot,
       rotationEpoch,
+      rotationCommitToken,
       rotationSession,
       ownsRotationSession,
       startAngle,
@@ -721,15 +729,16 @@ export class TransformInteraction implements CanvasInteraction {
   }
 
   async onPointerUp(e: PointerEvent): Promise<void> {
-    if (!this.state) {
+    const terminalState = this.state;
+    if (!terminalState) {
       this.cleanupListeners();
       return;
     }
 
     // Pointer cancel — discard gesture, no commit.
     if (e.type === 'pointercancel') {
-      this.state.gesture.cancel();
-      this.cleanupState();
+      terminalState.gesture.cancel();
+      this.cleanupState(terminalState);
       return;
     }
 
@@ -742,8 +751,9 @@ export class TransformInteraction implements CanvasInteraction {
       lastConstraintSizes,
       selectedIds,
       rotationEpoch,
+      rotationCommitToken,
       rotationSession,
-    } = this.state;
+    } = terminalState;
     const label = mode === 'resize' ? 'Resize' : mode === 'rotate' ? 'Rotate' : 'Scale';
 
     // Wrap commit + cleanup in try/finally: a thrown AtomicError from a failing
@@ -751,6 +761,7 @@ export class TransformInteraction implements CanvasInteraction {
     // gesture is still active. `gesture.cancel()` in the finally clears the
     // overlay whether the commit landed, threw, or was a no-op (no preview →
     // bare handle-click, no undo entry).
+    let rotationCommitReceipt: RotationCommitReceipt | null = null;
     try {
       // The finalize REPLACES the primitive's default `writeOverridesToGraph`.
       // It writes TWO sets, in this order: `lastUpdates` (the transformed nodes)
@@ -761,6 +772,17 @@ export class TransformInteraction implements CanvasInteraction {
       // `gesture.commit` skips the atomic entirely when nothing was previewed,
       // so a bare click adds no undo entry.
       await gesture.commit(label, (graph) => {
+        if (
+          mode === 'rotate' &&
+          lastUpdates.size > 0 &&
+          rotationCommitToken !== null
+        ) {
+          rotationCommitReceipt = rotationSession.prepareRotationCommit(
+            rotationCommitToken,
+            resolveScopes([...selectedIds], graph),
+            lastUpdates,
+          );
+        }
         for (const [id, partial] of lastUpdates) {
           const node = graph.getNode(id);
           if (!node) continue;
@@ -838,16 +860,21 @@ export class TransformInteraction implements CanvasInteraction {
       // finalize would leave a stale marker if WorkspaceDoc rolled the action
       // back, causing a later resize to the same dimensions to skip reflow.
       markConstraintSizesCommitted(this.context.state.getGraph(), lastConstraintSizes);
-      if (mode === 'rotate' && lastUpdates.size > 0 && rotationEpoch !== null) {
+      if (
+        mode === 'rotate' &&
+        lastUpdates.size > 0 &&
+        rotationEpoch !== null &&
+        rotationCommitReceipt !== null
+      ) {
         const committedScopes = resolveScopes(
           [...selectedIds],
           this.context.state.getGraph(),
         );
-        rotationSession.commitRotation(rotationEpoch, committedScopes);
+        rotationSession.commitRotation(rotationCommitReceipt, committedScopes);
       }
     } finally {
       gesture.cancel();
-      this.cleanupState();
+      this.cleanupState(terminalState);
     }
   }
 
@@ -858,8 +885,11 @@ export class TransformInteraction implements CanvasInteraction {
     this.cursorSet = false;
   }
 
-  private cleanupState(): void {
-    if (this.state?.ownsRotationSession) this.state.rotationSession.destroy();
+  private cleanupState(expectedState: TransformState | null = this.state): void {
+    if (expectedState?.ownsRotationSession) {
+      expectedState.rotationSession.destroy();
+    }
+    if (this.state !== expectedState) return;
     this.cleanupListeners();
     this.state = null;
     this.isActive = false;
@@ -893,8 +923,9 @@ export class TransformInteraction implements CanvasInteraction {
   }
 
   destroy(): void {
-    this.state?.gesture.cancel();
-    this.cleanupState();
+    const state = this.state;
+    state?.gesture.cancel();
+    this.cleanupState(state);
   }
 
   private removeKeyListeners(): void {

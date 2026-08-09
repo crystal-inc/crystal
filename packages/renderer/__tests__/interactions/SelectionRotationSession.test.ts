@@ -160,7 +160,17 @@ function observeMembership(
     expect(start.epoch).toBeGreaterThan(oldStart.epoch);
 
     // A commit from before the membership edge cannot poison the new epoch.
-    driver.session.commitRotation(oldStart.epoch, oldStart.placements.map(({ scope }) => scope));
+    const oldReceipt = driver.session.prepareRotationCommit(
+      oldStart.commitToken,
+      oldStart.placements.map(({ scope }) => scope),
+      new Map(),
+    );
+    if (oldReceipt) {
+      driver.session.commitRotation(
+        oldReceipt,
+        oldStart.placements.map(({ scope }) => scope),
+      );
+    }
     expect(driver.session.beginRotation(boxes, 0)).toEqual(start);
   }
 
@@ -201,12 +211,20 @@ describe('SelectionRotationSession', () => {
     const session = new SelectionRotationSession();
     session.observeSelection(graph, new Set(['a', 'b']));
     const first = session.beginRotation(boxesFor(graph, ['a', 'b']), 0)!;
+    const receipt = session.prepareRotationCommit(
+      first.commitToken,
+      first.placements.map(({ scope }) => scope),
+      new Map([
+        ['a', { x: 90, rotation: 15 }],
+        ['b', { x: 210, rotation: 15 }],
+      ]),
+    )!;
 
     graph.updateComponent('a', 'transform', { x: 90, rotation: 15 });
     graph.updateComponent('b', 'transform', { x: 210, rotation: 15 });
     const committedBoxes = boxesFor(graph, ['a', 'b']);
     session.commitRotation(
-      first.epoch,
+      receipt,
       committedBoxes.map(({ scope }) => scope),
     );
 
@@ -444,11 +462,14 @@ describe('SelectionRotationSession', () => {
     session.observeSelection(graph, new Set(['a', 'b']));
     const boxes = boxesFor(graph, ['a', 'b']);
     const first = session.beginRotation(boxes, 0)!;
+    const reversedScopes = [...boxes].reverse().map(({ scope }) => scope);
+    const receipt = session.prepareRotationCommit(
+      first.commitToken,
+      reversedScopes,
+      new Map(),
+    )!;
 
-    session.commitRotation(
-      first.epoch,
-      [...boxes].reverse().map(({ scope }) => scope),
-    );
+    session.commitRotation(receipt, reversedScopes);
     const second = session.beginRotation(shiftedBoxes(boxes, 190), 0)!;
 
     expect(second.placements.map(({ pivot }) => pivot)).toEqual(
@@ -465,11 +486,16 @@ describe('SelectionRotationSession', () => {
     const session = new SelectionRotationSession();
     session.observeSelection(graph, new Set(['a', 'b']));
     const before = session.beginRotation(boxesFor(graph, ['a', 'b']), 0)!;
+    const receipt = session.prepareRotationCommit(
+      before.commitToken,
+      before.placements.map(({ scope }) => scope),
+      new Map(),
+    )!;
     graph.moveNode('b', 'g');
     const changedTopology = boxesFor(graph, ['a', 'b']);
 
     session.commitRotation(
-      before.epoch,
+      receipt,
       changedTopology.map(({ scope }) => scope),
     );
     const rebuilt = session.beginRotation(changedTopology, 0);
@@ -483,16 +509,18 @@ describe('SelectionRotationSession', () => {
     const session = new SelectionRotationSession();
     session.observeSelection(graph, new Set(['a', 'b']));
     const old = session.beginRotation(boxesFor(graph, ['a', 'b']), 0)!;
+    const oldReceipt = session.prepareRotationCommit(
+      old.commitToken,
+      old.placements.map(({ scope }) => scope),
+      new Map(),
+    )!;
 
     session.observeSelection(graph, new Set());
     graph.updateComponent('b', 'transform', { x: 350 });
     session.observeSelection(graph, new Set(['a', 'b']));
     const currentBoxes = boxesFor(graph, ['a', 'b']);
     const current = session.beginRotation(currentBoxes, 0)!;
-    session.commitRotation(
-      old.epoch,
-      old.placements.map(({ scope }) => scope),
-    );
+    session.commitRotation(oldReceipt, old.placements.map(({ scope }) => scope));
 
     const repeated = session.beginRotation(shiftedBoxes(currentBoxes, 200), 0)!;
     expect(repeated).toEqual(current);
@@ -556,12 +584,17 @@ describe('SelectionRotationSession', () => {
     session.observeSelection(graph, new Set(['a']));
     const boxes = boxesFor(graph, ['a']);
     const first = session.beginRotation(boxes, 0)!;
+    const receipt = session.prepareRotationCommit(
+      first.commitToken,
+      first.placements.map(({ scope }) => scope),
+      new Map(),
+    )!;
     const invalidScopes = boxes.map(({ scope }) => ({
       ...scope,
       parentWorld: { ...scope.parentWorld, tx: value },
     }));
 
-    session.commitRotation(first.epoch, invalidScopes);
+    session.commitRotation(receipt, invalidScopes);
     const repeated = session.beginRotation(shiftedBoxes(boxes, 140), 0)!;
 
     expect(repeated.placements[0]!.pivot).toEqual(first.placements[0]!.pivot);
@@ -623,9 +656,14 @@ describe('SelectionRotationSession', () => {
     const session = new SelectionRotationSession();
     session.observeSelection(graph, new Set(['a', 'b']));
     const before = session.beginRotation(boxesFor(graph, ['a', 'b']), 0)!;
+    const receipt = session.prepareRotationCommit(
+      before.commitToken,
+      before.placements.map(({ scope }) => scope),
+      new Map(),
+    )!;
 
     session.destroy();
-    session.commitRotation(before.epoch, before.placements.map(({ scope }) => scope));
+    session.commitRotation(receipt, before.placements.map(({ scope }) => scope));
     graph.updateComponent('b', 'transform', { x: 390 });
     session.observeSelection(graph, new Set(['a', 'b']));
     const boxes = boxesFor(graph, ['a', 'b']);
