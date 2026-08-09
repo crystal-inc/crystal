@@ -1,6 +1,7 @@
 import { AppShellProvider } from './components/Provider';
 import { AppShellFrame } from './components/Frame';
 import { AppShellLeftPanel } from './components/LeftPanel';
+import { AppShellLeftPanelGroup } from './components/LeftPanelGroup';
 import { LeftPanelTitlebar } from './components/LeftPanelTitlebar';
 import { CollapsedTitlebarControls } from './components/CollapsedTitlebarControls';
 import { AppShellTopBar } from './components/TopBar';
@@ -31,6 +32,7 @@ import { MenuSection } from './menu/MenuSection';
 import { MenuDisclosure } from './menu/disclosure';
 
 const LeftPanel = Object.assign(AppShellLeftPanel, {
+  Group: AppShellLeftPanelGroup,
   Titlebar: LeftPanelTitlebar,
   CollapsedControls: CollapsedTitlebarControls,
 });

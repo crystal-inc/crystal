@@ -41,4 +41,20 @@ describe('<VariablesSpace>', () => {
       expect(screen.queryByRole('button', { name })).toBeNull();
     }
   });
+
+  it('uses one opaque app surface behind the header and split panes', async () => {
+    await renderSpace();
+
+    const title = screen.getByText('Variables');
+    const root = title.parentElement?.parentElement;
+    const header = title.parentElement;
+    const sets = screen.getByText('Sets').parentElement?.parentElement;
+    const detail = screen.getByRole('textbox', {
+      name: 'Search variables',
+    }).parentElement?.parentElement?.parentElement;
+
+    for (const surface of [root, header, sets, detail]) {
+      expect(surface?.style.background).toBe('var(--app-surface-bg)');
+    }
+  });
 });

@@ -177,8 +177,8 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
       collapsedKey: EDITOR_STORAGE_KEYS.workSpaceCollapsed,
     }),
   });
-  // The space's own panel context is scoped to the work row. Chrome that lives
-  // outside it (the left panel's nav) toggles the space through this value.
+  // The space's own panel context is scoped to the opaque left panel group.
+  // Chrome inside the navigation section toggles it through this value.
   const workSpace = useMemo(
     () => ({
       open: !workSpacePanel.state.collapsed,
@@ -238,25 +238,35 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
               style={{ gridColumn: '1 / 4', gridRow: '1 / 3' }}
             >
               <Editor.Content>
-                <Panel.Provider {...sidebarPanel}>
-                  <AppShell.LeftPanel aria-label='Sidebar'>
-                    <Panel.Docked
-                      as='div'
-                      className={
-                        sidebarEntering ? 'app-shell-panel-enter' : undefined
-                      }
-                      style={sidebarSurfaceStyle}
-                      onAnimationEnd={(event) => {
-                        if (event.target === event.currentTarget) {
-                          setSidebarEntering(false);
+                <AppShell.LeftPanel.Group>
+                  <Panel.Provider {...sidebarPanel}>
+                    <AppShell.LeftPanel aria-label='Sidebar'>
+                      <Panel.Docked
+                        as='div'
+                        className={
+                          sidebarEntering ? 'app-shell-panel-enter' : undefined
                         }
-                      }}
-                    >
-                      <AppShell.LeftPanel.Titlebar />
-                      <Sidebar />
-                    </Panel.Docked>
-                  </AppShell.LeftPanel>
-                </Panel.Provider>
+                        style={sidebarSurfaceStyle}
+                        onAnimationEnd={(event) => {
+                          if (event.target === event.currentTarget) {
+                            setSidebarEntering(false);
+                          }
+                        }}
+                      >
+                        <AppShell.LeftPanel.Titlebar />
+                        <Sidebar />
+                      </Panel.Docked>
+                    </AppShell.LeftPanel>
+                  </Panel.Provider>
+
+                  {!sidebarCollapsed && (
+                    <Panel.Provider {...workSpacePanel}>
+                      <AppShell.WorkSpace aria-label='Variables'>
+                        <VariablesSpace />
+                      </AppShell.WorkSpace>
+                    </Panel.Provider>
+                  )}
+                </AppShell.LeftPanel.Group>
 
                 <div className='flex flex-col flex-1 min-w-0'>
                   <AppShell.TopBar
@@ -278,15 +288,9 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                       <TopBarPlay />
                     </div>
                   </AppShell.TopBar>
-                  {/* The work row. The space and the canvas frame are flex
-                      siblings, so opening the space narrows the canvas by
-                      taking the width — the frame republishes its own rect. */}
+                  {/* The canvas takes the width left by the opaque panel group
+                      beside it, and republishes that visible rect. */}
                   <div className='flex min-h-0 min-w-0 flex-1'>
-                    <Panel.Provider {...workSpacePanel}>
-                      <AppShell.WorkSpace aria-label='Variables'>
-                        <VariablesSpace />
-                      </AppShell.WorkSpace>
-                    </Panel.Provider>
                     <AppShell.WorkSurfaceFrame
                       leftInset={sidebarCollapsed ? WORK_SURFACE_GUTTER : 0}
                       shadow='inset'

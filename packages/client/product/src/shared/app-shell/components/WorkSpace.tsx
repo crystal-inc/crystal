@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { Panel, usePanelContext } from '@/shared/panel';
 import { WORK_SURFACE_CORNER_RADIUS, WORK_SURFACE_GUTTER } from '../metrics';
 
@@ -7,9 +7,17 @@ interface AppShellWorkSpaceProps {
   'aria-label': string;
 }
 
+const WORK_SPACE_SURFACE_BOUNDS = {
+  top: 0,
+  left: 0,
+  right: WORK_SURFACE_GUTTER,
+  bottom: WORK_SURFACE_GUTTER,
+  borderRadius: WORK_SURFACE_CORNER_RADIUS,
+} satisfies CSSProperties;
+
 /**
- * A work space: an opaque, resizable surface docked in the work row beside the
- * canvas.
+ * A work space: an opaque, resizable section docked beside the navigation
+ * panel inside their shared left-side surface.
  *
  * It deliberately does NOT reuse `WorkSurfaceFrameSurface`. That surface is a
  * hole — the renderer is a full-window layer underneath it, so it hardcodes
@@ -39,17 +47,19 @@ export function AppShellWorkSpace({
     >
       <div
         className='absolute flex min-h-0 min-w-0 flex-col overflow-hidden bg-app-surface'
-        style={{
-          top: 0,
-          left: 0,
-          right: WORK_SURFACE_GUTTER,
-          bottom: WORK_SURFACE_GUTTER,
-          borderRadius: WORK_SURFACE_CORNER_RADIUS,
-          boxShadow: 'var(--app-surface-shadow)',
-        }}
+        style={WORK_SPACE_SURFACE_BOUNDS}
       >
         {children}
       </div>
+      <div
+        aria-hidden='true'
+        data-app-shell-work-space-shadow=''
+        className='pointer-events-none absolute z-50'
+        style={{
+          ...WORK_SPACE_SURFACE_BOUNDS,
+          boxShadow: 'var(--app-work-surface-inset-shadow)',
+        }}
+      />
       <Panel.ResizeHandle />
     </section>
   );
