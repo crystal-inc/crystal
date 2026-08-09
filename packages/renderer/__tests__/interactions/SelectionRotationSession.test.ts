@@ -106,13 +106,23 @@ function withParentWorldTx(
 interface MembershipDriver {
   readonly session: SelectionRotationSession;
   readonly graph: Graph;
-  previousKey: string | null;
+  previousIds: readonly string[] | null;
   current: RotationStart | null;
   lastPublished: RotationStart | null;
 }
 
-function membershipKey(ids: readonly string[]): string {
-  return [...ids].sort().join('\u0000');
+function canonicalIds(ids: readonly string[]): readonly string[] {
+  return [...ids].sort((left, right) =>
+    left < right ? -1 : left > right ? 1 : 0,
+  );
+}
+
+function sameIds(
+  left: readonly string[],
+  right: readonly string[],
+): boolean {
+  return left.length === right.length &&
+    left.every((id, index) => id === right[index]);
 }
 
 /**
@@ -124,8 +134,9 @@ function observeMembership(
   driver: MembershipDriver,
   ids: readonly string[],
 ): RotationStart | null {
-  const key = membershipKey(ids);
-  const changed = driver.previousKey !== null && key !== driver.previousKey;
+  const canonical = canonicalIds(ids);
+  const changed = driver.previousIds !== null &&
+    !sameIds(canonical, driver.previousIds);
   const oldStart = driver.lastPublished;
 
   driver.session.observeSelection(driver.graph, new Set(ids));
@@ -134,7 +145,7 @@ function observeMembership(
   if (boxes.length === 0) {
     expect(driver.session.beginRotation(boxes, 0)).toBeNull();
     if (changed) driver.current = null;
-    driver.previousKey = key;
+    driver.previousIds = canonical;
     return null;
   }
 
@@ -155,7 +166,7 @@ function observeMembership(
 
   // Two begins with no intervening invalidation must expose the same pivot set.
   expect(driver.session.beginRotation(boxes, 0)).toEqual(start);
-  driver.previousKey = key;
+  driver.previousIds = canonical;
   driver.current = start;
   driver.lastPublished = start;
   return start;
@@ -211,7 +222,7 @@ describe('SelectionRotationSession', () => {
     const driver: MembershipDriver = {
       session: new SelectionRotationSession(),
       graph: seedGraph(),
-      previousKey: null,
+      previousIds: null,
       current: null,
       lastPublished: null,
     };
@@ -226,7 +237,7 @@ describe('SelectionRotationSession', () => {
     const driver: MembershipDriver = {
       session: new SelectionRotationSession(),
       graph: seedGraph(),
-      previousKey: null,
+      previousIds: null,
       current: null,
       lastPublished: null,
     };
@@ -248,6 +259,34 @@ describe('SelectionRotationSession', () => {
     const second = session.beginRotation(boxes, 0)!;
 
     expect(second).toEqual(first);
+  });
+
+  it('distinguishes selection IDs that collide under delimiter joining', () => {
+    const graph = seedGraph();
+    addRect(graph, 'a\u0000b', 570);
+    const session = new SelectionRotationSession();
+    session.observeSelection(graph, new Set(['a\u0000b']));
+    const before = session.beginRotation(boxesFor(graph, ['a\u0000b']), 0)!;
+
+    session.observeSelection(graph, new Set(['a', 'b']));
+    const after = session.beginRotation(boxesFor(graph, ['a', 'b']), 0)!;
+
+    expect(after.epoch).toBeGreaterThan(before.epoch);
+  });
+
+  it('distinguishes delimiter-containing scope identities', () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'p', 100);
+    addFrame(graph, 'p\u0000m', 900);
+    addRect(graph, 'm\u0000x', 20, 'p');
+    addRect(graph, 'x', 40, 'p\u0000m');
+    const session = new SelectionRotationSession();
+    session.observeSelection(graph, new Set(['m\u0000x', 'x']));
+
+    const start = session.beginRotation(boxesFor(graph, ['m\u0000x', 'x']), 0);
+
+    expect(start).not.toBeNull();
+    expect(start!.placements).toHaveLength(2);
   });
 
   it('invalidates on member transform, parentWorld or topology change', () => {
@@ -304,6 +343,141 @@ describe('SelectionRotationSession', () => {
     expect(second).toEqual(first);
   });
 
+  it.each([
+    ['x', 77],
+    ['y', 88],
+    ['width', 120],
+    ['height', 90],
+    ['rotation', 30],
+    ['skew', 12],
+    ['flipHorizontal', true],
+  ] as const)('invalidates when member transform.%s changes', (field, value) => {
+    const graph = seedGraph();
+    const session = new SelectionRotationSession();
+    session.observeSelection(graph, new Set(['a', 'b']));
+    session.beginRotation(boxesFor(graph, ['a', 'b']), 0);
+
+    graph.updateComponent('a', 'transform', { [field]: value });
+    const shifted = shiftedBoxes(boxesFor(graph, ['a', 'b']), 123);
+    const next = session.beginRotation(shifted, 0)!;
+
+    expectPointClose(
+      mapAffinePoint(
+        shifted[0]!.scope.parentWorld,
+        next.placements[0]!.pivot,
+      ),
+      affineBoxCenter(shifted[0]!.box),
+    );
+  });
+
+  it.each([
+    ['a', 2],
+    ['b', 0.25],
+    ['c', 0.5],
+    ['d', 1.5],
+    ['tx', 100],
+    ['ty', 90],
+  ] as const)('invalidates when parentWorld.%s changes', (field, value) => {
+    const graph = seedGraph();
+    const session = new SelectionRotationSession();
+    session.observeSelection(graph, new Set(['a']));
+    const boxes = boxesFor(graph, ['a']);
+    session.beginRotation(boxes, 0);
+    const shifted = shiftedBoxes(boxes, 123).map((entry) => ({
+      ...entry,
+      scope: {
+        ...entry.scope,
+        parentWorld: { ...entry.scope.parentWorld, [field]: value },
+      },
+    }));
+
+    const next = session.beginRotation(shifted, 0)!;
+
+    expectPointClose(next.anchorWorldPivot, affineBoxCenter(shifted[0]!.box));
+  });
+
+  it('ignores member tuple order while preserving the scope pivot', () => {
+    const graph = seedGraph();
+    const session = new SelectionRotationSession();
+    session.observeSelection(graph, new Set(['a', 'b']));
+    const boxes = boxesFor(graph, ['a', 'b']);
+    const first = session.beginRotation(boxes, 0)!;
+    const reordered = shiftedBoxes(boxes, 170).map((entry) => ({
+      ...entry,
+      scope: { ...entry.scope, members: [...entry.scope.members].reverse() },
+    }));
+
+    const second = session.beginRotation(reordered, 0)!;
+
+    expect(second.placements[0]!.pivot).toEqual(first.placements[0]!.pivot);
+  });
+
+  it('ignores scope order while preserving each keyed pivot', () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'f', 100);
+    addFrame(graph, 'g', 800);
+    addRect(graph, 'a', 20, 'f');
+    addRect(graph, 'b', 50, 'g');
+    const session = new SelectionRotationSession();
+    session.observeSelection(graph, new Set(['a', 'b']));
+    const boxes = boxesFor(graph, ['a', 'b']);
+    const first = session.beginRotation(boxes, 0)!;
+    const originalPivots = new Map(
+      first.placements.map(({ scope, pivot }) => [scope.parentId, pivot]),
+    );
+    const reversed = [...shiftedBoxes(boxes, 190)].reverse();
+
+    const second = session.beginRotation(reversed, 0)!;
+
+    for (const placement of second.placements) {
+      expect(placement.pivot).toEqual(originalPivots.get(placement.scope.parentId));
+    }
+  });
+
+  it('accepts reverse scope order in a rotation commit', () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'f', 100);
+    addFrame(graph, 'g', 800);
+    addRect(graph, 'a', 20, 'f');
+    addRect(graph, 'b', 50, 'g');
+    const session = new SelectionRotationSession();
+    session.observeSelection(graph, new Set(['a', 'b']));
+    const boxes = boxesFor(graph, ['a', 'b']);
+    const first = session.beginRotation(boxes, 0)!;
+
+    session.commitRotation(
+      first.epoch,
+      [...boxes].reverse().map(({ scope }) => scope),
+    );
+    const second = session.beginRotation(shiftedBoxes(boxes, 190), 0)!;
+
+    expect(second.placements.map(({ pivot }) => pivot)).toEqual(
+      first.placements.map(({ pivot }) => pivot),
+    );
+  });
+
+  it('clears continuation when a rotation commit changes scope topology', () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'f', 100);
+    addFrame(graph, 'g', 800);
+    addRect(graph, 'a', 20, 'f');
+    addRect(graph, 'b', 180, 'f');
+    const session = new SelectionRotationSession();
+    session.observeSelection(graph, new Set(['a', 'b']));
+    const before = session.beginRotation(boxesFor(graph, ['a', 'b']), 0)!;
+    graph.moveNode('b', 'g');
+    const changedTopology = boxesFor(graph, ['a', 'b']);
+
+    session.commitRotation(
+      before.epoch,
+      changedTopology.map(({ scope }) => scope),
+    );
+    const rebuilt = session.beginRotation(changedTopology, 0);
+
+    expect(rebuilt).not.toBeNull();
+    expect(rebuilt!.placements).toHaveLength(2);
+  });
+
   it('does not publish a stale commit into a newer epoch', () => {
     const graph = seedGraph();
     const session = new SelectionRotationSession();
@@ -339,6 +513,96 @@ describe('SelectionRotationSession', () => {
         0,
       ),
     ).toBeNull();
+  });
+
+  it.each([
+    ['member NaN', 'member', Number.NaN],
+    ['member Infinity', 'member', Number.POSITIVE_INFINITY],
+    ['parentWorld NaN', 'parent', Number.NaN],
+    ['parentWorld Infinity', 'parent', Number.POSITIVE_INFINITY],
+  ] as const)('returns null for non-finite committed geometry: %s', (_name, target, value) => {
+    const graph = seedGraph();
+    const session = new SelectionRotationSession();
+    session.observeSelection(graph, new Set(['a']));
+    const [entry] = boxesFor(graph, ['a']);
+    const invalid: SelectionScopeBox = target === 'member'
+      ? {
+          ...entry!,
+          scope: {
+            ...entry!.scope,
+            members: entry!.scope.members.map((member) => ({
+              ...member,
+              transform: { ...member.transform, x: value },
+            })),
+          },
+        }
+      : {
+          ...entry!,
+          scope: {
+            ...entry!.scope,
+            parentWorld: { ...entry!.scope.parentWorld, tx: value },
+          },
+        };
+
+    expect(session.beginRotation([invalid], 0)).toBeNull();
+  });
+
+  it.each([
+    ['NaN', Number.NaN],
+    ['Infinity', Number.POSITIVE_INFINITY],
+  ] as const)('does not publish parentWorld %s from a rotation commit', (_name, value) => {
+    const graph = seedGraph();
+    const session = new SelectionRotationSession();
+    session.observeSelection(graph, new Set(['a']));
+    const boxes = boxesFor(graph, ['a']);
+    const first = session.beginRotation(boxes, 0)!;
+    const invalidScopes = boxes.map(({ scope }) => ({
+      ...scope,
+      parentWorld: { ...scope.parentWorld, tx: value },
+    }));
+
+    session.commitRotation(first.epoch, invalidScopes);
+    const repeated = session.beginRotation(shiftedBoxes(boxes, 140), 0)!;
+
+    expect(repeated.placements[0]!.pivot).toEqual(first.placements[0]!.pivot);
+  });
+
+  it('rejects anchor overflow without retaining the failed continuation', () => {
+    const graph = seedGraph();
+    const session = new SelectionRotationSession();
+    session.observeSelection(graph, new Set(['a']));
+    const [entry] = boxesFor(graph, ['a']);
+    const overflowScope = {
+      ...entry!.scope,
+      parentWorld: {
+        a: Number.MAX_VALUE,
+        b: 0,
+        c: Number.MAX_VALUE,
+        d: 1,
+        tx: 0,
+        ty: 0,
+      },
+    };
+    const overflow: SelectionScopeBox = {
+      scope: overflowScope,
+      box: {
+        x: -1,
+        y: Number.MAX_VALUE,
+        width: 2,
+        height: 2,
+        rotation: 0,
+        skew: 0,
+      },
+    };
+    const valid: SelectionScopeBox = {
+      scope: overflowScope,
+      box: { x: -1, y: -1, width: 2, height: 2, rotation: 0, skew: 0 },
+    };
+
+    expect(session.beginRotation([overflow], 0)).toBeNull();
+    const recovered = session.beginRotation([valid], 0);
+    expect(recovered).not.toBeNull();
+    expect(recovered!.anchorWorldPivot).toEqual({ x: 0, y: 0 });
   });
 
   it('treats a graph replacement as a context boundary', () => {
@@ -388,7 +652,7 @@ describe('SelectionRotationSession', () => {
           const driver: MembershipDriver = {
             session: new SelectionRotationSession(),
             graph: seedGraph(),
-            previousKey: null,
+            previousIds: null,
             current: null,
             lastPublished: null,
           };
