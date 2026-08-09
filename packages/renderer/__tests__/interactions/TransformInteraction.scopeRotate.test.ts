@@ -286,6 +286,7 @@ async function rotateWith(
   selectedIds: Set<string>,
   deltaDeg: number,
   scopeIndex = 0,
+  mods: { shiftKey?: boolean } = {},
 ): Promise<void> {
   const geometry = buildSelectionHitGeometry({
     selectedIds,
@@ -307,8 +308,12 @@ async function rotateWith(
     interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT),
   ).toBe(true);
   const target = cursorAfter(grab, rotationStart.anchorWorldPivot, deltaDeg);
-  interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
-  await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
+  interaction.onPointerMove(
+    ptr('pointermove', target.x, target.y, mods),
+    target,
+    RECT,
+  );
+  await interaction.onPointerUp(ptr('pointerup', target.x, target.y, mods));
 }
 
 async function resizeEastWith(
@@ -949,7 +954,34 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
     expect(Math.max(...drift)).toBeGreaterThan(5);
   });
 
-  it('reuses the original pivot for an asymmetric +37 then -37 roundtrip', async () => {
+  it('single element remains stable without needing continuation', async () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({
+      ...createNode('rect', {
+        transform: {
+          x: 117,
+          y: -83,
+          width: 181,
+          height: 53,
+          rotation: 11,
+          skew: -17,
+        },
+      }),
+      id: 'solo',
+    });
+    const selectedIds = new Set(['solo']);
+    const { ctx } = makeCtx(graph, selectedIds);
+    const initial = memberTransforms(graph, ['solo']);
+
+    // Each helper call creates a fresh gesture/session. A single element's box
+    // centre is its own centre, so it does not need cross-gesture continuation.
+    await rotate(graph, ctx, selectedIds, 37);
+    await rotate(graph, ctx, selectedIds, -37);
+
+    expectTransformClose(graph, initial, 1);
+  });
+
+  it('asymmetric multi-selection roundtrips +theta then -theta', async () => {
     const harness = fixture();
     const { graph } = harness;
     const initial = memberTransforms(graph, IDS);
@@ -1092,20 +1124,74 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
     expectTransformClose(edited.graph, memberTransforms(control.graph, IDS), 0);
   });
 
-  it('each scope keeps its own pivot when a different scope handle anchors the next rotate', async () => {
+  it('different anchor scope changes snap anchor, not stored pivots', async () => {
     const graph = createStandaloneSceneGraph();
-    addFrame(graph, 'first-parent', { x: 300, y: 200 }, [MEMBERS[0]], 17);
-    addFrame(graph, 'second-parent', { x: 1100, y: 730 }, [MEMBERS[1]], -13);
+    addFrame(graph, 'first-parent', { x: 300, y: 200 }, [
+      { id: 'first', x: 17, y: 29, width: 181, height: 53, rotation: 22 },
+    ], 17);
+    addFrame(graph, 'second-parent', { x: 1100, y: 730 }, [
+      { id: 'second', x: 307, y: 173, width: 67, height: 211, rotation: 23 },
+    ], -13);
+    const selectedIds = new Set(['first', 'second']);
+    const { ctx } = makeCtx(graph, selectedIds);
+    const initial = memberTransforms(graph, ['first', 'second']);
+    const session = observedSession(graph, selectedIds);
+    const interaction = new TransformInteraction(ctx, session);
+
+    await rotateWith(interaction, session, graph, ctx, selectedIds, 5, 0);
+    await rotateWith(
+      interaction,
+      session,
+      graph,
+      ctx,
+      selectedIds,
+      6,
+      1,
+      { shiftKey: true },
+    );
+
+    // The second scope is the snap anchor: 23 + 5 + 6 rounds to 30, so the
+    // shared second delta is +2. Anchoring the first scope would yield +3.
+    expect(graph.getNode('first')!.components.transform.rotation).toBeCloseTo(29, 9);
+    expect(graph.getNode('second')!.components.transform.rotation).toBeCloseTo(30, 9);
+    for (const member of initial) {
+      const actual = graph.getNode(member.id)!.components.transform;
+      expect(actual.x).toBeCloseTo(member.transform.x, 0);
+      expect(actual.y).toBeCloseTo(member.transform.y, 0);
+    }
+  });
+
+  it('rotated and sheared parents use one box/pivot conversion', async () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'affine-parent', { x: 613, y: 347 }, MEMBERS, 27);
+    graph.updateComponent('affine-parent', 'transform', { skew: -18 });
     const selectedIds = new Set(IDS);
     const { ctx } = makeCtx(graph, selectedIds);
     const initial = memberTransforms(graph, IDS);
     const session = observedSession(graph, selectedIds);
     const interaction = new TransformInteraction(ctx, session);
 
-    await rotateWith(interaction, session, graph, ctx, selectedIds, 37, 0);
-    await rotateWith(interaction, session, graph, ctx, selectedIds, -37, 1);
+    await rotateWith(interaction, session, graph, ctx, selectedIds, 31);
+    await rotateWith(interaction, session, graph, ctx, selectedIds, -31);
 
     expectTransformClose(graph, initial, 1);
+  });
+
+  it('mirrored parent keeps the existing angle-direction policy', async () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'mirrored-parent', { x: 613, y: 347 }, [MEMBERS[0]], 27);
+    graph.updateComponent('mirrored-parent', 'transform', {
+      flipHorizontal: true,
+      skew: -18,
+    });
+    const selectedIds = new Set(['left']);
+    const { ctx } = makeCtx(graph, selectedIds);
+
+    await rotate(graph, ctx, selectedIds, 13);
+
+    // The established policy applies the world cursor delta verbatim in the
+    // parent's local space, even though reflection reverses its world direction.
+    expect(graph.getNode('left')!.components.transform.rotation).toBeCloseTo(24, 9);
   });
 
   it('does not continue from a pivot when member geometry changed before the queued rotate commit', async () => {
@@ -1251,7 +1337,7 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
     expectTransformClose(persisted.graph, memberTransforms(fresh.graph, IDS), 0);
   });
 
-  it('selection or page change during commit cannot publish old pivots', async () => {
+  it('stale async commit cannot alter a new selection session', async () => {
     const pending = fixture();
     const { graph, selectedIds, ctx, state } = pending;
     const session = observedSession(graph, selectedIds);
