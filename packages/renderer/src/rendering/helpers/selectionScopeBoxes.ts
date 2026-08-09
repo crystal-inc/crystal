@@ -34,12 +34,12 @@
  * two derivations that have to agree.
  */
 import {
+  affineBoxCenter,
+  affineBoxTransform,
   boundsFromPoints,
   getRotatedCornersWorld,
   invertAffine,
   mapAffinePoint,
-  transformAffine,
-  type Affine2D,
   type Point,
   type WorldTransformCache,
 } from '@repo/engine/geometry';
@@ -62,18 +62,6 @@ export interface SelectionScopeBoxInputs {
   graph: SceneGraphLike;
   presence: PresenceProvider;
   worldTransformCache: WorldTransformCache;
-}
-
-/** The box frame's LINEAR part: rotation and shear about the world origin. */
-function frameAffine(rotationDeg: number, skewDeg: number): Affine2D {
-  return transformAffine({
-    x: 0,
-    y: 0,
-    width: 0,
-    height: 0,
-    rotation: rotationDeg,
-    skew: skewDeg,
-  });
 }
 
 /**
@@ -107,8 +95,16 @@ export function selectionScopeBoxes(
     skewDeg = world.skew;
   }
 
-  const toFrame = invertAffine(frameAffine(rotationDeg, skewDeg));
-  const fromFrame = frameAffine(rotationDeg, skewDeg);
+  const frame = {
+    x: 0,
+    y: 0,
+    width: 0,
+    height: 0,
+    rotation: rotationDeg,
+    skew: skewDeg,
+  };
+  const toFrame = invertAffine(affineBoxTransform(frame));
+  const fromFrame = affineBoxTransform(frame);
 
   const out: SelectionScopeBox[] = [];
   for (const scope of scopes) {
@@ -137,10 +133,11 @@ export function selectionScopeBoxes(
     // The box's centre is the frame-space centre carried back to world; its
     // origin is the UNROTATED top-left the wire and `getRotatedCornersWorld`
     // both speak, which is the centre less half the size.
-    const centre = mapAffinePoint(fromFrame, {
-      x: bounds.x + bounds.width / 2,
-      y: bounds.y + bounds.height / 2,
-    });
+    const centre = mapAffinePoint(fromFrame, affineBoxCenter({
+      ...bounds,
+      rotation: 0,
+      skew: 0,
+    }));
     out.push({
       scope,
       box: {
@@ -182,7 +179,7 @@ export function hitTestSelectionScopeBoxes(
   scopes: readonly SelectionScopeBox[],
 ): number | null {
   for (const [index, { box }] of scopes.entries()) {
-    const toBox = invertAffine(transformAffine(box));
+    const toBox = invertAffine(affineBoxTransform(box));
     const local = mapAffinePoint(toBox, worldPoint);
     if (
       local.x >= 0 &&

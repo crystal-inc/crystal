@@ -14,7 +14,12 @@
  * (`render/chrome.rs`): 0=nw 1=ne 2=se 3=sw 4=n 5=e 6=s 7=w — corners first
  * (bits 0–3), then edge midpoints (bits 4–7).
  */
-import { getRotatedCornersWorld, type Point, type HandlePosition } from '@repo/engine/geometry';
+import {
+  getRotatedCornersWorld,
+  type AffineBox,
+  type Point,
+  type HandlePosition,
+} from '@repo/engine/geometry';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 
 /** Bit position per handle, mirroring the Rust chrome pass's handle order. */
@@ -49,14 +54,7 @@ export interface ChromeScreenBox {
 }
 
 /** A node's effective world transform box (what the wire records carry). */
-export interface ChromeWorldBox {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  rotation: number;
-  skew: number;
-}
+export type ChromeWorldBox = AffineBox;
 
 /**
  * Which of the 8 handles this node should expose. Non-text nodes show all

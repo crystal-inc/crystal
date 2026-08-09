@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { getRotatedCornersWorld, WorldTransformCache } from '@repo/engine/geometry';
+import {
+  getRotatedCornersWorld,
+  mapAffinePoint,
+  transformAffine,
+  WorldTransformCache,
+} from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { PresenceProvider } from '../../src/core/PresenceProvider';
@@ -137,6 +142,34 @@ describe('buildSelectionHitGeometry', () => {
     const shearedSw = geom.handles.find((h) => h.position === 'sw')!;
     expect(Math.hypot(plainSw.screenX - shearedSw.screenX, plainSw.screenY - shearedSw.screenY))
       .toBeGreaterThan(1);
+  });
+
+  it('uses the affine box centre for rotated corner directions', () => {
+    const box = { x: 10, y: 20, width: 100, height: 50, rotation: 30, skew: -18 };
+    const graph = makeGraph({ a: makeNode('a', box) });
+    const geom = buildSelectionHitGeometry(inputs(graph, new Set(['a'])));
+    const centre = mapAffinePoint(transformAffine(box), {
+      x: box.width / 2,
+      y: box.height / 2,
+    });
+    const corners = getRotatedCornersWorld(
+      box.x,
+      box.y,
+      box.width,
+      box.height,
+      box.rotation,
+      box.skew,
+    );
+
+    for (const [got, point] of geom.corners.map((corner, index) => [corner, corners[index]!] as const)) {
+      const dx = point.x - centre.x;
+      const dy = point.y - centre.y;
+      const length = Math.hypot(dx, dy);
+      expect(got.pos.x).toBeCloseTo(point.x, 9);
+      expect(got.pos.y).toBeCloseTo(point.y, 9);
+      expect(got.outX).toBeCloseTo(dx / length, 9);
+      expect(got.outY).toBeCloseTo(dy / length, 9);
+    }
   });
 
   it('emits one box of 8 handles for a single-parent multi-selection', () => {
