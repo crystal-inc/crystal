@@ -1,4 +1,5 @@
 import type { PageGroupColor } from '@repo/workspace';
+import { useDraggable } from '@repo/ui-kit/list/drag';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { pageGroupColorVar } from './PageGroupCapsule';
 import { useSingleOrDoubleClick } from './useSingleOrDoubleClick';
@@ -8,6 +9,8 @@ interface PageGroupChipProps {
   name: string;
   color: PageGroupColor;
   activePageName: string | null;
+  dropActive?: boolean;
+  ignoreClick?: () => boolean;
   onExpand: () => void;
   onStartRename: () => void;
 }
@@ -17,15 +20,19 @@ export function PageGroupChip({
   name,
   color,
   activePageName,
+  dropActive = false,
+  ignoreClick,
   onExpand,
   onStartRename,
 }: PageGroupChipProps) {
   const hue = pageGroupColorVar(color);
   const label = activePageName ? `${name} · ${activePageName}` : name;
-  const click = useSingleOrDoubleClick(onExpand, onStartRename);
+  const { ref, isDragging } = useDraggable(groupId);
+  const click = useSingleOrDoubleClick(onExpand, onStartRename, ignoreClick);
 
   return (
     <button
+      ref={ref}
       type='button'
       aria-expanded={false}
       aria-label={label}
@@ -37,6 +44,8 @@ export function PageGroupChip({
         activePageName
           ? 'text-foreground'
           : 'text-foreground-secondary hover:text-foreground',
+        dropActive && 'ring-2 ring-primary/40',
+        isDragging && 'opacity-40',
       )}
       style={{
         backgroundColor: activePageName
