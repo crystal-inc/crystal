@@ -91,6 +91,20 @@ export interface ScopePlacement {
   readonly matrix: Affine2D;
 }
 
+/**
+ * The one frame a scope's selection chrome publishes for a resize gesture.
+ *
+ * `boxToParent` carries the box-local rectangle into the scope's parent space,
+ * so the engine can scale in the same frame whose edges the renderer drew
+ * without measuring the scope members a second time.
+ */
+export interface ScopeSelectionBox {
+  readonly width: number;
+  readonly height: number;
+  /** Maps box-local `(0,0)..(width,height)` into the scope parent's space. */
+  readonly boxToParent: Affine2D;
+}
+
 export interface SelectionBehavior {
   /** How a selection splits into independently transformed scopes.
    *  SOURCE: audit of a reference design tool, 2026-08-07, probe R5. MEASURED. */

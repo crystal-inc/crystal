@@ -98,6 +98,7 @@ interface RectSpec {
   readonly width: number;
   readonly height: number;
   readonly rotation?: number;
+  readonly skew?: number;
   readonly constraints?: ConstraintsComponent;
 }
 
@@ -111,6 +112,7 @@ function addRect(graph: Graph, spec: RectSpec, parentId?: string): void {
           width: spec.width,
           height: spec.height,
           rotation: spec.rotation ?? 0,
+          skew: spec.skew ?? 0,
         },
       }),
       id: spec.id,
@@ -199,6 +201,15 @@ async function resize(
   const target = { x: grab.x + delta.x, y: grab.y + delta.y };
   interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
   await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
+}
+
+function expectPointClose(
+  received: { x: number; y: number },
+  expected: { x: number; y: number },
+  tolerance = 1,
+): void {
+  expect(Math.abs(received.x - expected.x)).toBeLessThanOrEqual(tolerance);
+  expect(Math.abs(received.y - expected.y)).toBeLessThanOrEqual(tolerance);
 }
 
 const transformOf = (graph: Graph, id: string) => graph.getNode(id)!.components.transform;
@@ -670,5 +681,72 @@ describe('TransformInteraction resize — collapsing the selection onto its anch
       expect(box.height, id).toBeGreaterThan(0);
       expect(Math.abs(box.skew ?? 0), id).toBeLessThan(90);
     }
+  });
+});
+
+describe('TransformInteraction resize — it consumes the box the chrome published', () => {
+  it('keeps the visible west edge fixed when an asymmetric selection sits under a turned parent', async () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'turned', { x: 500, y: 300, width: 2000, height: 2000 });
+    graph.updateComponent('turned', 'transform', { rotation: 37 });
+    addRect(graph, { id: 'wide', x: 100, y: 80, width: 260, height: 70 }, 'turned');
+    addRect(graph, { id: 'tall', x: 340, y: 170, width: 45, height: 210 }, 'turned');
+    const selectedIds = new Set(['wide', 'tall']);
+    const { ctx } = makeCtx(graph, selectedIds);
+
+    const before = buildSelectionHitGeometry({
+      selectedIds,
+      graph,
+      presence: ctx.presence,
+      worldTransformCache: ctx.worldTransformCache,
+      viewport: VIEWPORT,
+      editingNodeId: null,
+      hoveredId: null,
+    });
+    const east = before.handles.find((handle) => handle.position === 'e')!;
+    const heldBefore = before.handles.find((handle) => handle.position === 'w')!;
+    const interaction = new TransformInteraction(ctx);
+    const grab = { x: east.screenX, y: east.screenY };
+    expect(interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT)).toBe(true);
+    const target = { x: grab.x + 73, y: grab.y - 11 };
+    interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
+    await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
+
+    const after = buildSelectionHitGeometry({
+      selectedIds,
+      graph,
+      presence: ctx.presence,
+      worldTransformCache: new WorldTransformCache(),
+      viewport: VIEWPORT,
+      editingNodeId: null,
+      hoveredId: null,
+    });
+    const heldAfter = after.handles.find((handle) => handle.position === 'w')!;
+    expectPointClose(
+      { x: heldAfter.screenX, y: heldAfter.screenY },
+      { x: heldBefore.screenX, y: heldBefore.screenY },
+      1,
+    );
+  });
+
+  it('preserves the characterized rotation-only resize policy for a lone sheared element', async () => {
+    const graph = createStandaloneSceneGraph();
+    addRect(graph, { id: 'sheared', x: 40, y: 70, width: 160, height: 90, rotation: 23, skew: 18 });
+    const selectedIds = new Set(['sheared']);
+    const { ctx } = makeCtx(graph, selectedIds);
+
+    await resize(graph, ctx, selectedIds, 'e', { x: 73, y: -11 });
+
+    // Filled from the pre-refactor output: the published parallelogram is
+    // bounded in its rotation-only frame before resizing, preserving the
+    // established (rather than guessed) skew policy.
+    expect(transformOf(graph, 'sheared')).toMatchObject({
+      x: 42,
+      y: 81,
+      width: 214,
+      height: 93,
+      rotation: 23,
+      skew: 23.44814102856492,
+    });
   });
 });

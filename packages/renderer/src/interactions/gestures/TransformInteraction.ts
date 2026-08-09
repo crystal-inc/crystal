@@ -28,6 +28,7 @@ import {
   type SelectionHitGeometry,
 } from '../helpers/chromeHitTest';
 import { buildSelectionHitGeometry } from '../helpers/selectionHitGeometry';
+import type { SelectionScopeBox } from '../../rendering/helpers/selectionScopeBoxes';
 import type { SnapGuideStore } from '../../render-core/chrome/SnapGuideStore';
 import { hasMod } from '@repo/shared';
 import { isModifierKeyEvent } from '../../shortcuts/matching';
@@ -73,7 +74,7 @@ interface TransformState {
    * whole of what makes a scale different from a resize besides coupling the
    * axes. Both go through the same matrix and the same composition.
    */
-  scopes: readonly Scope[];
+  scopeBoxes: readonly SelectionScopeBox[];
   /**
    * The scope whose handle the user grabbed.
    *
@@ -318,7 +319,13 @@ export class TransformInteraction implements CanvasInteraction {
     // geometry here to keep in step. Which members ride along is decided by the
     // engine's own `scalesDescendants` flag, so a section keeps its contents put
     // while a frame takes them with it.
-    const scopes = mode === 'scale' ? carrySubtrees(resolved, graph) : resolved;
+    const carried = mode === 'scale' ? carrySubtrees(resolved, graph) : resolved;
+    // Retain the exact chrome boxes hit-tested on pointerdown. A scale replaces
+    // only a scope's carried members; it does not re-measure the grabbed box.
+    const scopeBoxes = mode === 'scale'
+      ? geometry.scopes.map((entry, index) => ({ ...entry, scope: carried[index]! }))
+      : geometry.scopes;
+    const scopes = scopeBoxes.map((entry) => entry.scope);
 
     // EVERY constraining (frame/section), non-auto-layout container in the
     // selection resizes its OWN box and reflows its children by their per-child
@@ -381,7 +388,7 @@ export class TransformInteraction implements CanvasInteraction {
       handle,
       startWorldCursor: worldPoint,
       selectedIds: startSelectedIds,
-      scopes,
+      scopeBoxes,
       anchorScope,
       rotatePivot,
       startAngle,
@@ -412,7 +419,7 @@ export class TransformInteraction implements CanvasInteraction {
       handle,
       startWorldCursor,
       selectedIds,
-      scopes,
+      scopeBoxes,
       anchorScope,
       rotatePivot,
       startAngle,
@@ -431,6 +438,7 @@ export class TransformInteraction implements CanvasInteraction {
     };
 
     const graph = this.context.state.getGraph();
+    const scopes = scopeBoxes.map((entry) => entry.scope);
     let updates: Map<string, Partial<TransformComponent>>;
 
     if ((mode === 'resize' || mode === 'scale') && handle) {
@@ -443,7 +451,7 @@ export class TransformInteraction implements CanvasInteraction {
       const snapGuideStore = this.context.getPlugin<SnapGuideStore>('snap');
       const snapping = mode === 'resize' && !shift && !snapBypass;
       const result = resizeSelectionScopes(
-        scopes,
+        scopeBoxes,
         handle,
         delta,
         { shift, alt, scale: mode === 'scale' },
