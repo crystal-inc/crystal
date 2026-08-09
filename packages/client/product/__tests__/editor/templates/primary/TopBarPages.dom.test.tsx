@@ -1,9 +1,11 @@
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { renderWithDoc } from '../../../_test-utils';
 import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
 import { usePageGroupCollapseStore } from '@/features/editor/core/stores/pageGroupCollapse';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { PageGroupCapsule } from '@/features/editor/templates/primary/page-tabs/PageGroupCapsule';
+import { PageGroupChip } from '@/features/editor/templates/primary/page-tabs/PageGroupChip';
 
 afterEach(() => {
   cleanup();
@@ -29,9 +31,6 @@ describe('page groups in the top bar', () => {
     expect(group.classList.contains('p-0.5')).toBe(true);
     expect(group.style.backgroundColor).toBe(
       'color-mix(in srgb, var(--page-group-blue) 8%, transparent)',
-    );
-    expect(group.style.boxShadow).toBe(
-      'inset 0 0 0 1px var(--page-group-edge)',
     );
     expect(groupLabel.classList.contains('h-[28px]')).toBe(true);
     expect(groupLabel.classList.contains('px-2.5')).toBe(true);
@@ -80,10 +79,58 @@ describe('page groups in the top bar', () => {
     expect(chip.style.backgroundColor).toBe(
       'color-mix(in srgb, var(--page-group-blue) 8%, transparent)',
     );
-    expect(chip.style.boxShadow).toBe('inset 0 0 0 1px var(--page-group-edge)');
     expect(
       chip.closest('[role="tablist"]')?.classList.contains('gap-1.5'),
     ).toBe(true);
+  });
+
+  it('composes group edges with drag and focus rings', () => {
+    const noop = () => undefined;
+
+    render(
+      <>
+        <PageGroupCapsule
+          groupId='expanded'
+          name='Expanded'
+          color='blue'
+          editing={false}
+          dropActive
+          onCollapse={noop}
+          onStartRename={noop}
+          onRename={noop}
+          onEditComplete={noop}
+        >
+          <span />
+        </PageGroupCapsule>
+        <PageGroupChip
+          groupId='collapsed'
+          name='Collapsed'
+          color='blue'
+          activePageName={null}
+          dropActive
+          onExpand={noop}
+          onStartRename={noop}
+        />
+      </>,
+    );
+
+    const expanded = screen.getByRole('group', { name: 'Expanded' });
+    const collapsed = screen.getByRole('button', { name: 'Collapsed' });
+
+    for (const surface of [expanded, collapsed]) {
+      expect(
+        surface.classList.contains(
+          'shadow-[inset_0_0_0_1px_var(--page-group-edge)]',
+        ),
+      ).toBe(true);
+      expect(surface.style.boxShadow).toBe('');
+      expect(surface.classList.contains('ring-2')).toBe(true);
+      expect(surface.classList.contains('ring-primary/40')).toBe(true);
+    }
+    expect(collapsed.classList.contains('focus-visible:ring-2')).toBe(true);
+    expect(collapsed.classList.contains('focus-visible:ring-primary/30')).toBe(
+      true,
+    );
   });
 
   it('starts inline rename from a double-click on the expanded header', async () => {

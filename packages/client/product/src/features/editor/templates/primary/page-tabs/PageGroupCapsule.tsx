@@ -51,13 +51,12 @@ export function PageGroupCapsule({
       id={`page-group-${groupId}`}
       data-page-group-id={groupId}
       className={cn(
-        'relative flex h-[32px] shrink-0 items-center gap-0.5 rounded-[12px] p-0.5',
+        'relative flex h-[32px] shrink-0 items-center gap-0.5 rounded-[12px] p-0.5 shadow-[inset_0_0_0_1px_var(--page-group-edge)]',
         dropActive && 'ring-2 ring-primary/40',
         isDragging && 'opacity-40',
       )}
       style={{
         backgroundColor: `color-mix(in srgb, ${hue} 8%, transparent)`,
-        boxShadow: 'inset 0 0 0 1px var(--page-group-edge)',
       }}
     >
       {insertBefore ? (
