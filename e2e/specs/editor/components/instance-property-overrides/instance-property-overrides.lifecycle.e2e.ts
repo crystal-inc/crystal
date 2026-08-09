@@ -5,18 +5,18 @@ import {
   expectEffects,
   expectFills,
   expectStrokes,
+  resetSelectedInstances,
   runInstancePropertyOverrideCase,
   selectInstance,
+  selectInstances,
   selectMain,
   setEffects,
   setFillItem,
+  setFills,
   setStrokes,
 } from './_instancePropertyOverridesTestKit.ts';
 
 describe('editor component instance property overrides — lifecycle', () => {
-  // TODO: no end-to-end case for resetting overrides. The behaviour is covered
-  // by DOM tests over the real document; add one here only if the menu grows a
-  // path those cannot reach (a native menu, a cross-window gesture).
   it('CMP-OVR-011 — a new instance inherits the current main collection', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       await selectInstance(harness, 'Instance A');
@@ -64,6 +64,72 @@ describe('editor component instance property overrides — lifecycle', () => {
       await setFillItem(harness, 1, { color: '#ffff00' });
       await selectInstance(harness, 'Instance A');
       await expectFills(harness, OVERRIDE_COLLECTIONS.blueFills);
+    });
+  });
+
+  it('CMP-OVR-014 — resetting an instance restores all appearance inheritance', async () => {
+    await runInstancePropertyOverrideCase(async (harness) => {
+      await selectInstance(harness, 'Instance A');
+      await setFillItem(harness, 1, { color: '#0000ff' });
+      await setStrokes(harness, OVERRIDE_COLLECTIONS.customStrokesB);
+
+      await selectInstances(harness, ['Instance A']);
+      await resetSelectedInstances(harness);
+      await harness.editor.waitForSelectedNames(['Main Component']);
+      await harness.editor.renameSelectedLayer('Instance A');
+
+      await selectMain(harness);
+      await setFillItem(harness, 1, { color: '#00ff00' });
+      await setStrokes(harness, OVERRIDE_COLLECTIONS.mainStrokesC);
+
+      await selectInstance(harness, 'Instance A');
+      await expectFills(harness, OVERRIDE_COLLECTIONS.greenFills);
+      await expectStrokes(harness, OVERRIDE_COLLECTIONS.mainStrokesC);
+    });
+  });
+
+  it('CMP-OVR-015 — resetting one change preserves the instance other overrides', async () => {
+    await runInstancePropertyOverrideCase(async (harness) => {
+      await selectInstance(harness, 'Instance A');
+      await setFillItem(harness, 1, { color: '#0000ff' });
+      await setStrokes(harness, OVERRIDE_COLLECTIONS.customStrokesB);
+
+      await selectInstances(harness, ['Instance A']);
+      await resetSelectedInstances(harness, { specific: 'Fill' });
+
+      await selectMain(harness);
+      await setFillItem(harness, 1, { color: '#00ff00' });
+      await setStrokes(harness, OVERRIDE_COLLECTIONS.mainStrokesC);
+
+      await selectInstance(harness, 'Instance A');
+      await expectFills(harness, OVERRIDE_COLLECTIONS.greenFills);
+      await expectStrokes(harness, OVERRIDE_COLLECTIONS.customStrokesB);
+    });
+  });
+
+  it('CMP-OVR-016 — resetting one change applies across two selected instances', async () => {
+    await runInstancePropertyOverrideCase(async (harness) => {
+      await selectInstance(harness, 'Instance A');
+      await setFillItem(harness, 1, { color: '#0000ff' });
+      await setStrokes(harness, OVERRIDE_COLLECTIONS.customStrokesB);
+      await selectInstance(harness, 'Instance B');
+      await setFillItem(harness, 1, { color: '#ffff00' });
+      await setEffects(harness, OVERRIDE_COLLECTIONS.customEffectsB);
+
+      await selectInstances(harness, ['Instance A', 'Instance B']);
+      await resetSelectedInstances(harness, { specific: 'Fill' });
+
+      await selectMain(harness);
+      await setFills(harness, OVERRIDE_COLLECTIONS.mainFillsChangedBoth);
+      await setStrokes(harness, OVERRIDE_COLLECTIONS.mainStrokesC);
+      await setEffects(harness, OVERRIDE_COLLECTIONS.mainEffectsC);
+
+      await selectInstance(harness, 'Instance A');
+      await expectFills(harness, OVERRIDE_COLLECTIONS.mainFillsChangedBoth);
+      await expectStrokes(harness, OVERRIDE_COLLECTIONS.customStrokesB);
+      await selectInstance(harness, 'Instance B');
+      await expectFills(harness, OVERRIDE_COLLECTIONS.mainFillsChangedBoth);
+      await expectEffects(harness, OVERRIDE_COLLECTIONS.customEffectsB);
     });
   });
 });

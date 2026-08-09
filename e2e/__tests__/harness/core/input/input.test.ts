@@ -1116,7 +1116,7 @@ test('Mac2 aims at a menu item, which naming does not activate', async () => {
   // item unfired, so a sub-tool was never picked. The caller says WHY it cannot
   // be named, and the mechanism follows from that.
   const executeCalls: string[] = [];
-  let performCalls = 0;
+  const performCalls: Array<readonly W3cInputSource[]> = [];
   _setGlobal(
     'browser',
     {
@@ -1124,13 +1124,14 @@ test('Mac2 aims at a menu item, which naming does not activate', async () => {
         return { x: 0, y: 0, width: 1440, height: 900 };
       },
       async getElementRect() {
-        return { x: 676, y: 546, width: 120, height: 28 };
+        // WebKit can include an open submenu in its trigger row's AX bounds.
+        return { x: 676, y: 546, width: 1159, height: 135 };
       },
       async execute(command: string) {
         executeCalls.push(command);
       },
-      async performActions() {
-        performCalls += 1;
+      async performActions(sources: readonly W3cInputSource[]) {
+        performCalls.push(sources);
       },
       async releaseActions() {},
     },
@@ -1143,7 +1144,10 @@ test('Mac2 aims at a menu item, which naming does not activate', async () => {
   );
 
   assert.deepEqual(executeCalls, []);
-  assert.equal(performCalls, 1);
+  assert.deepEqual(
+    performCalls,
+    [encodeW3cInputProgram(clickGesture(viewportPoint(688, 558)))],
+  );
 });
 
 test("web control activation resolves visual geometry only through its supplied DOM element", async () => {

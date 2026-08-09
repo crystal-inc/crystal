@@ -1,6 +1,20 @@
-import { expect } from '@wdio/globals';
+import { browser, expect } from '@wdio/globals';
 
 import { createHarness, type Harness } from '../../../../harness/index.ts';
+import {
+  elementBounds,
+  findAllByAccessibleName,
+  findAllElements,
+  isRetryableElementLookupError,
+  waitForUniqueByAccessibleName,
+} from '../../../../harness/core/accessibility/element.ts';
+import { accessibilityAdapterKey } from '../../../../harness/core/runtime/adapters.ts';
+import {
+  observedValue,
+  retryableObservation,
+  waitUntilValue,
+} from '../../../../harness/core/wait.ts';
+import { inspectorScrollContainer } from '../../../../harness/editor/inspector.ts';
 
 export interface FillValue {
   readonly color: string;
@@ -395,6 +409,160 @@ export async function selectInstance(
 ): Promise<void> {
   await harness.editor.selectLayerPath([name]);
   await harness.editor.waitForSelectedNames([name]);
+}
+
+async function topLevelLayerRow(
+  harness: Harness,
+  name: string,
+): Promise<WebdriverIO.Element> {
+  return waitUntilValue(
+    async () => {
+      try {
+        const layers = await waitForUniqueByAccessibleName(
+          harness.target,
+          harness.automationProfile,
+          'Layer tree',
+        );
+        const matches = await findAllByAccessibleName(
+          harness.target,
+          harness.automationProfile,
+          name,
+          layers,
+        );
+        const rows =
+          accessibilityAdapterKey(harness.target, harness.automationProfile) === 'web-aria'
+            ? (
+                await Promise.all(
+                  matches.map(async (match) => ({
+                    match,
+                    role: await match.getAttribute('role'),
+                    level: await match.getAttribute('aria-level'),
+                  })),
+                )
+              )
+                .filter(({ role, level }) => role === 'treeitem' && level === '1')
+                .map(({ match }) => match)
+            : matches;
+        if (rows.length > 1) {
+          throw new Error(
+            `Expected one top-level layer ${JSON.stringify(name)}, found ${rows.length}`,
+          );
+        }
+        const row = rows[0];
+        return row === undefined
+          ? retryableObservation(
+              new Error(`Top-level layer ${JSON.stringify(name)} is not materialized`),
+            )
+          : observedValue(row);
+      } catch (error: unknown) {
+        if (isRetryableElementLookupError(error)) return retryableObservation(error);
+        throw error;
+      }
+    },
+    () => true,
+    { description: `one top-level layer ${JSON.stringify(name)}` },
+  );
+}
+
+export async function selectInstances(
+  harness: Harness,
+  names: readonly [string, ...string[]],
+): Promise<void> {
+  await selectInstance(harness, names[0]);
+  for (const name of names.slice(1)) {
+    await harness.input.clickBounds(await elementBounds(await topLevelLayerRow(harness, name)), {
+      whileHolding: ['Shift'],
+    });
+  }
+  await harness.editor.waitForSelectedNames(names);
+}
+
+async function actionableMenuItem(
+  harness: Harness,
+  name: string,
+): Promise<WebdriverIO.Element> {
+  return waitUntilValue(
+    async () => {
+      try {
+        const isWeb =
+          accessibilityAdapterKey(harness.target, harness.automationProfile) === 'web-aria';
+        const namedItems = isWeb
+          ? await findAllElements<WebdriverIO.Element>(browser, '[role="menuitem"]')
+          : await findAllByAccessibleName(
+              harness.target,
+              harness.automationProfile,
+              name,
+              browser,
+            );
+        const buttons = (
+          await Promise.all(
+            namedItems.map(async (item) => ({
+              item,
+              text: isWeb ? await item.getText() : name,
+              elementKind: isWeb
+                ? await item.getTagName()
+                : await item.getAttribute('elementType'),
+              bounds: isWeb ? undefined : await elementBounds(item),
+            })),
+          )
+        )
+          .filter(
+            ({ text, elementKind, bounds }) =>
+              text === name &&
+              (isWeb
+                ? elementKind?.toLowerCase() === 'button'
+                : elementKind === '54' &&
+                  bounds !== undefined &&
+                  bounds.width > 0 &&
+                  bounds.height > 0),
+          )
+          .map(({ item }) => item);
+        if (buttons.length > 1) {
+          throw new Error(
+            `Expected one actionable menu item ${JSON.stringify(name)}, found ${buttons.length}`,
+          );
+        }
+        const button = buttons[0];
+        return button === undefined
+          ? retryableObservation(
+              new Error(`Actionable menu item ${JSON.stringify(name)} is not materialized`),
+            )
+          : observedValue(button);
+      } catch (error: unknown) {
+        if (isRetryableElementLookupError(error)) return retryableObservation(error);
+        throw error;
+      }
+    },
+    () => true,
+    { description: `one actionable menu item ${JSON.stringify(name)}` },
+  );
+}
+
+async function activateMenuItem(harness: Harness, name: string): Promise<void> {
+  await harness.input.clickControl(await actionableMenuItem(harness, name), {
+    mustBeAimed: 'menu-item',
+  });
+}
+
+export async function resetSelectedInstances(
+  harness: Harness,
+  options: { specific?: string } = {},
+): Promise<void> {
+  const trigger = await waitForUniqueByAccessibleName(
+    harness.target,
+    harness.automationProfile,
+    'Instance options',
+  );
+  await harness.input.clickControl(
+    trigger,
+    await inspectorScrollContainer(harness.target, harness.automationProfile),
+  );
+  if (options.specific === undefined) {
+    await activateMenuItem(harness, 'Reset instance');
+    return;
+  }
+  await activateMenuItem(harness, 'Reset specific changes');
+  await activateMenuItem(harness, options.specific);
 }
 
 export async function setFills(

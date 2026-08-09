@@ -177,6 +177,9 @@ Background and failure-reading:
 | `CMP-OVR-011 — a new instance inherits the current main collection` | an instance created after a sibling was overridden starts clean and keeps following |
 | `CMP-OVR-012 — duplicating an overridden instance copies an independent override` | the copy carries the override, and editing either one leaves the other alone |
 | `CMP-OVR-013 — undo and redo restore fill override presence` | undo restores inheritance itself, not just the old value; redo restores the override |
+| `CMP-OVR-014 — resetting an instance restores all appearance inheritance` | Reset instance removes every appearance override, so later component edits reach the instance again |
+| `CMP-OVR-015 — resetting one change preserves the instance other overrides` | Reset specific changes restores inheritance for the chosen family and leaves unrelated overrides attached to the instance |
+| `CMP-OVR-016 — resetting one change applies across two selected instances` | one specific reset clears the chosen family on both selected instances while each keeps its unrelated overrides |
 
 ### Rendering — what is actually on the canvas
 
