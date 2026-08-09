@@ -6,6 +6,7 @@ import {
   findAllByAccessibleName,
   findAllElements,
   isRetryableElementLookupError,
+  waitForAbsentByAccessibleName,
   waitForUniqueByAccessibleName,
 } from '../../../../harness/core/accessibility/element.ts';
 import { accessibilityAdapterKey } from '../../../../harness/core/runtime/adapters.ts';
@@ -401,6 +402,50 @@ export async function runInstancePropertyOverrideCase(
 export async function selectMain(harness: Harness): Promise<void> {
   await harness.editor.selectLayerPath(OVERRIDE_FIXTURE.main);
   await harness.editor.waitForSelectedNames(['Default']);
+}
+
+export async function selectComponentSet(harness: Harness): Promise<void> {
+  await harness.editor.selectLayerPath([OVERRIDE_FIXTURE.main[0]]);
+  await harness.editor.waitForSelectedNames([OVERRIDE_FIXTURE.main[0]]);
+}
+
+export async function addVariantThroughInspector(
+  harness: Harness,
+): Promise<void> {
+  const control = await waitForUniqueByAccessibleName(
+    harness.target,
+    harness.automationProfile,
+    '+ Add Variant',
+  );
+  await harness.input.clickControl(
+    control,
+    await inspectorScrollContainer(harness.target, harness.automationProfile),
+  );
+}
+
+export async function waitForSelectedNodeToBeDetached(
+  harness: Harness,
+): Promise<void> {
+  await waitForUniqueByAccessibleName(
+    harness.target,
+    harness.automationProfile,
+    'Rename selected layer',
+  );
+  await waitForAbsentByAccessibleName(
+    harness.target,
+    harness.automationProfile,
+    'Instance options',
+  );
+}
+
+export async function waitForSelectedInstanceOptions(
+  harness: Harness,
+): Promise<void> {
+  await waitForUniqueByAccessibleName(
+    harness.target,
+    harness.automationProfile,
+    'Instance options',
+  );
 }
 
 export async function selectInstance(
