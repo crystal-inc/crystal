@@ -86,20 +86,20 @@ export function detachInstanceInPlace(
   instanceId: string,
 ): DetachInstanceFailure | null {
   try {
-    const instance = graph.getNode(instanceId);
+    const instance = graph.getNodeLive(instanceId);
     if (!instance || !hasComponent(instance, 'instance')) {
       return { code: 'not-instance', message: 'node is not an instance' };
     }
 
     const variantId = instance.components.instance.activeVariantId;
-    const variant = graph.getNode(variantId);
+    const variant = graph.getNodeLive(variantId);
     if (!variant || !hasComponent(variant, 'children')) {
       return { code: 'no-variant', message: 'active variant not found' };
     }
 
     const definitions =
-      graph.getNode(instance.components.instance.mainComponentId)?.components
-        .componentPropertyDefs?.definitions ?? [];
+      graph.getNodeLive(instance.components.instance.mainComponentId)
+        ?.components.componentPropertyDefs?.definitions ?? [];
     const materializedChildren = [...graph.getChildIds(variantId)].map(
       (childId) => {
         const clones = deepCloneSubtree(graph, childId);

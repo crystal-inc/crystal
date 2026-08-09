@@ -1,6 +1,5 @@
-import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { createInstanceNode, hasComponent } from '@repo/engine/nodes';
+import { hasComponent } from '@repo/engine/nodes';
 import { removeNodesPreservingComponentInstances } from '@repo/engine/operations';
 import {
   decodeNativeSceneSnapshot,
@@ -11,49 +10,7 @@ import {
   createTestNode,
 } from '@repo/engine/testing';
 import type { SceneGraphLike } from '@repo/engine/scene';
-
-function addSet(
-  graph: ReturnType<typeof createStandaloneSceneGraph>,
-  count = 2,
-) {
-  const set = createTestNode('frame', {
-    component: { isComponent: true },
-    componentSet: { defaultVariantId: 'placeholder' },
-  });
-  graph.addNode(set);
-
-  const variants = Array.from({ length: count }, (_, index) => {
-    const variant = {
-      ...createTestNode('frame', {
-        component: { isComponent: true },
-        children: { clipContent: index % 2 === 0 },
-      }),
-      name: `Variant ${index + 1}`,
-    };
-    graph.addNode(variant, set.id);
-    const child = createTestNode('rect');
-    graph.addNode(child, variant.id);
-    return variant;
-  });
-  graph.updateComponent(set.id, 'componentSet', {
-    defaultVariantId: variants[0]!.id,
-  });
-  return { set, variants };
-}
-
-function addInstance(
-  graph: ReturnType<typeof createStandaloneSceneGraph>,
-  mainComponentId: string,
-  activeVariantId: string,
-) {
-  const instance = createInstanceNode({
-    transform: { x: 300, y: 0, width: 100, height: 100, rotation: 0 },
-    mainComponentId,
-    activeVariantId,
-  });
-  graph.addNode(instance);
-  return instance;
-}
+import { addInstance, addSet } from './_removeNodesFixtures';
 
 function expectNativeSnapshotRoundTrip(
   graph: ReturnType<typeof createStandaloneSceneGraph>,
@@ -259,7 +216,7 @@ describe('removeNodesPreservingComponentInstances', () => {
     expect(fullGraphScans).toBeLessThanOrEqual(6);
   });
 
-  it('queues a dependent nested instance materialized by an earlier detach', () => {
+  it('queues a dependent nested instance materialized by an earlier detach inside one write batch', () => {
     const graph = createStandaloneSceneGraph();
     const nestedSource = addSet(graph, 1);
     const outerSource = addSet(graph, 1);
@@ -275,10 +232,15 @@ describe('removeNodesPreservingComponentInstances', () => {
       outerSource.variants[0]!.id,
     );
 
-    removeNodesPreservingComponentInstances(graph, [
-      outerSource.set.id,
-      nestedSource.set.id,
-    ]);
+    // Product deletion runs inside one workspace atomic. The outer detach adds
+    // fresh clone nodes before the SceneGraph shadow is rebuilt, so this test
+    // has to exercise the same batched read-after-write boundary.
+    graph.batchUpdate(() => {
+      removeNodesPreservingComponentInstances(graph, [
+        outerSource.set.id,
+        nestedSource.set.id,
+      ]);
+    });
 
     const detachedTree = [
       graph.getNode(outerInstance.id)!,
@@ -288,62 +250,5 @@ describe('removeNodesPreservingComponentInstances', () => {
       true,
     );
     expectNativeSnapshotRoundTrip(graph);
-  });
-
-  it('leaves no dangling instance or ComponentSet references for generated variant deletions', () => {
-    const scenario = fc.integer({ min: 1, max: 4 }).chain((variantCount) =>
-      fc.record({
-        variantCount: fc.constant(variantCount),
-        assignments: fc.array(fc.integer({ min: 0, max: variantCount - 1 }), {
-          maxLength: 8,
-        }),
-        deletedIndices: fc.uniqueArray(
-          fc.integer({ min: 0, max: variantCount - 1 }),
-          { minLength: 1, maxLength: variantCount },
-        ),
-      }),
-    );
-
-    fc.assert(
-      fc.property(scenario, ({ variantCount, assignments, deletedIndices }) => {
-        const graph = createStandaloneSceneGraph();
-        const { set, variants } = addSet(graph, variantCount);
-        const instances = assignments.map((variantIndex) => ({
-          node: addInstance(graph, set.id, variants[variantIndex]!.id),
-          variantIndex,
-        }));
-
-        removeNodesPreservingComponentInstances(
-          graph,
-          deletedIndices.map((index) => variants[index]!.id),
-        );
-
-        for (const { node, variantIndex } of instances) {
-          const current = graph.getNode(node.id)!;
-          if (deletedIndices.includes(variantIndex)) {
-            expect(hasComponent(current, 'instance')).toBe(false);
-            continue;
-          }
-          expect(hasComponent(current, 'instance')).toBe(true);
-          const link = current.components.instance!;
-          expect(graph.getNode(link.mainComponentId)).toBeDefined();
-          expect(graph.getNode(link.activeVariantId)).toBeDefined();
-        }
-
-        const survivingVariants = variants.filter(
-          (_variant, index) => !deletedIndices.includes(index),
-        );
-        const currentSet = graph.getNode(set.id);
-        if (survivingVariants.length === 0) {
-          expect(currentSet).toBeUndefined();
-        } else {
-          expect(currentSet).toBeDefined();
-          const defaultId =
-            currentSet!.components.componentSet!.defaultVariantId;
-          expect(survivingVariants.map(({ id }) => id)).toContain(defaultId);
-          expect(graph.getNode(defaultId)?.parentId).toBe(set.id);
-        }
-      }),
-    );
   });
 });

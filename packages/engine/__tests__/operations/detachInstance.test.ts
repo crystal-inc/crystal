@@ -246,4 +246,56 @@ describe('detachInstanceInPlace', () => {
       ),
     ).toEqual(snapshot);
   });
+
+  it('materializes a text override when the component label starts empty', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = createTestNode('frame', {
+      component: { isComponent: true },
+      componentSet: { defaultVariantId: 'placeholder' },
+      componentPropertyDefs: {
+        definitions: [
+          {
+            id: 'label',
+            name: 'Label',
+            type: 'text',
+            defaultValue: '',
+          },
+        ],
+      },
+    });
+    graph.addNode(set);
+    const variant = createTestNode('frame', {
+      component: { isComponent: true },
+      children: { clipContent: false },
+    });
+    graph.addNode(variant, set.id);
+    graph.updateComponent(set.id, 'componentSet', {
+      defaultVariantId: variant.id,
+    });
+
+    const emptyLabel = createTestNode('text', {
+      componentPropertyRefs: { characters: 'label' },
+    });
+    emptyLabel.components.text!.doc = buildTextDocFragment([{ runs: [] }]);
+    graph.addNode(emptyLabel, variant.id);
+
+    const instance = createInstanceNode({
+      transform: { x: 240, y: 20, width: 100, height: 100, rotation: 0 },
+      mainComponentId: set.id,
+      activeVariantId: variant.id,
+    });
+    instance.components.componentProperties = {
+      values: { label: 'Detached label' },
+    };
+    graph.addNode(instance);
+
+    expect(detachInstanceInPlace(graph, instance.id)).toBeNull();
+
+    const detachedLabel = graph
+      .getDescendants(instance.id)
+      .find((node) => node.type === 'text')!;
+    expect(readPlainText(detachedLabel.components.text?.doc)).toBe(
+      'Detached label',
+    );
+  });
 });

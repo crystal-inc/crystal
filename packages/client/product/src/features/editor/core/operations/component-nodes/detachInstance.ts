@@ -8,6 +8,8 @@ import { AtomicError, type WorkspaceDoc } from '@repo/workspace';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { findScenePage } from '@/features/editor/core/engine/scenePage';
+import type { SceneGraphLike } from '@repo/engine/scene';
 
 /**
  * What the user is told when a detach does not happen.
@@ -48,9 +50,12 @@ function noActiveDoc(): OperationResult {
  * own so a batch can put many of them inside a single one.
  * Returns the failure, or `null` when the node was detached.
  */
-function _detachInstance(instanceId: NodeId): OperationFailure | null {
+function _detachInstance(
+  graph: SceneGraphLike,
+  instanceId: NodeId,
+): OperationFailure | null {
   const failure: DetachInstanceFailure | null = detachInstanceInPlace(
-    requireGraph(),
+    graph,
     instanceId,
   );
   return failure;
@@ -67,6 +72,7 @@ function _detachInstance(instanceId: NodeId): OperationFailure | null {
  */
 async function runDetach(
   doc: WorkspaceDoc,
+  graph: SceneGraphLike,
   instanceIds: readonly NodeId[],
   label: string,
 ): Promise<OperationResult> {
@@ -74,10 +80,23 @@ async function runDetach(
   // has to undo past.
   if (instanceIds.length === 0) return { ok: true };
 
+  const page = findScenePage(doc, graph);
+  if (!page) {
+    return {
+      ok: false,
+      error: {
+        code: 'detach-instance-failed',
+        message:
+          'Active scene graph does not belong to the current workspace document',
+      },
+    };
+  }
+
   try {
-    await runWorkspaceAction(doc, label, () => {
+    await runWorkspaceAction(doc, label, (mutation) => {
+      const scene = mutation.scene(page.id);
       for (const id of instanceIds) {
-        const failure = _detachInstance(id);
+        const failure = _detachInstance(scene, id);
         if (failure) throw new DetachFailure(failure);
       }
     });
@@ -114,7 +133,20 @@ export async function detachInstance(
 ): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) return noActiveDoc();
-  return runDetach(doc, [input.instanceId], 'Detach instance');
+  let graph: SceneGraphLike;
+  try {
+    graph = requireGraph();
+  } catch (error) {
+    return {
+      ok: false,
+      error: {
+        code: 'detach-instance-failed',
+        message: error instanceof Error ? error.message : String(error),
+        cause: error,
+      },
+    };
+  }
+  return runDetach(doc, graph, [input.instanceId], 'Detach instance');
 }
 
 /**
@@ -134,9 +166,10 @@ export async function detachInstances(
   // return type is what the callers are written to, and neither of them awaits
   // this in a position where a rejection could be reported. A page torn down
   // mid-gesture leaves no graph to read.
+  let graph: SceneGraphLike;
   let targets: readonly NodeId[];
   try {
-    const graph = requireGraph();
+    graph = requireGraph();
     targets = input.instanceIds.filter((id) => {
       const node = graph.getNode(id);
       return node !== undefined && hasComponent(node, 'instance');
@@ -152,5 +185,10 @@ export async function detachInstances(
     };
   }
 
-  return runDetach(doc, targets, targets.length > 1 ? 'Detach instances' : 'Detach instance');
+  return runDetach(
+    doc,
+    graph,
+    targets,
+    targets.length > 1 ? 'Detach instances' : 'Detach instance',
+  );
 }
