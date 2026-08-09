@@ -326,8 +326,8 @@ describe('resizeScope measures a multi-element selection in the parent frame', (
 
 /**
  * A LONE ELEMENT'S SELECTION BOX IS DRAWN TURNED WITH IT, so its handles ride
- * its own edges and `handle: 'e'` means the element's own east side. The gesture
- * layer hands that angle over as `boxDeg`; here it is exercised directly.
+ * its own edges and `handle: 'e'` means the element's own east side. The test
+ * supplies that published frame explicitly; here it is exercised directly.
  *
  * Hand-derived geometry for the fixture below (a 100×100 square at 30°, origin
  * at the parent origin):

@@ -92,12 +92,13 @@ export function snapResizeCorrection(
  *
  * IT READS THE START TRANSFORMS, NOT THE RESULT, and that is sound rather than
  * lucky. The gesture's own matrix reaches this function too, through
- * `landedBounds`, which measures each scope's box as an axis-aligned rectangle —
- * and it is one, for the same reason the members are: `resizeScope` builds a
- * plain scale about a point whenever `boxDeg === 0`, and `boxDeg` is non-zero
- * only for a LONE element, whose own rotation the member check below already
- * rejects. So an unturned member composed with this gesture's matrix is still
- * unturned, and a turned one never gets this far.
+ * `landedBounds`, which measures each scope's box as an axis-aligned rectangle.
+ * For the scopes this predicate admits, the published selection box is also
+ * axis-aligned: a multi-selection box is a world AABB, and an eligible lone
+ * member has neither rotation nor shear. `selectionBoxPlacement` therefore
+ * gives `resizeScope` an axis-aligned frame, so an unturned member composed with
+ * this gesture's matrix is still unturned; a turned or sheared one never gets
+ * this far.
  */
 function isWorldAxisAligned({ scope }: ScopePlacement): boolean {
   const { a, b, c, d } = scope.parentWorld;
