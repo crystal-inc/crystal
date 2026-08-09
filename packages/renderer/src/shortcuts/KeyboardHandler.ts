@@ -45,7 +45,12 @@ export class KeyboardHandler extends BaseInputHandler {
           if (shortcut.preventDefault !== false) {
             e.preventDefault();
           }
-          shortcut.action(context, matchedKey);
+          const result = shortcut.action(context, matchedKey);
+          if (result) {
+            void context.interactionTasks.track(result).catch((error: unknown) => {
+              console.error('[renderer] shortcut action failed', error);
+            });
+          }
           return;
         }
       }
