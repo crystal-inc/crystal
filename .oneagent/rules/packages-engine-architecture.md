@@ -97,7 +97,6 @@ src/
 │   ├── snapResizeCorrection.ts — where the matrices land vs. nearby targets → a correction
 │   ├── isSingleElementSelection.ts — shared whole-selection cardinality predicate for chrome
 │   ├── snapAnchorDelta.ts     — Shift: snap the ANCHOR's resulting orientation
-│   ├── scopePivot.ts          — internal: centre of the axis-aligned union
 │   └── memberCorners.ts       — internal: the one outline derivation
 ├── operations/            — atomic scene mutations (positional args, raw returns)
 │   ├── moveNode.ts            — moveNodePreservingWorldPosition
@@ -649,6 +648,7 @@ import {
   type Scope,
   type ScopeSelectionBox,
 } from '@repo/engine/selection';
+import type { Point } from '@repo/engine/geometry';
 
 // ONCE, on gesture start:
 const resolved = resolveScopes(selectedIds, graph);
@@ -656,20 +656,21 @@ const scopes = isScale ? carrySubtrees(resolved, graph) : resolved;
 // The renderer retains the exact chrome box hit-tested at pointerdown and
 // selectionBoxPlacement(entry) converts it from world to this parent-local form.
 declare const boxes: readonly ScopeSelectionBox[];
+declare const pivots: readonly Point[];
 
 // EVERY FRAME: say what each scope's matrix is, then write the selection out.
 const placements = scopes.map((scope, index) => ({
   scope,
-  matrix: rotateScope(scope, { deltaDeg }),                       // …or
+  matrix: rotateScope(scope, { pivot: pivots[index]!, deltaDeg }), // …or
   // matrix: resizeScope({ handle, delta, anchor, coupling, box: boxes[index]! }),
 }));
 const patches = applySelectionTransform(placements); // Map<id, Partial<TransformComponent>>
 ```
 
-- **`rotateScope(scope, { deltaDeg, pivot? })`** — `translate(pivot) · rotate(δ) ·
-  translate(-pivot)`, a rigid-body turn. The pivot defaults to the centre of the
-  scope's bounds; the override exists for the gesture that lets the user drag the
-  rotation centre elsewhere.
+- **`rotateScope(scope, { pivot, deltaDeg })`** — `translate(pivot) · rotate(δ) ·
+translate(-pivot)`, a rigid-body turn. `pivot` is required: the gesture owner
+  selects and freezes it before calling the engine, and `rotateScope` never
+  derives a fallback from `Scope.bounds`.
 - **`resizeScope({ handle, delta, anchor, coupling, box })`** — a scale
   about a fixed point, measured **in the frame of the box the handles ride**.
   `box` is an explicit `ScopeSelectionBox`, whose `boxToParent` maps the local
@@ -740,9 +741,9 @@ const patches = applySelectionTransform(placements); // Map<id, Partial<Transfor
   direction is one-way: snapping owns target computation and knows nothing about
   scopes.
 
-`scopePivot` and `memberCorners` stay private. A caller measuring a scope itself
-would be measuring it a second way, and two derivations only disagree on the
-turned, sheared and mirrored cases nobody checks by hand.
+`memberCorners` stays private. Pivot selection belongs to the rotation-session
+owner, so the engine neither publishes a second pivot helper nor derives one
+from a scope.
 
 ### `orientation` anchors the Shift-snap, and nothing else
 
@@ -775,12 +776,10 @@ changing an expectation needs a fresh measurement, not a patched digit.
   `selectionBoxPlacement` carries that exact visible box into engine's parent
   space; deriving it per scope would hand a turned box to each member of a
   two-frame selection, which is not what the user is dragging.
-- **The rotation pivot is that box's centre**, i.e. the centre of the
-  axis-aligned union. One consequence is worth knowing: an axis-aligned box is
-  remeasured against axes that did not turn, so its centre is NOT carried along
-  by the rotation it anchors — turn a lopsided selection, release, grab again,
-  and the pivot has moved. That is a property of the measured behaviour, pinned
-  by a test so it cannot be quietly "fixed".
+- **The first rotation gesture pivots about that box's centre**, i.e. the centre
+  of the axis-aligned union. Keeping that pivot stable until the selection
+  changes is an owner decision, not a measured claim about re-grabs: the visible
+  AABB is still remeasured after each gesture and may have a different centre.
 - **Stretching a multi-element selection SHEARS members turned relative to the
   box** — that is the measured result, and it is why the model carries `skew` and
   why `applyScopeTransform` decomposes rather than assigning a width. A lone
@@ -958,7 +957,7 @@ Gotcha: **never attach `observeDeep` on an ancestor of `yNodes`**. Yjs delivers 
 - **`deepCloneSubtree` returns clones with `parentId` links only** — the scene graph derives each parent's child list from those links. Callers pass the clones through `addNode(clone, clone.parentId)` and the `byParent` index is populated by the graph itself.
 - **Every insertion path must CALL `canAcceptChild` (`canAcceptChildInGraph` when a graph is at hand)** — don't reimplement the rules, and don't assume the graph enforces them. `SceneGraph.addNode` / `moveNode` write whatever parent link they're handed; the check is the caller's job and nothing catches a caller that skips it.
 - **Hooks must not mutate synchronously.** Defer with `queueMicrotask()` if you must.
-- **Resolve selection scopes ONCE per gesture and never re-measure one.** Hold the `Scope`, feed it back unchanged on every frame, and read its published `bounds` rather than deriving a box or a pivot in the caller — a second derivation only disagrees on the turned, sheared and mirrored cases nobody checks by hand.
+- **Resolve selection scopes ONCE per gesture and never re-measure one.** Hold the `Scope`, feed it back unchanged on every frame. `SelectionRotationSession` / `RotationStart` owns the explicit pivot; `rotateScope` only consumes it and must never derive one from `bounds`.
 - **Never import `@repo/engine/testing` from production code** — the subpath export exists so test-only usage stays visible in imports.
 
 ## Testing
