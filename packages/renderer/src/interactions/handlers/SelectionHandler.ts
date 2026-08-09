@@ -452,6 +452,12 @@ export class SelectionHandler extends BaseInputHandler {
     if (deferred !== null && !becameDrag && event.type !== 'pointercancel') {
       this.applyDeferredBoxClick(deferred);
     }
+    return this.trackTerminalTask(task);
+  }
+
+  private trackTerminalTask(
+    task: void | Promise<void>,
+  ): Promise<void> | undefined {
     if (!task) return;
     const terminalTask = Promise.resolve(task).finally(() => {
       if (this.terminalTask === terminalTask) this.terminalTask = null;
@@ -496,7 +502,7 @@ export class SelectionHandler extends BaseInputHandler {
     return {
       handled: true,
       releasePointer: true,
-      task: Promise.resolve(interaction.onPointerUp(pointerEvent)),
+      task: this.trackTerminalTask(interaction.onPointerUp(pointerEvent)),
     };
   }
 

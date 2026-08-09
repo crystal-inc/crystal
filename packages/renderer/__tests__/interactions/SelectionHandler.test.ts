@@ -532,6 +532,132 @@ describe('SelectionHandler — async transform terminal serialization', () => {
     },
   );
 
+  it('does not let a pointer stream overlap a delayed Escape terminal', async () => {
+    const {
+      graph,
+      handler,
+      state,
+      selectedIds,
+      canvas,
+      presence,
+      ctx,
+      pressKeydown,
+    } = setup(['a'], { initializeHandler: false });
+    const layer = new InteractionLayer();
+    layer.register(handler);
+    layer.initAll(ctx);
+    let firstApplied!: () => void;
+    let releaseFirst!: () => void;
+    const applied = new Promise<void>((resolve) => {
+      firstApplied = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let commitCount = 0;
+    const commit: CanvasStateProvider['commit'] = vi.fn(
+      async (_label, finalize) => {
+        commitCount += 1;
+        graph.batchUpdate(() => finalize(graph));
+        if (commitCount === 1) {
+          firstApplied();
+          await gate;
+        }
+      },
+    );
+    Object.assign(state, { commit });
+
+    try {
+      layer.route(
+        pointerEvent('pointerdown', {
+          clientX: 50,
+          clientY: 50,
+          pointerId: 1,
+        }),
+        canvas,
+      );
+      layer.route(
+        pointerEvent('pointermove', {
+          clientX: 100,
+          clientY: 50,
+          pointerId: 1,
+        }),
+        canvas,
+      );
+      pressKeydown(
+        new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }),
+      );
+      await applied;
+      expect(graph.getNode('a')!.components.transform.x).toBe(50);
+
+      // InteractionLayer has released pointer 1 for Escape. The handler's own
+      // terminal barrier must still reject pointer 2 while the async NodeDrag
+      // terminal owns its state; otherwise its eventual cleanup erases this
+      // new stream's moveState and preview.
+      layer.route(
+        pointerEvent('pointerdown', {
+          clientX: 220,
+          clientY: 220,
+          pointerId: 2,
+        }),
+        canvas,
+      );
+      layer.route(
+        pointerEvent('pointermove', {
+          clientX: 260,
+          clientY: 220,
+          pointerId: 2,
+        }),
+        canvas,
+      );
+      expect(selectedIds).toEqual(new Set(['a']));
+
+      releaseFirst();
+      await drainInteractionTasks(ctx);
+      layer.route(
+        pointerEvent('pointerup', {
+          clientX: 260,
+          clientY: 220,
+          pointerId: 2,
+        }),
+        canvas,
+      );
+
+      // Once the Escape terminal settles, a fresh stream must recover normally.
+      layer.route(
+        pointerEvent('pointerdown', {
+          clientX: 220,
+          clientY: 220,
+          pointerId: 3,
+        }),
+        canvas,
+      );
+      layer.route(
+        pointerEvent('pointermove', {
+          clientX: 260,
+          clientY: 220,
+          pointerId: 3,
+        }),
+        canvas,
+      );
+      layer.route(
+        pointerEvent('pointerup', {
+          clientX: 260,
+          clientY: 220,
+          pointerId: 3,
+        }),
+        canvas,
+      );
+      await drainInteractionTasks(ctx);
+
+      expect(commit).toHaveBeenCalledTimes(2);
+      expect(graph.getNode('b')!.components.transform.x).toBe(240);
+      expect(presence.getLocalPresence()).toBeNull();
+    } finally {
+      layer.destroy();
+    }
+  });
+
   it('releases the terminal barrier after a transaction failure', async () => {
     const { graph, handler, state, canvas, presence } = setup(['a']);
     let releaseFailure!: () => void;

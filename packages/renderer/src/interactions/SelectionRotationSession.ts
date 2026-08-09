@@ -8,7 +8,7 @@ import {
 } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { TransformComponent } from '@repo/engine/nodes';
-import type { Scope } from '@repo/engine/selection';
+import { resolveScopes, type Scope } from '@repo/engine/selection';
 import type { SelectionScopeBox } from '../rendering/helpers/selectionScopeBoxes';
 
 type AffineTuple = readonly [
@@ -162,21 +162,34 @@ function geometryStamp(
 }
 
 function geometryAfterPatches(
-  scopes: readonly Scope[],
+  graph: SceneGraphLike,
+  membershipIds: readonly string[],
   patches: ReadonlyMap<string, Partial<TransformComponent>>,
 ): SelectionGeometryStamp | null {
-  return geometryStamp(
-    scopes.map((scope) => ({
-      ...scope,
-      members: scope.members.map((member) => ({
-        ...member,
-        transform: {
-          ...member.transform,
-          ...patches.get(member.id),
-        },
-      })),
-    })),
+  // Re-project the selected hierarchy through the engine's canonical scope /
+  // world-affine path. A selected ancestor's own patch changes the parentWorld
+  // of a descendant scope even when none of that scope's local transforms do;
+  // patching only the captured members would therefore reject our own write.
+  // Object.create preserves the complete graph contract while this read-only
+  // view replaces the one read primitive resolveScopes/nodeWorldAffine need.
+  const projectedGraph = Object.assign(
+    Object.create(graph) as SceneGraphLike,
+    {
+      getNode(id: string) {
+        const node = graph.getNode(id);
+        const patch = patches.get(id);
+        if (!node || !patch) return node;
+        return {
+          ...node,
+          components: {
+            ...node.components,
+            transform: { ...node.components.transform, ...patch },
+          },
+        };
+      },
+    },
   );
+  return geometryStamp(resolveScopes(membershipIds, projectedGraph));
 }
 
 function equalNumberTuple(
@@ -377,7 +390,12 @@ export class SelectionRotationSession {
       this.continuation = null;
       return null;
     }
-    const expectedGeometry = geometryAfterPatches(scopes, patches);
+    if (!this.graph) return null;
+    const expectedGeometry = geometryAfterPatches(
+      this.graph,
+      this.membershipIds,
+      patches,
+    );
     if (!expectedGeometry) return null;
     return { epoch: token.epoch, [EXPECTED_GEOMETRY]: expectedGeometry };
   }
