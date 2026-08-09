@@ -25,7 +25,7 @@ import {
   SYS_PARENT_ID,
   SYS_TYPE,
   TRANSFORM_HEIGHT,
-  TRANSFORM_ROTATION,
+  TRANSFORM_BASIS,
   TRANSFORM_WIDTH,
   TRANSFORM_X,
   TRANSFORM_Y,
@@ -208,14 +208,15 @@ describe('SceneGraph MVP', () => {
           flipHorizontal: true,
         },
       );
-      expect(graph.getNode(line.id)?.components.transform).toMatchObject({
+      const transform = graph.getNode(line.id)!.components.transform;
+      expect(transform).toMatchObject({
         x: 11.25,
         y: 21.75,
         width: 100.4,
         height: 1.25,
-        rotation: 26.56505117707799,
         flipHorizontal: true,
       });
+      expect(transform.rotation).toBeCloseTo(26.56505117707799, 12);
     });
   });
 
@@ -966,7 +967,7 @@ describe('SceneGraph MVP', () => {
         fresh.set(TRANSFORM_Y, 0);
         fresh.set(TRANSFORM_WIDTH, 100);
         fresh.set(TRANSFORM_HEIGHT, 50);
-        fresh.set(TRANSFORM_ROTATION, 0);
+        fresh.set(TRANSFORM_BASIS, { rotation: 0, skew: 0 });
         fresh.set(APPEARANCE_OPACITY, 1);
         fresh.set(APPEARANCE_VISIBLE, true);
         fresh.set(APPEARANCE_LOCKED, false);
@@ -1001,7 +1002,7 @@ describe('SceneGraph MVP', () => {
         fresh.set(TRANSFORM_Y, 9);
         fresh.set(TRANSFORM_WIDTH, 200);
         fresh.set(TRANSFORM_HEIGHT, 100);
-        fresh.set(TRANSFORM_ROTATION, 0);
+        fresh.set(TRANSFORM_BASIS, { rotation: 0, skew: 0 });
         fresh.set(APPEARANCE_OPACITY, 1);
         fresh.set(APPEARANCE_VISIBLE, true);
         fresh.set(APPEARANCE_LOCKED, false);

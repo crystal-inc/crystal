@@ -28,8 +28,7 @@ export const TRANSFORM_X = 'transform:x';
 export const TRANSFORM_Y = 'transform:y';
 export const TRANSFORM_WIDTH = 'transform:width';
 export const TRANSFORM_HEIGHT = 'transform:height';
-export const TRANSFORM_ROTATION = 'transform:rotation';
-export const TRANSFORM_SKEW = 'transform:skew';
+export const TRANSFORM_BASIS = 'transform:basis';
 export const TRANSFORM_FLIP_HORIZONTAL = 'transform:flipHorizontal';
 
 // --- Appearance (required) ---
