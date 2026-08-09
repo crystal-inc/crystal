@@ -5,7 +5,6 @@ import {
   type Affine2D,
   type Point,
 } from '../geometry';
-import { scopePivot } from './scopePivot';
 import type { Scope } from './types';
 
 /**
@@ -22,22 +21,19 @@ import type { Scope } from './types';
  * whole scope, which is what makes the members move as one body rather than
  * each spinning in place.
  *
- * THE PIVOT CANNOT DRIFT. It defaults to {@link scopePivot}, measured from the
- * scope — and a `Scope` is an immutable snapshot taken when the gesture began
- * and fed back unchanged on every pointer-move frame. So the point is frozen by
- * the gesture's lifecycle, not by this function remembering to cache it. A
- * pivot recomputed from the LIVE graph would chase the members it is moving.
- *
- * The `pivot` override exists for the gesture that lets the user drag the
- * rotation centre somewhere else; it takes the caller's point as given.
+ * The gesture owner chooses and freezes the pivot before calling this function.
+ * `rotateScope` consumes that point without deriving another one from the scope,
+ * so pivot lifetime belongs to `SelectionRotationSession` / `RotationStart`.
  */
 export function rotateScope(
-  scope: Scope,
-  input: { readonly pivot?: Point; readonly deltaDeg: number },
+  _scope: Scope,
+  input: { readonly pivot: Point; readonly deltaDeg: number },
 ): Affine2D {
-  const pivot = input.pivot ?? scopePivot(scope);
   return concatAffine(
-    concatAffine(translateAffine(pivot.x, pivot.y), rotationAffine(input.deltaDeg)),
-    translateAffine(-pivot.x, -pivot.y),
+    concatAffine(
+      translateAffine(input.pivot.x, input.pivot.y),
+      rotationAffine(input.deltaDeg),
+    ),
+    translateAffine(-input.pivot.x, -input.pivot.y),
   );
 }

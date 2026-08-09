@@ -6,7 +6,7 @@
  * the gesture starts — and what it says is one matrix per scope. Pairing the two
  * gives a `ScopePlacement`, and `applySelectionTransform` turns a selection's
  * worth of them into the patch map the commit writes. Everything else the module
- * owns (the outline derivation, the pivot, the handle box, the scale floor) is
+ * owns (the outline derivation, the selection box, the handle box, the scale floor) is
  * reached THROUGH those calls, so it stays private: a caller that measured a
  * scope itself would be measuring it a second way, and the two answers would
  * only disagree on the turned and mirrored cases nobody checks by hand.
@@ -24,7 +24,13 @@
  * `@repo/engine/geometry`. This barrel forwards only what this module owns.
  */
 
-export type { CarriedMember, Scope, ScopeMember, ScopePlacement, ScopeSelectionBox } from './types';
+export type {
+  CarriedMember,
+  Scope,
+  ScopeMember,
+  ScopePlacement,
+  ScopeSelectionBox,
+} from './types';
 export { resolveScopes } from './resolveScopes';
 export { carrySubtrees } from './carrySubtrees';
 export { applyScopeTransform } from './applyScopeTransform';
