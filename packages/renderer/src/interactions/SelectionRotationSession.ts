@@ -59,13 +59,35 @@ interface Continuation {
 const compareIds = (left: string, right: string): number =>
   left < right ? -1 : left > right ? 1 : 0;
 
-function selectionKey(ids: Iterable<string>): string {
-  return [...ids].sort(compareIds).join('\u0000');
+function sortedIds(ids: Iterable<string>): readonly string[] {
+  return [...ids].sort(compareIds);
+}
+
+function equalIds(
+  left: readonly string[],
+  right: readonly string[],
+): boolean {
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index += 1) {
+    if (left[index] !== right[index]) return false;
+  }
+  return true;
+}
+
+function encodeId(id: string): string {
+  return `${id.length}:${id}`;
 }
 
 function scopeKey(scope: Scope): string {
-  const parent = scope.parentId === null ? '\u0001' : `\u0002${scope.parentId}`;
-  return `${parent}\u0000${selectionKey(scope.members.map(({ id }) => id))}`;
+  const parent = scope.parentId === null
+    ? 'n'
+    : `p${encodeId(scope.parentId)}`;
+  const members = sortedIds(scope.members.map(({ id }) => id));
+  return `${parent}m${members.length}:${members.map(encodeId).join('')}`;
+}
+
+function scopeKeys(scopes: readonly Scope[]): readonly string[] {
+  return scopes.map(scopeKey).sort(compareIds);
 }
 
 function affineTuple(affine: Affine2D): AffineTuple {
@@ -190,18 +212,18 @@ function finiteBox(box: AffineBox): boolean {
 
 function scopesMatchMembership(
   scopes: readonly Scope[],
-  membershipKey: string,
+  membershipIds: readonly string[],
 ): boolean {
   const memberIds = scopes.flatMap((scope) =>
     scope.members.map((member) => member.id),
   );
   return new Set(memberIds).size === memberIds.length &&
-    selectionKey(memberIds) === membershipKey;
+    equalIds(sortedIds(memberIds), membershipIds);
 }
 
 export class SelectionRotationSession {
   private graph: SceneGraphLike | null = null;
-  private membershipKey = '';
+  private membershipIds: readonly string[] = [];
   private epoch = 0;
   private continuation: Continuation | null = null;
 
@@ -209,13 +231,13 @@ export class SelectionRotationSession {
     graph: SceneGraphLike,
     selectedIds: ReadonlySet<string>,
   ): void {
-    const nextMembershipKey = selectionKey(selectedIds);
+    const nextMembershipIds = sortedIds(selectedIds);
     if (
       graph !== this.graph ||
-      nextMembershipKey !== this.membershipKey
+      !equalIds(nextMembershipIds, this.membershipIds)
     ) {
       this.graph = graph;
-      this.membershipKey = nextMembershipKey;
+      this.membershipIds = nextMembershipIds;
       this.invalidateSelection();
     }
   }
@@ -236,18 +258,21 @@ export class SelectionRotationSession {
     }
 
     const scopes = boxes.map(({ scope }) => scope);
-    if (!scopesMatchMembership(scopes, this.membershipKey)) return null;
+    if (!scopesMatchMembership(scopes, this.membershipIds)) return null;
     const currentGeometry = geometryStamp(scopes);
     if (!currentGeometry) return null;
 
+    let continuation = this.continuation;
     if (
-      this.continuation &&
-      !equalGeometry(this.continuation.expectedGeometry, currentGeometry)
+      continuation &&
+      !equalGeometry(continuation.expectedGeometry, currentGeometry)
     ) {
       this.continuation = null;
+      continuation = null;
     }
 
-    if (!this.continuation) {
+    let createdContinuation = false;
+    if (!continuation) {
       const pivots = new Map<string, Point>();
       try {
         for (const entry of boxes) {
@@ -262,31 +287,52 @@ export class SelectionRotationSession {
       } catch {
         return null;
       }
-      this.continuation = {
+      continuation = {
         epoch: this.epoch,
         pivots,
         expectedGeometry: currentGeometry,
       };
+      createdContinuation = true;
     }
 
     const placements: RotationScopePlacement[] = [];
     for (const entry of boxes) {
-      const pivot = this.continuation.pivots.get(scopeKey(entry.scope));
+      const pivot = continuation.pivots.get(scopeKey(entry.scope));
       if (!pivot) return null;
       placements.push({ scope: entry.scope, pivot });
     }
 
     const anchor = placements[anchorIndex]!;
+    const anchorWorldPivot = mapAffinePoint(
+      anchor.scope.parentWorld,
+      anchor.pivot,
+    );
+    if (
+      !Number.isFinite(anchorWorldPivot.x) ||
+      !Number.isFinite(anchorWorldPivot.y)
+    ) {
+      return null;
+    }
+    if (createdContinuation) this.continuation = continuation;
     return {
-      epoch: this.continuation.epoch,
+      epoch: continuation.epoch,
       placements,
-      anchorWorldPivot: mapAffinePoint(anchor.scope.parentWorld, anchor.pivot),
+      anchorWorldPivot,
     };
   }
 
   commitRotation(epoch: number, scopes: readonly Scope[]): void {
     if (!this.continuation || epoch !== this.continuation.epoch) return;
-    if (!scopesMatchMembership(scopes, this.membershipKey)) return;
+    if (!scopesMatchMembership(scopes, this.membershipIds)) return;
+    if (
+      !equalIds(
+        scopeKeys(scopes),
+        [...this.continuation.pivots.keys()].sort(compareIds),
+      )
+    ) {
+      this.continuation = null;
+      return;
+    }
     const committedGeometry = geometryStamp(scopes);
     if (!committedGeometry) return;
     this.continuation.expectedGeometry = committedGeometry;
@@ -294,7 +340,7 @@ export class SelectionRotationSession {
 
   destroy(): void {
     this.graph = null;
-    this.membershipKey = '';
+    this.membershipIds = [];
     this.invalidateSelection();
   }
 
