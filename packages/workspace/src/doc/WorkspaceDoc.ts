@@ -26,9 +26,10 @@ import { Undo } from '../undo/Undo';
 import { VariableStore } from '@repo/engine/variables';
 import { WorkspacePage } from './WorkspacePage';
 import { WorkspacePages } from './WorkspacePages';
+import { WorkspacePageGroups } from './WorkspacePageGroups';
 import { PluginDataStore, assertPluginDataRoot } from '../plugin-data/PluginDataStore';
 import { createRefCountedPool, sha256 } from '@repo/shared';
-import { transact, type LocalOrigin } from '@repo/engine/scene';
+import { indexAfter, indexBetween, transact, type LocalOrigin } from '@repo/engine/scene';
 import { attachAtomic } from '../atomic/attachAtomic';
 import {
   assertCurrentWorkspaceSchemaVersion,
@@ -49,6 +50,17 @@ import {
   readLocalEditingNodeId,
   writeLocalEditingNodeId,
 } from './editingSessions';
+import {
+  buildPageStripEntries,
+  flattenPageStrip,
+  groupMembers,
+  lastRootIndex,
+  rootSiblings,
+  type PageGroupColor,
+  type PageStripAnchor,
+  type PageStripEntry,
+  type PageStripGroup,
+} from './pageStripOrder';
 
 export interface WorkspaceDocOptions {
   workspaceId: string;
@@ -191,9 +203,14 @@ export class WorkspaceDoc {
    * the in-doc version did.
    */
   private readonly _pages: WorkspacePages;
+  private readonly _pageGroups: WorkspacePageGroups;
+  private stripEntriesCache: readonly PageStripEntry[] | null = null;
+  private orderedPagesCache: readonly WorkspacePage[] | null = null;
+  private stripCacheCleanup: Array<() => void> = [];
   private roots: WorkspaceRoots | null = null;
   private get yMeta(): Y.Map<unknown> { return this.requireRoots().meta; }
   private get yPages(): Y.Map<Y.Map<unknown>> { return this.requireRoots().pages; }
+  private get yPageGroups(): Y.Map<Y.Map<unknown>> { return this.requireRoots().pageGroups; }
   private get ySets(): Y.Map<Y.Map<unknown>> { return this.requireRoots().sets; }
   private get yModes(): Y.Map<Y.Map<unknown>> { return this.requireRoots().modes; }
   private get yCollections(): Y.Map<Y.Map<unknown>> { return this.requireRoots().collections; }
@@ -243,6 +260,11 @@ export class WorkspaceDoc {
   private persistence?: WorkspacePersistenceProvider;
   private destroyed = false;
   private runtimeInitialized = false;
+
+  /** Stable identity of the open workspace. */
+  get id(): string {
+    return this.workspaceId;
+  }
 
   /**
    * Open a `WorkspaceDoc` backed by y-indexeddb. This is the canonical entry
@@ -444,6 +466,11 @@ export class WorkspaceDoc {
     // The `yPages` registry is bound after schema hydration, so hand the
     // manager a late-bound accessor rather than the Y.Map itself.
     this._pages = new WorkspacePages(this, () => this.yPages);
+    this._pageGroups = new WorkspacePageGroups(
+      this,
+      () => this.yPageGroups,
+      () => this.yPages,
+    );
 
     // IMPORTANT: we do NOT seed the doc in the constructor. Seeding must
     // happen AFTER `attachPersistence` has synced the IndexedDB state, so
@@ -566,6 +593,13 @@ export class WorkspaceDoc {
   // --- Pages (thin delegators over the WorkspacePages manager) ---
 
   getPages(): readonly WorkspacePage[] {
+    if (this.orderedPagesCache) return this.orderedPagesCache;
+    this.orderedPagesCache = flattenPageStrip(this.getPageStripEntries()) as WorkspacePage[];
+    return this.orderedPagesCache;
+  }
+
+  /** Registry order is only an input to strip composition, never visible order. */
+  private registryPages(): readonly WorkspacePage[] {
     return this._pages.getPages();
   }
 
@@ -574,11 +608,14 @@ export class WorkspaceDoc {
   }
 
   addPage(name: string): string {
-    return this._pages.addPage(name);
+    return this._pages.addPage(
+      name,
+      indexAfter(lastRootIndex(this.registryPages(), this.getPageGroups())),
+    );
   }
 
   removePage(id: string): void {
-    this._pages.removePage(id);
+    this._pageGroups.removePage(id, this.registryPages());
   }
 
   renamePage(id: string, name: string): void {
@@ -591,7 +628,22 @@ export class WorkspaceDoc {
    * `SceneGraph.reorderChildren`.
    */
   reorderPages(newOrder: readonly string[]): void {
-    this._pages.reorderPages(newOrder);
+    const pages = this.registryPages();
+    const groups = this.getPageGroups();
+    const liveGroupIds = new Set(groups.map((group) => group.id));
+    const first = newOrder.map((id) => this.getPage(id)).find((page) => page !== undefined);
+    if (!first) return;
+    const parentId =
+      first.groupId !== null && liveGroupIds.has(first.groupId) ? first.groupId : null;
+    this._pages.reorderPages(
+      newOrder.filter((id) => {
+        const page = pages.find((candidate) => candidate.id === id);
+        if (!page) return false;
+        const candidateParent =
+          page.groupId !== null && liveGroupIds.has(page.groupId) ? page.groupId : null;
+        return candidateParent === parentId;
+      }),
+    );
   }
 
   /**
@@ -608,7 +660,68 @@ export class WorkspaceDoc {
    * Returns the new page id.
    */
   duplicatePage(id: string, newName?: string): string {
-    return this._pages.duplicatePage(id, newName);
+    const source = this.getPage(id);
+    const groups = this.getPageGroups();
+    const groupId =
+      source?.groupId !== null &&
+      source?.groupId !== undefined &&
+      groups.some((group) => group.id === source.groupId)
+        ? source.groupId
+        : null;
+    const siblings =
+      groupId === null
+        ? rootSiblings(this.registryPages(), groups)
+        : groupMembers(this.registryPages(), groups, groupId);
+    const at = siblings.findIndex((sibling) => sibling.id === id);
+    const index = indexBetween(
+      at === -1 ? (siblings[siblings.length - 1]?.index ?? null) : siblings[at]!.index,
+      at === -1 ? null : (siblings[at + 1]?.index ?? null),
+    );
+    return this._pages.duplicatePage(id, newName, index, groupId);
+  }
+
+  // --- Page groups ---
+
+  getPageGroups(): readonly PageStripGroup[] {
+    return this._pageGroups.getGroups();
+  }
+
+  getPageStripEntries(): readonly PageStripEntry[] {
+    if (this.stripEntriesCache) return this.stripEntriesCache;
+    this.stripEntriesCache = buildPageStripEntries(this.registryPages(), this.getPageGroups());
+    return this.stripEntriesCache;
+  }
+
+  addPageGroup(name: string, color: PageGroupColor, pageIds: readonly string[]): string {
+    return this._pageGroups.addGroup(name, color, pageIds, this.getPages());
+  }
+
+  renamePageGroup(id: string, name: string): void {
+    this._pageGroups.renameGroup(id, name);
+  }
+
+  setPageGroupColor(id: string, color: PageGroupColor): void {
+    this._pageGroups.setGroupColor(id, color);
+  }
+
+  movePagesToGroup(
+    pageIds: readonly string[],
+    groupId: string | null,
+    anchor: PageStripAnchor,
+  ): void {
+    this._pageGroups.movePagesToGroup(pageIds, groupId, anchor, this.registryPages());
+  }
+
+  movePageGroup(groupId: string, anchor: PageStripAnchor): void {
+    this._pageGroups.moveGroup(groupId, anchor, this.registryPages());
+  }
+
+  ungroupPageGroup(groupId: string): void {
+    this._pageGroups.ungroup(groupId, this.registryPages());
+  }
+
+  subscribePageGroups(callback: () => void): () => void {
+    return this._pageGroups.subscribeGroupList(callback);
   }
 
   /**
@@ -617,7 +730,12 @@ export class WorkspaceDoc {
    * `getPages()` already reflects the new state.
    */
   subscribePages(cb: () => void): () => void {
-    return this._pages.subscribePageList(cb);
+    const stopPages = this._pages.subscribePageList(cb);
+    const stopGroups = this._pageGroups.subscribeGroupList(cb);
+    return () => {
+      stopPages();
+      stopGroups();
+    };
   }
 
   // --- Editing sessions (per-client text-editing marker) ---
@@ -766,6 +884,9 @@ export class WorkspaceDoc {
     // Pages manager owns the pageObserver + per-page meta observers + the
     // pages map; it unobserves them (pageObserver first, then per-page) and
     // destroys each page, collecting failures through the same `attempt`.
+    for (const cleanup of this.stripCacheCleanup) await attempt(cleanup);
+    this.stripCacheCleanup = [];
+    await this._pageGroups.teardown(attempt);
     await this._pages.teardown(attempt);
     if (this.editingSessionsObserver) {
       await attempt(() => this.yEditingSessions.unobserve(this.editingSessionsObserver!));
@@ -860,6 +981,17 @@ export class WorkspaceDoc {
     // are instead scoped via the `scope` array passed to `new Undo(...)` below.
     // Runtime page-adds (reconcile path) use `addToScope` after `attachUndo`.
     this._pages.bootstrapInitial();
+    this._pageGroups.bootstrapInitial();
+    this.stripCacheCleanup = [
+      this._pages.subscribePageList(() => {
+        this.stripEntriesCache = null;
+        this.orderedPagesCache = null;
+      }),
+      this._pageGroups.subscribeGroupList(() => {
+        this.stripEntriesCache = null;
+        this.orderedPagesCache = null;
+      }),
+    ];
 
     this.editingSessionsObserver = () => this.notifyEditingSessionsListeners();
     this.yEditingSessions.observe(this.editingSessionsObserver);

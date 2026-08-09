@@ -45,7 +45,7 @@ export type PageStripEntry =
     };
 
 /** Index strings compare lexicographically; id breaks ties into a TOTAL order. */
-function byIndexThenId(
+export function byIndexThenId(
   a: { index: string; id: string },
   b: { index: string; id: string },
 ): number {
@@ -67,7 +67,7 @@ interface PagePartition {
  * must be root entities for EVERY consumer, or the strip renders a page that
  * index math cannot see.
  */
-function partitionPages(
+export function partitionPages(
   pages: readonly PageStripPage[],
   groups: readonly PageStripGroup[],
 ): PagePartition {
@@ -87,6 +87,37 @@ function partitionPages(
   }
 
   return { rootPages, members };
+}
+
+/** Where a moved entity lands among its destination siblings. `null` means the end. */
+export type PageStripAnchor = { readonly before: string } | { readonly after: string } | null;
+
+/** An orderable entity in one index space: a root page, a group, or a member page. */
+export interface PageStripSibling {
+  readonly id: string;
+  readonly index: string;
+}
+
+/** Root pages and groups in their one shared index space. */
+export function rootSiblings(
+  pages: readonly PageStripPage[],
+  groups: readonly PageStripGroup[],
+): PageStripSibling[] {
+  const { rootPages } = partitionPages(pages, groups);
+  return [
+    ...rootPages.map((page) => ({ id: page.id, index: page.index })),
+    ...groups.map((group) => ({ id: group.id, index: group.index })),
+  ].sort(byIndexThenId);
+}
+
+/** A group's members in their own index space. */
+export function groupMembers(
+  pages: readonly PageStripPage[],
+  groups: readonly PageStripGroup[],
+  groupId: string,
+): PageStripPage[] {
+  const { members } = partitionPages(pages, groups);
+  return [...(members.get(groupId) ?? [])].sort(byIndexThenId);
 }
 
 /**

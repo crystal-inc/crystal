@@ -82,6 +82,21 @@ export {
 } from './doc/workspaceSchema';
 export { WorkspacePage } from './doc/WorkspacePage';
 export {
+  PAGE_GROUP_COLORS,
+  buildPageStripEntries,
+  flattenPageStrip,
+  groupMembers,
+  lastRootIndex,
+  nextUnusedGroupColor,
+  rootSiblings,
+  type PageGroupColor,
+  type PageStripAnchor,
+  type PageStripEntry,
+  type PageStripGroup,
+  type PageStripPage,
+  type PageStripSibling,
+} from './doc/pageStripOrder';
+export {
   ValueSourceIndex,
   type BoundNodeRef,
 } from './indexes/ValueSourceIndex';

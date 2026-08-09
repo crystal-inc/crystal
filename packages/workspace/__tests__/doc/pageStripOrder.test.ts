@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildPageStripEntries,
+  groupMembers,
   flattenPageStrip,
   lastRootIndex,
   nextUnusedGroupColor,
   PAGE_GROUP_COLORS,
+  rootSiblings,
   type PageStripGroup,
   type PageStripPage,
 } from '../../src/doc/pageStripOrder';
@@ -82,6 +84,27 @@ describe('lastRootIndex', () => {
 
   it('returns null when the document has no root entities', () => {
     expect(lastRootIndex([], [])).toBeNull();
+  });
+});
+
+describe('sibling readers', () => {
+  it('counts a page whose group is missing as a root sibling', () => {
+    expect(rootSiblings([page('orphan', 'a1', 'ghost')], [])).toEqual([
+      { id: 'orphan', index: 'a1' },
+    ]);
+  });
+
+  it('interleaves groups and root pages in one index space', () => {
+    expect(
+      rootSiblings(
+        [page('left', 'a0'), page('right', 'a2')],
+        [group('middle', 'a1')],
+      ).map((sibling) => sibling.id),
+    ).toEqual(['left', 'middle', 'right']);
+  });
+
+  it('returns no members for an unknown group', () => {
+    expect(groupMembers([page('p1', 'a0')], [], 'ghost')).toEqual([]);
   });
 });
 
