@@ -220,6 +220,46 @@ describe('duplicateNodes', () => {
     expect(newNode.components.effects).toBeUndefined();
   });
 
+  it.each([
+    ['rotation', 31, { rotation: 31, skew: -13 }],
+    ['skew', -21, { rotation: 17, skew: -21 }],
+  ] as const)(
+    'variant instance preserves its transform basis and world corners after a partial %s update under a neutral ComponentSet',
+    (field, value, expected) => {
+      const graph = createStandaloneSceneGraph();
+      const set = createNode('frame', {
+        transform: { x: 100, y: 50, width: 200, height: 100, rotation: 0 },
+      });
+      graph.addNode(set);
+      graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
+      graph.updateComponent(set.id, 'component', { isComponent: true });
+      graph.updateComponent(set.id, 'children', {});
+
+      const variant = createNode('frame', {
+        transform: {
+          x: 10,
+          y: 20,
+          width: 100,
+          height: 80,
+          rotation: 17,
+          skew: -13,
+        },
+      });
+      graph.addNode(variant, set.id);
+      graph.updateComponent(variant.id, 'component', { isComponent: true });
+      graph.updateComponent(set.id, 'componentSet', {
+        defaultVariantId: variant.id,
+      });
+      graph.updateComponent(variant.id, 'transform', { [field]: value });
+      const before = worldCorners(graph, variant.id);
+
+      const [instanceId] = duplicateNodes(graph, [variant.id]);
+
+      expectSamePoints(worldCorners(graph, instanceId!), before, PIXEL_SNAP_TOLERANCE);
+      expect(graph.getNode(instanceId!)?.components.transform).toMatchObject(expected);
+    },
+  );
+
   it('variant instance preserves the source pose under a rotated ancestor', () => {
     // The instance is parented one level UP from the variant, so its stored
     // position is measured along the target parent's axes. Differencing the two
