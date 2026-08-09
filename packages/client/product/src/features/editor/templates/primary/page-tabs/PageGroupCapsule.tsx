@@ -15,6 +15,8 @@ interface PageGroupCapsuleProps {
   color: PageGroupColor;
   editing: boolean;
   dropActive?: boolean;
+  insertBefore?: boolean;
+  insertAfter?: boolean;
   ignoreClick?: () => boolean;
   onCollapse: () => void;
   onStartRename: () => void;
@@ -29,6 +31,8 @@ export function PageGroupCapsule({
   color,
   editing,
   dropActive = false,
+  insertBefore = false,
+  insertAfter = false,
   ignoreClick,
   onCollapse,
   onStartRename,
@@ -47,7 +51,7 @@ export function PageGroupCapsule({
       id={`page-group-${groupId}`}
       data-page-group-id={groupId}
       className={cn(
-        'flex h-[28px] shrink-0 items-center gap-0.5 rounded-xl px-1',
+        'relative flex h-[28px] shrink-0 items-center gap-0.5 rounded-xl px-1',
         dropActive && 'ring-2 ring-primary/40',
         isDragging && 'opacity-40',
       )}
@@ -56,6 +60,12 @@ export function PageGroupCapsule({
         boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${hue} 24%, transparent)`,
       }}
     >
+      {insertBefore ? (
+        <span
+          aria-hidden='true'
+          className='absolute -left-1 top-1 h-[20px] w-0.5 rounded-full bg-primary'
+        />
+      ) : null}
       {editing ? (
         <GroupNameInput
           name={name}
@@ -79,6 +89,12 @@ export function PageGroupCapsule({
         </button>
       )}
       {children}
+      {insertAfter ? (
+        <span
+          aria-hidden='true'
+          className='absolute -right-1 top-1 h-[20px] w-0.5 rounded-full bg-primary'
+        />
+      ) : null}
     </div>
   );
 }

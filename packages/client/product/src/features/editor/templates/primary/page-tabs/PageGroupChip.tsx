@@ -10,6 +10,8 @@ interface PageGroupChipProps {
   color: PageGroupColor;
   activePageName: string | null;
   dropActive?: boolean;
+  insertBefore?: boolean;
+  insertAfter?: boolean;
   ignoreClick?: () => boolean;
   onExpand: () => void;
   onStartRename: () => void;
@@ -21,6 +23,8 @@ export function PageGroupChip({
   color,
   activePageName,
   dropActive = false,
+  insertBefore = false,
+  insertAfter = false,
   ignoreClick,
   onExpand,
   onStartRename,
@@ -40,7 +44,7 @@ export function PageGroupChip({
       data-page-group-id={groupId}
       {...click}
       className={cn(
-        'flex h-[28px] max-w-[200px] shrink-0 items-center gap-1.5 rounded-xl px-3 text-label font-medium leading-[1.25] transition-[color,background-color,transform] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30',
+        'relative flex h-[28px] max-w-[200px] shrink-0 items-center gap-1.5 rounded-xl px-3 text-label font-medium leading-[1.25] transition-[color,background-color,transform] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30',
         activePageName
           ? 'text-foreground'
           : 'text-foreground-secondary hover:text-foreground',
@@ -54,6 +58,12 @@ export function PageGroupChip({
         boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${hue} 24%, transparent)`,
       }}
     >
+      {insertBefore ? (
+        <span
+          aria-hidden='true'
+          className='absolute -left-1 top-1 h-[20px] w-0.5 rounded-full bg-primary'
+        />
+      ) : null}
       <span
         aria-hidden='true'
         className='size-1.5 shrink-0 rounded-full'
@@ -72,6 +82,12 @@ export function PageGroupChip({
             {activePageName}
           </span>
         </>
+      ) : null}
+      {insertAfter ? (
+        <span
+          aria-hidden='true'
+          className='absolute -right-1 top-1 h-[20px] w-0.5 rounded-full bg-primary'
+        />
       ) : null}
     </button>
   );

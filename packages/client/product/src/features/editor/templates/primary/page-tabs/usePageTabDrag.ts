@@ -47,23 +47,38 @@ interface UsePageTabDragOptions {
   moveGroup: (groupId: string, anchor: PageStripAnchor) => void;
 }
 
-function measureCandidates(): TabDropCandidate[] {
-  const read = (
-    selector: string,
-    kind: TabDropCandidate['kind'],
-    attr: 'pageGroupId' | 'pageTabId',
-  ) =>
-    [...document.querySelectorAll<HTMLElement>(selector)].flatMap((element) => {
-      const id = element.dataset[attr];
-      if (!id) return [];
-      const rect = element.getBoundingClientRect();
-      return [{ kind, id, left: rect.left, right: rect.right }];
-    });
+function measureCandidates(root: HTMLElement | null): TabDropCandidate[] {
+  if (!root) return [];
 
-  return [
-    ...read('[data-page-group-id]', 'group', 'pageGroupId'),
-    ...read('[data-page-tab-id]', 'page', 'pageTabId'),
-  ];
+  const groups: TabDropCandidate[] = [
+    ...root.querySelectorAll<HTMLElement>('[data-page-group-id]'),
+  ].flatMap((element) => {
+    const id = element.dataset.pageGroupId;
+    if (!id) return [];
+    const rect = element.getBoundingClientRect();
+    return [{ kind: 'group', id, left: rect.left, right: rect.right }];
+  });
+  const pages: TabDropCandidate[] = [
+    ...root.querySelectorAll<HTMLElement>('[data-page-tab-id]'),
+  ].flatMap((element) => {
+    const id = element.dataset.pageTabId;
+    if (!id) return [];
+    const rect = element.getBoundingClientRect();
+    const parentGroupId =
+      element.closest<HTMLElement>('[data-page-group-id]')?.dataset
+        .pageGroupId ?? null;
+    return [
+      {
+        kind: 'page',
+        id,
+        left: rect.left,
+        right: rect.right,
+        parentGroupId,
+      },
+    ];
+  });
+
+  return [...groups, ...pages];
 }
 
 export function usePageTabDrag({
@@ -74,6 +89,8 @@ export function usePageTabDrag({
 }: UsePageTabDragOptions) {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [target, setTarget] = useState<TabDropTarget>(null);
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  const candidatesRef = useRef<readonly TabDropCandidate[]>([]);
   const didDragRef = useRef(false);
   const releaseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -103,7 +120,7 @@ export function usePageTabDrag({
       (event: PointerEvent) => {
         setTarget(
           resolveTabDropTarget(
-            measureCandidates(),
+            candidatesRef.current,
             event.clientX,
             draggedIds,
             draggedKind,
@@ -126,6 +143,7 @@ export function usePageTabDrag({
   const handleDragStart = useCallback(
     ({ sourceId }: { sourceId: string }) => {
       clearReleaseTimer();
+      candidatesRef.current = measureCandidates(stripRef.current);
       didDragRef.current = true;
       setDraggingId(sourceId);
     },
@@ -137,6 +155,7 @@ export function usePageTabDrag({
       const dragged = draggedIds;
       const wasGroupDrag = isGroupId(event.sourceId);
       const resolved = target;
+      candidatesRef.current = [];
       setDraggingId(null);
       setTarget(null);
       clearReleaseTimer();
@@ -168,6 +187,7 @@ export function usePageTabDrag({
   const consumedByDrag = useCallback(() => didDragRef.current, []);
 
   return {
+    stripRef,
     target,
     draggingId,
     getDragGroup,
