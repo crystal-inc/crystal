@@ -46,6 +46,7 @@ export function TopBarPages() {
   const { selectedIds, isSelected, handleTabClick, narrowTo, clear } =
     usePageTabSelection(entries, collapsed);
   const {
+    stripRef,
     target,
     getDragGroup,
     handleDragStart,
@@ -132,6 +133,7 @@ export function TopBarPages() {
 
   return (
     <div
+      ref={stripRef}
       role='tablist'
       aria-label='Pages'
       onPointerDown={(event) => {
@@ -175,6 +177,12 @@ export function TopBarPages() {
                   color={group.color}
                   activePageName={activeMember?.name ?? null}
                   dropActive={dropActive}
+                  insertBefore={
+                    target?.kind === 'before' && target.entityId === group.id
+                  }
+                  insertAfter={
+                    target?.kind === 'after' && target.entityId === group.id
+                  }
                   ignoreClick={consumedByDrag}
                   onExpand={() => setCollapsed(group.id, false)}
                   onStartRename={() => startGroupRename(group.id)}
@@ -191,6 +199,12 @@ export function TopBarPages() {
                 color={group.color}
                 editing={editingGroupId === group.id}
                 dropActive={dropActive}
+                insertBefore={
+                  target?.kind === 'before' && target.entityId === group.id
+                }
+                insertAfter={
+                  target?.kind === 'after' && target.entityId === group.id
+                }
                 ignoreClick={consumedByDrag}
                 onCollapse={() => setCollapsed(group.id, true)}
                 onStartRename={() => startGroupRename(group.id)}

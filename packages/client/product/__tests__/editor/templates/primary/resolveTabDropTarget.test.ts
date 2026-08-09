@@ -8,11 +8,13 @@ const pageCandidate = (
   id: string,
   left: number,
   right: number,
+  parentGroupId: string | null = null,
 ): TabDropCandidate => ({
   kind: 'page',
   id,
   left,
   right,
+  parentGroupId,
 });
 
 const groupCandidate = (
@@ -54,6 +56,15 @@ describe('resolveTabDropTarget', () => {
     });
   });
 
+  it('uses a group edge to keep a page in the root space', () => {
+    expect(
+      resolveTabDropTarget([groupCandidate('g1', 0, 100)], 5, ['p1'], 'page'),
+    ).toEqual({ kind: 'before', entityId: 'g1', entityKind: 'group' });
+    expect(
+      resolveTabDropTarget([groupCandidate('g1', 0, 100)], 95, ['p1'], 'page'),
+    ).toEqual({ kind: 'after', entityId: 'g1', entityKind: 'group' });
+  });
+
   it('drops a group beside another group rather than nesting it', () => {
     expect(
       resolveTabDropTarget([groupCandidate('g1', 0, 80)], 20, ['g2'], 'group'),
@@ -71,6 +82,28 @@ describe('resolveTabDropTarget', () => {
     });
   });
 
+  it('lets a group move beside a loose root page', () => {
+    expect(
+      resolveTabDropTarget(
+        [pageCandidate('p1', 0, 100), groupCandidate('g1', 100, 220)],
+        25,
+        ['g1'],
+        'group',
+      ),
+    ).toEqual({ kind: 'before', entityId: 'p1', entityKind: 'page' });
+  });
+
+  it('resolves the root gap between adjacent groups for a page drag', () => {
+    expect(
+      resolveTabDropTarget(
+        [groupCandidate('g1', 0, 80), groupCandidate('g2', 100, 180)],
+        90,
+        ['p1'],
+        'page',
+      ),
+    ).toEqual({ kind: 'before', entityId: 'g2', entityKind: 'group' });
+  });
+
   it('ignores candidates included in the drag group', () => {
     expect(resolveTabDropTarget(strip, 50, ['p1'], 'page')).toBeNull();
   });
@@ -82,7 +115,7 @@ describe('resolveTabDropTarget', () => {
   it('prefers the narrower member tab over its overlapping group', () => {
     const nested = [
       groupCandidate('g1', 0, 200),
-      pageCandidate('p2', 100, 200),
+      pageCandidate('p2', 100, 200, 'g1'),
     ];
 
     expect(resolveTabDropTarget(nested, 150, [], 'page')).toEqual({
@@ -95,7 +128,7 @@ describe('resolveTabDropTarget', () => {
   it('ignores member tabs while dragging a group in the root space', () => {
     const nested = [
       groupCandidate('g1', 0, 200),
-      pageCandidate('p2', 100, 200),
+      pageCandidate('p2', 100, 200, 'g1'),
     ];
 
     expect(resolveTabDropTarget(nested, 150, ['g2'], 'group')).toEqual({
