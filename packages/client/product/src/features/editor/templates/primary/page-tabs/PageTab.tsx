@@ -64,11 +64,13 @@ export function PageTab({
         onContextMenu={onContextMenu}
         onDoubleClick={onStartRename}
         className={cn(
-          'flex h-[28px] max-w-[168px] shrink-0 items-center justify-center rounded-xl px-3 text-label font-medium leading-[1.25] transition-[color,background-color,transform] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30',
+          'flex h-[28px] max-w-[168px] shrink-0 items-center justify-center rounded-[10px] px-3 text-label font-medium leading-[1.25] transition-[color,background-color,box-shadow,opacity] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30',
           active
-            ? 'min-w-[72px] bg-[var(--app-toolbar-active-bg)] text-foreground'
-            : 'min-w-[52px] text-foreground-secondary hover:bg-app-control-hover hover:text-foreground',
-          selected && !active && 'bg-app-control-hover text-foreground',
+            ? 'min-w-[72px] bg-[var(--page-tab-active-bg)] text-foreground shadow-[inset_0_0_0_1px_var(--page-tab-active-edge),0_1px_2px_var(--page-tab-active-shadow)]'
+            : 'min-w-[52px] text-foreground-secondary hover:bg-[var(--page-tab-hover-bg)] hover:text-foreground',
+          selected &&
+            !active &&
+            'bg-[var(--page-tab-selected-bg)] text-foreground shadow-[inset_0_0_0_1px_var(--page-tab-selected-edge)] hover:bg-[var(--page-tab-selected-bg)]',
           isDragging && 'opacity-40',
         )}
       >
@@ -110,7 +112,7 @@ function PageTabNameInput({
           bindings.onBlur();
           onFinish();
         }}
-        className='h-full w-full appearance-none rounded-xl border-0 bg-[var(--app-toolbar-active-bg)] px-3 text-label font-medium leading-[1.25] text-foreground outline-none'
+        className='h-full w-full appearance-none rounded-[10px] border-0 bg-[var(--page-tab-active-bg)] px-3 text-label font-medium leading-[1.25] text-foreground shadow-[inset_0_0_0_1px_var(--page-tab-active-edge),0_1px_2px_var(--page-tab-active-shadow)] outline-none'
       />
     </div>
   );
