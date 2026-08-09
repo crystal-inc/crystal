@@ -656,9 +656,13 @@ authorized context, capability profile, resolved bounds, viewport, and that sect
 Its schema requests only `DesignProgramSectionV1`. It races one call against
 `min(perSectionDeadlineMs, remaining absolute batch deadline)` and never retries.
 
-Each call must name the exact plan entry at its zero-based ordinal. Its five allocation fields must be
-nonnegative safe integers, and its token share may not exceed `policy.perSectionMaxOutputTokens`;
-violations are local `policy-mismatch` failures with no provider call. Normalize prompt requirements
+Each call must name the exact plan entry at its zero-based ordinal. Compare the four section fields
+structurally: object-key insertion order is irrelevant, `requirementRefs` order is exact, and
+missing/extra fields refuse. Its allocation must have exactly the five `SectionBudgetV1` keys, no
+more and no fewer. Snapshot those five values once, require every value to be a nonnegative safe
+integer, and require the token share not to exceed `policy.perSectionMaxOutputTokens`; use that same
+snapshot for request params and prompt serialization. Violations are local `policy-mismatch`
+failures with no provider call. Normalize prompt requirements
 by taking unique ids in `sharedRequirementRefs` order followed by this section's `requirementRefs`
 order, then mapping those ids to the batch's requirements. Thus shared requirements reach every call,
 section-local requirements reach only their section, and a ref present in both lists appears once.
@@ -674,6 +678,12 @@ On success, the first and only traversal of `response.object` is
 `parseDesignProgramSection(response.object)`. Usage and structured-output mode are retained on every
 path where the provider supplied them.
 
+Before touching `response.object`, require the response provider, model, and request id to equal the
+exact frozen object request. Any mismatch is `provider-error` with the response's usage and
+structured-output mode retained. Wrap the injected/default clock in a per-batch nondecreasing reader:
+a wall-clock regression may consume no additional time, but it can never restore or enlarge the
+absolute deadline or any timer duration.
+
 - [ ] **Step 1: Write failing prompt and adapter tests**
 
 | Must assert | Mutation that must break it |
@@ -685,10 +695,13 @@ path where the provider supplied them.
 | every call carries the same direction, contract, plan, evidence, and context hash, differing only in section/allocation | rebuild mutable batch context per call |
 | provider/model/policy mismatch is local `policy-mismatch` before catalogue/call as applicable | delete each equality check |
 | a mismatched ordinal/section or unsafe/over-cap allocation refuses before the provider call | trust an arbitrary session request |
+| reordered section keys accept, but missing/extra section or allocation keys refuse; allocation getters are read once | stringify objects or validate only present fields |
 | unpublished and structured-output-incapable descriptors produce their distinct reasons | accept first catalogue item |
+| mismatched response provider, model, or request id is `provider-error` before object traversal with usage/mode retained | trust an unrelated response |
 | each `StructuredOutputError.failureKind` maps to the exact closed reason without `instanceof` subclass enumeration | add manual class list or collapse kinds |
 | a response with an array of 4,097 states is refused as bounded input | replace bounded parser with direct zod parse |
 | deadline exactly at timer ceiling is accepted; one above refuses before `setTimeout` | remove runtime cap |
+| assembly advances a mutable fake clock and a later backward clock reading never restores catalogue/call budget | start after assembly or subtract raw wall-clock readings |
 | throwing a string never crashes error classification and does not retry | assume `Error` or add retry |
 
 - [ ] **Step 2: Run scoped tests; confirm missing-module failure**
@@ -696,7 +709,9 @@ path where the provider supplied them.
 - [ ] **Step 3: Implement the prompt, port vocabulary, batch session, and adapter exactly above**
 
 Use one timer per catalogue/call race and clear it in `finally`. Clamp recorded elapsed time to the
-remaining batch deadline. Do not cache catalogue state across batches.
+remaining batch deadline. The assembly-deadline test must advance the fake clock from inside an input
+getter that `assembleGenerationRequest` reads, so moving the entry timestamp after assembly makes the
+test fail. Do not cache catalogue state across batches.
 
 - [ ] **Step 4: Run every named mutation, restore, and confirm green**
 
