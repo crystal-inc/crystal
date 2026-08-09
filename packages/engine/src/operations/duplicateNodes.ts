@@ -111,6 +111,7 @@ function prepareVariantAsInstance(
       // the properties panel as a rotation the user never applied.
       rotation:
         t.rotation + (setNode?.components.transform.rotation ?? 0),
+      skew: t.skew ?? 0,
     },
     mainComponentId: setId,
     activeVariantId: variant.id,
