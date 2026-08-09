@@ -88,15 +88,12 @@ export function createStateProvider(): AppCanvasStateProvider {
       const dotColorRaw =
         style.getPropertyValue('--canvas-dot').trim() || '#e0e0e0';
       const dotColor = cssToRgb24(dotColorRaw);
-      const primaryRaw =
-        style.getPropertyValue('--primary').trim() || '#4f6ef7';
       const selectionRaw =
         style.getPropertyValue('--selection').trim() || '#2196F3';
       const background = cssToRgb24(canvasBg.color);
       // Accent colors ride the render-core chrome wire, which is 0xRRGGBBAA
       // straight — so they carry alpha (a translucent `--selection` is honored);
       // `background` / `dotColor` feed the opaque background pass and stay 0xRRGGBB.
-      const primaryColor = cssToRgba32(primaryRaw);
       const selectionColor = cssToRgba32(selectionRaw);
 
       cachedTheme = cacheKey;
@@ -104,7 +101,6 @@ export function createStateProvider(): AppCanvasStateProvider {
         theme,
         dotColor,
         background,
-        primaryColor,
         selectionColor,
         backgroundPattern: canvasBg.pattern,
         canvasColor: canvasBg.color,

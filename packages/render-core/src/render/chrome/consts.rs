@@ -7,8 +7,6 @@
 pub(super) const HANDLE_PX: f32 = 8.0;
 /// Hairline stroke width in CSS px — a 1px line at any zoom.
 pub(super) const HAIRLINE_PX: f32 = 1.0;
-/// Component-selection accent (skia ARGB) — component purple `#9747FF`.
-pub(super) const COMPONENT_PURPLE: u32 = 0xFF9747FF;
 /// Snap-guide accent (skia ARGB), the pink-red `#FF3366` snap line.
 pub(super) const SNAP_GUIDE_RED: u32 = 0xFFFF3366;
 /// Live-measurement accent (skia ARGB) — distance red `#FF0000`. Used by

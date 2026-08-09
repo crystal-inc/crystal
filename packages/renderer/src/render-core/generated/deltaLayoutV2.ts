@@ -280,7 +280,7 @@ export const CHROME_HEADER_OFFSETS = {
   theme: 10,
   _pad: 11,
   selectionColor: 12,
-  primaryColor: 16,
+  componentSelectionColor: 16,
   cornerHandleCount: 20,
   pathVertexCount: 22,
   measureLineCount: 24,
@@ -406,7 +406,7 @@ export const CHROME_HEADER_FLAGS = {
   HAS_HOVER: 0x02,
 } as const;
 export const CHROME_SELECTION_FLAGS = {
-  IS_COMPONENT: 0x01,
+  USES_COMPONENT_ACCENT: 0x01,
   IS_PRIMARY: 0x02,
   SHOW_HANDLES: 0x04,
   IS_DROP_TARGET: 0x08,

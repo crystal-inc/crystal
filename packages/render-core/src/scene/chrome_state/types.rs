@@ -13,7 +13,7 @@ pub struct ChromeBox {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChromeSelection {
     pub bbox: ChromeBox,
-    pub is_component: bool,
+    pub uses_component_accent: bool,
     pub is_primary: bool,
     pub show_handles: bool,
     pub is_drop_target: bool,
@@ -189,8 +189,8 @@ pub struct ChromeState {
     pub layout_grids: Vec<ChromeLayoutGrid>,
     /// Theme selection accent color (RGBA), straight from the header.
     pub selection_color: u32,
-    /// Theme primary accent color (RGBA) — e.g. component / primary-selection tint.
-    pub primary_color: u32,
+    /// Component-family selection accent color (RGBA), straight from the header.
+    pub component_selection_color: u32,
     /// Active theme byte (`CHROME_THEME_LIGHT` / `CHROME_THEME_DARK`).
     pub theme: u8,
 }

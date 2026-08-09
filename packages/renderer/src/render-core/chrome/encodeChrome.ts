@@ -84,7 +84,7 @@ export interface FlatChromeBox {
 /** One selected node's chrome: bounding box + the decorations to draw for it. */
 export interface FlatChromeSelection {
   bbox: FlatChromeBox;
-  isComponent: boolean;
+  usesComponentAccent: boolean;
   isPrimary: boolean;
   showHandles: boolean;
   isDropTarget: boolean;
@@ -284,8 +284,8 @@ export interface FlatChromeState {
   layoutGrids: FlatLayoutGrid[];
   /** Theme selection accent color, 0xRRGGBBAA straight. */
   selectionColor: number;
-  /** Theme primary accent color, 0xRRGGBBAA straight. */
-  primaryColor: number;
+  /** Component-family selection accent color, 0xRRGGBBAA straight. */
+  componentSelectionColor: number;
   theme: 'light' | 'dark';
 }
 
@@ -381,7 +381,11 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
   view.setUint8(off + CHROME_HEADER_OFFSETS.theme, CHROME_THEMES[state.theme]);
   // _pad u8 @11 stays zero.
   view.setUint32(off + CHROME_HEADER_OFFSETS.selectionColor, state.selectionColor >>> 0, true);
-  view.setUint32(off + CHROME_HEADER_OFFSETS.primaryColor, state.primaryColor >>> 0, true);
+  view.setUint32(
+    off + CHROME_HEADER_OFFSETS.componentSelectionColor,
+    state.componentSelectionColor >>> 0,
+    true,
+  );
   off += CHROME_HEADER_SIZE;
 
   // -- selection records -------------------------------------------------
@@ -392,7 +396,8 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
     view.setFloat32(off + CHROME_SELECTION_OFFSETS.h, sel.bbox.h, true);
     view.setFloat32(off + CHROME_SELECTION_OFFSETS.rotation, sel.bbox.rotation, true);
     let recFlags = 0;
-    if (sel.isComponent) recFlags |= CHROME_SELECTION_FLAGS.IS_COMPONENT;
+    if (sel.usesComponentAccent)
+      recFlags |= CHROME_SELECTION_FLAGS.USES_COMPONENT_ACCENT;
     if (sel.isPrimary) recFlags |= CHROME_SELECTION_FLAGS.IS_PRIMARY;
     if (sel.showHandles) recFlags |= CHROME_SELECTION_FLAGS.SHOW_HANDLES;
     if (sel.isDropTarget) recFlags |= CHROME_SELECTION_FLAGS.IS_DROP_TARGET;

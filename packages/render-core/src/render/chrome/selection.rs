@@ -143,7 +143,7 @@ mod selection_plan_tests {
     fn sel(x: f32, primary: bool) -> ChromeSelection {
         ChromeSelection {
             bbox: ChromeBox { x, y: 10.0, w: 50.0, h: 50.0, rotation: 0.0 },
-            is_component: false,
+            uses_component_accent: false,
             is_primary: primary,
             show_handles: primary,
             is_drop_target: false,

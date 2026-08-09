@@ -123,8 +123,8 @@ export interface ChromeStateInputs {
   theme: 'light' | 'dark';
   /** Theme selection accent color, 0xRRGGBBAA straight. */
   selectionColor: number;
-  /** Theme primary accent color, 0xRRGGBBAA straight. */
-  primaryColor: number;
+  /** Component-family selection accent color, 0xRRGGBBAA straight. */
+  componentSelectionColor: number;
 }
 
 /** Build the per-frame chrome snapshot from the current imperative inputs. */
@@ -164,7 +164,7 @@ export function buildChromeState(inputs: ChromeStateInputs): FlatChromeState {
     penGuides: inputs.penGuides ? [...inputs.penGuides] : [],
     layoutGrids: inputs.layoutGrids ? [...inputs.layoutGrids] : [],
     selectionColor: inputs.selectionColor >>> 0,
-    primaryColor: inputs.primaryColor >>> 0,
+    componentSelectionColor: inputs.componentSelectionColor >>> 0,
     theme: inputs.theme,
   };
 }

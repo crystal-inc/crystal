@@ -76,7 +76,7 @@
       { "name": "theme", "type": "u8" },
       { "name": "_pad", "type": "u8" },
       { "name": "selectionColor", "type": "u32" },
-      { "name": "primaryColor", "type": "u32" },
+      { "name": "componentSelectionColor", "type": "u32" },
       { "name": "cornerHandleCount", "type": "u16" },
       { "name": "pathVertexCount", "type": "u16" },
       { "name": "measureLineCount", "type": "u16" },
@@ -88,7 +88,7 @@
       { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
       { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" },
       { "name": "rotation", "type": "f32" },
-      { "name": "flags", "type": "u8", "bits": ["isComponent", "isPrimary", "showHandles", "isDropTarget"] },
+      { "name": "flags", "type": "u8", "bits": ["usesComponentAccent", "isPrimary", "showHandles", "isDropTarget"] },
       { "name": "handleMask", "type": "u8" },
       { "name": "_pad", "type": "u16" }
     ],

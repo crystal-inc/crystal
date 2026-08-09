@@ -109,7 +109,7 @@ fn drop_target_outline_is_solid() {
     let chrome = ChromeState {
         selection: vec![ChromeSelection {
             bbox: ChromeBox { x: 8.0, y: 8.0, w: 48.0, h: 48.0, rotation: 0.0 },
-            is_component: false,
+            uses_component_accent: false,
             is_primary: false,
             show_handles: false,
             is_drop_target: true,
@@ -150,6 +150,62 @@ fn drop_target_outline_is_solid() {
             "drop-target top edge at x={x} is white (stroke not solid): {px:?}",
         );
     }
+}
+
+#[test]
+fn component_accent_selection_uses_the_transported_color_instead_of_the_ordinary_selection_color() {
+    use crate::scene::chrome_state::{ChromeBox, ChromeSelection};
+    use skia_safe::surfaces;
+
+    let mut surface = surfaces::raster_n32_premul((80, 40)).expect("raster surface");
+    surface.canvas().clear(Color::WHITE);
+
+    let selection = |x: f32, uses_component_accent: bool| ChromeSelection {
+        bbox: ChromeBox { x, y: 5.0, w: 24.0, h: 24.0, rotation: 0.0 },
+        uses_component_accent,
+        is_primary: true,
+        show_handles: false,
+        is_drop_target: false,
+        handle_mask: 0,
+    };
+    let chrome = ChromeState {
+        selection: vec![selection(5.0, false), selection(45.0, true)],
+        selection_color: 0xFF0000FF,
+        component_selection_color: 0x00FF00FF,
+        ..ChromeState::default()
+    };
+
+    paint_chrome(
+        surface.canvas(),
+        &chrome,
+        &vp(1.0, 1.0),
+        &FontStore::default(),
+        false,
+    );
+
+    let image = surface.image_snapshot();
+    let info = skia_safe::ImageInfo::new(
+        (1, 1),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Unpremul,
+        None,
+    );
+    let read = |x: i32| -> [u8; 4] {
+        let mut pixel = [0u8; 4];
+        assert!(image.read_pixels(
+            &info,
+            &mut pixel,
+            4,
+            (x, 5),
+            skia_safe::image::CachingHint::Allow,
+        ));
+        pixel
+    };
+
+    let ordinary = read(17);
+    let component = read(57);
+    assert!(ordinary[0] > ordinary[1], "ordinary outline is not red: {ordinary:?}");
+    assert!(component[1] > component[0], "component outline is not green: {component:?}");
 }
 
 #[test]
