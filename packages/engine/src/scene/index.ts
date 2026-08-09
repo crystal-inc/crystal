@@ -64,6 +64,7 @@ export {
   findEnclosingComponentSet,
   applyComponentSetWrap,
   getVariantsOf,
+  hasMultipleVariants,
 } from './componentHelpers';
 export {
   parseVariantName,
