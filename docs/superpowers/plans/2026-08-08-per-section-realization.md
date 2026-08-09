@@ -500,8 +500,11 @@ Allocation algorithm, exact:
 5. give each section the five fields in `SectionBudgetV1`; return a deeply frozen array;
 6. a zero share is preserved so the orchestrator can report local budget exhaustion without a call.
 
-The additive program pools are nodes, total text bytes, declared states, and decision records. Nodes
-use `min(total-nodes.max, nodes-per-screen.max) - 1`; the other three use their exact resolved maxima.
+The additive program pools are nodes, total text bytes, declared states, and decision records. Bound
+overrides are finite but may be fractional, while these pools count discrete units: floor every
+consumed resolved maximum before allocation. Nodes use
+`min(floor(total-nodes.max), floor(nodes-per-screen.max)) - 1`; the other three use the floor of their
+exact resolved maxima.
 Avoid an unsafe `N * perSectionMaxOutputTokens` intermediate: when multiplication would exceed
 `Number.MAX_SAFE_INTEGER`, the already-safe minimum of remaining and total is the binding pool.
 
@@ -515,9 +518,10 @@ Avoid an unsafe `N * perSectionMaxOutputTokens` intermediate: when multiplicatio
 | parallelism 1 and max accept; 0 and max+1 refuse | omit cross-field refine |
 | for pool 10 over 3 sections allocations are `[4,3,3]` | round every share or put remainder last |
 | token pool honors remaining, total, and `N * perSection` independently | omit any minimum operand |
-| safe total/remaining with `N * perSection` above `MAX_SAFE_INTEGER` still allocates safely | multiply before taking the safe minimum |
+| asymmetric safe total/remaining cases with `N * perSection` above `MAX_SAFE_INTEGER` still use their minimum | multiply first or return only one safe operand |
 | node allocation reserves exactly one wrapper node | divide the unreserved ceiling |
 | node capacity below two nodes per section refuses before allocation | check only one node per section |
+| fractional resolved maxima are floored before allocation and never overallocate discrete units | divide the raw fractional maximum |
 | every additive allocation sum is `<=` its pool for arbitrary inputs | overallocate remainder |
 | zero shares are returned, not replaced by one | clamp with `Math.max(1, ...)` |
 | returned policy and allocation arrays are deeply frozen | remove bounded parser/freeze |
