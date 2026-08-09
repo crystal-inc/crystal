@@ -895,7 +895,7 @@ function buildChromeState(): FlatChromeState {
     selection: [
       {
         bbox: { x: 10, y: 20, w: 100, h: 50, rotation: 0.5 },
-        isComponent: true,
+        usesComponentAccent: true,
         isPrimary: true,
         showHandles: true,
         isDropTarget: false,
@@ -957,7 +957,7 @@ function buildChromeState(): FlatChromeState {
       { x: 440, y: 410, w: 20, h: 200, color: 0xff000033 },
     ],
     selectionColor: 0x0d99ffff,
-    primaryColor: 0x7b61ffff,
+    componentSelectionColor: 0x7b61ffff,
     theme: 'dark',
   };
 }

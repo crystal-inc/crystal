@@ -122,18 +122,61 @@ describe('collectSelectionChrome', () => {
     expect(result.sizeBadge!.text).toBe('300 × 150');
   });
 
-  it('marks a component node selection with isComponent', () => {
-    const node = makeNode('c');
-    (node.components as unknown as Record<string, unknown>).component = {};
-    const graph = makeGraph({ c: node });
+  it('uses the component accent for a selected instance', () => {
+    const instance = makeNode('instance');
+    (instance.components as unknown as Record<string, unknown>).instance = {
+      mainComponentId: 'component',
+    };
+    const graph = makeGraph({ instance });
     const result = collectSelectionChrome({
-      selectedIds: new Set(['c']),
+      selectedIds: new Set(['instance']),
       dropTargetFrameId: null,
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
     });
-    expect(result.selection[0]!.isComponent).toBe(true);
+    expect(result.selection[0]!.usesComponentAccent).toBe(true);
+  });
+
+  it('uses the component accent for every record when the whole selection belongs to the component family', () => {
+    const component = makeNode('component');
+    (component.components as unknown as Record<string, unknown>).component = {
+      isComponent: true,
+    };
+    const instance = makeNode('instance', { x: 200 });
+    (instance.components as unknown as Record<string, unknown>).instance = {
+      mainComponentId: 'component',
+    };
+    const graph = makeGraph({ component, instance });
+    const result = collectSelectionChrome({
+      selectedIds: new Set(['component', 'instance']),
+      dropTargetFrameId: null,
+      graph,
+      presence: noPresence,
+      worldTransformCache: new WorldTransformCache(),
+    });
+
+    expect(result.selection).toHaveLength(3);
+    expect(result.selection.every((record) => record.usesComponentAccent)).toBe(true);
+  });
+
+  it('keeps every selection record blue when a component is selected with an ordinary node', () => {
+    const component = makeNode('component');
+    (component.components as unknown as Record<string, unknown>).component = {
+      isComponent: true,
+    };
+    const ordinary = makeNode('ordinary', { x: 200 });
+    const graph = makeGraph({ component, ordinary });
+    const result = collectSelectionChrome({
+      selectedIds: new Set(['component', 'ordinary']),
+      dropTargetFrameId: null,
+      graph,
+      presence: noPresence,
+      worldTransformCache: new WorldTransformCache(),
+    });
+
+    expect(result.selection).toHaveLength(3);
+    expect(result.selection.every((record) => !record.usesComponentAccent)).toBe(true);
   });
 
   it('emits a drop-target record (no handles) when dropTargetFrameId is set', () => {

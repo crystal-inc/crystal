@@ -10,6 +10,7 @@ import { WorldTransformCache } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { PresenceProvider } from '../../../src/core/PresenceProvider';
+import { COMPONENT_LABEL_COLOR } from '../../../src/config';
 
 const VIEWPORT_ID = { x: 0, y: 0, scale: 1 } as const;
 
@@ -250,7 +251,11 @@ const lpresence: PresenceProvider = {
   subscribe: () => () => {},
 } as unknown as PresenceProvider;
 
-const COLORS: ContainerLabelColors = { default: 0x555555, selection: 0x0d99ff, component: 0x9747ff };
+const COLORS: ContainerLabelColors = {
+  default: 0x555555,
+  selection: 0x0d99ff,
+  component: COMPONENT_LABEL_COLOR >>> 8,
+};
 // 8px/char wide, height = fontSize.
 const lmeasure = (text: string, fontSize: number) => ({ width: text.length * 8, height: fontSize });
 
@@ -306,12 +311,12 @@ describe('layoutContainerLabels', () => {
     expect(out[0]!.hovered).toBe(true);
   });
 
-  it('resolves the component purple — overriding selection — for a component node', () => {
+  it('resolves the component label accent — overriding selection — for a component node', () => {
     const graph = lgraph({
       c: lframe('c', 'Comp', {}, { component: { isComponent: true } as never }),
     });
     const out = layoutContainerLabels(layoutInputs({ graph, selectedIds: new Set(['c']) }));
-    expect(out[0]!.color).toBe(0x9747ff);
+    expect(out[0]!.color).toBe(COMPONENT_LABEL_COLOR >>> 8);
   });
 
   it('truncates a name wider than the box to fit with an ellipsis', () => {

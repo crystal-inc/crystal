@@ -36,7 +36,7 @@ fn build_chrome_buffer() -> Vec<u8> {
     buf[CHROME_HEADER_OFFSET_THEME] = 1; // dark
     buf[CHROME_HEADER_OFFSET_SELECTIONCOLOR..CHROME_HEADER_OFFSET_SELECTIONCOLOR + 4]
         .copy_from_slice(&0x0D99FFFFu32.to_le_bytes());
-    buf[CHROME_HEADER_OFFSET_PRIMARYCOLOR..CHROME_HEADER_OFFSET_PRIMARYCOLOR + 4]
+    buf[CHROME_HEADER_OFFSET_COMPONENTSELECTIONCOLOR..CHROME_HEADER_OFFSET_COMPONENTSELECTIONCOLOR + 4]
         .copy_from_slice(&0x7B61FFFFu32.to_le_bytes());
 
     // Selection record.
@@ -51,7 +51,7 @@ fn build_chrome_buffer() -> Vec<u8> {
         .copy_from_slice(&50.0f32.to_le_bytes());
     sel[CHROME_SELECTION_OFFSET_ROTATION..CHROME_SELECTION_OFFSET_ROTATION + 4]
         .copy_from_slice(&0.5f32.to_le_bytes());
-    sel[CHROME_SELECTION_OFFSET_FLAGS] = CHROME_SELECTION_FLAG_IS_COMPONENT
+    sel[CHROME_SELECTION_OFFSET_FLAGS] = CHROME_SELECTION_FLAG_USES_COMPONENT_ACCENT
         | CHROME_SELECTION_FLAG_IS_PRIMARY
         | CHROME_SELECTION_FLAG_SHOW_HANDLES;
     sel[CHROME_SELECTION_OFFSET_HANDLEMASK] = 0xFF;
@@ -242,7 +242,7 @@ fn decodes_full_chrome_buffer() {
     // Header.
     assert_eq!(chrome.theme, 1);
     assert_eq!(chrome.selection_color, 0x0D99FFFF);
-    assert_eq!(chrome.primary_color, 0x7B61FFFF);
+    assert_eq!(chrome.component_selection_color, 0x7B61FFFF);
 
     // Selection.
     assert_eq!(chrome.selection.len(), 1);
@@ -257,7 +257,7 @@ fn decodes_full_chrome_buffer() {
             rotation: 0.5,
         }
     );
-    assert!(sel.is_component);
+    assert!(sel.uses_component_accent);
     assert!(sel.is_primary);
     assert!(sel.show_handles);
     assert!(!sel.is_drop_target);

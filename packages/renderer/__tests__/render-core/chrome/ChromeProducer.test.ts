@@ -64,7 +64,7 @@ function makeContext(plugins: Plugins = {}, opts: ContextOptions = {}): SharedEn
     }),
     getViewport: opts.getViewport ?? (() => ({ x: 0, y: 0, scale: 1 })),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
-    getTheme: () => ({ theme: 'light', selectionColor: 0x0000ffff, primaryColor: 0xff00ffff }),
+    getTheme: () => ({ theme: 'light', selectionColor: 0x0000ffff }),
     getEditingPathId: () => null,
     getEditingState: () => ({ nodeId: null }),
   } as unknown as CanvasStateProvider;
@@ -398,6 +398,16 @@ describe('ChromeProducer — container-label caching (#6)', () => {
       nodeTouches: new Map<string, Set<keyof NodeComponents>>([[id, new Set(['component'])]]),
     };
     expect(producer.build(comp).labels.map((l) => l.text)).toEqual(['C']);
+
+    // INSTANCE-marker touch can add or remove the light-purple label role.
+    graph.updateNode(id, { name: 'I' });
+    const instance: DirtyFlags = {
+      ...emptyDirty(),
+      isEmpty: false,
+      nodes: new Set([id]),
+      nodeTouches: new Map<string, Set<keyof NodeComponents>>([[id, new Set(['instance'])]]),
+    };
+    expect(producer.build(instance).labels.map((l) => l.text)).toEqual(['I']);
   });
 });
 

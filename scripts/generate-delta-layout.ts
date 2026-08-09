@@ -955,7 +955,7 @@ mod tests {
         assert_eq!(CHROME_PEN_GUIDE_FLAG_IS_CONNECT, 0x04);
         assert_eq!(CHROME_HEADER_OFFSET_FLAGS, 8);
         assert_eq!(CHROME_HEADER_OFFSET_SELECTIONCOLOR, 12);
-        assert_eq!(CHROME_HEADER_OFFSET_PRIMARYCOLOR, 16);
+        assert_eq!(CHROME_HEADER_OFFSET_COMPONENTSELECTIONCOLOR, 16);
         assert_eq!(CHROME_HEADER_OFFSET_CORNERHANDLECOUNT, 20);
         assert_eq!(CHROME_HEADER_OFFSET_PATHVERTEXCOUNT, 22);
         assert_eq!(CHROME_HEADER_OFFSET_MEASURELINECOUNT, 24);
@@ -984,7 +984,7 @@ mod tests {
         assert_eq!(SNAP_AXIS_Y, 1);
         assert_eq!(CHROME_HEADER_FLAG_HAS_MARQUEE, 0x01);
         assert_eq!(CHROME_HEADER_FLAG_HAS_HOVER, 0x02);
-        assert_eq!(CHROME_SELECTION_FLAG_IS_COMPONENT, 0x01);
+        assert_eq!(CHROME_SELECTION_FLAG_USES_COMPONENT_ACCENT, 0x01);
         assert_eq!(CHROME_SELECTION_FLAG_IS_DROP_TARGET, 0x08);
         assert_eq!(CHROME_LABEL_FLAG_SELECTED, 0x01);
         assert_eq!(CHROME_LABEL_FLAG_HOVERED, 0x02);

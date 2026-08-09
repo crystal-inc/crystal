@@ -9,11 +9,11 @@
  */
 import { computeCombinedBounds, getRotatedCornersWorld } from '@repo/engine/geometry';
 import type { WorldTransformCache } from '@repo/engine/geometry';
-import { hasComponent } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { PresenceProvider } from '../../core/PresenceProvider';
 import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../../core/effectiveTransform';
 import { ALL_HANDLES_MASK, handleMaskForNode } from '../../rendering/helpers/selectionGeometry';
+import { selectionUsesComponentAccent } from './componentAccent';
 import { degToRad, type FlatChromeLabel, type FlatChromeSelection } from './encodeChrome';
 
 /** The size-badge font size in CSS px (× dpr render-side). Matches the size label. */
@@ -68,6 +68,7 @@ export function collectSelectionChrome(
   const { selectedIds, dropTargetFrameId, graph, presence, worldTransformCache } = inputs;
   const selection: FlatChromeSelection[] = [];
   let sizeBadge_: FlatChromeLabel | null = null;
+  const usesComponentAccent = selectionUsesComponentAccent(graph, selectedIds);
 
   // -- drop target: a handle-less highlight on the frame being dropped into --
   if (dropTargetFrameId) {
@@ -82,7 +83,7 @@ export function collectSelectionChrome(
       const size = getEffectiveLocalSize(graph, presence, dropTargetFrameId) ?? node.components.transform;
       selection.push({
         bbox: { x: world.x, y: world.y, w: size.width, h: size.height, rotation: degToRad(world.rotation) },
-        isComponent: false,
+        usesComponentAccent: false,
         isPrimary: false,
         showHandles: false,
         isDropTarget: true,
@@ -107,7 +108,7 @@ export function collectSelectionChrome(
             h: size.height,
             rotation: degToRad(world.rotation),
           },
-          isComponent: hasComponent(node, 'component'),
+          usesComponentAccent,
           isPrimary: true,
           showHandles: true,
           isDropTarget: false,
@@ -134,7 +135,7 @@ export function collectSelectionChrome(
       const world = getEffectiveWorldTransform(graph, worldTransformCache, presence, id);
       selection.push({
         bbox: { x: world.x, y: world.y, w: size.width, h: size.height, rotation: degToRad(world.rotation) },
-        isComponent: hasComponent(node, 'component'),
+        usesComponentAccent,
         isPrimary: false,
         showHandles: false,
         isDropTarget: false,
@@ -158,7 +159,7 @@ export function collectSelectionChrome(
     if (Number.isFinite(bounds.x) && Number.isFinite(bounds.y)) {
       selection.push({
         bbox: { x: bounds.x, y: bounds.y, w: bounds.width, h: bounds.height, rotation: 0 },
-        isComponent: false,
+        usesComponentAccent,
         isPrimary: true,
         showHandles: true,
         isDropTarget: false,

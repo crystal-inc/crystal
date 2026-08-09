@@ -32,8 +32,7 @@ mod selection;
 mod tests;
 
 use consts::{
-    COMPONENT_PURPLE, DROP_TARGET_STROKE_MUL, HAIRLINE_PX, MARQUEE_FILL_ALPHA, SECONDARY_BOX_ALPHA,
-    SNAP_GUIDE_RED,
+    DROP_TARGET_STROKE_MUL, HAIRLINE_PX, MARQUEE_FILL_ALPHA, SECONDARY_BOX_ALPHA, SNAP_GUIDE_RED,
 };
 use handles::{draw_corner_handles, draw_path_edit_vertices, draw_pen_guides};
 use labels::{draw_cursors, draw_labels};
@@ -74,6 +73,7 @@ pub fn paint_chrome(
     };
     let hairline = HAIRLINE_PX * dpr;
     let selection_color = rgba_color(chrome.selection_color);
+    let component_selection_color = rgba_color(chrome.component_selection_color);
 
     // ── LAYOUT-GRID OVERLAY BANDS (L2b) ─────────────────────────────────
     // Drawn FIRST — the design-aid grid sits UNDER every other chrome element
@@ -144,10 +144,10 @@ pub fn paint_chrome(
     for &idx in &selection_draw_plan(&chrome.selection, viewport, MAX_SECONDARY_SELECTION_BOXES) {
         let sel = &chrome.selection[idx];
         let corners = device_corners(&sel.bbox, viewport);
-        // Component selections use the purple accent; everything else uses the
-        // theme selection color.
-        let accent = if sel.is_component {
-            Color::from(COMPONENT_PURPLE)
+        // Component-family selections use their transported accent; everything
+        // else uses the theme selection color.
+        let accent = if sel.uses_component_accent {
+            component_selection_color
         } else {
             selection_color
         };

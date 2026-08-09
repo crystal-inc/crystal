@@ -37,6 +37,7 @@ import {
   CHROME_SNAP_LINE_OFFSETS,
   CHROME_SNAP_LINE_RECORD_SIZE,
 } from '../../../src/render-core/generated/deltaLayoutV2';
+import { COMPONENT_SELECTION_COLOR } from '../../../src/config';
 
 /** A chrome state exercising every record kind + the trailing blob. */
 function fullState(): FlatChromeState {
@@ -44,7 +45,7 @@ function fullState(): FlatChromeState {
     selection: [
       {
         bbox: { x: 10, y: 20, w: 100, h: 50, rotation: 0.5 },
-        isComponent: true,
+        usesComponentAccent: true,
         isPrimary: true,
         showHandles: true,
         isDropTarget: false,
@@ -109,7 +110,7 @@ function fullState(): FlatChromeState {
       { x: 440, y: 410, w: 20, h: 200, color: 0xff000033 },
     ],
     selectionColor: 0x0d99ffff,
-    primaryColor: 0x7b61ffff,
+    componentSelectionColor: COMPONENT_SELECTION_COLOR,
     theme: 'dark',
   };
 }
@@ -147,7 +148,9 @@ describe('encodeChrome', () => {
 
     expect(view.getUint8(CHROME_HEADER_OFFSETS.theme)).toBe(1); // dark
     expect(view.getUint32(CHROME_HEADER_OFFSETS.selectionColor, true)).toBe(0x0d99ffff);
-    expect(view.getUint32(CHROME_HEADER_OFFSETS.primaryColor, true)).toBe(0x7b61ffff);
+    expect(view.getUint32(CHROME_HEADER_OFFSETS.componentSelectionColor, true)).toBe(
+      COMPONENT_SELECTION_COLOR,
+    );
   });
 
   it('records appear in wire order and the trailing blob holds label texts then cursor names', () => {
@@ -163,7 +166,7 @@ describe('encodeChrome', () => {
     expect(view.getFloat32(off + CHROME_SELECTION_OFFSETS.x, true)).toBe(sel.bbox.x);
     expect(view.getFloat32(off + CHROME_SELECTION_OFFSETS.rotation, true)).toBe(sel.bbox.rotation);
     const selFlags = view.getUint8(off + CHROME_SELECTION_OFFSETS.flags);
-    expect(selFlags & CHROME_SELECTION_FLAGS.IS_COMPONENT).toBeTruthy();
+    expect(selFlags & CHROME_SELECTION_FLAGS.USES_COMPONENT_ACCENT).toBeTruthy();
     expect(selFlags & CHROME_SELECTION_FLAGS.IS_PRIMARY).toBeTruthy();
     expect(selFlags & CHROME_SELECTION_FLAGS.SHOW_HANDLES).toBeTruthy();
     expect(selFlags & CHROME_SELECTION_FLAGS.IS_DROP_TARGET).toBeFalsy();
@@ -315,7 +318,7 @@ describe('encodeChrome', () => {
       penGuides: [],
       layoutGrids: [],
       selectionColor: 0,
-      primaryColor: 0,
+      componentSelectionColor: 0,
       theme: 'light',
     };
     const bytes = serializeChrome(state);

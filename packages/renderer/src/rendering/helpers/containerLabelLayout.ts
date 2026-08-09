@@ -6,13 +6,13 @@ import {
 import {
   getDisplayConfig,
   getParentingConfig,
-  hasComponent,
   type BaseNode,
 } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { PresenceProvider } from '../../core/PresenceProvider';
 import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../../core/effectiveTransform';
 import { CONTAINER_LABEL_GAP_PX, CONTAINER_LABEL_MIN_WIDTH_PX } from '../../config';
+import { nodeUsesComponentAccent } from '../../render-core/chrome/componentAccent';
 
 interface GraphShim {
   getParent(id: string): BaseNode | null;
@@ -227,8 +227,7 @@ export function layoutContainerLabels(
 
     const isSelected = selectedIds.has(id);
     const isHovered = hoveredId === id;
-    const isComponent = hasComponent(node, 'component');
-    const color = isComponent
+    const color = nodeUsesComponentAccent(node)
       ? colors.component
       : isSelected || isHovered
         ? colors.selection

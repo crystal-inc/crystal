@@ -23,6 +23,7 @@ import { hitTestLabel as pickLabelAt, type LabelHitInfo } from '../../interactio
 import type { LabelMeasure } from '../../rendering/helpers/containerLabelLayout';
 import type { MarqueeState } from '../../interactions/gestures/MarqueeInteraction';
 import type { PenPreviewState } from './penChromeTypes';
+import { COMPONENT_SELECTION_COLOR } from '../../config';
 
 /** The marquee getter the `'selection'` plugin (SelectionHandler) exposes. */
 interface MarqueeSource {
@@ -42,12 +43,12 @@ interface PenPreviewSource {
 /**
  * Components whose change can move, hide, or recolor a container label. The label
  * layout reads a node's world transform (`transform`), visibility (`appearance`),
- * and component-system markers (`component` / `componentSet` → the purple
- * component-label color) — plus name + parent-eligibility, which arrive as a
+ * and component-system markers (`component` / `componentSet` / `instance` → the
+ * component-family label color) — plus name + parent-eligibility, which arrive as a
  * STRUCTURAL change (absent `nodeTouches`, handled below). A `nodeTouches` set
  * limited to OTHER keys (`fills` / `strokes` / `effects` / `cornerRadius` / …) is
  * NOT label-relevant — the same DENY-list discipline `decideShapeUpdate` uses for
- * geometry re-tessellation. (`component`/`componentSet` are defence-in-depth: in
+ * geometry re-tessellation. (The component-system keys are defence-in-depth: in
  * practice they're always written alongside a structural add/reparent in the same
  * atomic, but listing them keeps the gate self-sufficient.)
  */
@@ -56,6 +57,7 @@ const LABEL_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> = new Set([
   'appearance',
   'component',
   'componentSet',
+  'instance',
 ]);
 
 /**
@@ -221,7 +223,7 @@ export class ChromeProducer {
     const presence = ctx.presence;
     const wtc = ctx.worldTransformCache;
     const viewport = ctx.state.getViewport();
-    const { theme, selectionColor, primaryColor } = ctx.state.getTheme();
+    const { theme, selectionColor } = ctx.state.getTheme();
     const { activeTool } = ctx.state.getActiveTool();
     const editingPathId = ctx.state.getEditingPathId();
 
@@ -339,7 +341,7 @@ export class ChromeProducer {
       snapLines,
       theme,
       selectionColor,
-      primaryColor,
+      componentSelectionColor: COMPONENT_SELECTION_COLOR,
     });
   }
 
