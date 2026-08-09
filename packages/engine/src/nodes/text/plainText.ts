@@ -17,6 +17,15 @@ function replaceFirstTextRun(
     };
   }
 
+  if (node.isTextblock && node.childCount === 0) {
+    return {
+      node: node.copy(
+        text.length > 0 ? Fragment.from(textSchema.text(text)) : Fragment.empty,
+      ),
+      replaced: true,
+    };
+  }
+
   for (let index = 0; index < node.childCount; index++) {
     const replacement = replaceFirstTextRun(node.child(index), text);
     if (!replacement.replaced) continue;

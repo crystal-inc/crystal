@@ -5,6 +5,7 @@ import { AtomicError } from '@repo/workspace';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { findScenePage } from '@/features/editor/core/engine/scenePage';
 
 /**
  * Internal logic for removeNode — pure work, no atomic boundary.
@@ -29,9 +30,7 @@ export async function removeNode(input: RemoveNodeInput): Promise<OperationResul
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
   const graph = requireGraph();
-  const page = doc
-    .getPages()
-    .find((candidate) => candidate.sceneGraph === graph);
+  const page = findScenePage(doc, graph);
   if (!page) {
     return {
       ok: false,

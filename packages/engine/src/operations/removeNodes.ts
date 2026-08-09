@@ -198,7 +198,7 @@ function newlyMaterializedDependentInstances(
   const dependents: BaseNode[] = [];
   const pending = [...graph.getChildIdsLive(detachedRootId)];
   for (let index = 0; index < pending.length; index++) {
-    const node = graph.getNode(pending[index]!);
+    const node = graph.getNodeLive(pending[index]!);
     if (node === undefined) continue;
     if (isDependentInstance(node, removal)) dependents.push(node);
     pending.push(...graph.getChildIdsLive(node.id));
@@ -224,7 +224,7 @@ export function removeNodesPreservingComponentInstances(
   const queuedInstanceIds = new Set(pendingInstances.map(({ id }) => id));
 
   for (let index = 0; index < pendingInstances.length; index++) {
-    const instance = graph.getNode(pendingInstances[index]!.id);
+    const instance = graph.getNodeLive(pendingInstances[index]!.id);
     if (instance === undefined || !isDependentInstance(instance, removal)) {
       continue;
     }

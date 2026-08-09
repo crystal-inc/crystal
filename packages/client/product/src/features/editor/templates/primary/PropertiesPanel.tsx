@@ -1,10 +1,9 @@
 import { useMemo } from 'react';
 import { Panel } from '@/shared/panel';
 import {
-  useSelectedIds,
   useInspectorContent,
+  useSelectedScene,
 } from '@/features/editor/core/hooks';
-import { useSceneNodes, useSceneStore } from '@/features/editor/core/stores/scene';
 import {
   ELEMENT_SECTIONS,
   type SectionType,
@@ -90,11 +89,7 @@ function PropertiesPanelContent() {
  * effects/cornerRadius (with `missingIds` tracked but not used by the panel today).
  */
 function SelectionInspector() {
-  const selectedIds = useSelectedIds();
-  const graph = useSceneStore((s) => s.graph);
-
-  const ids = useMemo(() => [...selectedIds], [selectedIds]);
-  const selectedNodes = useSceneNodes(ids);
+  const { ids, nodes: selectedNodes, graph } = useSelectedScene();
   const singleNode = ids.length === 1 ? (selectedNodes[0] ?? null) : null;
   const isMultiInstanceSelection =
     ids.length >= 2 &&

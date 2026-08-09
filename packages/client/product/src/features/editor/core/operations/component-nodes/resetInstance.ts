@@ -6,9 +6,10 @@ import {
   type SceneGraphLike,
 } from '@repo/engine/scene';
 import { hasComponent } from '@repo/engine/nodes';
-import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
+import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { findScenePage } from '@/features/editor/core/engine/scenePage';
 
 /** What a reset is about to undo, per instance. Instances with nothing to
  *  undo are absent, so an EMPTY plan means "this action writes nothing". */
@@ -118,13 +119,25 @@ async function runReset(
   }
 
   try {
-    const plan = planReset(requireGraph(), instanceIds, pick);
+    const graph = requireGraph();
+    const page = findScenePage(doc, graph);
+    if (!page) {
+      return {
+        ok: false,
+        error: {
+          code: 'reset-instance-failed',
+          message:
+            'Active scene graph does not belong to the current workspace document',
+        },
+      };
+    }
+    const plan = planReset(graph, instanceIds, pick);
     // An atomic that writes nothing still leaves an entry the user has to undo
     // past, so an empty plan opens no transaction.
     if (plan.length === 0) return { ok: true };
 
-    await runWorkspaceAction(doc, label, () => {
-      const scene = useSceneStore.getState();
+    await runWorkspaceAction(doc, label, (mutation) => {
+      const scene = mutation.scene(page.id);
       for (const [id, overrides] of plan) {
         for (const override of overrides) clearInstanceOverride(scene, id, override);
       }

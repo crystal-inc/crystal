@@ -46,6 +46,12 @@ export interface AddNodeOptions {
 export interface SceneGraphLike {
   // --- Reads ---
   getNode(id: string): BaseNode | undefined;
+  /**
+   * LIVE node value, correct even mid-write-batch before the observer has
+   * rebuilt the shadow. Prefer `getNode` unless a caller must read its own
+   * same-batch add/update/remove.
+   */
+  getNodeLive(id: string): BaseNode | undefined;
   getParent(id: string): BaseNode | null;
   getChildren(id: string): BaseNode[];
   /** Reference-stable id array; cached until the parent's child set changes.

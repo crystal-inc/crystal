@@ -17,6 +17,7 @@ import { createInstanceSync } from '@/features/editor/core/operations/component-
 import { getCurrentDoc } from './currentDoc';
 import { toggleAutoLayoutFromSelection } from '@/features/editor/core/operations/interactive/toggleAutoLayoutFromSelection';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { findScenePage } from './scenePage';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
 
@@ -164,9 +165,7 @@ export function createStateProvider(): AppCanvasStateProvider {
         }));
         throw new Error('Cannot commit without an active workspace document');
       }
-      const page = doc
-        .getPages()
-        .find((candidate) => candidate.sceneGraph === graph);
+      const page = findScenePage(doc, graph);
       if (!page) {
         devTrace('state-provider.commit.rejected-foreign-graph', () => ({
           providerId,

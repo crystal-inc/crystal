@@ -201,9 +201,8 @@ export function overrideRowKey(override: InstanceOverride): string {
 
 /**
  * The graph verbs undoing an override needs, stated structurally rather than
- * `Pick`ed off `SceneGraphLike` — the product's scene store satisfies exactly
- * this shape (its `updateNode` accepts only `name`, which is all this needs)
- * and callers pass the store, not the raw graph.
+ * `Pick`ed off `SceneGraphLike` — both a raw mutation-scoped graph and the
+ * product's scene store satisfy exactly the verbs this operation needs.
  */
 interface OverrideWriter {
   getNode(id: string): BaseNode | undefined;
