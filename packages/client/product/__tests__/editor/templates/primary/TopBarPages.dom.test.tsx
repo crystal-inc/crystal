@@ -21,7 +21,20 @@ describe('page groups in the top bar', () => {
       },
     });
 
-    expect(screen.getByRole('group', { name: 'Design' })).toBeTruthy();
+    const group = screen.getByRole('group', { name: 'Design' });
+    const groupLabel = screen.getByRole('button', { name: 'Collapse Design' });
+
+    expect(group.classList.contains('h-[32px]')).toBe(true);
+    expect(group.classList.contains('rounded-[12px]')).toBe(true);
+    expect(group.classList.contains('p-0.5')).toBe(true);
+    expect(group.style.backgroundColor).toBe(
+      'color-mix(in srgb, var(--page-group-blue) 8%, transparent)',
+    );
+    expect(group.style.boxShadow).toBe(
+      'inset 0 0 0 1px var(--page-group-edge)',
+    );
+    expect(groupLabel.classList.contains('h-[28px]')).toBe(true);
+    expect(groupLabel.classList.contains('px-2.5')).toBe(true);
     expect(screen.getByRole('tab', { name: 'Home' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'About' })).toBeTruthy();
   });
@@ -55,9 +68,22 @@ describe('page groups in the top bar', () => {
     await user.click(screen.getByRole('tab', { name: 'Home' }));
     await user.click(screen.getByRole('button', { name: 'Collapse Design' }));
 
+    const chip = await screen.findByRole('button', { name: 'Design · Home' });
+
+    expect(chip.classList.contains('h-[32px]')).toBe(true);
+    expect(chip.classList.contains('rounded-[12px]')).toBe(true);
+    expect(chip.classList.contains('py-0.5')).toBe(true);
+    expect(chip.classList.contains('active:scale-95')).toBe(false);
+    expect(chip.classList.contains('bg-[var(--app-toolbar-active-bg)]')).toBe(
+      false,
+    );
+    expect(chip.style.backgroundColor).toBe(
+      'color-mix(in srgb, var(--page-group-blue) 8%, transparent)',
+    );
+    expect(chip.style.boxShadow).toBe('inset 0 0 0 1px var(--page-group-edge)');
     expect(
-      await screen.findByRole('button', { name: 'Design · Home' }),
-    ).toBeTruthy();
+      chip.closest('[role="tablist"]')?.classList.contains('gap-1.5'),
+    ).toBe(true);
   });
 
   it('starts inline rename from a double-click on the expanded header', async () => {
