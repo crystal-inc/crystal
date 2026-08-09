@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { resolveScopes } from '../../src/selection/resolveScopes';
-import { getSelectionBehavior } from '../../src/selection/behavior';
+import { SELECTION_ORIENTATION_EPSILON_DEG } from '../../src/selection/measured';
 import { IDENTITY_AFFINE } from '../../src/geometry';
 import { createNode } from '../../src/nodes/factory';
 import type { BaseNode } from '../../src/nodes/types';
@@ -149,9 +149,9 @@ describe('resolveScopes', () => {
 
   it('treats rotations within the epsilon as the same orientation', () => {
     // Rotations come out of floating-point maths, so identically turned members
-    // can differ in the last bits. The gap is derived from the configured
-    // tolerance rather than hardcoded, so retuning it cannot make this vacuous.
-    const gap = getSelectionBehavior().orientationEpsilonDeg / 1000;
+    // can differ in the last bits. The gap is derived from the tolerance rather
+    // than hardcoded, so retuning it cannot make this vacuous.
+    const gap = SELECTION_ORIENTATION_EPSILON_DEG / 1000;
     const graph = sceneWith([
       { id: 'a', parent: 'f1', x: 100, y: 100, rotation: 30 },
       { id: 'b', parent: 'f1', x: 400, y: 100, rotation: 30 + gap },

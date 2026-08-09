@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { snapAnchorDelta } from '../../src/selection/snapAnchorDelta';
-import { getSelectionBehavior } from '../../src/selection/behavior';
+import { SELECTION_ROTATION_SNAP_DEGREES } from '../../src/selection/measured';
 import { SNAP_ANCHOR_CASES } from './__goldens__/scopeTransforms';
 import { IDENTITY_AFFINE } from '../../src/geometry';
 import type { Scope } from '../../src/selection/types';
@@ -21,9 +21,13 @@ const anchorWith = (orientation: number): Scope => ({
   orientation,
 });
 
-const STEP = getSelectionBehavior().rotationSnapDegrees;
+const STEP = SELECTION_ROTATION_SNAP_DEGREES;
 
 describe('snapAnchorDelta', () => {
+  it('uses the measured 15-degree rotation snap interval', () => {
+    expect(SELECTION_ROTATION_SNAP_DEGREES).toBe(15);
+  });
+
   it.each(SNAP_ANCHOR_CASES)(
     'probe $probe: orientation $anchorOrientation + raw $rawDeltaDeg snaps to $expectedDeltaDeg',
     ({ anchorOrientation, rawDeltaDeg, expectedDeltaDeg }) => {
@@ -131,7 +135,7 @@ describe('snapAnchorDelta resolves a tie toward the higher stop', () => {
  * Stated as two claims that together mean "nearest": the result sits on a
  * multiple of the step, and it is no further than half a step from the raw
  * target. Neither restates the implementation's arithmetic, and both follow the
- * config rather than the frozen goldens — so retuning `rotationSnapDegrees`
+ * constant rather than the frozen goldens — so retuning the interval
  * leaves this suite meaningful instead of merely passing.
  */
 const CORPUS_ORIENTATIONS = [-370, -45, -37, -7, 0, 7, 23, 29, 179, 360] as const;
