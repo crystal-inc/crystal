@@ -39,7 +39,10 @@ import {
   boundsFromPoints,
   getRotatedCornersWorld,
   invertAffine,
+  isFiniteAffine,
+  isFiniteAffineBox,
   mapAffinePoint,
+  type Affine2D,
   type Point,
   type WorldTransformCache,
 } from '@repo/engine/geometry';
@@ -103,17 +106,37 @@ export function selectionScopeBoxes(
     rotation: rotationDeg,
     skew: skewDeg,
   };
-  const toFrame = invertAffine(affineBoxTransform(frame));
   const fromFrame = affineBoxTransform(frame);
+  if (!isFiniteAffineBox(frame) || !isFiniteAffine(fromFrame)) return [];
+
+  let toFrame: Affine2D;
+  try {
+    toFrame = invertAffine(fromFrame);
+  } catch {
+    return [];
+  }
+  if (!isFiniteAffine(toFrame)) return [];
 
   const out: SelectionScopeBox[] = [];
   for (const scope of scopes) {
+    if (!isFiniteAffine(scope.parentWorld)) continue;
     const framePoints: Point[] = [];
     for (const member of scope.members) {
       const node = graph.getNode(member.id);
       if (!node) continue;
       const size = getEffectiveLocalSize(graph, presence, member.id) ?? node.components.transform;
       const world = getEffectiveWorldTransform(graph, worldTransformCache, presence, member.id);
+      if (!isFiniteAffineBox({
+        x: world.x,
+        y: world.y,
+        width: size.width,
+        height: size.height,
+        rotation: world.rotation,
+        skew: world.skew,
+      })) {
+        framePoints.length = 0;
+        break;
+      }
       for (const corner of getRotatedCornersWorld(
         world.x,
         world.y,
@@ -128,7 +151,6 @@ export function selectionScopeBoxes(
     if (framePoints.length === 0) continue;
 
     const bounds = boundsFromPoints(framePoints);
-    if (!Number.isFinite(bounds.x) || !Number.isFinite(bounds.y)) continue;
 
     // The box's centre is the frame-space centre carried back to world; its
     // origin is the UNROTATED top-left the wire and `getRotatedCornersWorld`
@@ -138,17 +160,16 @@ export function selectionScopeBoxes(
       rotation: 0,
       skew: 0,
     }));
-    out.push({
-      scope,
-      box: {
-        x: centre.x - bounds.width / 2,
-        y: centre.y - bounds.height / 2,
-        width: bounds.width,
-        height: bounds.height,
-        rotation: rotationDeg,
-        skew: skewDeg,
-      },
-    });
+    const box = {
+      x: centre.x - bounds.width / 2,
+      y: centre.y - bounds.height / 2,
+      width: bounds.width,
+      height: bounds.height,
+      rotation: rotationDeg,
+      skew: skewDeg,
+    };
+    if (!isFiniteAffineBox(box)) continue;
+    out.push({ scope, box });
   }
   return out;
 }

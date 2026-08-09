@@ -12,6 +12,16 @@ export interface AffineBox {
   readonly skew: number;
 }
 
+/** Whether every scalar needed to publish or transform an affine box is finite. */
+export function isFiniteAffineBox(box: AffineBox): boolean {
+  return Number.isFinite(box.x) &&
+    Number.isFinite(box.y) &&
+    Number.isFinite(box.width) &&
+    Number.isFinite(box.height) &&
+    Number.isFinite(box.rotation) &&
+    Number.isFinite(box.skew);
+}
+
 /** The canonical local-to-world transform for an affine box. */
 export function affineBoxTransform(box: AffineBox): Affine2D {
   return transformAffine({ ...box, flipHorizontal: false });

@@ -111,10 +111,12 @@ export function resizeSelectionScopes(
   // the snap correction is measured out there and has to come back. Carrying it
   // on the placement rather than in a second array beside it is what keeps those
   // two uses provably about the same scope.
-  const placements = scopeBoxes.map((entry) => {
-    const { scope, box } = selectionBoxPlacement(entry);
+  const placements = scopeBoxes.flatMap((entry) => {
+    const placement = selectionBoxPlacement(entry);
+    if (!placement) return [];
+    const { scope, box } = placement;
     const toParent = invertAffine(scope.parentWorld);
-    return {
+    return [{
       scope,
       toParent,
       matrix: resizeScope({
@@ -124,7 +126,7 @@ export function resizeSelectionScopes(
         coupling,
         box,
       }),
-    };
+    }];
   });
 
   const { correction, guides } = snap

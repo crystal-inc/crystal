@@ -4,8 +4,11 @@ import {
   concatAffine,
   getRotatedCornersWorld,
   invertAffine,
+  isFiniteAffine,
+  isFiniteAffineBox,
   mapAffinePoint,
   rotationAffine,
+  type Affine2D,
   type AffineBox,
 } from '@repo/engine/geometry';
 import type { Scope, ScopeSelectionBox } from '@repo/engine/selection';
@@ -17,17 +20,33 @@ import type { SelectionScopeBox } from '../rendering/helpers/selectionScopeBoxes
  */
 export function selectionBoxPlacement(
   entry: SelectionScopeBox,
-): { readonly scope: Scope; readonly box: ScopeSelectionBox } {
+): { readonly scope: Scope; readonly box: ScopeSelectionBox } | null {
+  if (
+    !isFiniteAffineBox(entry.box) ||
+    !isFiniteAffine(entry.scope.parentWorld)
+  ) {
+    return null;
+  }
   const policyBox = resizePolicyBox(entry.box);
+  if (!isFiniteAffineBox(policyBox)) return null;
+
+  let boxToParent: Affine2D;
+  try {
+    boxToParent = concatAffine(
+      invertAffine(entry.scope.parentWorld),
+      affineBoxTransform(policyBox),
+    );
+  } catch {
+    return null;
+  }
+  if (!isFiniteAffine(boxToParent)) return null;
+
   return {
     scope: entry.scope,
     box: {
       width: policyBox.width,
       height: policyBox.height,
-      boxToParent: concatAffine(
-        invertAffine(entry.scope.parentWorld),
-        affineBoxTransform(policyBox),
-      ),
+      boxToParent,
     },
   };
 }
