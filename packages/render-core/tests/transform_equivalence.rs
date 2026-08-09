@@ -7,10 +7,11 @@
 // `transformEquivalence.invariants.test.ts` GENERATED `transform_corpus.json` (inputs
 // + the TS-computed reference AABBs) over the constrained subspace where the two
 // transform models are provably equivalent; this test reads the SAME corpus, builds
-// the Rust scene mirror per case, computes the 6 Rust AABBs, and asserts each ≈ the
-// corpus's TS-expected within eps. The shared transform input covers the complete
-// affine field set (`x/y/w/h/rotation/skew/flipHorizontal`) on ancestors, the leaf,
-// and the live modifier box.
+// the Rust scene mirror per case, computes the Rust bounds plus two oriented-corner
+// witnesses, and asserts each ≈ the corpus's TS-expected within eps. The shared
+// transform input covers the complete affine field set
+// (`x/y/w/h/rotation/skew/flipHorizontal`) on ancestors, the leaf, and the live
+// modifier box.
 //
 // The 6 pairs and their Rust counterparts:
 //   1 corners+bounds (leaf)        ↔ world_aabb(leaf) [no mods]
@@ -34,7 +35,7 @@ use render_core::scene::paint_data::{
     BlendMode, Effect, EffectKind, Paint as PaintData, Stroke, StrokePosition,
 };
 use render_core::scene::shape::{Kind, Shape};
-use render_core::scene::shapes_pool::{Aabb, ShapesPool, ROOT_PARENT};
+use render_core::scene::shapes_pool::{local_affine, Aabb, ShapesPool, ROOT_PARENT};
 
 use serde::Deserialize;
 
@@ -125,6 +126,10 @@ struct CaseExpected {
     world_translation: JsonPoint,
     #[serde(rename = "modifierAabb")]
     modifier_aabb: JsonBounds,
+    #[serde(rename = "committedOrientedPoint")]
+    committed_oriented_point: JsonPoint,
+    #[serde(rename = "modifierOrientedPoint")]
+    modifier_oriented_point: JsonPoint,
     #[serde(rename = "paintedOutset")]
     painted_outset: f64,
 }
@@ -253,6 +258,26 @@ fn assert_aabb_eq(
     );
 }
 
+fn assert_point_eq(
+    stats: &mut ErrorStats,
+    got: (f32, f32),
+    want: JsonPoint,
+    eps_abs: f64,
+    eps_rel: f64,
+    ctx: &str,
+) {
+    let x_close = close(stats, got.0, want.x, eps_abs, eps_rel);
+    let y_close = close(stats, got.1, want.y, eps_abs, eps_rel);
+    assert!(
+        x_close && y_close,
+        "{ctx}: got ({}, {}), want ({}, {})",
+        got.0,
+        got.1,
+        want.x,
+        want.y,
+    );
+}
+
 fn corpus_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
@@ -316,6 +341,19 @@ fn transform_equivalence_matches_ts_corpus() {
         let parent_affine = pool
             .parent_world_affine(LEAF_ID, &no_mods)
             .expect("leaf is in the pool");
+        let leaf = pool.get(LEAF_ID).expect("leaf is in the pool");
+        let committed_local = no_mods.effective_local(leaf);
+        let committed_world = parent_affine.concat(&local_affine(&committed_local));
+        let committed_top_right =
+            committed_world.map_rect_aabb_ltrb(committed_local.w, 0.0, committed_local.w, 0.0);
+        assert_point_eq(
+            &mut error_stats,
+            (committed_top_right.x, committed_top_right.y),
+            expected.committed_oriented_point,
+            eps_abs,
+            eps_rel,
+            &format!("case {i} committed oriented point"),
+        );
         // The node's centre is invariant under its own rotation/skew/mirror.
         // Mapping a degenerate rect at that point exposes the public affine's
         // mapped point without duplicating the matrix formula in this test.
@@ -393,9 +431,23 @@ fn transform_equivalence_matches_ts_corpus() {
             eps_rel,
             &format!("case {i} pair 5 (modifierAabb)"),
         );
+        let modifier_local = mods.effective_local(leaf);
+        let modifier_world = pool
+            .parent_world_affine(LEAF_ID, &mods)
+            .expect("leaf is in the pool")
+            .concat(&local_affine(&modifier_local));
+        let modifier_top_right =
+            modifier_world.map_rect_aabb_ltrb(modifier_local.w, 0.0, modifier_local.w, 0.0);
+        assert_point_eq(
+            &mut error_stats,
+            (modifier_top_right.x, modifier_top_right.y),
+            expected.modifier_oriented_point,
+            eps_abs,
+            eps_rel,
+            &format!("case {i} modifier oriented point"),
+        );
 
         // ── Pair 6 — painted_outset = stroke outset + effect padding. ─────────
-        let leaf = pool.get(LEAF_ID).expect("leaf is in the pool");
         let outset = painted_outset(leaf);
         assert!(
             close(

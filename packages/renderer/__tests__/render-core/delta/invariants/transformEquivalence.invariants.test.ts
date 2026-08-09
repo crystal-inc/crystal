@@ -41,6 +41,8 @@ import {
   getNodeWorldBounds,
   getNodeRotatedVisualBounds,
   getNodeStrokeOutset,
+  mapAffinePoint,
+  nodeWorldAffine,
   WorldTransformCache,
 } from '@repo/engine/geometry';
 import type { Bounds } from '@repo/engine/geometry';
@@ -117,6 +119,10 @@ interface CaseExpected {
   worldTranslation: { x: number; y: number };
   /** Pair 5: effective world AABB under the modifier box override. */
   modifierAabb: Bounds;
+  /** Orientation witness: committed local top-right corner mapped to world. */
+  committedOrientedPoint: { x: number; y: number };
+  /** Orientation witness: modifier local top-right corner mapped to world. */
+  modifierOrientedPoint: { x: number; y: number };
   /** Pair 6: getNodeStrokeOutset + getEffectPadding (the painted_outset sum). */
   paintedOutset: number;
 }
@@ -429,6 +435,10 @@ function computeExpected(inputs: CaseInputs): CaseExpected {
   const { graph, leafId } = buildGraph(inputs);
   const leaf = graph.getNode(leafId)!;
   const world = getWorldTransform(graph, leafId);
+  const committedOrientedPoint = mapAffinePoint(nodeWorldAffine(graph, leafId), {
+    x: inputs.leaf.w,
+    y: 0,
+  });
 
   // Pair 1 — corners + bounds of the leaf at its world transform.
   const cornersBounds = boundsFromPoints(
@@ -478,6 +488,10 @@ function computeExpected(inputs: CaseInputs): CaseExpected {
   const cache = new WorldTransformCache();
   const modifierGraph = buildGraph({ ...inputs, leaf: inputs.modifier }).graph;
   const modifierWorld = getWorldTransform(modifierGraph, leafId);
+  const modifierOrientedPoint = mapAffinePoint(nodeWorldAffine(modifierGraph, leafId), {
+    x: inputs.modifier.w,
+    y: 0,
+  });
   const worldModifier = {
     ...inputs.modifier,
     x: modifierWorld.x,
@@ -514,6 +528,8 @@ function computeExpected(inputs: CaseInputs): CaseExpected {
     worldBoundsUnrotated,
     worldTranslation,
     modifierAabb,
+    committedOrientedPoint,
+    modifierOrientedPoint,
     paintedOutset,
   };
 }
@@ -556,6 +572,14 @@ function roundExpected(e: CaseExpected): CaseExpected {
     worldBoundsUnrotated: roundBounds(e.worldBoundsUnrotated),
     worldTranslation: { x: r6(e.worldTranslation.x), y: r6(e.worldTranslation.y) },
     modifierAabb: roundBounds(e.modifierAabb),
+    committedOrientedPoint: {
+      x: r6(e.committedOrientedPoint.x),
+      y: r6(e.committedOrientedPoint.y),
+    },
+    modifierOrientedPoint: {
+      x: r6(e.modifierOrientedPoint.x),
+      y: r6(e.modifierOrientedPoint.y),
+    },
     paintedOutset: r6(e.paintedOutset),
   };
 }
@@ -600,25 +624,38 @@ describe('transform-math TS↔Rust equivalence corpus (§14.7)', () => {
     let ancestorRotation = false;
     let ancestorSkew = false;
     let leafSkew = false;
-    let mirror = false;
+    let ancestorMirror = false;
+    let leafMirror = false;
+    let modifierMirror = false;
     let combinedChain = false;
     for (const { inputs } of corpus.cases) {
       for (const anc of inputs.ancestors) {
         ancestorRotation ||= anc.rotation !== 0;
         ancestorSkew ||= anc.skew !== 0;
-        mirror ||= anc.flipHorizontal;
+        ancestorMirror ||= anc.flipHorizontal;
       }
       leafSkew ||= inputs.leaf.skew !== 0;
-      mirror ||= inputs.leaf.flipHorizontal || inputs.modifier.flipHorizontal;
+      leafMirror ||= inputs.leaf.flipHorizontal;
+      modifierMirror ||= inputs.modifier.flipHorizontal;
       combinedChain ||= inputs.ancestors.some(
         (anc) => anc.rotation !== 0 && anc.skew !== 0,
       );
     }
-    expect({ ancestorRotation, ancestorSkew, leafSkew, mirror, combinedChain }).toEqual({
+    expect({
+      ancestorRotation,
+      ancestorSkew,
+      leafSkew,
+      ancestorMirror,
+      leafMirror,
+      modifierMirror,
+      combinedChain,
+    }).toEqual({
       ancestorRotation: true,
       ancestorSkew: true,
       leafSkew: true,
-      mirror: true,
+      ancestorMirror: true,
+      leafMirror: true,
+      modifierMirror: true,
       combinedChain: true,
     });
   });
