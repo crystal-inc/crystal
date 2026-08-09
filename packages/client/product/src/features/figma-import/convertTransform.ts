@@ -69,12 +69,12 @@ export function convertTransform(
       ? Math.atan2(-matrix.m10, matrix.m11)
       : Math.atan2(matrix.m10, matrix.m00)
     : 0;
-  let rotation = Math.round(rotationRad * (180 / Math.PI) * 100) / 100;
-  // Normalize the mirror branch into [0, 360) — the same canonical form
-  // `flipTransform` produces — so an imported flip is indistinguishable from a
-  // user-created one (and avoids -0 / -180 atan2 sign artifacts). The non-mirror
-  // branch keeps its raw (-180, 180] range to preserve existing rotation output.
-  if (mirrored) rotation = ((rotation % 360) + 360) % 360;
+  const roundedRotation = Math.round(rotationRad * (180 / Math.PI) * 100) / 100;
+  // Keep the authored matrix angle intact here. `convertNode` passes this into
+  // `createNode`, whose engine-owned write boundary applies the one canonical
+  // rotation representation for every authoring route. Collapse JavaScript's
+  // signed zero without choosing a separate turn representation.
+  const rotation = roundedRotation === 0 ? 0 : roundedRotation;
 
   // Figma's matrix maps the node's LOCAL origin (top-left corner) to (m02, m12).
   // The engine instead positions the node by its CENTER ((x+w/2, y+h/2)) and

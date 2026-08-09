@@ -18,18 +18,20 @@ describe('flipTransform — horizontal axis', () => {
     expect(flipTransform({ flipHorizontal: true, rotation: 0 }, 'horizontal'))
       .toEqual({ flipHorizontal: false, rotation: 0, skew: 0 });
     expect(flipTransform({ flipHorizontal: false, rotation: 20 }, 'horizontal'))
-      .toEqual({ flipHorizontal: true, rotation: 340, skew: 0 });
+      .toEqual({ flipHorizontal: true, rotation: -20, skew: 0 });
     expect(flipTransform({ flipHorizontal: false, rotation: 90 }, 'horizontal'))
-      .toEqual({ flipHorizontal: true, rotation: 270, skew: 0 });
+      .toEqual({ flipHorizontal: true, rotation: -90, skew: 0 });
+    expect(flipTransform({ flipHorizontal: false, rotation: 30 }, 'horizontal').rotation)
+      .toBe(-30);
   });
 });
 
 describe('flipTransform — vertical axis', () => {
-  it('toggles flipHorizontal AND maps rotation θ → (180° - θ) mod 360', () => {
+  it('toggles flipHorizontal AND maps rotation θ → 180° - θ canonically', () => {
     expect(flipTransform({ flipHorizontal: false, rotation: 0 }, 'vertical'))
-      .toEqual({ flipHorizontal: true, rotation: 180, skew: 0 });
+      .toEqual({ flipHorizontal: true, rotation: -180, skew: 0 });
     expect(flipTransform({ flipHorizontal: true, rotation: 0 }, 'vertical'))
-      .toEqual({ flipHorizontal: false, rotation: 180, skew: 0 });
+      .toEqual({ flipHorizontal: false, rotation: -180, skew: 0 });
     expect(flipTransform({ flipHorizontal: false, rotation: 180 }, 'vertical'))
       .toEqual({ flipHorizontal: true, rotation: 0, skew: 0 });
     expect(flipTransform({ flipHorizontal: false, rotation: 20 }, 'vertical'))
@@ -49,13 +51,13 @@ describe('flipTransform — identities', () => {
     expect(twiceV).toEqual(start);
   });
 
-  it('flipH ∘ flipV applied to identity (rotation 0) gives 180° rotation', () => {
+  it('flipH ∘ flipV applied to identity (rotation 0) gives -180° rotation', () => {
     const start = { flipHorizontal: false, rotation: 0 };
     const result = flipTransform(flipTransform(start, 'horizontal'), 'vertical');
     // flipH then flipV: each toggles flipH, so back to start. Each negates
     // rotation differently; composed effect is rotation(180°).
     expect(result.flipHorizontal).toBe(false);
-    expect(result.rotation).toBe(180);
+    expect(result.rotation).toBe(-180);
   });
 });
 
@@ -81,7 +83,7 @@ describe('flipTransform — skew', () => {
     // no-op flip, so the round trip only means something once the single step is
     // known to have changed both angles.
     expect(once.skew).toBeCloseTo(-22, 10);
-    expect(once.rotation).toBeCloseTo(343, 10);
+    expect(once.rotation).toBeCloseTo(-17, 10);
 
     const twice = flipTransform(once, 'horizontal');
     expect(twice.skew).toBeCloseTo(22, 10);

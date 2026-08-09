@@ -15,6 +15,7 @@ import {
   rotationAffine,
   transformAffine,
   translateAffine,
+  wrapSignedDegrees,
   type Affine2D,
 } from "../../src/geometry/affine";
 
@@ -273,4 +274,19 @@ describe("rotationAffine", () => {
       );
     },
   );
+});
+
+describe('wrapSignedDegrees', () => {
+  it.each([
+    [180, -180],
+    [540, -180],
+    [-180, -180],
+    [-540, -180],
+    [330, -30],
+    [-30, -30],
+    [360, 0],
+    [-0, 0],
+  ])('maps %s to the canonical representative %s', (input, expected) => {
+    expect(wrapSignedDegrees(input)).toBe(expected);
+  });
 });

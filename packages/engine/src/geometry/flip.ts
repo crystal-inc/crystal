@@ -1,3 +1,5 @@
+import { wrapSignedDegrees } from './affine';
+
 /**
  * The mirror axis a flip is applied across. Distinct from `AlignAxis` /
  * distribute-axis (those describe direction of movement); here `'horizontal'`
@@ -50,12 +52,9 @@ export function flipTransform(
   axis: FlipAxis,
 ): { flipHorizontal: boolean; rotation: number; skew: number } {
   const target = axis === 'horizontal' ? -t.rotation : 180 - t.rotation;
-  // Safe modulo — JS `%` preserves the sign of the dividend, so a raw
-  // `target % 360` returns negative values for negative inputs. Normalize
-  // into [0, 360) so the canonical form is stable.
   return {
     flipHorizontal: !t.flipHorizontal,
-    rotation: ((target % 360) + 360) % 360,
+    rotation: wrapSignedDegrees(target),
     // `0 - k` rather than `-k`: unary negation of a zero skew produces `-0`,
     // which is indistinguishable from `0` under `===` but NOT under `Object.is`
     // — enough to make an unsheared node's canonical form depend on how many
