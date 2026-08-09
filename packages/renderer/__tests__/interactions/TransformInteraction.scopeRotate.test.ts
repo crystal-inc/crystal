@@ -961,6 +961,48 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
     expectTransformClose(graph, initial, 1);
   });
 
+  it('keeps a nested child scope continuation when its selected parent rotates', async () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'selected-parent', { x: 613, y: 347 }, MEMBERS, 23);
+    const selectedIds = new Set(['selected-parent', ...IDS]);
+    const { ctx, state } = makeCtx(graph, selectedIds);
+    const initial = memberTransforms(graph, [...IDS, 'selected-parent']);
+    const session = observedSession(graph, selectedIds);
+    const interaction = new TransformInteraction(ctx, session);
+
+    let commitApplied!: () => void;
+    let releaseCommit!: () => void;
+    const applied = new Promise<void>((resolve) => {
+      commitApplied = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      releaseCommit = resolve;
+    });
+    const immediateCommit = state.commit;
+    state.commit = async (_label, finalize) => {
+      finalize(graph);
+      commitApplied();
+      await gate;
+    };
+
+    const firstTurn = rotateWith(
+      interaction,
+      session,
+      graph,
+      ctx,
+      selectedIds,
+      37,
+    );
+    await applied;
+    releaseCommit();
+    await firstTurn;
+    state.commit = immediateCommit;
+
+    await rotateWith(interaction, session, graph, ctx, selectedIds, -37);
+
+    expectTransformClose(graph, initial, 1);
+  });
+
   it('deselect and reselect derives a new pivot from the current box', async () => {
     const harness = fixture();
     const { graph, selectedIds } = harness;
