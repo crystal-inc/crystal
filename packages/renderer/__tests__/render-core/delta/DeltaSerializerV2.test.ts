@@ -70,6 +70,32 @@ function recordAt(records: readonly DecodedRecord[], index: number): DecodedReco
 }
 
 describe('DeltaSerializerV2', () => {
+  it.each([
+    ['rotation', 41, { rotation: 41, skew: -13 }],
+    ['skew', 22, { rotation: 17, skew: 22 }],
+  ] as const)(
+    'serializes both flat transform basis fields after a partial %s update',
+    (field, value, expected) => {
+      const g = createStandaloneSceneGraph();
+      const node = createNode('rect', {
+        transform: { x: 1, y: 2, width: 30, height: 40, rotation: 17, skew: -13 },
+      });
+      g.addNode(node);
+      g.updateComponent(node.id, 'transform', { [field]: value });
+
+      const view = new DataView(
+        new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk(),
+      );
+
+      expect(view.getFloat32(FIRST_BODY_OFF + CORE_OFFSETS.rotation, true)).toBe(
+        expected.rotation,
+      );
+      expect(view.getFloat32(FIRST_BODY_OFF + CORE_OFFSETS.skew, true)).toBe(
+        expected.skew,
+      );
+    },
+  );
+
   it('serializes an ellipse with two fills (solid under linear gradient)', () => {
     const g = createStandaloneSceneGraph();
     g.addNode(

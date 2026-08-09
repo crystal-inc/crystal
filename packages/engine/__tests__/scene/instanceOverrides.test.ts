@@ -202,6 +202,31 @@ describe('listInstanceOverrides', () => {
 });
 
 describe('clearInstanceOverride', () => {
+  it.each([
+    ['rotation', 41, { rotation: 41, skew: -13 }],
+    ['skew', 22, { rotation: 17, skew: 22 }],
+  ] as const)(
+    'preserves both transform basis fields while clearing size after a partial %s update',
+    (field, value, expected) => {
+      const { graph, instanceId } = sceneWithInstance();
+      graph.updateComponent(instanceId, 'transform', {
+        rotation: 17,
+        skew: -13,
+        width: 500,
+        height: 500,
+      });
+      graph.updateComponent(instanceId, 'transform', { [field]: value });
+
+      clearInstanceOverride(graph, instanceId, { kind: 'size', label: 'Size' });
+
+      expect(graph.getNode(instanceId)?.components.transform).toMatchObject({
+        ...expected,
+        width: VARIANT_BOX.width,
+        height: VARIANT_BOX.height,
+      });
+    },
+  );
+
   it('drops an owned collection so the variant is the source again', () => {
     const { graph, instanceId } = sceneWithInstance();
     graph.replaceCollectionItems(instanceId, 'fills', [solidFill({ r: 1, g: 0, b: 0, a: 1 })]);

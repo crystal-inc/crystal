@@ -52,6 +52,27 @@ describe('NativeSceneSnapshotV1', () => {
     expect([...decodeNativeSceneSnapshot(snapshot).getAllNodes()]).toEqual([]);
   });
 
+  it.each([
+    ['rotation', 41, { rotation: 41, skew: -13 }],
+    ['skew', 22, { rotation: 17, skew: 22 }],
+  ] as const)(
+    'round-trips both transform basis fields after a partial %s update',
+    (field, value, expected) => {
+      const graph = createStandaloneSceneGraph();
+      const source = node('rect', 'basis', {
+        transform: { x: 1, y: 2, width: 30, height: 40, rotation: 17, skew: -13 },
+      });
+      graph.addNode(source);
+      graph.updateComponent(source.id, 'transform', { [field]: value });
+
+      const snapshot = encodeNativeSceneSnapshot(graph, [source.id]);
+      const decoded = decodeNativeSceneSnapshot(snapshot);
+
+      expect(snapshot.nodes[0]?.components.transform).toMatchObject(expected);
+      expect(decoded.getNode(source.id)?.components.transform).toMatchObject(expected);
+    },
+  );
+
   it('preserves explicit multi-root order and nested fractional-index order', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(node('frame', 'a'));
