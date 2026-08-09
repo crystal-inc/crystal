@@ -65,6 +65,22 @@ function createRichTextNode() {
 }
 
 describe('duplicateNodes', () => {
+  it.each([
+    ['rotation', 41, { rotation: 41, skew: -13 }],
+    ['skew', 22, { rotation: 17, skew: 22 }],
+  ] as const)('preserves both transform basis fields after a partial %s update', (field, value, expected) => {
+    const graph = createStandaloneSceneGraph();
+    const source = createNode('rect', {
+      transform: { x: 1, y: 2, width: 30, height: 40, rotation: 17, skew: -13 },
+    });
+    graph.addNode(source);
+    graph.updateComponent(source.id, 'transform', { [field]: value });
+
+    const [duplicateId] = duplicateNodes(graph, [source.id]);
+
+    expect(graph.getNode(duplicateId!)?.components.transform).toMatchObject(expected);
+  });
+
   it('duplicates a text node with an independent equivalent text document', () => {
     const graph = createStandaloneSceneGraph();
     const source = createRichTextNode();

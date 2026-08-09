@@ -445,6 +445,43 @@ describe('Property: undo() restores pre-mutation state (roundtrip)', () => {
     return JSON.stringify(entries);
   }
 
+  it.each([
+    ['rotation', 41, { rotation: 41, skew: -13 }],
+    ['skew', 22, { rotation: 17, skew: 22 }],
+  ] as const)(
+    'undo/redo preserves both transform basis fields after a partial %s update',
+    (field, value, changed) => {
+      const { ydoc, graph } = freshGraph();
+      const yNodes = ydoc.getMap<Y.Map<unknown>>('nodes');
+      const undo = new Y.UndoManager(yNodes, {
+        trackedOrigins: new Set([TEST_ORIGIN]),
+        captureTimeout: 0,
+      });
+      const node = makeRect('basis');
+      node.components.transform = {
+        ...node.components.transform,
+        rotation: 17,
+        skew: -13,
+      };
+      graph.addNode(node);
+      undo.clear();
+
+      graph.updateComponent(node.id, 'transform', { [field]: value });
+      undo.stopCapturing();
+      expect(graph.getNode(node.id)?.components.transform).toMatchObject(changed);
+
+      undo.undo();
+      expect(graph.getNode(node.id)?.components.transform).toMatchObject({
+        rotation: 17,
+        skew: -13,
+      });
+
+      undo.redo();
+      expect(graph.getNode(node.id)?.components.transform).toMatchObject(changed);
+      undo.destroy();
+    },
+  );
+
   it('state0 -> op -> undo -> state1 and state1 == state0', () => {
     const arbAnyCommand = fc.oneof(
       fc
