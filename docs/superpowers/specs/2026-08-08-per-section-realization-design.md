@@ -1,8 +1,8 @@
 # Per-section realization — design
 
-**Date:** 2026-08-08  
+**Date:** 2026-08-08
 **Depends on:** `2026-08-08-product-generation-path-design.md` and the completed
-`2026-08-08-direction-planner.md` plan.  
+`2026-08-08-direction-planner.md` plan.
 **Produces for:** `2026-08-08-gate-repair-edge.md` and `2026-08-08-layout-solver.md`.
 
 ---
@@ -299,4 +299,3 @@ This slice is complete when one selected, hashed direction member can be realize
 provider into a canonical one-screen `DesignProgramV1` and compiler result, with section-local
 diagnostics and bounded concurrency, while the full server test suite, explicit typecheck, and lint
 are clean.
-
