@@ -297,16 +297,20 @@ export class SectionValidationAuthorityError extends Error {
     expected: CandidateBoundRange,
     received: CandidateBoundRange | undefined,
   ) {
-    const renderedReceived = received === undefined
+    const expectedSnapshot = Object.freeze({ min: expected.min, max: expected.max })
+    const receivedSnapshot = received === undefined
+      ? undefined
+      : Object.freeze({ min: received.min, max: received.max })
+    const renderedReceived = receivedSnapshot === undefined
       ? 'missing'
-      : `${received.min}..${received.max}`
+      : `${receivedSnapshot.min}..${receivedSnapshot.max}`
     super(
-      `section validation authority mismatch for "${key}": expected ${expected.min}..${expected.max}, received ${renderedReceived}`,
+      `section validation authority mismatch for "${key}": expected ${expectedSnapshot.min}..${expectedSnapshot.max}, received ${renderedReceived}`,
     )
     this.name = 'SectionValidationAuthorityError'
     this.key = key
-    this.expected = expected
-    this.received = received
+    this.expected = expectedSnapshot
+    this.received = receivedSnapshot
   }
 }
 ```
@@ -400,6 +404,8 @@ supplied `resolvedBounds` against that authoritative record for every `CANDIDATE
 and for both `min` and `max`, and throw `SectionValidationAuthorityError` naming the first mismatched
 key plus its expected and received ranges. A missing runtime key is also a mismatch. Perform this
 check before deriving any local bounds/profile; never mint a new profile from an unproven range.
+The error snapshots and freezes both present range records before rendering/storing them, so later
+mutation of a caller-owned bounds object cannot make structured evidence diverge from the message.
 Use only the internally resolved authoritative record after the check. Derive an ephemeral local
 bounds view for exactly `total-nodes`,
 `nodes-per-screen`, `total-text-bytes`, `declared-states`, and `decision-records`: preserve each
@@ -429,6 +435,7 @@ freeze the returned record.
 | missing, extra, and duplicate results refuse; no partial program is returned | filter missing/duplicate entries |
 | local compiler error returns its complete structured diagnostics | flatten to one message |
 | a looser or tighter supplied resolved range, including a missing runtime key, rejects with the exact first-key `SectionValidationAuthorityError` before a local profile/compiler can be minted | trust independent supplied bounds or compare only maxima |
+| mutating constructor source ranges after the error is created changes neither frozen evidence record nor the exact message | retain caller-owned range aliases |
 | legal tightened additive minima are relaxed only for local validation/compile; a real final compile enforces the original minima over the complete set | pass the original profile locally or pass the local profile finally |
 | changing any fragment byte changes `fragmentHash`; key order does not | hash raw `JSON.stringify` text |
 
