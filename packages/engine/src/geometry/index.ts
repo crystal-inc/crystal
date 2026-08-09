@@ -1,6 +1,11 @@
 export * from './types';
 export { DEFAULT_VIEWPORT } from './defaults';
 export {
+  affineBoxTransform,
+  affineBoxCenter,
+  type AffineBox,
+} from './affineBox';
+export {
   IDENTITY_AFFINE,
   transformAffine,
   translateAffine,

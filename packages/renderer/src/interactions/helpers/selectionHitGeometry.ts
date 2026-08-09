@@ -18,6 +18,7 @@ import {
  * handles without reading renderer-owned state.
  */
 import {
+  affineBoxCenter,
   visualToStoredCorner,
   type HandlePosition,
   type Point,
@@ -120,8 +121,9 @@ export function buildSelectionHitGeometry(
     if (single && (box.width === 0 || box.height === 0)) continue;
 
     const screenBox = screenBoxFromWorld(box, viewport);
-    const cx = screenBox.x + screenBox.w / 2;
-    const cy = screenBox.y + screenBox.h / 2;
+    const worldCentre = affineBoxCenter(box);
+    const cx = worldCentre.x * viewport.scale + viewport.x;
+    const cy = worldCentre.y * viewport.scale + viewport.y;
     const boxCorners = rotatedScreenCorners(screenBox);
     corners.push(...cornersFrom(boxCorners, cx, cy, scopeIndex));
 
