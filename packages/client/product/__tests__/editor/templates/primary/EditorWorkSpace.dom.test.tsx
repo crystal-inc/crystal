@@ -102,11 +102,11 @@ vi.mock('@/features/variables/manager/components/VariableManager', () => ({
   VariableManager: () => null,
 }));
 
-// This suite tests the left surface's structure — the space joins the sidebar
-// inside one opaque group ordered before the canvas, and the nav toggle opens
-// and closes it. It asserts nothing about what the space contains, and the real
-// surface reads a `WorkspaceDoc` off the provider this file stubs out. Its own
-// contents are covered by `__tests__/features/variables/VariablesSpace.dom.test.tsx`.
+// This suite tests the work row's structure — the space joins the canvas below
+// the shared top bar while the navigation sidebar remains separate. It asserts
+// nothing about what the space contains, and the real surface reads a
+// `WorkspaceDoc` off the provider this file stubs out. Its own contents are
+// covered by `__tests__/features/variables/VariablesSpace.dom.test.tsx`.
 vi.mock('@/features/variables/space', () => ({
   VariablesSpace: () => <div>Variables surface</div>,
 }));
@@ -125,7 +125,7 @@ afterEach(() => {
 });
 
 describe('editor work space', () => {
-  it('opens variables inside the same opaque left group as the sidebar', async () => {
+  it('opens variables beside the canvas and below the shared top bar', async () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
@@ -135,21 +135,21 @@ describe('editor work space', () => {
 
     const sidebar = screen.getByRole('complementary', { name: 'Sidebar' });
     const space = screen.getByRole('region', { name: 'Variables' });
-    const leftGroup = sidebar.closest<HTMLElement>(
-      '[data-app-shell-left-panel-group]',
+    const titlebar = screen.getByRole('banner', { name: 'Editor titlebar' });
+    const canvasFrame = document.querySelector<HTMLElement>(
+      '[data-work-surface-frame]',
     );
-    const surface = document.querySelector(
-      '[data-work-surface-frame-surface]',
-    ) as HTMLElement;
+    const workRow = canvasFrame?.parentElement;
+    const contentColumn = workRow?.parentElement;
 
-    expect(leftGroup).not.toBeNull();
-    expect(leftGroup?.style.backgroundColor).toBe('var(--app-surface-bg)');
-    expect(leftGroup?.contains(sidebar)).toBe(true);
-    expect(leftGroup?.contains(space)).toBe(true);
-    expect(leftGroup?.contains(surface)).toBe(false);
-    expect(surface).toBeTruthy();
+    expect(canvasFrame).toBeTruthy();
+    expect(workRow).not.toBeNull();
+    expect(space.parentElement).toBe(workRow);
+    expect(titlebar.parentElement).toBe(contentColumn);
+    expect(sidebar.parentElement).not.toBe(workRow);
+    expect(space.style.backgroundColor).toBe('var(--app-surface-bg)');
     expect(
-      leftGroup?.compareDocumentPosition(surface) &
+      titlebar.compareDocumentPosition(space) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
@@ -164,17 +164,20 @@ describe('editor work space', () => {
     expect(screen.queryByRole('region', { name: 'Variables' })).toBeNull();
   });
 
-  it('hides the whole left group while preserving its open space', async () => {
+  it('keeps an open variables space below the top bar when the sidebar hides', async () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
     await user.click(screen.getByRole('button', { name: 'Variables' }));
     await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
 
-    expect(screen.queryByRole('region', { name: 'Variables' })).toBeNull();
+    const space = screen.getByRole('region', { name: 'Variables' });
+    const titlebar = screen.getByRole('banner', { name: 'Editor titlebar' });
 
-    await user.click(screen.getByRole('button', { name: 'Show sidebar' }));
-
-    expect(screen.getByRole('region', { name: 'Variables' })).toBeTruthy();
+    expect(screen.queryByRole('complementary', { name: 'Sidebar' })).toBeNull();
+    expect(
+      titlebar.compareDocumentPosition(space) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 });

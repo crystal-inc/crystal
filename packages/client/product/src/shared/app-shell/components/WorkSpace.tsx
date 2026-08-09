@@ -16,14 +16,16 @@ const WORK_SPACE_SURFACE_BOUNDS = {
 } satisfies CSSProperties;
 
 /**
- * A work space: an opaque, resizable section docked beside the navigation
- * panel inside their shared left-side surface.
+ * A work space: an opaque, resizable section docked beside the canvas in the
+ * work row below the shared top bar.
  *
  * It deliberately does NOT reuse `WorkSurfaceFrameSurface`. That surface is a
  * hole — the renderer is a full-window layer underneath it, so it hardcodes
  * `pointerEvents: 'none'` and anything drawn "in" it is really drawn behind it.
  * A space is the opposite: opaque, and it takes input. It shares the radius,
- * gutter and shadow so the two still read as one family.
+ * gutter and shadow so the two still read as one family. The outer section
+ * also paints its background because its right and bottom gutters otherwise
+ * expose the full-window renderer underneath the shell.
  *
  * Narrowing the canvas is a side effect of occupying the row, not something
  * this component does to the canvas: the canvas frame measures whatever width
@@ -43,7 +45,7 @@ export function AppShellWorkSpace({
     <section
       aria-label={ariaLabel}
       className='relative min-h-0 shrink-0 pointer-events-auto'
-      style={{ width }}
+      style={{ width, backgroundColor: 'var(--app-surface-bg)' }}
     >
       <div
         className='absolute flex min-h-0 min-w-0 flex-col overflow-hidden bg-app-surface'
