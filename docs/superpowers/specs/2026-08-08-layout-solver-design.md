@@ -124,6 +124,8 @@ explicit projection-environment boundary covering:
 
 - text measurement;
 - grapheme segmentation plus its Unicode/algorithm version;
+- font-coverage and fallback-run resolution;
+- auto-layout text-baseline resolution;
 - code-unit id ordering;
 - the exact default-stage set and order.
 
@@ -136,6 +138,8 @@ The layout-solver policy binds only geometry semantics:
 - exact maximum pass count;
 - geometry-projection adapter binding;
 - text-metric profile;
+- font-coverage/fallback profile;
+- baseline-oracle profile;
 - grapheme and ordering profile;
 - generated-only and full-scene projection stage ceilings;
 - bound materialization adapter used for the pre-placement replay proof.
@@ -146,9 +150,11 @@ changes.
 
 The first supported text-metric profile is an explicit deterministic server profile. It must never
 silently switch to a DOM, `OffscreenCanvas`, platform-font, ambient ICU, or host-specific metric
-source. If the runtime cannot provide the exact bound environment, projection fails with a typed
-configuration failure. A future real-font profile is a new binding and policy, not an
-implementation detail.
+source. Its coverage/fallback behavior must not depend on the mutable renderer font registry,
+HarfBuzz load state, or an in-flight font load. If the runtime cannot provide the exact bound
+environment, projection fails with a typed configuration failure. Its baseline oracle must use the
+same explicit text environment and never read the renderer's global active text-layout source. A
+future real-font profile is a new binding and policy, not an implementation detail.
 
 ### D3 — projection changes geometry, not intent
 
@@ -225,7 +231,7 @@ applies them to a fresh parsed clone of the authored snapshot, and constructs a 
 
 - the authored post-placement snapshot hash;
 - native resource hash;
-- solver-policy, projection-binding, and text/grapheme/ordering profile hashes;
+- solver-policy, projection-binding, and text/coverage/baseline/grapheme/ordering profile hashes;
 - ordered transform patches for the complete scene;
 - pass count and bounded diagnostics;
 - resolved snapshot and resolved snapshot hash;
@@ -259,8 +265,10 @@ bound `PreSolvedCandidateRenderPort`; it does not label another renderer as equi
 
 The port receives the exact resolved snapshot and hash, its base authored snapshot hash, resources
 and resource hash, ordered candidate roots, pre-placement solution hash, resolved-layout evidence
-hash, render policy, abort signal, and remaining deadline. A successful response repeats every
-layout commitment and returns canonical PNG bytes plus its digest and renderer identity.
+hash, a strict `PreSolvedCandidateRenderPolicyV1` and its hash, abort signal, and remaining deadline.
+The render policy closes over scale, candidate-root viewport/crop and bounds, background, and PNG
+output/color-space semantics. A successful response repeats every layout commitment and the exact
+render-policy hash, then returns canonical PNG bytes plus its digest and renderer identity.
 
 The port contract forbids geometry projection with a different metric profile. A host may verify
 that the supplied geometry is settled under the bound environment, but it may not return a render
@@ -308,8 +316,8 @@ context that cannot fit in `CandidateGatePipelinePort.evaluate`:
 
 Per evaluation it receives the program, solved cumulative operations, source map, placement
 binding, authored placement snapshot, resolved layout evidence, resources, canonical PNG,
-pre-placement solution, and their hashes. It constructs strict content-addressed commitments for
-the dynamic values and returns complete `PrepublicationQualificationEvidenceV1`.
+pre-placement solution, render policy, and their hashes. It constructs strict content-addressed
+commitments for the dynamic values and returns complete `PrepublicationQualificationEvidenceV1`.
 
 The commitments are in-memory evidence for this evaluation, not durable publications. The builder
 recomputes task/context/resource/dynamic digests and refuses mismatches. All carried refs must share
@@ -337,7 +345,8 @@ Qualification exposes two named views; there is no ambiguous single `scene.graph
 
 Before any detector runs, qualification verifies both resource closures and round trips, the full
 resolved-layout evidence hash, authored→resolved topology/non-transform equivalence, and canonical
-render provenance to the resolved snapshot/evidence hash. A new resolved-projection closure check
+render provenance to the resolved snapshot/evidence hash plus the exact
+`PreSolvedCandidateRenderPolicyV1` hash carried by evidence. A new resolved-projection closure check
 owns this proof; A6 remains an operation-only protected-node check.
 
 ### D10 — one concrete gate-pipeline composition
@@ -347,9 +356,22 @@ owns this proof; A6 remains an operation-only protected-node check.
 layout-solver policy hash, placement/render/evidence bindings, stage ceilings,
 `prepublicationContextHash`, and a versioned `PrepublicationGateEvaluatorBindingV1`. That evaluator
 binding transitively names the gate-report contract version, authored/resolved scene contract,
-prepublication phase-routing semantics, and Tier A runner version. Tier B detector identities and
-versions remain closed by the bound discipline policy. It is not derived from `GateRepairPolicy`,
-whose `gatePipelineBindingHash` stores this already-computed value; this avoids a hash cycle.
+prepublication phase-routing semantics, Tier A runner version, and Tier B runner/context/registry/
+calibration/routing composition version. Tier B detector identities and versions remain closed by
+the bound discipline policy; the evaluator binding closes the code that interprets them. It is not
+derived from `GateRepairPolicy`, whose `gatePipelineBindingHash` stores this already-computed value;
+this avoids a hash cycle.
+
+The parsed render-policy hash is also a direct member of the top-level binding and of the dynamic
+render/evidence commitments. Changing scale, viewport/crop, bounds, background, output, or color
+space therefore changes the approved pipeline identity; it cannot change the PNG under the same
+gate-pipeline binding.
+
+The stage ceilings are a strict `CandidateGatePipelineStageCeilingsV1` with positive safe-integer
+milliseconds for initial materialization, generated projection, solved replay, placement, resolved
+projection, render, evidence construction, and qualification. The exact object and its hash are
+members of the top-level binding. Solver pass ceilings remain geometry-policy members and are not
+used as substitutes for wall-clock stage ceilings.
 
 For each call it performs:
 
@@ -373,7 +395,18 @@ empty findings list.
 
 The caller supplies one positive safe-integer deadline budget. The pipeline snapshots a monotonic
 start and passes only the floor of the remaining budget to each stage. Every async port call is raced
-against the smaller of the remaining pipeline time and its frozen stage ceiling.
+against the smaller of the remaining pipeline time and its frozen stage ceiling. Only a port whose
+contract accepts an `AbortSignal` is actively aborted; the pre-solved render port does. Existing
+local materialization, placement, and qualification calls are not falsely described as cancellable:
+their late results are ignored and their own disposal still runs. Synchronous projection/evidence
+steps are bounded by parsed node/patch/pass limits and check the monotonic deadline immediately
+before and after execution.
+
+The composition guards atomic sub-stages rather than treating generated solving as one opaque call.
+After initial materialization succeeds, a post-stage checkpoint must pass before generated
+projection starts; after projection, another checkpoint must pass before solved replay starts. The
+same rule separates placement, resolved projection, render, evidence, and qualification. A timeout
+or late ignored result therefore cannot start the next sub-stage.
 
 A deadline that is already exhausted prevents the next stage from starting. Timers are cleared.
 Late results are ignored. Cancellation and timeout do not publish evidence and do not become gate
@@ -414,16 +447,19 @@ The implementation adds strict contracts for:
 - `LayoutSolutionV1` and `hashLayoutSolution`;
 - `SolvedDesignProgramCompilationV1`;
 - `ResolvedLayoutEvidenceV1` and `hashResolvedLayoutEvidence`;
-- the frozen deterministic `ProjectionEnvironmentV1`, including metric, grapheme, ordering, and
-  stage-profile identities;
+- the frozen deterministic `ProjectionEnvironmentV1`, including metric, font-coverage/fallback,
+  baseline-oracle, grapheme, ordering, and stage-profile identities;
 - `CandidateGeometryProjectionPort` and its exact result/failure union;
 - `CandidatePlacementPipelinePort` wrapping `bindCandidatePlacement`;
+- `PreSolvedCandidateRenderPolicyV1` and its canonical hash;
 - `PreSolvedCandidateRenderPort`;
 - `PrepublicationQualificationContextV1`;
 - `PrepublicationQualificationEvidenceV1`, whose decision manifest and floor are explicitly
   `not-evaluated`;
 - `QualificationEvaluationPhaseV1`, including a phase discriminator in the returned gate report;
-- `PrepublicationGateEvaluatorBindingV1`, covering report/scene/phase/Tier-A versions;
+- `PrepublicationGateEvaluatorBindingV1`, covering report/scene/phase/Tier-A and Tier-B
+  composition versions;
+- `CandidateGatePipelineStageCeilingsV1` and its canonical hash;
 - `CandidateGatePipelineErrorReasonV1`.
 
 All serialized contracts reject unknown keys, accessors, sparse arrays, unsafe integers, non-finite
@@ -461,7 +497,8 @@ projection environment, and port bindings:
 - the gate report is the shared evaluator's deterministic result over that evidence.
 
 The frontier projection path never consults ambient Canvas, `OffscreenCanvas`, DOM fonts,
-`Intl.Segmenter`, locale collation, or runtime default-stage discovery. Tests replace or perturb
+`Intl.Segmenter`, the mutable renderer font registry/HarfBuzz load state, locale collation, or
+the global active text-layout source, or runtime default-stage discovery. Tests replace or perturb
 those ambient facilities and must observe the same hashes. Existing non-frontier renderer callers
 may continue to use the compatibility defaults.
 
@@ -493,13 +530,13 @@ recorded `DesignProgramV1` exists.
 Unit and property tests cover:
 
 - policy and solution exactness, hash closure, deep snapshotting, and boundary values;
-- projection-environment exactness and binding of metric, grapheme, code-unit ordering, and exact
-  stage-set identities;
+- projection-environment exactness and binding of metric, font-coverage/fallback, grapheme,
+  baseline oracle, code-unit ordering, and exact stage-set identities;
 - generated-source-map order permutations and duplicate/foreign/missing mappings;
 - nested `hug`/`fill`, wrapping, `alignSelf`, constraints, auto-fit, and intrinsic text;
 - deterministic repeat and a forced non-convergent projection;
-- ambient Canvas, `OffscreenCanvas`, `Intl.Segmenter`, and locale mutations that cannot affect the
-  frontier projection result;
+- ambient Canvas, `OffscreenCanvas`, `Intl.Segmenter`, font-registry/HarfBuzz load-state, active
+  text-layout source, and locale mutations that cannot affect the frontier projection result;
 - refusal of host-node patches, non-transform patches, partial transforms, NaN/infinity, and bounds;
 - geometry-operation order before placement and no operation after the terminal placement suffix;
 - independent replay equality and mutations of every solution-hash member;
@@ -511,7 +548,7 @@ Unit and property tests cover:
 - independent application of normalized full-scene patches, exact changed-node/patch bijection,
   and rejection of duplicate, foreign, partial, no-op, or unapplied patches;
 - renderer request identity and refusal of forged authored, resolved, solution, layout-evidence, or
-  render hashes;
+  render-policy/render hashes;
 - evidence ref scope, digest closure, dynamic-ref/candidate-field correlation, immutable time, and
   mutation of every frozen context member;
 - prepublication evidence that contains no Tier A/Tier B outcome, accepts only
@@ -521,7 +558,9 @@ Unit and property tests cover:
 - authored/resolved qualification routing: operation, replay, placement, protection, source-map,
   and editability checks use authored state, while geometry, clipping, backgrounds, density, and
   image-dominance use resolved state;
-- deadline before every stage, thrown/invalid/late port results, and bounded failures.
+- deadline before every stage, thrown/invalid/late port results, and bounded failures;
+- strict positive-safe-integer millisecond stage ceilings, canonical hash closure, and checkpoint
+  refusal between initial materialization → generated projection → solved replay.
 
 The offline integration test uses the real compiler, real workspace materialization adapter, real
 generated-only and full-scene geometry projection adapters, real placement binder adapter, real
@@ -540,12 +579,16 @@ High-value mutation proofs include:
 - mutating resolved topology or any non-transform component fails;
 - changing the renderer's resolved snapshot, authored-base hash, solution hash, or layout-evidence
   hash fails;
+- changing any scale, viewport/crop/bounds, background, output, or color-space render-policy member
+  without changing the render-policy and pipeline hashes fails;
 - building evidence from an unsolved, pre-placement, or ambiguously named snapshot fails;
 - fabricating a successful qualification result before gate evaluation fails;
 - accepting a commit-phase report at the Gate Repair edge fails;
 - replacing `evaluateCandidateGates` with a local report fails;
 - changing the report, authored/resolved scene, prepublication phase, or Tier A runner version
   without changing the evaluator binding fails;
+- changing Tier B runner/context/registry/calibration/routing composition without changing the
+  evaluator binding fails;
 - omitting any policy, adapter, stage ceiling, frozen-context member, or evaluator binding from the
   applicable binding hash fails;
 - allowing a second evaluation inside one port call fails.
@@ -568,7 +611,8 @@ The slice is complete when:
    transforms only, is exactly reproduced by its normalized patch list, and supplies final geometry
    for child-slot host reflow.
 6. Canonical render is bound to the resolved snapshot, its authored base, the solution, and the
-   resolved-layout evidence and cannot silently re-solve geometry.
+   resolved-layout evidence plus exact render-policy hash and cannot silently re-solve geometry or
+   vary scale/viewport/background/output under the same pipeline binding.
 7. One complete prepublication evidence graph is built with `gates: 'not-evaluated'`, no fabricated
    qualification result, and exact content-addressed correlations.
 8. Qualification opens explicit authored and resolved views and routes authority and geometry
@@ -576,11 +620,13 @@ The slice is complete when:
 9. The production `CandidateGatePipelinePort` composition calls the shared gate report helper in
    prepublication phase and can serve both initial and post-repair evaluations through one
    instance; its binding hash includes the exact `PrepublicationGateEvaluatorBindingV1`.
-10. All adapter substitutions, stale hashes, foreign mutations, non-convergence, timeouts, and
+10. Its binding hash includes the exact `CandidateGatePipelineStageCeilingsV1` hash, and distinct
+    guarded checkpoints separate initial materialization, generated projection, and solved replay.
+11. All adapter substitutions, stale hashes, foreign mutations, non-convergence, timeouts, and
    invalid results fail closed with bounded typed reasons.
-11. The existing Gate Repair Edge suite remains green without changing repair authority or trace
+12. The existing Gate Repair Edge suite remains green without changing repair authority or trace
    semantics.
-12. No ranking, quality score, copy-risk authority, P7/A13 behavior, workspace commit, durable
+13. No ranking, quality score, copy-risk authority, P7/A13 behavior, workspace commit, durable
     publication, or fictitious renderer transport enters the slice.
 
 ---
