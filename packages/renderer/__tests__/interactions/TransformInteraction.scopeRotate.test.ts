@@ -31,7 +31,10 @@ import {
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
-import { SelectionRotationSession } from '../../src/interactions/SelectionRotationSession';
+import {
+  SelectionRotationSession,
+  type RotationStart,
+} from '../../src/interactions/SelectionRotationSession';
 import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
 import { rotationControlScreenPoint } from '../../src/interactions/helpers/chromeHitTest';
 
@@ -210,15 +213,7 @@ function rotationGrab(
   selectedIds: Set<string>,
   scopeIndex = 0,
 ): { point: Point; centre: Point } {
-  const geometry = buildSelectionHitGeometry({
-    selectedIds,
-    graph,
-    presence: ctx.presence,
-    worldTransformCache: ctx.worldTransformCache,
-    viewport: VIEWPORT,
-    editingNodeId: null,
-    hoveredId: null,
-  });
+  const geometry = hitGeometry(graph, ctx, selectedIds);
   // One box per scope, four corners each — pick the requested box's.
   const own = geometry.corners.filter((c) => c.scopeIndex === scopeIndex);
   const corner = own[0];
@@ -233,6 +228,52 @@ function rotationGrab(
       x: (corner.pos.x + opposite.pos.x) / 2,
       y: (corner.pos.y + opposite.pos.y) / 2,
     },
+  };
+}
+
+function hitGeometry(
+  graph: ReturnType<typeof createStandaloneSceneGraph>,
+  ctx: SharedEngineContext,
+  selectedIds: Set<string>,
+): ReturnType<typeof buildSelectionHitGeometry> {
+  return buildSelectionHitGeometry({
+    selectedIds,
+    graph,
+    presence: ctx.presence,
+    worldTransformCache: ctx.worldTransformCache,
+    viewport: VIEWPORT,
+    editingNodeId: null,
+    hoveredId: null,
+  });
+}
+
+/** Visible world centre, recovered from opposite hit-box corners under identity viewport. */
+function visibleScopeWorldCentre(
+  geometry: ReturnType<typeof buildSelectionHitGeometry>,
+  scopeIndex: number,
+): Point {
+  const own = geometry.corners.filter((corner) => corner.scopeIndex === scopeIndex);
+  const first = own[0];
+  const opposite = own[2];
+  if (!first || !opposite) throw new Error(`scope ${scopeIndex} has no opposite corners`);
+  return {
+    x: (first.pos.x + opposite.pos.x) / 2,
+    y: (first.pos.y + opposite.pos.y) / 2,
+  };
+}
+
+/** Map the published parent-local pivot without sharing the session's helper. */
+function publishedWorldPivot(
+  placement: RotationStart['placements'][number],
+): Point {
+  const { parentWorld } = placement.scope;
+  return {
+    x: parentWorld.a * placement.pivot.x +
+      parentWorld.c * placement.pivot.y +
+      parentWorld.tx,
+    y: parentWorld.b * placement.pivot.x +
+      parentWorld.d * placement.pivot.y +
+      parentWorld.ty,
   };
 }
 
@@ -288,15 +329,7 @@ async function rotateWith(
   scopeIndex = 0,
   mods: { shiftKey?: boolean } = {},
 ): Promise<void> {
-  const geometry = buildSelectionHitGeometry({
-    selectedIds,
-    graph,
-    presence: ctx.presence,
-    worldTransformCache: ctx.worldTransformCache,
-    viewport: VIEWPORT,
-    editingNodeId: null,
-    hoveredId: null,
-  });
+  const geometry = hitGeometry(graph, ctx, selectedIds);
   const own = geometry.corners.filter((corner) => corner.scopeIndex === scopeIndex);
   const corner = own[0];
   if (!corner) throw new Error(`selection advertises no rotation control on scope ${scopeIndex}`);
@@ -1127,18 +1160,47 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
   it('different anchor scope changes snap anchor, not stored pivots', async () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'first-parent', { x: 300, y: 200 }, [
-      { id: 'first', x: 17, y: 29, width: 181, height: 53, rotation: 22 },
+      { id: 'first-a', x: 17, y: 29, width: 181, height: 53, rotation: 22 },
+      { id: 'first-b', x: 317, y: 181, width: 49, height: 167, rotation: 22 },
     ], 17);
     addFrame(graph, 'second-parent', { x: 1100, y: 730 }, [
       { id: 'second', x: 307, y: 173, width: 67, height: 211, rotation: 23 },
     ], -13);
-    const selectedIds = new Set(['first', 'second']);
+    const selectedIds = new Set(['first-a', 'first-b', 'second']);
     const { ctx } = makeCtx(graph, selectedIds);
-    const initial = memberTransforms(graph, ['first', 'second']);
     const session = observedSession(graph, selectedIds);
     const interaction = new TransformInteraction(ctx, session);
 
+    const firstGeometry = hitGeometry(graph, ctx, selectedIds);
+    const firstStart = session.beginRotation(firstGeometry.scopes, 0)!;
+    const storedWorldPivots = new Map(
+      firstStart.placements.map((placement) => [
+        placement.scope.parentId,
+        publishedWorldPivot(placement),
+      ]),
+    );
+
     await rotateWith(interaction, session, graph, ctx, selectedIds, 5, 0);
+
+    const changedGeometry = hitGeometry(graph, ctx, selectedIds);
+    const freshFirstCentre = visibleScopeWorldCentre(changedGeometry, 0);
+    const storedFirstPivot = storedWorldPivots.get('first-parent')!;
+    expect(Math.hypot(
+      freshFirstCentre.x - storedFirstPivot.x,
+      freshFirstCentre.y - storedFirstPivot.y,
+    )).toBeGreaterThan(1);
+
+    const anchorChangedStart = session.beginRotation(changedGeometry.scopes, 1)!;
+    for (const placement of anchorChangedStart.placements) {
+      const expected = storedWorldPivots.get(placement.scope.parentId)!;
+      const actual = publishedWorldPivot(placement);
+      expect(actual.x).toBeCloseTo(expected.x, 9);
+      expect(actual.y).toBeCloseTo(expected.y, 9);
+    }
+    const secondScopePivot = storedWorldPivots.get('second-parent')!;
+    expect(anchorChangedStart.anchorWorldPivot.x).toBeCloseTo(secondScopePivot.x, 9);
+    expect(anchorChangedStart.anchorWorldPivot.y).toBeCloseTo(secondScopePivot.y, 9);
+
     await rotateWith(
       interaction,
       session,
@@ -1152,16 +1214,30 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
 
     // The second scope is the snap anchor: 23 + 5 + 6 rounds to 30, so the
     // shared second delta is +2. Anchoring the first scope would yield +3.
-    expect(graph.getNode('first')!.components.transform.rotation).toBeCloseTo(29, 9);
+    expect(graph.getNode('first-a')!.components.transform.rotation).toBeCloseTo(29, 9);
+    expect(graph.getNode('first-b')!.components.transform.rotation).toBeCloseTo(29, 9);
     expect(graph.getNode('second')!.components.transform.rotation).toBeCloseTo(30, 9);
-    for (const member of initial) {
-      const actual = graph.getNode(member.id)!.components.transform;
-      expect(actual.x).toBeCloseTo(member.transform.x, 0);
-      expect(actual.y).toBeCloseTo(member.transform.y, 0);
-    }
   });
 
-  it('rotated and sheared parents use one box/pivot conversion', async () => {
+  it('rotated and sheared parents use one box/pivot conversion', () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'affine-parent', { x: 613, y: 347 }, MEMBERS, 27);
+    graph.updateComponent('affine-parent', 'transform', { skew: -18 });
+    const selectedIds = new Set(IDS);
+    const { ctx } = makeCtx(graph, selectedIds);
+    const session = observedSession(graph, selectedIds);
+    const geometry = hitGeometry(graph, ctx, selectedIds);
+    const visibleCentre = visibleScopeWorldCentre(geometry, 0);
+    const start = session.beginRotation(geometry.scopes, 0)!;
+    const worldPivot = publishedWorldPivot(start.placements[0]!);
+
+    expect(start.anchorWorldPivot.x).toBeCloseTo(visibleCentre.x, 9);
+    expect(start.anchorWorldPivot.y).toBeCloseTo(visibleCentre.y, 9);
+    expect(worldPivot.x).toBeCloseTo(visibleCentre.x, 9);
+    expect(worldPivot.y).toBeCloseTo(visibleCentre.y, 9);
+  });
+
+  it('rotated and sheared parent roundtrips around its stored pivot', async () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'affine-parent', { x: 613, y: 347 }, MEMBERS, 27);
     graph.updateComponent('affine-parent', 'transform', { skew: -18 });
