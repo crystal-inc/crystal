@@ -6,12 +6,14 @@ import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { insertNode } from '@/features/editor/core/operations/insertNode';
 import { removeNode } from '@/features/editor/core/operations/removeNode';
+import { createInstanceNode, hasComponent } from '@repo/engine/nodes';
+import { createTestNode } from '@repo/engine/testing';
 
 /**
  * A group cannot exist empty: deleting its last child removes the group too,
  * cascading up through nested groups — all as ONE undo entry.
  */
-describe('removeNode — empty-group cascade', () => {
+describe('removeNode — atomic deletion', () => {
   let doc: WorkspaceDoc;
   let graph: SceneGraph;
 
@@ -89,5 +91,130 @@ describe('removeNode — empty-group cascade', () => {
 
     expect(graph.getNode(childId)).toBeUndefined();
     expect(graph.getNode(frameId)).toBeDefined();
+  });
+
+  it('detaches a used variant and restores the connected instance with one undo', async () => {
+    const set = createTestNode('frame', {
+      component: { isComponent: true },
+      componentSet: { defaultVariantId: 'placeholder' },
+    });
+    graph.addNode(set);
+    const variant = createTestNode('frame', {
+      component: { isComponent: true },
+      children: { clipContent: false },
+    });
+    graph.addNode(variant, set.id);
+    graph.updateComponent(set.id, 'componentSet', {
+      defaultVariantId: variant.id,
+    });
+    graph.addNode(createTestNode('rect'), variant.id);
+    const instance = createInstanceNode({
+      transform: { x: 200, y: 0, width: 100, height: 100, rotation: 0 },
+      mainComponentId: set.id,
+      activeVariantId: variant.id,
+    });
+    graph.addNode(instance);
+    doc.undo.clear();
+
+    const result = await removeNode({ nodeIds: [variant.id as never] });
+
+    expect(result.ok).toBe(true);
+    expect(doc.undo.undoStackLength).toBe(1);
+    expect(graph.getNode(variant.id)).toBeUndefined();
+    expect(hasComponent(graph.getNode(instance.id)!, 'instance')).toBe(false);
+
+    await doc.undo.undoAsync();
+    expect(graph.getNode(variant.id)).toBeDefined();
+    const restored = graph.getNode(instance.id)!;
+    expect(hasComponent(restored, 'instance')).toBe(true);
+    expect(restored.components.instance?.activeVariantId).toBe(variant.id);
+  });
+
+  it('deletes a used ComponentSet and detaches all of its instances in one undo step', async () => {
+    const set = createTestNode('frame', {
+      component: { isComponent: true },
+      componentSet: { defaultVariantId: 'placeholder' },
+    });
+    graph.addNode(set);
+    const variants = Array.from({ length: 2 }, () => {
+      const variant = createTestNode('frame', {
+        component: { isComponent: true },
+        children: { clipContent: false },
+      });
+      graph.addNode(variant, set.id);
+      graph.addNode(createTestNode('rect'), variant.id);
+      return variant;
+    });
+    graph.updateComponent(set.id, 'componentSet', {
+      defaultVariantId: variants[0]!.id,
+    });
+    const instances = variants.map((variant, index) => {
+      const instance = createInstanceNode({
+        transform: {
+          x: 200 + index * 120,
+          y: 0,
+          width: 100,
+          height: 100,
+          rotation: 0,
+        },
+        mainComponentId: set.id,
+        activeVariantId: variant.id,
+      });
+      graph.addNode(instance);
+      return instance;
+    });
+    doc.undo.clear();
+
+    const result = await removeNode({ nodeIds: [set.id as never] });
+
+    expect(result.ok).toBe(true);
+    expect(doc.undo.undoStackLength).toBe(1);
+    expect(graph.getNode(set.id)).toBeUndefined();
+    for (const instance of instances) {
+      expect(hasComponent(graph.getNode(instance.id)!, 'instance')).toBe(false);
+    }
+
+    await doc.undo.undoAsync();
+    expect(graph.getNode(set.id)).toBeDefined();
+    for (const [index, instance] of instances.entries()) {
+      const restored = graph.getNode(instance.id)!;
+      expect(hasComponent(restored, 'instance')).toBe(true);
+      expect(restored.components.instance?.mainComponentId).toBe(set.id);
+      expect(restored.components.instance?.activeVariantId).toBe(
+        variants[index]!.id,
+      );
+    }
+  });
+
+  it('rolls the whole Delete back when a dependent instance cannot be preserved', async () => {
+    const set = createTestNode('frame', {
+      component: { isComponent: true },
+      componentSet: { defaultVariantId: 'placeholder' },
+    });
+    graph.addNode(set);
+    const variant = createTestNode('frame', {
+      component: { isComponent: true },
+    });
+    graph.addNode(variant, set.id);
+    graph.updateComponent(set.id, 'componentSet', {
+      defaultVariantId: variant.id,
+    });
+    const brokenInstance = createInstanceNode({
+      transform: { x: 200, y: 0, width: 100, height: 100, rotation: 0 },
+      mainComponentId: set.id,
+      activeVariantId: 'missing-variant',
+    });
+    graph.addNode(brokenInstance);
+    doc.undo.clear();
+
+    const result = await removeNode({ nodeIds: [set.id as never] });
+
+    expect(result.ok).toBe(false);
+    expect(doc.undo.undoStackLength).toBe(0);
+    expect(graph.getNode(set.id)).toBeDefined();
+    expect(graph.getNode(variant.id)).toBeDefined();
+    expect(hasComponent(graph.getNode(brokenInstance.id)!, 'instance')).toBe(
+      true,
+    );
   });
 });

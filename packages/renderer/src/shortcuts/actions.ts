@@ -4,7 +4,11 @@ import {
   nodeToSubPaths, computeSubPathsBounds, normalizeSubPaths,
 } from '@repo/engine/paths';
 import { deepCloneSubtree } from '@repo/engine/scene';
-import { maybeAbsorbAfterPlace, maybeCleanupNode } from '@repo/engine/operations';
+import {
+  maybeAbsorbAfterPlace,
+  maybeCleanupNode,
+  removeNodesPreservingComponentInstances,
+} from '@repo/engine/operations';
 
 import type { SharedEngineContext } from '../core/EnginePlugin';
 
@@ -42,41 +46,26 @@ export function handleEnterEditing(context: SharedEngineContext): void {
 }
 
 /** Remove all selected nodes and their descendants. */
-export function handleDelete(context: SharedEngineContext): void {
+export async function handleDelete(context: SharedEngineContext): Promise<void> {
   const { selectedIds } = context.state.getSelection();
   if (selectedIds.size === 0) return;
 
-  // Track ComponentSets that may become empty after deletion
-  const parentSetsToCheck = new Set<string>();
   const graph = context.state.getGraph();
-
-  for (const id of selectedIds) {
-    const node = graph.getNode(id);
-    if (node?.parentId) {
-      const parent = graph.getNode(node.parentId);
-      if (parent && hasComponent(parent, 'componentSet')) {
-        parentSetsToCheck.add(parent.id);
-      }
-    }
+  const deletionIds = [...selectedIds];
+  const locksToClear = new Set<string>();
+  for (const id of deletionIds) {
     for (const desc of graph.getDescendants(id)) {
-      context.state.clearLock(desc.id);
+      locksToClear.add(desc.id);
     }
-    context.state.clearLock(id);
-    context.state.removeNode(id);
+    locksToClear.add(id);
   }
 
-  // Remove empty ComponentSets (no variants left)
-  for (const setId of parentSetsToCheck) {
-    const graph = context.state.getGraph();
-    const setNode = graph.getNode(setId);
-    if (setNode && hasComponent(setNode, 'children')) {
-      if (graph.getChildIds(setId).length === 0) {
-        context.state.removeNode(setId);
-      }
-    }
-  }
+  await context.state.commit('Delete', (scene) => {
+    removeNodesPreservingComponentInstances(scene, deletionIds);
+  });
 
-  context.state.clearSelection();
+  for (const id of locksToClear) context.state.clearLock(id);
+  for (const id of deletionIds) context.state.deselect(id);
 }
 
 /** Boolean operation on selected paths: union (u), subtract (s), intersect (i), exclude (e). */
