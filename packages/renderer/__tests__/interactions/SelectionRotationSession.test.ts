@@ -360,7 +360,7 @@ describe('SelectionRotationSession', () => {
     expect(beforeTopology.placements).toHaveLength(1);
     nested.moveNode('b', 'g');
     const afterTopology = nestedSession.beginRotation(boxesFor(nested, ['a', 'b']), 0)!;
-    expect(afterTopology.epoch).toBe(beforeTopology.epoch);
+    expect(afterTopology.epoch).toBeGreaterThan(beforeTopology.epoch);
     expect(afterTopology.placements).toHaveLength(2);
   });
 
@@ -622,22 +622,73 @@ describe('SelectionRotationSession', () => {
     expect(repeated).toEqual(current);
   });
 
-  it('missing member and non-finite geometry fail closed without NaN', () => {
+  it.each([
+    ['empty boxes', (_graph: Graph) => ({ boxes: [], anchor: 0 })],
+    ['invalid anchor', (graph: Graph) => ({
+      boxes: boxesFor(graph, ['a', 'b']),
+      anchor: 1,
+    })],
+    ['missing member', (graph: Graph) => ({
+      boxes: boxesFor(graph, ['a']),
+      anchor: 0,
+    })],
+    ['non-finite box', (graph: Graph) => {
+      const boxes = boxesFor(graph, ['a', 'b']);
+      return {
+        boxes: [{
+          ...boxes[0]!,
+          box: { ...boxes[0]!.box, width: Number.NaN },
+        }],
+        anchor: 0,
+      };
+    }],
+  ] as const)('%s fails closed without poisoning recovery', (_name, invalid) => {
     const graph = seedGraph();
     const session = new SelectionRotationSession();
     session.observeSelection(graph, new Set(['a', 'b']));
     const boxes = boxesFor(graph, ['a', 'b']);
+    session.beginRotation(boxes, 0);
+    const attempt = invalid(graph);
 
-    expect(session.beginRotation([], 0)).toBeNull();
-    expect(session.beginRotation(boxes, 1)).toBeNull();
-    expect(session.beginRotation(boxesFor(graph, ['a']), 0)).toBeNull();
-    expect(
-      session.beginRotation(
-        [{ ...boxes[0]!, box: { ...boxes[0]!.box, width: Number.NaN } }],
-        0,
-      ),
-    ).toBeNull();
+    expect(session.beginRotation(attempt.boxes, attempt.anchor)).toBeNull();
+
+    const recoveredBoxes = shiftedBoxes(boxes, 123);
+    const recovered = session.beginRotation(recoveredBoxes, 0)!;
+    expectPointClose(
+      recovered.anchorWorldPivot,
+      affineBoxCenter(recoveredBoxes[0]!.box),
+    );
   });
+
+  it.each(['missing scopes', 'non-finite patch'] as const)(
+    '%s during prepare clears continuation instead of resurrecting it',
+    (invalid) => {
+      const graph = seedGraph();
+      const session = new SelectionRotationSession();
+      session.observeSelection(graph, new Set(['a', 'b']));
+      const boxes = boxesFor(graph, ['a', 'b']);
+      const first = session.beginRotation(boxes, 0)!;
+
+      expect(
+        session.prepareRotationCommit(
+          first.commitToken,
+          invalid === 'missing scopes'
+            ? []
+            : first.placements.map(({ scope }) => scope),
+          invalid === 'non-finite patch'
+            ? new Map([['a', { x: Number.NaN }]])
+            : new Map(),
+        ),
+      ).toBeNull();
+
+      const recoveredBoxes = shiftedBoxes(boxes, 137);
+      const recovered = session.beginRotation(recoveredBoxes, 0)!;
+      expectPointClose(
+        recovered.anchorWorldPivot,
+        affineBoxCenter(recoveredBoxes[0]!.box),
+      );
+    },
+  );
 
   it.each([
     ['member NaN', 'member', Number.NaN],
@@ -674,7 +725,7 @@ describe('SelectionRotationSession', () => {
   it.each([
     ['NaN', Number.NaN],
     ['Infinity', Number.POSITIVE_INFINITY],
-  ] as const)('does not publish parentWorld %s from a rotation commit', (_name, value) => {
+  ] as const)('fails closed on parentWorld %s from a rotation commit', (_name, value) => {
     const graph = seedGraph();
     const session = new SelectionRotationSession();
     session.observeSelection(graph, new Set(['a']));
@@ -691,9 +742,10 @@ describe('SelectionRotationSession', () => {
     }));
 
     session.commitRotation(receipt, invalidScopes);
-    const repeated = session.beginRotation(shiftedBoxes(boxes, 140), 0)!;
+    const shifted = shiftedBoxes(boxes, 140);
+    const repeated = session.beginRotation(shifted, 0)!;
 
-    expect(repeated.placements[0]!.pivot).toEqual(first.placements[0]!.pivot);
+    expectPointClose(repeated.anchorWorldPivot, affineBoxCenter(shifted[0]!.box));
   });
 
   it('rejects anchor overflow without retaining the failed continuation', () => {
@@ -792,6 +844,59 @@ describe('SelectionRotationSession', () => {
           };
 
           for (const ids of states) observeMembership(driver, ids);
+        },
+      ),
+      { numRuns: 150 },
+    );
+  });
+
+  it('property: geometry notification history cannot be erased by returning to an old stamp', () => {
+    const action = fc.oneof(
+      fc.record({
+        kind: fc.constant('geometry-pulse' as const),
+        dx: fc.integer({ min: 1, max: 500 }),
+      }),
+      fc.record({
+        kind: fc.constant('non-geometric' as const),
+        value: fc.integer(),
+      }),
+    );
+
+    fc.assert(
+      fc.property(
+        fc.array(action, { minLength: 1, maxLength: 40 }),
+        (actions) => {
+          const graph = seedGraph();
+          const session = new SelectionRotationSession();
+          const selected = new Set(['a', 'b']);
+          session.observeSelection(graph, selected);
+          const baseBoxes = boxesFor(graph, ['a', 'b']);
+          const original = session.beginRotation(baseBoxes, 0)!;
+          const originalX = graph.getNode('a')!.components.transform.x;
+          let modelSawGeometryMismatch = false;
+
+          for (const event of actions) {
+            if (event.kind === 'geometry-pulse') {
+              graph.updateComponent('a', 'transform', {
+                x: originalX + event.dx,
+              });
+              session.observeSelection(graph, selected);
+              modelSawGeometryMismatch = true;
+              graph.updateComponent('a', 'transform', { x: originalX });
+              session.observeSelection(graph, selected);
+            } else {
+              graph.updateNode('a', { name: `non-geometry-${event.value}` });
+              session.observeSelection(graph, selected);
+            }
+          }
+
+          const probeBoxes = shiftedBoxes(boxesFor(graph, ['a', 'b']), 173);
+          const actual = session.beginRotation(probeBoxes, 0)!;
+          const actualPivot = actual.anchorWorldPivot;
+          const expectedPivot = modelSawGeometryMismatch
+            ? affineBoxCenter(probeBoxes[0]!.box)
+            : original.anchorWorldPivot;
+          expectPointClose(actualPivot, expectedPivot);
         },
       ),
       { numRuns: 150 },
