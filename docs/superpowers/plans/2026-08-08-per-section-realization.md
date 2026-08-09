@@ -237,7 +237,9 @@ export const SECTION_PROGRAM_ISSUE_RULES = [
   'empty-root',
   'node-namespace-violation',
   'declared-state-namespace-violation',
+  'declared-state-scope-outside-section',
   'decision-namespace-violation',
+  'decision-scope-outside-section',
   'language-scope-forbidden',
   'unknown-requirement-ref',
   'unknown-evidence-ref',
@@ -304,10 +306,13 @@ type SectionProgramValidationV1 =
 ```
 
 The section-stage rules are closed and cover root-id mismatch, empty root, node/state/decision
-namespace violation, language-scoped decision, unauthorized requirement ref, unauthorized evidence
-ref, and exceeded local additive allocation. Walk the fragment once, iteratively, to measure node and
-UTF-8 text totals and inspect every id. Root id must equal the section id; descendant, state, and
-decision ids must begin with `${sectionId}/`.
+namespace violation, state/decision scope outside the section subtree, language-scoped decision,
+unauthorized requirement ref, unauthorized evidence ref, and exceeded local additive allocation.
+Walk the fragment once, iteratively, to measure node and UTF-8 text totals and inspect every id and
+scope. Root id must equal the section id; descendant, state, and decision ids must begin with
+`${sectionId}/`. Every `declaredState.scopeNodeId` and every subtree decision `scope.nodeId` must
+equal the section root id or begin with `${sectionId}/`; the server-owned screen wrapper is not an
+authorized section scope.
 
 `screenRootId('home')` is exactly `home/root`. `composeSectionProgram` creates the neutral wrapper,
 inserts roots/states/decisions in plan order, sets empty responsive variants, and calls
@@ -365,9 +370,19 @@ text node's `content` (matching the canonical validator), `declaredStates.length
 
 For local validation, build a one-section validation program with the real screen metadata, viewport,
 language, and the same neutral wrapper policy, but only the target root. Do not route this through the
-final composer's exact-complete-set guard. Validate the canonical program report first, then compile
-through the injected `DesignProgramCompiler`. On success derive `fragmentHash` from the parsed
-fragment and deep freeze the returned record.
+final composer's exact-complete-set guard. Global additive minima cannot be demanded independently
+from every section. Derive an ephemeral local bounds view for exactly `total-nodes`,
+`nodes-per-screen`, `total-text-bytes`, `declared-states`, and `decision-records`: preserve each
+resolved maximum exactly and reset only its minimum to `CANDIDATE_BOUNDS[key].min`. Every other bound
+range remains byte-for-byte equal to the original resolved range. Derive and parse a matching local
+capability profile from the original profile body, recomputing its derived hash and changing only
+those five tightened entries to `{ min: CANDIDATE_BOUNDS[key].min, max: resolvedBounds[key].max }`.
+Use the local bounds view for the one-section canonical report and the local profile for the injected
+per-section compiler. This does not widen any ceiling, feature, node-kind, medium, discipline, or
+material authority. Final composition still parses with the original resolved bounds and final
+compilation still receives the original capability profile, so global minima remain authoritative
+only over the complete program. On success derive `fragmentHash` from the parsed fragment and deep
+freeze the returned record.
 
 - [ ] **Step 1: Write failing tests from these assertion contracts**
 
@@ -375,6 +390,7 @@ fragment and deep freeze the returned record.
 |---|---|
 | fragment parser rejects an extra top-level key and a non-container root | `.passthrough()` or node union root |
 | root id mismatch, empty root, foreign descendant id, foreign state id, foreign decision id each produce their exact closed issue | remove each namespace/emptiness check |
+| a declared state or subtree decision scoped to the server-owned screen root produces its exact outside-section issue; the section root and descendants accept | rely on whole-program node resolution |
 | language-scoped decision refuses; subtree decision inside the section accepts | permit `scope.kind: language` |
 | unknown requirement/evidence refs refuse and name the exact ref | skip either authorization set |
 | local node/text/state/decision usage at allocation parses; one over refuses | compare only canonical global bounds |
@@ -382,6 +398,7 @@ fragment and deep freeze the returned record.
 | two valid sections compose in plan order even when supplied in reverse result order | use input/result order |
 | missing, extra, and duplicate results refuse; no partial program is returned | filter missing/duplicate entries |
 | local compiler error returns its complete structured diagnostics | flatten to one message |
+| legal tightened additive minima are relaxed only for local validation/compile; a real final compile enforces the original minima over the complete set | pass the original profile locally or pass the local profile finally |
 | changing any fragment byte changes `fragmentHash`; key order does not | hash raw `JSON.stringify` text |
 
 Property tests generate 1–12 unique stable section ids and arbitrary completion permutations. The
@@ -838,8 +855,12 @@ The boundary mapping is exact:
 - catch only `DesignProgramCompilationFailedError` from the final compile as
   `final-compile-failed`, preserving diagnostics; rethrow every other compiler exception.
 
-Pass `requirements.map(({ id }) => id)` and `evidence.map(({ evidenceId }) => evidenceId)` as the
-authorized reference lists for local validation. The batch-open request receives the exact original
+For each claimed section ordinal, pass stable unique requirement ids in
+`sectionPlan.sharedRequirementRefs` order followed by that section's `requirementRefs` order as the
+authorized requirement list for local validation; a duplicate across the two lists appears once.
+Never authorize a sibling-only requirement id merely because it exists in the original requirements
+array. Pass `evidence.map(({ evidenceId }) => evidenceId)` as the authorized evidence list. The
+batch-open request receives the exact original
 generation policy, registry, instruction ids, evidence, requirements, selected member, viewport,
 authorized context, capability profile, resolved bounds, section policy, and remaining deadline.
 The final compiler receives the composed program with the same authorized context and capability
@@ -851,6 +872,7 @@ profile.
 |---|---|
 | unknown direction refuses before allocator, catalogue, or provider | first-member fallback |
 | stale/mismatched requirements refuse before provider | omit contextual revalidation |
+| prompt isolation and local validator authorization agree exactly; a sibling-only requirement ref is rejected in the sibling's section trace | authorize every supplied requirement id |
 | with concurrency 2 and 5 sections, maximum in-flight provider calls is exactly 2 | `Promise.all` all sections or sequential loop |
 | a worker does not request its next section until local compiler validation of the current section settles | release slot after provider response |
 | deliberately reverse provider completion; traces, root children, states, decisions, and operations remain plan ordered | append on completion |
@@ -871,6 +893,13 @@ dependency graph.
 Failure integration fixture: make only `proof` reference `foreign/state`. Assert its trace contains
 the exact program-integrity report, the two valid siblings still settle, and neither a program nor a
 compilation is returned.
+
+Add a real-compiler three-section integration fixture with legal tightened minima for the five
+additive whole-program bounds. Give each section its deterministic share so the final plan-order sum
+meets every original minimum. Assert all local validations pass under the derived local profile,
+final composition parses under the original resolved bounds, and the final compiler receives and
+enforces the original capability profile. A companion below-minimum final fixture must fail only at
+the final whole-program boundary, never by applying the whole minimum separately to one section.
 
 - [ ] **Step 2: Run scoped tests and confirm missing application module failure**
 
