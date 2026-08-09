@@ -7,6 +7,7 @@ import {
   type Point,
 } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
+import type { TransformComponent } from '@repo/engine/nodes';
 import type { Scope } from '@repo/engine/selection';
 import type { SelectionScopeBox } from '../rendering/helpers/selectionScopeBoxes';
 
@@ -38,6 +39,9 @@ interface ScopeGeometryStamp {
 
 type SelectionGeometryStamp = readonly ScopeGeometryStamp[];
 
+const START_GEOMETRY: unique symbol = Symbol('rotation-start-geometry');
+const EXPECTED_GEOMETRY: unique symbol = Symbol('rotation-expected-geometry');
+
 export interface RotationScopePlacement {
   readonly scope: Scope;
   /** Pivot expressed in the scope parent's space. */
@@ -48,6 +52,19 @@ export interface RotationStart {
   readonly epoch: number;
   readonly placements: readonly RotationScopePlacement[];
   readonly anchorWorldPivot: Point;
+  readonly commitToken: RotationCommitToken;
+}
+
+/** Opaque geometric snapshot captured by one rotate pointerdown. */
+export interface RotationCommitToken {
+  readonly epoch: number;
+  readonly [START_GEOMETRY]: SelectionGeometryStamp;
+}
+
+/** Expected graph geometry after only this gesture's rotation patches land. */
+export interface RotationCommitReceipt {
+  readonly epoch: number;
+  readonly [EXPECTED_GEOMETRY]: SelectionGeometryStamp;
 }
 
 interface Continuation {
@@ -142,6 +159,24 @@ function geometryStamp(
 
   stamps.sort((left, right) => compareIds(left.key, right.key));
   return stamps;
+}
+
+function geometryAfterPatches(
+  scopes: readonly Scope[],
+  patches: ReadonlyMap<string, Partial<TransformComponent>>,
+): SelectionGeometryStamp | null {
+  return geometryStamp(
+    scopes.map((scope) => ({
+      ...scope,
+      members: scope.members.map((member) => ({
+        ...member,
+        transform: {
+          ...member.transform,
+          ...patches.get(member.id),
+        },
+      })),
+    })),
+  );
 }
 
 function equalNumberTuple(
@@ -318,11 +353,40 @@ export class SelectionRotationSession {
       epoch: continuation.epoch,
       placements,
       anchorWorldPivot,
+      commitToken: {
+        epoch: continuation.epoch,
+        [START_GEOMETRY]: currentGeometry,
+      },
     };
   }
 
-  commitRotation(epoch: number, scopes: readonly Scope[]): void {
-    if (!this.continuation || epoch !== this.continuation.epoch) return;
+  prepareRotationCommit(
+    token: RotationCommitToken,
+    scopes: readonly Scope[],
+    patches: ReadonlyMap<string, Partial<TransformComponent>>,
+  ): RotationCommitReceipt | null {
+    const continuation = this.continuation;
+    if (!continuation || token.epoch !== continuation.epoch) return null;
+    if (!scopesMatchMembership(scopes, this.membershipIds)) return null;
+    const currentGeometry = geometryStamp(scopes);
+    if (
+      !currentGeometry ||
+      !equalGeometry(token[START_GEOMETRY], currentGeometry) ||
+      !equalGeometry(continuation.expectedGeometry, currentGeometry)
+    ) {
+      this.continuation = null;
+      return null;
+    }
+    const expectedGeometry = geometryAfterPatches(scopes, patches);
+    if (!expectedGeometry) return null;
+    return { epoch: token.epoch, [EXPECTED_GEOMETRY]: expectedGeometry };
+  }
+
+  commitRotation(
+    receipt: RotationCommitReceipt,
+    scopes: readonly Scope[],
+  ): void {
+    if (!this.continuation || receipt.epoch !== this.continuation.epoch) return;
     if (!scopesMatchMembership(scopes, this.membershipIds)) return;
     if (
       !equalIds(
@@ -335,6 +399,10 @@ export class SelectionRotationSession {
     }
     const committedGeometry = geometryStamp(scopes);
     if (!committedGeometry) return;
+    if (!equalGeometry(receipt[EXPECTED_GEOMETRY], committedGeometry)) {
+      this.continuation = null;
+      return;
+    }
     this.continuation.expectedGeometry = committedGeometry;
   }
 

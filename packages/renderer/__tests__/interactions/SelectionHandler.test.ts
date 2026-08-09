@@ -159,7 +159,10 @@ interface Setup {
   state: CanvasStateProvider;
   selectedIds: Set<string>;
   canvas: HTMLCanvasElement;
-  presence: { setLocalPresence: ReturnType<typeof vi.fn> };
+  presence: {
+    getLocalPresence(): unknown;
+    setLocalPresence: ReturnType<typeof vi.fn>;
+  };
   ctx: SharedEngineContext;
   ydoc: Y.Doc | null;
   undo: Y.UndoManager | null;
@@ -248,9 +251,12 @@ function setup(
   const spatialIndex = new SpatialIndex();
   reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
 
+  let localPresence: unknown = null;
   const presence = {
-    getLocalPresence: () => null,
-    setLocalPresence: vi.fn(),
+    getLocalPresence: () => localPresence,
+    setLocalPresence: vi.fn((next: unknown) => {
+      localPresence = next;
+    }),
     getRemotePresences: () => new Map(),
     subscribe: () => () => {},
     setLocalKey: () => {},
@@ -334,6 +340,7 @@ function pointerEvent(
     shiftKey?: boolean;
     altKey?: boolean;
     metaKey?: boolean;
+    pointerId?: number;
   },
 ): PointerEvent {
   return new PointerEvent(type, {
@@ -343,7 +350,7 @@ function pointerEvent(
     altKey: opts.altKey ?? false,
     metaKey: opts.metaKey ?? false,
     button: 0,
-    pointerId: 1,
+    pointerId: opts.pointerId ?? 1,
     bubbles: true,
   });
 }
@@ -395,6 +402,238 @@ describe('SelectionHandler — rotation session ownership', () => {
     expect(stateSubscriberCount()).toBe(1);
     handler.destroy();
     expect(stateSubscriberCount()).toBe(0);
+  });
+});
+
+describe('SelectionHandler — async transform terminal serialization', () => {
+  it.each(['pointerup', 'pointercancel'] as const)(
+    'does not let a second %s stream replace a transform whose commit is pending',
+    async (secondTerminal) => {
+      const { graph, handler, state, canvas, presence, ctx } = setup(
+        ['a'],
+        { initializeHandler: false },
+      );
+      const layer = new InteractionLayer();
+      layer.register(handler);
+      layer.initAll(ctx);
+      let firstApplied!: () => void;
+      let releaseFirst!: () => void;
+      const applied = new Promise<void>((resolve) => {
+        firstApplied = resolve;
+      });
+      const gate = new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+      let commitCount = 0;
+      const commit: CanvasStateProvider['commit'] = vi.fn(
+        async (_label, finalize) => {
+          commitCount += 1;
+          graph.batchUpdate(() => finalize(graph));
+          if (commitCount === 1) {
+            firstApplied();
+            await gate;
+          }
+        },
+      );
+      Object.assign(state, { commit });
+
+      try {
+        layer.route(
+          pointerEvent('pointerdown', {
+            clientX: 100,
+            clientY: 50,
+            pointerId: 1,
+          }),
+          canvas,
+        );
+        layer.route(
+          pointerEvent('pointermove', {
+            clientX: 150,
+            clientY: 50,
+            pointerId: 1,
+          }),
+          canvas,
+        );
+        layer.route(
+          pointerEvent('pointerup', {
+            clientX: 150,
+            clientY: 50,
+            pointerId: 1,
+          }),
+          canvas,
+        );
+        await applied;
+        expect(graph.getNode('a')!.components.transform.width).toBe(150);
+
+        layer.route(
+          pointerEvent('pointerdown', {
+            clientX: 150,
+            clientY: 50,
+            pointerId: 2,
+          }),
+          canvas,
+        );
+        layer.route(
+          pointerEvent('pointermove', {
+            clientX: 190,
+            clientY: 50,
+            pointerId: 2,
+          }),
+          canvas,
+        );
+
+        releaseFirst();
+        await vi.waitFor(() => expect(handler.isTransforming).toBe(false));
+        layer.route(
+          pointerEvent(secondTerminal, {
+            clientX: 190,
+            clientY: 50,
+            pointerId: 2,
+          }),
+          canvas,
+        );
+
+        expect(commit).toHaveBeenCalledTimes(1);
+        expect(graph.getNode('a')!.components.transform.width).toBe(150);
+        expect(presence.getLocalPresence()).toBeNull();
+
+        layer.route(
+          pointerEvent('pointerdown', {
+            clientX: 150,
+            clientY: 50,
+            pointerId: 3,
+          }),
+          canvas,
+        );
+        layer.route(
+          pointerEvent('pointermove', {
+            clientX: 180,
+            clientY: 50,
+            pointerId: 3,
+          }),
+          canvas,
+        );
+        layer.route(
+          pointerEvent('pointerup', {
+            clientX: 180,
+            clientY: 50,
+            pointerId: 3,
+          }),
+          canvas,
+        );
+        await drainInteractionTasks(ctx);
+
+        expect(commit).toHaveBeenCalledTimes(2);
+        expect(graph.getNode('a')!.components.transform.width).toBe(180);
+        expect(presence.getLocalPresence()).toBeNull();
+      } finally {
+        layer.destroy();
+      }
+    },
+  );
+
+  it('releases the terminal barrier after a transaction failure', async () => {
+    const { graph, handler, state, canvas, presence } = setup(['a']);
+    let releaseFailure!: () => void;
+    const failureGate = new Promise<void>((resolve) => {
+      releaseFailure = resolve;
+    });
+    const failedCommit: CanvasStateProvider['commit'] = async () => {
+      await failureGate;
+      throw new Error('transaction failed');
+    };
+    Object.assign(state, { commit: failedCommit });
+
+    handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 100, clientY: 50 }),
+      canvas,
+    );
+    handler.onPointerMove(
+      pointerEvent('pointermove', { clientX: 150, clientY: 50 }),
+      canvas,
+    );
+    const failedTerminal = handler.onPointerUp(
+      pointerEvent('pointerup', { clientX: 150, clientY: 50 }),
+      canvas,
+    );
+    releaseFailure();
+    await expect(failedTerminal).rejects.toThrow('transaction failed');
+
+    expect(graph.getNode('a')!.components.transform.width).toBe(100);
+    expect(presence.getLocalPresence()).toBeNull();
+
+    const successfulCommit: CanvasStateProvider['commit'] = async (
+      _label,
+      finalize,
+    ) => {
+      graph.batchUpdate(() => finalize(graph));
+    };
+    Object.assign(state, { commit: successfulCommit });
+    handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 100, clientY: 50 }),
+      canvas,
+    );
+    handler.onPointerMove(
+      pointerEvent('pointermove', { clientX: 130, clientY: 50 }),
+      canvas,
+    );
+    await handler.onPointerUp(
+      pointerEvent('pointerup', { clientX: 130, clientY: 50 }),
+      canvas,
+    );
+
+    expect(graph.getNode('a')!.components.transform.width).toBe(130);
+    expect(presence.getLocalPresence()).toBeNull();
+  });
+
+  it('dispose during a pending terminal releases presence and stays inert on late completion', async () => {
+    const {
+      graph,
+      handler,
+      state,
+      canvas,
+      presence,
+      stateSubscriberCount,
+    } = setup(['a']);
+    let commitApplied!: () => void;
+    let releaseCommit!: () => void;
+    const applied = new Promise<void>((resolve) => {
+      commitApplied = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      releaseCommit = resolve;
+    });
+    const commit: CanvasStateProvider['commit'] = async (_label, finalize) => {
+      graph.batchUpdate(() => finalize(graph));
+      commitApplied();
+      await gate;
+    };
+    Object.assign(state, { commit });
+
+    handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 100, clientY: 50 }),
+      canvas,
+    );
+    handler.onPointerMove(
+      pointerEvent('pointermove', { clientX: 150, clientY: 50 }),
+      canvas,
+    );
+    const pendingTerminal = handler.onPointerUp(
+      pointerEvent('pointerup', { clientX: 150, clientY: 50 }),
+      canvas,
+    );
+    await applied;
+
+    handler.destroy();
+    expect(stateSubscriberCount()).toBe(0);
+    expect(presence.getLocalPresence()).toBeNull();
+    expect(handler.isTransforming).toBe(false);
+
+    releaseCommit();
+    await pendingTerminal;
+
+    expect(presence.getLocalPresence()).toBeNull();
+    expect(handler.isTransforming).toBe(false);
   });
 });
 
