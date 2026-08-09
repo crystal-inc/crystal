@@ -61,9 +61,9 @@ namespace, plan, shared language contract, host viewport, requirements, evidence
 materials, profile, and discipline policy cannot change.
 
 After replacements validate, the server composes the whole program in plan order, parses it under
-the original resolved bounds, compiles it, and calls the downstream candidate pipeline from its
-beginning. The same gate evaluator then runs again. A remaining blocking finding is terminal; V1
-does not recurse.
+the original resolved bounds, compiles it, and calls the same hash-bound downstream candidate port
+from its beginning. Its production implementation runs the shared gate evaluator again. A remaining
+blocking finding is terminal; V1 does not recurse.
 
 ### 2.2 Rejected: send gate findings to P7
 
@@ -105,7 +105,10 @@ interface CandidateGateEvaluationV1 {
     readonly failures: readonly QualificationFindingV1[]
   }
   readonly tierB: {
-    readonly findings: readonly QualificationFindingV1[]
+    readonly findings: readonly {
+      readonly checkId: string
+      readonly finding: QualificationFindingV1
+    }[]
     readonly blockingCheckIds: readonly string[]
     readonly failedApplicableBlockingCheckIds: readonly string[]
     readonly evaluatedCheckIds: readonly string[]
@@ -122,15 +125,26 @@ human floor, failure exceptions, and public authority result do not change. This
 used by repair and the report re-derived at commit one implementation, rather than two evaluators
 that must agree by convention.
 
-`blockingGateFindings(report)` returns Tier A failures followed by Tier B findings whose derived
-severity is `blocking`. A Tier B `major` finding is retained in the report but cannot trigger or
-enter a repair prompt. That rule is load-bearing: an under-calibrated detector may inform later
-human judgment, but it may not silently become an automated design authority through repair.
+The Tier B runner retains the check id that produced every exact finding. The report contract
+requires every entry's check id to be evaluated, every blocking entry's check id to occur in both
+the blocking and failed-applicable-blocking sets, every failed id to have a blocking entry, and a
+major entry not to claim a blocking check. Tier B severity is closed to the runner's current
+`blocking | major` output; `minor` and `info` refuse. Thus an injected port result cannot authorize
+spending by changing only `finding.severity`.
+
+`blockingGateFindings(report)` returns frozen `BlockingGateFindingV1` wrappers in A-then-B runner
+order. A Tier A wrapper carries `{ checkId: null, finding }`; a Tier B wrapper preserves the exact
+`{ checkId, finding }` entry that satisfied the blocking relation. Targeting, assignments, repair
+prompts, and trace keep that wrapper intact. A Tier B `major` finding is retained in the report but
+cannot trigger or enter a repair prompt. That rule is load-bearing: an under-calibrated detector may
+inform later human judgment, but it may not silently become an automated design authority through
+repair.
 
 The gate-repair application consumes the report through an injected downstream port:
 
 ```ts
 interface CandidateGatePipelinePort {
+  readonly bindingHash: string
   evaluate(input: {
     readonly program: DesignProgramV1
     readonly compilation: DesignProgramCompilationV1
@@ -139,10 +153,41 @@ interface CandidateGatePipelinePort {
 }
 ```
 
-The port owns every candidate-derived stage between compile and qualification. The current slice can
-test it with an offline double. The layout-solver plan will put deterministic geometry inside this
-port before materialization/placement/render/gates; the repair coordinator and its evidence format do
-not change.
+The port owns every candidate-derived stage between compile and qualification. The gate-repair
+policy binds its exact production composition through `bindingHash`, and preflight refuses a
+mismatch before paid work. The current slice supplies the shared report helper used by commit and
+tests the port seam with an offline double; it does not pretend that a complete
+materialize/place/render pipeline exists already. The layout-solver plan must implement the
+production port by building complete `QualificationEvidence` and calling
+`evaluateCandidateGates`. The repair coordinator and its evidence format do not change.
+
+Cost authority is a second explicit composition seam:
+
+```ts
+interface GateRepairCostReservationPort {
+  readonly bindingHash: string
+  verify(input: {
+    readonly runId: string
+    readonly branchId: string
+    readonly boundManifestHash: string
+    readonly initialGenerationPolicyHash: string
+    readonly repairGenerationPolicyHash: string
+    readonly requiredCostMicros: number
+    readonly requiredDeadlineMs: number
+  }): Promise<GateRepairCostReservationOutcomeV1>
+}
+```
+
+This slice includes the production frontier-run adapter. It reads and parses the current CAS
+projection, requires a running run, exactly one matching branch of kind `realize` in `reserved` or
+`running` state, current branch epoch/context, equality among the requested, projection, and branch
+manifest hashes, a branch reservation covering the combined worst-case cost, and both run and branch
+deadlines covering the complete requested edge. Its versioned adapter recipe has one exported
+binding hash. The verified result carries a canonical reservation hash over the run/branch ids,
+projection revision and event-head hash, manifest, epoch/context, branch state, reserved micro-USD,
+run/branch deadlines and verification time, both generation-policy hashes, and required cost/deadline.
+Offline coordinator tests may use a double, but caller-authored numeric cost or deadline remainders
+are never authority.
 
 ---
 
@@ -167,6 +212,74 @@ const REPAIRABLE_GATE_FINDING_CODES = [
   'tier-b:discipline-limit:maxgradientstyles',
   'tier-b:discipline-limit:maxnestedsurfacedepth',
 ] as const
+
+const REPAIRABLE_GATE_RULES = {
+  'tier-a:flattened-substitute': {
+    tier: 'A',
+    checkId: null,
+    targetingStrategy: 'all-planned-sections',
+  },
+  'tier-b:content-zero-size': {
+    tier: 'B',
+    checkId: 'tier-b:content-zero-size',
+    targetingStrategy: 'finding-node-sections',
+  },
+  'tier-b:content-off-artboard': {
+    tier: 'B',
+    checkId: 'tier-b:content-off-artboard',
+    targetingStrategy: 'finding-node-sections',
+  },
+  'tier-b:content-fully-clipped': {
+    tier: 'B',
+    checkId: 'tier-b:content-fully-clipped',
+    targetingStrategy: 'finding-node-sections',
+  },
+  'tier-b:text-contrast-below-policy': {
+    tier: 'B',
+    checkId: 'tier-b:text-contrast-below-policy',
+    targetingStrategy: 'finding-node-sections',
+  },
+  'tier-b:discipline-limit:maxgeneratedcolortokens': {
+    tier: 'B',
+    checkId: 'tier-b:discipline-limit:maxgeneratedcolortokens',
+    targetingStrategy: 'finding-node-sections',
+  },
+  'tier-b:discipline-limit:maxfontfamilies': {
+    tier: 'B',
+    checkId: 'tier-b:discipline-limit:maxfontfamilies',
+    targetingStrategy: 'finding-node-sections',
+  },
+  'tier-b:discipline-limit:maxtypographyroles': {
+    tier: 'B',
+    checkId: 'tier-b:discipline-limit:maxtypographyroles',
+    targetingStrategy: 'finding-node-sections',
+  },
+  'tier-b:discipline-limit:maxgeneratedspacingvalues': {
+    tier: 'B',
+    checkId: 'tier-b:discipline-limit:maxgeneratedspacingvalues',
+    targetingStrategy: 'finding-node-sections',
+  },
+  'tier-b:discipline-limit:maxradiusvalues': {
+    tier: 'B',
+    checkId: 'tier-b:discipline-limit:maxradiusvalues',
+    targetingStrategy: 'finding-node-sections',
+  },
+  'tier-b:discipline-limit:maxelevationstyles': {
+    tier: 'B',
+    checkId: 'tier-b:discipline-limit:maxelevationstyles',
+    targetingStrategy: 'finding-node-sections',
+  },
+  'tier-b:discipline-limit:maxgradientstyles': {
+    tier: 'B',
+    checkId: 'tier-b:discipline-limit:maxgradientstyles',
+    targetingStrategy: 'finding-node-sections',
+  },
+  'tier-b:discipline-limit:maxnestedsurfacedepth': {
+    tier: 'B',
+    checkId: 'tier-b:discipline-limit:maxnestedsurfacedepth',
+    targetingStrategy: 'finding-node-sections',
+  },
+} satisfies Readonly<Record<RepairableGateFindingCodeV1, GateRepairRuleV1>>
 ```
 
 The Tier B discipline checks above are the calibrated blocking subset that currently names exact
@@ -175,8 +288,10 @@ the policy itself is not changed. This is distinct from P7 admitting a design-po
 local source patch.
 
 `tier-a:flattened-substitute` uses the closed `all-planned-sections` targeting strategy because its
-finding names the candidate placement root, not a source section node. Every other registered code
-uses `finding-node-sections`.
+finding names the candidate placement root, not a source section node. Every other registered rule
+names both the exact Tier B `checkId` and `finding.code` and uses `finding-node-sections`. The mapper
+matches the complete `(tier, checkId, finding.code)` tuple; equality of today's Tier B strings is not
+used to reconstruct a discarded check id. A substituted check-id/code pair is terminal.
 
 Notably excluded:
 
@@ -214,9 +329,15 @@ heuristic fallback from an unmapped node to this strategy.
 Each target carries:
 
 - its section id and ordinal;
-- the exact original `QualificationFindingV1` objects that selected it;
-- the source node ids resolved for that section;
-- the previous validated fragment and canonical fragment hash.
+- one assignment per finding that selected it, containing the finding's initial blocking index, its
+  exact `checkId` (`null` for Tier A), exact `QualificationFindingV1`, its registered
+  `finding-node-sections` or
+  `all-planned-sections` strategy, and the source node ids resolved for that section;
+
+The target mapper is mapping-only and does not own fragments. After targeting, the coordinator
+correlates each target ordinal with the initial result's exact `ValidatedSectionV1` and supplies its
+previous fragment/hash to the repair call and trace. That enrichment is fail-closed and never
+reconstructs a fragment from the composed program.
 
 If the blocking set contains even one unregistered, policy-disallowed, unlocatable, ambiguous, or
 over-budget finding, the whole candidate is terminal without repair. Spending on the remaining
@@ -232,50 +353,73 @@ and final gate reports recorded by the trace.
 
 `GateRepairPolicyV1` freezes:
 
+- `gatePipelineBindingHash`, binding the future complete layout/materialize/place/render/gate
+  composition used for both evaluations;
+- `costReservationBindingHash`, binding the run-ledger verifier that authorizes this paid edge;
 - `initialSectionPolicyHash`, binding repair to the provider/model authority that made the original
   sections;
+- `initialGenerationPolicyHash`, binding the exact §11.5 authority used for the original paid
+  batch;
 - one nested `repairSectionPolicy: SectionRealizationPolicyV1`, which is the exact policy the second
   batch adapter consumes;
 - `repairGenerationPolicyHash`, binding the separate §11.5 policy whose budget authorizes that
   second paid batch;
 - `maxRepairRounds: 1`;
+- `maxRepairSections`, a separate ceiling on paid replacement calls;
 - `perGateEvaluationDeadlineMs` and one total deadline for the complete gate-repair edge;
 - the non-empty authorized subset of `REPAIRABLE_GATE_FINDING_CODES`;
 - a canonical policy hash.
 
-The nested repair section policy supplies the repair prompt version, maximum section count,
+The nested repair section policy supplies the repair prompt version, maximum full plan size,
 parallelism, output-token ceilings, and per-section/batch deadlines in the same contract the existing
-adapter already enforces. Its maximum section count is the maximum repair target count.
+adapter already enforces. Its `maxSections` authorizes the complete section plan carried by the batch
+request; `maxRepairSections` independently limits how many entries from that plan receive paid calls.
 
-The application receives the exact `repairGenerationPolicy` whose hash the gate policy names.
-Before paid work it proves:
+The application receives the exact initial and repair generation policies whose hashes the gate
+policy names. It also receives a run/branch identity and a `GateRepairCostReservationPort` whose
+`bindingHash` must match the policy. That port verifies against the authoritative run ledger that the
+named live branch already holds a combined reservation for this initial-plus-repair edge and returns
+a canonical `reservationHash`; the coordinator cannot authorize cost from a caller-provided
+"remaining cost" number. Before paid work it proves:
 
 - initial and repair section policies name the same provider, measured model, and temperature;
+- the complete section plan fits both section policies before initial paid work; after the initial
+  report, the target planner separately enforces `maxRepairSections` before repair paid work;
 - the repair generation policy agrees with the nested repair section policy on provider, model,
   output-token ceiling, and batch deadline;
 - initial and repair generation policies agree on manifest, authorized materials/tools, retrieval
   scope, output schema, and instruction registry;
+- the downstream gate port and cost-reservation verifier match their policy binding hashes;
 - the repair policy's total deadline can contain its repair batch and both bounded gate evaluations.
 
 Instructions, evidence, requirements, direction, language, viewport, authorized context, and
 capability profile are not copied into the gate policy. The application reuses the original runtime
 inputs after the hash and cross-policy checks above.
 
-Before initial paid work, the combined orchestrator reserves both slices:
+Before initial paid work, the outer run composition atomically reserves both cost slices on one paid
+branch. The coordinator then verifies and partitions that existing authority:
 
 ```text
 initialSectionPolicy.totalMaxOutputTokens
   + gateRepairPolicy.repairSectionPolicy.totalMaxOutputTokens
   <= remaining run output-token budget
 
+microUsd(initialGenerationPolicy.maxCostUsd)
+  + microUsd(repairGenerationPolicy.maxCostUsd)
+  <= verified branch reservation
+
 initialSectionPolicy.totalDeadlineMs + gateRepairPolicy.totalDeadlineMs
-  <= remaining run deadline
+  <= verified live run-and-branch deadline
 ```
 
-Failure to reserve is a typed preflight refusal. The repair reserve is released unused when the
-initial gate pass succeeds; it is never borrowed by initial realization. Inside the repair slice,
-the existing additive section allocator is reused with the selected target count and the repair
-ceilings. Untargeted sections receive no allocation and no provider call.
+The cost comparison uses the existing integer micro-USD arithmetic, never float addition. Both
+converted maxima and their sum must be finite nonnegative safe integers before the verifier runs;
+overflow is a typed policy refusal. Failure to verify the live reservation or fit any reserve is a
+typed preflight refusal. The outer run layer
+settles the combined branch against actual usage, thereby releasing the unused repair share when the
+initial gate passes; the initial realization never borrows it. Inside the repair slice, the existing
+additive section allocator is reused with the selected target count and the repair ceilings.
+Untargeted sections receive no allocation and no provider call.
 
 All targeted calls settle under a bounded worker pool. Any provider, parse, section-validation,
 program-validation, or compiler failure prevents every replacement from being adopted. There is no
@@ -292,8 +436,7 @@ interface SectionGateRepairContextV1 {
   readonly round: 1
   readonly previousFragment: DesignProgramSectionV1
   readonly previousFragmentHash: string
-  readonly findings: readonly QualificationFindingV1[]
-  readonly sourceNodeIds: readonly string[]
+  readonly assignments: readonly GateRepairFindingAssignmentV1[]
   readonly repairPolicyHash: string
 }
 ```
@@ -317,7 +460,8 @@ adapter retry.
 
 `realizeDesignProgramWithGateRepair` is the product entry for this slice:
 
-1. Refuse an unreservable, hash-mismatched, or cross-policy-inconsistent run before provider work.
+1. Refuse an unverified live branch reservation, port-binding mismatch, hash mismatch, or
+   cross-policy-inconsistent run before provider work.
 2. Run the existing bounded per-section realization with only its reserved token/deadline share.
 3. On an initial realization failure, return it unchanged; no gate call is possible.
 4. Evaluate the complete initial program through `CandidateGatePipelinePort`.
@@ -346,10 +490,16 @@ the final prepublication realization. P7's A13 path therefore remains fail-close
 
 `GateRepairTraceV1` is strict, bounded, canonically hashed, and records:
 
-- gate policy hash plus original and repair section/generation policy hashes;
+- gate policy hash, gate/cost port binding hashes, verified cost-reservation hash, and original and
+  repair section/generation policy hashes;
 - initial program hash and complete initial gate report;
-- either no attempt, or exactly one attempt with targets in plan order, before/after fragment hashes,
-  per-section usage, repaired program hash, and complete final gate report when one ran;
+- either no attempt, or exactly one attempt with targets in plan order, exact check-id/finding
+  assignments, a closed per-target not-run/validated/failure outcome, observed/adopted fragment
+  hashes, batch-open/per-section usage, repaired program hash, and complete final gate report when
+  one ran;
+- full target refusals, including exact wrapper-to-reason association for finding-scoped failures
+  and explicit authority fields for global source-map/limit failures, for a terminal targeting
+  outcome;
 - one closed final outcome.
 
 The trace records what the provider and gates returned; resumption never calls the repair model again
@@ -359,8 +509,13 @@ result; the trace binds them by canonical hash rather than duplicating large tre
 A trace with `not-needed` has no attempt. A successful repair has one attempt, positive changed
 target count, every target's before and after hashes different, a repaired program hash, and a final
 report with no blocker. A failed repair may retain after hashes only for replacements that actually
-validated, but cannot name them as the effective program. Schema refinements close these
-discriminant equalities.
+validated, but cannot name them as the effective program. Multiple target failures remain distinct
+in target order; the attempt-level failure-reason list is the ordered-unique projection of those
+closed target failures. Schema refinements close these discriminant equalities.
+
+Token usage is nullable nonnegative safe integers. Latency accepts finite nonnegative fractional
+milliseconds up to the runtime timer ceiling so the current `performance.now()` measurements remain
+exact rather than being rounded for the trace.
 
 ---
 
@@ -372,19 +527,25 @@ pipeline double.
 
 Required high-value proofs include:
 
-- the commit path and repair path call the same gate-evaluation function;
+- commit qualification calls the shared gate-report helper, and the layout-solver production port is
+  contractually required to call that same helper after rebuilding complete evidence;
 - a `major` Tier B finding never opens a repair batch;
 - one unrepairable blocker prevents spending even when another blocker is repairable;
+- substituting a legal Tier B check id onto another finding code is terminal, and the exact wrapper
+  survives targeting, prompt assembly, and trace;
 - ambiguous, missing, wrapper, and foreign source-map mappings refuse rather than widening scope;
 - target and output order follows the section plan under reversed promise completion;
 - untargeted fragment hashes are unchanged;
 - exact findings, not a boolean or formatted summary, appear in repair user data;
 - changing/removing a finding, target, before/after hash, policy field, or final report invalidates the
   trace hash;
+- multiple target failures retain separate plan-ordered outcomes and full terminal refusals retain
+  exact wrapper-to-reason association;
 - one successful repair causes exactly two downstream gate evaluations, while initial pass causes
   one and terminal targeting causes one;
 - remaining blockers never cause a second repair call;
-- token/deadline reserve and repair section/concurrency ceilings hold at their boundaries;
+- token reserve, manifest/epoch/context/deadline-bound live branch verification, integer micro-USD
+  cost reservation, port bindings, and repair section/concurrency ceilings hold at their boundaries;
 - copy-risk and unknown future codes never enter the repair prompt;
 - the final compile consumes the original authorized context/profile and the final gate call consumes
   only the repaired compile result.
@@ -398,13 +559,16 @@ deduplication, plan-order stability, and budget sums. No test asserts prose or a
 
 The slice is complete when:
 
-1. Tier A/Tier B are evaluated once through a shared report function used by both repair and commit.
+1. Commit qualification uses one shared Tier A/Tier B report helper; both repair evaluations use one
+   hash-bound downstream port, whose concrete layout-solver implementation must call that helper.
 2. Only blocking, registry-eligible, policy-authorized, exactly targetable findings can spend repair
    budget.
 3. One repair batch receives the exact findings and replaces only target sections.
 4. The complete repaired program is validated, compiled, rebuilt, and re-gated from the beginning.
 5. Success is impossible while any blocking finding remains, and no second round can be expressed.
-6. P7, copy-risk authority, A13, layout solving, ranking, and workspace mutation remain outside the
+6. Both paid batches are covered before initial provider work by one verified live branch whose
+   manifest, epoch, context, cost reservation, and run/branch deadlines are current.
+7. P7, copy-risk authority, A13, layout solving, ranking, and workspace mutation remain outside the
    slice.
 
 The next plan places deterministic geometry inside `CandidateGatePipelinePort` before the first and
