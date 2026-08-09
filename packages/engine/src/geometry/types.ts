@@ -3,6 +3,11 @@ export interface Point {
   y: number;
 }
 
+/** Whether both coordinates of a point are finite. */
+export function isFinitePoint(point: Point): boolean {
+  return Number.isFinite(point.x) && Number.isFinite(point.y);
+}
+
 export interface Bounds {
   x: number;
   y: number;

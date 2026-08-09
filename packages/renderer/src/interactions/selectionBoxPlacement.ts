@@ -6,6 +6,7 @@ import {
   invertAffine,
   isFiniteAffine,
   isFiniteAffineBox,
+  isFinitePoint,
   mapAffinePoint,
   rotationAffine,
   type Affine2D,
@@ -28,7 +29,7 @@ export function selectionBoxPlacement(
     return null;
   }
   const policyBox = resizePolicyBox(entry.box);
-  if (!isFiniteAffineBox(policyBox)) return null;
+  if (!policyBox || !isFiniteAffineBox(policyBox)) return null;
 
   let boxToParent: Affine2D;
   try {
@@ -55,20 +56,30 @@ export function selectionBoxPlacement(
  * Resize historically used a rotation-only frame for a lone sheared element.
  * Preserve that characterized policy by bounding the published parallelogram's
  * corners in its rotation-only frame; all unsheared boxes remain untouched.
+ * Invalid raw or frame-mapped corners fail closed before bounds can collapse
+ * them into an apparently valid zero box.
  */
-function resizePolicyBox(box: AffineBox): AffineBox {
+function resizePolicyBox(box: AffineBox): AffineBox | null {
   if (box.skew === 0) return box;
   const toAxis = rotationAffine(-box.rotation);
   const fromAxis = rotationAffine(box.rotation);
-  const axisBounds = boundsFromPoints(
-    getRotatedCornersWorld(
-      box.x, box.y, box.width, box.height, box.rotation, box.skew,
-    ).map((corner) => mapAffinePoint(toAxis, corner)),
+  const corners = getRotatedCornersWorld(
+    box.x,
+    box.y,
+    box.width,
+    box.height,
+    box.rotation,
+    box.skew,
   );
+  if (!corners.every(isFinitePoint)) return null;
+  const axisPoints = corners.map((corner) => mapAffinePoint(toAxis, corner));
+  if (!axisPoints.every(isFinitePoint)) return null;
+  const axisBounds = boundsFromPoints(axisPoints);
   const centre = mapAffinePoint(fromAxis, {
     x: axisBounds.x + axisBounds.width / 2,
     y: axisBounds.y + axisBounds.height / 2,
   });
+  if (!isFinitePoint(centre)) return null;
   return {
     x: centre.x - axisBounds.width / 2,
     y: centre.y - axisBounds.height / 2,

@@ -41,6 +41,7 @@ import {
   invertAffine,
   isFiniteAffine,
   isFiniteAffineBox,
+  isFinitePoint,
   mapAffinePoint,
   type Affine2D,
   type Point,
@@ -121,6 +122,7 @@ export function selectionScopeBoxes(
   for (const scope of scopes) {
     if (!isFiniteAffine(scope.parentWorld)) continue;
     const framePoints: Point[] = [];
+    let validScope = true;
     for (const member of scope.members) {
       const node = graph.getNode(member.id);
       if (!node) continue;
@@ -134,21 +136,31 @@ export function selectionScopeBoxes(
         rotation: world.rotation,
         skew: world.skew,
       })) {
-        framePoints.length = 0;
+        validScope = false;
         break;
       }
-      for (const corner of getRotatedCornersWorld(
+      const corners = getRotatedCornersWorld(
         world.x,
         world.y,
         size.width,
         size.height,
         world.rotation,
         world.skew,
-      )) {
-        framePoints.push(mapAffinePoint(toFrame, corner));
+      );
+      if (!corners.every(isFinitePoint)) {
+        validScope = false;
+        break;
       }
+      const mappedCorners = corners.map((corner) =>
+        mapAffinePoint(toFrame, corner),
+      );
+      if (!mappedCorners.every(isFinitePoint)) {
+        validScope = false;
+        break;
+      }
+      framePoints.push(...mappedCorners);
     }
-    if (framePoints.length === 0) continue;
+    if (!validScope || framePoints.length === 0) continue;
 
     const bounds = boundsFromPoints(framePoints);
 
@@ -160,6 +172,7 @@ export function selectionScopeBoxes(
       rotation: 0,
       skew: 0,
     }));
+    if (!isFinitePoint(centre)) continue;
     const box = {
       x: centre.x - bounds.width / 2,
       y: centre.y - bounds.height / 2,

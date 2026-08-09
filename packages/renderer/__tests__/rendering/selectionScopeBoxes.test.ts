@@ -92,6 +92,30 @@ function boxes(graph: Graph, ids: string[]) {
   });
 }
 
+function boxesWithOverrides(
+  graph: Graph,
+  ids: string[],
+  overrides: ReadonlyMap<string, { readonly transform: Box }>,
+) {
+  const presence = {
+    getLocalPresence: () => ({
+      gestureId: 'extreme-preview',
+      kind: 'resize' as const,
+      nodeIds: ids,
+      overrides,
+    }),
+    getRemotePresences: () => new Map(),
+    setLocalPresence: () => {},
+    subscribe: () => () => {},
+  } as unknown as PresenceProvider;
+  return selectionScopeBoxes({
+    selectedIds: new Set(ids),
+    graph,
+    presence,
+    worldTransformCache: new WorldTransformCache(),
+  });
+}
+
 describe('selectionScopeBoxes', () => {
   it('gives an empty selection no boxes', () => {
     expect(boxes(createStandaloneSceneGraph(), [])).toEqual([]);
@@ -113,6 +137,67 @@ describe('selectionScopeBoxes', () => {
     });
 
     expect(boxes(graph, ['left', 'right'])).toEqual([]);
+  });
+
+  it('drops the whole scope instead of bounding only the member whose raw corners remain finite', () => {
+    const graph = createStandaloneSceneGraph();
+    addRect(graph, 'overflow', { x: 0, y: 0, width: 10, height: 10 });
+    addRect(graph, 'normal', {
+      x: 10,
+      y: 20,
+      width: 40,
+      height: 50,
+      rotation: 0,
+    });
+    const overflow = {
+      x: Number.MAX_VALUE,
+      y: Number.MAX_VALUE,
+      width: Number.MAX_VALUE,
+      height: Number.MAX_VALUE,
+      rotation: 90,
+    };
+
+    expect(
+      boxesWithOverrides(
+        graph,
+        ['overflow', 'normal'],
+        new Map([['overflow', { transform: overflow }]]),
+      ),
+    ).toEqual([]);
+  });
+
+  it('drops a lone member whose non-finite raw corners would collapse to a zero box', () => {
+    const graph = createStandaloneSceneGraph();
+    addRect(graph, 'a', { x: 0, y: 0, width: 10, height: 10 });
+    const overflow = {
+      x: Number.MAX_VALUE,
+      y: Number.MAX_VALUE,
+      width: Number.MAX_VALUE,
+      height: Number.MAX_VALUE,
+      rotation: 90,
+    };
+
+    expect(
+      boxesWithOverrides(
+        graph,
+        ['a'],
+        new Map([['a', { transform: overflow }]]),
+      ),
+    ).toEqual([]);
+  });
+
+  it('drops a lone member whose finite raw corners overflow in the box frame', () => {
+    const graph = createStandaloneSceneGraph();
+    addRect(graph, 'a', {
+      x: -Number.MAX_VALUE,
+      y: -Number.MAX_VALUE,
+      width: 0,
+      height: 0,
+      rotation: -180,
+      skew: -89,
+    });
+
+    expect(boxes(graph, ['a'])).toEqual([]);
   });
 
   it('drops a single transformed box when finite origin and size overflow its centre', () => {
@@ -148,39 +233,120 @@ describe('selectionScopeBoxes', () => {
     expect(boxes(graph, ['a'])).toEqual([]);
   });
 
-  it('property: every published affine-box cell is finite for finite member transforms', () => {
-    const extreme = fc.constantFrom(
+  it('property: an extreme member makes its scope publish completely or not at all', () => {
+    const position = fc.constantFrom(
       -Number.MAX_VALUE,
       -Number.MAX_VALUE / 2,
       -1,
+      -0,
       0,
       1,
       Number.MAX_VALUE / 2,
       Number.MAX_VALUE,
     );
+    const size = fc.constantFrom(
+      -0,
+      0,
+      1,
+      10,
+      Number.MAX_VALUE / 2,
+      Number.MAX_VALUE,
+    );
+    const rotation = fc.constantFrom(-180, -90, -0, 0, 17, 90, 180);
+    const skew = fc.constantFrom(-89, -18, -0, 0, 1, 18, 89);
 
     fc.assert(
-      fc.property(extreme, extreme, (leftX, rightX) => {
-        const graph = createStandaloneSceneGraph();
-        addRect(graph, 'left', { x: leftX, y: -17, width: 0, height: 10 });
-        addRect(graph, 'right', { x: rightX, y: 23, width: 0, height: 10 });
+      fc.property(
+        fc.record({
+          x: position,
+          y: position,
+          width: size,
+          height: size,
+          rotation,
+          skew,
+        }),
+        (extreme) => {
+          const graph = createStandaloneSceneGraph();
+          addRect(graph, 'extreme', { x: 0, y: 0, width: 10, height: 10 });
+          addRect(graph, 'normal', { x: 11, y: -13, width: 40, height: 50 });
 
-        for (const { box } of boxes(graph, ['left', 'right'])) {
-          expect([
-            box.x,
-            box.y,
-            box.width,
-            box.height,
-            box.rotation,
-            box.skew,
-          ].every(Number.isFinite)).toBe(true);
-        }
-      }),
+          const rawCorners = [
+            ...getRotatedCornersWorld(
+              extreme.x,
+              extreme.y,
+              extreme.width,
+              extreme.height,
+              extreme.rotation,
+              extreme.skew,
+            ),
+            ...getRotatedCornersWorld(11, -13, 40, 50, 0, 0),
+          ];
+          const xs = rawCorners.map(({ x }) => x);
+          const ys = rawCorners.map(({ y }) => y);
+          const minX = Math.min(...xs);
+          const maxX = Math.max(...xs);
+          const minY = Math.min(...ys);
+          const maxY = Math.max(...ys);
+          const width = maxX - minX;
+          const height = maxY - minY;
+          const centreX = minX + width / 2;
+          const centreY = minY + height / 2;
+          const boxX = centreX - width / 2;
+          const boxY = centreY - height / 2;
+          const shouldPublish =
+            rawCorners.every(
+              ({ x, y }) => Number.isFinite(x) && Number.isFinite(y),
+            ) &&
+            [
+              minX,
+              maxX,
+              minY,
+              maxY,
+              width,
+              height,
+              centreX,
+              centreY,
+              boxX,
+              boxY,
+            ].every(Number.isFinite);
+
+          const result = boxesWithOverrides(
+            graph,
+            ['extreme', 'normal'],
+            new Map([['extreme', { transform: extreme }]]),
+          );
+          expect(result).toHaveLength(shouldPublish ? 1 : 0);
+          if (shouldPublish) {
+            expect(result[0]!.scope.members.map(({ id }) => id)).toEqual([
+              'extreme',
+              'normal',
+            ]);
+            expect(Object.values(result[0]!.box).every(Number.isFinite)).toBe(
+              true,
+            );
+          }
+        },
+      ),
+      {
+        examples: [
+          [
+            {
+              x: Number.MAX_VALUE,
+              y: Number.MAX_VALUE,
+              width: Number.MAX_VALUE,
+              height: Number.MAX_VALUE,
+              rotation: 90,
+              skew: 0,
+            },
+          ],
+        ],
+      },
     );
   });
 
   it.each([
     ['zero-width', { x: 10, y: 20, width: 0, height: 50, rotation: 0 }],
+    ['negative-zero degenerate', { x: -0, y: -0, width: -0, height: 0, rotation: -0, skew: -0 }],
     ['mirrored', { x: 10, y: 20, width: 100, height: 50, rotation: 17, flipHorizontal: true }],
     ['sheared', { x: 10, y: 20, width: 100, height: 50, rotation: 17, skew: -18 }],
   ] as const)('keeps a normal finite %s box published', (_name, box) => {
@@ -200,35 +366,35 @@ describe('selectionScopeBoxes', () => {
     'rotation',
     'skew',
   ] as const)('drops a live box when its %s input is non-finite', (field) => {
-    const graph = createStandaloneSceneGraph();
-    addRect(graph, 'a', {
-      x: 10,
-      y: 20,
-      width: 100,
-      height: 50,
-      rotation: 17,
-      skew: -18,
-    });
-    const transform = {
-      x: 10,
-      y: 20,
-      width: 100,
-      height: 50,
-      rotation: 17,
-      skew: -18,
-      [field]: Number.POSITIVE_INFINITY,
-    };
-    const presence = {
-      getLocalPresence: () => ({
-        gestureId: 'non-finite-preview',
-        kind: 'resize' as const,
-        nodeIds: ['a'],
-        overrides: new Map([['a', { transform }]]),
-      }),
-      getRemotePresences: () => new Map(),
-      setLocalPresence: () => {},
-      subscribe: () => () => {},
-    } as unknown as PresenceProvider;
+      const graph = createStandaloneSceneGraph();
+      addRect(graph, 'a', {
+        x: 10,
+        y: 20,
+        width: 100,
+        height: 50,
+        rotation: 17,
+        skew: -18,
+      });
+      const transform = {
+        x: 10,
+        y: 20,
+        width: 100,
+        height: 50,
+        rotation: 17,
+        skew: -18,
+        [field]: Number.POSITIVE_INFINITY,
+      };
+      const presence = {
+        getLocalPresence: () => ({
+          gestureId: 'non-finite-preview',
+          kind: 'resize' as const,
+          nodeIds: ['a'],
+          overrides: new Map([['a', { transform }]]),
+        }),
+        getRemotePresences: () => new Map(),
+        setLocalPresence: () => {},
+        subscribe: () => () => {},
+      } as unknown as PresenceProvider;
 
     expect(selectionScopeBoxes({
       selectedIds: new Set(['a']),
@@ -328,6 +494,46 @@ describe('selectionScopeBoxes', () => {
     };
 
     expect(selectionBoxPlacement(overflow)).toBeNull();
+  });
+
+  it('rejects a lone-shear policy box whose raw corners collapse to finite zero bounds', () => {
+    const graph = createStandaloneSceneGraph();
+    addRect(graph, 'a', { x: 0, y: 0, width: 10, height: 10 });
+    const entry = boxes(graph, ['a'])[0]!;
+
+    expect(
+      selectionBoxPlacement({
+        ...entry,
+        box: {
+          x: Number.MAX_VALUE,
+          y: 0,
+          width: Number.MAX_VALUE,
+          height: 10,
+          rotation: 90,
+          skew: 1,
+        },
+      }),
+    ).toBeNull();
+  });
+
+  it('rejects a lone-shear policy box whose finite corners overflow in its rotation frame', () => {
+    const graph = createStandaloneSceneGraph();
+    addRect(graph, 'a', { x: 0, y: 0, width: 10, height: 10 });
+    const entry = boxes(graph, ['a'])[0]!;
+
+    expect(
+      selectionBoxPlacement({
+        ...entry,
+        box: {
+          x: -Number.MAX_VALUE,
+          y: -Number.MAX_VALUE,
+          width: 0,
+          height: 0,
+          rotation: -135,
+          skew: -89,
+        },
+      }),
+    ).toBeNull();
   });
 
   /**
