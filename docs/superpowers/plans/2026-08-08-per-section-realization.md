@@ -286,6 +286,29 @@ export interface ComposeSectionProgramInputV1 {
   readonly sections: readonly ValidatedSectionV1[]
   readonly resolvedBounds: Readonly<Record<CandidateBoundKeyV1, CandidateBoundRange>>
 }
+
+export class SectionValidationAuthorityError extends Error {
+  readonly key: CandidateBoundKeyV1
+  readonly expected: CandidateBoundRange
+  readonly received: CandidateBoundRange | undefined
+
+  constructor(
+    key: CandidateBoundKeyV1,
+    expected: CandidateBoundRange,
+    received: CandidateBoundRange | undefined,
+  ) {
+    const renderedReceived = received === undefined
+      ? 'missing'
+      : `${received.min}..${received.max}`
+    super(
+      `section validation authority mismatch for "${key}": expected ${expected.min}..${expected.max}, received ${renderedReceived}`,
+    )
+    this.name = 'SectionValidationAuthorityError'
+    this.key = key
+    this.expected = expected
+    this.received = received
+  }
+}
 ```
 
 `validateSectionProgram(input): Promise<SectionProgramValidationV1>` and
@@ -371,7 +394,14 @@ text node's `content` (matching the canonical validator), `declaredStates.length
 For local validation, build a one-section validation program with the real screen metadata, viewport,
 language, and the same neutral wrapper policy, but only the target root. Do not route this through the
 final composer's exact-complete-set guard. Global additive minima cannot be demanded independently
-from every section. Derive an ephemeral local bounds view for exactly `total-nodes`,
+from every section. The capability profile remains the one authority for the supplied resolved
+bounds. Resolve `capabilityProfile.tightenedBounds` inside `validateSectionProgram`, compare the
+supplied `resolvedBounds` against that authoritative record for every `CANDIDATE_BOUND_KEYS` entry
+and for both `min` and `max`, and throw `SectionValidationAuthorityError` naming the first mismatched
+key plus its expected and received ranges. A missing runtime key is also a mismatch. Perform this
+check before deriving any local bounds/profile; never mint a new profile from an unproven range.
+Use only the internally resolved authoritative record after the check. Derive an ephemeral local
+bounds view for exactly `total-nodes`,
 `nodes-per-screen`, `total-text-bytes`, `declared-states`, and `decision-records`: preserve each
 resolved maximum exactly and reset only its minimum to `CANDIDATE_BOUNDS[key].min`. Every other bound
 range remains byte-for-byte equal to the original resolved range. Derive and parse a matching local
@@ -398,6 +428,7 @@ freeze the returned record.
 | two valid sections compose in plan order even when supplied in reverse result order | use input/result order |
 | missing, extra, and duplicate results refuse; no partial program is returned | filter missing/duplicate entries |
 | local compiler error returns its complete structured diagnostics | flatten to one message |
+| a looser or tighter supplied resolved range, including a missing runtime key, rejects with the exact first-key `SectionValidationAuthorityError` before a local profile/compiler can be minted | trust independent supplied bounds or compare only maxima |
 | legal tightened additive minima are relaxed only for local validation/compile; a real final compile enforces the original minima over the complete set | pass the original profile locally or pass the local profile finally |
 | changing any fragment byte changes `fragmentHash`; key order does not | hash raw `JSON.stringify` text |
 
