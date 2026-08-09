@@ -8,9 +8,8 @@ import { createNode } from '../../src/nodes/factory';
 import {
   SYS_ID,
   SYS_TYPE,
+  TRANSFORM_BASIS,
   TRANSFORM_HEIGHT,
-  TRANSFORM_ROTATION,
-  TRANSFORM_SKEW,
   TRANSFORM_WIDTH,
   TRANSFORM_X,
   TRANSFORM_Y,
@@ -19,12 +18,9 @@ import {
 /**
  * `skew` has to survive the Yjs boundary, not just the in-memory shadow.
  *
- * Both the writers (`writeTransform`, `writeTransformPartial`) and the reader
- * (`assignComponent`) enumerate transform fields BY NAME, and no exhaustiveness
- * guard covers fields — `writeComponentPartial`'s `_exhaustive` check only
- * covers component keys. A field omitted from any of those three lists is
- * dropped in complete silence, with every type check and test still green.
- * These cases are what makes that gap loud.
+ * Both writers and the shadow reader must agree that rotation/skew live in one
+ * persisted basis cell. No exhaustiveness guard covers transform fields, so
+ * these reopen assertions make a missing write or read path loud.
  */
 
 const ORIGIN = Symbol('transform-skew-test-origin');
@@ -71,7 +67,10 @@ describe('transform skew — Yjs round-trip', () => {
     const node = rectWith(30);
     graph.addNode(node);
 
-    expect(yNodes.get(node.id)?.get(TRANSFORM_SKEW)).toBe(30);
+    expect(yNodes.get(node.id)?.get(TRANSFORM_BASIS)).toEqual({
+      rotation: 0,
+      skew: 30,
+    });
   });
 
   it('survives a reopen of the persisted document', () => {
@@ -91,6 +90,33 @@ describe('transform skew — Yjs round-trip', () => {
 
     expect(graph.getNode(node.id)?.components.transform.skew).toBe(12);
     expect(reopen(ydoc).getNode(node.id)?.components.transform.skew).toBe(12);
+  });
+
+  it('merges a skew-only partial with the stored rotation', () => {
+    const { ydoc, graph } = freshGraph();
+    const node = rectWith(30);
+    graph.addNode(node);
+    graph.updateComponent(node.id, 'transform', { rotation: 23 });
+
+    graph.updateComponent(node.id, 'transform', { skew: 12 });
+
+    expect(reopen(ydoc).getNode(node.id)?.components.transform).toMatchObject({
+      rotation: 23,
+      skew: 12,
+    });
+  });
+
+  it('merges a rotation-only partial with the stored skew', () => {
+    const { ydoc, graph } = freshGraph();
+    const node = rectWith(30);
+    graph.addNode(node);
+
+    graph.updateComponent(node.id, 'transform', { rotation: 23 });
+
+    expect(reopen(ydoc).getNode(node.id)?.components.transform).toMatchObject({
+      rotation: 23,
+      skew: 30,
+    });
   });
 
   it('keeps skew when an unrelated transform field is updated', () => {
@@ -246,8 +272,7 @@ describe('transform skew — fail-closed at the Yjs boundary', () => {
     yNode.set(TRANSFORM_Y, 0);
     yNode.set(TRANSFORM_WIDTH, 100);
     yNode.set(TRANSFORM_HEIGHT, 100);
-    yNode.set(TRANSFORM_ROTATION, 0);
-    yNode.set(TRANSFORM_SKEW, SINGULAR);
+    yNode.set(TRANSFORM_BASIS, { rotation: 0, skew: SINGULAR });
 
     expect(() => rebuildShadow(yNode)).toThrow(SceneSchemaError);
   });
@@ -269,7 +294,7 @@ describe('transform skew — fail-closed at the Yjs boundary', () => {
     }
   });
 
-  it('still reads a document that carries no skew key at all', () => {
+  it('omits zero skew decoded from the complete basis', () => {
     const { ydoc, graph } = freshGraph();
     const node = rectWith();
     graph.addNode(node);

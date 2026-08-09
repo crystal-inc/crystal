@@ -85,10 +85,9 @@ import {
   SYS_NAME,
   SYS_PARENT_ID,
   SYS_TYPE,
+  TRANSFORM_BASIS,
   TRANSFORM_FLIP_HORIZONTAL,
   TRANSFORM_HEIGHT,
-  TRANSFORM_ROTATION,
-  TRANSFORM_SKEW,
   TRANSFORM_WIDTH,
   TRANSFORM_X,
   TRANSFORM_Y,
@@ -104,7 +103,7 @@ import {
 import { IS_DEV } from '../utils/env';
 import { decodeCanonicalConstraints } from './constraintsSchema';
 import { decodeCanonicalRadialShape } from './radialShapeSchema';
-import { decodeCanonicalSkew } from './transformSkewSchema';
+import { decodeCanonicalTransformBasis } from './transformBasisSchema';
 import { decodeStrokeWeight } from './strokeWeightSchema';
 import { SceneSchemaError } from './errors';
 import { decodeCornerRadius } from './cornerRadiusSchema';
@@ -170,14 +169,14 @@ function assignComponent(
       // than cast: this is where bytes written by a REMOTE peer or by an
       // earlier session first become a TransformComponent the geometry layer
       // will trust, and the local write guard cannot speak for those.
-      const skew = decodeCanonicalSkew(yNode.get(TRANSFORM_SKEW));
+      const basis = decodeCanonicalTransformBasis(yNode.get(TRANSFORM_BASIS));
       components.transform = {
         x: yNode.get(TRANSFORM_X) as number,
         y: yNode.get(TRANSFORM_Y) as number,
         width: yNode.get(TRANSFORM_WIDTH) as number,
         height: yNode.get(TRANSFORM_HEIGHT) as number,
-        rotation: yNode.get(TRANSFORM_ROTATION) as number,
-        ...(skew === 0 ? {} : { skew }),
+        rotation: basis.rotation,
+        ...(basis.skew === 0 ? {} : { skew: basis.skew }),
         ...(flipH ? { flipHorizontal: true } : {}),
       };
       return;

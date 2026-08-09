@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MIN_RESIZE_SCALE, resizeScope } from '../../src/selection/resizeScope';
 import { applyScopeTransform } from '../../src/selection/applyScopeTransform';
-import { decodeCanonicalSkew } from '../../src/scene/transformSkewSchema';
+import { decodeCanonicalSkew } from '../../src/scene/transformBasisSchema';
 import {
   IDENTITY_AFFINE,
   boundsFromPoints,
