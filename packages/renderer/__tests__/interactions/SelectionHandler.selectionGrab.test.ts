@@ -23,7 +23,12 @@ import {
   createNode,
   DEFAULT_TEXT_CREATION_PROPERTIES,
 } from '@repo/engine/nodes';
-import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
+import {
+  affineBoxCenter,
+  WorldTransformCache,
+  SpatialIndex,
+  type Point,
+} from '@repo/engine/geometry';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import type { GesturePresence } from '../../src/core/PresenceProvider';
 import type { CanvasStateProvider } from '../../src/types';
@@ -31,6 +36,8 @@ import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
+import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
+import { rotationControlScreenPoint } from '../../src/interactions/helpers/chromeHitTest';
 
 /**
  * The fixture, in world units at viewport scale 1.
@@ -169,6 +176,7 @@ interface Setup {
   selectedIds: Set<string>;
   canvas: HTMLCanvasElement;
   rec: Recording;
+  ctx: SharedEngineContext;
 }
 
 function setup(initialSelection: string[]): Setup {
@@ -247,7 +255,7 @@ function setup(initialSelection: string[]): Setup {
   const handler = new SelectionHandler();
   handler.init(ctx);
 
-  return { graph, handler, state, selectedIds, canvas, rec };
+  return { graph, handler, state, selectedIds, canvas, rec, ctx };
 }
 
 function pointerEvent(
@@ -313,6 +321,91 @@ async function drag(
 function worldXY(graph: SceneGraph, id: string): { x: number; y: number } {
   const t = graph.getNode(id)!.components.transform;
   return { x: t.x, y: t.y };
+}
+
+function cursorAfter(grab: Point, pivot: Point, deltaDeg: number): Point {
+  const radius = Math.hypot(grab.x - pivot.x, grab.y - pivot.y);
+  const angle = Math.atan2(grab.y - pivot.y, grab.x - pivot.x) +
+    (deltaDeg * Math.PI) / 180;
+  return {
+    x: pivot.x + Math.cos(angle) * radius,
+    y: pivot.y + Math.sin(angle) * radius,
+  };
+}
+
+describe('SelectionHandler — rotation continuation ownership', () => {
+  it('reuses one pivot across consecutive rotations handled by the same selection handler', async () => {
+    const s = setup(['a', 'b']);
+    s.graph.updateComponent('a', 'transform', {
+      x: 17,
+      y: 29,
+      width: 181,
+      height: 53,
+      rotation: 11,
+    });
+    s.graph.updateComponent('b', 'transform', {
+      x: 307,
+      y: 173,
+      width: 67,
+      height: 211,
+      rotation: -19,
+    });
+    const before = ['a', 'b'].map((id) => ({
+      id,
+      transform: structuredClone(s.graph.getNode(id)!.components.transform),
+    }));
+    const startGeometry = buildSelectionHitGeometry({
+      selectedIds: s.selectedIds,
+      graph: s.graph,
+      presence: s.ctx.presence,
+      worldTransformCache: s.ctx.worldTransformCache,
+      viewport: { x: 0, y: 0, scale: 1 },
+      editingNodeId: null,
+      hoveredId: null,
+    });
+    const pivot = affineBoxCenter(startGeometry.scopes[0]!.box);
+
+    await rotateSelection(s, pivot, 37);
+    await rotateSelection(s, pivot, -37);
+
+    for (const member of before) {
+      const actual = s.graph.getNode(member.id)!.components.transform;
+      expect(Math.abs(actual.x - member.transform.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(actual.y - member.transform.y)).toBeLessThanOrEqual(1);
+      expect(actual.rotation).toBeCloseTo(member.transform.rotation, 9);
+    }
+  });
+});
+
+async function rotateSelection(
+  s: Setup,
+  pivot: Point,
+  deltaDeg: number,
+): Promise<void> {
+  const geometry = buildSelectionHitGeometry({
+    selectedIds: s.selectedIds,
+    graph: s.graph,
+    presence: s.ctx.presence,
+    worldTransformCache: s.ctx.worldTransformCache,
+    viewport: { x: 0, y: 0, scale: 1 },
+    editingNodeId: null,
+    hoveredId: null,
+  });
+  const corner = geometry.corners.find(({ scopeIndex }) => scopeIndex === 0)!;
+  const grab = rotationControlScreenPoint(corner);
+  const target = cursorAfter(grab, pivot, deltaDeg);
+  s.handler.onPointerDown(
+    pointerEvent('pointerdown', { clientX: grab.x, clientY: grab.y }),
+    s.canvas,
+  );
+  s.handler.onPointerMove(
+    pointerEvent('pointermove', { clientX: target.x, clientY: target.y }),
+    s.canvas,
+  );
+  await s.handler.onPointerUp(
+    pointerEvent('pointerup', { clientX: target.x, clientY: target.y }),
+    s.canvas,
+  );
 }
 
 describe('SelectionHandler — the selection box is a drag surface, not a selection surface', () => {

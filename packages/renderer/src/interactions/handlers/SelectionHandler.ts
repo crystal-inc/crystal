@@ -17,6 +17,7 @@ import { MarqueeInteraction, type MarqueeState } from '../gestures/MarqueeIntera
 import { hitTestGrab } from '../helpers/hitTestGrab';
 import { hitTestSelectionScopeBoxes, selectionScopeBoxes } from '../../rendering/helpers/selectionScopeBoxes';
 import { DOUBLE_CLICK_THRESHOLD, MIN_DRAG_THRESHOLD } from '../../config';
+import { SelectionRotationSession } from '../SelectionRotationSession';
 
 /**
  * What a press inside the selection box owes its release.
@@ -81,6 +82,8 @@ export class SelectionHandler extends BaseInputHandler {
   private canvasInteractions: CanvasInteraction[] = [];
   private activeInteraction: CanvasInteraction | null = null;
   private transformInteraction!: TransformInteraction;
+  private rotationSession!: SelectionRotationSession;
+  private unsubscribeRotationSession: (() => void) | null = null;
   private marqueeInteraction!: MarqueeInteraction;
   private nodeDrag!: NodeDragInteraction;
   private lastPointerDownTime = 0;
@@ -100,8 +103,15 @@ export class SelectionHandler extends BaseInputHandler {
 
   init(context: SharedEngineContext): void {
     super.init(context);
+    this.rotationSession = new SelectionRotationSession();
+    const observeRotationSession = () => this.rotationSession.observeSelection(
+      context.state.getGraph(),
+      context.state.getSelection().selectedIds,
+    );
+    observeRotationSession();
+    this.unsubscribeRotationSession = context.state.subscribe(observeRotationSession);
     this.marqueeInteraction = new MarqueeInteraction(context);
-    this.transformInteraction = new TransformInteraction(context);
+    this.transformInteraction = new TransformInteraction(context, this.rotationSession);
     this.nodeDrag = new NodeDragInteraction(context);
     this.controlInteractions = [
       new PathEditInteraction(context),
@@ -482,7 +492,11 @@ export class SelectionHandler extends BaseInputHandler {
   }
 
   destroy(): void {
+    this.unsubscribeRotationSession?.();
+    this.unsubscribeRotationSession = null;
+    this.rotationSession?.destroy();
     this.interactions.forEach((i) => i.destroy());
     this.activeInteraction = null;
+    super.destroy();
   }
 }

@@ -98,6 +98,7 @@ function makeHarness(graph: ReturnType<typeof createStandaloneSceneGraph>): Test
       }),
       setEditingPathId: vi.fn(),
       setDropTargetFrame: vi.fn(),
+      subscribe: () => () => {},
     },
     presence: {
       getLocalPresence: () => null,

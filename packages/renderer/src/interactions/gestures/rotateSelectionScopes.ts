@@ -4,8 +4,9 @@ import {
   applySelectionTransform,
   rotateScope,
   snapAnchorDelta,
-  type Scope,
 } from '@repo/engine/selection';
+import type { Scope } from '@repo/engine/selection';
+import type { RotationScopePlacement } from '../SelectionRotationSession';
 
 const RAD_TO_DEG = 180 / Math.PI;
 
@@ -34,14 +35,14 @@ function shortestTurnDeg(fromAngleRad: number, toAngleRad: number): number {
  * Turn a rotation drag into one transform patch per selected member.
  *
  * EACH SCOPE TURNS ABOUT ITS OWN PIVOT. A selection is split into scopes — one
- * per shared parent — before the gesture starts, and each of them receives the
- * same angle but pivots on its own centre. Members that share a parent therefore
- * still move as one rigid body, while a selection reaching into two frames no
- * longer swings the far frame's contents around a centre that lies outside both.
+ * per shared parent — before the gesture starts, and each receives the same
+ * angle around its explicit placement pivot. The selection session initially
+ * derives those pivots from the published boxes and then preserves them across
+ * consecutive rotations, so a fresh box cannot move the point mid-roundtrip.
  *
- * THE ANGLE IS MEASURED ONCE, ABOUT THE BOX THE USER GRABBED. `handleCentre` is
- * the centre of THAT box in WORLD space — the selection draws one box per scope,
- * and the rotation control the user is dragging orbits the centre of its own.
+ * THE ANGLE IS MEASURED ONCE, ABOUT THE PIVOT THE SESSION PUBLISHED.
+ * `anchorWorldPivot` belongs to the scope whose control was grabbed; it is the
+ * same point used to derive that placement's rotation matrix.
  * A rotation angle survives being carried into a scope's parent space unchanged
  * (conjugating a rotation by an orientation-preserving matrix preserves its
  * angle), so the one world-space delta is applied verbatim in every scope's own
@@ -73,21 +74,27 @@ function shortestTurnDeg(fromAngleRad: number, toAngleRad: number): number {
  * it is asserted rather than declared (`rotateSelectionScopes.test.ts`).
  */
 export function rotateSelectionScopes(
-  scopes: readonly Scope[],
+  placements: readonly RotationScopePlacement[],
   anchor: Scope,
-  handleCentre: Point,
+  anchorWorldPivot: Point,
   startAngleRad: number,
   cursor: Point,
   shift: boolean,
 ): Map<string, Partial<TransformComponent>> {
   const rawDeltaDeg = shortestTurnDeg(
     startAngleRad,
-    Math.atan2(cursor.y - handleCentre.y, cursor.x - handleCentre.x),
+    Math.atan2(
+      cursor.y - anchorWorldPivot.y,
+      cursor.x - anchorWorldPivot.x,
+    ),
   );
   const deltaDeg = shift ? snapAnchorDelta(anchor, rawDeltaDeg) : rawDeltaDeg;
 
   const updates = applySelectionTransform(
-    scopes.map((scope) => ({ scope, matrix: rotateScope(scope, { deltaDeg }) })),
+    placements.map(({ scope, pivot }) => ({
+      scope,
+      matrix: rotateScope(scope, { deltaDeg, pivot }),
+    })),
   );
 
   // Trim to the fields a rigid turn owns, by ALLOW-LIST rather than by deleting
