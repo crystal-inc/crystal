@@ -2,7 +2,8 @@ import type { Bounds } from './types';
 import type { SceneGraphLike } from "../scene/SceneGraphLike";
 import type { SideValues } from '@repo/shared';
 import { getWorldTransform } from './worldTransform';
-import { getRotatedCornersWorld, boundsFromPoints } from './transform';
+import { boundsFromPoints } from './transform';
+import { getNodeWorldCorners } from './worldCorners';
 import { strokeOutwardExtents } from './borderGeometry';
 import { hasComponent, type BaseNode } from '../nodes';
 
@@ -150,19 +151,10 @@ export function getEffectPadding(node: BaseNode): number {
 /**
  * Rotation-aware world-space AABB for a node, expanded by stroke outset and
  * effect padding. Unlike `getNodeVisualBounds` (which returns the unrotated
- * box), this rotates the node's own corners around its own center by the world
- * rotation before taking the axis-aligned min/max — so a rotated node reports
- * the box that actually encloses its painted extent.
- *
- * Orientation is the node's WORLD rotation and skew, so a node under a rotated
- * ancestor reports the box that actually encloses it on screen. That set moved
- * together, as it had to: `getWorldTransform` is the single primitive under this
- * function, `getNodeVisualBounds` and `getNodeWorldBounds` (the hit-test path)
- * and the renderer's selection chrome, so composing the chain there moved every
- * consumer at once and left none of them on the old additive model. Migrating
- * one alone desyncs the spatial index from hit-testing and makes a nested
- * rotated node unclickable — that regression was introduced and reverted once
- * already.
+ * box), this maps the node's local corners through the complete ancestor affine
+ * before taking the axis-aligned min/max. Mapping directly matters under nested
+ * skews: decomposing that affine and rebuilding it without the reported axis
+ * scales produces a different box.
  */
 export function getNodeRotatedVisualBounds(
   graph: SceneGraphLike,
@@ -170,12 +162,9 @@ export function getNodeRotatedVisualBounds(
 ): Bounds {
   const node = graph.getNode(id);
   if (!node) return { x: 0, y: 0, width: 0, height: 0 };
-  const t = node.components.transform;
-  const { x, y, rotation, skew } = getWorldTransform(graph, id);
-
-  const aabb = boundsFromPoints(
-    getRotatedCornersWorld(x, y, t.width, t.height, rotation, skew),
-  );
+  const corners = getNodeWorldCorners(graph, id);
+  if (!corners) return { x: 0, y: 0, width: 0, height: 0 };
+  const aabb = boundsFromPoints(corners);
 
   const pad = getNodeStrokeOutset(node) + getEffectPadding(node);
   return {

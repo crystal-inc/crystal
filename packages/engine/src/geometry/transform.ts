@@ -1,7 +1,7 @@
 import type { Bounds, Point } from './types';
-import { getWorldTransform } from './worldTransform';
 import { mapAffinePoint, nodeLocalAffine, transformAffine } from './affine';
 import type { SceneGraphLike } from "../scene/SceneGraphLike";
+import { getNodeWorldCorners } from './worldCorners';
 
 /**
  * Axis-aligned bounding box enclosing a set of points. Empty input yields a
@@ -78,12 +78,9 @@ export function getNodeBoundsRelativeToAncestor(
 /**
  * World-space AABB enclosing every node in `ids`.
  *
- * Orientation comes ENTIRELY from the world transform — `rotation` and `skew`
- * both. Pairing the world rotation with the node's LOCAL skew (what this did
- * before) describes a shape that exists in no coordinate space once an ancestor
- * is rotated or skewed: the two angles would be measured against different
- * axes. `width`/`height` stay local because that is what the world transform's
- * origin is expressed against.
+ * Each box contributes the corners mapped through its complete committed world
+ * affine. Decomposing and rebuilding the affine would lose the axis scales that
+ * nested skews can produce.
  */
 export function computeCombinedBounds(
   graph: SceneGraphLike,
@@ -92,15 +89,8 @@ export function computeCombinedBounds(
   const points: Point[] = [];
 
   for (const id of ids) {
-    const node = graph.getNode(id);
-    if (!node) continue;
-    const world = getWorldTransform(graph, id);
-    const { width, height } = node.components.transform;
-    const bounds = boundsForTransformedBox(world.x, world.y, width, height, world.rotation, world.skew);
-    points.push(
-      { x: bounds.x, y: bounds.y },
-      { x: bounds.x + bounds.width, y: bounds.y + bounds.height },
-    );
+    const corners = getNodeWorldCorners(graph, id);
+    if (corners) points.push(...corners);
   }
 
   return boundsFromPoints(points);
@@ -148,4 +138,3 @@ export function getRotatedCornersWorld(
     mapAffinePoint(matrix, { x: 0, y: h }),
   ];
 }
-
