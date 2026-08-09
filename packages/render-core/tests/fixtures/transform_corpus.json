@@ -70,6 +70,14 @@
           "width": 99.449228,
           "height": 127.855269
         },
+        "committedOrientedPoint": {
+          "x": 288.472757,
+          "y": -78.89932
+        },
+        "modifierOrientedPoint": {
+          "x": 243.337603,
+          "y": -43.576273
+        },
         "paintedOutset": 0
       }
     },
@@ -125,6 +133,14 @@
           "y": -55.437902,
           "width": 145.550071,
           "height": 85.875803
+        },
+        "committedOrientedPoint": {
+          "x": 86.556287,
+          "y": 128.135298
+        },
+        "modifierOrientedPoint": {
+          "x": 7.724964,
+          "y": -16.104209
         },
         "paintedOutset": 0
       }
@@ -200,6 +216,14 @@
           "y": 157.813125,
           "width": 96.02237,
           "height": 103.274284
+        },
+        "committedOrientedPoint": {
+          "x": 11.289152,
+          "y": 151.568992
+        },
+        "modifierOrientedPoint": {
+          "x": 7.890525,
+          "y": 204.354849
         },
         "paintedOutset": 0
       }
@@ -327,6 +351,14 @@
           "width": 1883.52547,
           "height": 653.55714
         },
+        "committedOrientedPoint": {
+          "x": 3079.717672,
+          "y": -1261.350752
+        },
+        "modifierOrientedPoint": {
+          "x": 2730.563579,
+          "y": 3.698674
+        },
         "paintedOutset": 166.625
       }
     },
@@ -428,6 +460,14 @@
           "width": 1285.122891,
           "height": 122.290781
         },
+        "committedOrientedPoint": {
+          "x": -1173.073261,
+          "y": -1077.875096
+        },
+        "modifierOrientedPoint": {
+          "x": -2383.811446,
+          "y": -2422.812017
+        },
         "paintedOutset": 0
       }
     },
@@ -508,6 +548,14 @@
           "width": 13.490322,
           "height": 13.379251
         },
+        "committedOrientedPoint": {
+          "x": 3897.583395,
+          "y": -1415.093953
+        },
+        "modifierOrientedPoint": {
+          "x": -171.745161,
+          "y": -1449.118558
+        },
         "paintedOutset": 15.375
       }
     },
@@ -587,6 +635,14 @@
           "y": -454.787024,
           "width": 1214.469635,
           "height": 1284.574049
+        },
+        "committedOrientedPoint": {
+          "x": 575.364077,
+          "y": 139.457417
+        },
+        "modifierOrientedPoint": {
+          "x": 1395.175946,
+          "y": 829.787024
         },
         "paintedOutset": 280.5
       }
@@ -671,6 +727,14 @@
           "width": 1987.110201,
           "height": 2481.790608
         },
+        "committedOrientedPoint": {
+          "x": -7.697561,
+          "y": -941.37929
+        },
+        "modifierOrientedPoint": {
+          "x": 1085.52449,
+          "y": 954.318725
+        },
         "paintedOutset": 80.5
       }
     },
@@ -753,6 +817,14 @@
           "y": 3976.383128,
           "width": 486.962276,
           "height": 100.498997
+        },
+        "committedOrientedPoint": {
+          "x": -1883.160614,
+          "y": 2408.613713
+        },
+        "modifierOrientedPoint": {
+          "x": -3045.023677,
+          "y": 3983.576526
         },
         "paintedOutset": 125.75
       }
@@ -854,6 +926,14 @@
           "width": 1096.768113,
           "height": 1668.847098
         },
+        "committedOrientedPoint": {
+          "x": 555.183644,
+          "y": 499.812877
+        },
+        "modifierOrientedPoint": {
+          "x": 1389.884056,
+          "y": -3654.1669
+        },
         "paintedOutset": 6.375
       }
     },
@@ -920,6 +1000,14 @@
           "y": 565.728355,
           "width": 2226.543289,
           "height": 551.543289
+        },
+        "committedOrientedPoint": {
+          "x": -323.069453,
+          "y": 1.214171
+        },
+        "modifierOrientedPoint": {
+          "x": -720.271645,
+          "y": 1117.271645
         },
         "paintedOutset": 0
       }
@@ -1033,6 +1121,14 @@
           "width": 1947.995353,
           "height": 1515.022948
         },
+        "committedOrientedPoint": {
+          "x": 1862.011948,
+          "y": -2608.36684
+        },
+        "modifierOrientedPoint": {
+          "x": 191.393311,
+          "y": -4242.829081
+        },
         "paintedOutset": 302.625
       }
     },
@@ -1104,6 +1200,14 @@
           "y": 1438.628132,
           "width": 684.136187,
           "height": 1534.312815
+        },
+        "committedOrientedPoint": {
+          "x": -3213.614858,
+          "y": 413.802045
+        },
+        "modifierOrientedPoint": {
+          "x": -4001.78237,
+          "y": 1443.665852
         },
         "paintedOutset": 99.25
       }
@@ -1205,6 +1309,14 @@
           "width": 854.064832,
           "height": 1422.248686
         },
+        "committedOrientedPoint": {
+          "x": -3096.388877,
+          "y": 2743.615341
+        },
+        "modifierOrientedPoint": {
+          "x": -1971.952168,
+          "y": 1715.187366
+        },
         "paintedOutset": 0
       }
     },
@@ -1280,6 +1392,14 @@
           "width": 1581.181873,
           "height": 860.949934
         },
+        "committedOrientedPoint": {
+          "x": -1660.993543,
+          "y": 1388.698256
+        },
+        "modifierOrientedPoint": {
+          "x": 805.909063,
+          "y": -1862.703472
+        },
         "paintedOutset": 178.125
       }
     },
@@ -1351,6 +1471,14 @@
           "y": 148.92658,
           "width": 1835.20074,
           "height": 1075.328598
+        },
+        "committedOrientedPoint": {
+          "x": 2307.902326,
+          "y": -3461.348819
+        },
+        "modifierOrientedPoint": {
+          "x": 2818.012368,
+          "y": 1224.255178
         },
         "paintedOutset": 30
       }
@@ -1433,6 +1561,14 @@
           "y": 2829.213632,
           "width": 498.557485,
           "height": 180.158627
+        },
+        "committedOrientedPoint": {
+          "x": 1138.13908,
+          "y": 320.709755
+        },
+        "modifierOrientedPoint": {
+          "x": 2430.162436,
+          "y": 2944.115712
         },
         "paintedOutset": 33
       }
@@ -1528,6 +1664,14 @@
           "width": 78.787909,
           "height": 129.137485
         },
+        "committedOrientedPoint": {
+          "x": -519.967298,
+          "y": 608.467298
+        },
+        "modifierOrientedPoint": {
+          "x": 821.393954,
+          "y": -39.068743
+        },
         "paintedOutset": 53.25
       }
     },
@@ -1608,6 +1752,14 @@
           "width": 2093.94638,
           "height": 1421.156147
         },
+        "committedOrientedPoint": {
+          "x": -1628.327201,
+          "y": 293.087641
+        },
+        "modifierOrientedPoint": {
+          "x": 10.84368,
+          "y": 2142.379153
+        },
         "paintedOutset": 109.5
       }
     },
@@ -1687,6 +1839,14 @@
           "y": 3981.516136,
           "width": 859.146266,
           "height": 895.041827
+        },
+        "committedOrientedPoint": {
+          "x": 1615.811423,
+          "y": 1052.536807
+        },
+        "modifierOrientedPoint": {
+          "x": 2650.834011,
+          "y": 4575.741324
         },
         "paintedOutset": 63.5
       }
@@ -1789,6 +1949,14 @@
           "width": 1699.959891,
           "height": 334.21688
         },
+        "committedOrientedPoint": {
+          "x": -631.107018,
+          "y": 2509.662375
+        },
+        "modifierOrientedPoint": {
+          "x": 2977.954766,
+          "y": -300.832122
+        },
         "paintedOutset": 97.25
       }
     },
@@ -1883,6 +2051,14 @@
           "width": 772.565758,
           "height": 698.358662
         },
+        "committedOrientedPoint": {
+          "x": -569.083202,
+          "y": 2207.004912
+        },
+        "modifierOrientedPoint": {
+          "x": -732.594981,
+          "y": -1463.551354
+        },
         "paintedOutset": 208.875
       }
     },
@@ -1959,6 +2135,14 @@
           "y": 206.051257,
           "width": 860.447296,
           "height": 1627.897486
+        },
+        "committedOrientedPoint": {
+          "x": 1127.111975,
+          "y": -100.897213
+        },
+        "modifierOrientedPoint": {
+          "x": -693.829998,
+          "y": 356.284754
         },
         "paintedOutset": 0
       }
@@ -2040,6 +2224,14 @@
           "y": 562.550213,
           "width": 1116.36616,
           "height": 1943.838833
+        },
+        "committedOrientedPoint": {
+          "x": -705.346227,
+          "y": 1187.324828
+        },
+        "modifierOrientedPoint": {
+          "x": -3332.1012,
+          "y": 2256.950309
         },
         "paintedOutset": 0
       }
@@ -2129,6 +2321,14 @@
           "y": -471.667731,
           "width": 27.816768,
           "height": 28.335461
+        },
+        "committedOrientedPoint": {
+          "x": 1074.57188,
+          "y": 108.731001
+        },
+        "modifierOrientedPoint": {
+          "x": -2010.408384,
+          "y": -443.332269
         },
         "paintedOutset": 95.125
       }
@@ -2252,6 +2452,14 @@
           "width": 705.870642,
           "height": 2076.331049
         },
+        "committedOrientedPoint": {
+          "x": 2702.318873,
+          "y": -844.122309
+        },
+        "modifierOrientedPoint": {
+          "x": 1571.883558,
+          "y": 62.692347
+        },
         "paintedOutset": 147.875
       }
     },
@@ -2360,6 +2568,14 @@
           "width": 1987.569051,
           "height": 1043.540542
         },
+        "committedOrientedPoint": {
+          "x": 2605.459349,
+          "y": 467.002973
+        },
+        "modifierOrientedPoint": {
+          "x": 3367.482916,
+          "y": -1368.411796
+        },
         "paintedOutset": 227.25
       }
     },
@@ -2454,6 +2670,14 @@
           "width": 1710.347656,
           "height": 1433.417874
         },
+        "committedOrientedPoint": {
+          "x": -1099.809517,
+          "y": 2668.951103
+        },
+        "modifierOrientedPoint": {
+          "x": 1813.326172,
+          "y": -991.712404
+        },
         "paintedOutset": 197.625
       }
     },
@@ -2536,6 +2760,14 @@
           "width": 1622.627413,
           "height": 657.946848
         },
+        "committedOrientedPoint": {
+          "x": 750.368929,
+          "y": 7.749936
+        },
+        "modifierOrientedPoint": {
+          "x": -2954.678702,
+          "y": 312.622643
+        },
         "paintedOutset": 1
       }
     },
@@ -2591,6 +2823,14 @@
           "y": 118.598008,
           "width": 731.972716,
           "height": 939.803984
+        },
+        "committedOrientedPoint": {
+          "x": -1042.774256,
+          "y": -1219.185401
+        },
+        "modifierOrientedPoint": {
+          "x": -1657.486358,
+          "y": 119.538764
         },
         "paintedOutset": 0
       }
@@ -2675,6 +2915,14 @@
           "y": -1109.426261,
           "width": 348.241364,
           "height": 579.852522
+        },
+        "committedOrientedPoint": {
+          "x": -2238.565669,
+          "y": 336.836031
+        },
+        "modifierOrientedPoint": {
+          "x": -539.879198,
+          "y": -1072.49985
         },
         "paintedOutset": 50.75
       }
@@ -2772,6 +3020,14 @@
           "y": 1929.389682,
           "width": 948.768533,
           "height": 1094.481852
+        },
+        "committedOrientedPoint": {
+          "x": -2024.740074,
+          "y": 1548.064597
+        },
+        "modifierOrientedPoint": {
+          "x": -1912.858707,
+          "y": 3023.871534
         },
         "paintedOutset": 226.25
       }
@@ -2871,6 +3127,14 @@
           "width": 1274.356966,
           "height": 70.108317
         },
+        "committedOrientedPoint": {
+          "x": -430.518962,
+          "y": 1280.460148
+        },
+        "modifierOrientedPoint": {
+          "x": 1663.938175,
+          "y": 1248.903084
+        },
         "paintedOutset": 16.25
       }
     },
@@ -2969,6 +3233,14 @@
           "y": 508.12385,
           "width": 735.406697,
           "height": 556.607786
+        },
+        "committedOrientedPoint": {
+          "x": -3902.464363,
+          "y": 1417.971464
+        },
+        "modifierOrientedPoint": {
+          "x": -633.327337,
+          "y": 919.195112
         },
         "paintedOutset": 82.875
       }
@@ -3071,6 +3343,14 @@
           "width": 822.840949,
           "height": 1023.493043
         },
+        "committedOrientedPoint": {
+          "x": 1146.492207,
+          "y": -1872.322174
+        },
+        "modifierOrientedPoint": {
+          "x": 1420.352272,
+          "y": -3043.51153
+        },
         "paintedOutset": 95.5
       }
     },
@@ -3168,6 +3448,14 @@
           "y": -296.044219,
           "width": 1488.929179,
           "height": 189.803152
+        },
+        "committedOrientedPoint": {
+          "x": 3241.176652,
+          "y": 1497.873835
+        },
+        "modifierOrientedPoint": {
+          "x": 869.290152,
+          "y": -289.045082
         },
         "paintedOutset": 0
       }
@@ -3283,6 +3571,14 @@
           "y": -4207.74699,
           "width": 1239.76117,
           "height": 1530.977544
+        },
+        "committedOrientedPoint": {
+          "x": 3651.324619,
+          "y": 91.107363
+        },
+        "modifierOrientedPoint": {
+          "x": 619.570291,
+          "y": -4206.969844
         },
         "paintedOutset": 139.875
       }
@@ -3403,6 +3699,14 @@
           "width": 357.900657,
           "height": 559.41711
         },
+        "committedOrientedPoint": {
+          "x": -2603.008536,
+          "y": 1118.360405
+        },
+        "modifierOrientedPoint": {
+          "x": -1577.124238,
+          "y": 2337.589947
+        },
         "paintedOutset": 0
       }
     },
@@ -3477,6 +3781,14 @@
           "y": -578.267063,
           "width": 702.592694,
           "height": 25.534127
+        },
+        "committedOrientedPoint": {
+          "x": 21.075225,
+          "y": 2699.390731
+        },
+        "modifierOrientedPoint": {
+          "x": 3.224596,
+          "y": -578.267063
         },
         "paintedOutset": 175
       }
@@ -3571,6 +3883,14 @@
           "y": 1676.52551,
           "width": 1020.29639,
           "height": 547.620627
+        },
+        "committedOrientedPoint": {
+          "x": 2042.60537,
+          "y": 4526.080964
+        },
+        "modifierOrientedPoint": {
+          "x": 2063.70429,
+          "y": 1676.52551
         },
         "paintedOutset": 0
       }
@@ -3671,6 +3991,14 @@
           "width": 1996.8043,
           "height": 1580.449346
         },
+        "committedOrientedPoint": {
+          "x": -2642.342358,
+          "y": 4812.164573
+        },
+        "modifierOrientedPoint": {
+          "x": -657.459046,
+          "y": 4446.060103
+        },
         "paintedOutset": 0
       }
     },
@@ -3752,6 +4080,14 @@
           "y": 919.730272,
           "width": 1492.968936,
           "height": 1468.286566
+        },
+        "committedOrientedPoint": {
+          "x": 151.335136,
+          "y": -2112.731567
+        },
+        "modifierOrientedPoint": {
+          "x": -78.651064,
+          "y": 2388.016838
         },
         "paintedOutset": 0
       }
@@ -3848,6 +4184,14 @@
           "y": -1571.32496,
           "width": 1046.152387,
           "height": 1511.573246
+        },
+        "committedOrientedPoint": {
+          "x": 1665.319014,
+          "y": 284.995495
+        },
+        "modifierOrientedPoint": {
+          "x": 3846.93876,
+          "y": -59.751714
         },
         "paintedOutset": 161.625
       }
@@ -3949,6 +4293,14 @@
           "width": 2208.537005,
           "height": 1406.799222
         },
+        "committedOrientedPoint": {
+          "x": 1444.837524,
+          "y": -1091.055459
+        },
+        "modifierOrientedPoint": {
+          "x": -503.182336,
+          "y": 1878.910706
+        },
         "paintedOutset": 0.25
       }
     },
@@ -4026,6 +4378,14 @@
           "width": 713.142603,
           "height": 1583.596025
         },
+        "committedOrientedPoint": {
+          "x": 467.818898,
+          "y": 266.371384
+        },
+        "modifierOrientedPoint": {
+          "x": -904.571301,
+          "y": -2023.707123
+        },
         "paintedOutset": 0
       }
     },
@@ -4101,6 +4461,14 @@
           "width": 1441.07273,
           "height": 870.775958
         },
+        "committedOrientedPoint": {
+          "x": 256.795255,
+          "y": -402.536306
+        },
+        "modifierOrientedPoint": {
+          "x": -357.977195,
+          "y": -3665.953155
+        },
         "paintedOutset": 0
       }
     },
@@ -4156,6 +4524,14 @@
           "y": -1994,
           "width": 6,
           "height": 2
+        },
+        "committedOrientedPoint": {
+          "x": 239.693526,
+          "y": 2547.780112
+        },
+        "modifierOrientedPoint": {
+          "x": 1749,
+          "y": -1994
         },
         "paintedOutset": 0
       }
@@ -4236,6 +4612,14 @@
           "y": -2565.945645,
           "width": 503.765868,
           "height": 1327.627827
+        },
+        "committedOrientedPoint": {
+          "x": 1871.939973,
+          "y": -2760.303511
+        },
+        "modifierOrientedPoint": {
+          "x": 609.228436,
+          "y": -1832.074969
         },
         "paintedOutset": 171.75
       }
@@ -4354,6 +4738,14 @@
           "width": 10.255001,
           "height": 11.465514
         },
+        "committedOrientedPoint": {
+          "x": 1854.386351,
+          "y": 3608.380354
+        },
+        "modifierOrientedPoint": {
+          "x": 2698.427887,
+          "y": 2539.043726
+        },
         "paintedOutset": 263.875
       }
     },
@@ -4437,6 +4829,14 @@
           "y": 1654.55573,
           "width": 465.620855,
           "height": 478.888541
+        },
+        "committedOrientedPoint": {
+          "x": 1819.72312,
+          "y": -1463.137875
+        },
+        "modifierOrientedPoint": {
+          "x": -899.949024,
+          "y": 2133.44427
         },
         "paintedOutset": 96.375
       }
@@ -4534,6 +4934,14 @@
           "width": 1817.212203,
           "height": 1825.757192
         },
+        "committedOrientedPoint": {
+          "x": -1389.687888,
+          "y": -387.281627
+        },
+        "modifierOrientedPoint": {
+          "x": -1209.282351,
+          "y": -1410.518386
+        },
         "paintedOutset": 172.625
       }
     },
@@ -4603,6 +5011,14 @@
           "y": -2135.275095,
           "width": 1314.282715,
           "height": 1324.55019
+        },
+        "committedOrientedPoint": {
+          "x": -2596.901344,
+          "y": -1667.146614
+        },
+        "modifierOrientedPoint": {
+          "x": 1860.858643,
+          "y": -1109.970262
         },
         "paintedOutset": 129.5
       }
@@ -4718,6 +5134,14 @@
           "width": 1946.338055,
           "height": 2126.48112
         },
+        "committedOrientedPoint": {
+          "x": 2291.068497,
+          "y": 481.12167
+        },
+        "modifierOrientedPoint": {
+          "x": 847.636536,
+          "y": 475.677344
+        },
         "paintedOutset": 213.25
       }
     },
@@ -4791,6 +5215,14 @@
           "y": -566.244132,
           "width": 830.833389,
           "height": 1330.840107
+        },
+        "committedOrientedPoint": {
+          "x": -596.590579,
+          "y": -871.208705
+        },
+        "modifierOrientedPoint": {
+          "x": 2016.228529,
+          "y": 764.595975
         },
         "paintedOutset": 0
       }
@@ -4893,6 +5325,14 @@
           "width": 977.158604,
           "height": 127.671084
         },
+        "committedOrientedPoint": {
+          "x": 1845.573341,
+          "y": 1506.329091
+        },
+        "modifierOrientedPoint": {
+          "x": 4637.127773,
+          "y": 3865.719042
+        },
         "paintedOutset": 0
       }
     },
@@ -4986,6 +5426,14 @@
           "y": 2208.179709,
           "width": 156.529036,
           "height": 237.607906
+        },
+        "committedOrientedPoint": {
+          "x": 1746.861227,
+          "y": -21.54272
+        },
+        "modifierOrientedPoint": {
+          "x": -485.090662,
+          "y": 2445.787615
         },
         "paintedOutset": 197.625
       }
@@ -5088,6 +5536,14 @@
           "width": 1040.993157,
           "height": 857.903068
         },
+        "committedOrientedPoint": {
+          "x": 54.456339,
+          "y": 4315.464041
+        },
+        "modifierOrientedPoint": {
+          "x": -227.321981,
+          "y": 6753.538605
+        },
         "paintedOutset": 171.375
       }
     },
@@ -5189,6 +5645,14 @@
           "width": 2007.602312,
           "height": 863.365985
         },
+        "committedOrientedPoint": {
+          "x": 3216.997278,
+          "y": 767.46953
+        },
+        "modifierOrientedPoint": {
+          "x": 1305.070332,
+          "y": 3798.526227
+        },
         "paintedOutset": 79.625
       }
     },
@@ -5270,6 +5734,14 @@
           "y": -1096.320074,
           "width": 1028.433286,
           "height": 1003.640148
+        },
+        "committedOrientedPoint": {
+          "x": 951.443476,
+          "y": -2673.053987
+        },
+        "modifierOrientedPoint": {
+          "x": 2160.80243,
+          "y": -92.679926
         },
         "paintedOutset": 224.375
       }
@@ -5376,6 +5848,14 @@
           "y": 532.271865,
           "width": 1987.439359,
           "height": 1610.758508
+        },
+        "committedOrientedPoint": {
+          "x": 4352.78401,
+          "y": 285.237093
+        },
+        "modifierOrientedPoint": {
+          "x": 1350.561692,
+          "y": 2143.030372
         },
         "paintedOutset": 98.125
       }
@@ -5485,6 +5965,14 @@
           "width": 1494.087902,
           "height": 1011.700798
         },
+        "committedOrientedPoint": {
+          "x": 2113.16986,
+          "y": 3693.975358
+        },
+        "modifierOrientedPoint": {
+          "x": 3412.188252,
+          "y": 447.687365
+        },
         "paintedOutset": 248
       }
     },
@@ -5574,6 +6062,14 @@
           "width": 587.605735,
           "height": 1868.605735
         },
+        "committedOrientedPoint": {
+          "x": 1133.887018,
+          "y": 563.171249
+        },
+        "modifierOrientedPoint": {
+          "x": -867.302868,
+          "y": -448.197132
+        },
         "paintedOutset": 0
       }
     },
@@ -5653,6 +6149,14 @@
           "y": 1473.836219,
           "width": 668.738196,
           "height": 1312.971675
+        },
+        "committedOrientedPoint": {
+          "x": 1925.072152,
+          "y": 1525.892815
+        },
+        "modifierOrientedPoint": {
+          "x": 1314.85075,
+          "y": 1809.527568
         },
         "paintedOutset": 58.875
       }
@@ -5755,6 +6259,14 @@
           "width": 1492.118647,
           "height": 1842.613075
         },
+        "committedOrientedPoint": {
+          "x": -866.586143,
+          "y": 5104.989155
+        },
+        "modifierOrientedPoint": {
+          "x": -1765.836032,
+          "y": 5385.965849
+        },
         "paintedOutset": 26.625
       }
     },
@@ -5848,6 +6360,14 @@
           "y": 1957.14686,
           "width": 54.275232,
           "height": 87.706279
+        },
+        "committedOrientedPoint": {
+          "x": 985.956662,
+          "y": 1231.83758
+        },
+        "modifierOrientedPoint": {
+          "x": -424.502645,
+          "y": 1957.14686
         },
         "paintedOutset": 92.5
       }
@@ -5946,6 +6466,14 @@
           "width": 349.327331,
           "height": 486.95575
         },
+        "committedOrientedPoint": {
+          "x": 455.112361,
+          "y": 1660.008094
+        },
+        "modifierOrientedPoint": {
+          "x": -168.370602,
+          "y": -91.964481
+        },
         "paintedOutset": 21
       }
     },
@@ -6015,6 +6543,14 @@
           "y": 1946.006787,
           "width": 617.888562,
           "height": 556.986426
+        },
+        "committedOrientedPoint": {
+          "x": -344.86342,
+          "y": 1993.075892
+        },
+        "modifierOrientedPoint": {
+          "x": -617.055719,
+          "y": 2502.993213
         },
         "paintedOutset": 99
       }
@@ -6104,6 +6640,14 @@
           "y": -1860.343356,
           "width": 2515.107608,
           "height": 2197.944955
+        },
+        "committedOrientedPoint": {
+          "x": -2553.809001,
+          "y": -653.369773
+        },
+        "modifierOrientedPoint": {
+          "x": 399.431279,
+          "y": -1860.343356
         },
         "paintedOutset": 0
       }
@@ -6206,6 +6750,14 @@
           "width": 7.658154,
           "height": 13.362443
         },
+        "committedOrientedPoint": {
+          "x": 3611.291501,
+          "y": -1662.376768
+        },
+        "modifierOrientedPoint": {
+          "x": 642.19114,
+          "y": -3309.936665
+        },
         "paintedOutset": 149.625
       }
     },
@@ -6297,6 +6849,14 @@
           "y": 1206.364548,
           "width": 382.294095,
           "height": 664.740987
+        },
+        "committedOrientedPoint": {
+          "x": -2661.479688,
+          "y": 700.087267
+        },
+        "modifierOrientedPoint": {
+          "x": -2234.813443,
+          "y": 1866.275906
         },
         "paintedOutset": 117.625
       }
@@ -6392,6 +6952,14 @@
           "y": -1469.068476,
           "width": 1530.16628,
           "height": 2514.553163
+        },
+        "committedOrientedPoint": {
+          "x": 2437.489216,
+          "y": -1119.073089
+        },
+        "modifierOrientedPoint": {
+          "x": 2180.48256,
+          "y": -1469.068476
         },
         "paintedOutset": 0
       }
@@ -6493,6 +7061,14 @@
           "y": 3530.075368,
           "width": 339.026134,
           "height": 1103.174013
+        },
+        "committedOrientedPoint": {
+          "x": -4053.743732,
+          "y": 2450.578455
+        },
+        "modifierOrientedPoint": {
+          "x": -1624.174343,
+          "y": 3530.629997
         },
         "paintedOutset": 0
       }
@@ -6606,6 +7182,14 @@
           "width": 9.452759,
           "height": 5.01569
         },
+        "committedOrientedPoint": {
+          "x": -302.400103,
+          "y": 3791.222985
+        },
+        "modifierOrientedPoint": {
+          "x": -2717.106472,
+          "y": 3416.519743
+        },
         "paintedOutset": 237.75
       }
     },
@@ -6680,6 +7264,14 @@
           "width": 1401.659502,
           "height": 984.562209
         },
+        "committedOrientedPoint": {
+          "x": -2634.382424,
+          "y": -1683.00531
+        },
+        "modifierOrientedPoint": {
+          "x": 759.829751,
+          "y": 367.781105
+        },
         "paintedOutset": 163.25
       }
     },
@@ -6745,6 +7337,14 @@
           "y": -2333.833283,
           "width": 2132.592799,
           "height": 2325.18635
+        },
+        "committedOrientedPoint": {
+          "x": 2976.822739,
+          "y": -2.172392
+        },
+        "modifierOrientedPoint": {
+          "x": -804.756189,
+          "y": -1192.416175
         },
         "paintedOutset": 0
       }
@@ -6853,6 +7453,14 @@
           "width": 750.123446,
           "height": 864.999959
         },
+        "committedOrientedPoint": {
+          "x": 3824.628259,
+          "y": 2188.279603
+        },
+        "modifierOrientedPoint": {
+          "x": 2548.697863,
+          "y": 485.988556
+        },
         "paintedOutset": 0
       }
     },
@@ -6957,6 +7565,14 @@
           "width": 747.972008,
           "height": 1981.548661
         },
+        "committedOrientedPoint": {
+          "x": -1417.150274,
+          "y": 32.715237
+        },
+        "modifierOrientedPoint": {
+          "x": 992.587007,
+          "y": 1846.156956
+        },
         "paintedOutset": 0
       }
     },
@@ -7051,6 +7667,14 @@
           "width": 678.416792,
           "height": 48.431717
         },
+        "committedOrientedPoint": {
+          "x": 1048.978967,
+          "y": -1763.014538
+        },
+        "modifierOrientedPoint": {
+          "x": 1686.824867,
+          "y": -736.853016
+        },
         "paintedOutset": 111.625
       }
     },
@@ -7127,6 +7751,14 @@
           "y": 444.618508,
           "width": 6.283709,
           "height": 11.189992
+        },
+        "committedOrientedPoint": {
+          "x": -2065.125715,
+          "y": 261.282621
+        },
+        "modifierOrientedPoint": {
+          "x": -562.344753,
+          "y": 454.277766
         },
         "paintedOutset": 28.75
       }
@@ -7227,6 +7859,14 @@
           "width": 1242.719737,
           "height": 2117.960918
         },
+        "committedOrientedPoint": {
+          "x": -2865.232138,
+          "y": -1552.116144
+        },
+        "modifierOrientedPoint": {
+          "x": -2414.45502,
+          "y": -2723.250596
+        },
         "paintedOutset": 53.375
       }
     },
@@ -7308,6 +7948,14 @@
           "y": 15.271063,
           "width": 237.298427,
           "height": 228.457873
+        },
+        "committedOrientedPoint": {
+          "x": -611.249534,
+          "y": -983.476603
+        },
+        "modifierOrientedPoint": {
+          "x": 139.649213,
+          "y": 68.247919
         },
         "paintedOutset": 0
       }
@@ -7393,6 +8041,14 @@
           "width": 87.497199,
           "height": 86.429563
         },
+        "committedOrientedPoint": {
+          "x": 908.461731,
+          "y": 296.262649
+        },
+        "modifierOrientedPoint": {
+          "x": 180.2514,
+          "y": 948.785218
+        },
         "paintedOutset": 190.625
       }
     },
@@ -7477,6 +8133,14 @@
           "y": 577.416836,
           "width": 1487.959783,
           "height": 913.699858
+        },
+        "committedOrientedPoint": {
+          "x": 165.704717,
+          "y": -869.923175
+        },
+        "modifierOrientedPoint": {
+          "x": -1414.117517,
+          "y": 577.416836
         },
         "paintedOutset": 48
       }
@@ -7575,6 +8239,14 @@
           "y": 1689.897963,
           "width": 1670.589358,
           "height": 1103.283325
+        },
+        "committedOrientedPoint": {
+          "x": 974.437014,
+          "y": 647.242936
+        },
+        "modifierOrientedPoint": {
+          "x": 311.665411,
+          "y": 1695.594532
         },
         "paintedOutset": 10.875
       }
@@ -7680,6 +8352,14 @@
           "y": -2295.195648,
           "width": 1085.907525,
           "height": 1445.881433
+        },
+        "committedOrientedPoint": {
+          "x": 111.932066,
+          "y": -1953.780035
+        },
+        "modifierOrientedPoint": {
+          "x": 251.257964,
+          "y": -855.255823
         },
         "paintedOutset": 29.125
       }
@@ -7796,6 +8476,14 @@
           "width": 7.496124,
           "height": 2.733306
         },
+        "committedOrientedPoint": {
+          "x": 1556.5044,
+          "y": 1666.648266
+        },
+        "modifierOrientedPoint": {
+          "x": 2308.739626,
+          "y": 1666.866653
+        },
         "paintedOutset": 120.375
       }
     },
@@ -7894,6 +8582,14 @@
           "y": -2529.986341,
           "width": 852.503617,
           "height": 1850.140207
+        },
+        "committedOrientedPoint": {
+          "x": 7402.703452,
+          "y": -920.345284
+        },
+        "modifierOrientedPoint": {
+          "x": 3996.832067,
+          "y": -2389.089685
         },
         "paintedOutset": 12.5
       }
@@ -8021,6 +8717,14 @@
           "width": 1184.181276,
           "height": 1576.796747
         },
+        "committedOrientedPoint": {
+          "x": 4908.995015,
+          "y": -1972.248391
+        },
+        "modifierOrientedPoint": {
+          "x": 4909.227123,
+          "y": 758.311723
+        },
         "paintedOutset": 114.875
       }
     },
@@ -8086,6 +8790,14 @@
           "y": 2873.418804,
           "width": 458.897249,
           "height": 441.162392
+        },
+        "committedOrientedPoint": {
+          "x": 1090.284524,
+          "y": 208.183952
+        },
+        "modifierOrientedPoint": {
+          "x": 926.448624,
+          "y": 2882.070907
         },
         "paintedOutset": 0
       }
@@ -8164,6 +8876,14 @@
           "width": 968.44883,
           "height": 1191.697531
         },
+        "committedOrientedPoint": {
+          "x": -1223.69112,
+          "y": -399.5949
+        },
+        "modifierOrientedPoint": {
+          "x": 460.832694,
+          "y": 927.49448
+        },
         "paintedOutset": 0
       }
     },
@@ -8230,6 +8950,14 @@
           "y": 4.938797,
           "width": 155.159405,
           "height": 456.122405
+        },
+        "committedOrientedPoint": {
+          "x": 115.143918,
+          "y": 2100.745053
+        },
+        "modifierOrientedPoint": {
+          "x": 564.079702,
+          "y": 460.134152
         },
         "paintedOutset": 0
       }
@@ -8339,6 +9067,14 @@
           "y": -85.797746,
           "width": 2653.278894,
           "height": 1684.880154
+        },
+        "committedOrientedPoint": {
+          "x": 2183.951736,
+          "y": 732.317709
+        },
+        "modifierOrientedPoint": {
+          "x": 4676.638848,
+          "y": -85.797746
         },
         "paintedOutset": 54.5
       }
@@ -8464,6 +9200,14 @@
           "width": 680.829549,
           "height": 1379.707111
         },
+        "committedOrientedPoint": {
+          "x": 1847.036953,
+          "y": 668.694204
+        },
+        "modifierOrientedPoint": {
+          "x": 1600.552234,
+          "y": -2115.456375
+        },
         "paintedOutset": 196.875
       }
     },
@@ -8543,6 +9287,14 @@
           "y": -3527.110233,
           "width": 527.182651,
           "height": 20.220466
+        },
+        "committedOrientedPoint": {
+          "x": 2822.960373,
+          "y": -1473.574906
+        },
+        "modifierOrientedPoint": {
+          "x": 1053.910532,
+          "y": -3506.889767
         },
         "paintedOutset": 179.25
       }
@@ -8624,6 +9376,14 @@
           "width": 1695.559102,
           "height": 1375.845015
         },
+        "committedOrientedPoint": {
+          "x": 1299.448942,
+          "y": 1209.866668
+        },
+        "modifierOrientedPoint": {
+          "x": -90.779551,
+          "y": 1052.792355
+        },
         "paintedOutset": 33
       }
     },
@@ -8698,6 +9458,14 @@
           "y": -4638.209349,
           "width": 1940.452472,
           "height": 1253.37838
+        },
+        "committedOrientedPoint": {
+          "x": 1527.336423,
+          "y": -4527.820988
+        },
+        "modifierOrientedPoint": {
+          "x": 2640.907825,
+          "y": -4638.209349
         },
         "paintedOutset": 0
       }
@@ -8830,6 +9598,14 @@
           "width": 1354.928214,
           "height": 947.386372
         },
+        "committedOrientedPoint": {
+          "x": -3351.914417,
+          "y": -2283.03344
+        },
+        "modifierOrientedPoint": {
+          "x": -1516.525894,
+          "y": -1691.095744
+        },
         "paintedOutset": 259.375
       }
     },
@@ -8938,6 +9714,14 @@
           "width": 2021.012822,
           "height": 2273.450985
         },
+        "committedOrientedPoint": {
+          "x": -1852.866125,
+          "y": 68.336075
+        },
+        "modifierOrientedPoint": {
+          "x": -1263.42871,
+          "y": -4100.604491
+        },
         "paintedOutset": 122.125
       }
     },
@@ -9004,6 +9788,14 @@
           "y": -1207.731292,
           "width": 6.388703,
           "height": 4.462585
+        },
+        "committedOrientedPoint": {
+          "x": -89.274554,
+          "y": 894.763075
+        },
+        "modifierOrientedPoint": {
+          "x": -0.694352,
+          "y": -1204.195759
         },
         "paintedOutset": 0
       }
@@ -9092,6 +9884,14 @@
           "y": 2040.741279,
           "width": 1236.174368,
           "height": 1573.139505
+        },
+        "committedOrientedPoint": {
+          "x": 2437.289766,
+          "y": 2914.39261
+        },
+        "modifierOrientedPoint": {
+          "x": 2914.585991,
+          "y": 2040.741279
         },
         "paintedOutset": 14.5
       }
@@ -9200,6 +10000,14 @@
           "y": 668.259786,
           "width": 1566.857105,
           "height": 1133.480428
+        },
+        "committedOrientedPoint": {
+          "x": 2868.866894,
+          "y": 4795.603478
+        },
+        "modifierOrientedPoint": {
+          "x": 2114.928553,
+          "y": 1366.335269
         },
         "paintedOutset": 46.5
       }
@@ -9316,6 +10124,14 @@
           "width": 1038.16262,
           "height": 403.543401
         },
+        "committedOrientedPoint": {
+          "x": 1229.384459,
+          "y": -177.089885
+        },
+        "modifierOrientedPoint": {
+          "x": 761.563479,
+          "y": -606.867524
+        },
         "paintedOutset": 104.125
       }
     },
@@ -9395,6 +10211,14 @@
           "y": 2167.109122,
           "width": 1094.671712,
           "height": 1013.781757
+        },
+        "committedOrientedPoint": {
+          "x": 2793.605819,
+          "y": 2704.63522
+        },
+        "modifierOrientedPoint": {
+          "x": 897.664144,
+          "y": 2168.523335
         },
         "paintedOutset": 0
       }
@@ -9489,6 +10313,14 @@
           "width": 1019.179355,
           "height": 1513.725308
         },
+        "committedOrientedPoint": {
+          "x": -2922.63401,
+          "y": 1871.745337
+        },
+        "modifierOrientedPoint": {
+          "x": -3404.076591,
+          "y": 1556.426322
+        },
         "paintedOutset": 0
       }
     },
@@ -9552,6 +10384,14 @@
           "y": -1074.466038,
           "width": 172.141229,
           "height": 2045.932076
+        },
+        "committedOrientedPoint": {
+          "x": 118.928816,
+          "y": 922.913008
+        },
+        "modifierOrientedPoint": {
+          "x": -205.929385,
+          "y": 971.466038
         },
         "paintedOutset": 154.875
       }
@@ -9628,6 +10468,14 @@
           "width": 1003.449223,
           "height": 1064.840181
         },
+        "committedOrientedPoint": {
+          "x": 676.404225,
+          "y": 220.18101
+        },
+        "modifierOrientedPoint": {
+          "x": 2358.224612,
+          "y": -1619.549497
+        },
         "paintedOutset": 48.5
       }
     },
@@ -9689,6 +10537,14 @@
           "y": 1886,
           "width": 57,
           "height": 21
+        },
+        "committedOrientedPoint": {
+          "x": -1676.606798,
+          "y": -1658.375455
+        },
+        "modifierOrientedPoint": {
+          "x": -808,
+          "y": 1886
         },
         "paintedOutset": 0
       }
@@ -9769,6 +10625,14 @@
           "y": -486.224573,
           "width": 823.734289,
           "height": 1079.449146
+        },
+        "committedOrientedPoint": {
+          "x": 1159.267339,
+          "y": 1848.238787
+        },
+        "modifierOrientedPoint": {
+          "x": -1425.632856,
+          "y": -486.224573
         },
         "paintedOutset": 223.5
       }
@@ -9866,6 +10730,14 @@
           "y": 2565.985301,
           "width": 632.650831,
           "height": 1652.702123
+        },
+        "committedOrientedPoint": {
+          "x": 773.039345,
+          "y": 4680.626437
+        },
+        "modifierOrientedPoint": {
+          "x": 681.690091,
+          "y": 2565.985301
         },
         "paintedOutset": 138.25
       }
@@ -9966,6 +10838,14 @@
           "width": 1976.658574,
           "height": 770.424678
         },
+        "committedOrientedPoint": {
+          "x": 4037.764035,
+          "y": 4968.962388
+        },
+        "modifierOrientedPoint": {
+          "x": 6454.233905,
+          "y": 3641.305139
+        },
         "paintedOutset": 0
       }
     },
@@ -10029,6 +10909,14 @@
           "y": -1223.245636,
           "width": 2053.386802,
           "height": 1277.491272
+        },
+        "committedOrientedPoint": {
+          "x": -708.924801,
+          "y": 444.424801
+        },
+        "modifierOrientedPoint": {
+          "x": 2897.674552,
+          "y": -1223.245636
         },
         "paintedOutset": 0
       }
@@ -10127,6 +11015,14 @@
           "width": 1288.457224,
           "height": 1182.588134
         },
+        "committedOrientedPoint": {
+          "x": 1396.363421,
+          "y": 2801.044163
+        },
+        "modifierOrientedPoint": {
+          "x": 2527.858686,
+          "y": 1003.842072
+        },
         "paintedOutset": 135.5
       }
     },
@@ -10200,6 +11096,14 @@
           "y": 1841.342712,
           "width": 1908.360134,
           "height": 2074.314577
+        },
+        "committedOrientedPoint": {
+          "x": -227.897329,
+          "y": -342.828665
+        },
+        "modifierOrientedPoint": {
+          "x": 2370.792936,
+          "y": 3915.657288
         },
         "paintedOutset": 0
       }
@@ -10313,6 +11217,14 @@
           "width": 315.469578,
           "height": 1638.691508
         },
+        "committedOrientedPoint": {
+          "x": -3770.371604,
+          "y": 3114.119484
+        },
+        "modifierOrientedPoint": {
+          "x": -2436.13097,
+          "y": 1939.736637
+        },
         "paintedOutset": 77
       }
     },
@@ -10422,6 +11334,14 @@
           "width": 1565.980432,
           "height": 1584.847121
         },
+        "committedOrientedPoint": {
+          "x": 1493.988945,
+          "y": 918.898415
+        },
+        "modifierOrientedPoint": {
+          "x": 231.168459,
+          "y": 3302.400788
+        },
         "paintedOutset": 42.875
       }
     },
@@ -10528,6 +11448,14 @@
           "width": 1896.835582,
           "height": 3107.564876
         },
+        "committedOrientedPoint": {
+          "x": 2699.122466,
+          "y": 3257.418318
+        },
+        "modifierOrientedPoint": {
+          "x": 1204.020443,
+          "y": 627.244641
+        },
         "paintedOutset": 160.875
       }
     },
@@ -10619,6 +11547,14 @@
           "width": 1063.890871,
           "height": 2892.058444
         },
+        "committedOrientedPoint": {
+          "x": -205.159253,
+          "y": -5392.398289
+        },
+        "modifierOrientedPoint": {
+          "x": 1442.295589,
+          "y": -179.070902
+        },
         "paintedOutset": 0
       }
     },
@@ -10703,6 +11639,14 @@
           "y": -1699.686843,
           "width": 969.968187,
           "height": 1275.618181
+        },
+        "committedOrientedPoint": {
+          "x": -1313.116592,
+          "y": 2892.355411
+        },
+        "modifierOrientedPoint": {
+          "x": 379.535132,
+          "y": -1454.023978
         },
         "paintedOutset": 162.5
       }
@@ -10793,6 +11737,14 @@
           "y": 3320.986626,
           "width": 788.459417,
           "height": 1192.223881
+        },
+        "committedOrientedPoint": {
+          "x": 4504.993687,
+          "y": 946.505052
+        },
+        "modifierOrientedPoint": {
+          "x": 4289.50322,
+          "y": 3320.986626
         },
         "paintedOutset": 3.875
       }
@@ -10890,6 +11842,14 @@
           "y": 4811.519354,
           "width": 1422.592825,
           "height": 1437.320088
+        },
+        "committedOrientedPoint": {
+          "x": 1235.302246,
+          "y": 4000.595967
+        },
+        "modifierOrientedPoint": {
+          "x": 1081.639459,
+          "y": 4811.519354
         },
         "paintedOutset": 201.125
       }
@@ -10994,6 +11954,14 @@
           "width": 1951.404463,
           "height": 2409.783823
         },
+        "committedOrientedPoint": {
+          "x": -2835.515035,
+          "y": -820.302317
+        },
+        "modifierOrientedPoint": {
+          "x": -3489.297768,
+          "y": -164.108088
+        },
         "paintedOutset": 91.125
       }
     },
@@ -11085,6 +12053,14 @@
           "width": 1041.834055,
           "height": 1283.305616
         },
+        "committedOrientedPoint": {
+          "x": -1104.447859,
+          "y": 499.336045
+        },
+        "modifierOrientedPoint": {
+          "x": -811.992455,
+          "y": -183.488131
+        },
         "paintedOutset": 12.75
       }
     },
@@ -11161,6 +12137,14 @@
           "y": -2610.746554,
           "width": 1505.020242,
           "height": 1027.88459
+        },
+        "committedOrientedPoint": {
+          "x": 1782.280613,
+          "y": 327.121945
+        },
+        "modifierOrientedPoint": {
+          "x": 16.037756,
+          "y": -1582.861964
         },
         "paintedOutset": 0
       }
@@ -11272,6 +12256,14 @@
           "width": 1842.683765,
           "height": 1896.763317
         },
+        "committedOrientedPoint": {
+          "x": -293.057669,
+          "y": 5087.553483
+        },
+        "modifierOrientedPoint": {
+          "x": -561.858763,
+          "y": 1609.923708
+        },
         "paintedOutset": 234.375
       }
     },
@@ -11362,6 +12354,14 @@
           "width": 1132.016971,
           "height": 491.164754
         },
+        "committedOrientedPoint": {
+          "x": -576.216048,
+          "y": 1976.022948
+        },
+        "modifierOrientedPoint": {
+          "x": 2833.142275,
+          "y": 2904.816388
+        },
         "paintedOutset": 73.125
       }
     },
@@ -11450,6 +12450,14 @@
           "width": 8.099174,
           "height": 7.433035
         },
+        "committedOrientedPoint": {
+          "x": -3792.08386,
+          "y": 428.635551
+        },
+        "modifierOrientedPoint": {
+          "x": -326.52405,
+          "y": 2342.642619
+        },
         "paintedOutset": 136.5
       }
     },
@@ -11527,6 +12535,14 @@
           "y": -296,
           "width": 1515,
           "height": 1125
+        },
+        "committedOrientedPoint": {
+          "x": 2022.026619,
+          "y": 1359.460872
+        },
+        "modifierOrientedPoint": {
+          "x": 555,
+          "y": 829
         },
         "paintedOutset": 53.375
       }
@@ -11649,6 +12665,14 @@
           "width": 112.62098,
           "height": 67.22623
         },
+        "committedOrientedPoint": {
+          "x": 879.066497,
+          "y": 290.200513
+        },
+        "modifierOrientedPoint": {
+          "x": -799.498057,
+          "y": 682.931736
+        },
         "paintedOutset": 156.75
       }
     },
@@ -11738,6 +12762,14 @@
           "width": 1188.619148,
           "height": 707.967671
         },
+        "committedOrientedPoint": {
+          "x": 3087.554718,
+          "y": -2442.896075
+        },
+        "modifierOrientedPoint": {
+          "x": 904.781196,
+          "y": -350.208461
+        },
         "paintedOutset": 0
       }
     },
@@ -11809,6 +12841,14 @@
           "y": 1506.91109,
           "width": 1188.843572,
           "height": 997.17782
+        },
+        "committedOrientedPoint": {
+          "x": 823.490557,
+          "y": -38.566874
+        },
+        "modifierOrientedPoint": {
+          "x": -91.921786,
+          "y": 2504.08891
         },
         "paintedOutset": 0
       }
@@ -11901,6 +12941,14 @@
           "y": 79.954007,
           "width": 961.67816,
           "height": 0.734915
+        },
+        "committedOrientedPoint": {
+          "x": -2497.570686,
+          "y": -437.213099
+        },
+        "modifierOrientedPoint": {
+          "x": -1215.495068,
+          "y": 80.688921
         },
         "paintedOutset": 152.125
       }
@@ -12028,6 +13076,14 @@
           "width": 76.709738,
           "height": 42.794095
         },
+        "committedOrientedPoint": {
+          "x": -2763.139404,
+          "y": -20.442592
+        },
+        "modifierOrientedPoint": {
+          "x": -2500.554808,
+          "y": 2921.660904
+        },
         "paintedOutset": 0
       }
     },
@@ -12111,6 +13167,14 @@
           "y": 1019.065078,
           "width": 1513.397115,
           "height": 319.289584
+        },
+        "committedOrientedPoint": {
+          "x": -1294.401789,
+          "y": -1443.963249
+        },
+        "modifierOrientedPoint": {
+          "x": 1920.79257,
+          "y": 1019.065078
         },
         "paintedOutset": 0
       }
@@ -12201,6 +13265,14 @@
           "y": 2528.060979,
           "width": 984.891856,
           "height": 778.46366
+        },
+        "committedOrientedPoint": {
+          "x": -180.439419,
+          "y": 1912.522339
+        },
+        "modifierOrientedPoint": {
+          "x": 2784.782858,
+          "y": 3306.52464
         },
         "paintedOutset": 41.75
       }
@@ -12314,6 +13386,14 @@
           "width": 561.326377,
           "height": 808.572104
         },
+        "committedOrientedPoint": {
+          "x": 959.069254,
+          "y": -2034.035227
+        },
+        "modifierOrientedPoint": {
+          "x": 1931.861947,
+          "y": 1304.976881
+        },
         "paintedOutset": 88.5
       }
     },
@@ -12391,6 +13471,14 @@
           "width": 853.813313,
           "height": 1323.970498
         },
+        "committedOrientedPoint": {
+          "x": -323.460868,
+          "y": -3158.357215
+        },
+        "modifierOrientedPoint": {
+          "x": 360.093344,
+          "y": -234.985249
+        },
         "paintedOutset": 0
       }
     },
@@ -12460,6 +13548,14 @@
           "y": -892.08259,
           "width": 418.055243,
           "height": 420.16518
+        },
+        "committedOrientedPoint": {
+          "x": -41.893423,
+          "y": -584.11475
+        },
+        "modifierOrientedPoint": {
+          "x": 1449.041727,
+          "y": -471.91741
         },
         "paintedOutset": 0
       }
@@ -12552,6 +13648,14 @@
           "width": 691.451355,
           "height": 394.703188
         },
+        "committedOrientedPoint": {
+          "x": -201.43869,
+          "y": 3905.4993
+        },
+        "modifierOrientedPoint": {
+          "x": -876.225678,
+          "y": 3467.155442
+        },
         "paintedOutset": 7.375
       }
     },
@@ -12632,6 +13736,14 @@
           "width": 1506.906025,
           "height": 1822.492893
         },
+        "committedOrientedPoint": {
+          "x": -208.10712,
+          "y": -156.875114
+        },
+        "modifierOrientedPoint": {
+          "x": -1272.541791,
+          "y": 1533.319497
+        },
         "paintedOutset": 0
       }
     },
@@ -12698,6 +13810,14 @@
           "y": 1081.055139,
           "width": 1565.789194,
           "height": 1853.889722
+        },
+        "committedOrientedPoint": {
+          "x": 1715.746858,
+          "y": -160.587262
+        },
+        "modifierOrientedPoint": {
+          "x": 1398.605403,
+          "y": 2660.648382
         },
         "paintedOutset": 0
       }
@@ -12806,6 +13926,14 @@
           "y": -549.250113,
           "width": 2118.505721,
           "height": 1281.098622
+        },
+        "committedOrientedPoint": {
+          "x": -721.648268,
+          "y": -2700.190942
+        },
+        "modifierOrientedPoint": {
+          "x": 133.59638,
+          "y": -485.872627
         },
         "paintedOutset": 131.75
       }
@@ -12931,6 +14059,14 @@
           "width": 532.528945,
           "height": 1009.534502
         },
+        "committedOrientedPoint": {
+          "x": 926.061143,
+          "y": 4044.398335
+        },
+        "modifierOrientedPoint": {
+          "x": 783.504185,
+          "y": 1082.557942
+        },
         "paintedOutset": 159.375
       }
     },
@@ -12994,6 +14130,14 @@
           "y": -2174.616756,
           "width": 2003.233511,
           "height": 2003.233511
+        },
+        "committedOrientedPoint": {
+          "x": 427.022028,
+          "y": -1042.20303
+        },
+        "modifierOrientedPoint": {
+          "x": 2376.781006,
+          "y": -171.383244
         },
         "paintedOutset": 53.25
       }
@@ -13066,6 +14210,14 @@
           "y": -261.531434,
           "width": 10.000299,
           "height": 12.223981
+        },
+        "committedOrientedPoint": {
+          "x": 1316.041293,
+          "y": -417.689677
+        },
+        "modifierOrientedPoint": {
+          "x": 5255.97161,
+          "y": -252.316528
         },
         "paintedOutset": 36.5
       }
@@ -13173,6 +14325,14 @@
           "width": 1322.013343,
           "height": 1701.856661
         },
+        "committedOrientedPoint": {
+          "x": -909.699923,
+          "y": -111.439367
+        },
+        "modifierOrientedPoint": {
+          "x": -1670.482052,
+          "y": 485.051657
+        },
         "paintedOutset": 156
       }
     },
@@ -13234,6 +14394,14 @@
           "y": 1169.43934,
           "width": 2.12132,
           "height": 946.12132
+        },
+        "committedOrientedPoint": {
+          "x": 41.133931,
+          "y": -893.937071
+        },
+        "modifierOrientedPoint": {
+          "x": 469.06066,
+          "y": 1169.43934
         },
         "paintedOutset": 0
       }
@@ -13324,6 +14492,14 @@
           "y": -271.749543,
           "width": 1912.197138,
           "height": 2299.87322
+        },
+        "committedOrientedPoint": {
+          "x": 2527.581121,
+          "y": -477.513391
+        },
+        "modifierOrientedPoint": {
+          "x": 1073.309819,
+          "y": -271.749543
         },
         "paintedOutset": 162.875
       }
@@ -13446,6 +14622,14 @@
           "width": 371.160887,
           "height": 527.25966
         },
+        "committedOrientedPoint": {
+          "x": -3314.13965,
+          "y": -630.586369
+        },
+        "modifierOrientedPoint": {
+          "x": 526.497827,
+          "y": -392.817087
+        },
         "paintedOutset": 110.5
       }
     },
@@ -13541,6 +14725,14 @@
           "width": 1445.642969,
           "height": 2048.145864
         },
+        "committedOrientedPoint": {
+          "x": -1650.027402,
+          "y": 3006.087186
+        },
+        "modifierOrientedPoint": {
+          "x": -257.123911,
+          "y": 2875.793756
+        },
         "paintedOutset": 0
       }
     },
@@ -13634,6 +14826,14 @@
           "width": 1403.761825,
           "height": 1048.064027
         },
+        "committedOrientedPoint": {
+          "x": 1665.593468,
+          "y": 2585.15726
+        },
+        "modifierOrientedPoint": {
+          "x": 1536.880128,
+          "y": 2581.78966
+        },
         "paintedOutset": 0
       }
     },
@@ -13725,6 +14925,14 @@
           "y": -2967.972315,
           "width": 887.931137,
           "height": 1331.38547
+        },
+        "committedOrientedPoint": {
+          "x": -45.259491,
+          "y": -3482.11415
+        },
+        "modifierOrientedPoint": {
+          "x": -1609.109968,
+          "y": -1905.414677
         },
         "paintedOutset": 0
       }
@@ -13834,6 +15042,14 @@
           "width": 238.08837,
           "height": 386.530462
         },
+        "committedOrientedPoint": {
+          "x": -1132.597162,
+          "y": -3535.175217
+        },
+        "modifierOrientedPoint": {
+          "x": 183.201573,
+          "y": -1596.703714
+        },
         "paintedOutset": 59.5
       }
     },
@@ -13937,6 +15153,14 @@
           "width": 2625.030003,
           "height": 1931.147812
         },
+        "committedOrientedPoint": {
+          "x": -2852.208486,
+          "y": 6314.377764
+        },
+        "modifierOrientedPoint": {
+          "x": -540.164589,
+          "y": 3989.196236
+        },
         "paintedOutset": 32.875
       }
     },
@@ -14024,6 +15248,14 @@
           "width": 225.227158,
           "height": 20.693393
         },
+        "committedOrientedPoint": {
+          "x": 3040.906211,
+          "y": 1879.452985
+        },
+        "modifierOrientedPoint": {
+          "x": 1769.769859,
+          "y": 926.231366
+        },
         "paintedOutset": 222.5
       }
     },
@@ -14105,6 +15337,14 @@
           "width": 1498.449341,
           "height": 827.205168
         },
+        "committedOrientedPoint": {
+          "x": 1344.435699,
+          "y": -1026.970398
+        },
+        "modifierOrientedPoint": {
+          "x": -2543.71838,
+          "y": 1099.948492
+        },
         "paintedOutset": 165.375
       }
     },
@@ -14184,6 +15424,14 @@
           "y": 2358.39077,
           "width": 226.999049,
           "height": 1869.21846
+        },
+        "committedOrientedPoint": {
+          "x": 1364.11552,
+          "y": 106.783998
+        },
+        "modifierOrientedPoint": {
+          "x": -752.735812,
+          "y": 4227.60923
         },
         "paintedOutset": 2.5
       }
@@ -14268,6 +15516,14 @@
           "y": 2562.105641,
           "width": 1110.778177,
           "height": 1051.650478
+        },
+        "committedOrientedPoint": {
+          "x": 147.331189,
+          "y": 3655.711854
+        },
+        "modifierOrientedPoint": {
+          "x": -1973.167029,
+          "y": 2562.105641
         },
         "paintedOutset": 0
       }
@@ -14368,6 +15624,14 @@
           "width": 627.735697,
           "height": 117.880806
         },
+        "committedOrientedPoint": {
+          "x": -4870.37548,
+          "y": -5685.656271
+        },
+        "modifierOrientedPoint": {
+          "x": 770.472177,
+          "y": -5269.060391
+        },
         "paintedOutset": 38.25
       }
     },
@@ -14450,6 +15714,14 @@
           "width": 727.535358,
           "height": 2156.668063
         },
+        "committedOrientedPoint": {
+          "x": 50.048594,
+          "y": 1422.28999
+        },
+        "modifierOrientedPoint": {
+          "x": -1409.114829,
+          "y": 2745.681182
+        },
         "paintedOutset": 170.75
       }
     },
@@ -14513,6 +15785,14 @@
           "y": 47.798545,
           "width": 1200.0918,
           "height": 2414.402909
+        },
+        "committedOrientedPoint": {
+          "x": -7.683272,
+          "y": -1728.706534
+        },
+        "modifierOrientedPoint": {
+          "x": 1633.4541,
+          "y": 732.748723
         },
         "paintedOutset": 120.875
       }
@@ -14626,6 +15906,14 @@
           "width": 1775.57158,
           "height": 1882.435088
         },
+        "committedOrientedPoint": {
+          "x": 3430.236278,
+          "y": 568.227905
+        },
+        "modifierOrientedPoint": {
+          "x": -676.001002,
+          "y": 1363.084741
+        },
         "paintedOutset": 74.5
       }
     },
@@ -14725,6 +16013,14 @@
           "y": -665.202549,
           "width": 618.229651,
           "height": 1095.555777
+        },
+        "committedOrientedPoint": {
+          "x": -6372.540456,
+          "y": 192.290438
+        },
+        "modifierOrientedPoint": {
+          "x": -3464.753438,
+          "y": 351.03481
         },
         "paintedOutset": 0
       }
@@ -14834,6 +16130,14 @@
           "width": 994.801842,
           "height": 2588.258283
         },
+        "committedOrientedPoint": {
+          "x": -2223.242346,
+          "y": -4396.716484
+        },
+        "modifierOrientedPoint": {
+          "x": -2678.785287,
+          "y": -723.659826
+        },
         "paintedOutset": 129.5
       }
     },
@@ -14927,6 +16231,14 @@
           "width": 918.689845,
           "height": 2895.674545
         },
+        "committedOrientedPoint": {
+          "x": 4490.944502,
+          "y": 595.230337
+        },
+        "modifierOrientedPoint": {
+          "x": 6731.075047,
+          "y": 681.577497
+        },
         "paintedOutset": 0
       }
     },
@@ -14996,6 +16308,14 @@
           "y": 732.695246,
           "width": 1238.069081,
           "height": 999.609508
+        },
+        "committedOrientedPoint": {
+          "x": 1191.423251,
+          "y": 2587.282787
+        },
+        "modifierOrientedPoint": {
+          "x": 343.37271,
+          "y": 732.695246
         },
         "paintedOutset": 0
       }
@@ -15091,6 +16411,14 @@
           "width": 1673.230142,
           "height": 1427.022441
         },
+        "committedOrientedPoint": {
+          "x": 3861.711533,
+          "y": -1482.70226
+        },
+        "modifierOrientedPoint": {
+          "x": 2253.723256,
+          "y": -1347.697385
+        },
         "paintedOutset": 148.25
       }
     },
@@ -15182,6 +16510,14 @@
           "y": -1342.148526,
           "width": 1908.873931,
           "height": 2429.297052
+        },
+        "committedOrientedPoint": {
+          "x": -1115.289833,
+          "y": 3094.399686
+        },
+        "modifierOrientedPoint": {
+          "x": -1188.34071,
+          "y": -1342.148526
         },
         "paintedOutset": 129.25
       }
@@ -15276,6 +16612,14 @@
           "y": 2191.037183,
           "width": 2000.618034,
           "height": 1.902113
+        },
+        "committedOrientedPoint": {
+          "x": 227.523341,
+          "y": 2672.071681
+        },
+        "modifierOrientedPoint": {
+          "x": 731.771824,
+          "y": 2192.939296
         },
         "paintedOutset": 190
       }
@@ -15382,6 +16726,14 @@
           "width": 1163.556762,
           "height": 1398.545658
         },
+        "committedOrientedPoint": {
+          "x": 5853.237883,
+          "y": 1513.642481
+        },
+        "modifierOrientedPoint": {
+          "x": 7224.551802,
+          "y": -357.801988
+        },
         "paintedOutset": 144.875
       }
     },
@@ -15479,6 +16831,14 @@
           "width": 1557.514837,
           "height": 1773.017195
         },
+        "committedOrientedPoint": {
+          "x": 252.516771,
+          "y": 1787.141933
+        },
+        "modifierOrientedPoint": {
+          "x": 2538.923212,
+          "y": 1303.645433
+        },
         "paintedOutset": 147.375
       }
     },
@@ -15542,6 +16902,14 @@
           "y": 288.746772,
           "width": 1664.506456,
           "height": 1413.506456
+        },
+        "committedOrientedPoint": {
+          "x": 632.562132,
+          "y": 613.916749
+        },
+        "modifierOrientedPoint": {
+          "x": 1917.753228,
+          "y": 288.746772
         },
         "paintedOutset": 87.25
       }
@@ -15614,6 +16982,14 @@
           "y": -3228.207368,
           "width": 1750.414494,
           "height": 2191.800679
+        },
+        "committedOrientedPoint": {
+          "x": -1259.681867,
+          "y": -3022.531631
+        },
+        "modifierOrientedPoint": {
+          "x": -1570.280229,
+          "y": -1036.406689
         },
         "paintedOutset": 0
       }
@@ -15696,6 +17072,14 @@
           "width": 1916.027609,
           "height": 2078.204833
         },
+        "committedOrientedPoint": {
+          "x": -145.370919,
+          "y": 3384.747823
+        },
+        "modifierOrientedPoint": {
+          "x": -418.086516,
+          "y": -148.185999
+        },
         "paintedOutset": 0
       }
     },
@@ -15751,6 +17135,14 @@
           "y": -2541.035342,
           "width": 1208.427128,
           "height": 2365.070683
+        },
+        "committedOrientedPoint": {
+          "x": 3749.899674,
+          "y": -827.899674
+        },
+        "modifierOrientedPoint": {
+          "x": 1762.286436,
+          "y": -175.964658
         },
         "paintedOutset": 0
       }
@@ -15878,6 +17270,14 @@
           "width": 251.882158,
           "height": 673.064213
         },
+        "committedOrientedPoint": {
+          "x": 2695.561671,
+          "y": -2553.468621
+        },
+        "modifierOrientedPoint": {
+          "x": 417.921465,
+          "y": 663.874749
+        },
         "paintedOutset": 147.5
       }
     },
@@ -15984,6 +17384,14 @@
           "width": 1039.912747,
           "height": 537.00445
         },
+        "committedOrientedPoint": {
+          "x": 2282.508017,
+          "y": 4326.294999
+        },
+        "modifierOrientedPoint": {
+          "x": 4629.001799,
+          "y": 2684.82202
+        },
         "paintedOutset": 64.125
       }
     },
@@ -16085,6 +17493,14 @@
           "width": 678.993608,
           "height": 469.512178
         },
+        "committedOrientedPoint": {
+          "x": 6323.180644,
+          "y": 2774.212241
+        },
+        "modifierOrientedPoint": {
+          "x": 5572.369732,
+          "y": 1858.480302
+        },
         "paintedOutset": 0
       }
     },
@@ -16171,6 +17587,14 @@
           "width": 2521.887591,
           "height": 1759.174575
         },
+        "committedOrientedPoint": {
+          "x": -1201.159148,
+          "y": -964.027952
+        },
+        "modifierOrientedPoint": {
+          "x": 1682.182946,
+          "y": 92.007545
+        },
         "paintedOutset": 0
       }
     },
@@ -16254,6 +17678,14 @@
           "y": 323.959627,
           "width": 2112.455225,
           "height": 1338.802966
+        },
+        "committedOrientedPoint": {
+          "x": -216.707956,
+          "y": -1347.199522
+        },
+        "modifierOrientedPoint": {
+          "x": 2638.261837,
+          "y": 860.589232
         },
         "paintedOutset": 0
       }
@@ -16355,6 +17787,14 @@
           "y": 1703.225666,
           "width": 867.771238,
           "height": 1882.473513
+        },
+        "committedOrientedPoint": {
+          "x": 4570.138383,
+          "y": 1938.992671
+        },
+        "modifierOrientedPoint": {
+          "x": 4927.676678,
+          "y": 1703.225666
         },
         "paintedOutset": 41.875
       }
@@ -16465,6 +17905,14 @@
           "width": 1775.502122,
           "height": 569.869194
         },
+        "committedOrientedPoint": {
+          "x": 3377.249586,
+          "y": -68.057634
+        },
+        "modifierOrientedPoint": {
+          "x": 1465.008379,
+          "y": 500.570535
+        },
         "paintedOutset": 0
       }
     },
@@ -16536,6 +17984,14 @@
           "y": -2066.448916,
           "width": 1829.510778,
           "height": 1074.964665
+        },
+        "committedOrientedPoint": {
+          "x": 1654.488594,
+          "y": -613.706285
+        },
+        "modifierOrientedPoint": {
+          "x": 167.817823,
+          "y": -1931.531827
         },
         "paintedOutset": 0
       }
@@ -16627,6 +18083,14 @@
           "width": 1771.899527,
           "height": 901.399825
         },
+        "committedOrientedPoint": {
+          "x": 2939.305095,
+          "y": 2304.502801
+        },
+        "modifierOrientedPoint": {
+          "x": 584.634574,
+          "y": 4864.163573
+        },
         "paintedOutset": 46
       }
     },
@@ -16707,6 +18171,14 @@
           "y": 2250.964345,
           "width": 39.222541,
           "height": 156.104484
+        },
+        "committedOrientedPoint": {
+          "x": -1337.082541,
+          "y": -1301.617168
+        },
+        "modifierOrientedPoint": {
+          "x": -2656.33213,
+          "y": 2406.211661
         },
         "paintedOutset": 0
       }
@@ -16790,6 +18262,14 @@
           "width": 924.653029,
           "height": 920.653029
         },
+        "committedOrientedPoint": {
+          "x": -863.262648,
+          "y": 570.217846
+        },
+        "modifierOrientedPoint": {
+          "x": 1259.673485,
+          "y": -1257.326515
+        },
         "paintedOutset": 191
       }
     },
@@ -16869,6 +18349,14 @@
           "y": -1249.056369,
           "width": 186.726357,
           "height": 2007.112738
+        },
+        "committedOrientedPoint": {
+          "x": 120.207298,
+          "y": 2044.071161
+        },
+        "modifierOrientedPoint": {
+          "x": -3270.136821,
+          "y": -1249.056369
         },
         "paintedOutset": 0
       }
@@ -16963,6 +18451,14 @@
           "width": 392.871152,
           "height": 968.044757
         },
+        "committedOrientedPoint": {
+          "x": 3209.201165,
+          "y": -817.097255
+        },
+        "modifierOrientedPoint": {
+          "x": 4116.171921,
+          "y": -367.850013
+        },
         "paintedOutset": 0
       }
     },
@@ -17051,6 +18547,14 @@
           "y": -1845.91155,
           "width": 1160.144193,
           "height": 2154.823101
+        },
+        "committedOrientedPoint": {
+          "x": -1728.813929,
+          "y": 2087.085507
+        },
+        "modifierOrientedPoint": {
+          "x": -959.072096,
+          "y": -1845.91155
         },
         "paintedOutset": 153.75
       }
@@ -17160,6 +18664,14 @@
           "width": 972.764088,
           "height": 2033.216626
         },
+        "committedOrientedPoint": {
+          "x": 1374.950818,
+          "y": 1735.495836
+        },
+        "modifierOrientedPoint": {
+          "x": 358.081794,
+          "y": 1196.266848
+        },
         "paintedOutset": 0
       }
     },
@@ -17229,6 +18741,14 @@
           "y": -1080.027134,
           "width": 1747.336916,
           "height": 2190.054268
+        },
+        "committedOrientedPoint": {
+          "x": 2023.704162,
+          "y": 1102.805219
+        },
+        "modifierOrientedPoint": {
+          "x": 178.38838,
+          "y": 1110.027134
         },
         "paintedOutset": 0
       }
@@ -17328,6 +18848,14 @@
           "width": 1249.130431,
           "height": 1472.737724
         },
+        "committedOrientedPoint": {
+          "x": -285.487224,
+          "y": 1594.563875
+        },
+        "modifierOrientedPoint": {
+          "x": 2633.216149,
+          "y": 683.251825
+        },
         "paintedOutset": 145.875
       }
     },
@@ -17400,6 +18928,14 @@
           "width": 2138.63573,
           "height": 2177.809506
         },
+        "committedOrientedPoint": {
+          "x": 3142.974892,
+          "y": -1772.412871
+        },
+        "modifierOrientedPoint": {
+          "x": 3783.820263,
+          "y": 1610.617387
+        },
         "paintedOutset": 0
       }
     },
@@ -17466,6 +19002,14 @@
           "y": -923.633645,
           "width": 1248.431679,
           "height": 1534.26729
+        },
+        "committedOrientedPoint": {
+          "x": -1274.070397,
+          "y": -1855.926265
+        },
+        "modifierOrientedPoint": {
+          "x": -2486.71584,
+          "y": -656.80232
         },
         "paintedOutset": 0
       }
@@ -17556,6 +19100,14 @@
           "width": 1855.010448,
           "height": 2258.012724
         },
+        "committedOrientedPoint": {
+          "x": 885.870535,
+          "y": 1708.810754
+        },
+        "modifierOrientedPoint": {
+          "x": 1848.361495,
+          "y": 2246.595983
+        },
         "paintedOutset": 228.75
       }
     },
@@ -17639,6 +19191,14 @@
           "y": 2015.279027,
           "width": 1387.884098,
           "height": 1815.441947
+        },
+        "committedOrientedPoint": {
+          "x": -544.711597,
+          "y": -613.211597
+        },
+        "modifierOrientedPoint": {
+          "x": -188.942049,
+          "y": 2015.279027
         },
         "paintedOutset": 192.875
       }
@@ -17747,6 +19307,14 @@
           "y": -4074.939906,
           "width": 1304.961358,
           "height": 1673.07102
+        },
+        "committedOrientedPoint": {
+          "x": 953.695861,
+          "y": -3998.425915
+        },
+        "modifierOrientedPoint": {
+          "x": -1742.596889,
+          "y": -2456.295467
         },
         "paintedOutset": 141.625
       }
@@ -17879,6 +19447,14 @@
           "width": 88.517826,
           "height": 109.574539
         },
+        "committedOrientedPoint": {
+          "x": 3042.024325,
+          "y": -2234.73973
+        },
+        "modifierOrientedPoint": {
+          "x": 1151.034118,
+          "y": -983.284111
+        },
         "paintedOutset": 235.25
       }
     },
@@ -17951,6 +19527,14 @@
           "width": 1476.569139,
           "height": 414.669901
         },
+        "committedOrientedPoint": {
+          "x": -254.739752,
+          "y": -744.829844
+        },
+        "modifierOrientedPoint": {
+          "x": 1983.296766,
+          "y": 2140.165049
+        },
         "paintedOutset": 45.375
       }
     },
@@ -18017,6 +19601,14 @@
           "y": -1718.48097,
           "width": 1186.961941,
           "height": 45.961941
+        },
+        "committedOrientedPoint": {
+          "x": 99.355174,
+          "y": -1995.04447
+        },
+        "modifierOrientedPoint": {
+          "x": 730.01903,
+          "y": -1672.51903
         },
         "paintedOutset": 51
       }
@@ -18101,6 +19693,14 @@
           "y": -466.319599,
           "width": 1227.362533,
           "height": 364.639199
+        },
+        "committedOrientedPoint": {
+          "x": 895.525126,
+          "y": 1990.025126
+        },
+        "modifierOrientedPoint": {
+          "x": 790.224398,
+          "y": -466.319599
         },
         "paintedOutset": 194.75
       }
@@ -18197,6 +19797,14 @@
           "width": 15.099422,
           "height": 6.238814
         },
+        "committedOrientedPoint": {
+          "x": 40.526311,
+          "y": 1713.241307
+        },
+        "modifierOrientedPoint": {
+          "x": -3174.57851,
+          "y": 1558.15049
+        },
         "paintedOutset": 0
       }
     },
@@ -18260,6 +19868,14 @@
           "y": -20.744875,
           "width": 2275.628879,
           "height": 2054.48975
+        },
+        "committedOrientedPoint": {
+          "x": 612.299451,
+          "y": 199.316987
+        },
+        "modifierOrientedPoint": {
+          "x": 2313.31444,
+          "y": 739.394915
         },
         "paintedOutset": 0
       }
@@ -18359,6 +19975,14 @@
           "y": 1338.989326,
           "width": 589.12596,
           "height": 95.154648
+        },
+        "committedOrientedPoint": {
+          "x": 5404.207837,
+          "y": 611.564547
+        },
+        "modifierOrientedPoint": {
+          "x": 4308.376408,
+          "y": 1338.989326
         },
         "paintedOutset": 182.875
       }

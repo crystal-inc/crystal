@@ -546,7 +546,7 @@ overlapsFrame(item, frame, threshold); // drop-target helper
 
 `WorldTransformCache` memoizes world transforms per graph version — reset by the renderer between frames.
 
-`getNodeRotatedVisualBounds` rotates and skews the node's own corners around its center using the world orientation, then takes the axis-aligned min/max and inflates uniformly by `getNodeStrokeOutset(node) + getEffectPadding(node)`. `getWorldTransform` derives that placement from the fully composed `nodeWorldAffine`, so rotated ancestors carry descendants around their centers and the TypeScript hit-test geometry follows the same hierarchy order as render-core.
+`getNodeRotatedVisualBounds` reconstructs the node's corners around its center using the decomposed world rotation/skew, then takes the axis-aligned min/max and inflates uniformly by `getNodeStrokeOutset(node) + getEffectPadding(node)`. `getWorldTransform` derives that placement from the fully composed `nodeWorldAffine`, so rotated ancestors carry descendants around their centers in the same hierarchy order as render-core. The reconstruction is exact only while the composed axis magnitudes remain 1; nested skews can introduce `scaleX`/`scaleY` that it does not apply. That known gap remains until committed corners are mapped directly through `nodeWorldAffine`.
 
 ### SpatialIndex (`@repo/engine/geometry`)
 
