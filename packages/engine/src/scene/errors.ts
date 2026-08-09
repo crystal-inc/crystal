@@ -17,7 +17,7 @@ export type SceneSchemaIssue =
   | {
       readonly kind: 'InvalidComponentFields';
       readonly component: 'transform';
-      readonly fields: readonly 'skew'[];
+      readonly fields: readonly ('rotation' | 'skew')[];
     }
   | {
       readonly kind: 'InvalidStrokeWeight';

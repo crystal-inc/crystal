@@ -74,10 +74,10 @@ export function rotationAffine(degrees: number): Affine2D {
  * factors in two of six slots and a transposition of `b` and `c` reads as a
  * shear, which is the kind of mistake only one of the tests would notice.
  *
- * A factor of zero is representable and produces a SINGULAR matrix, which
- * `invertAffine` refuses and `decodeCanonicalSkew` rejects downstream. Callers
- * that build a scale from a user gesture keep their factors away from zero
- * themselves — see `resizeScope`.
+ * A factor of zero is representable and produces a SINGULAR matrix.
+ * `invertAffine` refuses it; consumers that require an invertible transform
+ * enforce that boundary themselves. Callers that build a scale from a user
+ * gesture keep their factors away from zero — see `resizeScope`.
  */
 export function scaleAffine(scaleX: number, scaleY: number): Affine2D {
   return { ...IDENTITY_AFFINE, a: scaleX, d: scaleY };
