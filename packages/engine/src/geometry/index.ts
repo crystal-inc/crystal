@@ -29,6 +29,7 @@ export {
   getParentWorldOffset,
   localPositionUnderParent,
 } from './worldTransform';
+export { getNodeWorldCorners } from './worldCorners';
 export { WorldTransformCache } from './WorldTransformCache';
 export {
   DROP_OVERLAP_THRESHOLD,
