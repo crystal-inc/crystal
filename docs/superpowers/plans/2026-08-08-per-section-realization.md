@@ -229,6 +229,69 @@ export interface SectionBudgetV1 {
 }
 ```
 
+The remaining interfaces are exact:
+
+```ts
+export const SECTION_PROGRAM_ISSUE_RULES = [
+  'root-id-mismatch',
+  'empty-root',
+  'node-namespace-violation',
+  'declared-state-namespace-violation',
+  'decision-namespace-violation',
+  'language-scope-forbidden',
+  'unknown-requirement-ref',
+  'unknown-evidence-ref',
+  'section-budget-exceeded',
+] as const
+
+export type SectionProgramIssueRuleV1 = (typeof SECTION_PROGRAM_ISSUE_RULES)[number]
+
+export type SectionProgramIssueV1 =
+  | { readonly rule: Exclude<SectionProgramIssueRuleV1, 'section-budget-exceeded'>; readonly pointer: string; readonly detail: string }
+  | { readonly rule: 'section-budget-exceeded'; readonly pointer: string; readonly budget: 'maxNodes' | 'maxTextBytes' | 'maxDeclaredStates' | 'maxDecisionRecords'; readonly value: number; readonly max: number }
+
+export interface ValidatedSectionV1 {
+  readonly sectionId: string
+  readonly ordinal: number
+  readonly fragment: DesignProgramSectionV1
+  readonly fragmentHash: string
+}
+
+export interface ValidateSectionProgramInputV1 {
+  readonly taskId: string
+  readonly directionId: string
+  readonly language: DesignLanguageContractV1
+  readonly screen: SectionPlanV1['screen']
+  readonly viewport: DesignViewportV1
+  readonly section: SectionPlanEntryV1
+  readonly ordinal: number
+  readonly fragment: DesignProgramSectionV1
+  readonly authorizedRequirementIds: readonly string[]
+  readonly authorizedEvidenceIds: readonly string[]
+  readonly budget: SectionBudgetV1
+  readonly resolvedBounds: Readonly<Record<CandidateBoundKeyV1, CandidateBoundRange>>
+  readonly authorizedContext: CompilerAuthorizedContextV1
+  readonly capabilityProfile: CandidateCapabilityProfileV1
+  readonly compiler: DesignProgramCompiler
+}
+
+export interface ComposeSectionProgramInputV1 {
+  readonly taskId: string
+  readonly directionId: string
+  readonly language: DesignLanguageContractV1
+  readonly sectionPlan: SectionPlanV1
+  readonly viewport: DesignViewportV1
+  readonly sections: readonly ValidatedSectionV1[]
+  readonly resolvedBounds: Readonly<Record<CandidateBoundKeyV1, CandidateBoundRange>>
+}
+```
+
+`validateSectionProgram(input): Promise<SectionProgramValidationV1>` and
+`composeSectionProgram(input): DesignProgramV1`. Add a dedicated `SectionCompositionError` for a
+missing, extra, duplicate, or id/ordinal-mismatched validated result. The final composer accepts any
+input array order, indexes results by their claimed ordinal, and emits plan order. It does not accept
+a result whose `(sectionId, ordinal)` pair disagrees with the plan.
+
 `parseDesignProgramSection` uses `parseBoundedArtifact`. `validateSectionProgram` returns a closed
 union, not exceptions:
 
@@ -246,10 +309,59 @@ ref, and exceeded local additive allocation. Walk the fragment once, iteratively
 UTF-8 text totals and inspect every id. Root id must equal the section id; descendant, state, and
 decision ids must begin with `${sectionId}/`.
 
-`screenRootId('home')` is exactly `home/root`. `composeSectionProgram` creates the neutral wrapper
-specified in the design, inserts roots/states/decisions in plan order, sets empty responsive variants,
-and calls `parseDesignProgram` with resolved bounds. It refuses missing, extra, or reordered section
-records by comparing exact plan ids and ordinals before composition.
+`screenRootId('home')` is exactly `home/root`. `composeSectionProgram` creates the neutral wrapper,
+inserts roots/states/decisions in plan order, sets empty responsive variants, and calls
+`parseDesignProgram` with resolved bounds. The wrapper is exactly:
+
+```ts
+{
+  kind: 'container',
+  base: {
+    id: `${screen.id}/root`,
+    name: screen.name,
+    role: 'screen-root',
+    decisionRefs: [],
+    sizing: { width: { kind: 'fill' }, height: { kind: 'hug' } },
+    placement: { kind: 'flow' },
+    visual: {
+      visible: true,
+      opacity: 1,
+      fills: [],
+      strokes: [],
+      radii: {
+        topLeft: { kind: 'px', value: 0 },
+        topRight: { kind: 'px', value: 0 },
+        bottomRight: { kind: 'px', value: 0 },
+        bottomLeft: { kind: 'px', value: 0 },
+      },
+      effects: [],
+      cornerSmoothing: 0,
+    },
+    accessibility: { role: 'main' },
+    interactions: [],
+  },
+  layout: {
+    kind: 'auto',
+    axis: 'vertical',
+    wrap: false,
+    gap: { kind: 'px', value: 0 },
+    padding: {
+      top: { kind: 'px', value: 0 },
+      right: { kind: 'px', value: 0 },
+      bottom: { kind: 'px', value: 0 },
+      left: { kind: 'px', value: 0 },
+    },
+    primaryAlign: 'start',
+    crossAlign: 'stretch',
+  },
+  clipContent: false,
+  children: orderedSectionRoots,
+}
+```
+
+The one-pass additive measurements count every node in the section subtree, UTF-8 bytes of every
+text node's `content` (matching the canonical validator), `declaredStates.length`, and
+`decisions.length`. `maxOutputTokens` is transported for Task 4 but is not a program-content metric.
 
 For local validation, build a one-section validation program with the real screen metadata, viewport,
 language, and the same neutral wrapper policy, but only the target root. Do not route this through the
@@ -273,8 +385,8 @@ fragment and deep freeze the returned record.
 | changing any fragment byte changes `fragmentHash`; key order does not | hash raw `JSON.stringify` text |
 
 Property tests generate 1–12 unique stable section ids and arbitrary completion permutations. The
-composed root child ids must equal plan ids exactly for every permutation. Generate arbitrary
-nonnegative additive ceilings and valid usages; accepted usage sums may never exceed the ceiling.
+composed root child ids must equal plan ids exactly for every permutation. Whole-program allocation
+sum properties belong to Task 3 and are not duplicated here.
 
 - [ ] **Step 2: Run scoped tests; confirm failure because the module does not exist**
 
