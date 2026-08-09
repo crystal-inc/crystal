@@ -232,27 +232,43 @@ and final gate reports recorded by the trace.
 
 `GateRepairPolicyV1` freezes:
 
-- `sectionRealizationPolicyHash`, binding repair to the provider/model authority that made the
-  original sections;
+- `initialSectionPolicyHash`, binding repair to the provider/model authority that made the original
+  sections;
+- one nested `repairSectionPolicy: SectionRealizationPolicyV1`, which is the exact policy the second
+  batch adapter consumes;
+- `repairGenerationPolicyHash`, binding the separate §11.5 policy whose budget authorizes that
+  second paid batch;
 - `maxRepairRounds: 1`;
-- `maxRepairSections` and `maxParallelRepairSections`, both at most 12;
-- per-section and total repair output-token ceilings;
-- per-section and total repair-edge deadline ceilings;
-- `repairPromptVersion`;
+- `perGateEvaluationDeadlineMs` and one total deadline for the complete gate-repair edge;
 - the non-empty authorized subset of `REPAIRABLE_GATE_FINDING_CODES`;
 - a canonical policy hash.
 
-Provider, model, temperature, instructions, evidence, requirements, direction, language, viewport,
-authorized context, and capability profile are not restated. Repair reuses the original section
-realization inputs and the policy hash proves which provider/model policy they are under.
+The nested repair section policy supplies the repair prompt version, maximum section count,
+parallelism, output-token ceilings, and per-section/batch deadlines in the same contract the existing
+adapter already enforces. Its maximum section count is the maximum repair target count.
+
+The application receives the exact `repairGenerationPolicy` whose hash the gate policy names.
+Before paid work it proves:
+
+- initial and repair section policies name the same provider, measured model, and temperature;
+- the repair generation policy agrees with the nested repair section policy on provider, model,
+  output-token ceiling, and batch deadline;
+- initial and repair generation policies agree on manifest, authorized materials/tools, retrieval
+  scope, output schema, and instruction registry;
+- the repair policy's total deadline can contain its repair batch and both bounded gate evaluations.
+
+Instructions, evidence, requirements, direction, language, viewport, authorized context, and
+capability profile are not copied into the gate policy. The application reuses the original runtime
+inputs after the hash and cross-policy checks above.
 
 Before initial paid work, the combined orchestrator reserves both slices:
 
 ```text
-sectionPolicy.totalMaxOutputTokens + gateRepairPolicy.totalMaxOutputTokens
+initialSectionPolicy.totalMaxOutputTokens
+  + gateRepairPolicy.repairSectionPolicy.totalMaxOutputTokens
   <= remaining run output-token budget
 
-sectionPolicy.totalDeadlineMs + gateRepairPolicy.totalDeadlineMs
+initialSectionPolicy.totalDeadlineMs + gateRepairPolicy.totalDeadlineMs
   <= remaining run deadline
 ```
 
@@ -282,8 +298,9 @@ interface SectionGateRepairContextV1 {
 }
 ```
 
-Initial section calls omit it. Repair opens a new batch under the same `SectionGeneratorPort` and
-sends it only for selected calls. The batch still performs one provider-catalogue preflight. The
+Initial section calls omit it. Repair opens a new batch under the same `SectionGeneratorPort`, the
+nested repair section policy, and the separately hash-bound repair generation policy, and sends the
+context only for selected calls. The batch still performs one provider-catalogue preflight. The
 existing instruction registry and `assembleGenerationRequest` remain the only system-instruction
 authority; previous fragment, structured findings, node mappings, and repair assignment are user
 data.
@@ -300,7 +317,7 @@ adapter retry.
 
 `realizeDesignProgramWithGateRepair` is the product entry for this slice:
 
-1. Refuse an unreservable or policy-mismatched run before provider work.
+1. Refuse an unreservable, hash-mismatched, or cross-policy-inconsistent run before provider work.
 2. Run the existing bounded per-section realization with only its reserved token/deadline share.
 3. On an initial realization failure, return it unchanged; no gate call is possible.
 4. Evaluate the complete initial program through `CandidateGatePipelinePort`.
@@ -329,7 +346,7 @@ the final prepublication realization. P7's A13 path therefore remains fail-close
 
 `GateRepairTraceV1` is strict, bounded, canonically hashed, and records:
 
-- policy hash and original section-realization policy hash;
+- gate policy hash plus original and repair section/generation policy hashes;
 - initial program hash and complete initial gate report;
 - either no attempt, or exactly one attempt with targets in plan order, before/after fragment hashes,
   per-section usage, repaired program hash, and complete final gate report when one ran;
