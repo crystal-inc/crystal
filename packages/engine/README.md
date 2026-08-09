@@ -546,7 +546,7 @@ overlapsFrame(item, frame, threshold); // drop-target helper
 
 `WorldTransformCache` memoizes world transforms per graph version — reset by the renderer between frames.
 
-`getNodeRotatedVisualBounds` rotates the node's own corners around its own center by the world rotation, then takes the axis-aligned min/max and inflates uniformly by `getNodeStrokeOutset(node) + getEffectPadding(node)`. It follows the existing `getWorldTransform` model — ancestor rotations sum additively, child positions are NOT rotated by ancestor rotation, scale is fixed at 1 — so a node under a rotated parent reports an AABB that diverges from true screen geometry (a pre-existing engine limitation). Matching it keeps the spatial index in step with hit-testing and selection bounds.
+`getNodeRotatedVisualBounds` rotates and skews the node's own corners around its center using the world orientation, then takes the axis-aligned min/max and inflates uniformly by `getNodeStrokeOutset(node) + getEffectPadding(node)`. `getWorldTransform` derives that placement from the fully composed `nodeWorldAffine`, so rotated ancestors carry descendants around their centers and the TypeScript hit-test geometry follows the same hierarchy order as render-core.
 
 ### SpatialIndex (`@repo/engine/geometry`)
 

@@ -5,25 +5,8 @@
  * stay in TS while rendering moves to Rust. TS's `@repo/engine/geometry` drives
  * HIT-TEST + selection bounds; the Rust render-core math drives render culling.
  * Both compute world-space AABBs INDEPENDENTLY — this harness proves they land
- * on the SAME numbers within tolerance over the constrained subspace where the
- * two transform models are provably equivalent.
- *
- * WHY ANCESTOR ROTATIONS ARE PINNED TO 0 — historical, and no longer a
- * correctness requirement. TS's `getWorldTransform` used to compose ancestors
- * ADDITIVELY (rotations summed, child positions NOT rotated by the ancestor,
- * scale fixed at 1), which agreed with Rust's full hierarchical composition ONLY
- * when every ancestor rotation was 0 — so the generator below pinned them there.
- * TS now composes the chain as matrices too (`nodeWorldAffine`), so a rotated
- * ancestor is no longer a divergence, and this corpus is byte-identical across
- * that change precisely BECAUSE it stays inside the subspace where the two
- * models always agreed.
- *
- * SCOPE — the constraint now narrows COVERAGE rather than preventing a false
- * failure: the rotated-ancestor case is correct on both sides but is not
- * exercised here. Widening the generator means regenerating a committed
- * cross-language fixture and re-running the Rust `transform_equivalence.rs`
- * against it, which is its own change; the TS side of the composed chain is
- * pinned meanwhile by `worldTransform.test.ts`. A rotated LEAF is covered here.
+ * on the SAME numbers within tolerance across rotated, skewed, and mirrored
+ * ancestor chains, leaves, and live modifier boxes.
  *
  * This TS test (a) generates N constrained cases with a FIXED fast-check seed
  * (reproducible/committable — no Date.now/random drift), (b) computes the TS
@@ -55,7 +38,6 @@ import {
   getRotatedCornersWorld,
   boundsFromPoints,
   getWorldTransform,
-  getParentWorldOffset,
   getNodeWorldBounds,
   getNodeRotatedVisualBounds,
   getNodeStrokeOutset,
@@ -86,12 +68,15 @@ const NUM_RUNS = 200;
 
 // ── Wire-shaped types written to the JSON corpus ─────────────────────────────
 
-/** One node in the ancestor chain (rotation pinned to 0 by the generator). */
-interface ChainNode {
+/** One transform-shaped input shared by ancestors, the leaf, and modifiers. */
+interface TransformSpec {
   x: number;
   y: number;
   w: number;
   h: number;
+  rotation: number;
+  skew: number;
+  flipHorizontal: boolean;
 }
 
 /** A stroke param triple (matches Rust `Stroke` fields the outset reads). */
@@ -111,23 +96,14 @@ interface EffectSpec {
 }
 
 /** The presence-style local override fed to BOTH sides for pair 5. */
-interface ModifierSpec {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  rotation: number;
-}
-
 interface CaseInputs {
-  /** Ancestor chain, ROOT-first. Empty = leaf is a root node. Rotation ≡ 0. */
-  ancestors: ChainNode[];
-  /** The leaf node — its rotation is FREE (the only rotated node allowed). */
-  leaf: { x: number; y: number; w: number; h: number; rotation: number };
+  /** Ancestor chain, ROOT-first. Empty = leaf is a root node. */
+  ancestors: TransformSpec[];
+  leaf: TransformSpec;
   strokes: StrokeSpec[];
   effects: EffectSpec[];
   /** A full-box override (resize/rotate gesture) applied to the leaf for pair 5. */
-  modifier: ModifierSpec;
+  modifier: TransformSpec;
 }
 
 interface CaseExpected {
@@ -166,7 +142,7 @@ interface Corpus {
 // in the low thousands and sizes up to ~2000, the worst-case f32 ULP on a
 // product like `cos·(w/2)` is ~1e-3..1e-2. We compare each AABB component with
 // `|got − want| <= epsAbs + |want|·epsRel`, epsAbs = 5e-2, epsRel = 1e-4. A
-// real bug (wrong composition / additive-vs-hierarchical mismatch) shifts a
+// real bug (wrong composition order or a dropped affine field) shifts a
 // component by whole units, far outside this band; f32-vs-f64 jitter sits well
 // inside it.
 const EPS_ABS = 5e-2;
@@ -187,16 +163,32 @@ const coord = (): fc.Arbitrary<number> => fc.integer({ min: -2000, max: 2000 });
 /** Positive integer size (>= 1, the engine clamps to 1). */
 const size = (): fc.Arbitrary<number> => fc.integer({ min: 1, max: 2000 });
 
-/** A leaf rotation — FREE (the only rotated node). Includes exact right angles. */
+/** Authored rotation, including exact right angles and non-cardinal cases. */
 const rotationDeg = (): fc.Arbitrary<number> =>
   fc.oneof(
     fc.constantFrom(0, 90, 180, 270, -90, 45, -45, 30, 135),
     fc.integer({ min: -360, max: 360 }),
   );
 
-/** An ancestor chain node — rotation is NOT a field here: it is pinned to 0. */
-const chainNode = (): fc.Arbitrary<ChainNode> =>
-  fc.record({ x: coord(), y: coord(), w: size(), h: size() });
+/** Persistable shear, kept away from the singular ±90° boundary. */
+const skewDeg = (): fc.Arbitrary<number> =>
+  fc.oneof(
+    fc.constantFrom(0, 12, -18, 27, -33, 45, -45),
+    fc.integer({ min: -600, max: 600 }).map((n) => n / 10),
+  );
+
+const transformSpec = (
+  skew: fc.Arbitrary<number> = skewDeg(),
+): fc.Arbitrary<TransformSpec> =>
+  fc.record({
+    x: coord(),
+    y: coord(),
+    w: size(),
+    h: size(),
+    rotation: rotationDeg(),
+    skew,
+    flipHorizontal: fc.boolean(),
+  });
 
 const strokeSpec = (): fc.Arbitrary<StrokeSpec> =>
   fc.record({
@@ -214,29 +206,122 @@ const effectSpec = (): fc.Arbitrary<EffectSpec> =>
     visible: fc.boolean(),
   });
 
-const modifierSpec = (): fc.Arbitrary<ModifierSpec> =>
-  fc.record({
-    x: coord(),
-    y: coord(),
-    w: size(),
-    h: size(),
-    rotation: rotationDeg(),
-  });
-
 const caseInputs = (): fc.Arbitrary<CaseInputs> =>
   fc.record({
-    ancestors: fc.array(chainNode(), { minLength: 0, maxLength: 4 }),
-    leaf: fc.record({
-      x: coord(),
-      y: coord(),
-      w: size(),
-      h: size(),
-      rotation: rotationDeg(),
+    // Random chains keep shear on the leaf: rotations/mirrors to its left are
+    // length-preserving, so the existing WorldTransform projection remains an
+    // exact representation. REQUIRED_CASES carries the explicit ancestor-skew
+    // chain with neutral descendant bases.
+    ancestors: fc.array(transformSpec(fc.constant(0)), {
+      minLength: 0,
+      maxLength: 4,
     }),
+    leaf: transformSpec(),
     strokes: fc.array(strokeSpec(), { minLength: 0, maxLength: 3 }),
     effects: fc.array(effectSpec(), { minLength: 0, maxLength: 3 }),
-    modifier: modifierSpec(),
+    modifier: transformSpec(),
   });
+
+const REQUIRED_CASES: readonly CaseInputs[] = [
+  {
+    ancestors: [
+      {
+        x: 120,
+        y: -80,
+        w: 320,
+        h: 180,
+        rotation: 37,
+        skew: 0,
+        flipHorizontal: false,
+      },
+    ],
+    leaf: {
+      x: 35,
+      y: 27,
+      w: 91,
+      h: 63,
+      rotation: -19,
+      skew: 0,
+      flipHorizontal: false,
+    },
+    strokes: [],
+    effects: [],
+    modifier: {
+      x: -24,
+      y: 41,
+      w: 117,
+      h: 52,
+      rotation: 26,
+      skew: 0,
+      flipHorizontal: false,
+    },
+  },
+  {
+    ancestors: [],
+    leaf: {
+      x: -73,
+      y: 94,
+      w: 133,
+      h: 79,
+      rotation: 18,
+      skew: -31,
+      flipHorizontal: false,
+    },
+    strokes: [],
+    effects: [],
+    modifier: {
+      x: 28,
+      y: -46,
+      w: 105,
+      h: 67,
+      rotation: -22,
+      skew: 24,
+      flipHorizontal: true,
+    },
+  },
+  {
+    ancestors: [
+      {
+        x: -210,
+        y: 135,
+        w: 410,
+        h: 260,
+        rotation: 29,
+        skew: 17,
+        flipHorizontal: false,
+      },
+      {
+        x: 48,
+        y: 36,
+        w: 170,
+        h: 120,
+        rotation: 0,
+        skew: 0,
+        flipHorizontal: true,
+      },
+    ],
+    leaf: {
+      x: 21,
+      y: -18,
+      w: 84,
+      h: 112,
+      rotation: 0,
+      skew: 0,
+      flipHorizontal: true,
+    },
+    strokes: [],
+    effects: [],
+    modifier: {
+      x: 13,
+      y: 32,
+      w: 96,
+      h: 58,
+      rotation: 0,
+      skew: 0,
+      flipHorizontal: true,
+    },
+  },
+];
 
 // ── TS reference computation ─────────────────────────────────────────────────
 
@@ -263,7 +348,7 @@ function toEffect(spec: EffectSpec): Effect {
 
 /**
  * Build a standalone SceneGraph from a case: the ancestor chain as nested
- * frames (rotation 0), the leaf as the deepest node carrying strokes + effects.
+ * frames, the leaf as the deepest node carrying strokes + effects.
  * Returns the leaf id. Ancestors are plain frames so they accept children.
  */
 function buildGraph(inputs: CaseInputs): { graph: ReturnType<typeof createStandaloneSceneGraph>; leafId: string } {
@@ -274,7 +359,15 @@ function buildGraph(inputs: CaseInputs): { graph: ReturnType<typeof createStanda
   for (const anc of inputs.ancestors) {
     const id = `anc-${depth}`;
     const node = createNode('frame', {
-      transform: { x: anc.x, y: anc.y, width: anc.w, height: anc.h, rotation: 0 },
+      transform: {
+        x: anc.x,
+        y: anc.y,
+        width: anc.w,
+        height: anc.h,
+        rotation: anc.rotation,
+        skew: anc.skew,
+        flipHorizontal: anc.flipHorizontal,
+      },
     });
     node.id = id;
     graph.addNode(node, parentId);
@@ -289,6 +382,8 @@ function buildGraph(inputs: CaseInputs): { graph: ReturnType<typeof createStanda
       width: inputs.leaf.w,
       height: inputs.leaf.h,
       rotation: inputs.leaf.rotation,
+      skew: inputs.leaf.skew,
+      flipHorizontal: inputs.leaf.flipHorizontal,
     },
     strokes: { strokes: inputs.strokes.map(toStroke) },
     effects: { effects: inputs.effects.map(toEffect) },
@@ -300,7 +395,7 @@ function buildGraph(inputs: CaseInputs): { graph: ReturnType<typeof createStanda
 }
 
 /** A presence stub serving ONE box override for the leaf (resize-style gesture). */
-function makePresenceWithBox(leafId: string, m: ModifierSpec): PresenceProvider {
+function makePresenceWithBox(leafId: string, m: TransformSpec): PresenceProvider {
   const override: NodeComponentOverride = {
     transform: {
       x: m.x,
@@ -308,6 +403,8 @@ function makePresenceWithBox(leafId: string, m: ModifierSpec): PresenceProvider 
       width: m.w,
       height: m.h,
       rotation: m.rotation,
+      skew: m.skew,
+      flipHorizontal: m.flipHorizontal,
     },
   };
   const presence = {
@@ -355,6 +452,8 @@ function computeExpected(inputs: CaseInputs): CaseExpected {
       width: inputs.leaf.w,
       height: inputs.leaf.h,
       rotation: inputs.leaf.rotation,
+      skew: inputs.leaf.skew,
+      flipHorizontal: inputs.leaf.flipHorizontal,
     },
   });
   padFree.id = 'leaf-nopad';
@@ -362,24 +461,29 @@ function computeExpected(inputs: CaseInputs): CaseExpected {
   const rotatedVisualNoPad = getNodeRotatedVisualBounds(graph2, 'leaf');
 
   // Pair 3 — unrotated world bounds: the leaf with rotation forced to 0.
-  const graph3 = buildGraph({ ...inputs, leaf: { ...inputs.leaf, rotation: 0 } }).graph;
+  const graph3 = buildGraph({
+    ...inputs,
+    leaf: { ...inputs.leaf, rotation: 0, skew: 0, flipHorizontal: false },
+  }).graph;
   const worldBoundsUnrotated = getNodeWorldBounds(graph3, 'leaf');
 
   // Pair 4 — world translation only.
   const worldTranslation = { x: world.x, y: world.y };
 
-  // Pair 5 — effective world AABB under a box override. Presence override x/y are
-  // now WORLD-space (see NodeComponentOverride), but `inputs.modifier` is the LOCAL
-  // box the Rust `world_aabb(id, mods)` receives (mirroring production, where the
-  // bridge sends render-core a committed-LOCAL box). So lift the local modifier to
-  // world (+ parent offset) before feeding TS's getEffectiveWorldTransform — both
-  // sides then land on the SAME world AABB (the committed corpus is unchanged).
+  // Pair 5 — effective world AABB under a box override. The fixture modifier is
+  // parent-LOCAL, exactly what Rust `Modifiers::set_box` receives. Presence's
+  // transform slots are hybrid/world-facing, so derive those slots by applying
+  // the same local modifier through a real TS graph first. This keeps the parity
+  // oracle on full parent-affine composition without duplicating its formula.
   const cache = new WorldTransformCache();
-  const parentOff = getParentWorldOffset(graph, leaf.parentId);
+  const modifierGraph = buildGraph({ ...inputs, leaf: inputs.modifier }).graph;
+  const modifierWorld = getWorldTransform(modifierGraph, leafId);
   const worldModifier = {
     ...inputs.modifier,
-    x: inputs.modifier.x + parentOff.x,
-    y: inputs.modifier.y + parentOff.y,
+    x: modifierWorld.x,
+    y: modifierWorld.y,
+    rotation: modifierWorld.rotation,
+    skew: modifierWorld.skew,
   };
   const presence = makePresenceWithBox(leafId, worldModifier);
   const eff = getEffectiveWorldTransform(graph, cache, presence, leafId);
@@ -470,18 +574,18 @@ function generateCorpus(): Corpus {
   const cases: Corpus['cases'] = [];
   // fast-check's `sample` with an explicit seed is deterministic across runs.
   const samples = fc.sample(caseInputs(), { numRuns: NUM_RUNS, seed: SEED });
-  for (const inputs of samples) {
+  for (const inputs of [...REQUIRED_CASES, ...samples]) {
     cases.push({ inputs, expected: roundExpected(computeExpected(inputs)) });
   }
   return {
     meta: {
       seed: SEED,
-      numRuns: NUM_RUNS,
+      numRuns: cases.length,
       epsAbs: EPS_ABS,
       epsRel: EPS_REL,
       note:
-        'TS↔Rust world-AABB equivalence corpus (§14.7). Every ancestor rotation is 0; ' +
-        'only the leaf rotates. Rust transform_equivalence.rs asserts its AABBs ≈ these.',
+        'TS↔Rust world-AABB equivalence corpus (§14.7). Ancestors, leaf, and modifier ' +
+        'carry x/y/w/h/rotation/skew/flipHorizontal; Rust asserts its AABBs ≈ these.',
     },
     cases,
   };
@@ -492,13 +596,31 @@ function generateCorpus(): Corpus {
 describe('transform-math TS↔Rust equivalence corpus (§14.7)', () => {
   const corpus = generateCorpus();
 
-  it('every ancestor-chain rotation is exactly 0 (the corpus subspace)', () => {
+  it('covers nonzero ancestor rotation/skew, leaf skew, mirrors, and combined chains', () => {
+    let ancestorRotation = false;
+    let ancestorSkew = false;
+    let leafSkew = false;
+    let mirror = false;
+    let combinedChain = false;
     for (const { inputs } of corpus.cases) {
       for (const anc of inputs.ancestors) {
-        // ChainNode carries no rotation field — it is pinned 0 at build time.
-        expect(Object.prototype.hasOwnProperty.call(anc, 'rotation')).toBe(false);
+        ancestorRotation ||= anc.rotation !== 0;
+        ancestorSkew ||= anc.skew !== 0;
+        mirror ||= anc.flipHorizontal;
       }
+      leafSkew ||= inputs.leaf.skew !== 0;
+      mirror ||= inputs.leaf.flipHorizontal || inputs.modifier.flipHorizontal;
+      combinedChain ||= inputs.ancestors.some(
+        (anc) => anc.rotation !== 0 && anc.skew !== 0,
+      );
     }
+    expect({ ancestorRotation, ancestorSkew, leafSkew, mirror, combinedChain }).toEqual({
+      ancestorRotation: true,
+      ancestorSkew: true,
+      leafSkew: true,
+      mirror: true,
+      combinedChain: true,
+    });
   });
 
   it('TS is self-consistent: pair-1 corners-bounds == pair-2 visual-bounds (pad 0)', () => {

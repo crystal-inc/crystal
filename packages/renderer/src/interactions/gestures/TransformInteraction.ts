@@ -682,14 +682,10 @@ export class TransformInteraction implements CanvasInteraction {
       if (partial.width !== undefined) transform.width = partial.width;
       if (partial.height !== undefined) transform.height = partial.height;
       if (partial.rotation !== undefined) {
-        // This slot holds the WORLD angle, and a local partial carries the
-        // node's OWN. The ancestors' share is the difference between the two
-        // committed values, and `getWorldTransform` sums ancestor rotations
-        // additively — so carrying it across is exact, not an approximation
-        // like the offset lift above. Under an unrotated ancestor the two
-        // angles are the same number and this changes nothing, which is why a
-        // patch written straight into the slot went unnoticed until a resize
-        // could reach a turned frame.
+        // This hybrid slot holds a WORLD-facing angle while the partial carries
+        // the node's OWN angle. Preserve the established committed world/local
+        // delta as transport metadata for the preview; it is not a second affine
+        // composition formula (`getWorldTransform` composes the real matrices).
         transform.rotation = world.rotation - committed.rotation + partial.rotation;
       }
       // A stretched selection turns a member sitting at an angle into a
