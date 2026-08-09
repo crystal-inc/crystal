@@ -51,6 +51,7 @@ interface Box {
   readonly height: number;
   readonly rotation?: number;
   readonly skew?: number;
+  readonly flipHorizontal?: boolean;
 }
 
 function addRect(graph: Graph, id: string, box: Box, parentId?: string): void {
@@ -64,6 +65,7 @@ function addRect(graph: Graph, id: string, box: Box, parentId?: string): void {
           height: box.height,
           rotation: box.rotation ?? 0,
           ...(box.skew !== undefined && { skew: box.skew }),
+          ...(box.flipHorizontal !== undefined && { flipHorizontal: box.flipHorizontal }),
         },
       }),
       id,
@@ -72,13 +74,13 @@ function addRect(graph: Graph, id: string, box: Box, parentId?: string): void {
   );
 }
 
-function addFrame(graph: Graph, id: string, box: Box): void {
+function addFrame(graph: Graph, id: string, box: Box, parentId?: string): void {
   graph.addNode({
     ...createNode('frame', {
       transform: { x: box.x, y: box.y, width: box.width, height: box.height, rotation: 0 },
     }),
     id,
-  });
+  }, parentId);
 }
 
 function boxes(graph: Graph, ids: string[]) {
@@ -93,6 +95,147 @@ function boxes(graph: Graph, ids: string[]) {
 describe('selectionScopeBoxes', () => {
   it('gives an empty selection no boxes', () => {
     expect(boxes(createStandaloneSceneGraph(), [])).toEqual([]);
+  });
+
+  it('drops the whole scope when finite member coordinates overflow the published box', () => {
+    const graph = createStandaloneSceneGraph();
+    addRect(graph, 'left', {
+      x: -Number.MAX_VALUE,
+      y: 0,
+      width: 0,
+      height: 10,
+    });
+    addRect(graph, 'right', {
+      x: Number.MAX_VALUE,
+      y: 0,
+      width: 0,
+      height: 10,
+    });
+
+    expect(boxes(graph, ['left', 'right'])).toEqual([]);
+  });
+
+  it('drops a single transformed box when finite origin and size overflow its centre', () => {
+    const graph = createStandaloneSceneGraph();
+    addRect(graph, 'a', {
+      x: Number.MAX_VALUE,
+      y: 0,
+      width: Number.MAX_VALUE,
+      height: 10,
+      rotation: 17,
+      skew: -18,
+    });
+
+    expect(boxes(graph, ['a'])).toEqual([]);
+  });
+
+  it('drops a scope whose finite parent chain overflows its world affine', () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'outer', {
+      x: Number.MAX_VALUE,
+      y: 0,
+      width: 10,
+      height: 10,
+    });
+    addFrame(graph, 'inner', {
+      x: Number.MAX_VALUE,
+      y: 0,
+      width: 10,
+      height: 10,
+    }, 'outer');
+    addRect(graph, 'a', { x: 0, y: 0, width: 10, height: 10 }, 'inner');
+
+    expect(boxes(graph, ['a'])).toEqual([]);
+  });
+
+  it('property: every published affine-box cell is finite for finite member transforms', () => {
+    const extreme = fc.constantFrom(
+      -Number.MAX_VALUE,
+      -Number.MAX_VALUE / 2,
+      -1,
+      0,
+      1,
+      Number.MAX_VALUE / 2,
+      Number.MAX_VALUE,
+    );
+
+    fc.assert(
+      fc.property(extreme, extreme, (leftX, rightX) => {
+        const graph = createStandaloneSceneGraph();
+        addRect(graph, 'left', { x: leftX, y: -17, width: 0, height: 10 });
+        addRect(graph, 'right', { x: rightX, y: 23, width: 0, height: 10 });
+
+        for (const { box } of boxes(graph, ['left', 'right'])) {
+          expect([
+            box.x,
+            box.y,
+            box.width,
+            box.height,
+            box.rotation,
+            box.skew,
+          ].every(Number.isFinite)).toBe(true);
+        }
+      }),
+    );
+  });
+
+  it.each([
+    ['zero-width', { x: 10, y: 20, width: 0, height: 50, rotation: 0 }],
+    ['mirrored', { x: 10, y: 20, width: 100, height: 50, rotation: 17, flipHorizontal: true }],
+    ['sheared', { x: 10, y: 20, width: 100, height: 50, rotation: 17, skew: -18 }],
+  ] as const)('keeps a normal finite %s box published', (_name, box) => {
+    const graph = createStandaloneSceneGraph();
+    addRect(graph, 'a', box);
+
+    const result = boxes(graph, ['a']);
+    expect(result).toHaveLength(1);
+    expect(Object.values(result[0]!.box).every(Number.isFinite)).toBe(true);
+  });
+
+  it.each([
+    'x',
+    'y',
+    'width',
+    'height',
+    'rotation',
+    'skew',
+  ] as const)('drops a live box when its %s input is non-finite', (field) => {
+    const graph = createStandaloneSceneGraph();
+    addRect(graph, 'a', {
+      x: 10,
+      y: 20,
+      width: 100,
+      height: 50,
+      rotation: 17,
+      skew: -18,
+    });
+    const transform = {
+      x: 10,
+      y: 20,
+      width: 100,
+      height: 50,
+      rotation: 17,
+      skew: -18,
+      [field]: Number.POSITIVE_INFINITY,
+    };
+    const presence = {
+      getLocalPresence: () => ({
+        gestureId: 'non-finite-preview',
+        kind: 'resize' as const,
+        nodeIds: ['a'],
+        overrides: new Map([['a', { transform }]]),
+      }),
+      getRemotePresences: () => new Map(),
+      setLocalPresence: () => {},
+      subscribe: () => () => {},
+    } as unknown as PresenceProvider;
+
+    expect(selectionScopeBoxes({
+      selectedIds: new Set(['a']),
+      graph,
+      presence,
+      worldTransformCache: new WorldTransformCache(),
+    })).toEqual([]);
   });
 
   /**
@@ -147,7 +290,7 @@ describe('selectionScopeBoxes', () => {
     addRect(graph, 'tall', { x: 340, y: 170, width: 45, height: 210 }, 'f');
 
     const entry = boxes(graph, ['wide', 'tall'])[0]!;
-    const placement = selectionBoxPlacement(entry);
+    const placement = selectionBoxPlacement(entry)!;
     const expected = getRotatedCornersWorld(
       entry.box.x,
       entry.box.y,
@@ -170,6 +313,21 @@ describe('selectionScopeBoxes', () => {
       expect(actual[i]!.x).toBeCloseTo(expected[i]!.x, 8);
       expect(actual[i]!.y).toBeCloseTo(expected[i]!.y, 8);
     }
+  });
+
+  it('rejects a finite parent/box pair whose box-to-parent matrix overflows', () => {
+    const graph = createStandaloneSceneGraph();
+    addRect(graph, 'a', { x: 0, y: 0, width: 10, height: 10 });
+    const entry = boxes(graph, ['a'])[0]!;
+    const overflow = {
+      scope: {
+        ...entry.scope,
+        parentWorld: { ...entry.scope.parentWorld, tx: -Number.MAX_VALUE },
+      },
+      box: { ...entry.box, x: Number.MAX_VALUE },
+    };
+
+    expect(selectionBoxPlacement(overflow)).toBeNull();
   });
 
   /**

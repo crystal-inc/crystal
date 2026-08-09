@@ -20,6 +20,16 @@ export const IDENTITY_AFFINE: Affine2D = Object.freeze({
   ty: 0,
 });
 
+/** Whether every cell of an affine matrix is finite. */
+export function isFiniteAffine(affine: Affine2D): boolean {
+  return Number.isFinite(affine.a) &&
+    Number.isFinite(affine.b) &&
+    Number.isFinite(affine.c) &&
+    Number.isFinite(affine.d) &&
+    Number.isFinite(affine.tx) &&
+    Number.isFinite(affine.ty);
+}
+
 const normalize = (value: number): number =>
   Math.abs(value) < 1e-12 ? 0 : value;
 

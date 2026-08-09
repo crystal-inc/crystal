@@ -7,6 +7,7 @@ import type { Bounds } from "../../src/geometry";
 import {
   IDENTITY_AFFINE,
   invertAffine,
+  isFiniteAffine,
   mapAffineVector,
   mapAffinePoint,
   nodeLocalAffine,
@@ -54,6 +55,31 @@ function graphWithNodes(nodes: readonly BaseNode[]): SceneGraphLike {
 }
 
 describe("canonical affine geometry", () => {
+  it.each([
+    "a",
+    "b",
+    "c",
+    "d",
+    "tx",
+    "ty",
+  ] as const)("rejects an affine whose %s cell is non-finite", (field) => {
+    expect(isFiniteAffine({
+      ...IDENTITY_AFFINE,
+      [field]: Number.NEGATIVE_INFINITY,
+    })).toBe(false);
+  });
+
+  it("accepts every finite affine cell", () => {
+    expect(isFiniteAffine({
+      a: Number.MAX_VALUE,
+      b: -Number.MAX_VALUE,
+      c: 0,
+      d: -0,
+      tx: Number.MIN_VALUE,
+      ty: -Number.MIN_VALUE,
+    })).toBe(true);
+  });
+
   it("matches render-core D10 local affine order", () => {
     const node = createNode("rect", {
       transform: {

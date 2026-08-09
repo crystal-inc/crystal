@@ -4,6 +4,7 @@ import {
   affineBoxCenter,
   affineBoxTransform,
   getRotatedCornersWorld,
+  isFiniteAffineBox,
   mapAffinePoint,
   type AffineBox,
   type Point,
@@ -33,6 +34,38 @@ function expectPointsClose(
 }
 
 describe('affineBox', () => {
+  it.each([
+    'x',
+    'y',
+    'width',
+    'height',
+    'rotation',
+    'skew',
+  ] as const)('rejects a box whose %s cell is non-finite', (field) => {
+    const box: AffineBox = {
+      x: 10,
+      y: 20,
+      width: 30,
+      height: 40,
+      rotation: 17,
+      skew: -11,
+      [field]: Number.POSITIVE_INFINITY,
+    };
+
+    expect(isFiniteAffineBox(box)).toBe(false);
+  });
+
+  it('accepts finite zero-size and mirrored-dimension boxes', () => {
+    expect(isFiniteAffineBox({
+      x: 10,
+      y: 20,
+      width: 0,
+      height: -40,
+      rotation: 17,
+      skew: -11,
+    })).toBe(true);
+  });
+
   it('maps the local half-size point to the affine box centre', () => {
     const box: AffineBox = {
       x: 41,

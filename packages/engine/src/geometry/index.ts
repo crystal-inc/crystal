@@ -3,10 +3,12 @@ export { DEFAULT_VIEWPORT } from './defaults';
 export {
   affineBoxTransform,
   affineBoxCenter,
+  isFiniteAffineBox,
   type AffineBox,
 } from './affineBox';
 export {
   IDENTITY_AFFINE,
+  isFiniteAffine,
   transformAffine,
   translateAffine,
   rotationAffine,

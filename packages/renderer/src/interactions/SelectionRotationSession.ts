@@ -1,9 +1,10 @@
 import {
   affineBoxCenter,
   invertAffine,
+  isFiniteAffine,
+  isFiniteAffineBox,
   mapAffinePoint,
   type Affine2D,
-  type AffineBox,
   type Point,
 } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
@@ -111,10 +112,6 @@ function affineTuple(affine: Affine2D): AffineTuple {
   return [affine.a, affine.b, affine.c, affine.d, affine.tx, affine.ty];
 }
 
-function isFiniteNumberTuple(values: readonly number[]): boolean {
-  return values.every(Number.isFinite);
-}
-
 function isFiniteTransformTuple(tuple: TransformTuple): boolean {
   for (let index = 1; index <= 6; index += 1) {
     if (!Number.isFinite(tuple[index])) return false;
@@ -134,8 +131,8 @@ function geometryStamp(
     if (seenKeys.has(key)) return null;
     seenKeys.add(key);
 
+    if (!isFiniteAffine(scope.parentWorld)) return null;
     const parentWorld = affineTuple(scope.parentWorld);
-    if (!isFiniteNumberTuple(parentWorld)) return null;
 
     const members: TransformTuple[] = [];
     for (const member of scope.members) {
@@ -247,17 +244,6 @@ function equalGeometry(
   return true;
 }
 
-function finiteBox(box: AffineBox): boolean {
-  return isFiniteNumberTuple([
-    box.x,
-    box.y,
-    box.width,
-    box.height,
-    box.rotation,
-    box.skew,
-  ]);
-}
-
 function scopesMatchMembership(
   scopes: readonly Scope[],
   membershipIds: readonly string[],
@@ -325,7 +311,7 @@ export class SelectionRotationSession {
       !Number.isInteger(anchorIndex) ||
       anchorIndex < 0 ||
       anchorIndex >= boxes.length ||
-      boxes.some(({ box }) => !finiteBox(box))
+      boxes.some(({ box }) => !isFiniteAffineBox(box))
     ) {
       return this.rejectRotation();
     }
