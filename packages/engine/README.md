@@ -79,8 +79,8 @@ src/
 │   ├── apply.ts               — defaultTargetsForVariable / compatibleTargetsForVariable (single source of truth for left-click apply fan-out)
 │   ├── usage.ts, validation.ts, narrowing.ts
 ├── selection/             — one affine per selection scope, per gesture frame
-│   ├── types.ts               — Scope, ScopeMember, CarriedMember, ScopePlacement, ScopeSelectionBox, SelectionBehavior
-│   ├── behavior.ts            — getSelectionBehavior() (scopeBy, snap step, epsilons)
+│   ├── types.ts               — Scope, ScopeMember, CarriedMember, ScopePlacement, ScopeSelectionBox
+│   ├── measured.ts            — SELECTION_ROTATION_SNAP_DEGREES (15), SELECTION_ORIENTATION_EPSILON_DEG (1e-9)
 │   ├── resolveScopes.ts       — the ONLY graph read: selection → frozen Scope[]
 │   ├── carrySubtrees.ts       — the other graph read: add each member's subtree as carried
 │   ├── rotateScope.ts         — rigid turn about the scope's pivot
@@ -741,10 +741,10 @@ from a scope.
 ### `orientation` anchors the Shift-snap, and nothing else
 
 `Scope.orientation` is the members' shared rotation (0 when they disagree, within
-`orientationEpsilonDeg`). Its ONLY consumer is `snapAnchorDelta(anchor,
+`SELECTION_ORIENTATION_EPSILON_DEG`). Its ONLY consumer is `snapAnchorDelta(anchor,
 rawDeltaDeg)`, which snaps the **resulting orientation** rather than the bare
 delta: the anchor's current orientation is added in, the SUM is snapped to
-`rotationSnapDegrees`, and the orientation is taken back out. An anchor already
+`SELECTION_ROTATION_SNAP_DEGREES`, and the orientation is taken back out. An anchor already
 at 7° therefore snaps to 15, not to 7 + 15, and there is no dead zone — from 29°
 the stop at 30 is a legal one-degree move. Ties resolve to the higher stop on
 both sides of zero, which keeps the rule monotonic. The caller applies the
@@ -805,12 +805,10 @@ Both are the shared rule rather than a preserved special case, because preservin
 either would mean a permanent configuration field bought with an unmeasured
 behaviour. Both want a probe before anyone treats them as settled.
 
-Behaviour constants live in `behavior.ts` behind `getSelectionBehavior()` — keep
-callers on the accessor so retuning one stays a single-file change. `scopeBy`
-(`'common-parent'`) and `rotationSnapDegrees` (15) are measured;
-`orientationEpsilonDeg` is a floating-point tolerance, not a measurement; and
-`marqueeHit` is declared but UNMEASURED and read by nobody yet — the field exists
-so that pinning it down later does not change the shape of the config.
+The selection module uses direct named constants from `measured.ts`:
+`SELECTION_ROTATION_SNAP_DEGREES` (15) is measured, while
+`SELECTION_ORIENTATION_EPSILON_DEG` (1e-9) is a floating-point tolerance rather
+than a measurement.
 
 ## Traversal (`@repo/engine/scene`)
 
