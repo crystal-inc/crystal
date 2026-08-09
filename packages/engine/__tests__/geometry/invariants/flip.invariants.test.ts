@@ -6,7 +6,7 @@
  *   I-F1: Two horizontal flips = identity (modulo rotation unchanged).
  *   I-F2: Two vertical flips = identity (modulo rotation, mod 360).
  *   I-F3: `flipH ∘ flipV` is equivalent to rotation(180°) regardless of start.
- *   I-F4: Output rotation is always in [0, 360).
+ *   I-F4: Output rotation is always in [-180, 180).
  *   I-F5: Skew is negated, and the negation keeps it storable.
  */
 import { describe, expect, it } from 'vitest';
@@ -80,13 +80,13 @@ describe('flipTransform invariants', () => {
     );
   });
 
-  it('I-F4: output rotation always in [0, 360) — even for negative or out-of-range inputs', () => {
+  it('I-F4: output rotation always in [-180, 180) — even for negative or out-of-range inputs', () => {
     const anyRotation = fc.integer({ min: -720, max: 720 });
     fc.assert(
       fc.property(fc.boolean(), anyRotation, fc.constantFrom('horizontal' as const, 'vertical' as const), (flipHorizontal, rotation, axis) => {
         const out = flipTransform({ flipHorizontal, rotation }, axis);
-        expect(out.rotation).toBeGreaterThanOrEqual(0);
-        expect(out.rotation).toBeLessThan(360);
+        expect(out.rotation).toBeGreaterThanOrEqual(-180);
+        expect(out.rotation).toBeLessThan(180);
       }),
     );
   });
