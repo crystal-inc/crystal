@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applyScopeTransform } from '../../src/selection/applyScopeTransform';
 import { resizeScope } from '../../src/selection/resizeScope';
 import { snapResizeCorrection } from '../../src/selection/snapResizeCorrection';
-import type { ScopePlacement } from '../../src/selection/types';
+import type { ScopePlacement, ScopeSelectionBox } from '../../src/selection/types';
 import { getFreeEdges } from '../../src/snapping/getFreeEdges';
 import type { SnapTarget } from '../../src/snapping/types';
 import {
@@ -48,6 +48,14 @@ function scopeOf(
   };
 }
 
+function selectionBox(scope: Scope): ScopeSelectionBox {
+  return {
+    width: scope.bounds.width,
+    height: scope.bounds.height,
+    boxToParent: translateAffine(scope.bounds.x, scope.bounds.y),
+  };
+}
+
 /** The gesture, up to but not including the correction: one matrix per scope,
  *  in that scope's parent space, from a WORLD drag. */
 function placementsFor(
@@ -58,12 +66,12 @@ function placementsFor(
 ): ScopePlacement[] {
   return scopes.map((scope) => ({
     scope,
-    matrix: resizeScope(scope, {
+    matrix: resizeScope({
       handle,
       delta: mapAffineVector(invertAffine(scope.parentWorld), delta),
       anchor,
       coupling: 'free',
-      boxDeg: 0,
+      box: selectionBox(scope),
     }),
   }));
 }

@@ -15,24 +15,22 @@
  * single-scope composition is the primitive, and the selection-wide function is
  * built on it.
  *
- * `selectionBoxDeg` and its predicate `isSingleElementSelection` are the one
- * exception, and deliberately: they answer a question about the WHOLE selection,
- * which no single scope can, and the answer is then handed to every scope's
- * matrix so they all measure their box the same way. The predicate is public
- * because the chrome has to ask it of the LIVE transforms while the gesture asks
- * it of the start snapshot — one rule, two instants.
+ * `isSingleElementSelection` is the one exception, and deliberately: it answers
+ * a question about the WHOLE selection, which no single scope can. The predicate
+ * is public because chrome asks it of LIVE transforms while the gesture snapshot
+ * asks it at pointerdown — one rule, two instants.
  *
  * Matrices, boxes, points and handles are geometry types — take them from
  * `@repo/engine/geometry`. This barrel forwards only what this module owns.
  */
 
-export type { CarriedMember, Scope, ScopeMember, ScopePlacement } from './types';
+export type { CarriedMember, Scope, ScopeMember, ScopePlacement, ScopeSelectionBox } from './types';
 export { resolveScopes } from './resolveScopes';
 export { carrySubtrees } from './carrySubtrees';
 export { applyScopeTransform } from './applyScopeTransform';
 export { applySelectionTransform } from './applySelectionTransform';
 export { rotateScope } from './rotateScope';
 export { resizeScope } from './resizeScope';
-export { selectionBoxDeg, isSingleElementSelection } from './selectionBoxDeg';
+export { isSingleElementSelection } from './isSingleElementSelection';
 export { snapAnchorDelta } from './snapAnchorDelta';
 export { snapResizeCorrection } from './snapResizeCorrection';

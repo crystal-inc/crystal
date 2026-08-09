@@ -10,12 +10,13 @@ import {
 import {
   applySelectionTransform,
   resizeScope,
-  selectionBoxDeg,
   snapResizeCorrection,
   type Scope,
 } from '@repo/engine/selection';
 import { getFreeEdges, type SnapLine, type SnapTarget } from '@repo/engine/snapping';
 import type { TransformComponent } from '@repo/engine/nodes';
+import type { SelectionScopeBox } from '../../rendering/helpers/selectionScopeBoxes';
+import { selectionBoxPlacement } from '../selectionBoxPlacement';
 
 /** What snapping needs from the scene, or `null` while the gesture is not
  *  snapping at all — Shift held, the mod-key bypass, or a scale. */
@@ -36,13 +37,9 @@ export interface ResizeSnapInput {
  * to neither. It is the split the rotation gesture was measured to make, applied
  * to the other transform that has a fixed point.
  *
- * ONE BOX ANGLE FOR THE WHOLE SELECTION. Every scope is drawn its own box, but
- * whether those boxes are TURNED is a fact about the selection rather than about
- * any one of them — {@link selectionBoxDeg} owns the rule and the measurement
- * behind it, and the answer is 0 for every selection holding more than one
- * element. Deriving it per scope would turn each box in a two-frame selection
- * and grow each member along its own axis, when what the user is dragging is a
- * pair of upright boxes.
+ * ONE PUBLISHED BOX PER SCOPE. The renderer hands in the exact box chrome drew
+ * at pointerdown, so whether that box is turned is decided once by chrome rather
+ * than re-derived from scope members here.
  *
  * THE DRAG ARRIVES IN WORLD SPACE and every scope works in its parent's, so it
  * is mapped through the inverse of the parent's world affine — a rotation for a
@@ -80,8 +77,8 @@ export interface ResizeSnapInput {
  *  2. SCALING A ROTATED GROUP. The old multi-selection path scaled the world
  *     AABB's corner while the single path scaled the element's CENTRE — the two
  *     already disagreed with each other — and everything now measures in the box
- *     frame `selectionBoxDeg` publishes, which is the element's own for a lone
- *     element and axis-aligned above one. Only the turned case moves.
+ *     published frame, which is the element's own for a lone element and
+ *     axis-aligned above one. Only the turned case moves.
  *
  * Both want a probe. Preserving either by adding a knob would be a permanent
  * config field bought with an unmeasured behaviour, which is the trade this
@@ -94,7 +91,7 @@ export interface ResizeSnapInput {
  * is. Pass `null` and nothing is corrected and no guide is reported.
  */
 export function resizeSelectionScopes(
-  scopes: readonly Scope[],
+  scopeBoxes: readonly SelectionScopeBox[],
   handle: HandlePosition,
   delta: Point,
   modifiers: { shift: boolean; alt: boolean; scale: boolean },
@@ -108,24 +105,24 @@ export function resizeSelectionScopes(
   // lands, THESE TWO LINES change, not the geometry.
   const anchor = modifiers.alt ? 'center' : 'opposite';
   const coupling = modifiers.shift || modifiers.scale ? 'uniform' : 'free';
-  const boxDeg = selectionBoxDeg(scopes);
 
   // Each placement keeps its scope's own bridge out to world space, taken ONCE
   // where it is derived: the drag arrives in world space and has to come in, and
   // the snap correction is measured out there and has to come back. Carrying it
   // on the placement rather than in a second array beside it is what keeps those
   // two uses provably about the same scope.
-  const placements = scopes.map((scope) => {
+  const placements = scopeBoxes.map((entry) => {
+    const { scope, box } = selectionBoxPlacement(entry);
     const toParent = invertAffine(scope.parentWorld);
     return {
       scope,
       toParent,
-      matrix: resizeScope(scope, {
+      matrix: resizeScope({
         handle,
         delta: mapAffineVector(toParent, delta),
         anchor,
         coupling,
-        boxDeg,
+        box,
       }),
     };
   });

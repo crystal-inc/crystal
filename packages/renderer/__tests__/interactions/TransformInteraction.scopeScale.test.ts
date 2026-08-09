@@ -147,6 +147,15 @@ function nestedScene(): Graph {
 
 const transformOf = (graph: Graph, id: string) => graph.getNode(id)!.components.transform;
 
+function expectPointWithin(
+  received: { x: number; y: number },
+  expected: { x: number; y: number },
+  tolerance = 1,
+): void {
+  expect(Math.abs(received.x - expected.x)).toBeLessThanOrEqual(tolerance);
+  expect(Math.abs(received.y - expected.y)).toBeLessThanOrEqual(tolerance);
+}
+
 describe('TransformInteraction scale — the whole subtree rides on one factor', () => {
   /**
    * Hand-derived, and every number lands on a whole pixel so no assertion is
@@ -254,5 +263,63 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
       width: 40,
       height: 30,
     });
+  });
+
+  it('keeps the visible west handle fixed under a turned parent while carrying descendants', async () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 500, y: 300, width: 2000, height: 2000, rotation: 0 },
+      }),
+      id: 'turned',
+    });
+    graph.updateComponent('turned', 'transform', { rotation: 37 });
+    graph.addNode({
+      ...createNode('group', {
+        transform: { x: 100, y: 80, width: 260, height: 150, rotation: 0 },
+      }),
+      id: 'g',
+    }, 'turned');
+    graph.addNode({
+      ...createNode('rect', {
+        transform: { x: 30, y: 25, width: 50, height: 45, rotation: 0 },
+      }),
+      id: 'r',
+    }, 'g');
+    const selectedIds = new Set(['g']);
+    const { ctx } = makeCtx(graph, selectedIds);
+    const before = buildSelectionHitGeometry({
+      selectedIds,
+      graph,
+      presence: ctx.presence,
+      worldTransformCache: ctx.worldTransformCache,
+      viewport: VIEWPORT,
+      editingNodeId: null,
+      hoveredId: null,
+    });
+    const east = before.handles.find((handle) => handle.position === 'e')!;
+    const heldBefore = before.handles.find((handle) => handle.position === 'w')!;
+    const interaction = new TransformInteraction(ctx);
+    const grab = { x: east.screenX, y: east.screenY };
+    expect(interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT)).toBe(true);
+    const target = { x: grab.x + 73, y: grab.y - 11 };
+    interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
+    await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
+
+    const after = buildSelectionHitGeometry({
+      selectedIds,
+      graph,
+      presence: ctx.presence,
+      worldTransformCache: new WorldTransformCache(),
+      viewport: VIEWPORT,
+      editingNodeId: null,
+      hoveredId: null,
+    });
+    const heldAfter = after.handles.find((handle) => handle.position === 'w')!;
+    expectPointWithin(
+      { x: heldAfter.screenX, y: heldAfter.screenY },
+      { x: heldBefore.screenX, y: heldBefore.screenY },
+    );
+    expect(transformOf(graph, 'r').width).toBeGreaterThan(50);
   });
 });

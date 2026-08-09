@@ -33,6 +33,7 @@ import {
   hitTestSelectionScopeBoxes,
   selectionScopeBoxes,
 } from '../../src/rendering/helpers/selectionScopeBoxes';
+import { selectionBoxPlacement } from '../../src/interactions/selectionBoxPlacement';
 
 type Graph = ReturnType<typeof createStandaloneSceneGraph>;
 
@@ -136,6 +137,39 @@ describe('selectionScopeBoxes', () => {
     expect(box.y).toBeCloseTo(300 - 18.301270, 4);
     expect(box.width).toBeCloseTo(211.961524, 4);
     expect(box.height).toBeCloseTo(303.205081, 4);
+  });
+
+  it('places a published world box into its turned scope parent without remeasuring members', () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'f', { x: 500, y: 300, width: 2000, height: 2000 });
+    graph.updateComponent('f', 'transform', { rotation: 37 });
+    addRect(graph, 'wide', { x: 100, y: 80, width: 260, height: 70 }, 'f');
+    addRect(graph, 'tall', { x: 340, y: 170, width: 45, height: 210 }, 'f');
+
+    const entry = boxes(graph, ['wide', 'tall'])[0]!;
+    const placement = selectionBoxPlacement(entry);
+    const expected = getRotatedCornersWorld(
+      entry.box.x,
+      entry.box.y,
+      entry.box.width,
+      entry.box.height,
+      entry.box.rotation,
+      entry.box.skew,
+    );
+    const actual = [
+      { x: 0, y: 0 },
+      { x: placement.box.width, y: 0 },
+      { x: placement.box.width, y: placement.box.height },
+      { x: 0, y: placement.box.height },
+    ].map((corner) => mapAffinePoint(
+      entry.scope.parentWorld,
+      mapAffinePoint(placement.box.boxToParent, corner),
+    ));
+
+    for (let i = 0; i < 4; i++) {
+      expect(actual[i]!.x).toBeCloseTo(expected[i]!.x, 8);
+      expect(actual[i]!.y).toBeCloseTo(expected[i]!.y, 8);
+    }
   });
 
   /**
