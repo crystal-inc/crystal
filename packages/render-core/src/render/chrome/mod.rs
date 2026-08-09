@@ -36,7 +36,7 @@ use consts::{
 };
 use handles::{draw_corner_handles, draw_path_edit_vertices, draw_pen_guides};
 use labels::{draw_cursors, draw_labels};
-use overlays::{draw_layout_grids, draw_measure_lines};
+use overlays::{draw_component_set_outlines, draw_layout_grids, draw_measure_lines};
 use project::{device_corners, stroke_corner_quad, world_to_device};
 use selection::{draw_handles, draw_remote_selection};
 
@@ -82,6 +82,18 @@ pub fn paint_chrome(
     // own low-alpha color.
     if !chrome.layout_grids.is_empty() {
         draw_layout_grids(canvas, &chrome.layout_grids, viewport);
+    }
+
+    // Persistent Component Set wrapper: above design-aid grids, below every
+    // transient interaction affordance so selection always wins visually.
+    if !chrome.component_set_outlines.is_empty() {
+        draw_component_set_outlines(
+            canvas,
+            &chrome.component_set_outlines,
+            viewport,
+            component_selection_color,
+            dpr,
+        );
     }
 
     // ── SNAP LINES (red, span the whole screen) ─────────────────────────

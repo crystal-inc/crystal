@@ -320,4 +320,20 @@ describe('buildChromeState', () => {
     });
     expect(state.remoteSelections).toEqual(remoteSelections);
   });
+
+  it('forwards persistent Component Set outlines independently of selection', () => {
+    const outlines = [{ x: 10, y: 20, w: 300, h: 180 }];
+    const state = buildChromeState({
+      selection: null,
+      hover: null,
+      componentSetOutlines: outlines,
+      marquee: null,
+      snapLines: [],
+      theme: 'light',
+      selectionColor: 0,
+      componentSelectionColor: 0,
+    });
+
+    expect(state.componentSetOutlines).toEqual(outlines);
+  });
 });

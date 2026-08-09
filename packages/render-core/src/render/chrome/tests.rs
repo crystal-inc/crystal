@@ -1,5 +1,9 @@
 use super::*;
-use super::consts::{HANDLE_PX, MEASURE_MAGENTA, SNAP_RED};
+use super::consts::{
+    COMPONENT_SET_OUTLINE_CORNER_RADIUS_PX, COMPONENT_SET_OUTLINE_DASH_PX,
+    COMPONENT_SET_OUTLINE_GAP_PX, COMPONENT_SET_OUTLINE_STROKE_PX, HANDLE_PX, MEASURE_MAGENTA,
+    SNAP_RED,
+};
 use crate::scene::chrome_state::ChromeBox;
 
 fn vp(scale: f32, dpr: f32) -> Viewport {
@@ -91,6 +95,11 @@ fn chrome_constants_match_canonical_targets() {
 
     // Drop target: a 2× solid stroke, never dashed.
     assert_eq!(DROP_TARGET_STROKE_MUL, 2.0, "drop-target stroke = 2 CSS px");
+
+    assert_eq!(COMPONENT_SET_OUTLINE_CORNER_RADIUS_PX, 8.0);
+    assert_eq!(COMPONENT_SET_OUTLINE_DASH_PX, 8.0);
+    assert_eq!(COMPONENT_SET_OUTLINE_GAP_PX, 4.0);
+    assert_eq!(COMPONENT_SET_OUTLINE_STROKE_PX, 1.0);
 }
 
 /// The drop-target outline is a SOLID thick stroke (no dash). GPU-free: paint
@@ -206,6 +215,88 @@ fn component_accent_selection_uses_the_transported_color_instead_of_the_ordinary
     let component = read(57);
     assert!(ordinary[0] > ordinary[1], "ordinary outline is not red: {ordinary:?}");
     assert!(component[1] > component[0], "component outline is not green: {component:?}");
+}
+
+#[test]
+fn component_set_wrapper_is_rounded_dashed_and_uses_the_component_accent() {
+    use crate::scene::chrome_state::ChromeSelection;
+    use skia_safe::surfaces;
+
+    let mut surface = surfaces::raster_n32_premul((96, 80)).expect("raster surface");
+    surface.canvas().clear(Color::WHITE);
+
+    let chrome = ChromeState {
+        selection: vec![ChromeSelection {
+            bbox: ChromeBox {
+                x: 40.0,
+                y: 16.0,
+                w: 12.0,
+                h: 12.0,
+                rotation: 0.0,
+            },
+            uses_component_accent: false,
+            is_primary: true,
+            show_handles: false,
+            is_drop_target: false,
+            handle_mask: 0,
+        }],
+        component_set_outlines: vec![ChromeBox {
+            x: 16.0,
+            y: 16.0,
+            w: 64.0,
+            h: 48.0,
+            rotation: 0.0,
+        }],
+        selection_color: 0xFF0000FF,
+        component_selection_color: 0x9747FFFF,
+        ..ChromeState::default()
+    };
+
+    paint_chrome(
+        surface.canvas(),
+        &chrome,
+        &vp(1.0, 1.0),
+        &FontStore::default(),
+        false,
+    );
+
+    let image = surface.image_snapshot();
+    let info = skia_safe::ImageInfo::new(
+        (1, 1),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Unpremul,
+        None,
+    );
+    let read = |x: i32, y: i32| -> [u8; 4] {
+        let mut pixel = [0u8; 4];
+        assert!(image.read_pixels(
+            &info,
+            &mut pixel,
+            4,
+            (x, y),
+            skia_safe::image::CachingHint::Allow,
+        ));
+        pixel
+    };
+
+    assert_eq!(read(16, 16), [255, 255, 255, 255], "rounded corner must be cut away");
+    assert_eq!(read(48, 40), [255, 255, 255, 255], "wrapper must not fill its interior");
+
+    let top_edge: Vec<_> = (24..73).map(|x| read(x, 16)).collect();
+    assert!(
+        top_edge.iter().any(|pixel| pixel[2] > pixel[0]),
+        "a dash on the top edge must use the purple component accent",
+    );
+    assert!(
+        top_edge.iter().any(|pixel| *pixel == [255, 255, 255, 255]),
+        "the top edge must contain a real gap between dashes",
+    );
+
+    let overlap = read(46, 16);
+    assert!(
+        overlap[0] > overlap[2],
+        "ordinary red selection must paint above the purple persistent wrapper: {overlap:?}",
+    );
 }
 
 #[test]

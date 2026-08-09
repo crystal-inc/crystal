@@ -504,10 +504,9 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
   const componentVariantId = 'e2e-text-component-variant';
   const componentSet = {
     ...createNode('frame', {
-      // Component sets continuously fit their variants with 20 world units of
-      // padding. Seed the already-canonical geometry so fixture validation
-      // observes the same scene before and after renderer settlement.
-      transform: { x: 60, y: 800, width: 260, height: 140, rotation: 0 },
+      // A one-variant set hugs its variant without set-level wrapper padding.
+      // Seed canonical geometry so renderer settlement is a no-op.
+      transform: { x: 80, y: 820, width: 220, height: 100, rotation: 0 },
       component: { isComponent: true },
       componentSet: { defaultVariantId: componentVariantId },
     }),
@@ -517,7 +516,7 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
   graph.addNode(componentSet);
   const componentVariant = {
     ...createNode('frame', {
-      transform: { x: 20, y: 20, width: 220, height: 100, rotation: 0 },
+      transform: { x: 0, y: 0, width: 220, height: 100, rotation: 0 },
       component: { isComponent: true },
     }),
     id: componentVariantId,
@@ -709,7 +708,7 @@ function buildComponentInstancePropertyOverridesScenario(
   addGlobalSet(context.variables);
   const set = {
     ...createNode('frame', {
-      transform: { x: 40, y: 40, width: 280, height: 180, rotation: 0 },
+      transform: { x: 60, y: 60, width: 240, height: 140, rotation: 0 },
       component: { isComponent: true },
       componentSet: { defaultVariantId: COMPONENT_OVERRIDE_VARIANT_ID },
     }),
@@ -718,7 +717,7 @@ function buildComponentInstancePropertyOverridesScenario(
   };
   const variant = {
     ...createNode('frame', {
-      transform: { x: 20, y: 20, width: 240, height: 140, rotation: 0 },
+      transform: { x: 0, y: 0, width: 240, height: 140, rotation: 0 },
       component: { isComponent: true },
       fills: { fills: [...COMPONENT_OVERRIDE_BASE_FILLS] },
       strokes: { strokes: [...COMPONENT_OVERRIDE_BASE_STROKES] },

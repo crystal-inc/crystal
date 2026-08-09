@@ -202,11 +202,11 @@ pub const SNAP_AXIS_Y: u8 = 1;
 // (flags.hasHover), labelCount label records, cursorCount cursor records,
 // cornerHandleCount corner-handle records, pathVertexCount path-vertex records,
 // measureLineCount measure-line records, remoteSelectionCount remote-selection
-// records, then ONE trailing UTF-8 blob the label/cursor records index into by
-// *ByteLen. Corner-handle, path-vertex, measure-line, AND remote-selection
-// records carry no blob content (they sit before the blob, after the cursors —
-// corner handles, then path vertices, then measure lines, then remote selections).
-pub const CHROME_HEADER_SIZE: usize = 32;
+// records, penGuideCount pen-guide records, layoutGridCount layout-grid records,
+// componentSetOutlineCount Component Set outline records, then ONE trailing
+// UTF-8 blob the label/cursor records index into by *ByteLen. Every record group
+// after the cursors carries no blob content and sits before that trailing blob.
+pub const CHROME_HEADER_SIZE: usize = 34;
 pub const CHROME_SELECTION_RECORD_SIZE: usize = 24;
 pub const CHROME_SNAP_LINE_RECORD_SIZE: usize = 8;
 pub const CHROME_MARQUEE_RECT_SIZE: usize = 16;
@@ -219,6 +219,7 @@ pub const CHROME_MEASURE_LINE_RECORD_SIZE: usize = 20;
 pub const CHROME_REMOTE_SELECTION_RECORD_SIZE: usize = 24;
 pub const CHROME_PEN_GUIDE_RECORD_SIZE: usize = 20;
 pub const CHROME_LAYOUT_GRID_RECORD_SIZE: usize = 20;
+pub const CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE: usize = 16;
 
 pub const CHROME_HEADER_OFFSET_SELECTIONCOUNT: usize = 0;
 pub const CHROME_HEADER_OFFSET_SNAPLINECOUNT: usize = 2;
@@ -235,6 +236,7 @@ pub const CHROME_HEADER_OFFSET_MEASURELINECOUNT: usize = 24;
 pub const CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT: usize = 26;
 pub const CHROME_HEADER_OFFSET_PENGUIDECOUNT: usize = 28;
 pub const CHROME_HEADER_OFFSET_LAYOUTGRIDCOUNT: usize = 30;
+pub const CHROME_HEADER_OFFSET_COMPONENTSETOUTLINECOUNT: usize = 32;
 
 pub const CHROME_SELECTION_OFFSET_X: usize = 0;
 pub const CHROME_SELECTION_OFFSET_Y: usize = 4;
@@ -322,6 +324,11 @@ pub const CHROME_LAYOUT_GRID_OFFSET_Y: usize = 4;
 pub const CHROME_LAYOUT_GRID_OFFSET_W: usize = 8;
 pub const CHROME_LAYOUT_GRID_OFFSET_H: usize = 12;
 pub const CHROME_LAYOUT_GRID_OFFSET_COLOR: usize = 16;
+
+pub const CHROME_COMPONENT_SET_OUTLINE_OFFSET_X: usize = 0;
+pub const CHROME_COMPONENT_SET_OUTLINE_OFFSET_Y: usize = 4;
+pub const CHROME_COMPONENT_SET_OUTLINE_OFFSET_W: usize = 8;
+pub const CHROME_COMPONENT_SET_OUTLINE_OFFSET_H: usize = 12;
 
 // CHROME flag-mask bits, derived from each record's `bits` declaration.
 pub const CHROME_HEADER_FLAG_HAS_MARQUEE: u16 = 0x01;
@@ -430,7 +437,7 @@ mod tests {
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONCOLOR, 40);
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONOFFSET, 48);
         // CHROME channel — fixed-record sizes + key offsets + flag bits.
-        assert_eq!(CHROME_HEADER_SIZE, 32);
+        assert_eq!(CHROME_HEADER_SIZE, 34);
         assert_eq!(CHROME_SELECTION_RECORD_SIZE, 24);
         assert_eq!(CHROME_SNAP_LINE_RECORD_SIZE, 8);
         assert_eq!(CHROME_MARQUEE_RECT_SIZE, 16);
@@ -443,11 +450,15 @@ mod tests {
         assert_eq!(CHROME_REMOTE_SELECTION_RECORD_SIZE, 24);
         assert_eq!(CHROME_PEN_GUIDE_RECORD_SIZE, 20);
         assert_eq!(CHROME_LAYOUT_GRID_RECORD_SIZE, 20);
-        // layoutGridCount reuses the former header pad slot @30 — the header size
-        // stays 32, so every earlier record's byte position is unchanged.
+        assert_eq!(CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE, 16);
+        // layoutGridCount retains its existing offset; the new Component Set
+        // outline count extends the header by one u16 at offset 32.
         assert_eq!(CHROME_HEADER_OFFSET_LAYOUTGRIDCOUNT, 30);
         assert_eq!(CHROME_LAYOUT_GRID_OFFSET_X, 0);
         assert_eq!(CHROME_LAYOUT_GRID_OFFSET_COLOR, 16);
+        assert_eq!(CHROME_HEADER_OFFSET_COMPONENTSETOUTLINECOUNT, 32);
+        assert_eq!(CHROME_COMPONENT_SET_OUTLINE_OFFSET_X, 0);
+        assert_eq!(CHROME_COMPONENT_SET_OUTLINE_OFFSET_H, 12);
         assert_eq!(CHROME_HEADER_OFFSET_PENGUIDECOUNT, 28);
         assert_eq!(CHROME_PEN_GUIDE_OFFSET_FLAGS, 16);
         assert_eq!(CHROME_PEN_GUIDE_FLAG_IS_RUBBER_BAND, 0x01);

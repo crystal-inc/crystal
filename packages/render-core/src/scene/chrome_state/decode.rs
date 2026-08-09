@@ -46,6 +46,11 @@ use crate::delta::generated_layout_v2::{
     CHROME_SELECTION_RECORD_SIZE, CHROME_SNAP_LINE_OFFSET_AXIS, CHROME_SNAP_LINE_OFFSET_VALUE,
     CHROME_SNAP_LINE_RECORD_SIZE,
 };
+use crate::delta::generated_layout_v2::{
+    CHROME_COMPONENT_SET_OUTLINE_OFFSET_H, CHROME_COMPONENT_SET_OUTLINE_OFFSET_W,
+    CHROME_COMPONENT_SET_OUTLINE_OFFSET_X, CHROME_COMPONENT_SET_OUTLINE_OFFSET_Y,
+    CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE, CHROME_HEADER_OFFSET_COMPONENTSETOUTLINECOUNT,
+};
 
 use super::super::apply_delta_v2::{Cursor, DeltaError};
 use super::types::*;
@@ -121,6 +126,8 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
     let remote_selection_count = u16_at(buf, CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT) as usize;
     let pen_guide_count = u16_at(buf, CHROME_HEADER_OFFSET_PENGUIDECOUNT) as usize;
     let layout_grid_count = u16_at(buf, CHROME_HEADER_OFFSET_LAYOUTGRIDCOUNT) as usize;
+    let component_set_outline_count =
+        u16_at(buf, CHROME_HEADER_OFFSET_COMPONENTSETOUTLINECOUNT) as usize;
     let flags = u16_at(buf, CHROME_HEADER_OFFSET_FLAGS);
     let theme = buf[CHROME_HEADER_OFFSET_THEME];
     let selection_color = u32_at(buf, CHROME_HEADER_OFFSET_SELECTIONCOLOR);
@@ -336,8 +343,7 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
         });
     }
 
-    // -- layout-grid records (no blob content; APPENDED after pen guides, before
-    //    the blob — the last no-blob record group) --
+    // -- layout-grid records (no blob content; after pen guides) --
     state.layout_grids.reserve(layout_grid_count);
     for _ in 0..layout_grid_count {
         let rec = c.take(CHROME_LAYOUT_GRID_RECORD_SIZE)?;
@@ -350,6 +356,21 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
             w: f32_at(rec, CHROME_LAYOUT_GRID_OFFSET_W).max(0.0),
             h: f32_at(rec, CHROME_LAYOUT_GRID_OFFSET_H).max(0.0),
             color: u32_at(rec, CHROME_LAYOUT_GRID_OFFSET_COLOR),
+        });
+    }
+
+    // -- Component Set wrapper records (no blob content; before the blob) --
+    state
+        .component_set_outlines
+        .reserve(component_set_outline_count);
+    for _ in 0..component_set_outline_count {
+        let rec = c.take(CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE)?;
+        state.component_set_outlines.push(ChromeBox {
+            x: f32_at(rec, CHROME_COMPONENT_SET_OUTLINE_OFFSET_X),
+            y: f32_at(rec, CHROME_COMPONENT_SET_OUTLINE_OFFSET_Y),
+            w: f32_at(rec, CHROME_COMPONENT_SET_OUTLINE_OFFSET_W).max(0.0),
+            h: f32_at(rec, CHROME_COMPONENT_SET_OUTLINE_OFFSET_H).max(0.0),
+            rotation: 0.0,
         });
     }
 

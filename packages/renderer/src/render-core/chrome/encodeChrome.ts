@@ -1,4 +1,6 @@
 import {
+  CHROME_COMPONENT_SET_OUTLINE_OFFSETS,
+  CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE,
   CHROME_CORNER_HANDLE_OFFSETS,
   CHROME_CORNER_HANDLE_RECORD_SIZE,
   CHROME_CURSOR_OFFSETS,
@@ -49,13 +51,15 @@ import { assertU16Count } from '../delta/encodeSections';
  * `cursorCount` cursor records, `cornerHandleCount` corner-handle records,
  * `pathVertexCount` path-vertex records, `measureLineCount` measure-line records,
  * `remoteSelectionCount` remote-selection records, `penGuideCount` pen-guide
- * records, `layoutGridCount` layout-grid records, then ONE trailing UTF-8 blob
+ * records, `layoutGridCount` layout-grid records, `componentSetOutlineCount`
+ * Component Set outline records, then ONE trailing UTF-8 blob
  * holding each label's text then each cursor's name in record order (slice = its
  * `textByteLen` / `nameByteLen`). Corner-handle, path-vertex, measure-line,
- * remote-selection, pen-guide, AND layout-grid records carry NO blob content —
+ * remote-selection, pen-guide, layout-grid, and Component Set outline records
+ * carry NO blob content —
  * they sit after the cursors, before the blob (corner handles, then path
  * vertices, then measure lines, then remote selections, then pen guides, then
- * layout grids — layout grids APPENDED last so earlier positions are unchanged).
+ * layout grids, then Component Set outlines).
  *
  * Two-pass like the section encoders: `measureChrome` sizes the buffer, then
  * `encodeChrome` writes it and returns the END offset. All multi-byte values are
@@ -98,13 +102,16 @@ export interface FlatChromeSnapLine {
   value: number;
 }
 
-/** A marquee selection rectangle (axis-aligned, no rotation field on the wire). */
-export interface FlatChromeMarquee {
+/** A plain axis-aligned world-space rectangle. */
+export interface FlatChromeRect {
   x: number;
   y: number;
   w: number;
   h: number;
 }
+
+/** A marquee selection rectangle (axis-aligned, no rotation field on the wire). */
+export type FlatChromeMarquee = FlatChromeRect;
 
 /** A container label above a node's box; `text` lands in the trailing blob. */
 export interface FlatChromeLabel {
@@ -282,6 +289,8 @@ export interface FlatChromeState {
   penGuides: FlatPenGuide[];
   /** Layout-grid overlay bands for every frame-with-grids (empty otherwise). */
   layoutGrids: FlatLayoutGrid[];
+  /** Persistent dashed wrappers for Component Sets with at least two variants. */
+  componentSetOutlines: FlatChromeRect[];
   /** Theme selection accent color, 0xRRGGBBAA straight. */
   selectionColor: number;
   /** Component-family selection accent color, 0xRRGGBBAA straight. */
@@ -310,6 +319,9 @@ export function measureChrome(state: FlatChromeState): number {
   size += state.remoteSelections.length * CHROME_REMOTE_SELECTION_RECORD_SIZE;
   size += state.penGuides.length * CHROME_PEN_GUIDE_RECORD_SIZE;
   size += state.layoutGrids.length * CHROME_LAYOUT_GRID_RECORD_SIZE;
+  size +=
+    state.componentSetOutlines.length *
+    CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE;
   for (const label of state.labels) size += utf8ByteLength(label.text);
   for (const cursor of state.cursors) size += utf8ByteLength(cursor.name);
   return size;
@@ -374,6 +386,14 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
     assertU16Count(state.layoutGrids.length, 'chrome layout grid'),
     true,
   );
+  view.setUint16(
+    off + CHROME_HEADER_OFFSETS.componentSetOutlineCount,
+    assertU16Count(
+      state.componentSetOutlines.length,
+      'chrome component set outline',
+    ),
+    true,
+  );
   let flags = 0;
   if (state.marquee !== null) flags |= CHROME_HEADER_FLAGS.HAS_MARQUEE;
   if (state.hover !== null) flags |= CHROME_HEADER_FLAGS.HAS_HOVER;
@@ -435,11 +455,9 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
   }
 
   // -- label records (text goes in the trailing blob) --------------------
-  // The trailing blob starts after EVERY label + cursor + corner-handle +
-  // path-vertex record (corner handles and path vertices carry no blob content
-  // but precede the blob on the wire). Track its running offset so each record
-  // carries its byteLen while the bytes accumulate at the tail (the same scheme
-  // as the text section).
+  // The trailing blob starts after every fixed-size record group. Track its
+  // running offset so label/cursor records carry their byteLen while their bytes
+  // accumulate at the tail (the same scheme as the text section).
   let blobOff =
     off +
     state.labels.length * CHROME_LABEL_RECORD_SIZE +
@@ -449,7 +467,9 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
     state.measureLines.length * CHROME_MEASURE_LINE_RECORD_SIZE +
     state.remoteSelections.length * CHROME_REMOTE_SELECTION_RECORD_SIZE +
     state.penGuides.length * CHROME_PEN_GUIDE_RECORD_SIZE +
-    state.layoutGrids.length * CHROME_LAYOUT_GRID_RECORD_SIZE;
+    state.layoutGrids.length * CHROME_LAYOUT_GRID_RECORD_SIZE +
+    state.componentSetOutlines.length *
+      CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE;
 
   for (const label of state.labels) {
     const bytes = utf8Encoder.encode(label.text);
@@ -563,9 +583,7 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
     off += CHROME_PEN_GUIDE_RECORD_SIZE;
   }
 
-  // -- layout-grid records (no blob content; APPENDED after pen guides, before
-  //    the blob — the last no-blob record group, so every earlier record's byte
-  //    position is unchanged) --
+  // -- layout-grid records (no blob content; after pen guides) --
   for (const grid of state.layoutGrids) {
     view.setFloat32(off + CHROME_LAYOUT_GRID_OFFSETS.x, grid.x, true);
     view.setFloat32(off + CHROME_LAYOUT_GRID_OFFSETS.y, grid.y, true);
@@ -573,6 +591,31 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
     view.setFloat32(off + CHROME_LAYOUT_GRID_OFFSETS.h, grid.h, true);
     view.setUint32(off + CHROME_LAYOUT_GRID_OFFSETS.color, grid.color >>> 0, true);
     off += CHROME_LAYOUT_GRID_RECORD_SIZE;
+  }
+
+  // -- Component Set outline records (last no-blob group) ----------------
+  for (const outline of state.componentSetOutlines) {
+    view.setFloat32(
+      off + CHROME_COMPONENT_SET_OUTLINE_OFFSETS.x,
+      outline.x,
+      true,
+    );
+    view.setFloat32(
+      off + CHROME_COMPONENT_SET_OUTLINE_OFFSETS.y,
+      outline.y,
+      true,
+    );
+    view.setFloat32(
+      off + CHROME_COMPONENT_SET_OUTLINE_OFFSETS.w,
+      outline.w,
+      true,
+    );
+    view.setFloat32(
+      off + CHROME_COMPONENT_SET_OUTLINE_OFFSETS.h,
+      outline.h,
+      true,
+    );
+    off += CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE;
   }
 
   // `blobOff` is now at the end of the buffer (= start + measureChrome).

@@ -143,9 +143,8 @@ pub struct ChromePenGuide {
 /// `computeGridLines` bands to world by the frame's world offset (rotation NOT
 /// applied — bands are axis-aligned, the v1 limitation), so the chrome pass just
 /// fills each rect at `world_to_device` (zoom-crisp, scales with content). No
-/// blob content — the record group is APPENDED last (after pen guides), so every
-/// earlier record's byte position is unchanged. `w`/`h` are sanitized to `>= 0`
-/// at decode (the same wire-boundary guard the boxes get).
+/// blob content. `w`/`h` are sanitized to `>= 0` at decode (the same
+/// wire-boundary guard the boxes get).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChromeLayoutGrid {
     pub x: f32,
@@ -187,6 +186,8 @@ pub struct ChromeState {
     /// EVERY frame carrying a visible layout grid (not just the selection —
     /// mainstream-tool parity). Empty when no frame has a grid.
     pub layout_grids: Vec<ChromeLayoutGrid>,
+    /// Persistent dashed wrappers for Component Sets with at least two variants.
+    pub component_set_outlines: Vec<ChromeBox>,
     /// Theme selection accent color (RGBA), straight from the header.
     pub selection_color: u32,
     /// Component-family selection accent color (RGBA), straight from the header.

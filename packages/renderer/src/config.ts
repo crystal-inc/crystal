@@ -113,9 +113,6 @@ export const CONTAINER_LABEL_HOVER_ALPHA = 0.7;
 export const COMPONENT_SELECTION_COLOR = 0x9747ffff;
 export const COMPONENT_LABEL_COLOR = 0xa66bffff;
 
-// Components
-export const COMPONENT_SET_PADDING = 20;
-
 // Layout
 export const PANEL_WIDTH = 300;
 
