@@ -1,61 +1,172 @@
 import { useState } from 'react';
+import type { PageGroupColor, PageStripPage } from '@repo/workspace';
+import { useMountEffect } from '@repo/shared/react';
 import { Plus } from '@repo/ui-kit/icons';
-import { useDraftEditor } from '@repo/ui-kit/hooks';
-import { cn } from '@repo/ui-kit/utils/cn';
-import { usePageActions, usePages } from '@/features/editor/core/hooks';
-import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
+import { ContextMenu } from '@repo/ui-kit/overlays';
+import {
+  usePageActions,
+  usePageGroupActions,
+  usePages,
+  usePageStrip,
+} from '@/features/editor/core/hooks';
+import { usePageGroupCollapseStore } from '@/features/editor/core/stores/pageGroupCollapse';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { PageGroupCapsule } from './page-tabs/PageGroupCapsule';
+import { PageGroupChip } from './page-tabs/PageGroupChip';
+import { PageGroupMenu } from './page-tabs/PageGroupMenu';
+import { PageTab } from './page-tabs/PageTab';
+import { usePageTabSelection } from './page-tabs/usePageTabSelection';
 
 export function TopBarPages() {
+  const doc = useWorkspaceDoc();
   const { pages, activePageId } = usePages();
-  const { addPage, removePage, renamePage, duplicatePage, setActivePage } =
+  const { entries } = usePageStrip();
+  const { addPage, removePages, renamePage, duplicatePage, setActivePage } =
     usePageActions();
+  const { createGroup, renameGroup, setGroupColor, ungroup } =
+    usePageGroupActions();
   const [editingPageId, setEditingPageId] = useState<string | null>(null);
+  const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
+
+  const collapsed = usePageGroupCollapseStore((state) => state.collapsed);
+  const setCollapsed = usePageGroupCollapseStore((state) => state.setCollapsed);
+  const setWorkspaceId = usePageGroupCollapseStore(
+    (state) => state.setWorkspaceId,
+  );
+  useMountEffect(() => setWorkspaceId(doc.id));
+
+  const { selectedIds, isSelected, handleTabClick, narrowTo, clear } =
+    usePageTabSelection(entries, collapsed);
+
+  const menuTargets = (pageId: string): readonly string[] =>
+    isSelected(pageId) && selectedIds.length > 0 ? selectedIds : [pageId];
+
+  const groupSelection = async (pageId: string) => {
+    try {
+      const groupId = await createGroup('Group', menuTargets(pageId));
+      clear();
+      setEditingGroupId(groupId);
+    } catch (error) {
+      console.error('Group pages failed:', error);
+    }
+  };
+
+  const startGroupRename = (groupId: string) => {
+    setCollapsed(groupId, false);
+    setEditingGroupId(groupId);
+  };
+
+  const renderTab = (page: PageStripPage) => {
+    const targets = menuTargets(page.id);
+    return (
+      <ContextMenu key={page.id}>
+        <ContextMenu.Trigger className='shrink-0'>
+          <PageTab
+            id={page.id}
+            name={page.name}
+            active={page.id === activePageId}
+            selected={isSelected(page.id)}
+            editing={editingPageId === page.id}
+            onActivate={(event) => {
+              const consumed = handleTabClick(page.id, event);
+              if (!consumed) setActivePage(page.id);
+            }}
+            onContextMenu={() => {
+              if (!isSelected(page.id)) narrowTo(page.id);
+            }}
+            onStartRename={() => setEditingPageId(page.id)}
+            onRename={(next) => {
+              if (next && next !== page.name) renamePage(page.id, next);
+            }}
+            onEditComplete={() => setEditingPageId(null)}
+          />
+        </ContextMenu.Trigger>
+        <ContextMenu.Content>
+          <ContextMenu.Item onSelect={() => void groupSelection(page.id)}>
+            {`Group ${targets.length} page${targets.length === 1 ? '' : 's'}`}
+          </ContextMenu.Item>
+          <ContextMenu.Separator />
+          <ContextMenu.Item
+            onSelect={() => setEditingPageId(page.id)}
+            disabled={targets.length > 1}
+          >
+            Rename
+          </ContextMenu.Item>
+          <ContextMenu.Item onSelect={() => void duplicatePage(page.id)}>
+            Duplicate
+          </ContextMenu.Item>
+          <ContextMenu.Separator />
+          <ContextMenu.Item
+            onSelect={() => removePages(targets)}
+            destructive
+            disabled={pages.length <= targets.length}
+          >
+            Delete
+          </ContextMenu.Item>
+        </ContextMenu.Content>
+      </ContextMenu>
+    );
+  };
 
   return (
     <div
       role='tablist'
       aria-label='Pages'
+      onPointerDown={(event) => {
+        if (event.target === event.currentTarget) clear();
+      }}
       className='pointer-events-auto flex h-full min-w-0 items-center gap-2 overflow-x-auto overflow-y-hidden'
     >
-      {pages.map((page) => {
-        const active = page.id === activePageId;
-        const editing = page.id === editingPageId;
+      {entries.map((entry) => {
+        if (entry.kind === 'page') return renderTab(entry.page);
+
+        const { group } = entry;
+        const isCollapsed = Boolean(collapsed[group.id]);
+        const activeMember = entry.pages.find(
+          (page) => page.id === activePageId,
+        );
+        const groupMenuProps = {
+          collapsed: isCollapsed,
+          onRename: () => startGroupRename(group.id),
+          onSetColor: (color: PageGroupColor) => setGroupColor(group.id, color),
+          onToggleCollapse: () => setCollapsed(group.id, !isCollapsed),
+          onUngroup: () => ungroup(group.id),
+          onDeletePages: () => removePages(entry.pages.map((page) => page.id)),
+          disableDelete: pages.length <= entry.pages.length,
+        };
+
+        if (isCollapsed) {
+          return (
+            <PageGroupMenu key={group.id} {...groupMenuProps}>
+              <PageGroupChip
+                groupId={group.id}
+                name={group.name}
+                color={group.color}
+                activePageName={activeMember?.name ?? null}
+                onExpand={() => setCollapsed(group.id, false)}
+                onStartRename={() => startGroupRename(group.id)}
+              />
+            </PageGroupMenu>
+          );
+        }
 
         return (
-          <RenameDuplicateDeleteMenu
-            key={page.id}
-            onRename={() => setEditingPageId(page.id)}
-            onDuplicate={() => void duplicatePage(page.id)}
-            onDelete={() => removePage(page.id)}
-            disableDelete={pages.length <= 1}
-          >
-            {editing ? (
-              <PageTabNameInput
-                name={page.name}
-                onRename={(next) => {
-                  if (next && next !== page.name) renamePage(page.id, next);
-                }}
-                onFinish={() => setEditingPageId(null)}
-              />
-            ) : (
-              <button
-                type='button'
-                role='tab'
-                aria-selected={active}
-                title={page.name}
-                onClick={() => setActivePage(page.id)}
-                onDoubleClick={() => setEditingPageId(page.id)}
-                className={cn(
-                  'flex h-[28px] max-w-[168px] shrink-0 items-center justify-center rounded-xl px-3 text-label font-medium leading-[1.25] transition-[color,background-color,transform] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30',
-                  active
-                    ? 'min-w-[72px] bg-[var(--app-toolbar-active-bg)] text-foreground'
-                    : 'min-w-[52px] text-foreground-secondary hover:bg-app-control-hover hover:text-foreground',
-                )}
-              >
-                <span className='truncate'>{page.name}</span>
-              </button>
-            )}
-          </RenameDuplicateDeleteMenu>
+          <PageGroupMenu key={group.id} {...groupMenuProps}>
+            <PageGroupCapsule
+              groupId={group.id}
+              name={group.name}
+              color={group.color}
+              editing={editingGroupId === group.id}
+              onCollapse={() => setCollapsed(group.id, true)}
+              onStartRename={() => startGroupRename(group.id)}
+              onRename={(next) => {
+                if (next && next !== group.name) renameGroup(group.id, next);
+              }}
+              onEditComplete={() => setEditingGroupId(null)}
+            >
+              {entry.pages.map(renderTab)}
+            </PageGroupCapsule>
+          </PageGroupMenu>
         );
       })}
 
@@ -72,38 +183,6 @@ export function TopBarPages() {
       >
         <Plus aria-hidden='true' size={14} />
       </button>
-    </div>
-  );
-}
-
-function PageTabNameInput({
-  name,
-  onRename,
-  onFinish,
-}: {
-  name: string;
-  onRename: (next: string) => void;
-  onFinish: () => void;
-}) {
-  const { bindings } = useDraftEditor<string>({
-    external: name,
-    onCommit: (next) => onRename(next.trim()),
-  });
-
-  return (
-    <div className='h-[28px] min-w-[120px] max-w-[168px] shrink-0'>
-      <input
-        autoFocus
-        type='text'
-        aria-label='Page name'
-        {...bindings}
-        onFocus={(event) => event.currentTarget.select()}
-        onBlur={() => {
-          bindings.onBlur();
-          onFinish();
-        }}
-        className='h-full w-full appearance-none rounded-xl border-0 bg-[var(--app-toolbar-active-bg)] px-3 text-label font-medium leading-[1.25] text-foreground outline-none'
-      />
     </div>
   );
 }

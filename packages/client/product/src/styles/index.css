@@ -245,6 +245,14 @@
     0 0 2px rgba(0, 0, 0, 0.05), 0 0 16px rgba(0, 0, 0, 0.045);
   --app-toolbar-active-bg: #f1f1f1;
 
+  /* Page-group palette. Capsule tints, borders and dots derive from one hue. */
+  --page-group-gray: #8a8a8e;
+  --page-group-blue: #3b82f6;
+  --page-group-green: #22a06b;
+  --page-group-yellow: #d4a017;
+  --page-group-orange: #e2703a;
+  --page-group-purple: #7c5bf5;
+
   /* Floating containers (`@repo/ui-kit/containers/FloatingContainer`) — the
      opaque cards that sit above the canvas. `inverted` is a contrast tone, not
      a theme: it stays dark here and light under `.dark`. */
@@ -436,6 +444,13 @@
   --app-surface-shadow:
     0 0 2px rgba(0, 0, 0, 0.3), 0 0 16px rgba(0, 0, 0, 0.22);
   --app-toolbar-active-bg: rgba(255, 255, 255, 0.08);
+
+  --page-group-gray: #a1a1a6;
+  --page-group-blue: #6ba5ff;
+  --page-group-green: #4ac08a;
+  --page-group-yellow: #e5bb4a;
+  --page-group-orange: #f08a5c;
+  --page-group-purple: #9b7fff;
 
   /* App chrome (dark) — same roles, inverted ramp. */
   --app-shell-bg: #17171b;
