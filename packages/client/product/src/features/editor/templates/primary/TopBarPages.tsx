@@ -139,7 +139,7 @@ export function TopBarPages() {
       onPointerDown={(event) => {
         if (event.target === event.currentTarget) clear();
       }}
-      className='pointer-events-auto flex h-full min-w-0 items-center gap-2 overflow-x-auto overflow-y-hidden'
+      className='pointer-events-auto flex h-full min-w-0 items-center gap-1.5 overflow-x-auto overflow-y-hidden'
     >
       <DragProvider
         getDragGroup={getDragGroup}

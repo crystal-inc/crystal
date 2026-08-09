@@ -51,13 +51,13 @@ export function PageGroupCapsule({
       id={`page-group-${groupId}`}
       data-page-group-id={groupId}
       className={cn(
-        'relative flex h-[28px] shrink-0 items-center gap-0.5 rounded-xl px-1',
+        'relative flex h-[32px] shrink-0 items-center gap-0.5 rounded-[12px] p-0.5',
         dropActive && 'ring-2 ring-primary/40',
         isDragging && 'opacity-40',
       )}
       style={{
-        backgroundColor: `color-mix(in srgb, ${hue} 12%, transparent)`,
-        boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${hue} 24%, transparent)`,
+        backgroundColor: `color-mix(in srgb, ${hue} 8%, transparent)`,
+        boxShadow: 'inset 0 0 0 1px var(--page-group-edge)',
       }}
     >
       {insertBefore ? (
@@ -78,7 +78,7 @@ export function PageGroupCapsule({
           type='button'
           aria-label={`Collapse ${name}`}
           {...click}
-          className='flex h-[24px] shrink-0 items-center gap-1.5 rounded-lg px-2 text-label font-medium leading-[1.25] text-foreground-secondary transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+          className='flex h-[28px] shrink-0 items-center gap-1.5 rounded-[10px] px-2.5 text-label font-medium leading-[1.25] text-foreground-secondary transition-colors hover:bg-[var(--page-tab-hover-bg)] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
         >
           <span
             aria-hidden='true'
@@ -124,7 +124,7 @@ function GroupNameInput({
         bindings.onBlur();
         onFinish();
       }}
-      className='h-[24px] w-[110px] shrink-0 appearance-none rounded-lg border-0 bg-transparent px-2 text-label font-medium leading-[1.25] text-foreground outline-none'
+      className='h-[28px] w-[110px] shrink-0 appearance-none rounded-[10px] border-0 bg-transparent px-2.5 text-label font-medium leading-[1.25] text-foreground outline-none'
     />
   );
 }
