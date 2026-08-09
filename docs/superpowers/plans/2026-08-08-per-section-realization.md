@@ -580,6 +580,28 @@ export interface SectionGeneratorSessionV1 {
   generate(request: SectionGeneratorCallRequestV1): Promise<SectionGeneratorOutcomeV1>
 }
 
+export interface SectionGeneratorBatchRequestV1 {
+  readonly taskId: string
+  readonly policy: SectionRealizationPolicyV1
+  readonly generationPolicy: GenerationRequestPolicyV1
+  readonly instructionRegistry: FrozenInstructionRegistryV1
+  readonly instructionIds: readonly string[]
+  readonly evidence: readonly UntrustedEvidenceV1[]
+  readonly requirements: readonly GenerationRequirementV1[]
+  readonly direction: DirectionSetMemberV1
+  readonly authorizedContext: CompilerAuthorizedContextV1
+  readonly capabilityProfile: CandidateCapabilityProfileV1
+  readonly resolvedBounds: Readonly<Record<CandidateBoundKeyV1, CandidateBoundRange>>
+  readonly viewport: DesignViewportV1
+  readonly remainingDeadlineMs: number
+}
+
+export interface SectionGeneratorCallRequestV1 {
+  readonly section: SectionPlanEntryV1
+  readonly ordinal: number
+  readonly allocation: SectionBudgetV1
+}
+
 export type SectionGeneratorBatchOpenOutcomeV1 =
   | { readonly kind: 'ready'; readonly session: SectionGeneratorSessionV1; readonly usage: SectionUsageV1 }
   | { readonly kind: 'failed'; readonly reason: SectionGeneratorFailureReasonV1; readonly detail: string; readonly usage: SectionUsageV1 }
@@ -614,12 +636,35 @@ structured-output `failureKind` family; do not duplicate a manual error-class li
 
 It performs no `generateObject` call. A failed open returns no session.
 
+The local agreement is exact: `policy.provider === generationPolicy.provider === llm.provider`,
+`policy.measuredModel === generationPolicy.model`,
+`policy.totalMaxOutputTokens === generationPolicy.maxOutputTokens`, and
+`policy.totalDeadlineMs === generationPolicy.deadlineMs`. The remaining batch deadline must be a
+nonnegative safe integer no greater than both the policy total and `MAX_RUNTIME_TIMER_MS`; zero is an
+already-expired `deadline-exceeded`, while malformed or over-ceiling values are `policy-mismatch`.
+The absolute batch deadline begins at `openBatch` entry, so local assembly and catalogue latency both
+consume it.
+
 `generate` refuses zero token allocation or exhausted deadline before a provider call. Otherwise it
 builds one request with system messages only from assembled instructions and one user JSON payload
 containing assembled evidence, normalized requirements, task/direction/language/section plan,
 authorized context, capability profile, resolved bounds, viewport, and that section's allocation.
 Its schema requests only `DesignProgramSectionV1`. It races one call against
 `min(perSectionDeadlineMs, remaining absolute batch deadline)` and never retries.
+
+Each call must name the exact plan entry at its zero-based ordinal. Its five allocation fields must be
+nonnegative safe integers, and its token share may not exceed `policy.perSectionMaxOutputTokens`;
+violations are local `policy-mismatch` failures with no provider call. Normalize prompt requirements
+by taking unique ids in `sharedRequirementRefs` order followed by this section's `requirementRefs`
+order, then mapping those ids to the batch's requirements. Thus shared requirements reach every call,
+section-local requirements reach only their section, and a ref present in both lists appears once.
+
+`buildSectionRealizationPrompt` returns the system messages copied from `assembled.instructions`, in
+registry-selection order, followed by exactly one user message. Its JSON value has these keys:
+`generationPolicy`, `evidence`, `requirements`, `taskId`, `direction`, `language`, `sectionPlan`,
+`authorizedContext`, `capabilityProfile`, `resolvedBounds`, `viewport`, `section`, `ordinal`, and
+`allocation`; `language` is the selected member's contract and `sectionPlan` is its complete frozen
+plan. No evidence, requirement, context, or assignment string is promoted to a system message.
 
 On success, the first and only traversal of `response.object` is
 `parseDesignProgramSection(response.object)`. Usage and structured-output mode are retained on every
@@ -632,8 +677,10 @@ path where the provider supplied them.
 | opening then generating 3 sections calls `listModels` once and `generateObject` three times | catalogue check inside `generate` |
 | no provider call occurs on open failure, zero token share, or expired deadline | move preflight after call |
 | system messages equal instruction registry text only; sentinels in evidence/requirements/context occur only in user JSON | promote data into system content |
+| shared requirements reach every section, local refs reach only their section, and cross-list duplicates appear once in plan order | send the whole requirement array |
 | every call carries the same direction, contract, plan, evidence, and context hash, differing only in section/allocation | rebuild mutable batch context per call |
 | provider/model/policy mismatch is local `policy-mismatch` before catalogue/call as applicable | delete each equality check |
+| a mismatched ordinal/section or unsafe/over-cap allocation refuses before the provider call | trust an arbitrary session request |
 | unpublished and structured-output-incapable descriptors produce their distinct reasons | accept first catalogue item |
 | each `StructuredOutputError.failureKind` maps to the exact closed reason without `instanceof` subclass enumeration | add manual class list or collapse kinds |
 | a response with an array of 4,097 states is refused as bounded input | replace bounded parser with direct zod parse |
