@@ -49,6 +49,7 @@ function makeProvider(
   graph: SceneGraph,
   selectedIds: Set<string>,
   getEditingPathId: () => string | null = () => null,
+  undo: Y.UndoManager | null = null,
 ) {
   const listeners = new Set<() => void>();
   const notify = () => {
@@ -105,7 +106,21 @@ function makeProvider(
     removeCollectionItem: (id, c, i) => graph.removeCollectionItem(id, c, i),
     toggleAutoLayoutOnSelection: vi.fn(),
     commit: vi.fn((_label, fn) => {
-      graph.batchUpdate(() => fn(graph));
+      // WorkspaceActionRunner groups synchronous transactions into one undo
+      // action via the UndoManager capture window, but it does not batch graph
+      // notifications. Mirror both facts: keep the real per-write observer
+      // ordering while preserving one fake-provider action in undo history.
+      undo?.stopCapturing();
+      const captureTimeout = undo?.captureTimeout;
+      if (undo) undo.captureTimeout = Number.POSITIVE_INFINITY;
+      try {
+        fn(graph);
+      } finally {
+        if (undo && captureTimeout !== undefined) {
+          undo.captureTimeout = captureTimeout;
+          undo.stopCapturing();
+        }
+      }
       return Promise.resolve();
     }),
     commitEphemeral: (fn) => fn(),
@@ -252,6 +267,7 @@ function setup(
     graph,
     selectedIds,
     () => opts.editingPath ? 'path-1' : null,
+    undo,
   );
   const state = providerHarness.provider;
 
@@ -608,6 +624,68 @@ describe('SelectionHandler — rotation session ownership', () => {
     ).toBeGreaterThan(5);
     expect(start.anchorWorldPivot.x).toBeCloseTo(storedPivot.x, 9);
     expect(start.anchorWorldPivot.y).toBeCloseTo(storedPivot.y, 9);
+  });
+
+  it('batches a nested multi-scope rotation into one final observer snapshot', async () => {
+    const harness = setup(['f', 'a', 'b'], { initializeHandler: false });
+    harness.graph.moveNode('a', 'f');
+    harness.graph.moveNode('b', 'f');
+    harness.handler.init(harness.ctx);
+    const initial = new Map(
+      ['f', 'a', 'b'].map((id) => [
+        id,
+        structuredClone(harness.graph.getNode(id)!.components.transform),
+      ]),
+    );
+
+    await rotateThroughHandler(harness, 37);
+    await rotateThroughHandler(harness, -37);
+
+    for (const [id, before] of initial) {
+      const after = harness.graph.getNode(id)!.components.transform;
+      expect(after.x, id).toBeCloseTo(before.x, 0);
+      expect(after.y, id).toBeCloseTo(before.y, 0);
+      expect(after.rotation, id).toBeCloseTo(before.rotation, 9);
+    }
+  });
+
+  it('clears an armed receipt when a rotation write throws', async () => {
+    const harness = setup(['a', 'b']);
+    const updateComponent = harness.graph.updateComponent.bind(harness.graph);
+    let transformWrites = 0;
+    const updateSpy = vi
+      .spyOn(harness.graph, 'updateComponent')
+      .mockImplementation((id, key, partial) => {
+        if (key === 'transform' && ++transformWrites === 1) {
+          throw new Error('write failed after receipt');
+        }
+        updateComponent(id, key, partial);
+      });
+
+    await expect(rotateThroughHandler(harness, 37)).rejects.toThrow(
+      'write failed after receipt',
+    );
+    updateSpy.mockRestore();
+
+    const { start, publishedCenter } = currentRotationStart(harness);
+    expect(start.anchorWorldPivot.x).toBeCloseTo(publishedCenter.x, 9);
+    expect(start.anchorWorldPivot.y).toBeCloseTo(publishedCenter.y, 9);
+  });
+
+  it('clears an armed receipt when the transaction rejects after writing', async () => {
+    const harness = setup(['a', 'b']);
+    harness.state.commit = async (_label, finalize) => {
+      finalize(harness.graph);
+      throw new Error('commit rejected after write');
+    };
+
+    await expect(rotateThroughHandler(harness, 37)).rejects.toThrow(
+      'commit rejected after write',
+    );
+
+    const { start, publishedCenter } = currentRotationStart(harness);
+    expect(start.anchorWorldPivot.x).toBeCloseTo(publishedCenter.x, 9);
+    expect(start.anchorWorldPivot.y).toBeCloseTo(publishedCenter.y, 9);
   });
 });
 
