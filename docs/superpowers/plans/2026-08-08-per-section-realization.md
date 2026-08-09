@@ -441,7 +441,7 @@ sub_git .private/glaze-server commit -m "feat(frontier): validate isolated desig
 
 **Interfaces:**
 - Consumes: `ProviderId`, `ModelId`, `ArtifactDigestSchema`, `StableCodeSchema`, `MAX_SECTIONS_PER_SCREEN`, and resolved candidate bounds.
-- Produces: `MAX_RUNTIME_TIMER_MS = 2_147_483_647`; `SectionRealizationPolicySchema`; `SectionRealizationPolicyBodyV1`; `SectionRealizationPolicyV1`; `hashSectionRealizationPolicy`; `parseSectionRealizationPolicy`; `allocateSectionBudgets(input): readonly SectionBudgetV1[]`.
+- Produces: `MAX_RUNTIME_TIMER_MS = 2_147_483_647`; `SectionRealizationPolicySchema`; `SectionRealizationPolicyBodyV1`; `SectionRealizationPolicyV1`; `hashSectionRealizationPolicy`; `parseSectionRealizationPolicy`; `SectionAllocationError`; `SectionAllocationInputV1`; `allocateSectionBudgets(input): readonly SectionBudgetV1[]`.
 
 **Required policy body:**
 
@@ -460,12 +460,26 @@ interface SectionRealizationPolicyBodyV1 {
   readonly perSectionDeadlineMs: number
   readonly totalDeadlineMs: number
 }
+
+interface SectionAllocationInputV1 {
+  readonly sectionCount: number
+  readonly policy: SectionRealizationPolicyV1
+  readonly remainingMaxOutputTokens: number
+  readonly remainingDeadlineMs: number
+  readonly resolvedBounds: Readonly<Record<CandidateBoundKeyV1, CandidateBoundRange>>
+}
 ```
 
 Counts/tokens/deadlines are positive safe integers. `maxSections <= 12`,
 `maxParallelSections <= maxSections`, and both deadlines are at most the runtime timer ceiling.
 Temperature, when present, is finite. The envelope adds only `policyHash`, derived and rechecked over
 the canonical body.
+
+Use `StableCodeSchema` for `policyId` and provider, `BoundedIdSchema` transformed to the required
+`ModelId` brand for `measuredModel`, and `VersionSchema` for `promptVersion`. As in the planner policy,
+the brand cast is a typing bridge; the Task 4 catalogue check is the runtime identity authority.
+`SectionAllocationError extends Error`, sets `name = 'SectionAllocationError'`, and is the only
+expected failure class from the pure allocator.
 
 `MAX_RUNTIME_TIMER_MS` lives in `contracts/shared/runtimeLimits.ts`. Preserve
 `MAX_PLANNER_DEADLINE_MS` as a compatibility alias equal to that shared constant, and keep every
@@ -474,9 +488,12 @@ not two literals that can drift.
 
 Allocation algorithm, exact:
 
-1. refuse zero sections, count over policy/children/node capacity, unsafe or negative remaining
-   budgets, and a remaining deadline over the timer ceiling;
-2. reserve one node for the neutral screen root;
+1. require `sectionCount` to be a positive safe integer no greater than `policy.maxSections` or
+   `MAX_SECTIONS_PER_SCREEN`; require remaining tokens/deadline to be nonnegative safe integers and
+   the remaining deadline no greater than the timer ceiling;
+2. refuse a count above `children-per-container.max`; reserve one node for the neutral screen root,
+   then require at least two remaining nodes per section (the section root plus the child required by
+   Task 2's non-empty-root rule);
 3. compute the token pool as
    `min(remainingMaxOutputTokens, policy.totalMaxOutputTokens, N * policy.perSectionMaxOutputTokens)`;
 4. for each additive pool, use quotient/remainder allocation in ascending section ordinal;
@@ -485,6 +502,8 @@ Allocation algorithm, exact:
 
 The additive program pools are nodes, total text bytes, declared states, and decision records. Nodes
 use `min(total-nodes.max, nodes-per-screen.max) - 1`; the other three use their exact resolved maxima.
+Avoid an unsafe `N * perSectionMaxOutputTokens` intermediate: when multiplication would exceed
+`Number.MAX_SAFE_INTEGER`, the already-safe minimum of remaining and total is the binding pool.
 
 - [ ] **Step 1: Write failing policy and allocation tests**
 
@@ -496,7 +515,9 @@ use `min(total-nodes.max, nodes-per-screen.max) - 1`; the other three use their 
 | parallelism 1 and max accept; 0 and max+1 refuse | omit cross-field refine |
 | for pool 10 over 3 sections allocations are `[4,3,3]` | round every share or put remainder last |
 | token pool honors remaining, total, and `N * perSection` independently | omit any minimum operand |
+| safe total/remaining with `N * perSection` above `MAX_SAFE_INTEGER` still allocates safely | multiply before taking the safe minimum |
 | node allocation reserves exactly one wrapper node | divide the unreserved ceiling |
+| node capacity below two nodes per section refuses before allocation | check only one node per section |
 | every additive allocation sum is `<=` its pool for arbitrary inputs | overallocate remainder |
 | zero shares are returned, not replaced by one | clamp with `Math.max(1, ...)` |
 | returned policy and allocation arrays are deeply frozen | remove bounded parser/freeze |
