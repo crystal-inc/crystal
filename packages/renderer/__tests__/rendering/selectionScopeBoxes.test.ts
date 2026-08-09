@@ -366,35 +366,35 @@ describe('selectionScopeBoxes', () => {
     'rotation',
     'skew',
   ] as const)('drops a live box when its %s input is non-finite', (field) => {
-      const graph = createStandaloneSceneGraph();
-      addRect(graph, 'a', {
-        x: 10,
-        y: 20,
-        width: 100,
-        height: 50,
-        rotation: 17,
-        skew: -18,
-      });
-      const transform = {
-        x: 10,
-        y: 20,
-        width: 100,
-        height: 50,
-        rotation: 17,
-        skew: -18,
-        [field]: Number.POSITIVE_INFINITY,
-      };
-      const presence = {
-        getLocalPresence: () => ({
-          gestureId: 'non-finite-preview',
-          kind: 'resize' as const,
-          nodeIds: ['a'],
-          overrides: new Map([['a', { transform }]]),
-        }),
-        getRemotePresences: () => new Map(),
-        setLocalPresence: () => {},
-        subscribe: () => () => {},
-      } as unknown as PresenceProvider;
+    const graph = createStandaloneSceneGraph();
+    addRect(graph, 'a', {
+      x: 10,
+      y: 20,
+      width: 100,
+      height: 50,
+      rotation: 17,
+      skew: -18,
+    });
+    const transform = {
+      x: 10,
+      y: 20,
+      width: 100,
+      height: 50,
+      rotation: 17,
+      skew: -18,
+      [field]: Number.POSITIVE_INFINITY,
+    };
+    const presence = {
+      getLocalPresence: () => ({
+        gestureId: 'non-finite-preview',
+        kind: 'resize' as const,
+        nodeIds: ['a'],
+        overrides: new Map([['a', { transform }]]),
+      }),
+      getRemotePresences: () => new Map(),
+      setLocalPresence: () => {},
+      subscribe: () => () => {},
+    } as unknown as PresenceProvider;
 
     expect(selectionScopeBoxes({
       selectedIds: new Set(['a']),
