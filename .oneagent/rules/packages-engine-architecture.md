@@ -21,7 +21,7 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Vari
 @repo/engine/geometry    — Point, Bounds, transforms, coordinates, resize/rotate/scale
 @repo/engine/selection   — selection scopes: resolveScopes, carrySubtrees, rotateScope,
                             resizeScope, applyScopeTransform, applySelectionTransform,
-                            selectionBoxDeg, snapAnchorDelta, snapResizeCorrection
+                            ScopeSelectionBox, snapAnchorDelta, snapResizeCorrection
 @repo/engine/operations  — higher-level atomic scene mutations (wrap, unwrap, absorb, move-preserving-world-pos)
 @repo/engine/paths       — bezier paths (boolean ops, smoothing, conversion)
 @repo/engine/snapping    — snap targets + snap computation
@@ -86,7 +86,7 @@ src/
 │   ├── apply.ts               — defaultTargetsForVariable / compatibleTargetsForVariable (single source of truth for left-click apply fan-out)
 │   ├── usage.ts, validation.ts, narrowing.ts
 ├── selection/             — one affine per selection scope, per gesture frame
-│   ├── types.ts               — Scope, ScopeMember, CarriedMember, ScopePlacement, SelectionBehavior
+│   ├── types.ts               — Scope, ScopeMember, CarriedMember, ScopePlacement, ScopeSelectionBox, SelectionBehavior
 │   ├── behavior.ts            — getSelectionBehavior() (scopeBy, snap step, epsilons)
 │   ├── resolveScopes.ts       — the ONLY graph read: selection → frozen Scope[]
 │   ├── carrySubtrees.ts       — the other graph read: add each member's subtree as carried
@@ -95,7 +95,7 @@ src/
 │   ├── applyScopeTransform.ts — ONE scope's matrix → per-member transform patches
 │   ├── applySelectionTransform.ts — a selection's placements → one patch map
 │   ├── snapResizeCorrection.ts — where the matrices land vs. nearby targets → a correction
-│   ├── selectionBoxDeg.ts     — angle of the box the handles ride (whole selection)
+│   ├── isSingleElementSelection.ts — shared whole-selection cardinality predicate for chrome
 │   ├── snapAnchorDelta.ts     — Shift: snap the ANCHOR's resulting orientation
 │   ├── scopePivot.ts          — internal: centre of the axis-aligned union
 │   └── memberCorners.ts       — internal: the one outline derivation
@@ -645,21 +645,23 @@ import {
   rotateScope,
   resizeScope,
   applySelectionTransform,
-  selectionBoxDeg,
   snapAnchorDelta,
   type Scope,
+  type ScopeSelectionBox,
 } from '@repo/engine/selection';
 
 // ONCE, on gesture start:
 const resolved = resolveScopes(selectedIds, graph);
 const scopes = isScale ? carrySubtrees(resolved, graph) : resolved;
-const boxDeg = selectionBoxDeg(scopes);   // one box angle for the WHOLE selection
+// The renderer retains the exact chrome box hit-tested at pointerdown and
+// selectionBoxPlacement(entry) converts it from world to this parent-local form.
+declare const boxes: readonly ScopeSelectionBox[];
 
 // EVERY FRAME: say what each scope's matrix is, then write the selection out.
-const placements = scopes.map((scope) => ({
+const placements = scopes.map((scope, index) => ({
   scope,
   matrix: rotateScope(scope, { deltaDeg }),                       // …or
-  // matrix: resizeScope(scope, { handle, delta, anchor, coupling, boxDeg }),
+  // matrix: resizeScope({ handle, delta, anchor, coupling, box: boxes[index]! }),
 }));
 const patches = applySelectionTransform(placements); // Map<id, Partial<TransformComponent>>
 ```
@@ -668,8 +670,12 @@ const patches = applySelectionTransform(placements); // Map<id, Partial<Transfor
   translate(-pivot)`, a rigid-body turn. The pivot defaults to the centre of the
   scope's bounds; the override exists for the gesture that lets the user drag the
   rotation centre elsewhere.
-- **`resizeScope(scope, { handle, delta, anchor, coupling, boxDeg })`** — a scale
+- **`resizeScope({ handle, delta, anchor, coupling, box })`** — a scale
   about a fixed point, measured **in the frame of the box the handles ride**.
+  `box` is an explicit `ScopeSelectionBox`, whose `boxToParent` maps the local
+  rectangle into the scope parent's space. The renderer creates it from the
+  visible world box through `selectionBoxPlacement`; engine never remeasures
+  scope members to derive a resize frame.
   It knows nothing about the keyboard: `anchor` (`'opposite' | 'center'`) and
   `coupling` (`'free' | 'uniform'`) are what a modifier means, so re-mapping a key
   never reaches the geometry. `delta` arrives in the scope's parent space.
@@ -751,8 +757,8 @@ both sides of zero, which keeps the rule monotonic. The caller applies the
 returned delta to EVERY scope, including the anchor, so a scope that sat 3° off
 its neighbour stays 3° off it.
 
-It is deliberately NOT the input to a resize — see `selectionBoxDeg` below, whose
-measurement ruled that out.
+It is deliberately NOT the input to a resize: the visible box captured by the
+renderer, not a scope orientation, owns the resize frame.
 
 ### The measured rules
 
@@ -764,10 +770,11 @@ changing an expectation needs a fresh measurement, not a patched digit.
   single element.** MEASURED: two rectangles sharing a 30° rotation report a box
   of 963.62 × 650.11 — the axis-aligned union of the two turned rectangles, where
   the union measured in their shared 30° frame would be 986.32 × 300.00. A lone
-  element's box IS that element, drawn turned with it. This is what
-  `selectionBoxDeg(scopes)` answers, for the whole selection at once; deriving it
-  per scope would hand a turned box to each member of a two-frame selection,
-  which is not what the user is dragging.
+  element's box IS that element, drawn turned with it. Renderer
+  `selectionScopeBoxes` makes this whole-selection decision once, and
+  `selectionBoxPlacement` carries that exact visible box into engine's parent
+  space; deriving it per scope would hand a turned box to each member of a
+  two-frame selection, which is not what the user is dragging.
 - **The rotation pivot is that box's centre**, i.e. the centre of the
   axis-aligned union. One consequence is worth knowing: an axis-aligned box is
   remeasured against axes that did not turn, so its centre is NOT carried along
@@ -799,8 +806,8 @@ audit covers either. They are recorded here rather than presented as decisions:
   corner.
 - **Scaling a rotated group.** The old paths disagreed with each other — the
   multi-selection one scaled the world AABB's corner, the single-element one the
-  element's centre — and everything now measures in the box frame
-  `selectionBoxDeg` publishes. Only the turned case moves.
+  element's centre — and everything now measures in the visible box frame that
+  `selectionBoxPlacement` converts for resize. Only the turned case moves.
 
 Both are the shared rule rather than a preserved special case, because preserving
 either would mean a permanent configuration field bought with an unmeasured
