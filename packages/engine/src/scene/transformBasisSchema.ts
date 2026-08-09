@@ -8,11 +8,11 @@ export interface TransformBasis {
 
 const INVALID_TRANSFORM_FIELDS = Object.freeze(['skew'] as const);
 
-function invalidTransform(): never {
+function invalidTransform(fields: readonly ('rotation' | 'skew')[]): never {
   throw new SceneSchemaError({
     kind: 'InvalidComponentFields',
     component: 'transform',
-    fields: INVALID_TRANSFORM_FIELDS,
+    fields: Object.freeze([...fields]),
   });
 }
 
@@ -20,7 +20,7 @@ function invalidTransform(): never {
 export function decodeCanonicalSkew(raw: unknown): number {
   if (raw === undefined) return 0;
   if (typeof raw !== 'number' || !isPersistableSkew(raw)) {
-    invalidTransform();
+    invalidTransform(INVALID_TRANSFORM_FIELDS);
   }
   return raw;
 }
@@ -32,28 +32,37 @@ export function decodeCanonicalSkew(raw: unknown): number {
  */
 export function decodeCanonicalTransformBasis(raw: unknown): TransformBasis {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
-    invalidTransform();
+    invalidTransform(['rotation', 'skew']);
   }
 
   const record = raw as Record<string, unknown>;
-  if (
-    !Object.prototype.hasOwnProperty.call(record, 'rotation') ||
-    !Object.prototype.hasOwnProperty.call(record, 'skew') ||
-    record.skew === undefined
-  ) {
-    invalidTransform();
-  }
-
+  const invalidFields: Array<'rotation' | 'skew'> = [];
   const rotation = record.rotation;
   if (
+    !Object.prototype.hasOwnProperty.call(record, 'rotation') ||
     typeof rotation !== 'number' ||
     !Number.isFinite(rotation) ||
     rotation < -180 ||
     rotation >= 180
   ) {
-    invalidTransform();
+    invalidFields.push('rotation');
   }
 
-  const skew = decodeCanonicalSkew(record.skew);
-  return Object.freeze({ rotation, skew });
+  let skew: number | undefined;
+  if (
+    !Object.prototype.hasOwnProperty.call(record, 'skew') ||
+    record.skew === undefined
+  ) {
+    invalidFields.push('skew');
+  } else {
+    try {
+      skew = decodeCanonicalSkew(record.skew);
+    } catch (error) {
+      if (!(error instanceof SceneSchemaError)) throw error;
+      invalidFields.push('skew');
+    }
+  }
+
+  if (invalidFields.length > 0) invalidTransform(invalidFields);
+  return Object.freeze({ rotation: rotation as number, skew: skew as number });
 }

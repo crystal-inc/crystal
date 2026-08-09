@@ -4,10 +4,12 @@ import type { TransformComponent } from '../../src/nodes/types';
 import { createNode } from '../../src/nodes/factory';
 import { SceneGraph } from '../../src/scene/SceneGraph';
 import {
+  decodeCanonicalSkew,
   decodeCanonicalTransformBasis,
   type TransformBasis,
 } from '../../src/scene/transformBasisSchema';
 import { MAX_ABS_SKEW_DEG } from '../../src/geometry/affine';
+import { SceneSchemaError } from '../../src/scene/errors';
 
 const ORIGIN = Symbol('transform-basis-crdt-test');
 
@@ -40,6 +42,23 @@ const basisOf = (transform: TransformComponent): TransformBasis => ({
   skew: transform.skew ?? 0,
 });
 
+function transformIssueFields(run: () => unknown): readonly ('rotation' | 'skew')[] {
+  let thrown: unknown;
+  try {
+    run();
+  } catch (error) {
+    thrown = error;
+  }
+  expect(thrown).toBeInstanceOf(SceneSchemaError);
+  const issue = (thrown as SceneSchemaError).issue;
+  expect(issue).toMatchObject({
+    kind: 'InvalidComponentFields',
+    component: 'transform',
+  });
+  if (!('fields' in issue)) throw new Error('expected component fields issue');
+  return issue.fields as readonly ('rotation' | 'skew')[];
+}
+
 describe('transform basis CRDT representation', () => {
   it('converges concurrent rotation and skew edits to one authored basis', () => {
     const p = peers();
@@ -65,15 +84,18 @@ describe('decodeCanonicalTransformBasis', () => {
     ['number', 12],
     ['array', [0, 0]],
   ])('fails closed for an %s basis', (_label, raw) => {
-    expect(() => decodeCanonicalTransformBasis(raw)).toThrow();
+    expect(transformIssueFields(() => decodeCanonicalTransformBasis(raw))).toEqual([
+      'rotation',
+      'skew',
+    ]);
   });
 
   it.each([
-    ['rotation', { skew: 0 }],
-    ['skew', { rotation: 0 }],
-    ['skew value', { rotation: 0, skew: undefined }],
-  ])('fails closed when %s is missing', (_field, raw) => {
-    expect(() => decodeCanonicalTransformBasis(raw)).toThrow();
+    ['rotation', { skew: 0 }, ['rotation']],
+    ['skew', { rotation: 0 }, ['skew']],
+    ['skew value', { rotation: 0, skew: undefined }, ['skew']],
+  ] as const)('fails closed when %s is missing', (_field, raw, fields) => {
+    expect(transformIssueFields(() => decodeCanonicalTransformBasis(raw))).toEqual(fields);
   });
 
   it.each([
@@ -84,22 +106,42 @@ describe('decodeCanonicalTransformBasis', () => {
     ['skew', Number.POSITIVE_INFINITY],
     ['skew', Number.NEGATIVE_INFINITY],
   ] as const)('rejects non-finite %s', (field, value) => {
-    expect(() =>
-      decodeCanonicalTransformBasis({ rotation: 0, skew: 0, [field]: value }),
-    ).toThrow();
+    expect(
+      transformIssueFields(() =>
+        decodeCanonicalTransformBasis({ rotation: 0, skew: 0, [field]: value }),
+      ),
+    ).toEqual([field]);
+  });
+
+  it('reports both invalid fields in stable basis order', () => {
+    expect(
+      transformIssueFields(() =>
+        decodeCanonicalTransformBasis({ rotation: Number.NaN, skew: Number.POSITIVE_INFINITY }),
+      ),
+    ).toEqual(['rotation', 'skew']);
   });
 
   it.each([-180.0000001, 180, 540])(
     'rejects rotation outside the canonical range: %s',
     (rotation) => {
-      expect(() => decodeCanonicalTransformBasis({ rotation, skew: 0 })).toThrow();
+      expect(
+        transformIssueFields(() => decodeCanonicalTransformBasis({ rotation, skew: 0 })),
+      ).toEqual(['rotation']);
     },
   );
 
   it('rejects a singular skew', () => {
-    expect(() =>
-      decodeCanonicalTransformBasis({ rotation: 0, skew: MAX_ABS_SKEW_DEG }),
-    ).toThrow();
+    expect(
+      transformIssueFields(() =>
+        decodeCanonicalTransformBasis({ rotation: 0, skew: MAX_ABS_SKEW_DEG }),
+      ),
+    ).toEqual(['skew']);
+  });
+
+  it('keeps the standalone skew decoder error skew-only', () => {
+    expect(
+      transformIssueFields(() => decodeCanonicalSkew(Number.POSITIVE_INFINITY)),
+    ).toEqual(['skew']);
   });
 
   it('accepts the inclusive lower rotation boundary', () => {
