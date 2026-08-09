@@ -232,11 +232,13 @@ export class TransformInteraction implements CanvasInteraction {
   };
 
   private readonly context: SharedEngineContext;
+  private readonly sharedRotationSession?: SelectionRotationSession;
   constructor(
     context: SharedEngineContext,
-    private readonly sharedRotationSession?: SelectionRotationSession,
+    sharedRotationSession?: SelectionRotationSession,
   ) {
     this.context = context;
+    this.sharedRotationSession = sharedRotationSession;
   }
 
   /**
@@ -783,77 +785,89 @@ export class TransformInteraction implements CanvasInteraction {
             lastUpdates,
           );
         }
-        for (const [id, partial] of lastUpdates) {
-          const node = graph.getNode(id);
-          if (!node) continue;
+        const writeUpdates = () => {
+          for (const [id, partial] of lastUpdates) {
+            const node = graph.getNode(id);
+            if (!node) continue;
 
-          // EVERY patch is already parent-local: the scope pipeline composes its
-          // matrix in the scope's parent space and decomposes the result there,
-          // so there is nothing to convert and no id for which the answer
-          // differs. Normalizing again is not a no-op — `lastUpdates` was
-          // normalized once for the preview, and running the same per-type write
-          // policy here keeps a rounded type from jumping on release.
-          const localPartial = normalizeTransformForWrite(node.type, {
-            ...(partial.x !== undefined && { x: partial.x }),
-            ...(partial.y !== undefined && { y: partial.y }),
-            ...(partial.width !== undefined && { width: partial.width }),
-            ...(partial.height !== undefined && { height: partial.height }),
-            ...(partial.rotation !== undefined && {
-              rotation: partial.rotation,
-            }),
-            // The shear and the reflection a resize can produce. Omitting a
-            // field leaves the stored one alone, so dropping these would strand
-            // the previous shear on a member the new matrix has straightened.
-            ...(partial.skew !== undefined && { skew: partial.skew }),
-            ...(partial.flipHorizontal !== undefined && {
-              flipHorizontal: partial.flipHorizontal,
-            }),
-          });
-          graph.updateComponent(id, 'transform', localPartial);
-          const points = lastPointUpdates.get(id);
-          if (points) graph.updateComponent(id, 'points', points);
+            // EVERY patch is already parent-local: the scope pipeline composes its
+            // matrix in the scope's parent space and decomposes the result there,
+            // so there is nothing to convert and no id for which the answer
+            // differs. Normalizing again is not a no-op — `lastUpdates` was
+            // normalized once for the preview, and running the same per-type write
+            // policy here keeps a rounded type from jumping on release.
+            const localPartial = normalizeTransformForWrite(node.type, {
+              ...(partial.x !== undefined && { x: partial.x }),
+              ...(partial.y !== undefined && { y: partial.y }),
+              ...(partial.width !== undefined && { width: partial.width }),
+              ...(partial.height !== undefined && { height: partial.height }),
+              ...(partial.rotation !== undefined && {
+                rotation: partial.rotation,
+              }),
+              // The shear and the reflection a resize can produce. Omitting a
+              // field leaves the stored one alone, so dropping these would strand
+              // the previous shear on a member the new matrix has straightened.
+              ...(partial.skew !== undefined && { skew: partial.skew }),
+              ...(partial.flipHorizontal !== undefined && {
+                flipHorizontal: partial.flipHorizontal,
+              }),
+            });
+            graph.updateComponent(id, 'transform', localPartial);
+            const points = lastPointUpdates.get(id);
+            if (points) graph.updateComponent(id, 'points', points);
 
-          // Manual resize of an auto-layout frame switches the affected
-          // axes to 'fixed' — otherwise the next auto-layout projection
-          // would hug the size back and ignore the user's drag.
-          const layout = getNodeAutoLayout(node);
-          if (layout) {
-            const patch: Partial<typeof layout> = {};
-            if (partial.width !== undefined && layout.widthSizing !== 'fixed') {
-              patch.widthSizing = 'fixed';
+            // Manual resize of an auto-layout frame switches the affected
+            // axes to 'fixed' — otherwise the next auto-layout projection
+            // would hug the size back and ignore the user's drag.
+            const layout = getNodeAutoLayout(node);
+            if (layout) {
+              const patch: Partial<typeof layout> = {};
+              if (partial.width !== undefined && layout.widthSizing !== 'fixed') {
+                patch.widthSizing = 'fixed';
+              }
+              if (partial.height !== undefined && layout.heightSizing !== 'fixed') {
+                patch.heightSizing = 'fixed';
+              }
+              if (Object.keys(patch).length > 0) {
+                graph.updateComponent(id, 'children', {
+                  layout: { ...layout, ...patch },
+                });
+              }
             }
-            if (partial.height !== undefined && layout.heightSizing !== 'fixed') {
-              patch.heightSizing = 'fixed';
-            }
-            if (Object.keys(patch).length > 0) {
-              graph.updateComponent(id, 'children', {
-                layout: { ...layout, ...patch },
-              });
+
+            // Manual edge drag on a text node forces autoResize to 'fixed' —
+            // matches the rule that any manual dimension change locks the
+            // resize mode. Applies whenever the dimensions actually moved
+            // (width/height in the partial) and the node isn't already
+            // fixed. Lands inside the same atomic as the transform write so
+            // one undo step reverts both.
+            if (
+              hasComponent(node, 'text') &&
+              (partial.width !== undefined || partial.height !== undefined) &&
+              node.components.text.autoResize !== 'fixed'
+            ) {
+              graph.updateComponent(id, 'text', { autoResize: 'fixed' });
             }
           }
 
-          // Manual edge drag on a text node forces autoResize to 'fixed' —
-          // matches the rule that any manual dimension change locks the
-          // resize mode. Applies whenever the dimensions actually moved
-          // (width/height in the partial) and the node isn't already
-          // fixed. Lands inside the same atomic as the transform write so
-          // one undo step reverts both.
-          if (
-            hasComponent(node, 'text') &&
-            (partial.width !== undefined || partial.height !== undefined) &&
-            node.components.text.autoResize !== 'fixed'
-          ) {
-            graph.updateComponent(id, 'text', { autoResize: 'fixed' });
+          // Constraint children previewed during the drag land in the SAME atomic
+          // as the frame. This preserves one gesture = one undo item. The system
+          // baseline marker prevents its next poll from resolving them twice.
+          for (const [id, patch] of lastConstraintPatches) {
+            if (!graph.getNode(id)) continue;
+            graph.updateComponent(id, 'transform', patch);
+            const points = lastPointUpdates.get(id);
+            if (points) graph.updateComponent(id, 'points', points);
           }
-        }
-        // Constraint children previewed during the drag land in the SAME atomic
-        // as the frame. This preserves one gesture = one undo item. The system
-        // baseline marker prevents its next poll from resolving them twice.
-        for (const [id, patch] of lastConstraintPatches) {
-          if (!graph.getNode(id)) continue;
-          graph.updateComponent(id, 'transform', patch);
-          const points = lastPointUpdates.get(id);
-          if (points) graph.updateComponent(id, 'points', points);
+        };
+        if (rotationCommitReceipt) {
+          // WorkspaceActionRunner owns undo grouping but intentionally does not
+          // keep one Yjs transaction open around its callback. Collapse only
+          // this rotation's synchronous writes so the continuous observer sees
+          // the exact final receipt rather than impossible intermediate prefixes.
+          graph.batchUpdate(writeUpdates);
+        } else {
+          writeUpdates();
         }
       });
       // Publish coordination only AFTER the atomic succeeded. Publishing inside
@@ -873,6 +887,9 @@ export class TransformInteraction implements CanvasInteraction {
         rotationSession.commitRotation(rotationCommitReceipt, committedScopes);
       }
     } finally {
+      if (rotationCommitReceipt !== null) {
+        rotationSession.abortRotationCommit(rotationCommitReceipt);
+      }
       gesture.cancel();
       this.cleanupState(terminalState);
     }

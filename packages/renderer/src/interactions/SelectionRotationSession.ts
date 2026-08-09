@@ -475,6 +475,11 @@ export class SelectionRotationSession {
     this.pendingCommit = null;
   }
 
+  abortRotationCommit(receipt: RotationCommitReceipt): void {
+    if (this.pendingCommit !== receipt) return;
+    this.invalidateSelection();
+  }
+
   destroy(): void {
     this.graph = null;
     this.membershipIds = [];
