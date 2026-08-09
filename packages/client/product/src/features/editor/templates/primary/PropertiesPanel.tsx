@@ -2,10 +2,9 @@ import { useMemo } from 'react';
 import { Panel } from '@/shared/panel';
 import {
   useSelectedIds,
-  useSceneActions,
   useInspectorContent,
 } from '@/features/editor/core/hooks';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useSceneNodes, useSceneStore } from '@/features/editor/core/stores/scene';
 import {
   ELEMENT_SECTIONS,
   type SectionType,
@@ -14,6 +13,7 @@ import { getMultiSelectionSections } from '@/features/editor/core/utils/getMulti
 import { hasComponent } from '@repo/engine/nodes';
 import { resolveStyleTargetIds } from '@repo/engine/scene';
 import { Properties } from '@/features/editor/ui/properties';
+import { InstanceOptionsMenu } from '@/features/editor/ui/properties/instance-menu';
 import {
   NodeNameInput,
   FramePresetsGrid,
@@ -91,11 +91,15 @@ function PropertiesPanelContent() {
  */
 function SelectionInspector() {
   const selectedIds = useSelectedIds();
-  const { getNode } = useSceneActions();
   const graph = useSceneStore((s) => s.graph);
 
   const ids = useMemo(() => [...selectedIds], [selectedIds]);
-  const singleNode = ids.length === 1 ? getNode(ids[0]) : null;
+  const selectedNodes = useSceneNodes(ids);
+  const singleNode = ids.length === 1 ? (selectedNodes[0] ?? null) : null;
+  const isMultiInstanceSelection =
+    ids.length >= 2 &&
+    selectedNodes.length === ids.length &&
+    selectedNodes.every((node) => hasComponent(node, 'instance'));
 
   const sectionTypes = useMemo<readonly SectionType[]>(() => {
     if (ids.length === 0 || !graph) return [];
@@ -127,7 +131,14 @@ function SelectionInspector() {
 
   return (
     <Properties.Stack>
-      {ids.length >= 2 && <AlignDistributeSection ids={ids} />}
+      {ids.length >= 2 && (
+        <AlignDistributeSection
+          ids={ids}
+          action={
+            isMultiInstanceSelection ? <InstanceOptionsMenu instanceIds={ids} /> : undefined
+          }
+        />
+      )}
       {singleNode && <NodeNameInput nodeId={singleNode.id} />}
       {singleNode && <ComponentSection nodeId={singleNode.id} />}
       {has('transform') && <TransformInputs ids={ids} />}
