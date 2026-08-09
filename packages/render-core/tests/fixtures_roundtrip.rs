@@ -418,6 +418,17 @@ fn chrome_roundtrip() {
         chrome.layout_grids[1],
         ChromeLayoutGrid { x: 440.0, y: 410.0, w: 20.0, h: 200.0, color: 0xFF000033 }
     );
+
+    assert_eq!(
+        chrome.component_set_outlines,
+        vec![ChromeStateBox {
+            x: 11.0,
+            y: 12.0,
+            w: 130.0,
+            h: 90.0,
+            rotation: 0.0,
+        }]
+    );
 }
 
 #[test]

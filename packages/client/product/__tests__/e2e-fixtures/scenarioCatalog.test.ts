@@ -102,9 +102,21 @@ describe("scenarioCatalog", () => {
       expect(nodesByName.get('Main Component')?.components.componentSet).toEqual({
         defaultVariantId: 'e2e-component-override-variant',
       });
+      expect(nodesByName.get('Main Component')?.components.transform).toMatchObject({
+        x: 60,
+        y: 60,
+        width: 240,
+        height: 140,
+      });
       expect(nodesByName.get('Default')?.parentId).toBe(
         'e2e-component-override-set',
       );
+      expect(nodesByName.get('Default')?.components.transform).toMatchObject({
+        x: 0,
+        y: 0,
+        width: 240,
+        height: 140,
+      });
       expect(nodesByName.get('Instance A')?.components.instance).toEqual({
         mainComponentId: 'e2e-component-override-set',
         activeVariantId: 'e2e-component-override-variant',
@@ -299,10 +311,10 @@ describe("scenarioCatalog", () => {
 
     expect(
       nodesByName.get("E2E text component set")?.components.transform,
-    ).toMatchObject({ x: 60, y: 800, width: 260, height: 140 });
+    ).toMatchObject({ x: 80, y: 820, width: 220, height: 100 });
     expect(
       nodesByName.get("E2E text component variant")?.components.transform,
-    ).toMatchObject({ x: 20, y: 20, width: 220, height: 100 });
+    ).toMatchObject({ x: 0, y: 0, width: 220, height: 100 });
 
     expect(
       [...variables.getSets().values()].flatMap((set) =>

@@ -956,6 +956,7 @@ function buildChromeState(): FlatChromeState {
       { x: 400, y: 410, w: 20, h: 200, color: 0xff000033 },
       { x: 440, y: 410, w: 20, h: 200, color: 0xff000033 },
     ],
+    componentSetOutlines: [{ x: 11, y: 12, w: 130, h: 90 }],
     selectionColor: 0x0d99ffff,
     componentSelectionColor: 0x7b61ffff,
     theme: 'dark',

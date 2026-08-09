@@ -30,6 +30,9 @@ fn build_chrome_buffer() -> Vec<u8> {
         .copy_from_slice(&2u16.to_le_bytes());
     buf[CHROME_HEADER_OFFSET_LAYOUTGRIDCOUNT..CHROME_HEADER_OFFSET_LAYOUTGRIDCOUNT + 2]
         .copy_from_slice(&2u16.to_le_bytes());
+    buf[CHROME_HEADER_OFFSET_COMPONENTSETOUTLINECOUNT
+        ..CHROME_HEADER_OFFSET_COMPONENTSETOUTLINECOUNT + 2]
+        .copy_from_slice(&1u16.to_le_bytes());
     // hasMarquee set; hasHover clear.
     buf[CHROME_HEADER_OFFSET_FLAGS..CHROME_HEADER_OFFSET_FLAGS + 2]
         .copy_from_slice(&CHROME_HEADER_FLAG_HAS_MARQUEE.to_le_bytes());
@@ -208,7 +211,7 @@ fn build_chrome_buffer() -> Vec<u8> {
 
     // Layout-grid records (2): a column band (400,410 20×200) and a row band
     // (400,410 300×16), each in a low-alpha red. Sit after the pen guides,
-    // before the trailing blob (the last no-blob record group).
+    // before the Component Set outline records and trailing blob.
     for (bx, by, bw, bh, color) in [
         (400.0f32, 410.0f32, 20.0f32, 200.0f32, 0xFF000033u32),
         (400.0f32, 410.0f32, 300.0f32, 16.0f32, 0xFF000033u32),
@@ -226,6 +229,21 @@ fn build_chrome_buffer() -> Vec<u8> {
             .copy_from_slice(&color.to_le_bytes());
         buf.extend_from_slice(&grid);
     }
+
+    let mut component_set_outline = vec![0u8; CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE];
+    component_set_outline
+        [CHROME_COMPONENT_SET_OUTLINE_OFFSET_X..CHROME_COMPONENT_SET_OUTLINE_OFFSET_X + 4]
+        .copy_from_slice(&11.0f32.to_le_bytes());
+    component_set_outline
+        [CHROME_COMPONENT_SET_OUTLINE_OFFSET_Y..CHROME_COMPONENT_SET_OUTLINE_OFFSET_Y + 4]
+        .copy_from_slice(&12.0f32.to_le_bytes());
+    component_set_outline
+        [CHROME_COMPONENT_SET_OUTLINE_OFFSET_W..CHROME_COMPONENT_SET_OUTLINE_OFFSET_W + 4]
+        .copy_from_slice(&130.0f32.to_le_bytes());
+    component_set_outline
+        [CHROME_COMPONENT_SET_OUTLINE_OFFSET_H..CHROME_COMPONENT_SET_OUTLINE_OFFSET_H + 4]
+        .copy_from_slice(&90.0f32.to_le_bytes());
+    buf.extend_from_slice(&component_set_outline);
 
     // Trailing blob: label texts then cursor names, in record order.
     buf.extend_from_slice(label_text.as_bytes());
@@ -389,6 +407,16 @@ fn decodes_full_chrome_buffer() {
         chrome.layout_grids[1],
         ChromeLayoutGrid { x: 400.0, y: 410.0, w: 300.0, h: 16.0, color: 0xFF000033 }
     );
+    assert_eq!(
+        chrome.component_set_outlines,
+        vec![ChromeBox {
+            x: 11.0,
+            y: 12.0,
+            w: 130.0,
+            h: 90.0,
+            rotation: 0.0,
+        }]
+    );
 }
 
 #[test]
@@ -417,6 +445,7 @@ fn header_only_buffer_decodes_to_empty_chrome() {
     assert!(chrome.remote_selections.is_empty());
     assert!(chrome.pen_guides.is_empty());
     assert!(chrome.layout_grids.is_empty());
+    assert!(chrome.component_set_outlines.is_empty());
     assert_eq!(chrome.marquee, None);
     assert_eq!(chrome.hover, None);
 }

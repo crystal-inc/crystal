@@ -23,6 +23,12 @@ pub(super) const DROP_TARGET_STROKE_MUL: f32 = 2.0;
 /// Per-node outline alpha in a MULTI-selection (the non-primary, handle-less
 /// boxes), so the primary combined bbox reads as the main chrome.
 pub(super) const SECONDARY_BOX_ALPHA: u8 = 0x80; // ~0.5
+/// Persistent Component Set wrapper style in CSS px. These values belong to
+/// this call site; the shared rounded-dash primitive intentionally has none.
+pub(super) const COMPONENT_SET_OUTLINE_CORNER_RADIUS_PX: f32 = 8.0;
+pub(super) const COMPONENT_SET_OUTLINE_DASH_PX: f32 = 8.0;
+pub(super) const COMPONENT_SET_OUTLINE_GAP_PX: f32 = 4.0;
+pub(super) const COMPONENT_SET_OUTLINE_STROKE_PX: f32 = 1.0;
 /// Cursor arrow length in CSS px (× dpr). A small pointer triangle.
 pub(super) const CURSOR_ARROW_PX: f32 = 14.0;
 /// Remote-collaborator selection outline width in CSS px (× dpr). Drawn a touch
