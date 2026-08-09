@@ -34,3 +34,7 @@ export { resizeScope } from './resizeScope';
 export { isSingleElementSelection } from './isSingleElementSelection';
 export { snapAnchorDelta } from './snapAnchorDelta';
 export { snapResizeCorrection } from './snapResizeCorrection';
+export {
+  SELECTION_ORIENTATION_EPSILON_DEG,
+  SELECTION_ROTATION_SNAP_DEGREES,
+} from './measured';

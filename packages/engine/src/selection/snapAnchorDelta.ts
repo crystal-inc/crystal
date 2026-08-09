@@ -1,4 +1,4 @@
-import { getSelectionBehavior } from './behavior';
+import { SELECTION_ROTATION_SNAP_DEGREES } from './measured';
 import type { Scope } from './types';
 
 /**
@@ -33,8 +33,8 @@ import type { Scope } from './types';
  * including the anchor.
  */
 export function snapAnchorDelta(anchor: Scope, rawDeltaDeg: number): number {
-  const { rotationSnapDegrees } = getSelectionBehavior();
   const target = anchor.orientation + rawDeltaDeg;
-  const snapped = Math.round(target / rotationSnapDegrees) * rotationSnapDegrees;
+  const snapped =
+    Math.round(target / SELECTION_ROTATION_SNAP_DEGREES) * SELECTION_ROTATION_SNAP_DEGREES;
   return snapped - anchor.orientation;
 }

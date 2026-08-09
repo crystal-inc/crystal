@@ -1,7 +1,7 @@
 import { boundsFromPoints, nodeWorldAffine, IDENTITY_AFFINE } from '../geometry';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
-import { getSelectionBehavior } from './behavior';
 import { memberCorners } from './memberCorners';
+import { SELECTION_ORIENTATION_EPSILON_DEG } from './measured';
 import type { Scope, ScopeMember } from './types';
 
 /** Members accumulated for one scope, before it is measured. */
@@ -28,15 +28,12 @@ export function resolveScopes(
   ids: readonly string[],
   graph: SceneGraphLike,
 ): readonly Scope[] {
-  const behavior = getSelectionBehavior();
   const buckets = new Map<string | null, ScopeBucket>();
 
   for (const id of ids) {
     const node = graph.getNode(id);
     if (!node) continue;
-    // 'element' gives every member its own scope, so the key has to be unique
-    // per member — the node's own id.
-    const key = behavior.scopeBy === 'element' ? id : node.parentId;
+    const key = node.parentId;
     // Snapshot: a copy, never a reference into graph-owned state.
     const member: ScopeMember = {
       id,
@@ -58,7 +55,7 @@ export function resolveScopes(
         ? IDENTITY_AFFINE
         : nodeWorldAffine(graph, bucket.parentId),
     bounds: boundsFromPoints(bucket.members.flatMap(memberCorners)),
-    orientation: commonOrientation(bucket.members, behavior.orientationEpsilonDeg),
+    orientation: commonOrientation(bucket.members, SELECTION_ORIENTATION_EPSILON_DEG),
   }));
 }
 

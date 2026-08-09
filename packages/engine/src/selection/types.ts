@@ -104,25 +104,3 @@ export interface ScopeSelectionBox {
   /** Maps box-local `(0,0)..(width,height)` into the scope parent's space. */
   readonly boxToParent: Affine2D;
 }
-
-export interface SelectionBehavior {
-  /** How a selection splits into independently transformed scopes.
-   *  SOURCE: audit of a reference design tool, 2026-08-07, probe R5. MEASURED. */
-  readonly scopeBy: 'common-parent' | 'element';
-
-  /** Rotation snapping step under Shift, in degrees.
-   *  SOURCE: probes R3 / R3b / R3c. MEASURED. */
-  readonly rotationSnapDegrees: number;
-
-  /** Tolerance for treating two members' rotations as "the same", in degrees.
-   *  Rotations come out of floating-point maths — two identically rotated
-   *  elements can differ by 1e-13. This is NOT a measured value, it is a
-   *  numeric threshold. */
-  readonly orientationEpsilonDeg: number;
-
-  /** Does a marquee catch an element it merely intersects, or only one it fully
-   *  contains?
-   *  UNMEASURED — waiting on probe Z1. Not read in phase 2; the field exists so
-   *  that pinning it down later does not change the shape of the config. */
-  readonly marqueeHit: 'intersect' | 'contain';
-}
