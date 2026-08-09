@@ -44,7 +44,7 @@ export function PageGroupChip({
       data-page-group-id={groupId}
       {...click}
       className={cn(
-        'relative flex h-[32px] max-w-[220px] shrink-0 items-center gap-1.5 rounded-[12px] px-3 py-0.5 text-label font-medium leading-[1.25] transition-[color,background-color,box-shadow,opacity] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30',
+        'relative flex h-[32px] max-w-[220px] shrink-0 items-center gap-1.5 rounded-[12px] px-3 py-0.5 text-label font-medium leading-[1.25] shadow-[inset_0_0_0_1px_var(--page-group-edge)] transition-[color,background-color,box-shadow,opacity] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30',
         activePageName
           ? 'text-foreground'
           : 'text-foreground-secondary hover:text-foreground',
@@ -53,7 +53,6 @@ export function PageGroupChip({
       )}
       style={{
         backgroundColor: `color-mix(in srgb, ${hue} 8%, transparent)`,
-        boxShadow: 'inset 0 0 0 1px var(--page-group-edge)',
       }}
     >
       {insertBefore ? (
