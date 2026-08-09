@@ -8,28 +8,15 @@
 // + the TS-computed reference AABBs) over the constrained subspace where the two
 // transform models are provably equivalent; this test reads the SAME corpus, builds
 // the Rust scene mirror per case, computes the 6 Rust AABBs, and asserts each ≈ the
-// corpus's TS-expected within eps.
-//
-// THE LOAD-BEARING CONSTRAINT (baked into the generator, re-asserted here): every
-// ANCESTOR-chain rotation is 0 — TS composes ancestor transforms ADDITIVELY (rotations
-// sum, child positions not rotated by ancestor rotation, scale 1), Rust composes a FULL
-// hierarchical matrix, and the two agree ONLY when every ancestor rotation ≡ 0. The
-// leaf's rotation is free (a rotated leaf is fine and important to test).
-//
-// HONEST SCOPE — what this gate does and does NOT prove: it proves TS hit-test math
-// (`@repo/engine/geometry`) ↔ Rust render-cull math agree on world-space AABBs ONLY
-// where the engine's `getWorldTransform` additive model is exact — i.e. when every
-// ANCESTOR rotation is 0 (a rotated LEAF is covered; a rotated ANCESTOR is intentionally
-// out of scope). Under a rotated ancestor, TS (additive sum) and Rust (full matrix
-// composition) diverge by the documented pre-existing engine limitation — that case is
-// NOT closed by this gate and remains a separate engine-fidelity item. So "hit-test
-// stays TS" is licensed WITHIN this envelope, not universally.
+// corpus's TS-expected within eps. The shared transform input covers the complete
+// affine field set (`x/y/w/h/rotation/skew/flipHorizontal`) on ancestors, the leaf,
+// and the live modifier box.
 //
 // The 6 pairs and their Rust counterparts:
 //   1 corners+bounds (leaf)        ↔ world_aabb(leaf) [no mods]
 //   2 rotated visual bounds, pad 0 ↔ world_aabb(leaf) [no mods]  (== pair 1)
-//   3 world bounds, unrotated      ↔ world_aabb(leaf) with leaf rotation 0
-//   4 world translation {x,y}      ↔ parent_world_affine(leaf) translation + leaf x/y
+//   3 world bounds, unrotated      ↔ mapped leaf centre + leaf-local extents
+//   4 world translation {x,y}      ↔ parent_world_affine(leaf) mapped leaf centre
 //   5 effective AABB + box override↔ world_aabb(leaf, mods) with Modifiers::set_box
 //   6 stroke outset + effect pad   ↔ painted_outset(leaf)
 //
@@ -62,9 +49,9 @@ struct Corpus {
 #[derive(Deserialize)]
 struct Meta {
     #[serde(rename = "epsAbs")]
-    eps_abs: f32,
+    eps_abs: f64,
     #[serde(rename = "epsRel")]
-    eps_rel: f32,
+    eps_rel: f64,
 }
 
 #[derive(Deserialize)]
@@ -73,21 +60,16 @@ struct Case {
     expected: CaseExpected,
 }
 
-#[derive(Deserialize)]
-struct ChainNode {
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-}
-
-#[derive(Deserialize)]
-struct Leaf {
+#[derive(Deserialize, Clone, Copy)]
+struct TransformSpec {
     x: f32,
     y: f32,
     w: f32,
     h: f32,
     rotation: f32,
+    skew: f32,
+    #[serde(rename = "flipHorizontal")]
+    flip_horizontal: bool,
 }
 
 #[derive(Deserialize)]
@@ -109,35 +91,26 @@ struct EffectSpec {
 }
 
 #[derive(Deserialize)]
-struct ModifierSpec {
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    rotation: f32,
-}
-
-#[derive(Deserialize)]
 struct CaseInputs {
-    ancestors: Vec<ChainNode>,
-    leaf: Leaf,
+    ancestors: Vec<TransformSpec>,
+    leaf: TransformSpec,
     strokes: Vec<StrokeSpec>,
     effects: Vec<EffectSpec>,
-    modifier: ModifierSpec,
+    modifier: TransformSpec,
 }
 
 #[derive(Deserialize, Clone, Copy)]
 struct JsonBounds {
-    x: f32,
-    y: f32,
-    width: f32,
-    height: f32,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
 }
 
 #[derive(Deserialize, Clone, Copy)]
 struct JsonPoint {
-    x: f32,
-    y: f32,
+    x: f64,
+    y: f64,
 }
 
 #[derive(Deserialize)]
@@ -153,18 +126,17 @@ struct CaseExpected {
     #[serde(rename = "modifierAabb")]
     modifier_aabb: JsonBounds,
     #[serde(rename = "paintedOutset")]
-    painted_outset: f32,
+    painted_outset: f64,
 }
 
 // ── Mirror construction (the engine model, ancestors first) ──────────────────
 
 const LEAF_ID: u32 = 1000;
 
-/// Build a `ShapesPool` from a case: ancestors as plain frames (rotation 0 — the
-/// load-bearing constraint), the leaf (id `LEAF_ID`) as a rect carrying the case's
-/// strokes + effects. Returns the leaf id. Ancestor ids are 1..=n, root-first; the
-/// leaf parents under the deepest ancestor (or root when the chain is empty).
-fn build_pool(inputs: &CaseInputs, leaf_rotation: f32) -> ShapesPool {
+/// Build a `ShapesPool` from a case through the production `Shape`/pool surface.
+/// Ancestor ids are 1..=n, root-first; the leaf parents under the deepest ancestor
+/// (or root when the chain is empty).
+fn build_pool(inputs: &CaseInputs) -> ShapesPool {
     let mut pool = ShapesPool::new();
 
     let mut parent = ROOT_PARENT;
@@ -178,7 +150,9 @@ fn build_pool(inputs: &CaseInputs, leaf_rotation: f32) -> ShapesPool {
             y: anc.y,
             w: anc.w,
             h: anc.h,
-            rotation: 0.0, // ancestor rotation ≡ 0 (the whole reason equivalence holds)
+            rotation: anc.rotation,
+            skew: anc.skew,
+            flip_horizontal: anc.flip_horizontal,
             ..Shape::default()
         });
         parent = id;
@@ -192,7 +166,9 @@ fn build_pool(inputs: &CaseInputs, leaf_rotation: f32) -> ShapesPool {
         y: inputs.leaf.y,
         w: inputs.leaf.w,
         h: inputs.leaf.h,
-        rotation: leaf_rotation,
+        rotation: inputs.leaf.rotation,
+        skew: inputs.leaf.skew,
+        flip_horizontal: inputs.leaf.flip_horizontal,
         strokes: inputs.strokes.iter().map(to_stroke).collect(),
         effects: inputs.effects.iter().map(to_effect).collect(),
         ..Shape::default()
@@ -234,16 +210,37 @@ fn to_effect(spec: &EffectSpec) -> Effect {
 
 // ── Assertions ───────────────────────────────────────────────────────────────
 
-fn close(got: f32, want: f32, eps_abs: f32, eps_rel: f32) -> bool {
-    (got - want).abs() <= eps_abs + want.abs() * eps_rel
+#[derive(Default)]
+struct ErrorStats {
+    max_abs: f64,
+    max_relative: f64,
+    max_tolerance_ratio: f64,
 }
 
-fn assert_aabb_eq(got: Aabb, want: JsonBounds, eps_abs: f32, eps_rel: f32, ctx: &str) {
+fn close(stats: &mut ErrorStats, got: f32, want: f64, eps_abs: f64, eps_rel: f64) -> bool {
+    let abs = (f64::from(got) - want).abs();
+    let relative = if want == 0.0 { 0.0 } else { abs / want.abs() };
+    let tolerance = eps_abs + want.abs() * eps_rel;
+    stats.max_abs = stats.max_abs.max(abs);
+    stats.max_relative = stats.max_relative.max(relative);
+    stats.max_tolerance_ratio = stats.max_tolerance_ratio.max(abs / tolerance);
+    abs <= tolerance
+}
+
+fn assert_aabb_eq(
+    stats: &mut ErrorStats,
+    got: Aabb,
+    want: JsonBounds,
+    eps_abs: f64,
+    eps_rel: f64,
+    ctx: &str,
+) {
+    let x_close = close(stats, got.x, want.x, eps_abs, eps_rel);
+    let y_close = close(stats, got.y, want.y, eps_abs, eps_rel);
+    let w_close = close(stats, got.w, want.width, eps_abs, eps_rel);
+    let h_close = close(stats, got.h, want.height, eps_abs, eps_rel);
     assert!(
-        close(got.x, want.x, eps_abs, eps_rel)
-            && close(got.y, want.y, eps_abs, eps_rel)
-            && close(got.w, want.width, eps_abs, eps_rel)
-            && close(got.h, want.height, eps_abs, eps_rel),
+        x_close && y_close && w_close && h_close,
         "{ctx}: got ({}, {}, {}, {}), want ({}, {}, {}, {})",
         got.x,
         got.y,
@@ -278,6 +275,7 @@ fn transform_equivalence_matches_ts_corpus() {
 
     let eps_abs = corpus.meta.eps_abs;
     let eps_rel = corpus.meta.eps_rel;
+    let mut error_stats = ErrorStats::default();
     assert!(!corpus.cases.is_empty(), "empty corpus");
 
     let no_mods = Modifiers::new();
@@ -286,15 +284,13 @@ fn transform_equivalence_matches_ts_corpus() {
         let inputs = &case.inputs;
         let expected = &case.expected;
 
-        // Note: `build_pool` pins every ancestor rotation to 0 — the forbidden
-        // (intentionally-divergent) region is unreachable from this harness.
-
         // ── Pair 1 — corners + bounds (leaf, free rotation). ──────────────────
-        let pool = build_pool(inputs, inputs.leaf.rotation);
+        let pool = build_pool(inputs);
         let aabb = pool
             .world_aabb(LEAF_ID, &no_mods)
             .expect("leaf is in the pool");
         assert_aabb_eq(
+            &mut error_stats,
             aabb,
             expected.corners_bounds,
             eps_abs,
@@ -308,6 +304,7 @@ fn transform_equivalence_matches_ts_corpus() {
         // un-padded world AABB is exactly pair 1 — assert against the corpus's
         // own pair-2 value (which TS forced to pad 0).
         assert_aabb_eq(
+            &mut error_stats,
             aabb,
             expected.rotated_visual_no_pad,
             eps_abs,
@@ -315,35 +312,55 @@ fn transform_equivalence_matches_ts_corpus() {
             &format!("case {i} pair 2 (rotatedVisualNoPad)"),
         );
 
-        // ── Pair 3 — world bounds, leaf unrotated. ────────────────────────────
-        let pool_unrot = build_pool(inputs, 0.0);
-        let aabb_unrot = pool_unrot
-            .world_aabb(LEAF_ID, &no_mods)
+        // ── Pairs 3/4 — unrotated world box + world translation. ─────────────
+        let parent_affine = pool
+            .parent_world_affine(LEAF_ID, &no_mods)
             .expect("leaf is in the pool");
+        // The node's centre is invariant under its own rotation/skew/mirror.
+        // Mapping a degenerate rect at that point exposes the public affine's
+        // mapped point without duplicating the matrix formula in this test.
+        let local_center_x = inputs.leaf.x + inputs.leaf.w * 0.5;
+        let local_center_y = inputs.leaf.y + inputs.leaf.h * 0.5;
+        let world_center = parent_affine.map_rect_aabb_ltrb(
+            local_center_x,
+            local_center_y,
+            local_center_x,
+            local_center_y,
+        );
+        let world_x = world_center.x - inputs.leaf.w * 0.5;
+        let world_y = world_center.y - inputs.leaf.h * 0.5;
+
+        // Pair 3 deliberately compares the engine's unrotated transform box,
+        // not render-core's rotated cull AABB. Its origin comes from the same
+        // composed parent affine as pair 4 and its extents stay leaf-local.
         assert_aabb_eq(
-            aabb_unrot,
+            &mut error_stats,
+            Aabb {
+                x: world_x,
+                y: world_y,
+                w: inputs.leaf.w,
+                h: inputs.leaf.h,
+            },
             expected.world_bounds_unrotated,
             eps_abs,
             eps_rel,
             &format!("case {i} pair 3 (worldBoundsUnrotated)"),
         );
 
-        // ── Pair 4 — world translation {x,y}. ─────────────────────────────────
-        // Ancestors have rotation 0, so `parent_world_affine` is a pure
-        // translation; the leaf's world origin is that translation + the leaf's
-        // local x/y (mirrors TS `getWorldTransform`'s additive sum).
-        let parent_affine = pool
-            .parent_world_affine(LEAF_ID, &no_mods)
-            .expect("leaf is in the pool");
-        // `map_point` is private; map a degenerate 0×0 rect — its AABB origin IS
-        // the affine's translation component (the parent world offset, pure
-        // translation since every ancestor rotation is 0).
-        let parent_origin = parent_affine.map_rect_aabb(0.0, 0.0);
-        let world_x = parent_origin.x + inputs.leaf.x;
-        let world_y = parent_origin.y + inputs.leaf.y;
         assert!(
-            close(world_x, expected.world_translation.x, eps_abs, eps_rel)
-                && close(world_y, expected.world_translation.y, eps_abs, eps_rel),
+            close(
+                &mut error_stats,
+                world_x,
+                expected.world_translation.x,
+                eps_abs,
+                eps_rel,
+            ) && close(
+                &mut error_stats,
+                world_y,
+                expected.world_translation.y,
+                eps_abs,
+                eps_rel,
+            ),
             "case {i} pair 4 (worldTranslation): got ({world_x}, {world_y}), want ({}, {})",
             expected.world_translation.x,
             expected.world_translation.y,
@@ -362,13 +379,14 @@ fn transform_equivalence_matches_ts_corpus() {
             inputs.modifier.w,
             inputs.modifier.h,
             inputs.modifier.rotation,
-            0.0,
-            false,
+            inputs.modifier.skew,
+            inputs.modifier.flip_horizontal,
         );
         let aabb_mod = pool
             .world_aabb(LEAF_ID, &mods)
             .expect("leaf is in the pool");
         assert_aabb_eq(
+            &mut error_stats,
             aabb_mod,
             expected.modifier_aabb,
             eps_abs,
@@ -380,9 +398,20 @@ fn transform_equivalence_matches_ts_corpus() {
         let leaf = pool.get(LEAF_ID).expect("leaf is in the pool");
         let outset = painted_outset(leaf);
         assert!(
-            close(outset, expected.painted_outset, eps_abs, eps_rel),
+            close(
+                &mut error_stats,
+                outset,
+                expected.painted_outset,
+                eps_abs,
+                eps_rel,
+            ),
             "case {i} pair 6 (paintedOutset): got {outset}, want {}",
             expected.painted_outset,
         );
     }
+
+    eprintln!(
+        "max f64/f32 error: abs={:.9}, relative={:.9}, tolerance_ratio={:.9}",
+        error_stats.max_abs, error_stats.max_relative, error_stats.max_tolerance_ratio,
+    );
 }
