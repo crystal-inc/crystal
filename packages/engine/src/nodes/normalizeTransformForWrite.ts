@@ -1,6 +1,7 @@
 import { roundTransform } from './roundTransform';
 import { shouldWriteExactTransformByType } from './typeConfig/accessors';
 import type { NodeType, TransformComponent } from './types';
+import { wrapSignedDegrees } from '../geometry/affine';
 
 /**
  * Apply the node type's transform write policy to a full or partial transform.
@@ -11,7 +12,14 @@ import type { NodeType, TransformComponent } from './types';
 export function normalizeTransformForWrite<
   T extends Partial<TransformComponent>,
 >(type: NodeType, transform: T): T {
-  return shouldWriteExactTransformByType(type)
+  const normalized = shouldWriteExactTransformByType(type)
     ? { ...transform }
     : roundTransform(transform);
+  if (normalized.rotation !== undefined) {
+    if (!Number.isFinite(normalized.rotation)) {
+      throw new Error('Transform rotation must be finite');
+    }
+    normalized.rotation = wrapSignedDegrees(normalized.rotation);
+  }
+  return normalized;
 }

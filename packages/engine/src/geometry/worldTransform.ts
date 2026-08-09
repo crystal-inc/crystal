@@ -53,11 +53,12 @@ export function getWorldTransform(
   return {
     x: centre.x - width / 2,
     y: centre.y - height / 2,
-    // Canonical [0, 360): one representation per orientation, so two equal
-    // placements built by different routes compare equal.
+    // `decomposeAffine` already returns the shared `[-180, 180)` canonical
+    // representative, so equal placements built by different routes compare
+    // equal without introducing a second wrapping convention here.
     //
     // This IS a change of value, not only of range — the old summing model
-    // returned the raw accumulated angle, so a node at -30 now reports 330 even
+    // returned the raw accumulated angle, so a node at -30 no longer reports 330
     // with no ancestor rotation. Nothing is lost: an accumulated angle is not
     // recoverable from a matrix at all (720° and 0° are the same matrix), so
     // some representative had to be chosen once the chain is composed, and a
@@ -70,7 +71,7 @@ export function getWorldTransform(
     // intended one, which would be stored and shown to the user. Callers must
     // therefore compose LOCAL rotations rather than difference world ones —
     // see `duplicateNodes`, the only place that needed it.
-    rotation: ((rotation % 360) + 360) % 360,
+    rotation,
     skew,
     scaleX,
     scaleY,

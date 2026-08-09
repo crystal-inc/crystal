@@ -127,6 +127,40 @@ describe('transform skew — Yjs round-trip', () => {
   });
 });
 
+describe('transform rotation — canonical write boundary', () => {
+  it.each([
+    [180, -180],
+    [540, -180],
+    [-180, -180],
+    [-540, -180],
+    [330, -30],
+    [-30, -30],
+    [360, 0],
+    [-0, 0],
+  ])('writes %s as canonical %s', (input, expected) => {
+    const { graph } = freshGraph();
+    const node = rectWith();
+    graph.addNode(node);
+
+    graph.updateComponent(node.id, 'transform', { rotation: input });
+
+    expect(graph.getNode(node.id)?.components.transform.rotation).toBe(expected);
+  });
+
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
+    'rejects non-finite rotation %s before persistence',
+    (rotation) => {
+      const { ydoc, graph } = freshGraph();
+      const node = rectWith();
+      graph.addNode(node);
+      const before = Y.encodeStateVector(ydoc);
+
+      expect(() => graph.updateComponent(node.id, 'transform', { rotation })).toThrow();
+      expect(Y.encodeStateVector(ydoc)).toEqual(before);
+    },
+  );
+});
+
 /**
  * `isPersistableSkew` is only an invariant if every path that can put a skew
  * into the document enforces it. These cases cover the paths that do NOT go

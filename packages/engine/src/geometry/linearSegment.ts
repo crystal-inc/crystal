@@ -1,6 +1,6 @@
 import type { BaseNode } from '../nodes';
 import type { TransformComponent } from '../nodes/types';
-import { mapAffinePoint, nodeLocalAffine } from './affine';
+import { mapAffinePoint, nodeLocalAffine, wrapSignedDegrees } from './affine';
 import { boundsFromPoints } from './transform';
 import type { Bounds, Point } from './types';
 
@@ -41,7 +41,7 @@ export function canonicalLinearSegment(
       y: center.y - height / 2,
       width,
       height,
-      rotation: (Math.atan2(dy, dx) * 180) / Math.PI,
+      rotation: wrapSignedDegrees((Math.atan2(dy, dx) * 180) / Math.PI),
     },
     points: [
       [0, height / 2],

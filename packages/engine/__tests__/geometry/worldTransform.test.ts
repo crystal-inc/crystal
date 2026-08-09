@@ -120,6 +120,11 @@ describe('getWorldTransform — descendants orbit their ancestors', () => {
     expect(getWorldTransform(graph, leafId).rotation).toBeCloseTo(45, 6);
   });
 
+  it('reports a negative canonical angle rather than its positive equivalent', () => {
+    const { graph, leafId } = chain([{ rotation: -30 }]);
+    expect(getWorldTransform(graph, leafId).rotation).toBeCloseTo(-30, 6);
+  });
+
   it('leaves an unrotated chain as a plain sum of offsets', () => {
     const { graph, leafId } = chain([
       { x: 100, y: 200 },
