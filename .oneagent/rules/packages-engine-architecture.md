@@ -668,7 +668,7 @@ const patches = applySelectionTransform(placements); // Map<id, Partial<Transfor
 ```
 
 - **`rotateScope(scope, { pivot, deltaDeg })`** — `translate(pivot) · rotate(δ) ·
-translate(-pivot)`, a rigid-body turn. `pivot` is required: the gesture owner
+  translate(-pivot)`, a rigid-body turn. `pivot` is required: the gesture owner
   selects and freezes it before calling the engine, and `rotateScope` never
   derives a fallback from `Scope.bounds`.
 - **`resizeScope({ handle, delta, anchor, coupling, box })`** — a scale
