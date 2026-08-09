@@ -733,6 +733,30 @@ sub_git .private/glaze-server commit -m "feat(frontier): generate one bounded se
 **Outcome shape:**
 
 ```ts
+export interface RealizeDesignProgramBySectionInputV1 {
+  readonly directionSet: DirectionSetV1
+  readonly directionId: string
+  readonly requirements: readonly GenerationRequirementV1[]
+  readonly generationPolicy: GenerationRequestPolicyV1
+  readonly instructionRegistry: FrozenInstructionRegistryV1
+  readonly instructionIds: readonly string[]
+  readonly evidence: readonly UntrustedEvidenceV1[]
+  readonly sectionPolicy: SectionRealizationPolicyV1
+  readonly remainingMaxOutputTokens: number
+  readonly remainingDeadlineMs: number
+  readonly viewport: DesignViewportV1
+  readonly authorizedContext: CompilerAuthorizedContextV1
+  readonly capabilityProfile: CandidateCapabilityProfileV1
+}
+
+export interface RealizeDesignProgramBySectionDependenciesV1 {
+  readonly generator: SectionGeneratorPort
+  readonly compiler: DesignProgramCompiler
+  readonly allocate: typeof allocateSectionBudgets
+  readonly validateSection: typeof validateSectionProgram
+  readonly compose: typeof composeSectionProgram
+}
+
 export type SectionRealizationTraceV1 =
   | { readonly kind: 'validated'; readonly sectionId: string; readonly ordinal: number; readonly fragmentHash: string; readonly usage: SectionUsageV1 }
   | { readonly kind: 'failed'; readonly sectionId: string; readonly ordinal: number; readonly stage: 'budget'; readonly detail: { readonly reason: 'zero-output-token-allocation' }; readonly usage: SectionUsageV1 }
@@ -755,6 +779,12 @@ export type SectionRealizationOutcomeV1 =
 Every failure detail is reason-specific and structured. No branch may replace these reports with one
 free-form message.
 
+`SECTION_REALIZATION_FAILURE_REASONS` contains exactly `unknown-direction`,
+`invalid-section-plan`, `allocation-failed`, `batch-open-failed`, `section-failed`,
+`composition-invalid`, and `final-compile-failed`. Use `directionSet.taskId` as the task id throughout.
+The selected batch member is the exact direction/contract/section-plan triple for `directionId`;
+missing any member of that triple is `unknown-direction`, never a first-member fallback.
+
 **Orchestration algorithm, exact:**
 
 1. resolve the selected member; refuse unknown direction without fallback;
@@ -774,6 +804,29 @@ The worker index increment is synchronous and single-threaded before the first a
 write an output slot other than its claimed ordinal. Catch known composition/compilation failures into
 structured batch failures and rethrow programmer errors.
 
+The boundary mapping is exact:
+
+- catch only `SectionAllocationError` as `allocation-failed`; rethrow any other allocator/resolver
+  exception;
+- a zero-share allocation, or a session's defensive `budget-exhausted`, becomes a `budget` trace
+  with usage `{ inputTokens: null, outputTokens: null, latencyMs: 0 }` unless the session supplied its
+  own usage;
+- a generator `failed` outcome becomes a `provider` trace carrying that complete failure object;
+- map the three invalid validator stages one-for-one to `section`, `program`, and `compiler` traces,
+  preserving complete issue/report/diagnostic arrays and the generator usage;
+- catch only `DesignProgramValidationError` from final composition as `composition-invalid`,
+  reconstructing `{ bounds, integrity }`; `SectionCompositionError` denotes an internal ordering
+  invariant violation and is rethrown;
+- catch only `DesignProgramCompilationFailedError` from the final compile as
+  `final-compile-failed`, preserving diagnostics; rethrow every other compiler exception.
+
+Pass `requirements.map(({ id }) => id)` and `evidence.map(({ evidenceId }) => evidenceId)` as the
+authorized reference lists for local validation. The batch-open request receives the exact original
+generation policy, registry, instruction ids, evidence, requirements, selected member, viewport,
+authorized context, capability profile, resolved bounds, section policy, and remaining deadline.
+The final compiler receives the composed program with the same authorized context and capability
+profile.
+
 - [ ] **Step 1: Write failing orchestration and offline integration tests**
 
 | Must assert | Mutation that must break it |
@@ -787,6 +840,7 @@ structured batch failures and rethrow programmer errors.
 | one invalid fragment plus valid siblings returns every ordered trace and no `program` key | return partial composition or early-cancel siblings |
 | local compiler diagnostics remain complete and section attributed | flatten or discard diagnostics |
 | a final composition/compiler failure is distinct from a section failure | treat all failures as provider invalid-output |
+| only the three known allocation/composition/compile error classes are caught; programmer errors reject | catch every thrown value into a free-form failure |
 | batch open once, catalogue once, one call per positive-budget section, zero retries | open session per worker or retry |
 
 Offline integration fixture: three planned sections `hero`, `proof`, `cta`; one generated token and
