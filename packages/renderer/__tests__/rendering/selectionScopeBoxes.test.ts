@@ -142,7 +142,7 @@ describe('selectionScopeBoxes', () => {
   it('places a published world box into its turned scope parent without remeasuring members', () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'f', { x: 500, y: 300, width: 2000, height: 2000 });
-    graph.updateComponent('f', 'transform', { rotation: 37 });
+    graph.updateComponent('f', 'transform', { rotation: 37, skew: -14 });
     addRect(graph, 'wide', { x: 100, y: 80, width: 260, height: 70 }, 'f');
     addRect(graph, 'tall', { x: 340, y: 170, width: 45, height: 210 }, 'f');
 
@@ -303,7 +303,7 @@ describe('selectionScopeBoxes', () => {
     );
   });
 
-  it('returns the first box when drawn scope boxes overlap', () => {
+  it('overlapping scope boxes retain first-hit semantics', () => {
     const graph = createStandaloneSceneGraph();
     addRect(graph, 'a', { x: 40, y: 60, width: 120, height: 70, rotation: 17, skew: 9 });
     const scopes = boxes(graph, ['a']);
