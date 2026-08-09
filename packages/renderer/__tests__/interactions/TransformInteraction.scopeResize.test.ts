@@ -28,6 +28,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
+import { DEFAULT_LAYOUT_CONFIG, type LayoutChildConfig } from '@repo/engine/layout';
 import { WorldTransformCache, type HandlePosition, type Point } from '@repo/engine/geometry';
 import type { ConstraintsComponent } from '@repo/engine/nodes';
 import type { CanvasStateProvider } from '../../src/types';
@@ -100,6 +101,7 @@ interface RectSpec {
   readonly rotation?: number;
   readonly skew?: number;
   readonly constraints?: ConstraintsComponent;
+  readonly layoutChild?: LayoutChildConfig;
 }
 
 function addRect(graph: Graph, spec: RectSpec, parentId?: string): void {
@@ -119,6 +121,7 @@ function addRect(graph: Graph, spec: RectSpec, parentId?: string): void {
     },
     parentId,
   );
+  if (spec.layoutChild) graph.updateComponent(spec.id, 'layoutChild', spec.layoutChild);
   if (spec.constraints) graph.updateComponent(spec.id, 'constraints', spec.constraints);
 }
 
@@ -135,6 +138,17 @@ function addFrame(
     },
     parentId,
   );
+}
+
+function addAutoLayoutFrame(
+  graph: Graph,
+  id: string,
+  box: { x: number; y: number; width: number; height: number },
+): void {
+  addFrame(graph, id, box);
+  graph.updateComponent(id, 'children', {
+    layout: { ...DEFAULT_LAYOUT_CONFIG, mode: 'horizontal' },
+  });
 }
 
 /**
@@ -213,6 +227,46 @@ function expectPointClose(
 }
 
 const transformOf = (graph: Graph, id: string) => graph.getNode(id)!.components.transform;
+
+describe('TransformInteraction resize — parent-owned fill axes', () => {
+  it.each([
+    ['primary', 'e', { sizingAlongPrimary: 'fill', sizingAlongCross: 'fixed' }, 'width'],
+    ['cross', 's', { sizingAlongPrimary: 'fixed', sizingAlongCross: 'fill' }, 'height'],
+  ] satisfies readonly [
+    string,
+    HandlePosition,
+    Pick<LayoutChildConfig, 'sizingAlongPrimary' | 'sizingAlongCross'>,
+    'width' | 'height',
+  ][])('does not persist a manual resize along the horizontal %s fill axis', async (
+    _axis,
+    handle,
+    sizing,
+    field,
+  ) => {
+    const graph = createStandaloneSceneGraph();
+    addAutoLayoutFrame(graph, 'parent', { x: 0, y: 0, width: 400, height: 400 });
+    addRect(graph, {
+      id: 'child',
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+      layoutChild: { ...sizing, isAbsolute: false },
+    }, 'parent');
+    const selectedIds = new Set(['child']);
+    const { ctx } = makeCtx(graph, selectedIds);
+
+    await resize(
+      graph,
+      ctx,
+      selectedIds,
+      handle,
+      handle === 'e' ? { x: 80, y: 0 } : { x: 0, y: 80 },
+    );
+
+    expect(transformOf(graph, 'child')[field]).toBe(100);
+  });
+});
 
 // ── Change #2: the same frame reflows its children in both contexts ─────────
 

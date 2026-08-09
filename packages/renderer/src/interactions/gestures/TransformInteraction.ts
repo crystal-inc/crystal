@@ -14,6 +14,7 @@ import {
   getNodeAutoLayout,
   hasAutoLayout,
   getNodeConstraints,
+  parentOwnedTransformFields,
   resolveConstraints,
   type ConstraintChildInput,
   type ConstraintPatch,
@@ -525,25 +526,12 @@ export class TransformInteraction implements CanvasInteraction {
       return;
     }
 
-    // Auto-layout: strip resize on axes the parent's layout owns. Fill
-    // sizing is driven by the layout engine, so a manual drag on those
-    // axes would be overwritten by the next auto-layout projection.
+    // Auto-layout: strip resize on fields the parent layout owns. Fill sizing
+    // is driven by the layout engine, so a manual drag on those axes would be
+    // overwritten by the next auto-layout projection.
     for (const [id, partial] of updates) {
-      const node = graph.getNode(id);
-      if (!node) continue;
-      const parentNode = node.parentId ? graph.getNode(node.parentId) : null;
-      const parentLayout = parentNode ? getNodeAutoLayout(parentNode) : null;
-      if (!parentLayout) continue;
-      const lc = node.components.layoutChild;
-      if (!lc) continue;
-      const isHorizontal = parentLayout.mode === 'horizontal';
-      if (lc.sizingAlongPrimary === 'fill') {
-        if (isHorizontal) delete partial.width;
-        else delete partial.height;
-      }
-      if (lc.sizingAlongCross === 'fill') {
-        if (isHorizontal) delete partial.height;
-        else delete partial.width;
+      for (const field of parentOwnedTransformFields(graph, id)) {
+        delete partial[field];
       }
     }
 
