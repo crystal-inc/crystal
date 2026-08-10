@@ -6,6 +6,7 @@ import type { HeldKey } from '../../../harness/core/input/program.ts';
 import type { Rect } from '../../../harness/core/input/input.ts';
 import { waitUntil } from '../../../harness/core/wait.ts';
 import {
+  contourMaskChangeFraction,
   contourMaskDistance,
   createContourSettlementObserver,
   type ContourMaskDistance,
@@ -19,13 +20,6 @@ const COLOURS = Object.freeze({
   fill: Object.freeze({ r: 217, g: 217, b: 217, a: 255 }),
   background: Object.freeze({ r: 250, g: 250, b: 250, a: 255 }),
 });
-
-function mismatch(distance: ContourMaskDistance): number {
-  if (distance.comparedPixels === 0) {
-    throw new Error('Radial contour capture has no comparable known-colour pixels');
-  }
-  return distance.changedPixels / distance.comparedPixels;
-}
 
 function captureEvidence(png: Buffer) {
   const self = contourMaskDistance(png, png, COLOURS);
@@ -77,7 +71,7 @@ async function waitForChangedCapture(
         current = await harness.editor.canvas.captureRectPng(region);
         lastDistance = contourMaskDistance(before, current, COLOURS);
         requireFixtureForeground(lastDistance, ['before', 'live']);
-        return mismatch(lastDistance) > 0.05;
+        return contourMaskChangeFraction(lastDistance) > 0.05;
       },
       { timeoutMsg: 'Radial live contour did not change by more than 5%' },
     );
@@ -110,7 +104,7 @@ async function waitForStableCapture(
       current = await harness.editor.canvas.captureRectPng(region);
       const distance = contourMaskDistance(live, current, COLOURS);
       requireFixtureForeground(distance, ['live', 'post-release']);
-      return settlement.observe(mismatch(distance));
+      return settlement.observe(contourMaskChangeFraction(distance));
     },
     {
       description:
@@ -188,8 +182,12 @@ async function runRadialCase(
     await harness.editor.property('H')
   ).waitForValue(options.expectedHeight);
   const post = await waitForStableCapture(harness, region, live);
-  const preToLive = mismatch(contourMaskDistance(before, live, COLOURS));
-  const liveToPost = mismatch(contourMaskDistance(live, post, COLOURS));
+  const preToLive = contourMaskChangeFraction(
+    contourMaskDistance(before, live, COLOURS),
+  );
+  const liveToPost = contourMaskChangeFraction(
+    contourMaskDistance(live, post, COLOURS),
+  );
   expect(preToLive).toBeGreaterThan(0.05);
   expect(liveToPost).toBeLessThanOrEqual(0.005);
 }

@@ -15,12 +15,20 @@ export interface ContourMaskColours {
 
 export interface ContourMaskDistance {
   readonly changedPixels: number;
+  /** Known-colour pixels compared by the classifier; diagnostics only. */
   readonly comparedPixels: number;
   readonly totalPixels: number;
   readonly beforeForegroundPixels: number;
   readonly afterForegroundPixels: number;
   readonly beforeUnknownPixels: number;
   readonly afterUnknownPixels: number;
+}
+
+/** Changed contour area as a fraction of the complete fixed capture region. */
+export function contourMaskChangeFraction(
+  distance: ContourMaskDistance,
+): number {
+  return distance.changedPixels / distance.totalPixels;
 }
 
 export interface ContourSettlementObserver {
