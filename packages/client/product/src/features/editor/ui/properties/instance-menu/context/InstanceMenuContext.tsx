@@ -1,13 +1,8 @@
 import { createContext, use, type ReactNode } from 'react';
-import {
-  listInstanceOverrides,
-  mergeInstanceOverrides,
-  type InstanceOverrideRow,
-} from '@repo/engine/scene';
-import type { BaseNode } from '@repo/engine/nodes';
+import type { InstanceOverrideRow } from '@repo/engine/scene';
 import type { OperationResult } from '@repo/workspace/operations';
 import { notify } from '@repo/ui-kit/feedback/notify';
-import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
+import { useInstanceOverrideRows } from '@/features/editor/core/hooks';
 import {
   resetInstance,
   resetInstanceOverrides,
@@ -49,17 +44,6 @@ const RESET_FAILED_MESSAGE = 'Reset failed';
 const InstanceMenuCtx = createContext<InstanceMenuValue | null>(null);
 
 /**
- * The other nodes an instance's overrides are computed from — the variant it
- * shows and the component that names its properties.
- */
-function relatedNodeIds(nodes: readonly BaseNode[]): readonly string[] {
-  return nodes.flatMap((node) => {
-    const instance = node.components.instance;
-    return instance ? [instance.activeVariantId, instance.mainComponentId] : [];
-  });
-}
-
-/**
  * Fire a menu action and say so when it fails.
  *
  * Selecting a row closes the menu and nothing else moves on screen, so an
@@ -94,27 +78,7 @@ export function InstanceMenuProvider({
   instanceIds: readonly string[];
   children: ReactNode;
 }) {
-  // Per-node subscription rather than the store's `version` counter: the store
-  // documents that a global version selector caches badly under the React
-  // Compiler, and these ARE the nodes whose changes change the rows — a reset
-  // writes to the instance, and the menu has to re-read right after.
-  const nodes = useSceneNodes(instanceIds);
-  // An override is a DISAGREEMENT, so both sides of it move the rows: the
-  // variant supplies the name and size being compared against, and the main
-  // component supplies the property definitions a value is named by. Renaming a
-  // variant can make an instance stop overriding its name without the instance
-  // being touched at all, so those nodes are subscribed to as well. The result
-  // is unused — the graph read below is the one that produces the rows; this
-  // call is here to make those writes wake the menu.
-  useSceneNodes(relatedNodeIds(nodes));
-  // Resolving each instance's variant needs the graph itself; its identity only
-  // changes on a page switch, which remounts everything below anyway.
-  const graph = useSceneStore((s) => s.graph);
-
-  const rows =
-    graph === null
-      ? []
-      : mergeInstanceOverrides(nodes.map((node) => listInstanceOverrides(graph, node)));
+  const rows = useInstanceOverrideRows(instanceIds);
 
   const value: InstanceMenuValue = {
     state: { rows },

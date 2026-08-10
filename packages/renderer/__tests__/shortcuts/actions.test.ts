@@ -1,0 +1,238 @@
+import { describe, expect, it } from 'vitest';
+import { createInstanceNode, hasComponent } from '@repo/engine/nodes';
+import { createStandaloneSceneGraph, createTestNode } from '@repo/engine/testing';
+import { handleBooleanOp, handleDelete, handleFlatten } from '../../src/shortcuts/actions';
+import type { SharedEngineContext } from '../../src/core/EnginePlugin';
+
+function sceneWithUsedVariant() {
+  const graph = createStandaloneSceneGraph();
+  const set = createTestNode('frame', {
+    component: { isComponent: true },
+    componentSet: { defaultVariantId: 'placeholder' },
+  });
+  graph.addNode(set);
+  const variant = createTestNode('frame', {
+    component: { isComponent: true },
+  });
+  graph.addNode(variant, set.id);
+  graph.updateComponent(set.id, 'componentSet', {
+    defaultVariantId: variant.id,
+  });
+  const child = createTestNode('rect');
+  graph.addNode(child, variant.id);
+  const instance = createInstanceNode({
+    transform: { x: 250, y: 0, width: 100, height: 100, rotation: 0 },
+    mainComponentId: set.id,
+    activeVariantId: variant.id,
+  });
+  graph.addNode(instance);
+  return { graph, set, variant, child, instance };
+}
+
+function deleteContext(
+  graph: ReturnType<typeof createStandaloneSceneGraph>,
+  selectedIds: Set<string>,
+  options: { rejectCommit?: boolean; beforeAction?: () => void } = {},
+) {
+  const commitLabels: string[] = [];
+  const clearedLocks: string[] = [];
+  const state = {
+    getSelection: () => ({
+      selectedIds,
+      hoveredId: null,
+      dropTargetFrameId: null,
+    }),
+    getGraph: () => graph,
+    removeNode: (id: string) => graph.removeNode(id),
+    clearLock: (id: string) => clearedLocks.push(id),
+    deselect: (id: string) => selectedIds.delete(id),
+    clearSelection: () => selectedIds.clear(),
+    commit: async (
+      label: string,
+      action: (scene: typeof graph) => void | Promise<void>,
+    ) => {
+      commitLabels.push(label);
+      if (options.rejectCommit) throw new Error('commit failed');
+      options.beforeAction?.();
+      await action(graph);
+    },
+  };
+  return {
+    context: { state } as unknown as SharedEngineContext,
+    commitLabels,
+    clearedLocks,
+  };
+}
+
+function replacementContext(
+  graph: ReturnType<typeof createStandaloneSceneGraph>,
+  selectedIds: Set<string>,
+  options: { rejectCommit?: boolean } = {},
+) {
+  const commitLabels: string[] = [];
+  const state = {
+    getSelection: () => ({
+      selectedIds,
+      hoveredId: null,
+      dropTargetFrameId: null,
+    }),
+    getScene: () => ({
+      nodes: graph.getAllNodes(),
+      rootIds: graph.getRootIds(),
+    }),
+    getGraph: () => graph,
+    addNode: (node: Parameters<typeof graph.addNode>[0]) => graph.addNode(node),
+    updateComponent: (...args: Parameters<typeof graph.updateComponent>) =>
+      graph.updateComponent(...args),
+    removeNode: (id: string) => graph.removeNode(id),
+    select: (ids: string[]) => {
+      selectedIds.clear();
+      for (const id of ids) selectedIds.add(id);
+    },
+    commit: async (
+      label: string,
+      action: (scene: typeof graph) => void | Promise<void>,
+    ) => {
+      commitLabels.push(label);
+      if (options.rejectCommit) throw new Error('commit failed');
+      await action(graph);
+    },
+  };
+  return {
+    context: { state } as unknown as SharedEngineContext,
+    commitLabels,
+  };
+}
+
+describe('handleDelete', () => {
+  it('commits source deletion and dependent-instance detach as one Delete action', async () => {
+    const { graph, variant, child, instance } = sceneWithUsedVariant();
+    const fixture = deleteContext(graph, new Set([variant.id]));
+
+    await handleDelete(fixture.context);
+
+    expect(fixture.commitLabels).toEqual(['Delete']);
+    expect(graph.getNode(variant.id)).toBeUndefined();
+    expect(hasComponent(graph.getNode(instance.id)!, 'instance')).toBe(false);
+    expect(fixture.clearedLocks).toEqual([child.id, variant.id]);
+    expect(fixture.context.state.getSelection().selectedIds.size).toBe(0);
+  });
+
+  it('keeps the selection and graph intact when the Delete commit fails', async () => {
+    const { graph, variant, instance } = sceneWithUsedVariant();
+    const selectedIds = new Set([variant.id]);
+    const fixture = deleteContext(graph, selectedIds, { rejectCommit: true });
+
+    await expect(handleDelete(fixture.context)).rejects.toThrow('commit failed');
+
+    expect(graph.getNode(variant.id)).toBeDefined();
+    expect(hasComponent(graph.getNode(instance.id)!, 'instance')).toBe(true);
+    expect(selectedIds).toEqual(new Set([variant.id]));
+  });
+
+  it('deletes the selection captured at keypress even if selection changes while the commit waits', async () => {
+    const { graph, variant } = sceneWithUsedVariant();
+    const unrelated = createTestNode('rect');
+    graph.addNode(unrelated);
+    const selectedIds = new Set([variant.id]);
+    const fixture = deleteContext(graph, selectedIds, {
+      beforeAction: () => {
+        selectedIds.clear();
+        selectedIds.add(unrelated.id);
+      },
+    });
+
+    await handleDelete(fixture.context);
+
+    expect(graph.getNode(variant.id)).toBeUndefined();
+    expect(graph.getNode(unrelated.id)).toBeDefined();
+    expect(selectedIds).toEqual(new Set([unrelated.id]));
+  });
+});
+
+describe('path replacement shortcuts', () => {
+  it('commits Boolean replacement and component-instance detach atomically', async () => {
+    const { graph, set, variant, instance } = sceneWithUsedVariant();
+    const second = createTestNode('rect', {
+      transform: { x: 50, y: 50, width: 100, height: 100 },
+    });
+    graph.addNode(second);
+    const selectedIds = new Set([variant.id, second.id]);
+    const fixture = replacementContext(graph, selectedIds);
+
+    await handleBooleanOp(fixture.context, 'u');
+
+    expect(fixture.commitLabels).toEqual(['Boolean Union']);
+    expect(graph.getNode(variant.id)).toBeUndefined();
+    expect(graph.getNode(second.id)).toBeUndefined();
+    expect(graph.getNode(set.id)).toBeUndefined();
+    expect(hasComponent(graph.getNode(instance.id)!, 'instance')).toBe(false);
+    expect(selectedIds.size).toBe(1);
+    const result = graph.getNode([...selectedIds][0]!)!;
+    expect(result.type).toBe('path');
+    expect(hasComponent(result, 'component')).toBe(false);
+  });
+
+  it('commits Flatten replacement and component-instance detach atomically', async () => {
+    const { graph, set, variant, instance } = sceneWithUsedVariant();
+    const selectedIds = new Set([variant.id]);
+    const fixture = replacementContext(graph, selectedIds);
+
+    await handleFlatten(fixture.context);
+
+    expect(fixture.commitLabels).toEqual(['Flatten']);
+    expect(graph.getNode(variant.id)).toBeUndefined();
+    expect(graph.getNode(set.id)).toBeUndefined();
+    expect(hasComponent(graph.getNode(instance.id)!, 'instance')).toBe(false);
+    expect(selectedIds.size).toBe(1);
+    const result = graph.getNode([...selectedIds][0]!)!;
+    expect(result.type).toBe('path');
+    expect(hasComponent(result, 'component')).toBe(false);
+  });
+
+  it('preserves a regular node parent, full transform, and supported appearance', async () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = createTestNode('frame');
+    graph.addNode(parent);
+    const source = createTestNode('rect', {
+      transform: {
+        x: 25,
+        y: 35,
+        width: 120,
+        height: 70,
+        rotation: 31,
+        skew: 17,
+        flipHorizontal: true,
+      },
+      appearance: { opacity: 0.4, blendMode: 'multiply' },
+    });
+    graph.addNode(source, parent.id);
+    const selectedIds = new Set([source.id]);
+    const fixture = replacementContext(graph, selectedIds);
+
+    await handleFlatten(fixture.context);
+
+    const result = graph.getNode([...selectedIds][0]!)!;
+    expect(result.parentId).toBe(parent.id);
+    expect(result.components.transform).toEqual(source.components.transform);
+    expect(result.components.appearance).toEqual(source.components.appearance);
+    expect(result.components.fills).toEqual(source.components.fills);
+    expect(result.components.strokes).toEqual(source.components.strokes);
+    expect(result.components.effects).toEqual(source.components.effects);
+  });
+
+  it('keeps Boolean sources and selection intact when the commit fails', async () => {
+    const { graph, variant, instance } = sceneWithUsedVariant();
+    const second = createTestNode('rect');
+    graph.addNode(second);
+    const selectedIds = new Set([variant.id, second.id]);
+    const fixture = replacementContext(graph, selectedIds, { rejectCommit: true });
+
+    await expect(handleBooleanOp(fixture.context, 'u')).rejects.toThrow('commit failed');
+
+    expect(graph.getNode(variant.id)).toBeDefined();
+    expect(graph.getNode(second.id)).toBeDefined();
+    expect(hasComponent(graph.getNode(instance.id)!, 'instance')).toBe(true);
+    expect(selectedIds).toEqual(new Set([variant.id, second.id]));
+  });
+});

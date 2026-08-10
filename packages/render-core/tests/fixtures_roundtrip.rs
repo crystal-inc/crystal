@@ -225,7 +225,7 @@ fn chrome_roundtrip() {
     // Header.
     assert_eq!(chrome.theme, 1); // dark
     assert_eq!(chrome.selection_color, 0x0D99FFFF);
-    assert_eq!(chrome.primary_color, 0x7B61FFFF);
+    assert_eq!(chrome.component_selection_color, 0x7B61FFFF);
 
     // Selection.
     assert_eq!(chrome.selection.len(), 1);
@@ -245,7 +245,7 @@ fn chrome_roundtrip() {
             skew: -0.25,
         }
     );
-    assert!(sel.is_component);
+    assert!(sel.uses_component_accent);
     assert!(sel.is_primary);
     assert!(sel.show_handles);
     assert!(!sel.is_drop_target);
@@ -432,6 +432,18 @@ fn chrome_roundtrip() {
     assert_eq!(
         chrome.layout_grids[1],
         ChromeLayoutGrid { x: 440.0, y: 410.0, w: 20.0, h: 200.0, color: 0xFF000033 }
+    );
+
+    assert_eq!(
+        chrome.component_set_outlines,
+        vec![ChromeStateBox {
+            x: 11.0,
+            y: 12.0,
+            w: 130.0,
+            h: 90.0,
+            rotation: 0.0,
+            skew: 0.0,
+        }]
     );
 }
 

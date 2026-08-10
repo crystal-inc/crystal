@@ -2,6 +2,21 @@ import type { BaseNode } from '../../nodes/types';
 import type { CollectionKey } from '../../scene/SceneGraphLike';
 import type { BindingTarget } from './targets';
 
+/** The collection whose data a binding target controls, if any. */
+export function bindingTargetCollection(target: BindingTarget): CollectionKey | null {
+  switch (target.kind) {
+    case 'fill':
+      return 'fills';
+    case 'stroke':
+    case 'borderSide':
+      return 'strokes';
+    case 'effect':
+      return 'effects';
+    default:
+      return null;
+  }
+}
+
 /**
  * Maps a binding target to the collection + item key it addresses.
  * Returns `null` for targets that don't address a collection item
@@ -16,10 +31,13 @@ import type { BindingTarget } from './targets';
 export function targetCollectionLocator(
   target: BindingTarget,
 ): { collection: CollectionKey; itemKey: string; itemIndex?: number } | null {
+  const collection = bindingTargetCollection(target);
+  if (collection === null) return null;
+
   switch (target.kind) {
-    case 'fill':   return { collection: 'fills',   itemKey: target.fillKey,   itemIndex: target.itemIndex };
-    case 'stroke': return { collection: 'strokes', itemKey: target.strokeKey, itemIndex: target.itemIndex };
-    case 'effect': return { collection: 'effects', itemKey: target.effectKey, itemIndex: target.itemIndex };
+    case 'fill':   return { collection, itemKey: target.fillKey,   itemIndex: target.itemIndex };
+    case 'stroke': return { collection, itemKey: target.strokeKey, itemIndex: target.itemIndex };
+    case 'effect': return { collection, itemKey: target.effectKey, itemIndex: target.itemIndex };
     default:       return null;
   }
 }

@@ -29,24 +29,10 @@ import {
   type CollectionKey,
   type SceneGraph,
 } from '@repo/engine/scene';
-import type { BindingTarget } from '@repo/engine/variables';
-
-/** The collection a binding target addresses an item of, if any. */
-export function collectionKeyForTarget(
-  target: BindingTarget,
-): CollectionKey | null {
-  switch (target.kind) {
-    case 'fill':
-      return 'fills';
-    case 'stroke':
-    case 'borderSide':
-      return 'strokes';
-    case 'effect':
-      return 'effects';
-    default:
-      return null;
-  }
-}
+import {
+  bindingTargetCollection,
+  type BindingTarget,
+} from '@repo/engine/variables';
 
 /**
  * Whether two collections hold the same rendered items. Per key, because each
@@ -88,7 +74,7 @@ export function materializeInheritedTargetCollection(
   nodeId: string,
   target: BindingTarget,
 ): Materialization | null {
-  const key = collectionKeyForTarget(target);
+  const key = bindingTargetCollection(target);
   if (key === null) return null;
   const node = graph.getNode(nodeId);
   if (node === undefined) return null;

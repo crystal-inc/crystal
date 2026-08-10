@@ -1,8 +1,9 @@
 import type { SnapLine } from '@repo/engine/snapping';
 import type {
-  FlatChromeBox,
   FlatChromeCursor,
+  FlatChromeHover,
   FlatChromeLabel,
+  FlatChromeRect,
   FlatChromeState,
   FlatCornerHandles,
   FlatLayoutGrid,
@@ -49,7 +50,7 @@ export interface ChromeStateInputs {
    * Precomputed hover outline (world box) from `collectHoverChrome`, which owns
    * the gating (move tool, hovered, not in selection). `null` when no outline.
    */
-  hover: FlatChromeBox | null;
+  hover: FlatChromeHover | null;
   /**
    * Precomputed corner-radius drag handles from `collectCornerHandlesChrome`,
    * which owns the gating (single node + cornerRadius component + ≥40px screen +
@@ -81,6 +82,8 @@ export interface ChromeStateInputs {
    * visible layout grid.
    */
   layoutGrids?: readonly FlatLayoutGrid[];
+  /** Persistent Component Set wrappers, independent of selection state. */
+  componentSetOutlines?: readonly FlatChromeRect[];
   /**
    * Precomputed container labels from `collectContainerLabelsChrome`, which owns
    * the full layout (eligibility + anchor + ellipsis + collision + LOD gate).
@@ -124,8 +127,8 @@ export interface ChromeStateInputs {
   theme: 'light' | 'dark';
   /** Theme selection accent color, 0xRRGGBBAA straight. */
   selectionColor: number;
-  /** Theme primary accent color, 0xRRGGBBAA straight. */
-  primaryColor: number;
+  /** Component-family selection accent color, 0xRRGGBBAA straight. */
+  componentSelectionColor: number;
 }
 
 /** Build the per-frame chrome snapshot from the current imperative inputs. */
@@ -165,8 +168,11 @@ export function buildChromeState(inputs: ChromeStateInputs): FlatChromeState {
     remoteSelections: inputs.remoteSelections ? [...inputs.remoteSelections] : [],
     penGuides: inputs.penGuides ? [...inputs.penGuides] : [],
     layoutGrids: inputs.layoutGrids ? [...inputs.layoutGrids] : [],
+    componentSetOutlines: inputs.componentSetOutlines
+      ? [...inputs.componentSetOutlines]
+      : [],
     selectionColor: inputs.selectionColor >>> 0,
-    primaryColor: inputs.primaryColor >>> 0,
+    componentSelectionColor: inputs.componentSelectionColor >>> 0,
     theme: inputs.theme,
   };
 }

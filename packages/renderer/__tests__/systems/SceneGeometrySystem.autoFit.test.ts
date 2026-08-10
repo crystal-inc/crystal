@@ -5,7 +5,7 @@
  * predicate `isAutoFittingContainer(node)`, which ORs the node-type flag
  * (group: `parenting.autoFitsToChildren`) with the auto-fitting component marker
  * (componentSet). Both refit here — a group hugs its content TIGHT (no padding),
- * a componentSet insets its variants by COMPONENT_SET_PADDING.
+ * a componentSet uses the padding declared by its Engine component config.
  */
 import { describe, it, expect, vi } from "vitest";
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
@@ -60,8 +60,8 @@ describe("SceneGeometrySystem — group (tight, no padding)", () => {
   });
 });
 
-describe("SceneGeometrySystem — componentSet (with padding, no regression)", () => {
-  it("still refits a componentSet to its variants + COMPONENT_SET_PADDING", () => {
+describe("SceneGeometrySystem — componentSet", () => {
+  it("adds component set padding only while it has multiple variants", () => {
     const g = createStandaloneSceneGraph();
     const set = createNode("frame", {
       transform: { x: 0, y: 0, width: 500, height: 500, rotation: 0 },
@@ -79,17 +79,55 @@ describe("SceneGeometrySystem — componentSet (with padding, no regression)", (
     system.init(makeContext(g).context);
     system.update();
 
-    // COMPONENT_SET_PADDING = 20 → origin shifts to (min − 20), size = union + 40.
-    const t = g.getNode(set.id)?.components.transform;
-    expect(t?.x).toBe(10); // 30 − 20
-    expect(t?.y).toBe(20); // 40 − 20
-    expect(t?.width).toBe(140); // 100 + 40
-    expect(t?.height).toBe(120); // 80 + 40
+    // A single variant is hugged tightly: no wrapper means no wrapper padding.
+    expect(g.getNode(set.id)?.components.transform).toMatchObject({
+      x: 30,
+      y: 40,
+      width: 100,
+      height: 80,
+    });
+    expect(g.getNode(variant.id)?.components.transform).toMatchObject({
+      x: 0,
+      y: 0,
+    });
 
-    // Variant compensated to sit at the padding offset (20,20) inside the set.
-    const vt = g.getNode(variant.id)?.components.transform;
-    expect(vt?.x).toBe(20); // 30 − 10
-    expect(vt?.y).toBe(20); // 40 − 20
+    const secondVariant = createNode("frame", {
+      transform: { x: 140, y: 0, width: 100, height: 80, rotation: 0 },
+      component: { isComponent: true },
+    });
+    g.addNode(secondVariant, set.id);
+    system.update();
+
+    // The second variant activates the canonical 20-unit inset on every side.
+    expect(g.getNode(set.id)?.components.transform).toMatchObject({
+      x: 10,
+      y: 20,
+      width: 280,
+      height: 120,
+    });
+    expect(g.getNode(variant.id)?.components.transform).toMatchObject({
+      x: 20,
+      y: 20,
+    });
+    expect(g.getNode(secondVariant.id)?.components.transform).toMatchObject({
+      x: 160,
+      y: 20,
+    });
+
+    g.removeNode(secondVariant.id);
+    system.update();
+
+    // Returning to one variant removes the inset without moving the content.
+    expect(g.getNode(set.id)?.components.transform).toMatchObject({
+      x: 30,
+      y: 40,
+      width: 100,
+      height: 80,
+    });
+    expect(g.getNode(variant.id)?.components.transform).toMatchObject({
+      x: 0,
+      y: 0,
+    });
   });
 
   it("leaves an empty auto-fitting container untouched (stale bounds)", () => {

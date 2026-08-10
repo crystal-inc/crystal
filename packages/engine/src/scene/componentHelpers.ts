@@ -153,6 +153,14 @@ export function getVariantsOf(
   return variants;
 }
 
+/** Whether a ComponentSet has enough variants to expose its set-level frame. */
+export function hasMultipleVariants(
+  setId: string,
+  getChildren: (parentId: string) => Iterable<BaseNode>,
+): boolean {
+  return getVariantsOf(setId, getChildren).length >= 2;
+}
+
 /**
  * Walks up from `start` (via the caller-supplied parent lookup) and stops at
  * the nearest enclosing ComponentSet. Returns both the Set and the variant

@@ -184,7 +184,7 @@ describe("SceneGeometryProjection pipeline", () => {
     expect(serialize(forward.patches)).toEqual(serialize(reverse.patches));
   });
 
-  it("projects auto-fit bounds and child compensation for groups and component sets", () => {
+  it("projects tight auto-fit bounds for groups and one-variant component sets", () => {
     const graph = createStandaloneSceneGraph();
     const group = createNode("group", {
       transform: { x: 5, y: 6, width: 500, height: 500, rotation: 0 },
@@ -219,14 +219,14 @@ describe("SceneGeometryProjection pipeline", () => {
       y: 0,
     });
     expect(result.patches.get(componentSet.id)?.transform).toMatchObject({
-      x: 10,
-      y: 20,
-      width: 140,
-      height: 120,
+      x: 30,
+      y: 40,
+      width: 100,
+      height: 80,
     });
     expect(result.patches.get(variant.id)?.transform).toMatchObject({
-      x: 20,
-      y: 20,
+      x: 0,
+      y: 0,
     });
   });
 

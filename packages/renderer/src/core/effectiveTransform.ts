@@ -18,6 +18,7 @@ import {
   decomposeAffine,
   getNodeWorldCorners,
   getParentWorldOffset,
+  invertAffine,
   isFiniteAffine,
   isFinitePoint,
   mapAffinePoint,
@@ -162,12 +163,17 @@ export function decodeHybridTransformOverride(
         : committedLocal.rotation +
           wrapSignedDegrees(override.rotation - committedWorld.rotation),
     skew: override?.skew ?? committedLocal.skew,
-    flipHorizontal:
-      override?.flipHorizontal ?? committedLocal.flipHorizontal,
+    flipHorizontal: override?.flipHorizontal ?? committedLocal.flipHorizontal,
   };
 }
 
-function effectiveLocalTransform(
+/**
+ * Resolve one node's transform in its committed parent's local space from the
+ * captured presence frame. Box gestures use the canonical hybrid decoder;
+ * drag's world-box origin is mapped back through the same effective ancestor
+ * chain that will position local geometry.
+ */
+export function resolveEffectiveLocalTransform(
   graph: SceneGraphLike,
   worldTransformCache: WorldTransformCache,
   nodeId: string,
@@ -184,21 +190,52 @@ function effectiveLocalTransform(
 
   const presence = frame.presence;
   const override = presence?.overrides.get(nodeId)?.transform;
-  const local =
-    presence && override && isBoxTransformGesture(presence.kind)
-      ? decodeHybridTransformOverride(
-          presence.kind,
-          override,
-          node.components.transform,
-          worldTransformCache.get(graph, nodeId),
-          getParentWorldOffset(graph, node.parentId),
+  let local = node.components.transform;
+  if (presence && override && isBoxTransformGesture(presence.kind)) {
+    local =
+      decodeHybridTransformOverride(
+        presence.kind,
+        override,
+        node.components.transform,
+        worldTransformCache.get(graph, nodeId),
+        getParentWorldOffset(graph, node.parentId),
+      ) ?? node.components.transform;
+  } else if (presence?.kind === 'drag' && override) {
+    const committedWorld = worldTransformCache.get(graph, nodeId);
+    const parentWorld = node.parentId
+      ? resolveEffectiveWorldAffine(
+          graph,
+          worldTransformCache,
+          node.parentId,
+          frame,
         )
-      : node.components.transform;
+      : IDENTITY_AFFINE;
+    let centre: Point;
+    try {
+      centre = mapAffinePoint(invertAffine(parentWorld), {
+        x: (override.x ?? committedWorld.x) + local.width / 2,
+        y: (override.y ?? committedWorld.y) + local.height / 2,
+      });
+    } catch {
+      frame.localTransforms.set(nodeId, null);
+      return null;
+    }
+    if (!isFinitePoint(centre)) {
+      frame.localTransforms.set(nodeId, null);
+      return null;
+    }
+    local = {
+      ...local,
+      x: centre.x - local.width / 2,
+      y: centre.y - local.height / 2,
+    };
+  }
   frame.localTransforms.set(nodeId, local);
   return local;
 }
 
-function effectiveNodeWorldAffine(
+/** Compose one captured frame through the node's committed ancestor chain. */
+export function resolveEffectiveWorldAffine(
   graph: SceneGraphLike,
   worldTransformCache: WorldTransformCache,
   nodeId: string,
@@ -208,7 +245,7 @@ function effectiveNodeWorldAffine(
   if (cached) return cached;
   if (frame.resolvingWorld.has(nodeId)) {
     throw new Error(
-      `effectiveNodeWorldAffine('${nodeId}'): cycle detected at '${nodeId}'`,
+      `resolveEffectiveWorldAffine('${nodeId}'): cycle detected at '${nodeId}'`,
     );
   }
 
@@ -217,14 +254,14 @@ function effectiveNodeWorldAffine(
   frame.resolvingWorld.add(nodeId);
   try {
     const parentWorld = node.parentId
-      ? effectiveNodeWorldAffine(
+      ? resolveEffectiveWorldAffine(
           graph,
           worldTransformCache,
           node.parentId,
           frame,
         )
       : IDENTITY_AFFINE;
-    const local = effectiveLocalTransform(
+    const local = resolveEffectiveLocalTransform(
       graph,
       worldTransformCache,
       nodeId,
@@ -248,14 +285,14 @@ function liveBoxProjection(
   readonly local: TransformComponent;
   readonly world: Affine2D;
 } | null {
-  const local = effectiveLocalTransform(
+  const local = resolveEffectiveLocalTransform(
     graph,
     worldTransformCache,
     nodeId,
     frame,
   );
   if (!local) return null;
-  const world = effectiveNodeWorldAffine(
+  const world = resolveEffectiveWorldAffine(
     graph,
     worldTransformCache,
     nodeId,
@@ -266,7 +303,7 @@ function liveBoxProjection(
 
 function cornersFromProjection(
   transform: TransformComponent,
-  world: ReturnType<typeof transformAffine>,
+  world: Affine2D,
 ): readonly [Point, Point, Point, Point] | null {
   if (
     !Number.isFinite(transform.width) ||
@@ -379,7 +416,12 @@ export function getEffectiveWorldTransform(
   }
 
   if (!override) {
-    return { x: world.x, y: world.y, rotation: world.rotation, skew: world.skew };
+    return {
+      x: world.x,
+      y: world.y,
+      rotation: world.rotation,
+      skew: world.skew,
+    };
   }
 
   return {

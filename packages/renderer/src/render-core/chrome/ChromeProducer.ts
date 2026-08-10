@@ -4,13 +4,19 @@ import type { NodeComponents } from '@repo/engine/nodes';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { DirtyFlags } from '../../types';
 import { ALL_SENTINEL } from '../../core/DirtyTracker';
-import type { FlatChromeState, FlatChromeLabel, FlatLayoutGrid } from './encodeChrome';
+import type {
+  FlatChromeState,
+  FlatChromeLabel,
+  FlatChromeRect,
+  FlatLayoutGrid,
+} from './encodeChrome';
 import { serializeChrome } from './encodeChrome';
 import { buildChromeState, type MarqueeDragWorld } from './ChromeStateBuilder';
 import { collectSelectionChrome } from './collectSelectionChrome';
 import { collectHoverChrome } from './collectHoverChrome';
 import { collectCornerHandlesChrome } from './collectCornerHandlesChrome';
 import { collectLayoutGridsChrome } from './collectLayoutGridsChrome';
+import { collectComponentSetOutlinesChrome } from './collectComponentSetOutlinesChrome';
 import { collectPathEditChrome } from './collectPathEditChrome';
 import { collectPenCreationChrome } from './collectPenCreationChrome';
 import {
@@ -23,6 +29,7 @@ import { hitTestLabel as pickLabelAt, type LabelHitInfo } from '../../interactio
 import type { LabelMeasure } from '../../rendering/helpers/containerLabelLayout';
 import type { MarqueeState } from '../../interactions/gestures/MarqueeInteraction';
 import type { PenPreviewState } from './penChromeTypes';
+import { COMPONENT_SELECTION_COLOR } from '../../config';
 
 /** The marquee getter the `'selection'` plugin (SelectionHandler) exposes. */
 interface MarqueeSource {
@@ -42,12 +49,12 @@ interface PenPreviewSource {
 /**
  * Components whose change can move, hide, or recolor a container label. The label
  * layout reads a node's world transform (`transform`), visibility (`appearance`),
- * and component-system markers (`component` / `componentSet` → the purple
- * component-label color) — plus name + parent-eligibility, which arrive as a
+ * and component-system markers (`component` / `componentSet` / `instance` → the
+ * component-family label color) — plus name + parent-eligibility, which arrive as a
  * STRUCTURAL change (absent `nodeTouches`, handled below). A `nodeTouches` set
  * limited to OTHER keys (`fills` / `strokes` / `effects` / `cornerRadius` / …) is
  * NOT label-relevant — the same DENY-list discipline `decideShapeUpdate` uses for
- * geometry re-tessellation. (`component`/`componentSet` are defence-in-depth: in
+ * geometry re-tessellation. (The component-system keys are defence-in-depth: in
  * practice they're always written alongside a structural add/reparent in the same
  * atomic, but listing them keeps the gate self-sufficient.)
  */
@@ -56,6 +63,7 @@ const LABEL_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> = new Set([
   'appearance',
   'component',
   'componentSet',
+  'instance',
 ]);
 
 /**
@@ -65,12 +73,15 @@ const LABEL_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> = new Set([
  * (bias-safe: a missed input ships a stale label). A component edit is relevant
  * only when it touched `transform` (move / resize) or `appearance` (visibility).
  */
-function nodeChangeAffectsLabels(dirty: DirtyFlags): boolean {
+function nodeChangeTouches(
+  dirty: DirtyFlags,
+  relevantKeys: ReadonlySet<keyof NodeComponents>,
+): boolean {
   if (dirty.nodes.has(ALL_SENTINEL)) return true;
   for (const id of dirty.nodes) {
     const touched = dirty.nodeTouches.get(id);
     if (touched === undefined || touched.size === 0) return true;
-    for (const key of touched) if (LABEL_RELEVANT_KEYS.has(key)) return true;
+    for (const key of touched) if (relevantKeys.has(key)) return true;
   }
   return false;
 }
@@ -95,15 +106,9 @@ const GRID_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> = new Set([
  * `layoutGrids` (the grid config / visibility). Grids carry NO scale-dependent
  * layout, so — unlike the labels — a scale change is NOT a grid input.
  */
-function nodeChangeAffectsGrids(dirty: DirtyFlags): boolean {
-  if (dirty.nodes.has(ALL_SENTINEL)) return true;
-  for (const id of dirty.nodes) {
-    const touched = dirty.nodeTouches.get(id);
-    if (touched === undefined || touched.size === 0) return true;
-    for (const key of touched) if (GRID_RELEVANT_KEYS.has(key)) return true;
-  }
-  return false;
-}
+const COMPONENT_SET_OUTLINE_RELEVANT_KEYS: ReadonlySet<
+  keyof NodeComponents
+> = new Set(['transform', 'component', 'componentSet']);
 
 /**
  * Gathers the per-frame chrome from a render-AGNOSTIC engine context and encodes
@@ -124,12 +129,13 @@ function nodeChangeAffectsGrids(dirty: DirtyFlags): boolean {
  *     through `collectPenCreationChrome`.
  *
  * PERFORMANCE (#6). Every collector here is bounded by its gesture / selection
- * EXCEPT the TWO O(scene) collectors — `collectContainerLabelsChrome`
+ * EXCEPT the THREE O(scene) collectors — `collectContainerLabelsChrome`
  * (`getAllNodes()` + per-label `measureText`) and `collectLayoutGridsChrome`
- * (`getAllNodes()` + a per-node component check). Re-running either on every awake
+ * plus `collectComponentSetOutlinesChrome` (both are a `getAllNodes()` walk plus
+ * a per-node component check). Re-running them on every awake
  * frame — including every Partial-settle drain frame — is a fixed O(scene) tax
- * so both follow the same dirty-flag invalidation boundary as the scene delta.
- * So BOTH results are CACHED and recomputed only on a relevant `DirtyFlags` change:
+ * so all three follow the same dirty-flag invalidation boundary as the scene delta.
+ * Their results are CACHED and recomputed only on a relevant `DirtyFlags` change:
  * labels on a label-relevant change (transform / appearance / structure / scale /
  * selection), grids on a grid-relevant change (transform / layoutGrids / structure —
  * plus presence, but only when the scene actually HAS grids, since grids are pan-
@@ -165,6 +171,8 @@ export class ChromeProducer {
    * grid-free doc — pays O(1) for it instead of a full `getAllNodes()` walk.
    */
   private cachedGrids: readonly FlatLayoutGrid[] | null = null;
+  /** Cached output of the Component Set scene-wide chrome collector. */
+  private cachedComponentSetOutlines: readonly FlatChromeRect[] | null = null;
   /** Tear-down for the DOM font-load listener (FOUT invalidation); null off-DOM. */
   private disposeFontListener: (() => void) | null = null;
 
@@ -221,7 +229,7 @@ export class ChromeProducer {
     const presence = ctx.presence;
     const wtc = ctx.worldTransformCache;
     const viewport = ctx.state.getViewport();
-    const { theme, selectionColor, primaryColor } = ctx.state.getTheme();
+    const { theme, selectionColor } = ctx.state.getTheme();
     const { activeTool } = ctx.state.getActiveTool();
     const editingPathId = ctx.state.getEditingPathId();
 
@@ -278,12 +286,35 @@ export class ChromeProducer {
     let rebuildGrids = cachedGrids === null || dirty === undefined;
     if (!rebuildGrids && cachedGrids !== null && dirty !== undefined) {
       const gridsPresent = cachedGrids.length > 0;
-      rebuildGrids = (gridsPresent && dirty.presence) || nodeChangeAffectsGrids(dirty);
+      rebuildGrids =
+        (gridsPresent && dirty.presence) ||
+        nodeChangeTouches(dirty, GRID_RELEVANT_KEYS);
     }
     if (rebuildGrids) {
       this.cachedGrids = collectLayoutGridsChrome({ graph, presence, worldTransformCache: wtc });
     }
     const layoutGrids = this.cachedGrids ?? [];
+
+    const cachedComponentSetOutlines = this.cachedComponentSetOutlines;
+    let rebuildComponentSetOutlines =
+      cachedComponentSetOutlines === null || dirty === undefined;
+    if (
+      !rebuildComponentSetOutlines &&
+      cachedComponentSetOutlines !== null &&
+      dirty !== undefined
+    ) {
+      rebuildComponentSetOutlines =
+        (cachedComponentSetOutlines.length > 0 && dirty.presence) ||
+        nodeChangeTouches(dirty, COMPONENT_SET_OUTLINE_RELEVANT_KEYS);
+    }
+    if (rebuildComponentSetOutlines) {
+      this.cachedComponentSetOutlines = collectComponentSetOutlinesChrome({
+        graph,
+        presence,
+        worldTransformCache: wtc,
+      });
+    }
+    const componentSetOutlines = this.cachedComponentSetOutlines ?? [];
 
     // ── Gesture-transient chrome (9b.13) ──────────────────────────────────────
     // Sourced from the shared backend-neutral plugins (see class doc). Each is
@@ -320,7 +351,7 @@ export class ChromeProducer {
         dirty.selection ||
         dirty.presence ||
         dirty.background ||
-        nodeChangeAffectsLabels(dirty);
+        nodeChangeTouches(dirty, LABEL_RELEVANT_KEYS);
     }
     if (rebuildLabels) {
       this.cachedLabels = collectContainerLabelsChrome(this.labelInputs());
@@ -334,12 +365,13 @@ export class ChromeProducer {
       pathVertices,
       penGuides: penChrome.penGuides,
       layoutGrids,
+      componentSetOutlines,
       containerLabels: this.cachedLabels ?? [],
       marquee,
       snapLines,
       theme,
       selectionColor,
-      primaryColor,
+      componentSelectionColor: COMPONENT_SELECTION_COLOR,
     });
   }
 

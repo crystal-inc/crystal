@@ -1,10 +1,14 @@
-import { createNode, hasComponent, isTextEditable, type SubPath } from '@repo/engine/nodes';
+import { cloneNode, createNode, hasComponent, isTextEditable, type SubPath } from '@repo/engine/nodes';
 import {
   booleanUnion, booleanSubtract, booleanIntersect, booleanExclude,
   nodeToSubPaths, computeSubPathsBounds, normalizeSubPaths,
 } from '@repo/engine/paths';
 import { deepCloneSubtree } from '@repo/engine/scene';
-import { maybeAbsorbAfterPlace, maybeCleanupNode } from '@repo/engine/operations';
+import {
+  maybeAbsorbAfterPlace,
+  maybeCleanupNode,
+  removeNodesPreservingComponentInstances,
+} from '@repo/engine/operations';
 
 import type { SharedEngineContext } from '../core/EnginePlugin';
 
@@ -42,45 +46,40 @@ export function handleEnterEditing(context: SharedEngineContext): void {
 }
 
 /** Remove all selected nodes and their descendants. */
-export function handleDelete(context: SharedEngineContext): void {
+export async function handleDelete(context: SharedEngineContext): Promise<void> {
   const { selectedIds } = context.state.getSelection();
   if (selectedIds.size === 0) return;
 
-  // Track ComponentSets that may become empty after deletion
-  const parentSetsToCheck = new Set<string>();
   const graph = context.state.getGraph();
-
-  for (const id of selectedIds) {
-    const node = graph.getNode(id);
-    if (node?.parentId) {
-      const parent = graph.getNode(node.parentId);
-      if (parent && hasComponent(parent, 'componentSet')) {
-        parentSetsToCheck.add(parent.id);
-      }
-    }
+  const deletionIds = [...selectedIds];
+  const locksToClear = new Set<string>();
+  for (const id of deletionIds) {
     for (const desc of graph.getDescendants(id)) {
-      context.state.clearLock(desc.id);
+      locksToClear.add(desc.id);
     }
-    context.state.clearLock(id);
-    context.state.removeNode(id);
+    locksToClear.add(id);
   }
 
-  // Remove empty ComponentSets (no variants left)
-  for (const setId of parentSetsToCheck) {
-    const graph = context.state.getGraph();
-    const setNode = graph.getNode(setId);
-    if (setNode && hasComponent(setNode, 'children')) {
-      if (graph.getChildIds(setId).length === 0) {
-        context.state.removeNode(setId);
-      }
-    }
-  }
+  await context.state.commit('Delete', (scene) => {
+    removeNodesPreservingComponentInstances(scene, deletionIds);
+  });
 
-  context.state.clearSelection();
+  for (const id of locksToClear) context.state.clearLock(id);
+  for (const id of deletionIds) context.state.deselect(id);
 }
 
-/** Boolean operation on selected paths: union (u), subtract (s), intersect (i), exclude (e). */
-export function handleBooleanOp(context: SharedEngineContext, key: string): void {
+/**
+ * Boolean operation on selected paths: union (u), subtract (s), intersect (i),
+ * exclude (e).
+ *
+ * TODO(boolean-fidelity): the current shortcut preserves its original,
+ * intentionally unaudited semantics: it combines node-local contours, creates
+ * a root-level path with default appearance, and Subtract consumes only the
+ * first two flattened subpaths rather than a defined layer-order base plus all
+ * cutters. A dedicated behavior audit must define world/parent transforms,
+ * operand ordering, multi-subpath inputs, and result appearance together.
+ */
+export async function handleBooleanOp(context: SharedEngineContext, key: string): Promise<void> {
   const op = key as 'u' | 's' | 'i' | 'e';
   const { selectedIds } = context.state.getSelection();
   if (selectedIds.size < 2) return;
@@ -115,10 +114,18 @@ export function handleBooleanOp(context: SharedEngineContext, key: string): void
       height: bounds.maxY - bounds.minY,
       rotation: 0,
     },
+    path: { subPaths: result, fillRule: 'evenodd' },
   });
-  context.state.addNode(newNode);
-  context.state.updateComponent(newNode.id, 'path', { subPaths: result, fillRule: 'evenodd' });
-  for (const id of ids) context.state.removeNode(id);
+  const label = {
+    u: 'Boolean Union',
+    s: 'Boolean Subtract',
+    i: 'Boolean Intersect',
+    e: 'Boolean Exclude',
+  }[op];
+  await context.state.commit(label, (scene) => {
+    scene.addNode(newNode);
+    removeNodesPreservingComponentInstances(scene, ids);
+  });
   context.state.select([newNode.id]);
 }
 
@@ -193,8 +200,16 @@ export function pasteNodeIds(context: SharedEngineContext, nodeIds: readonly str
   return newIds.filter((id) => updatedGraph.getNode(id) !== undefined);
 }
 
-/** Convert selected shape to a path node. */
-export function handleFlatten(context: SharedEngineContext): void {
+/**
+ * Convert one selected shape to an ordinary path node.
+ *
+ * TODO(flatten-fidelity): `nodeToSubPaths` currently exposes the primitive
+ * contour only. A separate behavior audit must decide how Flatten should bake
+ * rounded box corners, image content, and container children; do not silently
+ * invent those semantics here. The supported path appearance and complete
+ * transform are preserved below.
+ */
+export async function handleFlatten(context: SharedEngineContext): Promise<void> {
   const { selectedIds } = context.state.getSelection();
   if (selectedIds.size !== 1) return;
 
@@ -206,17 +221,32 @@ export function handleFlatten(context: SharedEngineContext): void {
   if (subPaths.length === 0) return;
 
   const t = node.components.transform;
+  const cloned = cloneNode(node).components;
+  const parent = node.parentId
+    ? context.state.getGraph().getNode(node.parentId)
+    : undefined;
+  // A Component Set accepts only frame-typed variants. Moving its replacement
+  // path into that parent would violate the graph schema (and it may disappear
+  // when removal of the last variant prunes the set), so this characterized
+  // case remains root-level until the broader Flatten fidelity audit decides
+  // its world-space placement. Ordinary parents are safe to preserve.
+  const replacementParentId = parent && hasComponent(parent, 'componentSet')
+    ? null
+    : node.parentId;
+  const replacementIndex = replacementParentId === node.parentId
+    ? context.state.getGraph().getChildIds(node.parentId).indexOf(node.id)
+    : undefined;
   const newNode = createNode('path', {
-    transform: {
-      x: t.x,
-      y: t.y,
-      width: t.width,
-      height: t.height,
-      rotation: t.rotation,
-    },
+    transform: { ...t },
+    appearance: { ...cloned.appearance },
+    ...(cloned.fills ? { fills: cloned.fills } : {}),
+    ...(cloned.strokes ? { strokes: cloned.strokes } : {}),
+    ...(cloned.effects ? { effects: cloned.effects } : {}),
+    path: { subPaths, fillRule: 'nonzero' },
   });
-  context.state.addNode(newNode);
-  context.state.updateComponent(newNode.id, 'path', { subPaths, fillRule: 'nonzero' });
-  context.state.removeNode(nodeId);
+  await context.state.commit('Flatten', (scene) => {
+    scene.addNode(newNode, replacementParentId, replacementIndex);
+    removeNodesPreservingComponentInstances(scene, [nodeId]);
+  });
   context.state.select([newNode.id]);
 }

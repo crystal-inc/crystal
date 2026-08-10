@@ -1,5 +1,9 @@
 use super::*;
-use super::consts::{HANDLE_PX, MEASURE_MAGENTA, SNAP_RED};
+use super::consts::{
+    COMPONENT_SET_OUTLINE_CORNER_RADIUS_PX, COMPONENT_SET_OUTLINE_DASH_PX,
+    COMPONENT_SET_OUTLINE_GAP_PX, COMPONENT_SET_OUTLINE_STROKE_PX, HANDLE_PX, MEASURE_MAGENTA,
+    SNAP_RED,
+};
 use crate::scene::chrome_state::ChromeBox;
 
 fn vp(scale: f32, dpr: f32) -> Viewport {
@@ -92,6 +96,11 @@ fn chrome_constants_match_canonical_targets() {
 
     // Drop target: a 2× solid stroke, never dashed.
     assert_eq!(DROP_TARGET_STROKE_MUL, 2.0, "drop-target stroke = 2 CSS px");
+
+    assert_eq!(COMPONENT_SET_OUTLINE_CORNER_RADIUS_PX, 8.0);
+    assert_eq!(COMPONENT_SET_OUTLINE_DASH_PX, 8.0);
+    assert_eq!(COMPONENT_SET_OUTLINE_GAP_PX, 4.0);
+    assert_eq!(COMPONENT_SET_OUTLINE_STROKE_PX, 1.0);
 }
 
 /// The drop-target outline is a SOLID thick stroke (no dash). GPU-free: paint
@@ -110,7 +119,7 @@ fn drop_target_outline_is_solid() {
     let chrome = ChromeState {
         selection: vec![ChromeSelection {
             bbox: ChromeBox { x: 8.0, y: 8.0, w: 48.0, h: 48.0, rotation: 0.0, skew: 0.0 },
-            is_component: false,
+            uses_component_accent: false,
             is_primary: false,
             show_handles: false,
             is_drop_target: true,
@@ -151,6 +160,191 @@ fn drop_target_outline_is_solid() {
             "drop-target top edge at x={x} is white (stroke not solid): {px:?}",
         );
     }
+}
+
+#[test]
+fn component_accent_selection_uses_the_transported_color_instead_of_the_ordinary_selection_color() {
+    use crate::scene::chrome_state::{ChromeBox, ChromeSelection};
+    use skia_safe::surfaces;
+
+    let mut surface = surfaces::raster_n32_premul((80, 40)).expect("raster surface");
+    surface.canvas().clear(Color::WHITE);
+
+    let selection = |x: f32, uses_component_accent: bool| ChromeSelection {
+        bbox: ChromeBox { x, y: 5.0, w: 24.0, h: 24.0, rotation: 0.0, skew: 0.0 },
+        uses_component_accent,
+        is_primary: true,
+        show_handles: false,
+        is_drop_target: false,
+        handle_mask: 0,
+    };
+    let chrome = ChromeState {
+        selection: vec![selection(5.0, false), selection(45.0, true)],
+        selection_color: 0xFF0000FF,
+        component_selection_color: 0x00FF00FF,
+        ..ChromeState::default()
+    };
+
+    paint_chrome(
+        surface.canvas(),
+        &chrome,
+        &vp(1.0, 1.0),
+        &FontStore::default(),
+        false,
+    );
+
+    let image = surface.image_snapshot();
+    let info = skia_safe::ImageInfo::new(
+        (1, 1),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Unpremul,
+        None,
+    );
+    let read = |x: i32| -> [u8; 4] {
+        let mut pixel = [0u8; 4];
+        assert!(image.read_pixels(
+            &info,
+            &mut pixel,
+            4,
+            (x, 5),
+            skia_safe::image::CachingHint::Allow,
+        ));
+        pixel
+    };
+
+    let ordinary = read(17);
+    let component = read(57);
+    assert!(ordinary[0] > ordinary[1], "ordinary outline is not red: {ordinary:?}");
+    assert!(component[1] > component[0], "component outline is not green: {component:?}");
+}
+
+#[test]
+fn component_accent_hover_uses_the_transported_color_instead_of_the_ordinary_selection_color() {
+    use skia_safe::surfaces;
+
+    let mut surface = surfaces::raster_n32_premul((80, 40)).expect("raster surface");
+    surface.canvas().clear(Color::WHITE);
+
+    let hover = |x: f32, hover_uses_component_accent: bool| ChromeState {
+        hover: Some(ChromeBox { x, y: 5.0, w: 24.0, h: 24.0, rotation: 0.0, skew: 0.0 }),
+        hover_uses_component_accent,
+        selection_color: 0xFF0000FF,
+        component_selection_color: 0x00FF00FF,
+        ..ChromeState::default()
+    };
+
+    let viewport = vp(1.0, 1.0);
+    let fonts = FontStore::default();
+    paint_chrome(surface.canvas(), &hover(5.0, false), &viewport, &fonts, false);
+    paint_chrome(surface.canvas(), &hover(45.0, true), &viewport, &fonts, false);
+
+    let image = surface.image_snapshot();
+    let info = skia_safe::ImageInfo::new(
+        (1, 1),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Unpremul,
+        None,
+    );
+    let read = |x: i32| -> [u8; 4] {
+        let mut pixel = [0u8; 4];
+        assert!(image.read_pixels(
+            &info,
+            &mut pixel,
+            4,
+            (x, 5),
+            skia_safe::image::CachingHint::Allow,
+        ));
+        pixel
+    };
+
+    let ordinary = read(17);
+    let component = read(57);
+    assert!(ordinary[0] > ordinary[1], "ordinary hover is not red: {ordinary:?}");
+    assert!(component[1] > component[0], "component hover is not green: {component:?}");
+}
+
+#[test]
+fn component_set_wrapper_is_rounded_dashed_and_uses_the_component_accent() {
+    use crate::scene::chrome_state::ChromeSelection;
+    use skia_safe::surfaces;
+
+    let mut surface = surfaces::raster_n32_premul((96, 80)).expect("raster surface");
+    surface.canvas().clear(Color::WHITE);
+
+    let chrome = ChromeState {
+        selection: vec![ChromeSelection {
+            bbox: ChromeBox {
+                x: 40.0,
+                y: 16.0,
+                w: 12.0,
+                h: 12.0,
+                rotation: 0.0,
+                skew: 0.0,
+            },
+            uses_component_accent: false,
+            is_primary: true,
+            show_handles: false,
+            is_drop_target: false,
+            handle_mask: 0,
+        }],
+        component_set_outlines: vec![ChromeBox {
+            x: 16.0,
+            y: 16.0,
+            w: 64.0,
+            h: 48.0,
+            rotation: 0.0,
+            skew: 0.0,
+        }],
+        selection_color: 0xFF0000FF,
+        component_selection_color: 0x9747FFFF,
+        ..ChromeState::default()
+    };
+
+    paint_chrome(
+        surface.canvas(),
+        &chrome,
+        &vp(1.0, 1.0),
+        &FontStore::default(),
+        false,
+    );
+
+    let image = surface.image_snapshot();
+    let info = skia_safe::ImageInfo::new(
+        (1, 1),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Unpremul,
+        None,
+    );
+    let read = |x: i32, y: i32| -> [u8; 4] {
+        let mut pixel = [0u8; 4];
+        assert!(image.read_pixels(
+            &info,
+            &mut pixel,
+            4,
+            (x, y),
+            skia_safe::image::CachingHint::Allow,
+        ));
+        pixel
+    };
+
+    assert_eq!(read(16, 16), [255, 255, 255, 255], "rounded corner must be cut away");
+    assert_eq!(read(48, 40), [255, 255, 255, 255], "wrapper must not fill its interior");
+
+    let top_edge: Vec<_> = (24..73).map(|x| read(x, 16)).collect();
+    assert!(
+        top_edge.iter().any(|pixel| pixel[2] > pixel[0]),
+        "a dash on the top edge must use the purple component accent",
+    );
+    assert!(
+        top_edge.iter().any(|pixel| *pixel == [255, 255, 255, 255]),
+        "the top edge must contain a real gap between dashes",
+    );
+
+    let overlap = read(46, 16);
+    assert!(
+        overlap[0] > overlap[2],
+        "ordinary red selection must paint above the purple persistent wrapper: {overlap:?}",
+    );
 }
 
 #[test]

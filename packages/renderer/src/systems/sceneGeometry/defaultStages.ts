@@ -1,9 +1,7 @@
 import {
-  getAutoFitPadding,
   getAutoLayoutConfig,
   getParentingConfig,
   hasComponent,
-  isAutoFittingContainer,
   type TextComponent,
   type TransformComponent,
 } from '@repo/engine/nodes';
@@ -26,6 +24,7 @@ import {
   orderedGeometryIds,
   patchedGeometryRead,
 } from './readPlan';
+import { projectAutoFitContainer } from '../../rendering/helpers/autoFit';
 import type {
   GeometryReadView,
   GeometryStage,
@@ -326,47 +325,24 @@ const autoFitStage: GeometryStage = {
     const plan = new Map<string, NodeComponentOverride>();
     for (const id of orderedGeometryIds(read, affectedIds, 'bottom-up')) {
       const node = read.getNode(id);
-      if (
-        !node ||
-        !isAutoFittingContainer(node) ||
-        !hasComponent(node, 'children')
-      )
-        continue;
+      if (!node) continue;
       const childIds = read.getChildIds(id);
-      if (childIds.length === 0) continue;
-      let minX = Infinity;
-      let minY = Infinity;
-      let maxX = -Infinity;
-      let maxY = -Infinity;
-      for (const childId of childIds) {
+      const children = childIds.flatMap((childId) => {
         const child = read.getNode(childId);
-        if (!child) continue;
-        const transform = child.components.transform;
-        minX = Math.min(minX, transform.x);
-        minY = Math.min(minY, transform.y);
-        maxX = Math.max(maxX, transform.x + transform.width);
-        maxY = Math.max(maxY, transform.y + transform.height);
-      }
-      if (!Number.isFinite(minX)) continue;
-      const padding = getAutoFitPadding(node);
-      const offsetX = minX - padding;
-      const offsetY = minY - padding;
+        return child ? [child] : [];
+      });
+      const projection = projectAutoFitContainer(node, children);
+      if (!projection) continue;
+      const { x: offsetX, y: offsetY } = projection.childOffset;
       const transform = node.components.transform;
-      const width = maxX - minX + padding * 2;
-      const height = maxY - minY + padding * 2;
+      const { width, height } = projection.transform;
       if (
         offsetX !== 0 ||
         offsetY !== 0 ||
         transform.width !== width ||
         transform.height !== height
       ) {
-        setDesiredTransform(plan, id, {
-          ...transform,
-          x: transform.x + offsetX,
-          y: transform.y + offsetY,
-          width,
-          height,
-        });
+        setDesiredTransform(plan, id, projection.transform);
       }
       if (offsetX !== 0 || offsetY !== 0) {
         for (const childId of childIds) {

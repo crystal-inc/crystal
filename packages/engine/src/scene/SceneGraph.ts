@@ -157,6 +157,11 @@ export class SceneGraph {
     return this.shadow.get(id);
   }
 
+  getNodeLive(id: string): BaseNode | undefined {
+    const yNode = this.yNodes.get(id);
+    return yNode === undefined ? undefined : (rebuildShadow(yNode) ?? undefined);
+  }
+
   getAllNodes(): ReadonlyMap<string, BaseNode> {
     return this.nodeIndex.getAllNodes();
   }

@@ -5,10 +5,11 @@ use crate::delta::generated_layout_v2::{
     CHROME_CORNER_HANDLE_OFFSET_X, CHROME_CORNER_HANDLE_OFFSET_Y, CHROME_CORNER_HANDLE_RECORD_SIZE,
     CHROME_CURSOR_OFFSET_COLOR, CHROME_CURSOR_OFFSET_NAMEBYTELEN, CHROME_CURSOR_OFFSET_X,
     CHROME_CURSOR_OFFSET_Y, CHROME_CURSOR_RECORD_SIZE, CHROME_HEADER_FLAG_HAS_HOVER,
+    CHROME_HEADER_FLAG_HOVER_USES_COMPONENT_ACCENT,
     CHROME_HEADER_FLAG_HAS_MARQUEE, CHROME_HEADER_OFFSET_CORNERHANDLECOUNT,
     CHROME_HEADER_OFFSET_CURSORCOUNT, CHROME_HEADER_OFFSET_FLAGS,
     CHROME_HEADER_OFFSET_LABELCOUNT, CHROME_HEADER_OFFSET_PATHVERTEXCOUNT,
-    CHROME_HEADER_OFFSET_PENGUIDECOUNT, CHROME_HEADER_OFFSET_PRIMARYCOLOR,
+    CHROME_HEADER_OFFSET_PENGUIDECOUNT, CHROME_HEADER_OFFSET_COMPONENTSELECTIONCOLOR,
     CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT,
     CHROME_HEADER_OFFSET_SELECTIONCOLOR, CHROME_HEADER_OFFSET_SELECTIONCOUNT,
     CHROME_HEADER_OFFSET_SNAPLINECOUNT, CHROME_HEADER_OFFSET_THEME, CHROME_HEADER_SIZE,
@@ -38,13 +39,18 @@ use crate::delta::generated_layout_v2::{
     CHROME_PEN_GUIDE_FLAG_IS_CONNECT, CHROME_PEN_GUIDE_FLAG_IS_HINT,
     CHROME_PEN_GUIDE_FLAG_IS_RUBBER_BAND, CHROME_PEN_GUIDE_OFFSET_FLAGS,
     CHROME_PEN_GUIDE_OFFSET_X1, CHROME_PEN_GUIDE_OFFSET_X2, CHROME_PEN_GUIDE_OFFSET_Y1,
-    CHROME_PEN_GUIDE_OFFSET_Y2, CHROME_PEN_GUIDE_RECORD_SIZE, CHROME_SELECTION_FLAG_IS_COMPONENT,
+    CHROME_PEN_GUIDE_OFFSET_Y2, CHROME_PEN_GUIDE_RECORD_SIZE, CHROME_SELECTION_FLAG_USES_COMPONENT_ACCENT,
     CHROME_SELECTION_FLAG_IS_DROP_TARGET, CHROME_SELECTION_FLAG_IS_PRIMARY,
     CHROME_SELECTION_FLAG_SHOW_HANDLES, CHROME_SELECTION_OFFSET_FLAGS,
     CHROME_SELECTION_OFFSET_H, CHROME_SELECTION_OFFSET_HANDLEMASK, CHROME_SELECTION_OFFSET_ROTATION,
     CHROME_SELECTION_OFFSET_W, CHROME_SELECTION_OFFSET_X, CHROME_SELECTION_OFFSET_Y,
     CHROME_SELECTION_OFFSET_SKEW, CHROME_SELECTION_RECORD_SIZE, CHROME_SNAP_LINE_OFFSET_AXIS, CHROME_SNAP_LINE_OFFSET_VALUE,
     CHROME_SNAP_LINE_RECORD_SIZE,
+};
+use crate::delta::generated_layout_v2::{
+    CHROME_COMPONENT_SET_OUTLINE_OFFSET_H, CHROME_COMPONENT_SET_OUTLINE_OFFSET_W,
+    CHROME_COMPONENT_SET_OUTLINE_OFFSET_X, CHROME_COMPONENT_SET_OUTLINE_OFFSET_Y,
+    CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE, CHROME_HEADER_OFFSET_COMPONENTSETOUTLINECOUNT,
 };
 
 use super::super::apply_delta_v2::{Cursor, DeltaError};
@@ -128,16 +134,21 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
     let remote_selection_count = u16_at(buf, CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT) as usize;
     let pen_guide_count = u16_at(buf, CHROME_HEADER_OFFSET_PENGUIDECOUNT) as usize;
     let layout_grid_count = u16_at(buf, CHROME_HEADER_OFFSET_LAYOUTGRIDCOUNT) as usize;
+    let component_set_outline_count =
+        u16_at(buf, CHROME_HEADER_OFFSET_COMPONENTSETOUTLINECOUNT) as usize;
     let flags = u16_at(buf, CHROME_HEADER_OFFSET_FLAGS);
     let theme = buf[CHROME_HEADER_OFFSET_THEME];
     let selection_color = u32_at(buf, CHROME_HEADER_OFFSET_SELECTIONCOLOR);
-    let primary_color = u32_at(buf, CHROME_HEADER_OFFSET_PRIMARYCOLOR);
+    let component_selection_color = u32_at(buf, CHROME_HEADER_OFFSET_COMPONENTSELECTIONCOLOR);
     let has_marquee = flags & CHROME_HEADER_FLAG_HAS_MARQUEE != 0;
     let has_hover = flags & CHROME_HEADER_FLAG_HAS_HOVER != 0;
+    let hover_uses_component_accent =
+        has_hover && flags & CHROME_HEADER_FLAG_HOVER_USES_COMPONENT_ACCENT != 0;
 
     let mut state = ChromeState {
         selection_color,
-        primary_color,
+        component_selection_color,
+        hover_uses_component_accent,
         theme,
         ..ChromeState::default()
     };
@@ -168,7 +179,7 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
                 CHROME_SELECTION_OFFSET_ROTATION,
                 Some(CHROME_SELECTION_OFFSET_SKEW),
             ),
-            is_component: rec_flags & CHROME_SELECTION_FLAG_IS_COMPONENT != 0,
+            uses_component_accent: rec_flags & CHROME_SELECTION_FLAG_USES_COMPONENT_ACCENT != 0,
             is_primary: rec_flags & CHROME_SELECTION_FLAG_IS_PRIMARY != 0,
             show_handles: rec_flags & CHROME_SELECTION_FLAG_SHOW_HANDLES != 0,
             is_drop_target: rec_flags & CHROME_SELECTION_FLAG_IS_DROP_TARGET != 0,
@@ -349,8 +360,7 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
         });
     }
 
-    // -- layout-grid records (no blob content; APPENDED after pen guides, before
-    //    the blob — the last no-blob record group) --
+    // -- layout-grid records (no blob content; after pen guides) --
     state.layout_grids.reserve(layout_grid_count);
     for _ in 0..layout_grid_count {
         let rec = c.take(CHROME_LAYOUT_GRID_RECORD_SIZE)?;
@@ -363,6 +373,22 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
             w: f32_at(rec, CHROME_LAYOUT_GRID_OFFSET_W).max(0.0),
             h: f32_at(rec, CHROME_LAYOUT_GRID_OFFSET_H).max(0.0),
             color: u32_at(rec, CHROME_LAYOUT_GRID_OFFSET_COLOR),
+        });
+    }
+
+    // -- Component Set wrapper records (no blob content; before the blob) --
+    state
+        .component_set_outlines
+        .reserve(component_set_outline_count);
+    for _ in 0..component_set_outline_count {
+        let rec = c.take(CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE)?;
+        state.component_set_outlines.push(ChromeBox {
+            x: f32_at(rec, CHROME_COMPONENT_SET_OUTLINE_OFFSET_X),
+            y: f32_at(rec, CHROME_COMPONENT_SET_OUTLINE_OFFSET_Y),
+            w: f32_at(rec, CHROME_COMPONENT_SET_OUTLINE_OFFSET_W).max(0.0),
+            h: f32_at(rec, CHROME_COMPONENT_SET_OUTLINE_OFFSET_H).max(0.0),
+            rotation: 0.0,
+            skew: 0.0,
         });
     }
 

@@ -5,9 +5,8 @@ import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { Toggle } from '@repo/ui-kit/inputs/Toggle';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
-import { ContextMenu } from '@repo/ui-kit/overlays';
 import { Properties } from '../index';
-import { InstanceMenu } from '../instance-menu';
+import { InstanceOptionsMenu } from '../instance-menu';
 import { ComponentPropertiesEditor } from './ComponentPropertiesEditor';
 
 /** Per-instance TEXT property input — draft + commit-on-Enter/blur (CP-D). */
@@ -44,17 +43,7 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
     return (
       <Properties.Section
         label={data.componentName}
-        action={
-          <InstanceMenu.Root instanceIds={[nodeId]}>
-            <InstanceMenu.Trigger />
-            <InstanceMenu.Content>
-              <InstanceMenu.ResetAllItem />
-              <InstanceMenu.ResetSpecificSubmenu />
-              <ContextMenu.Separator />
-              <InstanceMenu.DetachItem />
-            </InstanceMenu.Content>
-          </InstanceMenu.Root>
-        }
+        action={<InstanceOptionsMenu instanceIds={[nodeId]} />}
       >
         <Properties.Stack>
           {data.axes.length > 0 ? (

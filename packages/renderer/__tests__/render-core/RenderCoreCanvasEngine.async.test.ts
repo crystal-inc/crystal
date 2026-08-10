@@ -99,7 +99,6 @@ function makeStateProvider(initial: SceneGraph): { provider: CanvasStateProvider
       theme: 'light' as const,
       dotColor: 0xcccccc,
       background: 0xf5f5f5,
-      primaryColor: 0x4f6ef7,
       selectionColor: 0x0d99ff,
       backgroundPattern: 'dots' as const,
       canvasColor: '#f5f5f5',
