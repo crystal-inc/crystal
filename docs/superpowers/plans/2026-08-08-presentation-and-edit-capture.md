@@ -486,10 +486,12 @@ sub_git .private/glaze-server commit -m "feat(frontier): order presentations by 
 **Files:**
 
 - Create: `apps/server/src/features/frontier-qualification/application/qualify-candidate-for-product.ts`
+- Modify: `apps/server/src/features/frontier-qualification/application/qualify-candidate-for-commit.ts`
 - Modify: `apps/server/src/features/frontier-qualification/adapters/outbound/candidate-qualification-authority.adapter.ts`
 - Modify: `apps/server/src/features/frontier-qualification/frontier-qualification.module.ts`
 - Modify: `apps/server/src/features/frontier-run/domain/ports/candidate-qualification-authority.port.ts`
 - Modify: `apps/server/src/features/frontier-run/domain/ports/copy-risk-authority.port.ts`
+- Modify: `apps/server/src/features/frontier-run/adapters/outbound/unavailable-commit-authorities.adapter.ts`
 - Modify: `apps/server/src/features/frontier-copy-risk/adapters/outbound/copy-risk-authority.adapter.ts`
 - Create: `apps/server/__tests__/features/frontier-qualification/application/qualify-candidate-for-product.test.ts`
 - Modify: `apps/server/__tests__/features/frontier-run/candidate-commit-authorities.conformance.test.ts`
@@ -591,10 +593,12 @@ sub_git .private/glaze-server diff --check
 source scripts/sub-git.sh
 sub_git .private/glaze-server add \
   apps/server/src/features/frontier-qualification/application/qualify-candidate-for-product.ts \
+  apps/server/src/features/frontier-qualification/application/qualify-candidate-for-commit.ts \
   apps/server/src/features/frontier-qualification/adapters/outbound/candidate-qualification-authority.adapter.ts \
   apps/server/src/features/frontier-qualification/frontier-qualification.module.ts \
   apps/server/src/features/frontier-run/domain/ports/candidate-qualification-authority.port.ts \
   apps/server/src/features/frontier-run/domain/ports/copy-risk-authority.port.ts \
+  apps/server/src/features/frontier-run/adapters/outbound/unavailable-commit-authorities.adapter.ts \
   apps/server/src/features/frontier-copy-risk/adapters/outbound/copy-risk-authority.adapter.ts \
   apps/server/__tests__/features/frontier-qualification/application/qualify-candidate-for-product.test.ts \
   apps/server/__tests__/features/frontier-run/candidate-commit-authorities.conformance.test.ts \
