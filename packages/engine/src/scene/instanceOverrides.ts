@@ -1,5 +1,7 @@
-import type { BaseNode, NodeComponents, OptionalComponentKey } from '../nodes/types';
+import type { BaseNode } from '../nodes/types';
+import { clearValueSourceEntries } from '../variables/binding/valueSourceEntries';
 import { COLLECTION_KEYS, type CollectionKey, type SceneGraphLike } from './SceneGraphLike';
+import { TRANSFORM_HEIGHT, TRANSFORM_WIDTH } from './keys';
 
 /**
  * One thing an instance says differently from the component it is an instance
@@ -24,8 +26,18 @@ const COLLECTION_LABELS: Record<CollectionKey, string> = {
   effects: 'Effects',
 };
 
+const INSTANCE_SIZE_SOURCE_KEYS = [TRANSFORM_WIDTH, TRANSFORM_HEIGHT] as const;
+
+function hasExplicitSizeSource(node: BaseNode): boolean {
+  const sources = node.components.valueSources?.sources;
+  return (
+    sources !== undefined &&
+    INSTANCE_SIZE_SOURCE_KEYS.some((key) => sources[key] !== undefined)
+  );
+}
+
 /**
- * Whether this instance is still exactly the size the variant says.
+ * Whether this instance's size still follows the variant.
  *
  * The one question the document can answer about an instance's box, asked from
  * three directions: enumerating a `size` override reports a NO, undoing one
@@ -34,10 +46,13 @@ const COLLECTION_LABELS: Record<CollectionKey, string> = {
  * comparisons would agree only by coincidence, and disagreeing means a switch
  * that fabricates the very override the enumeration then offers to reset.
  *
- * Position is not part of it. Where an instance sits is placement, chosen every
- * time one is dropped on the canvas.
+ * Equal resolved numbers are not enough when width or height has an explicit
+ * value source: that metadata records the user's ownership and must survive a
+ * variant switch. Position is not part of it. Where an instance sits is
+ * placement, chosen every time one is dropped on the canvas.
  */
 export function isInstanceSizedLike(instance: BaseNode, variant: BaseNode): boolean {
+  if (hasExplicitSizeSource(instance)) return false;
   const own = instance.components.transform;
   const theirs = variant.components.transform;
   return own.width === theirs.width && own.height === theirs.height;
@@ -200,23 +215,6 @@ export function overrideRowKey(override: InstanceOverride): string {
 }
 
 /**
- * The graph verbs undoing an override needs, stated structurally rather than
- * `Pick`ed off `SceneGraphLike` — both a raw mutation-scoped graph and the
- * product's scene store satisfy exactly the verbs this operation needs.
- */
-interface OverrideWriter {
-  getNode(id: string): BaseNode | undefined;
-  updateNode(id: string, partial: Partial<Pick<BaseNode, 'name'>>): void;
-  updateComponent<K extends keyof NodeComponents>(
-    id: string,
-    key: K,
-    partial: Partial<NonNullable<NodeComponents[K]>>,
-  ): void;
-  removeComponent<K extends OptionalComponentKey>(id: string, key: K): void;
-  removeComponentPropertyValue(id: string, defId: string): void;
-}
-
-/**
  * Put one override back the way the component says it, and report whether that
  * changed anything.
  *
@@ -228,7 +226,7 @@ interface OverrideWriter {
  * Position is never touched. Where an instance sits is placement.
  */
 export function clearInstanceOverride(
-  graph: OverrideWriter,
+  graph: SceneGraphLike,
   instanceId: string,
   override: InstanceOverride,
 ): boolean {
@@ -262,6 +260,7 @@ export function clearInstanceOverride(
       if (variant === undefined) return false;
       if (isInstanceSizedLike(node, variant)) return false;
       const { width, height } = variant.components.transform;
+      clearValueSourceEntries(graph, instanceId, INSTANCE_SIZE_SOURCE_KEYS);
       graph.updateComponent(instanceId, 'transform', { width, height });
       return true;
     }
