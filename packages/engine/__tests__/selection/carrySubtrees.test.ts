@@ -51,7 +51,7 @@ describe('carrySubtrees', () => {
     expect(scope!.carried).toEqual([]);
   });
 
-  it('leaves a selected descendant — and its own subtree — to its own scope', () => {
+  it('gives a selected descendant and its subtree exactly one owning scope', () => {
     // Selecting a container AND something inside it puts the inner node in its
     // own scope (a different parent). Carrying it as well would apply two
     // answers to one node, and carrying what is under it would apply two to
@@ -62,12 +62,37 @@ describe('carrySubtrees', () => {
     graph.addNode(node('rect', 'deep', 5, 9), 'inner');
     graph.addNode(node('rect', 'sibling', 40, 50), 'f');
 
-    const scopes = carrySubtrees(resolveScopes(['f', 'inner'], graph), graph);
+    const scopes = carrySubtrees(resolveScopes(['inner', 'f'], graph), graph);
 
-    const outer = scopes.find((s) => s.parentId === null)!;
-    expect(outer.carried.map((m) => m.id)).toEqual(['sibling']);
-    const innerScope = scopes.find((s) => s.parentId === 'f')!;
-    expect(innerScope.carried.map((m) => m.id)).toEqual(['deep']);
+    expect(
+      scopes.map((scope) => ({
+        parentId: scope.parentId,
+        members: scope.members.map(({ id }) => id),
+        carried: scope.carried.map(({ id }) => id),
+      })),
+    ).toEqual([
+      { parentId: 'f', members: ['inner'], carried: ['deep'] },
+      { parentId: null, members: ['f'], carried: ['sibling'] },
+    ]);
+
+    const ownership = scopes.flatMap((scope) => [
+      ...scope.members.map(({ id }) => ({ id, owner: 'selected' })),
+      ...scope.carried.map(({ id }) => ({ id, owner: 'carried' })),
+    ]);
+    expect(ownership).toEqual([
+      { id: 'inner', owner: 'selected' },
+      { id: 'deep', owner: 'carried' },
+      { id: 'f', owner: 'selected' },
+      { id: 'sibling', owner: 'carried' },
+    ]);
+    expect(
+      Object.fromEntries(
+        ['f', 'inner', 'deep', 'sibling'].map((id) => [
+          id,
+          ownership.filter((entry) => entry.id === id).length,
+        ]),
+      ),
+    ).toEqual({ f: 1, inner: 1, deep: 1, sibling: 1 });
   });
 
   it('snapshots each carried transform — a later graph edit does not reach it', () => {
