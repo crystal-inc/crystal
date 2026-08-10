@@ -223,7 +223,7 @@ export function layoutContainerLabels(
 
     const isSelected = selectedIds.has(id);
     const isHovered = hoveredId === id;
-    const color = resolveNodeInteractionColor(node, isSelected || isHovered, colors);
+    const color = resolveNodeInteractionColor(graph, node, isSelected || isHovered, colors);
     const fontSize = getDisplayConfig(node).containerLabelFontSizePx;
 
     // Truncate the name to fit the box width. `truncateToWidth`'s strict-< guard
